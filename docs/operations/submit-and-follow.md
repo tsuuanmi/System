@@ -46,7 +46,7 @@ After 30 seconds `work.submit` fails with `not_answering`, or with `not_connecte
 
 ## Run a recorded Task again
 
-`system work submit --replay <label> ...` runs a Task as a replay: the Host carries it like any Work and publishes nothing. Under each label the same Task on the same commit is one Work. A `review`, a `diff-review` and a repair cannot be replays. Recorded Tasks: the [replay set](../../.agents/replay/README.md).
+`system work submit --replay <label> ...` runs a Task as a replay: the Host carries it like any Work and publishes nothing. Under each label the same Task on the same commit is one Work. A `review` and a repair cannot be replays. Recorded Tasks: the [replay set](../../.agents/replay/README.md).
 
 ## Reopen a Work
 

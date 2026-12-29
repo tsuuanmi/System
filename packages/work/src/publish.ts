@@ -7,7 +7,7 @@ import { join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { git, GitError, resolve, snapshot, type GitOptions, type GitTree } from '@system/git'
-import { partsOf, shortPart } from '@system/api/evidence'
+import { partsOf } from '@system/api/evidence'
 import type { WorkView } from '@system/api'
 import type { Worker } from './ports.ts'
 import { oneProvider, type WorkState } from './record.ts'
@@ -394,12 +394,6 @@ export interface Findings {
   numbers?: { important: number; minor: number; weakened: number }
 }
 
-/** The findings of a reading of the diff, which ends with its short part. */
-export function diffFindingsOf(text: string): Pick<Findings, 'important'> & { minor?: number } {
-  const { important, minor, whole } = shortPart(text.trimEnd().split(/\r?\n/))
-  return { important, ...(whole ? { minor } : {}) }
-}
-
 export function findingsOf(text: string): Findings {
   const {
     line: evidence,
@@ -413,9 +407,9 @@ export function findingsOf(text: string): Findings {
   }
 }
 
-/** A review, a repair or a reading of the diff, as the comment on its pull request names it. */
+/** A review or a repair, as the comment on its pull request names it. */
 export interface Entry {
-  /** The Work, or the Attempt of a Work that goes on through its review or of a reading of the diff. */
+  /** The Work, or the Attempt of a Work that goes on through its review. */
   work: string
   /** The head a review read, or the commit a repair pushed. */
   head: string
@@ -423,8 +417,6 @@ export interface Entry {
   found?: Findings
   /** Makes a finding fit to publish. Without it no finding of this review is shown. */
   clean?: (text: string) => string
-  /** Of a reading of the diff alone, which is no review: who wrote it, what it found, and whether a part of the change was not shown to it. */
-  diff?: { provider: string; part: boolean } & ReturnType<typeof diffFindingsOf>
 }
 
 /** The first line of the one comment on the reviews and repairs of a pull request, by which the Host finds it. */
@@ -432,8 +424,6 @@ export const SUMMARY = 'System Host: the reviews and repairs of this pull reques
 const SUMMARY_LIMIT = 2_500
 /** The room of the lines that name Works: the newest ones take it. */
 const WORKS_ROOM = 1_100
-/** The room of the lines that name readings of the diff, which take none from the reviews. */
-const DIFFS_ROOM = 700
 /** A finding is cut at its end after it was made fit to publish. A line far longer is only counted: a cut before that could leave half a path or half a line of the Memory. */
 const FINDING_SHOWN = 300
 const FINDING_READ = 1_000
@@ -443,8 +433,7 @@ export const shownFinding = (finding: string, clean: (text: string) => string): 
   finding.length > FINDING_READ ? undefined : clean(finding).replace(/\s+/g, ' ')
 
 /** The one comment on the reviews and repairs of a pull request, in their order. `head` is the newest head, absent when it is not known. */
-export function summaryBody(all: readonly Entry[], head: string | undefined, asWritten = false): string {
-  const entries = all.filter(({ diff }) => !diff)
+export function summaryBody(entries: readonly Entry[], head: string | undefined, asWritten = false): string {
   const newest = entries.filter((entry) => entry.found && entry.head === head)
   const open = newest.filter(({ found }) => found!.open).length
   const unknown = newest.filter(({ found }) => !found!.numbers).length
@@ -484,9 +473,8 @@ export function summaryBody(all: readonly Entry[], head: string | undefined, asW
   const left = new Map<string, number>()
   // 250: the line that counts what is left out, and the empty lines between the parts.
   room = SUMMARY_LIMIT - [...parts, heading, foot].join('\n\n').length - 250
-  /** Add the findings of one that fit the room, and count the others. */
-  const list = ({ work, clean }: Entry, findings: readonly string[], shown: string[], left: Map<string, number>) => {
-    for (const finding of findings) {
+  for (const { work, found, clean } of newest)
+    for (const finding of found!.important) {
       let line: string | undefined
       const whole = room > 0 && clean ? shownFinding(finding, clean) : undefined
       if (whole !== undefined) {
@@ -497,42 +485,16 @@ export function summaryBody(all: readonly Entry[], head: string | undefined, asW
       if (line !== undefined && room >= 0) shown.push(line)
       else left.set(work, (left.get(work) ?? 0) + 1)
     }
-  }
-  const count = (left: Map<string, number>, others: string) => {
+  if (left.size) {
     const named = [...left.keys()]
       .slice(0, 4)
       .map((work) => `\`${work}\``)
       .join(', ')
-    return left.size
-      ? [
-          `- ${[...left.values()].reduce((sum, count) => sum + count, 0)} important finding(s) are left out here; they are in the text of ${named}${left.size > 4 ? ` and other ${others}` : ''}.`,
-        ]
-      : []
+    shown.push(
+      `- ${[...left.values()].reduce((sum, count) => sum + count, 0)} important finding(s) are left out here; they are in the text of ${named}${left.size > 4 ? ' and other reviews' : ''}.`,
+    )
   }
-  for (const entry of newest) list(entry, entry.found!.important, shown, left)
-  shown.push(...count(left, 'reviews'))
-  const body = [...parts, ...(shown.length ? [heading, shown.join('\n')] : [])]
-  const readings = all.filter(({ diff }) => diff)
-  if (!readings.length) return [...body, foot].join('\n\n') + '\n'
-
-  // Behind all that is said of the reviews and without a word of it changed: a reading of the diff takes nothing from them.
-  const lines: string[] = []
-  room = DIFFS_ROOM
-  for (const { work, head: at, diff } of readings.toReversed()) {
-    const { provider, part, important, minor } = diff!
-    const line = `- \`${provider}\` in \`${work}\`, head \`${at.slice(0, 12)}\`: read only the diff and does not count; ${minor === undefined ? 'numbers unknown' : `important ${important.length}, minor ${minor}`}${part ? '; a part of the change was not shown to it' : ''}`
-    room -= line.length + 1
-    if (room < 0) break
-    lines.unshift(line)
-  }
-  if (lines.length < readings.length) lines.unshift(`- ${readings.length - lines.length} earlier one(s) are left out here.`)
-  const about = 'Readings of the diff alone, which are no reviews. The text of one is the `output` of its Attempt:'
-  const unproven = 'What they call important on the newest head, not checked by anybody:'
-  const [told, untold] = [[] as string[], new Map<string, number>()]
-  room = SUMMARY_LIMIT - [...body, about, lines.join('\n'), unproven, foot].join('\n\n').length - 250
-  for (const entry of readings) if (entry.head === head) list(entry, entry.diff!.important, told, untold)
-  told.push(...count(untold, 'readings'))
-  return [...body, about, lines.join('\n'), ...(told.length ? [unproven, told.join('\n')] : []), foot].join('\n\n') + '\n'
+  return [...parts, ...(shown.length ? [heading, shown.join('\n')] : []), foot].join('\n\n') + '\n'
 }
 
 /** The head a pull request has now: that of its branch on the remote, since the git host can answer with an older one right after a push; once the branch is gone, the last one the git host has. Undefined when the remote does not answer. */
@@ -588,14 +550,6 @@ export async function postSummary(
   const posted = own(pr)
   if (!posted) throw new Error('the git host did not return the posted comment')
   return { outcome: 'opened', url: pr.url, comment: posted.url, ...refused }
-}
-
-/** Whether the git host says that a repository is public. It throws when there is no answer or none that says it. */
-export async function isPublic(repository: string): Promise<boolean> {
-  const answer = z
-    .object({ private: z.boolean(), visibility: z.string().optional() })
-    .parse(JSON.parse(await ghRun(['api', `repos/${repository}`], undefined, LOOK_MS)))
-  return !answer.private && (answer.visibility ?? 'public') === 'public'
 }
 
 /** Read the named remote, never infer a GitHub repository from the working directory. */
@@ -758,9 +712,9 @@ async function withBody<T>(body: string, use: (file: string) => Promise<T>): Pro
 
 const OUTSIDE = '[path outside repository]'
 
-/** A path under the machine's home or temporary directory, or under one of `more`, becomes `[path outside repository]`; every other path is left as written. */
-export function machinePaths(text: string, more: readonly string[] = []): string {
-  for (const machine of [...more, homedir(), tmpdir()]) {
+/** A path under the machine's home or temporary directory becomes `[path outside repository]`; every other path is left as written. */
+function machinePaths(text: string): string {
+  for (const machine of [homedir(), tmpdir()]) {
     if (machine.length <= 1) continue
     const escaped = machine.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     text = text.replace(new RegExp(`(?<![\\w.~-])${escaped}(?![\\w.-])[^\\s"'\`<>)\\]},;|*]*`, 'g'), OUTSIDE)
@@ -1008,7 +962,7 @@ async function heldCommits(repository: string, url: string): Promise<string[]> {
 const LOOK_MIB = 32
 
 /** A replacement ref changes what git shows, not what a push sends. */
-export const asPushed = { GIT_NO_REPLACE_OBJECTS: '1' }
+const asPushed = { GIT_NO_REPLACE_OBJECTS: '1' }
 
 /** What a log shows of each commit: its parents, and once for each parent the texts of the diff by file. */
 type Shown = Map<string, { parents: number; diffs: Map<string, string[]>[] }>

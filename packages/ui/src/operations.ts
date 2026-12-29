@@ -9,6 +9,7 @@ import { refused } from './schedules.ts'
 
 const MOST_MEASURES = 50
 const MOST_STOPS = 20
+const MOST_KINDS = 20
 const MOST_DAYS = 400
 const STAGES = ['research', 'development', 'operations']
 
@@ -30,8 +31,13 @@ export interface Product {
   title: string
   stage: string
   updated: string
+  /** When the next measurement is due, and when the latest one failed: a good one writes a file without `failed`. */
+  next?: string
+  failed?: string
   measures: Measure[]
   stops: { title: string; count: number }[]
+  /** For each kind of work: all that its tasks cost, divided by what the first writing of the merged ones cost. */
+  perWriting?: { title: string; value: number }[]
 }
 export interface Operations extends Unread {
   products: Product[]
@@ -42,7 +48,11 @@ const isValue = (value: unknown): value is number | null => value === null || is
 const isDays = (value: unknown): value is Measure['history'] =>
   Array.isArray(value) && value.length <= MOST_DAYS && value.every((one) => Array.isArray(one) && one.length === 2 && isDay(one[0]) && isValue(one[1]))
 const isStops = (value: unknown): value is Product['stops'] =>
-  Array.isArray(value) && value.length <= MOST_STOPS && value.every((one) => isMap(one) && isText(one.title) && isNumber(one.count))
+  Array.isArray(value) &&
+  value.length <= MOST_STOPS &&
+  value.every((one) => isMap(one) && isText(one.title) && isNumber(one.count) && one.count >= 0 && one.count % 1 === 0)
+const isPerWriting = (value: unknown): value is NonNullable<Product['perWriting']> =>
+  Array.isArray(value) && value.length <= MOST_KINDS && value.every((one) => isMap(one) && isText(one.title) && isNumber(one.value) && one.value >= 0)
 
 function measureOf(value: unknown, nth: string): Measure {
   if (!isMap(value)) throw refused(`${nth} is no map`)
@@ -70,23 +80,29 @@ function measureOf(value: unknown, nth: string): Measure {
 }
 
 function productOf(value: Record<string, unknown>, file: string): Omit<Product, 'project'> {
-  const { product, title, stage, updated, measures, stops = [] } = value
+  const { product, title, stage, updated, next, failed, measures, stops = [], perWriting } = value
   if (typeof product !== 'string' || `${product}.yml` !== file) throw refused('product is not the name of the file')
   if (!isText(title)) throw refused('title is no text')
   if (typeof stage !== 'string' || !STAGES.includes(stage)) throw refused('stage is not research, development or operations')
   if (!isTime(updated)) throw refused('updated is no time')
+  if (next !== undefined && !isTime(next)) throw refused('next is no time')
+  if (failed !== undefined && !isTime(failed)) throw refused('failed is no time')
   if (!Array.isArray(measures) || measures.length > MOST_MEASURES) throw refused(`measures is no list of at most ${MOST_MEASURES}`)
   const limits = measures.map((one, n) => measureOf(one, `measure ${n + 1}`))
   // The page tells the limits of a product apart by their IDs, and finds their tasks by them.
   if (new Set(limits.map(({ id }) => id)).size < limits.length) throw refused('an id of measures is there twice')
-  if (!isStops(stops)) throw refused(`stops is no list of at most ${MOST_STOPS} titles with a number`)
+  if (!isStops(stops)) throw refused(`stops is no list of at most ${MOST_STOPS} titles with a whole number of 0 or more`)
+  if (perWriting !== undefined && !isPerWriting(perWriting)) throw refused(`perWriting is no list of at most ${MOST_KINDS} titles with a number of 0 or more`)
   return {
     product,
     title: straight(title),
     stage,
     updated: updated as string,
+    ...(next !== undefined && { next: next as string }),
+    ...(failed !== undefined && { failed: failed as string }),
     measures: limits,
     stops: stops.map(({ title, count }) => ({ title: straight(title), count })),
+    ...(perWriting && { perWriting: perWriting.map(({ title, value }) => ({ title: straight(title), value })) }),
   }
 }
 

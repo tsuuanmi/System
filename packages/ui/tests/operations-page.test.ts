@@ -65,7 +65,8 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, h
   const context = createContext({
     location,
     NOW: AT,
-    Intl,
+    // A browser can lack the rest of `Intl`, such as `ListFormat`.
+    Intl: { DateTimeFormat: Intl.DateTimeFormat, Collator: Intl.Collator },
     URLSearchParams,
     AbortController,
     CSS: { escape: (s: string) => s },
@@ -226,6 +227,89 @@ test('a product says when it was measured, and after 26 hours that it is not mea
   assert.doesNotMatch(html(), /class="(?:halves|limits)"/)
 })
 
+test('a product says when it is measured next, and that a measurement failed or was missed by more than an hour, in the list too', async () => {
+  // It is 09:00 on 15 Jan. The product keeps its limit.
+  const updated = '2026-01-15T06:00:00.000Z'
+  const next = '2026-01-16T06:00:00.000Z'
+  const before = '2026-01-14T06:00:00.000Z'
+  const kept = ['All 1 kept', '']
+  const not = ['Not measured', 'bad']
+  for (const [times, name, says, fact] of [
+    [{ updated, next }, 'd', 'Measured at 06:00, next at 06:00, 16 Jan', kept],
+    // Late by an hour at most is not missed, however old the numbers are.
+    [{ updated: before, next: '2026-01-15T08:01:00.000Z' }, 'd', 'Measured at 06:00, 14 Jan, next at 08:01', kept],
+    [{ updated: before, next: '2026-01-15T08:00:00.000Z' }, 'd', 'Measured at 06:00, 14 Jan, next at 08:00', kept],
+    [{ updated: before, next: '2026-01-15T07:59:00.000Z' }, 'bad', 'The measurement due at 07:59 was missed. These numbers are from 06:00, 14 Jan', not],
+    [{ updated: before, next, failed: updated }, 'bad', 'The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan', not],
+    // One that failed is said to have failed, also when the next is missed or not known.
+    [{ updated: before, next: updated, failed: updated }, 'bad', 'The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan', not],
+    [{ updated: before, failed: updated }, 'bad', 'The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan', not],
+    [{ updated: '2026-01-14T07:00:00.000Z' }, 'd', 'Measured at 07:00, 14 Jan', kept],
+    [{ updated: '2026-01-14T06:59:00.000Z' }, 'bad', 'Not measured since 06:59, 14 Jan', not],
+  ] as const) {
+    const { html } = await open(files(product(times)))
+    const [, colour, line] = /<h2 id="mid" tabindex="-1">Example<\/h2><p class="(\w+)">([^<]*)<\/p>/.exec(pane(html()))!
+    assert.deepEqual([colour, line], [name, says])
+    assert.deepEqual(rows(html()), [['#operations?product=shop/example', `Example ${fact[0]}`, fact[1]]], says)
+  }
+  // It stands in place of the count of the broken limits.
+  const { html } = await open(files(product({ measures: [measure('a', { value: 2 })], updated: before, failed: updated })))
+  assert.deepEqual(rows(html())[0]!.slice(1), ['Example Not measured', 'bad'])
+})
+
+/** The row of the bottleneck, each of its three parts; and the rows under "Spent for each $1 of writing". */
+const bottleneck = (html: string) =>
+  // The names stand in a `p` of the row, which base.css keeps to the length of a line.
+  /<div class="li"><span class="d">(Bottleneck[^<]*)<\/span><p>([^<]*)<\/p><span class="d">([^<]*)<\/span><\/div>/.exec(html)?.slice(1).map(text)
+const writing = (html: string) => {
+  const [, held] = /<h\d class="hh">Spent for each \$1 of writing<\/h\d>([\s\S]*?)<\/section>/.exec(html) ?? []
+  return held && [...held.matchAll(/<div class="li qq"><div>([\s\S]*?)<\/div><span class="d">([\s\S]*?)<\/span><\/div>/g)].map(([, ...row]) => row.map(text))
+}
+
+test('the place that stops the most tasks stands above the limits with its count and that of all, each that shares the first place is named, and without a stop there is none', async () => {
+  const at = async (...counts: number[]) => {
+    const stops = counts.map((count, n) => ({ title: ['The Check', 'First review', 'A repair', 'The merge'][n], count }))
+    const { html } = await open(files(product({ stops })))
+    const shown = bottleneck(html())
+    if (shown) assert.ok(html().indexOf('>Bottleneck this week<') < html().indexOf('<section class="limits">'), 'above the limits')
+    assert.equal(/Bottleneck/.test(html()), shown !== undefined)
+    return shown
+  }
+  assert.deepEqual(await at(4, 12, 9), ['Bottleneck this week', 'First review', '12 of 25'])
+  assert.deepEqual(await at(9, 4, 9), ['Bottleneck this week', 'The Check and A repair', '9 of 22 each'])
+  assert.deepEqual(await at(5, 5, 5, 1), ['Bottleneck this week', 'The Check, First review and A repair', '5 of 16 each'])
+  assert.equal(await at(), undefined)
+  // Places that stopped nothing are no bottleneck.
+  assert.equal(await at(0, 0), undefined)
+})
+
+test('what is spent for each $1 of writing has a row for each kind of work, the highest first, in the column of the stops, and no empty column without limits or stops', async () => {
+  const perWriting = [
+    { title: 'Documents', value: 0 },
+    { title: 'Features', value: 10.25 },
+    { title: 'Repairs', value: 3.7 },
+  ]
+  const spent = [
+    ['Features', '10.25 USD'],
+    ['Repairs', '3.7 USD'],
+    ['Documents', '0 USD'],
+  ]
+  const stops = [{ title: 'First review', count: 10 }]
+  const both = (await open(files(product({ perWriting, stops })))).html()
+  assert.deepEqual(writing(both), spent)
+  assert.match(both, /<div class="halves"><section class="limits">/)
+  assert.match(text(both.split('<section class="stops">')[1]!), /^Where tasks stopped First review 10 Spent for each \$1 of writing Features/)
+  for (const none of [{}, { perWriting: [] }]) assert.doesNotMatch((await open(files(product({ stops, ...none })))).html(), /Spent for/)
+  // Beside limits alone it is the second column; alone it has the whole width, and no other section is drawn.
+  const beside = (await open(files(product({ perWriting })))).html()
+  assert.match(beside, /<div class="halves"><section class="limits">[\s\S]*<\/section><section class="stops"><h3 class="hh">Spent for/)
+  assert.doesNotMatch(beside, /Where tasks stopped|Bottleneck/)
+  const alone = (await open(files(product({ measures: [], perWriting })))).html()
+  assert.deepEqual(writing(alone), spent)
+  assert.match(alone, /<\/nav><section class="stops"><h3 class="hh">Spent for/)
+  assert.deepEqual([alone.split('<section class="stops">').length, /class="(?:halves|limits)"|Where tasks stopped/.test(alone)], [2, false])
+})
+
 test('an opened limit links to the task that mends it where its own Project has one', async () => {
   const shown = files(product({ measures: [measure('errors'), measure('missed'), measure('costs')] }))
   const { html } = await open(shown, { tasks: ['shop/broken-limit-errors', 'library/broken-limit-missed', 'shop/costs'] })
@@ -299,6 +383,7 @@ test('the words of a file are shown as text, and an email in one is hidden with 
         title: bad('title'),
         measures: [measure('a', { title: bad('name'), unit: bad('unit'), value: null, how: bad('how'), why: bad('why') }), measure('b', { unit: bad('unit') })],
         stops: [{ title: bad('stop'), count: 1 }],
+        perWriting: [{ title: bad('kind'), value: 1 }],
       }),
     ),
     refused: [{ project: bad('project'), file: `${bad('file')}.yml`, why: 'title is no text' }],
@@ -308,7 +393,8 @@ test('the words of a file are shown as text, and an email in one is hidden with 
       const at = await open(shown, { hide, width })
       const html = at.html() + at.go('#operations?product=shop/example')
       assert.doesNotMatch(html, /<img/)
-      for (const what of ['title', 'name', 'unit', 'how', 'why', 'stop', 'project', 'file']) {
+      assert.match(String(bottleneck(html)?.[1]), hide ? /^<img alt="stop"> (?!stop@)/ : /^<img alt="stop"> stop@example\.com$/)
+      for (const what of ['title', 'name', 'unit', 'how', 'why', 'stop', 'kind', 'project', 'file']) {
         assert.ok(plain(html).includes(`<img alt="${what}"> `), what)
         assert.equal(plain(html).includes(`${what}@example.com`), !hide, `${what} ${hide}`)
       }

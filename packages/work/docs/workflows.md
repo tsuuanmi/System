@@ -7,7 +7,7 @@ related: ["[[packages/work/docs/research]]"]
 
 Code: `src/workflows.ts`. A Workflow is a file `workflows/<id>.yml`.
 
-[`development`](development.md) is the default. [`review`](review.md), [`diff-review`](review.md#read-a-diff-without-a-checkout), [the four of research](research.md) and [`engineering`](#engineering) have their own text; `brainstorm` gives two independent proposals, then a synthesis.
+[`development`](development.md) is the default. [`review`](review.md), [the four of research](research.md) and [`engineering`](#engineering) have their own text; `brainstorm` gives two independent proposals, then a synthesis.
 
 ## The file
 
