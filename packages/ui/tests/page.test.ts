@@ -6877,7 +6877,7 @@ test('the read after a write counts from the end of the read that the write bega
   assert.deepEqual([at.views(), at.timers.length, at.viewed().at(-1)], [before + 1, 0, 'view.json?refresh'])
 })
 
-test('the bar at the bottom and the side list hold the three pages, each with the same drawn icon and its name, and mark the present one', async () => {
+test('the bar at the bottom and the side list hold the four pages, each with the same drawn icon and its name, and mark the present one', async () => {
   const at = await page(made())
   const pages = (html: string) =>
     [...html.matchAll(/<a href="#(\w+)"( aria-current="page")?><svg [^>]*aria-hidden="true"[^>]*>(?:<path d="[^"]+"\/>)+<\/svg><span>(\w+)<\/span><\/a>/g)].map(
@@ -6886,8 +6886,9 @@ test('the bar at the bottom and the side list hold the three pages, each with th
   at('#tasks')
   assert.deepEqual(pages(at.byId('tabs').innerHTML), [
     ['home', 'Home', false],
-    ['tasks', 'Tasks', true],
     ['research', 'Research', false],
+    ['tasks', 'Tasks', true],
+    ['operations', 'Operations', false],
   ])
   assert.equal(at.nav(), at.byId('tabs').innerHTML)
   for (const hash of ['#nothing', '#constructor']) {
@@ -7197,7 +7198,7 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   assert.equal(columns.length, 5)
   for (const wide of [821, 1101, 1440]) {
     // Beside the rail, with the room at both sides of a column.
-    const room = wide - 72 - 40
+    const room = wide - 86 - 40
     const why = columns.reduce((left, [, size, unit]) => left - Number(size) * (unit === '%' ? room / 100 : unit === 'rem' ? 16 : 1), room)
     assert.ok(why >= 150, `Why has ${why} px at ${wide}`)
   }
@@ -7237,11 +7238,19 @@ test('the style holds the rules that no browser of these tests can see: for a ph
     '\ndialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;',
   ])
     assert.ok(STYLE.includes(rule), rule)
+  // A product has its limits and its stops beside each other by the room of its own column, two thirds and one.
+  assert.equal(declared(".pane[id^='lane-product-']"), 'container-type:inline-size')
+  assert.match(
+    STYLE,
+    /@container \(min-width:900px\)\{\s*\.halves\{display:grid;grid-template-columns:minmax\(0,2fr\) minmax\(0,1fr\);column-gap:48px;align-items:start\}/,
+  )
   // Outside those queries the bar is not there.
   assert.ok(STYLE.includes('#tabs{display:none}'))
   // The content takes the window beside the rail.
   const [wide, narrow] = SOURCE.split('@media(max-width:820px)') as [string, string]
-  assert.match(wide, /body\{[^}]*grid-template-columns:72px minmax\(0,1fr\)/)
+  assert.match(wide, /body\{[^}]*grid-template-columns:86px minmax\(0,1fr\)/)
+  // The menu has the rail but for 4 px at each side.
+  assert.match(wide, /\}aside a\{width:78px;/)
   // No width of its own for the content.
   assert.doesNotMatch(SOURCE, /main[^{}]*\{[^}]*(max-width|margin:0 auto)|classList\.toggle\('wide'/)
   // Lists stand in as many columns as fit; one on a phone.
@@ -7294,7 +7303,7 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   // The line of the outcomes stands at the end of the window, above the bar of a phone, and covers at most a third of it.
   assert.match(SOURCE, /<\/main>\n<div id="foot"><div id="told" role="status"><\/div><nav id="tabs"/)
   for (const rule of [
-    '#foot{position:fixed;left:72px;right:0;bottom:0;z-index:3}',
+    '#foot{position:fixed;left:86px;right:0;bottom:0;z-index:3}',
     '#told{max-height:33dvh;overflow:auto;',
     'html:has(#told p){scroll-padding-bottom:50dvh;& main{padding-bottom:50dvh}}',
     '\n#foot{left:0}\n',
@@ -10737,7 +10746,7 @@ test('from 821 px on the page is as high as the window, its columns scroll by th
   const wideLayout = STYLE.slice(from)
   for (const height of [declared('body', wideLayout), declared('main', wideLayout)]) assert.match(height, /height:100vh;height:100dvh/)
   assert.match(declared('body', wideLayout), /overflow:hidden/)
-  assert.match(declared('body'), /grid-template-columns:72px minmax\(0,1fr\)/)
+  assert.match(declared('body'), /grid-template-columns:86px minmax\(0,1fr\)/)
   assert.match(declared('main', wideLayout), /grid-template-rows:[^;]*minmax\(0,1fr\)(;|$)/)
   assert.match(declared('.cols', wideLayout), /border-top:1px solid var\(--line\)/)
   // The head keeps its Projects and buttons in sight beside a column that is wider than the window.
@@ -11532,7 +11541,7 @@ test('on a phone a press on a question, a sign-in, a running Work, a row to chec
   }
 })
 
-test('the page has three pages; #system and #health open Home, #changelog and an address of a part that part, also at the start, and going back leaves it', async () => {
+test('the page has four pages, each at its address; #system and #health open Home, #changelog and an address of a part that part, also at the start, and going back leaves it', async () => {
   const shown = busy()
   const changelog = async () => changelogOf()
   /** Where the page is: its address, its page in the rail, and the part that is seen. */
@@ -11577,13 +11586,20 @@ test('the page has three pages; #system and #health open Home, #changelog and an
     assert.equal(at.dialog().open, false)
   }
   const at = await page(shown)
-  const pages = ['Home', 'Tasks', 'Research']
+  // Each with its heading: that of Home says what waits.
+  const headings = { Home: '3 things for you', Research: 'Research', Tasks: 'Tasks', Operations: 'Operations' }
+  const pages = Object.keys(headings)
   for (const bar of ['nav', 'tabs'])
     assert.deepEqual(
       [...at.byId(bar).innerHTML.matchAll(/<\/svg>(?:<span[^>]*>)?([^<]+)/g)].map(([, name]) => name),
       pages,
       bar,
     )
+  for (const [name, heading] of Object.entries(headings)) {
+    at(`#${name.toLowerCase()}`)
+    assert.deepEqual(where(at).slice(0, 2), [`#${name.toLowerCase()}`, name.toLowerCase()])
+    assert.equal(/<h1>([^<]*)<\/h1>/.exec(at.byId('view').innerHTML)![1], heading)
+  }
 })
 
 test('each part of System is reached from a row of Home with the whole of it, and beside the list a number opens the review of a pull request', async () => {

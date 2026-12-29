@@ -299,7 +299,7 @@ test('an argument the entry does not know ends it with a usage error instead of 
   )
 })
 
-test('each place that a skill of a Coordinator names is there, and step 6 of `intent` also compares every Task with the repository', () => {
+test('each place that a skill of a Coordinator names is there, and `intent` plans a feature before it asks and compares every Task with the repository', () => {
   const read = (path: string) => readFileSync(resolve(import.meta.dirname, '../../..', path), 'utf8')
   const headings = (text: string) => [...text.matchAll(/^#+ (.+)$/gm)].map(([, heading]) => heading!)
   const [intent, system] = [read('packages/mcp/skills/intent/SKILL.md'), read('packages/mcp/skills/system/SKILL.md')]
@@ -325,6 +325,8 @@ test('each place that a skill of a Coordinator names is there, and step 6 of `in
       .split(/^## /m)
       .find((part) => name.test(part))!
       .replace(/\s+/g, ' ')
+  // A deletion that the plan finds is asked of the operator, so the plan comes before the questions.
+  assert.match(section(/^2\. /), /For a feature, go through .*"The order of the steps".* asked in step 3/)
   const step = section(/^6\. /)
   const third =
     /3\. \*\*From the Task to the repository\.\*\*.*?(?= Change the Task until )/.exec(step)?.[0] ??

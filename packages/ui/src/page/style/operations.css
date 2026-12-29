@@ -1,0 +1,75 @@
+/* A Project that is not measured has its dot and its name where a row of a product has them. */
+#unmeasured .li {
+  gap: 12px;
+}
+#unmeasured .dot {
+  margin: 0;
+}
+
+/* The three stages of a product, on one line. */
+.stages {
+  display: flex;
+  gap: 4px;
+  margin: 12px -12px 18px;
+}
+.stages a {
+  padding: 6px 12px;
+  border-radius: 999px;
+  text-decoration: none;
+  font-size: var(--small);
+  color: var(--dim);
+}
+.stages a:hover,
+.stages [aria-current] {
+  background: var(--on);
+  color: var(--ink);
+}
+
+/* A limit: its title, its value and what it may be, which stand below the title where one line has no room for them. */
+.limits summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  color: var(--ink);
+}
+.limits summary:hover {
+  background: var(--on);
+}
+.limits summary > .t {
+  flex: 1 1 20em;
+}
+.limits .v {
+  flex: 0 1 9.5em;
+  font-size: var(--small);
+}
+/* The sign stands at the right edge, also where the value and the limit are on a line of their own. */
+.limits summary::after {
+  margin-left: auto;
+}
+/* The sign of a fold keeps its room when it is open, so that the values stay in line. */
+.limits [open] > summary::after {
+  content: '›';
+  rotate: 90deg;
+}
+.limits details > p {
+  margin-bottom: 8px;
+}
+
+/* Beside the list, where the product has the room, its limits take two thirds, and where its tasks stopped and what they cost
+   the rest. An older browser leaves the one below the other. */
+.pane[id^='lane-product-'] {
+  container-type: inline-size;
+}
+@container (min-width: 900px) {
+  .halves {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    column-gap: 48px;
+    align-items: start;
+  }
+  /* The first heading is in line with the title of the first limit. */
+  .stops .hh:first-child {
+    margin-top: 8px;
+  }
+}

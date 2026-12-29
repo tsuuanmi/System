@@ -121,7 +121,7 @@ body {
     var(--body) / 1.45 system-ui,
     sans-serif;
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
+  grid-template-columns: 86px minmax(0, 1fr);
   overflow-x: clip;
 }
 
@@ -183,7 +183,7 @@ aside {
   padding: 14px 0;
 }
 aside a {
-  width: 64px;
+  width: 78px;
   padding: 8px 0 6px;
   border-radius: 12px;
   display: grid;
@@ -337,7 +337,7 @@ svg {
 /* What became of a press, above the bar of a phone. */
 #foot {
   position: fixed;
-  left: 72px;
+  left: 86px;
   right: 0;
   bottom: 0;
   z-index: 3;
