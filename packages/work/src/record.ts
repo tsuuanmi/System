@@ -352,7 +352,7 @@ const short = (commit: string) => commit.slice(0, 12)
 const isText = (step: Workflow['steps'][number] | undefined): boolean => step?.kind === 'worker' && step.produces === 'text'
 /** Whether a Work goes on through the review of its change: its Workflow has a step that reads it. */
 export const hasRounds = ({ steps }: Workflow): boolean => steps.some(isText) && steps.some((step) => step.kind === 'check')
-/** Whether a Work reads the diff of a pull request without its repository: its record has the fields of a review, and it is none. */
+/** Whether a stored Work is one of the Workflow `diff-review`, which this release cannot run: its readers had the diff of a pull request and no repository. Its record has the fields of a review, and it is none. */
 export const readsDiff = ({ review, workflow }: Admitted): boolean => review !== undefined && workflow.id === 'diff-review'
 /** Whether a step repairs what a review of the same Work found. */
 export const isRepair = (workflow: Workflow, id: string): boolean => {

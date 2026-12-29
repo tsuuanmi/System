@@ -33,7 +33,7 @@ A question goes to outside websites: put in it no code, data, sample or customer
 
 ## What may a Task say?
 
-- A `research`, `attest`, `sort`, `brainstorm` or `diff-review` Task can go to outside websites: the same limits hold. With `project`, its Memory goes along; a `diff-review` sends the diff and its Tasks instead.
+- A `research`, `attest`, `sort` or `brainstorm` Task can go to outside websites: the same limits hold. With `project`, its Memory goes along.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
 - No Work reads or changes a repository with sensitive data: do that work without System and ask for no approval of it. A question in general terms that names nothing of it is allowed.
@@ -66,4 +66,4 @@ Record the answer when it is given. It stands for exactly its subject: when a he
 
 ## To do this, read that
 
-`docs/operations/README.md` lists the page for each job. A `diff-review` by websites does not count for the merge.
+`docs/operations/README.md` lists the page for each job.
