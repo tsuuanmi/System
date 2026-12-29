@@ -220,6 +220,10 @@ test('a product says when it was measured, and after 26 hours that it is not mea
     assert.doesNotMatch(html(), /Where tasks stopped|class="(?:halves|stops)"/)
     assert.match(html(), /<\/nav><section class="limits">/)
   }
+  // Nor is there one for limits that a product with stops does not have.
+  const { html } = await open(files(product({ measures: [], stops: [{ title: 'First review', count: 10 }] })))
+  assert.match(html(), /<\/nav><section class="stops"><h3 class="hh">Where tasks stopped<\/h3>/)
+  assert.doesNotMatch(html(), /class="(?:halves|limits)"/)
 })
 
 test('an opened limit links to the task that mends it where its own Project has one', async () => {

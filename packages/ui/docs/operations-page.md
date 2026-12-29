@@ -67,4 +67,4 @@ It stands beside the list, until you choose one the first. In a window of one co
 | `why` | May be left out: why the value is not known |
 | `history` | May be left out: at most 400 pairs of a day, `2026-12-29`, and a number or `null`. Of a day that is there twice the last pair counts |
 
-A key that may be left out is left out, not empty text or `null`: `"why": null` is a wrong field. Any other key is passed over, so the program can write more, such as `since`, `until`, `release` and `tasks`. A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole. At most 200 files of a Project are read.
+A key that may be left out is left out, not empty text or `null`: `"why": null` is a wrong field. Any other key is passed over, so the program can write more, such as `since`, `until`, `release` and `tasks`. Which file is left out whole, and how many of a Project are read: as with [the files of learning](files-of-learning.md).

@@ -72,20 +72,26 @@ const limitRow = (p, m) => {
 const productHtml = (p, h) => {
   const old = clock() - new Date(p.updated) > 936e5,
     rank = (m) => (isBroken(m) ? 0 : isOpen(m) ? 1 : 2),
-    limits = `<section class="limits">${[...p.measures]
-      .sort((a, b) => rank(a) - rank(b))
-      .map((m) => limitRow(p, m))
-      .join('')}</section>`,
-    stops = p.stops.map((s) => `<div class="li qq"><div>${e(s.title)}</div><span class="d">${e(s.count)}</span></div>`).join('')
+    section = (name, h) => (h ? `<section class="${name}">${h}</section>` : ''),
+    limits = section(
+      'limits',
+      [...p.measures]
+        .sort((a, b) => rank(a) - rank(b))
+        .map((m) => limitRow(p, m))
+        .join(''),
+    ),
+    stops = section(
+      'stops',
+      p.stops.length &&
+        `<${h} class="hh">Where tasks stopped</${h}>${p.stops.map((s) => `<div class="li qq"><div>${e(s.title)}</div><span class="d">${e(s.count)}</span></div>`).join('')}`,
+    )
   return `<p class="${old ? 'bad' : 'd'}">${old ? 'Not measured since' : 'Measured at'} ${till(p.updated)}</p><nav class="stages" aria-label="Stages">${[
     ['research', 'research'],
     ['tasks', 'development'],
     ['operations', 'operations'],
   ]
     .map(([to, stage]) => `<a href="#${to}"${stage === p.stage ? ' aria-current="step"' : ''}>${cap1(stage)}</a>`)
-    .join(
-      '',
-    )}</nav>${stops ? `<div class="halves">${limits}<section class="stops"><${h} class="hh">Where tasks stopped</${h}>${stops}</section></div>` : limits}`
+    .join('')}</nav>${limits && stops ? `<div class="halves">${limits}${stops}</div>` : limits + stops}`
 }
 
 const operations = () => {

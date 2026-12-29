@@ -29,7 +29,13 @@ A failed Work is settled when a later one with the same Project, Workflow and ti
 
 ## Layouts and the phone
 
-From 821 px on, but not on a phone on its side, the page is as high as the window and each column scrolls by itself, also with the keyboard. A press on a row of Home, on a task or on a topic shows the whole beside the list; an Account of the quota, a published change and an answer open in a dialog. What you chose on Research, Tasks or Operations stands there again when you come back from another page, while it is in the list and until the page is loaded anew; on a phone you come back to the list. On Home, quota and System have a column of their own from 1320 px on, and stand below what was chosen in a narrower window. Below 821 px the page is one column with the pages at the bottom. On a phone, add the page to the home screen.
+From 821 px on, but not on a phone on its side, the page is as high as the window and each column scrolls by itself, also with the keyboard.
+
+A press on a row of Home, on a task or on a topic shows the whole beside the list; an Account of the quota, a published change and an answer open in a dialog.
+
+What you chose on Research, Tasks or Operations stands there again when you come back from another page, while it is in the list and until the page is loaded anew; on a phone you come back to the list.
+
+On Home, quota and System have a column of their own from 1320 px on, and stand below what was chosen in a narrower window. Below 821 px the page is one column with the pages at the bottom. On a phone, add the page to the home screen.
 
 ## Hide emails
 

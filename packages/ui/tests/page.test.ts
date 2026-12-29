@@ -7214,6 +7214,12 @@ test('the style holds the rules that no browser of these tests can see: for a ph
     '\ndialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;',
   ])
     assert.ok(STYLE.includes(rule), rule)
+  // A product has its limits and its stops beside each other by the room of its own column, two thirds and one.
+  assert.equal(declared(".pane[id^='lane-product-']"), 'container-type:inline-size')
+  assert.match(
+    STYLE,
+    /@container \(min-width:900px\)\{\s*\.halves\{display:grid;grid-template-columns:minmax\(0,2fr\) minmax\(0,1fr\);column-gap:48px;align-items:start\}/,
+  )
   // Outside those queries the bar is not there.
   assert.ok(STYLE.includes('#tabs{display:none}'))
   // The content takes the window beside the rail.
@@ -11556,17 +11562,19 @@ test('the page has four pages, each at its address; #system and #health open Hom
     assert.equal(at.dialog().open, false)
   }
   const at = await page(shown)
-  const pages = ['Home', 'Research', 'Tasks', 'Operations']
+  // Each with its heading: that of Home says what waits.
+  const headings = { Home: '3 things for you', Research: 'Research', Tasks: 'Tasks', Operations: 'Operations' }
+  const pages = Object.keys(headings)
   for (const bar of ['nav', 'tabs'])
     assert.deepEqual(
       [...at.byId(bar).innerHTML.matchAll(/<\/svg>(?:<span[^>]*>)?([^<]+)/g)].map(([, name]) => name),
       pages,
       bar,
     )
-  for (const name of pages) {
+  for (const [name, heading] of Object.entries(headings)) {
     at(`#${name.toLowerCase()}`)
     assert.deepEqual(where(at).slice(0, 2), [`#${name.toLowerCase()}`, name.toLowerCase()])
-    if (name !== 'Home') assert.match(at.byId('view').innerHTML, new RegExp(`<h1>${name}</h1>`))
+    assert.equal(/<h1>([^<]*)<\/h1>/.exec(at.byId('view').innerHTML)![1], heading)
   }
 })
 
