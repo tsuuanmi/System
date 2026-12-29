@@ -3,55 +3,82 @@
   --bg: #faf9f5;
   --card: #fff;
   --side: #f2f0e8;
-  --on: #e6e3d8;
+  --on: #ebe8dd;
   --ink: #141413;
   --dim: #61605a;
-  --line: #e0ddd2;
+  --line: #e4e1d6;
   --clay: #9c4526;
   --soft: #f6e4dc;
   --softink: #8a3b1f;
   --mid: #8f8d84;
-  --blue: #1d5fd1;
-  --green: #2e7d4f;
-  --amber: #b0741a;
+  --blue: #1b58c4;
+  --p1: #c98a6e;
+  --p2: #7fa3cf;
+  --p3: #cdaa5c;
+  --p4: #7fb394;
+  --p5: #a797d2;
+  --p6: #cf8fae;
+  --p7: #6db3bb;
+  --p8: #a3ad62;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
     --bg: #262624;
-    --card: #30302e;
+    --card: #2e2e2b;
     --side: #1f1e1d;
-    --on: #363532;
+    --on: #383733;
     --ink: #faf9f5;
     --dim: #b5b3a9;
-    --line: #45443f;
-    --clay: #e08a6b;
+    --line: #3b3a36;
+    --clay: #e89a7e;
     --soft: #4a332b;
     --softink: #f0b39b;
     --mid: #8f8d84;
-    --blue: #6ea8ff;
-    --green: #6fbf8b;
-    --amber: #e0b050;
+    --blue: #7eaef5;
+    --p1: #bd8369;
+    --p2: #7394bd;
+    --p3: #b89a58;
+    --p4: #74a487;
+    --p5: #9688bd;
+    --p6: #b87d9a;
+    --p7: #629fa6;
+    --p8: #919a58;
   }
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
   --bg: #262624;
-  --card: #30302e;
+  --card: #2e2e2b;
   --side: #1f1e1d;
-  --on: #363532;
+  --on: #383733;
   --ink: #faf9f5;
   --dim: #b5b3a9;
-  --line: #45443f;
-  --clay: #e08a6b;
+  --line: #3b3a36;
+  --clay: #e89a7e;
   --soft: #4a332b;
   --softink: #f0b39b;
   --mid: #8f8d84;
-  --blue: #6ea8ff;
-  --green: #6fbf8b;
-  --amber: #e0b050;
+  --blue: #7eaef5;
+  --p1: #bd8369;
+  --p2: #7394bd;
+  --p3: #b89a58;
+  --p4: #74a487;
+  --p5: #9688bd;
+  --p6: #b87d9a;
+  --p7: #629fa6;
+  --p8: #919a58;
+}
+
+/* The scale: the title of a page, the text, and what is small beside it: times, states and notes. */
+:root {
+  --title: 1.5rem;
+  --body: 0.875rem;
+  --small: 0.8125rem;
+  --field: var(--body);
+  --measure: 40em;
 }
 
 * {
@@ -61,14 +88,6 @@
 html,
 body {
   min-height: 100%;
-}
-
-/* Text grows a little on a very wide window, and every size in rem with it. */
-html {
-  font-size: clamp(16px, 0.4vw + 10px, 18px);
-}
-:root {
-  --measure: 34em;
 }
 
 /* No line of running text is longer than about 80 characters; boxes and columns are as wide as the window gives. */
@@ -99,30 +118,34 @@ body {
   background: var(--bg);
   color: var(--ink);
   font:
-    1rem / 1.5 system-ui,
+    var(--body) / 1.45 system-ui,
     sans-serif;
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 72px minmax(0, 1fr);
   overflow-x: clip;
 }
 
 h1 {
   font:
-    400 2.125rem / 1.15 Georgia,
+    400 var(--title) / 1.3 Georgia,
     serif;
   margin: 0;
-  min-height: 48px;
-  padding-top: 4px;
+}
+h1.ill {
+  color: var(--clay);
+}
+
+/* A heading of a group is a few small dim words. */
+h2,
+h3 {
+  font-size: var(--small);
+  font-weight: 400;
+  color: var(--dim);
 }
 h2 {
-  font:
-    500 1.5rem / 1.2 Georgia,
-    serif;
-  margin: 34px 0 10px;
+  margin: 28px 0 8px;
 }
 h3 {
-  font-size: 0.9375rem;
-  font-weight: 600;
   margin: 0;
 }
 h1,
@@ -135,78 +158,152 @@ h5 {
 .li h3 {
   display: inline;
 }
-.ch {
-  margin: 0;
-  font:
-    600 0.9375rem / 1.5 system-ui,
-    sans-serif;
-}
 p {
   margin: 0;
 }
 
 .d {
   color: var(--dim);
-  font-size: 0.875rem;
+  font-size: var(--small);
 }
 .bad {
   color: var(--clay);
-  font-size: 0.875rem;
+  font-size: var(--small);
   font-weight: 500;
 }
 a {
   color: inherit;
 }
 
+/* The rail: a sign for each page with its word below it. */
 aside {
   background: var(--side);
-  padding: 16px 10px;
-  position: sticky;
-  top: 0;
-  height: 100vh;
-  overflow: auto;
   border-right: 1px solid var(--line);
-}
-
-aside b {
-  display: block;
-  padding: 4px 10px 14px;
-  font:
-    500 1.3125rem Georgia,
-    serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 0;
 }
 aside a {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 9px 10px;
-  border-radius: 8px;
+  width: 64px;
+  padding: 8px 0 6px;
+  border-radius: 12px;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
   text-decoration: none;
-  font-size: 0.9375rem;
+  font-size: var(--small);
+  color: var(--dim);
 }
 aside a:hover {
   background: var(--on);
 }
 aside a[aria-current] {
   background: var(--on);
-  font-weight: 600;
+  color: var(--ink);
 }
 
+/* The page: its head, with the title, the Projects and the round buttons, and below it the columns. */
 main {
   position: relative;
-  padding: 28px clamp(16px, 3vw, 64px) 64px;
   width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: 'old old old' 'back back back' 'title plus now' 'pj pj pj' 'cols cols cols';
+  align-items: center;
+  align-content: start;
+}
+#view,
+.top {
+  display: contents;
+}
+main h1 {
+  grid-area: title;
+}
+#plus {
+  grid-area: plus;
+}
+#now {
+  grid-area: now;
+}
+.back {
+  grid-area: back;
+}
+.cols {
+  grid-area: cols;
+  align-self: stretch;
+}
+
+/* What is positioned in a column, as the words for a screen reader are, belongs to the column and does not stretch the page. */
+.lane {
+  position: relative;
+}
+
+/* The Projects: a press shows one alone. */
+#pj {
+  grid-area: pj;
+  display: flex;
+  gap: 2px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+#pj button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-color: #0000;
+  background: none;
+  color: var(--dim);
+  font-size: var(--small);
+  padding: 5px 11px;
+}
+#pj button:hover,
+#pj [aria-pressed='true'] {
+  background: var(--on);
+  color: var(--ink);
+}
+.dot {
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+}
+.p1 {
+  background: var(--p1);
+}
+.p2 {
+  background: var(--p2);
+}
+.p3 {
+  background: var(--p3);
+}
+.p4 {
+  background: var(--p4);
+}
+.p5 {
+  background: var(--p5);
+}
+.p6 {
+  background: var(--p6);
+}
+.p7 {
+  background: var(--p7);
+}
+.p8 {
+  background: var(--p8);
 }
 
 /* The one line on the time of the view has the room above the title, so that nothing moves when it comes. */
 #sync {
   position: absolute;
-  top: 6px;
+  top: 2px;
   left: 0;
   right: 0;
   text-align: center;
-  font-size: 0.8125rem;
-  line-height: 1.3;
+  line-height: 1.2;
 }
 
 .round {
@@ -217,10 +314,6 @@ main {
   height: 44px;
   padding: 0;
   border-radius: 50%;
-}
-#now {
-  float: right;
-  margin-left: 12px;
 }
 svg {
   flex: none;
@@ -239,15 +332,15 @@ svg {
   color: var(--softink);
 }
 #old {
+  grid-area: old;
   border-radius: 10px;
   padding: 10px 14px;
-  margin-bottom: 16px;
 }
 
 /* What became of a press, above the bar of a phone. */
 #foot {
   position: fixed;
-  left: 240px;
+  left: 72px;
   right: 0;
   bottom: 0;
   z-index: 3;
@@ -268,51 +361,50 @@ svg {
 #told button {
   margin-left: auto;
 }
-html:has(#told p) {
-  scroll-padding-bottom: 50dvh;
-  & main {
-    padding-bottom: 50dvh;
-  }
-}
-
 button,
 select {
-  font:
-    500 0.9375rem system-ui,
-    sans-serif;
   color: var(--ink);
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 9px;
-  min-height: 40px;
-  padding: 7px 14px;
-}
-
-select {
-  font-size: 1rem;
-  font-weight: 400;
+  min-height: 36px;
 }
 button {
+  font: inherit;
+  border-radius: 999px;
+  padding: 6px 16px;
   cursor: pointer;
 }
 button:hover {
   background: var(--on);
 }
+select {
+  font:
+    400 var(--field) system-ui,
+    sans-serif;
+  border-radius: 9px;
+  padding: 6px 12px;
+}
+
+/* Quiet until the pointer is on it. */
+.round,
+[data-more],
+[data-older] {
+  border-color: #0000;
+  background: none;
+}
 .seg {
   display: inline-flex;
-  background: var(--on);
-  border-radius: 10px;
-  padding: 3px;
+  gap: 2px;
 }
 .seg button {
   border: 0;
   background: none;
-  min-height: 36px;
+  color: var(--dim);
 }
+.seg button:hover,
 .seg [aria-pressed='true'] {
-  background: var(--card);
-  font-weight: 600;
-  box-shadow: 0 0 0 1px var(--mid);
+  background: var(--on);
+  color: var(--ink);
 }
 select {
   appearance: none;
@@ -330,6 +422,9 @@ button:disabled {
 }
 
 :focus-visible {
-  outline: 2px solid var(--clay);
-  outline-offset: 2px;
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+html.ptr :focus-visible {
+  outline: none;
 }

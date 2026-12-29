@@ -34,7 +34,11 @@ addEventListener('click', (v) => {
     }
 })
 
+// The ring of focus is for the keyboard: a press of a mouse or finger takes it away, the next key brings it back.
+addEventListener('pointerdown', () => document.documentElement.classList.add('ptr'))
+
 addEventListener('keydown', (v) => {
+  document.documentElement.classList.remove('ptr')
   if (v.key === 'Enter' && v.target.id === 'label' && !v.isComposing) return save(v.target.dataset.ref)
   if (v.key === 'Enter' && v.target.id === 'num' && !v.isComposing) {
     v.preventDefault?.()
@@ -89,13 +93,9 @@ addEventListener('hashchange', () => {
   }
   opener = undefined
   if ($('dlg').open) $('dlg').close()
-  // Another Topic changes the pane alone, which comes into sight. On a phone the way back is to the row that was pressed.
+  // Another Topic changes the pane alone. On a phone the way back is to the row that was pressed.
   const topics = D?.at && at(from) === 'research' && at(last) === 'research'
-  if (topics && wide()) {
-    draw()
-    if ($('view').querySelector('.pane')?.getBoundingClientRect?.().top < 0) scrollTo(0, 0)
-    return
-  }
+  if (topics && wide()) return draw()
   if (topics) {
     const T = tree(),
       left = topicOf(T, from)
@@ -168,7 +168,7 @@ addEventListener('change', (v) => {
     return $('qproject').focus()
   }
   form(v)
-  if (['when', 'project', 'status', 'worker', 'sort'].includes(i)) {
+  if (['when', 'status', 'worker', 'sort'].includes(i)) {
     S[i] = v.target.value
     draw()
   }

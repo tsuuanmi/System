@@ -1,5 +1,9 @@
 /* A phone, also on its side: a bar of the pages at the bottom in place of the side list, dialogs from the bottom. */
 @media (max-width: 820px), (max-height: 500px) and (pointer: coarse) {
+  :root {
+    --body: 0.9375rem;
+    --field: 1rem;
+  }
   body {
     display: block;
   }
@@ -7,6 +11,12 @@
   /* What is brought into view stands above the bar of pages. */
   html {
     scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  html:has(#told p) {
+    scroll-padding-bottom: 50dvh;
+    & main {
+      padding-bottom: 50dvh;
+    }
   }
 
   aside {
@@ -16,6 +26,25 @@
   main {
     padding: calc(28px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom))
       max(16px, env(safe-area-inset-left));
+  }
+
+  /* What a finger presses, and rows with room for it. */
+  .it,
+  .q,
+  .acc,
+  .card,
+  #pj button,
+  #view summary {
+    min-height: 44px;
+  }
+  #pj {
+    margin: 0 -12px;
+  }
+  .cols {
+    margin-top: 10px;
+  }
+  .lane + .lane {
+    margin-top: 28px;
   }
 
   #sync {
@@ -40,7 +69,7 @@
     justify-content: center;
     min-height: 52px;
     text-decoration: none;
-    font-size: 0.8125rem;
+    font-size: var(--small);
     color: var(--dim);
     overflow: hidden;
   }

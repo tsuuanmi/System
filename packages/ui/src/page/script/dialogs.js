@@ -74,6 +74,10 @@ const act = {
     D = veil(R)
     draw()
   },
+  project: (p) => {
+    S.project = S.project === p ? '' : p
+    draw()
+  },
   mode: (v) => {
     S.mode = v
     draw()

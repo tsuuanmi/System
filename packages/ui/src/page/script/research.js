@@ -1,6 +1,7 @@
 // What the answers taught, of every Topic, the newest first. A press opens one with the note of its Topic.
 const insights = () =>
     (D.learning?.topics || [])
+      .filter(mine)
       .flatMap((t) => t.insights.map((x, i) => ({ ...x, topic: t, key: `${t.project}/${t.topic}/${i}` })))
       .sort((a, b) => b.since.localeCompare(a.since)),
   noon = (d) => d + 'T12:00',
@@ -83,6 +84,7 @@ const tree = () => {
   }
   const when = (t) => (t.next ? +new Date(t.next) : 8e15)
   return [...projects]
+    .filter(([project]) => mine({ project }))
     .sort(([a], [b]) => !a - !b || a.localeCompare(b))
     .map(([p, L]) => [p, L.sort((a, b) => !a.id - !b.id || when(a) - when(b) || b.last - a.last || a.title.localeCompare(b.title))])
 }
@@ -101,18 +103,19 @@ const topicOf = (T, hash = location.hash) => {
 const moreOf = (k, c) => (c > 0 ? `<p class="gap"><button data-more="${e(k)}">Show ${c} more</button></p>` : '')
 
 // An insight, with the name of its Topic where that is not above it. `full` reads it whole.
-const insightRow = (x, full, named) =>
-  `<button class="it an${full ? ' full' : ''}" id="insight-${e(x.key)}" data-insight="${e(x.key)}"><span><span ${full ? '' : 'data-fit="" '}class="t">${e(bare(x.learned))}</span>${named ? `<span class="d two"><span>${e(x.topic.title)}</span><span> · ${dayOf(x.since)}</span></span>` : `<span class="d">${dayOf(x.since)}</span>`}</span>${svg('go')}</button>`
+const insightRow = (x, full, named, name = brief) =>
+  `<button class="it an${full ? ' full' : ''}" id="insight-${e(x.key)}" data-insight="${e(x.key)}"${full ? '' : tip(x.learned)}>${named ? dot(x.topic.project) : ''}<span><span ${full ? '' : 'data-fit="" '}class="t">${e(full ? bare(x.learned) : name(x.learned))}</span>${named ? `<span class="d two"><span>${e(x.topic.title)}</span><span> · ${dayOf(x.since)}</span></span>` : `<span class="d">${dayOf(x.since)}</span>`}</span></button>`
 
 const learned = (count) => {
   const L = insights(),
-    most = S.more.insights ? L.length : count
+    most = S.more.insights ? L.length : count,
+    name = naming(L.map((x) => x.learned))
   return `<h2>Insight and Learning</h2>${
     !D.learning
       ? none('What was learned is not known: this page does not read it.')
       : `<section id="col-insights">${
           L.slice(0, most)
-            .map((x) => insightRow(x, wide(), true))
+            .map((x) => insightRow(x, wide(), true, name))
             .join('') || none('Nothing was learned yet.')
         }</section>${moreOf('insights', L.length - most)}`
   }`
@@ -120,8 +123,8 @@ const learned = (count) => {
 
 const insightHtml = (x) =>
   `<h2>${e(bare(x.learned))}</h2><p class="d">${e([x.topic.title, x.topic.project, dayOf(x.since)].join(' · '))}</p>${[
-    ['Why', e(x.why)],
-    ['What to do', x.do && e(x.do)],
+    ['Why', e(anon(x.why))],
+    ['What to do', x.do && e(anon(x.do))],
     ['Source', link(x.source) && `<a href="${e(x.source)}">${e(x.source)}</a>`],
   ]
     .map(([k, h]) => (h ? `<p class="note say gap"><b>${k}:</b> ${h}</p>` : ''))
@@ -150,8 +153,8 @@ const answered = (r) =>
     .join(', ')
 
 // An answer: its title, then when it was asked, with a sign where it failed, was cancelled or found nothing.
-const answerRow = (r) =>
-  `<button class="it an" id="answer-${e(r.id)}" data-answer="${e(r.id)}"><span><span data-fit="" class="t">${e(bare(r.title || r.id))}</span><span class="d">${ago(r.at)} ago</span></span>${mark(r.status === 'failed' ? ['failed', 'Failed'] : r.status === 'cancelled' ? ['stalled', 'Cancelled'] : r.points?.found === 0 || r.evidence === 'not found' ? ['nothing', 'Found nothing'] : undefined)}${svg('go')}</button>`
+const answerRow = (r, name) =>
+  `<button class="it an" id="answer-${e(r.id)}" data-answer="${e(r.id)}"${tip(r.title || r.id)}><span><span data-fit="" class="t">${e(name(r.title || r.id))}</span><span class="d">${ago(r.at)} ago</span></span>${mark(r.status === 'failed' ? ['failed', 'Failed'] : r.status === 'cancelled' ? ['stalled', 'Cancelled'] : r.points?.found === 0 || r.evidence === 'not found' ? ['nothing', 'Found nothing'] : undefined)}</button>`
 
 // What there is to say of a Schedule beside its Questions, with its name where more than one is meant.
 const scheduleSays = (s, name) => {
@@ -178,14 +181,16 @@ const asked = (t, h) => {
     many = L.length > 1,
     of = (s, k) => (s.turn?.[k] || []).map((q, i) => ({ ...q, i, s })).filter((q) => (q.topic ?? s.name) === t.id),
     // One that is asked again after a failure moves the others, so their times are "about".
-    when = (q) => (comes(q.s, q) ? (q.i ? 'about ' : '') + soon(q.at) : '')
+    when = (q) => (comes(q.s, q) ? (q.i ? 'about ' : '') + soon(q.at) : ''),
+    asked = L.flatMap((s) => of(s, 'questions')),
+    name = naming(asked.flatMap((q) => q.title || []))
   return `<div class="hq"><${h} class="hh">Questions</${h}>${L.map((s) => `<button data-sch="${e(s.name)}" aria-label="Edit ${e(s.name)}">Edit${many ? ' ' + e(s.name) : ''}</button>`).join('')}</div>${L.map(
     (s) => scheduleSays(s, many || topicsOf(s).length > 1),
-  ).join('')}${L.flatMap((s) => of(s, 'questions'))
+  ).join('')}${asked
     .sort((a, b) => new Date(comes(a.s, a) ? a.at : 8e15) - new Date(comes(b.s, b) ? b.at : 8e15))
     .map(
       (q) =>
-        `<div class="li qq"><div>${e(q.title || q.file)}${q.why ? `<br><span class="bad">${e(q.why)}</span>` : ''}</div><span class="d">${when(q)}</span></div>`,
+        `<div class="li qq"><div><span${tip(q.title || q.file)}>${e(q.title ? name(q.title) : q.file)}</span>${q.why ? `<br><span class="bad">${e(q.why)}</span>` : ''}</div><span class="d">${when(q)}</span></div>`,
     )
     .join('')}${L.flatMap((s) => of(s, 'refused'))
     .map((q) => bad(`${q.file} is not asked: ${q.why}`))
@@ -196,16 +201,20 @@ const answers = (t, h) => {
   const runs = t.answers.filter((r) => r.status === 'running'),
     L = t.answers.filter((r) => r.status !== 'running').sort((a, b) => new Date(b.at) - new Date(a.at)),
     k = 'answers ' + t.key,
+    name = naming(L.map((r) => r.title || r.id)),
+    runsName = naming(runs.map((r) => r.title || r.id)),
     most = S.more[k] ? L.length : 5
   return `<${h} class="hh">Answers</${h}>${
     runs.length
       ? fold(
           'asking ' + t.key,
           `${runs.length} still running`,
-          `<ul class="sum">${runs.map((r) => `<li>${e(bare(r.title || r.id))}</li>`).join('')}</ul>`,
+          `<ul class="sum">${runs.map((r) => `<li${tip(r.title || r.id)}>${e(runsName(r.title || r.id))}</li>`).join('')}</ul>`,
         )
       : ''
-  }<section id="col-${e(k)}">${L.slice(0, most).map(answerRow).join('')}</section>${moreOf(k, L.length - most)}`
+  }<section id="col-${e(k)}">${L.slice(0, most)
+    .map((r) => answerRow(r, name))
+    .join('')}</section>${moreOf(k, L.length - most)}`
 }
 
 // All that belongs to a Topic, each part only where there is something, under headings of level `h`.
@@ -216,7 +225,7 @@ const topicHtml = (t, h) =>
     (t.answers.length ? answers(t, h) : '') || none('Nothing is here yet.')
 
 const topicRow = (t, now) =>
-  `<a class="it an" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(t.title)}</span><span class="d">${t.next ? 'next ' + soon(t.next) : t.last ? 'answered ' + dm(t.last) : ''}</span></span>${mark(t.schedules.some(trouble) ? ['failed', 'In trouble'] : undefined)}${svg('go')}</a>`
+  `<a class="it an" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(t.title)}</span><span class="d">${t.next ? 'next ' + soon(t.next) : t.last ? 'answered ' + dm(t.last) : ''}</span></span>${mark(t.schedules.some(trouble) ? ['failed', 'In trouble'] : undefined)}</a>`
 
 // A Topic beyond the first six of its Project has its row drawn with all the others.
 const reach = (T, t) => {
@@ -230,7 +239,7 @@ const projects = (T, now) => {
   return T.map(([p, L]) => {
     const k = 'topics ' + p,
       shown = L.filter((t, i) => S.more[k] || i < 6 || t.schedules.some(trouble))
-    return `<section class="proj"><h2>${e(p || 'No project')}</h2><section id="col-${e(k)}">${shown
+    return `<section class="proj"><h2>${whose(p, 'No project')}</h2><section id="col-${e(k)}">${shown
       .map((t) => topicRow(t, now))
       .join('')}</section>${moreOf(k, L.length - shown.length)}${leftOut(p)}</section>`
   }).join('')
@@ -257,8 +266,8 @@ const research = () => {
   const T = tree(),
     t = topicOf(T)
   if (t && !wide())
-    return `<p class="back"><a href="#research">${svg('back')}Research</a></p><h1>${e(t.title)}</h1><p class="d">${e(t.project || 'No project')}</p>${said()}<div class="one">${topicHtml(t, 'h2')}${untold()}</div>`
-  const top = `<div class="top"><h1>Research</h1>${askable().length ? `<button id="plus" class="round" data-ask="" aria-label="Ask a question" title="Ask a question">${svg('plus')}</button>` : ''}</div>${said()}`,
+    return `<p class="back"><a href="#research">${svg('back')}Research</a></p><h1>${e(t.title)}</h1><div class="cols">${lane('lane-topic-' + t.key, t.title, `<p class="d">${whose(t.project, 'No project')}</p>${said()}${topicHtml(t, 'h2')}${untold()}`)}</div>`
+  const top = `<div class="top"><h1>Research</h1>${askable().length ? `<button id="plus" class="round" data-ask="" aria-label="Ask a question" title="Ask a question">${svg('plus')}</button>` : ''}</div>`,
     // Without the Project of a file its line stands by itself.
     rest =
       (T.some(([p]) => !p) ? '' : leftOut('')) +
@@ -267,6 +276,6 @@ const research = () => {
       untold() +
       keptAside()
   return wide()
-    ? `${top}<div class="one parts"><div><a class="it an" href="#research"${t ? '' : ' aria-current="true"'}><span><span class="t">Insight and Learning</span></span>${svg('go')}</a>${rest}</div><div class="pane">${t ? `<h2>${e(t.title)}</h2>${topicHtml(t, 'h3')}` : learned(8)}</div></div>`
-    : `${top}<div class="one">${learned(3)}${rest}</div>`
+    ? `${top}<div class="cols parts">${lane('lane-topics', 'Topics', `${said()}<a class="it an" href="#research"${t ? '' : ' aria-current="true"'}><span><span class="t">Insight and Learning</span></span></a>${rest}`)}${lane(t ? 'lane-topic-' + t.key : 'lane-learned', t ? t.title : 'Insight and Learning', t ? `<h2>${e(t.title)}</h2>${topicHtml(t, 'h3')}` : learned(8), ' pane')}</div>`
+    : `${top}<div class="cols">${lane('lane-topics', 'Topics', said() + learned(3) + rest)}</div>`
 }

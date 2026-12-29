@@ -35,23 +35,27 @@ the operator alone, never into a commit, a pull request or a published page.
 
 - **Colour and type** come from `style/base.css`, for light and dark. A colour tells a state, and a sign or a word tells it too.
   One thing on a page may be loud: what waits for the reader.
-- **Few sizes of text:** a title, the text and the small text beside it, compact. Rank comes from weight and grey, not from size.
-- **A row** is one short name and one fact, such as a time, with at most one sign before them. A name is the thing itself in a
-  few words, not its first sentence. Take the row, the fold and the sign from `script/parts.js` and the other pages before you
-  write one.
-- **Few signs:** one stays only where it tells rows apart faster than the name does. A Project is a small pale dot, the same on
-  every page, with its name where the reader filters. A heading of a group has words only, and a finished step no mark: only
-  what failed or runs has a colour. A sign means one thing everywhere, and a screen reader and a resting pointer get its word.
+- **Three sizes of text**, and no fourth: a title, the text and the small text beside it
+  ([the scale](../../../packages/ui/docs/change-the-page.md#the-frame-and-the-scale)). Rank comes from grey, not from size.
+- **A row** is one short name and one fact, such as a time. The page makes the name from the title
+  ([the rule](../../../packages/ui/docs/rows-and-projects.md#short-names)), and the whole title stands where the row opens.
+  Take the row, the fold and the dot from the scripts of the page before you write one.
+- **Few signs:** a row has none but the small pale dot of its Project, which is
+  [the same on every page](../../../packages/ui/docs/rows-and-projects.md#projects). A state is a word at the right of the row. A
+  heading of a group has small dim words with their number, and a finished step no mark: only what failed or runs has a colour.
+  A sign means one thing everywhere, and a screen reader and a resting pointer get its word.
 - **The rest opens in layers:** the row, then on a press its details beside the list (from below on a phone), then a page of its
   own where there is much to read. Each layer adds; none repeats the one before.
 - **Many things** stand in one list down the page, in groups that say what the reader does with them (waits for you, runs, done),
   each with its count and folded where it can wait.
 - **A text to read**, such as a synthesis of research, is the opposite of a list: open from the start, at reading width, with
   its headings to jump by and the source of a citation one press away. What it was made from stands behind it.
-- **Room:** on a computer a page fills the window and does not outgrow it: columns reach its bottom edge and each scrolls by
-  itself. A line of text still ends near 80 characters, and what a finger presses is 44 px high.
+- **Room:** on a computer a page fills the window and does not outgrow it: a rail of the pages, a head, and columns that reach
+  the bottom edge and each scroll by themselves. A pane is no card: it has no border and no ground. A line of text still ends
+  near 80 characters, and what a finger presses is 44 px high.
 - **A line, a border or a number** says something of the content, or is left out: room parts two rows as well as a line
-  does, with more of it between groups than between rows. Movement only shows what a press did.
+  does, with more of it between groups than between rows. A soft ground shows the row under the
+  pointer and the chosen one. Movement only shows what a press did.
 - **A new reading** leaves the open folds, the focus and what was typed.
 
 The words are English, plain, with a capital only at the start:

@@ -73,7 +73,7 @@ const fence = (t) => /^(`{3,}(?!`)(?!.*`)|~{3,}(?!~)(?!.*~))(.*)$/.exec(t) || []
 // with a mark, `[!word] Title`, as its title.
 const marked = (text, note) => {
   feet = new Map()
-  let all = text.split(/\r?\n/)
+  let all = anon(text).split(/\r?\n/)
   let within
   if (note)
     all = all.filter((x) => {

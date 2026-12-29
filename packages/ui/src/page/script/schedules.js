@@ -117,7 +117,7 @@ const expression = (k, c, time) => {
 }
 
 const changes = () => D.settings?.token,
-  aside = (as) => (D.settings?.aside || []).filter((x) => x.as === as)
+  aside = (as) => (D.settings?.aside || []).filter((x) => x.as === as && mine(x))
 
 // What a press of "Take up again" or "Put back" does at once, and when it asks next, as far as the state file tells.
 const resumed = (x) => {

@@ -32,8 +32,9 @@ const tasks = (p) => {
     L = all.filter((t) => on.every(([id, , , , is]) => is(t, S[id])) && has(t, typed)),
     held = on.length > 0 || !!p || typed.length > 0
   // What the one button of a phone says is set, in place of the filters it folds away.
-  const folded = on.length + (p ? 1 : 0)
+  const folded = on.length
   const TH = heads(),
+    name = naming(L.map((t) => t.title)),
     cols = COL.map(([k, h]) => [k, h, L.filter((t) => t.column === k)]).filter(([k, , c]) => k !== 'unknown' || c.length),
     names = p ? [p] : D.projects,
     left = names.reduce((s, x) => s + (own(D.tasksLeft, x) || 0), 0),
@@ -54,7 +55,7 @@ const tasks = (p) => {
   const most = phone ? 10 : 30,
     count = !total ? '' : held ? `${L.length} of ${n(total, 'task')} shown` : n(total, 'task'),
     unset = total && held ? '<button data-clear="1">Clear filters</button>' : ''
-  const bar = `<div class="row bar"><input id="find" type="search" aria-label="Find a task" placeholder="Find a task" autocomplete="off" autocapitalize="none" spellcheck="false" value="${e(S.find)}"><span class="seg"><button data-mode="board" aria-pressed="${S.mode === 'board'}">${phone ? 'List' : 'Board'}</button><button data-mode="table" aria-pressed="${S.mode === 'table'}">Table</button></span><button class="fold" data-filters="1" aria-expanded="${S.filters}">Filters${folded ? `: ${folded} set` : ''}</button><span class="filters${S.filters ? ' open' : ''}"><select id="project" aria-label="Project"><option value="">All projects</option>${D.projects.map((x) => `<option${x === S.project ? ' selected' : ''}>${e(x)}</option>`).join('')}</select>${filters.map(([id, name, any, options]) => `<select id="${id}" aria-label="${name}"><option value="">${any}</option>${options.map(([v, h]) => `<option value="${e(v)}"${v === S[id] ? ' selected' : ''}>${e(h)}</option>`).join('')}</select>`).join('')}</span><span id="count" class="d" role="status">${count}</span><span id="unset">${unset}</span>${S.mode === 'table' && ordered() ? '<button class="usual" data-usual="1">Usual order</button>' : ''}</div>`
+  const bar = `<div class="row bar"><input id="find" type="search" aria-label="Find a task" placeholder="Find a task" autocomplete="off" autocapitalize="none" spellcheck="false" value="${e(S.find)}"><span class="seg"><button data-mode="board" aria-pressed="${S.mode === 'board'}">${phone ? 'List' : 'Board'}</button><button data-mode="table" aria-pressed="${S.mode === 'table'}">Table</button></span><button class="fold" data-filters="1" aria-expanded="${S.filters}">Filters${folded ? `: ${folded} set` : ''}</button><span class="filters${S.filters ? ' open' : ''}">${filters.map(([id, name, any, options]) => `<select id="${id}" aria-label="${name}"><option value="">${any}</option>${options.map(([v, h]) => `<option value="${e(v)}"${v === S[id] ? ' selected' : ''}>${e(h)}</option>`).join('')}</select>`).join('')}</span><span id="count" class="d" role="status">${count}</span><span id="unset">${unset}</span>${S.mode === 'table' && ordered() ? '<button class="usual" data-usual="1">Usual order</button>' : ''}</div>`
   const found = !L.length
     ? all.length
       ? none('No task here.') + gone + others
@@ -65,7 +66,7 @@ const tasks = (p) => {
               ([k, h, c]) =>
                 `<section class="col${c.length ? '' : ' none'}" id="col-${k}"><h2 class="ch">${h} <span class="d">${c.length}</span></h2>${c
                   .slice(0, S.more[k] ? c.length : most)
-                  .map(card)
+                  .map((t) => card(t, name(t.title)))
                   .join(
                     '',
                   )}${!S.more[k] && c.length > most ? `<p class="gap"><button data-more="${k}">Show ${c.length - most} more</button></p>` : ''}</section>`,
@@ -83,12 +84,10 @@ const tasks = (p) => {
           )
             .map(
               ({ t, h }) =>
-                `<tr><td><span class="text">${opens(t)}</span></td>${phone ? `<td>${h}</td>` : `<td><i class="dot ${t.column}"></i>${h}</td><td>${e(t.project)}</td>`}<td><span class="text">${reason(t, phone && t.byHand)}</span></td><td>${tags(t.workers, '', words)}</td><td>${e(cap(t.when))}</td></tr>`,
+                `<tr><td><span class="text">${phone ? dot(t.project) : ''}${opens(t, name(t.title))}</span></td><td>${h}</td>${phone ? '' : `<td>${whose(t.project)}</td>`}<td><span class="text">${reason(t, phone && t.byHand)}</span></td><td>${tags(t.workers, '', words)}</td><td>${e(cap(t.when))}</td></tr>`,
             )
             .join('')}</tbody></table>`) +
       gone +
       others
   return { count, unset, found, whole: `${newer(['todo.list'])}${bad}${bar}<div id="found">${found}</div>` }
 }
-
-const chosen = () => (D.projects.includes(S.project) ? S.project : '')

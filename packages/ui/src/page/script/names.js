@@ -1,0 +1,63 @@
+// The short name of a thing in a row. Its whole title stands in the title of the row and where the thing is opened.
+
+// A text without the marks of Markdown; what stands in backticks is left as it is.
+const unmarked = (t) =>
+  anon(t)
+    .split(/(`+[^`]*`+)/)
+    .map((part, i) =>
+      i % 2
+        ? part.replace(/^`+|`+$/g, '')
+        : part
+            .replace(/!?\[([^\]]*)\]\([^()\s]*\)/g, '$1')
+            .replace(/(\*\*|~~)(?=\S)([^\n]+?)(?<=\S)\1/g, '$2')
+            .replace(/(?<![\w*])\*(?=[^\s*])([^*\n]+?)(?<=\S)\*(?![\w*])/g, '$1')
+            .replace(/(?<!\w)(__?)(?=[^\s_])([^_\n]+?)(?<=\S)\1(?!\w)/g, '$2'),
+    )
+    .join('')
+    .replace(/^\s*(?:(?:#{1,6}|[-*+>])\s+)+/, '')
+
+// A sentence ends where a capital or a digit follows, or with its paragraph. A full stop at its end is left out.
+const oneSentence = (t) => {
+    const one = t
+      .trim()
+      .split(/\n\s*\n/)[0]
+      .replace(/\s+/g, ' ')
+    return (/^.*?(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.?!](?= ["'(]?[\p{Lu}\p{N}])/u.exec(one)?.[0] ?? one).replace(/(?<!\.)\.$/, '')
+  },
+  // The first sentence whole, for two that would have the same short name.
+  lead = (t) => cap1(oneSentence(unmarked(t)))
+
+const NAMED = 48,
+  REF = /(?:(?:PRs?|pull requests?) #?|#)?\d+/.source,
+  MERGES = RegExp(`^May ((?=\\D)${REF}(?:(?:, and |, | and )${REF})*) be merged\\?`, 'i'),
+  COMMIT = /^(?:build|chore|ci|docs|feat|fix|perf|refactor|release|research|revert|style|test)(?:\([^()]*\))?!?: /
+
+// A name of over 48 characters ends before the first mark with three words before it, and one or two words before a colon go.
+const trimmed = (t) => {
+  if (t.length <= NAMED) return t
+  for (const m of t.matchAll(/: |; | \(| – |, /g)) {
+    if (t.slice(0, m.index).split(' ').length > 2) return t.slice(0, m.index)
+    if (m[0] === ': ') return trimmed(t.slice(m.index + 2))
+  }
+  return t
+}
+
+const brief = (t) => {
+  const s = unmarked(t)
+      .trim()
+      .replace(/(?:\b(?:pull request|PR) )?https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)(?![\d/]|\?\w)/gi, 'PR $1'),
+    merges = MERGES.exec(s)?.[1].match(/\d+(?=,| and |$)/g),
+    account = /^Sign in to ([^?]+) again\?/i.exec(s)?.[1]
+  return cap1(
+    short(trimmed(merges ? 'Merge PR ' + and(merges) : account ? 'Sign in to ' + account : oneSentence(s.replace(COMMIT, ''))), NAMED),
+  )
+}
+
+// The names of the things of one list, by the text of each: those that would have the same keep their first sentence.
+const naming = (texts) => {
+  const all = texts.map((t) => [t, brief(t)]),
+    many = new Map()
+  for (const [, name] of all) many.set(name, (many.get(name) || 0) + 1)
+  const names = new Map(all.map(([t, name]) => [t, many.get(name) > 1 ? lead(t) : name]))
+  return (t) => names.get(t) ?? brief(t)
+}

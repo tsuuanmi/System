@@ -42,8 +42,8 @@ const unreadParts = () => [
   ]),
 ]
 
-// What needs a look, a row for each kind with where it stands: a page, or with "@" a part of System. Each has its key, that place, its
-// sign, a name, what it is about, and when the newest of it began or, for a Schedule, when it asks next.
+// What needs a look, a row for each kind with where it stands: a page, or with "@" a part of System. Each has its key, that place, whether
+// it failed or stalled, a name, what it is about, and when the newest of it began or, for a Schedule, when it asks next.
 const looks = () => {
   const T = D.tasks.filter((t) => t.column === 'stalled'),
     st = T.length,
@@ -56,7 +56,7 @@ const looks = () => {
       const at = L.filter(Boolean).sort().at(-1)
       return at && ago(at) + ' ago'
     },
-    of = (rows, name = (b) => b.title || b.id) => rows.map((x) => bare(name(x))),
+    of = (rows) => rows.map((b) => brief(b.title || b.id)),
     fails = open.filter((b) => b.status === 'failed' && !b.unsure),
     sends = open.filter((b) => b.status !== 'failed'),
     next = held
@@ -87,7 +87,7 @@ const looks = () => {
       'research',
       'failed',
       `${n(held.length, 'Schedule')} in trouble`,
-      of(held, (s) => s.name),
+      held.map((s) => s.name),
       next && 'next ' + again(next),
     ],
   ].filter(Boolean)
@@ -112,9 +112,9 @@ const counts = () => {
     .join('')
 }
 
-// A row of such a thing: one link, whose sign a screen reader has as a word.
+// A row of such a thing: one link, and a screen reader hears whether it is trouble.
 const lookRow = ([id, to, sign, name, about = [], at]) =>
-  `<a class="it look ${sign}${at ? ' now' : ''}" id="look-${id}" ${to[0] === '@' ? `href="#system" data-to="${to.slice(1)}"` : `href="#${to}"`}>${svg(sign)}<span><span class="rw">${sign === 'failed' ? 'Trouble' : 'To check'}: </span><span class="t">${e(name)}</span>${about.length ? ` <span class="d">${e(short(about.join(', '), 60))}</span>` : ''}</span>${at ? ` <span class="st">${e(at)}</span>` : ''}${svg('go')}</a>`
+  `<a class="it look ${sign}" id="look-${id}" ${to[0] === '@' ? `href="#system" data-to="${to.slice(1)}"` : `href="#${to}"`}><span><span class="rw">${sign === 'failed' ? 'Trouble' : 'To check'}: </span><span class="t">${e(name)}</span>${about.length ? ` <span class="d">${e(short(about.join(', '), 60))}</span>` : ''}</span>${at ? ` <span class="st">${e(at)}</span>` : ''}</a>`
 
 // The part of System that the wide layout shows: of those opened and still there the last, or else the pull requests.
 const shownPart = () => S.parts.filter((k) => k !== 'unread' || unreadParts().length).pop() ?? 'pulls',
@@ -126,10 +126,10 @@ const shownPart = () => S.parts.filter((k) => k !== 'unread' || unreadParts().le
   }
 
 // A row that opens a part of System, with its number at the right, and that part. What is open stays so over a read.
-const part = (id, icon, name, value, h, bad) => {
+const part = (id, name, value, h, bad) => {
   const open = isOpen(id)
   return [
-    `<h2 class="part"><button class="it now ${icon}" id="${id}" data-part="${id}" aria-expanded="${open}" aria-controls="${id}-in">${svg(icon)}<span class="t">${name}</span> <span class="st${bad ? ' bad' : ''}">${e(value)}</span>${svg('go')}</button></h2>`,
+    `<h2 class="part"><button class="it" id="${id}" data-part="${id}" aria-expanded="${open}" aria-controls="${id}-in"><span class="t">${name}</span> <span class="st${bad ? ' bad' : ''}">${e(value)}</span></button></h2>`,
     `<section class="in" id="${id}-in"${open ? '' : ' hidden'}>${h}</section>`,
   ]
 }
@@ -144,5 +144,5 @@ const well = () => {
 
 const sign = () => {
   const [says, trouble] = well()
-  return `<p class="sign"><a id="how" class="${trouble ? 'bad' : 'd'}" href="#system"><i class="dot${says ? '' : ' ok'}"></i>${says || 'System is well'}${svg('go')}</a></p>`
+  return `<p class="sign"><a id="how" class="${trouble ? 'bad' : 'd'}" href="#system">${says || 'System is well'}</a></p>`
 }

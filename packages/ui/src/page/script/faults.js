@@ -28,24 +28,25 @@ const stands = (t) => {
 // What System found in itself: how much today, and a row for each fault that is open or was done today, the open ones first. Without
 // such an item nothing. What was not read, and what came since a view that is old, may hold more.
 const faults = () => {
-  const all = D.tasks.filter((t) => t.found),
+  const all = D.tasks.filter((t) => t.found && mine(t)),
     unread = D.foundUnknown,
     unsure = unread || D.error || late()
-  if (!all.length && !D.foundEarlier && !unread) return ''
+  if (!all.length && (chosen() || !D.foundEarlier) && !unread) return ''
   const today = dateOf(clock()),
     c = all.filter((t) => t.found === today).length,
     over = (t) => t.column === 'done',
     L = all
       .filter((t) => !over(t) || (t.doneAt && dateOf(t.doneAt) === today))
       .sort((a, b) => over(a) - over(b) || b.found.localeCompare(a.found)),
-    most = 3
-  return `<div class="found"><p class="d">${c ? `System found ${unsure ? 'at least ' : ''}${n(c, 'fault')} in itself today` : unsure ? `It is not known whether System found a fault in itself today.${unread ? ' ' + WHY : ''}` : 'Nothing found in System today'}</p>${L.slice(
+    most = 3,
+    name = naming(L.map((t) => t.title))
+  return `<div class="found"><p class="d">${c ? `System found ${unsure ? 'at least ' : ''}${n(c, 'fault')} in itself today` : unsure ? `It is not known whether System found a fault in itself today.${unread ? ' ' + WHY : ''}` : chosen() ? '' : 'Nothing found in System today'}</p>${L.slice(
     0,
     most,
   )
     .map((t) => {
       const [says, p] = stands(t)
-      return `<a class="it now" id="found-${e(t.project)}-${e(t.id)}" href="${link(p?.url) ? e(p.url) : to0(t)}">${svg(p ? 'merge' : 'tasks')}<span class="t">${e(bare(t.title))}</span> <span class="st">${e(says)}</span>${svg('go')}</a>`
+      return `<a class="it"${tip(t.title)} id="found-${e(t.project)}-${e(t.id)}" href="${link(p?.url) ? e(p.url) : to0(t)}">${dot(t.project)}<span class="t">${e(name(t.title))}</span> <span class="st">${e(says)}</span></a>`
     })
     .join('')}${L.length > most ? `<p class="d"><a href="#tasks">${L.length - most} more in Tasks</a></p>` : ''}</div>`
 }

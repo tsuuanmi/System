@@ -4,7 +4,7 @@ covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/fail
 ---
 # What it shows
 
-Part of [ui](../README.md). The pages are Home, Tasks, [Research](research.md) and System, which opens the [Changelog](#changelog). A view over 10 minutes old has its age above the page; the round arrow asks for a new one.
+Part of [ui](../README.md). The pages are Home, Tasks, [Research](research.md) and System, which opens the [Changelog](#changelog). A view over 10 minutes old has its age above the page; the round arrow asks for a new one. How a row names a thing, and how one Project is shown alone: [Rows and Projects](rows-and-projects.md).
 
 ## Home
 
@@ -36,7 +36,7 @@ Whether System is well, the open pull requests, the Host and the failed Works. A
 
 ## Layouts and the phone
 
-In a wide window a press on a line shows the whole. On a phone, add the page to the home screen.
+From 821 px on, but not on a phone on its side, the page is as high as the window and each column scrolls by itself, also with the keyboard. A press on a line of Research or System shows the whole beside it. Below that the page is one column with the pages at the bottom. On a phone, add the page to the home screen.
 
 ## Hide emails
 

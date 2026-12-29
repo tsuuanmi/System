@@ -85,7 +85,7 @@ const attempt = (a, k, nth, check) => {
       .filter(Boolean)
       .join(', '),
   ]
-  return `<li>${lines.filter(Boolean).map(e).join('<br>')}${dim(a.unavailable && 'The Worker could not take it: ' + times(a.unavailable))}${dim(a.reason && because(a.reason))}${a.criteria?.length ? `<ul>${a.criteria.map((c) => `<li><b class="${c.status === 'met' || c.status === 'check' ? '' : 'bad'}">${c.status === 'check' ? 'Left to the Check' : e(cap(c.status))}</b> ${e(c.id)}${fold(`${k} ${c.id}`, 'Evidence', `<div class="note">${e(c.evidence)}</div>`)}</li>`).join('')}</ul>` : ''}${dim(a.criteriaLeft && `${a.criteriaLeft} more ${a.criteriaLeft === 1 ? 'criterion' : 'criteria'}`)}</li>`
+  return `<li>${lines.filter(Boolean).map(e).join('<br>')}${dim(a.unavailable && 'The Worker could not take it: ' + times(a.unavailable))}${dim(a.reason && because(a.reason))}${a.criteria?.length ? `<ul>${a.criteria.map((c) => `<li><b class="${c.status === 'met' || c.status === 'check' ? '' : 'bad'}">${c.status === 'check' ? 'Left to the Check' : e(cap(c.status))}</b> ${e(c.id)}${fold(`${k} ${c.id}`, 'Evidence', `<div class="note">${e(anon(c.evidence))}</div>`)}</li>`).join('')}</ul>` : ''}${dim(a.criteriaLeft && `${a.criteriaLeft} more ${a.criteriaLeft === 1 ? 'criterion' : 'criteria'}`)}</li>`
 }
 
 // What stands of a step while it is closed. A figure that only some of its tries have says how many lack it.
@@ -166,7 +166,7 @@ const workRow = (info, w, under) => {
   // The list is read again and a Work of the dialog once: an end that the list tells is the newer state.
   if (info.status !== 'running') x.status = info.status
   const stale = read.status === 'running' && x.status !== 'running'
-  const head = `<b>${e(kind)}</b>${kind.toLowerCase() === x.workflow ? '' : ` <span class="d">${e(x.workflow)}</span>`}${x.pr ? ` <span class="tag">PR ${e(x.pr)}</span>` : ''} ${e(x.title || '')}<br><span class="d">${e([own(ENDED, x.status) || x.status, x.admittedAt && 'began ' + till(x.admittedAt), x.took !== undefined && 'took ' + dur(x.took)].filter(Boolean).join(', '))}</span>`
+  const head = `<b>${e(kind)}</b>${kind.toLowerCase() === x.workflow ? '' : ` <span class="d">${e(x.workflow)}</span>`}${x.pr ? ` <span class="tag">PR ${e(x.pr)}</span>` : ''} ${e(bare(x.title))}<br><span class="d">${e([own(ENDED, x.status) || x.status, x.admittedAt && 'began ' + till(x.admittedAt), x.took !== undefined && 'took ' + dur(x.took)].filter(Boolean).join(', '))}</span>`
   const body = !w
     ? T.busy
       ? '<p class="d">Reading its steps…</p>'

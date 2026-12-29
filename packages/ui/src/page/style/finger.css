@@ -1,7 +1,13 @@
 /* A finger, at any width: what can be pressed has 44 px of its own, and a field text that Safari does not zoom in on. */
 @media (pointer: coarse) {
+  :root {
+    --field: 1rem;
+  }
   button,
+  .it,
   .q,
+  .acc,
+  .card,
   select,
   input,
   aside a,
@@ -32,7 +38,6 @@
   #sact select,
   #sact ~ .end2 button {
     min-height: 44px;
-    font-size: 1rem;
   }
 }
 
@@ -42,6 +47,5 @@
   #qform :is(button, summary, input, select),
   #qform ~ .end2 button {
     min-height: 44px;
-    font-size: 1rem;
   }
 }

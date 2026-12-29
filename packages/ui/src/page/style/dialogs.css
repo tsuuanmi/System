@@ -11,8 +11,6 @@
 }
 #appr summary {
   padding: 2px 0;
-  border: 0;
-  font-weight: 400;
 }
 
 /* The parts of the dialog of a pull request stand apart, and what is held together stays on one line. */
@@ -52,16 +50,6 @@ dialog :is(.main, [data-merge]) {
 dialog {
   overflow-wrap: anywhere;
 }
-@media (min-width: 821px) {
-  .stack td:last-child {
-    white-space: nowrap;
-  }
-}
-@media (min-width: 821px) and (max-width: 960px) {
-  .stack .word {
-    max-width: 12em;
-  }
-}
 dialog {
   --x: 22px;
   border: 1px solid var(--line);
@@ -78,7 +66,6 @@ dialog::backdrop {
 }
 dialog h2 {
   margin-top: 22px;
-  font-size: 1.3125rem;
 }
 
 /* The heading of a dialog and the button that closes it, at its right, stay in sight while the rest scrolls. */
@@ -97,6 +84,10 @@ dialog > h2:first-child {
   margin: 0 calc(-1 * var(--x)) 10px;
   padding: 18px calc(56px + var(--x)) 12px var(--x);
   max-width: none;
+  font:
+    400 var(--title) / 1.3 Georgia,
+    serif;
+  color: var(--ink);
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   max-height: 30dvh;

@@ -26,14 +26,14 @@ A decision lives here, not only in one client's private memory. Commit the notes
 - <YYYY-MM-DD HH:MM> UTC: <question?> Recommend: <answer>.
 ```
 
-The question ends with `?` and can be answered without the notes; detail goes below, after an empty line and indented. Whoever gets the answer [records it](work-and-clients.md#record-an-operators-answer) and removes the line in the same turn. When none is left, write `- Nothing.`
+The question is one short sentence that names what is decided, such as "Keep two search engines?". It ends with `?` and can be answered without the notes. What is needed to decide follows the recommendation, detail below it after an empty line, indented. Whoever gets the answer [records it](work-and-clients.md#record-an-operators-answer) and removes the line in the same turn. When none is left, write `- Nothing.`
 
 ## The list of the work
 
 The Host reads `TODO.yml` at each call and derives how each item stands: **never write a state.**
 
 - `id`: a lower-case slug, unique in the file. Works are linked by it, so keep it.
-- `title`: one line.
+- `title`: up to about 50 characters that name the result; the rest goes into `note`. The dashboard shows a [short name](../../packages/ui/docs/rows-and-projects.md#short-names) of it and of a question.
 - `when`: a slug of your choice, such as `now`. One that begins with `after-` puts an item that waits or is to do under Later on the [board](../../packages/ui/docs/what-it-shows.md#tasks).
 - `works`, `pulls`: Work IDs that no key brings to the item, and numbers of pull requests that no Work of it made.
 - `waiting`: the question or cause it waits for. `doing`: work by hand that the Host cannot see, and since when. Remove each when it ends.

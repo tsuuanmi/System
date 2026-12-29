@@ -60,7 +60,7 @@ const quotaRow = (a) => {
                 : a.state === 'blind'
                   ? 'quota not known'
                   : 'no number'
-  return `<button class="q${able(a) ? '' : ' off'}" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}"><span class="nm"><span>${e(title(a.ref))}</span>${b ? `<i class="dot"></i><span class="rw">, ${running0(b)}</span>` : ''}${ends ? `<span class="d">reset expires<span class="rw"> ${again(ends)}</span></span>` : ''}${top ? `<span class="d">other ${pct(top)}</span>` : ''}${old && !end ? `<span class="rw">, read ${again(old)}</span>` : ''}</span>${
+  return `<button class="q${able(a) ? '' : ' off'}" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}"><span class="nm"><span>${e(title(a.ref))}</span>${b ? `<span class="d">, ${running0(b)}</span>` : ''}${ends ? `<span class="d">reset expires<span class="rw"> ${again(ends)}</span></span>` : ''}${top ? `<span class="d">other ${pct(top)}</span>` : ''}${old && !end ? `<span class="rw">, read ${again(old)}</span>` : ''}</span>${
     end
       ? `<span class="end"><span class="rw">, </span>${end}</span>`
       : WINDOWS.map(([k, h]) => {
@@ -79,5 +79,5 @@ const quota = () => {
         : D.accounts.length
           ? ''
           : none('No account is ready.')
-  return `<div class="qh"><h2>Quota</h2>${L.length ? WINDOWS.map(([, h]) => `<span aria-hidden="true">${h}</span>`).join('') : ''}</div>${unknown || [...L.filter(able), ...L.filter((a) => !able(a))].map(quotaRow).join('') + (others().length ? `<button class="q off" id="others" data-others="1"><span>${othersName()}</span><span class="end">${svg('go')}</span></button>` : '')}`
+  return `<div class="qh"><h2>Quota</h2>${L.length ? WINDOWS.map(([, h]) => `<span aria-hidden="true">${h}</span>`).join('') : ''}</div>${unknown || [...L.filter(able), ...L.filter((a) => !able(a))].map(quotaRow).join('') + (others().length ? `<button class="q off" id="others" data-others="1"><span>${othersName()}</span></button>` : '')}`
 }

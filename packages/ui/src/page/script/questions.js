@@ -8,7 +8,7 @@ const PULL =
 
 const to = (u, t) => `<a href="${u}">${t}</a>`,
   prose = (t, L = []) =>
-    e(t).replace(PULL, (all, pre, u, r, c, r1, c1, c2) => {
+    e(anon(t)).replace(PULL, (all, pre, u, r, c, r1, c1, c2) => {
       if (u) return ours(r) ? to(u, 'PR ' + c) : pre + to(u, u)
       const y = L.find((x) => x.number === +(c1 || c2) && (!r1 || x.repository.toLowerCase() === r1.toLowerCase()))
       return y ? to(`https://github.com/${y.repository}/pull/${y.number}`, all) : all
@@ -32,16 +32,16 @@ const askId = (a) => {
   return k(a) + (nth > 0 ? ` ${nth + 1}` : '')
 }
 
-// A row that opens something: an icon, one text of at most two lines, or one line and a second below it, and what goes on. In the wide
-// layout all of it is one line, with each of `at` at its right.
-const item = (id, data, icon, first, second, now, at = []) =>
-  `<button class="it${now ? ' now' : ''}" id="${e(id)}" data-${data}>${svg(icon)}<span><span data-fit="" class="t">${e(first)}</span>${second ? `<span class="d">${e(second)}</span>` : ''}</span>${now ? `<span class="st${now.bad ? ' bad' : ''}">${e(now.says)}</span>` : ''}${at
+// A row that opens something: the dot of its Project, a name of at most two lines, or one line and a second below it, and what goes on. In
+// the wide layout all of it is one line, with each of `at` at its right. `whole` is what the name was made from.
+const item = (id, data, project, first, second, now, at = [], whole = first) =>
+  `<button class="it${now ? ' now' : ''}" id="${e(id)}" data-${data}${tip(whole)}>${dot(project)}<span><span data-fit="" class="t">${e(first)}</span>${second ? `<span class="d">${e(second)}</span>` : ''}</span>${now ? `<span class="st${now.bad ? ' bad' : ''}">${e(now.says)}</span>` : ''}${at
     .filter(Boolean)
     .map((x) => `<span class="st">${e(x)}</span>`)
-    .join('')}${svg('go')}</button>`
+    .join('')}</button>`
 
-// A note reads from its first word. Only one that is nothing else than the question to merge its one linked pull request is "Merge PR 41?" and the title.
-const askRow = (a) => {
+// The one linked pull request of a question that is nothing else than whether to merge it.
+const only = (a) => {
   const says = [a.question || a.note, a.recommend && 'Recommend: ' + a.recommend, a.options, a.rest]
       .filter(Boolean)
       .join(' ')
@@ -54,30 +54,31 @@ const askRow = (a) => {
       /^(?:Merge (?!.* be merged)|May (?=.* be merged))(?:PR |pull request |([\w.-]+\/[\w.-]+)#|https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/)(\d+)(?: be merged)?\?(?: Recommend: \p{L}+\.?)?$/u.exec(
         says,
       ),
-    r = m && (m[1] || m[2]),
+    r = m && (m[1] || m[2])
+  return m && +m[3] === y.number && (!r || r.toLowerCase() === y.repository.toLowerCase()) ? y : undefined
+}
+
+// What a row is named after: the question, or else the note from its first word. The server has ended most cut texts with "…" already.
+const says0 = (a) => a.question || [a.note, a.rest].filter(Boolean).join(' ') + (a.cut && !(a.rest || a.note).endsWith('…') ? ' …' : ''),
+  asks = (a) => {
+    const y = only(a)
+    return !y ? says0(a) : /^May /.test(says0(a)) ? `May PR ${y.number} be merged?` : `Merge PR ${y.number}?`
+  }
+
+// Such a question has the title of its pull request below it. In the wide layout that is in the dialog alone, and the age at the right.
+const askRow = (a, name) => {
+  const y = !wide() && only(a),
     k = askId(a),
-    // The server has ended most cut texts with "…" already.
-    goes = (t) => t + (a.cut && !t.endsWith('…') ? ' …' : ''),
-    one = m && +m[3] === y.number && (!r || r.toLowerCase() === y.repository.toLowerCase()),
     now = rowFate(a)
-  // In the wide layout a question stands alone, and a title is in the dialog; what went wrong is said here too.
-  if (wide())
-    return item(
-      k,
-      `wait="${e(k)}"`,
-      y ? 'merge' : 'ask',
-      one ? `Merge PR ${y.number}?` : short(goes(flat(a.question || [a.note, a.rest].filter(Boolean).join(' ')).replace(/\s+/g, ' ')), 300),
-      now?.why,
-      now,
-      [a.project, ageOf(a)],
-    )
   return item(
     k,
     `wait="${e(k)}"`,
-    y ? 'merge' : 'ask',
-    one ? `Merge PR ${y.number}?` : short(goes(flat(says))),
-    now?.why || (one && bare(D.pulls.find((x) => x.repository === y.repository && x.number === y.number)?.title)),
+    a.project,
+    name(asks(a)),
+    now?.why || (y && bare(D.pulls.find((x) => x.repository === y.repository && x.number === y.number)?.title)),
     now,
+    [wide() && ageOf(a)],
+    flat(says0(a)),
   )
 }
 
@@ -122,5 +123,5 @@ const askHtml = (a) => {
       (advice === a.recommend ? '' : note(a.recommend)) +
       note(a.rest) +
       (a.cut ? '<p class="d gap">There is more in this Project’s notes than is shown here.</p>' : '')
-  return `<h2 class="ask0 say">${say(a.question || a.note)}</h2><p class="d">${e([a.project, askedAt(a)].filter(Boolean).join(', '))}</p>${listed.map((p) => `<p class="gap">${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p>`).join('')}${yes ? `<p class="gap say"><b>I recommend: ${say(yes)}</b>${say(why)}</p>` : ''}${a.recommendCut ? '<p class="gap">The recommendation was cut; see “Why”.</p>' : ''}${note(a.options)}<div id="fates">${reviews(a)}</div>${rest ? fold('why ' + askId(a), 'Why', rest) : ''}<p class="d gap">You answer in your chat with the Coordinator.</p>`
+  return `<h2 class="ask0 say">${say(a.question || a.note)}</h2><p class="d">${[whose(a.project), e(askedAt(a))].filter(Boolean).join(', ')}</p>${listed.map((p) => `<p class="gap">${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p>`).join('')}${yes ? `<p class="gap say"><b>I recommend: ${say(yes)}</b>${say(why)}</p>` : ''}${a.recommendCut ? '<p class="gap">The recommendation was cut; see “Why”.</p>' : ''}${note(a.options)}<div id="fates">${reviews(a)}</div>${rest ? fold('why ' + askId(a), 'Why', rest) : ''}<p class="d gap">You answer in your chat with the Coordinator.</p>`
 }

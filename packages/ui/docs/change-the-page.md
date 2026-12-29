@@ -12,8 +12,15 @@ Part of [ui](../README.md). `src/page.ts` joins the page when the server starts:
 
 `pnpm format` formats the styles and scripts too. Keep the empty lines, which `page.test.ts` reads. The lint leaves them out: each file is a part of one program, so a name used in another file looks unused.
 
+## The frame and the scale
+
+- **Two layouts, one edge.** `LIST` in `script/state.js` holds the windows of the one column, and `wide.css` is the rest. Change both together.
+- **A column** is made by `lane` in `script/parts.js`. It has an ID, by which `draw` keeps its place, and in the wide layout a tab stop. It is positioned, so what stands apart for a screen reader scrolls with it and does not make the window longer.
+- **Three sizes of text** in `base.css`: `--title` (24 px), `--body` (14 px, on a phone 15 px) and `--small` (13 px). `--field` is that of a field: 16 px on a phone and under a finger. Only the bar of pages of a phone and what stands in a note have others.
+- **The colours of the Projects** are `--p1` to `--p8` in `base.css`, for light and for dark.
+
 ## The design
 
 The [`frontend-design` skill](../../../.agents/skills/frontend-design/SKILL.md) has the steps and the rules of the look and the words.
 
-`page.test.ts` limits the words of Home and System. No test uses a browser.
+`page.test.ts` limits the words of Home and System, and reads the frame, the scale and the contrast in the style. No test uses a browser.

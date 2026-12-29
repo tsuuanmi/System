@@ -110,10 +110,10 @@ const load = async (refresh, again, opened) => {
 // A filter whose value no task has any more is dropped, so that it does not hold again when the value comes back.
 const prune = () => {
   if (!D.at) return
+  if (!D.unknown.length && !projectNames().includes(S.project)) S.project = ''
   if (D.listsUnknown) return
   const T = D.tasks
   if (!T.some((t) => t.column === S.status)) S.status = ''
   if (!(S.worker === '-' ? T.some(alone) : T.some((t) => t.workers.includes(S.worker)))) S.worker = ''
   if (!T.some((t) => t.when === S.when)) S.when = ''
-  if (!D.projects.includes(S.project)) S.project = ''
 }

@@ -68,7 +68,7 @@ const workHtml = () => {
       ),
     })
   if (!b) return '<h2>Work</h2><p class="d">This Work is no longer listed.</p>'
-  return `<h2>${e(bare(b.title || b.id))}</h2><p class="d">${e(b.project || 'No project')}, ${e(b.id)}${b.works.length > 1 ? `, ${b.works.length} times` : ''}</p>${b.why === false ? '' : `<h2>Why</h2><p class="wrap">${e(b.reason ? because(b.full ?? b.reason) : 'The reason was not read.')}</p>`}<h2>${b.why === false ? 'Steps' : 'Works'}</h2>${workRows(b.works, read0())}${rest(b.works.length)}${worksAt()}`
+  return `<h2>${e(bare(b.title || b.id))}</h2><p class="d">${whose(b.project, 'No project')}, ${e(b.id)}${b.works.length > 1 ? `, ${b.works.length} times` : ''}</p>${b.why === false ? '' : `<h2>Why</h2><p class="wrap">${e(b.reason ? because(b.full ?? b.reason) : 'The reason was not read.')}</p>`}<h2>${b.why === false ? 'Steps' : 'Works'}</h2>${workRows(b.works, read0())}${rest(b.works.length)}${worksAt()}`
 }
 
 const taskHtml = () => {
@@ -95,7 +95,7 @@ const taskHtml = () => {
     : !total
       ? `<p class="d">${/the Host holds no Work w-/.test(t.because) ? 'The Host no longer holds the Works this task names.' : 'No Work yet.'}</p>`
       : workRows(t.works, full) + rest(total)
-  return `<h2>${e(t.title)}</h2><p class="d">${e(t.project)}, ${e(t.id)}</p>${wide() ? dim(dots([t.workers.map(called).join(', '), t.when && dueOf(t)])) : ''}<p><b>${e(own(Object.fromEntries(COL), t.column))}:</b> ${reason(t)}</p>${prs.length ? `<h2>Pull requests</h2>${list(still)}${over.length ? `<div class="shut">${fold(`prs ${t.project} ${t.id}`, over.length + ' merged or closed', list(over))}</div>` : ''}` : ''}<h2>Works</h2>${works}${worksAt()}`
+  return `<h2>${e(bare(t.title))}</h2><p class="d">${whose(t.project)}, ${e(t.id)}</p>${wide() ? dim(dots([t.workers.map(called).join(', '), t.when && dueOf(t)])) : ''}<p><b>${e(own(Object.fromEntries(COL), t.column))}:</b> ${reason(t)}</p>${prs.length ? `<h2>Pull requests</h2>${list(still)}${over.length ? `<div class="shut">${fold(`prs ${t.project} ${t.id}`, over.length + ' merged or closed', list(over))}</div>` : ''}` : ''}<h2>Works</h2>${works}${worksAt()}`
 }
 
 // Drawn again, the dialog keeps its place and the focus.

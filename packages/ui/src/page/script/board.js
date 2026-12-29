@@ -21,7 +21,7 @@ const due = (w) => {
 }
 
 const to0 = (t) => `#${e(view0())}?task=${e(encodeURIComponent(t.project))}/${e(encodeURIComponent(t.id))}`,
-  opens = (t) => `<a class="task" href="${to0(t)}">${e(t.title)}</a>`
+  opens = (t, name) => `<a class="task"${tip(t.title)} href="${to0(t)}">${e(name)}</a>`
 
 // The words typed, without regard to case and accents. Some letters are no letter with an accent to Unicode.
 const flatly = (t) =>
@@ -56,12 +56,12 @@ const RUNS = RegExp('(?:^|; )' + IDS + ' runs?(?=$|;|…)'),
     return at ? ago(at) + ' ago' : t.column === 'done' || !t.when ? '' : dueOf(t)
   }
 
-// A sign at the right of a row, read as a word.
-const mark = (s) => (s ? `<span class="sig ${s[0]}">${svg(s[0])}<span class="rw">${s[1]}</span></span>` : '')
-const card = (t) => {
+// How a thing stands, a word at the right of its row: only one that runs or failed has a colour.
+const mark = (s) => (s ? `<span class="st ${s[0]}">${s[1]}</span>` : '')
+const card = (t, name) => {
   const s = signOf(t),
     at = timeOf(t)
-  return `<a class="card" href="${to0(t)}"><span class="t">${e(t.title)}</span><span class="d"><span>${e(t.project)}</span>${at ? `<span><i>· </i>${e(at)}</span>` : ''}</span>${mark(s)}</a>`
+  return `<a class="card"${tip(t.title)} href="${to0(t)}">${dot(t.project)}<span class="t">${e(name)}</span>${at ? `<span class="st">${e(at)}</span>` : ''}${mark(s)}</a>`
 }
 
 // Without a Worker, and not only one whose Worker the page does not know.

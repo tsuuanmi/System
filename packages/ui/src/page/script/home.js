@@ -4,13 +4,13 @@ const hidden = () =>
   D.askedUnknown ||
   D.askedUnread.length ||
   D.askedMore?.length ||
-  D.asked.some((a) => a.cut) ||
+  D.asked.some((a) => a.cut && mine(a)) ||
   D.signedOutLeft ||
   D.error ||
   late()
 
 const waits = () => {
-  const c = D.asked.filter((a) => !settled(a) && !twins(a).length).length + out().length
+  const c = D.asked.filter((a) => mine(a) && !settled(a) && !twins(a).length).length + out().length
   return c
     ? `${c}${hidden() ? '+' : ''} ${c === 1 && !hidden() ? 'thing' : 'things'} for you`
     : hidden()
@@ -25,7 +25,7 @@ const gone = (r) => {
 }
 
 const signRow = (r) =>
-  item('signin-' + r, `acc="${e(r)}"`, 'account', `Sign in ${title(r)}`, wide() ? '' : gone(r), undefined, [wide() && gone(r)])
+  item('signin-' + r, `acc="${e(r)}"`, '', `Sign in ${title(r)}`, wide() ? '' : gone(r), undefined, [wide() && gone(r)])
 
 // What a question may call an Account: its ref, "Muse 1" for muse-website/1, and its label, which may be that of another one
 // too where the Accounts were not read. It is the label as it was read: hidden ones are all the same word.

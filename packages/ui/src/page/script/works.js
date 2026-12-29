@@ -1,7 +1,7 @@
 // A row of a Work that opens it. In the dialog of an Account a running one is words alone.
 const opening = (id, h) => `<button class="open" data-work="${e(id)}">${h}</button>`
-const work = (r, opens) => {
-  const h = `${e(bare(r.title || r.id))}<br><span class="d">${e(r.waiting ? `Waiting for ${because(r.waiting)}` : r.atCheck ? 'At the Check' : r.step ? stepName(r.step) : 'Step not known')}, the Work began ${ago(r.since)} ago, ${e(r.project || 'no project')}</span>`
+const work = (r, opens, name = brief) => {
+  const h = `${dot(r.project)}<span${tip(r.title || r.id)}>${e(name(r.title || r.id))}</span><br><span class="d">${e(r.waiting ? `Waiting for ${because(r.waiting)}` : r.atCheck ? 'At the Check' : r.step ? stepName(r.step) : 'Step not known')}, the Work began ${ago(r.since)} ago${r.project ? '' : ', no project'}</span>`
   return `<div class="li"><div>${opens ? opening(r.id, h) : h}</div><div>${tags(r.workers, r.waiting || r.atCheck ? '' : /^check(-\d+)?$/.test(r.step) ? '<span class="tag">Host</span>' : '')}</div></div>`
 }
 
@@ -10,8 +10,9 @@ const left = () => (D.runningLeft ? `<p class="d gap">${n(D.runningLeft, 'runnin
 
 // The running Works, newest first, and the published changes that no task shown here names: folds of Tasks, that say what they leave out.
 const running = (p) => {
-  const L = D.running.filter((r) => !p || r.project === p).sort((a, b) => b.since.localeCompare(a.since))
-  return L.length ? fold('running', cap1(running0(L.length)), box(L.map((r) => work(r, true)).join('')) + left()) : left()
+  const L = D.running.filter((r) => !p || r.project === p).sort((a, b) => b.since.localeCompare(a.since)),
+    name = naming(L.map((r) => r.title || r.id))
+  return L.length ? fold('running', cap1(running0(L.length)), box(L.map((r) => work(r, true, name)).join('')) + left()) : left()
 }
 
 // With only the words of `status` a task tells its pull requests by their numbers; `unsure` is where a task may have more than
@@ -44,6 +45,7 @@ const changed = (p) => {
         urls.add(w.url),
     ),
     some = L.some(unsure),
+    name = naming(L.map((w) => w.title || w.id)),
     notes = [
       some && 'Some may belong to a task: not every task tells its Works here.',
       D.ended.cutAt && 'More Works ended than the Host lists.',
@@ -61,7 +63,7 @@ const changed = (p) => {
           ? box(
               L.map(
                 (w) =>
-                  `<div class="li"><div>${opening(w.id, `${e(bare(w.title || w.id))}<br><span class="d">Published, ${e(w.project || 'no project')}, ended ${till(w.at)}</span>`)}</div>${pr({ url: w.url, number: at(w)[2] ?? '' })}</div>`,
+                  `<div class="li"><div>${opening(w.id, `${dot(w.project)}<span${tip(w.title || w.id)}>${e(name(w.title || w.id))}</span><br><span class="d">Published${w.project ? '' : ', no project'}, ended ${till(w.at)}</span>`)}</div>${pr({ url: w.url, number: at(w)[2] ?? '' })}</div>`,
               ).join(''),
             )
           : '') + notes,

@@ -1,13 +1,7 @@
 @media (max-width: 820px) {
-  body {
-    display: block;
-  }
   select,
   .seg button {
     min-height: 44px;
-  }
-  h1 {
-    font-size: 1.875rem;
   }
   button {
     min-height: 44px;
@@ -26,18 +20,16 @@
     display: flex;
     flex-wrap: wrap;
     gap: 2px 12px;
-    padding: 12px 0;
-    border-bottom: 1px solid var(--line);
+    padding: 8px 0;
   }
   .stack td {
-    border: 0;
     padding: 0;
-    font-size: 0.875rem;
+    font-size: var(--small);
     color: var(--dim);
   }
   .stack td:first-child {
     flex: 0 0 100%;
-    font-size: 0.9375rem;
+    font-size: var(--body);
     color: var(--ink);
   }
   .stack td:empty {

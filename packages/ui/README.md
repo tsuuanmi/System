@@ -28,6 +28,7 @@ The dashboard: one page that shows how System is doing. When set up for it, it a
 | You want to | Read |
 | --- | --- |
 | Read a page or the changelog, or hide emails | [What it shows](docs/what-it-shows.md) |
+| Know a short name, show one Project | [Rows and Projects](docs/rows-and-projects.md) |
 | Read answers of research | [Research](docs/research.md) |
 | Label an Account | [Names](docs/names.md) |
 | Edit a Schedule, ask a Question | [Change Schedules](docs/change-schedules.md) |

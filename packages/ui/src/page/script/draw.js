@@ -24,6 +24,7 @@ const key = (x) => {
     if (k) return `[data-note="${CSS.escape(k)}"]>summary`
   }
   for (const k of [
+    'project',
     'filters',
     'mode',
     'sort',
@@ -45,7 +46,7 @@ const key = (x) => {
 
 const state0 = () => {
   const said = D?.error
-  return `<h1>${said ? 'System was not read' : 'Reading System'}</h1><p class="empty d">${said ? `System could not be read: ${e(said)}. The round arrow asks again.` : 'The first read can take a minute.'}</p>`
+  return `<h1>${said ? 'System was not read' : 'Reading System'}</h1><div class="cols">${lane('lane-first', 'The first read', `<p class="empty d">${said ? `System could not be read: ${e(said)}. The round arrow asks again.` : 'The first read can take a minute.'}</p>`)}</div>`
 }
 
 // While a letter is put together from several keys, as one with an accent can be, the page waits to be drawn: a new field would cut it off.
@@ -57,8 +58,8 @@ const lapse = () => {
   if (held) composing === document.activeElement ? setTimeout(lapse, 500) : draw()
 }
 
-// What scrolls inside the page of Tasks: the board and each of its columns. It stays where it was when the page is drawn again.
-const rolls = () => ['board', ...COL.map(([k]) => 'col-' + k)].map($).filter(Boolean)
+// What scrolls inside the page: its columns, and the board with those of its own. It stays where it was when the page is drawn again.
+const rolls = () => [...lanes, 'board', ...COL.map(([k]) => 'col-' + k)].map($).filter(Boolean)
 
 // A row of System that a read took away leaves the focus to the heading.
 const draw = () => {
@@ -73,10 +74,11 @@ const draw = () => {
     f = key(x),
     caret = ['num', 'find'].includes(x?.id) ? [x.selectionStart, x.selectionEnd] : undefined,
     side = document.activeElement?.closest?.('aside'),
-    bar = document.activeElement?.closest?.('#tabs')
+    bar = document.activeElement?.closest?.('#tabs'),
+    head = document.activeElement?.closest?.('#pj')
   let r = view0()
   if (!D?.at) {
-    $('nav').innerHTML = '<b>System</b>'
+    $('nav').innerHTML = $('pj').innerHTML = ''
     $('view').innerHTML = state0()
     $('tabs').innerHTML = ''
     document.title = 'System'
@@ -85,13 +87,17 @@ const draw = () => {
     return
   }
   if (!own(V, r) || (r === 'changelog' && Log === null)) r = 'home'
-  $('nav').innerHTML = '<b>System</b>' + ($('tabs').innerHTML = tabs(r === 'changelog' ? 'system' : r))
+  $('nav').innerHTML = $('tabs').innerHTML = tabs(r === 'changelog' ? 'system' : r)
+  projectsNow = projectNames()
+  $('pj').innerHTML = projectBar()
   agedAs = late()
   const at = rolls().map((x) => [x.id, x.scrollLeft, x.scrollTop])
+  lanes = []
   try {
     $('view').innerHTML = V[r]()
   } catch (x) {
-    $('view').innerHTML = `<h1>This page could not be drawn</h1><p class="empty">${e(x.message)}</p>`
+    $('view').innerHTML =
+      `<h1>This page could not be drawn</h1><div class="cols">${lane('lane-fault', 'What went wrong', `<p class="empty">${e(x.message)}</p>`)}</div>`
   }
   document.title = ($('view').querySelector('h1')?.textContent || '') + ' · System'
   says()
@@ -101,7 +107,7 @@ const draw = () => {
   air()
   refate()
   const back =
-    (f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : 'view')).querySelector(f)) ||
+    (f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : head ? 'pj' : 'view')).querySelector(f)) ||
     (/^#(look-|unread$)/.test(f) && $('view').querySelector('h1'))
   if (back) {
     if (back.tagName === 'H1') back.tabIndex = -1

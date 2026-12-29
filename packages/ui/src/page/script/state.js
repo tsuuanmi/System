@@ -1,5 +1,5 @@
-// Where the board is one list; every other window has the wide layout, as the style has it. A window that changes from one to the other is drawn anew.
-const LIST = matchMedia('(max-width:1100px),(max-height:500px) and (pointer:coarse)')
+// Where the page is one column; every other window has the wide layout, as the style has it. A window that changes from one to the other is drawn anew.
+const LIST = matchMedia('(max-width:820px),(max-height:500px) and (pointer:coarse)')
 LIST.addEventListener('change', () => draw())
 const wide = () => !LIST.matches
 
