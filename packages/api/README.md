@@ -415,11 +415,11 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
 
 - An item has `id`, `title`, `when`, `state` (`to do`, `in progress`, `waiting`,
   `done` or `unknown`) and `because`, what the state rests on: Work IDs, pull request
-  numbers, or the text of `waiting` or `doing`. The
+  numbers, the text of `waiting` or `doing`, or what of `until` has not come. The
   [states and what belongs to an item](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
   are in the notes' own guide.
 - The items `waiting` or `in progress` stand first, with the `unknown` ones that have
-  `waiting` set or, without `done`, have `doing` set or a last Work that failed, was cancelled or was
+  `waiting` set without `until` or, without `done`, have `doing` set or a last Work that failed, was cancelled or was
   [not published](#not-published), then those `to do`, then the other
   `unknown` ones, each in the order of the file, then the `done` ones, the last done
   first. So without the git host, items merged long ago, which are then `unknown`, stand
@@ -468,7 +468,7 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   from the next such question. A Host that does not report it leaves it out.
 - **The git host** is asked once for each repository shown, at most five, for its newest 101 open pull
   requests, and at the same time for the state of the pull requests that items of
-  `todo` have, if any, once for every 100 of them. Each call has 10 seconds. With 101 more may be open:
+  `todo` have or name in `until`, if any, once for every 100 of them. Each call has 10 seconds. With 101 more may be open:
   `atLeast` then says that `omitted` is a lower bound. A failure leaves every other
   part as it is; an item whose state needs the answer is `unknown`, and `because`
   says why.
@@ -494,15 +494,16 @@ call `status` may call it.
 - An item has `id`, `title`, `when`, `state`, `because` and `released` as in
   [`todo` of `status`](#the-work-list), from the same rules, so for the same answers of
   the git host both say the same; the `id` alone is whole here, to be given back. The
-  git host is asked for every repository of the pull requests of the page, at most five
-  at once, so `todo.list` also answers for one that `status` has no room for.
+  git host is asked for every repository of the pull requests of the page, and of the
+  items on other pages that its items wait for, at most five at once, so `todo.list` also answers for one that `status` has no room for.
 - `byHand` is `waiting`, `doing` or `done` when the state rests on the words of that
-  field of the list, and absent when it follows from Works and pull requests: also for
-  `done` where all pull requests are merged anyway, and for `doing` beside something that
+  field of the list, and absent when it follows from Works and pull requests or from what
+  `until` names: also for `done` where these make the item done anyway, and for `doing` beside something that
   alone makes the item `in progress`.
 - `found` is the day on which System found the fault in itself, as the
   [list](../../docs/operations/coordinator-notes.md#the-list-of-the-work) has it; `status` does not give it.
-- `doneAt` is on a done item: the latest of its last merge, the day of `done` in the list and, with that day, when its last
+- `doneAt` is on a done item: the latest of its last merge, without `done` the end of a last Work that
+  succeeded, did not stay unpublished and changes no repository, the day of `done` in the list and, with that day, when its last
   Work failed, was cancelled or was not published. It is a time, or a day alone.
 - `works` are the Works that [belong to the item](../../docs/operations/coordinator-notes.md#the-list-of-the-work),
   newest first: `id`, `workflow`, `status`, and `repairs` (the first Work of the change)
@@ -522,7 +523,7 @@ call `status` may call it.
   too: list again from the start, as after a change of the order, which can give an
   item twice or not at all.
 - Texts are cut and emails taken out as in `status`.
-- The git host is asked once for each 100 pull requests of the page in each repository
+- The git host is asked once for each 100 of these pull requests in each repository
   they are in, all of a repository at once, for at most 10 seconds each, and not for the open ones; nothing is stored.
 
 ### The operations of the work list
@@ -534,16 +535,19 @@ those of the file. They submit, stop and publish no Work.
 | | `todo.add` | `todo.change` |
 | --- | --- | --- |
 | Required | `project`, `id`, `title`, `when` | `project`, `id` |
-| Optional | `works`, `pulls`, `waiting`, `doing`, `more`, `found`, `note` | the same, `title`, `when` and `done` |
+| Optional | `works`, `pulls`, `waiting`, `until`, `doing`, `more`, `found`, `note` | the same, `title`, `when` and `done` |
 | `before` or `after` another item's `id` | Its place. Without one, after the last item with the same `when`, else at the end. | Moves it. |
 | `remove: true` | | Deletes the item; it goes with no other field. |
 
 - An empty value (an empty text or list, `false` for `more`) removes an optional
-  field. `works` and `pulls` are given whole. The `id` never changes.
+  field. `works`, `pulls` and `until` are given whole. The `id` never changes.
+- `until` lists [what ends the wait](../../docs/operations/coordinator-notes.md#the-list-of-the-work) of the item. It is no
+  place in the list, which `before` and `after` give. An entry of another form, a day that
+  does not exist and the item's own `id` are refused; a Work or an item that is not there is not.
 - The answer has the `path` of the file and the `item` with its `state` and `because`,
   derived as `status` does; `removed: true` with an item as it was. Its texts are whole,
   with `[email]` for each email, which the file keeps. The git host is
-  asked, after the file is written, only for an item with pull requests.
+  asked, after the file is written, only where the item, or one it waits for, has or awaits a pull request.
 - A refusal starts with the parameter or the file and says what is wrong in it: an
   unknown Project, a missing or unreadable file, a list that does not fit its form, an
   `id` that is repeated or unknown, a field that does not fit. A `state` is no field. A

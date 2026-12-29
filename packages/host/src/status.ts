@@ -21,7 +21,7 @@ import {
 import { groupFailures, withoutEmails } from '@system/work/report'
 import type { Readiness } from './index.ts'
 import { inRelease } from './release.ts'
-import { linkerOf, nameOf, readList, runs, stateOf, stopOf, type Item, type Linked, type Lookup, type Stated } from './todo.ts'
+import { linkerOf, nameOf, pullsOf, readList, runs, statesOf, stopOf, withAwaited, type Item, type Linked, type Lookup, type Stated } from './todo.ts'
 
 type Status = Result<'status'>
 type Work = Facts['works'][number]
@@ -229,7 +229,7 @@ type Unknown = { unknown: string }
 const orUnknown = <T>(asked: Promise<T>): Promise<T | Unknown> => asked.catch((error) => ({ unknown: line(message(error)) }))
 
 /** The state of each of these pull requests, or why it is not known: a question that fails leaves the answers of the others. */
-async function statesOf(repository: string, numbers: readonly number[]): Promise<Map<number, PullRequestState | Unknown>> {
+async function pullStatesOf(repository: string, numbers: readonly number[]): Promise<Map<number, PullRequestState | Unknown>> {
   const parts = Array.from({ length: Math.ceil(numbers.length / NUMBERS) }, (_, n) => numbers.slice(n * NUMBERS, (n + 1) * NUMBERS))
   const answers = await Promise.all(
     parts.map(async (part): Promise<(readonly [number, PullRequestState | Unknown])[]> => {
@@ -255,7 +255,7 @@ async function gitHostOf(destinations: Awaited<ReturnType<typeof destinationsOf>
     const [open, states] =
       unknown !== undefined
         ? [{ unknown }, { unknown }]
-        : await Promise.all([listed ? orUnknown(openPullRequests(repository)) : { read: [], more: false }, statesOf(repository, numbers)])
+        : await Promise.all([listed ? orUnknown(openPullRequests(repository)) : { read: [], more: false }, pullStatesOf(repository, numbers)])
     return [repository, { open, states }] as const
   }
   const answers: Awaited<ReturnType<typeof ask>>[] = []
@@ -345,13 +345,15 @@ const wantedOf = (pulls: Linked['pulls']) => {
   return wanted
 }
 
-/** The state of one item, as `status` gives it. The git host is asked only when the item has pull requests. */
-export async function itemState(facts: Facts, project: string, item: Item): Promise<Pick<Stated, 'state' | 'because'>> {
+/** The state of one item, as `status` gives it, beside the `items` of its list. The git host is asked only when the state needs a pull request. */
+export async function itemState(facts: Facts, project: string, item: Item, items: readonly Item[]): Promise<Pick<Stated, 'state' | 'because'>> {
   const destinations = await destinationsOf(facts.projects.filter(({ name }) => name === project))
   const repository = repositoryOf(destinations, project)
-  const linked = linkerOf(oldestFirst(facts))(item, project, repository)
-  const { lookup } = await gitHostOf(linked.pulls.length === 0 ? new Map() : destinations, wantedOf(linked.pulls))
-  const { state, because } = stateOf(item, linked, repository, lookup)
+  const linkedTo = linkerOf(oldestFirst(facts))
+  const rows = withAwaited(items, [item]).map((one) => ({ item: one, linked: linkedTo(one, project, repository) }))
+  const pulls = rows.flatMap((row) => pullsOf(row, repository))
+  const { lookup } = await gitHostOf(pulls.length === 0 ? new Map() : destinations, wantedOf(pulls))
+  const { state, because } = statesOf(rows, facts.works, repository, lookup).get(item.id)!
   return { state, because }
 }
 
@@ -400,7 +402,8 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
     return { project, repository, ...('items' in read ? { items: read.items.map((item) => ({ item, linked: linkedTo(item, project, repository) })) } : read) }
   })
   const linked = lists.flatMap((one) => ('items' in one ? one.items.map((item) => item.linked) : []))
-  const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(linked.flatMap(({ pulls }) => pulls))), containedBy(root, linked)])
+  const wanted = lists.flatMap((one) => ('items' in one ? one.items.flatMap((row) => pullsOf(row, one.repository)) : []))
+  const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(wanted)), containedBy(root, linked)])
   // The Projects that have something to say first.
   const shown = cut(
     lists.toSorted((a, b) => Number('none' in a) - Number('none' in b)),
@@ -410,7 +413,8 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
   const items = shown.items.map((one): Status['todo']['items'][number] => {
     const { project, repository } = one
     if (!('items' in one)) return 'none' in one ? { project, none: true } : { project, unknown: line(one.unknown) }
-    const stated = one.items.map(({ item, linked }) => ({ item, stated: stateOf(item, linked, repository, host.lookup) }))
+    const states = statesOf(one.items, works, repository, host.lookup)
+    const stated = one.items.map(({ item }) => ({ item, stated: states.get(item.id)! }))
     const current = stated.filter(({ stated }) => !isEarlier(stated, now))
     // Without the git host each item merged long ago is unknown, and must not push out what is known to be open, nor what waits, failed last or is worked on by hand.
     const rank = ({ stated: { state, waits, held } }: (typeof stated)[number]) =>
@@ -474,7 +478,7 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
 
 /**
  * One page of the work list of a Project, in the order of the file, with what is behind each state. The git host is
- * asked only for the pull requests of the page, in every repository they are in.
+ * asked only for the pull requests of the page and of what its items wait for, in every repository they are in.
  */
 export async function todoList(
   { home, root, work }: Pick<Sources, 'home' | 'root' | 'work'>,
@@ -497,11 +501,20 @@ export async function todoList(
   /** False where `repository` is a text in place of one. */
   const named = destination !== undefined && destination.unknown === undefined
   const linkedTo = linkerOf(oldestFirst(facts))
-  const linked = page.map((item) => ({ item, linked: linkedTo(item, project, repository) }))
-  const all = linked.map((one) => one.linked)
-  const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(all.flatMap(({ pulls }) => pulls)), false), containedBy(root, all)])
+  // Those of the page first, then those of other pages that they wait for.
+  const rows = withAwaited(read.items, page).map((item) => ({ item, linked: linkedTo(item, project, repository) }))
+  const linked = rows.slice(0, page.length)
+  const wanted = wantedOf(rows.flatMap((row) => pullsOf(row, repository)))
+  const [host, contains] = await Promise.all([
+    gitHostOf(destinations, wanted, false),
+    containedBy(
+      root,
+      linked.map((one) => one.linked),
+    ),
+  ])
 
-  const stated = linked.map((one) => ({ ...one, stated: stateOf(one.item, one.linked, repository, host.lookup) }))
+  const states = statesOf(rows, facts.works, repository, host.lookup)
+  const stated = linked.map((one) => ({ ...one, stated: states.get(one.item.id)! }))
   const shown = stated.filter((one) => earlier || !isEarlier(one.stated, now))
   const foundEarlier = stated.filter((one) => one.item.found !== undefined && !shown.includes(one)).length
   return {

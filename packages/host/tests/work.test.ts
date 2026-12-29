@@ -2279,6 +2279,20 @@ ${claim}`,
     await viaCommand('change', '--id', 'fault', '--remove', 'true')
     assert.deepEqual(Object.fromEntries(await foundOf()), { one: undefined, two: undefined, three: undefined })
     assert.deepEqual(await listed(), ['one: to do', 'three: to do', 'two: done'], 'what is done stands last')
+    // What ends a wait: given and taken out by both writes over both routes. The state is there at once, also where it rests on another item.
+    const unmet = await viaMcp('todo_add', { id: 'waits', title: 'Waits', when: 'later', waiting: 'Which?', until: ['three', '#1'] })
+    assert.deepEqual([unmet.item.until, unmet.item.state, unmet.item.because], [['three', '#1'], 'waiting', 'Which?; the item three is not done (to do)'])
+    const come = await viaCommand('change', '--id', 'waits', '--until', '#1, two')
+    assert.deepEqual([come.item.until, come.item.state, come.item.waiting], [['#1', 'two'], 'to do', 'Which?'])
+    // The pull request is of the item it waits for alone.
+    assert.equal((await viaMcp('todo_change', { id: 'waits', until: ['two'] })).item.state, 'to do')
+    const removed = await viaCommand('change', '--id', 'waits', '--until', '')
+    assert.deepEqual([removed.item.until, removed.item.state], [undefined, 'waiting'], 'without it the text holds')
+    const day = await viaCommand('add', '--id', 'day', '--title', 'Day', '--when', 'later', '--until', '2999-01-08')
+    assert.deepEqual([day.item.state, day.item.because], ['waiting', '2999-01-08 has not begun'])
+    assert.equal((await viaMcp('todo_change', { id: 'day', until: [] })).item.state, 'to do')
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /until/)
+    for (const id of ['waits', 'day']) await viaMcp('todo_change', { id, remove: true })
     assert.equal((await viaMcp('todo_change', { id: 'two', remove: true })).removed, true)
     await viaCommand('change', '--id', 'one', '--remove', 'true')
     assert.deepEqual(await listed(), ['three: to do'])
@@ -2365,6 +2379,13 @@ ${claim}`,
       ['todo.add', { ...item, state: 'done' }, 'invalid_params', /"state"/],
       ['todo.add', { ...item, found: 'today' }, 'invalid_params', /at found/],
       ['todo.change', { id: 'three', found: '2026-02-30' }, 'invalid_params', /at found/],
+      ...(['todo.add', 'todo.change'] as const).flatMap((operation) =>
+        ['#0', '#99999999999', '2027-02-30', 'Not a slug', ''].map(
+          (entry) => [operation, { ...item, id: 'three', until: ['one', entry] }, 'invalid_params', /at until\[1\]/] as const,
+        ),
+      ),
+      ['todo.add', { ...item, until: ['x'] }, 'invalid_params', /does not wait for itself[^]*at until/],
+      ['todo.change', { id: 'three', until: ['#1', 'three'] }, 'invalid_params', /at until/],
       ['todo.change', { id: 'nowhere', title: 'T' }, 'not_found', /^id: .*nowhere/],
       ['todo.change', { id: 'three', before: 'three' }, 'not_found', /^before: /],
       ['todo.change', { id: 'three', title: '' }, 'invalid_params', /at title/],
