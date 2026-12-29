@@ -6,6 +6,15 @@
   -webkit-line-clamp: 2;
 }
 
+/* A question or an answer of an open Topic: its whole title, over two lines at most. */
+.behind .t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 /* A row of the list: its short name, and at the right its day or number. */
 .one > span:first-of-type {
   display: flex;

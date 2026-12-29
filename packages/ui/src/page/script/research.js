@@ -7,10 +7,10 @@ const insights = () =>
   noon = (d) => d + 'T12:00',
   dayOf = (d) => dm(noon(d))
 
-// What a Topic without a title is called: its ID in words, without the name of the Project in front.
+// What a Topic without a title is called: its ID in words, without the name of the Project in front. Answers of no Topic stand together.
 const titleOf = (project, id) => {
   const front = project.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-'
-  return id ? cap1((id.startsWith(front) ? id.slice(front.length) : id).replaceAll('-', ' ')) : 'Without a topic'
+  return id ? cap1((id.startsWith(front) ? id.slice(front.length) : id).replaceAll('-', ' ')) : 'Other answers'
 }
 
 // The Questions of a Schedule by their Topics, also those that are not asked. One whose Questions are not known, or that has
@@ -172,9 +172,12 @@ const answered = (r) =>
     .filter(Boolean)
     .join(', ')
 
+// The whole title of a question or an answer in its open Topic; what two lines do not hold ends in "…".
+const wholeOf = (t, more = '') => `<span data-fit="" class="t"${more}>${e(bare(t))}</span>`
+
 // An answer: its title, then when it was asked, with a sign where it failed, was cancelled or found nothing.
-const answerRow = (r, name) =>
-  `<button class="it an" id="answer-${e(r.id)}" data-answer="${e(r.id)}"${tip(r.title || r.id)}><span><span data-fit="" class="t">${e(name(r.title || r.id))}</span><span class="d">${ago(r.at)} ago</span></span>${mark(r.status === 'failed' ? ['failed', 'Failed'] : r.status === 'cancelled' ? ['stalled', 'Cancelled'] : r.points?.found === 0 || r.evidence === 'not found' ? ['nothing', 'Found nothing'] : undefined)}</button>`
+const answerRow = (r) =>
+  `<button class="it an" id="answer-${e(r.id)}" data-answer="${e(r.id)}"${tip(r.title || r.id)}><span>${wholeOf(r.title || r.id)}<span class="d">${ago(r.at)} ago</span></span>${mark(r.status === 'failed' ? ['failed', 'Failed'] : r.status === 'cancelled' ? ['stalled', 'Cancelled'] : r.points?.found === 0 || r.evidence === 'not found' ? ['nothing', 'Found nothing'] : undefined)}</button>`
 
 // What there is to say of a Schedule beside its Questions, with its name where more than one is meant.
 const scheduleSays = (s, name) => {
@@ -205,15 +208,14 @@ const asked = (t, h) => {
     of = (s, k) => heldBy(t, s, k),
     // One that is asked again after a failure moves the others, so their times are "about".
     when = (q) => (comes(q.s, q) ? (q.i ? 'about ' : '') + soon(q.at) : ''),
-    asked = L.flatMap((s) => of(s, 'questions')),
-    name = naming(asked.flatMap((q) => q.title || []))
+    asked = L.flatMap((s) => of(s, 'questions'))
   return `<div class="hq"><${h} class="hh">Questions</${h}>${L.map((s) => `<button data-sch="${e(s.name)}" aria-label="Edit ${e(s.name)}">Edit${many ? ' ' + e(s.name) : ''}</button>`).join('')}</div>${L.map(
     (s) => scheduleSays(s, many || topicsOf(s).length > 1),
   ).join('')}${asked
     .sort((a, b) => new Date(comes(a.s, a) ? a.at : 8e15) - new Date(comes(b.s, b) ? b.at : 8e15))
     .map(
       (q) =>
-        `<div class="li qq"><div><span${tip(q.title || q.file)}>${e(q.title ? name(q.title) : q.file)}</span>${q.why ? `<br><span class="bad">${e(q.why)}</span>` : ''}</div><span class="d">${when(q)}</span></div>`,
+        `<div class="li qq"><div>${wholeOf(q.title || q.file, tip(q.title || q.file))}${bad(q.why)}</div><span class="d">${when(q)}</span></div>`,
     )
     .join('')}${L.flatMap((s) => of(s, 'refused'))
     .map((q) => bad(`${q.file} is not asked: ${q.why}`))
@@ -224,20 +226,16 @@ const answers = (t, h) => {
   const runs = t.answers.filter((r) => r.status === 'running'),
     L = t.answers.filter((r) => r.status !== 'running').sort((a, b) => new Date(b.at) - new Date(a.at)),
     k = 'answers ' + t.key,
-    name = naming(L.map((r) => r.title || r.id)),
-    runsName = naming(runs.map((r) => r.title || r.id)),
     most = S.more[k] ? L.length : 5
   return `<${h} class="hh">Answers</${h}>${
     runs.length
       ? fold(
           'asking ' + t.key,
           `${runs.length} still running`,
-          `<ul class="sum">${runs.map((r) => `<li${tip(r.title || r.id)}>${e(runsName(r.title || r.id))}</li>`).join('')}</ul>`,
+          `<ul class="sum">${runs.map((r) => `<li${tip(r.title || r.id)}>${wholeOf(r.title || r.id)}</li>`).join('')}</ul>`,
         )
       : ''
-  }<section id="col-${e(k)}">${L.slice(0, most)
-    .map((r) => answerRow(r, name))
-    .join('')}</section>${moreOf(k, L.length - most)}`
+  }<section id="col-${e(k)}">${L.slice(0, most).map(answerRow).join('')}</section>${moreOf(k, L.length - most)}`
 }
 
 // The parts behind the report of a Topic, each with its number as far as it is known, and what stands there, under a heading of
@@ -286,26 +284,32 @@ const topicHtml = (t, title, h, part, broad) => {
   return `<div class="behind">${title}<p><a class="rep" href="${e(topicTo(t))}">${svg('back')}Report</a></p>${html(t, h) || empty(name, open(t) ? 'Not known.' : nothing)}</div>`
 }
 
+// Whether a file of learning that was left out is that of the Topic, and whether the Topic has such a file.
+const isOf = (t, x) => !!t.id && x.project === t.project && x.file === t.id + '.yml',
+  unusable = (t) => !!D.learning?.refused.some((x) => isOf(t, x)),
+  // What the sign of a fault in its row says.
+  faultOf = (t) => cap1([unusable(t) && 'report not read', t.schedules.some(trouble) && 'in trouble'].filter(Boolean).join(', '))
+
 // Its row, which says so where the Questions of a Schedule of it could not be read.
 const topicRow = (t, now, name) =>
-  `<a class="it an one" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${tip(t.title)}${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(name(t.title))}</span><span class="d">${t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : t.last ? dm(t.last) : ''}</span></span>${mark(t.schedules.some(trouble) ? ['failed', 'In trouble'] : undefined)}</a>`
+  `<a class="it an one" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${tip(t.title)}${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(name(t.title))}</span><span class="d">${t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : t.last ? dm(t.last) : ''}</span></span>${mark(faultOf(t) && ['failed', faultOf(t)])}</a>`
 
 // A Topic beyond the first six of its Project has its row drawn with all the others.
 const reach = (T, t) => {
   if (T.some(([, L]) => L.indexOf(t) > 5)) S.more['topics ' + t.project] = true
 }
 
-// Six Topics of each Project and those in trouble, or all once more were asked for or the chosen one is among them; then the
-// files of its learning that are not used.
+// Six Topics of each Project and those with a fault, or all once more were asked for or the chosen one is among them; then the
+// files of its learning that are not used and that no row stands for.
 const projects = (T, now) => {
   reach(T, now)
   const name = naming(T.flatMap(([, L]) => L.map((t) => t.title)))
   return T.map(([p, L]) => {
     const k = 'topics ' + p,
-      shown = L.filter((t, i) => S.more[k] || i < 6 || t.schedules.some(trouble))
+      shown = L.filter((t, i) => S.more[k] || i < 6 || faultOf(t))
     return `<section class="proj"><h2>${whose(p, 'No project')}</h2><section id="col-${e(k)}">${shown
       .map((t) => topicRow(t, now, name))
-      .join('')}</section>${moreOf(k, L.length - shown.length)}${leftOut((x) => x.project === p)}</section>`
+      .join('')}</section>${moreOf(k, L.length - shown.length)}${leftOut((x) => x.project === p && !L.some((t) => isOf(t, x)))}</section>`
   }).join('')
 }
 

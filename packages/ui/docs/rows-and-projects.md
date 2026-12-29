@@ -15,7 +15,7 @@ A press on a name shows only that Project on Home, Tasks and Research; a second 
 
 ## Short names
 
-A row of a task, a question, a Work, a pull request, a topic or an answer shows a short name. The whole text stands in the title of the row, seen under the pointer, and where the row opens. The name is, in this order:
+A row of a task, a question, a Work, a pull request or a topic shows a short name; the questions and answers of an open topic show the whole text over two lines at most. The whole text stands in the title of the row, seen under the pointer, and where the row opens. The name is, in this order:
 
 1. The text without its marks of Markdown. The address of a pull request reads "PR 12", "May PR 12 be merged?" reads "Merge PR 12", and "Sign in to X again?" reads "Sign in to X".
 2. Its first sentence, without a leading mark of a commit such as `feat(ui): `.

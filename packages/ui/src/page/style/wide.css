@@ -60,8 +60,18 @@
     .beside {
       border-left: 1px solid var(--line);
     }
+    .lane,
+    .beside {
+      scrollbar-width: thin;
+      scrollbar-color: var(--mid) transparent;
+    }
+    /* A quiet line, and none after a press in the column: `tab` says that the keyboard went there. */
     .lane:focus-visible {
-      outline-offset: -2px;
+      outline: 1px solid var(--mid);
+      outline-offset: -1px;
+    }
+    html:not(.tab) .lane:focus-visible {
+      outline: none;
     }
     .lane > h2:first-child {
       margin-top: 4px;
@@ -164,6 +174,12 @@
     #view .full .t + .d {
       max-width: none;
       margin: 2px 0 0;
+    }
+
+    /* An answer of an open Topic has two lines for its whole title. */
+    #view .behind .an:not(.full) .t {
+      display: -webkit-box;
+      white-space: normal;
     }
 
     .it > .st {

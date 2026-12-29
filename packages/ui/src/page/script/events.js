@@ -29,8 +29,12 @@ addEventListener('click', (v) => {
     }
 })
 
-// The ring of focus is for the keyboard: a press of a mouse or finger takes it away, the next key brings it back.
-addEventListener('pointerdown', () => document.documentElement.classList.add('ptr'))
+// The ring of focus is for the keyboard: a press of a mouse or finger takes it away, the next key brings it back. A
+// column, which has the focus after a press in it too, shows it only after Tab.
+addEventListener('pointerdown', () => {
+  document.documentElement.classList.add('ptr')
+  document.documentElement.classList.remove('tab')
+})
 
 // The source of a mark comes to a resting pointer, and what scrolls moves it and the mark in the contents.
 addEventListener('pointerover', rests)
@@ -46,6 +50,7 @@ for (const k of ['scroll', 'resize'])
 
 addEventListener('keydown', (v) => {
   document.documentElement.classList.remove('ptr')
+  if (v.key === 'Tab' && !v.altKey && !v.ctrlKey && !v.metaKey) document.documentElement.classList.add('tab')
   if (v.key === 'Escape' && popped) {
     v.preventDefault?.()
     return popOff(true)

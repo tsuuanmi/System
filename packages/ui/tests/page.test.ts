@@ -892,8 +892,8 @@ test('an answer stands under the topic whose file names it, else that of the Que
     groups(at('#research')).map(([name, ...rows]) => [name, rows.at(-1)]),
     [
       ['library', 'Host 15 Jan'],
-      ['shop', 'Without a topic 15 Jan'],
-      ['No project', 'Without a topic 15 Jan'],
+      ['shop', 'Other answers 15 Jan'],
+      ['No project', 'Other answers 15 Jan'],
     ],
   )
   // One that is kept aside is not read: its answers stand under the topic whose file names them, else under what the Host says.
@@ -6303,7 +6303,7 @@ test('Research has the paused and the deleted Schedules folded below the Project
       groups(html).map(([name, ...rows]) => [name, rows.map((row) => row.split(' ')[0])]),
       [
         ['library', ['Morning', 'Odd']],
-        ['shop', ['Often', 'Five', 'Without']],
+        ['shop', ['Often', 'Five', 'Other']],
       ],
     )
   }
@@ -10833,7 +10833,7 @@ test('the ID of a Work in the text of a question or a task reads "a Work", and s
   assert.equal(text(at.byId('whole').innerHTML), `Of the answer ${reads} .`)
 })
 
-test('a press of the pointer takes the ring of focus away, and a key brings it back', async () => {
+test('a press of the pointer takes the ring of focus away, and a key brings it back; a column has a quiet line, and only after Tab', async () => {
   const at = await page(projects())
   assert.equal(at.root.has('ptr'), false)
   at.emit('pointerdown', {})
@@ -10842,6 +10842,30 @@ test('a press of the pointer takes the ring of focus away, and a key brings it b
   assert.equal(at.root.has('ptr'), false)
   assert.match(declared(':focus-visible'), /outline:2px solid/)
   assert.match(declared('html.ptr :focus-visible'), /outline:none/)
+  // A column takes the focus from a press in it, and keeps it with a key that scrolls it.
+  assert.equal(at.root.has('tab'), true)
+  at.emit('pointerdown', {})
+  for (const event of [{ key: 'ArrowDown' }, { key: ' ' }, { key: 'Tab', altKey: true }, { key: 'Tab', ctrlKey: true }, { key: 'Tab', metaKey: true }]) {
+    at.emit('keydown', {}, event)
+    assert.deepEqual([at.root.has('ptr'), at.root.has('tab')], [false, false], JSON.stringify(event))
+  }
+  at.emit('keydown', {}, { key: 'Tab', shiftKey: true })
+  at.emit('keydown', {}, { key: 'ArrowDown' })
+  assert.equal(at.root.has('tab'), true)
+  assert.match(declared('.lane:focus-visible'), /outline:1px solid var\(--mid\);outline-offset:-1px/)
+  assert.match(declared('html:not(.tab) .lane:focus-visible'), /outline:none/)
+  for (const column of ['.lane', '.beside']) assert.match(declared(column), /scrollbar-width:thin;scrollbar-color:var\(--mid\) transparent/)
+  // The line is seen against the ground of the page, in both colour schemes.
+  const light = (hex: string) =>
+    [1, 3, 5]
+      .map((n) => Number.parseInt(hex.slice(n, n + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, n) => sum + c * [0.2126, 0.7152, 0.0722][n]!, 0.05)
+  const schemes = [...STYLE.matchAll(/\{color-scheme:(?:light|dark);([^}]*)\}/g)].map(([, set]) =>
+    ['bg', 'mid'].map((name) => light(new RegExp(`--${name}:(#\\w{6})`).exec(set!)![1]!)).sort((a, b) => b - a),
+  )
+  assert.equal(schemes.length, 3)
+  for (const [more, less] of schemes) assert.ok(more! / less! >= 3, String(more! / less!))
 })
 
 test('each word for a screen reader is positioned inside the column that scrolls it, never against the page', async () => {
@@ -11557,4 +11581,85 @@ test('the dialog of a failed Work stays open over a read where another thing sta
   at.turn(false)
   assert.equal(at.dialog().open, false)
   assert.match(text(paneOf(at.byId('view').innerHTML)), /^shop The export command writes CSV /)
+})
+
+test('in an open topic a question and an answer stand whole over two lines at most, while the rows of the list keep their short names', async () => {
+  const long = 'Which of the `shops` round the tax: once on the total, on each line, or not at all, and which of them say so on the receipt?'
+  const whole = long.replaceAll('`', '')
+  const topic = 'Taxes of the shops: how they round, when they do it and what they print'
+  for (const note of ['', NOTE])
+    for (const phone of [false, true]) {
+      const { at, hash, shown } = await reported(note, 1440, (view) => {
+        view.settings.turns[0].questions = [{ title: long, topic: 'retries', at: '2026-01-15T11:00:00.000Z', why: 'is <i>late' }]
+        view.results = [
+          { ...view.results[0], title: long },
+          { ...view.results[0], id: 'w-0000000000000006', title: long, status: 'running' },
+        ]
+        view.learning.topics[0].answers.push('w-0000000000000006')
+        view.learning.topics[0].title = topic
+      })
+      at.turn(phone)
+      const part = (name: string) => {
+        at.go(note ? `${hash}&part=${name}` : hash)
+        return shown().split('<div class="behind">')[1]!
+      }
+      const line = `<span data-fit="" class="t">${whole}</span>`
+      assert.ok(
+        part('questions').includes(`<div><span data-fit="" class="t" title="${whole}">${whole}</span><p class="bad">is &#60;i&#62;late</p></div>`),
+        shown(),
+      )
+      const answers = part('answers')
+      assert.match(answers, new RegExp(`<button class="it an" id="answer-w-0{15}5"[^>]* title="${whole.replace('?', '\\?')}"><span><span data-fit`))
+      // The one that ended, and the one that still runs.
+      assert.equal(occurrences(line, answers), 2)
+      at.go('#research')
+      assert.match(shown(), /<span data-fit="" class="t">Taxes of the shops<\/span>/)
+    }
+  // The style ends each after its second line, also in the wide layout, where a row of a list has one.
+  assert.match(declared('.behind .t'), /display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden/)
+  assert.match(declared('#view .behind .an:not(.full) .t', STYLE.slice(STYLE.indexOf(`@media ${WIDE}{`))), /display:-webkit-box;white-space:normal/)
+})
+
+test('a topic whose file of learning was left out has the sign of a fault in the list in place of the line, which stays for a file whose name no topic has', async () => {
+  const left = (project: string, file: string) => ({ project, file, why: 'title is no <b>text' })
+  const list = async (phone: boolean, change: (view: any) => void) => {
+    const { view } = await reported('', 1440, (view) => {
+      view.learning.topics = view.learning.topics.filter((t: any) => t.topic !== 'retries')
+      view.learning.refused = [left('shop', 'retries.yml')]
+      change(view)
+    })
+    // Loaded at the list, since an open topic beyond the first six unfolds them all.
+    const at = await page(view, { hash: '#research' })
+    at.turn(phone)
+    return at.byId('view').innerHTML.split('<div class="lane pane"')[0]!
+  }
+  for (const phone of [false, true]) {
+    const html = await list(phone, () => {})
+    assert.ok(groups(html).at(-1)!.includes('Retries Report not read'), text(html))
+    assert.match(html, /<span class="st failed">Report not read<\/span>/)
+    assert.doesNotMatch(text(html), /left out/)
+    // The name of a file that no topic has, one of another Project, and what is not the file of one topic.
+    const others = await list(phone, (view) => {
+      view.learning.refused = [left('shop', 'gone.yml'), left('library', 'retries.yml'), left('shop', 'learning')]
+      view.learning.more = [{ project: 'shop', count: 2 }]
+    })
+    assert.doesNotMatch(others, /Report not read/)
+    for (const line of ['shop/gone.yml', 'library/retries.yml', 'shop/learning'])
+      assert.ok(text(others).includes(`${line} is left out: title is no <b>text`), line)
+    assert.match(text(others), /2 files of shop\/learning are not read\./)
+    // It is in sight also behind six others, and beside another trouble.
+    const many = await list(phone, (view) => {
+      view.settings.turns[0].questions = [...Array(8)].map((_, n) => ({
+        title: `Q${n}`,
+        topic: n < 7 ? `t${n}` : 'retries',
+        at: `2026-01-16T1${n}:00:00.000Z`,
+      }))
+    })
+    assert.ok(groups(many).at(-1)!.includes('Retries Report not read'), text(many))
+    assert.ok(!groups(many).at(-1)!.includes('T6'), text(many))
+    const troubled = await list(phone, (view) => {
+      view.schedules = [{ name: 'often', nextAt: AT, troubles: ['late'] }]
+    })
+    assert.ok(groups(troubled).at(-1)!.includes('Retries Report not read, in trouble'), text(troubled))
+  }
 })

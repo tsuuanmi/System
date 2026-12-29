@@ -4,7 +4,7 @@ covers: [packages/ui/src/learning.ts, packages/ui/src/page/script/research.js, p
 ---
 # Research
 
-Part of [ui](../README.md). The list has "What is new", which holds every insight, the newest first, and then each Project with its topics: the short name and the day of the last answer or insight. Without the setting `schedules` there are no insights, reports, cadences or Questions, and a topic says that its report is not known. "What is new" says that what was learned is not known, then and where a file of learning was left out or not read, and why.
+Part of [ui](../README.md). The list has "What is new", which holds every insight, the newest first, and then each Project with its topics: the short name and the day of the last answer or insight. A topic whose file of learning was left out has "Report not read" in the colour of a fault, and its page says why; a file whose name no topic has stands below the topics with the reason. Without the setting `schedules` there are no insights, reports, cadences or Questions, and a topic says that its report is not known. "What is new" says that what was learned is not known, then and where a file of learning was left out or not read, and why.
 
 A Worker wrote the answers and the notes, with words of websites. So HTML is shown as letters, and only an `http` or `https` address is a link. An answer shows the whole address of a link, a report its site.
 
@@ -14,7 +14,7 @@ The report is the note of the topic. Its line says the day of the last answer or
 
 - **The contents** are the headings of the levels 2 and 3, with the one that is being read marked. From 1320 px on they stand beside the report, and else folded under its box.
 - **A small number** is a footnote. A press on it, or a pointer that rests there, shows the source. "Sources" at the end has them all, and each that has a number in the text leads back to the first.
-- **Behind the report** stand Questions, Answers and Learned, each with its number: "3+" when more were not read, "not known" when none was. Each has an address of its own, as the topic has.
+- **Behind the report** stand Questions, Answers and Learned, each with its number, and each question and answer with its whole title, as far as two lines hold it: "3+" when more were not read, "not known" when none was. Each has an address of its own, as the topic has.
 
 ## Questions
 
@@ -24,7 +24,7 @@ A next time is "about" after the first, since a Question that fails is asked aga
 
 - **A Question**: the topic that its file name gives, by the [rule of `reports`](../../reports/README.md#questions). A Schedule whose Questions are not known, or that has none, stands at the topic of its own name.
 - **An insight and the note**: the file of learning, which also gives the title.
-- **An answer**, the first that holds: the topic whose file names its Work in `answers`; that of the Question in use of its Project with its title; the `topic` of `research.list`, unless that is a Schedule in use of its Project with Questions of other topics. Else it stands under "Without a topic". The Questions of a paused or deleted Schedule are not read, so they place no answer. The Host gives the first 200 characters of a title: Questions of different topics that are the same up to there place none either.
+- **An answer**, the first that holds: the topic whose file names its Work in `answers`; that of the Question in use of its Project with its title; the `topic` of `research.list`, unless that is a Schedule in use of its Project with Questions of other topics. Else it stands under "Other answers". The Questions of a paused or deleted Schedule are not read, so they place no answer. The Host gives the first 200 characters of a title: Questions of different topics that are the same up to there place none either.
 
 What has no Project stands under "No project". The page reads the last 100 answers and says when there are older ones.
 
