@@ -170,8 +170,12 @@ count like it, their entities decoded, each as a text of its own: a passage must
 A page of the type `text/xml` or `text/*+xml` has `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and its numeric entities decoded once in its page
 text, which keeps the tags. Before matching, both sides are brought to composed
 characters (NFC), `‘` and `’` are read as `'`, and `“` and `”` as `"`, and then every white space character, backtick,
-asterisk, pipe, square bracket and invisible format character (`\p{Cf}`: a soft hyphen, a word joiner, a zero-width
-non-joiner) is removed, in the quotation, page text and body as served.
+asterisk, pipe, square bracket, invisible format character (`\p{Cf}`: a soft hyphen, a word joiner, a zero-width
+non-joiner) and U+034F (a combining grapheme joiner) that stands before a combining mark is removed, in the quotation, page text and body as served.
+In a run of combining marks, U+034F is first put between each 30 and the next mark, the bound of Unicode's [Stream-Safe Text Format](https://www.unicode.org/reports/tr15/#Stream_Safe_Text_Format):
+the time that JavaScript's `normalize` takes grows with the square of the length of such a run. As it is removed again, it parts no match. But marks are put in their
+canonical order only within each 30, so a text with more than 30 marks on one letter is sure to match only in the same spelling, not composed against decomposed.
+A page of 8 MiB that is one such run held the process of the check for 0.5 to 3.1 s on a busy machine, depending on the marks, on where the run is and on whether the nearest words are looked for.
 An empty quotation line separates passages of one quotation; an empty last line adds none. A quotation
 is found when every passage is found, in any order on the page; every passage not found is named, and
 the first one is reported in the gate's reason.
@@ -395,7 +399,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    step 3 cannot make its fifo: just before the command that script writes into a file that the runner holds open, and when nothing is in it there
    is no Verdict, and the reason says `the Check was not run`. A command that deletes its scratch directory keeps its result;
    one that empties that file loses it.
-3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
+3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, or [`gnutimeout`](#set-up-a-machine) with the same arguments, in a small script that also waits for every
    process holding the output, through a fifo in the scratch directory, inside the containment when the sandbox is on, and else in a
    [process namespace](../runtime/README.md#the-process-namespace) of its own: the Check cannot see or signal a process of
    an Attempt, of another Check or of the Host, and none of them but the Host can reach it. That is no file or network
@@ -467,6 +471,8 @@ and never more than `checks` of them run on the Host's own machine.
    and `/home/checks` for the account's home, `/home/system` there. Keep every login out of it: with the
    sandbox off a Check can read that user's home.
 2. It runs Linux on the same processor architecture as the Host, which then runs Linux too, with `git`, `bwrap`, coreutils and what the Check itself needs.
+   There, as on a Host's own Linux machine, a Check is held to its limit by `gnutimeout` where the Check's `PATH` has one, which
+   is GNU's on Ubuntu 26.04 beside a `timeout` that is not, and else by `timeout`.
    Its git has the major and minor version of the Host's, and its Node the major version; with another one no Check runs there.
    Compared are the git and the Node that a Check finds: on the Host's machine those on the Host's `PATH`, whichever Node runs
    the Host, and there those on the path below.
@@ -483,7 +489,7 @@ and never more than `checks` of them run on the Host's own machine.
    With the sandbox on, ask with it, and with the machine's `readable`; leave `sandbox` out otherwise:
 
    ```sh
-   echo '{"request":"hello","protocol":3,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
+   echo '{"request":"hello","protocol":4,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
      ssh -o BatchMode=yes -o StrictHostKeyChecking=yes checks@builder.example \
      /home/checks/node/bin/node /home/checks/System/packages/verification/bin/check-machine.ts
    ```
