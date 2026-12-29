@@ -138,12 +138,11 @@ The conditions are:
     permissions neither line may name `permissions`.
   - A test file with fewer tests or assertions, as when they moved to another file, needs
     one clean review of the exact head that names no test deleted, skipped, loosened or
-    isolated, whatever the size. So does a new line that names a skip, todo, only or guard and
-    does not begin with a call that skips or isolates, such as `test.skip(`: the review
-    counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and one
-    before version 8, which does not say it, does not count for such a line. Such a review may name
-    deleted tests only when each is one that the exception under "Always asked" below excepts,
-    and never a skipped, loosened or isolated one.
+    isolated, whatever the size; for this lower count alone, it may name a deleted test that the
+    exception under "Always asked" below excepts. So does a new line that names a skip, todo,
+    only or guard and does not begin with a call that skips or isolates, such as `test.skip(`:
+    the review counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and
+    one before version 8, which does not say it, does not count for such a line.
   - What judges Research or Engineering, or a skill, as the
     [gate lists](../../../packages/gate/docs/listed-files.md) them, needs one clean
     review of the exact head, whatever the size. The operator is not asked for this reason.
