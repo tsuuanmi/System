@@ -11649,6 +11649,61 @@ test('what Home put beside the list by itself stays when a read brings a newer q
   assert.match(pane(), /^Sign in Codex 2 /)
   await read(view([newer!]))
   assert.match(pane(), /^Sign in Codex 2 /)
+  // One with an email too, whichever way "Hide emails" stands when it is put there.
+  const mail = 'desk@example.com'
+  const asks = `2026-01-15 07:00 UTC: Write to ${mail}?`
+  for (const first of [false, true]) {
+    const shown = view([asks])
+    const at = await page(shown)
+    at.turn(false, 1320)
+    if (first) at.press({ hide: '1' })
+    Object.assign(shown, view([newer!, asks]))
+    at.press({ now: '1' })
+    await at.settle()
+    for (const hidden of [first, !first, first]) {
+      const html = at.byId('view').innerHTML
+      assert.match(html, /Paint it\?/)
+      assert.ok(text(paneOf(html)).startsWith(`shop Write to ${hidden ? 'hidden' : mail}?`), text(paneOf(html)))
+      assert.equal(html.includes(mail), !hidden)
+      at.press({ hide: '1' })
+    }
+  }
+})
+
+test('what was unfolded and the columns beside the list stay when "Hide emails" is switched, and hold no email while it is on', async () => {
+  const mail = 'desk@example.com'
+  const view = busy((answer) => {
+    answer.operator.asked.items[0].text = `- 2026-01-15 07:00 UTC: Write to ${mail}? Recommend: yes. ${'It is late. '.repeat(30)}`
+    const reason = `${mail} refused it ${'word '.repeat(80)}`
+    answer.ended.failures.items = [{ class: 'other', reason, count: 2, works: { items: [], omitted: 0 } }]
+  })
+  const note = /<details data-note="((?:reason|why) [^"]*)"( open)?>/
+  for (const [phone, open] of [
+    [false, (at: any) => partOf(at, 'failed')],
+    [true, (at: any) => (pressRow(at, / id="(ask [^"]*)"/.exec(at('#home'))![1]!), at.dialog().innerHTML)],
+  ] as const) {
+    const at = await page(view)
+    at.turn(phone, phone ? undefined : 1320)
+    const columns = () => [...at.byId('view').innerHTML.matchAll(/id="((?:lane|beside)-[^"]*)"/g)].map(([, id]) => id)
+    const before = columns()
+    for (const unfold of [true, false, false, true]) {
+      const [, key] = note.exec(open(at))!
+      at.emit('toggle', { open: unfold, dataset: { note: plain(key!) } })
+      at.dialog().close()
+      at('#home')
+      // Three times, so that the next is unfolded or folded with the switch the other way.
+      for (let n = 0; n < 3; n++) {
+        at.press({ hide: '1' })
+        const hidden = at.byId('view').innerHTML.includes('aria-checked="true"')
+        assert.deepEqual(columns(), before)
+        const html = open(at)
+        assert.equal(Boolean(note.exec(html)![2]), unfold)
+        assert.equal(html.includes(mail), !hidden)
+        at.dialog().close()
+        at('#home')
+      }
+    }
+  }
 })
 
 test('what Home keeps of an earlier read has its emails hidden as the rest: a question that is over, a Work that ended and why a press was refused', async () => {

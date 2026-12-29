@@ -70,7 +70,8 @@ const questionsNow = () => D.asked.filter((a) => mine(a) && !leaves(a) && !twins
 
 // What stands in the pane: the part of System that the address names, else what was chosen, else the first that waits, which stays
 // while it is in the list, whatever a read brings before it. A chosen question whose pull requests are over and a Work that ended
-// stay until another is chosen, so that what became of them is seen. `S.at` has the question and its key as they were read.
+// stay until another is chosen, so that what became of them is seen. `S.at` has the question and its key as they were read, and
+// `S.first` the key.
 const atNow = () => {
   const k = named0() ? S.under : partNamed(),
     at = S.at
@@ -88,7 +89,7 @@ const atNow = () => {
     if (w && mine(w)) return at
   }
   const L = [...questionsNow().map((a) => ({ kind: 'wait', key: askId(a), a })), ...out().map((key) => ({ kind: 'sign', key }))],
-    id = (x) => `${x.kind} ${x.key}`,
+    id = (x) => `${x.kind} ${x.a ? askId(R.asked[D.asked.indexOf(x.a)], R.asked) : x.key}`,
     now = L.find((x) => id(x) === S.first) || L[0]
   S.first = now && id(now)
   return now
@@ -175,7 +176,7 @@ const home = () => {
     last = () => lane('lane-system', 'Quota and System', system)
   if (!wide()) return `${top}${last()}</div>`
   // In a window without room for three columns the last two are one, which scrolls by itself.
-  const k = at ? `${at.kind}-${at.key}` : 'none'
+  const k = at ? steady(`${at.kind}-${at.key}`) : 'none'
   lanes.push('beside-' + k)
   return `${top}<div class="beside" id="${e('beside-' + k)}">${lane('lane-' + k, 'What was chosen', paneHtml(at), ' pane')}${last()}</div></div>`
 }
