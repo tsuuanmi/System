@@ -39,7 +39,7 @@ Where `/proc/sys/kernel/apparmor_restrict_unprivileged_userns` holds 1, AppArmor
 
 Where `/usr/bin/bwrap` can make one namespace, the Host works without this, and another answer than `y` goes on. A sandboxed Worker or Check that itself makes a namespace then fails.
 
-An installed Host puts `~/.system/tools/bin`, where the script links the copy, second on its `PATH`; one that ran without that directory does so after its next update. For a command in a checkout, put it first on `PATH` yourself. After commands run by hand the script has to run again: `install.sh --check` says so. **No package updates the copy.** After an update of bubblewrap `--check` says that too, and the script makes it again.
+An installed Host puts `~/.system/tools/bin`, where the script links the copy, before the system's programs on its `PATH`; one that ran without that directory does so after its next update. For a command in a checkout, put it first on `PATH` yourself. After commands run by hand the script has to run again: `install.sh --check` says so. **No package updates the copy.** After an update of bubblewrap `--check` says that too, and the script makes it again.
 
 It worked when this, run by a user of the group, exits 0: `B=/usr/local/libexec/system/bwrap-$(id -g); $B --dev-bind / / --unshare-pid --proc /proc $B --dev-bind / / --unshare-pid --proc /proc true`. To undo it for every group: `sudo apparmor_parser -R /etc/apparmor.d/system-bwrap; sudo rm -r /etc/apparmor.d/system-bwrap /usr/local/libexec/system`.
 

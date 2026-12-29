@@ -7,7 +7,8 @@
 // While the file `not-ready` is in the home, `serve` answers that it is not ready. While the file `silent` in the home holds a number above 0,
 // `serve` leaves that many asks unanswered for longer than a client waits, and counts them down. With `FAKE_HOST_SRC`
 // naming the real `src/` of this package, as the test of `install.sh` sets it, `update` and `unit` are the real ones, run
-// from this code; while the home holds the file `no-unit`, `unit` fails. On macOS, or with `FAKE_MACOS` set, `unit` prints
+// from this code; while the home holds the file `no-unit`, `unit` fails, and with `old-release` it is that of a release that does not
+// put `tools/bin` of the home on PATH. On macOS, or with `FAKE_MACOS` set, `unit` prints
 // the property list.
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -87,10 +88,12 @@ if (command === 'check') {
 } else if (command === 'unit' && process.env.FAKE_HOST_SRC) {
   if (existsSync(join(home, 'no-unit'))) process.exit(1)
   const { plistText, unitText } = await import(join(process.env.FAKE_HOST_SRC, 'unit.ts'))
+  const tools = resolve(root, '..', '..', 'tools', 'bin')
+  const old = !existsSync(tools) || existsSync(join(home, 'old-release'))
   const input = {
     node: process.execPath,
     launcher: join(realpathSync(home), 'current', 'packages', 'host', 'bin', 'host.ts'),
-    path: process.env.PATH ?? '',
+    path: `${old ? '' : `${tools}:`}${process.env.PATH ?? ''}`,
     home,
   }
   process.stdout.write(

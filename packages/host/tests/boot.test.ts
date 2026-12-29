@@ -219,13 +219,19 @@ test('unit prints a systemd user unit that serves from this checkout with this N
   const code = join(release, 'packages', 'host')
   for (const name of ['bin', 'src']) cpSync(resolve(import.meta.dirname, '..', name), join(code, name), { recursive: true })
   symlinkSync(resolve(import.meta.dirname, '..', 'node_modules'), join(code, 'node_modules'))
-  const installed = () =>
-    /^Environment="PATH=(.*)"$/m.exec(
-      spawnSync(process.execPath, [join(code, 'bin', 'host.ts'), 'unit'], { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8' }).stdout,
-    )?.[1]
-  assert.equal(installed(), `${node}:/usr/bin:/bin`)
+  const seen = `data:text/javascript,process.on('exit',()=>console.error(process.env.PATH))`
+  const installed = () => {
+    const run = spawnSync(process.execPath, ['--import', seen, join(code, 'bin', 'host.ts'), 'unit'], {
+      env: { HOME: home, PATH: '/usr/bin:/bin' },
+      encoding: 'utf8',
+    })
+    return [/^Environment="PATH=(.*)"$/m.exec(run.stdout)?.[1], run.stderr.trim()]
+  }
+  assert.deepEqual(installed(), [`${node}:/usr/bin:/bin`, '/usr/bin:/bin'])
   mkdirSync(join(home, 'tools', 'bin'), { recursive: true })
-  assert.equal(installed(), `${node}:${realpathSync(home)}/tools/bin:/usr/bin:/bin`)
+  const tools = `${realpathSync(home)}/tools/bin`
+  // First in the program itself, as its Node may lie among the programs of the system.
+  assert.deepEqual(installed(), [`${node}:${tools}:/usr/bin:/bin`, `${tools}:/usr/bin:/bin`])
 
   // On a full disk the unit is not whole, and a command that goes on would put it in the place of one that works.
   const full = spawnSync('/bin/sh', ['-c', '"$0" "$1" unit > /dev/full', process.execPath, launcher], {

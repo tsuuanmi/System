@@ -668,6 +668,12 @@ test('where AppArmor stops nested namespaces, a copy of bubblewrap with a profil
   }
   m.env.PATH = path
 
+  // A release from before does not put the directory of the copy on its PATH, and the look says so.
+  writeFileSync(join(m.home, 'old-release'), '')
+  assert.match((await install(m)).stderr, /the release that is installed does not find the bubblewrap[^\n]* system update/)
+  assert.match((await install(m, ['--check'])).stdout, /^missing  the bubblewrap that the Host finds: .*system update/m)
+  rmSync(join(m.home, 'old-release'))
+
   // An update of the system's package does not reach the copy.
   writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# updated\n`)
   const checked = await install(m, ['--check'])
@@ -947,6 +953,13 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   assert.deepEqual(installs(m), [{ cwd: work, args: ['pnpm', 'install', '--frozen-lockfile'] }])
   assert.doesNotMatch(m.called(), /^sudo/m)
   assert.equal((await worker('--check', '--to', right)).status, 0)
+  // A branch is that of the origin, also once it has moved.
+  writeFileSync(join(m.origin, 'later'), '')
+  git(m.origin, 'add', '--all')
+  git(m.origin, 'commit', '--quiet', '-m', 'later')
+  assert.equal((await worker('--to', 'main')).status, 0)
+  assert.equal(git(work, 'rev-parse', 'HEAD'), git(m.origin, 'rev-parse', 'HEAD'))
+  assert.equal((await worker('--check', '--to', 'main')).status, 0)
 
   // A later commit is one that a Host's request finds something missing for.
   const newer = answers("{ protocol: 3, unable: 'no socat' }")

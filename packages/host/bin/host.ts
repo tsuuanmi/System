@@ -26,7 +26,7 @@ import { handlersFor } from '../src/machines.ts'
 import { unitLauncher, update, UpdateFailed } from '../src/release.ts'
 import { limitWorks, prepareScratch, ScratchRefused, type Scratch } from '../src/scratch.ts'
 import { configNow, followSettings } from '../src/settings.ts'
-import { plistText, searchPath, unitText } from '../src/unit.ts'
+import { plistText, unitText } from '../src/unit.ts'
 
 const NAME = 'host'
 const USAGE = `usage: host check    boot the Profile, print the state of every row as JSON, and exit
@@ -50,7 +50,7 @@ const ROOT = realpathSync(resolve(import.meta.dirname, '..', '..', '..'))
 
 // What install.sh links in the Host home goes before the programs of the system, however an installed Host was started.
 const TOOLS = resolve(ROOT, '..', '..', 'tools', 'bin')
-if (basename(resolve(ROOT, '..')) === 'releases' && existsSync(TOOLS)) process.env.PATH = searchPath(process.execPath, `${TOOLS}:${process.env.PATH ?? ''}`)
+if (basename(resolve(ROOT, '..')) === 'releases' && existsSync(TOOLS)) process.env.PATH = `${TOOLS}:${process.env.PATH ?? ''}`
 
 const args = process.argv.slice(2)
 const command = args[0]

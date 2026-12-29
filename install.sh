@@ -558,8 +558,12 @@ nested_bwrap() {
   for bwrap in bwrap "$OWN_BWRAP"; do ! namespace_works "$bwrap" nested || return 0; done
   return 1
 }
-# An installed Host puts that directory before the programs of the system.
-host_finds_bwrap() { namespace_works bwrap nested || namespace_works "$PROGRAMS/tools/bin/bwrap" nested; }
+# Where the bubblewrap of the system is not enough: the copy is linked, and the release that is installed puts the directory
+# of the link on its PATH, as the unit that it prints says.
+host_finds_bwrap() {
+  namespace_works bwrap nested ||
+    { namespace_works "$PROGRAMS/tools/bin/bwrap" nested && [[ $("$HOME_DIR/bin/system" unit) == *"$PROGRAMS/tools/bin:"* ]]; }
+}
 private_file() { [[ -s $1 && $(ls -ld "$1") == -rw------* ]]; }
 finish_check() {
   [[ -n $COMPLETE ]] || { printf 'Nothing was changed. Each line says what sets up what is missing: the script is this command without --check.\n'; exit 1; }
@@ -574,7 +578,7 @@ check_host() {
     if restricted; then
       look 'bubblewrap, with a namespace inside another' 'the script allows it, with sudo' nested_bwrap
       [[ ! -e $OWN_BWRAP ]] || look "$OWN_BWRAP is a copy of the system's bubblewrap" 'the script makes it again, with sudo' own_bwrap_is_current
-      look 'the bubblewrap that the Host finds' "the script links it into $PROGRAMS/tools/bin" host_finds_bwrap
+      look 'the bubblewrap that the Host finds' "the script links it into $PROGRAMS/tools/bin, where a release from before finds it after: system update" host_finds_bwrap
     else
       look 'bubblewrap, with a namespace' 'the script installs it, with sudo, and you allow unprivileged user namespaces' namespace_works bwrap
     fi
@@ -672,7 +676,7 @@ worker_install() {
   git -C "$work" fetch --quiet origin main </dev/null
   # A whole commit is fetched; a short one, which no remote takes, names only what is here now.
   [[ -z $TO ]] || git -C "$work" fetch --quiet origin "$TO" </dev/null 2>/dev/null || true
-  commit=$(git -C "$work" rev-parse --verify --quiet "origin/${TO:-main}^{commit}" || git -C "$work" rev-parse --verify --quiet "$TO^{commit}") || die "--to $TO names no commit of System."
+  commit=$(worker_commit) || die "--to $TO names no commit of System."
   git -C "$work" checkout --quiet --detach "$commit"
   (cd "$work" && corepack pnpm install --frozen-lockfile </dev/null >&2)
   node --input-type=module - "$work" "$PROGRAMS/tools/node" <<'EOF' || die "the program for Checks does not run here."
@@ -738,10 +742,14 @@ check_worker() {
   look "git${GIT:+ $(minor_of "$GIT")}" 'the script builds it' git_fits
   look "System in $HOME_DIR/worker${TO:+ at $TO}, which answered as a Host asks" 'the script puts it there' worker_at
 }
+# The commit that --to names: a branch is that of the origin.
+worker_commit() {
+  git -C "$HOME_DIR/worker" rev-parse --verify --quiet "origin/${TO:-main}^{commit}" || git -C "$HOME_DIR/worker" rev-parse --verify --quiet "$TO^{commit}"
+}
 # What a run writes at its end is the commit that was there and answered.
 worker_at() {
   local head
-  "$PROGRAMS/tools/node" --version && head=$(git -C "$HOME_DIR/worker" rev-parse HEAD) && [[ $(cat "$PROGRAMS/ready") == "$head" && $head == "$TO"* ]]
+  "$PROGRAMS/tools/node" --version && head=$(git -C "$HOME_DIR/worker" rev-parse HEAD) && [[ $(cat "$PROGRAMS/ready") == "$head" ]] && [[ -z $TO || $(worker_commit) == "$head" ]]
 }
 
 # A client keeps its token in one file, which every program that can read a file or a variable can use.
@@ -876,6 +884,8 @@ If a Host carried Works on it, keep it and follow $SETUP#install-the-host. If no
     ln -s "$HOME_DIR/bin/system" "$link"
   fi
 
+  [[ $OS == Darwin || $BWRAP != "$OWN_BWRAP" ]] || PATH=$GIVEN_PATH host_finds_bwrap >/dev/null 2>&1 ||
+    say "the release that is installed does not find the bubblewrap at $OWN_BWRAP yet: run system update."
   if [[ $OS == Darwin ]]; then start_job; else start_unit; fi
   await_host
   # The copy in the Host home has done its work once the same text is in place.
