@@ -175,7 +175,9 @@ always have a macOS runner: they run once a day and before a release, and hold n
 3. That sandbox is verified in the target environment by real runs: a real Claude Code Worker
    and a real Codex Worker each carried a `development` Work from Task to a passing Check with
    it on, and these, tried from a command of each Worker and, but for the press, from the Check, fail:
-   - reading the Host home, where the Accounts' login files are by default;
+   - reading the Host home, where the Accounts' login files are by default, but for the git directory of the
+     Attempt's own repository where that lies there, which
+     [a command of Codex can read](../../packages/runtime/README.md#the-git-directory-of-the-repository);
    - reading any of [the logins that are hidden](../../packages/runtime/README.md#the-logins-that-are-hidden),
      those of SSH and the GitHub command line among them;
    - sending a press to the [dashboard](../../packages/ui/README.md), from the Workers' commands only: a Check

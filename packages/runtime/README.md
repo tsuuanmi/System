@@ -566,6 +566,14 @@ writing stays read-only.
 
 - **Open are**, for the commands of Claude Code, `objects`, `lfs` and the worktree's own directory in `worktrees`, without its `commondir` and `gitdir`, so
   `git add` and `git commit` work in the worktree. The permission profile of Codex opens no part of the git directory to its commands. A branch, a tag, a stash or another worktree cannot be made.
+- **A git directory in a path that the `codex` row hides**, such as the Host home, is mounted once more, read-only, at its whole path below
+  `system-git` in the Attempt's temporary directory, and over the worktree's file `.git` a file that leads there (`hiddenGitMounts` in `src/codex.ts`).
+  So git can read in the worktree, and what lies beside the git directory stays hidden. `system-git` is read-only too, so a relative path in the
+  git directory, such as an `include.path`, leads to nothing that a command can make. This is not done for a git directory that is itself a hidden path, or that
+  holds one or, when the turn starts, a program's socket, nor on macOS, which has no mounts.
+  - **Known limit**: a relative path with more `../` than there are directories above the place it starts from leads out of `system-git`, to where commands may write.
+  - **Known limit**: a command can connect to a socket that a program makes in the git directory during the turn, as git's fsmonitor
+    daemon does, or that it bound by a relative name.
 - `lfs` is where Git LFS keeps its files. When it is not there it is made before the CLI starts, for a repository whose configuration,
   or the operator's, names the filter `lfs`. Another filter that writes in the git directory fails, and so does Git LFS with
   an `lfs.storage` elsewhere that commands may not write.
@@ -626,7 +634,8 @@ through `root` as written, and by the place that the file or `.claude/rules` lea
 ### Paths of your own: `denyRead`
 
 `denyRead` of the `claude-code` and the `codex` row lists the operator's own directories and files that a Worker may not
-read: absolute paths, `[]` by default. Each is meant as one path, not a pattern, and a directory is hidden with all that is in it.
+read: absolute paths, `[]` by default. Each is meant as one path, not a pattern, and a directory is hidden with all that is in it, but for one thing: on
+Linux the commands of Codex can still read [the git directory of the Attempt's own repository](#the-git-directory-of-the-repository) where that lies in it.
 The `claude-code` row passes an entry on as written and checks none: name the real path, and keep `*`, `?`, `[`, `]`, `{` and `}`
 out of it, which its CLI may read as a pattern.
 

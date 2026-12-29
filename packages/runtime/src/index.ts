@@ -858,16 +858,8 @@ export function resolveWritable<C extends { sandbox: boolean; allowWrite: string
   return { ...config, allowWrite: allowWrite.map(resolved), ...(commandHome === undefined ? {} : { commandHome: resolved(commandHome) }) }
 }
 
-/**
- * The directories of the sockets that programs hold now, that this user may connect to and that lie neither in `hidden` nor in
- * `writable`: an editor or a daemon keeps one anywhere in the home. A datagram socket counts too: it never listens, yet takes
- * messages. A socket whose directory holds the home itself cannot be hidden, so it throws. A socket's path is compared
- * resolved, so `writable` holds resolved paths (`resolveWritable`). A hidden one need not be: where it is a symlink, the
- * directory it leads to is returned and hidden by its own name. One that went while the sockets were read is left out.
- */
-export function listeningDirectories(hidden: readonly string[], writable: readonly string[]): string[] {
-  const covered = [...hidden, ...writable]
-  const found = new Set<string>()
+/** The real paths of the sockets that programs hold now and that this user may connect to. */
+export function* openSockets(): Generator<string> {
   for (const line of readFileSync('/proc/net/unix', 'utf8').split('\n').slice(1)) {
     // Num RefCount Protocol Flags Type St Inode Path
     const [, named] = /^(?:\S+ +){7}(\/.*)$/.exec(line) ?? []
@@ -879,6 +871,21 @@ export function listeningDirectories(hidden: readonly string[], writable: readon
     } catch {
       continue
     }
+    yield path
+  }
+}
+
+/**
+ * The directories of the sockets that programs hold now, that this user may connect to and that lie neither in `hidden` nor in
+ * `writable`: an editor or a daemon keeps one anywhere in the home. A datagram socket counts too: it never listens, yet takes
+ * messages. A socket whose directory holds the home itself cannot be hidden, so it throws. A socket's path is compared
+ * resolved, so `writable` holds resolved paths (`resolveWritable`). A hidden one need not be: where it is a symlink, the
+ * directory it leads to is returned and hidden by its own name. One that went while the sockets were read is left out.
+ */
+export function listeningDirectories(hidden: readonly string[], writable: readonly string[]): string[] {
+  const covered = [...hidden, ...writable]
+  const found = new Set<string>()
+  for (const path of openSockets()) {
     if (covered.some((directory) => within(path, directory))) continue
     if (within(resolved(homedir()), dirname(path)))
       throw new Error(
@@ -904,6 +911,17 @@ async function lfsDirectory(repository: string, common: string): Promise<string[
   return [directory]
 }
 
+/** The real path of the git directory that the worktrees of the repository share. */
+export async function commonDirectory(repository: string): Promise<string> {
+  const common = (await git(repository, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).replace(/\n$/, '')
+  // An older git prints the option it does not know.
+  if (!isAbsolute(common))
+    throw new Error(
+      'the sandbox needs git 2.31 or later: this git does not say where the git directory of the repository is, so it cannot be kept from the commands of the Attempt',
+    )
+  return realpathSync(common)
+}
+
 /**
  * The mounts, as options of bubblewrap, that keep the git directory of the repository from every command of a sandboxed Attempt:
  * read-only as a whole, so that a part which is not there cannot be made either. `commondir` is such a part: git takes
@@ -912,17 +930,12 @@ async function lfsDirectory(repository: string, common: string): Promise<string[
  * renamed away. The CLI's own sandbox is made inside these and cannot undo them.
  */
 export async function gitMounts(repository: string, worktree: string): Promise<string[]> {
-  const common = (await git(repository, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).replace(/\n$/, '')
-  // An older git prints the option it does not know.
-  if (!isAbsolute(common))
-    throw new Error(
-      'the sandbox needs git 2.31 or later: this git does not say where the git directory of the repository is, so it cannot be kept from the commands of the Attempt',
-    )
+  const common = await commonDirectory(repository)
   const own = worktreeGitDirectory(common, worktree)
   const mount = (kind: '--bind' | '--ro-bind', path: string) => [kind, path, path]
   const lfs = await lfsDirectory(repository, common)
   return [
-    ...mount('--ro-bind', realpathSync(common)),
+    ...mount('--ro-bind', common),
     ...[join(common, 'objects'), ...lfs].flatMap((part) => mount('--bind', realpathSync(part))),
     ...mount('--bind', own),
     ...['commondir', 'gitdir'].flatMap((part) => mount('--ro-bind', join(own, part))),
