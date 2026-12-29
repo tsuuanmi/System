@@ -513,7 +513,7 @@ With the sandbox on:
 | | A Worker's command | The Check |
 | --- | --- | --- |
 | Writes | The worktree, its temporary directory, `allowWrite`, `commandHome` and, for Claude Code, the objects and the files of Git LFS in the repository's git directory, wherever it is; else not your home or `/etc` | Its checkout, its own empty home and temporary directories, and `writable` |
-| Reads | Not the Host home, [the logins](../../packages/runtime/README.md#the-logins-that-are-hidden) or [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread), nor, with `allowLocalSockets`, `/tmp`. **Most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/README.md#what-the-containment-enforces) |
+| Reads | Not the Host home, [the logins](../../packages/runtime/README.md#the-logins-that-are-hidden) or [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread), nor, with `allowLocalSockets`, `/tmp`, but for Codex on Linux [the git directory of the Attempt's own repository](../../packages/runtime/README.md#the-git-directory-of-the-repository). **Most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/README.md#what-the-containment-enforces) |
 | Network | Claude Code: only `allowedDomains`. Codex: none, so a package that is not in the store cannot be installed | Open, unless `network` is `false` |
 | Sockets of the machine, such as Docker's | Hidden | Hidden, unless `readable` or `writable` opens one |
 

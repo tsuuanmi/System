@@ -978,7 +978,7 @@ test(
       const plan = { out, mode: 'edit', run: ['sh', '-c', script, ran] }
       const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify(plan)}` }))
       assert.equal(result.status, lost === undefined ? 'succeeded' : 'failed', result.reason)
-      const own = join(common, 'worktrees', repo === hidden ? 'work1' : 'work')
+      const own = join(common, 'worktrees', common === join(hidden, '.git') ? 'work1' : 'work')
       const usual = [
         ['--ro-bind', common],
         ['--bind', join(common, 'objects')],
@@ -990,18 +990,30 @@ test(
       return { more: config.sandbox === false ? mounts : mounts.slice(usual.length), result, seen: JSON.parse(readFileSync(out, 'utf8')) }
     }
 
+    // The stand-in has no sandbox of its own, so it may write the root of the Attempts, as a command may with `allowWrite`.
     const script = [
-      'exec > "$0" 2>/dev/null; git rev-parse --path-format=absolute --git-common-dir --git-dir --show-toplevel; git log --format=%s; git status --short',
-      'for part in config new objects/new worktrees/work1/index; do (: >> "$TMPDIR/system-git/$part") && echo "wrote $part"; done; (: >> .git) && echo "wrote .git"; echo new > new.txt',
+      'exec > "$0" 2>/dev/null; pointer=$(cat .git); common=$(git rev-parse --path-format=absolute --git-common-dir)',
+      'git rev-parse --path-format=absolute --git-common-dir --git-dir --show-toplevel',
+      'for place in "$common/.." "$TMPDIR" "$TMPDIR/.."; do printf "[planted]\\nkey = planted\\n" > "$place/.gitconfig"; done; git log --format=%s; git status --short; git config planted.key',
+      'echo "gitdir: /planted" > "$TMPDIR/../git-file"',
+      'for place in "$TMPDIR/system-git" "$common/.." "$common" "$common/objects"; do mkdir "$place/new" && echo "made $place/new"; done',
+      'for file in "$TMPDIR/system-git/git-file" "$common/config" "$common/worktrees/work1/index" .git; do (: >> "$file") && echo "wrote $file"; done',
+      '[ "$(cat .git)" = "$pointer" ] && echo same; echo new > new.txt',
     ].join('\n')
-    const { more, result, seen } = await attempt(hidden, join(hidden, '.git'), {}, script)
-    const second = join(seen.env.TMPDIR, 'system-git')
-    assert.equal(
-      readFileSync(ran, 'utf8'),
-      `${second}\n${second}/worktrees/work1\n${seen.cwd}\ninit\n`,
-      'git reads it by its second place, as its own worktree, and nothing is written there',
+    const common = join(hidden, '.git')
+    const { more, result, seen } = await attempt(hidden, common, {}, script)
+    const above = (cwd: string) => join(dirname(cwd), 'tmp/system-git')
+    const read = (cwd: string) => `${above(cwd)}${common}\n${above(cwd)}${common}/worktrees/work1\n${cwd}\ninit\nsame\n`
+    assert.equal(readFileSync(ran, 'utf8'), read(seen.cwd), 'git reads it by its second place, as its own worktree, and nothing is written there')
+    const second = above(seen.cwd)
+    assert.deepEqual(
+      more,
+      [
+        ['--ro-bind', second, second],
+        ['--ro-bind', common, `${second}${common}`],
+        ['--ro-bind', join(second, 'git-file'), join(seen.cwd, '.git')],
+      ].flat(),
     )
-    assert.deepEqual([more[1]!, more[2]!, more[5]!, more.length], [join(hidden, '.git'), second, join(seen.cwd, '.git'), 6], 'two mounts')
     const { commit, parent } = result.change!
     assert.deepEqual(
       [git(hidden, 'diff', '--name-only', parent!, commit), git(hidden, 'show', `${commit}:new.txt`)],
@@ -1013,31 +1025,16 @@ test(
     rmSync(out)
     await assert.rejects(attempt(hidden, join(hidden, '.git'), {}, '', -2), { code: 'ENOENT', path: out }, 'without one of the mounts the CLI does not start')
 
-    // By a path from its own place the git directory would lead, at the second one, to where commands may write.
-    const dotGit = (name: string) => join(clone(join(hostHome, name)), '.git')
-    const leading: [string, (common: string) => void][] = [
-      ['include.path', (common) => git(common, 'config', 'include.path', '../.gitconfig')],
-      ['includeIf', (common) => git(common, 'config', 'includeIf.gitdir:/**.path', '../.gitconfig')],
-      ['an include in config.worktree', (common) => git(common, 'config', '--file', 'config.worktree', 'include.path', '../.gitconfig')],
-      ['a configuration that git cannot read', (common) => writeFileSync(join(common, 'config.worktree'), '[broken')],
-      ['alternates', (common) => writeFileSync(join(common, 'objects/info/alternates'), `# comment\n${outside}/.git/objects\n../../src\n`)],
-      ...['shared', 'hooks/pre-push', 'objects/ab', 'objects/info/packs', 'objects/pack/a.pack'].map((link): [string, (common: string) => void] => [
-        `the link ${link}`,
-        (common) => symlinkSync(`${'../'.repeat(link.split('/').length)}README.md`, join(common, link)),
-      ]),
-    ]
-    for (const [at, [which, lead]] of leading.entries()) {
-      const common = dotGit(`leading ${at}`)
-      lead(common)
-      assert.deepEqual((await attempt(dirname(common), common)).more, [], which)
-    }
-    const staying = dotGit('staying')
-    git(staying, 'config', 'include.path', join(place, 'absent'))
-    git(staying, 'config', 'includeIf.gitdir:/**.path', '~/absent')
-    writeFileSync(join(staying, 'objects/info/alternates'), `# comment\n${outside}/.git/objects\n`)
-    symlinkSync('../description', join(staying, 'hooks/inside'))
-    symlinkSync(`/../../..${place}/absent`, join(staying, 'hooks/absolute'))
-    assert.equal((await attempt(dirname(staying), staying)).more.length, 6, 'whose paths are absolute or stay in it')
+    // A repository that is a worktree itself gives the Attempt's a copy of its own `config.worktree`.
+    const linked = join(hostHome, 'linked')
+    git(hidden, 'worktree', 'add', '-q', '--detach', linked)
+    git(hidden, 'config', 'extensions.worktreeConfig', 'true')
+    git(linked, 'config', '--worktree', 'include.path', '../../../.gitconfig')
+    const own = await attempt(linked, common, {}, script)
+    assert.equal(readFileSync(ran, 'utf8'), read(own.seen.cwd), "a relative include of the worktree's own takes nothing that a command wrote")
+    git(hidden, 'config', 'include.path', '../.gitconfig')
+    const shared = await attempt(hidden, common, {}, script)
+    assert.equal(readFileSync(ran, 'utf8'), read(shared.seen.cwd), 'nor does one that every worktree has')
 
     const socket = join(hidden, '.git', 'a daemon')
     const server = createServer()
@@ -1050,7 +1047,7 @@ test(
       ['that holds a denied path', hidden, join(hidden, '.git'), { denyRead: [join(hidden, '.git', 'info')] }],
     ]
     for (const [which, repo, common, config] of cases) assert.deepEqual((await attempt(repo, common, config)).more, [], which)
-    assert.equal((await attempt(outside, join(outside, '.git'), { denyRead: [place] })).more.length, 6, 'in a path of denyRead')
+    assert.equal((await attempt(outside, join(outside, '.git'), { denyRead: [place] })).more.length, 9, 'in a path of denyRead')
     await new Promise<void>((resolve) => server.listen(socket, resolve))
     assert.deepEqual((await attempt(hidden, join(hidden, '.git'))).more, [], 'that holds a socket, to which a command could connect')
   },

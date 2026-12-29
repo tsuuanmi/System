@@ -5,13 +5,13 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  */
 import { createHash } from 'node:crypto'
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import { lstat, mkdir, open, opendir, readdir, readFile, readlink, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, opendir, readFile, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
-import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { git, GitError, worktreeGitDirectory } from '@system/git'
+import { worktreeGitDirectory } from '@system/git'
 import type { Worker, WorkerResult } from '@system/work'
 import {
   absolute,
@@ -168,67 +168,25 @@ function pathsOf(config: Settled, machine: Machine): { denied: string[]; opened:
 type Paths = ReturnType<typeof pathsOf>
 
 /**
- * Whether the git directory names a place by a path from its own: a relative include in its configuration, a relative line in
- * `objects/info/alternates`, or a relative link that leaves it. At its second place such a path leads to where commands may write, and a git
- * outside the CLI's sandbox would run or read what they put there. True also when that cannot be read. The worktree's own part needs
- * no look: git has just made it, its `config.worktree` a copy of the one here.
- */
-async function leadsOut(common: string, signal: AbortSignal): Promise<boolean> {
-  const read = (file: string) =>
-    readFile(join(common, file), 'utf8').catch((error) => {
-      if (error.code === 'ENOENT') return ''
-      throw error
-    })
-  try {
-    const input = `${await read('config')}\n${await read('config.worktree')}`
-    // Each ends with a NUL and has its value after the first line end. Without a match git exits with 1.
-    const includes = await git(
-      common,
-      ['config', '--file', '-', '--no-includes', '-z', '--get-regexp', '^include(if\\..*)?\\.path$'],
-      {},
-      { input, signal },
-    ).catch((error) => {
-      if (error instanceof GitError && error.exitCode === 1) return ''
-      throw error
-    })
-    if (includes.split('\0').some((entry) => entry !== '' && !/^[/~]/.test(entry.slice(entry.indexOf('\n') + 1)))) return true
-    if ((await read('objects/info/alternates')).split('\n').some((line) => line !== '' && !line.startsWith('#') && !isAbsolute(line))) return true
-    for (const part of ['.', 'hooks', 'objects', 'objects/info', 'objects/pack']) {
-      const directory = join(common, part)
-      const entries = await readdir(directory, { withFileTypes: true }).catch((error) => {
-        if (error.code === 'ENOENT') return []
-        throw error
-      })
-      for (const entry of entries) {
-        if (!entry.isSymbolicLink()) continue
-        const target = await readlink(join(directory, entry.name))
-        if (!isAbsolute(target) && !within(join(directory, target), common)) return true
-      }
-    }
-    return false
-  } catch {
-    return true
-  }
-}
-
-/**
  * The mounts, as options of bubblewrap, by which commands read a git directory that the sandbox hides (`common`), and nothing
  * beside it: it is mounted once more, read-only, in the Attempt's temporary directory, which the profile opens wherever the root is,
- * and over the worktree's file `.git` lies one that leads there. An entry of the profile cannot do it: one that opens a path for
+ * and over the worktree's file `.git` lies one that leads there. It keeps its whole path below `system-git`, itself mounted read-only,
+ * so a relative path in it leads to a directory where no command can make anything. An entry of the profile cannot do it: one that opens a path for
  * reading inside a denied one has no effect. None for a git directory that is not hidden, for one that is or holds a denied
  * path, and for one with a socket, which a command could connect to through a read-only mount too: one that has an absolute name
- * and is there when the turn starts (`openSockets`). The caller asks `leadsOut` first.
+ * and is there when the turn starts (`openSockets`).
  */
-function hiddenGitMounts(common: string, { denied, opened }: Paths, worktree: string, dir: string, temporary: string): string[] {
+function hiddenGitMounts(common: string, { denied, opened }: Paths, worktree: string, temporary: string): string[] {
   // The nearest path around it decides, as in the profile.
   const nearest = [...denied, ...opened].filter((path) => within(common, path)).sort((a, b) => b.length - a.length)[0]
   if (nearest === undefined || !denied.includes(nearest) || denied.some((path) => within(path, common))) return []
   for (const socket of openSockets()) if (within(socket, common)) return []
-  const place = join(temporary, 'system-git')
+  const top = join(temporary, 'system-git')
+  const place = join(top, common)
   mkdirSync(place, { recursive: true })
-  const pointer = join(dir, 'git-file')
+  const pointer = join(top, 'git-file')
   writeFileSync(pointer, `gitdir: ${join(place, 'worktrees', basename(worktreeGitDirectory(common, worktree)))}\n`)
-  return ['--ro-bind', common, place, '--ro-bind', pointer, join(worktree, '.git')]
+  return ['--ro-bind', top, top, '--ro-bind', common, place, '--ro-bind', pointer, join(worktree, '.git')]
 }
 
 /**
@@ -691,7 +649,6 @@ async function turnOf(
   const repository = config.sandbox && !seatbelt(config, deps) ? request.base?.repository : undefined
   const mounts = repository === undefined ? [] : await gitMounts(repository, worktree)
   const common = repository === undefined ? undefined : await commonDirectory(repository)
-  const second = common !== undefined && !(await leadsOut(common, signal))
   const model = (request.tier ? account.models[request.tier] : account.models.standard) ?? undefined
   const schemaFile = join(dir, 'result-schema.json')
   const resultFile = join(dir, 'result.json')
@@ -712,7 +669,7 @@ async function turnOf(
   const handle = (() => {
     try {
       const paths = config.sandbox ? pathsOf(config, deps) : undefined
-      if (paths && second) mounts.push(...hiddenGitMounts(common, paths, worktree, dir, temporary.TMPDIR!))
+      if (paths && common !== undefined) mounts.push(...hiddenGitMounts(common, paths, worktree, temporary.TMPDIR!))
       return spawn(deps.subprocess, {
         argv: argvFor(config, deps, model, worktree, schemaFile, resultFile, earlier, skills, paths),
         cwd: worktree,
