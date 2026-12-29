@@ -1,6 +1,7 @@
 // The short name of a thing in a row. Its whole title stands in the title of the row and where the thing is opened.
 
-// A text without the marks of Markdown; what stands in backticks is left as it is.
+// A text without the marks of Markdown; what stands in backticks is left as it is. An address that only the marks interrupted is
+// hidden here, for every name. A name of which nothing is left is the title as it is written.
 const unmarked = (t) =>
   anon(t)
     .split(/(`+[^`]*`+)/)
@@ -15,6 +16,7 @@ const unmarked = (t) =>
     )
     .join('')
     .replace(/^\s*(?:(?:#{1,6}|[-*+>])\s+)+/, '')
+    .replace(/^[^@]*@[^]*/, veiled)
 
 // A sentence ends where a capital or a digit follows, or with its paragraph. A full stop at its end is left out.
 const oneSentence = (t) => {
@@ -25,7 +27,7 @@ const oneSentence = (t) => {
     return (/^.*?(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.?!](?= ["'(]?[\p{Lu}\p{N}])/u.exec(one)?.[0] ?? one).replace(/(?<!\.)\.$/, '')
   },
   // The first sentence whole, for two that would have the same short name.
-  lead = (t) => cap1(oneSentence(unmarked(t)))
+  lead = (t) => cap1(oneSentence(unmarked(t))) || t
 
 const NAMED = 48,
   REF = /(?:(?:PRs?|pull requests?) #?|#)?\d+/.source,
@@ -50,7 +52,7 @@ const wholeName = (t) => {
     .trim()
     .replace(/\s+/g, ' ')
     .replace(/(?<!\.)\.$/, '')
-  return COMMIT.test(s) ? s : cap1(s)
+  return COMMIT.test(s) ? s : cap1(s) || t
 }
 
 const brief = (t) => {
@@ -59,8 +61,10 @@ const brief = (t) => {
       .replace(/(?:\b(?:pull request|PR) )?https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)(?![\d/]|\?\w)/gi, 'PR $1'),
     merges = MERGES.exec(s)?.[1].match(/\d+(?=,| and |$)/g),
     account = /^Sign in to ([^?]+) again\?/i.exec(s)?.[1]
-  return cap1(
-    short(trimmed(merges ? 'Merge PR ' + and(merges) : account ? 'Sign in to ' + account : oneSentence(s.replace(COMMIT, ''))), NAMED),
+  return (
+    cap1(
+      short(trimmed(merges ? 'Merge PR ' + and(merges) : account ? 'Sign in to ' + account : oneSentence(s.replace(COMMIT, ''))), NAMED),
+    ) || t
   )
 }
 

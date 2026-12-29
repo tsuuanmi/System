@@ -17,7 +17,7 @@ const text = (html: string) =>
     .trim()
 
 /** Opens the page at `hash` on what System answers and these files of Operations. */
-async function open(operations: unknown, { hash = '#operations', width = 1280, hide = false, tasks = [] as string[] } = {}) {
+async function open(operations: unknown, { hash = '#operations', width = 1280, hide = false, tasks = [] as string[], title = '' } = {}) {
   const shown = {
     ...view({
       status: {
@@ -30,7 +30,7 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, h
                 .filter((one) => one.startsWith(`${project}/`))
                 .map((one) => ({
                   id: one.split('/')[1],
-                  title: `**Mend** \`${one}\`: it keeps its limit again.`,
+                  title: title || `**Mend** \`${one}\`: it keeps its limit again.`,
                   when: 'now',
                   state: 'to do',
                   because: 'nothing is linked',
@@ -325,6 +325,24 @@ test('an opened limit links to the task that mends it where its own Project has 
     [['#tasks?task=shop/broken-limit-errors', 'Mend shop/broken-limit-errors: it keeps its limit again']],
   )
   assert.match(String(limits(html())[0]![2]), /^Mend shop/)
+  // A title of which nothing is left as a name is shown as it is written.
+  const bare = await open(shown, { tasks: ['shop/broken-limit-errors'], title: '.' })
+  assert.equal(limits(bare.html())[0]![2], '.')
+})
+
+test('with Hide emails on, an address that only the marks in a title interrupt is hidden in the link of a limit and in the row, the table and the heading of its task', async () => {
+  for (const hide of [false, true]) {
+    const as = { hide, tasks: ['shop/broken-limit-errors'], title: 'Ask desk@**example.com** for a reading' }
+    const at = await open(files(product()), as)
+    const link = limits(at.html())[0]![2]
+    const row = (html: string) => text(/<a class="(?:card|task)"[^>]*>([\s\S]*?)<\/a>/.exec(html)![1]!)
+    const list = row(at.go('#tasks'))
+    const table = row(at.press({ mode: 'table' }))
+    const opened = await open(files(product()), { ...as, hash: '#tasks?task=shop/broken-limit-errors' })
+    const heading = text(/<h2><span class="d who">[\s\S]*?<\/span>([^<]*)<\/h2>/.exec(opened.html())![1]!)
+    const name = `Ask ${hide ? 'hidden' : 'desk@example.com'} for a reading`
+    assert.deepEqual({ link, list, table, heading }, { link: name, list: name, table: name, heading: name })
+  }
 })
 
 test('a Project without a file is not measured, one whose file is left out is named with why, and a Project chosen in the head shows only what is of it', async () => {

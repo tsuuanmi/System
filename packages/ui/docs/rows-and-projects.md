@@ -22,6 +22,6 @@ A row of a task shows its whole name, which only the room of the row cuts. A row
 3. When that has over 48 characters, what stands before the first ": ", "; ", " (", " – " or ", " with three words or more before it. One or two words before a ": " are left out instead.
 4. When it is still longer, its whole words within 48 characters, and "…".
 
-Things of one list whose short names are the same show their first sentence whole.
+Things of one list whose short names are the same show their first sentence whole. A title that leaves no name, as ".", is shown as it is written, also as a whole name.
 
 In a title, a question, a reason or an answer that is opened, "a Work" stands for the ID of one. In a path or a command the ID stays.

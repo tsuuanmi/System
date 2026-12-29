@@ -5407,6 +5407,8 @@ test('each Check reads as it ended and the Verdict stands at its own, a result t
   assert.doesNotMatch(shown, /passed/i)
   assert.match(shown, /Not published: no network/)
   assert.match(shown, /2 earlier Attempts not shown\. Try 3 Lost .* Try 22 Failed 2 min /)
+  // The last try names the Host in its row of the table.
+  assert.deepEqual(triesOf(at.dialog().innerHTML).at(-1)!.slice(0, 4), ['Check, try 22', '', 'Host', '2 min'])
   // A step of a later round counts from 2, though its ID counts the repairs.
   const rounds = shownWork(
     1,
@@ -11663,6 +11665,10 @@ test('a row has a short name made from its text, and two that would have the sam
     ['Forty-eight letters are what a name may have, you', 'Forty-eight letters are what a name may have'],
     ['Forty-eight letters are what a short name may be', 'Forty-eight letters are what a short name may be'],
     ['x'.repeat(60), `X${'x'.repeat(47)}…`],
+    // Nothing is left: as it is written, also of two that are the same.
+    ['fix: .', 'fix: .'],
+    ['.', '.'],
+    ['.', '.'],
     // Two with the same short name.
     ['Bake the bread: with seeds and with a crust that is dark', 'Bake the bread: with seeds and with a crust that is dark'],
     ['Bake the bread: without any seeds, for the ones who ask. Soon.', 'Bake the bread: without any seeds, for the ones who ask'],
@@ -11760,6 +11766,7 @@ test('the whole title of a thing stands in the title of its row and is the headi
       await at.settle()
       const whole = text(width === 820 ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML))
       assert.ok(whole.startsWith(`shop ${name.replaceAll('`', '')} Nothing is linked. State To do `), whole)
+      assert.ok(whole.includes(` Due Now ID ${id} The Works are not known`), whole)
       assert.equal([...whole.matchAll(/sweep the/gi)].length, 1, whole)
       at.dialog().close()
     }
