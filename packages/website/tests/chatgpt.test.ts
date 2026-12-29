@@ -298,6 +298,8 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.match(high.log!, /requested mode: gpt-6-thinking:extended/)
   await thinking.worker.run(request())
   assert.equal(thinking.turns[1]!.body.model, 'gpt-6')
+  await thinking.worker.run(request({ tier: 'standard' }))
+  assert.equal(thinking.turns[2]!.body.model, 'gpt-6')
 })
 
 test('two Accounts of one row run at once and say their email, each with its own Cookie and User-Agent', { timeout: 300_000 }, async (t) => {
