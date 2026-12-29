@@ -4,9 +4,9 @@
 const GROUPS = [
   ['waits', 'Waits for you', true],
   ['progress', 'In progress', true],
-  ['waiting', 'Waiting', false, 'Waiting: starts by itself or by you once the thing named is there.'],
+  ['waiting', 'Waiting', false, 'Starts by itself or by you once the thing named is there.'],
   ['todo', 'To do', true],
-  ['later', 'Later', false, 'Later: put aside on purpose, not planned yet.'],
+  ['later', 'Later', false, 'Put aside on purpose, not planned yet.'],
   ['done', 'Done', false],
 ]
 
@@ -44,7 +44,7 @@ const stillOpen = (t) =>
 const tabled = () => wide() && S.mode === 'table',
   beside = () => wide() && !tabled() && view0() === 'tasks'
 
-// That task: the one of the address, or until one is chosen the first in progress that has a Work, else the first of the list. It
+// That task: the one of the address, or until one is chosen the first that moves and has a Work, else the first of the list. It
 // stays while it is in the list, whatever a read brings before it.
 const stand = () => {
   if (!beside()) return

@@ -37,6 +37,9 @@
   #view summary {
     min-height: 44px;
   }
+  .g > summary + .d {
+    margin: 0 0 5px;
+  }
   #pj {
     margin: 0 -12px;
   }

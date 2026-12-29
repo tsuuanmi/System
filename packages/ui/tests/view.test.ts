@@ -1355,16 +1355,19 @@ test('with only the status, the words of a waiting task are by hand where they d
     { until: ['t7', 'item-with-a-long-id-of-many-words-in-it', 'item-with-another-long-id-of-many-words-in-it', 't10'] },
     // The third is cut before its words tell its form.
     { until: [gone, `item${'-of-many-words'.repeat(9)}`, 't7'] },
+    // The second is cut inside the "w-" or the "the " it begins with: after "w", "t", "th" and "the".
+    { until: ['x'.repeat(193), ran] },
+    ...[193, 192, 191].map((long) => ({ until: ['x'.repeat(long), 't7'] })),
   ].map((more, n) => ({ id: `t${n}`, title: `T${n}`, when: 'now', ...more }))
   const rows = items.map((item) => ({ item, linked: { works: works.filter(({ view }) => 'works' in item && item.works?.includes(view.id)), pulls: [] } }))
   const pull = (number: number) => (number === 9 ? { unknown: 'gh is not signed in; try again' } : { state: number === 7 ? 'open' : 'closed' })
   const stated = statesOf(rows as never, works as never, 'example/shop', ({ number }) => pull(number) as never)
-  // `status` cuts a long text: the wait keeps half of its bytes, and what stands before it the rest.
-  const cut = (all: string, most: number) => (all.length <= most ? all : `${all.slice(0, most - 1)}…`)
+  // `status` cuts a long text, with 3 bytes for the mark: the wait keeps half of its bytes, and what stands before it the rest.
+  const cut = (all: string, most: number) => (all.length <= most ? all : `${all.slice(0, most - 3)}…`)
   const said = ({ because, waits = because }: { because: string; waits?: string }) => {
     if (because.length <= 220 || waits === because) return cut(because, 220)
     const last = cut(waits, 110)
-    return `${cut(because.slice(0, -waits.length - 2), 218 - last.length)}; ${last}`
+    return `${cut(because.slice(0, -waits.length - 2), 218 - Buffer.byteLength(last))}; ${last}`
   }
   const { tasks } = made({}, (answer) => {
     answer.todo.items = [
@@ -1378,6 +1381,10 @@ test('with only the status, the words of a waiting task are by hand where they d
     ]
   })
   assert.ok([...stated.values()].every(({ state }) => state === 'waiting'))
+  assert.deepEqual(
+    tasks.slice(-4).map(({ because }: any) => because.split('; ')[1]),
+    ['w…', 't…', 'th…', 'the…'],
+  )
   assert.deepEqual(
     tasks.map(({ because, byHand }: any) => [because, byHand]),
     tasks.map(({ id, because }: any) => [because, stated.get(id)!.byHand === 'waiting']),

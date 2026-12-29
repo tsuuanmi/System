@@ -39,7 +39,7 @@ const LACKS =
   /\d{4}-\d\d-\d\d has not begun|#\d+ is (?:open|closed without a merge|unknown: .*)|w-[0-9a-f]{16} (?:runs|failed|was cancelled)|the Host holds no Work w-[0-9a-f]{16}|the list has no item \S+|the item \S+ (?:is not done \(.*|can never be done: .*|and this one wait for each other)/
     .source
 /** A reason that ends with such a thing, or with one and the beginning of the next where `status` cut it. The words of `waiting` stand before them, and end a reason only without `until`. */
-const AWAITED = RegExp(`(?:^|; )(?:${LACKS})(?: and \\d+ more|;? ?…|; (?:[#\\d]|w-|the )[^;]*…)?$`)
+const AWAITED = RegExp(`(?:^|; )(?:${LACKS})(?: and \\d+ more|;? ?…|; (?:(?:[#\\d]|w-|the )[^;]*|w|t|th|the)…)?$`)
 
 /** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
 const SPOKEN =

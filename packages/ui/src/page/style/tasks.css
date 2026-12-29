@@ -11,6 +11,10 @@
 .g > summary {
   padding: 7px 0;
 }
+/* What a group means stands as far from its heading as from its first row, whose heights `phone.css` and `finger.css` change. */
+.g > summary + .d {
+  margin-top: 3px;
+}
 .g h2 {
   display: inline;
   margin: 0;

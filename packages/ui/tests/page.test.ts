@@ -3019,6 +3019,17 @@ test('a filter whose value is gone at a read falls back to all and does not swit
   assert.match(text(at('#tasks')), / 1 task /)
   assert.doesNotMatch(at('#tasks'), /data-clear/)
   assert.equal((await read(filtered())).length, 5, 'the status and the Worker are there again')
+  // In progress has a task also where the only one of it is stalled.
+  const stalled = () =>
+    made((answer) => {
+      answer.todo.items[0].list.items = [item('Stop', { state: 'in progress', because: 'nothing further is linked' }), item('Dig')]
+    })
+  await read(stalled())
+  set('status', 'progress')
+  assert.deepEqual(await read(stalled()), ['Stop'])
+  assert.match(at('#tasks'), /<option value="progress" selected>In progress<\/option>/)
+  at.press({ clear: '1' })
+  await read(filtered())
   at.press({ project: 'library' })
   assert.deepEqual(titles(at('#tasks')), ['Sort'])
   assert.deepEqual((await read(filtered('garden'))).sort(), ['Ask', 'Bake', 'Cut', 'Dig', 'Sort'], 'the Project is gone')
@@ -3281,9 +3292,11 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
   assert.match(declared('.ends'), /display:flex;flex-wrap:wrap;.*max-width:50%;height:1\.35em;overflow:hidden/)
   // What Waiting and Later mean is a line below their heading, so it folds with them; no other place says it.
   const lines = {
-    waiting: 'Waiting: starts by itself or by you once the thing named is there.',
-    later: 'Later: put aside on purpose, not planned yet.',
+    waiting: 'Starts by itself or by you once the thing named is there.',
+    later: 'Put aside on purpose, not planned yet.',
   }
+  // It is as far from the first row as from the heading: in the wide layout, on a phone and under a finger.
+  assert.equal(declared('.g>summary+.d'), 'margin-top:3px;margin:0 0 5px;margin:0 0 5px')
   for (const [k, line] of Object.entries(lines)) {
     const group = () => new RegExp(`<details class="g" id="col-${k}"[^>]*>(?:(?!</details>)[\\s\\S])*</details>`).exec(at('#tasks'))![0]
     const held = `</h2></summary><p class="d">${line}</p><a class="card"`
