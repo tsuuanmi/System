@@ -4598,6 +4598,21 @@ test('a Work folds out its steps with Worker, duration, outcome, criteria, Check
     /Change runs 1 min ago Title 5 Waiting for a free Slot Writing the change Running Check Not begun Models, time and cost Running, began 09:00, development w-0000000000000005 .* Writing the change not recorded yet Night/,
   )
   assert.doesNotMatch(see(5), /took|passed|All steps/i)
+  // A Host still holds Works of `attest`, which no client can submit.
+  const stored = shownWork(
+    6,
+    [
+      ['attest', 'succeeded', []],
+      ['citations', 'succeeded', []],
+    ],
+    (work) => {
+      work.workflow = { id: 'attest', version: 2 }
+    },
+  )
+  assert.match(
+    text((await opensTask(stored, 'succeeded')).dialog().innerHTML),
+    /Check of a report .* Checking the claims Done Check of the citations Done .*, attest w-0{15}6/,
+  )
   const hidden = await page(view, { storage: new Map([['hide-emails', '1']]), item: async () => ({ status: 200, body: { works } }) })
   hidden.go(linkOf(hidden('#tasks'), 'a'))
   await hidden.settle()
@@ -6165,7 +6180,7 @@ const scheduled = (more: object = {}) => ({
     workspaces: ['shop', 'library'],
     entries: [
       { name: 'often', project: 'shop', workflow: 'research', at: '*:5/15', reports: 4 },
-      { name: 'five', project: 'shop', workflow: 'sort', at: '*-*-* 2/6:00:00' },
+      { name: 'five', project: 'shop', workflow: 'brainstorm', at: '*-*-* 2/6:00:00' },
       { name: 'morning', project: 'library', workflow: 'research', at: '*-*-* 08:00:00' },
       { name: 'odd', project: 'library', workflow: 'research', at: 'Mon *-*-* <b>:00' },
     ],
@@ -6257,7 +6272,7 @@ test('a cadence is said in words where they are true of the expression, and else
         '*-*-5..32 08:00',
       ].map((at) => [at, `Expression ${at}`]),
     ),
-  }).map(([at, said], n) => ({ name: `s${n}`, project: 'shop', workflow: 'sort', at, said }))
+  }).map(([at, said], n) => ({ name: `s${n}`, project: 'shop', workflow: 'brainstorm', at, said }))
   const all = await page(scheduled({ entries, aside: [] }))
   all('#research')
   for (const { name, said } of entries) assert.ok(text(all.press({ sch: name })).startsWith(`${name} ${said}. `), `${said}: ${text(all.dialog().innerHTML)}`)
@@ -7102,7 +7117,7 @@ test('another Project is chosen in the form with all that was typed and in its p
   some('#research')
   assert.deepEqual(projects(some.press({ ask: '' })), ['shop selected'])
   assert.doesNotMatch((await page(scheduled({ workspaces: [] })))('#research'), /data-ask/)
-  const bare = await page(scheduled({ entries: [{ name: 'five', project: 'shop', workflow: 'sort', at: 'daily' }], aside: [] }))
+  const bare = await page(scheduled({ entries: [{ name: 'five', project: 'shop', workflow: 'brainstorm', at: 'daily' }], aside: [] }))
   bare('#research')
   const form = bare.press({ ask: '' })
   // Its name is not filled in, so it is not in the fold.

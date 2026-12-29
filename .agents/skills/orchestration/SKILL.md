@@ -15,8 +15,8 @@ Read the [notes](../../../packages/mcp/skills/system/SKILL.md#first-the-projects
 
 ## 2. Choose who does it
 
-A change to an approved repository is a `development` Work, a case of a running system `engineering`, results to sort `sort`,
-the pull request of a Work `review`; [the rest](../../../packages/mcp/skills/system/SKILL.md#look-something-up).
+A change to an approved repository is a `development` Work, a case of a running system `engineering`, the pull request of a
+Work `review`; [the rest](../../../packages/mcp/skills/system/SKILL.md#look-something-up).
 
 All work with a fitting Workflow goes to System, a repair too, but for work with sensitive data
 ([the limit](../../../docs/architecture/development-phase.md#what-is-on-and-off)). By hand you do only:
