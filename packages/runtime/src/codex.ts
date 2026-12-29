@@ -8,15 +8,17 @@ import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSyn
 import { lstat, mkdir, open, opendir, readFile, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
-import { delimiter, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import { worktreeGitDirectory } from '@system/git'
 import type { Worker, WorkerResult } from '@system/work'
 import {
   absolute,
   accountFields,
   checkAccounts,
   clip,
+  commonDirectory,
   finalResult,
   finalResultSchema,
   gitMounts,
@@ -30,6 +32,7 @@ import {
   loginValues,
   NO_LOCAL_SOCKETS,
   openLogin,
+  openSockets,
   placesOf,
   prompt,
   resolved,
@@ -155,6 +158,34 @@ const toml = (value: string) => JSON.stringify(value)
 const hiddenPaths = (config: Settled, machine: Machine): string[] =>
   ['/tmp', ...hostHomes(), ...loginPaths(), ...(seatbelt(config, machine) ? [] : SOCKET_DIRECTORIES), ...config.denyRead].map(resolved)
 
+/** The paths that the sandbox denies its commands and those that it opens for writing, each resolved. A path that is both is denied. */
+function pathsOf(config: Settled, machine: Machine): { denied: string[]; opened: string[] } {
+  const writable = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
+  const hidden = hiddenPaths(config, machine)
+  const denied = seatbelt(config, machine) ? hidden : [...hidden, ...listeningDirectories(hidden, writable)]
+  return { denied, opened: writable.filter((path) => !denied.includes(path)) }
+}
+type Paths = ReturnType<typeof pathsOf>
+
+/**
+ * The mounts, as options of bubblewrap, by which commands read a git directory that the sandbox hides (`common`), and nothing
+ * beside it: it is mounted once more, read-only, in the Attempt's temporary directory, which the profile opens wherever the root is,
+ * and over the worktree's file `.git` lies one that leads there. An entry of the profile cannot do it: one that opens a path for
+ * reading inside a denied one has no effect. None for a git directory that is not hidden, for one that is or holds a denied
+ * path, and for one with a socket, which a command could connect to through a read-only mount too.
+ */
+function hiddenGitMounts(common: string, { denied, opened }: Paths, worktree: string, dir: string, temporary: string): string[] {
+  // The nearest path around it decides, as in the profile.
+  const nearest = [...denied, ...opened].filter((path) => within(common, path)).sort((a, b) => b.length - a.length)[0]
+  if (nearest === undefined || !denied.includes(nearest) || denied.some((path) => within(path, common))) return []
+  for (const socket of openSockets()) if (within(socket, common)) return []
+  const place = join(temporary, 'system-git')
+  mkdirSync(place, { recursive: true })
+  const pointer = join(dir, 'git-file')
+  writeFileSync(pointer, `gitdir: ${join(place, 'worktrees', basename(worktreeGitDirectory(common, worktree)))}\n`)
+  return ['--ro-bind', common, place, '--ro-bind', pointer, join(worktree, '.git')]
+}
+
 /**
  * The sandbox on the command line: a permission profile, which hides every login, the Host homes, `denyRead` and `/tmp`. On
  * Linux it also has the CLI's proxy, which gives commands a network of their own and, with no domain allowed, reaches nothing;
@@ -169,15 +200,12 @@ const hiddenPaths = (config: Settled, machine: Machine): string[] =>
  *
  * On macOS, where the launchd jobs of the machine's commands have their files in `/tmp`, it gives no network, so no socket.
  */
-function sandboxArgs(config: Settled, machine: Machine): string[] {
-  if (!config.sandbox) return ['-s', 'danger-full-access']
-  const writable = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
+function sandboxArgs(config: Settled, machine: Machine, sandboxed: Paths | undefined): string[] {
+  if (sandboxed === undefined) return ['-s', 'danger-full-access']
+  const { denied, opened } = sandboxed
   const env = config.commandHome === undefined ? [] : ['-c', `shell_environment_policy.set={HOME=${toml(config.commandHome)}}`]
   const onMac = seatbelt(config, machine)
   const tmp = resolved('/tmp')
-  const hidden = hiddenPaths(config, machine)
-  const denied = onMac ? hidden : [...hidden, ...listeningDirectories(hidden, writable)]
-  const opened = writable.filter((path) => !denied.includes(path))
   const covers = (outer: string, path: string) => outer !== path && within(path, outer) && !opened.some((open) => within(path, open) && within(open, outer))
   const named = denied.filter((path) => !denied.some((outer) => covers(outer, path)))
   const paths = new Map([...named.map((path) => [path === tmp ? ':slash_tmp' : path, 'deny'] as const), ...opened.map((path) => [path, 'write'] as const)])
@@ -325,6 +353,7 @@ function argvFor(
   resultFile: string,
   earlier: Earlier | undefined,
   skills: string[],
+  sandboxed: Paths | undefined,
 ): string[] {
   return [
     config.command,
@@ -338,7 +367,7 @@ function argvFor(
     '--disable',
     'plugins',
     ...(model ? ['-m', model] : []),
-    ...sandboxArgs(config, machine),
+    ...sandboxArgs(config, machine, sandboxed),
     ...skills,
     '-C',
     worktree,
@@ -614,7 +643,9 @@ async function turnOf(
   config = resolveWritable(config)
   const refusal = unhidden(config, worktree)
   if (refusal !== undefined) return { failure: refusal, prompt: text }
-  const mounts = config.sandbox && !seatbelt(config, deps) && request.base !== undefined ? await gitMounts(request.base.repository, worktree) : []
+  const repository = config.sandbox && !seatbelt(config, deps) ? request.base?.repository : undefined
+  const mounts = repository === undefined ? [] : await gitMounts(repository, worktree)
+  const common = repository === undefined ? undefined : await commonDirectory(repository)
   const model = (request.tier ? account.models[request.tier] : account.models.standard) ?? undefined
   const schemaFile = join(dir, 'result-schema.json')
   const resultFile = join(dir, 'result.json')
@@ -634,8 +665,10 @@ async function turnOf(
   const started = performance.now()
   const handle = (() => {
     try {
+      const paths = config.sandbox ? pathsOf(config, deps) : undefined
+      if (paths && common !== undefined) mounts.push(...hiddenGitMounts(common, paths, worktree, dir, temporary.TMPDIR!))
       return spawn(deps.subprocess, {
-        argv: argvFor(config, deps, model, worktree, schemaFile, resultFile, earlier, skills),
+        argv: argvFor(config, deps, model, worktree, schemaFile, resultFile, earlier, skills, paths),
         cwd: worktree,
         env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, CODEX_HOME: account.home, ...temporary },
         stdin: text,

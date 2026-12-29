@@ -566,6 +566,10 @@ writing stays read-only.
 
 - **Open are**, for the commands of Claude Code, `objects`, `lfs` and the worktree's own directory in `worktrees`, without its `commondir` and `gitdir`, so
   `git add` and `git commit` work in the worktree. The permission profile of Codex opens no part of the git directory to its commands. A branch, a tag, a stash or another worktree cannot be made.
+- **A git directory in a path that the `codex` row hides**, such as the Host home, is mounted once more, read-only, as `system-git` in the
+  Attempt's temporary directory, and over the worktree's file `.git` a file that leads there (`hiddenGitMounts` in `src/codex.ts`). So git
+  can read in the worktree, and what lies beside the git directory stays hidden. This is not done for a git directory that is itself a hidden path, or that
+  holds one or a program's socket, nor on macOS, which has no mounts.
 - `lfs` is where Git LFS keeps its files. When it is not there it is made before the CLI starts, for a repository whose configuration,
   or the operator's, names the filter `lfs`. Another filter that writes in the git directory fails, and so does Git LFS with
   an `lfs.storage` elsewhere that commands may not write.
