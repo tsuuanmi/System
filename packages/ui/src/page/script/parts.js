@@ -62,8 +62,7 @@ const lane = (id, name, h, more = '') => {
 const dim = (t) => (t ? `<p class="d">${e(t)}</p>` : ''),
   bad = (t) => (t ? `<p class="bad">${e(t)}</p>` : '')
 
-const fold = (key, name, h, k = steady(key)) =>
-  `<details data-note="${e(k)}"${S.open[k] ? ' open' : ''}><summary>${name}</summary>${h}</details>`
+const fold = (k, name, h) => `<details data-note="${e(k)}"${S.open[k] ? ' open' : ''}><summary>${name}</summary>${h}</details>`
 
 // When what a dialog shows was read; it may stay open while a new view comes.
 const readAt = (more = '') => `<p class="d gap">Read at ${till(D.at)}${more}.</p>`

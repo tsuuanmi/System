@@ -176,7 +176,7 @@ const home = () => {
     last = () => lane('lane-system', 'Quota and System', system)
   if (!wide()) return `${top}${last()}</div>`
   // In a window without room for three columns the last two are one, which scrolls by itself.
-  const k = at ? steady(`${at.kind}-${at.key}`) : 'none'
+  const k = at ? `${at.kind}-${at.key}` : 'none'
   lanes.push('beside-' + k)
   return `${top}<div class="beside" id="${e('beside-' + k)}">${lane('lane-' + k, 'What was chosen', paneHtml(at), ' pane')}${last()}</div></div>`
 }

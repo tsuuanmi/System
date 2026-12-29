@@ -39,8 +39,8 @@ const MAIL = /(?<![^\s@<>()\[\]{}",;:\\\/])[^\s@<>()\[\]{}",;:\\\/]+@(?:(?:[\p{L
 
 // A label is hidden whole, also for an address without a dot or one with a character that is not drawn.
 const holds = (s) => /\S@\S/.test(s.normalize('NFKC').replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, ''))
-const veil = (d, on = hide) => {
-  if (!on || !d) return d
+const veil = (d) => {
+  if (!hide || !d) return d
   const known = (d.accounts || []).map((a) => a.email).filter((x) => x?.includes('@')),
     text = (s) => {
       for (const m of known) s = s.split(m).join('hidden')
@@ -62,9 +62,6 @@ const veil = (d, on = hide) => {
 
 // What the page keeps of an earlier read is kept as it was read, and is shown through this.
 const veiled = (x) => veil({ x, accounts: R.accounts }).x
-
-// The same key whether "Hide emails" is on or off, for what stands in the HTML and is remembered between two draws: with no email.
-const steady = (x) => veil({ x, accounts: R.accounts }, true).x
 
 const clock = () => new Date()
 const z = (o) => new Intl.DateTimeFormat('en-GB', o),
