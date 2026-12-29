@@ -10,8 +10,8 @@ runs and what was learned. Design for that glance: calm, few words, nothing to d
 
 ## 1. Look at what is there
 
-Open the page with real data, at the sizes of [step 4](#4-look-then-take-away): made-up data hides the long title, the empty part
-and the forty rows. Then read [what it shows](../../../packages/ui/docs/what-it-shows.md) and
+The Coordinator opens the page with real data, at the sizes of [step 4](#4-look-then-take-away): made-up data hides the long
+title, the empty part and the forty rows. A Worker has only made-up data, so it makes up those cases too. Then read [what it shows](../../../packages/ui/docs/what-it-shows.md) and
 [which file holds what](../../../packages/ui/docs/change-the-page.md).
 
 ## 2. Plan before code
@@ -24,7 +24,7 @@ Write down, in a few lines:
 - **One place for each fact.** Where it stands twice, one goes or becomes a link.
 - **The order:** what asks for an answer, what is new, what can be looked up.
 
-Would the same plan fit any admin panel? Then change it. Equal cards in a grid, a big number with a small label, a label over each
+Equal cards in a grid, a big number with a small label, a label over each
 heading and three facts joined by dots are habits, and each needs a reason in the content.
 
 **A new layout is seen before it is built.** The Coordinator draws two that really differ, with real data, for a phone and a
@@ -35,7 +35,7 @@ the operator alone, never into a commit, a pull request or a published page.
 
 - **Colour and type** come from `style/base.css`, for light and dark. A colour tells a state, and a sign or a word tells it too.
   One thing on a page may be loud: what waits for the reader.
-- **Three sizes of text**, and no fourth: a title, the text and the small text beside it
+- **Three sizes of text:** a title, the text and the small text beside it. Only a field and a text to read have others
   ([the scale](../../../packages/ui/docs/change-the-page.md#the-frame-and-the-scale)). Rank comes from grey, not from size.
 - **A row** is one short name and one fact, such as a time. The page makes the name from the title
   ([the rule](../../../packages/ui/docs/rows-and-projects.md#short-names)), and the whole title stands where the row opens.
@@ -44,8 +44,8 @@ the operator alone, never into a commit, a pull request or a published page.
   [the same on every page](../../../packages/ui/docs/rows-and-projects.md#projects). A state is a word at the right of the row. A
   heading of a group has small dim words with their number, and a finished step no mark: only what failed or runs has a colour.
   A sign means one thing everywhere, and a screen reader and a resting pointer get its word.
-- **The rest opens in layers:** the row, then on a press its details beside the list (from below on a phone), then a page of its
-  own where there is much to read. Each layer adds; none repeats the one before.
+- **The rest opens in layers:** the row, then on a press its details, beside the list or in a dialog (from below on a phone), then a
+  page of its own where there is much to read. Each layer adds; none repeats the one before.
 - **Many things** stand in one list down the page, in groups that say what the reader does with them (waits for you, runs, done),
   each with its count and folded where it can wait.
 - **A text to read**, such as a synthesis of research, is the opposite of a list: open from the start, at reading width, with
@@ -55,7 +55,7 @@ the operator alone, never into a commit, a pull request or a published page.
   and figures stand in one table behind a press; what failed is open.
 - **Room:** on a computer a page fills the window and does not outgrow it: a rail of the pages, a head, and columns that reach
   the bottom edge and each scroll by themselves. A pane is no card: it has no border and no ground. A line of text ends before
-  100 characters, and what a finger presses is 44 px high.
+  100 characters, and what a finger presses is at least 44 px high.
 - **A line, a border or a number** says something of the content, or is left out: room parts two rows as well as a line
   does, with more of it between groups than between rows. A soft ground shows the row under the
   pointer and the chosen one. Movement only shows what a press did.
