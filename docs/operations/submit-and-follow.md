@@ -39,7 +39,7 @@ After 30 seconds `work.submit` fails with `not_answering`, or with `not_connecte
 
 | The request | Do |
 | --- | --- |
-| Has a `key`; or names no repository and no pull request (`research`, `attest`, `brainstorm`, `sort`); or its `ref` is a full commit ID | **Send exactly the same request again.** It stays one Work, and the answer is its ID |
+| Has a `key`; or names no repository and no pull request (`research`, `brainstorm`); or its `ref` is a full commit ID | **Send exactly the same request again.** It stays one Work, and the answer is its ID |
 | Any other | **Do not send it again:** if its `HEAD`, branch or reviewed pull request moved, that starts a second Work. Find the Work |
 
 **Find the Work**, also when the request sent again is refused or late, in `work_list` by its title and its Task, which `work_show` names and `artifact_read` reads. A busy Host can take a while: look again. If it stays absent, ask the operator. Never submit a changed Task or a new `key` to get a Work back.

@@ -4782,11 +4782,6 @@ test('brainstorm stores three texts, supplies ordered inputs and pinned Project 
   }
   const remove = registerWorker('prose/1', caps)
   t.after(remove)
-  // sort asks for its own capability: a Worker that only brainstorms cannot take it.
-  await assert.rejects(
-    work.submit({ task: { title: 'Sort', goal: 'One finding a line.', known: 'None.', results: 'Export CSV.' }, workflow: 'sort' }),
-    refused(/no Worker with findings.sort is ready/),
-  )
   behave.worker = async (request) => {
     writeFileSync(memoryFile, 'Changed after admission.\n')
     // A change a Worker returns for a text step is never recorded: the Work has no candidate, as asserted below.
@@ -5051,10 +5046,13 @@ test('Task refusal lists all wrong paths and declared fields without admitting a
     }),
     refused(/branch:.*repairs/),
   )
-  for (const workflow of ['brainstorm', 'investigate', 'research', 'review', 'attest', 'sort'] as const) {
+  for (const workflow of ['brainstorm', 'investigate', 'research', 'review'] as const) {
     await assert.rejects(work.submit({ workflow, task: { title: 'No branch', goal: 'Read only.', branch: 'docs/prose' } }), refused(/branch: not a field/))
   }
-  await assert.rejects(work.submit({ workflow: 'sort', task: { title: 'Sort', goal: 'One finding a line.' } }), refused(/known: missing; results: missing/))
+  await assert.rejects(
+    work.submit({ workflow: 'investigate', repository: repo, task: { title: 'Question', goal: 'Read files.' } }),
+    refused(/decides: missing; evidence: missing/),
+  )
   assert.equal(work.counts().total, count)
   const remove = registerWorker('branch-admission/1')
   t.after(remove)
@@ -6553,27 +6551,9 @@ test('research asks by default one report for each provider at once, each from a
     seen.worker.filter((request) => request.step === 'synthesis').map((request) => request.inputs?.map(({ step }) => step)),
     [['pages-a/1.citations']],
   )
-
-  // attest checks a report written elsewhere: one Worker that opens pages ties its claims to passages, and the gate checks them.
-  await assert.rejects(work.submit({ workflow: 'attest', task: { title: 'No report' } }), refused(/report: missing/))
-  dispatched.length = 0
-  seen.worker.length = 0
-  behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}` })
-  const given = 'A report from elsewhere.\n\nIts claim rests on https://example.org/page.'
-  const attested = await finished((await work.submit({ workflow: 'attest', task: { title: 'Check a given report', report: given } })).work)
-  assert.equal(attested.status, 'succeeded', attested.reason)
-  assert.deepEqual(dispatched, [
-    ['attest', ['research.investigate']],
-    ['citations', ['citations.gate']],
-  ])
-  assert.ok(seen.worker[0]!.instructions.includes(`report:\n${given}\n`), 'the Worker reads the given report')
-  assert.deepEqual(
-    seen.worker[1]!.inputs?.map(({ step, text }) => ({ step, text })),
-    [{ step: 'attest', text: 'Text of attest' }],
-  )
 })
 
-test('a research keeps its report when a page no longer holds a passage at the last look, where an attest fails', async (t) => {
+test('a research keeps its report when a page no longer holds a passage at the last look, where a stored Work that pinned the gate fails', async (t) => {
   await ctx.fiber.dispose()
   await start(3)
   let page = 'Prices fell in May. Sales rose in June.'
@@ -6588,9 +6568,15 @@ test('a research keeps its report when a page no longer holds a passage at the l
   })
   const address = `http://page.test:${(server.address() as AddressInfo).port}/`
   const quote = (words: string) => `> ${words}\n\nSource: ${address}`
-  const removers = citationWorkers(async () => '127.0.0.1').map((worker) => work.registerWorker(worker))
-  for (const ref of ['a/1', 'b/1']) removers.push(registerWorker(ref, ['research.investigate', 'research.synthesis']))
-  t.after(() => removers.forEach((remove) => remove()))
+  const register = () => {
+    for (const worker of citationWorkers(async () => '127.0.0.1')) work.registerWorker(worker)
+    for (const ref of ['a/1', 'b/1']) registerWorker(ref, ['research.investigate', 'research.synthesis'])
+  }
+  register()
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    await start()
+  })
   behave.worker = async (request) => {
     if (request.step !== 'synthesis') return { status: 'succeeded', text: `${quote('Prices fell in May.')}\n\n${quote('Sales rose in June.')}` }
     page = 'Prices fell in May. Another offer.'
@@ -6614,8 +6600,29 @@ test('a research keeps its report when a page no longer holds a passage at the l
     text,
   )
 
-  const attested = await finished((await work.submit({ workflow: 'attest', task: { title: 'Prices', report: 'Sales rose.' } })).work)
+  // Admitted by a release that had `attest`, and not begun when that Host stopped: it goes on by the definition it pinned.
+  const given = 'Sales rose.\n\nIts claim rests on https://example.org/page.'
+  const task = await ctx.artifacts.putText({ kind: 'task', text: canonicalJson({ title: 'Prices', report: given }) })
+  const workflow = {
+    id: 'attest',
+    version: 2,
+    task: { title: { kind: 'line', required: true }, report: { kind: 'text', required: true } },
+    steps: [
+      { id: 'attest', kind: 'worker', capability: 'research.investigate', produces: 'text' },
+      { id: 'citations', kind: 'worker', capability: 'citations.gate', produces: 'text', reads: ['attest'] },
+    ],
+  }
+  const admitted = { type: 'admitted', at: '2026-01-01T00:00:00.000Z', key: 'attest', request: 'attest', task: task.id, workflow }
+  await ctx.storageDomain
+    .get('system_work')!
+    .table('work')
+    .put('w-attest', { id: 'w-attest', events: [admitted] } as never)
+  await ctx.fiber.dispose()
+  await start(3)
+  register()
+  const attested = await finished('w-attest')
   assert.equal(attested.status, 'failed')
+  assert.ok(seen.worker.at(-1)!.instructions.includes(`report:\n${given}\n`), 'a text of several paragraphs reaches the Worker as it was given')
   assert.match(attested.reason!, /First not found: \[attest:2\] "Sales rose in June\."/)
 })
 
@@ -6675,20 +6682,13 @@ test('investigate requires an approved repository and decision evidence, while o
   await t.test('the repository must be approved', () => assert.rejects(ask({ repository: unapproved }), refused(/is not a workspace of this Host/)))
   for (const field of ['decides', 'evidence'])
     await t.test(`${field} is required`, () => assert.rejects(ask({ repository: repo }, { [field]: undefined }), refused(new RegExp(`${field}: missing`))))
-  for (const workflow of ['research', 'brainstorm', 'review', 'sort'] as const)
+  for (const workflow of ['research', 'brainstorm', 'review'] as const)
     for (const extra of [{ repository: repo }, { ref: 'HEAD' }]) {
       await t.test(`${workflow} refuses ${Object.keys(extra)[0]}`, () =>
         assert.rejects(
           work.submit({
             workflow,
-            task:
-              workflow === 'review'
-                ? { title: 'Review', reviews: 'w-none' }
-                : workflow === 'research'
-                  ? task
-                  : workflow === 'sort'
-                    ? { title: task.title, goal: task.goal, known: 'None.', results: 'Export CSV.' }
-                    : { title: task.title, goal: task.goal },
+            task: workflow === 'review' ? { title: 'Review', reviews: 'w-none' } : workflow === 'research' ? task : { title: task.title, goal: task.goal },
             ...extra,
           }),
           refused(workflow === 'review' ? /reviews: .*repository and ref cannot be given/ : /changes no repository/),

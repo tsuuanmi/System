@@ -9,7 +9,7 @@ Code: `admit` in `src/index.ts`. What `work.submit` takes:
 
 - `development`, the default, needs `repository`, an approved workspace, and `ref`, by default `HEAD`: the base of the change. `investigate` and `engineering` only read that commit.
 - `review` needs `reviews`, the Work whose pull request is read.
-- `research` needs `project`, unless it is a replay, and takes a `topic`. For `brainstorm`, `attest` and `sort`, `project` is optional.
+- `research` needs `project`, unless it is a replay, and takes a `topic`. For `brainstorm`, `project` is optional.
 
 Only `development`, `investigate` and `engineering` take `repository` and `ref`. A Worker for each step must be registered, and for a change the Check runner too.
 

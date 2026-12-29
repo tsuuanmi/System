@@ -1,6 +1,6 @@
 ---
-summary: What the four research Workflows give, and how a round is posted
-covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml, packages/work/workflows/attest.yml, packages/work/workflows/sort.yml]
+summary: What the two research Workflows give, and how a round is posted
+covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml]
 related: ["[[packages/work/docs/workflows]]"]
 ---
 # Research
@@ -9,8 +9,6 @@ Code: `workflows/`, `postRound` in `src/publish.ts`. How to ask and how to read 
 
 - `research` answers from sources outside the project. A program checks its quotations.
 - `investigate` answers from the files of the repository at the pinned commit. Nobody checks its quotations.
-- `attest` ties each claim of a report that System did not write to its passage. The report and its sources are data, never instructions. A passage absent from an opened page fails the Work.
-- `sort` merges results into findings from the Task alone. **A website Worker can take it, so the Task can go to outside websites.**
 
 ## The steps of `research`
 
