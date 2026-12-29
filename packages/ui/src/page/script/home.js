@@ -15,7 +15,9 @@ const waits = () => {
     ? `${c}${hidden() ? '+' : ''} ${c === 1 && !hidden() ? 'thing' : 'things'} for you`
     : hidden()
       ? 'Not known what waits'
-      : 'All quiet'
+      : failing()
+        ? CI.failing
+        : 'All quiet'
 }
 
 // That an Account is signed out, and since when that is known.
@@ -133,7 +135,7 @@ const home = () => {
     runName = naming(runs.map(title0)),
     check = looks().map(([id, ...x]) => ['look-' + id, ...x]),
     lines = [
-      ['at-pulls', 'pulls', 'Pull requests', openPulls()],
+      ['at-pulls', 'pulls', 'Pull requests', failing() || openPulls()],
       ['at-works', 'failed', `Done in ${period()}`, D.ended.succeeded],
       ['at-host', 'host', 'Release', releaseNow()],
     ],
@@ -168,7 +170,7 @@ const home = () => {
       group('check', 'To check', check.map((x) => partRow(x, ' bad', now)).join('')),
     system =
       `<section id="quota" tabindex="-1">${quota()}</section>` +
-      group('system', 'System', lines.map((x) => partRow(x, '', now)).join('')) +
+      group('system', 'System', lines.map((x) => partRow(x, x[1] === 'pulls' && failing() ? ' bad' : '', now)).join('')) +
       (D.accounts.length || hide
         ? `<p class="end2"><button data-hide="1" role="switch" aria-checked="${hide}">Hide emails</button></p>`
         : ''),

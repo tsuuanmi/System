@@ -20,13 +20,17 @@ const topicsOf = (s) => {
   return [...new Set(all.length ? all : [s.name])]
 }
 
-// The Topic of an answer: the one whose file names its Work, else that of the Question that is still asked, else what the Host
-// says, unless that is a Schedule of its Project, or of any where it has none, whose Questions have Topics of their own. The
-// Host cuts the title of an answer at 200 characters: Questions of several Topics that are the same up to there place none. The
-// titles are those of `R`, since a hidden email moves the place of the cut.
+// The Topic of an answer: the one whose file names its Work, of its own Project where it has one, else that of the Question that
+// is still asked, else what the Host says, unless that is a Schedule of its Project, or of any where it has none, whose Questions
+// have Topics of their own. The Host cuts the title of an answer at 200 characters: Questions of several Topics that are the same
+// up to there place none. The titles are those of `R`, since a hidden email moves the place of the cut.
 const placer = (schedules) => {
   const titled = (project, title) => JSON.stringify([project, title.slice(0, 200)]),
-    named = new Map((D.learning?.topics || []).flatMap((t) => (t.answers || []).map((id) => [id, [t.project, t.topic]]))),
+    named = new Map(
+      (D.learning?.topics || []).flatMap((t) =>
+        (t.answers || []).flatMap((id) => [id, `${t.project}/${id}`].map((k) => [k, [t.project, t.topic]])),
+      ),
+    ),
     titles = new Map(D.results.map((r, i) => [r, R.results[i].title])),
     split = schedules.filter((s) => topicsOf(s).some((t) => t !== s.name)),
     asked = new Map()
@@ -42,7 +46,7 @@ const placer = (schedules) => {
   return (r) => {
     const project = r.project || ''
     return (
-      named.get(r.id) || [
+      named.get(project ? `${project}/${r.id}` : r.id) || [
         project,
         (r.project && r.title && asked.get(titled(project, titles.get(r)))) ||
           (split.some((s) => s.name === r.topic && (!project || s.project === project)) ? '' : r.topic || ''),

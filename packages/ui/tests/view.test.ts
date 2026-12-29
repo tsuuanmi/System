@@ -120,6 +120,32 @@ test('a task has the Workers of the running Works its because names, and its pul
   )
 })
 
+test('a task that waits for a running Work has no Worker of it, and one whose own Work runs has that of its own', () => {
+  const works = [{ id: RUNNING, workflow: 'development', status: 'running' as const }]
+  const items = [
+    { id: 'waits', state: 'waiting', because: `${RUNNING} runs`, works: [] },
+    { id: 'asks', state: 'waiting', because: `Which?; ${RUNNING} runs`, works: [] },
+    { id: 'own', state: 'in progress', because: `${RUNNING} runs`, works },
+    { id: 'both', state: 'in progress', because: `${RUNNING} runs; the list says it waits for: ${SECOND} runs`, works },
+    { id: 'cut', state: 'in progress', because: `${RUNNING} runs; the li…; ${SECOND} runs`, works },
+  ].map((one) => ({ title: one.id, when: 'now', pulls: [], ...one }))
+  const shown: Answers['shown'] = [
+    [RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['running', 'claude-code/1']]]]) }],
+    [SECOND, { result: workShow(SECOND, [['implement', 'running', [['running', 'codex/1']]]]) }],
+  ]
+  for (const whole of [true, false]) {
+    const { tasks } = made({ shown, ...(whole ? { lists: [['shop', { result: { project: 'shop', doneEarlier: 0, items } as never }]] } : {}) }, (answer) => {
+      answer.running.items.push({ ...answer.running.items[0], id: SECOND })
+      answer.todo.items[0].list.items = whole ? [] : items.map(({ works: _works, pulls: _pulls, ...one }) => one)
+    })
+    assert.deepEqual(
+      tasks.map(({ id, workers, unsure }: any) => [id, workers, unsure]),
+      items.map(({ id, works }) => [id, works.length ? ['claude-code/1'] : [], undefined]),
+      whole ? 'todo.list' : 'status alone',
+    )
+  }
+})
+
 test('a number alone is a link only when status lists one repository and left none out, and a cut number or item#41 names no pull request', () => {
   const because = '#41 and example/shop#41 are open'
   const pullsOf = (text: string, change: (answer: any) => void = () => {}) =>

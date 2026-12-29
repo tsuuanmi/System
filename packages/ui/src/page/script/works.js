@@ -15,24 +15,29 @@ const left = () => (D.runningLeft ? `<p class="d gap">${n(D.runningLeft, 'runnin
 const runningNow = () => D.running.filter(mine).sort((a, b) => b.since.localeCompare(a.since))
 
 // The published changes that no task shown here names: the last group of Tasks, which says where there may be more. While words are
-// typed it has only those with them. With only the words of `status` a task tells its pull requests by their numbers; `unsure` is
-// where a task may have more than it tells; of those under Later, only one that waits: `byHand` is then true or false.
+// typed it has only those with them. Only what is a task's own holds a change: its Works and pull requests, or with only the words
+// of `status` what `holds` has of them, pull requests by their numbers. `unsure` is where a task may have more than it tells; of
+// those under Later, only one that waits: `byHand` is then true or false.
 const changed = (p, typed) => {
-  const held = new Set(D.tasks.flatMap((t) => [...(t.works || []).map((w) => w.id), ...[...(t.prs || []), ...t.pulls].map((x) => x.url)])),
+  const held = new Set(
+      D.tasks.flatMap((t) => [
+        ...(t.works || []).map((w) => w.id),
+        ...(t.prs || t.pulls.filter((x) => t.holds.includes(x.ref))).map((x) => x.url),
+      ]),
+    ),
     urls = new Set(),
     at = (w) => /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(w.url) || [],
     worded = (w) => D.tasks.filter((t) => (!w.project || t.project === w.project) && !t.works),
-    its = (w) =>
-      worded(w).some(
-        (t) => t.because.includes(w.id) || t.pulls.some((x) => x.ref === '#' + at(w)[2] || x.ref === at(w)[1] + '#' + at(w)[2]),
-      ),
+    its = (w) => worded(w).some((t) => t.holds.some((x) => [w.id, '#' + at(w)[2], at(w)[1] + '#' + at(w)[2]].includes(x))),
     unsure = (w) =>
       !(w.project
         ? D.tasksWhole.includes(w.project)
         : !D.listsLeft && !D.listsUnknown && !Object.keys({ ...D.tasksLeft, ...D.tasksUnknown }).length) ||
       worded(w).some(
         (t) =>
-          t.column !== 'todo' && (t.column !== 'later' || t.byHand !== undefined) && (!t.pulls.length || /\d more\b|…/.test(t.because)),
+          t.column !== 'todo' &&
+          (t.column !== 'later' || t.byHand !== undefined) &&
+          (!t.holds.some((x) => x.includes('#')) || /\d more\b|…/.test(t.because)),
       ),
     L = D.ended.done.filter(
       (w) =>
