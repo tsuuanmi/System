@@ -18,9 +18,11 @@ Without any file one sentence says that no product is measured yet.
 It stands beside the list, until you choose one the first. In a window of one column it has a page of its own, at the address `#operations?product=<project>/<product>`.
 
 - **When it was measured.** After 26 hours the line reads "Not measured since", in the colour of a fault.
+- **Bottleneck this week**, where the file has stops: the place that stops the most tasks, and its count among all stops, "12 of 25". Places that share the first place are all named, "9 of 22 each". Without a count above 0 the row is not there.
 - **Its stage**, marked among Research, Development and Operations. Each is a link to its page, Development to Tasks.
 - **Its limits**: the broken ones, then those without a value, then those kept. A value that is equal to its limit is kept. A press on one shows what is counted, why it is not known and the values of the last 14 days in its file, where there are two or more. It links to the task `broken-limit-<id>` where the work list of the Project has one that the page shows.
 - **Where tasks stopped**, where the file has any.
+- **Spent for each $1 of writing**, where the file has `perWriting`: a row for each kind of work, the highest first, with the value as the file has it, "3.7 USD". It shows where the most is spent beside the work itself.
 
 ## The files of a product
 
@@ -43,7 +45,8 @@ It stands beside the list, until you choose one the first. In a window of one co
       "why": "the record is younger than the window"
     }
   ],
-  "stops": [{ "title": "First review", "count": 10 }]
+  "stops": [{ "title": "First review", "count": 10 }],
+  "perWriting": [{ "title": "Features", "value": 3.7 }]
 }
 ```
 
@@ -54,7 +57,8 @@ It stands beside the list, until you choose one the first. In a window of one co
 | `stage` | `research`, `development` or `operations` |
 | `updated` | When it was measured, an ISO time |
 | `measures` | At most 50, each as below |
-| `stops` | May be left out: at most 20 of `title` and `count`, a number |
+| `stops` | May be left out: at most 20 of `title`, a place, and `count`, how many tasks it stopped in the last week, a number |
+| `perWriting` | May be left out: at most 20 of `title`, a kind of work, and `value`, a number of 0 or more: all that its tasks cost, with their reviews, their repairs and the tasks that failed, divided by what the first writing of the merged ones cost |
 
 | Key of a measure | Holds |
 | --- | --- |

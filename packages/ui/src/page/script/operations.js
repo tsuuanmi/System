@@ -68,6 +68,16 @@ const limitRow = (p, m) => {
   )
 }
 
+// The place that stops the most tasks, among all stops; each that shares the first place is named.
+const bottleneck = ({ stops }) => {
+  const most = Math.max(0, ...stops.map((s) => s.count)),
+    first = stops.filter((s) => s.count === most).map((s) => s.title),
+    all = stops.reduce((sum, s) => sum + s.count, 0)
+  return most
+    ? `<div class="li"><span class="d">Bottleneck this week</span><span>${e(new Intl.ListFormat('en-GB').format(first))}</span><span class="d">${e(most)} of ${e(all)}${first.length > 1 ? ' each' : ''}</span></div>`
+    : ''
+}
+
 // What stands under the title of a product; `h` is the level of a heading there.
 const productHtml = (p, h) => {
   const old = clock() - new Date(p.updated) > 936e5,
@@ -80,12 +90,22 @@ const productHtml = (p, h) => {
         .map((m) => limitRow(p, m))
         .join(''),
     ),
+    list = (name, L) =>
+      L.length
+        ? `<${h} class="hh">${name}</${h}>${L.map(([title, value]) => `<div class="li qq"><div>${e(title)}</div><span class="d">${value}</span></div>`).join('')}`
+        : '',
     stops = section(
       'stops',
-      p.stops.length &&
-        `<${h} class="hh">Where tasks stopped</${h}>${p.stops.map((s) => `<div class="li qq"><div>${e(s.title)}</div><span class="d">${e(s.count)}</span></div>`).join('')}`,
+      list(
+        'Where tasks stopped',
+        p.stops.map((s) => [s.title, e(s.count)]),
+      ) +
+        list(
+          'Spent for each $1 of writing',
+          [...(p.perWriting || [])].sort((a, b) => b.value - a.value).map((k) => [k.title, inUnit(k.value, 'USD')]),
+        ),
     )
-  return `<p class="${old ? 'bad' : 'd'}">${old ? 'Not measured since' : 'Measured at'} ${till(p.updated)}</p><nav class="stages" aria-label="Stages">${[
+  return `<p class="${old ? 'bad' : 'd'}">${old ? 'Not measured since' : 'Measured at'} ${till(p.updated)}</p>${bottleneck(p)}<nav class="stages" aria-label="Stages">${[
     ['research', 'research'],
     ['tasks', 'development'],
     ['operations', 'operations'],
