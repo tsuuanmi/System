@@ -18,6 +18,13 @@ const openPulls = () => {
   return atLeast || repositories || D.pullsUnknown ? (all ? all + '+' : 'not known') : all
 }
 
+// How many of them have failing checks, in words: with "+" where one that was not read may too, and nothing where none is known to.
+const failing = () => {
+  const c = D.pulls.filter((p) => p.checks === 'failing').length,
+    all = openPulls()
+  return c ? `${c}${all === D.pulls.length ? '' : '+'} of ${all} failed` : ''
+}
+
 const pullsHtml = () => {
   const name = naming(D.pulls.map((p) => p.title))
   return (
