@@ -78,7 +78,7 @@ python3 scripts/docs.py check                                       # after: the
 python3 scripts/docs.py impact origin/dev                           # after the commit: which pages to read again
 ```
 
-`check` refuses a page without a `summary` or a link from its README, a broken link or heading, a source file that no page covers, a file or setting that the code no longer has, sections out of order, and a page over its length. `pnpm check` runs it. `impact` runs in CI on every pull request. When a page it names is still true, say why in a commit, on one line:
+`check` refuses a missing entry page, a page without a `summary` or a link from its README, a broken link or heading, a source file that no page covers, a file or setting that the code no longer has, sections out of order, and a page over its length. `impact` runs in CI on every pull request. When a page it names is still true, say why in a commit, on one line:
 
 ```text
 Docs-Unchanged: packages/verification/docs/run-a-check.md — the change renames a private function

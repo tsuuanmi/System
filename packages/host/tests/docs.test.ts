@@ -48,6 +48,7 @@ function site(t: TestContext) {
     writeFileSync(join(root, path), text)
   }
   write('scripts/docs.py', readFileSync(script, 'utf8'))
+  write('README.md', '# Count\n')
   write('AGENTS.md', '# Agents\n\n[Step](packages/count/docs/run.md#the-first-step)\n')
   write('docs/README.md', '---\nsummary: Where to start\n---\n# Documents\n\n[Use](use.md)\n')
   write('docs/use.md', '---\nsummary: Use it\n---\n# Use\n')
@@ -84,6 +85,7 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
     ['a broken link, also outside the pages', 'AGENTS.md', '[gone](gone.md)\n', 'AGENTS.md: broken link gone.md'],
     ['a heading that is not there', 'AGENTS.md', '[no](docs/use.md#no)\n', 'AGENTS.md: no such heading docs/use.md#no'],
     ['a broken link with a space', 'AGENTS.md', '[gone](<my gone.md>)\n', 'AGENTS.md: broken link my gone.md'],
+    ['a broken link between spaces', 'AGENTS.md', '[gone]( gone.md )\n', 'AGENTS.md: broken link gone.md'],
     ['a broken link with a title', 'AGENTS.md', "[gone](gone.md 'Gone')\n", 'AGENTS.md: broken link gone.md'],
     ['a broken link with a title in parentheses', 'AGENTS.md', '[gone](gone.md (Gone))\n', 'AGENTS.md: broken link gone.md'],
     ['no summary', 'docs/use.md', '# Use\n', 'docs/use.md: no `summary`'],
@@ -127,6 +129,14 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
     if (path in kept) write(path, kept[path]!)
     else rmSync(join(root, path))
   }
+  for (const [path, text] of Object.entries({ 'README.md': '# Count\n', 'docs/README.md': '# Documents\n', [readme]: README })) {
+    rmSync(join(root, path))
+    const { status, stderr } = run(['check'])
+    assert.ok(status === 1 && stderr.split('\n').includes(`${path}: missing`), `${path}: ${stderr}`)
+    write(path, text)
+  }
+  write('docs/README.md', '---\nsummary: Where to start\n---\n# Documents\n\n[Use]( use.md )\n')
+  assert.equal(run(['check']).status, 0, 'a link between spaces leads to its page')
   // A record keeps its length, and a check of some paths reads only those.
   write('docs/research/README.md', `---\nsummary: Records\n---\n${'word '.repeat(2000)}`)
   assert.doesNotMatch(run(['check']).stderr, /research\/README\.md: \d+ words/)

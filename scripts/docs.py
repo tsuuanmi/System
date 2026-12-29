@@ -24,7 +24,7 @@ README_WORDS, PAGE_WORDS = 700, 900
 ANY_LENGTH = re.compile(r"docs/research/|docs/operations/work-and-clients\.md$")
 PAGE = re.compile(r"docs/.+\.md$|packages/README\.md$|packages/[^/]+/(README|docs/.+)\.md$")
 SOURCE = re.compile(r"packages/[^/]+/(src|bin|workflows)/")
-LINK = re.compile(r"\]\((<[^>\n]*>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\)")
+LINK = re.compile(r"\]\(\s*(<[^>\n]*>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)")
 RECORD = re.compile(r"docs/research/([A-Z]+-\d+)-")
 # A page and a reason, which the Host may have wrapped to the next line but not to a trailer, and not the `<reason>` of the message below.
 WAIVER = re.compile(r"(?im)^[ \t]*docs-unchanged:[ \t]*(\S+)[ \t]+[-—–]+(?:[ \t]+|[ \t]*\n(?![\w-]+:))[^\s<*#-]")
@@ -99,6 +99,8 @@ class Docs:
         faults = []
         chosen = lambda path: not under or any(u == "." or path == u or path.startswith(u + "/") for u in under)
         known = {}
+        doors = {"README.md", "AGENTS.md", "docs/README.md", *("/".join(file.split("/")[:2]) + "/README.md" for file in self.files if SOURCE.match(file))}
+        faults += [f"{door}: missing" for door in sorted(doors) if door not in self.files and chosen(door)]
         for path in filter(chosen, self.markdown):
             for raw in links(split(path)[1]):
                 if re.match(r"[A-Za-z][\w+.-]*:", raw):

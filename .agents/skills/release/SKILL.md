@@ -33,6 +33,7 @@ gh api repos/<owner>/<repository>/commits/<commit>/check-runs --jq '.check_runs[
 
 At once, while it is the head of `dev`, start the [tests on macOS](../../project.md#the-run-on-macos), listed as `macos`. When
 it cannot run, also after three runs without a runner, go on and tell the operator that this release is not proven on macOS.
+Where the workflow was not on `main` yet, start it once `main` has moved.
 
 Done when `check`, and `macos` unless it could not run, says `success` for the full hash of the release commit.
 
@@ -64,7 +65,7 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
      [turn the row off](../../../docs/operations/give-an-account-work.md#carry-findings-through). That needs a restart, which cancels running
      Attempts: only at `works.running` 0;
    - the Schedules, when one is due before step 8 is done or shows no `nextAt` in `system host status`: set them aside as
-     [steps 3 and 10 of a move](../../../docs/operations/move-the-host.md) do. One whose time passes fires once when back.
+     [steps 2 and 10 of a move](../../../docs/operations/move-the-host.md) do. One whose time passes fires once when back.
 4. At `works.running` 0, `system backup --to <Host home>-backups/before-update`, where no daily backup removes it: it can be the
    only way back. Note the `path` it prints in `HANDOFF.md`. When it fails because an attachment is missing, on a release
    without `research.clean` after a cleaning, make it with `pnpm --silent host backup` and the same `--to`,
