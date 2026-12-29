@@ -305,10 +305,11 @@ export function createUi(options: Options): Server {
       const params = new URLSearchParams(query)
       const { error, reading, ...answer } = await view(params.has('refresh') ? 'refresh' : params.has('open') ? 'open' : undefined)
       const labelled = writes === undefined ? answer : { ...(await relabelled(answer, writes)), write: token }
+      const settings = options.schedules?.view()
       const scheduled = options.schedules
         ? {
             ...labelled,
-            settings: { ...options.schedules.view(), turns: await questions!.turns(), ...(schedules ? { token } : {}) },
+            settings: { ...settings, aside: await questions!.kept(settings!.aside), turns: await questions!.turns(), ...(schedules ? { token } : {}) },
             learning: readLearning(options.schedules.home),
           }
         : labelled

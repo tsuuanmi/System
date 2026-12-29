@@ -581,7 +581,7 @@ test(
       ).join('')
     }
     // Two Schedules of one cadence, with different numbers of Questions.
-    const { home, port, put, dir, hooks } = await site(t, SETTINGS.replace('workflow: sort, at: daily', 'workflow: research, at: weekly'), even)
+    const { home, port, put, dir, hooks, press } = await site(t, SETTINGS.replace('workflow: sort, at: daily', 'workflow: research, at: weekly'), even)
     const turns = async () => (await ask(port, '/view.json', READER)).body.settings.turns
     assert.deepEqual((await ask(port, '/view.json', READER)).body.learning, { topics: [], refused: [], more: [] })
     const hour = (n: number) => `2026-01-15T${n}:00:00.000Z`
@@ -674,8 +674,20 @@ test(
       'tax-rates--by-state.yml': 'tax-rates',
       'tax--broken.yml': 'tax',
     })
+    // One that is paused has no turn, and keeps its Questions with their topics.
+    await press({ do: 'pause', name: 'weekly' })
+    const kept = async () => (await ask(port, '/view.json', READER)).body.settings
+    const { turns: used, aside } = await kept()
+    assert.deepEqual(
+      used.map(({ name }: { name: string }) => name),
+      ['sorting'],
+    )
+    const topics = Object.fromEntries([...named.questions, ...named.refused].map(({ title, file, topic }) => [title ?? file, topic]))
+    assert.deepEqual(Object.fromEntries(aside[0].questions.map(({ title, file, topic }: any) => [title ?? file, topic])), topics)
     rmSync(dir(), { recursive: true })
     symlinkSync(home, dir())
+    assert.deepEqual((await kept()).aside[0].questions, [], 'a directory that cannot be read')
+    await press({ do: 'restore', id: aside[0].id })
     assert.deepEqual((await turns())[0], { name: 'weekly', failed: 'the directory weekly is a link to another place, or no directory' })
   },
 )

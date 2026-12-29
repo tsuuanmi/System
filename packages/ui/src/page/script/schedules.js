@@ -134,7 +134,7 @@ const resumed = (x) => {
 }
 
 const off = (x, word, button) =>
-  `<div class="li"><div>${e(x.name)}<br><span class="d">${e([word + ' ' + till(x.since), x.project].filter(Boolean).join('. '))}${resumed(x) ? '.' : ''}</span>${resumed(x)}</div>${changes() ? `<button data-sback="${e(x.id)}" aria-label="${button} ${e(x.name)}">${button}</button>` : ''}</div>`
+  `<div class="li"><div>${e(x.name)}<br><span class="d">${e([word + ' ' + till(x.since), cap1(cadence(x.at)), x.project].filter(Boolean).join('. '))}${resumed(x) ? '.' : ''}</span>${resumed(x)}</div>${changes() ? `<button data-sback="${e(x.id)}" aria-label="${button} ${e(x.name)}">${button}</button>` : ''}</div>`
 
 // When a Schedule asks next, as far as it is still to come.
 const ahead = (s) => s.nextAt && new Date(s.nextAt) >= clock(),

@@ -99,7 +99,10 @@ addEventListener('hashchange', () => {
   if (topics) {
     const T = tree(),
       left = topicOf(T, from)
-    if (left && !topicOf(T)) want = 'topic-' + left.key
+    if (left && !topicOf(T)) {
+      reach(T, left)
+      want = 'topic-' + left.key
+    }
   }
   const part = want
   draw()

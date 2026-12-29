@@ -514,6 +514,22 @@ export function createQuestions(schedules: Schedules) {
       return Promise.all(entries.filter((entry) => typeof entry?.name === 'string').map(turn))
     },
 
+    /** The entries kept aside, each with its Questions and their topics, which its answers stand under; none where these cannot be read. */
+    kept: <T extends Record<string, unknown>>(aside: T[]): Promise<(T & { questions: Asked[] })[]> =>
+      Promise.all(
+        aside.map(async (entry) => {
+          const name = entry.name as string
+          let files: Listed[] = []
+          try {
+            const { within, directory } = folder(entry, false)
+            files = (await listed(within, directory, false))[0]
+          } catch {
+            // Its answers stand under what the Host says.
+          }
+          return { ...entry, questions: files.map((one) => ({ ...('title' in one ? { title: one.title } : one), topic: topicOf(one.file, name) })) }
+        }),
+      ),
+
     move: (name: unknown, file: unknown, to: 'rest' | 'wake'): Promise<void> => inTurn(() => move(name, file, to)),
 
     /**

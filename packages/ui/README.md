@@ -231,20 +231,20 @@ one with the word.
 
 **A row of a Project** is a topic with one time: "next", when a question of it is to come, else "answered", the day of its
 newest answer or insight. Those with a question to come stand first, the soonest first, then the others by that day. Six are
-shown, and a button for the rest. A sign marks one with a Schedule in trouble. A file of `learning` that is left out is named
-below its Project with why. Below the Projects stand what could not be read, and the paused and the deleted Schedules, each
-kind in a fold, where they can be taken up again or put back.
+shown and each further one with a Schedule in trouble, which a sign marks, and a button for the rest. A file of `learning`
+that is left out is named below its Project with why. Below the Projects stand what could not be read, and the paused and the
+deleted Schedules, each kind in a fold, with how they repeat, where they can be taken up again or put back.
 
 **What belongs to a topic:**
 
-- **A question**: the part of its file name before `--` in `<topic>--<question>.yml`, both of lowercase letters, digits and
-  single hyphens; for any other name the topic has the name of the Schedule. So has that of a Schedule whose questions are
-  not known, or that has none.
+- **A question**: the topic that its file name gives, by the [rule of `reports`](../reports/README.md#questions). A Schedule
+  whose questions are not known, or that has none, stands at the topic of its own name.
 - **An insight and the note**: the file of `learning`, which also gives the title. A topic without a title is called by its ID in
   words, without the name of its Project in front.
 - **An answer**, the first that holds: the topic whose file names its Work in `answers`; that of the question of its Project with
-  its title that is still asked; the `topic` of `research.list`, unless that is a Schedule with questions of other topics. Else
-  it stands under "Without a topic", the last of its Project. What has no Project stands under "No project", the last of all.
+  its title that a Schedule holds and that does not rest; the `topic` of `research.list`, unless that is a Schedule with questions
+  of other topics. A paused or deleted Schedule counts too, unless one in use has its name. Else the answer stands under
+  "Without a topic", the last of its Project. What has no Project stands under "No project", the last of all.
 
 **A topic** has these parts, each only where there is something: "Learned", a fold "Note", "Questions" and "Answers". Its address
 is `#research?topic=<project>/<topic>`: a reload keeps it, the back button leaves it, and for one that is not there the page
@@ -864,8 +864,8 @@ where the last good view lists them, else the answer is 404, as for any path the
 other name, and for the three before while there is no good view, the answer is 200 with why in `failed`.
 
 With `schedules` each answer of `/view.json` also reads the settings file, the Question files and the state file of each
-Schedule in it, and the files of `learning`; the calendar of the machine is asked for a cadence again once its next time has
-passed.
+Schedule in it, those of the paused and deleted ones, and the files of `learning`; the calendar of the machine is asked for a
+cadence again once its next time has passed.
 
 - **Time.** A read ends within 60 seconds, and a read that is over asks nothing more. The task lists and the further pages of
   `work.list` have a third of it. When `status` cannot be read, System was not read; another operation that fails or is late

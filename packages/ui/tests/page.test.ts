@@ -841,9 +841,9 @@ test('an answer stands under the topic whose file names it, else that of the Que
     },
   }
   const at = await page(view)
-  const under = (project: string, topic: string) => [...at(topicAt(project, topic)).matchAll(/data-answer="w-0*(\d+)"/g)].map(([, n]) => Number(n))
-  assert.deepEqual(
-    [
+  const placed = (at: Awaited<ReturnType<typeof page>>) => {
+    const under = (project: string, topic: string) => [...at(topicAt(project, topic)).matchAll(/data-answer="w-0*(\d+)"/g)].map(([, n]) => Number(n))
+    return [
       under('shop', 'named'),
       under('library', 'far'),
       under('shop', 'asked'),
@@ -854,9 +854,10 @@ test('an answer stands under the topic whose file names it, else that of the Que
       under('', ''),
       under('', 'host'),
       under('shop', 'split'),
-    ],
-    [[1], [2], [3], [4], [5], [7], [6, 8], [9], [10], []],
-  )
+    ]
+  }
+  const places = [[1], [2], [3], [4], [5], [7], [6, 8], [9], [10], []]
+  assert.deepEqual(placed(at), places)
   // What has no topic is the last of its Project, and what has no Project the last of all.
   assert.deepEqual(
     groups(at('#research')).map(([name, ...rows]) => [name, rows.at(-1)]),
@@ -866,6 +867,17 @@ test('an answer stands under the topic whose file names it, else that of the Que
       ['No project', 'Without a topic answered 15 Jan'],
     ],
   )
+  // A Schedule that is paused or deleted leaves its answers where they stand, and one of the name of another in use says nothing of that one's.
+  const [split, whole] = view.settings.turns
+  for (const as of ['paused', 'deleted']) {
+    const kept = (name: string, questions: object[]) => ({ id: name, name, project: 'shop', workflow: 'research', at: 'daily', as, since: AT, questions })
+    const settings = {
+      entries: view.settings.entries.slice(1),
+      turns: [whole],
+      aside: [kept('split', split!.questions), kept('whole', [{ title: 'Gone', topic: 'gone' }])],
+    }
+    assert.deepEqual(placed(await page({ ...view, settings })), places, as)
+  }
 })
 
 test('the answers of a topic are the newest first, 5 and a button for the rest, with a sign where one failed, was cancelled or found nothing, and those that run as one line', async () => {
@@ -1060,7 +1072,7 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   assert.deepEqual(groups(bare('#research')).at(-1), ['No project', 'Fine next 11:00', 'Held In trouble'])
   assert.equal(text(bare(topicAt('', 'held'))), 'Research Held No project Questions Edit <b>no calendar</b> Next time not known Its questions are not known.')
   assert.doesNotMatch(bare(topicAt('', 'held')), /<b>/)
-  const view = scheduled()
+  const view = scheduled({ aside: [] })
   view.results = []
   view.schedules = [
     { name: 'often', title: 'Beta', nextAt: '2026-01-15T08:50:00.000Z', troubles: ['late'], last: 'running' },
@@ -1114,7 +1126,7 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
     text(at(topicAt('shop', 'tax'))),
     /^Research Tax shop Questions Edit often Edit morning often: late .* morning: Not read by the Host yet <i>Gamma 11:00 .* Only tax--c/,
   )
-  // "Edit" opens the dialog of the Schedule, which says how it repeats. The page does not.
+  // "Edit" opens the dialog of the Schedule, which says how it repeats. The page does not, but of one kept aside, which has no dialog.
   assert.match(text(at.press({ sch: 'often' })), /^Beta often\. Every 15 minutes\. 2 questions resting\. Next at 11:00 .*Questions/)
   assert.doesNotMatch(text(at('#research') + at(topicAt('shop', 'tax'))), /[Ee]very|Daily/)
   // So it does how many of its Questions rest, also with those of one topic alone, and nothing where none does.
@@ -1274,6 +1286,16 @@ test('Research has a heading for each Project by name and a row for each topic, 
   assert.equal(text(seventh.byId('view').innerHTML), 'Research Bare shop Nothing is here yet.')
   seventh.turn(false)
   assert.match(seventh.byId('view').innerHTML, /href="#research\?topic=shop\/bare" aria-current="true"/)
+  // On a phone the way back from it is to its row too.
+  const back = await page(view, { hash: topicAt('shop', 'bare') })
+  back.go('#research')
+  assert.deepEqual(groups(back.byId('view').innerHTML).at(-1), ['shop', ...shop, 'Bare'])
+  // One with a Schedule in trouble does not wait for the button.
+  view.settings.entries.push({ name: 'zero', project: 'shop', workflow: 'research', at: 'daily' })
+  view.schedules.push({ name: 'zero', troubles: ['late'] } as never)
+  const troubled = await page(view)
+  assert.deepEqual(groups(troubled('#research')).at(-1), ['shop', ...shop, 'Zero In trouble'])
+  assert.match(text(troubled('#research')), / Zero In trouble Show 1 more$/)
 })
 
 test('a topic has what was learned, whole, its note, its questions and its answers together: beside the list on a computer, on a page of its own with a way back on a phone', async () => {
@@ -5415,7 +5437,7 @@ test('Research has the paused and the deleted Schedules folded below the Project
     const html = at('#research').split('<div class="pane">')[0]!
     assert.equal(
       text(html.slice(html.lastIndexOf('</section>'))),
-      '1 paused resting Paused since 09:00. shop Take up again 1 deleted gone Deleted 09:00. library Put back',
+      '1 paused resting Paused since 09:00. Every hour. shop Take up again 1 deleted gone Deleted 09:00. Daily at 00:00. library Put back',
     )
     assert.match(planned(html, 'paused')!.rows, /data-sback="i1"/)
     assert.match(planned(html, 'deleted')!.rows, /data-sback="i2"/)

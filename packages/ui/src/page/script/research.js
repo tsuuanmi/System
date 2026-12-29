@@ -19,10 +19,16 @@ const topicsOf = (s) => {
   return [...new Set(all.length ? all : [s.name])]
 }
 
-// The Topic of an answer: the one whose file names its Work, else that of the Question that is still asked, else what the Host
-// says, unless that is a Schedule whose Questions have Topics of their own.
-const placer = (schedules) => {
-  const named = new Map((D.learning?.topics || []).flatMap((t) => (t.answers || []).map((id) => [id, [t.project, t.topic]]))),
+// The Topic of an answer: the one whose file names its Work, else that of the Question that a Schedule holds, else what the Host
+// says, unless that is a Schedule whose Questions have Topics of their own. One that is kept aside counts too, unless another has its name.
+const placer = (used) => {
+  const schedules = [
+      ...(D.settings?.aside || [])
+        .filter((x) => !used.some((s) => s.name === x.name))
+        .map((x) => ({ name: x.name, project: x.project || '', turn: { questions: x.questions } })),
+      ...used,
+    ],
+    named = new Map((D.learning?.topics || []).flatMap((t) => (t.answers || []).map((id) => [id, [t.project, t.topic]]))),
     asked = new Map(
       schedules.flatMap((s) => (s.turn?.questions || []).map((q) => [JSON.stringify([s.project, q.title]), q.topic ?? s.name])),
     ),
@@ -218,16 +224,23 @@ const topicHtml = (t, h) =>
 const topicRow = (t, now) =>
   `<a class="it an" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(t.title)}</span><span class="d">${t.next ? 'next ' + soon(t.next) : t.last ? 'answered ' + dm(t.last) : ''}</span></span>${mark(t.schedules.some(trouble) ? ['failed', 'In trouble'] : undefined)}${svg('go')}</a>`
 
-// Six Topics of each Project, or all once more were asked for or the chosen one is among them; then the files of its learning that are not used.
-const projects = (T, now) =>
-  T.map(([p, L]) => {
-    const k = 'topics ' + p
-    if (L.indexOf(now) > 5) S.more[k] = true
-    const most = S.more[k] ? L.length : 6
-    return `<section class="proj"><h2>${e(p || 'No project')}</h2><section id="col-${e(k)}">${L.slice(0, most)
+// A Topic beyond the first six of its Project has its row drawn with all the others.
+const reach = (T, t) => {
+  if (T.some(([, L]) => L.indexOf(t) > 5)) S.more['topics ' + t.project] = true
+}
+
+// Six Topics of each Project and those in trouble, or all once more were asked for or the chosen one is among them; then the
+// files of its learning that are not used.
+const projects = (T, now) => {
+  reach(T, now)
+  return T.map(([p, L]) => {
+    const k = 'topics ' + p,
+      shown = L.filter((t, i) => S.more[k] || i < 6 || t.schedules.some(trouble))
+    return `<section class="proj"><h2>${e(p || 'No project')}</h2><section id="col-${e(k)}">${shown
       .map((t) => topicRow(t, now))
-      .join('')}</section>${moreOf(k, L.length - most)}${leftOut(p)}</section>`
+      .join('')}</section>${moreOf(k, L.length - shown.length)}${leftOut(p)}</section>`
   }).join('')
+}
 
 const leftOut = (p) =>
   (D.learning?.refused || [])
