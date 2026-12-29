@@ -12,7 +12,7 @@ related: ["[[docs/requirements/purpose]]", "[[docs/requirements/stability]]", "[
 2. **Three answers**: pass, fail and no verdict. Missing, unreadable or unmeasured evidence gives no verdict.
 3. **Every condition is met.** None makes up for another.
 4. **Nobody judges their own result.** A program judges what it can, another Account the rest, or says "cannot tell".
-5. **Evidence, not permission.** A `merge` of the gate does not prove that the Operator need not be asked ([who merges](../architecture/work-and-pull-request.md#review-and-merge)). The installed release's rule judges, not the change's own; nothing enforces that.
+5. **Evidence, not permission.** A `merge` of the gate does not prove that the Operator need not be asked ([who merges](../architecture/work-and-pull-request.md#review-and-merge)). The installed release's rule judges a change, not its own; nothing enforces that.
 
 Today falls short:
 
@@ -58,7 +58,7 @@ The subject is the candidate commit of a Work, then the head of its pull request
 
 **It allows** a merge into `dev` where nothing asks the Operator. **It never allows** a release: the Operator accepts a stable one after 7 days in a row of real use without a blocker ([rule](stability.md#two-levels)).
 
-**After the merge**, no condition for it: 0 important faults it caused are found within 7 days. Reader, [by hand](../../.agents/project.md#escaped-faults); no verdict until somebody looked after them.
+**After the merge**, separately: a merged change passes if it caused no important fault within 7 days. Reader, [by hand](../../.agents/project.md#escaped-faults); unchecked, no verdict.
 
 ## Operations
 
@@ -75,4 +75,4 @@ The subject is a case at a commit over a window.
 ## Words of measuring
 
 - A **task**: a first request with all its repairs, even five. A [Task](../../GLOSSARY.md) is one request.
-- **Done the first time**: a merged task whose first Check passed and whose first review named no important finding. Without a review: no verdict.
+- **Done the first time**: a merged task whose first Check passed and whose first review named no important finding. Failed Check: not done. Passed, unreviewed: no verdict.
