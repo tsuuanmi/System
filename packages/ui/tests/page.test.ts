@@ -1082,14 +1082,14 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
         resting: 2,
       },
       { name: 'five', questions: [{ title: 'Late', topic: 'five' }], refused: [], resting: 0 },
-      { name: 'morning', questions: [{ title: 'Only', topic: 'tax', at: '2026-01-16T08:00:00.000Z' }], refused: [], resting: 0 },
+      { name: 'morning', questions: [{ title: 'Only', topic: 'tax', at: '2026-01-16T08:00:00.000Z' }], refused: [], resting: 1 },
       { name: 'odd', failed: 'no <i>directory' },
     ],
   })
   const at = await page(view)
   assert.equal(
     text(at(topicAt('shop', 'tax'))),
-    'Research Tax shop Questions Edit often: late often: Asking now · 2 resting often: 5 more questions not read. ' +
+    'Research Tax shop Questions Edit often: late often: Asking now often: 5 more questions not read. ' +
       '<i>Gamma 11:00 tax--big.yml is over 1 MiB about Fri 13:00 Delta the Host <i>refuses it tax--c<i>.yml is not asked: is not a YAML map',
   )
   assert.doesNotMatch(at(topicAt('shop', 'tax')), /<i>/)
@@ -1115,8 +1115,13 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
     /^Research Tax shop Questions Edit often Edit morning often: late .* morning: Not read by the Host yet <i>Gamma 11:00 .* Only tax--c/,
   )
   // "Edit" opens the dialog of the Schedule, which says how it repeats. The page does not.
-  assert.match(text(at.press({ sch: 'often' })), /^Beta often\. Every 15 minutes\. .*Questions/)
+  assert.match(text(at.press({ sch: 'often' })), /^Beta often\. Every 15 minutes\. 2 questions resting\. Next at 11:00 .*Questions/)
   assert.doesNotMatch(text(at('#research') + at(topicAt('shop', 'tax'))), /[Ee]very|Daily/)
+  // So it does how many of its Questions rest, also with those of one topic alone, and nothing where none does.
+  assert.match(text(at.press({ sch: 'morning' })), /^morning Daily at 08:00\. 1 question resting\. Not read by the Host yet /)
+  assert.doesNotMatch(text(at.press({ sch: 'five' })), /resting/)
+  for (const hash of ['#research', ...['tax', 'often', 'five'].map((topic) => topicAt('shop', topic))])
+    assert.doesNotMatch(text(at(hash)), /\d (questions? )?resting/)
   // Of the one whose last question failed the dialog and its topic say that it did, and of no other.
   view.schedules = [
     { name: 'five', nextAt: '2026-01-15T12:00:00.000Z', troubles: [] },
@@ -6357,6 +6362,7 @@ test('the dialog of a Schedule lists its Questions, rests and wakes one, and say
       { file: 'r.yml', title: 'rests' },
       { file: 's.yml', why: 'is not a file' },
     ],
+    restingMore: 4,
     more: 3,
   }
   const asked: (string | null)[] = []
@@ -6368,13 +6374,15 @@ test('the dialog of a Schedule lists its Questions, rests and wakes one, and say
   const list = () => at.byId('qlist').innerHTML
   assert.match(
     text(list()),
-    /<b>bold<\/b> a@example\.com Rest second Rest <c>\.yml is not a YAML map 3 more not shown\. 2 resting rests Wake s\.yml is not a file Wake/,
+    /<b>bold<\/b> a@example\.com Rest second Rest <c>\.yml is not a YAML map 3 more not shown\. Resting rests Wake s\.yml is not a file Wake 4 more not shown\.$/,
   )
   assert.ok(!/<b>|<c>/.test(list()), list())
   const named = (html: string) => [...html.matchAll(/data-(?:qrest|qwake|sback)="[^"]*" aria-label="([^"]*)"/g)].map(([, name]) => plain(name!))
   assert.deepEqual(named(list()), ['Rest <b>bold</b> a@example.com', 'Rest second', 'Wake rests', 'Wake s.yml'])
   assert.deepEqual(named(at.byId('view').innerHTML), ['Take up again resting', 'Put back gone'])
-  assert.match(list(), /<details[^>]*><summary>2 resting<\/summary>/)
+  // How many rest is said once, beside the cadence, and follows the list.
+  assert.match(list(), /<details[^>]*><summary>Resting<\/summary>/)
+  assert.equal(at.byId('srest').textContent, '6 questions resting. ')
   assert.doesNotMatch(list(), /<details[^>]* open/)
 
   at.press({ qrest: 'b.yml' })
@@ -6383,6 +6391,7 @@ test('the dialog of a Schedule lists its Questions, rests and wakes one, and say
   assert.deepEqual(sent, [{ token: 't1', do: 'rest', name: 'often', file: 'b.yml' }])
   assert.equal(at.dialog().open, true)
   assert.match(text(list()), /^second Rest$/)
+  assert.equal(at.byId('srest').textContent, '')
   answer = { status: 422, body: { refused: 'the last Question of a Schedule cannot rest: pause the Schedule instead' } }
   at.press({ qrest: 'a.yml' })
   await at.settle()

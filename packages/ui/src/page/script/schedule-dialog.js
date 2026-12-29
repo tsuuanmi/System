@@ -45,6 +45,9 @@ const write = async (body, mine) => {
   return load()
 }
 
+// How many Questions of a Schedule rest, beside its cadence: first as the view has it, then as the list does.
+const restSays = (c) => (c ? n(c, 'question') + ' resting. ' : '')
+
 // The Questions of the Schedule whose dialog is open, in the order they are asked, and the resting ones.
 const qrows = (L, verb, word) =>
   box(
@@ -61,7 +64,7 @@ const qlist = (q, open) =>
     : (q.questions.length ? qrows(q.questions, 'rest', 'Rest') : none('No Question yet.')) +
       qmore(q.more) +
       (q.resting.length
-        ? `<details${open ? ' open' : ''}><summary>${q.resting.length + (q.restingMore || 0)} resting</summary>${qrows(q.resting, 'wake', 'Wake')}${qmore(q.restingMore)}</details>`
+        ? `<details${open ? ' open' : ''}><summary>Resting</summary>${qrows(q.resting, 'wake', 'Wake')}${qmore(q.restingMore)}</details>`
         : '')
 
 // The fold stays as it was. After a press the focus goes to the button that stands where the pressed one stood; without one it stays
@@ -91,6 +94,7 @@ const questions = async (verb, file) => {
     at = verb ? buttons().findIndex((x) => x.dataset['q' + verb] === file) : -1,
     open = list.querySelector?.('details')?.open
   list.innerHTML = qlist(veil({ q: got, accounts: R.accounts }).q, open)
+  if (!got.failed) $('srest').textContent = restSays(got.resting.length + (got.restingMore || 0))
   dims()
   $('qread').textContent = got.failed || till(clock()) === shownSch.readAt ? '' : `Read at ${till(clock())}.`
   if (fold) (list.querySelector('summary') || $('dh')).focus({ preventScroll: true })

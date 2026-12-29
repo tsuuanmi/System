@@ -122,7 +122,7 @@ const act = {
     const s = plans().find((x) => x.name === k),
       x = s.entry
     show(
-      `<h2>${e(s.title || s.name)}</h2><p class="d">${s.title && s.title !== s.name ? e(s.name) + '. ' : ''}${x ? e(cap1(cadence(x.at))) + '. ' : ''}${nextSays(s)}${s.reason ? ': ' + e(told(s.reason)) : ''}</p>${[...s.troubles, ...(s.last === 'failed' ? ['The last question failed'] : [])].map((x) => `<p class="bad">${e(told(x))}</p>`).join('')}${worksOf(s)}${readAt()}${x && changes() ? '<div id="sact"></div><p id="swhy" class="bad" role="alert"></p>' : ''}${x ? '<h2>Questions</h2><div id="qlist"><p class="d">Reading the Questions…</p></div><p id="qread" class="d gap"></p>' : ''}`,
+      `<h2>${e(s.title || s.name)}</h2><p class="d">${s.title && s.title !== s.name ? e(s.name) + '. ' : ''}${x ? `${e(cap1(cadence(x.at)))}. <span id="srest">${restSays(s.turn?.resting)}</span>` : ''}${nextSays(s)}${s.reason ? ': ' + e(told(s.reason)) : ''}</p>${[...s.troubles, ...(s.last === 'failed' ? ['The last question failed'] : [])].map((x) => `<p class="bad">${e(told(x))}</p>`).join('')}${worksOf(s)}${readAt()}${x && changes() ? '<div id="sact"></div><p id="swhy" class="bad" role="alert"></p>' : ''}${x ? '<h2>Questions</h2><div id="qlist"><p class="d">Reading the Questions…</p></div><p id="qread" class="d gap"></p>' : ''}`,
     )
     if (!x) return
     shownSch = { ...x, title: s.title || s.name, readAt: till(D.at) }

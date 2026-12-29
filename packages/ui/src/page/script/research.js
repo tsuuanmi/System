@@ -167,7 +167,7 @@ const scheduleSays = (s, name) => {
             : nextSays(s)
   return (
     bad(say(trouble(s))) +
-    dim(say([due, t?.resting && t.resting + ' resting'].filter(Boolean).join(' · '))) +
+    dim(say(due)) +
     (t?.failed ? bad(say(`The questions are not shown: ${t.failed}.`)) : t ? '' : dim(say('Its questions are not known.'))) +
     dim(t?.more && say(n(t.more, 'more question') + ' not read.'))
   )

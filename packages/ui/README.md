@@ -251,8 +251,9 @@ is `#research?topic=<project>/<topic>`: a reload keeps it, the back button leave
 shows without a topic.
 
 **Questions** has a button "Edit" for each Schedule that holds them, which opens [its dialog](#change-the-schedules-on-the-page);
-that says how the Schedule repeats. Below it stand, with the name of the Schedule where more than one topic or Schedule is
-meant, what troubles it, whether it asks now, how many of its questions rest, and when a time or its questions are not known.
+that says how the Schedule repeats and, beside it, how many of its questions rest, when any does. Below it stand, with the name
+of the Schedule where more than one topic or Schedule is meant, what troubles it, whether it asks now, and when a time or its
+questions are not known.
 Each question has when it comes next, after the first of its Schedule with "about", since a question that fails is asked again
 and moves the others. A time that cannot be told is left out: every one while the stored one of the Schedule has passed or is
 of another cadence. Where the calendar of this machine does not give the stored one, only the first question has a next time.
