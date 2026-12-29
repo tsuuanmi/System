@@ -1,8 +1,8 @@
 const V = {
   home,
   tasks: () => {
-    const p = chosen()
-    return `<h1>Tasks</h1><div class="cols">${lane('lane-tasks', 'Tasks', tasks(p).whole + changed(p))}</div>`
+    const t = stand()
+    return `<h1>Tasks</h1><div class="cols${t ? ' two' : ''}">${lane('lane-tasks', 'Tasks', tasks(chosen()).whole)}${t ? lane(`lane-task-${t.project}/${t.id}`, 'The chosen task', taskHtml(t), ' pane') : ''}</div>`
   },
   research,
 }

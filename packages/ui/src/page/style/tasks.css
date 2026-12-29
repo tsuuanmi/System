@@ -1,40 +1,123 @@
-/* A task: the dot of its Project, its name, its time and how it stands. In a column of the board the last two go below the name. */
-#view .board .card {
+/* The list of Tasks: its groups, each folding at its heading, with more room between two groups than between rows. */
+.g {
+  margin: 0 0 26px;
+}
+.g:not([open]) {
+  margin-bottom: 4px;
+}
+.gap + .g {
+  margin-top: 26px;
+}
+.g > summary {
+  padding: 7px 0;
+}
+.g h2 {
+  display: inline;
+  margin: 0;
+}
+.g > summary:hover h2 {
+  color: var(--ink);
+}
+
+/* A task: the dot of its Project, its name and one fact. */
+#view .g .card {
   display: flex;
   align-items: center;
-  gap: 2px 12px;
+  gap: 12px;
 }
 .card > .t {
   flex: 1;
 }
-.board:not(.list) .card {
-  flex-wrap: wrap;
-  align-items: baseline;
-}
-.board:not(.list) .card > .t {
-  flex-basis: calc(100% - 20px);
-}
-.board:not(.list) .card > .t + .st {
-  margin-left: 20px;
+.card > .st {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* The board on a phone and in a window without room for its columns: one list down the page, of whole rows. */
-.list {
-  display: block;
-}
-.ch {
-  margin: 22px 0 6px;
-}
+/* The field. Outside the phone layout there is no bar of pages. */
 #find {
   flex: 0 1 260px;
   appearance: none;
 }
-
-/* Outside the phone layout the filters stand in the row, and what folds them and the bar of pages are not there. */
-.filters {
-  display: contents;
-}
-.fold,
 #tabs {
   display: none;
+}
+
+/* A task that is opened: its Project above its name, how it stands, and its Works, one below the other. */
+.who {
+  display: block;
+  margin-bottom: 4px;
+  font-family: system-ui, sans-serif;
+}
+.stands {
+  margin-bottom: 18px;
+}
+.stands a {
+  color: var(--ink);
+}
+.about {
+  margin-top: 26px;
+}
+.about > details {
+  margin-top: 0;
+}
+
+/* A step is a ring, a name and its facts on one line. The line from ring to ring is their order. */
+.step {
+  position: relative;
+}
+.step > summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 42px;
+  padding: 0 12px 0 0;
+  border-radius: 10px;
+}
+.step > summary::after {
+  content: none;
+}
+.step > summary:hover {
+  background: var(--on);
+}
+.step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 27px;
+  bottom: -15px;
+  width: 1px;
+  background: var(--line);
+}
+.k {
+  position: relative;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-left: 4px;
+  border: 1.5px solid var(--mid);
+  border-radius: 50%;
+  background: var(--bg);
+}
+.step.failed > summary > .k {
+  background: var(--clay);
+  border-color: var(--clay);
+}
+.step.runs > summary > .k {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+.step .n {
+  flex: 1;
+}
+.step .f {
+  flex: none;
+  min-width: 56px;
+  color: var(--dim);
+  font-size: var(--small);
+  text-align: end;
+  white-space: nowrap;
+}
+.held {
+  margin: 2px 0 16px 27px;
 }

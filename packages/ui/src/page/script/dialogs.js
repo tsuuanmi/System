@@ -17,12 +17,8 @@ const show = (h) => {
   t.focus()
 }
 
-// The first filter, or on a phone, where the filters are folded away, their button.
-const first = () => {
-  const s = $('view').querySelector('.bar select')
-  s?.focus({ preventScroll: true })
-  if (s?.offsetParent === null) $('view').querySelector('.bar .fold')?.focus({ preventScroll: true })
-}
+// The first filter, or in the list, which has none, the field.
+const first = () => ($('view').querySelector('.bar select') || $('find'))?.focus({ preventScroll: true })
 
 const act = {
   unsay: (i) => {
@@ -34,10 +30,6 @@ const act = {
     return load(true)
   },
   save,
-  filters: () => {
-    S.filters = !S.filters
-    draw()
-  },
   review: (v) => {
     const n = +v
     show(`<h2>Review pull request #${n}</h2><div id="appr" aria-live="polite"><p class="d">Asking the dashboard.</p></div>`)
@@ -71,6 +63,11 @@ const act = {
   },
   project: (p) => {
     S.project = S.project === p ? '' : p
+    // A task of another Project does not stay beside the list of this one.
+    if (S.project && beside() && named0() && named0()[0] !== p) {
+      history.replaceState(null, '', '#tasks')
+      last = location.hash
+    }
     draw()
   },
   mode: (v) => {
@@ -87,7 +84,7 @@ const act = {
     first()
   },
   more: (k) => {
-    const L = () => [...$($('dlg').open ? 'dlg' : 'view').querySelectorAll(`#${CSS.escape('col-' + k)} :is(.card,.an,.acc)`)],
+    const L = () => [...$($('dlg').open ? 'dlg' : 'view').querySelectorAll(`#${CSS.escape('col-' + k)} :is(.card,.open,.an,.acc)`)],
       was = new Set(L().map(key))
     S.more[k] = true
     draw()
@@ -95,11 +92,13 @@ const act = {
       .find((x) => !was.has(key(x)))
       ?.focus()
   },
-  // While a dialog is open nothing behind it can be pressed.
-  older: () => {
-    const t = $('dlg').open ? T : P
-    if (t.asked >= t.want) t.want += 10
-    readWorks(t)
+  // Of the open dialog, else of what stands beside the list: nothing behind an open dialog can be pressed. "again" reads the
+  // newest Works once more.
+  older: (v) => {
+    const X = $('dlg').open ? T : P
+    if (v === 'again') return readWorks(X, 0)
+    if (X.asked >= X.want) X.want += 10
+    readWorks(X)
   },
   clear: () => {
     S.find = S.status = S.worker = S.when = S.project = ''
@@ -212,6 +211,6 @@ const act = {
     T = reader({ work: v })
     S.open[`work ${v}`] = true
     paint(true)
-    readWorks()
+    readWorks(T)
   },
 }

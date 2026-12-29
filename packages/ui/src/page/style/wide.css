@@ -42,6 +42,9 @@
       min-height: 0;
       border-top: 1px solid var(--line);
     }
+    .cols.two {
+      grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
+    }
     .lane {
       overflow: auto;
       padding: 20px 20px 32px;
@@ -58,6 +61,12 @@
     }
     .pane {
       padding: 24px 30px 40px;
+    }
+    .two > .pane {
+      padding: 32px clamp(24px, 3vw, 44px) 48px;
+    }
+    .two > .pane > * {
+      max-width: 760px;
     }
     .pane > :is(h2:first-child, .who + h2) {
       font:
@@ -153,28 +162,12 @@
       text-overflow: ellipsis;
     }
 
-    /* The board scrolls sideways by itself where its columns do not fit, and each column by itself. */
-    .board {
-      display: flex;
-      margin: 0 -12px;
-      overflow: auto hidden;
-      max-height: max(320px, calc(100vh - 252px));
-      max-height: max(320px, calc(100dvh - 252px));
+    /* Above the list the button of the table stands beside the field, and what is shown below them. */
+    .slim #find {
+      flex: 1 1 200px;
     }
-
-    .col {
-      position: relative;
-      flex: 1 0 208px;
-      padding: 0 12px 10px;
-      overflow: hidden auto;
-    }
-    .col .ch {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-      margin: 0;
-      padding: 8px 0;
-      background: var(--bg);
+    .slim #count {
+      flex: 1 0 60%;
     }
 
     .stack {

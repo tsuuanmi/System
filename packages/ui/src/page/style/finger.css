@@ -15,10 +15,6 @@
     min-height: 44px;
   }
 
-  .seg button {
-    min-height: 44px;
-  }
-
   :is(#view, #dlg) a[href] {
     display: inline-flex;
     align-items: center;

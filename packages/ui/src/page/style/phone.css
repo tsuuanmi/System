@@ -83,35 +83,14 @@
     width: 100%;
   }
 
-  .fold {
-    display: inline-block;
-  }
-
-  /* The field has a line of its own, and what is shown and "Clear filters" stand below the filters. */
+  /* The field has a line of its own. */
   #find {
     flex: 1 0 100%;
     max-width: none;
   }
 
-  #count,
-  #unset {
-    order: 2;
-  }
-
   .bar :is(input, select, button) {
     min-height: 44px;
-  }
-
-  .filters {
-    display: none;
-  }
-
-  .filters.open {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 8px;
-    flex-basis: 100%;
-    order: 1;
   }
 
   html:has(dialog[open]),

@@ -24,24 +24,7 @@ const key = (x) => {
     const k = x.parentElement.dataset.note
     if (k) return `[data-note="${CSS.escape(k)}"]>summary`
   }
-  for (const k of [
-    'project',
-    'filters',
-    'mode',
-    'sort',
-    'clear',
-    'usual',
-    'more',
-    'older',
-    'acc',
-    'sch',
-    'sback',
-    'work',
-    'hide',
-    'close',
-    'unsay',
-    'qsend',
-  ])
+  for (const k of ['project', 'sort', 'clear', 'usual', 'more', 'older', 'acc', 'sch', 'sback', 'work', 'hide', 'close', 'unsay', 'qsend'])
     if (k in x.dataset) return `[data-${k}="${CSS.escape(x.dataset[k])}"]`
 }
 
@@ -59,8 +42,8 @@ const lapse = () => {
   if (held) composing === document.activeElement ? setTimeout(lapse, 500) : draw()
 }
 
-// What scrolls inside the page: its columns, and the board with those of its own. It stays where it was when the page is drawn again.
-const rolls = () => [...lanes, 'board', ...COL.map(([k]) => 'col-' + k)].map($).filter(Boolean)
+// What scrolls inside the page: its columns. Each stays where it was when the page is drawn again.
+const rolls = () => lanes.map($).filter(Boolean)
 
 // A row of what is to check that a read took away leaves the focus to the heading.
 const draw = () => {
@@ -124,7 +107,7 @@ const draw = () => {
   syncPart()
   if (want) bring()
   // The steps of the Work in the pane are read once.
-  if (wide() && r === 'home' && P && !P.asked && !P.busy && !P.failed && atNow()?.key === P.work) readWorks(P)
+  if (wide() && r === 'home' && P?.work && !P.asked && !P.busy && !P.failed && atNow()?.key === P.work) readWorks(P)
 }
 
 // The open dialog of a question follows its pull requests, also once the notes hold it no more; `draw` gives a button there its focus again.

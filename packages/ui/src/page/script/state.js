@@ -6,8 +6,7 @@ const wide = () => !LIST.matches
 // What was chosen, typed and unfolded on the pages.
 const S = {
   find: '',
-  filters: false,
-  mode: 'board',
+  mode: 'list',
   when: '',
   project: '',
   status: '',

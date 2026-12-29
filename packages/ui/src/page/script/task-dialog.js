@@ -1,37 +1,24 @@
-// A review and a repair stand under the change they belong to, where its row is shown.
-const workRows = (all, full, t = T) => {
-  const known = new Map(all.map((w) => [w.id, w])),
-    rows = all.slice(0, t.want),
-    here = new Set(rows.map((w) => w.id)),
-    of = new Map()
-  for (const w of rows) {
-    const up = w.reviews ? (known.get(w.reviews)?.repairs ?? w.reviews) : w.repairs,
-      top = up && up !== w.id && here.has(up) ? up : w.id,
-      g = of.get(top) || of.set(top, []).get(top)
-    g.push({ w, top })
-  }
+// The Works in the dialog of one, as rows.
+const workRows = (X, all, full) => {
+  const rows = all.slice(0, X.want)
   return (
-    (rows.some((w) => full.get(w.id)?.total?.costUsd !== undefined) ? '<p class="d">Costs are at API prices, not what is paid.</p>' : '') +
-    [...of]
-      .flatMap(([top, g]) => g.sort((a, b) => (b.w.id === top) - (a.w.id === top)))
-      .map(({ w, top }) => workRow(w, full.get(w.id), w.id !== top, t))
-      .join('')
+    (rows.some((w) => full.get(w.id)?.total?.costUsd !== undefined) ? PRICES : '') + rows.map((w) => workRow(X, w, full.get(w.id))).join('')
   )
 }
 
 // The Works read so far, with no email while those are hidden.
-const read0 = (t = T) => new Map(veil({ w: [...t.full.values()], accounts: R.accounts }).w.map((w) => [w.id, w]))
+const read0 = (X) => new Map(veil({ w: [...X.full.values()], accounts: R.accounts }).w.map((w) => [w.id, w]))
 
-// The end of a list of Works: that they are read, why they were not, and the button for more.
-const rest = (total, t = T) =>
-  (t.busy ? '<p class="d gap" role="status">Reading the Works…</p>' : '') +
-  bad(t.failed && veil({ f: `The Works could not be read: ${t.failed}.`, accounts: R.accounts }).f) +
-  (!t.busy && (t.failed || total > t.want)
-    ? `<p class="gap"><button data-older="1">${t.failed ? 'Read again' : `Show older Works (${total - t.want} more)`}</button></p>`
+// What stands beside a list of Works: that they are read, why they were not, and the button for more.
+const rest = (X, total) =>
+  (X.busy ? '<p class="d gap" role="status">Reading the Works…</p>' : '') +
+  bad(X.failed && veil({ f: `The Works could not be read: ${X.failed}.`, accounts: R.accounts }).f) +
+  (!X.busy && (X.failed || total > X.want)
+    ? `<p class="gap"><button data-older="1">${X.failed ? 'Read again' : `Show older Works (${total - X.want} more)`}</button></p>`
     : '')
 
-// The Works of the dialog are read once, and more of them on a press: the oldest of these reads is said.
-const worksAt = (t = T) => readAt(t.at ? `, its Works at ${till(t.at)}` : '')
+// The Works are read once, and more of them on a press: the oldest of these reads is said.
+const worksAt = (X) => readAt(X.at ? `, its Works at ${till(X.at)}` : '')
 
 // What stands for the status of a Work that ran and that the page lists no more.
 const GONE = 'No longer listed'
@@ -56,7 +43,7 @@ const rowOf = (id) => {
 // One that ran, or was a published change, and is in no list any more keeps what was read of it, its end too.
 const ENDS = ['succeeded', 'failed', 'cancelled']
 // `t` holds what was read of the Work. In the pane its short name stands above its whole title.
-const workHtml = (t = T, pane) => {
+const workHtml = (t, pane) => {
   const now = rowOf(t.work),
     was = t.row,
     runs = D.running.find((r) => r.id === t.work)
@@ -76,34 +63,52 @@ const workHtml = (t = T, pane) => {
       ? paneHead(whose(b.project, 'No project'), name, [runs && `Began ${ago(runs.since)} ago`, b.id].filter(Boolean).join(', ')) +
         (whole === name ? '' : `<p class="wrap">${e(whole)}</p>`)
       : `<h2>${e(whole)}</h2><p class="d">${whose(b.project, 'No project')}, ${e(b.id)}${b.works.length > 1 ? `, ${b.works.length} times` : ''}</p>`
-  return `${head}${runs ? `<p class="gap">${e(doing(runs))} ${workersOf(runs)}</p>` : ''}${b.why === false ? '' : `<h2>Why</h2><p class="wrap">${e(b.reason ? because(b.full ?? b.reason) : 'The reason was not read.')}</p>`}<h2>${b.why === false ? 'Steps' : 'Works'}</h2>${workRows(b.works, read0(t), t)}${rest(b.works.length, t)}${worksAt(t)}`
+  return `${head}${runs ? `<p class="gap">${e(doing(runs))} ${workersOf(runs)}</p>` : ''}${b.why === false ? '' : `<h2>Why</h2><p class="wrap">${e(b.reason ? because(b.full ?? b.reason) : 'The reason was not read.')}</p>`}<h2>${b.why === false ? 'Steps' : 'Works'}</h2>${workRows(t, b.works, read0(t))}${rest(t, b.works.length)}${worksAt(t)}`
 }
 
-const taskHtml = () => {
-  const i = D.tasks.findIndex((t) => t.project === T.project && t.id === T.id),
-    t = D.tasks[i]
+// The reason of a task in sentences, one for each of its parts. A name that begins one, as `owner/name#41`, stays as it is.
+const sentences = (t) =>
+  why(
+    t,
+    ((t.column === 'unknown' ? 'could not be checked: ' : '') + plain(t))
+      .split('; ')
+      .filter(Boolean)
+      .map((s) => s.replace(/^\p{Ll}+(?=[\s,.:…]|$)/u, (word) => cap1(word)) + (/[.!?…]$/.test(s) ? '' : '.'))
+      .join(' '),
+  )
+
+// A task, in its dialog and beside the list: its Project and short name, how it stands with its pull requests, its Works as steps
+// from the first to the last, and all else in a fold.
+const taskHtml = (X) => {
+  const t = D.tasks.find((t) => t.project === X.project && t.id === X.id)
   // Not in a list that was read whole, or of a Project that no list could be of.
   // `status` cuts a long ID and ends it with "…", so the open task may be that one.
   if (!t)
-    return `<h2>Task</h2><p class="d">${!D.tasks.some((x) => x.project === T.project && x.id.endsWith('…') && T.id.startsWith(x.id.slice(0, -1))) && (D.tasksWhole.includes(T.project) || (!D.listsUnknown && !D.listsLeft && !D.projects.includes(T.project))) ? 'This task is not in the list.' : 'The task list is not known, so this task cannot be shown.'}</p>`
-  const prs = t.prs
-    ? t.prs.map(
-        (p) =>
-          `<li>${out0(p.url, `PR ${e(p.number)}`)} <span class="d">${p.state ? e(p.state) : 'state not known: ' + e(p.unknown)}</span></li>`,
-      )
-    : t.pulls.map((p) => `<li>${out0(p.url, `PR ${e(p.number)}`)}</li>`)
+    return `<h2>Task</h2><p class="d">${!D.tasks.some((x) => x.project === X.project && x.id.endsWith('…') && X.id.startsWith(x.id.slice(0, -1))) && (D.tasksWhole.includes(X.project) || (!D.listsUnknown && !D.listsLeft && !D.projects.includes(X.project))) ? 'This task is not in the list.' : 'The task list is not known, so this task cannot be shown.'}</p>`
+  const prs = (t.prs || t.pulls).map(
+    (p) => out0(p.url, `PR ${e(p.number)}`) + (!t.prs ? '' : ' ' + (p.state ? e(p.state) : 'state not known: ' + e(p.unknown))),
+  )
   // Of more than five, those that are over are one fold.
   const over = prs.length > 5 ? prs.filter((_, i) => ['merged', 'closed'].includes(t.prs?.[i].state)) : [],
-    still = prs.filter((x) => !over.includes(x)),
-    list = (L) => (L.length ? `<ul class="prs">${L.join('')}</ul>` : '')
-  const full = read0(),
-    total = t.works?.length
-  const works = !t.works
-    ? '<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>'
-    : !total
-      ? `<p class="d">${/the Host holds no Work w-/.test(t.because) ? 'The Host no longer holds the Works this task names.' : 'No Work yet.'}</p>`
-      : workRows(t.works, full) + rest(total)
-  return `<h2>${e(bare(t.title))}</h2><p class="d">${whose(t.project)}, ${e(t.id)}</p>${wide() ? dim(dots([t.workers.map(called).join(', '), t.when && dueOf(t)])) : ''}<p><b>${e(own(Object.fromEntries(COL), t.column))}:</b> ${reason(t)}</p>${prs.length ? `<h2>Pull requests</h2>${list(still)}${over.length ? `<div class="shut">${fold(`prs ${t.project} ${t.id}`, over.length + ' merged or closed', list(over))}</div>` : ''}` : ''}<h2>Works</h2>${works}${worksAt()}`
+    still = prs.filter((x) => !over.includes(x))
+  const full = read0(X),
+    total = t.works?.length,
+    works = !t.works
+      ? '<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>'
+      : !total
+        ? `<p class="d">${/the Host holds no Work w-/.test(t.because) ? 'The Host no longer holds the Works this task names.' : 'No Work yet.'}</p>`
+        : `${rest(X, total)}<div>${t.works
+            .slice(0, X.want)
+            .reverse()
+            .map((w) => workStep(X, w, full.get(w.id)))
+            .join('')}</div>`,
+    k = `${t.project} ${t.id}`,
+    state = GROUPS.find(([g]) => g === groupOf(t))[1]
+  return `<h2><span class="d who">${whose(t.project)}</span>${e(taskName(t))}</h2><p class="d stands">${[state, ...still].join(', ')}</p>${works}<div class="about">${fold(
+    'about ' + k,
+    'About this task',
+    `<p>${e(bare(t.title))}</p>${dim(t.id)}${dim(dots([t.workers.map(called).join(', '), t.when && dueOf(t)]))}<p><b>${e(own(Object.fromEntries(COL), t.column))}:</b> ${sentences(t)}${t.byHand ? ' <span class="tag">Written by hand</span>' : ''}</p>${over.length ? `<div class="shut">${fold('prs ' + k, over.length + ' merged or closed', `<ul class="prs">${over.map((x) => `<li>${x}</li>`).join('')}</ul>`)}</div>` : ''}${worksAt(X)}`,
+  )}</div>`
 }
 
 // Written again, the dialog keeps its place, the focus and the cursor in a field.
@@ -122,18 +127,18 @@ const rewrite = (h) => {
   back?.focus({ preventScroll: true })
   if (caret) back?.setSelectionRange?.(...caret)
 }
-const paint = (first) => (first ? show : rewrite)(T.work ? workHtml() : taskHtml())
+const paint = (first) => (first ? show : rewrite)(T.work ? workHtml(T) : taskHtml(T))
 
 // What is read of the Works of a task or of one Work, 10 at a time.
 const reader = (of) => ({ ...of, want: 10, asked: 0, full: new Map(), busy: false, failed: '' })
 
-// What was read is written where it is shown: on the page for the Work of the pane, else in the dialog.
-const repaint = (t) => {
-  if (t === P) draw()
-  else if (t === T && $('dlg').open) paint()
+// What was read is written where it is shown: on the page for what stands beside a list, else in the dialog.
+const repaint = (X) => {
+  if (X === P) draw()
+  else if (X === T && $('dlg').open) paint()
 }
 
-const readWorks = async (mine = T) => {
+const readWorks = async (mine, from = mine.asked) => {
   const of = mine.work ? rowOf(mine.work) || mine.row : D.tasks.find((t) => t.project === mine.project && t.id === mine.id)
   if (mine.busy || !of?.works?.length) return
   mine.busy = true
@@ -143,7 +148,7 @@ const readWorks = async (mine = T) => {
   try {
     const got = await within(LONG, async (signal) => {
       const a = await fetch(
-        `${mine.work ? `failed.json?work=${encodeURIComponent(mine.work)}` : `item.json?project=${encodeURIComponent(mine.project)}&item=${encodeURIComponent(mine.id)}`}&from=${mine.asked}`,
+        `${mine.work ? `failed.json?work=${encodeURIComponent(mine.work)}` : `item.json?project=${encodeURIComponent(mine.project)}&item=${encodeURIComponent(mine.id)}`}&from=${from}`,
         { cache: 'no-store', signal },
       )
       if (!a.ok)
@@ -155,7 +160,7 @@ const readWorks = async (mine = T) => {
     if (got.failed) throw Error(got.failed)
     for (const w of got.works) mine.full.set(w.id, w)
     mine.at ??= began
-    mine.asked += 10
+    mine.asked = Math.max(mine.asked, from + 10)
   } catch (x) {
     mine.failed = x instanceof TypeError ? 'the dashboard did not answer' : x.message
   }
@@ -163,9 +168,14 @@ const readWorks = async (mine = T) => {
   repaint(mine)
 }
 
-// The dialog follows the address.
+// The dialog follows the address, but where the task of the address stands beside the list.
 const sync = () => {
-  const k = named0()
+  const k = beside() ? undefined : named0()
+  if (!beside()) P = P?.work ? P : undefined
+  else if (P && !P.begun) {
+    P.begun = true
+    readWorks(P)
+  }
   if (T?.work) {
     if (!k && $('dlg').open) return paint()
     T = undefined
@@ -181,5 +191,5 @@ const sync = () => {
   if (T && T.project === k[0] && T.id === k[1] && $('dlg').open) return paint()
   T = reader({ project: k[0], id: k[1] })
   paint(true)
-  readWorks()
+  readWorks(T)
 }

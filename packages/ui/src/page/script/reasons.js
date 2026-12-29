@@ -27,8 +27,8 @@ const plain = (t) => {
   return parts.join('; ').replace(/w-[0-9a-f]{16}/g, 'a Work')
 }
 
-const why = (t) =>
-  plain(t)
+const why = (t, says = plain(t)) =>
+  says
     .split(/(?<![\w./#-])((?:[\w.-]+\/[\w.-]+)?#\d+)(?![\d…])/)
     .map((s, i) => {
       const p = i % 2 && t.pulls.find((x) => x.ref === s && link(x.url))

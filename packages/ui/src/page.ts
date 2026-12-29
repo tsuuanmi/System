@@ -30,7 +30,7 @@ const SCRIPT = [
   'page/script/state.js',
   'page/script/names.js',
   'page/script/projects.js',
-  'page/script/board.js',
+  'page/script/task-rows.js',
   'page/script/parts.js',
   'page/script/works.js',
   'page/script/fates.js',

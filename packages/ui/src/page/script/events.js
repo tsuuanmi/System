@@ -71,7 +71,7 @@ addEventListener(
     const part = shownPiece
     shownPiece = undefined
     if (T?.work) T = undefined
-    if (named0()) {
+    if (named0() && !beside()) {
       T = undefined
       leave()
     } else if (partNamed() && !wide()) {
@@ -88,12 +88,13 @@ addEventListener('hashchange', () => {
   settle()
   const from = last
   last = location.hash
-  // Only the task in the address changed: the page under the dialog stays as it is. A part of System stands on the page of a wide window.
+  // Only the task in the address changed: the page under the dialog stays as it is, and beside the list stands another. A part of
+  // System stands on the page of a wide window.
   const at = (h) => h.slice(1).split('?')[0] || 'home'
   const over = (h) => /\?(task|part)=/.test(h)
   if (at(from) === at(last) && (over(from) || over(last))) {
     if (over(last) && !over(from)) history.replaceState({ task: true }, '')
-    if (!(from + last).includes('?part=')) return sync()
+    if (!(from + last).includes('?part=') && !beside()) return sync()
     // A dialog of neither address goes, as one whose text led to a part.
     if ($('dlg').open && !named0() && !(shownPiece && partNamed())) $('dlg').close()
     draw()
@@ -176,7 +177,7 @@ addEventListener('change', (v) => {
     return $('qproject').focus()
   }
   form(v)
-  if (['when', 'status', 'worker', 'sort'].includes(i)) {
+  if (['when', 'status', 'worker'].includes(i)) {
     S[i] = v.target.value
     draw()
   }

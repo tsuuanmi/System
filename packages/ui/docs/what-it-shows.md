@@ -1,6 +1,6 @@
 ---
 summary: What the pages of the dashboard show and mean, and the command that reads the changelog
-covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/failures.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/faults.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/board.js, packages/ui/src/page/script/tasks.js, packages/ui/src/page/script/works.js, packages/ui/src/page/script/task-dialog.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/looks.js, packages/ui/src/page/script/system.js, packages/ui/src/page/script/failures.js, packages/ui/src/changelog.ts, packages/ui/src/changelog-read.ts, packages/ui/bin/changelog.ts, packages/ui/src/page/script/changelog.js]
+covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/failures.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/faults.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/task-rows.js, packages/ui/src/page/script/tasks.js, packages/ui/src/page/script/works.js, packages/ui/src/page/script/task-dialog.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/looks.js, packages/ui/src/page/script/system.js, packages/ui/src/page/script/failures.js, packages/ui/src/changelog.ts, packages/ui/src/changelog-read.ts, packages/ui/bin/changelog.ts, packages/ui/src/page/script/changelog.js]
 ---
 # What it shows
 
@@ -28,19 +28,26 @@ A failed Work is settled when a later one with the same Project, Workflow and ti
 
 ## Tasks
 
-Every item of the work lists, but those done over 7 days ago. A running Work stands on Home.
+Every item of the work lists, but those done over 7 days ago, in groups that fold at their heading. A running Work stands on Home.
 
-| Word | Meaning |
+| Group | Holds |
 | --- | --- |
-| Later | Waiting or to do, and its [`when`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work) begins with `after-` |
+| Waits for you | A task with an open pull request that an item asked of the operator in the same Project names |
 | Stalled | In progress, but nothing goes on that the page can see |
-| At the Check | The Work waits for its Check, which may not run yet |
+| Later | Waiting or to do, and its [`when`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work) begins with `after-` |
+| Other published changes | What was published and no task shown names |
+
+Beside its name a row has one fact, the first of these: "CI failed" of an open pull request, the step that runs now, "Failed" for its last Work, its open pull request, the day it is due. "At the Check" is a Work that waits for its Check, which may not run yet.
+
+In the wide layout a task stands beside the list, the first in progress that has a Work until you choose one. On a phone a press opens it as a dialog. Its Works are steps from the first to the last, and a press on one shows its Workers, time and cost. They are read once, when the task is chosen.
+
+"Table", in the wide layout only, shows the same tasks to sort and to filter by status, Worker and due.
 
 **A cost is what the Worker's command says the tokens would cost at API prices, not what is paid.** What was not recorded is counted as lacking, never as 0.
 
 ## Layouts and the phone
 
-From 821 px on, but not on a phone on its side, the page is as high as the window and each column scrolls by itself, also with the keyboard. On Home, quota and System have a column of their own from 1320 px on, and stand below what was chosen in a narrower window. Below 821 px the page is one column with the pages at the bottom. On a phone, add the page to the home screen.
+From 821 px on, but not on a phone on its side, the page is as high as the window and each column scrolls by itself, also with the keyboard. A press on a line of Home, Tasks or Research shows the whole beside it. On Home, quota and System have a column of their own from 1320 px on, and stand below what was chosen in a narrower window. Below 821 px the page is one column with the pages at the bottom. On a phone, add the page to the home screen.
 
 ## Hide emails
 

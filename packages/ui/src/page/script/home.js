@@ -68,9 +68,6 @@ const twinHtml = (r) =>
 // The questions that wait, in the order of the notes; the Accounts to sign in come after them.
 const questionsNow = () => D.asked.filter((a) => mine(a) && !leaves(a) && !twins(a).length)
 
-// The running Work that the pane shows, with what was read of it, as T is of the dialog.
-let P
-
 // What stands in the pane: the part of System that the address names, else what was chosen, else the first that waits. A question whose
 // pull requests are over and a Work that ended stay until another is chosen, so that what became of them is seen.
 const atNow = () => {
