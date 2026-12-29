@@ -13,7 +13,7 @@ Part of [ui](../README.md). The names file is JSON, by Account ref: the setting 
 | Key, each optional | What it holds |
 | --- | --- |
 | `label` | At most 40 characters, shown in place of the ref |
-| `email` | Shown in the dialog of the Account |
+| `email` | Shown where the Account is open, and in the list of those that no command signs in |
 | `resets` | The free limit resets you know of, at most 20. A quota reading that tells of resets replaces them |
 
 With a mistake in it the file is left out whole, and System says why. A label must not be used twice or have the form of another ref.

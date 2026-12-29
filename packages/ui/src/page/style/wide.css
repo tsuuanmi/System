@@ -1,56 +1,149 @@
-/* The wide layout: every window that `LIST` of the script does not hold. The page takes the width of the window, and each thing
-   one line, cut where the room ends. An older browser does not read `not (… or …)`, so each condition is denied by a query of its own. */
-@media not all and (max-width: 1100px) {
+/* The wide layout: every window that `LIST` of the script does not hold. The page is as high as the window, and each column scrolls by
+   itself. An older browser does not read `not (… or …)` nor `dvh`, so each condition is denied by a query of its own, and `vh` stands before. */
+@media not all and (max-width: 820px) {
   @media not all and (max-height: 500px) and (pointer: coarse) {
+    body {
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
     main {
-      padding: 28px 24px 24px;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) auto auto;
+      grid-template-rows: auto auto auto minmax(0, 1fr);
+      grid-template-areas: 'old old old old' 'back back back back' 'title pj plus now' 'cols cols cols cols';
+    }
+    main h1 {
+      padding: 20px 20px 16px;
+    }
+    #now {
+      margin: 0 22px 0 4px;
+    }
+    #old {
+      margin: 20px 22px 0;
+    }
+    /* What goes over all columns of the head does not widen them. */
+    #old,
+    .back,
+    .cols {
+      width: 0;
+      min-width: 100%;
+    }
+    .back {
+      padding: 20px 20px 0;
+    }
+
+    .cols {
+      display: grid;
+      grid-template-rows: minmax(0, 1fr);
+      min-height: 0;
+      border-top: 1px solid var(--line);
+    }
+    .cols.two {
+      grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
+    }
+    /* Research: its list, what was chosen and, where the window has the room, the contents of a report. */
+    .cols.res {
+      grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+    }
+    .cols.broad {
+      grid-template-columns: minmax(260px, 320px) minmax(0, 1fr) 260px;
+    }
+    .lane {
+      overflow: auto;
+      padding: 20px 20px 32px;
+    }
+    .lane + .lane,
+    .beside {
+      border-left: 1px solid var(--line);
+    }
+    .lane,
+    .beside {
+      scrollbar-width: thin;
+      scrollbar-color: var(--mid) transparent;
+    }
+    /* A quiet line, and none after a press in the column: `tab` says that the keyboard went there. */
+    .lane:focus-visible {
+      outline: 1px solid var(--mid);
+      outline-offset: -1px;
+    }
+    html:not(.tab) .lane:focus-visible {
+      outline: none;
+    }
+    .lane > h2:first-child {
+      margin-top: 4px;
+    }
+    .pane {
+      padding: 24px 30px 40px;
+    }
+    .two > .pane {
+      padding: 32px clamp(24px, 3vw, 44px) 48px;
+    }
+    .two > .pane > * {
+      max-width: 760px;
+    }
+    .res > .pane {
+      padding: 42px 48px 110px;
+    }
+    .pane > :is(h2:first-child, .who + h2) {
+      font:
+        400 var(--title) / 1.3 Georgia,
+        serif;
+      color: var(--ink);
+      margin: 0 0 12px;
+    }
+    /* Home: the list, beside it what was chosen, and quota and System below that, or in a column of their own where there is room. */
+    .cols.home {
+      grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr);
+    }
+    .beside {
+      overflow: auto;
+    }
+    .beside .lane {
+      overflow: visible;
+      border: 0;
+    }
+    .home .pane {
+      padding: 32px 44px 48px;
+    }
+    .home .pane > :is(h2:first-child, .who + h2) {
+      margin-bottom: 6px;
+    }
+    .home .pane > :is(h2:first-child, .who + h2) + .d {
+      margin-bottom: 24px;
+    }
+    #lane-system {
+      padding: 0 44px 32px;
+    }
+    @media (min-width: 1320px) {
+      .cols.home {
+        grid-template-columns: minmax(340px, 5fr) minmax(0, 7fr) minmax(290px, 3.6fr);
+      }
+      .beside {
+        display: contents;
+      }
+      .beside .lane {
+        overflow: auto;
+        border-left: 1px solid var(--line);
+      }
+      #lane-system {
+        padding: 20px 20px 32px;
+      }
+    }
+
+    /* What became of a press lies over the end of the columns. */
+    html:has(#told p) .lane {
+      padding-bottom: 33vh;
     }
 
     #sync,
     .card,
     .text,
-    .one,
-    .home > section,
     .pane .li > div {
       max-width: none;
-    }
-
-    .home {
-      grid-template-columns: minmax(0, 3fr) minmax(400px, 2fr);
-      gap: 16px;
-    }
-    .home > :only-child {
-      grid-column: 1 / -1;
-    }
-
-    .home > section,
-    .pair > section,
-    .pane {
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      padding: 8px 18px;
-    }
-    .home > section:first-child:not([id]) {
-      margin-top: 0;
-    }
-
-    .qh,
-    .q {
-      grid-template-columns: minmax(0, 1fr) repeat(2, clamp(66px, 6vw, 140px));
-    }
-    #others {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-
-    #view .it,
-    #view a.it[href] {
-      display: flex;
-      min-height: 44px;
-      font-size: 1rem;
-    }
-    #view .it > span:first-of-type {
-      flex: 1;
     }
 
     /* A row: its words, one line of them, and at the right what belongs to them. */
@@ -70,13 +163,23 @@
       max-width: 40%;
       margin-left: auto;
     }
-    #view .look .t {
-      flex: none;
+
+    /* An insight in the pane is read whole, with its Topic and day below it. */
+    #view .full:not(.new) > span:first-of-type:not(.t) {
+      display: block;
     }
-    #view .look .t + .d {
-      flex: 0 1 auto;
+    #view .full:not(.new) .t {
+      white-space: normal;
+    }
+    #view .full .t + .d {
       max-width: none;
-      margin: 0;
+      margin: 2px 0 0;
+    }
+
+    /* An answer of an open Topic has two lines for its whole title. */
+    #view .behind .an:not(.full) .t {
+      display: -webkit-box;
+      white-space: normal;
     }
 
     .it > .st {
@@ -85,54 +188,12 @@
       text-overflow: ellipsis;
     }
 
-    /* A question has half of its row or more. At its right the Project is cut first, then the age, then what became of its pull request. */
-    #view .home .it {
-      gap: 8px;
+    /* Above the list the button of the table stands beside the field, and what is shown below them. */
+    .slim #find {
+      flex: 1 1 200px;
     }
-    #view [data-wait] > span:first-of-type {
-      flex: 1 0 50%;
-    }
-    #view [data-wait] > .st {
-      flex: 0 1000000000 auto;
-    }
-    #view [data-wait] > .st:last-of-type {
-      flex-shrink: 10000;
-    }
-    #view .now[data-wait] > .st:nth-of-type(2) {
-      flex-shrink: 1;
-    }
-
-    @media (max-width: 1300px) {
-      #view [data-wait] .t + .d {
-        flex: 0 1000000 auto;
-      }
-    }
-
-    /* The board scrolls sideways by itself where its columns do not fit, and each column by itself. */
-    .board {
-      display: flex;
-      gap: 12px;
-      overflow: auto hidden;
-      max-height: max(320px, calc(100vh - 190px));
-      max-height: max(320px, calc(100dvh - 190px));
-    }
-
-    .col {
-      flex: 1 0 208px;
-      padding: 0 10px 10px;
-      overflow: hidden auto;
-      background: var(--side);
-      border: 1px solid var(--line);
-      border-radius: 12px;
-    }
-    .col .ch {
-      position: sticky;
-      top: 0;
-      padding: 10px 0;
-      background: var(--side);
-    }
-    .col .card {
-      margin: 0 0 8px;
+    .slim #count {
+      flex: 1 0 60%;
     }
 
     .stack {
@@ -146,19 +207,19 @@
     }
 
     .stack th:nth-child(1) {
-      width: 26%;
+      width: 24%;
     }
     .stack th:nth-child(2) {
-      width: 8rem;
+      width: 6.5rem;
     }
     .stack th:nth-child(3) {
-      width: 11%;
+      width: 10%;
     }
     .stack th:nth-child(5) {
-      width: 11%;
+      width: 10%;
     }
     .stack th:nth-child(6) {
-      width: 8.75rem;
+      width: 8.25rem;
     }
 
     #view .stack :is(.text, .task) {
@@ -168,7 +229,7 @@
       white-space: nowrap;
     }
     #view .stack .task {
-      padding: 11px 0;
+      padding: 9px 0;
     }
     #view .stack .task:not(:hover, :focus-visible) {
       text-decoration: none;
@@ -187,103 +248,10 @@
       max-width: none;
     }
 
-    .stack .dot {
-      display: inline-block;
-      margin-right: 8px;
-      background: var(--mid);
-    }
-    .stack .progress {
-      background: var(--blue);
-    }
-    .stack .stalled {
-      background: var(--amber);
-    }
-    .stack .waiting {
-      background: var(--clay);
-    }
-    .stack .done {
-      background: var(--green);
-    }
-
-    .pair {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 16px;
-      align-items: start;
-      margin-top: 14px;
-    }
-    .pair h2 {
-      margin-top: 10px;
-    }
-    .pair h2:not(:first-child) {
-      margin-top: 26px;
-    }
-
-    /* A fold that is closed is one line, and one for its trouble; open, it says all. */
-    .turns .head {
-      display: inline-flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 12px;
-      width: calc(100% - 1.5em);
-      vertical-align: bottom;
-    }
-    .head > .d {
-      flex: none;
-    }
-    .turns summary > .d,
-    .head > :first-child {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .turns details {
-      margin-top: 0;
-    }
-    .turns details:not([open]) > summary {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .turns [open] > summary > .bad {
-      white-space: normal;
-    }
-
-    .parts {
-      display: grid;
-      grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
-      gap: 16px;
-      align-items: start;
-      margin-top: 14px;
-    }
-    .pane .in {
-      padding: 8px 0;
-    }
-
-    .parts .it {
-      padding: 0 10px;
-    }
-    .part [aria-expanded='true'] {
-      background: var(--on);
-      font-weight: 600;
-    }
-    .part [aria-expanded='true'] > svg:last-child {
-      transform: none;
-    }
-
-    #pulls-in .li {
-      flex-wrap: nowrap;
-      padding: 7px 0;
-    }
-    #pulls-in .li > * {
-      flex: none;
-    }
-    #pulls-in .li > div:first-child {
-      flex: 1;
-    }
-
+    /* A line of a pull request, a failed Work or a Schedule ends in its column. */
     #pulls-in .li > div:first-child,
     #view .acc > span {
+      display: block;
       max-width: none;
       overflow: hidden;
       text-overflow: ellipsis;

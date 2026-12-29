@@ -1,41 +1,104 @@
-// The page of Tasks in the parts that change while a task is looked for, and whole.
+// The page of Tasks: one list in groups with the chosen task beside it, or a table.
+
+// The groups in their order: a name, and whether it is open until a press folds it.
+const GROUPS = [
+  ['waits', 'Waits for you', true],
+  ['progress', 'In progress', true],
+  ['stalled', 'Stalled', true],
+  ['todo', 'To do', true],
+  ['waiting', 'Waiting', false],
+  ['unknown', 'Not known', false],
+  ['later', 'Later', false],
+  ['done', 'Done', false],
+]
+
+// The pull requests of a task that are open: by its list, or without that by the list of the open ones, which `seen` is of. One
+// that a press of this page merged is not.
+const stillOpen = (t) =>
+    (t.prs || t.pulls)
+      .map((p) => {
+        const seen = p.url && D.pulls.find((x) => x.url === p.url)
+        return { ...p, seen, repository: seen?.repository ?? /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\//.exec(p.url || '')?.[1] ?? '' }
+      })
+      .filter((p) => (p.state === 'open' || (!p.state && p.seen)) && !done(fateAt(p))),
+  // Whether something asked of the operator in the same Project names one of them.
+  waitsFor = (t) => {
+    const asked = D.asked.filter((a) => a.project === t.project).flatMap((a) => a.linked || [])
+    return (
+      asked.length > 0 &&
+      stillOpen(t).some((p) => asked.some((x) => x.number === p.number && x.repository.toLowerCase() === p.repository.toLowerCase()))
+    )
+  },
+  groupOf = (t) => (waitsFor(t) ? 'waits' : t.column),
+  // The groups that have one of these tasks, each with its tasks.
+  inGroups = (L) => {
+    const of = L.map((t) => [groupOf(t), t])
+    return GROUPS.map(([k, name, open]) => ({ k, name, open, tasks: of.flatMap(([g, t]) => (g === k ? [t] : [])) })).filter(
+      (g) => g.tasks.length,
+    )
+  }
+
+// Tasks is a table where that was pressed, in the wide layout only. Else a task stands beside the list there.
+const tabled = () => wide() && S.mode === 'table',
+  beside = () => wide() && !tabled() && view0() === 'tasks'
+
+// That task: the one of the address, or until one is chosen the first in progress that has a Work, else the first of the list. It
+// stays while it is in the list, whatever a read brings before it.
+const stand = () => {
+  if (!beside()) return
+  const k = named0(),
+    is = (project, id) => P?.project === project && P.id === id
+  if (k) {
+    if (!is(...k)) P = reader({ project: k[0], id: k[1] })
+    P.auto = false
+    return P
+  }
+  const L = inGroups(D.tasks.filter(mine)),
+    all = L.flatMap((g) => g.tasks)
+  if (P?.auto && all.some((t) => is(t.project, t.id))) return P
+  const t = L.find((g) => g.k === 'progress')?.tasks.find((t) => t.works?.length) || all[0]
+  if (t && is(t.project, t.id)) P.auto = true
+  else P = t && reader({ project: t.project, id: t.id, auto: true })
+  return P
+}
+
+// A group folds at its heading. It shows 8 of its rows, and the rest on a press.
+const MOST = 8
+const groupOfRows = ({ k, name, open, dotted }, count, rows, end = '') => {
+  const note = 'group ' + k
+  return `<details class="g" id="col-${k}" data-note="${note}"${(S.open[note] ?? open) ? ' open' : ''}><summary><h2>${name}${count ? ` <span class="d">${count}</span>` : ''}</h2></summary>${rows
+    .slice(0, S.more[k] ? rows.length : MOST)
+    .join('')}${moreOf(k, S.more[k] ? 0 : rows.length - MOST, dotted)}${end}</details>`
+}
+
+// The list or the table, and the parts of it that change while a task is looked for.
 const tasks = (p) => {
-  const phone = LIST.matches,
+  const table = tabled(),
     typed = sought(),
     all = D.tasks.filter((t) => !p || t.project === p),
     total = D.tasks.length
-  // A filter is its id in S, its name, the word for all, the values that occur, and whether a task has one. That of the list begins with Waiting.
-  const filters = [
-    [
-      'status',
-      'Status',
-      'All statuses',
-      (phone ? [...COL.filter(([k]) => k === 'waiting'), ...COL.filter(([k]) => k !== 'waiting')] : COL).filter(([k]) =>
-        all.some((t) => t.column === k),
-      ),
-      (t, v) => t.column === v,
-    ],
-    [
-      'worker',
-      'Worker',
-      'All Workers',
-      [
-        ...[...new Set(all.flatMap((t) => t.workers))].map((r) => [r, called(r)]).sort((a, b) => order(a[1], b[1])),
-        ...(all.some(alone) ? [['-', 'Nobody']] : []),
-      ],
-      (t, v) => (v === '-' ? alone(t) : t.workers.includes(v)),
-    ],
-    ['when', 'Due', 'Any time', [...new Set(all.map((t) => t.when))].filter(Boolean).map((w) => [w, cap(w)]), (t, v) => t.when === v],
-  ]
+  // A filter of the table is its id in S, its name, the word for all, the values that occur, and whether a task has one.
+  const filters = table
+    ? [
+        ['status', 'Status', 'All statuses', COL.filter(([k]) => all.some((t) => t.column === k)), (t, v) => t.column === v],
+        [
+          'worker',
+          'Worker',
+          'All Workers',
+          [
+            ...[...new Set(all.flatMap((t) => t.workers))].map((r) => [r, called(r)]).sort((a, b) => order(a[1], b[1])),
+            ...(all.some(alone) ? [['-', 'Nobody']] : []),
+          ],
+          (t, v) => (v === '-' ? alone(t) : t.workers.includes(v)),
+        ],
+        ['when', 'Due', 'Any time', [...new Set(all.map((t) => t.when))].filter(Boolean).map((w) => [w, cap(w)]), (t, v) => t.when === v],
+      ]
+    : []
   // One whose value no task has holds nothing back.
   const on = filters.filter(([id, , , options]) => options.some(([v]) => v === S[id])),
     L = all.filter((t) => on.every(([id, , , , is]) => is(t, S[id])) && has(t, typed)),
     held = on.length > 0 || !!p || typed.length > 0
-  // What the one button of a phone says is set, in place of the filters it folds away.
-  const folded = on.length + (p ? 1 : 0)
-  const TH = heads(),
-    cols = COL.map(([k, h]) => [k, h, L.filter((t) => t.column === k)]).filter(([k, , c]) => k !== 'unknown' || c.length),
-    names = p ? [p] : D.projects,
+  const names = p ? [p] : D.projects,
     left = names.reduce((s, x) => s + (own(D.tasksLeft, x) || 0), 0),
     bad = names
       .filter((x) => own(D.tasksUnknown, x))
@@ -44,51 +107,53 @@ const tasks = (p) => {
     lists = D.listsLeft
       ? `<p class="d gap">The task lists of ${D.listsLeft} more ${D.listsLeft === 1 ? 'Project' : 'Projects'} are not shown.</p>`
       : ''
+  // Those done over 7 days ago.
   const early = names.reduce((s, x) => s + (own(D.doneEarlier || {}, x) || 0), 0),
-    gone =
-      more(left, 'tasks') +
-      (early ? `<p class="d gap">${n(early, 'task')} done over 7 days ago ${early === 1 ? 'is' : 'are'} not shown.</p>` : '') +
-      (p && all.length ? '' : lists),
+    gone = more(left, 'tasks') + (p && all.length ? '' : lists),
     others = all.length && D.listsUnknown ? `<p class="d gap">Other task lists are not known. ${WHY}</p>` : ''
   const unread = !all.length && D.listsUnknown && `The task lists are not known. ${WHY}`
-  const most = phone ? 10 : 30,
-    count = !total ? '' : held ? `${L.length} of ${n(total, 'task')} shown` : n(total, 'task'),
+  const count = !total ? '' : held ? `${L.length} of ${n(total, 'task')} shown` : n(total, 'task'),
     unset = total && held ? '<button data-clear="1">Clear filters</button>' : ''
-  const bar = `<div class="row bar"><input id="find" type="search" aria-label="Find a task" placeholder="Find a task" autocomplete="off" autocapitalize="none" spellcheck="false" value="${e(S.find)}"><span class="seg"><button data-mode="board" aria-pressed="${S.mode === 'board'}">${phone ? 'List' : 'Board'}</button><button data-mode="table" aria-pressed="${S.mode === 'table'}">Table</button></span><button class="fold" data-filters="1" aria-expanded="${S.filters}">Filters${folded ? `: ${folded} set` : ''}</button><span class="filters${S.filters ? ' open' : ''}"><select id="project" aria-label="Project"><option value="">All projects</option>${D.projects.map((x) => `<option${x === S.project ? ' selected' : ''}>${e(x)}</option>`).join('')}</select>${filters.map(([id, name, any, options]) => `<select id="${id}" aria-label="${name}"><option value="">${any}</option>${options.map(([v, h]) => `<option value="${e(v)}"${v === S[id] ? ' selected' : ''}>${e(h)}</option>`).join('')}</select>`).join('')}</span><span id="count" class="d" role="status">${count}</span><span id="unset">${unset}</span>${S.mode === 'table' && ordered() ? '<button class="usual" data-usual="1">Usual order</button>' : ''}</div>`
-  const found = !L.length
-    ? all.length
-      ? none('No task here.') + gone + others
-      : gone || (bad ? '' : none(unread || 'No task here.'))
-    : (S.mode === 'board'
-        ? `<div class="board${phone ? ' list' : ''}" id="board">${cols
-            .map(
-              ([k, h, c]) =>
-                `<section class="col${c.length ? '' : ' none'}" id="col-${k}"><h2 class="ch">${h} <span class="d">${c.length}</span></h2>${c
-                  .slice(0, S.more[k] ? c.length : most)
-                  .map(card)
-                  .join(
-                    '',
-                  )}${!S.more[k] && c.length > most ? `<p class="gap"><button data-more="${k}">Show ${c.length - most} more</button></p>` : ''}</section>`,
+  const bar = `<div class="row bar${table ? '' : ' slim'}"><input id="find" type="search" aria-label="Find a task" placeholder="Find a task" autocomplete="off" autocapitalize="none" spellcheck="false" value="${e(S.find)}">${wide() ? `<button id="mode" data-mode="${table ? 'list' : 'table'}">${table ? 'List' : 'Table'}</button>` : ''}${filters.map(([id, name, any, options]) => `<select id="${id}" aria-label="${name}"><option value="">${any}</option>${options.map(([v, h]) => `<option value="${e(v)}"${v === S[id] ? ' selected' : ''}>${e(h)}</option>`).join('')}</select>`).join('')}<span id="count" class="d" role="status">${count}</span><span id="unset">${unset}</span>${table && S.sort ? '<button data-usual="1">Usual order</button>' : ''}</div>`
+  const found =
+    (L.length
+      ? table
+        ? tableOf(L)
+        : inGroups(L)
+            .map((g) =>
+              groupOfRows(
+                g,
+                g.tasks.length,
+                g.tasks.map(taskRow),
+                g.k === 'done' && early ? `<p class="d gap">${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.</p>` : '',
+              ),
             )
-            .join('')}</div>`
-        : `<label class="sorter">Sort <select id="sort"><option value="">Usual order</option>${TH.flatMap(([k, h]) => [
-            [k, h],
-            [k + '-', h + ', reversed'],
-          ])
-            .map(([v, h]) => `<option value="${v}"${v === S.sort ? ' selected' : ''}>${h}</option>`)
-            .join(
-              '',
-            )}</select></label><table class="stack"><thead><tr>${TH.map(([k, h]) => `<th${S.sort.replace('-', '') === k ? ` aria-sort="${S.sort === k ? 'ascending' : 'descending'}"` : ''}><button data-sort="${k}">${h}</button>`).join('')}</tr></thead><tbody>${sorted(
-            cols.flatMap(([, h, c], i) => c.map((t) => ({ t, h, rank: String(i) }))),
-          )
-            .map(
-              ({ t, h }) =>
-                `<tr><td><span class="text">${opens(t)}</span></td>${phone ? `<td>${h}</td>` : `<td><i class="dot ${t.column}"></i>${h}</td><td>${e(t.project)}</td>`}<td><span class="text">${reason(t, phone && t.byHand)}</span></td><td>${tags(t.workers, '', words)}</td><td>${e(cap(t.when))}</td></tr>`,
-            )
-            .join('')}</tbody></table>`) +
-      gone +
-      others
+            .join('')
+      : all.length
+        ? none('No task here.')
+        : gone || bad
+          ? ''
+          : none(unread || 'No task here.')) +
+    gone +
+    others +
+    changed(p, typed)
   return { count, unset, found, whole: `${newer(['todo.list'])}${bad}${bar}<div id="found">${found}</div>` }
 }
 
-const chosen = () => (D.projects.includes(S.project) ? S.project : '')
+const HEADS = [
+  ['task', 'Task'],
+  ['status', 'Status'],
+  ['project', 'Project'],
+  ['why', 'Why'],
+  ['worker', 'Worker'],
+  ['due', 'Due'],
+]
+const tableOf = (L) =>
+  `<table class="stack"><thead><tr>${HEADS.map(([k, h]) => `<th${S.sort.replace('-', '') === k ? ` aria-sort="${S.sort === k ? 'ascending' : 'descending'}"` : ''}><button data-sort="${k}">${h}</button>`).join('')}</tr></thead><tbody>${sorted(
+    COL.flatMap(([k, h], i) => L.filter((t) => t.column === k).map((t) => ({ t, h, rank: String(i) }))),
+  )
+    .map(
+      ({ t, h }) =>
+        `<tr><td><span class="text"><a class="task"${tip(t.title)} href="${to0(t)}">${e(taskName(t))}</a></span></td><td>${h}</td><td>${whose(t.project)}</td><td><span class="text">${reason(t, false)}</span></td><td>${tags(t.workers, '', words)}</td><td>${e(cap(t.when))}</td></tr>`,
+    )
+    .join('')}</tbody></table>`

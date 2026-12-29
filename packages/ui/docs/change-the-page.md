@@ -1,5 +1,5 @@
 ---
-summary: Which file of the page holds what, and the design to keep
+summary: Which file of the page holds what, and where a new rule or function goes
 covers: [packages/ui/src/page.ts, packages/ui/src/page/index.html, packages/ui/src/page/script/pages.js, packages/ui/src/page/script/events.js, packages/ui/src/page/style/base.css, packages/ui/src/page/style/parts.css, packages/ui/src/page/style/dialogs.css, packages/ui/src/page/style/narrow.css, packages/ui/src/page/style/tasks.css, packages/ui/src/page/style/home.css, packages/ui/src/page/style/rows.css, packages/ui/src/page/style/system.css, packages/ui/src/page/style/quota.css, packages/ui/src/page/style/question.css, packages/ui/src/page/style/phone.css, packages/ui/src/page/style/wide.css, packages/ui/src/page/style/finger.css]
 ---
 # Change the page
@@ -12,12 +12,11 @@ Part of [ui](../README.md). `src/page.ts` joins the page when the server starts:
 
 `pnpm format` formats the styles and scripts too. Keep the empty lines, which `page.test.ts` reads. The lint leaves them out: each file is a part of one program, so a name used in another file looks unused.
 
-## The design
+## The frame and the scale
 
-After the skill `frontend-design` of [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) (Apache-2.0):
+- **Two layouts, one edge.** `LIST` in `script/state.js` holds the windows of the one column, and `wide.css` is the rest. Change both together. `BROAD` there says from which width the contents of a report have a column.
+- **A column** is made by `lane` in `script/parts.js`. It has an ID, by which `draw` keeps its place, and in the wide layout a tab stop. Its line of focus is thin and there only after Tab: `tab` on the root element says so, as `ptr` says that a pointer was used, which takes every ring away until Tab, or until Enter or space outside a field. It is positioned, so what stands apart for a screen reader scrolls with it and does not make the window longer.
+- **Three sizes of text** in `base.css`: `--title` (24 px), `--body` (14 px, on a phone 15 px) and `--small` (13 px). `--field` is that of a field: 16 px on a phone and under a finger. Only what stands in a note or an answer has others.
+- **The colours of the Projects** are `--p1` to `--p8` in `base.css`, for light and for dark.
 
-- Name a thing as the operator knows it, not as the code does.
-- A line, a border or a sign says something about the content, or is left out.
-- An action keeps its name from the button to its result, and a fault says what to do.
-
-`page.test.ts` limits the words of Home and System. No test uses a browser: look at the page yourself, at the size of a phone and of a computer.
+`page.test.ts` limits the words of Home, and reads the frame, the scale and the contrast in the style. No test uses a browser.

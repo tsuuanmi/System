@@ -1,22 +1,23 @@
-// A row of a Work that opens it. In the dialog of an Account a running one is words alone.
+// A row of a published change opens its Work.
 const opening = (id, h) => `<button class="open" data-work="${e(id)}">${h}</button>`
-const work = (r, opens) => {
-  const h = `${e(bare(r.title || r.id))}<br><span class="d">${e(r.waiting ? `Waiting for ${because(r.waiting)}` : r.atCheck ? 'At the Check' : r.step ? stepName(r.step) : 'Step not known')}, the Work began ${ago(r.since)} ago, ${e(r.project || 'no project')}</span>`
-  return `<div class="li"><div>${opens ? opening(r.id, h) : h}</div><div>${tags(r.workers, r.waiting || r.atCheck ? '' : /^check(-\d+)?$/.test(r.step) ? '<span class="tag">Host</span>' : '')}</div></div>`
-}
+
+// What a running Work waits for or does now, and who works on it; and the Work in the dialog of an Account, which is words alone.
+const doing = (r) =>
+    r.waiting ? `Waiting for ${because(r.waiting)}` : r.atCheck ? 'At the Check' : r.step ? stepName(r.step) : 'Step not known',
+  workersOf = (r) => tags(r.workers, r.waiting || r.atCheck ? '' : /^check(-\d+)?$/.test(r.step) ? '<span class="tag">Host</span>' : ''),
+  work = (r) =>
+    `<div class="li"><div>${dot(r.project)}<span${tip(r.title || r.id)}>${e(brief(r.title || r.id))}</span><br><span class="d">${e(doing(r))}, the Work began ${ago(r.since)} ago${r.project ? '' : ', no project'}</span></div><div>${workersOf(r)}</div></div>`
 
 // What `status` left out may be of any Project and on any Account, so then none is not said.
 const left = () => (D.runningLeft ? `<p class="d gap">${n(D.runningLeft, 'running Work')} not shown.</p>` : '')
 
-// The running Works, newest first, and the published changes that no task shown here names: folds of Tasks, that say what they leave out.
-const running = (p) => {
-  const L = D.running.filter((r) => !p || r.project === p).sort((a, b) => b.since.localeCompare(a.since))
-  return L.length ? fold('running', cap1(running0(L.length)), box(L.map((r) => work(r, true)).join('')) + left()) : left()
-}
+// The running Works that Home shows, the newest first.
+const runningNow = () => D.running.filter(mine).sort((a, b) => b.since.localeCompare(a.since))
 
-// With only the words of `status` a task tells its pull requests by their numbers; `unsure` is where a task may have more than
-// it tells; of those under Later, only one that waits, whose words are by hand.
-const changed = (p) => {
+// The published changes that no task shown here names: the last group of Tasks, which says where there may be more. While words are
+// typed it has only those with them. With only the words of `status` a task tells its pull requests by their numbers; `unsure` is
+// where a task may have more than it tells; of those under Later, only one that waits, whose words are by hand.
+const changed = (p, typed) => {
   const held = new Set(D.tasks.flatMap((t) => [...(t.works || []).map((w) => w.id), ...[...(t.prs || []), ...t.pulls].map((x) => x.url)])),
     urls = new Set(),
     at = (w) => /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(w.url) || [],
@@ -37,34 +38,25 @@ const changed = (p) => {
         w.workflow === 'development' &&
         link(w.url) &&
         (!p || w.project === p) &&
+        has(w, typed) &&
         !held.has(w.id) &&
         !held.has(w.url) &&
         !its(w) &&
         !urls.has(w.url) &&
         urls.add(w.url),
     ),
-    some = L.some(unsure),
-    notes = [
-      some && 'Some may belong to a task: not every task tells its Works here.',
-      D.ended.cutAt && 'More Works ended than the Host lists.',
-      D.ended.scheduled &&
-        `A change that a Work of a Schedule published is not listed: ${n(D.ended.scheduled, 'Work')} of Schedules that succeeded since ${till(D.ended.since)} may have published one.`,
-    ]
-      .filter(Boolean)
-      .map((x) => `<p class="d gap">${x}</p>`)
-      .join('')
-  return L.length || notes
-    ? fold(
-        'changes',
-        L.length ? n(L.length, 'published change') + (some ? '' : ' beside the tasks') : 'Published changes beside the tasks',
-        (L.length
-          ? box(
-              L.map(
-                (w) =>
-                  `<div class="li"><div>${opening(w.id, `${e(bare(w.title || w.id))}<br><span class="d">Published, ${e(w.project || 'no project')}, ended ${till(w.at)}</span>`)}</div>${pr({ url: w.url, number: at(w)[2] ?? '' })}</div>`,
-              ).join(''),
-            )
-          : '') + notes,
+    name = naming(L.map((w) => w.title || w.id)),
+    // Some may belong to a task, the Host lists not all that ended, or a Work of a Schedule may have published one.
+    perhaps = L.some(unsure) || D.ended.cutAt || D.ended.scheduled
+  return L.length
+    ? groupOfRows(
+        { k: 'changes', name: 'Other published changes', open: false, dotted: L.some((w) => dot(w.project)) },
+        L.length,
+        L.map(
+          (w) =>
+            `<div class="li"><div>${opening(w.id, `${dot(w.project)}<span${tip(w.title || w.id)}>${e(name(w.title || w.id))}</span><br><span class="d">Published${w.project ? '' : ', no project'}, ended ${till(w.at)}</span>`)}</div>${pr({ url: w.url, number: at(w)[2] ?? '' })}</div>`,
+        ),
+        perhaps ? '<p class="d gap">There may be more.</p>' : '',
       )
     : ''
 }

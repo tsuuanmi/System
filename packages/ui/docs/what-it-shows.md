@@ -1,62 +1,36 @@
 ---
-summary: What the pages of the dashboard show and mean, and the command that reads the changelog
-covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/failures.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/faults.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/board.js, packages/ui/src/page/script/tasks.js, packages/ui/src/page/script/works.js, packages/ui/src/page/script/task-dialog.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/looks.js, packages/ui/src/page/script/failures.js, packages/ui/src/changelog.ts, packages/ui/src/changelog-read.ts, packages/ui/bin/changelog.ts, packages/ui/src/page/script/changelog.js]
+summary: What Home shows, the two layouts, and how emails are hidden
+covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/failures.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/faults.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/system.js, packages/ui/src/page/script/failures.js]
 ---
 # What it shows
 
-Part of [ui](../README.md). The pages are Home, Tasks, [Research](research.md) and System, which opens the [Changelog](#changelog). A view over 10 minutes old has its age above the page; the round arrow asks for a new one.
+Part of [ui](../README.md). The pages are Home, [Tasks](tasks.md) and [Research](research.md). A view over 10 minutes old has its age above the page; the round arrow asks for a new one. How a row names a thing, and how one Project is shown alone: [Rows and Projects](rows-and-projects.md).
 
 ## Home
 
-**What waits for you:** what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, then the Accounts that are signed out. You answer in the chat with the Coordinator.
+A press on a row shows the whole: beside the list, or on a phone in a dialog, as an Account of the quota does everywhere. Until then the first that waits for you stands beside the list, and stays while it is in the list. Closing a task that you opened from a part of Home leads back to that part.
+
+**For you:** what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, then the Accounts that are signed out, each by its [label](names.md) or a name such as "Muse 1", with its reference where it is open. You answer in the chat with the Coordinator.
 
 - `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press.
 - `#41` in a question can be of another repository than the page takes it for: read in the dialog which one a button reads.
-- A question leaves by itself once its pull requests are all known to be merged or closed, and nothing else in it could name one, such as a digit or a `github.com` in another form. One still in the notes 30 minutes later is shown again.
+- An address that begins with `https://` is a link, but not one that was cut.
+- A question leaves by itself once its pull requests are all known to be merged or closed. It stays where its text may name something else: another number, also of no pull request, another address on GitHub, or words that were cut. One still in the notes 30 minutes later is shown again.
 
-**What System found in itself:** the items of the work lists that have [`found`](../../../docs/operations/list-of-the-work.md).
+**Running:** each running Work and for how long.
 
-**Quota:** the percent used of each window of an Account that a command signs in. "–" has reset or is not known; "~" is old or not sure. A mark on a meter is the ceiling at which System gives the Account no new Work. The list leaves out the [default](../../work/README.md#settings), the dialog of an Account shows it too.
+**To check:** what needs a look, a number for each kind. "Faults in System" are the items of the work lists that have [`found`](../../../docs/operations/list-of-the-work.md) and are open or were done today. "Not read" counts what could not be read and may hide more. Without anything to check the group is left out.
 
-## Tasks
+**Quota used:** for each Account that a command signs in, the percent of its fullest window. "–" has reset or is not known; "~" is old or not sure. Below the name stands a free reset that expires within 48 hours. The colour of a fault means that the Account gets no new Work now: a press tells why, with each window, and names a [ceiling](../../work/docs/routing.md) under 100%.
 
-Every item of the work lists, but those done over 7 days ago.
+**System:** the open pull requests, the Works of the last 24 hours with the failures, and the Host with the [Changelog](changelog.md). Each of these has an address, such as `#home?part=pulls`.
 
-| Word | Meaning |
-| --- | --- |
-| Later | Waiting or to do, and its [`when`](../../../docs/operations/list-of-the-work.md) begins with `after-` |
-| Stalled | In progress, but nothing goes on that the page can see |
-| At the Check | The Work waits for its Check, which may not run yet |
-
-**A cost is what the Worker's command says the tokens would cost at API prices, not what is paid.** What was not recorded is counted as lacking, never as 0.
-
-## System
-
-Whether System is well, the open pull requests, the Host and the failed Works. A failed Work is settled when a later one with the same Project, Workflow and title succeeded and was published, a later repair succeeded or its task is done. A task that the list calls done settles only Works that ended by then, and an unpublished Work only as its last one, when merged pull requests alone make the task done.
+A failed Work is settled when a later one with the same Project, Workflow and title succeeded and was published, a later repair succeeded or its task is done. A task that the list calls done settles only Works that ended by then, and an unpublished Work only as its last one, when merged pull requests alone make the task done.
 
 ## Layouts and the phone
 
-In a wide window a press on a line shows the whole. On a phone, add the page to the home screen.
+From 821 px on, but not on a phone on its side, the page is as high as the window and each column scrolls by itself, also with the keyboard. A press on a row of Home, on a task or on a topic shows the whole beside the list; an Account of the quota, a published change and an answer open in a dialog. What you chose on Tasks or Research stands there again when you come back from another page, while it is in the list and until the page is loaded anew; on a phone you come back to the list. On Home, quota and System have a column of their own from 1320 px on, and stand below what was chosen in a narrower window. Below 821 px the page is one column with the pages at the bottom. On a phone, add the page to the home screen.
 
 ## Hide emails
 
-The switch on System makes every email read "hidden", for a screenshot, in this browser. **It hides what is on the page, not what the browser received:** `/view.json` still holds them, and an address cut off before its `@` still shows that part.
-
-## Changelog
-
-With the setting `changelog` it tells what each release changed, in the sentences that [pull requests hold for the operator](../../../docs/operations/write-a-task.md). This command reads them:
-
-```sh
-node packages/ui/bin/changelog.ts [--limit <seconds>] <owner/name>
-```
-
-It needs `gh`, signed in to an account that may read the repository, and only reads. It ends within 120 seconds, or those of `--limit`. It prints one JSON line. With `ok` true that holds:
-
-| Key | Holds |
-| --- | --- |
-| `next` | What was merged into `dev` after the last release: `lines` and `inside` |
-| `releases` | The last five releases, newest first, each with its `number`, `commit`, `time`, `lines` and `inside` |
-| `older` | How many came before those |
-| `unread` | How many commits of `dev` told of have no pull request that was read |
-
-`lines` has the pull requests with a line `Changelog: <sentence>`, `inside` those without. A release is a move of `main`. At most the 1000 closed pull requests changed last are read. A failure gives `ok` false with a `reason`, and exit status 1.
+The switch at the end of Home makes every email read "hidden", for a screenshot, in this browser, also in what stays beside the list after it left it. **It hides what is on the page, not what the browser received:** `/view.json` still holds them, and an address cut off before its `@` still shows that part.

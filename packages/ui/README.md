@@ -27,8 +27,12 @@ The dashboard: one page that shows how System is doing. When set up for it, it a
 
 | You want to | Read |
 | --- | --- |
-| Read a page or the changelog, or hide emails | [What it shows](docs/what-it-shows.md) |
+| Read Home, or hide emails | [What it shows](docs/what-it-shows.md) |
+| Read the tasks | [Tasks](docs/tasks.md) |
+| Read about a release | [Changelog](docs/changelog.md) |
+| Know a short name | [Rows and Projects](docs/rows-and-projects.md) |
 | Read answers of research | [Research](docs/research.md) |
+| Write a report | [The files of learning](docs/files-of-learning.md) |
 | Label an Account | [Names](docs/names.md) |
 | Edit a Schedule, ask a Question | [Change Schedules](docs/change-schedules.md) |
 | Approve a pull request | [Approve a merge](docs/approve-a-merge.md) |
@@ -40,7 +44,7 @@ The dashboard: one page that shows how System is doing. When set up for it, it a
 
 ## Settings
 
-Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open the dashboard](../../docs/operations/open-the-dashboard.md): the steps, and what a shared machine needs.
+Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open the dashboard](../../docs/operations/open-the-dashboard.md).
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -52,7 +56,7 @@ Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open t
 | `names` | `ui/names.json` | The [names file](docs/names.md), a path from the Host home |
 | `schedules` | `false` | `true` lets the page [edit Schedules](docs/change-schedules.md). Needs `serve` |
 | `approve` | none | `repository` (`owner/name`) and `checkout` (a full path): the [button that merges](docs/approve-a-merge.md). Needs `serve` and Linux |
-| `changelog` | none | `owner/name`: the repository of the [Changelog](docs/what-it-shows.md#changelog) |
+| `changelog` | none | `owner/name`: the repository of the [Changelog](docs/changelog.md) |
 
 Without `allow`, `port` and `serve` the row starts nothing. With a config that does not fit a Host does not boot; a running one keeps its page and says why in `host.status`.
 

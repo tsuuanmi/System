@@ -479,17 +479,17 @@ export function view(answers: Answers) {
         name,
         title: work?.title,
         project: work?.project,
-        askedAt: work?.admittedAt,
         nextAt,
         reason: short(reason),
         last: last?.status,
         troubles: (trouble ?? []).map(({ message }) => message),
       }
     }),
-    results: research.map(({ work, title, project, admittedAt, status, outcome, points, evidence, conclusion }) => ({
+    results: research.map(({ work, title, project, topic, admittedAt, status, outcome, points, evidence, conclusion }) => ({
       id: work,
       title,
       project,
+      topic,
       at: admittedAt,
       status,
       outcome,

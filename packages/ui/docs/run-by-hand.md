@@ -18,7 +18,7 @@ node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--n
 | `--names` | The [names file](names.md) |
 | `--approve` | [Approve](#approve-from-another-device). Needs `--socket` and `--allow` ([why](who-can-reach-it.md#why-approving-and-editing-need-serve-or-a-socket)) |
 | `--schedules` | [Edit the Schedules](change-schedules.md) of `SYSTEM_HOME`. Needs `--socket` and `--allow`, and no command |
-| `--changelog` | The repository of the [Changelog](what-it-shows.md#changelog) |
+| `--changelog` | The repository of the [Changelog](changelog.md) |
 | `-- <command>` | Reads through this command, which speaks MCP on stdio, not the Host of `SYSTEM_HOME` (default `~/.system`) |
 
 **From another device,** use a [key that only reads](../../../docs/operations/connect-with-an-ssh-key.md), under a name of your SSH configuration: `node packages/ui/bin/ui.ts -- ssh -T -o BatchMode=yes system-host`.

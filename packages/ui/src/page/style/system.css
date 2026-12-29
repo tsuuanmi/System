@@ -1,81 +1,45 @@
-/* System: rows, and below a row that is open what it holds, on the page itself. */
-#view a.it[href] {
-  display: grid;
-  text-decoration: none;
-}
-.it.look:not(.now) {
-  grid-template-columns: 22px minmax(0, 1fr) 16px;
-}
-.it.stalled > svg:first-child {
-  color: var(--amber);
-}
-
-.well {
+/* A row that is a link, also in a dialog and under a finger. */
+:is(#view, #dlg) a.it[href] {
   display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.well .dot {
-  width: 12px;
-  height: 12px;
-  background: var(--amber);
-}
-.well .ok {
-  background: var(--green);
-}
-.well.ill .dot {
-  background: var(--clay);
-}
-
-.part {
-  margin: 0;
-  border-top: 1px solid var(--line);
-}
-.part .it > svg:first-child {
-  color: var(--dim);
-}
-.part .it.stalled > svg:first-child {
-  color: var(--amber);
+  text-decoration: none;
 }
 .it {
   scroll-margin-top: 16px;
 }
-[aria-expanded='true'] > svg:last-child {
-  transform: rotate(90deg);
-}
 
-.well + .one {
-  margin-top: 10px;
-}
-.one > .part:first-child {
-  border-top: 0;
-}
-
-.part .st {
-  max-width: min(45vw, 300px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+/* A part of System. */
 .in {
-  padding-bottom: 18px;
+  padding: 8px 0 18px;
   overflow-wrap: anywhere;
 }
 .in .box {
   display: block;
-  background: none;
-  border: 0;
-  padding: 0;
+}
+.in details {
+  margin-top: 0;
+}
+.in > h3 {
+  margin: 22px 0 4px;
 }
 
-/* The Changelog: a row is one link, with its number and time at the right. A sentence stands whole, a title has two lines. */
-.back a,
-.run {
+/* A pull request: its title, its checks below it, and the button at the right of both. */
+#pulls-in .li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 16px;
+  padding: 5px 0;
+  line-height: 1.35;
+}
+#pulls-in .li > button {
+  grid-area: 1 / 2 / span 2;
+  margin: -3px 0;
+}
+
+/* The way back to the list of a page. */
+.back a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-.back a {
   color: var(--dim);
   text-decoration: none;
 }
@@ -83,20 +47,8 @@
   width: 16px;
   height: 16px;
 }
-.run {
-  display: flex;
-}
 
-#view .part a.it {
-  min-height: 56px;
-  font:
-    400 1.0625rem / 1.3 system-ui,
-    sans-serif;
-}
-.it.new {
-  grid-template-columns: minmax(0, 1fr) auto;
-  font-size: 1rem;
-}
+/* The Changelog: a row is one link, with its number and time at the right. A sentence stands whole, a title has two lines. */
 .it.new .t:not(:last-child) {
   -webkit-line-clamp: 2;
 }
@@ -106,9 +58,4 @@
 .new .st span {
   display: block;
   text-align: end;
-}
-h2 .d {
-  font:
-    400 0.875rem system-ui,
-    sans-serif;
 }

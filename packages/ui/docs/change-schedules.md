@@ -18,6 +18,8 @@ Part of [ui](../README.md). It needs the setting `schedules`, or `--schedules` b
 
 Only the entry asked for is changed in `<Host home>/cordis.patch.yml`. Nothing is written, and the page says why, when the file changed since it was read or the Host would not take the change. **An edit by another program in the instant of the replacement is lost.**
 
+For a Question the page writes nothing outside `<Host home>/projects/<project>/schedules/` but the entry of a new Schedule. A directory on the way there that is a link is refused; that of one Schedule may be a link to a place below that `schedules/`.
+
 A paused or deleted entry is kept in `<Host home>/ui/schedules-aside.yml`, mode 0600.
 
 ## Ask a question
@@ -32,5 +34,7 @@ A paused or deleted entry is kept in `<Host home>/ui/schedules-aside.yml`, mode 
 "Rest" moves the file into `retired/`, "Wake" moves it back. Refused are a rest of the last Question that the Host would take (pause the Schedule), a title or file name that is taken, and a file that is a link (move it by hand).
 
 ## A press until its answer
+
+That a change of a Schedule was saved is said on the page where you pressed, until a read shows what the Host took over or why it refused.
 
 **When the page says that it is not known** whether a label, a Schedule or a Question was changed, it sends nothing again: look before you press again.

@@ -14,7 +14,7 @@ A page that ends by itself is started again after 10 seconds. The page and its c
 
 ## The address
 
-With `serve`, the row runs `<command> serve --https=<https> http://127.0.0.1:<port>/<path>` in the foreground once the page listens, and ends it with the page. The address is served only while that command runs.
+With `serve`, the row runs `<command> serve --https=<https> http://127.0.0.1:<port>/<path>` in the foreground once the page listens, and ends it with the page. One that ends by itself is started again after 10 seconds. The address is served only while that command runs.
 
 - **What can leave it serving:** a kill of the Host together with `bin/guard.ts`, which ends the command for a killed Host; and a command that leaves its process group, as with `setsid`.
 - **Log.** `ui: the address is served on port …` has what the command printed. Read that: a command that waits and serves nothing yet is logged so too.

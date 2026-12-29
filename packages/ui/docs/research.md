@@ -1,24 +1,29 @@
 ---
-summary: What the page Research shows, and the form of the files of learning
-covers: [packages/ui/src/learning.ts, packages/ui/src/page/script/research.js, packages/ui/src/page/script/schedules.js, packages/ui/src/page/script/answer.js, packages/ui/src/page/style/research.css, packages/ui/src/page/style/answer.css]
+summary: What the page Research shows, and what belongs to a topic
+covers: [packages/ui/src/page/script/research.js, packages/ui/src/page/script/schedules.js, packages/ui/src/page/script/answer.js, packages/ui/src/page/script/report.js, packages/ui/src/page/style/research.css, packages/ui/src/page/style/answer.css, packages/ui/src/page/style/report.css]
 ---
 # Research
 
-Part of [ui](../README.md). The page shows what the answers taught, the Questions as they come next, and the answers. A Worker wrote those, with words of websites: HTML is shown as letters, and the address of a link is always seen. Without the setting `schedules` there are no insights, cadences or Questions.
+Part of [ui](../README.md). The list has "What is new", which holds every insight, the newest first, and then each Project with its topics: the short name and the day of the last answer or insight. A topic whose file of learning was left out has "Report not read" in the colour of a fault, and its page says why; a file whose name no topic has stands below the topics with the reason. Without the setting `schedules` there are no insights, reports, cadences or Questions, and a topic says that its report is not known. "What is new" says that what was learned is not known, then and where a file of learning was left out or not read, and why. Its row has the number of insights, but none where that would be 0 and a file was left out or not read.
 
-A next time is "about" after the first, since a Question that fails is asked again. **A Question whose Task the Host refuses stops its Schedule**, since the Host asks that one again each time: the page says why. Correct it or rest it.
+A Worker wrote the answers and the notes, with words of websites. So HTML is shown as letters, and only an `http` or `https` address is a link. An answer shows the whole address of a link, a report its site.
 
-## The files of learning
+## A topic is its report
 
-`<Host home>/projects/<project>/learning/<topic>.yml` holds what the answers on one Topic taught. A pass outside the Host writes it, whole and by a rename; the page writes none.
+The report is the note of the topic. Its line says the day of the last answer or insight, and one minute for 220 words. A topic without a note says "No report yet." and shows all that belongs to it. Where its file was left out, or may be one that was not read, it says that the report and what was learned are not known, and why.
 
-| Key | Holds |
-| --- | --- |
-| `topic` | The name of the file without `.yml` |
-| `title` | The title of the Topic |
-| `updated` | When it was written, an ISO time |
-| `work` | The ID of the Work that wrote it |
-| `insights` | 0 to 3 of: `learned`, `why`, `do` (what to do, or `null`), `source` (an `https` address) and `since` (a day, `2026-01-14`) |
-| `note` | Markdown: headings, lists, quotations, bold, tables of at most 3 columns, and footnotes, `[^1]` with a line `[^1]: <text or link>` |
+- **The contents** are the headings of the levels 2 and 3, with the one that is being read marked. From 1320 px on they stand beside the report, and else folded under its box.
+- **A small number** is a footnote. A press on it, or a pointer that rests there, shows the source; one higher than the window scrolls. "Sources" at the end has them all, and each that has a number in the text leads back to the first.
+- **Behind the report** stand Questions, Answers and Learned, each with its number, and each question and answer with its whole title, as far as two lines hold it: "3+" when more were not read, "not known" when none was. Questions that were not read count for each topic they may be of: all when the settings could not be read, and those of the same Project when a Schedule could not be read, has more than were read or is not in the settings. Each has an address of its own, as the topic has.
 
-A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole, and Research says why. At most 200 files of each Project are read.
+## Questions
+
+A next time is "about" after the first, since a Question that fails is asked again. **A Question whose Task the Host refuses stops its Schedule**, since the Host asks that one again each time: the page says why. Correct it or rest it. Where the Questions of a Schedule could not be read, the row of its topic says so in place of the day.
+
+## What belongs to a topic
+
+- **A Question**: the topic that its file name gives, by the [rule of `reports`](../../reports/docs/ask-a-question.md). A Schedule whose Questions are not known, or that has none, stands at the topic of its own name.
+- **An insight and the note**: the [file of learning](files-of-learning.md), which also gives the title.
+- **An answer**, the first that holds: the topic whose file names its Work in `answers`; that of the Question in use of its Project with its title; the `topic` of `research.list`, unless that is a Schedule in use of its Project with Questions of other topics. Else it stands under "Other answers". The Questions of a paused or deleted Schedule are not read, so they place no answer. The Host gives the first 200 characters of a title: Questions of different topics that are the same up to there place none either.
+
+What has no Project stands under "No project". The page reads the last 100 answers and says when there are older ones.
