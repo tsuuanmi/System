@@ -88,7 +88,7 @@ const act = {
     first()
   },
   more: (k) => {
-    const L = () => [...$('view').querySelectorAll(`#col-${k} :is(.card,.an,.acc)`)],
+    const L = () => [...$('view').querySelectorAll(`#${CSS.escape('col-' + k)} :is(.card,.an,.acc)`)],
       was = new Set(L().map(key))
     S.more[k] = true
     draw()

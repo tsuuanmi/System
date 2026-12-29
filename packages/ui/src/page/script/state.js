@@ -7,7 +7,6 @@ const wide = () => !LIST.matches
 const S = {
   find: '',
   filters: false,
-  by: '',
   mode: 'board',
   when: '',
   project: '',
@@ -21,7 +20,7 @@ const S = {
   numWhy: '',
 }
 
-// The address is the view and, after "?task=", the Project and ID of the task whose dialog is open.
+// The address is the view and, after "?task=", the Project and ID of the task whose dialog is open. The one of a Topic of Research is in research.js.
 const view0 = () => location.hash.slice(1).split('?')[0] || 'home'
 const named0 = () => {
   const m = /\?task=([^/]*)\/(.*)$/.exec(location.hash)

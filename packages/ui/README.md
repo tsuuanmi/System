@@ -31,7 +31,7 @@ how to turn on the rest, move the page and take it away. On an iPhone, Share and
 | --- | --- |
 | [Home](#home) | What waits for you, what System found in itself, and what quota is left |
 | [Tasks](#tasks) | The work list of each Project, and what was done for each task |
-| [Research](#research) | What was learned, the questions in use, and the answers of research |
+| [Research](#research) | What was learned, the questions in use and the answers of research, by Project and topic |
 | [System](#system) | Whether System is well, what needs a look, open pull requests and failed Works |
 | [Changelog](#changelog) | What changed in System; opened from System, only with its setting |
 
@@ -218,41 +218,58 @@ again" asks for its steps also then.
 
 ### Research
 
-Its parts stand in this order, on a computer with the Questions beside the other two. With several Projects a filter above them holds for all three.
+The page is divided by Project, by name, and in each by topic. [On a computer](#on-a-computer) the Projects stand at the left
+and what is chosen in a pane at the right; on a phone a topic is a page of its own, with a link back.
 
-**Insight and Learning**, only with [`schedules`](#the-row-of-the-host): what the answers taught, from the
-[files of `learning`](#the-files-of-learning) of every Project. The newest `since` stands first: 5, and a button for the rest.
-Each has what was learned, the title of its Topic and the day. A press shows why, what to do, the source and the note of the
-Topic. The note is drawn as the text of an answer is, and also has tables of at most 3 columns, which fit a phone, and its
-footnotes as a numbered list at the end; a wider table stands as it is written, and what a row has beyond the head stands in
-its last cell. A quotation that begins with `[!word] Title` begins with the title in bold, or without one with the word. A file
-that cannot be used is named with why.
+**Insight and Learning**, only with [`schedules`](#the-row-of-the-host), else said to be not known: the newest insights of all
+topics, from the [files of `learning`](#the-files-of-learning), each with the title of its topic and the day. It shows 3, or 8
+in the pane, and a button for the rest. In the pane and at its topic an insight is read whole. A press shows why, what to do,
+the source and the note of the topic. The note is drawn as the text of an answer is, and also has tables of at most 3 columns,
+which fit a phone, and its footnotes as a numbered list at the end; a wider table stands as it is written, and what a row has
+beyond the head stands in its last cell. A quotation that begins with `[!word] Title` begins with the title in bold, or without
+one with the word.
 
-**Questions**: one fold for each Schedule in use, by its own name, the one that asks next first. Its line has,
-[on a computer](#on-a-computer) in part only once it is unfolded, the cadence, the next time, the Project, how many Questions it asks, how many rest, about how often each comes back, and what troubles
-it. How often is the number of its Questions times the average gap of the cadence over whole weeks, as many as the next 2,017
-times of the calendar hold and at most 52. It is left out where they hold no whole week, as at every minute, or less than a year
-of weeks that differ much. A cadence is said in words where they are true of the expression (`every 6 hours`, `daily at
-08:00`, `Mondays, every hour from 08:20 to 12:20`), in the time zone of the Host, and else stands as it is written behind
-"Expression". Unfolded, it has a button that opens [its dialog](#change-the-schedules-on-the-page), and its Questions as they
-come next: from the first file after the one asked last, and round. Each has:
+**A row of a Project** is a topic with one time: "next", when a question of it is to come, else "answered", the day of its
+newest answer or insight. Those with a question to come stand first, the soonest first, then the others by that day. Six are
+shown, and a button for the rest. A sign marks one with a Schedule in trouble. A file of `learning` that is left out is named
+below its Project with why. Below the Projects stand what could not be read, and the paused and the deleted Schedules, each
+kind in a fold, where they can be taken up again or put back.
 
-- when it was last asked: the newest answer read of its Project that has its title, or the last Work of the Schedule;
-- when it comes next, after the first with "about", since a Question that fails is asked again and moves the others.
+**What belongs to a topic:**
 
-A time that cannot be told is left out: that of an older answer that was not read, and every next time while the stored one of
-the Schedule has passed or is of another cadence. Where the calendar of this machine does not give the stored one, only the
-first Question has a next time. At a Question whose Task the Host refuses, the Schedule stops, since the Host asks that one
-again each time: the page says so with why, and neither it nor any after it has a next time. While the Host does not tell its
-Schedules, none has. Files that the Host does not ask
-are named below. At most 200 files of a Schedule are read; the rest are counted, and then too only the first next time is
-known. Paused and deleted Schedules are counted, each kind in a fold, where they can be taken up again or put back.
+- **A question**: the part of its file name before `--` in `<topic>--<question>.yml`, both of lowercase letters, digits and
+  single hyphens; for any other name the topic has the name of the Schedule. So has that of a Schedule whose questions are
+  not known, or that has none.
+- **An insight and the note**: the file of `learning`, which also gives the title. A topic without a title is called by its ID in
+  words, without the name of its Project in front.
+- **An answer**, the first that holds: the topic whose file names its Work in `answers`; that of the question of its Project with
+  its title that is still asked; the `topic` of `research.list`, unless that is a Schedule with questions of other topics. Else
+  it stands under "Without a topic", the last of its Project. What has no Project stands under "No project", the last of all.
 
-Without `schedules` the page reads no file, so a Schedule has neither cadence nor Questions, and its Project is that of its
-last Work: "No project known" where that was not among those that [the read goes back to](#what-it-reads).
+**A topic** has these parts, each only where there is something: "Learned", a fold "Note", "Questions" and "Answers". Its address
+is `#research?topic=<project>/<topic>`: a reload keeps it, the back button leaves it, and for one that is not there the page
+shows without a topic.
 
-**Answers**, newest first: 10, and a button for the rest of those read. Each has its title, its Project, how long ago it was
-asked, and a sign for "Failed", "Cancelled" or "Found nothing". Those that still run are one line, which folds out.
+**Questions** has a button "Edit" for each Schedule that holds them, which opens [its dialog](#change-the-schedules-on-the-page);
+that says how the Schedule repeats. Below it stand, with the name of the Schedule where more than one topic or Schedule is
+meant, what troubles it, whether it asks now, how many of its questions rest, and when a time or its questions are not known.
+Each question has when it comes next, after the first of its Schedule with "about", since a question that fails is asked again
+and moves the others. A time that cannot be told is left out: every one while the stored one of the Schedule has passed or is
+of another cadence. Where the calendar of this machine does not give the stored one, only the first question has a next time.
+At a question whose Task the Host refuses, the Schedule stops, since the Host asks that one again each time: the page says so
+with why, and neither it nor any after it has a next time. While the Host does not tell its Schedules, none has. Files that the
+Host does not ask are named below. At most 200 files of a Schedule are read; the rest are counted, and then too only the first
+next time is known.
+
+The dialog says a cadence in words where they are true of the expression (`every 6 hours`, `daily at 08:00`, `Mondays, every
+hour from 08:20 to 12:20`), in the time zone of the Host, and else as it is written behind "Expression".
+
+Without `schedules` the page reads no file, so a Schedule has neither cadence nor questions, and its Project is that of its
+last Work: "No project" where that was not among those that [the read goes back to](#what-it-reads).
+
+**Answers** has the newest first: 5, and a button for the rest of those read. Each has its title, how long ago it was asked, and
+a sign for "Failed", "Cancelled" or "Found nothing". Those that still run are one line, which folds out. The page reads the last
+100 answers and says when there are older ones.
 
 A press reads the whole text; until it is in, the conclusion of the list stands there. The text was written by a Worker and
 holds words of websites. So headings, lists, quotations, code and bold are drawn from their Markdown, HTML in it is letters,
@@ -263,7 +280,7 @@ characters that turn the direction of writing are taken out, and the address of 
 It begins with whether System is well, in the words and dot that Home shows too: "System is well", "3 to check" ("3+" when a
 part was not read), "2 parts not read", "Host not ready" or "3 h old, not known now". Then a row for each kind of thing
 to look at, a link to where it stands: Host problems, stalled tasks, failed Works that have not succeeded since, results
-not published, Schedules in trouble (by their own names; the link opens Research with all Projects). Then rows that open their part below, or [on a computer](#on-a-computer) beside them:
+not published, Schedules in trouble (by their own names; the link opens Research). Then rows that open their part below, or [on a computer](#on-a-computer) beside them:
 
 | Row | Its part |
 | --- | --- |
@@ -314,10 +331,8 @@ not hold with "…"; a press shows the whole. A window that changes from one to 
 - **Tasks**: each column of the board is at least 208 px wide and scrolls by itself, and the board scrolls sideways where they do
   not fit. A read leaves both where they were. The table has a column for the Project and a dot at the status, and
   underlines a title only under the pointer or the keyboard. The dialog of a task also has its Workers and when it is due.
-- **Research**: "Insight and Learning" and "Answers" at the left, "Questions" at the right. The line of a
-  Schedule is its name with the next time at the right, or "asking now", and below it how many Questions it asks and about how
-  often each comes back. One in trouble has a line more, which says why. The cadence, the Project and how many rest are said
-  once it is unfolded.
+- **Research**: "Insight and Learning" and the topics of each Project at the left, and at the right the chosen topic, or without
+  one the newest insights. A press on another topic leaves the focus on its row.
 - **System**: the rows at the left and one open part at the right, the open pull requests until another is opened. A press on
   the open one leaves it open. A part that was opened is open in the other layout too, where several can be.
 - **A dialog** is a sheet at the right, as high as the window.
@@ -839,7 +854,7 @@ A label, a Schedule, a Question, and a read or a merge of a pull request are eac
 
 ## What it reads
 
-One read asks `status`, `host.status`, `worker.list`, `research.list`, `work.list` (200 Works a page, back to the start of
+One read asks `status`, `host.status`, `worker.list`, `research.list` (one page of 100), `work.list` (200 Works a page, back to the start of
 the period of `status`, at most 30 pages), every page of `todo.list` for each Project with a list, and `work.show` of at most
 20 running Works and of those they repair. It never asks `account.list`, which shows emails. A dialog reads apart. A task
 `/item.json`, a failed or running Work or a published change `/failed.json`, and an answer `/answer.json` (`research.show` and `artifact.read`) are read only
@@ -878,6 +893,7 @@ writes it, whole and by a rename; the page writes none.
 | --- | --- |
 | `topic` | The name of the file without `.yml` |
 | `title` | The title of the Topic |
+| `answers` | May be left out: the IDs of the Works whose answers belong to the Topic, at most 500 |
 | `updated` | When it was written, an ISO time |
 | `work` | The ID of the Work that wrote it |
 | `insights` | 0 to 3 of: `learned`, `why`, `do` (what to do, or `null`), `source` (an `https` address) and `since` (a day, `2026-01-14`) |
@@ -885,8 +901,9 @@ writes it, whole and by a rename; the page writes none.
 
 A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole and named on Research, with why and
 no word of it. A field that is not listed here is passed over. A directory `learning` that is a link is not
-followed, and of one with over 200 files the first 200 by name are read and Research says how many are not. A Topic
-without insights shows nothing.
+followed, and of one with over 200 files the first 200 by name are read and Research says how many are not. A file that only
+names a Topic which has no insight yet has `topic` and `title`, and may have `answers`: `updated`, `work`, `insights` and `note`
+are then all left out. With one of these four all are needed.
 
 ## Tell what each release brought
 

@@ -1,4 +1,4 @@
-/* Research: one column. An answer has its sign at the right. The line of a Schedule has its name, and below it when it asks and what. */
+/* Research: one column. A row has its sign at the right. */
 .top {
   display: flex;
   justify-content: space-between;
@@ -24,19 +24,46 @@
   -webkit-line-clamp: 2;
 }
 
-.turns summary > .d {
-  display: block;
-  padding-left: 1.1em;
-}
-summary > .bad {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 summary .d {
   font-weight: 400;
 }
-summary > .bad {
-  padding-left: 1.1em;
+
+/* An insight that is read whole. */
+#view .full .t {
+  display: block;
+}
+
+/* The parts of a Topic, with the buttons of its Schedules beside "Questions". */
+.hh {
+  margin: 22px 0 4px;
+  color: var(--dim);
+  font:
+    500 0.9375rem system-ui,
+    sans-serif;
+}
+.hq {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 18px;
+}
+.hq .hh {
+  flex: 1;
+  max-width: none;
+  margin: 0;
+}
+.qq {
+  flex-wrap: nowrap;
+  padding: 10px 0;
+}
+.qq > .d {
+  flex: none;
+}
+.qq > div:first-child {
+  flex: 1;
+}
+.proj h2 {
+  margin: 26px 0 4px;
+  font-size: 1.25rem;
 }

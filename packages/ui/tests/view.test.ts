@@ -206,7 +206,6 @@ test('a Schedule has the title and Project of its last Work in work.list, and wi
       name: 'shop-formats',
       title: 'Which CSV dialects do spreadsheets read?',
       project: 'shop',
-      askedAt: AT,
       nextAt: '2026-01-15T12:00:00.000Z',
       last: 'running',
       troubles: [],

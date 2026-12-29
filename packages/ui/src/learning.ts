@@ -9,6 +9,7 @@ import { below, isMap, keyTwice, MOST_LISTED, ymls } from './questions.ts'
 import { codeOf, parsed, read, refused, Refused } from './schedules.ts'
 
 const MOST_INSIGHTS = 3
+const MOST_ANSWERS = 500
 
 export interface Insight {
   learned: string
@@ -23,6 +24,8 @@ export interface Topic {
   title: string
   note: string
   insights: Insight[]
+  /** The Works whose answers belong to the Topic. */
+  answers: string[]
 }
 /** `more`: how many files of a Project are past the limit, and not read. */
 export interface Learning {
@@ -35,6 +38,7 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 const isDay = (value: unknown) =>
   typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value)
 const isTime = (value: unknown) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) && !Number.isNaN(Date.parse(value))
+const isWork = (value: unknown): value is string => typeof value === 'string' && /^w-[0-9a-f]{16}$/.test(value)
 const isAddress = (value: unknown) => typeof value === 'string' && /^https:\/\/[^\s<>"]+$/.test(value) && URL.canParse(value)
 /** What turns the direction of writing could hide an email, or the end of an address. */
 const straight = (value: string) => value.replace(/\p{Bidi_Control}/gu, '')
@@ -60,14 +64,19 @@ function topicOf(path: string, file: string): Omit<Topic, 'project'> | undefined
   const { document, value } = parsed(found.bytes.toString(), '', false)
   if (keyTwice(document)) throw refused('is not YAML that can be read: DUPLICATE_KEY')
   if (!isMap(value)) throw refused('is not a YAML map')
-  const { topic, title, updated, work, insights, note } = value
+  const { topic, title, updated, work, insights, note, answers = [] } = value
   if (typeof topic !== 'string' || `${topic}.yml` !== file) throw refused('topic is not the name of the file')
   if (!isText(title)) throw refused('title is no text')
+  if (!Array.isArray(answers) || answers.length > MOST_ANSWERS || !answers.every(isWork))
+    throw refused(`answers is no list of at most ${MOST_ANSWERS} Work IDs`)
+  const named = { topic, title: straight(title), answers }
+  // One that has no insight yet only names its Topic.
+  if ([updated, work, insights, note].every((one) => one === undefined)) return { ...named, note: '', insights: [] }
   if (!isTime(updated)) throw refused('updated is no time')
-  if (typeof work !== 'string' || !/^w-[0-9a-f]{16}$/.test(work)) throw refused('work is no Work ID')
+  if (!isWork(work)) throw refused('work is no Work ID')
   if (typeof note !== 'string') throw refused('note is no text')
   if (!Array.isArray(insights) || insights.length > MOST_INSIGHTS) throw refused(`insights is no list of at most ${MOST_INSIGHTS}`)
-  return { topic, title: straight(title), note: straight(note), insights: insights.map((one, n) => insightOf(one, `insight ${n + 1}`)) }
+  return { ...named, note: straight(note), insights: insights.map((one, n) => insightOf(one, `insight ${n + 1}`)) }
 }
 
 /** The Topics of every Project of the Host home, and the files that cannot be used. */

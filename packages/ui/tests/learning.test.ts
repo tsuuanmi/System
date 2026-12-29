@@ -40,15 +40,28 @@ test('the Topics of every Project are given with their insights and note, also w
   assert.deepEqual(readLearning(home), { topics: [], refused: [], more: [] }, 'a home without projects')
   put(topic({ later: 1, insights: [insight({ later: 1, learned: 'One\u202e way' }), insight({ do: 'Set one.' })] }))
   put('[', '.retries.yml.tmp')
-  put(topic({ topic: 'tax', title: 'Tax', insights: [] }), 'tax.yml', 'library')
+  put(topic({ topic: 'tax', title: 'Tax', insights: [], answers: ['w-00000000000000a1', 'w-00000000000000a2'] }), 'tax.yml', 'library')
+  // One that only names a Topic, also with the answers that belong to it: at most 500.
+  put({ topic: 'bare', title: 'Bare' }, 'bare.yml', 'library')
+  const most = Array.from({ length: 500 }, (_, n) => `w-${String(n).padStart(16, '0')}`)
+  put({ topic: 'full', title: 'Full', answers: most }, 'full.yml', 'library')
   mkdirSync(join(home, 'projects', 'empty'))
   assert.deepEqual(readLearning(home), {
     refused: [],
     more: [],
     topics: [
-      { project: 'library', topic: 'tax', title: 'Tax', note: '# Retries\n', insights: [] },
+      { project: 'library', topic: 'bare', title: 'Bare', note: '', insights: [], answers: [] },
+      { project: 'library', topic: 'full', title: 'Full', note: '', insights: [], answers: most },
+      { project: 'library', topic: 'tax', title: 'Tax', note: '# Retries\n', insights: [], answers: ['w-00000000000000a1', 'w-00000000000000a2'] },
       // What turns the direction of writing is taken out.
-      { project: 'shop', topic: 'retries', title: 'Retries', note: '# Retries\n', insights: [insight({ learned: 'One way' }), insight({ do: 'Set one.' })] },
+      {
+        project: 'shop',
+        topic: 'retries',
+        title: 'Retries',
+        note: '# Retries\n',
+        insights: [insight({ learned: 'One way' }), insight({ do: 'Set one.' })],
+        answers: [],
+      },
     ],
   })
 })
@@ -70,6 +83,15 @@ test('a file of learning that cannot be used is left out whole and named with wh
     [topic({ insights: 'secret' }), 'insights is no list of at most 3'],
     [topic({ insights: [insight(), insight(), insight(), insight()] }), 'insights is no list of at most 3'],
     [topic({ insights: ['secret'] }), 'insight 1 is no map'],
+    ...['secret', null, [3], ['secret'], Array.from({ length: 501 }, () => 'w-0000000000000001')].map((answers): [object, string] => [
+      topic({ answers }),
+      'answers is no list of at most 500 Work IDs',
+    ]),
+    // One that has any of these needs all of them.
+    [topic({ updated: undefined }), 'updated is no time'],
+    [topic({ work: undefined }), 'work is no Work ID'],
+    [topic({ note: undefined }), 'note is no text'],
+    [topic({ insights: undefined }), 'insights is no list of at most 3'],
     [field({ learned: '' }), 'learned of insight 2 is no text'],
     [field({ why: 3 }), 'why of insight 2 is no text'],
     [field({ do: 3 }), 'do of insight 2 is neither a text nor null'],

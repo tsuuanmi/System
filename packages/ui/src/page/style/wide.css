@@ -24,7 +24,6 @@
     }
 
     .home > section,
-    .pair > section,
     .pane {
       background: var(--card);
       border: 1px solid var(--line);
@@ -77,6 +76,18 @@
       flex: 0 1 auto;
       max-width: none;
       margin: 0;
+    }
+
+    /* An insight in the pane is read whole, with its Topic and day below it. */
+    #view .full:not(.new) > span:first-of-type:not(.t) {
+      display: block;
+    }
+    #view .full:not(.new) .t {
+      white-space: normal;
+    }
+    #view .full .t + .d {
+      max-width: none;
+      margin: 2px 0 0;
     }
 
     .it > .st {
@@ -205,50 +216,6 @@
       background: var(--green);
     }
 
-    .pair {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 16px;
-      align-items: start;
-      margin-top: 14px;
-    }
-    .pair h2 {
-      margin-top: 10px;
-    }
-    .pair h2:not(:first-child) {
-      margin-top: 26px;
-    }
-
-    /* A fold that is closed is one line, and one for its trouble; open, it says all. */
-    .turns .head {
-      display: inline-flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 12px;
-      width: calc(100% - 1.5em);
-      vertical-align: bottom;
-    }
-    .head > .d {
-      flex: none;
-    }
-    .turns summary > .d,
-    .head > :first-child {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .turns details {
-      margin-top: 0;
-    }
-    .turns details:not([open]) > summary {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .turns [open] > summary > .bad {
-      white-space: normal;
-    }
-
     .parts {
       display: grid;
       grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
@@ -259,11 +226,24 @@
     .pane .in {
       padding: 8px 0;
     }
+    .pane > h2:first-child {
+      margin-top: 10px;
+    }
 
     .parts .it {
       padding: 0 10px;
     }
-    .part [aria-expanded='true'] {
+    .parts .proj > :not(section) {
+      padding-left: 10px;
+    }
+    .parts .pane .an {
+      padding: 0;
+    }
+    .parts .pane .full {
+      padding: 10px 0;
+    }
+    .part [aria-expanded='true'],
+    .parts [aria-current] {
       background: var(--on);
       font-weight: 600;
     }

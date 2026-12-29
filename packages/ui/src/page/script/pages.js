@@ -11,8 +11,7 @@ const V = {
     const p = chosen()
     return `<h1>Tasks</h1>${tasks(p).whole}${running(p)}${changed(p)}`
   },
-  research: () =>
-    `<div class="top"><h1>Research</h1>${askable().length ? `<button id="plus" class="round" data-ask="" aria-label="Ask a question" title="Ask a question">${svg('plus')}</button>` : ''}</div>${said()}<div class="one">${byProject()}${wide() ? `<div class="pair"><section>${learned()}<h2>Answers</h2>${answers()}</section><section><h2>Questions</h2>${schedules()}</section></div>` : `${learned()}<h2>Questions</h2>${schedules()}<h2>Answers</h2>${answers()}`}</div>`,
+  research,
   changelog,
   system: () => {
     const [says, trouble] = well(),

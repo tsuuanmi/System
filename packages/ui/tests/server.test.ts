@@ -251,7 +251,7 @@ test('with a command after --, the view is the one over the socket, read over MC
   ])
 })
 
-test('a read asks the Host only these seven operations, one page of 200 Works and at most 20 running Works', async (t) => {
+test('a read asks the Host only these seven operations, one page of 200 Works, one of 100 answers and at most 20 running Works', async (t) => {
   const running = Array.from({ length: 25 }, (_, n) => ({ id: ID(n + 1), workflow: 'development', admittedAt: '2026-01-15T08:00:00.000Z' }))
   const { home, asked } = await host(t, {
     status: () =>
@@ -273,6 +273,8 @@ test('a read asks the Host only these seven operations, one page of 200 Works an
     running.slice(0, 20).map(({ id }) => id),
   )
   assert.deepEqual(asked.find(([name]) => name === 'work.list')![1], { limit: 200 })
+  // As many answers as one page gives.
+  assert.deepEqual(asked.find(([name]) => name === 'research.list')![1], { limit: 100 })
 })
 
 test('an operation after status that never answers, or that the Host refuses, leaves its part empty and is named, within the time of the read', {

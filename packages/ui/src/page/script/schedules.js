@@ -117,7 +117,7 @@ const expression = (k, c, time) => {
 }
 
 const changes = () => D.settings?.token,
-  aside = (as) => ofBy(D.settings?.aside || []).filter((x) => x.as === as)
+  aside = (as) => (D.settings?.aside || []).filter((x) => x.as === as)
 
 // What a press of "Take up again" or "Put back" does at once, and when it asks next, as far as the state file tells.
 const resumed = (x) => {
@@ -134,7 +134,7 @@ const resumed = (x) => {
 }
 
 const off = (x, word, button) =>
-  `<div class="li"><div>${e(x.name)}<br><span class="d">${e([word + ' ' + till(x.since), cap1(cadence(x.at)), x.project].filter(Boolean).join('. '))}${resumed(x) ? '.' : ''}</span>${resumed(x)}</div>${changes() ? `<button data-sback="${e(x.id)}" aria-label="${button} ${e(x.name)}">${button}</button>` : ''}</div>`
+  `<div class="li"><div>${e(x.name)}<br><span class="d">${e([word + ' ' + till(x.since), x.project].filter(Boolean).join('. '))}${resumed(x) ? '.' : ''}</span>${resumed(x)}</div>${changes() ? `<button data-sback="${e(x.id)}" aria-label="${button} ${e(x.name)}">${button}</button>` : ''}</div>`
 
 // When a Schedule asks next, as far as it is still to come.
 const ahead = (s) => s.nextAt && new Date(s.nextAt) >= clock(),
@@ -145,81 +145,11 @@ const ahead = (s) => s.nextAt && new Date(s.nextAt) >= clock(),
         ? (ahead(s) ? 'Next at ' : 'Was due at ') + till(s.nextAt)
         : 'Next time not known'
 
-// The Project chosen on Research, for all of its parts; one that nothing there has any more holds nothing back.
-const byNames = () => [
-    ...new Set(
-      [...D.results, ...(D.learning?.topics || []), ...(D.learning?.refused || []), ...plans(), ...(D.settings?.aside || [])]
-        .map((x) => x.project)
-        .filter(Boolean),
-    ),
-  ],
-  by = () => (byNames().includes(S.by) ? S.by : ''),
-  ofBy = (L) => {
-    const p = by()
-    return p ? L.filter((x) => x.project === p) : L
+// The Schedules that were paused or deleted, which can be taken up again or put back.
+const keptAside = () => {
+  const rest = (k, word, button) => {
+    const L = aside(k)
+    return L.length ? fold(k, `${L.length} ${k}`, L.map((x) => off(x, word, button)).join('')) : ''
   }
-
-const byProject = () => {
-  const names = byNames(),
-    p = by()
-  return names.length > 1
-    ? `<div class="row bar"><select id="by" aria-label="Project"><option value="">All projects</option>${names.map((x) => `<option${x === p ? ' selected' : ''}>${e(x)}</option>`).join('')}</select></div>`
-    : ''
-}
-
-// When a Question was last asked: the newest answer of its Project with its title, which is how a result is matched to a Question.
-const wasAsked = (s, q) =>
-  q.title &&
-  [...D.results.filter((r) => r.project === s.project && r.title === q.title).map((r) => r.at), s.title === q.title && s.askedAt]
-    .filter(Boolean)
-    .sort()
-    .at(-1)
-
-// A Schedule in a fold, by its own name, with its Questions as they come next. One that is asked again after a failure moves
-// the others, so their times are "about".
-const sch = (s) => {
-  const t = s.turn,
-    L = t?.questions,
-    held = trouble(s),
-    read = !s.unread,
-    asks = s.last === 'running'
-  const row = (q, i) => {
-    const at = wasAsked(s, q)
-    return `<li>${e(q.title || q.file)}${q.why ? ` <span class="bad">${e(q.why)}</span>` : ''}<br><span class="d">${[at && `asked ${ago(at)} ago`, q.at && read && `next ${i ? 'about ' : ''}${again(q.at)}`].filter(Boolean).join(' · ')}</span></li>`
-  }
-  // In the wide layout two short lines, and what else there is to say once it is unfolded.
-  const w = wide(),
-    often = t?.every && `each about every ${lasts(t.every)}`,
-    count = L && n(L.length + (t.more || 0), 'question'),
-    line = (L) => L.filter(Boolean).join(' · ')
-  const due = asks
-    ? 'asking now'
-    : (s.unread && !D.schedulesUnknown) || !s.nextAt
-      ? nextSays(s).replace(/^N/, 'n')
-      : (ahead(s) ? '' : 'was due ') + soon(s.nextAt)
-  return fold(
-    'schedule ' + s.name,
-    w
-      ? `<span class="head"><span>${e(s.name)}</span><span class="d">${due}</span></span><span class="d">${line([t?.failed ? 'questions not read' : count, often])}</span>${held ? `<span class="bad">${e(held)}</span>` : ''}`
-      : `${e(s.name)}<span class="d">${s.entry ? e(cap1(cadence(s.entry.at))) + '. ' : ''}${nextSays(s)}${asks && !held ? ', asking now' : ''}</span><span class="d">${line([e(s.project || 'No project known'), L && count + (t.resting ? `, ${t.resting} resting` : ''), often])}</span>${held ? `<span class="bad">${asks ? 'Asking now · ' : ''}${e(held)}</span>` : ''}`,
-    `${w ? `<p class="d gap">${e(line([s.entry && cap1(cadence(s.entry.at)), s.project || 'No project known', t?.resting && t.resting + ' resting']))}</p>` : ''}<p class="gap"><button data-sch="${e(s.name)}" aria-label="Open the Schedule ${e(s.name)}">Open the Schedule</button></p>${t?.failed ? bad(`The questions are not shown: ${t.failed}.`) : ''}${L?.length ? `<ol class="sum">${L.map(row).join('')}</ol>` : ''}${qmore(t?.more)}${(t?.refused || []).map((x) => bad(`${x.file} is not asked: ${x.why}`)).join('')}`,
-  )
-}
-
-const schedules = () => {
-  if (lacks('host.status')) return newer(['host.status'])
-  const L = ofBy(plans()).sort((a, b) => new Date(a.nextAt ?? 8e15) - new Date(b.nextAt ?? 8e15)),
-    paused = aside('paused'),
-    gone = aside('deleted'),
-    rest = (k, L, word, button) => (L.length ? fold(k, `${L.length} ${k}`, L.map((x) => off(x, word, button)).join('')) : '')
-  return (
-    (D.schedulesUnknown
-      ? `<p class="d">The schedules are not known. ${WHY}</p>`
-      : L.length || paused.length || gone.length
-        ? ''
-        : none('No schedule yet.')) +
-    `<div class="turns">${L.map(sch).join('')}</div>` +
-    rest('paused', paused, 'Paused since', 'Take up again') +
-    rest('deleted', gone, 'Deleted', 'Put back')
-  )
+  return rest('paused', 'Paused since', 'Take up again') + rest('deleted', 'Deleted', 'Put back')
 }

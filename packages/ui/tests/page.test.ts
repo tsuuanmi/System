@@ -209,6 +209,7 @@ async function page(
   /** What `document.querySelector` finds beside `main`. */
   const found = new Map<string, object>()
   let narrow = false
+  let scrolls = 0
   // Below the wide layout; a test of that turns the window to it.
   let width = 1000
   let turned = () => {}
@@ -283,7 +284,7 @@ async function page(
     },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) },
     setInterval: (run: () => void, ms: number) => void intervals.push({ run, ms }),
-    scrollTo: () => {},
+    scrollTo: () => void scrolls++,
     setTimeout: (run: () => void, ms: number) => (
       ms === 30_000 || ms === 90_000 ? (bounds.push(ms), limits.push(run)) : (delays.push(ms), timers.push(run)), run
     ),
@@ -379,6 +380,7 @@ async function page(
     focus,
     seen,
     views: () => views.length,
+    scrolls: () => scrolls,
     viewed: () => views,
     later,
     overdue,
@@ -425,7 +427,17 @@ const waiting = (html: string) =>
   }))
 /** The dialogs of the questions of Home, in the order of their rows. */
 const sheets = (at: Awaited<ReturnType<typeof page>>) => waiting(at()).flatMap(({ wait }) => (wait === undefined ? [] : [at.press({ wait: wait as string })]))
-/** The fold of one Schedule on Research, or of the paused or deleted ones: its line, and what it holds. */
+/** The Projects of Research, each with the lines of its Topics as they stand. */
+const groups = (html: string) =>
+  [...html.matchAll(/<section class="proj"><h2>([\s\S]*?)<\/h2><section id="[^"]*">([\s\S]*?)<\/section>/g)].map(([, name, rows]) => [
+    text(name!),
+    ...[...rows!.matchAll(/<a class="it an"[^>]*>([\s\S]*?)<\/a>/g)].map(([, row]) => text(row!)),
+  ])
+/** The address of a Topic. */
+const topicAt = (project: string, topic: string) => `#research?topic=${encodeURIComponent(project)}/${encodeURIComponent(topic)}`
+/** The pane of the wide layout. */
+const paneOf = (html: string) => html.split('<div class="pane">')[1]!
+/** The fold of the paused or of the deleted Schedules on Research: its line, and what it holds. */
 const planned = (html: string, note: string) => {
   const fold = html.split(`<details data-note="${note}"`)[1]?.split('</details>')[0]
   return fold === undefined
@@ -489,7 +501,8 @@ test('a waiting reason, an asked note, a title and a Project name are shown as t
   see(shown('#tasks'), 'project', 'task', 'work', 'waiting', 'change')
   shown.press({ mode: 'table' })
   see(shown('#tasks'), 'task')
-  see(shown('#research'), 'project', 'answer')
+  see(shown('#research'), 'project')
+  see(shown(topicAt(project, '')), 'project', 'answer')
   // The dialog of an answer: its title, and its conclusion, which stands there until the whole text is read.
   const dialog = shown.press({ answer: research.results[0]!.work })
   see(dialog + shown.byId('whole').innerHTML, 'answer', 'conclusion')
@@ -499,7 +512,7 @@ test('a waiting reason, an asked note, a title and a Project name are shown as t
   shown.turn(false)
   see(shown(), 'note', 'project')
   see(shown('#tasks'), 'project', 'task')
-  see(shown('#research'), 'project', 'answer')
+  see(shown(topicAt(project, '')), 'project', 'answer')
   see(shown('#system'), 'failure', 'pull')
 })
 
@@ -781,57 +794,124 @@ test('a Due filter that no task of the shown set has does not hide its tasks', a
   assert.match(text(at('#project-shop')), /Sell the stock/)
 })
 
-test('Answers come last on Research, each a title and a line with its Project and when, a sign where one failed, was cancelled or found nothing, and those that run as one line', async () => {
+test('an answer stands under the topic whose file names it, else that of the Question that is asked, else what the Host says, else under none, and with no Project the last of all', async () => {
+  const { evidence: _evidence, ...answer } = researchList().results[0]!
+  const one = (n: number, change: object = {}) => ({ ...answer, work: ref(n), title: `Answer ${n}`, topic: 'split', ...change })
+  const results = [
+    // Named by a file, whatever its title and topic are, also by a file of another Project.
+    one(1, { title: 'Asked', topic: 'host' }),
+    one(2, { project: undefined }),
+    one(3, { title: 'Asked', topic: 'host' }),
+    // A Question of the same title in another Project is not its Question.
+    one(4, { title: 'Asked', project: 'library', topic: 'host' }),
+    one(5, { topic: 'host' }),
+    // The Schedule split has Questions with topics in their file names, and whole has none.
+    one(6),
+    one(7, { topic: 'whole' }),
+    one(8, { topic: undefined }),
+    one(9, { project: undefined, title: 'Asked' }),
+    one(10, { project: undefined, topic: 'host' }),
+  ]
+  const view = {
+    ...made(undefined, { research: { result: { ...researchList(), results } as never } }),
+    schedules: [],
+    settings: {
+      entries: ['split', 'whole'].map((name) => ({ name, project: 'shop', workflow: 'research', at: 'daily' })),
+      aside: [],
+      turns: [
+        {
+          name: 'split',
+          questions: [
+            { title: 'Asked', topic: 'asked' },
+            { title: 'Other', topic: 'split' },
+          ],
+          refused: [],
+          resting: 0,
+        },
+        { name: 'whole', questions: [{ title: 'More', topic: 'whole' }], refused: [], resting: 0 },
+      ],
+    },
+    learning: {
+      topics: [
+        { project: 'shop', topic: 'named', title: 'Named', note: '', insights: [], answers: [ref(1)] },
+        { project: 'library', topic: 'far', title: 'Far', note: '', insights: [], answers: [ref(2)] },
+      ],
+      refused: [],
+      more: [],
+    },
+  }
+  const at = await page(view)
+  const under = (project: string, topic: string) => [...at(topicAt(project, topic)).matchAll(/data-answer="w-0*(\d+)"/g)].map(([, n]) => Number(n))
+  assert.deepEqual(
+    [
+      under('shop', 'named'),
+      under('library', 'far'),
+      under('shop', 'asked'),
+      under('library', 'host'),
+      under('shop', 'host'),
+      under('shop', 'whole'),
+      under('shop', ''),
+      under('', ''),
+      under('', 'host'),
+      under('shop', 'split'),
+    ],
+    [[1], [2], [3], [4], [5], [7], [6, 8], [9], [10], []],
+  )
+  // What has no topic is the last of its Project, and what has no Project the last of all.
+  assert.deepEqual(
+    groups(at('#research')).map(([name, ...rows]) => [name, rows.at(-1)]),
+    [
+      ['library', 'Host answered 15 Jan'],
+      ['shop', 'Without a topic answered 15 Jan'],
+      ['No project', 'Without a topic answered 15 Jan'],
+    ],
+  )
+})
+
+test('the answers of a topic are the newest first, 5 and a button for the rest, with a sign where one failed, was cancelled or found nothing, and those that run as one line', async () => {
   const research = researchList()
-  const [first] = research.results
-  const { evidence: _evidence, ...plainOne } = first!
-  const one = (n: number, change: object = {}) => ({ ...plainOne, work: ref(n), title: `Question ${n}`, ...change })
+  const { evidence: _evidence, ...plainOne } = research.results[0]!
+  const one = (n: number, change: object = {}) => ({ ...plainOne, topic: 'tax', work: ref(n), title: `Question ${n}`, ...change })
   research.results = [
     one(20, { status: 'running' }),
-    one(21, { status: 'running', project: 'library' }),
+    one(21, { status: 'running' }),
+    one(27, { status: 'cancelled', admittedAt: '2026-01-12T05:00:00.000Z' }),
+    one(26, { points: { found: 1, asked: 2, missing: ['a'] }, admittedAt: '2026-01-13T05:00:00.000Z' }),
     one(22, { title: 'Which `format`?' }),
-    one(23, { status: 'failed', project: 'library' }),
+    one(23, { status: 'failed' }),
     one(24, { points: { found: 0, asked: 2, missing: ['a', 'b'] } }),
     one(25, { evidence: 'not found' }),
-    one(26, { points: { found: 1, asked: 2, missing: ['a'] } }),
-    one(27, { status: 'cancelled' }),
-    ...Array.from({ length: 6 }, (_, n) => one(30 + n)),
   ]
   const at = await page(made(undefined, { research: { result: research } }))
-  const rows = () =>
-    [...at('#research').matchAll(/<button class="it an" id="answer-(w-\d+)" data-answer="\1">([\s\S]*?)<\/button>/g)].map(([, , row]) => text(row!))
-  assert.match(
-    text(at('#research')),
-    /^Research All projects shop library Questions .* Answers 2 still running Question 20 Question 21 Which format\? shop · 4 h ago /,
-  )
-  assert.deepEqual(rows().slice(0, 6), [
-    'Which format? shop · 4 h ago',
-    'Question 23 library · 4 h ago Failed',
-    'Question 24 shop · 4 h ago Found nothing',
-    'Question 25 shop · 4 h ago Found nothing',
-    'Question 26 shop · 4 h ago',
-    'Question 27 shop · 4 h ago Cancelled',
-  ])
+  const tax = topicAt('shop', 'tax')
+  const rows = () => [...at(tax).matchAll(/<button class="it an" id="answer-(w-\d+)" data-answer="\1">([\s\S]*?)<\/button>/g)].map(([, , row]) => text(row!))
+  assert.match(text(at(tax)), /^Research Tax shop Answers 2 still running Question 20 Question 21 Which format\? 4 h ago .* Show 1 more$/)
+  const five = [
+    'Which format? 4 h ago',
+    'Question 23 4 h ago Failed',
+    'Question 24 4 h ago Found nothing',
+    'Question 25 4 h ago Found nothing',
+    'Question 26 2 days ago',
+  ]
+  assert.deepEqual(rows(), five)
+  at.press({ more: 'answers shop/tax' })
+  assert.deepEqual(rows(), [...five, 'Question 27 3 days ago Cancelled'])
   // The words of a sign are hidden from sight, so each kind has a picture of its own.
   assert.deepEqual(
-    [...at('#research').matchAll(/<span class="sig (\w+)">/g)].map(([, kind]) => kind),
+    [...at(tax).matchAll(/<span class="sig (\w+)">/g)].map(([, kind]) => kind),
     ['failed', 'nothing', 'nothing', 'stalled'],
   )
   // Its conclusion is in the dialog.
-  assert.doesNotMatch(at('#research'), /Once, on the total/)
-  assert.equal(rows().length, 10)
-  at.press({ more: 'answers' })
-  assert.equal(rows().length, 12)
-  at.emit('change', { id: 'by', value: 'library', dataset: {} })
-  assert.deepEqual(rows(), ['Question 23 library · 4 h ago Failed'])
-  assert.match(text(at('#research')), / 1 still running Question 21 /)
-  // Without an answer of that Project it holds nothing back.
-  at.emit('change', { id: 'by', value: 'gone', dataset: {} })
-  assert.equal(rows().length, 12)
-  const none = await page(made(undefined, { research: { result: { results: [] } } }))
-  assert.match(text(none('#research')), /^Research Questions .* Answers No answer yet\.$/)
+  assert.doesNotMatch(at(tax), /Once, on the total/)
+  const none = await page({
+    ...made(undefined, { research: { result: { results: [] } } }),
+    schedules: [],
+    learning: { topics: [], refused: [], more: [] },
+  })
+  assert.equal(text(none('#research')), 'Research Insight and Learning Nothing was learned yet. No topic yet.')
   const failed = await page(made(undefined, { research: { failed: 'no' } }))
-  assert.match(text(failed('#research')), /^Research Questions .* Answers The answers are not known\. System says why\.$/)
+  // Said on the page and on that of a topic, which else would seem to have no answer.
+  for (const hash of ['#research', topicAt('shop', 'shop-formats')]) assert.match(text(failed(hash)), / The answers are not known\. System says why\.$/, hash)
 })
 
 test('a press on an answer reads it whole and shows it as text with its headings and lists, says while it reads, and why it could not', async () => {
@@ -969,87 +1049,87 @@ test('a press on an answer reads it whole and shows it as text with its headings
   assert.doesNotMatch(at.dialog().innerHTML + shown(), /late/)
 })
 
-test('Questions has one fold for each Schedule in use, by its own name, whose Questions stand as they come next, with when each was asked and comes, and which stays open over a read', async () => {
-  const at = await page(made(undefined, { host: { result: { ...hostStatus(), schedules: [{ name: 'held', reason: '<b>no calendar</b>' }] } } }))
+test('a topic says of each Schedule that asks its Questions what troubles it and what is not known, and of each Question when it comes or why it does not', async () => {
+  const HOUR = '2026-01-15T11:00:00.000Z'
+  const schedules = [
+    { name: 'held', reason: '<b>no calendar</b>' },
+    { name: 'fine', nextAt: HOUR },
+  ]
   // Without the settings of the Host home its Questions are not known.
-  assert.deepEqual(
-    [text(planned(at('#research'), 'schedule held')!.line), text(planned(at('#research'), 'schedule held')!.rows)],
-    ['held Next time not known No project known <b>no calendar</b>', 'Open the Schedule'],
-  )
-  const none = await page(made(undefined, { host: { result: { ...hostStatus(), schedules: [] } } }))
-  assert.match(text(none('#research')), /Questions No schedule yet\. Answers /)
+  const bare = await page(made(undefined, { host: { result: { ...hostStatus(), schedules } } }))
+  assert.deepEqual(groups(bare('#research')).at(-1), ['No project', 'Fine next 11:00', 'Held In trouble'])
+  assert.equal(text(bare(topicAt('', 'held'))), 'Research Held No project Questions Edit <b>no calendar</b> Next time not known Its questions are not known.')
+  assert.doesNotMatch(bare(topicAt('', 'held')), /<b>/)
   const view = scheduled()
-  const HOUR = 3_600_000
+  view.results = []
   view.schedules = [
-    { name: 'often', title: 'Beta', askedAt: '2026-01-15T06:00:00.000Z', nextAt: '2026-01-15T08:50:00.000Z', troubles: ['late'], last: 'running' },
+    { name: 'often', title: 'Beta', nextAt: '2026-01-15T08:50:00.000Z', troubles: ['late'], last: 'running' },
+    { name: 'five', nextAt: '2026-01-15T08:55:00.000Z', troubles: [] },
   ] as never
-  const result = (title: string, day: string, project = 'shop') => ({ ...view.results[0]!, title, project, at: `2026-01-${day}T09:00:00.000Z` })
-  view.results = [result('Alpha', '13'), result('Alpha', '11'), result('<i>Gamma', '14', 'library')]
   Object.assign(view.settings, {
     turns: [
       {
         name: 'often',
-        nextAt: '2026-01-15T11:00:00.000Z',
+        nextAt: HOUR,
         questions: [
-          { title: '<i>Gamma', at: '2026-01-15T11:00:00.000Z' },
-          { title: 'Alpha', at: '2026-01-15T13:00:00.000Z' },
-          { file: 'big.yml', why: 'is over 1 MiB' },
-          { title: 'Beta', at: '2026-01-16T13:00:00.000Z' },
-          { title: 'Delta', why: 'the Host <i>refuses it' },
+          { title: '<i>Gamma', topic: 'tax', at: HOUR },
+          { title: 'Alpha', topic: 'often', at: '2026-01-15T13:00:00.000Z' },
+          { file: 'tax--big.yml', topic: 'tax', why: 'is over 1 MiB', at: '2026-01-16T13:00:00.000Z' },
+          { title: 'Delta', topic: 'tax', why: 'the Host <i>refuses it' },
         ],
-        refused: [{ file: 'c<i>.yml', why: 'is not a YAML map' }],
+        more: 5,
+        refused: [{ file: 'tax--c<i>.yml', topic: 'tax', why: 'is not a YAML map' }],
         resting: 2,
-        every: 34 * HOUR,
       },
-      { name: 'morning', questions: [{ title: 'Only', at: '2026-01-16T08:00:00.000Z' }], refused: [], resting: 0, every: 24 * HOUR },
+      { name: 'five', questions: [{ title: 'Late', topic: 'five' }], refused: [], resting: 0 },
+      { name: 'morning', questions: [{ title: 'Only', topic: 'tax', at: '2026-01-16T08:00:00.000Z' }], refused: [], resting: 0 },
       { name: 'odd', failed: 'no <i>directory' },
     ],
   })
-  const both = await page(view)
-  const often = () => planned(both('#research'), 'schedule often')!
-  assert.equal(text(often().line), 'often Every 15 minutes. Next at 11:00 shop · 5 questions, 2 resting · each about every 34 h Asking now · late')
+  const at = await page(view)
   assert.equal(
-    text(often().rows),
-    'Open the Schedule <i>Gamma next 11:00 Alpha asked 2 days ago · next about 13:00 big.yml is over 1 MiB Beta asked 3 h ago · next about Fri 13:00 Delta the Host <i>refuses it c<i>.yml is not asked: is not a YAML map',
+    text(at(topicAt('shop', 'tax'))),
+    'Research Tax shop Questions Edit often: late often: Asking now · 2 resting often: 5 more questions not read. ' +
+      '<i>Gamma 11:00 tax--big.yml is over 1 MiB about Fri 13:00 Delta the Host <i>refuses it tax--c<i>.yml is not asked: is not a YAML map',
   )
-  assert.doesNotMatch(both('#research'), /<i>/)
-  assert.match(text(both.press({ sch: 'often' })), /^Beta often\. .*Questions/)
-  // One the Host has not read yet gives no times.
+  assert.doesNotMatch(at(topicAt('shop', 'tax')), /<i>/)
+  assert.match(text(at(topicAt('shop', 'often'))), / 5 more questions not read\. Alpha about 13:00$/)
+  // A time that has passed is no next one, also before the next read.
+  at.passTo('2026-01-15T12:00:00.000Z')
+  assert.match(text(at(topicAt('shop', 'tax'))), / tax--big\.yml is over 1 MiB about Fri 13:00 <i>Gamma Delta /)
+  assert.ok(groups(at('#research')).flat().includes('Tax next Fri 13:00 In trouble'))
+  at.passTo(AT)
+  assert.equal(text(at(topicAt('shop', 'five'))), 'Research Five shop Questions Edit Was due at 08:55 Late')
+  // One the Host has not read yet gives no times, and one whose Questions could not be read has the topic of its name.
+  assert.equal(text(at(topicAt('library', 'tax'))), 'Research Tax library Questions Edit Not read by the Host yet Only')
   assert.equal(
-    text(planned(both('#research'), 'schedule morning')!.line),
-    'morning Daily at 08:00. Not read by the Host yet library · 1 question · each about every 24 h',
+    text(at(topicAt('library', 'odd'))),
+    'Research Odd library Questions Edit Not read by the Host yet The questions are not shown: no <i>directory.',
   )
-  assert.equal(text(planned(both('#research'), 'schedule morning')!.rows), 'Open the Schedule Only')
-  assert.equal(text(planned(both('#research'), 'schedule odd')!.rows), 'Open the Schedule The questions are not shown: no <i>directory.')
-  // The paused and the deleted ones are counted, and can be taken up again there.
-  assert.equal(text(planned(both('#research'), 'paused')!.line), '1 paused')
-  assert.match(text(planned(both('#research'), 'deleted')!.rows), /^gone Deleted .* library Put back$/)
-  assert.equal(often().open, false)
-  both.emit('toggle', { dataset: { note: 'schedule often' }, open: true })
-  both.press({ now: '1' })
-  await both.settle()
-  assert.equal(often().open, true)
-  both.emit('change', { id: 'by', value: 'library', dataset: {} })
-  assert.deepEqual([planned(both('#research'), 'schedule often'), planned(both('#research'), 'paused')], [undefined, undefined])
-  assert.ok(planned(both('#research'), 'schedule odd'))
-  // The next to ask stands first, and a next time that has passed is not one to come.
-  view.settings = scheduled().settings
+  // With two Schedules in one topic each button and each line has the name of its own.
+  view.settings.entries[2]!.project = 'shop'
+  at.press({ now: '1' })
+  await at.settle()
+  assert.match(
+    text(at(topicAt('shop', 'tax'))),
+    /^Research Tax shop Questions Edit often Edit morning often: late .* morning: Not read by the Host yet <i>Gamma 11:00 .* Only tax--c/,
+  )
+  // "Edit" opens the dialog of the Schedule, which says how it repeats. The page does not.
+  assert.match(text(at.press({ sch: 'often' })), /^Beta often\. Every 15 minutes\. .*Questions/)
+  assert.doesNotMatch(text(at('#research') + at(topicAt('shop', 'tax'))), /[Ee]very|Daily/)
+  // Of the one whose last question failed the dialog and its topic say that it did, and of no other.
   view.schedules = [
     { name: 'five', nextAt: '2026-01-15T12:00:00.000Z', troubles: [] },
-    { name: 'often', nextAt: '2026-01-15T08:55:00.000Z', troubles: [] },
+    { name: 'often', nextAt: '2026-01-15T08:55:00.000Z', troubles: [], last: 'failed' },
   ] as never
-  const passed = await page(view)
-  assert.match(text(passed('#research')), / Questions often Every 15 minutes\. Was due at 08:55 shop .* five Every 6 hours\. Next at 12:00 shop /)
-  assert.match(text(passed.press({ sch: 'often' })), /Every 15 minutes\. Was due at 08:55 /)
-  // The dialog says of the one whose last question failed that it did, and of no other.
-  Object.assign(view.schedules[1]!, { last: 'failed' })
   const failed = await page(view)
-  failed('#research')
+  assert.match(text(failed(topicAt('shop', 'often'))), /often: The last question failed /)
+  assert.doesNotMatch(text(failed(topicAt('shop', 'five'))), /question failed/)
   assert.match(text(failed.press({ sch: 'often' })), / The last question failed /)
   assert.doesNotMatch(text(failed.press({ sch: 'five' })), /question failed/)
-  // With no Schedule in use the deleted ones can still be put back.
-  const deleted = { ...scheduled({ entries: [], aside: scheduled().settings.aside.slice(1) }), schedules: [] }
-  assert.match(text((await page(deleted))('#research')), / Questions 1 deleted gone Deleted .* Put back Answers /)
+  // A Schedule without a file of a Question can still be opened.
+  Object.assign(view.settings, { turns: [{ name: 'five', questions: [], refused: [], resting: 0 }] })
+  assert.match(text((await page(view))(topicAt('shop', 'five'))), /Questions Edit No question yet\. Next at 12:00$/)
 })
 
 const LEARNED = (n: number, since: string, more: object = {}) => ({
@@ -1068,6 +1148,8 @@ const learning = (note = '') => ({
       title: 'Retries <i>',
       note,
       insights: [LEARNED(1, '2026-01-02'), LEARNED(2, '2026-01-14', { learned: 'Use <i> `twice`', do: 'Set <i> one' }), LEARNED(3, '2025-12-30')],
+      // The one of `researchList`.
+      answers: ['w-0000000000000005'],
     },
     {
       project: 'library',
@@ -1075,12 +1157,14 @@ const learning = (note = '') => ({
       title: 'Tax',
       note: 'Other note',
       insights: [LEARNED(4, '2026-01-10'), LEARNED(5, '2026-01-12'), LEARNED(6, '2026-01-01')],
+      answers: [] as string[],
     },
   ],
   refused: [{ project: 'library', file: 'bad<i>.yml', why: 'is not a YAML map' }],
+  more: [] as { project: string; count: number }[],
 })
 
-test('Research begins with what was learned, the newest first and 5 of them, and a press on one says why, what to do, its source and the note of its Topic', async () => {
+test('Insight and Learning has the newest insights of all topics, 3 on a phone, and a press on one says why, what to do, its source and the note of its Topic', async () => {
   const at = await page({ ...scheduled(), learning: learning('# Why it <b>matters') })
   const rows = () =>
     [...at('#research').matchAll(/<button class="it an" id="insight-[^"]*" data-insight="([^"]*)">([\s\S]*?)<\/button>/g)].map(([, key, row]) => [
@@ -1089,14 +1173,11 @@ test('Research begins with what was learned, the newest first and 5 of them, and
     ])
   assert.match(
     text(at('#research')),
-    /^Research All projects shop library Insight and Learning Use <i> twice Retries <i> · 14 Jan Lesson 5 Tax · 12 Jan .* Show 1 more library\/bad<i>\.yml is left out: is not a YAML map Questions .* Answers /,
+    /^Research Insight and Learning Use <i> twice Retries <i> · 14 Jan Lesson 5 Tax · 12 Jan Lesson 4 Tax · 10 Jan Show 3 more library /,
   )
-  assert.deepEqual(
-    rows().map(([, row]) => /\d/.exec(row!)![0]),
-    ['1', '5', '4', '1', '6'],
-  )
+  assert.equal(rows().length, 3)
   at.press({ more: 'insights' })
-  assert.equal(rows().at(-1)![1], 'Lesson 3 Retries <i> · 30 Dec 2025')
+  assert.deepEqual([rows().length, rows().at(-1)![1]], [6, 'Lesson 3 Retries <i> · 30 Dec 2025'])
   const html = at.press({ insight: rows()[0]![0]! })
   assert.equal(
     text(html),
@@ -1108,33 +1189,166 @@ test('Research begins with what was learned, the newest first and 5 of them, and
   assert.match(at('#research'), /<span class="d two"><span>Tax<\/span><span> · 12 Jan<\/span><\/span>/)
   assert.match(SOURCE, /\.it \.two\{display:flex\}\.two>:first-child\{overflow:hidden;text-overflow:ellipsis\}\.two>:last-child\{flex:none;white-space:pre\}/)
   noSkip(`<h1>Research</h1>${html}`, 'insight')
-  // Nothing to do is not said, and the filter holds here too, also for the files left out.
+  // Nothing to do is not said.
   assert.doesNotMatch(text(at.press({ insight: rows()[1]![0]! })), /What to do/)
-  at.emit('change', { id: 'by', value: 'shop', dataset: {} })
-  assert.deepEqual(
-    rows().map(([key]) => key),
-    ['shop/retries/1', 'shop/retries/0', 'shop/retries/2'],
-  )
-  assert.doesNotMatch(text(at('#research')), /left out/)
-  // Files past the limit are counted, and their folder is not said to be left out.
-  const { topics } = learning()
-  const cut = await page({
-    ...scheduled(),
-    learning: {
-      topics,
-      refused: [],
-      more: [
-        { project: 'shop', count: 2 },
-        { project: 'library', count: 1 },
-      ],
-    },
+  // A file left out, and those past the limit, are said in their Project, also in one that has nothing else, and one of none before all.
+  const view = { ...scheduled({ entries: [], aside: [] }), schedules: [], results: [], learning: learning() }
+  Object.assign(view.learning, {
+    refused: [
+      { project: 'attic', file: 'bad<i>.yml', why: 'is not a YAML map' },
+      { project: '', file: 'projects', why: 'could not be read (EACCES)' },
+    ],
+    more: [
+      { project: 'shop', count: 2 },
+      { project: 'library', count: 1 },
+    ],
   })
-  assert.match(text(cut('#research')), / Show 1 more 2 files of shop\/learning are not read\. 1 file of library\/learning is not read\. Questions /)
-  assert.doesNotMatch(text(cut('#research')), /left out/)
-  const none = await page({ ...scheduled(), learning: { topics: [], refused: [], more: [] } })
-  assert.match(text(none('#research')), / Insight and Learning Nothing was learned yet\. Questions /)
-  // A page that reads no file of the Host home does not say that there is none.
-  assert.doesNotMatch(text((await page(made()))('#research')), /Learning|learned/)
+  assert.match(
+    text((await page(view))('#research')),
+    / Show 3 more projects is left out: could not be read \(EACCES\) attic attic\/bad<i>\.yml is left out: is not a YAML map library Tax answered 12 Jan 1 file of library\/learning is not read\. shop Retries <i> answered 14 Jan 2 files of shop\/learning are not read\.$/,
+  )
+  // A page that reads no file of the Host home does not say that nothing was learned.
+  assert.match(text((await page(made()))('#research')), /Insight and Learning What was learned is not known: this page does not read it\. shop /)
+})
+
+test('Research has a heading for each Project by name and a row for each topic, those with a question to come first, then by the newest answer or insight, each with one time, and six before a button', async () => {
+  const day = (n: number) => `2026-01-${n}T09:00:00.000Z`
+  const research = researchList()
+  const first = research.results[0]!
+  research.results = [
+    { ...first, work: ref(1), topic: 'old', admittedAt: day(10) },
+    { ...first, work: ref(2), topic: 'new', admittedAt: day(13) },
+    { ...first, work: ref(3), topic: 'retries', admittedAt: day(11) },
+    // One that still runs is no answer yet.
+    { ...first, work: ref(4), topic: 'my-shop-runs', project: 'My Shop', status: 'running' },
+    { ...first, work: ref(6), topic: 'my-shop-runs', project: 'My Shop', admittedAt: day(13) },
+  ]
+  const names = ['often', 'five']
+  const view = {
+    ...scheduled({ aside: [], entries: names.map((name) => ({ name, project: 'shop', workflow: 'research', at: 'daily' })) }),
+    results: made(undefined, { research: { result: research } }).results,
+    schedules: names.map((name) => ({ name, nextAt: AT, troubles: [] })),
+    learning: learning(),
+  }
+  Object.assign(view.settings, {
+    turns: [
+      {
+        name: 'often',
+        questions: [
+          { title: 'a', topic: 'soon', at: '2026-01-15T12:00:00.000Z' },
+          { title: 'b', topic: 'later', at: '2026-01-16T12:00:00.000Z' },
+          { title: 'c', topic: 'soon', at: '2026-01-17T12:00:00.000Z' },
+        ],
+        refused: [],
+        resting: 0,
+      },
+      { name: 'five', questions: [{ title: 'd', topic: 'five', at: '2026-01-15T13:00:00.000Z' }], refused: [], resting: 0 },
+    ],
+  })
+  const at = await page(view)
+  const shop = ['Soon next 12:00', 'Five next 13:00', 'Later next Fri 12:00', 'Retries <i> answered 14 Jan', 'New answered 13 Jan', 'Old answered 10 Jan']
+  const all = [
+    ['library', 'Tax answered 12 Jan'],
+    ['My Shop', 'Runs answered 13 Jan'],
+    ['shop', ...shop],
+  ]
+  for (const width of [1000, 1280]) {
+    at.turn(false, width)
+    assert.deepEqual(groups(at('#research')), all)
+    assert.doesNotMatch(at('#research'), /data-more="topics/)
+  }
+  // A seventh waits for the button, or for its own address.
+  view.learning.topics.push({ project: 'shop', topic: 'bare', title: 'Bare', note: '', insights: [], answers: [] })
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual(groups(at('#research')), all)
+  assert.match(text(at('#research')), / Old answered 10 Jan Show 1 more /)
+  at.press({ more: 'topics shop' })
+  assert.deepEqual(groups(at('#research')).at(-1), ['shop', ...shop, 'Bare'])
+  const seventh = await page(view, { hash: topicAt('shop', 'bare') })
+  assert.equal(text(seventh.byId('view').innerHTML), 'Research Bare shop Nothing is here yet.')
+  seventh.turn(false)
+  assert.match(seventh.byId('view').innerHTML, /href="#research\?topic=shop\/bare" aria-current="true"/)
+})
+
+test('a topic has what was learned, whole, its note, its questions and its answers together: beside the list on a computer, on a page of its own with a way back on a phone', async () => {
+  const view = { ...scheduled(), learning: learning('# Why <b>') }
+  Object.assign(view.settings, {
+    turns: [{ name: 'often', questions: [{ title: 'Which?', topic: 'retries', at: '2026-01-15T11:00:00.000Z' }], refused: [], resting: 0 }],
+  })
+  const at = await page(view)
+  const hash = topicAt('shop', 'retries')
+  const all =
+    'Learned Use <i> twice 14 Jan Lesson 1 2 Jan Lesson 3 30 Dec 2025 Note Why <b> Questions Edit Which? 11:00 Answers How do shops round tax? 4 h ago'
+  const phone = at(hash)
+  assert.equal(text(phone), `Research Retries <i> shop ${all}`)
+  assert.match(phone, /^<p class="back"><a href="#research">/)
+  assert.deepEqual(headings(phone), ['1 Retries <i>', '2 Learned', '3 Why <b>', '2 Questions', '2 Answers'])
+  // An insight there is not cut, by the script or by the style.
+  const insightsOf = (html: string) => [...html.matchAll(/<button class="([^"]*)" id="insight-[^>]*><span><span ([^>]*)>/g)].map(([, kind, how]) => [kind, how])
+  const whole = Array.from({ length: 3 }, () => ['it an full', 'class="t"'])
+  assert.deepEqual(insightsOf(phone), whole)
+  at.turn(false)
+  const wide = at(hash)
+  assert.equal(text(paneOf(wide)), `Retries <i> ${all}`)
+  assert.deepEqual(insightsOf(wide), whole)
+  assert.deepEqual(headings(wide), ['1 Research', '2 library', '2 shop', '2 Retries <i>', '3 Learned', '3 Why <b>', '3 Questions', '3 Answers'])
+  assert.match(wide, /<a class="it an" id="topic-shop\/retries" href="#research\?topic=shop\/retries" aria-current="true">/)
+  assert.equal(occurrences('aria-current', wide), 1)
+  // Without one, the newest of all topics, each whole and with the name of its topic: eight before the button.
+  const pane = at('#research')
+  assert.match(text(paneOf(pane)), /^Insight and Learning Use <i> twice Retries <i> · 14 Jan Lesson 5 Tax · 12 Jan .* Lesson 3 Retries <i> · 30 Dec 2025$/)
+  assert.deepEqual(insightsOf(pane), [...whole, ...whole])
+  assert.match(pane, /<a class="it an" href="#research" aria-current="true"><span><span class="t">Insight and Learning</)
+  view.learning.topics[0]!.insights = Array.from({ length: 9 }, (_, n) => LEARNED(n, '2026-01-14'))
+  const cut = await page(view)
+  cut.turn(false)
+  assert.match(text(paneOf(cut('#research'))), /Lesson 7 Retries <i> · 14 Jan Show 4 more$/)
+})
+
+test('a topic has an address: it is there after a reload, back leaves it, one that is not there shows the page, and a read keeps it with its open folds', async () => {
+  const view = { ...scheduled(), learning: learning('Words') }
+  const hash = topicAt('shop', 'retries')
+  const shows = (at: Awaited<ReturnType<typeof page>>) => headings(at.byId('view').innerHTML)[0]
+  // Opened by its address, as a reload does.
+  const at = await page(view, { hash })
+  assert.equal(shows(at), '1 Retries <i>')
+  at.emit('toggle', { dataset: { note: 'note shop/retries' }, open: true })
+  assert.deepEqual(await at.refresh({ tagName: 'SUMMARY', parentElement: { dataset: { note: 'note shop/retries' } } }), [
+    '[data-note="note shop/retries"]>summary',
+  ])
+  assert.equal(shows(at), '1 Retries <i>')
+  assert.match(at.byId('view').innerHTML, /<details data-note="note shop\/retries" open>/)
+  // A dialog that closes is back at the topic.
+  at.press({ insight: 'shop/retries/1' })
+  at.dialog().close()
+  assert.deepEqual([at.location.hash, shows(at)], [hash, '1 Retries <i>'])
+  for (const gone of ['shop/gone', 'gone/retries', 'shop', '%/x', 'shop/%'])
+    assert.match(text((await page(view, { hash: `#research?topic=${gone}` })).byId('view').innerHTML), /^Research Insight and Learning Use /, gone)
+  // On a phone the way back is to its row.
+  const other = await page(view, { hash: '#research' })
+  const did: string[] = []
+  const heading = { focus: () => did.push('h1') }
+  other.byId('view').querySelector = (selector: string) => (selector === 'h1' ? heading : null)
+  other.go(hash)
+  assert.deepEqual([shows(other), did.splice(0)], ['1 Retries <i>', ['h1']])
+  Object.assign(other.byId('topic-shop/retries'), { scrollIntoView: () => did.push('seen'), focus: () => did.push('row') })
+  other.history.back()
+  assert.deepEqual([other.location.hash, shows(other), did.splice(0)], ['#research', '1 Research', ['seen', 'row']])
+  // On a computer the focus stays on the row, and a pane that is out of sight comes into it.
+  other.turn(false)
+  let top = 90
+  other.byId('view').querySelector = (selector: string) =>
+    selector === '.pane' ? { getBoundingClientRect: () => ({ top }) } : selector === 'h1' ? heading : { focus: () => did.push(selector) }
+  other.focus({ tagName: 'A', id: 'topic-shop/retries', dataset: {}, closest: () => null })
+  const before = other.scrolls()
+  other.go(hash)
+  assert.deepEqual([did.splice(0), other.scrolls() - before], [['row'], 0])
+  assert.match(other.byId('view').innerHTML, /id="topic-shop\/retries"[^>]* aria-current/)
+  top = -10
+  other.history.back()
+  assert.match(other.byId('view').innerHTML, /href="#research" aria-current/)
+  assert.equal(other.scrolls() - before, 1)
 })
 
 test('a note has its tables of at most 3 columns and its footnotes as a list of links at the end, and HTML or a javascript: address in them is text', async () => {
@@ -1205,8 +1419,8 @@ test('what could not be read is said to be not known, not to be none', async () 
         name: 'often',
         nextAt: at,
         questions: [
-          { title: 'Alpha', at },
-          { title: 'Beta', at },
+          { title: 'Alpha', topic: 'often', at },
+          { title: 'Beta', topic: 'often', at },
         ],
         refused: [],
         resting: 0,
@@ -1214,10 +1428,11 @@ test('what could not be read is said to be not known, not to be none', async () 
     ],
   })
   const untold = await page(view)
-  const often = planned(untold('#research'), 'schedule often')!
-  assert.equal(text(often.line + often.rows), 'often Every 15 minutes. Next time not known shop · 2 questions Open the Schedule Alpha Beta')
+  assert.equal(
+    text(untold(topicAt('shop', 'often'))),
+    'Research Often shop Questions Edit Next time not known Alpha Beta The schedules are not known. System says why.',
+  )
   assert.doesNotMatch(text(untold('#research') + untold.press({ sch: 'often' })), /11:00/)
-  assert.doesNotMatch(text(schedules('#research')), /No schedule yet/)
   const pulls = await page(
     made((answer) => {
       answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }]
@@ -1255,7 +1470,7 @@ test('System says how many open pull requests are not shown, and Tasks how many 
   assert.match(health, /Open pull requests 3\+ At least 3 more open pull requests not shown\. The open pull requests of 2 more repositories are not shown\./)
   assert.match(text(cut('#tasks')), /The task lists of 4 more Projects are not shown\./)
   const older = await page(made(undefined, { research: { result: { ...researchList(), next: RUNNING } } }))
-  assert.match(text(older('#research')), /How do shops round tax\? .* Older answers of research are not read\.$/)
+  for (const hash of ['#research', topicAt('shop', '')]) assert.match(text(older(hash)), / Older answers of research are not read\.$/, hash)
   assert.doesNotMatch(text(cut('#research')), /Older answers/)
   const whole = await page(
     made((answer) => {
@@ -4515,8 +4730,8 @@ test('closing a dialog puts the focus on what opened it, also a link that got no
     ['', 'wait'],
     ['', 'acc'],
     ['', 'others'],
-    ['#research', 'sch'],
-    ['#research', 'answer'],
+    [topicAt('shop', 'often'), 'sch'],
+    [topicAt('shop', ''), 'answer'],
     ['#research', 'ask'],
     ['#system', 'work'],
   ] as const)
@@ -5129,8 +5344,8 @@ test('what an older Host lacks is said once in grey words, on System and where t
   const health = at('#system')
   assert.ok(health.includes(`<p class="d">${says('Schedules, Accounts, answers of research, lists of Works and whole task lists')}</p>`), health)
   assert.doesNotMatch(health, /class="bad">[^<]*(not found|research|todo)/)
-  assert.ok(text(at('#research')).includes(says('Answers of research')))
-  assert.ok(text(at('#research')).includes(says('Schedules')))
+  assert.ok(text(at('#research')).includes(says('Schedules and answers of research')))
+  assert.doesNotMatch(text(at('#research')), /No topic yet/)
   assert.ok(text(at('')).includes(says('Accounts')))
   assert.ok(text(at('#tasks')).includes(says('Whole task lists')))
   for (const hash of ['', '#research', '#tasks']) assert.doesNotMatch(text(at(hash)), /System says why/, hash)
@@ -5188,31 +5403,31 @@ const scheduled = (more: object = {}) => ({
   },
 })
 
-test('Research shows the cadence of each Schedule, the paused ones as such and the deleted ones folded at the end', async () => {
+test('Research has the paused and the deleted Schedules folded below the Projects, each with its button', async () => {
   const at = await page(scheduled())
-  const html = at('#research')
-  const shown = text(html)
-  for (const said of [
-    'resting Paused since 09:00. Every hour',
-    'often Every 15 minutes',
-    'five Every 6 hours',
-    'morning Daily at 08:00',
-    'odd Expression Mon *-*-* <b>:00',
-    'resting Paused',
-    'Take up again',
-  ])
-    assert.ok(shown.includes(said), `${said}: ${shown}`)
-  assert.ok(!html.includes('<b>:'), html)
-  // The one the Host still reports after it was deleted stands among the deleted alone.
-  assert.equal(html.match(/data-sch="gone"/), null)
-  assert.match(html, /<details data-note="deleted"[^>]*>[\s\S]*Put back[\s\S]*<\/details>/)
-  // A Project of the settings, also of one the Host has not read yet.
-  assert.match(shown, /morning Daily at 08:00\. Not read by the Host yet library /)
+  for (const width of [1000, 1280]) {
+    at.turn(false, width)
+    const html = at('#research').split('<div class="pane">')[0]!
+    assert.equal(
+      text(html.slice(html.lastIndexOf('</section>'))),
+      '1 paused resting Paused since 09:00. shop Take up again 1 deleted gone Deleted 09:00. library Put back',
+    )
+    assert.match(planned(html, 'paused')!.rows, /data-sback="i1"/)
+    assert.match(planned(html, 'deleted')!.rows, /data-sback="i2"/)
+    // The one the Host still reports after it was deleted stands among the deleted alone.
+    assert.deepEqual(
+      groups(html).map(([name, ...rows]) => [name, rows.map((row) => row.split(' ')[0])]),
+      [
+        ['library', ['Morning', 'Odd']],
+        ['shop', ['Often', 'Five', 'Without']],
+      ],
+    )
+  }
   // An expression of the file is text in the dialog and in its field, and so is the name of an entry kept aside.
   assert.match(text(at.press({ sch: 'odd' })), /Mon \*-\*-\* <b>:00/)
   at.press({ sedit: '1' })
   assert.doesNotMatch(at.dialog().innerHTML + at.byId('sact').innerHTML, /<b>:/)
-  const aside = ['paused', 'deleted'].map((as) => ({ id: as, name: `<img ${as}>`, project: 'shop', at: '<img at>', as, since: AT }))
+  const aside = ['paused', 'deleted'].map((as) => ({ id: as, name: `<img ${as}>`, project: 'shop', at: 'daily', as, since: AT }))
   assert.doesNotMatch((await page(scheduled({ aside })))('#research'), /<img/)
 })
 
@@ -5264,8 +5479,9 @@ test('a cadence is said in words where they are true of the expression, and else
       ].map((at) => [at, `Expression ${at}`]),
     ),
   }).map(([at, said], n) => ({ name: `s${n}`, project: 'shop', workflow: 'sort', at, said }))
-  const shown = text((await page(scheduled({ entries, aside: [] })))('#research'))
-  for (const { name, said } of entries) assert.ok(shown.includes(`${name} ${said}. `), `${said}: ${shown}`)
+  const all = await page(scheduled({ entries, aside: [] }))
+  all('#research')
+  for (const { name, said } of entries) assert.ok(text(all.press({ sch: name })).startsWith(`${name} ${said}. `), `${said}: ${text(all.dialog().innerHTML)}`)
   const at = await page(scheduled({ entries: [{ name: 'odd', project: 'shop', workflow: 'research', at: '*-*-* 00..08:20:00' }], aside: [] }))
   at('#research')
   // After a full stop it begins with a capital letter, after a comma not.
@@ -5838,12 +6054,10 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   const heights = [...wideLayout.matchAll(/([\w-]+:[^;{}]*\ddvh[^;{}]*)/g)].map(([, one]) => one!)
   assert.equal(heights.length, 2)
   for (const one of heights) assert.ok(wideLayout.includes(`${one.replace('dvh', 'vh')};${one}`), one)
-  // A closed fold of Research is one line and one for its trouble, and open it says all; a pull request and a failed Work are cut.
+  // An insight in the pane of Research is read whole, there and in the list; a pull request and a failed Work are cut.
+  assert.ok(STYLE.includes('#view .full .t{display:block}'))
   for (const rule of [
-    '\n.turns .head{display:inline-flex;justify-content:space-between;',
-    '.turns summary>.d,.head>:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-    '.head>.d{flex:none}',
-    '.turns details:not([open])>summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns [open]>summary>.bad{white-space:normal}',
+    '#view .full:not(.new)>span:first-of-type:not(.t){display:block}#view .full:not(.new) .t{white-space:normal}#view .full .t+.d{max-width:none;',
     '\n#pulls-in .li{flex-wrap:nowrap;',
     '\n#pulls-in .li>div:first-child,#view .acc>span{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   ])
@@ -7048,9 +7262,10 @@ test('System counts a result that was not published and each Schedule that canno
   )
   assert.ok(looks(held('#system')).includes('2 Schedules in trouble #research'))
   assert.ok(looks(held('#system')).includes('1 result not published #failed'))
-  const row = (name: string) => planned(held('#research'), `schedule ${name}`)!.line
-  assert.match(row('held'), /<span class="bad">&#60;b&#62;no calendar&#60;\/b&#62;<\/span>/)
-  assert.doesNotMatch(row('fine'), /class="bad"/)
+  // Its topic has a sign in the list, so that it is found there.
+  assert.deepEqual(groups(held('#research')).at(-1), ['No project', 'Fine next 09:00', 'Held In trouble', 'Troubled In trouble'])
+  assert.match(held(topicAt('', 'held')), /<p class="bad">&#60;b&#62;no calendar&#60;\/b&#62;<\/p>/)
+  assert.doesNotMatch(held(topicAt('', 'fine')), /class="bad"/)
   const none = await page(
     made(
       (answer) => {
@@ -7079,19 +7294,13 @@ test('System counts a result that was not published and each Schedule that canno
   ] as never
   const at = await page(view)
   assert.ok(looks(at('#system')).includes('1 Schedule in trouble #research'))
-  // By its own name, as Research has it, and there with all Projects, whichever was chosen before.
+  // By its own name, and Research has a sign at its topic.
   Object.assign(view.schedules[0]!, { title: 'Offers of the week' })
   at.press({ now: '1' })
   await at.settle()
-  at('#research')
-  at.emit('change', { id: 'by', value: 'library', dataset: {} })
-  assert.equal(planned(at('#research'), 'schedule often'), undefined)
   assert.match(text(at('#system')), /Trouble: 1 Schedule in trouble often next 09:00 /)
-  const [, id, to] = /<a class="it look[^>]*" id="(look-schedules)" href="(#[a-z]*)"/.exec(at('#system'))!
-  at.emit('click', { closest: (selector: string) => (selector === 'a' ? { id, getAttribute: () => to } : null) })
-  at.go(to!)
-  assert.ok(planned(at.byId('view').innerHTML, 'schedule often'))
-  assert.equal(at('#research').match(/class="bad">The last question failed</g)?.length, 1)
+  assert.ok(groups(at('#research')).some((rows) => rows.includes('Often next 09:00 In trouble')))
+  assert.equal(at(topicAt('shop', 'often')).match(/class="bad">The last question failed</g)?.length, 1)
   // One kept aside, whatever its reason.
   view.schedules = [{ name: 'gone', nextAt: AT, reason: 'calendar', troubles: [] }] as never
   assert.doesNotMatch(text((await page(view))('#system')), /Schedules? in trouble/)
@@ -7150,7 +7359,7 @@ test('the reason and troubles of a Schedule say times as the page does, a Work I
     },
   ] as never
   const at = await page(view)
-  const said = [text(at('#research')), text(at.press({ sch: 'often' }))]
+  const said = [text(at(topicAt('shop', 'often'))), text(at.press({ sch: 'often' }))]
   for (const shown of said) {
     assert.match(shown, /Run refused until 07:30, 14 Jan for a Work/)
     assert.match(shown, /2 consecutive runs skipped while a Work runs\. Due 08:00, not 2026-99-99T00:00:00Z\./)
@@ -9180,65 +9389,6 @@ test('a read keeps where the board and each of its columns were scrolled to', as
   at.press({ now: '1' })
   await at.settle()
   assert.deepEqual(places(), put)
-})
-
-test('in the wide layout Research has the answers under what was learned, and the Questions beside them', async () => {
-  const at = await page({ ...scheduled(), learning: learning() })
-  at.turn(false)
-  const beside = (at('#research').split('<div class="pair">')[1] ?? '').split('</section></div>')[0]!.split(/(?=<section><h2>Questions)/)
-  assert.deepEqual(beside.map(headings), [['2 Insight and Learning', '2 Answers'], ['2 Questions']])
-  assert.match(beside[1]!, /data-note="schedule often"/)
-  at.turn(false, 1000)
-  assert.deepEqual(headings(at('#research')), ['1 Research', '2 Insight and Learning', '2 Questions', '2 Answers'])
-})
-
-test('in the wide layout the head of a Schedule is its name with the next time, and how many Questions come back how often; its trouble stands below, and the rest once it is unfolded', async () => {
-  const view = scheduled()
-  const DAY = 86_400_000
-  const next = { today: '2026-01-15T11:00:00.000Z', week: '2026-01-20T04:00:00.000Z', year: '2026-02-01T03:00:00.000Z', late: '2026-01-15T08:00:00.000Z' }
-  view.schedules = [
-    ...Object.entries(next).map(([name, nextAt]) => ({ name, nextAt, troubles: [] })),
-    { name: 'asks', nextAt: next.today, troubles: [], last: 'running' },
-    { name: 'ill', nextAt: next.today, troubles: ['no <i>login'], last: 'running' },
-    { name: 'failed', nextAt: next.today, troubles: [], last: 'failed' },
-    { name: 'lost', troubles: [] },
-  ] as never
-  const names = [...view.schedules.map(({ name }: { name: string }) => name), 'fresh']
-  Object.assign(view.settings, {
-    entries: names.map((name) => ({ name, project: 'shop', at: 'daily' })),
-    turns: names.map((name) =>
-      name === 'lost'
-        ? { name, failed: 'no directory' }
-        : {
-            name,
-            questions: [{ title: 'Alpha' }, { title: 'Beta' }],
-            refused: [],
-            resting: name === 'today' ? 3 : 0,
-            every: 2 * DAY,
-            ...(name === 'fresh' ? { nextAt: next.today } : {}),
-          },
-    ),
-  })
-  const at = await page(view)
-  at.turn(false)
-  const line = (name: string) => text(planned(at('#research'), `schedule ${name}`)!.line)
-  const often = '2 questions · each about every 2 days'
-  assert.deepEqual(names.map(line), [
-    `today 11:00 ${often}`,
-    `week Tue 04:00 ${often}`,
-    `year 1 Feb 03:00 ${often}`,
-    `late was due 08:00 ${often}`,
-    `asks asking now ${often}`,
-    `ill asking now ${often} no <i>login`,
-    `failed 11:00 ${often} The last question failed`,
-    'lost next time not known questions not read',
-    `fresh not read by the Host yet ${often}`,
-  ])
-  assert.match(text(planned(at('#research'), 'schedule today')!.rows), /^Daily at 00:00 · shop · 3 resting Open the Schedule /)
-  assert.match(text(planned(at('#research'), 'schedule week')!.rows), /^Daily at 00:00 · shop Open the Schedule /)
-  at.turn(false, 1000)
-  assert.equal(line('today'), 'today Daily at 00:00. Next at 11:00 shop · 2 questions, 3 resting · each about every 2 days')
-  assert.match(text(planned(at('#research'), 'schedule today')!.rows), /^Open the Schedule /)
 })
 
 test('in the wide layout one part of System is open, the pull requests first; a press or a link opens another in its place, and a window that changes keeps what was opened', async () => {

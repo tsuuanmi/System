@@ -19,7 +19,6 @@ addEventListener('click', (v) => {
   const to = v.target.closest('[data-to]')
   if (to) return jump(v, to)
   const a = v.target.closest('a')
-  if (a?.id === 'look-schedules') S.by = ''
   outside(a)
   followed = a?.getAttribute('href')?.includes('?task=') ? key(a) : undefined
   const t = v.target.closest('button')
@@ -90,6 +89,18 @@ addEventListener('hashchange', () => {
   }
   opener = undefined
   if ($('dlg').open) $('dlg').close()
+  // Another Topic changes the pane alone, which comes into sight. On a phone the way back is to the row that was pressed.
+  const topics = D?.at && at(from) === 'research' && at(last) === 'research'
+  if (topics && wide()) {
+    draw()
+    if ($('view').querySelector('.pane')?.getBoundingClientRect?.().top < 0) scrollTo(0, 0)
+    return
+  }
+  if (topics) {
+    const T = tree(),
+      left = topicOf(T, from)
+    if (left && !topicOf(T)) want = 'topic-' + left.key
+  }
   const part = want
   draw()
   readLog(true)
@@ -154,7 +165,7 @@ addEventListener('change', (v) => {
     return $('qproject').focus()
   }
   form(v)
-  if (['when', 'project', 'status', 'worker', 'sort', 'by'].includes(i)) {
+  if (['when', 'project', 'status', 'worker', 'sort'].includes(i)) {
     S[i] = v.target.value
     draw()
   }

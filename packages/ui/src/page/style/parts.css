@@ -311,9 +311,6 @@ textarea {
   display: block;
   padding-left: 1.1em;
 }
-.steps summary > .bad {
-  white-space: normal;
-}
 
 .open {
   width: 100%;
