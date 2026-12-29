@@ -89,7 +89,7 @@ test('project.list gives each workspace and each notes directory once, by name, 
     work('garden', 'schedule/weekly/1', '2026-05-01', { status: 'failed' }),
     work('garden', 'schedule/monthly/2'),
     work('garden', 'schedule/again/1', '2026-05-01', { replay: 'x' }),
-    work('garden', 'schedule/other/1', '2026-05-01', { workflow: 'sort' }),
+    work('garden', 'schedule/other/1', '2026-05-01', { workflow: 'investigate' }),
     work('garden', 'by-hand/1', '2026-05-01'),
     work('gone', 'schedule/old/1', '2026-05-01'),
   ]
