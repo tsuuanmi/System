@@ -166,7 +166,9 @@ function run(step: string, file: string, args: string[], { cwd, input, seconds }
     })
     child.on('exit', () => {
       if (group) end(group)
-      drain = setTimeout(close, 1000)
+      // When this process was held up, the timer is due before the loop has read what waits in the pipes. An immediate comes
+      // after that read, which takes all that a pipe holds.
+      drain = setTimeout(() => setImmediate(close), 1000)
     })
     child.on('close', (status) => {
       clearTimeout(timer)

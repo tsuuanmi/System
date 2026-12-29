@@ -44,7 +44,7 @@ Try each new Question once by hand, as a `research` Work that needs no approval.
 cite the named sources, goes with the proposal to the operator.
 
 A Question skips the trial only when a program checked its fields, that it repeats none, that it names nothing private and that
-it comes from a `waiting` finding, a failed Work or, in a [loop the operator approved](#turn-results-into-notes), a point that
+it comes from a `waiting` finding, a failed Work or, in a [loop the operator approved](#turn-results-into-a-report), a point that
 an answer missed.
 
 ## Keep the findings list
@@ -79,10 +79,10 @@ A Question rests after its first result with no new finding, but in a watch Topi
 evidence contradicts a finding. To rest it, move its file into `schedules/<name>/retired/`; to wake it, move it back. Before the
 last active file moves, write a replacement or take the Schedule out of the settings.
 
-## Turn results into notes
+## Turn results into a report
 
-Before you build or start a program that turns results into notes and rests or adds Questions by itself, read
-[Turn research results into short notes](../../../docs/operations/research-notes.md). A note proves nothing.
+Before you build or start a program that turns results into reports and rests or adds Questions by itself, read
+[Turn research results into a report](../../../docs/operations/research-notes.md). A report proves nothing.
 
 ## Choose the cadence
 

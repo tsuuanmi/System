@@ -46,7 +46,7 @@ The sandbox confines the commands of the Workers of the rows `claude-code` and `
 | | A Worker's command | The Check |
 | --- | --- | --- |
 | Writes | The worktree, its temporary directory, `allowWrite`, `commandHome` and, for Claude Code, objects and LFS files of the repository's git directory | Its checkout, its own empty home and temporary directories, and `writable` |
-| Reads | **Most of the disk.** Not the Host home, [the logins](../../packages/runtime/docs/confinement.md#the-logins-that-are-hidden), [`denyRead`](../../packages/runtime/docs/hide-paths.md) or, with `allowLocalSockets`, `/tmp` | The system's directories and [what is opened again](../../packages/verification/docs/containment.md#what-it-closes), not your home or the Host home |
+| Reads | **Most of the disk.** Not the Host home, [the logins](../../packages/runtime/docs/confinement.md#the-logins-that-are-hidden), [`denyRead`](../../packages/runtime/docs/hide-paths.md) or, with `allowLocalSockets`, `/tmp`. Codex on Linux still reads [its repository's git directory](../../packages/runtime/docs/confinement.md#the-git-directory-of-the-repository) there | The system's directories and [what is opened again](../../packages/verification/docs/containment.md#what-it-closes), not your home or the Host home |
 | Network | Claude Code: only `allowedDomains`. Codex: none | Open, unless `network` is `false` |
 | Sockets of the machine | Hidden | Hidden, unless `readable` or `writable` opens one |
 

@@ -51,7 +51,7 @@ The full set counts as on when all three hold:
 1. The `verifiers` row is enabled.
 2. The `sandbox` setting is on for every Worker that changes repositories and for the Check. The commands of an [engineering case](../../packages/verification/docs/engineering.md) run outside it, so the Host [refuses that Workflow from another machine](../../packages/host/docs/other-machines.md).
 3. It is proven in the target environment: a real Worker of each kind carried a `development` Work to a passing Check with it on, and each of these, tried from a Worker's command and from the Check, fails:
-   - reading the Host home, or any of [the logins that are hidden](../../packages/runtime/docs/confinement.md#the-logins-that-are-hidden);
+   - reading the Host home, but for [the git directory that a command of Codex can read](../../packages/runtime/docs/confinement.md#the-git-directory-of-the-repository) there, or any of [the logins that are hidden](../../packages/runtime/docs/confinement.md#the-logins-that-are-hidden);
    - leaving a file outside the checkout, the temporary directories and [what was opened for it](../../packages/runtime/docs/confinement.md);
    - connecting to the socket of the machine's container daemon ([why](../requirements/stability.md#release-gates));
    - from a Worker's command only: sending a press to the [dashboard](../../packages/ui/README.md). A Check reaches the network unless its row has [`network: false`](../../packages/verification/README.md#settings).

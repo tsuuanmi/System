@@ -207,7 +207,8 @@ test(
     assert.equal(existsSync(join(ordinary, '.git/lfs')), false, 'a repository without Git LFS gets no directory for it')
     for (const [row, { workers, config }] of Object.entries(rows))
       await t.test(row, async (t) => {
-        const repo = makeRepo(t)
+        // Outside `/tmp`: in one that the codex row hides, a commit is refused.
+        const repo = makeRepo(t, '/var/tmp')
         // The stand-in for Git LFS keeps a copy where that keeps its files, in a directory that is not there yet.
         git(repo, 'config', 'filter.lfs.clean', `mkdir -p '${join(repo, '.git/lfs/objects')}' && tee '${join(repo, '.git/lfs/objects/kept')}'`)
         git(repo, 'config', 'filter.lfs.required', 'true')

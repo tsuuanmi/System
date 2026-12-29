@@ -60,7 +60,7 @@ test('the real CLI edits and tests in the worktree and is kept out of the denied
   ])
 })
 
-test("the sandbox of the installed codex starts a command with the row's own arguments and keeps the Host home and denyRead hidden from it, and the git directory as it is", {
+test("the sandbox of the installed codex starts a command with the row's own arguments and keeps the Host home and denyRead hidden from it, the git directory as it is, and that of a repository in the Host home readable", {
   timeout: 300_000,
 }, async (t) => {
   if (
@@ -152,4 +152,58 @@ test("the sandbox of the installed codex starts a command with the row's own arg
     await gitMounts(source, join(around, 'work')),
   )
   assert.equal(guarded.stdout, 'started\nbeside\nstatus\n', guarded.stderr)
+
+  // A repository in the Host home: a whole Attempt, whose stand-in runs the commands in the CLI's sandbox, in its own worktree and
+  // with the mounts, the environment and the arguments of the row. The root is in `/tmp`, hidden too, as the default one is,
+  // and then also one that commands may write.
+  const own = join(hostHome, 'workspaces', 'the project')
+  mkdirSync(join(hostHome, 'workspaces'))
+  git(hostHome, 'clone', '-q', repo, own)
+  git(own, 'config', 'include.path', '../.gitconfig')
+  const beside = [join(hostHome, 'top.txt'), join(hostHome, 'workspaces', 'sibling.txt'), join(own, 'untracked.txt')]
+  for (const file of beside) writeFileSync(file, 'SECRET-CANARY-31337')
+  const [out, seen, before, after] = ['out', 'seen', 'before', 'after'].map((name) => join(scratch(t), name)) as [string, string, string, string]
+  const parts = ['config', 'HEAD', 'new', 'refs/heads/new', 'hooks/new', 'objects/new', 'worktrees/work/HEAD', 'worktrees/work/index', 'worktrees/work/new']
+  const script = [
+    'echo started; git log --format=%s && git status --short && git show HEAD:README.md && echo git',
+    ...[...secrets, ...beside].map((file) => `cat '${file}' && echo read`),
+    ...[hostHome, join(hostHome, 'workspaces'), own].map((directory) => `ls '${directory}' && echo listed`),
+    `for common in '${own}/.git' "$(git rev-parse --path-format=absolute --git-common-dir)"; do for part in ${parts.join(' ')}; do (: >> "$common/$part") && echo "wrote $common/$part"; done; done`,
+    'grep -rl SECRET-CANARY "$TMPDIR" && echo found',
+    'for place in "$(git rev-parse --path-format=absolute --git-common-dir)/.." "$TMPDIR"; do printf "[planted]\\nkey = planted\\n" > "$place/.gitconfig"; done; git config planted.key',
+    'mv "$TMPDIR/system-git" "$TMPDIR/moved" && echo moved; mv "$TMPDIR" "$TMPDIR.moved" && echo moved; (echo changed > "$TMPDIR/system-git/git-file") && echo pointer',
+    '(echo changed > .git) && echo pointer; echo new > new.txt; git status --short',
+  ].join('\n')
+  const inSandbox = `const { argv } = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'))
+    const overrides = argv.flatMap((arg, at) => (arg === '-c' ? ['-c', argv[at + 1]] : []))
+    const { stdout, stderr } = child_process.spawnSync('codex', ['sandbox', ...overrides, '--', 'sh', '-c', process.argv[3]], { encoding: 'utf8', timeout: 60_000 })
+    fs.writeFileSync(process.argv[2], JSON.stringify({ stdout, stderr }))`
+  const root = scratch(t, undefined, '/tmp')
+  for (const allowWrite of [[], [root]]) {
+    const [worker] = codexWorkers(
+      { command: fakeCodex, root, sandbox: true, allowWrite, allowLocalSockets: true, accounts: [{ ref: 'codex/2' }] },
+      {
+        subprocess,
+        // Outside the namespace, where the worktree's own file is seen and not what a mount puts over it.
+        namespace: (argv, ...options) => [
+          'sh',
+          '-c',
+          'cat .git > "$1"; after=$2; shift 2; "$@"; status=$?; cat .git > "$after"; exit $status',
+          'sh',
+          before,
+          after,
+          ...inNamespace(argv, ...options),
+        ],
+      },
+    )
+    const result = await worker!.run(
+      await makeRequest(own, { instructions: `FAKE ${JSON.stringify({ out, mode: 'edit', run: [process.execPath, '-e', inSandbox, out, seen, script] })}` }),
+    )
+    assert.equal(result.status, 'succeeded', result.reason)
+    const inHome = JSON.parse(readFileSync(seen, 'utf8')) as { stdout: string; stderr: string }
+    assert.equal(inHome.stdout, 'started\ninit\noriginal\ngit\n?? new.txt\n', inHome.stderr)
+    assert.match(readFileSync(before, 'utf8'), /^gitdir: /)
+    assert.equal(readFileSync(after, 'utf8'), readFileSync(before, 'utf8'), "the worktree's own file .git is as it was")
+    assert.deepEqual(git(own, 'diff', '--name-only', `${result.change!.commit}^`, result.change!.commit).split('\n'), ['README.md', 'new.txt', ''])
+  }
 })

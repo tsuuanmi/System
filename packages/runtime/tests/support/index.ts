@@ -153,8 +153,8 @@ export function mac(t: TestContext): { machine: Machine; confined(): number } {
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' })
 
 let template: string | undefined
-/** A repository with one commit holding README.md and src/a.txt: a copy of one that git makes once in each run. */
-export function makeRepo(t: TestContext): string {
+/** A repository with one commit holding README.md and src/a.txt: a copy of one that git makes once in each run. In `/var/tmp` it is one that a sandbox hiding `/tmp` does not hide by that. */
+export function makeRepo(t: TestContext, parent?: string): string {
   if (template === undefined) {
     const made = realpathSync(mkdtempSync(join(tmpdir(), 'system-runtime-repo-')))
     process.on('exit', () => rmSync(made, { recursive: true, force: true }))
@@ -172,7 +172,7 @@ export function makeRepo(t: TestContext): string {
     // Only a whole one is copied.
     template = made
   }
-  const repo = join(scratch(t), 'repo')
+  const repo = join(scratch(t, undefined, parent), 'repo')
   cpSync(template, repo, { recursive: true })
   return repo
 }
