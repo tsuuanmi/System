@@ -9,7 +9,19 @@ import assert from 'node:assert/strict'
 import childProcess, { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
-import fs, { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { syncBuiltinESMExports } from 'node:module'
 import os, { homedir, userInfo } from 'node:os'
@@ -51,15 +63,27 @@ type Deps = Record<string, number | NodeJS.Platform>
 const runner = (config: ChecksConfig = {}, deps: Deps = {}) => checkRunner({ sandbox: true, ...config }, { subprocess: tree.subprocess, ...deps })
 /** A runner of an empty row. */
 const plain = (deps: Deps = {}) => checkRunner({}, { subprocess: tree.subprocess, ...deps })
-const request = (subject: CheckRequest['subject'], c: Check, signal = new AbortController().signal, attempt = `a-${RUN}`): CheckRequest => ({ work: 'w-1', attempt, subject, check: c, signal })
+const request = (subject: CheckRequest['subject'], c: Check, signal = new AbortController().signal, attempt = `a-${RUN}`): CheckRequest => ({
+  work: 'w-1',
+  attempt,
+  subject,
+  check: c,
+  signal,
+})
 const scratches = () => readdirSync(tmp).filter((name) => name.startsWith('system-check-'))
-const worktrees = async (repository: string) => (await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').filter((l) => l.startsWith('worktree '))
+const worktrees = async (repository: string) =>
+  (await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').filter((l) => l.startsWith('worktree '))
 
 /** For what needs bubblewrap's containment, `/proc`, or the `timeout` of coreutils. */
 const onlyLinux = process.platform === 'linux' ? false : `holds on Linux only, not on ${process.platform}`
 /** The implementations this machine can run. The containment of macOS has tests of its own. */
 const RUNS = [
-  ...(onlyLinux ? [] : [{ platform: 'linux' as const, sandbox: true }, { platform: 'linux' as const, sandbox: false }]),
+  ...(onlyLinux
+    ? []
+    : [
+        { platform: 'linux' as const, sandbox: true },
+        { platform: 'linux' as const, sandbox: false },
+      ]),
   { platform: 'darwin' as const, sandbox: false },
 ]
 
@@ -148,30 +172,60 @@ async function allEnded(runs: Promise<void>[]): Promise<void> {
  * Runs the cases at the same time, so that what they wait for passes once. Each has a repository of its own, so that they do not
  * meet in git, and an Attempt and a number of its own, for its `nap`. Nothing of any is left.
  */
-async function sideBySide<Case>(t: TestContext, cases: readonly Case[], run: (one: Case, ask: (c: Check, signal?: AbortSignal) => CheckRequest, number: number) => Promise<void>): Promise<void> {
+async function sideBySide<Case>(
+  t: TestContext,
+  cases: readonly Case[],
+  run: (one: Case, ask: (c: Check, signal?: AbortSignal) => CheckRequest, number: number) => Promise<void>,
+): Promise<void> {
   const repos = await Promise.all(cases.map(() => makeRepo(t, { 'a.txt': 'one\n' })))
   await allEnded(cases.map((one, i) => run(one, (c, signal) => request(repos[i]!.trees[0]!, c, signal, `a-${RUN}.${i + 1}`), i + 1)))
   for (const [i, { repository }] of repos.entries()) await assertCleaned(repository, `after case ${i + 1}: ${JSON.stringify(cases[i])}`)
 }
 
-test("a Check runs on every file of the exact commit, not on the repository's working tree, its sparse checkout or a replacement of the commit, and returns its exit status and the end of its output", { skip: onlyLinux }, async (t) => {
+test("a Check runs on every file of the exact commit, not on the repository's working tree, its sparse checkout or a replacement of the commit, and returns its exit status and the end of its output", {
+  skip: onlyLinux,
+}, async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'first\n', 'in/test.sh': 'exit 0\n', 'out/test.sh': 'exit 3\n' }, { 'a.txt': 'second\n' })
   await git(repository, ['sparse-checkout', 'set', 'in'])
   writeFileSync(join(repository, 'a.txt'), 'dirty working tree\n')
   const subject = trees[0]!
   await git(repository, ['update-ref', `refs/replace/${subject.commit}`, trees[1]!.commit])
-  const own = async () => [readdirSync(repository).sort(), await git(repository, ['sparse-checkout', 'list']), await git(repository, ['config', '--list']), await git(repository, ['status', '--porcelain'])]
+  const own = async () => [
+    readdirSync(repository).sort(),
+    await git(repository, ['sparse-checkout', 'list']),
+    await git(repository, ['config', '--list']),
+    await git(repository, ['status', '--porcelain']),
+  ]
   const before = await own()
   assert.deepEqual(before.slice(0, 2), [['.git', 'a.txt', 'in'], 'in\n'])
   // Files a Check leaves read-only, as a package store does, must not keep the scratch directory.
-  const passing = 'cat a.txt; git show HEAD:a.txt; echo err >&2; mkdir -p "$HOME/store" && echo x > "$HOME/store/f" && chmod 444 "$HOME/store/f" && chmod 555 "$HOME/store"'
+  const passing =
+    'cat a.txt; git show HEAD:a.txt; echo err >&2; mkdir -p "$HOME/store" && echo x > "$HOME/store/f" && chmod 444 "$HOME/store/f" && chmod 555 "$HOME/store"'
   const passed = await runner().run(request(subject, check(passing)))
-  assert.deepEqual({ ...passed, durationMs: 0 }, { name: 'unit', run: passing, commit: subject.commit, exitCode: 0, signal: null, timedOut: false, durationMs: 0, stdout: 'first\nfirst\n', stderr: 'err\n' })
+  assert.deepEqual(
+    { ...passed, durationMs: 0 },
+    {
+      name: 'unit',
+      run: passing,
+      commit: subject.commit,
+      exitCode: 0,
+      signal: null,
+      timedOut: false,
+      durationMs: 0,
+      stdout: 'first\nfirst\n',
+      stderr: 'err\n',
+    },
+  )
   await assertCleaned(repository, 'after a pass')
 
-  const failed = await runner().run(request(subject, check('echo start >&2; i=0; while [ $i -lt 10000 ]; do echo err; i=$((i+1)); done >&2; echo finish >&2; exit 3')))
+  const failed = await runner().run(
+    request(subject, check('echo start >&2; i=0; while [ $i -lt 10000 ]; do echo err; i=$((i+1)); done >&2; echo finish >&2; exit 3')),
+  )
   assert.deepEqual([failed.exitCode, failed.timedOut], [3, false], 'a fail')
-  assert.ok(failed.stderr.length <= 16 * 1024 && failed.stderr.endsWith('err\nfinish\n') && !failed.stderr.includes('start'), 'the last 16 KiB of a long stream are kept')
+  assert.ok(
+    failed.stderr.length <= 16 * 1024 && failed.stderr.endsWith('err\nfinish\n') && !failed.stderr.includes('start'),
+    'the last 16 KiB of a long stream are kept',
+  )
   await assertCleaned(repository, 'after a fail')
 
   const every = 'for file in */test.sh; do echo $file; sh $file || exit; done'
@@ -206,7 +260,9 @@ test('a command that outlives its limit times out, with the limit and the kill d
     // that the limit ended the command and the kill delay the background one.
     // Contained, the row has the delay that the runner itself sets; without the sandbox another one. On Linux it is long:
     // `timeout` says 124 only when its command is gone before the delay is over, however slow the machine is.
-    const run = runner({ sandbox }, { platform, ...(sandbox ? {} : { killAfterMs: platform === 'linux' ? 11_000 : 1_000 }), backstopMs: 240_000 }).run(ask(check(`ps -o args= -p $PPID; ${nap(number)} & ${nap(number)}`, 1)))
+    const run = runner({ sandbox }, { platform, ...(sandbox ? {} : { killAfterMs: platform === 'linux' ? 11_000 : 1_000 }), backstopMs: 240_000 }).run(
+      ask(check(`ps -o args= -p $PPID; ${nap(number)} & ${nap(number)}`, 1)),
+    )
     runs.push(run)
     const result = await run
     assert.deepEqual([result.timedOut, result.exitCode], [true, 124], row)
@@ -232,7 +288,9 @@ test("an abort during the run stops the command, rejects and cleans up; with the
       asOnMac(t)
     }
     const controller = new AbortController()
-    const pending = runner({ sandbox }, { platform }).run(request(trees[0]!, check(`trap 'sleep 1; touch ${cleaned}; exit 1' INT TERM; ${nap(8)} & ${nap(8)}`, LIMIT_S), controller.signal))
+    const pending = runner({ sandbox }, { platform }).run(
+      request(trees[0]!, check(`trap 'sleep 1; touch ${cleaned}; exit 1' INT TERM; ${nap(8)} & ${nap(8)}`, LIMIT_S), controller.signal),
+    )
     // The command set its trap before the sleeps, so both of them say that it runs.
     while (running(nap(8)) < 2) await delay(20, undefined, { signal: t.signal })
     // Whatever ends the run, also a kill that leaves it no time to clean up, there is nothing in the home to leave.
@@ -260,7 +318,12 @@ test('settling one Attempt is not done while its processes stay, then ends its C
   const checker = plain()
   // The ID of the one begins with the ID of the other. Settlement looks at every process of the user, so both are of this run.
   const [ending, other] = [`a-${RUN}.1`, `a-${RUN}.10`]
-  const [ended, kept] = ([[9, ending], [10, other]] as const).map(([seconds, attempt]) => checker.run(request(trees[0]!, check(nap(seconds)), controller.signal, attempt)).catch((error: Error) => error))
+  const [ended, kept] = (
+    [
+      [9, ending],
+      [10, other],
+    ] as const
+  ).map(([seconds, attempt]) => checker.run(request(trees[0]!, check(nap(seconds)), controller.signal, attempt)).catch((error: Error) => error))
   runs.push(ended!, kept!)
   while (running(nap(9)) < 1 || running(nap(10)) < 1) await delay(20, undefined, { signal: t.signal })
   // No signal arrives: the processes stay, and so does all that they use.
@@ -277,7 +340,7 @@ test('settling one Attempt is not done while its processes stay, then ends its C
   // Git names a checkout by its real path, and /var is a symlink on macOS.
   assert.deepEqual((await worktrees(repository)).slice(1), [`worktree ${join(realpathSync(tmp), `system-check-${other}`, 'work')}`])
   controller.abort()
-  assert.equal((await kept as Error).name, 'AbortError')
+  assert.equal(((await kept) as Error).name, 'AbortError')
   await assertCleaned(repository, 'after both ended')
 })
 
@@ -292,10 +355,12 @@ test('a Check keeps its result whatever the `chmod` at its end does: a file that
     reported.length = 0
     // Without its file `.git` the checkout is damaged, whatever the deletion takes first.
     const command = check(`rm .git && mkdir held && touch held/file && /bin/chmod 555 held; echo said; exit ${status}`)
-    const { exitCode, stdout } = await plain().run(request(trees[0]!, command, undefined, attempt)).finally(() => {
-      if (existsSync(scratch)) execFileSync('/bin/chmod', ['-R', 'u+rwX', scratch])
-      rmSync(scratch, { recursive: true, force: true })
-    })
+    const { exitCode, stdout } = await plain()
+      .run(request(trees[0]!, command, undefined, attempt))
+      .finally(() => {
+        if (existsSync(scratch)) execFileSync('/bin/chmod', ['-R', 'u+rwX', scratch])
+        rmSync(scratch, { recursive: true, force: true })
+      })
     const said = reported.join('')
     assert.deepEqual([exitCode, stdout], [status, 'said\n'], 'a file that cannot be deleted')
     assert.ok(said.startsWith(`verification: removing ${scratch}: EACCES`) && said.includes(join(scratch, 'work', 'held')), said)
@@ -355,7 +420,9 @@ test('an abort during a checkout that hangs in a filter, or the limit of the che
   await assertCleaned(repository, 'after the limit')
 })
 
-test('a link that takes the place of the scratch directory while it is removed keeps the files and modes it leads to, the checkout goes, and whatever is done to the name the Check keeps its exit status', { skip: !existsSync('/proc/self/fd') && 'the directory is held open through /proc/self/fd, which is Linux only' }, async (t) => {
+test('a link that takes the place of the scratch directory while it is removed keeps the files and modes it leads to, the checkout goes, and whatever is done to the name the Check keeps its exit status', {
+  skip: !existsSync('/proc/self/fd') && 'the directory is held open through /proc/self/fd, which is Linux only',
+}, async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const attempt = `a-${RUN}.7`
   const link = join(tmp, `system-check-${attempt}`)
@@ -366,7 +433,9 @@ test('a link that takes the place of the scratch directory while it is removed k
   writeFileSync(join(outside, 'work', 'file'), 'kept', { mode: 0o400 })
   // The removal starts `chmod` after it looked at the directory and before it deletes anything. The file `.git` makes git take
   // what is behind the link for the checkout.
-  const bin = onPath(t, { chmod: `PATH="\${PATH#*:}"\ncp '${link}/work/.git' '${outside}/work/.git'\nmv '${link}' '${moved}' && ln -s '${outside}' '${link}'\nexec chmod "$@"` })
+  const bin = onPath(t, {
+    chmod: `PATH="\${PATH#*:}"\ncp '${link}/work/.git' '${outside}/work/.git'\nmv '${link}' '${moved}' && ln -s '${outside}' '${link}'\nexec chmod "$@"`,
+  })
   t.after(() => {
     rmSync(link, { force: true })
     execFileSync('chmod', ['-R', 'u+rwX', files])
@@ -451,7 +520,10 @@ test('settlement follows no link in the place of the scratch directory, runs git
     const [linked, named, repository, late, silent] = process.argv.slice(1)
     const { settle } = checkRunner({}, {})
     for (const ask of [() => settle(linked), () => settle(named, repository), () => settleScratch('check', late, silent, 500)]) { console.log(await ask()); console.error('settled') }`
-  const child = spawn(process.execPath, ['--input-type=module', '-e', code, linked, named, repository, late, silent], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, ['--input-type=module', '-e', code, linked, named, repository, late, silent], {
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
   const limit = setTimeout(() => process.kill(-child.pid!, 'SIGKILL'), 65_000)
   const [stdout, stderr, [status]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')])
   clearTimeout(limit)
@@ -517,10 +589,11 @@ test('what outlives a Check command has the whole grace of its group to end befo
   const slow = {
     spawn: (spec: Parameters<typeof tree.subprocess.spawn>[0]) => ({
       ...tree.subprocess.spawn(spec),
-      waitForExit: (signal?: AbortSignal) => new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => resolve(true), spec.graceMs / 10)
-        signal?.addEventListener('abort', () => (clearTimeout(timer), resolve(false)))
-      }),
+      waitForExit: (signal?: AbortSignal) =>
+        new Promise<boolean>((resolve) => {
+          const timer = setTimeout(() => resolve(true), spec.graceMs / 10)
+          signal?.addEventListener('abort', () => (clearTimeout(timer), resolve(false)))
+        }),
       terminate: () => void (terminated = true),
     }),
   } as unknown as typeof tree.subprocess
@@ -587,17 +660,34 @@ const leaveGroup = `exec perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{TERM} = "IGNOR
 test('macOS: a Check past its limit is interrupted, then killed after the grace, and keeps its output, also when its wrapper dies first', async (t) => {
   asOnMac(t)
   /** `held` says that something holds the output until the grace has passed; `outside`, what becomes of a process outside the group. */
-  interface Case { name: string; command: (sleeps: string) => string; output: string; held?: true; outside?: 'stays' | 'in a scope' }
+  interface Case {
+    name: string
+    command: (sleeps: string) => string
+    output: string
+    held?: true
+    outside?: 'stays' | 'in a scope'
+  }
   // It left the group and no kill of the script reaches it: the run ends because the reader of its output is killed. A
   // systemd scope still holds it, and there the runner terminates it; without one it stays. So the case is run on the
   // service of this machine and on one that answers as with a scope.
   const leaves = (sleeps: string) => `perl -e 'setpgrp; exec @ARGV' ${sleeps}.5 2>/dev/null & echo begun; ${sleeps}`
   const cases: Case[] = [
     // Takes the interrupt and goes on: only the kill ends it.
-    { name: 'ignores the interrupt', command: (sleeps) => `trap 'echo interrupted' INT; echo begun; while :; do ${sleeps}; done`, output: 'begun\ninterrupted\n', held: true },
+    {
+      name: 'ignores the interrupt',
+      command: (sleeps) => `trap 'echo interrupted' INT; echo begun; while :; do ${sleeps}; done`,
+      output: 'begun\ninterrupted\n',
+      held: true,
+    },
     // The wrapper dies at the interrupt; what it started prints its summary afterwards, and then stays. The interrupt reaches
     // the whole group, so a background shell that traps it must have it restored.
-    { name: 'a wrapper dies first', command: (sleeps) => `perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' /bin/sh -c 'trap "sleep 0.5; echo summary; ${sleeps}" INT; echo begun; while :; do sleep 0.1; done' & wait`, output: 'begun\nsummary\n', held: true },
+    {
+      name: 'a wrapper dies first',
+      command: (sleeps) =>
+        `perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' /bin/sh -c 'trap "sleep 0.5; echo summary; ${sleeps}" INT; echo begun; while :; do sleep 0.1; done' & wait`,
+      output: 'begun\nsummary\n',
+      held: true,
+    },
     // It is out of reach of a kill of the group, and ignores the interrupt: only a kill of the command itself ends it.
     { name: 'leaves the group', command: (sleeps) => `echo begun; ${leaveGroup} ${sleeps}`, output: 'begun\n', held: true },
     // Nothing waits for it, so only the last kill of the group ends it.
@@ -625,12 +715,24 @@ test('macOS: a Check that ends by itself reports its status, also 124 and 137 an
   asOnMac(t)
   // The command that signals its group outlasts what is left to it after an abort, 0.8 s with this grace.
   const signalled = (signal: string) => `trap '' ${signal}; kill -${signal} 0; sleep 2; echo after; exit 0`
-  const cases: [string, number, string?][] = [['exit 0', 0], ['exit 3', 3], ['exit 124', 124], ['exit 137', 137], ['kill -s KILL $$', 137], [signalled('TERM'), 0, 'after\n'], [signalled('HUP'), 0, 'after\n']]
+  const cases: [string, number, string?][] = [
+    ['exit 0', 0],
+    ['exit 3', 3],
+    ['exit 124', 124],
+    ['exit 137', 137],
+    ['kill -s KILL $$', 137],
+    [signalled('TERM'), 0, 'after\n'],
+    [signalled('HUP'), 0, 'after\n'],
+  ]
   await sideBySide(t, cases, async ([command, exitCode, more = ''], ask) => {
     const mac = macRunner({ killAfterMs: 30_000, graceMs: 1_000 })
     const result = await mac.runner.run(ask(check(`cat a.txt; echo err >&2; ${command}`)))
     // As on Linux, where 124 is the status of the limit.
-    assert.deepEqual([result.exitCode, result.signal, result.timedOut, result.stdout, result.stderr], [exitCode, null, exitCode === 124, `one\n${more}`, 'err\n'], command)
+    assert.deepEqual(
+      [result.exitCode, result.signal, result.timedOut, result.stdout, result.stderr],
+      [exitCode, null, exitCode === 124, `one\n${more}`, 'err\n'],
+      command,
+    )
     // The watcher of the kill delay is ended, not waited for.
     assert.ok(result.durationMs < 30_000, `${command}: the run took ${result.durationMs} ms`)
     mac.assertNothingLeft(command)
@@ -676,18 +778,26 @@ for (1 .. 10) { $noted = $child if $_ == 10 }
 exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
 `
 
-test("a Check's command starts only when `timeout` has noted it, so a signal to its own group as its first act does not end the Check", { skip: onlyLinux }, async (t) => {
+test("a Check's command starts only when `timeout` has noted it, so a signal to its own group as its first act does not end the Check", {
+  skip: onlyLinux,
+}, async (t) => {
   const real = execFileSync('/bin/sh', ['-c', 'command -v timeout'], { encoding: 'utf8' }).trim()
   writeFileSync(join(onPath(t), 'timeout'), SLOW_TIMEOUT.replace('REAL', real), { mode: 0o755 })
   const cases = [true, false].flatMap((sandbox) => ['HUP', 'INT', 'TERM'].map((signal) => ({ sandbox, signal })))
   await sideBySide(t, cases, async ({ sandbox, signal }, ask) => {
     const command = `trap '' ${signal}; kill -${signal} 0; echo after; ps -o args= -p $$; exit 3`
     const result = await runner({ sandbox }).run(ask(check(command)))
-    assert.deepEqual([result.exitCode, result.timedOut, result.stdout, result.stderr], [3, false, `after\n/bin/sh -c ${command}\n`, ''], `${signal}, sandbox ${sandbox}`)
+    assert.deepEqual(
+      [result.exitCode, result.timedOut, result.stdout, result.stderr],
+      [3, false, `after\n/bin/sh -c ${command}\n`, ''],
+      `${signal}, sandbox ${sandbox}`,
+    )
   })
 })
 
-test('a Check starts at once where the state of `timeout` cannot be read, and one whose `timeout` hangs is ended 20 s past its limit', { skip: onlyLinux }, async (t) => {
+test('a Check starts at once where the state of `timeout` cannot be read, and one whose `timeout` hangs is ended 20 s past its limit', {
+  skip: onlyLinux,
+}, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // What grep answers for a file it cannot read.
   const bin = onPath(t, { grep: 'exit 2' })
@@ -717,7 +827,12 @@ test('macOS: an abort ends a Check that ignores the interrupt before its group i
     ['during the command', (sleeps) => `trap '' INT TERM; ${sleeps} & ${sleeps}`, 120, (sleeps) => running(sleeps) === 2],
     ['a command that left the group', (sleeps) => `${leaveGroup} ${sleeps}`, 120, (sleeps) => running(sleeps) === 1],
     // The limit has passed, and its kill would come long after the grace of the abort.
-    ['between the limit and its kill', (sleeps) => `exec perl -e '$SIG{TERM} = "IGNORE"; $SIG{INT} = sub { open F, ">", $ARGV[0] }; sleep 1 while 1' ${interrupted} '${sleeps}'`, 1, () => existsSync(interrupted)],
+    [
+      'between the limit and its kill',
+      (sleeps) => `exec perl -e '$SIG{TERM} = "IGNORE"; $SIG{INT} = sub { open F, ">", $ARGV[0] }; sleep 1 while 1' ${interrupted} '${sleeps}'`,
+      1,
+      () => existsSync(interrupted),
+    ],
     // The limit ended the command, and the runner waits for what ignores the interrupt in the background.
     ['during the drain', (sleeps) => `${sleeps} & ${sleeps}`, 3, (_, mac) => mac.draining()],
   ]
@@ -745,19 +860,21 @@ test('macOS: an abort while a Check is starting ends every process of it', async
   const moments = Array.from({ length: 120 }, (_, i) => i % 41)
   const failed: number[] = []
   let next = 0
-  await Promise.all(lanes.map(async ({ repository, trees }, lane) => {
-    while (next < moments.length) {
-      const index = next++
-      const controller = new AbortController()
-      const attempt = `a-early-${lane}`
-      aborts.set(attempt, () => void setTimeout(() => controller.abort(), moments[index]))
-      // A sleep of this run alone: whatever of it is left has the number, the script and the command's shell included.
-      const own = nap(100 + index)
-      await assert.rejects(mac.runner.run({ ...request(trees[0]!, check(`${own} & ${own}`, 30), controller.signal), attempt }), { name: 'AbortError' })
-      if (!endedAll(own)) failed.push(moments[index]!)
-    }
-    assert.equal((await worktrees(repository)).length, 1)
-  }))
+  await Promise.all(
+    lanes.map(async ({ repository, trees }, lane) => {
+      while (next < moments.length) {
+        const index = next++
+        const controller = new AbortController()
+        const attempt = `a-early-${lane}`
+        aborts.set(attempt, () => void setTimeout(() => controller.abort(), moments[index]))
+        // A sleep of this run alone: whatever of it is left has the number, the script and the command's shell included.
+        const own = nap(100 + index)
+        await assert.rejects(mac.runner.run({ ...request(trees[0]!, check(`${own} & ${own}`, 30), controller.signal), attempt }), { name: 'AbortError' })
+        if (!endedAll(own)) failed.push(moments[index]!)
+      }
+      assert.equal((await worktrees(repository)).length, 1)
+    }),
+  )
   assert.deepEqual(failed, [], `${failed.length} of ${moments.length} runs left a process behind, after these milliseconds`)
   mac.assertNothingLeft('after the aborts')
   assert.deepEqual(scratches(), [])
@@ -773,10 +890,13 @@ function contained(t: TestContext, config: Record<string, unknown> = {}, refused
   const { root, records, tools } = macosHere(t)
   const calls = mkdtempSync(join(root, 'calls-'))
   const sandboxExec = join(root, 'sandbox-exec')
-  script(sandboxExec, `n=$(($(ls '${calls}' | wc -l) + 1))
+  script(
+    sandboxExec,
+    `n=$(($(ls '${calls}' | wc -l) + 1))
 printf %s "$2" > '${calls}'/$n
 [ $n -lt ${refusedFrom === Infinity ? 1000 : refusedFrom} ] || { echo 'sandbox_apply: Operation not permitted' >&2; exit 71; }
-exec '${tools.sandboxExec}' "$@"`)
+exec '${tools.sandboxExec}' "$@"`,
+  )
   const { argv } = macos({ tools: { ...tools, sandboxExec }, records })
   let runner!: Checker
   const work = { registerCheck: (checker: Checker) => void (runner = checker), facts: () => ({ accounts: logins.map((login) => ({ login })) }) }
@@ -784,7 +904,10 @@ exec '${tools.sandboxExec}' "$@"`)
   apply(ctx as never, { sandbox: true, ...config }, { platform: 'darwin', namespace: (command, ...options) => argv(command, options) })
   return {
     runner,
-    profiles: () => readdirSync(calls).sort().map((name) => readFileSync(join(calls, name), 'utf8')),
+    profiles: () =>
+      readdirSync(calls)
+        .sort()
+        .map((name) => readFileSync(join(calls, name), 'utf8')),
   }
 }
 
@@ -816,26 +939,51 @@ test("macOS: a contained Check runs in its job under a profile that hides the op
     'echo x > "$TMPDIR/f" && echo x > "$HOME/f" && echo x > made && git status --porcelain',
     'echo "$PWD"; echo "$HOME"; echo "$TMPDIR"',
   ].join('\n')
-  const { runner, profiles } = contained(t, { hide: [dir, '/usr/share/dict'], readable: [join(dir, 'open')], network: false }, Infinity, ['claude-code/credential/TOKEN', login])
+  const { runner, profiles } = contained(t, { hide: [dir, '/usr/share/dict'], readable: [join(dir, 'open')], network: false }, Infinity, [
+    'claude-code/credential/TOKEN',
+    login,
+  ])
   const result = await runner.run(request(trees[0]!, check(script)))
   assert.equal(result.exitCode, 0, result.stderr)
   const enforced = process.platform === 'darwin'
   const lines = result.stdout.trim().split('\n')
-  assert.deepEqual(lines.slice(0, 9), [...(enforced ? Array(6).fill('refused') : ['read', 'read', 'read', 'wrote', 'linked', 'connected']), 'readable-text', 'talked', '?? made'])
+  assert.deepEqual(lines.slice(0, 9), [
+    ...(enforced ? Array(6).fill('refused') : ['read', 'read', 'read', 'wrote', 'linked', 'connected']),
+    'readable-text',
+    'talked',
+    '?? made',
+  ])
   const [work, home, temporary] = lines.slice(9).map((path) => join(realpathSync(tmp), basename(dirname(path)), basename(path)))
-  assert.deepEqual([work, home, temporary].map((path) => basename(path!)), ['work', 'home', 'tmp'])
+  assert.deepEqual(
+    [work, home, temporary].map((path) => basename(path!)),
+    ['work', 'home', 'tmp'],
+  )
   assert.match(basename(dirname(work!)), /^system-check-/)
 
   const [trial, profile, ...more] = profiles()
   assert.deepEqual([trial, more], [profile, []], 'the trial has the profile of the run')
   const says = (operation: string, path: string) => allows(profile!, operation, path)
-  for (const path of [...secrets, join(realpathSync(homedir()), 'f'), '/dev/ttys001', '/usr/share/dict/words', '/private/tmp/f', '/private/var/tmp/f', '/private/var/folders/f', '/System/Volumes/Data/f']) assert.equal(says('file-read-data', path), false, path)
+  for (const path of [
+    ...secrets,
+    join(realpathSync(homedir()), 'f'),
+    '/dev/ttys001',
+    '/usr/share/dict/words',
+    '/private/tmp/f',
+    '/private/var/tmp/f',
+    '/private/var/folders/f',
+    '/System/Volumes/Data/f',
+  ])
+    assert.equal(says('file-read-data', path), false, path)
   for (const path of [work, home, temporary, tool, join(realpathSync(dir), 'open')]) assert.equal(says('file-read-data', join(path!, 'f')), true, path)
   assert.equal(says('file-read-data', join(realpathSync(repository), '.git', 'HEAD')), true, 'git works in the checkout')
   for (const path of [work, home, temporary]) assert.equal(says('file-write-create', join(path!, 'f')), true, path)
   for (const path of [...secrets, join(realpathSync(repository), '.git', 'HEAD'), '/usr/local/f']) assert.equal(says('file-write-create', path), false, path)
   assert.equal(says('network-outbound', '*:443'), false)
-  assert.deepEqual([says('signal', ''), says('process-exec', '/usr/bin/top')], [false, false], 'the signals of a job are held, and top, which runs outside the profile and writes a file, is refused')
+  assert.deepEqual(
+    [says('signal', ''), says('process-exec', '/usr/bin/top')],
+    [false, false],
+    'the signals of a job are held, and top, which runs outside the profile and writes a file, is refused',
+  )
   await assertCleaned(repository, 'after a contained Check')
 })
 
@@ -859,12 +1007,22 @@ test('macOS: a Check never runs without its profile: where it cannot be applied,
 /** A command that runs each of `parts` with its errors dropped, and `read`, which gives what each printed by its name. */
 function inParts(parts: Record<string, string>) {
   return {
-    command: Object.entries(parts).map(([name, part]) => `echo '--- ${name}'\n{ ${part}\n} 2>/dev/null`).join('\n'),
-    read: (stdout: string) => Object.fromEntries(stdout.split(/--- (?=[a-z]+\n)/).slice(1).map((part) => [part.slice(0, part.indexOf('\n')), part.slice(part.indexOf('\n') + 1)])),
+    command: Object.entries(parts)
+      .map(([name, part]) => `echo '--- ${name}'\n{ ${part}\n} 2>/dev/null`)
+      .join('\n'),
+    read: (stdout: string) =>
+      Object.fromEntries(
+        stdout
+          .split(/--- (?=[a-z]+\n)/)
+          .slice(1)
+          .map((part) => [part.slice(0, part.indexOf('\n')), part.slice(part.indexOf('\n') + 1)]),
+      ),
   }
 }
 
-test("a contained Check reads no home, runtime directory or hidden root but what was bound back, writes its own directories and what the row names, sees no process and no variable of the Host, and has the network unless the row says false", { skip: onlyLinux }, async (t) => {
+test('a contained Check reads no home, runtime directory or hidden root but what was bound back, writes its own directories and what the row names, sees no process and no variable of the Host, and has the network unless the row says false', {
+  skip: onlyLinux,
+}, async (t) => {
   // Under /tmp, which is the Check's own: the repository is seen through its bound git directory alone.
   const { repository, trees } = await makeRepoIn('/tmp', t, { 'a.txt': 'one\n' })
   const [dir, unnamed] = [secretDir(t), secretDir(t)]
@@ -885,7 +1043,7 @@ test("a contained Check reads no home, runtime directory or hidden root but what
   assert.equal(running(nap(11)), 1)
   const abstract = `\0system-test-${RUN}`
   await listen(t, abstract)
-  const { port } = await listen(t, 0) as AddressInfo
+  const { port } = (await listen(t, 0)) as AddressInfo
   // A sandbox around this test can hide the file, and then there is no name resolution to keep.
   let resolver = ''
   try {
@@ -931,11 +1089,21 @@ test("a contained Check reads no home, runtime directory or hidden root but what
     connected: '[true,true]\n', // The loopback address and abstract sockets.
     resolver,
   })
-  assert.ok(!existsSync(join(repository, '.git', 'planted')) && !existsSync(outside) && !existsSync(leak), 'the /tmp and /var/tmp the Check wrote to were its own')
+  assert.ok(
+    !existsSync(join(repository, '.git', 'planted')) && !existsSync(outside) && !existsSync(leak),
+    'the /tmp and /var/tmp the Check wrote to were its own',
+  )
   assert.equal(readFileSync(join(cache, 'hit'), 'utf8'), 'x\n', 'the writable path is that of the machine')
   const toolchain = new Set(toolchainRoots(path, [home]).map((path) => path.slice(home.length + 1).split('/')[0]!))
-  assert.deepEqual(homeList.split('\n').filter((name) => name && !toolchain.has(name)), [], 'the home lists the toolchain directories only')
-  assert.ok(readdirSync(home).some((name) => !toolchain.has(name)), 'the real home holds more than the toolchain')
+  assert.deepEqual(
+    homeList.split('\n').filter((name) => name && !toolchain.has(name)),
+    [],
+    'the home lists the toolchain directories only',
+  )
+  assert.ok(
+    readdirSync(home).some((name) => !toolchain.has(name)),
+    'the real home holds more than the toolchain',
+  )
 
   // Those homes lie in directories that are hidden for every Check. In a system directory, which stays in view, only their own
   // denial hides them. The test cannot make one there, so two that every machine has stand for them.
@@ -947,17 +1115,45 @@ test("a contained Check reads no home, runtime directory or hidden root but what
   replaceBuiltin(t, os, 'userInfo', () => ({ ...account, homedir: operator }))
   const system = inParts({ host: `ls -A ${inUse}; echo $?`, operator: `ls -A ${operator}; echo $?`, runtime: `ls -A ${session}; echo $?`, ...network })
   const closed = await runner({ network: false }).run(request(trees[0]!, check(system.command)))
-  assert.deepEqual(system.read(closed.stdout), { host: '0\n', operator: '0\n', runtime: '0\n', connected: '[false,false]\n', interfaces: 'lo\n' }, "the Host home, the operator's home and the runtime directory are hidden wherever they are, and network false leaves no interface and closes both sockets")
+  assert.deepEqual(
+    system.read(closed.stdout),
+    { host: '0\n', operator: '0\n', runtime: '0\n', connected: '[false,false]\n', interfaces: 'lo\n' },
+    "the Host home, the operator's home and the runtime directory are hidden wherever they are, and network false leaves no interface and closes both sockets",
+  )
 
-  const env = Object.fromEntries(environment.trim().split('\n').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
+  const env = Object.fromEntries(
+    environment
+      .trim()
+      .split('\n')
+      .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
+  )
   assert.deepEqual([env.PATH, env.CI, env.SYSTEM_CHECK_NAME, env.EXTRA, env.SYSTEM_ATTEMPT], [path, '1', 'unit', 'yes', `a-${RUN}`])
   const scratch = dirname(env.CWD!)
   assert.match(basename(scratch), /^system-check-/)
   assert.deepEqual([dirname(scratch), dirname(env.HOME!)], [tmp, scratch], 'the checkout and the HOME are in the scratch directory')
   assert.equal(env.MODE, '700', 'no other user of the machine reads the checkout')
   assert.ok(!result.stdout.includes('canary'), 'no value of the Host environment')
-  const allowed = new Set(['PATH', 'HOME', 'LANG', 'CI', 'SYSTEM_CHECK_NAME', 'SYSTEM_ATTEMPT', 'GIT_NO_REPLACE_OBJECTS', 'EXTRA', 'CWD', 'MODE', 'PWD', 'SHLVL', '_', 'OLDPWD'])
-  assert.deepEqual(Object.keys(env).filter((k) => !allowed.has(k)), [], 'no variable of the Host environment')
+  const allowed = new Set([
+    'PATH',
+    'HOME',
+    'LANG',
+    'CI',
+    'SYSTEM_CHECK_NAME',
+    'SYSTEM_ATTEMPT',
+    'GIT_NO_REPLACE_OBJECTS',
+    'EXTRA',
+    'CWD',
+    'MODE',
+    'PWD',
+    'SHLVL',
+    '_',
+    'OLDPWD',
+  ])
+  assert.deepEqual(
+    Object.keys(env).filter((k) => !allowed.has(k)),
+    [],
+    'no variable of the Host environment',
+  )
 })
 
 /** A server of the test's own, closed when the test ends. A NUL byte first in the address makes it an abstract socket. */
@@ -969,11 +1165,14 @@ async function listen(t: TestContext, address: string | number): Promise<Address
 }
 /** A command that connects to each address in turn and prints one JSON list: true where something answered. */
 const connects = (addresses: (string | number)[]): string => {
-  const code = 'Promise.all(JSON.parse(Buffer.from(process.argv[1],"base64")).map(a=>new Promise(d=>{const s=require("net").connect(typeof a==="number"?{port:a,host:"127.0.0.1"}:{path:a});s.on("connect",()=>{d(true);s.destroy()}).on("error",()=>d(false))}))).then(r=>console.log(JSON.stringify(r)))'
+  const code =
+    'Promise.all(JSON.parse(Buffer.from(process.argv[1],"base64")).map(a=>new Promise(d=>{const s=require("net").connect(typeof a==="number"?{port:a,host:"127.0.0.1"}:{path:a});s.on("connect",()=>{d(true);s.destroy()}).on("error",()=>d(false))}))).then(r=>console.log(JSON.stringify(r)))'
   return `node -e '${code}' ${Buffer.from(JSON.stringify(addresses)).toString('base64')}`
 }
 
-test('no Unix socket of the machine answers a contained Check, wherever its file is and whatever its name, but one the row names itself', { skip: onlyLinux }, async (t) => {
+test('no Unix socket of the machine answers a contained Check, wherever its file is and whatever its name, but one the row names itself', {
+  skip: onlyLinux,
+}, async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const disk = directory(t, '/var/tmp/system-socket-')
   const opened = directory(t, '/var/tmp/system-opened-')
@@ -984,7 +1183,15 @@ test('no Unix socket of the machine answers a contained Check, wherever its file
   const files = [join(disk, 'named'), join(disk, 's'), join(opened, 's'), join(repository, '.git', 's'), join(lines, 'a\nb\r\u2028c\n')]
   for (const file of files) await listen(t, file)
   // Node takes no name that is not UTF-8, to listen or to connect, so what the Check sees in the directory is compared.
-  const python = spawn('python3', ['-c', 'import os,socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(os.fsencode(sys.argv[1])+b"/\\xff"); s.listen(); print(flush=True); sys.stdin.read()', bytes], { stdio: ['pipe', 'pipe', 'inherit'] })
+  const python = spawn(
+    'python3',
+    [
+      '-c',
+      'import os,socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(os.fsencode(sys.argv[1])+b"/\\xff"); s.listen(); print(flush=True); sys.stdin.read()',
+      bytes,
+    ],
+    { stdio: ['pipe', 'pipe', 'inherit'] },
+  )
   t.after(() => python.kill())
   await once(python.stdout, 'data')
   // Connecting is all that is done to the container daemon of the machine, where there is one.
@@ -993,11 +1200,19 @@ test('no Unix socket of the machine answers a contained Check, wherever its file
   const command = check(`${connects([files[0]!, ...closed])}; git rev-parse HEAD; ls -A ${bytes} | wc -l`)
 
   const open = await runner({ sandbox: false }).run(request(trees[0]!, command))
-  assert.deepEqual((JSON.parse(open.stdout.split('\n')[0]!) as boolean[]).slice(0, 6), Array(6).fill(true), 'with the sandbox off every socket of the test answers')
+  assert.deepEqual(
+    (JSON.parse(open.stdout.split('\n')[0]!) as boolean[]).slice(0, 6),
+    Array(6).fill(true),
+    'with the sandbox off every socket of the test answers',
+  )
   const result = await runner({ readable: [opened, alias, lines, bytes, files[0]!] }).run(request(trees[0]!, command))
   const [list = '', head, unprintable] = result.stdout.split('\n')
   const answered = JSON.parse(list) as boolean[]
-  assert.deepEqual(closed.filter((_, i) => answered[i + 1]), [], 'sockets that answered')
+  assert.deepEqual(
+    closed.filter((_, i) => answered[i + 1]),
+    [],
+    'sockets that answered',
+  )
   assert.equal(unprintable, '0', 'the socket whose name is not UTF-8 is out of view')
   assert.equal(answered[0], true, 'the socket the row names is open')
   assert.equal(head, trees[0]!.commit, 'what lies beside a closed socket stays readable')
@@ -1015,8 +1230,16 @@ test('no Unix socket of the machine answers a contained Check, wherever its file
     const args = containArgs({ hidden: ['/usr/src/hidden', ...dataRoots()], readable: [], writable: [], network: true, cwd: '/' })
     process.stdout.write(execFileSync('bwrap', [...args, 'find', '/usr/src', '/run', '/var', '-mindepth', '1', '-printf', '%p %l\\n']))
     servers.forEach((server) => server.close())`
-  const seen = execFileSync('bwrap', ['--dev-bind', '/', '/', '--tmpfs', '/usr/src', '--tmpfs', '/run', '--', process.execPath, '--input-type=module', '-e', inside], { encoding: 'utf8', timeout: 30_000 })
-  assert.deepEqual(seen.split('\n').filter(Boolean).sort(), ['/usr/src/hidden ', '/usr/src/kept ', '/usr/src/link kept', '/var/tmp '], 'a system directory without its socket and with its symlink, what is hidden in it stays hidden, /run is empty, and /var has only a private tmp')
+  const seen = execFileSync(
+    'bwrap',
+    ['--dev-bind', '/', '/', '--tmpfs', '/usr/src', '--tmpfs', '/run', '--', process.execPath, '--input-type=module', '-e', inside],
+    { encoding: 'utf8', timeout: 30_000 },
+  )
+  assert.deepEqual(
+    seen.split('\n').filter(Boolean).sort(),
+    ['/usr/src/hidden ', '/usr/src/kept ', '/usr/src/link kept', '/var/tmp '],
+    'a system directory without its socket and with its symlink, what is hidden in it stays hidden, /run is empty, and /var has only a private tmp',
+  )
 })
 
 test('a directory that cannot be shown without its socket is refused by its name, with what the operator can change', { skip: onlyLinux }, async (t) => {
@@ -1039,7 +1262,9 @@ test('a directory that cannot be shown without its socket is refused by its name
   }
 })
 
-test('when the containment, or with the sandbox off the process namespace, cannot be made the runner rejects, and the command never runs', { skip: onlyLinux }, async (t) => {
+test('when the containment, or with the sandbox off the process namespace, cannot be made the runner rejects, and the command never runs', {
+  skip: onlyLinux,
+}, async (t) => {
   process.env.SYSTEM_TEST_CANARY = 'canary'
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const marker = join(tmp, 'ran')
@@ -1080,7 +1305,10 @@ test('a mistake in the config of the checks row is refused with the name of the 
     [{ writable: ['relative'] }, /checks: writable\.0: must be an absolute path/],
     [{ bwrap: '' }, /checks: bwrap: .*>=1 characters/],
     [{ env: { A: 1 } }, /checks: env\.A: .*expected string/],
-    ...['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', 'SYSTEM_ATTEMPT'].map((name): [unknown, RegExp] => [{ env: { [name]: '' } }, new RegExp(`checks: env\\.${name}: cannot be set`)]),
+    ...['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', 'SYSTEM_ATTEMPT'].map((name): [unknown, RegExp] => [
+      { env: { [name]: '' } },
+      new RegExp(`checks: env\\.${name}: cannot be set`),
+    ]),
     [{ nonsense: 1 }, /checks: config: Unrecognized key: "nonsense"/],
   ]
   for (const [config, message] of bad) assert.throws(() => apply({} as never, config), message)
@@ -1103,7 +1331,8 @@ function guideCheck(t: TestContext) {
   symlinkSync(temporary, linked)
   writeFileSync(join(unit, 'system-host.service'), '[Service]\nEnvironment="PATH=/usr/bin:/bin"\n')
   writeFileSync(join(onlyHere, 'only-here'), '#!/bin/sh\n', { mode: 0o755 })
-  const inRepo = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], { encoding: 'utf8' })
+  const inRepo = (...args: string[]) =>
+    execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], { encoding: 'utf8' })
   inRepo('init', '--quiet', '--initial-branch=main')
   writeFileSync(join(repo, 'file'), 'committed\n')
   inRepo('add', 'file')
@@ -1111,7 +1340,9 @@ function guideCheck(t: TestContext) {
 
   const guide = readFileSync(join(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
   const section = /^## Add a Project\n[^]*?(?=^## )/m.exec(guide)![0]
-  const block = [...section.matchAll(/^( *)```sh\n([^]*?)^ *```$/gm)].map((found) => found[2]!.replaceAll(new RegExp(`^${found[1]}`, 'gm'), '')).find((code) => code.includes('env -i'))
+  const block = [...section.matchAll(/^( *)```sh\n([^]*?)^ *```$/gm)]
+    .map((found) => found[2]!.replaceAll(new RegExp(`^${found[1]}`, 'gm'), ''))
+    .find((code) => code.includes('env -i'))
   assert.ok(block, '"Add a Project" has a shell block that runs the Check under env -i')
   const code = (settings: Record<string, string>) => {
     let code = block
@@ -1136,7 +1367,8 @@ function guideCheck(t: TestContext) {
    * The block as a job of a terminal: a process group of its own, which a signal by hand reaches, under a shell that
    * outlives the signal as an interactive one does and ends with the block's status.
    */
-  const start = (settings: Record<string, string>) => spawn('/bin/sh', ['-c', `trap : INT TERM\n${code(settings)}`], { detached: true, stdio: ['ignore', 'ignore', 'pipe'], env })
+  const start = (settings: Record<string, string>) =>
+    spawn('/bin/sh', ['-c', `trap : INT TERM\n${code(settings)}`], { detached: true, stdio: ['ignore', 'ignore', 'pipe'], env })
   /** Nothing of a run is left: no scratch directory, and the repository has only its own worktree. */
   const assertNothingLeft = async (when: string) => {
     assert.deepEqual(readdirSync(temporary), [], when)
@@ -1145,7 +1377,9 @@ function guideCheck(t: TestContext) {
   return { dir, repo, git: inRepo, run, start, onlyHere, assertNothingLeft }
 }
 
-test('the block of the setup guide runs a red Check on the base commit, not on a replacement of it, as the Host would see it and leaves the checkout as it was', { skip: onlyLinux }, async (t) => {
+test('the block of the setup guide runs a red Check on the base commit, not on a replacement of it, as the Host would see it and leaves the checkout as it was', {
+  skip: onlyLinux,
+}, async (t) => {
   const { repo, git: inRepo, run } = guideCheck(t)
   // A checkout filter sees what the checkout of the block is given, as the one of git-lfs does.
   writeFileSync(join(repo, '.git', 'info', 'attributes'), 'file filter=probe\n')
@@ -1164,12 +1398,21 @@ test('the block of the setup guide runs a red Check on the base commit, not on a
 
   // Quotes of both kinds and a dollar sign: what stands in single quotes is not expanded, and the rest sees the clean environment.
   const quotes = `printf '%s\\n' 'kept $CALLER_SECRET' "it's \\"\${CALLER_SECRET-unset}\\""`
-  const red = run({ name: 'unit tests', run: 'echo "secret=${CALLER_SECRET-unset} ci=$CI name=$SYSTEM_CHECK_NAME file=$(cat file)"; test -e untracked || echo untracked=absent; test -e extra || echo extra=absent; git cat-file -e HEAD:extra 2>/dev/null || echo extra=unseen; command -v only-here || echo tool=absent; touch left-behind; echo broken >&2\n' + quotes + '\nexit 7' })
+  const red = run({
+    name: 'unit tests',
+    run:
+      'echo "secret=${CALLER_SECRET-unset} ci=$CI name=$SYSTEM_CHECK_NAME file=$(cat file)"; test -e untracked || echo untracked=absent; test -e extra || echo extra=absent; git cat-file -e HEAD:extra 2>/dev/null || echo extra=unseen; command -v only-here || echo tool=absent; touch left-behind; echo broken >&2\n' +
+      quotes +
+      '\nexit 7',
+  })
 
   assert.equal(red.status, 7, red.stderr)
   assert.match(red.stderr, /^broken$/m)
   assert.match(red.stderr, /^\?\? left-behind$/m, 'what the Check leaves in the checkout is listed')
-  assert.equal(red.stdout, 'secret=unset ci=1 name=unit tests file=skip-lfs=1\nuntracked=absent\nextra=absent\nextra=unseen\ntool=absent\nkept $CALLER_SECRET\nit\'s "unset"\n')
+  assert.equal(
+    red.stdout,
+    'secret=unset ci=1 name=unit tests file=skip-lfs=1\nuntracked=absent\nextra=absent\nextra=unseen\ntool=absent\nkept $CALLER_SECRET\nit\'s "unset"\n',
+  )
   assert.deepEqual(state(), before)
 
   // No command is no Check. The ref does not exist, so a worktree made first would be what is reported.
@@ -1185,44 +1428,53 @@ test('the block of the setup guide ends a Check at its limit or by hand, and lea
     { how: 'the limit, whose interrupt the command ignores', last: (sleeps) => `trap "" INT; ${sleeps}`, status: 137, limit: '1' },
     ...(['SIGINT', 'SIGTERM'] as const).map((signal) => ({ how: signal, last: (sleeps: string) => sleeps, status: 130, limit: '20', signal })),
   ]
-  await allEnded(cases.map(async ({ how, last, status, limit, signal }, i) => {
-    const { dir, start, assertNothingLeft } = guideCheck(t)
-    const commands = [nap(20 + i), nap(30 + i)] as const
-    t.after(() => commands.forEach(endedAll))
-    const begun = join(dir, 'begun')
-    const started = Date.now()
-    // A process that outlives the command, and a directory that nobody but its owner's chmod can empty.
-    const block = start({ run: `mkdir -p kept/in && chmod 555 kept\n${commands[0]} >/dev/null 2>&1 &\ntouch ${begun}; ${last(commands[1])}`, remote: '', base: '', ...(limit ? { limit } : {}) })
-    const stderr = text(block.stderr)
-    const exit = once(block, 'exit')
-    // It bounds the output too, which something that outlives the block may hold.
-    const bound = setTimeout(() => {
-      if (block.exitCode === null && block.signalCode === null) process.kill(-block.pid!, 'SIGKILL')
-      block.stderr.destroy(new Error(`${how}: the block or its output did not end within a minute`))
-    }, 60_000)
-    t.after(() => clearTimeout(bound))
-    stderr.catch(() => {})
-    if (signal) {
-      await untilOr(exit, () => existsSync(begun))
-      const sent = Date.now()
-      process.kill(-block.pid!, signal)
-      await exit
-      assert.ok(Date.now() - sent < 10_000, `${how} ends the command`)
-      assert.doesNotMatch(await stderr, /passed/, how)
-    }
-    const [ended] = await exit
-    assert.notEqual(ended, null, `${how}: the block ended within a minute`)
-    assert.equal(ended, status, `${how}: ${await stderr}`)
-    if (limit === '1') {
-      assert.match(await stderr, /the limit of 1 s/, how)
-      assert.ok(Date.now() - started < 30_000, how)
-    }
-    assert.deepEqual(commands.map(running), [0, 0], how)
-    await assertNothingLeft(how)
-  }))
+  await allEnded(
+    cases.map(async ({ how, last, status, limit, signal }, i) => {
+      const { dir, start, assertNothingLeft } = guideCheck(t)
+      const commands = [nap(20 + i), nap(30 + i)] as const
+      t.after(() => commands.forEach(endedAll))
+      const begun = join(dir, 'begun')
+      const started = Date.now()
+      // A process that outlives the command, and a directory that nobody but its owner's chmod can empty.
+      const block = start({
+        run: `mkdir -p kept/in && chmod 555 kept\n${commands[0]} >/dev/null 2>&1 &\ntouch ${begun}; ${last(commands[1])}`,
+        remote: '',
+        base: '',
+        ...(limit ? { limit } : {}),
+      })
+      const stderr = text(block.stderr)
+      const exit = once(block, 'exit')
+      // It bounds the output too, which something that outlives the block may hold.
+      const bound = setTimeout(() => {
+        if (block.exitCode === null && block.signalCode === null) process.kill(-block.pid!, 'SIGKILL')
+        block.stderr.destroy(new Error(`${how}: the block or its output did not end within a minute`))
+      }, 60_000)
+      t.after(() => clearTimeout(bound))
+      stderr.catch(() => {})
+      if (signal) {
+        await untilOr(exit, () => existsSync(begun))
+        const sent = Date.now()
+        process.kill(-block.pid!, signal)
+        await exit
+        assert.ok(Date.now() - sent < 10_000, `${how} ends the command`)
+        assert.doesNotMatch(await stderr, /passed/, how)
+      }
+      const [ended] = await exit
+      assert.notEqual(ended, null, `${how}: the block ended within a minute`)
+      assert.equal(ended, status, `${how}: ${await stderr}`)
+      if (limit === '1') {
+        assert.match(await stderr, /the limit of 1 s/, how)
+        assert.ok(Date.now() - started < 30_000, how)
+      }
+      assert.deepEqual(commands.map(running), [0, 0], how)
+      await assertNothingLeft(how)
+    }),
+  )
 })
 
-test('the block of the setup guide names a missing remote, a remote off github.com, which it does not contact, a missing base branch and a remote it cannot read', { skip: onlyLinux }, (t) => {
+test('the block of the setup guide names a missing remote, a remote off github.com, which it does not contact, a missing base branch and a remote it cannot read', {
+  skip: onlyLinux,
+}, (t) => {
   const { dir, git: inRepo, run, onlyHere } = guideCheck(t)
   // git runs this for an address `probe::…`: it records that the address was contacted and prints it, as git does.
   const contacted = join(dir, 'contacted')

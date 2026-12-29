@@ -28,19 +28,35 @@ exit "$status"
 
 async function answer(call: string): Promise<void> {
   // One that the Host ended before its turn changes nothing any more.
-  try { process.kill(Number(basename(call)), 0) } catch { return }
+  try {
+    process.kill(Number(basename(call)), 0)
+  } catch {
+    return
+  }
   const [path, own, state, ...args] = readFileSync(`${call}.args`, 'utf8').split('\0').slice(0, -1)
   const { mode } = readState(state!)
   const { out, err, status } = ['hang', 'crash-create'].includes(mode)
     ? { out: '', err: `the mode ${mode} of the stand-in gh needs the program: throughProgram\n`, status: 1 }
-    : await gh(args, { ...process.env, PATH: path, HOME: own, FAKE_GH_STATE: state }, () => readFileSync(`${call}.in`, 'utf8'))
-      .catch((error: Error) => ({ out: '', err: `${error.stack}\n`, status: 1 }))
+    : await gh(args, { ...process.env, PATH: path, HOME: own, FAKE_GH_STATE: state }, () => readFileSync(`${call}.in`, 'utf8')).catch((error: Error) => ({
+        out: '',
+        err: `${error.stack}\n`,
+        status: 1,
+      }))
   writeFileSync(`${call}.out`, out)
   writeFileSync(`${call}.err`, err)
   // The caller can have been ended meanwhile: then nobody reads, and the pipe has no other end.
   let pipe: number
-  try { pipe = openSync(call, constants.O_WRONLY | constants.O_NONBLOCK) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENXIO') return; throw error }
-  try { writeFileSync(pipe, `${status}\n`) } finally { closeSync(pipe) }
+  try {
+    pipe = openSync(call, constants.O_WRONLY | constants.O_NONBLOCK)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENXIO') return
+    throw error
+  }
+  try {
+    writeFileSync(pipe, `${status}\n`)
+  } finally {
+    closeSync(pipe)
+  }
 }
 
 let answering = false
@@ -57,7 +73,9 @@ export function answerHere(): void {
   // Open for both ends, so that it does not end between two calls.
   const heard = new Socket({ fd: openSync(join(calls, 'new'), constants.O_RDWR | constants.O_NONBLOCK), readable: true, writable: false })
   heard.unref()
-  createInterface({ input: heard }).on('line', pid => { void answer(join(calls, pid)) })
+  createInterface({ input: heard }).on('line', (pid) => {
+    void answer(join(calls, pid))
+  })
 }
 
 /** A PATH on which `gh` is the program itself, for what only a process of its own shows, also after `answerHere`. */
@@ -71,5 +89,9 @@ export function programPath(): string {
 export async function throughProgram<T>(use: () => Promise<T>): Promise<T> {
   const path = process.env.PATH
   process.env.PATH = programPath()
-  try { return await use() } finally { process.env.PATH = path }
+  try {
+    return await use()
+  } finally {
+    process.env.PATH = path
+  }
 }

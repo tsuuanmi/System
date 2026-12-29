@@ -937,12 +937,8 @@ one layout alone goes into the file of that layout. Of two rules that weigh the 
 theirs. What runs at once, outside a function, can use only what stands before it. A new file
 is also named in `src/page.ts`, at its place in the order.
 
-The styles and scripts are formatted by [Prettier](https://prettier.io) 3, which is no dependency; run it from the root of the
-repository after a change. It keeps an empty line, which `page.test.ts` reads as the end of a group of rules:
-
-```sh
-npx prettier@3 --no-config --no-semi --single-quote --print-width 140 --embedded-language-formatting off --write 'packages/ui/src/page/{style,script}/*'
-```
+`pnpm format` formats the styles and scripts too, in lines of 140 characters. It keeps an empty line, which `page.test.ts` reads as the end of a group of rules.
+Its lint leaves them out: each file is a part of one program, so a name used in another file looks unused.
 
 Its design, after the skill `frontend-design` of [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) (Apache-2.0):
 

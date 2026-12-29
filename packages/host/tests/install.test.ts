@@ -7,7 +7,21 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -70,10 +84,17 @@ function machine(t: TestContext, { node = true, at = '', mac = onMac } = {}) {
     standIn('sudo', `${launchd} sudo "$@"`)
     for (const name of absent) standIn(name, 'exit 127')
     // The link of a Mac, which leads on to a directory of another name.
-    standIn('readlink', `case "$*" in /etc/localtime) echo /var/db/timezone/zoneinfo/Asia/Tokyo ;; '-f /etc/localtime') echo /usr/share/zoneinfo.default/Asia/Tokyo ;; *) PATH=/usr/bin:/bin exec readlink "$@" ;; esac`)
+    standIn(
+      'readlink',
+      `case "$*" in /etc/localtime) echo /var/db/timezone/zoneinfo/Asia/Tokyo ;; '-f /etc/localtime') echo /usr/share/zoneinfo.default/Asia/Tokyo ;; *) PATH=/usr/bin:/bin exec readlink "$@" ;; esac`,
+    )
   }
   // Knows no unit of its own: `cat` finds none unless a test says otherwise.
-  const systemctl = (cases = '') => standIn('systemctl', `case "$*" in ${cases} --version) echo 'systemd 245 (245.4)' ;; '--user show-environment') ;; '--user cat system-host') exit 1 ;; *) exec '${fixtures}/systemctl' "$@" ;; esac`)
+  const systemctl = (cases = '') =>
+    standIn(
+      'systemctl',
+      `case "$*" in ${cases} --version) echo 'systemd 245 (245.4)' ;; '--user show-environment') ;; '--user cat system-host') exit 1 ;; *) exec '${fixtures}/systemctl' "$@" ;; esac`,
+    )
   if (!mac) {
     systemctl()
     for (const name of ['systemd-analyze', 'sudo', 'bwrap']) standIn(name)
@@ -99,7 +120,23 @@ function machine(t: TestContext, { node = true, at = '', mac = onMac } = {}) {
     rmSync(dir, { recursive: true, force: true })
   })
   const text = script.replace(`DAEMON=${DAEMON}\n`, `DAEMON='${daemon}'\n`).replace(`ROOT_COPY=${ROOT_COPY}\n`, `ROOT_COPY='${copy}'\n`)
-  return { dir, user, home, origin, bin, first, env, text, daemon, copy, job, mac, standIn, systemctl, called: () => (existsSync(calls) ? readFileSync(calls, 'utf8') : '') }
+  return {
+    dir,
+    user,
+    home,
+    origin,
+    bin,
+    first,
+    env,
+    text,
+    daemon,
+    copy,
+    job,
+    mac,
+    standIn,
+    systemctl,
+    called: () => (existsSync(calls) ? readFileSync(calls, 'utf8') : ''),
+  }
 }
 
 type Machine = ReturnType<typeof machine>
@@ -124,14 +161,24 @@ function install(m: Machine, args: string[] = [], text = m.text): Promise<{ stat
 }
 
 /** The commands for root that a run without a terminal printed. */
-const rootCommands = (stderr: string) => stderr.split('\n').filter((line) => /^  (if .*)?sudo /.test(line)).map((line) => line.slice(2))
+const rootCommands = (stderr: string) =>
+  stderr
+    .split('\n')
+    .filter((line) => /^  (if .*)?sudo /.test(line))
+    .map((line) => line.slice(2))
 
 /** The script run to its end. A Mac without a terminal stops at the commands for root: they are run as printed, and then the script again. */
 async function finish(m: Machine, args: string[] = [], text = m.text) {
   const run = await install(m, args, text)
   const commands = rootCommands(run.stderr)
   if (!m.mac || run.status !== 1 || commands.length === 0) return run
-  const administrator = spawnSync('/bin/bash', ['-ec', commands.join('\n')], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', input: 'y\n', encoding: 'utf8', timeout: 60_000 })
+  const administrator = spawnSync('/bin/bash', ['-ec', commands.join('\n')], {
+    env: { ...m.env, HOME: '/', SYSTEM_HOME: '' },
+    cwd: '/',
+    input: 'y\n',
+    encoding: 'utf8',
+    timeout: 60_000,
+  })
   assert.equal(administrator.status, 0, administrator.stderr)
   const last = await install(m, args, text)
   return { ...last, stderr: run.stderr + last.stderr }
@@ -173,7 +220,13 @@ sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
 function onTerminal(m: Machine, answer: string, text = m.text): Promise<{ status: number | null; output: string }> {
   const file = join(m.dir, 'install.sh')
   writeFileSync(file, text)
-  const child = spawn('python3', ['-c', TERMINAL, answer, file], { env: m.env, cwd: m.dir, stdio: ['ignore', 'pipe', 'inherit'], timeout: 60_000, killSignal: 'SIGKILL' })
+  const child = spawn('python3', ['-c', TERMINAL, answer, file], {
+    env: m.env,
+    cwd: m.dir,
+    stdio: ['ignore', 'pipe', 'inherit'],
+    timeout: 60_000,
+    killSignal: 'SIGKILL',
+  })
   let output = ''
   child.stdout!.on('data', (chunk) => (output += chunk))
   return new Promise((done) => child.on('close', (status) => done({ status, output })))
@@ -181,12 +234,14 @@ function onTerminal(m: Machine, answer: string, text = m.text): Promise<{ status
 
 /** Every path below `dir`, with what it is. */
 const tree = (dir: string): string[] =>
-  readdirSync(dir).sort().flatMap((name) => {
-    const path = join(dir, name)
-    const stat = lstatSync(path)
-    if (stat.isDirectory()) return [`${path}/`, ...tree(path)]
-    return [`${path} ${stat.isSymbolicLink() ? readlinkSync(path) : readFileSync(path, 'utf8')}`]
-  })
+  readdirSync(dir)
+    .sort()
+    .flatMap((name) => {
+      const path = join(dir, name)
+      const stat = lstatSync(path)
+      if (stat.isDirectory()) return [`${path}/`, ...tree(path)]
+      return [`${path} ${stat.isSymbolicLink() ? readlinkSync(path) : readFileSync(path, 'utf8')}`]
+    })
 
 /** What the script says, and the command it names, while the user's linger is off. */
 const stops = `The Host stops when you log out until this has been run: sudo loginctl enable-linger ${userInfo().username}\n`
@@ -200,9 +255,16 @@ const moved = /moved to another machine: two Hosts would then run on copies of o
 /** What the script asks of systemd or loginctl that would start a Host or keep it running. */
 const starts = /systemctl .*(enable|start|daemon-reload)|^loginctl/m
 const current = (m: Machine) => readlinkSync(join(m.home, 'current'))
-const installs = (m: Machine) => readFileSync(join(m.home, 'corepack.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+const installs = (m: Machine) =>
+  readFileSync(join(m.home, 'corepack.log'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
 
-test('one command installs a serving Host; run again it downloads, updates and restarts nothing, and leaves a stopped Host stopped', { timeout: 300_000, skip: linux }, async (t) => {
+test('one command installs a serving Host; run again it downloads, updates and restarts nothing, and leaves a stopped Host stopped', {
+  timeout: 300_000,
+  skip: linux,
+}, async (t) => {
   const m = machine(t)
   // Says so if the unit file is there at the moment linger is asked for.
   m.standIn('loginctl', `case "$*" in *show-user*) echo yes ;; *enable-linger*) [ ! -e '${unitFile(m)}' ] || echo 'unit before linger' >&2 ;; esac`)
@@ -222,7 +284,17 @@ test('one command installs a serving Host; run again it downloads, updates and r
   assert.match(unit, new RegExp(`Environment="PATH=.*:${m.user}/\\.local/bin[:"]`))
   assert.match(m.called(), /loginctl .*enable-linger.*\nsystemctl --user daemon-reload\nsystemctl --user enable --now system-host\n/)
   assert.equal(readlinkSync(join(m.user, '.local', 'bin', 'system')), join(m.home, 'bin', 'system'))
-  for (const left of [/claude/i, /gh auth login/, /#add-an-account/, /#add-a-project/, /#connect-a-coordinator/, /#back-up-every-day/, /\.local\/bin.*PATH/, /time zone/i]) assert.match(run.stdout, left)
+  for (const left of [
+    /claude/i,
+    /gh auth login/,
+    /#add-an-account/,
+    /#add-a-project/,
+    /#connect-a-coordinator/,
+    /#back-up-every-day/,
+    /\.local\/bin.*PATH/,
+    /time zone/i,
+  ])
+    assert.match(run.stdout, left)
   const [clone, release] = installs(m)
   assert.deepEqual(clone.args, ['pnpm', 'install', '--frozen-lockfile', '--prod'])
   assert.equal(release.cwd, join(m.home, 'releases', m.first))
@@ -270,12 +342,18 @@ test('one command installs a serving Host; run again it downloads, updates and r
   const pause = await install(m, [], hasty)
   assert.equal(pause.status, 1, pause.stderr)
   assert.doesNotMatch(pause.stderr, /enable --now|To start it/)
-  assert.ok(pause.stderr.endsWith(` after a minute: journalctl --user -u system-host has the reason of a crash.
-While systemctl --user is-active system-host prints active or activating, systemd starts a crashed Host again by itself: start nothing, wait and ask again: ${launcher(m)} host status\n`), pause.stderr)
+  assert.ok(
+    pause.stderr.endsWith(` after a minute: journalctl --user -u system-host has the reason of a crash.
+While systemctl --user is-active system-host prints active or activating, systemd starts a crashed Host again by itself: start nothing, wait and ask again: ${launcher(m)} host status\n`),
+    pause.stderr,
+  )
   assert.doesNotMatch(m.called().slice(asking), /systemctl .*(enable|start|daemon-reload)/)
 
   // systemd is still starting it, as just after a login: it answers only after the script has asked. Linger is off.
-  m.standIn('systemctl', `case "$*" in --version) echo 'systemd 245 (245.4)' ;; '--user show-environment') ;; '--user is-active'*) exec '${fixtures}/systemctl' --user enable --now system-host ;; *) exec '${fixtures}/systemctl' "$@" ;; esac`)
+  m.standIn(
+    'systemctl',
+    `case "$*" in --version) echo 'systemd 245 (245.4)' ;; '--user show-environment') ;; '--user is-active'*) exec '${fixtures}/systemctl' --user enable --now system-host ;; *) exec '${fixtures}/systemctl' "$@" ;; esac`,
+  )
   m.standIn('loginctl', `[ "$1" != show-user ] || echo no`)
   const starting = await install(m)
   assert.equal(starting.status, 0, starting.stderr)
@@ -296,11 +374,14 @@ test('a run after one that ended between the release and the unit finishes witho
   rmSync(join(m.home, 'no-unit'))
   // A release whose `unit` ends well on a full disk leaves part of the text: it is not put in place, and nothing is started.
   const whole = readFileSync(launcher(m), 'utf8')
-  writeFileSync(launcher(m), whole.replace('\n', "\n[ \"$1\" != unit ] || { printf '[Unit]\\nDescription=System Host\\n'; exit 0; }\n"))
+  writeFileSync(launcher(m), whole.replace('\n', '\n[ "$1" != unit ] || { printf \'[Unit]\\nDescription=System Host\\n\'; exit 0; }\n'))
   const starting = m.called().length
   const cut = await install(m)
   assert.equal(cut.status, 1, cut.stderr)
-  assert.ok(cut.stderr.includes(`the unit could not be written whole, so ${unitFile(m)} was not made and nothing was started: free space on the disk`), cut.stderr)
+  assert.ok(
+    cut.stderr.includes(`the unit could not be written whole, so ${unitFile(m)} was not made and nothing was started: free space on the disk`),
+    cut.stderr,
+  )
   assert.deepEqual(readdirSync(join(unitFile(m), '..')), [])
   assert.doesNotMatch(m.called().slice(starting), /systemctl .*(enable|start|daemon-reload)/)
 
@@ -310,11 +391,22 @@ test('a run after one that ended between the release and the unit finishes witho
   const served = await install(m)
   assert.equal(served.status, 1, served.stderr)
   assert.match(served.stderr, /has served before[^]*bin\/system unit > /)
-  for (const command of [/mkdir -p .*\.config\/systemd\/user\n/, /chmod go-w .*\.config\/systemd\/user .*system-host\.service\n/, /systemctl --user daemon-reload\n/, /systemctl --user enable --now system-host\n/, /#install-the-host/, moved]) assert.match(served.stderr, command)
+  for (const command of [
+    /mkdir -p .*\.config\/systemd\/user\n/,
+    /chmod go-w .*\.config\/systemd\/user .*system-host\.service\n/,
+    /systemctl --user daemon-reload\n/,
+    /systemctl --user enable --now system-host\n/,
+    /#install-the-host/,
+    moved,
+  ])
+    assert.match(served.stderr, command)
   assert.equal(existsSync(unitFile(m)), false)
   assert.doesNotMatch(m.called().slice(before), starts)
   // The commands it names put no part of a unit in place either.
-  const named = served.stderr.split('\n').filter((line) => line.startsWith('  ')).join('\n')
+  const named = served.stderr
+    .split('\n')
+    .filter((line) => line.startsWith('  '))
+    .join('\n')
   const pasted = spawnSync('/bin/bash', ['-c', named], { env: m.env, encoding: 'utf8', timeout: 60_000 })
   assert.match(pasted.stderr, /not written whole/)
   assert.equal(existsSync(unitFile(m)), false)
@@ -392,10 +484,15 @@ test('a run after one that ended between the release and the launcher writes the
   assert.equal(again.status, 0, again.stderr)
 })
 
-test("a unit system-host from elsewhere is left alone, and one that runs another Host stops the script at once", { timeout: 300_000, skip: linux }, async (t) => {
+test('a unit system-host from elsewhere is left alone, and one that runs another Host stops the script at once', {
+  timeout: 300_000,
+  skip: linux,
+}, async (t) => {
   // systemd knows a unit of this home from a directory the script does not write to.
   const elsewhere = machine(t)
-  elsewhere.systemctl(`'--user cat system-host') printf '%s\\n' '# /etc/systemd/user/system-host.service' '[Service]' 'ExecStart="node" "${elsewhere.home}/current/packages/host/bin/host.ts" serve' ;;`)
+  elsewhere.systemctl(
+    `'--user cat system-host') printf '%s\\n' '# /etc/systemd/user/system-host.service' '[Service]' 'ExecStart="node" "${elsewhere.home}/current/packages/host/bin/host.ts" serve' ;;`,
+  )
   const known = await install(elsewhere)
   assert.equal(known.status, 1, known.stderr)
   assert.match(known.stderr, /\/etc\/systemd\/user\/system-host\.service is there[^]*does not answer/)
@@ -435,9 +532,20 @@ test('another system, root, a Mac that is too old or without its Command Line To
     ...(onMac ? [] : [[/runs as root/, (m) => m.standIn('id', 'echo 0')] as [RegExp, (m: Machine) => void]]),
     [/runs as root/, (m) => m.standIn('id', 'echo 0'), true],
     [/architecture ppc is not supported/, (m) => m.standIn('uname', '[ "$1" = -s ] && echo Darwin || echo ppc'), true],
-    ...['13.4.1', '12.7.6', ''].map((version): [RegExp, (m: Machine) => void, boolean] => [/needs macOS 13\.5 or later/, (m) => m.standIn('sw_vers', `echo ${version}`), true]),
-    [/Command Line Tools.*xcode-select --install at the desktop/, (m) => m.standIn('xcode-select', "echo 'xcode-select: error: unable to get active developer directory' >&2; exit 2"), true],
-    [/state\.sqlite.*no install[^]*`host check`[^]*setup\.md/, (m) => (mkdirSync(m.home, { recursive: true }), writeFileSync(join(m.home, 'state.sqlite'), 'store'))],
+    ...['13.4.1', '12.7.6', ''].map((version): [RegExp, (m: Machine) => void, boolean] => [
+      /needs macOS 13\.5 or later/,
+      (m) => m.standIn('sw_vers', `echo ${version}`),
+      true,
+    ]),
+    [
+      /Command Line Tools.*xcode-select --install at the desktop/,
+      (m) => m.standIn('xcode-select', "echo 'xcode-select: error: unable to get active developer directory' >&2; exit 2"),
+      true,
+    ],
+    [
+      /state\.sqlite.*no install[^]*`host check`[^]*setup\.md/,
+      (m) => (mkdirSync(m.home, { recursive: true }), writeFileSync(join(m.home, 'state.sqlite'), 'store')),
+    ],
   ]
   for (const [reason, arrange, mac = onMac] of cases) {
     const m = machine(t, { node: false, mac })
@@ -503,9 +611,18 @@ test('on a terminal the sudo commands run after y, and after no other answer', {
   }
   const yes = await onTerminal(m, 'y', m.text)
   assert.match(yes.output, /still cannot make a process namespace/)
-  assert.match(yes.output, /\/etc\/apparmor\.d\/system-bwrap was written[^]*sudo apparmor_parser -R \/etc\/apparmor\.d\/system-bwrap && sudo rm \/etc\/apparmor\.d\/system-bwrap/)
+  assert.match(
+    yes.output,
+    /\/etc\/apparmor\.d\/system-bwrap was written[^]*sudo apparmor_parser -R \/etc\/apparmor\.d\/system-bwrap && sudo rm \/etc\/apparmor\.d\/system-bwrap/,
+  )
   assert.doesNotMatch(yes.output, /when-something-fails/)
-  assert.deepEqual(m.called().match(/^sudo .*$/gm)?.sort(), ['sudo apparmor_parser -r /etc/apparmor.d/system-bwrap', 'sudo tee /etc/apparmor.d/system-bwrap'])
+  assert.deepEqual(
+    m
+      .called()
+      .match(/^sudo .*$/gm)
+      ?.sort(),
+    ['sudo apparmor_parser -r /etc/apparmor.d/system-bwrap', 'sudo tee /etc/apparmor.d/system-bwrap'],
+  )
 })
 
 test('without a terminal the sudo commands are printed and not run', { skip: linux }, async (t) => {
@@ -513,7 +630,10 @@ test('without a terminal the sudo commands are printed and not run', { skip: lin
   const run = await install(failing, [], failing.text)
   assert.equal(run.status, 1, run.stderr)
   // What the profile allows is said before the commands that make it.
-  assert.match(run.stderr, /any program of this machine can then make user namespaces through \/usr\/bin\/bwrap, which the restriction otherwise prevents\.[^]*this needs these commands/)
+  assert.match(
+    run.stderr,
+    /any program of this machine can then make user namespaces through \/usr\/bin\/bwrap, which the restriction otherwise prevents\.[^]*this needs these commands/,
+  )
   assert.ok(run.stderr.includes(profile), run.stderr)
   assert.match(run.stderr, /this command again/)
   assert.doesNotMatch(failing.called(), /^sudo/m)
@@ -556,12 +676,21 @@ test('a script cut before its last line changes and calls nothing', async (t) =>
 
 /** The property list of a home, as `system unit` prints it for the PATH of the script. */
 const listOf = (m: Machine) =>
-  plistText({ node: process.execPath, launcher: join(m.home, 'current', 'packages', 'host', 'bin', 'host.ts'), path: `${join(m.home, 'node', `v${NODE_VERSION}`, 'bin')}:${m.env.PATH}:${m.user}/.local/bin`, home: m.home, user: userInfo().username, logs: join(m.home, 'logs') })
+  plistText({
+    node: process.execPath,
+    launcher: join(m.home, 'current', 'packages', 'host', 'bin', 'host.ts'),
+    path: `${join(m.home, 'node', `v${NODE_VERSION}`, 'bin')}:${m.env.PATH}:${m.user}/.local/bin`,
+    home: m.home,
+    user: userInfo().username,
+    logs: join(m.home, 'logs'),
+  })
 /** What only root may change, asked for. */
 const loads = /^sudo|^launchctl bootstrap/m
 const absentCalled = new RegExp(`^(${absent.join('|')}) `, 'm')
 
-test('on macOS one command installs a Host that launchd keeps; run again it downloads, updates and loads nothing, and leaves a stopped Host stopped', { timeout: 300_000 }, async (t) => {
+test('on macOS one command installs a Host that launchd keeps; run again it downloads, updates and loads nothing, and leaves a stopped Host stopped', {
+  timeout: 300_000,
+}, async (t) => {
   const m = machine(t, { node: false, mac: true })
   const run = await onTerminal(m, 'y', delivers(m, process.arch))
   assert.equal(run.status, 0, run.output)
@@ -648,8 +777,14 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.doesNotMatch(m.called().slice(before), loads)
   assert.doesNotMatch(m.called(), /^curl.*\n[^]*^curl/m)
   assert.doesNotMatch(m.called(), absentCalled)
-  const named = removed.stderr.split('\n').filter((line) => line.startsWith('  ')).join('\n')
-  const forRoot = named.split('\n').filter((line) => line.includes('sudo ')).join('\n')
+  const named = removed.stderr
+    .split('\n')
+    .filter((line) => line.startsWith('  '))
+    .join('\n')
+  const forRoot = named
+    .split('\n')
+    .filter((line) => line.includes('sudo '))
+    .join('\n')
   const paste = (text = named) => spawnSync('/bin/bash', ['-c', text], { env: m.env, input: 'y\n', encoding: 'utf8', timeout: 60_000 })
   // Another Host's list came there in the meantime.
   writeFileSync(m.daemon, 'of another Host')
@@ -666,11 +801,13 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.ok(alive(Number(readFileSync(join(m.home, 'host.pid'), 'utf8'))))
 })
 
-test('on macOS an install that may not become root stops with the commands for an administrator, and is finished by a second run', { timeout: 300_000 }, async (t) => {
+test('on macOS an install that may not become root stops with the commands for an administrator, and is finished by a second run', {
+  timeout: 300_000,
+}, async (t) => {
   // A path that a shell and a property list both have to quote.
   const m = machine(t, { mac: true, at: "a <home> & more's" })
   // A `unit` that ends well on a full disk leaves part of the text, and nobody is asked to load it.
-  const cutUnit = (text: string) => text.replace('\n', "\n[ \"$1\" != unit ] || { echo '<plist>'; exit 0; }\n")
+  const cutUnit = (text: string) => text.replace('\n', '\n[ "$1" != unit ] || { echo \'<plist>\'; exit 0; }\n')
   writeFileSync(join(m.home, 'no-unit'), '')
   assert.equal((await install(m)).status, 1)
   rmSync(join(m.home, 'no-unit'))
@@ -679,7 +816,10 @@ test('on macOS an install that may not become root stops with the commands for a
   const cut = await install(m)
   assert.match(cut.stderr, /could not be written whole/)
   assert.doesNotMatch(cut.stderr, asked)
-  assert.deepEqual(readdirSync(m.home).filter((name) => name.startsWith('system-host.plist')), [])
+  assert.deepEqual(
+    readdirSync(m.home).filter((name) => name.startsWith('system-host.plist')),
+    [],
+  )
   writeFileSync(launcher(m), whole)
 
   const silent = await install(m)
@@ -724,7 +864,12 @@ test('on macOS an install that may not become root stops with the commands for a
   assert.equal(late.status, 1, late.output)
   const again = rootCommands(late.output.replaceAll('\r', '').split('was not replaced\n').at(-1)!)
   assert.deepEqual(again, commands)
-  const printed = spawnSync('/bin/bash', ['-c', again.join('\n')], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', encoding: 'utf8', timeout: 60_000 })
+  const printed = spawnSync('/bin/bash', ['-c', again.join('\n')], {
+    env: { ...m.env, HOME: '/', SYSTEM_HOME: '' },
+    cwd: '/',
+    encoding: 'utf8',
+    timeout: 60_000,
+  })
   assert.notEqual(printed.status, 0)
   for (const said of [late.output, printed.stderr]) assert.ok(said.includes(`${m.daemon} is there already: it was not replaced`), said)
   assert.equal(readFileSync(m.daemon, 'utf8'), 'of another Host')
@@ -758,7 +903,8 @@ test('on macOS launchd loads the list that was shown, and none that was refused,
   const line = rootCommands((await install(m)).stderr)[0]!
   const file = join(m.home, 'system-host.plist')
   const list = readFileSync(file, 'utf8')
-  const administrator = (input: string) => spawnSync('/bin/bash', ['-c', line], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', input, encoding: 'utf8', timeout: 60_000 })
+  const administrator = (input: string) =>
+    spawnSync('/bin/bash', ['-c', line], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', input, encoding: 'utf8', timeout: 60_000 })
   const user = `<string>${userInfo().username}</string>`
   // A step before the question fails: an access list that stays on the copy, or a list that is not shown.
   for (const step of ['/bin/chmod', 'plutil -p']) {
@@ -827,7 +973,8 @@ test('on macOS a property list or a job of another Host is left alone and named'
   // The path of the other home ends as that of this one does.
   const other = `/Volumes/old${m.home}/current/packages/host/bin/host.ts`
   const list = plistText({ node: '/usr/bin/node', launcher: other, path: '/usr/bin', user: 'other', logs: '/srv/logs' })
-  const job = (path: string, program: string) => `system/system-host = {\n\tactive count = 1\n\tpath = ${path}\n\tstate = running\n\n\targuments = {\n\t\t/usr/bin/node\n\t\t${program}\n\t\tserve\n\t}\n}\n`
+  const job = (path: string, program: string) =>
+    `system/system-host = {\n\tactive count = 1\n\tpath = ${path}\n\tstate = running\n\n\targuments = {\n\t\t/usr/bin/node\n\t\t${program}\n\t\tserve\n\t}\n}\n`
   const before = tree(m.user)
   const own = list.replace(other, join(m.home, 'current', 'packages', 'host', 'bin', 'host.ts'))
   // The list; a job whose list is gone or not whole; and a job from elsewhere beside a list of this home.
@@ -847,7 +994,10 @@ test('on macOS a property list or a job of another Host is left alone and named'
     }
   }
   // A list that this user cannot read, and one in the binary form, are not said to be cut.
-  for (const [text, mode] of [[list, 0o000], ['bplist00', 0o644]] as const) {
+  for (const [text, mode] of [
+    [list, 0o000],
+    ['bplist00', 0o644],
+  ] as const) {
     writeFileSync(m.daemon, text)
     chmodSync(m.daemon, mode)
     const run = await install(m)
@@ -860,7 +1010,11 @@ test('on macOS a property list or a job of another Host is left alone and named'
 
 test('on macOS the Node is that of the processor, also under Rosetta, and one whose checksum differs is not unpacked', async (t) => {
   // Each on a macOS that this Node runs on, the least one first.
-  for (const [machineName, sysctl, arch, version] of [['arm64', 'echo 1', 'arm64', '13.5'], ['x86_64', 'exit 1', 'x64', '14.0'], ['x86_64', 'echo 1', 'arm64', '26.7.3']] as const) {
+  for (const [machineName, sysctl, arch, version] of [
+    ['arm64', 'echo 1', 'arm64', '13.5'],
+    ['x86_64', 'exit 1', 'x64', '14.0'],
+    ['x86_64', 'echo 1', 'arm64', '26.7.3'],
+  ] as const) {
     const m = machine(t, { node: false, mac: true })
     m.standIn('uname', `[ "$1" = -s ] && echo Darwin || echo ${machineName}`)
     m.standIn('sysctl', sysctl)

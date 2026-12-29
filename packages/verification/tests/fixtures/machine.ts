@@ -25,7 +25,10 @@ process.on('message', async ({ program, args, path, input }: { program: string; 
     return now.length
   }
   stdin.end(input)
-  const error = await import(`${pathToFileURL(program)}?${++calls}`).then(() => '', (thrown: Error) => `${thrown.stack}\n`)
+  const error = await import(`${pathToFileURL(program)}?${++calls}`).then(
+    () => '',
+    (thrown: Error) => `${thrown.stack}\n`,
+  )
   while (left()) await delay(5, undefined, { ref: false })
   const status = error ? 1 : Number(process.exitCode ?? 0)
   process.exitCode = undefined

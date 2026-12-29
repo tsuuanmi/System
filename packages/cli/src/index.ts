@@ -93,7 +93,7 @@ function detail(name: OperationName): string {
     const notes = flag.required ? 'required' : flag.default !== undefined ? `default ${JSON.stringify(flag.default)}` : 'optional'
     lines.push(`  --${flag.name} <${flag.items === undefined ? flag.type : `${flag.items},...`}>  (${notes})${flag.description ? `  ${flag.description}` : ''}`)
   }
-  if (flags.some(flag => flag.type === 'object')) lines.push('Object parameters read a YAML map from a file, or from standard input with -.')
+  if (flags.some((flag) => flag.type === 'object')) lines.push('Object parameters read a YAML map from a file, or from standard input with -.')
   lines.push('')
   return lines.join('\n')
 }
@@ -104,7 +104,14 @@ function resolve(args: string[]): { name: OperationName; rest: string[] } {
   if (Object.hasOwn(operations, first)) return { name: first as OperationName, rest: args.slice(1) }
   const joined = `${first}.${second}`
   if (!second.startsWith('-') && Object.hasOwn(operations, joined)) return { name: joined as OperationName, rest: args.slice(2) }
-  throw new Usage(`unknown operation ${JSON.stringify(args.filter((arg) => !arg.startsWith('-')).slice(0, 2).join(' ') || first)}; the operations are ${operationNames.join(', ')}`)
+  throw new Usage(
+    `unknown operation ${JSON.stringify(
+      args
+        .filter((arg) => !arg.startsWith('-'))
+        .slice(0, 2)
+        .join(' ') || first,
+    )}; the operations are ${operationNames.join(', ')}`,
+  )
 }
 
 /**
@@ -123,8 +130,11 @@ function readYaml(text: string): unknown {
       after.lastIndex = end
       // From the key, or the item before, to the value: its `:` or `-`, a tag or an anchor, and comments.
       const parent = ancestors.at(-1)
-      const from = isPair(parent) ? (parent.key as Node | null)?.range?.[1]
-        : isSeq(parent) ? (parent.items[parent.items.indexOf(node) - 1] as Node | undefined)?.range?.[2] ?? parent.range?.[0] : undefined
+      const from = isPair(parent)
+        ? (parent.key as Node | null)?.range?.[1]
+        : isSeq(parent)
+          ? ((parent.items[parent.items.indexOf(node) - 1] as Node | undefined)?.range?.[2] ?? parent.range?.[0])
+          : undefined
       const above = from === undefined ? null : /^[ \t]*[:-][ \t]+(?:[!&]\S*[ \t]+)*#/m.exec(text.slice(from, node.range[0]))
       if (above) end = from! + above.index + above[0].length
       else if (!after.test(text)) return
@@ -134,9 +144,10 @@ function readYaml(text: string): unknown {
       })
       const line = text.slice(0, end).split('\n').length
       // Quoted, a number, a boolean or an empty value would become a text.
-      const advice = !above && node.source && typeof node.value === 'string'
-        ? 'Quote the value, or write it as a block with |; a comment can stand on a line of its own'
-        : 'Move the comment to a line of its own; only where the # belongs to a text, quote the whole text'
+      const advice =
+        !above && node.source && typeof node.value === 'string'
+          ? 'Quote the value, or write it as a block with |; a comment can stand on a line of its own'
+          : 'Move the comment to a line of its own; only where the # belongs to a text, quote the whole text'
       throw new Error(`${z.core.toDotPath(path) || 'the text'} on line ${line} is cut at a comment: # after a space begins one. ${advice}`)
     },
   })
@@ -155,7 +166,8 @@ async function parameters(name: OperationName, args: string[], io: Io): Promise<
     if (!flag) throw new Usage(`unknown flag ${JSON.stringify(arg)} for ${name}; the flags are ${flags.map((known) => `--${known.name}`).join(', ')}`)
     const value = args[index + 1]
     if (value === undefined) throw new Usage(`${arg} needs a value`)
-    if (Object.hasOwn(given, flag.name)) throw new Usage(`${arg} is given twice; give it once${flag.type === 'array' ? ', with commas between its values' : ''}`)
+    if (Object.hasOwn(given, flag.name))
+      throw new Usage(`${arg} is given twice; give it once${flag.type === 'array' ? ', with commas between its values' : ''}`)
     if (value === '-') {
       if (fromStdin !== undefined) throw new Usage(`${arg} - cannot read standard input: ${fromStdin} - has read it already`)
       fromStdin = arg

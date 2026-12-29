@@ -15,10 +15,12 @@ export function macosHere(t: TestContext) {
   const state = join(root, 'tools')
   mkdirSync(state)
   writeFileSync(join(state, 'boot'), 'A-BOOT')
-  const tools = Object.fromEntries(Object.entries(TOOLS).map(([key, path]) => {
-    const link = join(state, path.split('/').at(-1)!)
-    symlinkSync(join(import.meta.dirname, '..', 'fixtures', 'macos', 'tool.py'), link)
-    return [key, link]
-  })) as unknown as Tools
+  const tools = Object.fromEntries(
+    Object.entries(TOOLS).map(([key, path]) => {
+      const link = join(state, path.split('/').at(-1)!)
+      symlinkSync(join(import.meta.dirname, '..', 'fixtures', 'macos', 'tool.py'), link)
+      return [key, link]
+    }),
+  ) as unknown as Tools
   return { root, records, tools, platform: macos({ tools, records }), state }
 }

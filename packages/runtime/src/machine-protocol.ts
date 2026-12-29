@@ -78,44 +78,50 @@ export type Request = z.infer<typeof requestSchema>
 export type Start = Extract<Request, { request: 'start' }>
 
 export const answers = {
-  hello: z.object({
-    protocol: z.literal(PROTOCOL),
-    id,
-    platform: z.string(),
-    /** What `git --version` and the CLI's `--version` print there; empty without one. */
-    git: z.string(),
-    claude: z.string(),
-    /** The version of the Node there. */
-    node: z.string(),
-    /** Why no Attempt can run there; absent when one can. */
-    unable: z.string().optional(),
-    /** Commits the repository kept there has, newest first: a bundle leaves out what they reach. */
-    has: z.array(sha).max(100),
-  }).strict(),
+  hello: z
+    .object({
+      protocol: z.literal(PROTOCOL),
+      id,
+      platform: z.string(),
+      /** What `git --version` and the CLI's `--version` print there; empty without one. */
+      git: z.string(),
+      claude: z.string(),
+      /** The version of the Node there. */
+      node: z.string(),
+      /** Why no Attempt can run there; absent when one can. */
+      unable: z.string().optional(),
+      /** Commits the repository kept there has, newest first: a bundle leaves out what they reach. */
+      has: z.array(sha).max(100),
+    })
+    .strict(),
   start: z.object({ state: z.literal('started') }).strict(),
   /** `gone`: its runner ended and left no result. `unknown`: nothing of this Attempt is there. */
   status: z.object({ state: z.enum(['running', 'done', 'gone', 'unknown']) }).strict(),
   stop: z.object({ state: z.literal('stopped') }).strict(),
-  fetch: z.object({
-    /** The `WorkerResult`, whose change names no repository. */
-    result: z.object({
-      status: z.enum(['succeeded', 'failed', 'cancelled']),
-      report: workerReport.optional(),
-      change: gitTree.omit({ repository: true }).optional(),
-      text: z.string().optional(),
-      reason: z.string().optional(),
-      unavailable: unavailable.optional(),
-      timedOut: z.boolean().optional(),
-      summary: z.string().optional(),
-      log: z.string().optional(),
-      prompt: z.string().optional(),
-      quota: quota.optional(),
-      usage: usage.optional(),
-      model: z.string().optional(),
-    } satisfies Record<Exclude<keyof WorkerResult, 'blocked'>, z.ZodType>).strict(),
-    /** The commit of `change` as a git bundle on its parent, in base64; absent when there is none or it is the base itself. */
-    bundle: z.string().optional(),
-  }).strict(),
+  fetch: z
+    .object({
+      /** The `WorkerResult`, whose change names no repository. */
+      result: z
+        .object({
+          status: z.enum(['succeeded', 'failed', 'cancelled']),
+          report: workerReport.optional(),
+          change: gitTree.omit({ repository: true }).optional(),
+          text: z.string().optional(),
+          reason: z.string().optional(),
+          unavailable: unavailable.optional(),
+          timedOut: z.boolean().optional(),
+          summary: z.string().optional(),
+          log: z.string().optional(),
+          prompt: z.string().optional(),
+          quota: quota.optional(),
+          usage: usage.optional(),
+          model: z.string().optional(),
+        } satisfies Record<Exclude<keyof WorkerResult, 'blocked'>, z.ZodType>)
+        .strict(),
+      /** The commit of `change` as a git bundle on its parent, in base64; absent when there is none or it is the base itself. */
+      bundle: z.string().optional(),
+    })
+    .strict(),
   remove: z.object({ state: z.literal('removed') }).strict(),
 }
 export type Outcome = z.infer<typeof answers.fetch>

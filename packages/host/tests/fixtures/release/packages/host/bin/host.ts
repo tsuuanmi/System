@@ -29,7 +29,10 @@ if (command === 'check') {
     process.exit(1)
   }
   if (existsSync(join(root, 'unmounted-check'))) {
-    const rows = [{ id: 'row-down', name: 'private-name', state: 'not mounted' }, { id: 'row-up', name: 'private-name', state: 'mounted' }]
+    const rows = [
+      { id: 'row-down', name: 'private-name', state: 'not mounted' },
+      { id: 'row-up', name: 'private-name', state: 'mounted' },
+    ]
     console.log(JSON.stringify({ ready: false, rows, settings: 'private-setting' }))
     process.exit(1)
   }
@@ -63,7 +66,15 @@ if (command === 'check') {
       writeFileSync(join(home, 'silent'), String(silent - 1))
       await new Promise((done) => setTimeout(done, 5000))
     }
-    return { ready: !existsSync(join(home, 'not-ready')), ...(existsSync(join(home, 'legacy')) ? {} : { root, pid: process.pid }), rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: running(), running: running() } }
+    return {
+      ready: !existsSync(join(home, 'not-ready')),
+      ...(existsSync(join(home, 'legacy')) ? {} : { root, pid: process.pid }),
+      rows: [],
+      slots: 1,
+      unconfirmed: [],
+      schedules: [],
+      works: { total: running(), running: running() },
+    }
   })
   if (errs) appendFileSync(join(root, 'erred'), '')
   process.on('SIGTERM', () => void served.close().then(() => process.exit(0)))
@@ -76,8 +87,15 @@ if (command === 'check') {
 } else if (command === 'unit' && process.env.FAKE_HOST_SRC) {
   if (existsSync(join(home, 'no-unit'))) process.exit(1)
   const { plistText, unitText } = await import(join(process.env.FAKE_HOST_SRC, 'unit.ts'))
-  const input = { node: process.execPath, launcher: join(realpathSync(home), 'current', 'packages', 'host', 'bin', 'host.ts'), path: process.env.PATH ?? '', home }
-  process.stdout.write(process.platform === 'darwin' || process.env.FAKE_MACOS ? plistText({ ...input, user: userInfo().username, logs: join(home, 'logs') }) : unitText(input))
+  const input = {
+    node: process.execPath,
+    launcher: join(realpathSync(home), 'current', 'packages', 'host', 'bin', 'host.ts'),
+    path: process.env.PATH ?? '',
+    home,
+  }
+  process.stdout.write(
+    process.platform === 'darwin' || process.env.FAKE_MACOS ? plistText({ ...input, user: userInfo().username, logs: join(home, 'logs') }) : unitText(input),
+  )
 } else {
   console.log(JSON.stringify({ bin: 'host', args: process.argv.slice(2), root, home }))
 }

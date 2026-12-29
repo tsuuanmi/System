@@ -26,12 +26,14 @@ cat "$call.err" >&2
 exit "$status"
 `
 const where = (program: string) => execFileSync('/bin/sh', ['-c', `command -v ${program}`], { encoding: 'utf8' }).trim()
-const PROGRAMS = Object.fromEntries(['git', 'mkfifo', 'cat', 'rm'].map(name => [name, where(name)]))
+const PROGRAMS = Object.fromEntries(['git', 'mkfifo', 'cat', 'rm'].map((name) => [name, where(name)]))
 export const GIT = PROGRAMS.git!
 
 /** What a call ends with: its failure, or its output and status. */
 class Failed extends Error {}
-const fail = (why: string): never => { throw new Failed(why) }
+const fail = (why: string): never => {
+  throw new Failed(why)
+}
 type Answer = { out?: string; err?: string; status: number | 'real' }
 
 /**
@@ -50,7 +52,9 @@ export function github(dir: string, state: any) {
   const writes: string[] = []
   const pids: number[] = []
   let release = () => {}
-  const released = new Promise<void>(done => { release = done })
+  const released = new Promise<void>((done) => {
+    release = done
+  })
   const never = new Promise<never>(() => {})
 
   /** The answer, the lines and the exit status of `packages/gate`. */
@@ -63,7 +67,7 @@ export function github(dir: string, state: any) {
       await never
     }
     if (gate.hold) await released
-    if (gate.delay) await new Promise(done => setTimeout(done, gate.delay))
+    if (gate.delay) await new Promise((done) => setTimeout(done, gate.delay))
     // What someone else did while the gate ran.
     Object.assign(pull, gate.after)
     if (gate.dev) state.dev = gate.dev
@@ -73,41 +77,83 @@ export function github(dir: string, state: any) {
   }
 
   const { repository } = state
-  const at = (oid: string): any => Object.values<any>(state.pulls).find(one => one.headRefOid === oid) ?? fail('no such commit (HTTP 404)')
+  const at = (oid: string): any => Object.values<any>(state.pulls).find((one) => one.headRefOid === oid) ?? fail('no such commit (HTTP 404)')
   // The comments are not among the fields that `list` and `view` ask for.
   const view = (pull: any) => ({ ...pull, comments: undefined })
   /** The calls the command makes. Any other is refused, and counts as a write. */
   const steps: [string, RegExp, (subject: string, head: string, more: string) => unknown][] = [
-    ['list', RegExp(`^pr list --repo ${repository} --state open --limit 1000 --json number,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository$`),
-      () => Object.values<any>(state.pulls).filter(one => one.state === 'OPEN').map(one => view({ ...one, ...one.listed })).reverse()],
-    ['view', RegExp(`^pr view (\\d+) --repo ${repository} --json number,title,url,state,isDraft,baseRefName,headRefOid,mergeCommit$`), number => view(state.pulls[number])],
+    [
+      'list',
+      RegExp(`^pr list --repo ${repository} --state open --limit 1000 --json number,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository$`),
+      () =>
+        Object.values<any>(state.pulls)
+          .filter((one) => one.state === 'OPEN')
+          .map((one) => view({ ...one, ...one.listed }))
+          .reverse(),
+    ],
+    [
+      'view',
+      RegExp(`^pr view (\\d+) --repo ${repository} --json number,title,url,state,isDraft,baseRefName,headRefOid,mergeCommit$`),
+      (number) => view(state.pulls[number]),
+    ],
     // What the `--jq` of the call gives.
-    ['comments', RegExp(`^pr view (\\d+) --repo ${repository} --json comments --jq \\[\\.comments\\[\\] \\| select\\(\\.body \\| startswith\\((".*")\\) and contains\\((".*")\\)\\) \\| {viewerDidAuthor, authorAssociation}\\] \\| unique$`),
-      (number, title, words) => [...new Set<string>(state.pulls[number].comments.filter(({ body }: any) => body.startsWith(JSON.parse(title)) && body.includes(JSON.parse(words)))
-        .map(({ viewerDidAuthor, authorAssociation }: any) => JSON.stringify({ viewerDidAuthor, authorAssociation })))].map(one => JSON.parse(one))],
-    ['dev', RegExp(`^api --method GET repos/${repository}/commits/heads/dev/check-runs\\?check_name=check&filter=all&per_page=100$`), () => ({ check_runs: state.dev })],
-    ['checks', RegExp(`^api --method GET repos/${repository}/commits/([0-9a-f]{40})/check-runs\\?check_name=check&filter=all&per_page=100$`), oid => ({ check_runs: at(oid).checks })],
-    ['commit', RegExp(`^api --method GET repos/${repository}/git/commits/([0-9a-f]{40})$`), oid => ({ parents: at(oid).parents })],
-    ['comment', RegExp(`^pr comment (\\d+) --repo ${repository} --body-file -$`), (number, _, body) => {
-      state.pulls[number].comments.push({ body, viewerDidAuthor: true, authorAssociation: 'OWNER' })
-      Object.assign(state.pulls[number], state.pulls[number].onComment)
-    }],
-    ['merge', RegExp(`^pr merge (\\d+) --repo ${repository} --squash --match-head-commit ([0-9a-f]{40})$`), (number, head) => {
-      const pull = state.pulls[number]
-      if (pull.isDraft) fail('Pull request is still a draft')
-      if (pull.headRefOid !== head) fail('Head branch was modified. Review and try the merge again.')
-      pull.state = 'MERGED'
-      // The merge starts a new check.
-      state.dev = []
-    }],
-    ['join', RegExp(`^api --method PUT repos/${repository}/pulls/(\\d+)/update-branch -f expected_head_sha=([0-9a-f]{40})$`), (number, head) => {
-      const pull = state.pulls[number]
-      if (pull.headRefOid !== head) fail('gh: expected head sha didn’t match current head ref. (HTTP 422)')
-      if (pull.conflict) fail('gh: merge conflict between base and head (HTTP 422)')
-      // The merge commit, on which CI has not begun.
-      Object.assign(pull, { headRefOid: 'f'.repeat(38) + number.padStart(2, '0'), parents: [{}, {}], checks: [] })
-      pull.gate = { answer: 'not-yet', reasons: ['missing: the check `check` did not run on the head'] }
-    }],
+    [
+      'comments',
+      RegExp(
+        `^pr view (\\d+) --repo ${repository} --json comments --jq \\[\\.comments\\[\\] \\| select\\(\\.body \\| startswith\\((".*")\\) and contains\\((".*")\\)\\) \\| {viewerDidAuthor, authorAssociation}\\] \\| unique$`,
+      ),
+      (number, title, words) =>
+        [
+          ...new Set<string>(
+            state.pulls[number].comments
+              .filter(({ body }: any) => body.startsWith(JSON.parse(title)) && body.includes(JSON.parse(words)))
+              .map(({ viewerDidAuthor, authorAssociation }: any) => JSON.stringify({ viewerDidAuthor, authorAssociation })),
+          ),
+        ].map((one) => JSON.parse(one)),
+    ],
+    [
+      'dev',
+      RegExp(`^api --method GET repos/${repository}/commits/heads/dev/check-runs\\?check_name=check&filter=all&per_page=100$`),
+      () => ({ check_runs: state.dev }),
+    ],
+    [
+      'checks',
+      RegExp(`^api --method GET repos/${repository}/commits/([0-9a-f]{40})/check-runs\\?check_name=check&filter=all&per_page=100$`),
+      (oid) => ({ check_runs: at(oid).checks }),
+    ],
+    ['commit', RegExp(`^api --method GET repos/${repository}/git/commits/([0-9a-f]{40})$`), (oid) => ({ parents: at(oid).parents })],
+    [
+      'comment',
+      RegExp(`^pr comment (\\d+) --repo ${repository} --body-file -$`),
+      (number, _, body) => {
+        state.pulls[number].comments.push({ body, viewerDidAuthor: true, authorAssociation: 'OWNER' })
+        Object.assign(state.pulls[number], state.pulls[number].onComment)
+      },
+    ],
+    [
+      'merge',
+      RegExp(`^pr merge (\\d+) --repo ${repository} --squash --match-head-commit ([0-9a-f]{40})$`),
+      (number, head) => {
+        const pull = state.pulls[number]
+        if (pull.isDraft) fail('Pull request is still a draft')
+        if (pull.headRefOid !== head) fail('Head branch was modified. Review and try the merge again.')
+        pull.state = 'MERGED'
+        // The merge starts a new check.
+        state.dev = []
+      },
+    ],
+    [
+      'join',
+      RegExp(`^api --method PUT repos/${repository}/pulls/(\\d+)/update-branch -f expected_head_sha=([0-9a-f]{40})$`),
+      (number, head) => {
+        const pull = state.pulls[number]
+        if (pull.headRefOid !== head) fail('gh: expected head sha didn’t match current head ref. (HTTP 422)')
+        if (pull.conflict) fail('gh: merge conflict between base and head (HTTP 422)')
+        // The merge commit, on which CI has not begun.
+        Object.assign(pull, { headRefOid: 'f'.repeat(38) + number.padStart(2, '0'), parents: [{}, {}], checks: [] })
+        pull.gate = { answer: 'not-yet', reasons: ['missing: the check `check` did not run on the head'] }
+      },
+    ],
   ]
   const answer = async (call: string): Promise<Answer> => {
     const [parent = '', prompt, ...args] = readFileSync(`${call}.args`, 'utf8').split('\0').slice(0, -1)
@@ -133,9 +179,13 @@ export function github(dir: string, state: any) {
   }
   // Open for both ends, so that it does not end between two calls.
   const heard = new Socket({ fd: openSync(join(calls, 'new'), constants.O_RDWR | constants.O_NONBLOCK), readable: true, writable: false })
-  createInterface({ input: heard }).on('line', async pid => {
+  createInterface({ input: heard }).on('line', async (pid) => {
     const call = join(calls, pid)
-    const { out = '', err = '', status } = await answer(call).catch((error: Error): Answer => ({ err: `${error instanceof Failed ? error.message : error.stack}\n`, status: 1 }))
+    const {
+      out = '',
+      err = '',
+      status,
+    } = await answer(call).catch((error: Error): Answer => ({ err: `${error instanceof Failed ? error.message : error.stack}\n`, status: 1 }))
     try {
       writeFileSync(`${call}.out`, out)
       writeFileSync(`${call}.err`, err)
@@ -149,11 +199,19 @@ export function github(dir: string, state: any) {
   return {
     env: { PATH: bin, CALLS: calls },
     /** The pull requests the gate was asked about, the calls that are no read the command makes, and the processes that hang. */
-    gates, writes, pids,
+    gates,
+    writes,
+    pids,
     /** Lets a gate that is held answer. */
     release,
     /** One entry for each time a run of the command found the lock taken. */
-    waits: () => { try { return readFileSync(join(calls, 'waits'), 'utf8').split('\n').slice(0, -1) } catch { return [] } },
+    waits: () => {
+      try {
+        return readFileSync(join(calls, 'waits'), 'utf8').split('\n').slice(0, -1)
+      } catch {
+        return []
+      }
+    },
     close: () => heard.destroy(),
   }
 }

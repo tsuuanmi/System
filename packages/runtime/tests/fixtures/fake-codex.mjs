@@ -25,7 +25,14 @@ if (import.meta.main) {
     let prompt = ''
     for await (const chunk of process.stdin) prompt += chunk
     // Not `process.exit`, which would lose what is not yet read.
-    process.exitCode = exec({ argv, env: process.env, cwd: process.cwd(), prompt, stdout: (text) => process.stdout.write(text), stderr: (text) => process.stderr.write(text) })
+    process.exitCode = exec({
+      argv,
+      env: process.env,
+      cwd: process.cwd(),
+      prompt,
+      stdout: (text) => process.stdout.write(text),
+      stderr: (text) => process.stderr.write(text),
+    })
   }
 }
 
@@ -37,7 +44,10 @@ export function appServerAnswers(plan) {
     if (method === 'initialized') initialized = true
     if (method !== 'account/rateLimits/read' || !initialized) return []
     if (plan.mode === 'garbage') return [{ id, result: 'nonsense' }]
-    return [...(plan.notify ? [{ method: 'account/rateLimits/updated', params: {} }] : []), plan.error === undefined ? { id, result: plan.result } : { id, error: { code: -1, message: plan.error } }]
+    return [
+      ...(plan.notify ? [{ method: 'account/rateLimits/updated', params: {} }] : []),
+      plan.error === undefined ? { id, result: plan.result } : { id, error: { code: -1, message: plan.error } },
+    ]
   }
 }
 
@@ -51,7 +61,10 @@ async function appServer(argv) {
   const home = process.env.CODEX_HOME
   const plan = JSON.parse(readFileSync(`${home}/app-server.json`, 'utf8'))
   // By a rename, so that whoever waits for the file never meets half of it.
-  writeFileSync(`${home}/app-server-seen.json.part`, JSON.stringify({ argv, codexHome: home, pid: process.pid, canary: process.env.SYSTEM_TEST_CANARY, attempt: process.env.SYSTEM_ATTEMPT }))
+  writeFileSync(
+    `${home}/app-server-seen.json.part`,
+    JSON.stringify({ argv, codexHome: home, pid: process.pid, canary: process.env.SYSTEM_TEST_CANARY, attempt: process.env.SYSTEM_ATTEMPT }),
+  )
   renameSync(`${home}/app-server-seen.json.part`, `${home}/app-server-seen.json`)
   const reply = (message) => process.stdout.write(`${JSON.stringify(message)}\n`)
   const answers = appServerAnswers(plan)
@@ -86,7 +99,19 @@ export function exec({ argv, env, cwd, prompt, stdout, stderr }) {
 
   if (plan.out) {
     const auth = existsSync(`${env.CODEX_HOME}/auth.json`)
-    writeFileSync(plan.out, JSON.stringify({ argv, env, prompt, cwd, entries: readdirSync(cwd), git: plan.mode === 'text' && spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd, env }).status === 0, auth, schema: JSON.parse(readFileSync(flag('--output-schema'), 'utf8')) }))
+    writeFileSync(
+      plan.out,
+      JSON.stringify({
+        argv,
+        env,
+        prompt,
+        cwd,
+        entries: readdirSync(cwd),
+        git: plan.mode === 'text' && spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd, env }).status === 0,
+        auth,
+        schema: JSON.parse(readFileSync(flag('--output-schema'), 'utf8')),
+      }),
+    )
   }
   if (plan.unstarted) return 3
   const sessions = `${env.CODEX_HOME}/sessions`
@@ -108,13 +133,24 @@ export function exec({ argv, env, cwd, prompt, stdout, stderr }) {
     say({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text } })
   }
   // JSON leaves an undefined figure out.
-  const usageOf = ([input, cached, output]) => ({ input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: 0, output_tokens: output, reasoning_output_tokens: 0 })
-  const turn = () => (plan.cached ?? [9000]).forEach((cached) => {
-    const [input, read, output] = earlier.total
-    const usage = usageOf([input + 13463, cached === null ? undefined : read + cached, output + 19])
-    if (!plan.uncounted) appendFileSync(file, `${JSON.stringify({ timestamp: now, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage }, rate_limits: null } })}\n`)
-    say({ type: 'turn.completed', usage })
+  const usageOf = ([input, cached, output]) => ({
+    input_tokens: input,
+    cached_input_tokens: cached,
+    cache_write_input_tokens: 0,
+    output_tokens: output,
+    reasoning_output_tokens: 0,
   })
+  const turn = () =>
+    (plan.cached ?? [9000]).forEach((cached) => {
+      const [input, read, output] = earlier.total
+      const usage = usageOf([input + 13463, cached === null ? undefined : read + cached, output + 19])
+      if (!plan.uncounted)
+        appendFileSync(
+          file,
+          `${JSON.stringify({ timestamp: now, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: usage }, rate_limits: null } })}\n`,
+        )
+      say({ type: 'turn.completed', usage })
+    })
 
   say({ type: 'thread.started', thread_id: session })
   say({ type: 'turn.started' })
@@ -172,9 +208,15 @@ function readEarlier(sessions, id) {
   const text = path && readFileSync(`${sessions}/${path}`, 'utf8')
   if (!text) {
     const unread = `thread-store internal error: failed to read session metadata ${sessions}/${path}: `
-    return { unread: `Error: thread/fork: thread/fork failed: ${path ? `failed to read thread: ${unread}${unread}rollout at ${sessions}/${path} is empty (code -32603)` : `no rollout found for thread id ${id} (code -32600)`}\n` }
+    return {
+      unread: `Error: thread/fork: thread/fork failed: ${path ? `failed to read thread: ${unread}${unread}rollout at ${sessions}/${path} is empty (code -32603)` : `no rollout found for thread id ${id} (code -32600)`}\n`,
+    }
   }
   const counts = text.split('\n').filter((line) => line.includes('"type":"token_count"'))
-  const { input_tokens: input = 0, cached_input_tokens: cached = 0, output_tokens: output = 0 } = counts.length > 0 ? JSON.parse(counts.at(-1)).payload.info.total_token_usage : {}
+  const {
+    input_tokens: input = 0,
+    cached_input_tokens: cached = 0,
+    output_tokens: output = 0,
+  } = counts.length > 0 ? JSON.parse(counts.at(-1)).payload.info.total_token_usage : {}
   return { text, total: [input, cached, output] }
 }

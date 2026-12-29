@@ -47,7 +47,7 @@ test('snapshot pins a ref to its exact commit and tree, also of a commit that ha
   assert.equal(await resolve(repo, 'no-such-branch'), undefined)
 })
 
-test('a capture is one commit on the base holding the working tree: edits, new files and the Worker\'s own commits, and of ignored files those that are in its index', async (t) => {
+test("a capture is one commit on the base holding the working tree: edits, new files and the Worker's own commits, and of ignored files those that are in its index", async (t) => {
   const { repo, base } = await repository(t)
   const work = await worktree(t, repo, base)
   writeFileSync(join(work, 'tracked.txt'), 'two\n')
@@ -61,12 +61,20 @@ test('a capture is one commit on the base holding the working tree: edits, new f
 
   assert.equal(captured.parent, base)
   assert.notEqual(captured.commit, base)
-  assert.equal((await git(repo, ['rev-list', '--parents', '-n', '1', captured.commit])).trim(), `${captured.commit} ${base}`, 'one commit, directly on the base')
+  assert.equal(
+    (await git(repo, ['rev-list', '--parents', '-n', '1', captured.commit])).trim(),
+    `${captured.commit} ${base}`,
+    'one commit, directly on the base',
+  )
   assert.deepEqual(await files(repo, captured.commit), ['.gitignore', 'committed.log', 'new.txt', 'staged.log', 'tracked.txt'])
   assert.equal(await git(repo, ['show', `${captured.commit}:tracked.txt`]), 'two\n')
   assert.equal((await git(repo, ['show', '-s', '--format=%an <%ae>|%s', captured.commit])).trim(), 'System <system@localhost>|system: capture')
   assert.equal((await git(repo, ['rev-parse', `${captured.commit}^{tree}`])).trim(), captured.tree)
-  assert.equal(await git(work, ['status', '--porcelain', '--no-renames']), 'A  staged.log\n?? new.txt\n', "the Worker's own index is left as it was: the new file is still untracked")
+  assert.equal(
+    await git(work, ['status', '--porcelain', '--no-renames']),
+    'A  staged.log\n?? new.txt\n',
+    "the Worker's own index is left as it was: the new file is still untracked",
+  )
 })
 
 test('a file whose line ends would not come back as they are is captured where the repository refuses such a file', async (t) => {
@@ -128,7 +136,12 @@ test('a submodule of the base is captured as the ID of its commit, or stays as i
   await git(repo, ['config', 'core.quotePath', 'false'])
   const base = (await git(repo, ['rev-parse', 'HEAD'])).trim()
   const work = await worktree(t, repo, base)
-  const links = async (commit: string) => Object.fromEntries((await git(repo, ['ls-tree', '-r', '-z', commit])).split('\0').flatMap((line) => (line.startsWith('160000 ') ? [[line.split('\t')[1]!, line.split(' ')[2]!.split('\t')[0]!]] : [])))
+  const links = async (commit: string) =>
+    Object.fromEntries(
+      (await git(repo, ['ls-tree', '-r', '-z', commit]))
+        .split('\0')
+        .flatMap((line) => (line.startsWith('160000 ') ? [[line.split('\t')[1]!, line.split(' ')[2]!.split('\t')[0]!]] : [])),
+    )
   assert.equal((await captureTree(repo, work, base, 'system: capture')).commit, base, 'nothing changed')
 
   for (const name of ['new.txt', 'ü-new.txt']) writeFileSync(join(work, name), 'new\n')
@@ -162,7 +175,12 @@ test('a submodule of the base is captured as the ID of its commit, or stays as i
   assert.equal(existsSync(marker), false, 'no program of a nested repository ran')
   assert.deepEqual(await links(commit), { 'n*': first, 'ü*': first, plain: first, 'with "quotes" and ünicode': first, unborn: first, updated, moved: first })
   assert.equal(leftOut, 'empty/, committed "ü", untracked')
-  assert.deepEqual(await Promise.all(['file', 'under', 'new.txt', 'ü-new.txt'].map((path) => git(repo, ['show', `${commit}:${path}`]))), ['a file now\n', 'elsewhere', 'new\n', 'new\n'])
+  assert.deepEqual(await Promise.all(['file', 'under', 'new.txt', 'ü-new.txt'].map((path) => git(repo, ['show', `${commit}:${path}`]))), [
+    'a file now\n',
+    'elsewhere',
+    'new\n',
+    'new\n',
+  ])
 })
 
 test('what git cannot read is left out and named, the rest is captured, and the commit says so', async (t) => {
@@ -188,26 +206,74 @@ test('what git cannot read is left out and named, the rest is captured, and the 
     return [leftOut, (await git(origin, ['diff', '--name-status', '--no-renames', '-z', base, commit])).split('\0').slice(0, -1).join(' ')]
   }
   // Made from inside: its path is longer than a call takes.
-  const deep = (work: string, levels: number, file: string) => execFileSync(process.execPath, ['-e', `const fs = require('fs'); for (let i = 0; i < ${levels}; i++) { fs.mkdirSync('d'.repeat(200)); process.chdir('d'.repeat(200)) } fs.writeFileSync('${file}', '')`], { cwd: work })
+  const deep = (work: string, levels: number, file: string) =>
+    execFileSync(
+      process.execPath,
+      [
+        '-e',
+        `const fs = require('fs'); for (let i = 0; i < ${levels}; i++) { fs.mkdirSync('d'.repeat(200)); process.chdir('d'.repeat(200)) } fs.writeFileSync('${file}', '')`,
+      ],
+      { cwd: work },
+    )
   const make = (work: string, path: string, mode?: number) => {
     mkdirSync(join(work, path))
     writeFileSync(join(work, path, 'in.txt'), 'in\n')
     close(join(work, path), mode)
   }
   assert.deepEqual(await captured((work) => (writeFileSync(join(work, 'ü.txt'), ''), chmodSync(join(work, 'ü.txt'), 0))), ['ü.txt', 'A good.txt'], 'a new file')
-  assert.deepEqual(await captured((work) => (writeFileSync(join(work, 'shut.txt'), 'two\n'), chmodSync(join(work, 'shut.txt'), 0))), ['shut.txt', 'A good.txt'], 'a tracked file')
-  assert.deepEqual(await captured((work) => (rmSync(join(work, 'pipe')), execFileSync('mkfifo', [join(work, 'pipe')]))), ['pipe', 'A good.txt'], 'a pipe in the place of a file')
+  assert.deepEqual(
+    await captured((work) => (writeFileSync(join(work, 'shut.txt'), 'two\n'), chmodSync(join(work, 'shut.txt'), 0))),
+    ['shut.txt', 'A good.txt'],
+    'a tracked file',
+  )
+  assert.deepEqual(
+    await captured((work) => (rmSync(join(work, 'pipe')), execFileSync('mkfifo', [join(work, 'pipe')]))),
+    ['pipe', 'A good.txt'],
+    'a pipe in the place of a file',
+  )
   assert.deepEqual(await captured((work) => make(work, 'new')), ['new/', 'A good.txt'], 'a new directory')
-  assert.deepEqual(await captured((work) => (make(work, 'listed', 0o600), make(work, 'n*', 0o600), writeFileSync(join(work, 'nn.txt'), ''))), ['listed/, n*/', 'A good.txt A nn.txt'], 'directories that can be listed and not entered')
-  for (const [levels, file] of [[21, 'f'], [20, 'f'.repeat(200)]] as const) assert.deepEqual(await captured((work) => deep(work, levels, file)), [`${'d'.repeat(200)}…`, 'A good.txt'], 'a path that is too long')
+  assert.deepEqual(
+    await captured((work) => (make(work, 'listed', 0o600), make(work, 'n*', 0o600), writeFileSync(join(work, 'nn.txt'), ''))),
+    ['listed/, n*/', 'A good.txt A nn.txt'],
+    'directories that can be listed and not entered',
+  )
+  for (const [levels, file] of [
+    [21, 'f'],
+    [20, 'f'.repeat(200)],
+  ] as const)
+    assert.deepEqual(await captured((work) => deep(work, levels, file)), [`${'d'.repeat(200)}…`, 'A good.txt'], 'a path that is too long')
   assert.deepEqual(await captured((work) => (writeFileSync(join(work, '"q" ü'), ''), chmodSync(join(work, '"q" ü'), 0))), ['"\\"q\\" ü"', 'A good.txt'])
   assert.deepEqual(await captured((work) => close(join(work, 'src'))), ['src/, src/a.txt, src/in/b.txt', 'A good.txt'], 'a tracked directory')
-  assert.deepEqual(await captured((work) => close(join(work, 'src'), 0o600)), ['src/in/, src/a.txt, src/in/b.txt', 'A good.txt'], 'a tracked directory that can be listed')
-  assert.deepEqual(await captured((work) => {
-    for (const name of ['1', '2', '3', '4', 'x\ny']) (writeFileSync(join(work, name), ''), chmodSync(join(work, name), 0))
-  }), ['1, 2, 3 and 2 more', 'A good.txt'], 'the names are a few')
-  assert.deepEqual(await captured((work) => (writeFileSync(join(work, 'x\ny'), ''), chmodSync(join(work, 'x\ny'), 0))), ['"x\\ny"', 'A good.txt'], 'in one line')
-  assert.deepEqual(await captured((work) => (make(work, 'node'), writeFileSync(join(work, 'a.log'), ''), chmodSync(join(work, 'a.log'), 0), symlinkSync('nowhere', join(work, 'dangling')), writeFileSync(join(work, '.gitignore'), 'node\n*.log\n'))), [undefined, 'M .gitignore A dangling A good.txt'], 'what is ignored, and a link to nothing, is no loss')
+  assert.deepEqual(
+    await captured((work) => close(join(work, 'src'), 0o600)),
+    ['src/in/, src/a.txt, src/in/b.txt', 'A good.txt'],
+    'a tracked directory that can be listed',
+  )
+  assert.deepEqual(
+    await captured((work) => {
+      for (const name of ['1', '2', '3', '4', 'x\ny']) writeFileSync(join(work, name), ''), chmodSync(join(work, name), 0)
+    }),
+    ['1, 2, 3 and 2 more', 'A good.txt'],
+    'the names are a few',
+  )
+  assert.deepEqual(
+    await captured((work) => (writeFileSync(join(work, 'x\ny'), ''), chmodSync(join(work, 'x\ny'), 0))),
+    ['"x\\ny"', 'A good.txt'],
+    'in one line',
+  )
+  assert.deepEqual(
+    await captured(
+      (work) => (
+        make(work, 'node'),
+        writeFileSync(join(work, 'a.log'), ''),
+        chmodSync(join(work, 'a.log'), 0),
+        symlinkSync('nowhere', join(work, 'dangling')),
+        writeFileSync(join(work, '.gitignore'), 'node\n*.log\n')
+      ),
+    ),
+    [undefined, 'M .gitignore A dangling A good.txt'],
+    'what is ignored, and a link to nothing, is no loss',
+  )
 
   // A failure that no path explains is one of the whole capture.
   const failing = join(scratch(t), 'git')
@@ -218,7 +284,10 @@ test('what git cannot read is left out and named, the rest is captured, and the 
   await git(origin, ['config', 'filter.broken.clean', 'false'])
   await git(origin, ['config', 'filter.broken.required', 'true'])
   writeFileSync(join(origin, '.git', 'info', 'attributes'), 'good.txt filter=broken\n')
-  await assert.rejects(captured((work) => make(work, 'listed', 0o600)), /git add in .* filter 'broken' failed/s)
+  await assert.rejects(
+    captured((work) => make(work, 'listed', 0o600)),
+    /git add in .* filter 'broken' failed/s,
+  )
 })
 
 test('a capture reads only the git directory that the worktree was made with, and takes the configuration of the repository from the repository', async (t) => {
@@ -264,13 +333,22 @@ test('a capture reads only the git directory that the worktree was made with, an
   const { commit } = await captureTree(repo, work, base, 'system: capture')
   assert.equal(existsSync(marker), false, 'no program ran')
   assert.deepEqual(await files(repo, commit), ['.gitattributes', '.gitignore', 'new.txt', 'tracked.txt'])
-  assert.deepEqual(readdirSync(join(repo, '.git')).filter((name) => name.startsWith('sharedindex.')), [], "no part of the capture's index is left in the repository")
+  assert.deepEqual(
+    readdirSync(join(repo, '.git')).filter((name) => name.startsWith('sharedindex.')),
+    [],
+    "no part of the capture's index is left in the repository",
+  )
 })
 
 test("a capture takes each edit and deletion inside the worktree's own sparse checkout, whatever the repository's own checkout leaves out, and fails where a deletion cannot be told from a file left out", async (t) => {
   const { repo } = await repository(t)
   const odd = 'b/"ü" n*'
-  for (const [path, text] of [['a/one.txt', 'one\n'], ['a/gone.txt', 'gone\n'], ['b/two.txt', 'two\n'], [odd, 'odd\n']] as const) {
+  for (const [path, text] of [
+    ['a/one.txt', 'one\n'],
+    ['a/gone.txt', 'gone\n'],
+    ['b/two.txt', 'two\n'],
+    [odd, 'odd\n'],
+  ] as const) {
     mkdirSync(join(repo, path, '..'), { recursive: true })
     writeFileSync(join(repo, path), text)
   }
@@ -287,7 +365,11 @@ test("a capture takes each edit and deletion inside the worktree's own sparse ch
   /** A git without `check-rules`, as one before 2.41. */
   const older = { PATH: `${scratch(t)}:${process.env.PATH}` }
   const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
-  writeFileSync(join(older.PATH.split(':')[0]!, 'git'), `#!/bin/sh\ncase " $* " in *" check-rules "*) echo 'no check-rules' >&2; exit 129;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
+  writeFileSync(
+    join(older.PATH.split(':')[0]!, 'git'),
+    `#!/bin/sh\ncase " $* " in *" check-rules "*) echo 'no check-rules' >&2; exit 129;; esac\nexec '${real}' "$@"\n`,
+    { mode: 0o755 },
+  )
   /** What the capture of a worktree changed, made while the repository's own checkout holds `at` alone, or everything. */
   const captured = async (at: string | undefined, act: (work: string) => unknown, env?: Record<string, string>) => {
     await (at === undefined ? sparse(repo, 'disable') : sparse(repo, 'set', at))
@@ -298,33 +380,71 @@ test("a capture takes each edit and deletion inside the worktree's own sparse ch
   }
 
   assert.equal(await captured('a', async (work) => (await sparse(work, 'add', 'b'), edit(work, 'b/two.txt'))), 'M b/two.txt', 'widened')
-  assert.equal(await captured('a', async (work) => (await sparse(work, 'disable'), edit(work, 'b/two.txt'), rmSync(join(work, odd))), older), `D ${odd} M b/two.txt`, 'ended: the patterns it leaves behind are not in force, and git is not asked about them')
-  assert.equal(await captured(undefined, async (work) => (await sparse(work, 'set', 'a'), edit(work, 'a/one.txt'), rmSync(join(work, 'a/gone.txt')))), 'D a/gone.txt M a/one.txt', 'narrowed')
-  assert.equal(await captured('a', async (work) => (await sparse(repo, 'disable'), edit(work, 'a/one.txt'))), 'M a/one.txt', "the repository's own ended meanwhile")
-  assert.equal(await captured(undefined, async (work) => (await sparse(repo, 'set', 'a'), edit(work, 'b/two.txt'))), 'M b/two.txt', "the repository's own narrowed meanwhile")
+  assert.equal(
+    await captured('a', async (work) => (await sparse(work, 'disable'), edit(work, 'b/two.txt'), rmSync(join(work, odd))), older),
+    `D ${odd} M b/two.txt`,
+    'ended: the patterns it leaves behind are not in force, and git is not asked about them',
+  )
+  assert.equal(
+    await captured(undefined, async (work) => (await sparse(work, 'set', 'a'), edit(work, 'a/one.txt'), rmSync(join(work, 'a/gone.txt')))),
+    'D a/gone.txt M a/one.txt',
+    'narrowed',
+  )
+  assert.equal(
+    await captured('a', async (work) => (await sparse(repo, 'disable'), edit(work, 'a/one.txt'))),
+    'M a/one.txt',
+    "the repository's own ended meanwhile",
+  )
+  assert.equal(
+    await captured(undefined, async (work) => (await sparse(repo, 'set', 'a'), edit(work, 'b/two.txt'))),
+    'M b/two.txt',
+    "the repository's own narrowed meanwhile",
+  )
   assert.equal(await captured('a', (work) => (mkdirSync(join(work, 'b')), edit(work, 'b/two.txt'))), 'M b/two.txt', 'a file written where it was left out')
-  assert.equal(await captured(undefined, async (work) => {
-    edit(work, 'b/two.txt')
-    edit(work, 'b/new.txt')
-    await git(work, ['add', 'b'])
-    await sparse(work, 'set', 'a')
-  }), 'A b/new.txt M b/two.txt', 'staged, and then left out')
+  assert.equal(
+    await captured(undefined, async (work) => {
+      edit(work, 'b/two.txt')
+      edit(work, 'b/new.txt')
+      await git(work, ['add', 'b'])
+      await sparse(work, 'set', 'a')
+    }),
+    'A b/new.txt M b/two.txt',
+    'staged, and then left out',
+  )
   assert.equal(await captured(undefined, (work) => sparse(work, 'set', '--no-cone', '/none/')), '', 'nothing but what is left out')
 
   const unsure = (path: string) => new RegExp(`cannot be told whether ${path} was deleted or is left out by the sparse checkout`)
   const patterns = async (work: string) => own(work, 'info/sparse-checkout')
-  await assert.rejects(captured('a', async (work) => rmSync(await own(work, 'index'))), unsure('"b/.*n\\*"'), 'an index that no longer says what is left out')
-  await assert.rejects(captured('a', async (work) => {
-    writeFileSync(included, '[core]\n\tsparseCheckout = true\n')
-    for (const part of ['index', 'config.worktree']) rmSync(await own(work, part))
-  }), unsure('"b/.*n\\*"'), 'the same, with the sparse checkout on in what the configuration of the repository includes')
+  await assert.rejects(
+    captured('a', async (work) => rmSync(await own(work, 'index'))),
+    unsure('"b/.*n\\*"'),
+    'an index that no longer says what is left out',
+  )
+  await assert.rejects(
+    captured('a', async (work) => {
+      writeFileSync(included, '[core]\n\tsparseCheckout = true\n')
+      for (const part of ['index', 'config.worktree']) rmSync(await own(work, part))
+    }),
+    unsure('"b/.*n\\*"'),
+    'the same, with the sparse checkout on in what the configuration of the repository includes',
+  )
   writeFileSync(included, '')
   const hidden = async (work: string) => (await git(work, ['update-index', '--skip-worktree', 'a/one.txt']), rmSync(join(work, 'a/one.txt')))
   await assert.rejects(captured('a', hidden), unsure('a/one.txt'), 'marked by hand as left out')
-  await assert.rejects(captured('a', async (work) => (await hidden(work), rmSync(await patterns(work)))), unsure('a/one.txt'), 'and no sparse checkout at all')
+  await assert.rejects(
+    captured('a', async (work) => (await hidden(work), rmSync(await patterns(work)))),
+    unsure('a/one.txt'),
+    'and no sparse checkout at all',
+  )
   const reading = /the sparse checkout of the worktree cannot be read/
-  await assert.rejects(captured('a', async (work) => (rmSync(await patterns(work)), execFileSync('mkfifo', [await patterns(work)]))), reading)
-  await assert.rejects(captured('a', async (work) => writeFileSync(await patterns(work), '\n'.repeat(1024 * 1024 + 1))), reading)
+  await assert.rejects(
+    captured('a', async (work) => (rmSync(await patterns(work)), execFileSync('mkfifo', [await patterns(work)]))),
+    reading,
+  )
+  await assert.rejects(
+    captured('a', async (work) => writeFileSync(await patterns(work), '\n'.repeat(1024 * 1024 + 1))),
+    reading,
+  )
 })
 
 test('a worktree is detached at the commit, survives a prune while its directory is hidden, and is removed with its registration', async (t) => {
@@ -344,13 +464,22 @@ test('a worktree is detached at the commit, survives a prune while its directory
   assert.equal((await git(repo, ['worktree', 'list', '--porcelain'])).includes(work), false)
 })
 
-test('no hook of the repository runs, nor one that its configuration names, nothing is signed, and nothing of the caller\'s git environment reaches a call', async (t) => {
+test("no hook of the repository runs, nor one that its configuration names, nothing is signed, and nothing of the caller's git environment reaches a call", async (t) => {
   const { repo, base } = await repository(t)
   const marker = join(scratch(t), 'hook-ran')
   // A git before 2.54 knows no hook of the configuration, and 2.54.0 runs one in spite of `hook.<event>.enabled`: a known limit
   // (README, "Hooks and signing"). This git is asked itself, with settings of the test's own, so a setting that `git()` lacks still fails.
   const probe = join(scratch(t), 'probe-ran')
-  execFileSync('git', ['-C', repo, ...[`hook.probe.command=touch '${probe}'; true`, 'hook.probe.event=reference-transaction', 'hook.reference-transaction.enabled=false'].flatMap((setting) => ['-c', setting]), 'update-ref', 'refs/heads/probe', base])
+  execFileSync('git', [
+    '-C',
+    repo,
+    ...[`hook.probe.command=touch '${probe}'; true`, 'hook.probe.event=reference-transaction', 'hook.reference-transaction.enabled=false'].flatMap(
+      (setting) => ['-c', setting],
+    ),
+    'update-ref',
+    'refs/heads/probe',
+    base,
+  ])
   const unstoppable = existsSync(probe)
   if (unstoppable) t.diagnostic('not proven here: that no hook of a configuration runs; this git runs them in spite of hook.<event>.enabled')
   else {
@@ -367,7 +496,10 @@ test('no hook of the repository runs, nor one that its configuration names, noth
   process.env.GIT_DIR = join(scratch(t), 'not-a-repository')
   process.env.GIT_INDEX_FILE = join(scratch(t), 'not-an-index')
   t.after(() => {
-    for (const [key, value] of [['GIT_DIR', saved.dir], ['GIT_INDEX_FILE', saved.index]] as const) {
+    for (const [key, value] of [
+      ['GIT_DIR', saved.dir],
+      ['GIT_INDEX_FILE', saved.index],
+    ] as const) {
       if (value === undefined) delete process.env[key]
       else process.env[key] = value
     }
@@ -395,14 +527,19 @@ test('no hook of the repository runs, nor one that its configuration names, noth
   const bin = scratch(t)
   const log = join(bin, 'marks')
   const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
-  writeFileSync(join(bin, 'git'), `#!/bin/sh
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh
 echo "\${SYSTEM_ATTEMPT-missing}" >> '${log}'
 exec '${realGit}' "$@"
-`)
+`,
+  )
   chmodSync(join(bin, 'git'), 0o755)
   const savedPath = process.env.PATH
   process.env.PATH = `${bin}:${savedPath}`
-  t.after(() => { process.env.PATH = savedPath })
+  t.after(() => {
+    process.env.PATH = savedPath
+  })
   const env = { SYSTEM_ATTEMPT: 'marked-git' }
   const markedWork = join(scratch(t), 'work')
   await addWorktree(repo, markedWork, base, env)
@@ -412,7 +549,10 @@ exec '${realGit}' "$@"
   await removeWorktree(repo, markedWork, env)
   const marks = readFileSync(log, 'utf8').trim().split('\n')
   assert.ok(marks.length > 0)
-  assert.ok(marks.every(mark => mark === 'marked-git'), marks.join(', '))
+  assert.ok(
+    marks.every((mark) => mark === 'marked-git'),
+    marks.join(', '),
+  )
 })
 
 test('pin keeps a commit reachable under refs/system, waits for another process that holds the lock of its ref until it is aborted or some seconds are over, and a branch is created once at one commit', async (t) => {
@@ -446,10 +586,13 @@ test('a call whose output passes maxBytes fails and says so, also where it has a
   assert.equal(await read(4), 'one\n')
   await assert.rejects(read(3), (error) => error instanceof GitError && error.tooLarge && /git cat-file .*it wrote more than 3 bytes$/.test(error.message))
   // More input than a pipe holds, for a git that reads none: the failed write must reach nobody but the call.
-  await assert.rejects(git(repo, ['rev-parse', '--verify', '--quiet', 'nothing'], {}, { input: 'x'.repeat(20 * 1024 * 1024) }), (error) => error instanceof GitError && error.exitCode === 1)
+  await assert.rejects(
+    git(repo, ['rev-parse', '--verify', '--quiet', 'nothing'], {}, { input: 'x'.repeat(20 * 1024 * 1024) }),
+    (error) => error instanceof GitError && error.exitCode === 1,
+  )
 })
 
-test('an empty directory argument is refused instead of running in the caller\'s checkout', async () => {
+test("an empty directory argument is refused instead of running in the caller's checkout", async () => {
   await assert.rejects(git('', ['status']), /empty working directory/)
 })
 
@@ -473,7 +616,9 @@ async function slowCheckout(t: TestContext, repo: string) {
   }
 }
 
-test('adds and removals of worktrees and a look for one, asked for at once in one repository and in a linked checkout of it, do not meet, also after one that fails and while a checkout goes on', { timeout: 300_000 }, async (t) => {
+test('adds and removals of worktrees and a look for one, asked for at once in one repository and in a linked checkout of it, do not meet, also after one that fails and while a checkout goes on', {
+  timeout: 300_000,
+}, async (t) => {
   const { repo, base } = await repository(t)
   const [linked, first, second] = [await worktree(t, repo, base), await worktree(t, repo, base), await worktree(t, repo, base)]
   const { commit, begun, go } = await slowCheckout(t, repo)
@@ -483,17 +628,29 @@ test('adds and removals of worktrees and a look for one, asked for at once in on
   await Promise.race([begun(), checkout])
   const failed = inTurn(repo, {}, () => Promise.reject(new Error('git failed')))
   let ended = false
-  const others = Promise.all([assert.rejects(failed, /git failed/), removeWorktree(repo, first), addWorktree(repo, third, base), removeWorktree(linked, second), addWorktree(linked, fourth, base), hasWorktree(repo, linked)]).finally(() => { ended = true })
+  const others = Promise.all([
+    assert.rejects(failed, /git failed/),
+    removeWorktree(repo, first),
+    addWorktree(repo, third, base),
+    removeWorktree(linked, second),
+    addWorktree(linked, fourth, base),
+    hasWorktree(repo, linked),
+  ]).finally(() => {
+    ended = true
+  })
   try {
     // The clock of a turn stands, so a call that waited for the checkout would wait until it ends.
-    for (const until = Date.now() + 60_000; !ended && Date.now() < until;) await new Promise((wake) => setImmediate(wake))
+    for (const until = Date.now() + 60_000; !ended && Date.now() < until; ) await new Promise((wake) => setImmediate(wake))
     assert.ok(ended, 'no call waited for the checkout')
     assert.equal((await others)[5], true)
   } finally {
     go()
   }
   await checkout
-  assert.deepEqual([slow, third, fourth].map((path) => existsSync(join(path, 'tracked.txt'))), [true, true, true])
+  assert.deepEqual(
+    [slow, third, fourth].map((path) => existsSync(join(path, 'tracked.txt'))),
+    [true, true, true],
+  )
   assert.equal(readFileSync(join(slow, 'slow.txt'), 'utf8'), 'slow\n')
   assert.equal(await git(slow, ['status', '--porcelain']), '')
   const left = (await git(repo, ['worktree', 'list', '--porcelain'])).split('\n').filter((line) => line.startsWith('worktree '))
@@ -524,8 +681,13 @@ test('a checkout that fails, is aborted or passes its limit leaves neither the w
   // Its `.git` goes between the registration and the files: git takes no repository around it for the worktree. Then a registration that hangs.
   const bin = scratch(t)
   const saved = process.env.PATH
-  t.after(() => { process.env.PATH = saved })
-  const after = (what: string, call = 'add') => writeFileSync(join(bin, 'git'), `#!/bin/sh\nPATH="\${PATH#*:}"\ncase " $* " in *' worktree ${call} '*) ;; *) exec git "$@" ;; esac\ngit "$@"\n${what}\n`, { mode: 0o755 })
+  t.after(() => {
+    process.env.PATH = saved
+  })
+  const after = (what: string, call = 'add') =>
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nPATH="\${PATH#*:}"\ncase " $* " in *' worktree ${call} '*) ;; *) exec git "$@" ;; esac\ngit "$@"\n${what}\n`, {
+      mode: 0o755,
+    })
   rmSync(join(repo, '.git', 'info', 'attributes'))
   const inner = join(repo, 'inner')
   after(`rm '${inner}/.git'`)
@@ -559,14 +721,18 @@ test('a worktree whose registration a prune of another git took away while git m
   const { repo, base } = await repository(t)
   const bin = scratch(t)
   const saved = process.env.PATH
-  t.after(() => { process.env.PATH = saved })
+  t.after(() => {
+    process.env.PATH = saved
+  })
   /** Git's end of each `worktree add` in turn, each used once; then real git runs. */
   const ends = (...said: string[]) => {
     rmSync(join(bin, 'tries'), { force: true })
     said.forEach((line, at) => writeFileSync(join(bin, `end-${at + 1}`), `${line}\n`))
   }
   const tries = () => readFileSync(join(bin, 'tries'), 'utf8').split('\n').length - 1
-  writeFileSync(join(bin, 'git'), `#!/bin/sh
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh
 PATH="\${PATH#*:}"
 case " $* " in *' worktree add '*) ;; *) exec git "$@" ;; esac
 echo >> '${bin}/tries'
@@ -575,7 +741,9 @@ end='${bin}'/end-$(($(wc -l < '${bin}/tries')))
 cat "$end" >&2
 rm "$end"
 exit 128
-`, { mode: 0o755 })
+`,
+    { mode: 0o755 },
+  )
   process.env.PATH = `${bin}:${saved}`
   const path = join(scratch(t), 'work')
   const pruned = "fatal: could not open '.git/worktrees/work/locked' for writing: No such file or directory"
@@ -588,9 +756,16 @@ exit 128
   assert.equal(await git(repo, ['show', `${(await captureTree(repo, path, base, 'system: capture')).commit}:tracked.txt`]), 'two\n')
 
   const next = join(scratch(t), 'work')
-  for (const other of [pruned.replace('No such file or directory', 'Permission denied'), pruned.replace('/locked', '/HEAD'), 'fatal: failed to read .git/worktrees/other/commondir: No such file or directory']) {
+  for (const other of [
+    pruned.replace('No such file or directory', 'Permission denied'),
+    pruned.replace('/locked', '/HEAD'),
+    'fatal: failed to read .git/worktrees/other/commondir: No such file or directory',
+  ]) {
     ends(other)
-    await assert.rejects(addWorktree(repo, next, base), (error) => error instanceof GitError && error.exitCode === 128 && error.message.endsWith(`failed: ${other}`))
+    await assert.rejects(
+      addWorktree(repo, next, base),
+      (error) => error instanceof GitError && error.exitCode === 128 && error.message.endsWith(`failed: ${other}`),
+    )
     assert.equal(tries(), 1, other)
   }
   // As git names it in a bare repository.
@@ -605,13 +780,26 @@ test('a removal does not wait for ever for one that hangs', { timeout: 300_000 }
   const work = await worktree(t, repo, base)
   let hangs = false
   let end = () => {}
-  const hung = inTurn(repo, {}, () => new Promise<void>((done) => { hangs = true; end = done }))
-  t.after(() => { end(); return hung })
+  const hung = inTurn(
+    repo,
+    {},
+    () =>
+      new Promise<void>((done) => {
+        hangs = true
+        end = done
+      }),
+  )
+  t.after(() => {
+    end()
+    return hung
+  })
   while (!hangs) await new Promise((wake) => setImmediate(wake))
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let removed = false
-  void removeWorktree(repo, work).then(() => { removed = true })
-  for (const until = Date.now() + 120_000; !removed && Date.now() < until;) {
+  void removeWorktree(repo, work).then(() => {
+    removed = true
+  })
+  for (const until = Date.now() + 120_000; !removed && Date.now() < until; ) {
     t.mock.timers.tick(1_000)
     await new Promise((wake) => setImmediate(wake))
   }
@@ -643,7 +831,9 @@ test('git flushes the objects of a capture to the disk, in one batch for its fil
   // `createBranch` takes no environment: git finds the trace in the configuration of the user.
   writeFileSync(join(home, '.gitconfig'), `[trace2]\n\teventTarget = ${trace}\n`)
   const saved = process.env.HOME
-  t.after(() => { process.env.HOME = saved })
+  t.after(() => {
+    process.env.HOME = saved
+  })
   process.env.HOME = home
   const flushed = async <T>(run: () => Promise<T>) => {
     writeFileSync(trace, '')
@@ -651,9 +841,22 @@ test('git flushes the objects of a capture to the disk, in one batch for its fil
     return { result, by: traced(trace).filter(([, flushes, writeouts]) => flushes + writeouts > 0) }
   }
 
-  const { result: { commit }, by } = await flushed(() => captureTree(repo, work, base, 'system: capture'))
-  assert.deepEqual(by.map(([command]) => command), ['add', 'write-tree', 'commit-tree'])
+  const {
+    result: { commit },
+    by,
+  } = await flushed(() => captureTree(repo, work, base, 'system: capture'))
+  assert.deepEqual(
+    by.map(([command]) => command),
+    ['add', 'write-tree', 'commit-tree'],
+  )
   assert.deepEqual(by[0], ['add', 1, 2], 'one flush of the disk for all the files, not one for each')
-  for (const [name, run] of [['pin', () => pin(repo, commit)], ['branch', () => createBranch(repo, 'feat/kept', commit)]] as const)
-    assert.deepEqual((await flushed<void>(run)).by.map(([command]) => command), ['update-ref'], name)
+  for (const [name, run] of [
+    ['pin', () => pin(repo, commit)],
+    ['branch', () => createBranch(repo, 'feat/kept', commit)],
+  ] as const)
+    assert.deepEqual(
+      (await flushed<void>(run)).by.map(([command]) => command),
+      ['update-ref'],
+      name,
+    )
 })

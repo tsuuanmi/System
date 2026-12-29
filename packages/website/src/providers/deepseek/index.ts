@@ -16,8 +16,13 @@ const MODES = { chat: [false, false], think: [true, false], search: [false, true
 const mode = z.enum(Object.keys(MODES) as [keyof typeof MODES], { error: `a mode is one of ${Object.keys(MODES).join(', ')}` })
 
 const row = websiteRow({
-  name, provider: 'DeepSeek', credential: 'tokenRef', reports: 'model',
-  mode, defaultMode: 'chat', defaultCapabilities: ['brainstorm.idea'],
+  name,
+  provider: 'DeepSeek',
+  credential: 'tokenRef',
+  reports: 'model',
+  mode,
+  defaultMode: 'chat',
+  defaultCapabilities: ['brainstorm.idea'],
   turn: deepseekTurn,
   email: deepseekEmail,
 })
@@ -27,10 +32,20 @@ export const rowWorkers = row.rowWorkers
 export const spec = row.spec
 export const apply = row.apply
 
-interface Login { http: typeof fetch; credential: string; signal: AbortSignal }
+interface Login {
+  http: typeof fetch
+  credential: string
+  signal: AbortSignal
+}
 const loginHeaders = (credential: string, extra: Record<string, string> = {}) => ({
-  Authorization: `Bearer ${credential}`, 'User-Agent': USER_AGENT, Origin: ORIGIN, Referer: `${ORIGIN}/`,
-  'Content-Type': 'application/json', 'x-client-platform': 'web', 'x-client-locale': 'en_US', ...extra,
+  Authorization: `Bearer ${credential}`,
+  'User-Agent': USER_AGENT,
+  Origin: ORIGIN,
+  Referer: `${ORIGIN}/`,
+  'Content-Type': 'application/json',
+  'x-client-platform': 'web',
+  'x-client-locale': 'en_US',
+  ...extra,
 })
 // 40002 "Missing Token", 40003 an invalid one.
 const refusedToken = (body: any) => body?.code === 40002 || body?.code === 40003
@@ -38,7 +53,10 @@ const refusedToken = (body: any) => body?.code === 40002 || body?.code === 40003
 /** The email the token belongs to, which the website masks (`ab****yz@…`); none for an Account made with a phone number. */
 async function deepseekEmail(o: Login): Promise<string | undefined> {
   const response = await o.http(`${ORIGIN}/api/v0/users/current`, { ...transport, headers: loginHeaders(o.credential), signal: o.signal, redirect: 'manual' })
-  if (response.status === 401 || response.status === 403) { await response.body?.cancel(); throw signedOut() }
+  if (response.status === 401 || response.status === 403) {
+    await response.body?.cancel()
+    throw signedOut()
+  }
   const body: any = await response.json()
   if (refusedToken(body)) throw signedOut()
   return body?.data?.biz_data?.email || undefined
@@ -46,8 +64,18 @@ async function deepseekEmail(o: Login): Promise<string | undefined> {
 
 async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: string; text: string; signal: AbortSignal }, kept: Kept): Promise<void> {
   const call = async (path: string, body: unknown, signal: AbortSignal, extra?: Record<string, string>) => {
-    const response = await o.http(`${ORIGIN}${path}`, { ...transport, method: 'POST', headers: loginHeaders(o.credential, extra), body: JSON.stringify(body), signal, redirect: 'manual' })
-    if (response.headers.get('x-amzn-waf-action')) { await response.body?.cancel(); throw new WebsiteError('the website answered with a WAF challenge; the turn was not sent') }
+    const response = await o.http(`${ORIGIN}${path}`, {
+      ...transport,
+      method: 'POST',
+      headers: loginHeaders(o.credential, extra),
+      body: JSON.stringify(body),
+      signal,
+      redirect: 'manual',
+    })
+    if (response.headers.get('x-amzn-waf-action')) {
+      await response.body?.cancel()
+      throw new WebsiteError('the website answered with a WAF challenge; the turn was not sent')
+    }
     await guardAccount(response)
     return response
   }
@@ -55,7 +83,9 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
     const raw = await response.text()
     kept.raw += `${raw}\n`
     let body: any
-    try { body = JSON.parse(raw) } catch {
+    try {
+      body = JSON.parse(raw)
+    } catch {
       const reason = `the website returned HTTP ${response.status} without JSON`
       if (response.status !== 200) throw new WebsiteError(reason, serverFault(response.status))
       throw raw.trimStart().startsWith('<') ? signedOut() : noAnswer(reason)
@@ -69,14 +99,26 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
   if (typeof session !== 'string' || !session) throw noAnswer('the website created no chat session')
   kept.conversation = session
   try {
-    const challenge = (await data(await call('/api/v0/chat/create_pow_challenge', { target_path: '/api/v0/chat/completion' }, o.signal)))?.challenge as Challenge | undefined
-    const answer = challenge && await solveChallenge(challenge, o.signal)
+    const challenge = (await data(await call('/api/v0/chat/create_pow_challenge', { target_path: '/api/v0/chat/completion' }, o.signal)))?.challenge as
+      | Challenge
+      | undefined
+    const answer = challenge && (await solveChallenge(challenge, o.signal))
     if (answer === undefined) throw new WebsiteError('the website asked for a proof-of-work this Worker does not answer; the turn was not sent')
     const [thinking, search] = MODES[o.mode as keyof typeof MODES]
     // Sent once: a cut stream or a server fault is reported, never repeated.
-    const response = await call('/api/v0/chat/completion', {
-      chat_session_id: session, parent_message_id: null, prompt: o.text, ref_file_ids: [], thinking_enabled: thinking, search_enabled: search,
-    }, o.signal, { 'x-ds-pow-response': powHeader(challenge!, answer) })
+    const response = await call(
+      '/api/v0/chat/completion',
+      {
+        chat_session_id: session,
+        parent_message_id: null,
+        prompt: o.text,
+        ref_file_ids: [],
+        thinking_enabled: thinking,
+        search_enabled: search,
+      },
+      o.signal,
+      { 'x-ds-pow-response': powHeader(challenge!, answer) },
+    )
     if (!/event-stream/i.test(response.headers.get('content-type') ?? '')) {
       await data(response)
       throw noAnswer('the website returned no answer stream')
@@ -98,14 +140,19 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
     if (!stream.finished) throw noAnswer(`the answer stream ended with status ${stream.response.status ?? 'none'}; the request was not repeated`)
   } finally {
     // The website keeps every chat; the Worker removes the one it made, and only that one, whatever the outcome.
-    const deleted = await call('/api/v0/chat_session/delete', { chat_session_id: session }, AbortSignal.timeout(10_000))
-      .then(async response => { await response.body?.cancel(); return String(response.status) }, (error: unknown) => error instanceof Error ? error.message : String(error))
+    const deleted = await call('/api/v0/chat_session/delete', { chat_session_id: session }, AbortSignal.timeout(10_000)).then(
+      async (response) => {
+        await response.body?.cancel()
+        return String(response.status)
+      },
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    )
     kept.raw += `\nchat session deleted: ${deleted}\n`
   }
 }
 
 function refusal(status: number, body: any): WebsiteError {
-  const message = [body?.msg, body?.data?.biz_msg].find(value => typeof value === 'string' && value) as string | undefined
+  const message = [body?.msg, body?.data?.biz_msg].find((value) => typeof value === 'string' && value) as string | undefined
   const reason = `the website refused the request (HTTP ${status}${message ? `: ${message}` : ''})`
   if (saysTooLong(message ?? '')) return new WebsiteError(reason, 'too-long')
   if (serverFault(status)) return noAnswer(reason)
@@ -125,9 +172,11 @@ function streamRefusal({ reason: code, message }: { reason: string; message: str
   const now = Date.now()
   const resetsAt = resetTime(message)
   const readable = resetsAt !== undefined && resetsAt > now && resetsAt - now <= LONGEST_LIMIT_MS
-  return new WebsiteError(reason, 'quota', readable
-    ? { observedAt: new Date(now).toISOString(), windows: { limit: { percentUsed: 100, resetsAt: new Date(resetsAt).toISOString() } } }
-    : undefined)
+  return new WebsiteError(
+    reason,
+    'quota',
+    readable ? { observedAt: new Date(now).toISOString(), windows: { limit: { percentUsed: 100, resetsAt: new Date(resetsAt).toISOString() } } } : undefined,
+  )
 }
 
 const LONGEST_LIMIT_MS = 31 * 24 * 60 * 60_000

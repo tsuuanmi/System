@@ -19,18 +19,26 @@ export const name = 'research'
 export const inject = ['storageDomain', 'artifacts', 'work']
 
 const days = (value: number) => z.number().min(0).default(value)
-const configSchema = z.object({
-  /** A result that succeeded should be handled within this many days. */
-  overdueDays: days(2),
-  /** How long raw text is kept, in days; `clean.ts` says what each counts from. */
-  keepDays: z.object({ websiteLogs: days(7), logs: days(30), reports: days(30) }).strict().prefault({}),
-  /** Whether `research.clean` may remove anything. The operator says so here. */
-  delete: z.boolean().default(false),
-}).strict()
+const configSchema = z
+  .object({
+    /** A result that succeeded should be handled within this many days. */
+    overdueDays: days(2),
+    /** How long raw text is kept, in days; `clean.ts` says what each counts from. */
+    keepDays: z
+      .object({ websiteLogs: days(7), logs: days(30), reports: days(30) })
+      .strict()
+      .prefault({}),
+    /** Whether `research.clean` may remove anything. The operator says so here. */
+    delete: z.boolean().default(false),
+  })
+  .strict()
 
 const { handled } = operations['research.show'].result.shape
 /** The fields are what `reader` wrote, and are not checked against the form of today: another reader reads the text again. */
-const kept = z.object({ reader: z.number().int(), fields: z.record(z.string(), z.unknown()) }).strict() as unknown as z.ZodType<{ reader: number; fields: Fields }>
+const kept = z.object({ reader: z.number().int(), fields: z.record(z.string(), z.unknown()) }).strict() as unknown as z.ZodType<{
+  reader: number
+  fields: Fields
+}>
 const domainSpec = defineDomain({
   name: 'system_research',
   version: 1,
@@ -60,14 +68,23 @@ export interface ResearchService {
 }
 
 declare module '@deepseek-ai/cordis' {
-  interface Context { research: ResearchService }
+  interface Context {
+    research: ResearchService
+  }
 }
 
 /** The choice, counted by rule. */
 function counted(chosen: readonly Chosen[], endedAt: (work: string) => string): Result<'research.clean'>['rules'] {
   return [...Map.groupBy(chosen, ({ rule }) => rule)].map(([rule, all]) => {
     const works = [...new Set(all.flatMap((one) => one.works))].sort((a, b) => (endedAt(a) < endedAt(b) ? -1 : 1))
-    return { rule, days: all[0]!.days, artifacts: all.length, works: works.length, bytes: all.reduce((sum, { artifact }) => sum + artifact.bytes, 0), oldest: works[0]! }
+    return {
+      rule,
+      days: all[0]!.days,
+      artifacts: all.length,
+      works: works.length,
+      bytes: all.reduce((sum, { artifact }) => sum + artifact.bytes, 0),
+      oldest: works[0]!,
+    }
   })
 }
 
@@ -103,9 +120,13 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     await pending.delete('record')
   }
   /** Before a write of its own: the refusal says that it is the earlier one that failed. */
-  const finishEarlier = () => finish().catch((error: unknown) => {
-    throw new ApiError('refused', `this request was not accepted and changed nothing: an earlier write is unfinished and has to end first; send this one again once the store can write: ${error instanceof Error ? error.message : String(error)}`)
-  })
+  const finishEarlier = () =>
+    finish().catch((error: unknown) => {
+      throw new ApiError(
+        'refused',
+        `this request was not accepted and changed nothing: an earlier write is unfinished and has to end first; send this one again once the store can write: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    })
   // The results can still be read; the next write tries again.
   await finish().catch((error: unknown) => {
     process.stderr.write(`research: a write that broke off could not be finished: ${error instanceof Error ? error.message : String(error)}\n`)
@@ -117,7 +138,10 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     }
   }
   const store: Store = {
-    fields: (id, reader) => { const kept = results.get(id); return kept?.reader === reader ? kept.fields : undefined },
+    fields: (id, reader) => {
+      const kept = results.get(id)
+      return kept?.reader === reader ? kept.fields : undefined
+    },
     keep: (fields, reader) => results.put(fields.work, { reader, fields }),
     handled: (id) => marks.get(id),
     overdueMs: config.overdueDays * 86_400_000,
@@ -126,8 +150,13 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   /** Refuse a Project of which there is no workspace, no directory in the Host home as `todo.list` takes one, no Work and no entry. */
   function requireProject(project: string) {
     const { works, projects } = work.facts()
-    if (projects.some(({ name }) => name === project) || existsSync(join(hostHome(), 'projects', project)) || works.some(({ view }) => view.project === project)
-      || [findings, insights].some((table) => [...table.entries()].some(([, kept]) => kept.project === project))) return
+    if (
+      projects.some(({ name }) => name === project) ||
+      existsSync(join(hostHome(), 'projects', project)) ||
+      works.some(({ view }) => view.project === project) ||
+      [findings, insights].some((table) => [...table.entries()].some(([, kept]) => kept.project === project))
+    )
+      return
     throw new ApiError('not_found', `project: this Host knows no Project ${project}`)
   }
 
@@ -137,15 +166,16 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
       return listResearch(work.facts().works, artifacts, store, params)
     },
     show: (id) => showResearch(work.facts().works, artifacts, store, id),
-    change: ({ works: ids, handled: to, note }) => inTurn(async () => {
-      // A mark that an earlier write still owes would replace this one later.
-      await finishEarlier()
-      // All are looked at before one is marked.
-      ended(ids)
-      const at = new Date().toISOString()
-      for (const id of ids) await (to === 'no' ? marks.delete(id) : marks.put(id, { at, to, ...(note === undefined ? {} : { note }) }))
-      return { changed: ids }
-    }),
+    change: ({ works: ids, handled: to, note }) =>
+      inTurn(async () => {
+        // A mark that an earlier write still owes would replace this one later.
+        await finishEarlier()
+        // All are looked at before one is marked.
+        ended(ids)
+        const at = new Date().toISOString()
+        for (const id of ids) await (to === 'no' ? marks.delete(id) : marks.put(id, { at, to, ...(note === undefined ? {} : { note }) }))
+        return { changed: ids }
+      }),
     findings(params) {
       requireProject(params.project)
       return listFindings(findings, params)
@@ -154,24 +184,36 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
       requireProject(params.project)
       return listInsights(insights, params)
     },
-    record: (params) => inTurn(async () => {
-      await finishEarlier()
-      requireProject(params.project)
-      ended(params.entries.handled ?? [])
-      const { write, changed } = planned(findings, insights, params, (id) => marks.get(id) !== undefined)
-      await pending.put('record', write)
-      await finish().catch((error: unknown) => {
-        const ids = [...changed.findings, ...changed.insights].join(', ')
-        throw new ApiError('internal', `the write was accepted (${ids}) and broke off: the next write or start of the Host finishes it, so do not send it again: ${error instanceof Error ? error.message : String(error)}`)
-      })
-      return changed
-    }),
+    record: (params) =>
+      inTurn(async () => {
+        await finishEarlier()
+        requireProject(params.project)
+        ended(params.entries.handled ?? [])
+        const { write, changed } = planned(findings, insights, params, (id) => marks.get(id) !== undefined)
+        await pending.put('record', write)
+        await finish().catch((error: unknown) => {
+          const ids = [...changed.findings, ...changed.insights].join(', ')
+          throw new ApiError(
+            'internal',
+            `the write was accepted (${ids}) and broke off: the next write or start of the Host finishes it, so do not send it again: ${error instanceof Error ? error.message : String(error)}`,
+          )
+        })
+        return changed
+      }),
     async clean({ delete: remove, limit }) {
       if (remove && !config.delete) throw new ApiError('refused', 'this Host may not remove anything: the operator sets delete: true on the row research first')
       const began = Date.now()
       const failed = new Map<string, unknown>()
-      const answer = ({ views, waiting }: { views: Map<string, Facts['works'][number]>; waiting: number }, all: readonly Chosen[], left: number): Result<'research.clean'> => ({
-        allowed: config.delete, removed: remove, rules: counted(all, (id) => endedAt(views.get(id)!)!), waiting, ...(left > 0 ? { left } : {}),
+      const answer = (
+        { views, waiting }: { views: Map<string, Facts['works'][number]>; waiting: number },
+        all: readonly Chosen[],
+        left: number,
+      ): Result<'research.clean'> => ({
+        allowed: config.delete,
+        removed: remove,
+        rules: counted(all, (id) => endedAt(views.get(id)!)!),
+        waiting,
+        ...(left > 0 ? { left } : {}),
         ...(failed.size > 0 ? { failed: { artifacts: failed.size, error: String(failed.values().next().value).replace(/^Error: /, '') } } : {}),
       })
       const pick = () => {
@@ -179,11 +221,13 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
         const views = new Map(works.map((one) => [one.view.id, one]))
         const chosen = choose(works, artifacts.list(), (id) => marks.get(id)?.at, config.keepDays, Date.now())
         // The pull request of each Work, which for a repair can stand only on the Work that opened it.
-        const published = new Map([...new Set(chosen.flatMap((one) => one.works))].flatMap((id) => {
-          const own = views.get(id)!.view
-          const holder = own.publication?.number === undefined ? views.get(own.publication?.owner ?? '')?.view : own
-          return holder?.publication?.number === undefined ? [] : [[id, holder] as const]
-        }))
+        const published = new Map(
+          [...new Set(chosen.flatMap((one) => one.works))].flatMap((id) => {
+            const own = views.get(id)!.view
+            const holder = own.publication?.number === undefined ? views.get(own.publication?.owner ?? '')?.view : own
+            return holder?.publication?.number === undefined ? [] : [[id, holder] as const]
+          }),
+        )
         return { views, chosen, published }
       }
       // The git host is asked only about the Works something would be removed of.

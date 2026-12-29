@@ -14,11 +14,17 @@ const ANSWER_LENGTH = 30_000
 /** The longest Task of a change, in characters: the git host takes a body of 65536, and what the Worker says comes on top of it. */
 const CHANGE_LENGTH = 40_000
 const REASON_LENGTH = 1000
-export const cut = (text: string, length = REASON_LENGTH): string => (text.length > length ? `${text.slice(0, Math.max(length - 1, 0)).replace(/[\uD800-\uDBFF]$/, '')}…` : text)
+export const cut = (text: string, length = REASON_LENGTH): string =>
+  text.length > length ? `${text.slice(0, Math.max(length - 1, 0)).replace(/[\uD800-\uDBFF]$/, '')}…` : text
 
 /** What the Works of a run cannot tell. A field this release does not know is kept. */
 export const runSchema = z.looseObject({
-  id: z.string(), finding: z.string(), project: z.string(), task: z.record(z.string(), z.unknown()), proposedBy: z.string().optional(), began: z.string(),
+  id: z.string(),
+  finding: z.string(),
+  project: z.string(),
+  task: z.record(z.string(), z.unknown()),
+  proposedBy: z.string().optional(),
+  began: z.string(),
   /** The commit of the change that was found within every limit. */
   judged: z.string().optional(),
   ended: z.looseObject({ at: z.string(), state: z.enum(['merged', 'closed', 'stopped']), reason: z.string() }).optional(),
@@ -42,7 +48,11 @@ export interface Step {
 }
 
 export function providerOfWork(view: WorkView): string | undefined {
-  const worker = view.steps.flatMap((step) => step.attempts).findLast(({ status, worker, output }) => status === 'succeeded' && worker !== undefined && !isProgram(worker) && (view.base === undefined || output === undefined))?.worker
+  const worker = view.steps
+    .flatMap((step) => step.attempts)
+    .findLast(
+      ({ status, worker, output }) => status === 'succeeded' && worker !== undefined && !isProgram(worker) && (view.base === undefined || output === undefined),
+    )?.worker
   return worker === undefined ? undefined : providerOf(worker)
 }
 
@@ -53,9 +63,13 @@ export const answeredIn = (view: WorkView): string | undefined =>
 export function stepOf(view: WorkView, text?: string): Step {
   const stopped = view.steps.findLast((step) => step.state === 'failed')?.attempts.at(-1)?.status === 'cancelled'
   return {
-    work: view.id, status: view.status, reason: view.reason, text,
+    work: view.id,
+    status: view.status,
+    reason: view.reason,
+    text,
     unserved: view.status === 'failed' && view.publication?.number === undefined && (stopped || ['no-worker', 'attempt-lost'].includes(failureClass(view))),
-    provider: providerOfWork(view), candidate: view.candidate?.commit,
+    provider: providerOfWork(view),
+    candidate: view.candidate?.commit,
   }
 }
 
@@ -65,15 +79,33 @@ const written = z.string().regex(/\S/, 'empty')
 const found = said.extend({
   reason: written,
   passage: written,
-  files: z.array(z.string().min(1).transform((path) => posix.normalize(path)).refine((path) => !/^(?:\/|\.\.?(?:\/|$))/.test(path), 'not a path in the repository')).min(1).max(100),
-  task: z.object({ title: z.string(), goal: z.string(), context: z.string().default(''), constraints: z.array(z.string()).default([]), acceptance: z.array(criterion).min(1) }),
+  files: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .transform((path) => posix.normalize(path))
+        .refine((path) => !/^(?:\/|\.\.?(?:\/|$))/.test(path), 'not a path in the repository'),
+    )
+    .min(1)
+    .max(100),
+  task: z.object({
+    title: z.string(),
+    goal: z.string(),
+    context: z.string().default(''),
+    constraints: z.array(z.string()).default([]),
+    acceptance: z.array(criterion).min(1),
+  }),
 })
 type Answer = z.infer<typeof found>
 
 /** The block marked json that ends the text of a check; a verdict other than "go" needs no more than its reason. */
 function answerOf(text: string): Answer | z.infer<typeof said> {
   if (text.length > ANSWER_LENGTH) throw new Error(`it has ${text.length} characters, and at most ${ANSWER_LENGTH} are read`)
-  const lines = text.trimEnd().split('\n').map((line) => line.trim())
+  const lines = text
+    .trimEnd()
+    .split('\n')
+    .map((line) => line.trim())
   const from = lines.lastIndexOf('```json')
   if (from < 0 || lines.at(-1) !== '```') throw new Error('it does not end with a fenced block marked json')
   const value: unknown = JSON.parse(lines.slice(from + 1, -1).join('\n'))
@@ -98,15 +130,17 @@ export const checkTask = (task: Run['task']): Run['task'] => ({ ...task, constra
 const cleaned = (answer: Answer, clean: (text: string) => string): Answer =>
   JSON.parse(JSON.stringify(answer), (_key, value: unknown) => (typeof value === 'string' ? clean(value) : value)) as Answer
 
-const REPRODUCED = { id: 'reproduced', requirement: 'A test fails for the cause the finding names: it was seen failing before the change, for that reason, and passes with it.' }
-const rules = ({ files }: Answer): string[] => [
-  `Write only these files, and a document that has to follow the change: ${files.join(', ')}.`,
-]
+const REPRODUCED = {
+  id: 'reproduced',
+  requirement: 'A test fails for the cause the finding names: it was seen failing before the change, for that reason, and passes with it.',
+}
+const rules = ({ files }: Answer): string[] => [`Write only these files, and a document that has to follow the change: ${files.join(', ')}.`]
 const origin = (run: Run, check: string, { reason, passage }: Answer): string =>
   `System makes this change for the finding ${run.finding}, in the run ${run.id}. The check is Work ${check}${run.proposedBy === undefined ? '' : `, and Work ${run.proposedBy} proposed the finding`}.\nEvidence: ${reason}\nPassage: ${passage}`
 
 const changeTask = (run: Run, check: string, answer: Answer) => ({
-  title: answer.task.title, goal: answer.task.goal,
+  title: answer.task.title,
+  goal: answer.task.goal,
   context: `${origin(run, check, answer)}\n\n${answer.task.context}`.trimEnd(),
   constraints: [...answer.task.constraints, ...rules(answer)],
   acceptance: [REPRODUCED, ...answer.task.acceptance.filter(({ id }) => id !== REPRODUCED.id)],
@@ -133,7 +167,8 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
   const ask = (kind: Kind, what: Omit<Extract<Move, { kind: 'submit' }>, 'kind' | 'step'>): Step | Move => {
     let lost = ''
     for (let again = false; ; again = true) {
-      if (kind === 'check' && asked.check === CHECKS) return stop(`${CHECKS} checks were asked, and ${lost || `none that says go is by another provider than ${proposer ?? 'the proposer'}`}`)
+      if (kind === 'check' && asked.check === CHECKS)
+        return stop(`${CHECKS} checks were asked, and ${lost || `none that says go is by another provider than ${proposer ?? 'the proposer'}`}`)
       const name: StepName = `${kind}-${++asked[kind]}`
       const step = stepAt(name)
       if (!step) return { kind: 'submit', step: name, ...what }
@@ -164,10 +199,16 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
   if (wrong.length) return stop(`the answer of the check ${check.work} cannot be read: its Task does not fit development: ${wrong.join('; ')}`)
   const change = ask('change', { request: { workflow: 'development', tier: 'frontier', task }, expected: answer.files })
   const { length } = JSON.stringify(task)
-  if ('kind' in change && change.kind === 'submit' && length > CHANGE_LENGTH) return stop(`the Task of the change that the check ${check.work} wrote has ${length} characters once it is fit to publish, and at most ${CHANGE_LENGTH} are submitted`)
+  if ('kind' in change && change.kind === 'submit' && length > CHANGE_LENGTH)
+    return stop(
+      `the Task of the change that the check ${check.work} wrote has ${length} characters once it is fit to publish, and at most ${CHANGE_LENGTH} are submitted`,
+    )
   if ('kind' in change) return change
 
-  if (change.text === undefined) return stop(`the change ${change.work} was made by an earlier release and has no review of its own, so the run does not go on; its pull request can still be reviewed and merged by a Coordinator`)
+  if (change.text === undefined)
+    return stop(
+      `the change ${change.work} was made by an earlier release and has no review of its own, so the run does not go on; its pull request can still be reviewed and merged by a Coordinator`,
+    )
   const review = `the last review of the change ${change.work}`
   const evidence = evidenceOf(change.text)
   if (!evidence) return stop(`${review} does not end with the line of its merge evidence, so what it found is not known`)
@@ -181,7 +222,10 @@ export function next(run: Run, stepAt: (step: StepName) => Step | undefined, cle
 
 /** What ADR-0003 never puts under the grant and the merge rule does not name: the decision records, and these limits. */
 const NEVER = /^(?:docs\/decisions|packages\/evolution)\//
-export interface OpenPull { number: number; files: string[] }
+export interface OpenPull {
+  number: number
+  files: string[]
+}
 
 /** The limit that files break by their names: those the check expects, or those the change has. */
 export function forbidden(paths: string[]): string | undefined {
@@ -194,9 +238,11 @@ export function forbidden(paths: string[]): string | undefined {
  * only those opened before it count, or two that share a file would wait for each other for ever.
  */
 export function waitsFor(paths: string[], open: OpenPull[], own = Infinity): string | undefined {
-  const found = open.filter(({ number }) => number < own).flatMap(({ number, files }) => {
-    const both = paths.filter((path) => files.includes(path))
-    return both.length ? [`the open pull request ${number}, which changes ${both.join(', ')} too`] : []
-  })
+  const found = open
+    .filter(({ number }) => number < own)
+    .flatMap(({ number, files }) => {
+      const both = paths.filter((path) => files.includes(path))
+      return both.length ? [`the open pull request ${number}, which changes ${both.join(', ')} too`] : []
+    })
   return found.length ? `the run waits for ${found.join('; and for ')}` : undefined
 }

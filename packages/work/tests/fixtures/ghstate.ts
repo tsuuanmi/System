@@ -2,13 +2,22 @@
 import { linkSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } }
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
 
 /** A lock whose holder no longer runs is not a lock. */
 function stale(lock: string): boolean {
   try {
     return !alive(Number.parseInt(readFileSync(lock, 'utf8'), 10))
-  } catch { return false }
+  } catch {
+    return false
+  }
 }
 
 /** Take the exclusive lock of the state, retrying; a stale lock is moved away at once. */
@@ -26,7 +35,13 @@ export function lockState(file: string): () => void {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     }
-    if (stale(lock)) { try { renameSync(lock, `${lock}.stale.${process.pid}`); rmSync(`${lock}.stale.${process.pid}`, { force: true }) } catch {} ; continue }
+    if (stale(lock)) {
+      try {
+        renameSync(lock, `${lock}.stale.${process.pid}`)
+        rmSync(`${lock}.stale.${process.pid}`, { force: true })
+      } catch {}
+      continue
+    }
     if (Date.now() > deadline) throw new Error(`the state lock ${lock} is held`)
     sleep(5)
   }
@@ -48,5 +63,7 @@ export function updateState(file: string, update: (state: any) => void): void {
     const state = readState(file)
     update(state)
     writeState(file, state)
-  } finally { release() }
+  } finally {
+    release()
+  }
 }

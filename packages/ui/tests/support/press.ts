@@ -11,23 +11,35 @@ export const READER = { 'Tailscale-User-Login': LOGIN, Host: PAGE }
 export const WRITER = { ...READER, 'X-Forwarded-Host': PAGE, Origin: `https://${PAGE}`, 'content-type': 'application/json' }
 export const linux = { skip: process.platform !== 'linux' && 'a port writes on Linux alone' }
 
-export const ask = (port: number, path: string, headers: OutgoingHttpHeaders, body?: string) => new Promise<{ status: number; body: any }>((done, failed) => {
-  httpRequest({ host: '127.0.0.1', port, path, method: body === undefined ? 'GET' : 'POST', headers, agent: false }, (answer) => {
-    let text = ''
-    answer.setEncoding('utf8').on('data', (chunk) => (text += chunk)).on('end', () => done({ status: answer.statusCode!, body: text.startsWith('{') ? JSON.parse(text) : text }))
-  }).on('error', failed).end(body)
-})
+export const ask = (port: number, path: string, headers: OutgoingHttpHeaders, body?: string) =>
+  new Promise<{ status: number; body: any }>((done, failed) => {
+    httpRequest({ host: '127.0.0.1', port, path, method: body === undefined ? 'GET' : 'POST', headers, agent: false }, (answer) => {
+      let text = ''
+      answer
+        .setEncoding('utf8')
+        .on('data', (chunk) => (text += chunk))
+        .on('end', () => done({ status: answer.statusCode!, body: text.startsWith('{') ? JSON.parse(text) : text }))
+    })
+      .on('error', failed)
+      .end(body)
+  })
 
 /** The presses that are refused whatever they ask, from a page of this token: of another login, another site, a form, and another token. */
-export const refusals = (token: string) => [
-  [{ ...WRITER, 'Tailscale-User-Login': 'b@example.com' }, 403, {}],
-  [{ ...WRITER, Origin: 'https://other.example.ts.net' }, 403, {}],
-  [{ ...WRITER, 'content-type': 'text/plain' }, 400, {}],
-  [WRITER, 403, { token: 'x'.repeat(token.length) }],
-] as const
+export const refusals = (token: string) =>
+  [
+    [{ ...WRITER, 'Tailscale-User-Login': 'b@example.com' }, 403, {}],
+    [{ ...WRITER, Origin: 'https://other.example.ts.net' }, 403, {}],
+    [{ ...WRITER, 'content-type': 'text/plain' }, 400, {}],
+    [WRITER, 403, { token: 'x'.repeat(token.length) }],
+  ] as const
 
 /** A route to no Host. */
-export const nowhere = () => ({ ask: async () => { throw new Error('no Host') }, close: async () => {} })
+export const nowhere = () => ({
+  ask: async () => {
+    throw new Error('no Host')
+  },
+  close: async () => {},
+})
 
 /** A page, read once for its token, and its presses. */
 export async function served(t: TestContext, options: Partial<Options>) {
@@ -40,6 +52,14 @@ export async function served(t: TestContext, options: Partial<Options>) {
   return { port, token, press }
 }
 
-const answers: Record<string, () => unknown> = { status, 'host.status': hostStatus, 'worker.list': workerList, 'research.list': researchList, 'work.list': workList, 'work.show': () => workShow('w', []), 'todo.list': () => ({ project: 'shop', items: [], doneEarlier: 0 }) }
+const answers: Record<string, () => unknown> = {
+  status,
+  'host.status': hostStatus,
+  'worker.list': workerList,
+  'research.list': researchList,
+  'work.list': workList,
+  'work.show': () => workShow('w', []),
+  'todo.list': () => ({ project: 'shop', items: [], doneEarlier: 0 }),
+}
 /** What a Host that lists the Project shop answers. */
 export const answered = async (op: string) => answers[op]!() as never

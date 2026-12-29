@@ -12,11 +12,11 @@ import { answered } from './approve-gh.ts'
 
 /** `gh`, a program, and `gate`, a script for bash, in `bin`. The result ends the answers. */
 export async function standIns(bin: string): Promise<() => void> {
-  const server = createServer(socket => {
+  const server = createServer((socket) => {
     let said = ''
     // A caller that was killed takes no answer.
     socket.on('error', () => {})
-    socket.setEncoding('utf8').on('data', chunk => {
+    socket.setEncoding('utf8').on('data', (chunk) => {
       said += chunk
       const [name, cwd, prompts, input, count, ...args] = said.split('\0')
       // The last field ends with a NUL as well.
@@ -25,7 +25,12 @@ export async function standIns(bin: string): Promise<() => void> {
       try {
         const file = join(cwd!, '..', 'gh.json')
         const { gate } = readState(file)
-        const found = name === 'gh' ? answered(file, args, () => input!, prompts) : gate.hang || gate.floods || gate.delay || gate.leaves || gate.escapes ? 'program' : judged(cwd!, args)
+        const found =
+          name === 'gh'
+            ? answered(file, args, () => input!, prompts)
+            : gate.hang || gate.floods || gate.delay || gate.leaves || gate.escapes
+              ? 'program'
+              : judged(cwd!, args)
         socket.end(typeof found === 'string' ? 'program\0' : `${found.status}\0${found.err}\0${found.out}\0`)
       } catch (error) {
         // A fault of a call, such as one from another directory, ends that call, as it would end the program.
@@ -33,9 +38,12 @@ export async function standIns(bin: string): Promise<() => void> {
       }
     })
   })
-  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const { port } = server.address() as AddressInfo
-  for (const name of ['gh', 'gate']) writeFileSync(join(bin, name), `#!/bin/bash
+  for (const name of ['gh', 'gate'])
+    writeFileSync(
+      join(bin, name),
+      `#!/bin/bash
 input=
 [[ "$*" != *--body-file* ]] || IFS= read -r -d '' input
 exec 3<>/dev/tcp/127.0.0.1/${port} || exit 1
@@ -50,6 +58,10 @@ IFS= read -r -d '' out <&3
 printf %s "$err" >&2
 printf %s "$out"
 exit "$status"
-`, { mode: 0o755 })
-  return () => { server.close() }
+`,
+      { mode: 0o755 },
+    )
+  return () => {
+    server.close()
+  }
 }

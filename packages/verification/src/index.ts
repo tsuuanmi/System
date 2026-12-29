@@ -7,10 +7,12 @@ import { engineeringWorkers } from './engineering.ts'
 
 /** The resolver seam is for tests; the Profile always uses the public-address resolver. */
 export function citationWorkers(resolve?: ResolveAddress): Worker[] {
-  return ['note', 'gate', 'quote'].map(mode => ({
-    ref: `citations/${mode}`, runtime: 'citations', capabilities: [`citations.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
+  return ['note', 'gate', 'quote'].map((mode) => ({
+    ref: `citations/${mode}`,
+    runtime: 'citations',
+    capabilities: [`citations.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
     // Of all a citation step starts, only the program that reads a PDF is a process of its own; the rest ends with the Host.
-    settle: attempt => settleAttempt(attempt),
+    settle: (attempt) => settleAttempt(attempt),
     async run(request) {
       if (request.signal.aborted) return { status: 'cancelled', reason: 'citation check cancelled' }
       if (mode === 'quote') {
@@ -25,10 +27,14 @@ export function citationWorkers(resolve?: ResolveAddress): Worker[] {
         return { status: 'failed', reason: mode === 'gate' ? 'citation check needs exactly one earlier text' : 'citation check needs an earlier text' }
       try {
         const result = await checkCitations(text, request.signal, resolve, earlier, request.attempt)
-        return { status: mode === 'gate' && result.verdict === 'fail' ? 'failed' : 'succeeded', text: result.text,
-          ...(mode === 'gate' && result.verdict === 'fail' ? { reason: result.reason } : {}) }
+        return {
+          status: mode === 'gate' && result.verdict === 'fail' ? 'failed' : 'succeeded',
+          text: result.text,
+          ...(mode === 'gate' && result.verdict === 'fail' ? { reason: result.reason } : {}),
+        }
       } catch (error) {
-        return request.signal.aborted ? { status: 'cancelled', reason: 'citation check cancelled' }
+        return request.signal.aborted
+          ? { status: 'cancelled', reason: 'citation check cancelled' }
           : { status: 'failed', reason: `citation check failed: ${error instanceof Error ? error.message : String(error)}` }
       }
     },

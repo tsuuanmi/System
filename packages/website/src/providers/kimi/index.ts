@@ -13,12 +13,21 @@ const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l
 // A Chat model's ID with an optional reasoning effort. An agent model (`…-agent…`) spends the Account's
 // monthly credits, so it is refused.
 const EFFORTS = ['none', 'low', 'high', 'max']
-const mode = z.string().regex(new RegExp(`^(?![a-z0-9.-]*agent)[a-z0-9][a-z0-9.-]*(:(${EFFORTS.join('|')}))?$`),
-  `a mode is a Chat model ID, not an agent one, with an optional :effort (${EFFORTS.join(', ')})`)
+const mode = z
+  .string()
+  .regex(
+    new RegExp(`^(?![a-z0-9.-]*agent)[a-z0-9][a-z0-9.-]*(:(${EFFORTS.join('|')}))?$`),
+    `a mode is a Chat model ID, not an agent one, with an optional :effort (${EFFORTS.join(', ')})`,
+  )
 
 const row = websiteRow({
-  name, provider: 'Kimi', credential: 'tokenRef', reports: 'model',
-  mode, defaultMode: 'k28-instant', defaultCapabilities: ['brainstorm.idea'],
+  name,
+  provider: 'Kimi',
+  credential: 'tokenRef',
+  reports: 'model',
+  mode,
+  defaultMode: 'k28-instant',
+  defaultCapabilities: ['brainstorm.idea'],
   turn: kimiTurn,
 })
 export type KimiConfig = z.input<typeof row.schema>
@@ -30,7 +39,11 @@ export const apply = row.apply
 /** The website a token was issued for: its audience is kimi.ai or kimi.com, and each has its own hosts. */
 function hosts(token: string): { site: string; auth: string } {
   let audience: unknown
-  try { audience = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')).aud } catch { throw signedOut() }
+  try {
+    audience = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')).aud
+  } catch {
+    throw signedOut()
+  }
   const domain = ([] as unknown[]).concat(audience).find((a): a is string => a === 'kimi.ai' || a === 'kimi.com')
   if (!domain) throw signedOut()
   return { site: `https://www.${domain}`, auth: `https://auth.${domain}` }
@@ -39,7 +52,9 @@ function hosts(token: string): { site: string; auth: string } {
 /** The error Kimi names in the JSON body of a refused call, its fields empty when the body names none. */
 function namedError(raw: string): { code: string; message: string } {
   let error: any
-  try { error = JSON.parse(raw) } catch {}
+  try {
+    error = JSON.parse(raw)
+  } catch {}
   return { code: String(error?.code ?? ''), message: String(error?.message ?? '') }
 }
 
@@ -56,18 +71,33 @@ const turnError = (error: { code: string; message: string }): WebsiteError | und
 async function kimiTurn(o: { http: typeof fetch; credential: string; mode: string; text: string; signal: AbortSignal }, kept: Kept): Promise<void> {
   const { site, auth } = hosts(o.credential)
   const headers = (extra: Record<string, string>) => ({
-    'User-Agent': USER_AGENT, Origin: site, Referer: `${site}/`, 'Connect-Protocol-Version': '1',
-    'x-msh-platform': 'web', 'x-msh-version': '2.3.0', ...extra,
+    'User-Agent': USER_AGENT,
+    Origin: site,
+    Referer: `${site}/`,
+    'Connect-Protocol-Version': '1',
+    'x-msh-platform': 'web',
+    'x-msh-version': '2.3.0',
+    ...extra,
   })
   const unary = async (url: string, body: unknown, signal: AbortSignal, token?: string) => {
-    const response = await o.http(url, { ...transport, method: 'POST', body: JSON.stringify(body), signal, redirect: 'manual',
-      headers: headers({ 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }) })
+    const response = await o.http(url, {
+      ...transport,
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+      redirect: 'manual',
+      headers: headers({ 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }),
+    })
     await guardAccount(response)
     const raw = await response.text()
     if (response.status !== 200)
       throw accountError(namedError(raw)) ?? new WebsiteError(`the website returned HTTP ${response.status}`, serverFault(response.status))
     if (raw.trimStart().startsWith('<')) throw signedOut()
-    try { return JSON.parse(raw) } catch { throw noAnswer('the website returned HTTP 200 without JSON') }
+    try {
+      return JSON.parse(raw)
+    } catch {
+      throw noAnswer('the website returned HTTP 200 without JSON')
+    }
   }
 
   // The stored refresh token lasts 90 days and stays valid after use; each turn gets a fresh access token.
@@ -81,7 +111,10 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
   try {
     // Sent once: a cut stream or a server fault is reported, never repeated.
     const response = await o.http(`${site}/apiv2/kimi.gateway.chat.v1.ChatService/Chat`, {
-      ...transport, method: 'POST', signal: o.signal, redirect: 'manual',
+      ...transport,
+      method: 'POST',
+      signal: o.signal,
+      redirect: 'manual',
       headers: headers({ 'Content-Type': 'application/connect+json', Authorization: `Bearer ${access}` }),
       body: envelope({
         scenario: 'SCENARIO_CHAT',
@@ -111,16 +144,23 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
       if (named) throw named
     }
     if (answer.errors.length) {
-      const reason = `the website reported an error on the turn: ${answer.errors.map(e => e.code).join(', ')}`
+      const reason = `the website reported an error on the turn: ${answer.errors.map((e) => e.code).join(', ')}`
       // Connect's codes for a request that is wrong in itself.
-      throw answer.errors.some(e => /^(invalid_argument|out_of_range|unimplemented)$/.test(e.code)) ? new WebsiteError(reason) : noAnswer(reason)
+      throw answer.errors.some((e) => /^(invalid_argument|out_of_range|unimplemented)$/.test(e.code)) ? new WebsiteError(reason) : noAnswer(reason)
     }
     if (!answer.completed) throw noAnswer('the answer stream ended before the turn completed; the request was not repeated')
   } finally {
     // The website keeps every chat; the Worker removes the one it made, and only that one, whatever the outcome.
     if (answer.chatId) {
-      const deleted = await unary(`${site}/apiv2/kimi.gateway.chat.v1.ChatService/DeleteChat`, { chatId: answer.chatId }, AbortSignal.timeout(10_000), access)
-        .then(() => 'yes', (error: unknown) => error instanceof Error ? error.message : String(error))
+      const deleted = await unary(
+        `${site}/apiv2/kimi.gateway.chat.v1.ChatService/DeleteChat`,
+        { chatId: answer.chatId },
+        AbortSignal.timeout(10_000),
+        access,
+      ).then(
+        () => 'yes',
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      )
       kept.raw += `\nchat deleted: ${deleted}\n`
     }
   }

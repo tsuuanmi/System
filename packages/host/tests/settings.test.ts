@@ -10,13 +10,24 @@ import { loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { configNow, followSettings } from '../src/settings.ts'
 
 const profile = resolve(import.meta.dirname, '..', 'cordis.yml')
-const ctx = { get: () => undefined, schedule: { stop: async () => {}, start: () => {} }, work: { replaceWorkers: (change: () => Promise<void>) => change() } } as never
+const ctx = {
+  get: () => undefined,
+  schedule: { stop: async () => {}, start: () => {} },
+  work: { replaceWorkers: (change: () => Promise<void>) => change() },
+} as never
 
 /** Follows `path` from a boot on what it holds now. `applied` has the rows given a new config. */
 function follow(t: TestContext, path: string) {
   const applied: string[] = []
   const patches = loadOptionalPatches('host', path) ?? []
-  const settings = followSettings(ctx, profile, path, patches, patches, (async (_ctx: unknown, _patches: unknown, _name: unknown, ids: string[]) => void applied.push(...ids)) as never)
+  const settings = followSettings(
+    ctx,
+    profile,
+    path,
+    patches,
+    patches,
+    (async (_ctx: unknown, _patches: unknown, _name: unknown, ids: string[]) => void applied.push(...ids)) as never,
+  )
   t.after(() => settings.stop())
   const tick = async () => {
     t.mock.timers.tick(500)
@@ -86,7 +97,9 @@ test('a settings file that is gone is told and takes nothing away for some ten s
 test('the patches of the setup guide and a `disabled` expression give no reason', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
-  const examples = [...guide.matchAll(/^( *)```yaml\n([^]*?)^ *```/gm)].map(([, indent, text]) => text!.replaceAll(new RegExp(`^${indent}`, 'gm'), '')).filter((text) => text.startsWith('- id: '))
+  const examples = [...guide.matchAll(/^( *)```yaml\n([^]*?)^ *```/gm)]
+    .map(([, indent, text]) => text!.replaceAll(new RegExp(`^${indent}`, 'gm'), ''))
+    .filter((text) => text.startsWith('- id: '))
   assert.ok(examples.length > 5, 'the guide has examples of patches')
   const wide = `- insert:
     - id: added
@@ -120,33 +133,56 @@ test('a reason is true of the row that the patches leave, and names the line tha
   const key = 'is no key of a row and has no effect: a setting of the plugin stands under config'
   const unnamed = 'give it one, by which pendingRestart and a patch can name it'
   for (const [text, ...reasons] of [
-    [`- insert:
+    [
+      `- insert:
   - { id: empty, name: cordis:group, group: true }
   - { id: broken, name: '@system/website/kimi' }
 - { id: broken, disabled: no }
-`, 'empty: config (line 2) is refused: config is required, and a start leaves out a row that has it', `broken: disabled (line 4) ${kind}`],
+`,
+      'empty: config (line 2) is refused: config is required, and a start leaves out a row that has it',
+      `broken: disabled (line 4) ${kind}`,
+    ],
     // The rows of a group that a patch supplies, one of them without an id.
-    [`- insert: [{ id: added, name: cordis:group, group: true, config: [] }]
+    [
+      `- insert: [{ id: added, name: cordis:group, group: true, config: [] }]
 - id: added
   config:
   - { id: within, name: '@system/website/kimi', disabled: no }
   - { name: '@system/website/kimi', model: sonnet }
-`, 'added: config (line 3) replaces the config that an earlier patch of this file gives the row: only the last one counts', `within: disabled (line 4) ${kind}`, `a row without an id: model (line 5) ${key}`, `a row without an id (line 5): ${unnamed}`],
+`,
+      'added: config (line 3) replaces the config that an earlier patch of this file gives the row: only the last one counts',
+      `within: disabled (line 4) ${kind}`,
+      `a row without an id: model (line 5) ${key}`,
+      `a row without an id (line 5): ${unnamed}`,
+    ],
     // A start fails on a text among inserted rows, also in a patch it skips. A list in the config of a plugin holds no rows.
-    [`- { id: nowhere, insert: [text] }
+    [
+      `- { id: nowhere, insert: [text] }
 - { id: research, config: [text] }
-`, 'patch insert: entry "nowhere" not found', 'a row without an id (line 1) is no mapping but a plain value, and a start fails on it'],
+`,
+      'patch insert: entry "nowhere" not found',
+      'a row without an id (line 1) is no mapping but a plain value, and a start fails on it',
+    ],
     // The Loader mounts the rows of a `cordis:group` whatever its `group` says.
-    [`- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/kimi', disabled: no }] }]
+    [
+      `- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/kimi', disabled: no }] }]
 - { id: added, group: false }
-`, `within: disabled (line 1) ${kind}`],
+`,
+      `within: disabled (line 1) ${kind}`,
+    ],
     // DSH skips the patch with the other name, so neither replaces a config of this file.
-    [`- { id: codex, config: {} }
+    [
+      `- { id: codex, config: {} }
 - { id: codex, name: '@example/other', config: {} }
-`, 'patch: name mismatch for "codex" (expected "@system/runtime/codex", got "@example/other"), skipping'],
-    [`- { id: codex, name: '@example/other', config: {} }
+`,
+      'patch: name mismatch for "codex" (expected "@system/runtime/codex", got "@example/other"), skipping',
+    ],
+    [
+      `- { id: codex, name: '@example/other', config: {} }
 - { id: codex, config: {} }
-`, 'patch: name mismatch for "codex" (expected "@system/runtime/codex", got "@example/other"), skipping'],
+`,
+      'patch: name mismatch for "codex" (expected "@system/runtime/codex", got "@example/other"), skipping',
+    ],
   ] as const) {
     const path = file(t)
     writeFileSync(path, text)

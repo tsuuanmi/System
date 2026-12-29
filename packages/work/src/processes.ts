@@ -49,10 +49,27 @@ const FIRST = '"$@"; exit $?'
 const QUIET = 'exec 3>&2 2>/dev/null; (exec "$@" 2>&3 3>&-); exit $?'
 
 const linux: Platform = {
-  argv: (argv, options) => ['bwrap', '--dev-bind', '/', '/', '--unshare-pid', '--as-pid-1', '--proc', '/proc', ...options.filter(option => typeof option === 'string'), '--', '/bin/sh', '-c', options.some(option => typeof option === 'object' && option.quiet) ? QUIET : FIRST, 'system-command', ...argv],
+  argv: (argv, options) => [
+    'bwrap',
+    '--dev-bind',
+    '/',
+    '/',
+    '--unshare-pid',
+    '--as-pid-1',
+    '--proc',
+    '/proc',
+    ...options.filter((option) => typeof option === 'string'),
+    '--',
+    '/bin/sh',
+    '-c',
+    options.some((option) => typeof option === 'object' && option.quiet) ? QUIET : FIRST,
+    'system-command',
+    ...argv,
+  ],
   trial: '/bin/true',
   failure: 'no process namespace can be made: a trial run of bubblewrap failed',
-  remedy: 'Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/setup.md)',
+  remedy:
+    'Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/setup.md)',
   processes: (_attempt, mark) => marked(mark),
 }
 const here = process.platform === 'darwin' ? macos() : linux
@@ -109,7 +126,9 @@ async function marked(mark: string): Promise<number[] | undefined> {
       }
     }
     return pids
-  } catch { return undefined }
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -128,12 +147,12 @@ export async function settleAttempt(attempt: string, platform: Platform = here):
   let giveUp = false
   for (;;) {
     const scanned = Date.now()
-    const pids = (await platform.processes(attempt, `${ATTEMPT_ENV}=${attempt}`))?.filter(pid => pid !== process.pid)
+    const pids = (await platform.processes(attempt, `${ATTEMPT_ENV}=${attempt}`))?.filter((pid) => pid !== process.pid)
     if (!pids) return false
     if (!pids.length) return platform.clear ? await platform.clear(attempt) : true
     if (killedAt !== undefined && scanned - killedAt >= KILL_WAIT_MS) {
       // A process first seen now gets its KILL and another look, a limited number of times: past it, the KILL alone.
-      if (pids.every(pid => killed.has(pid))) return false
+      if (pids.every((pid) => killed.has(pid))) return false
       giveUp = ++lateScans > LATE_SCANS
     }
     const now = Date.now()
@@ -141,8 +160,11 @@ export async function settleAttempt(attempt: string, platform: Platform = here):
     const signal = now - termedAt < GRACE_MS ? 'SIGTERM' : 'SIGKILL'
     if (signal === 'SIGKILL') killedAt ??= now
     for (const pid of pids) {
-      try { process.kill(pid, signal) }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return false }
+      try {
+        process.kill(pid, signal)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return false
+      }
       if (signal === 'SIGKILL') killed.add(pid)
     }
     if (giveUp) return false

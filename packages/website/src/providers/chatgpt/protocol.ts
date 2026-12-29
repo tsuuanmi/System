@@ -18,8 +18,24 @@ import { WebsiteError, blockedAccount, outOfQuota, signedOut } from '../../error
 export function proofConfig(userAgent: string): (string | number)[] {
   const now = performance.now()
   return [
-    2560 + 1440, new Date().toString(), 4294705152, 0, userAgent, '', '', 'en-US', 'en-US,en', 0,
-    'webdriver−false', 'location', 'ontransitionend', now, randomUUID(), '', 8, performance.timeOrigin,
+    2560 + 1440,
+    new Date().toString(),
+    4294705152,
+    0,
+    userAgent,
+    '',
+    '',
+    'en-US',
+    'en-US,en',
+    0,
+    'webdriver−false',
+    'location',
+    'ontransitionend',
+    now,
+    randomUUID(),
+    '',
+    8,
+    performance.timeOrigin,
   ]
 }
 
@@ -36,23 +52,27 @@ const BATCH = 1_000
 async function solveProof(seed: string, difficulty: string, config: (string | number)[], signal: AbortSignal): Promise<string> {
   for (let i = 0; i < 500_000; i++) {
     if (i % BATCH === 0) {
-      await new Promise(resolve => setImmediate(resolve))
+      await new Promise((resolve) => setImmediate(resolve))
       signal.throwIfAborted()
     }
     config[3] = i
     config[9] = i >> 1
     const encoded = Buffer.from(JSON.stringify(config)).toString('base64')
-    const hash = createHash('sha3-512').update(seed + encoded).digest('hex')
+    const hash = createHash('sha3-512')
+      .update(seed + encoded)
+      .digest('hex')
     if (hash.slice(0, difficulty.length) <= difficulty) return encoded
   }
   throw new WebsiteError('the proof-of-work was not found within 500,000 tries; the turn was not sent')
 }
 
 /** The token sent with the chat-requirements request, as the web client sends it. */
-export const requirementsToken = async (config: (string | number)[], signal: AbortSignal): Promise<string> => 'gAAAAAC' + await solveProof(String(Math.random()), '0fffff', config, signal)
+export const requirementsToken = async (config: (string | number)[], signal: AbortSignal): Promise<string> =>
+  'gAAAAAC' + (await solveProof(String(Math.random()), '0fffff', config, signal))
 
 /** The proof-of-work answer token for a turn's seed and difficulty. */
-export const answerToken = async (seed: string, difficulty: string, config: (string | number)[], signal: AbortSignal): Promise<string> => 'gAAAAAB' + await solveProof(seed, difficulty, config, signal)
+export const answerToken = async (seed: string, difficulty: string, config: (string | number)[], signal: AbortSignal): Promise<string> =>
+  'gAAAAAB' + (await solveProof(seed, difficulty, config, signal))
 
 /** An assistant message of the stream. */
 interface Message {
@@ -90,7 +110,10 @@ export function emptyChatAnswer(): ChatAnswer {
 /** Collect every `{ ref_id, url }` pair a frame holds, wherever the website nests it. */
 function collectSources(value: unknown, sources: Record<string, string>, depth = 0): void {
   if (depth > 32 || typeof value !== 'object' || value === null) return
-  if (Array.isArray(value)) { for (const entry of value) collectSources(entry, sources, depth + 1); return }
+  if (Array.isArray(value)) {
+    for (const entry of value) collectSources(entry, sources, depth + 1)
+    return
+  }
   const object = value as Record<string, unknown>
   // A malformed address drops that one source; it never fails the turn.
   if (typeof object.ref_id === 'string' && typeof object.url === 'string' && /^https?:\/\//.test(object.url) && URL.canParse(object.url)) {
@@ -107,7 +130,14 @@ function collectSources(value: unknown, sources: Record<string, string>, depth =
  */
 export function renderCitations(text: string, sources: Record<string, string>): string {
   const render = (refs: string) => {
-    const urls = [...new Set(refs.split(/[\s,\ue202]+/).map(ref => sources[ref]).filter((url): url is string => !!url))]
+    const urls = [
+      ...new Set(
+        refs
+          .split(/[\s,\ue202]+/)
+          .map((ref) => sources[ref])
+          .filter((url): url is string => !!url),
+      ),
+    ]
     return urls.length ? ` (${urls.join(', ')})` : ''
   }
   return text
@@ -124,7 +154,8 @@ const isFinished = (message: Message): boolean => !isCut(message) && (message.st
 export const lastText = ({ messages }: ChatAnswer): string => messages.findLast(hasWords)?.text ?? ''
 
 /** The texts of the messages that were not cut, in their order. */
-export const uncutTexts = ({ messages }: ChatAnswer): string[] => messages.filter(message => hasWords(message) && !isCut(message)).map(message => message.text)
+export const uncutTexts = ({ messages }: ChatAnswer): string[] =>
+  messages.filter((message) => hasWords(message) && !isCut(message)).map((message) => message.text)
 
 /**
  * Whether the answer is whole. With `[DONE]` its last text must not be cut, and a message without text after it changes
@@ -141,7 +172,10 @@ function errorText(error: unknown, depth = 0): string {
   if (typeof error !== 'object' || error === null) return String(error)
   if (depth === 4) return ''
   const { message, code, type, detail, error: inner } = error as Record<string, unknown>
-  return [message, code, type, detail, inner].filter(value => value !== undefined && value !== null).map(value => errorText(value, depth + 1)).join('. ')
+  return [message, code, type, detail, inner]
+    .filter((value) => value !== undefined && value !== null)
+    .map((value) => errorText(value, depth + 1))
+    .join('. ')
 }
 
 /** The path of an answer's text. */
@@ -163,14 +197,14 @@ function fold(frame: unknown, answer: ChatAnswer): void {
     const content = message.content as Record<string, unknown> | undefined
     const parts = content?.parts
     answer.role = typeof authorRole === 'string' ? authorRole : ''
-    answer.hasText = Array.isArray(parts) && (parts.length === 0 || parts.some(p => typeof p === 'string'))
+    answer.hasText = Array.isArray(parts) && (parts.length === 0 || parts.some((p) => typeof p === 'string'))
     if (authorRole === 'assistant') {
       const metadata = message.metadata as Record<string, unknown> | undefined
       // A message sent again under its ID is the same message, not one more.
       const again = message.id !== undefined && message.id === answer.messages.at(-1)?.id ? answer.messages.pop() : undefined
       answer.messages.push({
         id: message.id,
-        text: answer.hasText ? (parts as unknown[]).filter(p => typeof p === 'string').join('') : again?.text ?? '',
+        text: answer.hasText ? (parts as unknown[]).filter((p) => typeof p === 'string').join('') : (again?.text ?? ''),
         status: typeof message.status === 'string' ? message.status : '',
         complete: metadata?.is_complete === true,
       })
@@ -203,7 +237,9 @@ export class ChatGPTStream {
   private buffer = ''
   done = false
   private readonly answer: ChatAnswer
-  constructor(answer: ChatAnswer) { this.answer = answer }
+  constructor(answer: ChatAnswer) {
+    this.answer = answer
+  }
 
   push(chunk: string): void {
     this.buffer += chunk
@@ -219,11 +255,22 @@ export class ChatGPTStream {
     this.buffer = ''
   }
   private event(block: string): void {
-    const data = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('')
+    const data = block
+      .split('\n')
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trim())
+      .join('')
     if (!data) return
-    if (data === '[DONE]') { this.done = true; return }
+    if (data === '[DONE]') {
+      this.done = true
+      return
+    }
     let frame: unknown
-    try { frame = JSON.parse(data) } catch { return /* a keep-alive or comment line */ }
+    try {
+      frame = JSON.parse(data)
+    } catch {
+      return /* a keep-alive or comment line */
+    }
     fold(frame, this.answer)
   }
 }
@@ -232,10 +279,12 @@ export class ChatGPTStream {
  * The words that name a used-up limit, written as a sentence or as a code (`usage_limit_reached`). "usage" alone names
  * none: a refusal may speak of the usage policies.
  */
-const LIMIT = /usage[\s_-]?(?:limit|cap|quota|exceeded)|rate[\s_-]?limit|too[\s_-]many|quota|limit[\s_-](?:reached|exceeded)|exceeded [^.]{0,80}limit|(?:reached|hit) (?:your|our) (?:\w+ ){0,3}limit/
+const LIMIT =
+  /usage[\s_-]?(?:limit|cap|quota|exceeded)|rate[\s_-]?limit|too[\s_-]many|quota|limit[\s_-](?:reached|exceeded)|exceeded [^.]{0,80}limit|(?:reached|hit) (?:your|our) (?:\w+ ){0,3}limit/
 
 /** A sentence at the start of the error or of a value of its JSON, or the code, that says the account or its organization itself is blocked: not a case ("when your account is disabled"), a feature or an account elsewhere. */
-const BLOCKED = /(?:^(?:(?:unauthorized|forbidden|too many requests)[.:] )?|": ?")(?:your|this|the) (?:(?:chatgpt|openai) )?(?:account|organization) (?:has been|is|was) (?:(?:temporarily|permanently|currently) )?(?:deactivated|disabled|suspended|banned)\b(?! (?:from|in|on|for(?! (?:violat|abus)))\b)|(?:^|\. |": ?")(?:account|organization)_(?:deactivated|disabled|suspended|banned)\b(?!"? ?[:=])/
+const BLOCKED =
+  /(?:^(?:(?:unauthorized|forbidden|too many requests)[.:] )?|": ?")(?:your|this|the) (?:(?:chatgpt|openai) )?(?:account|organization) (?:has been|is|was) (?:(?:temporarily|permanently|currently) )?(?:deactivated|disabled|suspended|banned)\b(?! (?:from|in|on|for(?! (?:violat|abus)))\b)|(?:^|\. |": ?")(?:account|organization)_(?:deactivated|disabled|suspended|banned)\b(?!"? ?[:=])/
 
 /** What a stream or body error says of the Account, if anything: a block, a usage limit or a sign-in fault. */
 export function accountError(message: string): WebsiteError | undefined {

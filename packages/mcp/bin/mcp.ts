@@ -18,7 +18,8 @@ function options(): { mode?: Mode; machine?: string } {
     const { 'read-only': readOnly, submit } = values
     if (submit === undefined) return readOnly ? { mode: 'read-only' } : {}
     if (readOnly) throw new Error('--read-only and --submit exclude each other')
-    if (!machineName.safeParse(submit).success) throw new Error('the name of a machine is lower-case letters and digits with single hyphens between them, at most 40 characters')
+    if (!machineName.safeParse(submit).success)
+      throw new Error('the name of a machine is lower-case letters and digits with single hyphens between them, at most 40 characters')
     return { mode: 'submit', machine: submit }
   } catch (error) {
     process.stderr.write(`mcp: ${(error as Error).message}\nusage: system mcp [--read-only | --submit <machine>]\n`)

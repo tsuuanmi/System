@@ -5,12 +5,41 @@
  */
 import { spawn as start } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { chmod, open, readdir, readFile, type FileHandle } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve as resolvePath, sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, type Captured, captureTree, FLUSHED, git, type GitTree, hasWorktree, IDENTITY, inTurn, leftOutOf, pin, resolve, worktreeGitDirectory } from '@system/git'
+import {
+  addWorktree,
+  type Captured,
+  captureTree,
+  FLUSHED,
+  git,
+  type GitTree,
+  hasWorktree,
+  IDENTITY,
+  inTurn,
+  leftOutOf,
+  pin,
+  resolve,
+  worktreeGitDirectory,
+} from '@system/git'
 import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
 import { ATTEMPT_ENV, inNamespace, settleAttempt, type Profile } from '@system/work/processes'
 import { unmetCriteria } from '@system/work/task'
@@ -44,7 +73,6 @@ export function finalResultSchema({ produces, criteria }: Pick<WorkerRequest, 'p
 
 export { prompt } from './prompt.ts'
 
-
 const REASON_CHARS = 500
 export const clip = (text: string) => {
   const one = text.replace(/\s+/g, ' ').trim()
@@ -52,12 +80,17 @@ export const clip = (text: string) => {
 }
 
 /** The final result for the step kind, or what is wrong with it. */
-export function finalResult(value: unknown, produces?: WorkerRequest['produces']): { status: 'done' | 'blocked'; reason: string; text?: string; criteria?: WorkerReport['criteria'] } | string {
+export function finalResult(
+  value: unknown,
+  produces?: WorkerRequest['produces'],
+): { status: 'done' | 'blocked'; reason: string; text?: string; criteria?: WorkerReport['criteria'] } | string {
   if (value === undefined) return 'missing structured final result'
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 'invalid structured final result: expected an object'
   if (produces !== 'text') {
     const parsed = workerReport.safeParse(value)
-    return parsed.success ? parsed.data : `invalid structured final result: ${parsed.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`
+    return parsed.success
+      ? parsed.data
+      : `invalid structured final result: ${parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`
   }
   const parsed = textResultSchema.safeParse(value)
   return parsed.success ? parsed.data : 'invalid structured final result: expected {status: done|blocked, reason, text}'
@@ -150,7 +183,9 @@ function remove(path: string, attempt: string): Promise<string | undefined> {
       if (said.length < LINE_CHARS && !said.includes('\n')) said += text
     })
     rm.on('error', (error) => resolve(message(error)))
-    rm.on('close', (code, signal) => resolve(code === 0 ? undefined : said.split('\n')[0]!.slice(0, LINE_CHARS) || `rm ended with ${signal ?? `exit status ${code}`}`))
+    rm.on('close', (code, signal) =>
+      resolve(code === 0 ? undefined : said.split('\n')[0]!.slice(0, LINE_CHARS) || `rm ended with ${signal ?? `exit status ${code}`}`),
+    )
     // Some errors of a start are thrown.
   }).catch(message)
 }
@@ -162,10 +197,14 @@ function remove(path: string, attempt: string): Promise<string | undefined> {
  */
 export async function removeDirectory(path: string, attempt: string, source: string, what: string): Promise<void> {
   if ((await remove(path, attempt)) === undefined) return
-  const stopped = await openClosed(Buffer.from(path)).then(() => '', (error) => `${message(error)}; `)
+  const stopped = await openClosed(Buffer.from(path)).then(
+    () => '',
+    (error) => `${message(error)}; `,
+  )
   const blocked = await remove(path, attempt)
   // In one line, whatever a name holds.
-  if (blocked !== undefined) process.stderr.write(`${source}: removing ${path}, the ${what} of Attempt ${attempt}: ${(stopped + blocked).replace(/\s+/g, ' ')}\n`)
+  if (blocked !== undefined)
+    process.stderr.write(`${source}: removing ${path}, the ${what} of Attempt ${attempt}: ${(stopped + blocked).replace(/\s+/g, ' ')}\n`)
 }
 
 const CANCELLED = 'cancelled; the Worker was stopped'
@@ -231,10 +270,14 @@ export const keepChange = (attempt: string, { repository, commit }: GitTree, env
 
 /** Whether the last ref that keeps a captured commit names it: that of the Attempt, or for the base itself the one of `pin`. */
 const isKept = (attempt: string, { repository, commit, parent }: Captured) =>
-  limited(LOST_LIMIT_MS, () => resolve(repository, commit === parent ? `refs/system/artifacts/${commit}` : attemptRef(attempt))).then((kept) => kept === commit, () => false)
+  limited(LOST_LIMIT_MS, () => resolve(repository, commit === parent ? `refs/system/artifacts/${commit}` : attemptRef(attempt))).then(
+    (kept) => kept === commit,
+    () => false,
+  )
 
 /** The reason of a capture that left something out, for a result. The paths come last: the cut of a long reason takes its end. */
-const notWhole = (leftOut: string | undefined) => (leftOut === undefined ? {} : { reason: clip(`the change is not whole: what could not be added or is a repository of its own is left out: ${leftOut}`) })
+const notWhole = (leftOut: string | undefined) =>
+  leftOut === undefined ? {} : { reason: clip(`the change is not whole: what could not be added or is a repository of its own is left out: ${leftOut}`) }
 
 /** The change kept before under the ref of the Attempt, if any, with a reason when it is not whole. */
 async function keptChange(attempt: string, { repository, commit: base }: GitTree): Promise<Left | undefined> {
@@ -314,7 +357,12 @@ async function unregister(repository: string, { dir, worktree, env }: Place, own
 async function clear(place: Place, attempt: string, base: GitTree | undefined): Promise<void> {
   const own = openOwn(place.dir, place.worktree)
   // First: from here on the worktree is not whole.
-  if (own) try { rmSync(place.turn, { force: true }) } catch { /* What took its place is no mark, and goes with the directory. */ }
+  if (own)
+    try {
+      rmSync(place.turn, { force: true })
+    } catch {
+      /* What took its place is no mark, and goes with the directory. */
+    }
   // A link goes with the directory, itself and not what it leads to.
   await removeDirectory(place.dir, attempt, 'runtime', 'directory')
   if (base) await unregister(base.repository, place, own)
@@ -375,7 +423,8 @@ export function openRoot(root: string): string {
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const real = realpathSync.native(root)
   const { uid, mode } = statSync(real)
-  if (uid !== process.geteuid!()) throw new Error(`the attempt root ${real} belongs to another user: make a directory of your own with mkdir -m 700 and set root to it`)
+  if (uid !== process.geteuid!())
+    throw new Error(`the attempt root ${real} belongs to another user: make a directory of your own with mkdir -m 700 and set root to it`)
   if (mode & 0o022) throw new Error(`the attempt root ${real} may be written by other users: close it with chmod go-w '${real.replaceAll("'", "'\\''")}'`)
   return real
 }
@@ -393,7 +442,10 @@ export function openRoot(root: string): string {
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   let { request } = o
   const text = request.produces === 'text'
-  const unprepared = (error: unknown): WorkerResult => ({ status: 'failed', reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}` })
+  const unprepared = (error: unknown): WorkerResult => ({
+    status: 'failed',
+    reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}`,
+  })
   if (request.signal.aborted) return { status: 'cancelled', reason: CANCELLED }
   let place: Place
   try {
@@ -438,11 +490,12 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
         await setEarlierAside(request.attempt, repository, attemptEnv)
         const add = (from: string) => addWorktree(repository, worktree, from, attemptEnv)
         if (request.kept === undefined) await add(commit)
-        else await add(request.kept).catch(() => {
-          const { kept: _, ...rest } = request
-          request = rest
-          return add(commit)
-        })
+        else
+          await add(request.kept).catch(() => {
+            const { kept: _, ...rest } = request
+            request = rest
+            return add(commit)
+          })
       }
       writeFileSync(place.turn, '')
     } catch (error) {
@@ -469,7 +522,8 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     // The CLI had printed its whole answer, and only its process was still there: a row gives no text while a later turn runs.
     if (timedOut && text && outcome.text !== undefined) return await ended({ ...carry(outcome), status: 'succeeded', text: outcome.text })
     if (timedOut) failure = `attempt timed out after ${describe(o.timeoutMs!)}`
-    else if (failure === undefined && outcome.completed && outcome.report && unmetCriteria(outcome.report.criteria).length) failure = 'the Worker finished without meeting every criterion'
+    else if (failure === undefined && outcome.completed && outcome.report && unmetCriteria(outcome.report.criteria).length)
+      failure = 'the Worker finished without meeting every criterion'
     // The time limit says nothing about the Worker's availability, whatever the turn said as it was stopped.
     const away = timedOut || outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }
     const failed = (reason: string): WorkerResult => ({ ...carry(outcome), status: 'failed', reason, ...away, ...(timedOut ? { timedOut } : {}) })
@@ -497,7 +551,11 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
         // Looked for in a directory that a command can have closed. Through a link they are those of a place somewhere else.
         stays = !captured && openOwn(dir, worktree) && existsSync(worktree)
         // The path comes before the error, which can be long: a cut takes the end.
-        const what = captured ? 'the change was captured, but keeping it under its refs failed' : stays ? `${FILES_STAY}${worktree}` : 'could not capture the change'
+        const what = captured
+          ? 'the change was captured, but keeping it under its refs failed'
+          : stays
+            ? `${FILES_STAY}${worktree}`
+            : 'could not capture the change'
         unkept = `${what}: ${message(error)}${remains && message(error) !== MAY_RUN ? `; ${MAY_RUN}` : ''}`
       }
     }
@@ -539,7 +597,10 @@ export const absolute = z.string().refine(isAbsolute, 'must be an absolute path'
 /** The settings of an Account that are no part of its login, alike in both rows. */
 export const accountFields = {
   /** The model of each tier this Account offers. A step that asks for a tier goes only to an Account that maps it. */
-  models: z.object({ economy: z.string().min(1).optional(), standard: z.string().min(1).optional(), frontier: z.string().min(1).optional() }).strict().default({}),
+  models: z
+    .object({ economy: z.string().min(1).optional(), standard: z.string().min(1).optional(), frontier: z.string().min(1).optional() })
+    .strict()
+    .default({}),
   /** Concurrent Attempts for this Account; absent, the row's default. */
   maxConcurrentAttempts: z.number().int().min(1).optional(),
   /** The steps this Account may take. */
@@ -553,7 +614,11 @@ export const accountFields = {
 /** The settings alike in both rows. Each row places them among its own: a refusal names the wrong fields in the order of the schema. */
 export const rowFields = {
   /** The backstop for one Attempt, not a budget. Node reduces an out-of-range timer to 1 ms, so the range is checked. */
-  timeoutMinutes: z.number().positive().max(Math.floor((2 ** 31 - 1) / 60_000)).default(60),
+  timeoutMinutes: z
+    .number()
+    .positive()
+    .max(Math.floor((2 ** 31 - 1) / 60_000))
+    .default(60),
   /** Where Attempt directories go: outside the Host home, so the Host home can be denied. */
   root: absolute.default(join(tmpdir(), 'system-attempts')),
   /** Paths the Worker's commands may write besides the worktree, for example a package manager's store. */
@@ -565,12 +630,18 @@ export const rowFields = {
 }
 
 /** Refuse what the schema cannot, or would say with only the Account's place in the list: one listed twice, a quota ceiling outside 1 to 100, a step in both lists. */
-export function checkAccounts(row: string, accounts: readonly { ref: string; capabilities: string[]; standby?: string[] | undefined; quotaCeilingPercent?: number | undefined }[]): void {
+export function checkAccounts(
+  row: string,
+  accounts: readonly { ref: string; capabilities: string[]; standby?: string[] | undefined; quotaCeilingPercent?: number | undefined }[],
+): void {
   const refs = accounts.map(({ ref }) => ref)
   const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
   if (twice !== undefined) throw new Error(`the config of the ${row} row lists the Account ${twice} twice`)
   const wrong = accounts.find(({ quotaCeilingPercent: percent }) => percent !== undefined && (percent < 1 || percent > 100))
-  if (wrong) throw new Error(`the config of the ${row} row: the Account ${wrong.ref} has the quotaCeilingPercent ${wrong.quotaCeilingPercent}, which is not from 1 to 100`)
+  if (wrong)
+    throw new Error(
+      `the config of the ${row} row: the Account ${wrong.ref} has the quotaCeilingPercent ${wrong.quotaCeilingPercent}, which is not from 1 to 100`,
+    )
   for (const { ref, capabilities, standby } of accounts) {
     const both = standby?.find((capability) => capabilities.includes(capability))
     if (both !== undefined) throw new Error(`the config of the ${row} row: the Account ${ref} names ${both} in both capabilities and standby`)
@@ -641,7 +712,10 @@ export const ANTIGRAVITY_LOGIN = '.gemini/antigravity-cli/antigravity-oauth-toke
  * Every login a sandboxed command is denied, by each row and on every platform: the directories of each Account that a row of
  * this process has listed, and the operator's own of the three CLIs, of SSH and of the GitHub command line.
  */
-export const loginPaths = (): string[] => [...known, ...['.claude/.credentials.json', '.codex/auth.json', ANTIGRAVITY_LOGIN, '.ssh', '.config/gh'].map((path) => join(homedir(), path))]
+export const loginPaths = (): string[] => [
+  ...known,
+  ...['.claude/.credentials.json', '.codex/auth.json', ANTIGRAVITY_LOGIN, '.ssh', '.config/gh'].map((path) => join(homedir(), path)),
+]
 
 /** The logins of `loginPaths`, and the directories of the Accounts also as their rows name them. A link that leads there by another name is not listed. */
 export const loginNames = (): string[] => [...loginPaths(), ...written]
@@ -671,7 +745,10 @@ export function openLogin(row: string, given: readonly string[], check: (logins:
   for (const [other, find] of serving) {
     const program = other === row ? undefined : find()
     const login = program === undefined ? undefined : logins.find((path) => within(program, path))
-    if (login !== undefined) throw new Error(`the ${row} row lists the login directory ${login} of an Account, which holds ${program}, the command of the ${other} row: every login is hidden from the commands of that row, so none would start. Keep the login elsewhere, or install the program elsewhere`)
+    if (login !== undefined)
+      throw new Error(
+        `the ${row} row lists the login directory ${login} of an Account, which holds ${program}, the command of the ${other} row: every login is hidden from the commands of that row, so none would start. Keep the login elsewhere, or install the program elsewhere`,
+      )
   }
   /** The directories that were not there, each before the one it is in. */
   const missing: string[] = []
@@ -693,7 +770,9 @@ export function openLogin(row: string, given: readonly string[], check: (logins:
       try {
         // Only while empty: a directory that something was put in stays.
         rmdirSync(path)
-      } catch { /* It was not made. The reason is that of the refusal. */ }
+      } catch {
+        /* It was not made. The reason is that of the refusal. */
+      }
     }
     throw error
   }
@@ -710,13 +789,17 @@ export function loginValues(file: string, shared: readonly string[]): string[] {
       else if (value && typeof value === 'object') for (const [key, child] of Object.entries(value)) if (!shared.includes(key)) pending.push(child)
     }
     return values
-  } catch { return [] }
+  } catch {
+    return []
+  }
 }
 
 /** The homes of the Host, with its socket and its credentials, whether or not they exist. */
 export function hostHomes(): string[] {
   const home = homedir()
-  return [process.env.DSH_HOME, process.env.SYSTEM_HOME, join(home, '.system'), join(home, '.dsh')].filter((path): path is string => path !== undefined && isAbsolute(path))
+  return [process.env.DSH_HOME, process.env.SYSTEM_HOME, join(home, '.system'), join(home, '.dsh')].filter(
+    (path): path is string => path !== undefined && isAbsolute(path),
+  )
 }
 
 /**
@@ -734,7 +817,7 @@ export function placesOf(path: string): string[] {
   const left = path.split(sep)
   let at: string = sep
   // As many symlinks as Linux follows, so a loop ends.
-  for (let links = 0; left.length > 0;) {
+  for (let links = 0; left.length > 0; ) {
     const next = resolvePath(at, left.shift()!)
     places.push(next)
     let target: string | undefined
@@ -770,7 +853,8 @@ export function resolved(path: string): string {
 export function resolveWritable<C extends { sandbox: boolean; allowWrite: string[]; commandHome?: string | undefined }>(config: C): C {
   const { sandbox, allowWrite, commandHome } = config
   if (!sandbox) return config
-  if (commandHome !== undefined && !statSync(commandHome, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`the commandHome ${commandHome} is not a directory: make it, or change the row`)
+  if (commandHome !== undefined && !statSync(commandHome, { throwIfNoEntry: false })?.isDirectory())
+    throw new Error(`the commandHome ${commandHome} is not a directory: make it, or change the row`)
   return { ...config, allowWrite: allowWrite.map(resolved), ...(commandHome === undefined ? {} : { commandHome: resolved(commandHome) }) }
 }
 
@@ -796,7 +880,10 @@ export function listeningDirectories(hidden: readonly string[], writable: readon
       continue
     }
     if (covered.some((directory) => within(path, directory))) continue
-    if (within(resolved(homedir()), dirname(path))) throw new Error(`the socket ${path} cannot be hidden from a sandboxed command without hiding the home: stop the program that holds it, or have that program keep its sockets in a directory of their own`)
+    if (within(resolved(homedir()), dirname(path)))
+      throw new Error(
+        `the socket ${path} cannot be hidden from a sandboxed command without hiding the home: stop the program that holds it, or have that program keep its sockets in a directory of their own`,
+      )
     found.add(dirname(path))
   }
   return [...found].filter((directory) => existsSync(directory))
@@ -827,11 +914,19 @@ async function lfsDirectory(repository: string, common: string): Promise<string[
 export async function gitMounts(repository: string, worktree: string): Promise<string[]> {
   const common = (await git(repository, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).replace(/\n$/, '')
   // An older git prints the option it does not know.
-  if (!isAbsolute(common)) throw new Error('the sandbox needs git 2.31 or later: this git does not say where the git directory of the repository is, so it cannot be kept from the commands of the Attempt')
+  if (!isAbsolute(common))
+    throw new Error(
+      'the sandbox needs git 2.31 or later: this git does not say where the git directory of the repository is, so it cannot be kept from the commands of the Attempt',
+    )
   const own = worktreeGitDirectory(common, worktree)
   const mount = (kind: '--bind' | '--ro-bind', path: string) => [kind, path, path]
   const lfs = await lfsDirectory(repository, common)
-  return [...mount('--ro-bind', realpathSync(common)), ...[join(common, 'objects'), ...lfs].flatMap((part) => mount('--bind', realpathSync(part))), ...mount('--bind', own), ...['commondir', 'gitdir'].flatMap((part) => mount('--ro-bind', join(own, part)))]
+  return [
+    ...mount('--ro-bind', realpathSync(common)),
+    ...[join(common, 'objects'), ...lfs].flatMap((part) => mount('--bind', realpathSync(part))),
+    ...mount('--bind', own),
+    ...['commondir', 'gitdir'].flatMap((part) => mount('--ro-bind', join(own, part))),
+  ]
 }
 
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024

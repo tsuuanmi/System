@@ -14,7 +14,10 @@ const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not a slug')
 /** A bound of a period: a date alone (the start of that day in UTC), or a date and a time that ends with `Z` or an offset. */
 const time = z
   .string()
-  .refine((value) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/.test(value), { error: 'not a time: write a date alone (2026-12-01, UTC) or a time with its zone, ending with Z or an offset (2026-12-01T08:30:00+07:00)', abort: true })
+  .refine((value) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/.test(value), {
+    error: 'not a time: write a date alone (2026-12-01, UTC) or a time with its zone, ending with Z or an offset (2026-12-01T08:30:00+07:00)',
+    abort: true,
+  })
   .refine((value) => !Number.isNaN(Date.parse(value)), { error: 'not a time', abort: true })
   // `Date.parse` reads 30 February as 2 March.
   .refine((value) => new Date(value.slice(0, 10)).toISOString().startsWith(value.slice(0, 10)), 'not a time: its month does not have that day')
@@ -58,7 +61,13 @@ export type WorkerState = z.infer<typeof workerState>
  * part of `inputTokens` that was read from the cache.
  */
 export const usage = z
-  .object({ inputTokens: count.optional(), cacheReadTokens: count.optional(), outputTokens: count.optional(), costUsd: z.number().nonnegative().optional(), durationMs: count.optional() })
+  .object({
+    inputTokens: count.optional(),
+    cacheReadTokens: count.optional(),
+    outputTokens: count.optional(),
+    costUsd: z.number().nonnegative().optional(),
+    durationMs: count.optional(),
+  })
   .strict()
 export type Usage = z.infer<typeof usage>
 
@@ -142,24 +151,47 @@ export const checkVerdict = z
   .strict()
 
 /** Pinned workspace destination; both fields are required together. */
-export const pullRequestDestination = z.object({ remote: z.string().min(1).regex(/^[^\s-][^\s]*$/), base: z.string().min(1).regex(/^[^\s-][^\s]*$/) }).strict()
-export const publicationAttempt = z.object({
-  at: z.string(), outcome: z.enum(['opened', 'found', 'failed']), reason: z.string().optional(),
-  commit: sha.optional(), number: count.optional(), url: z.string().optional(),
-  /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
-  comment: z.string().optional(),
-  /** For a Work that goes on through its review: the step whose result this try published. With `commit`, for a review, the commit it read. */
-  step: id.optional(),
-}).strict()
-export const publicationView = z.object({
-  destination: pullRequestDestination.optional(), owner: id.optional(),
-  attempts: z.array(publicationAttempt), number: count.optional(), url: z.string().optional(),
-  repository: z.string().optional(),
-  /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
-  comment: z.string().optional(),
-  /** Observed only for this response, never stored. */
-  state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(), reason: z.string().optional(),
-}).strict()
+export const pullRequestDestination = z
+  .object({
+    remote: z
+      .string()
+      .min(1)
+      .regex(/^[^\s-][^\s]*$/),
+    base: z
+      .string()
+      .min(1)
+      .regex(/^[^\s-][^\s]*$/),
+  })
+  .strict()
+export const publicationAttempt = z
+  .object({
+    at: z.string(),
+    outcome: z.enum(['opened', 'found', 'failed']),
+    reason: z.string().optional(),
+    commit: sha.optional(),
+    number: count.optional(),
+    url: z.string().optional(),
+    /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
+    comment: z.string().optional(),
+    /** For a Work that goes on through its review: the step whose result this try published. With `commit`, for a review, the commit it read. */
+    step: id.optional(),
+  })
+  .strict()
+export const publicationView = z
+  .object({
+    destination: pullRequestDestination.optional(),
+    owner: id.optional(),
+    attempts: z.array(publicationAttempt),
+    number: count.optional(),
+    url: z.string().optional(),
+    repository: z.string().optional(),
+    /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
+    comment: z.string().optional(),
+    /** Observed only for this response, never stored. */
+    state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(),
+    reason: z.string().optional(),
+  })
+  .strict()
 
 export const workView = z
   .object({
@@ -239,24 +271,50 @@ const MAX_WAIT_SECONDS = 31_536_000
 const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operation<P, R>): Operation<P, R> => definition
 
 /** The Works of one kind of a Project in the report, the Attempts one provider made for it, and those the Works of one Workflow took. */
-const projectWorks = z.object({ works: count, running: count, waiting: count, toFirstDispatch: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict() }).strict()
-const providerSpent = z.object({ provider: z.string(), attempts: count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attemptsWithoutUsage: count, attemptsWithoutCost: count }).strict()
+const projectWorks = z
+  .object({
+    works: count,
+    running: count,
+    waiting: count,
+    toFirstDispatch: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
+  })
+  .strict()
+const providerSpent = z
+  .object({
+    provider: z.string(),
+    attempts: count,
+    inputTokens: count,
+    outputTokens: count,
+    costUsd: z.number().nonnegative(),
+    durationMs: count,
+    attemptsWithoutUsage: count,
+    attemptsWithoutCost: count,
+  })
+  .strict()
 const workflowSpent = providerSpent.omit({ provider: true }).extend({ workflow: z.string(), works: count }).strict()
 
 /** A declared Schedule's next time and last admitted Work, including a retry. */
-const scheduleView = z.object({
-  name: z.string(),
-  nextAt: z.string().optional(),
-  last: z.object({ work: id, status: workStatus, retry: z.boolean() }).strict().optional(),
-  reason: z.string().optional(),
-  trouble: z.array(z.object({
-    kind: z.enum(['overrun', 'missed', 'failing']),
-    since: z.iso.datetime(),
-    count: z.number().int().positive().optional(),
-    work: id.optional(),
-    message: z.string(),
-  }).strict()).optional(),
-}).strict()
+const scheduleView = z
+  .object({
+    name: z.string(),
+    nextAt: z.string().optional(),
+    last: z.object({ work: id, status: workStatus, retry: z.boolean() }).strict().optional(),
+    reason: z.string().optional(),
+    trouble: z
+      .array(
+        z
+          .object({
+            kind: z.enum(['overrun', 'missed', 'failing']),
+            since: z.iso.datetime(),
+            count: z.number().int().positive().optional(),
+            work: id.optional(),
+            message: z.string(),
+          })
+          .strict(),
+      )
+      .optional(),
+  })
+  .strict()
 
 /** A list of `status`: its first items, and how many it left out. */
 const cutList = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), omitted: count }).strict()
@@ -265,7 +323,9 @@ const failureClass = z.enum(['criterion-not-met', 'check-failed', 'check-no-verd
 const endedCount = z.object({ succeeded: count, failed: count, notPublished: count, cancelled: count.optional() }).strict()
 
 /** The name of a Project, which is also its directory under `projects/` in the Host home. */
-export const projectName = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/, 'a Project name is letters, digits, ".", "_" and "-", and does not start with a dot')
+export const projectName = z
+  .string()
+  .regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/, 'a Project name is letters, digits, ".", "_" and "-", and does not start with a dot')
 
 /** The name the operator gives another machine that may submit Works: the settings list it, and the command of its key carries it. */
 export const machineName = slug.max(40)
@@ -288,12 +348,21 @@ export const todoFields = {
 const todoState = z.enum(['to do', 'in progress', 'waiting', 'done', 'unknown'])
 /** What both writes of the list take beside `project` and `id`. An empty value stands for a field the item does not have. */
 const todoParams = {
-  works: todoFields.works.describe('The whole list of Work IDs that were not submitted with the key <id>/<n>; empty for none. On the command line, with commas between them.'),
-  pulls: todoFields.pulls.describe('The whole list of numbers of pull requests that no Work of the item made; empty for none. On the command line, with commas between them.'),
+  works: todoFields.works.describe(
+    'The whole list of Work IDs that were not submitted with the key <id>/<n>; empty for none. On the command line, with commas between them.',
+  ),
+  pulls: todoFields.pulls.describe(
+    'The whole list of numbers of pull requests that no Work of the item made; empty for none. On the command line, with commas between them.',
+  ),
   waiting: z.string().trim().optional().describe('The question or the cause it waits for; empty for none.'),
   doing: z.string().trim().optional().describe('Work by hand that the Host cannot see, and since when; empty for none.'),
   more: todoFields.more.describe('true when a merge does not finish the item; false for not.'),
-  found: z.union([z.iso.date(), z.literal('')]).optional().describe('Only for a program that adds a fault System found in itself: the day it was found, such as 2026-12-23. The dashboard tells of such items on Home. Leave it out of what a person asked for; empty for none.'),
+  found: z
+    .union([z.iso.date(), z.literal('')])
+    .optional()
+    .describe(
+      'Only for a program that adds a fault System found in itself: the day it was found, such as 2026-12-23. The dashboard tells of such items on Home. Leave it out of what a person asked for; empty for none.',
+    ),
   note: todoFields.note.describe('Free text, which status does not show; empty for none.'),
 }
 const place = (more: string) => ({
@@ -321,7 +390,10 @@ const researchFields = {
   /** Whether what the Task's `decides` names has to change, as the first line of the synthesis states it. */
   outcome: z.enum(['change needed', 'no change needed', 'cannot tell']).optional(),
   /** How many of the points of the Task's `evidence` were found, and the name of each other one. */
-  points: z.object({ found: count, asked: count, missing: z.array(z.string()) }).strict().optional(),
+  points: z
+    .object({ found: count, asked: count, missing: z.array(z.string()) })
+    .strict()
+    .optional(),
   /** In place of these two, of a result of `research` up to version 10: whether the evidence was found. */
   evidence: z.enum(['found', 'partly found', 'not found']).optional(),
   reason: z.string().optional(),
@@ -335,84 +407,101 @@ const researchFields = {
 const workId = z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')
 const findingId = z.string().regex(/^[a-z0-9-]+\/F[1-9][0-9]*$/, 'a finding ID is <topic>/F<number>')
 /** One finding of a Topic, as a sort of its results wrote it: a statement, not a fact. */
-export const researchFinding = z.object({
-  id: findingId,
-  finding: line,
-  state: z.enum(['new', 'waiting', 'propose', 'doing', 'done', 'closed']),
-  /** Why it is in this state. */
-  reason: z.string(),
-  /** Where the code or a document shows it. */
-  passage: z.string(),
-  /** The smallest change that closes it, and how one sees that it did. */
-  change: z.string(),
-  done: z.string(),
-  /** The event it waits for. */
-  admits: z.string(),
-  /** The Works whose results named it. */
-  seen: z.array(workId),
-  /** The day of its last change. */
-  changed: z.iso.date(),
-  /** Closed because its time ran out, not because it was settled. */
-  aged: z.boolean().optional(),
-  /** The Work or the person that judged it last. */
-  by: z.string().optional(),
-  /** What carries it out. */
-  work: z.string().optional(),
-  pr: z.int32().positive().optional(),
-  source: z.string().optional(),
-}).strict()
+export const researchFinding = z
+  .object({
+    id: findingId,
+    finding: line,
+    state: z.enum(['new', 'waiting', 'propose', 'doing', 'done', 'closed']),
+    /** Why it is in this state. */
+    reason: z.string(),
+    /** Where the code or a document shows it. */
+    passage: z.string(),
+    /** The smallest change that closes it, and how one sees that it did. */
+    change: z.string(),
+    done: z.string(),
+    /** The event it waits for. */
+    admits: z.string(),
+    /** The Works whose results named it. */
+    seen: z.array(workId),
+    /** The day of its last change. */
+    changed: z.iso.date(),
+    /** Closed because its time ran out, not because it was settled. */
+    aged: z.boolean().optional(),
+    /** The Work or the person that judged it last. */
+    by: z.string().optional(),
+    /** What carries it out. */
+    work: z.string().optional(),
+    pr: z.int32().positive().optional(),
+    source: z.string().optional(),
+  })
+  .strict()
 /** One claim that several findings support together, with its next step. */
-export const researchInsight = z.object({
-  id: z.string().regex(/^I[1-9][0-9]*$/, 'an insight ID is I<number>'),
-  claim: line,
-  kind: z.enum(['act', 'check', 'decide', 'drop']),
-  step: z.string(),
-  /** Where a check looks. */
-  where: z.enum(['code', 'records']),
-  /** What is done differently if it holds, and how one sees that the step worked. */
-  changes: z.string(),
-  done: z.string(),
-  size: z.string(),
-  sure: z.string(),
-  gaps: z.array(findingId).min(1),
-  by: z.string(),
-  since: z.iso.date(),
-  /** Its place in the order in which they are to be looked at; those without one come last. */
-  rank: z.int32().positive().optional(),
-  /** Absent while nobody took it up. */
-  state: z.enum(['doing', 'done', 'closed']).optional(),
-  why: z.string().optional(),
-  /** What a look at it showed, and the Work that is looking now. */
-  found: z.string().optional(),
-  check: workId.optional(),
-}).strict()
+export const researchInsight = z
+  .object({
+    id: z.string().regex(/^I[1-9][0-9]*$/, 'an insight ID is I<number>'),
+    claim: line,
+    kind: z.enum(['act', 'check', 'decide', 'drop']),
+    step: z.string(),
+    /** Where a check looks. */
+    where: z.enum(['code', 'records']),
+    /** What is done differently if it holds, and how one sees that the step worked. */
+    changes: z.string(),
+    done: z.string(),
+    size: z.string(),
+    sure: z.string(),
+    gaps: z.array(findingId).min(1),
+    by: z.string(),
+    since: z.iso.date(),
+    /** Its place in the order in which they are to be looked at; those without one come last. */
+    rank: z.int32().positive().optional(),
+    /** Absent while nobody took it up. */
+    state: z.enum(['doing', 'done', 'closed']).optional(),
+    why: z.string().optional(),
+    /** What a look at it showed, and the Work that is looking now. */
+    found: z.string().optional(),
+    check: workId.optional(),
+  })
+  .strict()
 /** An entry as a write gives it: the fields that change, `null` for one to take away, everything for a new entry. */
-const entryOf = <T extends z.ZodRawShape>(entry: z.ZodObject<T>) => z.record(z.string(), z.unknown()).describe(`Fields: ${Object.keys(entry.shape).join(', ')}.`)
+const entryOf = <T extends z.ZodRawShape>(entry: z.ZodObject<T>) =>
+  z.record(z.string(), z.unknown()).describe(`Fields: ${Object.keys(entry.shape).join(', ')}.`)
 /** What cleaning removes or would remove, by rule. */
-const cleaning = z.object({
-  /** Whether the settings of the Host let `research.clean` remove anything. */
-  allowed: z.boolean(),
-  /** True when the bytes were removed; false when this only says what would be. */
-  removed: z.boolean(),
-  rules: z.array(z.object({
-    rule: z.string(), days: z.number().nonnegative(), artifacts: count, works: count, bytes: count,
-    /** The Work of the rule that ended first. */
-    oldest: id.optional(),
-  }).strict()),
-  /** Ended Works whose pull request is open, or could not be read, and of which nothing is removed for that. */
-  waiting: count,
-  /** Set after a removal that reached its limit or its time: about how many Artifacts are left for the next. It can count one of an earlier removal that this call ended. */
-  left: count.optional(),
-  /** The Artifacts that could not be removed, with the first error. The next removal tries them again. */
-  failed: z.object({ artifacts: count, error: z.string() }).strict().optional(),
-}).strict()
-const todoResult = z.object({
-  /** The file that was changed. */
-  path: z.string(),
-  /** The item as the file has it, or had it, with the state that `status` derives. */
-  item: z.object({ ...todoFields, state: todoState, because: z.string() }).strict(),
-  removed: z.literal(true).optional(),
-}).strict()
+const cleaning = z
+  .object({
+    /** Whether the settings of the Host let `research.clean` remove anything. */
+    allowed: z.boolean(),
+    /** True when the bytes were removed; false when this only says what would be. */
+    removed: z.boolean(),
+    rules: z.array(
+      z
+        .object({
+          rule: z.string(),
+          days: z.number().nonnegative(),
+          artifacts: count,
+          works: count,
+          bytes: count,
+          /** The Work of the rule that ended first. */
+          oldest: id.optional(),
+        })
+        .strict(),
+    ),
+    /** Ended Works whose pull request is open, or could not be read, and of which nothing is removed for that. */
+    waiting: count,
+    /** Set after a removal that reached its limit or its time: about how many Artifacts are left for the next. It can count one of an earlier removal that this call ended. */
+    left: count.optional(),
+    /** The Artifacts that could not be removed, with the first error. The next removal tries them again. */
+    failed: z.object({ artifacts: count, error: z.string() }).strict().optional(),
+  })
+  .strict()
+const todoResult = z
+  .object({
+    /** The file that was changed. */
+    path: z.string(),
+    /** The item as the file has it, or had it, with the state that `status` derives. */
+    item: z.object({ ...todoFields, state: todoState, because: z.string() }).strict(),
+    removed: z.literal(true).optional(),
+  })
+  .strict()
 
 const sandboxState = z.enum(['on', 'off', 'unknown'])
 
@@ -426,72 +515,187 @@ export const operations = {
       'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked once for the open pull requests of each repository and, at the same time, once for every 100 pull requests that the items have in it, for at most 10 seconds each; nothing is stored and no Account is asked.',
     read: true,
     params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
-    result: z.object({
-      at: z.iso.datetime(),
-      host: z.object({
-        ready: z.boolean(),
-        /** The commit of the release that runs, or the path of a checkout. */
-        release: z.string(),
-        /** When the Host's process started: a restart moves it, also one of the same release. Absent from a Host that does not report it. */
-        servingSince: z.iso.datetime().optional(),
-        slots: z.number().int().min(1),
-        /** Attempts of an earlier Host or of a cancelled Work, not confirmed stopped. */
-        unconfirmed: cutList(z.string()),
-        notMounted: cutList(z.string()),
-        /** Whether each of these rows that is mounted runs with its sandbox on now; unknown where another plugin has its place. */
-        sandbox: z.object({ 'claude-code': sandboxState, codex: sandboxState, checks: sandboxState }).partial().strict(),
-        settings: z.object({ pendingRestart: cutList(z.string()), reason: z.string().optional() }).strict(),
-      }).strict(),
-      /** Oldest first. */
-      running: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), submittedFrom: z.string().optional(), admittedAt: z.string(), waiting: z.string().optional() }).strict()),
-      ended: z.object({
-        since: z.iso.datetime(),
-        /** Works a Coordinator submitted, and Works of Schedules. */
-        submitted: endedCount,
-        schedules: endedCount,
-        /** Failures of both and what was not published, the largest group first. A reason has `<work>`, `<commit>`, `<artifact>`, `<time>`, `<number>` or `<Workers>` where Works differ only in those. `lastAt` is when the newest Work of the group ended, or for a not-published one when its last publication attempt failed; absent from a Host that does not report it. */
-        failures: cutList(z.object({ class: z.enum([...failureClass.options, 'not-published']), reason: z.string(), count, lastAt: z.string().optional(), works: cutList(id) }).strict()),
-        /** The latest a Coordinator submitted. `result` is the Artifact of a text; `pullRequest` is a URL, for a review of the one it read; `reason` says why a Work was not published. */
-        latest: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), submittedFrom: z.string().optional(), status: z.enum(['succeeded', 'failed', 'not-published', 'cancelled']), reason: z.string().optional(), endedAt: z.string(), pullRequest: z.string().optional(), result: id.optional() }).strict()),
-      }).strict(),
-      /** The Accounts a Provider limits, those that need attention first. `used` is the percent used of each quota window that has not reset. */
-      accounts: cutList(z.object({ account: z.string(), state: workerState, until: z.string().optional(), signedOutSince: z.string().optional(), noReadingSince: z.string().optional(), used: z.record(z.string(), z.number()) }).strict()),
-      schedules: z.object({
-        total: count,
-        troubled: cutList(z.object({ name: z.string(), nextAt: z.string().optional(), reason: z.string().optional(), trouble: z.array(z.string()) }).strict()),
-      }).strict(),
-      /** One entry for each repository; `unknown` says why its pull requests are not given. With `atLeast` more are open than were read, and `omitted` is a lower bound. */
-      pullRequests: cutList(z.object({
-        repository: z.string(),
-        open: cutList(z.object({ number: count, title: z.string(), url: z.string(), draft: z.boolean(), checks: z.enum(['passed', 'failing', 'pending', 'none']) }).strict()).extend({ atLeast: z.literal(true).optional() }).optional(),
-        unknown: z.string().optional(),
-      }).strict()),
-      operator: z.object({
-        signedOut: cutList(z.object({ account: z.string(), since: z.string().optional() }).strict()),
-        /** Why an edit of the settings was refused. */
-        settings: z.string().optional(),
-        /** What the notes of each Project say was asked. `omitted` counts the characters cut from `text`. `unknown` beside `items` says why the directories of notes could not be listed. */
-        asked: cutList(z.object({ project: z.string(), changedAt: z.string().optional(), text: z.string().optional(), omitted: count.optional(), unknown: z.string().optional() }).strict()).extend({ unknown: z.string().optional() }),
-      }).strict(),
-      /** The work each Project lists in its `TODO.yml`: the `list`, `none` without the file, or `unknown` with what is wrong with it. `unknown` beside `items` says why the directories of notes could not be listed. */
-      todo: cutList(z.object({
-        project: z.string(),
-        /** What waits or is in progress first, with what is unknown and else waits, then what is to do, then what else is unknown, each in the order of the file, then what is done, the last done first. `omittedNotDone` of the `omitted` items are not done. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
-        list: cutList(z.object({ id, title: z.string(), when: z.string(), state: todoState, because: z.string(), released: z.enum(['yes', 'no', 'unknown']).optional() }).strict()).extend({ omittedNotDone: count, doneEarlier: count }).optional(),
-        none: z.literal(true).optional(),
-        unknown: z.string().optional(),
-      }).strict()).extend({
-        unknown: z.string().optional(),
-        /** Works a Coordinator submitted and open pull requests, as `owner/name#number`, that belong to no item. The Works that run, oldest first, then those that failed or were not published in the last 7 days, the last one first, without those of a change whose last repair ended well. `unknown` names the repositories whose open pull requests were not read. */
-        unlisted: z.object({ works: cutList(id), pullRequests: cutList(z.string()).extend({ atLeast: z.literal(true).optional() }), unknown: z.string().optional() }).strict(),
-      }),
-    }).strict(),
+    result: z
+      .object({
+        at: z.iso.datetime(),
+        host: z
+          .object({
+            ready: z.boolean(),
+            /** The commit of the release that runs, or the path of a checkout. */
+            release: z.string(),
+            /** When the Host's process started: a restart moves it, also one of the same release. Absent from a Host that does not report it. */
+            servingSince: z.iso.datetime().optional(),
+            slots: z.number().int().min(1),
+            /** Attempts of an earlier Host or of a cancelled Work, not confirmed stopped. */
+            unconfirmed: cutList(z.string()),
+            notMounted: cutList(z.string()),
+            /** Whether each of these rows that is mounted runs with its sandbox on now; unknown where another plugin has its place. */
+            sandbox: z.object({ 'claude-code': sandboxState, codex: sandboxState, checks: sandboxState }).partial().strict(),
+            settings: z.object({ pendingRestart: cutList(z.string()), reason: z.string().optional() }).strict(),
+          })
+          .strict(),
+        /** Oldest first. */
+        running: cutList(
+          z
+            .object({
+              id,
+              title: z.string().optional(),
+              workflow: z.string(),
+              project: z.string().optional(),
+              submittedFrom: z.string().optional(),
+              admittedAt: z.string(),
+              waiting: z.string().optional(),
+            })
+            .strict(),
+        ),
+        ended: z
+          .object({
+            since: z.iso.datetime(),
+            /** Works a Coordinator submitted, and Works of Schedules. */
+            submitted: endedCount,
+            schedules: endedCount,
+            /** Failures of both and what was not published, the largest group first. A reason has `<work>`, `<commit>`, `<artifact>`, `<time>`, `<number>` or `<Workers>` where Works differ only in those. `lastAt` is when the newest Work of the group ended, or for a not-published one when its last publication attempt failed; absent from a Host that does not report it. */
+            failures: cutList(
+              z
+                .object({
+                  class: z.enum([...failureClass.options, 'not-published']),
+                  reason: z.string(),
+                  count,
+                  lastAt: z.string().optional(),
+                  works: cutList(id),
+                })
+                .strict(),
+            ),
+            /** The latest a Coordinator submitted. `result` is the Artifact of a text; `pullRequest` is a URL, for a review of the one it read; `reason` says why a Work was not published. */
+            latest: cutList(
+              z
+                .object({
+                  id,
+                  title: z.string().optional(),
+                  workflow: z.string(),
+                  project: z.string().optional(),
+                  submittedFrom: z.string().optional(),
+                  status: z.enum(['succeeded', 'failed', 'not-published', 'cancelled']),
+                  reason: z.string().optional(),
+                  endedAt: z.string(),
+                  pullRequest: z.string().optional(),
+                  result: id.optional(),
+                })
+                .strict(),
+            ),
+          })
+          .strict(),
+        /** The Accounts a Provider limits, those that need attention first. `used` is the percent used of each quota window that has not reset. */
+        accounts: cutList(
+          z
+            .object({
+              account: z.string(),
+              state: workerState,
+              until: z.string().optional(),
+              signedOutSince: z.string().optional(),
+              noReadingSince: z.string().optional(),
+              used: z.record(z.string(), z.number()),
+            })
+            .strict(),
+        ),
+        schedules: z
+          .object({
+            total: count,
+            troubled: cutList(
+              z.object({ name: z.string(), nextAt: z.string().optional(), reason: z.string().optional(), trouble: z.array(z.string()) }).strict(),
+            ),
+          })
+          .strict(),
+        /** One entry for each repository; `unknown` says why its pull requests are not given. With `atLeast` more are open than were read, and `omitted` is a lower bound. */
+        pullRequests: cutList(
+          z
+            .object({
+              repository: z.string(),
+              open: cutList(
+                z
+                  .object({ number: count, title: z.string(), url: z.string(), draft: z.boolean(), checks: z.enum(['passed', 'failing', 'pending', 'none']) })
+                  .strict(),
+              )
+                .extend({ atLeast: z.literal(true).optional() })
+                .optional(),
+              unknown: z.string().optional(),
+            })
+            .strict(),
+        ),
+        operator: z
+          .object({
+            signedOut: cutList(z.object({ account: z.string(), since: z.string().optional() }).strict()),
+            /** Why an edit of the settings was refused. */
+            settings: z.string().optional(),
+            /** What the notes of each Project say was asked. `omitted` counts the characters cut from `text`. `unknown` beside `items` says why the directories of notes could not be listed. */
+            asked: cutList(
+              z
+                .object({
+                  project: z.string(),
+                  changedAt: z.string().optional(),
+                  text: z.string().optional(),
+                  omitted: count.optional(),
+                  unknown: z.string().optional(),
+                })
+                .strict(),
+            ).extend({ unknown: z.string().optional() }),
+          })
+          .strict(),
+        /** The work each Project lists in its `TODO.yml`: the `list`, `none` without the file, or `unknown` with what is wrong with it. `unknown` beside `items` says why the directories of notes could not be listed. */
+        todo: cutList(
+          z
+            .object({
+              project: z.string(),
+              /** What waits or is in progress first, with what is unknown and else waits, then what is to do, then what else is unknown, each in the order of the file, then what is done, the last done first. `omittedNotDone` of the `omitted` items are not done. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
+              list: cutList(
+                z
+                  .object({
+                    id,
+                    title: z.string(),
+                    when: z.string(),
+                    state: todoState,
+                    because: z.string(),
+                    released: z.enum(['yes', 'no', 'unknown']).optional(),
+                  })
+                  .strict(),
+              )
+                .extend({ omittedNotDone: count, doneEarlier: count })
+                .optional(),
+              none: z.literal(true).optional(),
+              unknown: z.string().optional(),
+            })
+            .strict(),
+        ).extend({
+          unknown: z.string().optional(),
+          /** Works a Coordinator submitted and open pull requests, as `owner/name#number`, that belong to no item. The Works that run, oldest first, then those that failed or were not published in the last 7 days, the last one first, without those of a change whose last repair ended well. `unknown` names the repositories whose open pull requests were not read. */
+          unlisted: z
+            .object({ works: cutList(id), pullRequests: cutList(z.string()).extend({ atLeast: z.literal(true).optional() }), unknown: z.string().optional() })
+            .strict(),
+        }),
+      })
+      .strict(),
   }),
   'host.status': operation({
-    summary: 'Report whether the Host is ready, the directory its code runs from, the rows its Profile mounted, how many Works it holds, and the state of its Schedules.',
+    summary:
+      'Report whether the Host is ready, the directory its code runs from, the rows its Profile mounted, how many Works it holds, and the state of its Schedules.',
     read: true,
     params: z.object({}).strict(),
-    result: z.object({ ready: z.boolean(), root: z.string(), pid: z.number().int().positive(), rows: z.array(rowView), slots: z.number().int().min(1), unconfirmed: z.array(z.string()), schedules: z.array(scheduleView), settings: z.object({ pendingRestart: z.array(z.string()), reason: z.string().optional() }).strict().optional(), works: z.object({ total: count, running: count }).strict() }).strict(),
+    result: z
+      .object({
+        ready: z.boolean(),
+        root: z.string(),
+        pid: z.number().int().positive(),
+        rows: z.array(rowView),
+        slots: z.number().int().min(1),
+        unconfirmed: z.array(z.string()),
+        schedules: z.array(scheduleView),
+        settings: z
+          .object({ pendingRestart: z.array(z.string()), reason: z.string().optional() })
+          .strict()
+          .optional(),
+        works: z.object({ total: count, running: count }).strict(),
+      })
+      .strict(),
   }),
   'todo.list': operation({
     summary:
@@ -499,48 +703,75 @@ export const operations = {
       'A page covers 50 items of the file unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page (foundEarlier those of them with found), so a page can hold fewer items than limit, or none, and still have next. ' +
       'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests of the page in each repository, for at most 10 seconds each; nothing is stored.',
     read: true,
-    params: z.object({
-      project,
-      after: id.optional().describe('The next of the answer before: list the items that follow it.'),
-      limit: z.number().int().min(1).max(200).default(50).describe('The most items of one page.'),
-      earlier: z.boolean().default(false).describe('true also gives the items done more than 7 days ago.'),
-    }).strict(),
+    params: z
+      .object({
+        project,
+        after: id.optional().describe('The next of the answer before: list the items that follow it.'),
+        limit: z.number().int().min(1).max(200).default(50).describe('The most items of one page.'),
+        earlier: z.boolean().default(false).describe('true also gives the items done more than 7 days ago.'),
+      })
+      .strict(),
     /** `none` without a TODO.yml, `unknown` with what is wrong with it; in both there are no `items`. */
-    result: z.object({
-      project: z.string(),
-      items: z.array(z.object({
-        id, title: z.string(), when: z.string(), state: todoState, because: z.string(), released: z.enum(['yes', 'no', 'unknown']).optional(),
-        byHand: z.enum(['waiting', 'doing', 'done']).optional(),
-        /** The day System found it by itself, as the list has it. */
-        found: todoFields.found,
-        /** When a done item was done: the time of its last merge or its last Work that stopped, or the day in the list, the latest of them. */
-        doneAt: z.string().optional(),
-        /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read. A result that is still being published is `running`, as in `status`. */
-        works: z.array(z.object({ id, workflow: z.string(), status: workStatus, repairs: id.optional(), reviews: id.optional() }).strict()),
-        /** `state`, or `unknown` with why it could not be read. Without `repository` the Project publishes to none that is known. */
-        pulls: z.array(z.object({ repository: z.string().optional(), number: count, state: z.enum(['open', 'closed', 'merged']).optional(), unknown: z.string().optional() }).strict()),
-      }).strict()).optional(),
-      next: id.optional(),
-      doneEarlier: count.optional(),
-      /** How many of `doneEarlier` have `found`; absent for none. */
-      foundEarlier: count.optional(),
-      none: z.literal(true).optional(),
-      unknown: z.string().optional(),
-    }).strict(),
+    result: z
+      .object({
+        project: z.string(),
+        items: z
+          .array(
+            z
+              .object({
+                id,
+                title: z.string(),
+                when: z.string(),
+                state: todoState,
+                because: z.string(),
+                released: z.enum(['yes', 'no', 'unknown']).optional(),
+                byHand: z.enum(['waiting', 'doing', 'done']).optional(),
+                /** The day System found it by itself, as the list has it. */
+                found: todoFields.found,
+                /** When a done item was done: the time of its last merge or its last Work that stopped, or the day in the list, the latest of them. */
+                doneAt: z.string().optional(),
+                /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read. A result that is still being published is `running`, as in `status`. */
+                works: z.array(z.object({ id, workflow: z.string(), status: workStatus, repairs: id.optional(), reviews: id.optional() }).strict()),
+                /** `state`, or `unknown` with why it could not be read. Without `repository` the Project publishes to none that is known. */
+                pulls: z.array(
+                  z
+                    .object({
+                      repository: z.string().optional(),
+                      number: count,
+                      state: z.enum(['open', 'closed', 'merged']).optional(),
+                      unknown: z.string().optional(),
+                    })
+                    .strict(),
+                ),
+              })
+              .strict(),
+          )
+          .optional(),
+        next: id.optional(),
+        doneEarlier: count.optional(),
+        /** How many of `doneEarlier` have `found`; absent for none. */
+        foundEarlier: count.optional(),
+        none: z.literal(true).optional(),
+        unknown: z.string().optional(),
+      })
+      .strict(),
   }),
   'todo.add': operation({
     summary:
       'Add one item to the work list of a Project, its TODO.yml, in the order of priority: before or after another item, or by default after the last item with the same when, else at the end. ' +
       'It answers with the item, the state that follows from its Works and pull requests, and the path of the file. A state is never given: to have a Work move the item, submit it with the key <id>/<n>. This submits no Work and commits nothing.',
     read: false,
-    params: z.object({
-      project,
-      id: todoFields.id.describe('A lower-case slug, new in the list. It never changes.'),
-      title: todoFields.title.describe('What the work is, on one line.'),
-      when: todoFields.when.describe('A slug of your choice, such as now or before-12-30.'),
-      ...todoParams,
-      ...place(''),
-    }).strict().refine(onePlace, twoPlaces),
+    params: z
+      .object({
+        project,
+        id: todoFields.id.describe('A lower-case slug, new in the list. It never changes.'),
+        title: todoFields.title.describe('What the work is, on one line.'),
+        when: todoFields.when.describe('A slug of your choice, such as now or before-12-30.'),
+        ...todoParams,
+        ...place(''),
+      })
+      .strict()
+      .refine(onePlace, twoPlaces),
     result: todoResult,
   }),
   'todo.change': operation({
@@ -548,17 +779,26 @@ export const operations = {
       'Change one item of the work list of a Project, its TODO.yml: set the fields given, with an empty value to remove an optional one; move it with before or after; or delete it with remove. A comment directly above an item, or directly under it and farther in, goes with it; everything else in the file stays as it is. ' +
       'It answers with the item, the state that follows from its Works and pull requests, and the path of the file. A state is never given: set done only where nothing else closes the item. This stops no Work and commits nothing.',
     read: false,
-    params: z.object({
-      project,
-      id: todoFields.id.describe('The id of the item, which cannot be changed.'),
-      title: todoFields.title.optional().describe('What the work is, on one line.'),
-      when: todoFields.when.optional().describe('A slug of your choice. Changing it does not move the item.'),
-      ...todoParams,
-      done: z.union([z.iso.date(), z.literal('')]).optional().describe('The date, such as 2026-12-23, only where nothing else closes the item; empty for none.'),
-      ...place(' This moves it.'),
-      remove: z.boolean().optional().describe('true deletes the item; give nothing else with it.'),
-    }).strict().refine(onePlace, twoPlaces)
-      .refine(({ project: _project, id: _id, remove, ...rest }) => !remove || Object.values(rest).every((value) => value === undefined), { path: ['remove'], error: 'an item that is removed takes no other field and no place' }),
+    params: z
+      .object({
+        project,
+        id: todoFields.id.describe('The id of the item, which cannot be changed.'),
+        title: todoFields.title.optional().describe('What the work is, on one line.'),
+        when: todoFields.when.optional().describe('A slug of your choice. Changing it does not move the item.'),
+        ...todoParams,
+        done: z
+          .union([z.iso.date(), z.literal('')])
+          .optional()
+          .describe('The date, such as 2026-12-23, only where nothing else closes the item; empty for none.'),
+        ...place(' This moves it.'),
+        remove: z.boolean().optional().describe('true deletes the item; give nothing else with it.'),
+      })
+      .strict()
+      .refine(onePlace, twoPlaces)
+      .refine(({ project: _project, id: _id, remove, ...rest }) => !remove || Object.values(rest).every((value) => value === undefined), {
+        path: ['remove'],
+        error: 'an item that is removed takes no other field and no place',
+      }),
     result: todoResult,
   }),
   'work.submit': operation({
@@ -570,13 +810,51 @@ export const operations = {
       .object({
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
-        workflow: z.enum(['development', 'brainstorm', 'review', 'diff-review', 'investigate', 'research', 'attest', 'sort', 'engineering']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; diff-review has Workers without a checkout, such as those of a website, read the Task and the diff of the open pull request of a Work in a public repository: its Task is title and reviews (the Work ID), it needs an Account whose capabilities name review.diff, one reading for each provider, and its findings stand in the comment on the pull request and do not count for the merge; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them; sort merges research results given in the Task into findings and says which are new, reading no repository, and its Task can go to outside websites; engineering runs the measure and faults commands of a case at a pinned commit, named by its ID (cases/<id>.yml) or by the path of its file (<directories>/cases/<id>.yml), and gives each limit as met, broken or not measured.'),
-        project: z.string().min(1).optional().describe('The approved workspace name of the Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.'),
-        ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development, investigate and engineering. It is pinned to a commit at admission.'),
-        tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, a development Work gets frontier, or with repairs the tier of the change it repairs, where a Worker offers that; any other Work runs the standard model of the Account.'),
-        reports: z.number().int().min(1).optional().describe('How many reports a research asks for, each of another Account, preferably of different providers: at least 1. Without a number, one for each provider of a regular Account (stand-by ones are counted only when those are fewer than 2), and at least 2. A busy Account of an unused provider is waited for only while fewer than 2 providers have a report running or done.'),
-        replay: slug.optional().describe('Run the Task again as a replay with this label: a Work of its own that is never published and is counted apart by label in the report. The same Task on the same commit with the same label is that Work again.'),
-        key: z.string().min(1).optional().describe('An idempotency key. Without one, the request and the commit it pins make the key, so the same request finds the same Work only while that commit has not moved; pass a new key to run the same Task again.'),
+        workflow: z
+          .enum(['development', 'brainstorm', 'review', 'diff-review', 'investigate', 'research', 'attest', 'sort', 'engineering'])
+          .default('development')
+          .describe(
+            'The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; diff-review has Workers without a checkout, such as those of a website, read the Task and the diff of the open pull request of a Work in a public repository: its Task is title and reviews (the Work ID), it needs an Account whose capabilities name review.diff, one reading for each provider, and its findings stand in the comment on the pull request and do not count for the merge; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them; sort merges research results given in the Task into findings and says which are new, reading no repository, and its Task can go to outside websites; engineering runs the measure and faults commands of a case at a pinned commit, named by its ID (cases/<id>.yml) or by the path of its file (<directories>/cases/<id>.yml), and gives each limit as met, broken or not measured.',
+          ),
+        project: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'The approved workspace name of the Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.',
+          ),
+        ref: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'The commit, branch or tag the Task starts from, default HEAD for development, investigate and engineering. It is pinned to a commit at admission.',
+          ),
+        tier: tier
+          .optional()
+          .describe(
+            'How strong a model the Worker uses: economy, standard or frontier. Without one, a development Work gets frontier, or with repairs the tier of the change it repairs, where a Worker offers that; any other Work runs the standard model of the Account.',
+          ),
+        reports: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe(
+            'How many reports a research asks for, each of another Account, preferably of different providers: at least 1. Without a number, one for each provider of a regular Account (stand-by ones are counted only when those are fewer than 2), and at least 2. A busy Account of an unused provider is waited for only while fewer than 2 providers have a report running or done.',
+          ),
+        replay: slug
+          .optional()
+          .describe(
+            'Run the Task again as a replay with this label: a Work of its own that is never published and is counted apart by label in the report. The same Task on the same commit with the same label is that Work again.',
+          ),
+        key: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'An idempotency key. Without one, the request and the commit it pins make the key, so the same request finds the same Work only while that commit has not moved; pass a new key to run the same Task again.',
+          ),
       })
       .strict(),
     result: receipt,
@@ -588,30 +866,40 @@ export const operations = {
     result: workView,
   }),
   'work.wait': operation({
-    summary: 'Wait up to 20 seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. A development Work that opens a pull request publishes, reviews and repairs its change before it ends; any other Work is published after its end, which this does not wait for. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running, 6 for cancelled.',
+    summary:
+      'Wait up to 20 seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. A development Work that opens a pull request publishes, reviews and repairs its change before it ends; any other Work is published after its end, which this does not wait for. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running, 6 for cancelled.',
     read: true,
-    params: z.object({
-      work: id.describe('The Work ID from the receipt.'),
-      limit: z.number().positive().max(MAX_WAIT_SECONDS, { error: (issue) => `the limit ${issue.input} s is over the bound of ${MAX_WAIT_SECONDS} s` })
-        .default(3600).describe(`Limit in seconds, at most ${MAX_WAIT_SECONDS}: the CLI waits this long overall; one Host or MCP call waits at most 20 seconds.`),
-    }).strict(),
+    params: z
+      .object({
+        work: id.describe('The Work ID from the receipt.'),
+        limit: z
+          .number()
+          .positive()
+          .max(MAX_WAIT_SECONDS, { error: (issue) => `the limit ${issue.input} s is over the bound of ${MAX_WAIT_SECONDS} s` })
+          .default(3600)
+          .describe(`Limit in seconds, at most ${MAX_WAIT_SECONDS}: the CLI waits this long overall; one Host or MCP call waits at most 20 seconds.`),
+      })
+      .strict(),
     result: z.object({ id, status: workStatus, reason: z.string().optional() }).strict(),
     cliWait: { limit: 'limit', pending: 'running', exitStatuses: { succeeded: 0, failed: 4, running: 5, cancelled: 6 } },
   }),
   'work.cancel': operation({
-    summary: 'End a Work that is no longer wanted. One that runs nothing ends cancelled at once; a running Attempt or Check is asked to stop, and the Work ends cancelled once it has: the answer then says running, and work.wait tells the end. Nothing already made is deleted: a branch, a pull request and a kept change stay. Repairs and reviews that are Works of their own go on. A Work that has ended is refused. To start the same Task again, submit it with a new key.',
+    summary:
+      'End a Work that is no longer wanted. One that runs nothing ends cancelled at once; a running Attempt or Check is asked to stop, and the Work ends cancelled once it has: the answer then says running, and work.wait tells the end. Nothing already made is deleted: a branch, a pull request and a kept change stay. Repairs and reviews that are Works of their own go on. A Work that has ended is refused. To start the same Task again, submit it with a new key.',
     read: false,
     params: z.object({ work: id.describe('The Work ID to cancel.') }).strict(),
     result: z.object({ id, status: workStatus, reason: z.string().optional(), waiting: z.string().optional() }).strict(),
   }),
   'work.publish': operation({
-    summary: 'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review or the result of a research round as a comment on its pull request, each safely finding what is already there first.',
+    summary:
+      'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review or the result of a research round as a comment on its pull request, each safely finding what is already there first.',
     read: false,
     params: z.object({ work: id.describe('The Work ID to publish.') }).strict(),
     result: workView,
   }),
   'work.list': operation({
-    summary: 'List the Works the Host holds, newest first, each with the title of its Task, its Workflow and its Project. It gives 50 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow.',
+    summary:
+      'List the Works the Host holds, newest first, each with the title of its Task, its Workflow and its Project. It gives 50 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow.',
     read: true,
     params: z
       .object({
@@ -621,24 +909,55 @@ export const operations = {
       .strict(),
     result: z
       .object({
-        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), reviews: z.object({ number: count, url: z.string() }).strict().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
+        works: z.array(
+          z
+            .object({
+              id,
+              status: workStatus,
+              title: z.string().optional(),
+              workflow: z.string().optional(),
+              project: z.string().optional(),
+              repository: z.string().optional(),
+              reviews: z.object({ number: count, url: z.string() }).strict().optional(),
+              admittedAt: z.string(),
+              reason: z.string().optional(),
+            })
+            .strict(),
+        ),
         /** Set when there are more Works: what to pass as `after`. */
         next: id.optional(),
       })
       .strict(),
   }),
   'research.list': operation({
-    summary: 'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many findings and checked quotations it has. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result gives no finding or could not be read. Replays are left out. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
+    summary:
+      'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many findings and checked quotations it has. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result gives no finding or could not be read. Replays are left out. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
     read: true,
     params: z
       .object({
         project: projectName.optional().describe('Only the results of this Project.'),
         topic: id.optional().describe('Only the results of this Schedule or Topic, as the list names it.'),
         status: workStatus.optional().describe('Only Works with this status; without it running, failed and cancelled ones are listed too.'),
-        handled: z.enum(['yes', 'no', 'overdue']).optional().describe('yes: only results marked as handled. no: only those that succeeded and are not marked. overdue: of these, the ones that have waited too long.'),
-        since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'),
+        handled: z
+          .enum(['yes', 'no', 'overdue'])
+          .optional()
+          .describe(
+            'yes: only results marked as handled. no: only those that succeeded and are not marked. overdue: of these, the ones that have waited too long.',
+          ),
+        since: time
+          .optional()
+          .describe(
+            'Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).',
+          ),
         until: time.optional().describe('Include Works admitted before this time, written as since is.'),
-        text: z.string().trim().min(1).optional().describe('Only results whose title or final text holds these words, whatever their case and whether their accents are composed or decomposed in Unicode, and those whose final text cannot be read, with a note.'),
+        text: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe(
+            'Only results whose title or final text holds these words, whatever their case and whether their accents are composed or decomposed in Unicode, and those whose final text cannot be read, with a note.',
+          ),
         after: id.optional().describe('The next of the answer before: list the results that follow it.'),
         limit: z.number().int().min(1).max(100).default(20).describe('The most results to give.'),
       })
@@ -653,7 +972,8 @@ export const operations = {
       .strict(),
   }),
   'research.show': operation({
-    summary: 'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the findings, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result gives no finding or could not be read. The findings are proposals of a Worker, not facts.',
+    summary:
+      'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the findings, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result gives no finding or could not be read. The findings are proposals of a Worker, not facts.',
     read: true,
     params: z.object({ work: id.describe('The Work ID, as research.list gives it.') }).strict(),
     result: z
@@ -664,7 +984,16 @@ export const operations = {
         missing: z.string().optional(),
         findings: z.array(z.string()),
         /** One for each passage. `reason` says why a page was `not opened`; `unchecked` is a passage no check speaks of. */
-        citations: z.array(z.object({ quote: z.string(), source: z.string().optional(), state: z.enum(['found', 'not found', 'not opened', 'unchecked']), reason: z.string().optional() }).strict()),
+        citations: z.array(
+          z
+            .object({
+              quote: z.string(),
+              source: z.string().optional(),
+              state: z.enum(['found', 'not found', 'not opened', 'unchecked']),
+              reason: z.string().optional(),
+            })
+            .strict(),
+        ),
         /** The Artifacts of the Task and of the whole final text. */
         task: id,
         result: id.optional(),
@@ -672,64 +1001,104 @@ export const operations = {
       .strict(),
   }),
   'research.change': operation({
-    summary: 'Mark research results as handled, once what they say was read and used or set aside. The mark says where it went; the time a website report is kept starts at it. A later mark, also the one research.record makes for handled, replaces it and its note.',
+    summary:
+      'Mark research results as handled, once what they say was read and used or set aside. The mark says where it went; the time a website report is kept starts at it. A later mark, also the one research.record makes for handled, replaces it and its note.',
     read: false,
-    params: z.object({
-      works: z.array(id).min(1).describe('The Work IDs, as research.list gives them. On the command line, with commas between them.'),
-      handled: z.enum([...handledTo.options, 'no']).describe('findings: its findings are in the list of the Topic. repository: a change to a repository came of it. dropped: nothing in it is of use. no: take the mark away.'),
-      note: z.string().trim().min(1).optional().describe('One line on what was done with it: the link of what came of it, a page or a pull request, so that another session finds it with research.list or research.show, and what a person corrected or added there that the stored result does not hold.'),
-    }).strict(),
+    params: z
+      .object({
+        works: z.array(id).min(1).describe('The Work IDs, as research.list gives them. On the command line, with commas between them.'),
+        handled: z
+          .enum([...handledTo.options, 'no'])
+          .describe(
+            'findings: its findings are in the list of the Topic. repository: a change to a repository came of it. dropped: nothing in it is of use. no: take the mark away.',
+          ),
+        note: z
+          .string()
+          .trim()
+          .min(1)
+          .optional()
+          .describe(
+            'One line on what was done with it: the link of what came of it, a page or a pull request, so that another session finds it with research.list or research.show, and what a person corrected or added there that the stored result does not hold.',
+          ),
+      })
+      .strict(),
     result: z.object({ changed: z.array(id) }).strict(),
   }),
   'research.findings': operation({
-    summary: 'List the findings that the results of research were sorted into, by Topic and number, each with its state and reason, the passage it is about, the smallest change and the results that named it. A finding is a proposal, not a fact.',
+    summary:
+      'List the findings that the results of research were sorted into, by Topic and number, each with its state and reason, the passage it is about, the smallest change and the results that named it. A finding is a proposal, not a fact.',
     read: true,
-    params: z.object({
-      project: projectName.describe('The Project the findings are about.'),
-      topic: slug.optional().describe('Only the findings of this Topic.'),
-      state: researchFinding.shape.state.optional().describe('Only findings in this state.'),
-      text: z.string().trim().min(1).optional().describe('Only findings that hold these words in any field, whatever their case.'),
-      after: findingId.optional().describe('The next of the answer before: list the findings that follow it.'),
-      limit: z.number().int().min(1).max(100).default(50).describe('The most findings to give.'),
-    }).strict(),
+    params: z
+      .object({
+        project: projectName.describe('The Project the findings are about.'),
+        topic: slug.optional().describe('Only the findings of this Topic.'),
+        state: researchFinding.shape.state.optional().describe('Only findings in this state.'),
+        text: z.string().trim().min(1).optional().describe('Only findings that hold these words in any field, whatever their case.'),
+        after: findingId.optional().describe('The next of the answer before: list the findings that follow it.'),
+        limit: z.number().int().min(1).max(100).default(50).describe('The most findings to give.'),
+      })
+      .strict(),
     result: z.object({ findings: z.array(researchFinding), next: findingId.optional() }).strict(),
   }),
   'research.insights': operation({
-    summary: 'List the insights of a Project: each one claim that several findings support together, with its one next step, by rank and then by number. Without state it lists those that are not done or closed.',
+    summary:
+      'List the insights of a Project: each one claim that several findings support together, with its one next step, by rank and then by number. Without state it lists those that are not done or closed.',
     read: true,
-    params: z.object({
-      project: projectName.describe('The Project the insights are about.'),
-      state: z.enum(['open', 'doing', 'done', 'closed', 'all']).default('open').describe('open: not done and not closed.'),
-    }).strict(),
+    params: z
+      .object({
+        project: projectName.describe('The Project the insights are about.'),
+        state: z.enum(['open', 'doing', 'done', 'closed', 'all']).default('open').describe('open: not done and not closed.'),
+      })
+      .strict(),
     result: z.object({ insights: z.array(researchInsight) }).strict(),
   }),
   'research.record': operation({
-    summary: 'Write findings and insights of a Project. An entry with a known id changes only the fields it gives, and null takes an optional one away. One with a new id must be whole; a finding without an id gives its topic instead and gets the next number, an insight without one gets the next too. Every entry is checked before one is written, and all are written or none.',
+    summary:
+      'Write findings and insights of a Project. An entry with a known id changes only the fields it gives, and null takes an optional one away. One with a new id must be whole; a finding without an id gives its topic instead and gets the next number, an insight without one gets the next too. Every entry is checked before one is written, and all are written or none.',
     read: false,
-    params: z.object({
-      project: projectName.describe('The Project the entries are about.'),
-      entries: z.object({
-        findings: z.array(entryOf(researchFinding)).max(200).optional(),
-        insights: z.array(entryOf(researchInsight)).max(200).optional(),
-        handled: z.array(id).max(200).optional(),
-      }).strict().describe('The findings and insights to write, and in handled the Work IDs of the results they were sorted from, marked as research.change does with findings.'),
-    }).strict(),
+    params: z
+      .object({
+        project: projectName.describe('The Project the entries are about.'),
+        entries: z
+          .object({
+            findings: z.array(entryOf(researchFinding)).max(200).optional(),
+            insights: z.array(entryOf(researchInsight)).max(200).optional(),
+            handled: z.array(id).max(200).optional(),
+          })
+          .strict()
+          .describe(
+            'The findings and insights to write, and in handled the Work IDs of the results they were sorted from, marked as research.change does with findings.',
+          ),
+      })
+      .strict(),
     /** The IDs, in the order the entries were given. */
     result: z.object({ findings: z.array(findingId), insights: z.array(z.string()) }).strict(),
   }),
   'research.cleanable': operation({
-    summary: 'Say what research.clean would remove now, by rule, and remove nothing. Only raw text is ever named: the logs and prompts of Attempts, and the separate reports of websites once their result was handled. Works that run or have an open pull request are left out.',
+    summary:
+      'Say what research.clean would remove now, by rule, and remove nothing. Only raw text is ever named: the logs and prompts of Attempts, and the separate reports of websites once their result was handled. Works that run or have an open pull request are left out.',
     read: true,
     params: z.object({}).strict(),
     result: cleaning,
   }),
   'research.clean': operation({
-    summary: 'Remove the raw text that research.cleanable names. Without delete it removes nothing and gives the same answer. The removal cannot be undone, and is refused until the settings of the Host allow it. Tasks, final results with their quotations, findings, reviews, Check outputs and Work records are never removed.',
+    summary:
+      'Remove the raw text that research.cleanable names. Without delete it removes nothing and gives the same answer. The removal cannot be undone, and is refused until the settings of the Host allow it. Tasks, final results with their quotations, findings, reviews, Check outputs and Work records are never removed.',
     read: false,
-    params: z.object({
-      delete: z.boolean().default(false).describe('true to remove for good what the answer names; only when the operator asked for it.'),
-      limit: z.number().int().min(1).max(5000).default(1000).describe('The most Artifacts to remove in one call, beside those that an earlier removal left unfinished. A call also stops after about 15 seconds: call again while the answer has left.'),
-    }).strict(),
+    params: z
+      .object({
+        delete: z.boolean().default(false).describe('true to remove for good what the answer names; only when the operator asked for it.'),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(5000)
+          .default(1000)
+          .describe(
+            'The most Artifacts to remove in one call, beside those that an earlier removal left unfinished. A call also stops after about 15 seconds: call again while the answer has left.',
+          ),
+      })
+      .strict(),
     result: cleaning,
   }),
   'evolution.start': operation({
@@ -737,103 +1106,182 @@ export const operations = {
       'Start the run that carries one finding through its check and its change, which has its own review and repairs, up to a draft pull request that waits for the operator. The same finding with the same Task finds its run. ' +
       'Refused while the operator has the row evolution off, and while three runs are open. It merges nothing.',
     read: false,
-    params: z.object({
-      project,
-      finding: findingId.describe('The ID of the finding, <topic>/F<number>.'),
-      task: z.record(z.string(), z.unknown()).describe('The Task of the check: the fields of the Workflow investigate.'),
-      proposedBy: workId.optional().describe('The Work that proposed the finding: a check by the same provider is then asked again.'),
-    }).strict(),
+    params: z
+      .object({
+        project,
+        finding: findingId.describe('The ID of the finding, <topic>/F<number>.'),
+        task: z.record(z.string(), z.unknown()).describe('The Task of the check: the fields of the Workflow investigate.'),
+        proposedBy: workId.optional().describe('The Work that proposed the finding: a check by the same provider is then asked again.'),
+      })
+      .strict(),
     result: z.object({ run: id, duplicate: z.boolean() }).strict(),
   }),
   'evolution.list': operation({
-    summary: 'List the runs of findings, newest first: of each its state, the reason, the pull request, and every step with its Work. A run that is ready waits for the operator. next, sent as after, gives those that follow.',
+    summary:
+      'List the runs of findings, newest first: of each its state, the reason, the pull request, and every step with its Work. A run that is ready waits for the operator. next, sent as after, gives those that follow.',
     read: true,
-    params: z.object({
-      run: id.optional().describe('Only this run.'),
-      after: id.optional().describe('The run after which the page starts.'),
-      limit: z.number().int().min(1).max(100).default(20).describe('The most runs to return, at most 100.'),
-    }).strict(),
-    result: z.object({
-      /** Whether the operator has the row on. While it is off, no run goes on. */
-      on: z.boolean(),
-      runs: z.array(z.object({
-        run: id,
-        finding: z.string(),
-        project: z.string(),
-        proposedBy: id.optional(),
-        state: z.enum(['running', 'waiting', 'ready', 'merged', 'closed', 'stopped']),
-        /** Why it waits or how it ended. */
-        reason: z.string().optional(),
-        began: z.string(),
-        ended: z.string().optional(),
-        pullRequest: z.string().optional(),
-        steps: z.array(z.object({ step: z.string(), work: id, status: workStatus }).strict()),
-      }).strict()),
-      next: id.optional(),
-    }).strict(),
+    params: z
+      .object({
+        run: id.optional().describe('Only this run.'),
+        after: id.optional().describe('The run after which the page starts.'),
+        limit: z.number().int().min(1).max(100).default(20).describe('The most runs to return, at most 100.'),
+      })
+      .strict(),
+    result: z
+      .object({
+        /** Whether the operator has the row on. While it is off, no run goes on. */
+        on: z.boolean(),
+        runs: z.array(
+          z
+            .object({
+              run: id,
+              finding: z.string(),
+              project: z.string(),
+              proposedBy: id.optional(),
+              state: z.enum(['running', 'waiting', 'ready', 'merged', 'closed', 'stopped']),
+              /** Why it waits or how it ended. */
+              reason: z.string().optional(),
+              began: z.string(),
+              ended: z.string().optional(),
+              pullRequest: z.string().optional(),
+              steps: z.array(z.object({ step: z.string(), work: id, status: workStatus }).strict()),
+            })
+            .strict(),
+        ),
+        next: id.optional(),
+      })
+      .strict(),
   }),
   'work.report': operation({
     summary:
       'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion and with criteria left to the Check), how long a Task took to reach its merge, why Works failed, what the Works of each Workflow took, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
       'Computed when asked from the Work records, the git host and the quota readings the Host keeps for 90 days; the report itself is not stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
-    params: z.object({ since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'), until: time.optional().describe('Include Works admitted before this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).') }).strict(),
+    params: z
+      .object({
+        since: time
+          .optional()
+          .describe(
+            'Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).',
+          ),
+        until: time
+          .optional()
+          .describe(
+            'Include Works admitted before this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).',
+          ),
+      })
+      .strict(),
     result: z
       .object({
-        schedules: z.array(z.object({
-          name: z.string(), questionsEnded: count, firstFailures: count, unanswered: count, cancelled: count.optional(), pendingQuestions: count, failedPendingQuestions: count,
-          retries: count, running: count,
-          duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
-          /** The failed Works of the Schedule in the period, retries included, counted by the classes of `failures`; absent from a Host that does not report them. */
-          failures: z.record(z.string(), count).optional(),
-          /** Those of class `other`, counted by the ID of the failed step that ended the Work, or `(no failed step)`; absent from a Host that does not report them. */
-          otherSteps: z.record(z.string(), count).optional(),
-        }).strict()),
+        schedules: z.array(
+          z
+            .object({
+              name: z.string(),
+              questionsEnded: count,
+              firstFailures: count,
+              unanswered: count,
+              cancelled: count.optional(),
+              pendingQuestions: count,
+              failedPendingQuestions: count,
+              retries: count,
+              running: count,
+              duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
+              /** The failed Works of the Schedule in the period, retries included, counted by the classes of `failures`; absent from a Host that does not report them. */
+              failures: z.record(z.string(), count).optional(),
+              /** Those of class `other`, counted by the ID of the failed step that ended the Work, or `(no failed step)`; absent from a Host that does not report them. */
+              otherSteps: z.record(z.string(), count).optional(),
+            })
+            .strict(),
+        ),
         /**
          * What became of the due times of the period, one entry for each Schedule the Host has or had, and one named
          * `(removed Schedules)` when their state files cannot be listed. `due` and `unreported` are absent
          * when they cannot be told, and `unknown` says why. A gap covers every due time from `since` through `until`.
          */
-        dueTimes: z.array(z.object({
-          name: z.string(),
-          due: count.optional(),
-          /** Due times with neither a Work nor a gap, and the first twenty of them. */
-          unreported: count.optional(), unreportedAt: z.array(z.string()).optional(),
-          unknown: z.string().optional(),
-          gaps: z.array(z.object({
-            kind: z.enum(['missed', 'overrun', 'refused', 'uncertain', 'calendar', 'delayed', 'idle', 'dropped']),
-            since: z.iso.datetime(), until: z.iso.datetime(), count: z.number().int().positive().optional(), work: id.optional(), message: z.string(),
-          }).strict()),
-          /** Older gaps of the period that are left out of `gaps`. */
-          gapsOmitted: count.optional(),
-        }).strict()).optional(),
+        dueTimes: z
+          .array(
+            z
+              .object({
+                name: z.string(),
+                due: count.optional(),
+                /** Due times with neither a Work nor a gap, and the first twenty of them. */
+                unreported: count.optional(),
+                unreportedAt: z.array(z.string()).optional(),
+                unknown: z.string().optional(),
+                gaps: z.array(
+                  z
+                    .object({
+                      kind: z.enum(['missed', 'overrun', 'refused', 'uncertain', 'calendar', 'delayed', 'idle', 'dropped']),
+                      since: z.iso.datetime(),
+                      until: z.iso.datetime(),
+                      count: z.number().int().positive().optional(),
+                      work: id.optional(),
+                      message: z.string(),
+                    })
+                    .strict(),
+                ),
+                /** Older gaps of the period that are left out of `gaps`. */
+                gapsOmitted: count.optional(),
+              })
+              .strict(),
+          )
+          .optional(),
         scheduleDuration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
-        works: z.object({ total: count, byWorkflow: z.record(z.string(), count), byStatus: z.object({ succeeded: count, failed: count, cancelled: count.optional(), running: count }).strict() }).strict(),
+        works: z
+          .object({
+            total: count,
+            byWorkflow: z.record(z.string(), count),
+            byStatus: z.object({ succeeded: count, failed: count, cancelled: count.optional(), running: count }).strict(),
+          })
+          .strict(),
         pullRequests: z
           .object({
-            recorded: count, open: count, merged: count, closed: count, mergedWithoutRepair: count,
+            recorded: count,
+            open: count,
+            merged: count,
+            closed: count,
+            mergedWithoutRepair: count,
             /** Of the merged ones that were repaired, those whose every repair ran inside the Work that opened them. */
-            mergedRepairedInside: count.optional(), repairWorks: count, repairsPerPullRequest: z.number().nonnegative(),
+            mergedRepairedInside: count.optional(),
+            repairWorks: count,
+            repairsPerPullRequest: z.number().nonnegative(),
             /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. A long list is cut, and the reason of its last entry ends with how many are left out. */
             unknown: z.array(z.object({ work: id, url: z.string().optional(), reason: z.string() }).strict()),
           })
           .strict(),
         acceptedOutcomes: z
-          .object({ count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attempts: count, attemptsWithoutUsage: count, attemptsWithoutCost: count })
+          .object({
+            count,
+            inputTokens: count,
+            outputTokens: count,
+            costUsd: z.number().nonnegative(),
+            durationMs: count,
+            attempts: count,
+            attemptsWithoutUsage: count,
+            attemptsWithoutCost: count,
+          })
           .strict(),
         criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
         timeToMerge: z.object({ count, medianMs: z.number().optional(), longestMs: z.number().optional() }).strict(),
-        failures: z.array(
-          z.object({ class: failureClass, works: z.array(id), reason: z.string().optional() }).strict(),
-        ),
+        failures: z.array(z.object({ class: failureClass, works: z.array(id), reason: z.string().optional() }).strict()),
         /** Each Worker that made an Attempt in a Work of the period, by its ref: Attempts by how they ended, the times it was unavailable by kind, and the median duration of those that report one. */
         workers: z.array(
-          z.object({ worker: z.string(), attempts: count, byStatus: z.record(z.string(), count), unavailable: z.record(z.string(), count), medianDurationMs: z.number().nonnegative().optional() }).strict(),
+          z
+            .object({
+              worker: z.string(),
+              attempts: count,
+              byStatus: z.record(z.string(), count),
+              unavailable: z.record(z.string(), count),
+              medianDurationMs: z.number().nonnegative().optional(),
+            })
+            .strict(),
         ),
         /** One entry for each Workflow with Works in the period, by its ID; absent from a Host that does not report them. */
         workflows: z.array(workflowSpent).optional(),
         /** One entry for each Project with Works in the period, `project` null for the Works that name none; absent from a Host that does not report them. */
-        projects: z.array(z.object({ project: z.string().nullable(), direct: projectWorks, scheduled: projectWorks, providers: z.array(providerSpent) }).strict()).optional(),
+        projects: z
+          .array(z.object({ project: z.string().nullable(), direct: projectWorks, scheduled: projectWorks, providers: z.array(providerSpent) }).strict())
+          .optional(),
         /**
          * One entry for each Account and each week (`seven_day`) that ended in the period, from the kept quota readings,
          * and one with only `unknown` for an Account of which no week is known. `percentUsed` and `observedAt` are of the
@@ -842,10 +1290,21 @@ export const operations = {
          * time that the reading which showed it counts from: its date or an estimate, which can lie before it was taken.
          * Absent from a Host that does not report them.
          */
-        weeks: z.array(z.object({
-          account: z.string(), resetsAt: z.string().optional(), percentUsed: z.number().optional(), observedAt: z.string().optional(),
-          lost: z.number().optional(), resetEarlyBy: z.string().optional(), unknown: z.string().optional(),
-        }).strict()).optional(),
+        weeks: z
+          .array(
+            z
+              .object({
+                account: z.string(),
+                resetsAt: z.string().optional(),
+                percentUsed: z.number().optional(),
+                observedAt: z.string().optional(),
+                lost: z.number().optional(),
+                resetEarlyBy: z.string().optional(),
+                unknown: z.string().optional(),
+              })
+              .strict(),
+          )
+          .optional(),
         /** Replays of the period, one entry for each label; they are in none of the figures above. */
         replays: z.array(
           z
@@ -856,7 +1315,18 @@ export const operations = {
               failed: z.array(id),
               criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
               checksPassed: count,
-              cost: z.object({ count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attempts: count, attemptsWithoutUsage: count, attemptsWithoutCost: count }).strict(),
+              cost: z
+                .object({
+                  count,
+                  inputTokens: count,
+                  outputTokens: count,
+                  costUsd: z.number().nonnegative(),
+                  durationMs: count,
+                  attempts: count,
+                  attemptsWithoutUsage: count,
+                  attemptsWithoutCost: count,
+                })
+                .strict(),
             })
             .strict(),
         ),
@@ -879,7 +1349,12 @@ export const operations = {
               standby: z.array(z.string()).optional().describe('Capabilities it offers only as a stand-by, when no regular Worker is left.'),
               state: workerState,
               quota: quota.optional(),
-              quotaCeilingPercent: z.number().optional().describe('The ceiling in force, in percent used: its own, else that of the `work` row. Absent for a Worker with no reading that cannot be asked for one.'),
+              quotaCeilingPercent: z
+                .number()
+                .optional()
+                .describe(
+                  'The ceiling in force, in percent used: its own, else that of the `work` row. Absent for a Worker with no reading that cannot be asked for one.',
+                ),
               until: z.string().optional(),
             })
             .strict(),
@@ -923,7 +1398,15 @@ export const operations = {
       })
       .strict(),
     result: z
-      .object({ id, kind: z.string(), bytes: count, offset: count, text: z.string(), more: z.boolean(), next: count.optional().describe('The offset of the next part, when there is more.') })
+      .object({
+        id,
+        kind: z.string(),
+        bytes: count,
+        offset: count,
+        text: z.string(),
+        more: z.boolean(),
+        next: count.optional().describe('The offset of the next part, when there is more.'),
+      })
       .strict(),
   }),
 } as const

@@ -50,5 +50,13 @@ test('the sandbox is told of the mounted rows that have one, and is unknown wher
   const row = (id: string, name: string, more: object) => ({ disabled: false, options: { id, name }, ...more })
   const on = { state: ACTIVE, effectiveConfig: { sandbox: true } }
   const told = (...rows: ReturnType<typeof row>[]) => sandboxes({ entries: () => rows })
-  assert.deepEqual(told(row('claude-code', '@system/runtime/claude-code', { fiber: on, disabled: true }), row('codex', '@system/runtime/codex', { fiber: { ...on, state: FAILED } }), row('checks', '@example/checks', { fiber: on }), row('work', '@system/work', { fiber: on })), { checks: 'unknown' })
+  assert.deepEqual(
+    told(
+      row('claude-code', '@system/runtime/claude-code', { fiber: on, disabled: true }),
+      row('codex', '@system/runtime/codex', { fiber: { ...on, state: FAILED } }),
+      row('checks', '@example/checks', { fiber: on }),
+      row('work', '@system/work', { fiber: on }),
+    ),
+    { checks: 'unknown' },
+  )
 })

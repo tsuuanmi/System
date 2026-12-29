@@ -33,7 +33,9 @@ export interface Settings {
   devices: Caller[]
 }
 
-const OWN: Own = { tools: { rule: `is a list of ${TOOL} and nothing else`, fits: (value) => Array.isArray(value) && value.length > 0 && value.every((tool) => tool === TOOL) } }
+const OWN: Own = {
+  tools: { rule: `is a list of ${TOOL} and nothing else`, fits: (value) => Array.isArray(value) && value.length > 0 && value.every((tool) => tool === TOOL) },
+}
 
 // A list compares addresses and not their texts, and an IPv4 address written as one of IPv6 with its own.
 const everybody = new BlockList()
@@ -61,7 +63,8 @@ export function settingsOf(raw: unknown): Settings {
   if (!isSettings(listen)) throw refuse('listen is an address and a port')
   if (Object.keys(listen).some((key) => key !== 'address' && key !== 'port')) throw refuse('listen has a setting that is not address or port')
   const { address, port } = listen
-  if (typeof address !== 'string' || isIP(address) === 0 || isIn(everybody, address)) throw refuse('listen.address is one IP address of this machine, not one that listens for everybody')
+  if (typeof address !== 'string' || isIP(address) === 0 || isIn(everybody, address))
+    throw refuse('listen.address is one IP address of this machine, not one that listens for everybody')
   if (port !== 0 && !isPort(port)) throw refuse('listen.port is a whole number from 0 to 65535')
   if (!isLocal(model)) throw refuse('model is the address of a server on loopback with nothing after its port, as http://127.0.0.1:8080')
   return { listen: { address, port }, model, devices: devicesOf<Caller>(raw.devices, OWN, refuse) }
@@ -93,10 +96,22 @@ const tooLong = z.object({ error: z.object({ type: z.literal('exceed_context_siz
 
 /** Asks the model server at `model`, until `signal` ends the request. */
 async function complete(model: string, { system, prompt, max_tokens }: z.infer<typeof question>, signal: AbortSignal): Promise<Answer | Fault> {
-  const body = JSON.stringify({ messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], max_tokens, stream: false })
+  const body = JSON.stringify({
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: prompt },
+    ],
+    max_tokens,
+    stream: false,
+  })
   // Not `fetch`, which follows a redirect, goes to the proxy that the environment can name, and waits five minutes at
   // most for an answer to begin. An agent of its own, which `false` makes, has no proxy either.
-  const sent = request(new URL('/v1/chat/completions', model), { method: 'POST', agent: false, signal, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } })
+  const sent = request(new URL('/v1/chat/completions', model), {
+    method: 'POST',
+    agent: false,
+    signal,
+    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
+  })
   let connected = false
   sent.once('socket', (socket) => socket.once('connect', () => (connected = true)))
   // An error after the answer began ends the reading of it too, which says so.
@@ -157,7 +172,9 @@ export function createGateway({ model, devices }: Settings): Server {
         const size = (text: unknown) => (typeof text === 'string' ? [...text].length : 0)
         const { system, prompt } = isSettings(args) ? args : {}
         const [text, outcome] = typeof result === 'string' ? ['', signal.aborted ? 'gone' : result] : [result.text, 'answered']
-        process.stdout.write(`${JSON.stringify({ time, name, tool: TOOL, system: size(system), prompt: size(prompt), answer: size(text), seconds: Math.round(performance.now() - from) / 1000, outcome })}\n`)
+        process.stdout.write(
+          `${JSON.stringify({ time, name, tool: TOOL, system: size(system), prompt: size(prompt), answer: size(text), seconds: Math.round(performance.now() - from) / 1000, outcome })}\n`,
+        )
         if (typeof result === 'string') return { isError: true as const, content: [{ type: 'text' as const, text: FAULTS[result] }] }
         return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], structuredContent: result }
       },

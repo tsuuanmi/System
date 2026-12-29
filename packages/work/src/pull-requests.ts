@@ -32,7 +32,10 @@ export async function pullRequestStates(views: WorkView[]): Promise<Map<string, 
     const { repository, asked } = part
     let stateFor: (number: number) => PullRequestState
     try {
-      const answered = await statesOf(repository, asked.map(([number]) => number))
+      const answered = await statesOf(
+        repository,
+        asked.map(([number]) => number),
+      )
       stateFor = (number) => {
         const pr = answered.get(number)
         return pr ? stateOf(pr) : { state: 'unknown', reason: `the git host did not name pull request ${number} of ${repository}` }
@@ -45,7 +48,10 @@ export async function pullRequestStates(views: WorkView[]): Promise<Map<string, 
   for (const part of parts) give(part, () => ({ state: 'unknown', reason: `the git host did not answer for all pull requests in ${LIMIT_MS / 1000} s` }))
   let over = false
   const limit = Promise.withResolvers<void>()
-  const timer = setTimeout(() => { over = true; limit.resolve() }, LIMIT_MS)
+  const timer = setTimeout(() => {
+    over = true
+    limit.resolve()
+  }, LIMIT_MS)
   for (let n = 0; n < parts.length && !over; n += AT_ONCE) await Promise.race([limit.promise, Promise.all(parts.slice(n, n + AT_ONCE).map(ask))])
   clearTimeout(timer)
   // A call still open at the limit ends later, and what it then sets reaches no caller.

@@ -14,7 +14,9 @@ export function judged(cwd: string, args: string[]): Answer {
   const { gate, pull } = readState(file)
   appendFileSync(`${file}.gate`, `${JSON.stringify({ args, cwd })}\n`)
   // What someone else did while the gate ran, which still names the head it read.
-  updateState(file, now => { Object.assign(now.pull, now.onGate) })
+  updateState(file, (now) => {
+    Object.assign(now.pull, now.onGate)
+  })
   if (gate.fails) return { status: 1, out: '', err: `gate: ${gate.fails}\n` }
   const lines = [gate.answer, `pull request #${gate.number ?? args[0]} at ${gate.head ?? pull.headRefOid}`, ...gate.reasons]
   return { status: gate.status ?? ({ merge: 0, 'not-yet': 3, ask: 4 } as Record<string, number>)[gate.answer] ?? 0, out: `${lines.join('\n')}\n`, err: '' }
@@ -32,12 +34,12 @@ if (import.meta.main) {
   if (gate.hang) {
     appendFileSync(`${file}.pids`, `${process.pid}\n`)
     left()
-    await new Promise(done => setTimeout(done, 600_000))
+    await new Promise((done) => setTimeout(done, 600_000))
   }
   if (gate.leaves) left()
   // In a group of its own, holding the pipes of the gate.
   if (gate.escapes) left(true)
-  if (gate.delay) await new Promise(done => setTimeout(done, gate.delay))
+  if (gate.delay) await new Promise((done) => setTimeout(done, gate.delay))
   if (gate.floods) process.stdout.write('met: x\n'.repeat(1_000_000))
   process.stderr.write(err)
   process.stdout.write(out)

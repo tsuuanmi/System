@@ -49,7 +49,11 @@ async function serve(t: TestContext, env: NodeJS.ProcessEnv, command = ['serve']
   const stop = async () => {
     child.kill('SIGTERM')
     const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
-    try { return await exited } finally { clearTimeout(timer) }
+    try {
+      return await exited
+    } finally {
+      clearTimeout(timer)
+    }
   }
   t.after(stop)
   await until(() => output.stdout.includes('\n') || child.exitCode !== null, 'the Host did not start')
@@ -58,7 +62,11 @@ async function serve(t: TestContext, env: NodeJS.ProcessEnv, command = ['serve']
 }
 
 const alive = (pid: number) => {
-  try { return process.kill(pid, 0) } catch { return false }
+  try {
+    return process.kill(pid, 0)
+  } catch {
+    return false
+  }
 }
 
 test('on macOS serve starts caffeinate once for its own pid, and none is left after the Host stops', { timeout: 300_000 }, async (t) => {

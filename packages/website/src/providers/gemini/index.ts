@@ -12,14 +12,22 @@ export const inject = ['work', 'credentials']
 const ACTION_CARD = /https?:\/\/googleusercontent\.com\/action_card_content\/\d+/g
 
 const row = websiteRow({
-  name, provider: 'Gemini', credential: 'cookiesRef', reports: 'mode',
-  mode: z.literal('auto'), defaultMode: 'auto',
+  name,
+  provider: 'Gemini',
+  credential: 'cookiesRef',
+  reports: 'mode',
+  mode: z.literal('auto'),
+  defaultMode: 'auto',
   defaultCapabilities: ['brainstorm.idea', 'brainstorm.synthesis'],
-  email: o => signedInEmail({ http: o.http, cookie: o.credential, signal: o.signal }),
+  email: (o) => signedInEmail({ http: o.http, cookie: o.credential, signal: o.signal }),
   async turn(o, kept) {
     await chatHttp({ http: o.http, cookie: o.credential, text: o.text, mode: 'auto', signal: o.signal }, kept)
     const besides = kept.text.replace(ACTION_CARD, '')
-    if (besides !== kept.text && isNoReport(besides)) throw new WebsiteError(`Gemini answered only with a card with a button and a short text: "${oneLine(kept.text)}"; the request was not repeated`, 'overloaded')
+    if (besides !== kept.text && isNoReport(besides))
+      throw new WebsiteError(
+        `Gemini answered only with a card with a button and a short text: "${oneLine(kept.text)}"; the request was not repeated`,
+        'overloaded',
+      )
   },
 })
 export type GeminiConfig = z.input<typeof row.schema>

@@ -26,7 +26,7 @@ external Effects or sensitive Work are admitted.
 ## Decision
 
 The [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase)
-uses one Check on the exact candidate: the documentation check, the typecheck, then
+uses one Check on the exact candidate: the documentation check, the lint, the typecheck, then
 the tests (`check` in [`package.json`](../../package.json)), of which a change of documents alone runs
 [fewer](../architecture/component-boundaries.md#tests-of-documents). It blocks integration
 on failure. `docs.py impact` stays a CI job outside the Check: it reads the pull

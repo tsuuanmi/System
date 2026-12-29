@@ -15,20 +15,28 @@ import { connect } from '../../mcp/tests/support/client.ts'
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'system.ts')
 const SHA = 'a'.repeat(40)
 /** Options of Node that make the 30 s a client waits for an answer 5 s in one process, so that a late answer is soon late. The message still names 30 s. */
-const HURRIED = ['--import', 'data:text/javascript,const set = setTimeout; globalThis.setTimeout = (act, ms, ...more) => set(act, ms === 30000 ? 5000 : ms, ...more)']
+const HURRIED = [
+  '--import',
+  'data:text/javascript,const set = setTimeout; globalThis.setTimeout = (act, ms, ...more) => set(act, ms === 30000 ? 5000 : ms, ...more)',
+]
 
 let late = 0
 const handlers = {
   // `hang` is a Host that does not answer in time.
-  'work.submit': ({ task }) => task.title === 'hang' ? (late++, new Promise(() => {}))
-    : { work: String(task.title), status: 'running', base: { repository: '/r', commit: SHA, tree: SHA }, key: 'k', duplicate: false },
+  'work.submit': ({ task }) =>
+    task.title === 'hang'
+      ? (late++, new Promise(() => {}))
+      : { work: String(task.title), status: 'running', base: { repository: '/r', commit: SHA, tree: SHA }, key: 'k', duplicate: false },
   'work.show': ({ work }) => {
     throw new ApiError('not_found', `this Host holds no Work ${work}`)
   },
   'work.publish': () => {
     throw new ApiError('refused', 'no passed candidate')
   },
-  'work.list': ({ limit }) => ({ works: [{ id: 'w-1', status: 'running', title: `A title, asked ${limit}`, admittedAt: '2026-12-01T00:00:00.000Z' }], next: 'w-1' }),
+  'work.list': ({ limit }) => ({
+    works: [{ id: 'w-1', status: 'running', title: `A title, asked ${limit}`, admittedAt: '2026-12-01T00:00:00.000Z' }],
+    next: 'w-1',
+  }),
   'worker.list': () => {
     throw new Error('a row broke:\n  in two lines')
   },
@@ -95,7 +103,9 @@ test('the same call gives the same answer through both routes, and a failed one 
     failsAlike('invalid_params', 'artifact_read', {}, ['artifact', 'read']),
     failsAlike('invalid_params', 'work_list', { limit: 0 }, ['work', 'list', '--limit', '0']),
     failsAlike('internal', 'worker_list', {}, ['worker', 'list']),
-    connect(t, home, [], HURRIED).then((hurried) => failsAlike('not_answering', 'work_submit', { task: { title: 'hang' } }, ['work', 'submit', '--task', '-'], hurried, home, 'title: hang\n', HURRIED)),
+    connect(t, home, [], HURRIED).then((hurried) =>
+      failsAlike('not_answering', 'work_submit', { task: { title: 'hang' } }, ['work', 'submit', '--task', '-'], hurried, home, 'title: hang\n', HURRIED),
+    ),
     connect(t, nowhere).then((alone) => failsAlike('not_connected', 'work_show', { work: 'w-0' }, ['work', 'show', '--work', 'w-0'], alone, nowhere)),
   ])
   assert.equal(late, 2, 'each route sends a work.submit once, also when its answer is late')

@@ -5,7 +5,25 @@
  * of the page is taken only when the directory lists it.
  */
 import { randomBytes } from 'node:crypto'
-import { accessSync, closeSync, constants, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  accessSync,
+  closeSync,
+  constants,
+  existsSync,
+  fchmodSync,
+  fsyncSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmdirSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -24,25 +42,49 @@ const WEEK = 7 * 86_400_000
 const MOST_FIELD = 20_000
 const MOST_TITLE = 300
 const MOST_SLUG = 60
-const sameTitle = (schedule: string) => refused(`title: the Schedule ${schedule} of this Project has another Question, active or resting, of this title: choose another title`)
+const sameTitle = (schedule: string) =>
+  refused(`title: the Schedule ${schedule} of this Project has another Question, active or resting, of this title: choose another title`)
 
 /** `unread`: a file the page does not read and the Host asks. */
 type Read = { title: string; task: Record<string, unknown> } | { why: string; unread?: true }
 export type Listed = { file: string } & ({ title: string } | { why: string })
 /** What one press made, so that a refusal can take it away again. */
-interface Made { directories: string[]; file?: { path: string; ino: number } }
+interface Made {
+  directories: string[]
+  file?: { path: string; ino: number }
+}
 /**
  * The turn of a Schedule in use: its Questions from the one after the last asked, round to that one, each with its next
  * time where that can be told, or why the Host stops at it; how many more there are; the files that are none; and about how
  * often each comes back, in milliseconds.
  */
-export type Turn = { name: string } & ({ failed: string } | { nextAt?: string; questions: (({ title: string; why?: string } | { file: string; why: string }) & { at?: string })[]; more?: number; refused: Listed[]; resting: number; every?: number })
-export interface Listing { questions: Listed[]; resting: Listed[]; more?: number; restingMore?: number }
+export type Turn = { name: string } & (
+  | { failed: string }
+  | {
+      nextAt?: string
+      questions: (({ title: string; why?: string } | { file: string; why: string }) & { at?: string })[]
+      more?: number
+      refused: Listed[]
+      resting: number
+      every?: number
+    }
+)
+export interface Listing {
+  questions: Listed[]
+  resting: Listed[]
+  more?: number
+  restingMore?: number
+}
 
 export const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The names that end in `.yml`, in the order the Host asks them; none without a directory. */
-export const ymls = (directory: string | undefined) => (directory === undefined ? [] : readdirSync(directory).filter((file) => file.endsWith('.yml')).sort())
+export const ymls = (directory: string | undefined) =>
+  directory === undefined
+    ? []
+    : readdirSync(directory)
+        .filter((file) => file.endsWith('.yml'))
+        .sort()
 
 /**
  * A directory below one that is checked, made when `create` is given. It is no link: only the directory of a Schedule
@@ -151,7 +193,13 @@ function brief(given: Record<string, unknown>): Record<string, unknown> {
     }
     // What may be left out is left out when it is empty.
     if ((key === 'context' || key === 'constraints') && (value === undefined || value === '')) continue
-    task[key] = key === 'constraints' && typeof value === 'string' ? value.split('\n').map((line) => line.trim()).filter(Boolean) : value
+    task[key] =
+      key === 'constraints' && typeof value === 'string'
+        ? value
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean)
+        : value
   }
   const errors = taskErrors(task, workflows.research!.task)
   if (errors.length) throw refused(errors.join('; '))
@@ -215,7 +263,16 @@ function numberAfter(files: string[]): string {
   return `${top.z}${next.length > top.digits.length ? 'z' : ''}${next}-`
 }
 
-const slugOf = (title: string) => title.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-/, '').slice(0, MOST_SLUG).replace(/-$/, '') || 'question'
+const slugOf = (title: string) =>
+  title
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replaceAll('đ', 'd')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-/, '')
+    .slice(0, MOST_SLUG)
+    .replace(/-$/, '') || 'question'
 
 export function createQuestions(schedules: Schedules) {
   const { home, step } = schedules
@@ -266,7 +323,8 @@ export function createQuestions(schedules: Schedules) {
     const active = ymls(directory)
     const taken = [...active, ...ymls(resting)]
     const neighbour = [...active.map((file) => join(directory, file)), ...ymls(resting).map((file) => join(resting!, file))]
-      .map((path) => lstatSync(path)).find((found) => found.isFile())
+      .map((path) => lstatSync(path))
+      .find((found) => found.isFile())
     const number = numberAfter(taken)
     const slug = slugOf(title)
     // A name that begins with the number of its title would count as numbered.
@@ -323,10 +381,16 @@ export function createQuestions(schedules: Schedules) {
     for (const [key, { until }] of elapses) if (schedules.now() >= until) elapses.delete(key)
     const known = elapses.get(at)
     if (known) return known.times
-    const asked = { until: Infinity, times: schedules.times(at, TIMES).catch((): string[] => []).then((times) => {
-      asked.until = times.length ? Date.parse(times[0]!) : schedules.now() + 60_000
-      return times
-    }) }
+    const asked = {
+      until: Infinity,
+      times: schedules
+        .times(at, TIMES)
+        .catch((): string[] => [])
+        .then((times) => {
+          asked.until = times.length ? Date.parse(times[0]!) : schedules.now() + 60_000
+          return times
+        }),
+    }
     elapses.set(at, asked)
     return asked.times
   }
@@ -363,7 +427,15 @@ export function createQuestions(schedules: Schedules) {
         const at = n >= stop ? undefined : n === 0 ? (ahead ? nextAt : undefined) : follow ? times[n] : undefined
         return at === undefined ? one : { ...one, at }
       })
-      return { name, ...(nextAt === undefined ? {} : { nextAt }), questions, ...(more ? { more } : {}), refused: none, resting: ymls(directory && readable(directory, 'retired')).length, ...(gap === undefined ? {} : { every: asked.length * gap }) }
+      return {
+        name,
+        ...(nextAt === undefined ? {} : { nextAt }),
+        questions,
+        ...(more ? { more } : {}),
+        refused: none,
+        resting: ymls(directory && readable(directory, 'retired')).length,
+        ...(gap === undefined ? {} : { every: asked.length * gap }),
+      }
     } catch (error) {
       return { name, failed: error instanceof Refused ? error.message : `the Questions could not be read (${codeOf(error)})` }
     }
@@ -430,7 +502,8 @@ export function createQuestions(schedules: Schedules) {
     } catch (error) {
       // The same file under both names is a move that was stopped halfway.
       const other = lstatSync(target, { throwIfNoEntry: false })
-      if (other?.ino !== found.ino || other.dev !== found.dev) throw codeOf(error) === 'EEXIST' ? refused('there is a file of this name where it would go: rename one of the two by hand') : error
+      if (other?.ino !== found.ino || other.dev !== found.dev)
+        throw codeOf(error) === 'EEXIST' ? refused('there is a file of this name where it would go: rename one of the two by hand') : error
     }
     step('moved')
     unlinkSync(source)
@@ -469,7 +542,10 @@ export function createQuestions(schedules: Schedules) {
      * and for a new Schedule whose directory already held some, how many those are.
      * A brief that the directory already holds is not added again, so that a press whose answer was lost can be repeated.
      */
-    async ask({ project, schedule, added, ...fields }: Record<string, unknown>, projects: string[]): Promise<{ name: string; at?: string; before: number; there?: number }> {
+    async ask(
+      { project, schedule, added, ...fields }: Record<string, unknown>,
+      projects: string[],
+    ): Promise<{ name: string; at?: string; before: number; there?: number }> {
       const task = brief(fields)
       const text = written(task)
       let entry: Record<string, unknown>
@@ -482,7 +558,8 @@ export function createQuestions(schedules: Schedules) {
         const { name, at } = added as { name?: unknown; at?: unknown }
         entry = { name, project, workflow: 'research', at }
         const { entries, aside } = schedules.view()
-        if (typeof project !== 'string' || ![...projects, ...[...entries, ...aside].map((one) => one.project)].includes(project)) throw refused('project: the page lists no Project of this name')
+        if (typeof project !== 'string' || ![...projects, ...[...entries, ...aside].map((one) => one.project)].includes(project))
+          throw refused('project: the page lists no Project of this name')
         try {
           validateSchedules({ schedules: [entry] })
         } catch (error) {

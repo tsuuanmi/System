@@ -7,8 +7,23 @@ import { test } from 'node:test'
 import { stringify } from 'yaml'
 import { readLearning } from '../src/learning.ts'
 
-const insight = (more: object = {}) => ({ learned: 'Retries need a limit.', why: 'Two manuals say so.', do: null, source: 'https://example.com/a', since: '2026-01-14', ...more })
-const topic = (more: object = {}) => ({ topic: 'retries', title: 'Retries', updated: '2026-01-14T08:00:00Z', work: 'w-0000000000000001', insights: [insight()], note: '# Retries\n', ...more })
+const insight = (more: object = {}) => ({
+  learned: 'Retries need a limit.',
+  why: 'Two manuals say so.',
+  do: null,
+  source: 'https://example.com/a',
+  since: '2026-01-14',
+  ...more,
+})
+const topic = (more: object = {}) => ({
+  topic: 'retries',
+  title: 'Retries',
+  updated: '2026-01-14T08:00:00Z',
+  work: 'w-0000000000000001',
+  insights: [insight()],
+  note: '# Retries\n',
+  ...more,
+})
 
 function site(t: { after(run: () => void): void }) {
   const home = mkdtempSync(join(tmpdir(), 'system-ui-l-'))
@@ -27,11 +42,15 @@ test('the Topics of every Project are given with their insights and note, also w
   put('[', '.retries.yml.tmp')
   put(topic({ topic: 'tax', title: 'Tax', insights: [] }), 'tax.yml', 'library')
   mkdirSync(join(home, 'projects', 'empty'))
-  assert.deepEqual(readLearning(home), { refused: [], more: [], topics: [
-    { project: 'library', topic: 'tax', title: 'Tax', note: '# Retries\n', insights: [] },
-    // What turns the direction of writing is taken out.
-    { project: 'shop', topic: 'retries', title: 'Retries', note: '# Retries\n', insights: [insight({ learned: 'One way' }), insight({ do: 'Set one.' })] },
-  ] })
+  assert.deepEqual(readLearning(home), {
+    refused: [],
+    more: [],
+    topics: [
+      { project: 'library', topic: 'tax', title: 'Tax', note: '# Retries\n', insights: [] },
+      // What turns the direction of writing is taken out.
+      { project: 'shop', topic: 'retries', title: 'Retries', note: '# Retries\n', insights: [insight({ learned: 'One way' }), insight({ do: 'Set one.' })] },
+    ],
+  })
 })
 
 test('a file of learning that cannot be used is left out whole and named with why, without a word of it', (t) => {
@@ -54,14 +73,24 @@ test('a file of learning that cannot be used is left out whole and named with wh
     [field({ learned: '' }), 'learned of insight 2 is no text'],
     [field({ why: 3 }), 'why of insight 2 is no text'],
     [field({ do: 3 }), 'do of insight 2 is neither a text nor null'],
-    ...['http://example.com/', 'javascript:alert(1)', 'https://example.com/ secret', 'https://'].map((source): [object, string] => [field({ source }), 'source of insight 2 is no https address']),
+    ...['http://example.com/', 'javascript:alert(1)', 'https://example.com/ secret', 'https://'].map((source): [object, string] => [
+      field({ source }),
+      'source of insight 2 is no https address',
+    ]),
     ...['2026-02-30', '14 January', '2026-01-14T08:00:00Z'].map((since): [object, string] => [field({ since }), 'since of insight 2 is no day']),
   ]
   for (const [text, why] of cases) {
     put(text)
     const { topics, refused } = readLearning(home)
-    assert.deepEqual(topics.map((one) => one.topic), ['good'])
-    assert.deepEqual(refused.map(({ project, file }) => [project, file]), [['shop', 'retries.yml']], String(why))
+    assert.deepEqual(
+      topics.map((one) => one.topic),
+      ['good'],
+    )
+    assert.deepEqual(
+      refused.map(({ project, file }) => [project, file]),
+      [['shop', 'retries.yml']],
+      String(why),
+    )
     if (typeof why === 'string') assert.equal(refused[0]!.why, why)
     else assert.match(refused[0]!.why, why)
   }
@@ -77,12 +106,22 @@ test('a file of learning that cannot be used is left out whole and named with wh
   ])
   // Nor is a Project that is a link, or a `projects` that is one.
   symlinkSync(join(home, 'projects/shop'), join(home, 'projects/linked'))
-  assert.deepEqual([...readLearning(home).topics, ...readLearning(home).refused].filter(({ project }) => project === 'linked'), [])
+  assert.deepEqual(
+    [...readLearning(home).topics, ...readLearning(home).refused].filter(({ project }) => project === 'linked'),
+    [],
+  )
   const other = site(t).home
   symlinkSync(join(home, 'projects'), join(other, 'projects'))
-  assert.deepEqual(readLearning(other), { topics: [], more: [], refused: [{ project: '', file: 'projects', why: 'the directory projects is a link to another place, or no directory' }] })
+  assert.deepEqual(readLearning(other), {
+    topics: [],
+    more: [],
+    refused: [{ project: '', file: 'projects', why: 'the directory projects is a link to another place, or no directory' }],
+  })
   // Of very many files of a Project the first 200 are read, and the rest are counted.
   for (let n = 0; n < 200; n++) put(topic({ topic: `a${String(n).padStart(3, '0')}` }), `a${String(n).padStart(3, '0')}.yml`)
   const { topics, more, refused } = readLearning(home)
-  assert.deepEqual([topics.length, topics.at(-1)!.topic, more, refused.map(({ project }) => project)], [200, 'a199', [{ project: 'shop', count: 2 }], ['library']])
+  assert.deepEqual(
+    [topics.length, topics.at(-1)!.topic, more, refused.map(({ project }) => project)],
+    [200, 'a199', [{ project: 'shop', count: 2 }], ['library']],
+  )
 })

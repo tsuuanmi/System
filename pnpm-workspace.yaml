@@ -13,6 +13,8 @@ allowBuilds:
 minimumReleaseAge: 1440
 # The one place a version of the stack is chosen; a package.json says `catalog:`.
 catalog:
+  # The formatter and linter of the sources (biome.json). Exact: another version can format otherwise.
+  '@biomejs/biome': 2.6.12
   '@deepseek-ai/cordis': ~4.2.1
   '@deepseek-ai/cordis-plugin-include': ~1.2.1
   '@deepseek-ai/cordis-plugin-loader': ~1.2.1

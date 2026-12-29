@@ -91,7 +91,17 @@ interface Press {
 
 /** What every page that may approve is told, with ISO times: a press by when it was made and ended, a closed one by its read. */
 export interface Told {
-  presses: { number: number; head: string; url: string; at: string; state: 'waits' | 'runs' | 'merged' | 'not-merged' | 'not-known'; waits?: Waits; reason?: string; reasons?: string[]; ended?: string }[]
+  presses: {
+    number: number
+    head: string
+    url: string
+    at: string
+    state: 'waits' | 'runs' | 'merged' | 'not-merged' | 'not-known'
+    waits?: Waits
+    reason?: string
+    reasons?: string[]
+    ended?: string
+  }[]
   closed: { number: number; url: string; at: string; merged: boolean; into: string; commit?: string }[]
   /** Why the file of the approvals that go on could not be read or written. */
   trouble?: string
@@ -134,7 +144,8 @@ export function readSetup(path: string): Setup {
   if (Object.keys(file).some((key) => key !== 'repository' && key !== 'command')) throw new Error('it has a field that is not repository or command')
   const { repository, command } = file as Record<string, unknown>
   if (typeof repository !== 'string' || !REPOSITORY.test(repository)) throw new Error('repository is not a text of the form owner/name')
-  if (!Array.isArray(command) || !command.every((one) => typeof one === 'string' && !one.includes('\0')) || !command[0]) throw new Error('command is not a list of texts that starts with a program')
+  if (!Array.isArray(command) || !command.every((one) => typeof one === 'string' && !one.includes('\0')) || !command[0])
+    throw new Error('command is not a list of texts that starts with a program')
   return { repository, command: command as [string, ...string[]] }
 }
 
@@ -184,12 +195,18 @@ export function run({ command: [file, ...args], env }: Setup, line: string, ms: 
     let kill: NodeJS.Timeout | undefined
     let drain: NodeJS.Timeout | undefined
     // A process that left the group may hold a pipe open: the pipes are closed, so it holds nothing up.
-    const close = () => { child.stdout!.destroy(); child.stderr!.destroy() }
+    const close = () => {
+      child.stdout!.destroy()
+      child.stderr!.destroy()
+    }
     stop = (why) => {
       if (stopped !== undefined || !group) return
       stopped = why
       signal(group, 'SIGTERM')
-      kill = setTimeout(() => { signal(group, 'SIGKILL'); close() }, GRACE_MS)
+      kill = setTimeout(() => {
+        signal(group, 'SIGKILL')
+        close()
+      }, GRACE_MS)
     }
     const timer = setTimeout(() => stop(`the command did not answer within ${ms / 60_000} min`), ms)
     child.stdout!.on('data', (chunk: Buffer) => {
@@ -201,7 +218,9 @@ export function run({ command: [file, ...args], env }: Setup, line: string, ms: 
     // A command that ends before it reads closes the pipe.
     child.stdin!.on('error', () => {})
     child.stdin!.end(`${line}\n`)
-    child.on('error', (error) => { if (!group) unstarted = error.message })
+    child.on('error', (error) => {
+      if (!group) unstarted = error.message
+    })
     child.on('exit', () => {
       if (group) {
         signal(group, 'SIGKILL')
@@ -213,14 +232,23 @@ export function run({ command: [file, ...args], env }: Setup, line: string, ms: 
       clearTimeout(timer)
       clearTimeout(kill)
       clearTimeout(drain)
-      resolve({ out: size <= OUTPUT ? Buffer.concat(out).toString() : '', err: err.trim().replace(/\s+/g, ' ').slice(-300), status, ...(unstarted === undefined ? {} : { unstarted }), ...(stopped === undefined ? {} : { stopped }) })
+      resolve({
+        out: size <= OUTPUT ? Buffer.concat(out).toString() : '',
+        err: err.trim().replace(/\s+/g, ' ').slice(-300),
+        status,
+        ...(unstarted === undefined ? {} : { unstarted }),
+        ...(stopped === undefined ? {} : { stopped }),
+      })
     })
   })
   return { ran, stop: (why) => stop(why) }
 }
 
 /** The same answer with the same reasons, in any order, gives the same text. */
-const shownOf = (answer: string, reasons: string[]): string => createHash('sha256').update(JSON.stringify([answer, [...reasons].sort()])).digest('hex')
+const shownOf = (answer: string, reasons: string[]): string =>
+  createHash('sha256')
+    .update(JSON.stringify([answer, [...reasons].sort()]))
+    .digest('hex')
 
 const text = (value: unknown): value is string => typeof value === 'string'
 const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every(text)
@@ -235,7 +263,9 @@ export function answerOf({ out, err, status, unstarted, stopped }: Ran): Record<
   // Also when it was ended here: what it answered before that holds.
   if (stopped !== undefined) return stopped
   const said = err ? `: ${err}` : ''
-  return out.trim() ? `the command's answer is not the one JSON line that was expected${said}` : `the command ended without an answer (${status === null ? 'by a signal' : `status ${status}`})${said}`
+  return out.trim()
+    ? `the command's answer is not the one JSON line that was expected${said}`
+    : `the command ended without an answer (${status === null ? 'by a signal' : `status ${status}`})${said}`
 }
 
 function readIn(ran: Ran, number: number, repository: string): Read {
@@ -243,12 +273,23 @@ function readIn(ran: Ran, number: number, repository: string): Read {
   if (typeof found === 'string') return { failed: found }
   const { ok, title, head, url, answer, reasons, reason, ready } = found
   if (!ok) return { failed: text(reason) ? reason : 'the command gave no reason' }
-  if (found.number !== number || !text(title) || !text(head) || !/^[0-9a-f]{40}$/.test(head) || !text(url) || !(answer === 'merge' || answer === 'ask' || answer === 'not-yet') || !texts(reasons)) return { failed: 'the command\'s answer is not one to this read' }
+  if (
+    found.number !== number ||
+    !text(title) ||
+    !text(head) ||
+    !/^[0-9a-f]{40}$/.test(head) ||
+    !text(url) ||
+    !(answer === 'merge' || answer === 'ask' || answer === 'not-yet') ||
+    !texts(reasons)
+  )
+    return { failed: "the command's answer is not one to this read" }
   // GitHub does not tell the cases of a name apart.
-  if (url.toLowerCase() !== `https://github.com/${repository}/pull/${number}`.toLowerCase()) return { failed: `the command read ${url}, which is not pull request #${number} of ${repository}` }
+  if (url.toLowerCase() !== `https://github.com/${repository}/pull/${number}`.toLowerCase())
+    return { failed: `the command read ${url}, which is not pull request #${number} of ${repository}` }
   if (found.closed !== undefined) {
     const { merged, into, commit } = (found.closed ?? {}) as Record<string, unknown>
-    if (answer !== 'not-yet' || typeof merged !== 'boolean' || !text(into) || !(commit === undefined || (text(commit) && /^[0-9a-f]{40}$/.test(commit)))) return { failed: 'the command\'s answer is not one to this read' }
+    if (answer !== 'not-yet' || typeof merged !== 'boolean' || !text(into) || !(commit === undefined || (text(commit) && /^[0-9a-f]{40}$/.test(commit))))
+      return { failed: "the command's answer is not one to this read" }
     return { title, head, url, answer, reasons, closed: { merged, into, ...(commit === undefined ? {} : { commit }) } }
   }
   return { title, head, url, answer, reasons, shown: shownOf(answer, reasons), ...(ready === true ? { ready } : {}) }
@@ -260,9 +301,24 @@ function mergeIn(ran: Ran, number: number, head: string): Omit<Merge, 'head' | '
   // A command that never started has sent nothing, and does not say what an earlier one did.
   if (typeof found === 'string') return { ok: false, merged: 'unknown', reason: found, ...(ran.unstarted === undefined ? {} : { waits: 'again' }) }
   const { ok, merged, reason, answer, reasons, unshown, ready, recorded, later, red } = found
-  if ((found.number !== undefined && found.number !== number) || (found.head !== undefined && found.head !== head)) return { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' }
-  if (merged !== true && merged !== false && merged !== 'unknown') return { ok: false, merged: 'unknown', reason: text(reason) ? reason : 'the command\'s answer does not say what happened' }
-  return { ok: ok as boolean, merged, ...(text(reason) ? { reason } : {}), ...(text(answer) ? { answer } : {}), ...(texts(reasons) ? { reasons } : {}), ...(recorded === true ? { recorded } : {}), ...(ready === true ? { ready } : {}), ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask' || answer === 'not-yet') && texts(reasons) ? { unshown } : later === true && merged !== true ? { waits: red === true ? 'dev' : answer === 'not-yet' ? 'gate' : 'again' } : {}) }
+  if ((found.number !== undefined && found.number !== number) || (found.head !== undefined && found.head !== head))
+    return { ok: false, merged: 'unknown', reason: 'the command answered about another pull request or head' }
+  if (merged !== true && merged !== false && merged !== 'unknown')
+    return { ok: false, merged: 'unknown', reason: text(reason) ? reason : "the command's answer does not say what happened" }
+  return {
+    ok: ok as boolean,
+    merged,
+    ...(text(reason) ? { reason } : {}),
+    ...(text(answer) ? { answer } : {}),
+    ...(texts(reasons) ? { reasons } : {}),
+    ...(recorded === true ? { recorded } : {}),
+    ...(ready === true ? { ready } : {}),
+    ...(unshown === true && merged === false && (answer === 'merge' || answer === 'ask' || answer === 'not-yet') && texts(reasons)
+      ? { unshown }
+      : later === true && merged !== true
+        ? { waits: red === true ? 'dev' : answer === 'not-yet' ? 'gate' : 'again' }
+        : {}),
+  }
 }
 
 const isHead = (value: unknown): value is string => text(value) && /^[0-9a-f]{40}$/.test(value)
@@ -282,8 +338,27 @@ function keptIn(path: string): Press[] {
   if (!Array.isArray(found)) throw refuse()
   return found.map((one: Record<string, unknown> | null) => {
     const { number, head, url, answer, reasons, ready, at, begun } = one ?? {}
-    if (!Number.isSafeInteger(number) || !isHead(head) || !text(url) || !(answer === 'merge' || answer === 'ask') || !texts(reasons) || !text(at) || Number.isNaN(Date.parse(at))) throw refuse()
-    return { number: number as number, head, url, answer, reasons, at: Date.parse(at), asks: 0, ...(ready === true ? { ready } : {}), ...(begun === true ? { begun } : {}) }
+    if (
+      !Number.isSafeInteger(number) ||
+      !isHead(head) ||
+      !text(url) ||
+      !(answer === 'merge' || answer === 'ask') ||
+      !texts(reasons) ||
+      !text(at) ||
+      Number.isNaN(Date.parse(at))
+    )
+      throw refuse()
+    return {
+      number: number as number,
+      head,
+      url,
+      answer,
+      reasons,
+      at: Date.parse(at),
+      asks: 0,
+      ...(ready === true ? { ready } : {}),
+      ...(begun === true ? { begun } : {}),
+    }
   })
 }
 
@@ -307,11 +382,17 @@ function lockAt(path: string): DatabaseSync | undefined {
 }
 
 /** `file` keeps the presses that have no end yet; without it they end with this process. */
-export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, mergeMs = MERGE_MS, watch = (() => {}) as Watch, file = undefined as string | undefined } = {}) {
+export function approvals(
+  setup: Setup,
+  { now = Date.now, readMs = READ_MS, mergeMs = MERGE_MS, watch = (() => {}) as Watch, file = undefined as string | undefined } = {},
+) {
   const { repository } = setup
   /** The last read of each number, what of it may be merged, and the press that its dialog shows. */
   const reads = new Map<number, { read?: Read; at?: number }>()
-  const grants = new Map<number, { head: string; url: string; answer: 'merge' | 'ask'; reasons: string[]; ready?: true | undefined; shown: string; at: number }>()
+  const grants = new Map<
+    number,
+    { head: string; url: string; answer: 'merge' | 'ask'; reasons: string[]; ready?: true | undefined; shown: string; at: number }
+  >()
   const merges = new Map<number, Press>()
   /** Every press in its order, until it is no longer told of. */
   let presses: Press[] = []
@@ -346,7 +427,11 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     } catch (error) {
       without = `the lock of the approvals cannot be taken (${(error as Error).message}), so this page offers none until it can`
     }
-    if (without !== undefined) return void (rewrite = setTimeout(() => { take(path); next() }, TAKE_MS).unref())
+    if (without !== undefined)
+      return void (rewrite = setTimeout(() => {
+        take(path)
+        next()
+      }, TAKE_MS).unref())
     try {
       const here = ({ url, number }: Press) => url.toLowerCase() === `https://github.com/${repository}/pull/${number}`.toLowerCase()
       for (const press of keptIn(path)) (here(press) ? held : foreign).push(press)
@@ -362,7 +447,16 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
     if (file === undefined) return
     clearTimeout(rewrite)
     const left = presses.filter(({ end }) => !end)
-    const going = [...foreign, ...left].map(({ number, head, url, answer, reasons, ready, at, begun }) => ({ number, head, url, answer, reasons, ready, at: new Date(at).toISOString(), begun }))
+    const going = [...foreign, ...left].map(({ number, head, url, answer, reasons, ready, at, begun }) => ({
+      number,
+      head,
+      url,
+      answer,
+      reasons,
+      ready,
+      at: new Date(at).toISOString(),
+      begun,
+    }))
     try {
       fsOf(() => {
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
@@ -393,11 +487,17 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
 
   const recent = (at: number) => now() - at <= GOOD_MS
   const waits = (press: Press): NonNullable<Press['later']> =>
-    press === merging ? {} : due.includes(press) ? (merging ? { waits: merging.number } : { waits: 'again' }) : press.later ?? {}
+    press === merging ? {} : due.includes(press) ? (merging ? { waits: merging.number } : { waits: 'again' }) : (press.later ?? {})
   const mergeOf = (press: Press): Merge => {
     const { head, url, end } = press
     const again = unkept !== undefined && end && held.includes(press)
-    return { head, url, ...(end ?? waits(press)), ...(end && !recent(Date.parse(end.ended)) ? { old: true } : {}), ...(again ? { unkept: `Its end ${unkept} A page that starts or takes over before that would try this approval again.` } : {}) }
+    return {
+      head,
+      url,
+      ...(end ?? waits(press)),
+      ...(end && !recent(Date.parse(end.ended)) ? { old: true } : {}),
+      ...(again ? { unkept: `Its end ${unkept} A page that starts or takes over before that would try this approval again.` } : {}),
+    }
   }
 
   const state = (number: number): State => {
@@ -433,14 +533,31 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
         press.begun = end.merged === false ? undefined : begun
         press.ready ??= end.ready
         keep()
-        press.later = { waits: on, ...(end.reason === undefined ? {} : { reason: end.reason }), ...(on === 'gate' && end.reasons ? { reasons: end.reasons } : {}) }
-        if (!stopping) press.again = setTimeout(() => { due.push(press); next() }, press.asks <= SOON ? AGAIN_MS : LATER_MS).unref()
+        press.later = {
+          waits: on,
+          ...(end.reason === undefined ? {} : { reason: end.reason }),
+          ...(on === 'gate' && end.reasons ? { reasons: end.reasons } : {}),
+        }
+        if (!stopping)
+          press.again = setTimeout(
+            () => {
+              due.push(press)
+              next()
+            },
+            press.asks <= SOON ? AGAIN_MS : LATER_MS,
+          ).unref()
       } else if (!stopping || end.merged !== 'unknown') {
         finish(press, end)
         const before = reads.get(number)?.read
         // After a new start there is no read to say it of.
         if (end.unshown && before) {
-          const read: Read = { ...before, answer: end.answer as Read['answer'] & string, reasons: end.reasons!, shown: shownOf(end.answer!, end.reasons!), ...(end.ready ? { ready: true } : {}) }
+          const read: Read = {
+            ...before,
+            answer: end.answer as Read['answer'] & string,
+            reasons: end.reasons!,
+            shown: shownOf(end.answer!, end.reasons!),
+            ...(end.ready ? { ready: true } : {}),
+          }
           reads.set(number, { read, at: now() })
           grant(number, read)
         }
@@ -457,7 +574,9 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
 
   return {
     /** That of the approvals this page offers: a text that names none while it offers none. */
-    get repository() { return without === undefined ? repository : '' },
+    get repository() {
+      return without === undefined ? repository : ''
+    },
     state,
     /** Go on with the presses that the file held. */
     start: next,
@@ -467,12 +586,30 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       return {
         presses: presses.map((press) => {
           const { number, head, url, at, end } = press
-          const { waits: on, reason, reasons }: NonNullable<Press['later']> = end ? { ...(end.reason === undefined ? {} : { reason: end.reason }) } : waits(press)
+          const {
+            waits: on,
+            reason,
+            reasons,
+          }: NonNullable<Press['later']> = end ? { ...(end.reason === undefined ? {} : { reason: end.reason }) } : waits(press)
           const state = end ? (end.merged === 'unknown' ? 'not-known' : end.merged ? 'merged' : 'not-merged') : on === undefined ? 'runs' : 'waits'
-          return { number, head, url, at: new Date(at).toISOString(), state, ...(on === undefined ? {} : { waits: on }), ...(reason === undefined ? {} : { reason }), ...(reasons ? { reasons } : {}), ...(end ? { ended: end.ended } : {}) }
+          return {
+            number,
+            head,
+            url,
+            at: new Date(at).toISOString(),
+            state,
+            ...(on === undefined ? {} : { waits: on }),
+            ...(reason === undefined ? {} : { reason }),
+            ...(reasons ? { reasons } : {}),
+            ...(end ? { ended: end.ended } : {}),
+          }
         }),
-        closed: [...shut].filter(([, { at }]) => recent(at)).map(([number, { url, closed, at }]) => ({ number, url, at: new Date(at).toISOString(), ...closed })),
-        ...(without ?? trouble ?? unkept ? { trouble: [without && `${without[0]!.toUpperCase()}${without.slice(1)}.`, trouble, unkept && unkeptSays()].filter(Boolean).join(' ') } : {}),
+        closed: [...shut]
+          .filter(([, { at }]) => recent(at))
+          .map(([number, { url, closed, at }]) => ({ number, url, at: new Date(at).toISOString(), ...closed })),
+        ...((without ?? trouble ?? unkept)
+          ? { trouble: [without && `${without[0]!.toUpperCase()}${without.slice(1)}.`, trouble, unkept && unkeptSays()].filter(Boolean).join(' ') }
+          : {}),
       }
     },
     /** Call `listener` when a merge has ended, however it did. */
@@ -526,7 +663,12 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
       if (!press || press.end || press.head !== head) return 'no approval of this head waits'
       if (stopping) return 'the dashboard is stopping'
       if (press === merging) return 'its merge runs already, so it cannot be taken back'
-      finish(press, press.begun ? { ok: false, merged: 'unknown', reason: 'the approval was taken back, but its merge had begun before this dashboard page took it up' } : { ok: false, merged: false, reason: 'the approval was taken back' })
+      finish(
+        press,
+        press.begun
+          ? { ok: false, merged: 'unknown', reason: 'the approval was taken back, but its merge had begun before this dashboard page took it up' }
+          : { ok: false, merged: false, reason: 'the approval was taken back' },
+      )
       return state(number)
     },
     /**
@@ -535,10 +677,12 @@ export function approvals(setup: Setup, { now = Date.now, readMs = READ_MS, merg
      */
     stop(): Promise<unknown> {
       if (!stopping && unkept !== undefined) keep()
-      return stopping ??= Promise.all([...running].map((one) => (one.stop('the dashboard was stopped'), one.ran))).then(() => going).then(() => {
-        clearTimeout(rewrite)
-        lock?.close()
-      })
+      return (stopping ??= Promise.all([...running].map((one) => (one.stop('the dashboard was stopped'), one.ran)))
+        .then(() => going)
+        .then(() => {
+          clearTimeout(rewrite)
+          lock?.close()
+        }))
     },
   }
 }

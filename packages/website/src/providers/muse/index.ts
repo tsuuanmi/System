@@ -28,7 +28,7 @@ export const inject = ['work', 'credentials']
  */
 const SEND_LIMIT = 65_535 - 1024
 /** The bytes a text takes in that JSON: all but printable ASCII is escaped, `é` as `\u00e9`, a newline as `\n`. */
-const sentBytes = (text: string) => text.replace(/[^ -~]|["\\]/g, one => '"\\\b\t\n\f\r'.includes(one) ? '\\n' : '\\u0000').length
+const sentBytes = (text: string) => text.replace(/[^ -~]|["\\]/g, (one) => ('"\\\b\t\n\f\r'.includes(one) ? '\\n' : '\\u0000')).length
 const DELETE_RETRY_MS = 3_000
 /** What all tries of the delete get together once the Attempt is cancelled: the result is due within 30 s of that. */
 const CANCELLED_DELETE_MS = 15_000
@@ -49,8 +49,13 @@ const CONNECTION_REFUSED_429 = /gateway status=429\b.*refused the WebSocket conn
 const REQUEST_REFUSED = /^usage:|gateway status=4(?!08|09)\d\d/im
 
 const row = websiteRow({
-  name, provider: 'Muse', credential: 'cookiesRef', reports: 'model',
-  mode: z.literal('auto'), defaultMode: 'auto', defaultCapabilities: ['brainstorm.idea'],
+  name,
+  provider: 'Muse',
+  credential: 'cookiesRef',
+  reports: 'model',
+  mode: z.literal('auto'),
+  defaultMode: 'auto',
+  defaultCapabilities: ['brainstorm.idea'],
   account: {
     // The muse-cli executable; a Host started by systemd may not have the operator's PATH.
     command: z.string().min(1).default('muse-cli'),
@@ -64,8 +69,13 @@ const row = websiteRow({
     if (!(await settleAttempt(attempt))) return false
     let timer: NodeJS.Timeout | undefined
     // A Host of an older release made them in the temporary directory.
-    const removed = Promise.all([hostHome(), tmpdir()].map(directory => removeHomes(attempt, directory)))
-    await Promise.race([removed, new Promise<void>(resolve => { timer = setTimeout(resolve, REMOVE_MS) })])
+    const removed = Promise.all([hostHome(), tmpdir()].map((directory) => removeHomes(attempt, directory)))
+    await Promise.race([
+      removed,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, REMOVE_MS)
+      }),
+    ])
     clearTimeout(timer)
     return true
   },
@@ -97,7 +107,7 @@ runpy.run_path(script, run_name='__main__')
 export async function textOnStdin(command: string, path: string): Promise<string[]> {
   const refused = (why: string) => new WebsiteError(`muse-cli cannot be given the text: ${why}; nothing was sent`, 'overloaded')
   let script: string | undefined
-  for (const candidate of command.includes('/') ? [command] : path.split(delimiter).map(directory => join(directory || '.', command))) {
+  for (const candidate of command.includes('/') ? [command] : path.split(delimiter).map((directory) => join(directory || '.', command))) {
     try {
       if (!(await stat(candidate)).isFile()) continue
       await access(candidate, constants.X_OK)
@@ -111,12 +121,17 @@ export async function textOnStdin(command: string, path: string): Promise<string
     try {
       const { buffer, bytesRead } = await file.read(Buffer.alloc(512), 0, 512, 0)
       head = buffer.toString('utf8', 0, bytesRead)
-    } finally { await file.close() }
-  } catch { throw refused(`${command} could not be read as an executable file`) }
+    } finally {
+      await file.close()
+    }
+  } catch {
+    throw refused(`${command} could not be read as an executable file`)
+  }
   // As Linux reads it: the interpreter, and all that follows it as one argument.
   const [, interpreter = '', argument] = /^#![ \t]*(\S+)(?:[ \t]+(.*?))?[ \t]*(?:\n|$)/.exec(head) ?? []
   const python = /^python(\d+(\.\d+)?)?$/
-  const named = basename(interpreter) === 'env' ? python.test(argument ?? '') : python.test(basename(interpreter)) && /^(-[bBdEiIOPqsSuv]+)?$/.test(argument ?? '')
+  const named =
+    basename(interpreter) === 'env' ? python.test(argument ?? '') : python.test(basename(interpreter)) && /^(-[bBdEiIOPqsSuv]+)?$/.test(argument ?? '')
   if (!named) throw refused(`${command} is not a Python script, its first line names no Python interpreter`)
   return [interpreter, ...(argument ? [argument] : []), '-c', LAUNCHER, script!]
 }
@@ -156,12 +171,22 @@ async function removeHomes(attempt: string, directory: string): Promise<void> {
 /** A command that ended well and whose output cannot be read. */
 class NoJson extends WebsiteError {}
 
-interface Ran { code: number | null; stdout: string; stderr: string }
+interface Ran {
+  code: number | null
+  stdout: string
+  stderr: string
+}
 
 /** The words for a reply that ended without being completed. Not read from muse.ai: another word counts as still being written, so an unknown one costs the wait and never gives half a text. */
 const FAILED = /^(failed|failure|error|errored|cancelled|canceled|aborted|interrupted|stopped|incomplete|rejected|expired|timed_out|timeout)$/i
 /** An assistant message of the side chat, as `history --raw` prints it; a message still being written has no status, or one that is neither `completed` nor FAILED. */
-interface Event { seq?: number; event_name?: string; message_id?: string; reply_to_message_id?: string; payload?: { status?: string; display_text?: string; content?: string; message_id?: string; reply_to_message_id?: string } }
+interface Event {
+  seq?: number
+  event_name?: string
+  message_id?: string
+  reply_to_message_id?: string
+  payload?: { status?: string; display_text?: string; content?: string; message_id?: string; reply_to_message_id?: string }
+}
 const isCompleted = (event: Event) => event.payload?.status === 'completed'
 const replyText = (event: Event) => event.payload?.display_text || event.payload?.content || ''
 /** A message that names itself as the one it answers is a push of the agent's own, not a reply (as muse-cli tells them apart). */
@@ -170,38 +195,72 @@ const pushed = (event: Event) => {
   return Boolean(target) && target === (event.payload?.message_id || event.message_id)
 }
 
-async function museTurn(o: { attempt: string; credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; asksReport: boolean; signal: AbortSignal; cancel: AbortSignal; endsAt: number }, kept: Kept): Promise<void> {
+async function museTurn(
+  o: {
+    attempt: string
+    credential: string
+    account: { command: string; waitSeconds: number; settleSeconds: number }
+    text: string
+    asksReport: boolean
+    signal: AbortSignal
+    cancel: AbortSignal
+    endsAt: number
+  },
+  kept: Kept,
+): Promise<void> {
   const size = sentBytes(o.text)
-  if (size > SEND_LIMIT) throw new WebsiteError(`the text is too long for Muse: ${size} bytes as muse-cli sends it (${Buffer.byteLength(o.text)} bytes of UTF-8), at most ${SEND_LIMIT}; nothing was sent`, 'too-long')
+  if (size > SEND_LIMIT)
+    throw new WebsiteError(
+      `the text is too long for Muse: ${size} bytes as muse-cli sends it (${Buffer.byteLength(o.text)} bytes of UTF-8), at most ${SEND_LIMIT}; nothing was sent`,
+      'too-long',
+    )
   // The login lives only in a home of this turn, inside the Host home, readable by the Host's user alone, and goes with it.
   const home = await mkdtemp(join(hostHome(), homePrefix(o.attempt)))
   try {
     await mkdir(join(home, '.config', 'muse-cli'), { recursive: true, mode: 0o700 })
     await writeFile(loginFile(home), `${o.credential}\n`, { mode: 0o600 })
-    const env: Record<string, string> = { HOME: home, PATH: process.env.PATH ?? '/usr/bin:/bin', LANG: process.env.LANG ?? 'C.UTF-8', MUSE_NO_UPDATE_CHECK: '1', [ATTEMPT_ENV]: o.attempt }
+    const env: Record<string, string> = {
+      HOME: home,
+      PATH: process.env.PATH ?? '/usr/bin:/bin',
+      LANG: process.env.LANG ?? 'C.UTF-8',
+      MUSE_NO_UPDATE_CHECK: '1',
+      [ATTEMPT_ENV]: o.attempt,
+    }
     for (const [key, value] of Object.entries(process.env)) if (key.startsWith('MUSE_') && value !== undefined) env[key] = value
     // Found before anything is started, so a command that cannot be given the text makes no side chat.
     const sending = await textOnStdin(o.account.command, env.PATH!)
-    const run = (args: string[], signal: AbortSignal, text?: string) => new Promise<Ran>(resolve => {
-      // An abort signals only the process started here, so the end of that one ends the command.
-      const [file, ...argv] = inNamespace([...(text === undefined ? [o.account.command] : sending), ...args], '--die-with-parent')
-      const child = execFile(file!, argv, { env, signal, maxBuffer: 32 * 1024 * 1024, killSignal: 'SIGTERM' }, (error, stdout, stderr) => {
-        const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : null) : 0
-        resolve({ code, stdout: String(stdout), stderr: String(stderr) })
+    const run = (args: string[], signal: AbortSignal, text?: string) =>
+      new Promise<Ran>((resolve) => {
+        // An abort signals only the process started here, so the end of that one ends the command.
+        const [file, ...argv] = inNamespace([...(text === undefined ? [o.account.command] : sending), ...args], '--die-with-parent')
+        const child = execFile(file!, argv, { env, signal, maxBuffer: 32 * 1024 * 1024, killSignal: 'SIGTERM' }, (error, stdout, stderr) => {
+          const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : null) : 0
+          resolve({ code, stdout: String(stdout), stderr: String(stderr) })
+        })
+        // A command that ends before it read the text says why by its exit status.
+        child.stdin!.on('error', () => {})
+        child.stdin!.end(text)
       })
-      // A command that ends before it read the text says why by its exit status.
-      child.stdin!.on('error', () => {})
-      child.stdin!.end(text)
-    })
     const fail = (step: string, ran: Ran): never => {
       kept.raw += `${step}: exit ${ran.code}\n${ran.stderr}\n`
-      if (/^auth error|gateway status=40[13]\b/im.test(ran.stderr)) throw new WebsiteError('muse.ai refused the login; a person must sign in again', 'signed-out')
-      const unavailable = CONNECTION_REFUSED_429.test(ran.stderr) ? 'overloaded' : /gateway status=429\b/i.test(ran.stderr) ? 'quota' : REQUEST_REFUSED.test(ran.stderr) ? undefined : 'overloaded'
+      if (/^auth error|gateway status=40[13]\b/im.test(ran.stderr))
+        throw new WebsiteError('muse.ai refused the login; a person must sign in again', 'signed-out')
+      const unavailable = CONNECTION_REFUSED_429.test(ran.stderr)
+        ? 'overloaded'
+        : /gateway status=429\b/i.test(ran.stderr)
+          ? 'quota'
+          : REQUEST_REFUSED.test(ran.stderr)
+            ? undefined
+            : 'overloaded'
       throw new WebsiteError(`muse-cli ${step} failed: ${ran.stderr.trim().split('\n').at(-1) || `exit ${ran.code}`}`, unavailable)
     }
     const json = (step: string, ran: Ran): any => {
       if (ran.code !== 0) fail(step, ran)
-      try { return JSON.parse(ran.stdout) } catch { throw new NoJson(`muse-cli ${step} printed no JSON`) }
+      try {
+        return JSON.parse(ran.stdout)
+      } catch {
+        throw new NoJson(`muse-cli ${step} printed no JSON`)
+      }
     }
 
     const started = json('session-start', await run(['session-start', '--title', 'System'], o.signal))
@@ -216,7 +275,8 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
       if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
       const sent = json('send', ran)
       const first = sent?.reply?.text
-      if (typeof first !== 'string' || !first.trim()) throw new WebsiteError(`no reply came within ${o.account.waitSeconds} s; the message was not sent again`, 'overloaded')
+      if (typeof first !== 'string' || !first.trim())
+        throw new WebsiteError(`no reply came within ${o.account.waitSeconds} s; the message was not sent again`, 'overloaded')
       // `send` returns the first finished reply, and Muse, an agent, may first only announce its work
       // ("Synthesizing the three reports…") and answer in a later message. The answer is the last reply
       // once the side chat has stayed quiet for settleSeconds with every reply finished. Where a report is
@@ -233,7 +293,11 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
       let settled = false
       let failedReads = 0
       const waited = () => Math.round((performance.now() - sentAt) / 1000)
-      const unanswered = () => new WebsiteError(`after ${waited()} s Muse had given no ${answer ? `report, only: "${oneLine(replyText(answer))}"` : 'finished reply'}; the message was not sent again`, 'overloaded')
+      const unanswered = () =>
+        new WebsiteError(
+          `after ${waited()} s Muse had given no ${answer ? `report, only: "${oneLine(replyText(answer))}"` : 'finished reply'}; the message was not sent again`,
+          'overloaded',
+        )
       for (;;) {
         const logged = kept.raw
         let events: Event[] = []
@@ -248,22 +312,28 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
         }
         if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
         if (!failure) {
-          const replies = events.filter(event => event.event_name === 'message.assistant' && (event.seq ?? 0) >= from && !pushed(event) && replyText(event))
+          const replies = events
+            .filter((event) => event.event_name === 'message.assistant' && (event.seq ?? 0) >= from && !pushed(event) && replyText(event))
             .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
-          writing = replies.some(event => !isCompleted(event) && !FAILED.test(event.payload?.status ?? ''))
+          writing = replies.some((event) => !isCompleted(event) && !FAILED.test(event.payload?.status ?? ''))
           // The answer so far stays a candidate: `history` gives the last 20 events, and a report may no longer be among them.
           // Unless `history` says now that it is not completed.
           const held: Event | undefined = answer
-          const finished: Event[] = [...(held && !replies.some(event => event.seq === held.seq && !isCompleted(event)) ? [held] : []), ...replies.filter(isCompleted)]
+          const finished: Event[] = [
+            ...(held && !replies.some((event) => event.seq === held.seq && !isCompleted(event)) ? [held] : []),
+            ...replies.filter(isCompleted),
+          ]
           const last = finished.at(-1)
-          const report = o.asksReport ? finished.findLast(event => hasQuotation(replyText(event))) ?? finished.findLast(event => !isNoReport(replyText(event))) : undefined
+          const report = o.asksReport
+            ? (finished.findLast((event) => hasQuotation(replyText(event))) ?? finished.findLast((event) => !isNoReport(replyText(event))))
+            : undefined
           // While a report is waited for there is no long reply either: a long one has the form of a report.
-          const long = last && isNoReport(replyText(last)) ? finished.findLast(event => isLong(replyText(event))) : undefined
+          const long = last && isNoReport(replyText(last)) ? finished.findLast((event) => isLong(replyText(event))) : undefined
           answer = report ?? long ?? last
           noReport = o.asksReport && !report
           // A new event of any kind restarts the quiet; while a report is waited for, so does a change of a reply's status, such as its end.
-          const latest = Math.max(-1, ...events.map(event => event.seq ?? 0))
-          const nowStatuses = replies.map(event => event.payload?.status).join()
+          const latest = Math.max(-1, ...events.map((event) => event.seq ?? 0))
+          const nowStatuses = replies.map((event) => event.payload?.status).join()
           if (latest !== newest || (noReport && nowStatuses !== statuses)) quietSince = performance.now()
           newest = latest
           statuses = nowStatuses
@@ -272,7 +342,8 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
           if (!writing && settled && !noReport) break
           if (!writing && settled && quiet >= NO_REPORT_QUIET_MS) throw unanswered()
         }
-        const pause = noReport && settled && performance.now() + QUIET_READ_MS <= deadline ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
+        const pause =
+          noReport && settled && performance.now() + QUIET_READ_MS <= deadline ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
         if (performance.now() + pause > deadline) {
           if (failure) throw failure
           if (writing) throw new WebsiteError(`the reply was still being written after ${waited()} s; the message was not sent again`, 'overloaded')
@@ -281,8 +352,12 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
         }
         // The log keeps the last failure alone, whatever their number.
         kept.raw = logged
-        await new Promise<void>(resolve => {
-          const done = () => { clearTimeout(timer); o.signal.removeEventListener('abort', done); resolve() }
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timer)
+            o.signal.removeEventListener('abort', done)
+            resolve()
+          }
           const timer = setTimeout(done, pause)
           o.signal.addEventListener('abort', done)
         })
@@ -299,7 +374,9 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
       // A cancel, before or during the delete, leaves it CANCELLED_DELETE_MS.
       const givenUp = new AbortController()
       let limit: NodeJS.Timeout | undefined
-      const cancelled = () => { limit = setTimeout(() => givenUp.abort(), CANCELLED_DELETE_MS) }
+      const cancelled = () => {
+        limit = setTimeout(() => givenUp.abort(), CANCELLED_DELETE_MS)
+      }
       if (o.cancel.aborted) cancelled()
       else o.cancel.addEventListener('abort', cancelled, { once: true })
       const remove = () => run(['session-delete', session], AbortSignal.any([givenUp.signal, AbortSignal.timeout(60_000)]))

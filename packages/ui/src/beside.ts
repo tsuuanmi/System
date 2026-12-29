@@ -51,9 +51,10 @@ export function serveConfig(serve: unknown, refuse: (why: string) => Error): Ser
 /** What a process wrote, its end only. */
 function tail(child: ChildProcess, streams: ('stdout' | 'stderr')[]): () => string {
   let text = ''
-  for (const stream of streams) child[stream]!.setEncoding('utf8').on('data', (more: string) => {
-    text = (text + more).slice(-MOST_KEPT)
-  })
+  for (const stream of streams)
+    child[stream]!.setEncoding('utf8').on('data', (more: string) => {
+      text = (text + more).slice(-MOST_KEPT)
+    })
   return () => text.trim().replace(/\s*\n\s*/g, ' | ')
 }
 
@@ -125,12 +126,14 @@ function keep(say: (line: string) => void, trouble: string, told: Told, run: () 
     if (child.pid === undefined) return
     current = next
     const said = next.watch()
-    ended = new Promise((done) => child.once('close', async (code, signal) => {
-      await next.after?.()
-      current = undefined
-      done()
-      later(`${signal ?? `status ${code}`} ${failed || said()}`.trim())
-    }))
+    ended = new Promise((done) =>
+      child.once('close', async (code, signal) => {
+        await next.after?.()
+        current = undefined
+        done()
+        later(`${signal ?? `status ${code}`} ${failed || said()}`.trim())
+      }),
+    )
   }
 
   start()
@@ -149,7 +152,11 @@ function keep(say: (line: string) => void, trouble: string, told: Told, run: () 
  */
 function serveRun(say: (line: string) => void, { https, command }: Serve, login: string | undefined, port: number, path: string, told: Told): Run {
   const { HOME, PATH } = process.env
-  const child = spawn(process.execPath, [GUARD, ...command, 'serve', `--https=${https}`, `http://127.0.0.1:${port}/${path}`], { env: { ...(HOME === undefined ? {} : { HOME }), ...(PATH === undefined ? {} : { PATH }) }, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
+  const child = spawn(process.execPath, [GUARD, ...command, 'serve', `--https=${https}`, `http://127.0.0.1:${port}/${path}`], {
+    env: { ...(HOME === undefined ? {} : { HOME }), ...(PATH === undefined ? {} : { PATH }) },
+    stdio: ['pipe', 'pipe', 'pipe'],
+    detached: true,
+  })
   const end = () => {
     try {
       process.kill(-child.pid!, 'SIGKILL')
@@ -165,7 +172,10 @@ function serveRun(say: (line: string) => void, { https, command }: Serve, login:
       const hidePath = withoutPath(path, [port, https])
       // The log is read by every client that reads the Host's log: no login and no email of it goes there, nor the path.
       // The path last, so that no part of it that a login holds too keeps the login from being found.
-      const clean = () => hidePath((login === undefined ? output() : output().replaceAll(login, '<login>')).replace(/[^\s"'`/:,;<>()|]*@[^\s"'`/:,;<>()|]+/g, '<email>')).slice(-MOST_SAID)
+      const clean = () =>
+        hidePath((login === undefined ? output() : output().replaceAll(login, '<login>')).replace(/[^\s"'`/:,;<>()|]*@[^\s"'`/:,;<>()|]+/g, '<email>')).slice(
+          -MOST_SAID,
+        )
       const steady = setTimeout(() => {
         told.reason = undefined
         say(`the address is served on port ${https} by \`tailscale serve\`: ${clean()}`)

@@ -8,8 +8,11 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/)
 const made = z.object({ sha })
 const named = z.object({ full_name: z.string() })
 const pullRequest = z.object({
-  number: z.number().int(), state: z.enum(['open', 'closed']), html_url: z.string(),
-  head: z.object({ sha, ref: z.string(), repo: named.nullable() }), base: z.object({ ref: z.string(), repo: named }),
+  number: z.number().int(),
+  state: z.enum(['open', 'closed']),
+  html_url: z.string(),
+  head: z.object({ sha, ref: z.string(), repo: named.nullable() }),
+  base: z.object({ ref: z.string(), repo: named }),
 })
 export type PullRequest = z.infer<typeof pullRequest>
 const contents = z.object({ type: z.literal('file'), sha, encoding: z.string(), content: z.string() })
@@ -17,7 +20,9 @@ const blob = z.object({ encoding: z.literal('base64'), content: z.string() })
 
 export class Repository {
   readonly name: string
-  constructor(name: string) { this.name = name }
+  constructor(name: string) {
+    this.name = name
+  }
 
   /** What GitHub answers to a GET of `path` under the repository. */
   read(path: string): Promise<unknown> {
@@ -52,7 +57,11 @@ export class Repository {
   }
 
   async #gh(method: string, address: string, body?: unknown, flags: string[] = []): Promise<string> {
-    const call = run('gh', ['api', '--method', method, address, ...flags, ...(body === undefined ? [] : ['--input', '-'])], { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 60_000, maxBuffer: 256 * 1024 * 1024 })
+    const call = run('gh', ['api', '--method', method, address, ...flags, ...(body === undefined ? [] : ['--input', '-'])], {
+      env: { ...process.env, GH_PROMPT_DISABLED: '1' },
+      timeout: 60_000,
+      maxBuffer: 256 * 1024 * 1024,
+    })
     // A `gh` that exits before it reads closes the pipe: its exit status is the answer.
     call.child.stdin?.on('error', () => {})
     call.child.stdin?.end(body === undefined ? undefined : JSON.stringify(body))
@@ -97,7 +106,7 @@ export class Repository {
 
   /** Every pull request from a branch of this repository, newest first. */
   async pullRequests(): Promise<PullRequest[]> {
-    const all = await this.pages('pulls?state=all&sort=created&direction=desc&', answer => z.array(pullRequest).parse(answer))
+    const all = await this.pages('pulls?state=all&sort=created&direction=desc&', (answer) => z.array(pullRequest).parse(answer))
     return all.filter(({ head, base }) => head.repo?.full_name === base.repo.full_name)
   }
 

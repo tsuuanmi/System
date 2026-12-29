@@ -38,7 +38,7 @@ Run from the repository root.
 nvm install && nvm use            # or select Node 24 your own way
 corepack enable                   # puts the pinned pnpm on PATH
 pnpm install --frozen-lockfile    # no dependency install script runs
-pnpm check                        # the Check: documentation check, typecheck, then the tests
+pnpm check                        # the Check: documentation check, lint, typecheck, then the tests
 SYSTEM_HOME=$(mktemp -d) pnpm host check    # boot the Host's Profile on a home of its own and print its readiness
 ```
 

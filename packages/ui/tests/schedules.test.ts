@@ -61,20 +61,41 @@ function site(t: TestContext, settings = SETTINGS, step?: (name: string) => void
 }
 
 const idOf = (schedules: ReturnType<typeof createSchedules>, name: string) => schedules.view().aside.find((one: any) => one.name === name)!.id
-const names = (schedules: ReturnType<typeof createSchedules>) => [schedules.view().entries.map((one: any) => one.name), schedules.view().aside.map((one: any) => `${one.name} ${one.as}`)]
+const names = (schedules: ReturnType<typeof createSchedules>) => [
+  schedules.view().entries.map((one: any) => one.name),
+  schedules.view().aside.map((one: any) => `${one.name} ${one.as}`),
+]
 
 test('a change of at and reports rewrites those values alone, in every form of an entry, and loses no comment', async (t) => {
   const open = (LIST + ENTRY('a')).slice(0, -1)
   for (const [what, settings, changes, expected] of [
-    ['each form', SETTINGS, [['daily-look', '*-*-* 0/3:00:00', 1], ['often', '*:0/30', null], ['braces', 'hourly']], SETTINGS
-      .replace("'*-*-* 08:00:00'", "'*-*-* 0/3:00:00'")
-      .replace('        tier: standard\n', '        tier: standard\n        reports: 1\n')
-      .replace('"*:0/15"', '"*:0/30"')
-      .replace('        reports: 4   # few\n', '')
-      .replace('at: daily }', 'at: "hourly" }')],
+    [
+      'each form',
+      SETTINGS,
+      [
+        ['daily-look', '*-*-* 0/3:00:00', 1],
+        ['often', '*:0/30', null],
+        ['braces', 'hourly'],
+      ],
+      SETTINGS.replace("'*-*-* 08:00:00'", "'*-*-* 0/3:00:00'")
+        .replace('        tier: standard\n', '        tier: standard\n        reports: 1\n')
+        .replace('"*:0/15"', '"*:0/30"')
+        .replace('        reports: 4   # few\n', '')
+        .replace('at: daily }', 'at: "hourly" }'),
+    ],
     ['no end of line at the end', open, [['a', 'daily', 3]], `${open}\n        reports: 3`],
-    ['a comment beside the first field', `${LIST}      - reports: 4   # few\n        # About the name.\n        name: a\n        workflow: research\n        at: daily\n`, [['a', 'daily', null]], `${LIST}      - # few\n        # About the name.\n        name: a\n        workflow: research\n        at: daily\n`],
-    ['the first field in braces', `${LIST}      - { reports: 4, name: a, workflow: research, at: daily }\n`, [['a', 'daily', null]], `${LIST}      - { name: a, workflow: research, at: daily }\n`],
+    [
+      'a comment beside the first field',
+      `${LIST}      - reports: 4   # few\n        # About the name.\n        name: a\n        workflow: research\n        at: daily\n`,
+      [['a', 'daily', null]],
+      `${LIST}      - # few\n        # About the name.\n        name: a\n        workflow: research\n        at: daily\n`,
+    ],
+    [
+      'the first field in braces',
+      `${LIST}      - { reports: 4, name: a, workflow: research, at: daily }\n`,
+      [['a', 'daily', null]],
+      `${LIST}      - { name: a, workflow: research, at: daily }\n`,
+    ],
   ] as const) {
     const { schedules, text } = site(t, settings)
     for (const [name, at, reports] of changes) await schedules.change(name, at, reports)
@@ -91,7 +112,13 @@ test('a paused Schedule tells the time the Host stored for it, only where the Ho
   schedules.setAside('often', 'paused')
   assert.equal(due(), '2026-01-15T07:45:00.000Z')
   // Under another expression the Host asks the calendar anew.
-  for (const text of [JSON.stringify({ next: 1, at: 'daily', nextAt: '2026-01-15T07:45:00.000Z' }), JSON.stringify({ next: 1, at: '*:0/15' }), JSON.stringify({ next: 1, at: '*:0/15', nextAt: 'soon' }), 'null', '{']) {
+  for (const text of [
+    JSON.stringify({ next: 1, at: 'daily', nextAt: '2026-01-15T07:45:00.000Z' }),
+    JSON.stringify({ next: 1, at: '*:0/15' }),
+    JSON.stringify({ next: 1, at: '*:0/15', nextAt: 'soon' }),
+    'null',
+    '{',
+  ]) {
     state(text)
     assert.equal(due(), undefined, text)
     assert.equal(schedules.view().failed, undefined)
@@ -110,10 +137,20 @@ test('a paused Schedule tells the time the Host stored for it, only where the Ho
   assert.deepEqual(told({ pending: { firing: 1, request, retry: false } }), [true, undefined])
   assert.deepEqual(told({ pending: { firing: 1, request: { project: 'library' }, retry: false } }), [undefined, undefined])
   assert.deepEqual(told({ last }), [undefined, true])
-  for (const more of [{ last, settledFiring: 0 }, { last: { ...last, retry: true } }, { last: { ...last, retryAsked: true } }, { last: { ...last, request: { project: 'library' } } }]) assert.deepEqual(told(more), [undefined, undefined], JSON.stringify(more))
+  for (const more of [
+    { last, settledFiring: 0 },
+    { last: { ...last, retry: true } },
+    { last: { ...last, retryAsked: true } },
+    { last: { ...last, request: { project: 'library' } } },
+  ])
+    assert.deepEqual(told(more), [undefined, undefined], JSON.stringify(more))
   // A stored time that the pending request was made for is dropped as it is answered, so it is not told.
   const nextAt = '2026-01-15T07:45:00.000Z'
-  for (const [pending, told] of [[{ due: nextAt, retry: false }, undefined], [{ due: '2026-01-15T07:30:00.000Z', retry: false }, nextAt], [{ due: nextAt, retry: true }, nextAt]] as const) {
+  for (const [pending, told] of [
+    [{ due: nextAt, retry: false }, undefined],
+    [{ due: '2026-01-15T07:30:00.000Z', retry: false }, nextAt],
+    [{ due: nextAt, retry: true }, nextAt],
+  ] as const) {
     state(JSON.stringify({ next: 1, at: '*:0/15', nextAt, pending: { firing: 1, request, ...pending } }))
     assert.equal(due(), told, JSON.stringify(pending))
   }
@@ -129,14 +166,29 @@ test('a paused Schedule tells the time the Host stored for it, only where the Ho
 test('a change is refused before a write where at is not valid or never elapses, or the entry is no longer as the dialog showed it; a check gives the next three times', async (t) => {
   const { schedules, text, asked } = site(t)
   assert.deepEqual(await schedules.check('daily'), ['2026-01-15T09:00:00.000Z', '2026-01-16T09:00:00.000Z', '2026-01-17T09:00:00.000Z'])
-  for (const [at, why] of [['wrong', /Failed to parse/], ['never', /never elapses/], ['--help', /not a calendar expression/], ['a\nb', /not a calendar expression/], ['x'.repeat(201), /not a calendar expression/], [7, /not a calendar expression/]] as const) {
+  for (const [at, why] of [
+    ['wrong', /Failed to parse/],
+    ['never', /never elapses/],
+    ['--help', /not a calendar expression/],
+    ['a\nb', /not a calendar expression/],
+    ['x'.repeat(201), /not a calendar expression/],
+    [7, /not a calendar expression/],
+  ] as const) {
     await assert.rejects(schedules.change('often', at), why, `a change to ${at}`)
     await assert.rejects(schedules.check(at), why, `a check of ${at}`)
   }
   assert.ok(!asked.includes('--help'), 'an option is not given to the calendar')
-  for (const [name, reports, why] of [['often', 0, /from 1 to 100/], ['often', 101, /from 1 to 100/], ['often', 2.5, /whole number/], ['often', '3', /whole number/], ['braces', 3, /only a research/]] as const) await assert.rejects(schedules.change(name, 'daily', reports), why, `${reports} reports of ${name}`)
+  for (const [name, reports, why] of [
+    ['often', 0, /from 1 to 100/],
+    ['often', 101, /from 1 to 100/],
+    ['often', 2.5, /whole number/],
+    ['often', '3', /whole number/],
+    ['braces', 3, /only a research/],
+  ] as const)
+    await assert.rejects(schedules.change(name, 'daily', reports), why, `${reports} reports of ${name}`)
   await assert.rejects(schedules.change('none', 'daily'), /no Schedule of this name/, 'a change of none')
-  for (const was of [{ at: '*:0/30', reports: 4 }, { at: '*:0/15' }]) await assert.rejects(schedules.change('often', 'hourly', 4, was), /changed in the settings since the page read what this dialog shows/, JSON.stringify(was))
+  for (const was of [{ at: '*:0/30', reports: 4 }, { at: '*:0/15' }])
+    await assert.rejects(schedules.change('often', 'hourly', 4, was), /changed in the settings since the page read what this dialog shows/, JSON.stringify(was))
   assert.equal(text(), SETTINGS, 'a refused change writes nothing')
   await schedules.change('often', 'hourly', 4, { at: '*:0/15', reports: 4 })
   await schedules.change('braces', 'hourly', undefined, { at: 'daily' })
@@ -145,7 +197,9 @@ test('a change is refused before a write where at is not valid or never elapses,
 
 test('pausing or deleting an entry and putting it back gives the file it was, byte by byte', (t) => {
   // Comments that belong to no entry, set off by an empty line or by a tab.
-  const headed = SETTINGS.replace('\n      # Often.\n', '\n      # The frequent ones.\n\n').replace('      - { name: braces', '\t# In one line.\n\n      - { name: braces').replace('schedules:\n', 'schedules:\n      # Ours.\n\n')
+  const headed = SETTINGS.replace('\n      # Often.\n', '\n      # The frequent ones.\n\n')
+    .replace('      - { name: braces', '\t# In one line.\n\n      - { name: braces')
+    .replace('schedules:\n', 'schedules:\n      # Ours.\n\n')
   const three = ['daily-look', 'often', 'braces']
   const kept = () => /# Mine[\s\S]*workspaces: \[\]   # none yet/
   for (const [what, settings, entries, without] of [
@@ -153,7 +207,12 @@ test('pausing or deleting an entry and putting it back gives the file it was, by
     ['other line ends', SETTINGS.replaceAll('\n', '\r\n'), three, kept],
     ['no end of line at the end', SETTINGS.replace(/- id: ui[\s\S]*/, '').slice(0, -1), three, kept],
     ['comments of no entry', headed, three, kept],
-    ['a byte order mark', `\uFEFF${LIST}${ENTRY('a')}${ENTRY('b')}`, ['a', 'b'], (name: string) => new RegExp(`^\uFEFF${LIST}${ENTRY(name === 'a' ? 'b' : 'a')}$`)],
+    [
+      'a byte order mark',
+      `\uFEFF${LIST}${ENTRY('a')}${ENTRY('b')}`,
+      ['a', 'b'],
+      (name: string) => new RegExp(`^\uFEFF${LIST}${ENTRY(name === 'a' ? 'b' : 'a')}$`),
+    ],
     ['lines of its own above the only entry', `${LIST}      # Ours.\n\n${ENTRY('a')}`, ['a'], () => /# Ours\.\n\n {6}\[\]\n/],
   ] as const) {
     for (const name of entries) {
@@ -189,7 +248,9 @@ test('entries are put back into a list that was emptied or changed meanwhile, wi
   const own = site(t, `${LIST}      # Ours.\n\n${ENTRY('a')}`)
   own.schedules.setAside('a', 'paused')
   writeFileSync(own.file, own.text().replace('[]', '[]   # mine'))
-  own.hooks.step = (name) => { if (name === 'aside') throw new Error('stopped') }
+  own.hooks.step = (name) => {
+    if (name === 'aside') throw new Error('stopped')
+  }
   assert.throws(() => own.schedules.restore(idOf(own.schedules, 'a')), /could not be written/, 'the stop is told')
   assert.match(own.text(), /\n {6}# mine\n {6}- name: a\n/, 'the comment of the empty list stays')
   // Stopped before the copy was dropped, and the comment now stands on the entry: it is still the same entry.
@@ -229,8 +290,14 @@ test('the mode of the file stays and a link stays a link; a new copy is not left
 
 test('settings that are not one row schedule with a list, or that a change would break, are not written, and no reason quotes them', async (t) => {
   type Edit = (schedules: ReturnType<typeof createSchedules>) => unknown
-  const pause = (name: string): Edit => (schedules) => schedules.setAside(name, 'paused')
-  const change = (name: string, reports?: null): Edit => (schedules) => schedules.change(name, 'hourly', reports)
+  const pause =
+    (name: string): Edit =>
+    (schedules) =>
+      schedules.setAside(name, 'paused')
+  const change =
+    (name: string, reports?: null): Edit =>
+    (schedules) =>
+      schedules.change(name, 'hourly', reports)
   // The page cannot show such a `reports`, so its empty field does not mean that it is to go.
   const shown: Edit = (schedules) => {
     const { at, reports } = schedules.view().entries[0]!
@@ -241,7 +308,11 @@ test('settings that are not one row schedule with a list, or that a change would
     [`${SETTINGS}- id: schedule\n  config: { schedules: [] }\n`, /one row schedule/, change('daily-look')],
     ['- id: schedule\n  config: { schedules: a@example.com }\n', /no list/, change('daily-look')],
     ['- id: schedule\n  config: [a@example.com\n', /not YAML.* line \d/, change('daily-look')],
-    ['[{"id":"schedule","config":{"schedules":[{"name":"often","project":"a@example.com","workflow":"research","at":"daily"}]}}]\n', /brackets/, pause('often')],
+    [
+      '[{"id":"schedule","config":{"schedules":[{"name":"often","project":"a@example.com","workflow":"research","at":"daily"}]}}]\n',
+      /brackets/,
+      pause('often'),
+    ],
     [SETTINGS.replace('- name: often', '- name: daily-look'), /twice/, change('daily-look')],
     [SETTINGS.replace("at: '*-*-* 08:00:00'", "at: &when '*-*-* 08:00:00'").replace('at: daily', 'at: *when'), /by hand/, pause('daily-look')],
     [LIST + ENTRY('a', '        tier: &t standard\n') + ENTRY('b', '        tier: *t\n'), /by hand/, pause('b')],
@@ -252,7 +323,11 @@ test('settings that are not one row schedule with a list, or that a change would
   ] as const) {
     const { schedules, text, aside } = site(t, settings)
     const what = `${why.source}: …${settings.slice(-90)}`
-    await assert.rejects(async () => edit(schedules), (error: Error) => why.test(error.message) && !error.message.includes('example.com'), what)
+    await assert.rejects(
+      async () => edit(schedules),
+      (error: Error) => why.test(error.message) && !error.message.includes('example.com'),
+      what,
+    )
     assert.equal(text(), settings, what)
     assert.equal(existsSync(aside), false, what)
   }
@@ -273,7 +348,9 @@ test('a file that changed since it was read is not written', (t) => {
 
 test('a stop between the two writes loses no entry, and the next press works', async (t) => {
   const { schedules, hooks, text, aside } = site(t)
-  const stop = (at: string) => (name: string) => { if (name === at) throw new Error('stopped') }
+  const stop = (at: string) => (name: string) => {
+    if (name === at) throw new Error('stopped')
+  }
   hooks.step = stop('settings')
   assert.throws(() => schedules.setAside('often', 'paused'))
   assert.equal(text(), SETTINGS)
@@ -302,7 +379,19 @@ test('a file that could not be read again is not written, and one that is a link
   assert.equal(text(), SETTINGS, 'beside a link to nothing the settings stay')
   rmSync(aside)
 
-  const one = { id: 'i', name: 'big', as: 'deleted', since: '2026-01-15T08:00:00.000Z', after: null, lead: '', trail: '', above: '', below: '', indent: 0, block: `- { name: big, at: ${'x'.repeat(1024 * 1024 - 300)} }\n` }
+  const one = {
+    id: 'i',
+    name: 'big',
+    as: 'deleted',
+    since: '2026-01-15T08:00:00.000Z',
+    after: null,
+    lead: '',
+    trail: '',
+    above: '',
+    below: '',
+    indent: 0,
+    block: `- { name: big, at: ${'x'.repeat(1024 * 1024 - 300)} }\n`,
+  }
   writeFileSync(aside, JSON.stringify({ aside: [one] }))
   assert.throws(() => schedules.setAside('often', 'deleted'), /would be over 1 MiB/, 'a file aside that would be too large')
   assert.equal(text(), SETTINGS, 'beside a file aside that would be too large the settings stay')
@@ -338,10 +427,18 @@ test('the server writes only with the setting, the login, the origin and the tok
   let reads = 0
   const { port, token, press } = await served(t, { schedules, open: () => (reads++, nowhere()) })
   const view = (await ask(port, '/view.json', READER)).body
-  assert.deepEqual(view.settings.entries.map((one: any) => [one.name, one.project, one.at]), [['daily-look', 'System', '*-*-* 08:00:00'], ['often', 'shop', '*:0/15'], ['braces', 'shop', 'daily']])
+  assert.deepEqual(
+    view.settings.entries.map((one: any) => [one.name, one.project, one.at]),
+    [
+      ['daily-look', 'System', '*-*-* 08:00:00'],
+      ['often', 'shop', '*:0/15'],
+      ['braces', 'shop', 'daily'],
+    ],
+  )
   const pause = { do: 'pause', name: 'often' }
 
-  for (const [headers, status, more] of [...refusals(token), [WRITER, 400, { do: 'forget' }]] as const) assert.equal((await press({ ...pause, ...more }, headers)).status, status, JSON.stringify([headers, more]))
+  for (const [headers, status, more] of [...refusals(token), [WRITER, 400, { do: 'forget' }]] as const)
+    assert.equal((await press({ ...pause, ...more }, headers)).status, status, JSON.stringify([headers, more]))
   assert.equal(text(), SETTINGS)
 
   const bad = await press({ do: 'change', name: 'often', at: 'never' })
@@ -358,8 +455,15 @@ test('the server writes only with the setting, the login, the origin and the tok
   // A press that does not say what it was shown changes nothing.
   assert.equal((await press({ do: 'change', name: 'often', at: 'hourly' })).status, 422)
   assert.equal(text(), SETTINGS)
-  const both = await Promise.all([press({ do: 'change', name: 'often', at: 'hourly', was: { at: '*:0/15', reports: 4 } }), press({ do: 'delete', name: 'braces' }), press({ do: 'change', name: 'daily-look', at: 'weekly', was: { at: '*-*-* 08:00:00' } })])
-  assert.deepEqual(both.map((one) => one.status), [200, 200, 200])
+  const both = await Promise.all([
+    press({ do: 'change', name: 'often', at: 'hourly', was: { at: '*:0/15', reports: 4 } }),
+    press({ do: 'delete', name: 'braces' }),
+    press({ do: 'change', name: 'daily-look', at: 'weekly', was: { at: '*-*-* 08:00:00' } }),
+  ])
+  assert.deepEqual(
+    both.map((one) => one.status),
+    [200, 200, 200],
+  )
   assert.doesNotMatch(text(), /at: '\*-\*-\* 08:00:00'/)
   assert.match(text(), /at: "hourly"/)
   assert.match(text(), /at: 'weekly'/)
@@ -388,14 +492,30 @@ test('a view asked for after a write is of a read that began after it', linux, a
   let held: Promise<void> | undefined
   let fails = false
   // A read that succeeds, since a failed one keeps no view.
-  const { port, press } = await served(t, { schedules, now: () => time, open: () => (reads++, { ask: async (op) => { await held; if (fails) throw new Error('gone'); return answered(op) }, close: async () => {} }) })
+  const { port, press } = await served(t, {
+    schedules,
+    now: () => time,
+    open: () => (
+      reads++,
+      {
+        ask: async (op) => {
+          await held
+          if (fails) throw new Error('gone')
+          return answered(op)
+        },
+        close: async () => {},
+      }
+    ),
+  })
   const pause = async (name: string) => assert.equal((await press({ do: 'pause', name })).status, 200)
   let release!: () => void
   held = new Promise<void>((resolve) => (release = resolve))
   time = 60_000
   const view = async (path = '/view.json') => (await ask(port, path, READER)).body
   /** Ask as the page does, until nothing is being read. */
-  const settled = async () => { while ((await view()).reading) await new Promise((done) => setTimeout(done, 5)) }
+  const settled = async () => {
+    while ((await view()).reading) await new Promise((done) => setTimeout(done, 5))
+  }
   assert.equal((await view('/view.json?refresh')).reading, true)
   assert.equal(reads, 2)
   const { tag } = await view()
@@ -429,8 +549,16 @@ test('a view asked for after a write is of a read that began after it', linux, a
 })
 
 test('--schedules needs a login to allow and reads no Host through a command', async () => {
-  await Promise.all(([[['--schedules'], /--schedules needs --allow/], [['--schedules', '--allow', LOGIN, '--', 'true'], /--schedules .*command/], [['--schedules', '--allow', LOGIN], /--schedules needs --socket/]] as const).map(async ([args, why]) => {
-    const env = { PATH: process.env.PATH, SYSTEM_HOME: mkdtempSync(join(tmpdir(), 'system-ui-s-')) }
-    await assert.rejects(promisify(execFile)(process.execPath, [UI, '--port', '0', ...args], { env, timeout: 120_000 }), { code: 2, stderr: why })
-  }))
+  await Promise.all(
+    (
+      [
+        [['--schedules'], /--schedules needs --allow/],
+        [['--schedules', '--allow', LOGIN, '--', 'true'], /--schedules .*command/],
+        [['--schedules', '--allow', LOGIN], /--schedules needs --socket/],
+      ] as const
+    ).map(async ([args, why]) => {
+      const env = { PATH: process.env.PATH, SYSTEM_HOME: mkdtempSync(join(tmpdir(), 'system-ui-s-')) }
+      await assert.rejects(promisify(execFile)(process.execPath, [UI, '--port', '0', ...args], { env, timeout: 120_000 }), { code: 2, stderr: why })
+    }),
+  )
 })

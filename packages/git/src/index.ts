@@ -4,7 +4,20 @@
  * Callers also use git() for explicit remote fetches and pushes.
  */
 import { execFile } from 'node:child_process'
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { lstat, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
@@ -18,15 +31,40 @@ const SIGNING = ['commit.gpgSign', 'tag.gpgSign', 'push.gpgSign']
  * configuration names (`hook.<name>.event`), whatever their names (README, "Hooks and signing").
  */
 const EVENTS = [
-  'applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit', 'pre-merge-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit',
-  'pre-rebase', 'post-rewrite', 'post-checkout', 'post-merge', 'pre-push', 'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update',
-  'push-to-checkout', 'reference-transaction', 'pre-auto-gc', 'post-index-change',
+  'applypatch-msg',
+  'pre-applypatch',
+  'post-applypatch',
+  'pre-commit',
+  'pre-merge-commit',
+  'prepare-commit-msg',
+  'commit-msg',
+  'post-commit',
+  'pre-rebase',
+  'post-rewrite',
+  'post-checkout',
+  'post-merge',
+  'pre-push',
+  'pre-receive',
+  'update',
+  'proc-receive',
+  'post-receive',
+  'post-update',
+  'push-to-checkout',
+  'reference-transaction',
+  'pre-auto-gc',
+  'post-index-change',
 ]
 /** With these git flushes the objects and refs that it writes to the disk (README, "What is flushed to the disk"). */
 export const FLUSHED = { 'core.fsync': 'committed', 'core.fsyncMethod': 'batch' }
 const FLUSH = Object.entries(FLUSHED).flatMap(([name, value]) => ['-c', `${name}=${value}`])
 /** Never run repository hooks or sign, nor refuse a file because its line ends would not come back as they are (`core.safecrlf`). */
-const SAFE = ['core.hooksPath=/dev/null', 'core.fsmonitor=false', 'core.safecrlf=false', ...SIGNING.map((name) => `${name}=false`), ...EVENTS.map((event) => `hook.${event}.enabled=false`)].flatMap((setting) => ['-c', setting])
+const SAFE = [
+  'core.hooksPath=/dev/null',
+  'core.fsmonitor=false',
+  'core.safecrlf=false',
+  ...SIGNING.map((name) => `${name}=false`),
+  ...EVENTS.map((event) => `hook.${event}.enabled=false`),
+].flatMap((setting) => ['-c', setting])
 /** The commit identity of the product: every commit System makes is by System, whoever asked for it. */
 export const IDENTITY = {
   GIT_AUTHOR_NAME: 'System',
@@ -76,7 +114,9 @@ export class GitError extends Error {
   readonly stdout: string
   readonly stderr: string
   /** Whether the call wrote more than its `maxBytes`. */
-  get tooLarge(): boolean { return this.exitCode === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }
+  get tooLarge(): boolean {
+    return this.exitCode === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+  }
   constructor(message: string, exitCode: number | string | undefined, stdout: string, stderr: string) {
     super(message)
     this.name = 'GitError'
@@ -110,9 +150,9 @@ function failure(error: unknown, args: string[], dir: string, { timeoutMs, maxBy
       ? 'git is not installed'
       : e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
         ? `it wrote more than ${maxBytes} bytes`
-      : e.killed && timeoutMs !== undefined
-        ? `it took longer than ${timeoutMs / 1000} s`
-        : (stderr || e.message).trim()
+        : e.killed && timeoutMs !== undefined
+          ? `it took longer than ${timeoutMs / 1000} s`
+          : (stderr || e.message).trim()
   const command = args.find((arg, at) => arg !== '-c' && args[at - 1] !== '-c')
   return new GitError(`git ${command} in ${dir} failed: ${said}`, e.code, (e.stdout ?? '').toString(), stderr)
 }
@@ -204,7 +244,13 @@ const REMOVAL_MS = 30_000
  * every file of the commit comes, and no later git in the worktree leaves one out again, as it would after a mere
  * `-c core.sparseCheckout=false` here.
  */
-export async function addWorktree(repository: string, path: string, commit: string, env: Record<string, string> = {}, options: Pick<GitOptions, 'signal' | 'timeoutMs'> & { whole?: boolean } = {}): Promise<void> {
+export async function addWorktree(
+  repository: string,
+  path: string,
+  commit: string,
+  env: Record<string, string> = {},
+  options: Pick<GitOptions, 'signal' | 'timeoutMs'> & { whole?: boolean } = {},
+): Promise<void> {
   const { signal, timeoutMs, whole } = options
   const worktree = resolvePath(repository, path)
   let made = false
@@ -228,7 +274,12 @@ export async function addWorktree(repository: string, path: string, commit: stri
     })
     if (whole) rmSync(join(pointer(join(worktree, '.git'), 'gitdir: '), 'info', 'sparse-checkout'), { force: true })
     // What `git worktree add` itself runs for the files. Named, so that git looks for no repository around a worktree that is gone.
-    await git(worktree, ['reset', '--hard', '--quiet', '--no-recurse-submodules'], { ...env, GIT_DIR: join(worktree, '.git'), GIT_WORK_TREE: worktree }, { signal, timeoutMs })
+    await git(
+      worktree,
+      ['reset', '--hard', '--quiet', '--no-recurse-submodules'],
+      { ...env, GIT_DIR: join(worktree, '.git'), GIT_WORK_TREE: worktree },
+      { signal, timeoutMs },
+    )
   } catch (error) {
     if (made) await removeWorktree(repository, worktree, env, Math.min(timeoutMs ?? REMOVAL_MS, REMOVAL_MS))
     throw error
@@ -251,14 +302,23 @@ const turns = new Map<string, Promise<void>>()
 export async function inTurn<T>(repository: string, env: Record<string, string>, run: () => Promise<T>): Promise<T> {
   // A linked checkout shares the registrations of its repository.
   const key = await git(repository, ['rev-parse', '--git-common-dir'], env, { timeoutMs: WHERE_MS })
-    .then((directory) => realpathSync(resolvePath(repository, directory.replace(/\n$/, '')))).catch(() => repository)
+    .then((directory) => realpathSync(resolvePath(repository, directory.replace(/\n$/, ''))))
+    .catch(() => repository)
   const before = turns.get(key)
   let end = () => {}
-  const turn = new Promise<void>((done) => { end = done })
+  const turn = new Promise<void>((done) => {
+    end = done
+  })
   turns.set(key, turn)
   let timer: NodeJS.Timeout | undefined
   try {
-    if (before) await Promise.race([before, new Promise<void>((done) => { timer = setTimeout(done, TURN_MS) })])
+    if (before)
+      await Promise.race([
+        before,
+        new Promise<void>((done) => {
+          timer = setTimeout(done, TURN_MS)
+        }),
+      ])
     clearTimeout(timer)
     return await run()
   } finally {
@@ -270,7 +330,9 @@ export async function inTurn<T>(repository: string, env: Record<string, string>,
 /** Whether `path` is registered as a linked worktree of the repository, its directory present or not. The repository's own checkout is not one. */
 export async function hasWorktree(repository: string, path: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<boolean> {
   // The first entry is the repository itself.
-  const [, ...linked] = (await inTurn(repository, env, () => git(repository, ['worktree', 'list', '--porcelain'], env, { signal }))).split('\n').filter((line) => line.startsWith('worktree '))
+  const [, ...linked] = (await inTurn(repository, env, () => git(repository, ['worktree', 'list', '--porcelain'], env, { signal })))
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '))
   return linked.includes(`worktree ${path}`)
 }
 
@@ -314,7 +376,9 @@ function ofSparseCheckout(file: string): string | undefined {
     return plain(file, SPARSE_BYTES)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-    throw new Error(`the sparse checkout of the worktree cannot be read from ${file}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+    throw new Error(`the sparse checkout of the worktree cannot be read from ${file}: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    })
   }
 }
 
@@ -350,7 +414,10 @@ const readable = (path: string) => unquoted(path).toString()
 /** The bytes of a path as git writes it with `core.quotePath`: a name need not be UTF-8. */
 function unquoted(path: string): Buffer {
   if (!path.startsWith('"')) return Buffer.from(path)
-  return Buffer.from(path.slice(1, -1).replace(/\\([0-7]{3}|.)/g, (_, code: string) => (code.length === 3 ? String.fromCharCode(parseInt(code, 8)) : (ESCAPES[code] ?? code))), 'latin1')
+  return Buffer.from(
+    path.slice(1, -1).replace(/\\([0-7]{3}|.)/g, (_, code: string) => (code.length === 3 ? String.fromCharCode(parseInt(code, 8)) : (ESCAPES[code] ?? code))),
+    'latin1',
+  )
 }
 
 /** The file or directory in `worktree` that git names `path`. */
@@ -367,7 +434,8 @@ async function isDirectoryIn(worktree: string, path: string): Promise<boolean> {
 }
 
 /** The paths of the directories git could not open and of the tracked files it could not look at, from what it said. It says no more, and ends well. */
-const unseen = (stderr: string) => [...stderr.matchAll(/^(?:warning: could not open directory|error: cannot lstat) '(.*)$/gm)].map(([, rest]) => rest!.replace(/': [^']*$/, ''))
+const unseen = (stderr: string) =>
+  [...stderr.matchAll(/^(?:warning: could not open directory|error: cannot lstat) '(.*)$/gm)].map(([, rest]) => rest!.replace(/': [^']*$/, ''))
 
 /**
  * The directories, as git writes them, of those of `paths` that cannot be looked at: one may be listed and not entered, or its
@@ -388,10 +456,13 @@ const NAME_CHARS = 200
 const ODD = /[\p{C}\p{Zl}\p{Zp}]/gu
 /** A few of the names in one line. One that a line cannot hold, or that looks quoted, is quoted. */
 function named(names: Set<string>): string {
-  const few = [...names].slice(0, NAMES).map((name) => {
-    const cut = name.length <= NAME_CHARS ? name : `${name.slice(0, NAME_CHARS)}…`
-    return cut.search(ODD) < 0 && !cut.startsWith('"') ? cut : JSON.stringify(cut).replace(ODD, (odd) => `\\u{${odd.codePointAt(0)!.toString(16)}}`)
-  }).join(', ')
+  const few = [...names]
+    .slice(0, NAMES)
+    .map((name) => {
+      const cut = name.length <= NAME_CHARS ? name : `${name.slice(0, NAME_CHARS)}…`
+      return cut.search(ODD) < 0 && !cut.startsWith('"') ? cut : JSON.stringify(cut).replace(ODD, (odd) => `\\u{${odd.codePointAt(0)!.toString(16)}}`)
+    })
+    .join(', ')
   return names.size > NAMES ? `${few} and ${names.size - NAMES} more` : few
 }
 
@@ -421,7 +492,15 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
  *
  * With `flush` false git is not told to flush what it writes.
  */
-export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}, signal?: AbortSignal, flush = true): Promise<Captured> {
+export async function captureTree(
+  repository: string,
+  worktree: string,
+  base: string,
+  message: string,
+  env: Record<string, string> = {},
+  signal?: AbortSignal,
+  flush = true,
+): Promise<Captured> {
   // Few calls, because a stopped Attempt has little time for its capture. The path comes first and may hold any character.
   const [, directory, baseTree] = /^(.*)\n(\w+)\n$/s.exec(await git(repository, ['rev-parse', '--git-common-dir', `${base}^{tree}`], env, { signal })) ?? []
   if (directory === undefined) throw new Error(`git does not say where the git directory of ${repository} is`)
@@ -433,7 +512,13 @@ export async function captureTree(repository: string, worktree: string, base: st
     const index = { GIT_INDEX_FILE: join(scratch, 'index') }
     const places = { ...env, GIT_COMMON_DIR: common, GIT_WORK_TREE: top }
     // A split index would leave its shared part in the git directory of the repository.
-    const heard = (args: string[], more: Record<string, string>, input?: string) => ran(top, ['-c', 'core.quotePath=true', '-c', 'core.splitIndex=false', '-c', 'core.sparseCheckout=false', ...args], { ...places, ...more }, { input, signal, flush })
+    const heard = (args: string[], more: Record<string, string>, input?: string) =>
+      ran(
+        top,
+        ['-c', 'core.quotePath=true', '-c', 'core.splitIndex=false', '-c', 'core.sparseCheckout=false', ...args],
+        { ...places, ...more },
+        { input, signal, flush },
+      )
     const call = async (args: string[], more: Record<string, string>, input?: string) => (await heard(args, more, input)).stdout
     const scratched = { GIT_DIR: common, ...index }
     const inside = (args: string[], input?: string) => call(args, scratched, input)
@@ -445,7 +530,15 @@ export async function captureTree(repository: string, worktree: string, base: st
       writeFileSync(join(alone, 'info', 'sparse-checkout'), patterns)
       // So begins a list of directories, which git looks up; any other patterns it tries one by one, for each path.
       const cone = patterns.startsWith('/*\n!/*/\n')
-      const kept = new Set((await call(['-c', 'core.sparseCheckout=true', '-c', `core.sparseCheckoutCone=${cone}`, 'sparse-checkout', 'check-rules'], { GIT_DIR: alone, ...index }, `${paths.join('\n')}\n`)).split('\n'))
+      const kept = new Set(
+        (
+          await call(
+            ['-c', 'core.sparseCheckout=true', '-c', `core.sparseCheckoutCone=${cone}`, 'sparse-checkout', 'check-rules'],
+            { GIT_DIR: alone, ...index },
+            `${paths.join('\n')}\n`,
+          )
+        ).split('\n'),
+      )
       return new Set(paths.filter((path) => !kept.has(path)))
     }
     /** Whether the worktree has its sparse checkout on, as git itself finds it: its own setting, or else that of the repository, with the files they include. */
@@ -475,7 +568,12 @@ export async function captureTree(repository: string, worktree: string, base: st
       taken = held === undefined ? [] : taken.filter((path) => !held.has(path))
     }
     // What the worktree's own index marks as left out of the worktree, by path.
-    const readMarked = async () => new Map((await call(['ls-files', '-t', '--stage'], { GIT_DIR: own })).split('\n').flatMap((line) => (line.startsWith('S ') ? [[pathOf(line), line.slice(2)]] : [])))
+    const readMarked = async () =>
+      new Map(
+        (await call(['ls-files', '-t', '--stage'], { GIT_DIR: own }))
+          .split('\n')
+          .flatMap((line) => (line.startsWith('S ') ? [[pathOf(line), line.slice(2)]] : [])),
+      )
     const patterns = ofSparseCheckout(join(own, 'info', 'sparse-checkout'))
     let marked = patterns === undefined ? undefined : await readMarked()
     // A file can be staged and then left out: only the index holds it.
@@ -496,7 +594,10 @@ export async function captureTree(repository: string, worktree: string, base: st
       const out = patterns !== undefined && (on || hidden.length > 0) ? await outside(patterns, missing) : new Set<string>()
       const left = hidden.filter((path) => out.has(path))
       const unsure = missing.filter((path) => (marked!.has(path) ? !out.has(path) : on && out.has(path)))
-      if (unsure.length > 0) throw new Error(`cannot be told whether ${unsure[0]} was deleted or is left out by the sparse checkout of ${worktree}${unsure.length > 1 ? `, nor ${unsure.length - 1} more` : ''}: its index and its patterns disagree`)
+      if (unsure.length > 0)
+        throw new Error(
+          `cannot be told whether ${unsure[0]} was deleted or is left out by the sparse checkout of ${worktree}${unsure.length > 1 ? `, nor ${unsure.length - 1} more` : ''}: its index and its patterns disagree`,
+        )
       if (left.length > 0) {
         await inside(['update-index', '--skip-worktree', '--stdin'], `${left.join('\n')}\n`)
         // Without it git refuses a worktree of which everything is left out.
@@ -547,7 +648,9 @@ export async function captureTree(repository: string, worktree: string, base: st
     }
     const leftOut = left.size > 0 ? { leftOut: named(left) } : {}
     if (tree === baseTree) return { repository, commit: base, tree, parent: base, ...leftOut }
-    const commit = (await inside(['commit-tree', tree, '-p', base, '-m', message, ...(leftOut.leftOut === undefined ? [] : ['-m', `${LEFT_OUT}${leftOut.leftOut}`])])).trim()
+    const commit = (
+      await inside(['commit-tree', tree, '-p', base, '-m', message, ...(leftOut.leftOut === undefined ? [] : ['-m', `${LEFT_OUT}${leftOut.leftOut}`])])
+    ).trim()
     return { repository, commit, tree, parent: base, ...leftOut }
   } finally {
     rmSync(scratch, { recursive: true, force: true })

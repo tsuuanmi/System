@@ -36,7 +36,11 @@ const QUOTA_RESET_MS = 20_000
 type Measurement = { value: number; source: string } | { unknown: string }
 type Plan = Record<string, unknown>
 /** The part of a Schedule's state file the exercise reads. */
-interface State { next: number; last?: { firing: number; work: string }; pending?: { firing: number } }
+interface State {
+  next: number
+  last?: { firing: number; work: string }
+  pending?: { firing: number }
+}
 /** A Firing whose Work was running when its Host was killed. `work` is what that Host said of it before the signal. */
 interface Struck {
   firing: number
@@ -47,9 +51,19 @@ interface Struck {
   open?: boolean
 }
 /** What a fault left on its Host: the Firings the Schedule began, every Work the Host holds, the Firings its kills struck, and the title of the Question of each Work read, by Work ID. */
-export interface Observed { schedule: string; firings: readonly number[]; works: readonly WorkView[]; struck?: readonly Struck[]; asked?: Readonly<Record<string, string>> }
+export interface Observed {
+  schedule: string
+  firings: readonly number[]
+  works: readonly WorkView[]
+  struck?: readonly Struck[]
+  asked?: Readonly<Record<string, string>>
+}
 /** What the kills showed, filled in as they go, so that a kill that could not be carried out hides nothing seen before it. */
-interface Kills { seconds: number[]; notReady?: string; seen?: Observed }
+interface Kills {
+  seconds: number[]
+  notReady?: string
+  seen?: Observed
+}
 
 const ANSWERS: Plan = { mode: 'text', text: 'An answer.' }
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -69,7 +83,11 @@ function environmentOf(pid: number): string {
     return ''
   }
 }
-const processes = (match: (environment: string) => boolean) => readdirSync('/proc').filter((name) => /^\d+$/.test(name)).map(Number).filter((pid) => match(environmentOf(pid)))
+const processes = (match: (environment: string) => boolean) =>
+  readdirSync('/proc')
+    .filter((name) => /^\d+$/.test(name))
+    .map(Number)
+    .filter((pid) => match(environmentOf(pid)))
 const isOf = (attempt: string) => (environment: string) => environment.split('\0').includes(`${ATTEMPT_ENV}=${attempt}`)
 
 /**
@@ -82,7 +100,12 @@ async function clear(directory: string, quietMs = 0): Promise<void> {
     const left = processes((environment) => environment.includes(directory))
     if (left.length > 0) seen = performance.now()
     else if (performance.now() - seen >= quietMs) break
-    for (const pid of left) try { process.kill(pid, 'SIGKILL') } catch { /* It ended by itself. */ }
+    for (const pid of left)
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {
+        /* It ended by itself. */
+      }
   }
   rmSync(directory, { recursive: true, force: true })
 }
@@ -91,7 +114,12 @@ async function clear(directory: string, quietMs = 0): Promise<void> {
 async function guard(directory: string): Promise<void> {
   // Whoever stops the command by its Attempt mark or its terminal signals the guard too, and it is still needed then.
   for (const signal of STOPS) process.on(signal, () => {})
-  await new Promise<void>((gone) => process.stdin.on('error', () => {}).on('close', gone).resume())
+  await new Promise<void>((gone) =>
+    process.stdin
+      .on('error', () => {})
+      .on('close', gone)
+      .resume(),
+  )
   // A Host the command was just starting shows the directory only once it runs.
   await clear(directory, 1_000)
 }
@@ -137,12 +165,22 @@ class ScratchHost {
   }
 
   #settings(firing: boolean): void {
-    writeFileSync(join(this.home, 'cordis.patch.yml'), JSON.stringify([
-      // A slot for each Account, so the first two steps of a Work run at once.
-      { id: 'work', config: { slots: ACCOUNTS.length, workspaces: [{ name: 'P', path: this.home, check: { name: 'unused', run: 'true' } }] } },
-      { id: 'claude-code', config: { command: fakeClaude, root: join(this.directory, 'attempts'), accounts: ACCOUNTS.map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}`, capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] })) } },
-      { id: 'schedule', config: { schedules: firing ? [{ name: this.schedule, project: 'P', workflow: 'brainstorm', at: '*-*-* *:*:0/2' }] : [] } },
-    ]))
+    writeFileSync(
+      join(this.home, 'cordis.patch.yml'),
+      JSON.stringify([
+        // A slot for each Account, so the first two steps of a Work run at once.
+        { id: 'work', config: { slots: ACCOUNTS.length, workspaces: [{ name: 'P', path: this.home, check: { name: 'unused', run: 'true' } }] } },
+        {
+          id: 'claude-code',
+          config: {
+            command: fakeClaude,
+            root: join(this.directory, 'attempts'),
+            accounts: ACCOUNTS.map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}`, capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] })),
+          },
+        },
+        { id: 'schedule', config: { schedules: firing ? [{ name: this.schedule, project: 'P', workflow: 'brainstorm', at: '*-*-* *:*:0/2' }] : [] } },
+      ]),
+    )
   }
 
   /** What the stand-in does from its next run on, whichever Account it runs for. */
@@ -160,7 +198,8 @@ class ScratchHost {
     let last = ''
     while (performance.now() < deadline) {
       this.#signal.throwIfAborted()
-      if (this.#child && (this.#child.exitCode !== null || this.#child.signalCode !== null)) throw new Error(`the scratch Host ended by itself (${this.#child.exitCode ?? this.#child.signalCode}) before ${what}`)
+      if (this.#child && (this.#child.exitCode !== null || this.#child.signalCode !== null))
+        throw new Error(`the scratch Host ended by itself (${this.#child.exitCode ?? this.#child.signalCode}) before ${what}`)
       try {
         const found = await read()
         if (found !== undefined) return found
@@ -179,12 +218,19 @@ class ScratchHost {
     // A killed Host leaves its temporary files, so they go in the directory that is deleted.
     const temporary = join(this.directory, 'tmp')
     mkdirSync(temporary, { recursive: true })
-    const child = spawn(process.execPath, [...options, launcher, 'serve'], { env: { ...env, SYSTEM_HOME: this.home, TMPDIR: temporary }, stdio: ['ignore', 'ignore', 'inherit'] })
+    const child = spawn(process.execPath, [...options, launcher, 'serve'], {
+      env: { ...env, SYSTEM_HOME: this.home, TMPDIR: temporary },
+      stdio: ['ignore', 'ignore', 'inherit'],
+    })
     this.#child = child
-    await this.until('a ready answer of host.status', async () => {
-      const status = await this.ask('host.status', {})
-      return (status.ready && status.pid === child.pid) || undefined
-    }, waitMs)
+    await this.until(
+      'a ready answer of host.status',
+      async () => {
+        const status = await this.ask('host.status', {})
+        return (status.ready && status.pid === child.pid) || undefined
+      },
+      waitMs,
+    )
   }
 
   /** Start the Host until one is ready, as a service manager does with one that ends by itself. Gives why none was when the waiting ended. */
@@ -211,7 +257,10 @@ class ScratchHost {
     await gone
   }
 
-  readonly ask = <N extends 'host.status' | 'work.list' | 'worker.list' | 'work.show' | 'artifact.read'>(name: N, params: Parameters<typeof call<N>>[2]): Promise<Result<N>> => Promise.race([call(socketPath(this.home), name, params), this.#stopped])
+  readonly ask = <N extends 'host.status' | 'work.list' | 'worker.list' | 'work.show' | 'artifact.read'>(
+    name: N,
+    params: Parameters<typeof call<N>>[2],
+  ): Promise<Result<N>> => Promise.race([call(socketPath(this.home), name, params), this.#stopped])
 
   /** The Schedule's state on disk; each Firing it names has begun, whatever a later state says. */
   state(): State {
@@ -239,7 +288,9 @@ class ScratchHost {
     })
     return this.state().next - 1
   }
-  resume(): void { this.#settings(true) }
+  resume(): void {
+    this.#settings(true)
+  }
 
   /** The title of the Question a Work asks. */
   async question(work: WorkView): Promise<string> {
@@ -288,10 +339,12 @@ async function killed(host: ScratchHost, kills: Kills, { running, first, next, r
       const current = pending ?? last
       if (!current || current.firing <= before) return undefined
       const work = await host.ask('work.show', { work: workOf(host.schedule, current.firing) })
-      const workers = work.steps.filter((step) => step.state === 'running').flatMap((step) => {
-        const attempt = step.attempts.at(-1)!.id
-        return processes(isOf(attempt)).map((pid) => ({ pid, step: step.id, attempt }))
-      })
+      const workers = work.steps
+        .filter((step) => step.state === 'running')
+        .flatMap((step) => {
+          const attempt = step.attempts.at(-1)!.id
+          return processes(isOf(attempt)).map((pid) => ({ pid, step: step.id, attempt }))
+        })
       const hangs = existsSync(host.pids) && workers.length > 0 && (!later || work.steps.some((step) => step.state === 'succeeded'))
       return hangs || work.status !== 'running' ? { firing: current.firing, work, workers } : undefined
     })
@@ -315,14 +368,22 @@ async function killed(host: ScratchHost, kills: Kills, { running, first, next, r
     let after: WorkView | undefined
     let late: unknown
     try {
-      await host.until(`the end of Work ${work.id}`, async () => {
-        after = undefined
-        if (!(await host.ask('work.list', {})).works.some(({ id }) => id === work.id)) return true
-        const shown = after = await host.ask('work.show', { work: work.id })
-        one.beside ||= workers.some((worker) =>
-          shown.steps.some(({ id, attempts }) => id === worker.step && attempts.some((other) => other.id === worker.attempt) && attempts.at(-1)!.id !== worker.attempt) && alive(worker))
-        return shown.status !== 'running' || undefined
-      }, endMs)
+      await host.until(
+        `the end of Work ${work.id}`,
+        async () => {
+          after = undefined
+          if (!(await host.ask('work.list', {})).works.some(({ id }) => id === work.id)) return true
+          const shown = (after = await host.ask('work.show', { work: work.id }))
+          one.beside ||= workers.some(
+            (worker) =>
+              shown.steps.some(
+                ({ id, attempts }) => id === worker.step && attempts.some((other) => other.id === worker.attempt) && attempts.at(-1)!.id !== worker.attempt,
+              ) && alive(worker),
+          )
+          return shown.status !== 'running' || undefined
+        },
+        endMs,
+      )
     } catch (error) {
       if (!(error instanceof NotSeen)) throw error
       late = error
@@ -331,8 +392,16 @@ async function killed(host: ScratchHost, kills: Kills, { running, first, next, r
     if (after) works.push(after)
     kills.seen = { schedule: host.schedule, firings: struck.map((one) => one.firing), works, struck, asked }
     const done = work.steps.filter((step) => step.state === 'succeeded').map((step) => step.id)
-    say(`kill ${kill} of ${KILLS}: Work ${work.id} of Firing ${firing} was running${done.length > 0 ? ` after its step ${done.join(', ')} succeeded` : ''}${pending ? ' and its admission pending' : ''}; ready again after ${took.toFixed(1)} s; ${after
-      ? `the Work ${after.status} after Attempts ${after.steps.flatMap((step) => step.attempts).map((attempt) => attempt.status).join(', ')}` : 'the next Host does not hold the Work'}${one.beside ? '; a Worker of the killed Host ran on beside its replacement' : ''}`)
+    say(
+      `kill ${kill} of ${KILLS}: Work ${work.id} of Firing ${firing} was running${done.length > 0 ? ` after its step ${done.join(', ')} succeeded` : ''}${pending ? ' and its admission pending' : ''}; ready again after ${took.toFixed(1)} s; ${
+        after
+          ? `the Work ${after.status} after Attempts ${after.steps
+              .flatMap((step) => step.attempts)
+              .map((attempt) => attempt.status)
+              .join(', ')}`
+          : 'the next Host does not hold the Work'
+      }${one.beside ? '; a Worker of the killed Host ran on beside its replacement' : ''}`,
+    )
     if (late) throw late
     // The next Firing is waited for after every kill: it shows which Question follows, and a retry comes before it.
     // Before the next kill it also lets the Host ask each Account for its quota, where the stand-in would hang too.
@@ -346,7 +415,8 @@ async function killed(host: ScratchHost, kills: Kills, { running, first, next, r
     })
     if (retried) works.push(await host.ask('work.show', { work: retryId }))
     const { works: listed } = await host.ask('work.list', {})
-    for (const id of [work.id, workOf(host.schedule, firing + 1)].filter((id) => listed.some((other) => other.id === id))) asked[id] = await host.question(await host.ask('work.show', { work: id }))
+    for (const id of [work.id, workOf(host.schedule, firing + 1)].filter((id) => listed.some((other) => other.id === id)))
+      asked[id] = await host.question(await host.ask('work.show', { work: id }))
     one.open = false
   }
   const observed = await host.observed()
@@ -366,7 +436,9 @@ async function failing(host: ScratchHost): Promise<Observed> {
     const view = observed.works.find((work) => work.id === id)
     return view ? `"${observed.asked[id]}", ${view.status}` : 'no Work'
   }
-  say(`failing provider: Firing 0 asked ${asked(workOf(host.schedule, 0))}; its retry asked ${asked(workOf(host.schedule, 0, true))}; the Schedule showed ${trouble.kind} ("${trouble.message}"); Firing 1 asked ${asked(workOf(host.schedule, 1))}`)
+  say(
+    `failing provider: Firing 0 asked ${asked(workOf(host.schedule, 0))}; its retry asked ${asked(workOf(host.schedule, 0, true))}; the Schedule showed ${trouble.kind} ("${trouble.message}"); Firing 1 asked ${asked(workOf(host.schedule, 1))}`,
+  )
   return observed
 }
 
@@ -386,13 +458,21 @@ async function starved(host: ScratchHost): Promise<Observed> {
   const after = await host.answered(before)
   const observed = await host.observed()
   const failed = observed.works.filter((work) => work.status === 'failed')
-  say(`no quota: every Account was out of quota after Firing ${before}; ${failed.length === 0
-    ? `the Work of Firing ${after} waited and went on when quota returned`
-    : `${failed.length} Works, retries included, failed ("${failed.at(-1)!.reason}"); Firing ${after} was the first answered when quota returned`}`)
+  say(
+    `no quota: every Account was out of quota after Firing ${before}; ${
+      failed.length === 0
+        ? `the Work of Firing ${after} waited and went on when quota returned`
+        : `${failed.length} Works, retries included, failed ("${failed.at(-1)!.reason}"); Firing ${after} was the first answered when quota returned`
+    }`,
+  )
   return observed
 }
 
-const succeeded = (work: WorkView | undefined, step: string) => work?.steps.find((one) => one.id === step)?.attempts.filter((attempt) => attempt.status === 'succeeded').map((attempt) => attempt.id) ?? []
+const succeeded = (work: WorkView | undefined, step: string) =>
+  work?.steps
+    .find((one) => one.id === step)
+    ?.attempts.filter((attempt) => attempt.status === 'succeeded')
+    .map((attempt) => attempt.id) ?? []
 
 /**
  * What was lost or done twice over the faults. Lost: a Firing with no Work or one that never ended, and a Firing that a
@@ -420,8 +500,9 @@ export function lostOrTwice(observed: readonly Observed[]): { value: number; sou
       const kill = one.struck?.find((struck) => struck.firing === firing)
       const next = one.asked?.[workOf(one.schedule, firing + 1)]
       const again = kill !== undefined && (kill.beside || first?.admittedAt !== kill.work.admittedAt || (next !== undefined && next === one.asked?.[id]))
-      const repeated = first?.steps.some(({ id }) => new Set([...succeeded(kill?.work, id), ...succeeded(first, id)]).size > 1)
-        || retry?.steps.some(({ id }) => succeeded(retry, id).length > 1)
+      const repeated =
+        first?.steps.some(({ id }) => new Set([...succeeded(kill?.work, id), ...succeeded(first, id)]).size > 1) ||
+        retry?.steps.some(({ id }) => succeeded(retry, id).length > 1)
       if (!first) lost++
       else if (again || repeated || (retry && first.status !== 'failed')) twice++
       else if (first.status === 'running') unended++
@@ -434,7 +515,10 @@ export function lostOrTwice(observed: readonly Observed[]): { value: number; sou
     }
     twice += works.size
   }
-  return { value: lost + unended + twice + dropped, source: `work.list and work.show of ${observed.length} scratch Hosts after their faults, and the Workers of each killed Host, ${firings} Firings: ${lost} with no Work, ${unended} whose Work did not end, ${twice} admitted or carried out twice, ${dropped} struck by a kill with no succeeded Work; not counted: ${unretried} that no kill struck whose Work failed and had no retry, ${unanswered} that no kill struck whose Work failed, its retry too; not seen: a due time whose admission was refused, which leaves no Work, a due time passed over while no Host ran, a run of a step that the Host did not record, a Question asked again later than by the Firing after the struck one, and a Worker of the killed Host that ended between two looks or was not looked for: one is looked for from the restart until the next Firing is answered` }
+  return {
+    value: lost + unended + twice + dropped,
+    source: `work.list and work.show of ${observed.length} scratch Hosts after their faults, and the Workers of each killed Host, ${firings} Firings: ${lost} with no Work, ${unended} whose Work did not end, ${twice} admitted or carried out twice, ${dropped} struck by a kill with no succeeded Work; not counted: ${unretried} that no kill struck whose Work failed and had no retry, ${unanswered} that no kill struck whose Work failed, its retry too; not seen: a due time whose admission was refused, which leaves no Work, a due time passed over while no Host ran, a run of a step that the Host did not record, a Question asked again later than by the Firing after the struck one, and a Worker of the killed Host that ended between two looks or was not looked for: one is looked for from the restart until the next Firing is answered`,
+  }
 }
 
 interface Options {
@@ -450,7 +534,15 @@ interface Options {
 }
 
 /** Carry out the faults on scratch Hosts under a directory. */
-export async function exercise({ under = tmpdir(), signal = new AbortController().signal, running = { mode: 'hang' }, first = ['--import', holdAdmission], next = [], readyMs = WAIT_MS, endMs = WAIT_MS }: { under?: string; signal?: AbortSignal } & Partial<Options> = {}): Promise<Record<'recovery' | 'lost-or-twice', Measurement>> {
+export async function exercise({
+  under = tmpdir(),
+  signal = new AbortController().signal,
+  running = { mode: 'hang' },
+  first = ['--import', holdAdmission],
+  next = [],
+  readyMs = WAIT_MS,
+  endMs = WAIT_MS,
+}: { under?: string; signal?: AbortSignal } & Partial<Options> = {}): Promise<Record<'recovery' | 'lost-or-twice', Measurement>> {
   const reasons: string[] = []
   async function on<T>(name: string, fault: (host: ScratchHost) => Promise<T>): Promise<T | undefined> {
     let host: ScratchHost | undefined
@@ -475,9 +567,17 @@ export async function exercise({ under = tmpdir(), signal = new AbortController(
   const count = lostOrTwice([kills.seen, ...others].filter((one) => one !== undefined))
   const atLeast = (source: string) => (reasons.length === 0 ? source : `at least, because a fault was not measured (${reasons.join('; ')}): ${source}`)
   // A restart that was seen is kept whatever failed later, so that a slow one is not hidden.
-  const recovery: Measurement = kills.seconds.length === 0 ? { unknown: reasons[0]! }
-    : kills.notReady !== undefined ? { value: longest(), source: `a lower bound, the time waited: ${kills.notReady}` }
-    : { value: longest(), source: atLeast(`SIGKILL of a scratch Host while a Work of its Schedule ran, until host.status answered ready: the longest of ${kills.seconds.length} kills (${kills.seconds.map((one) => one.toFixed(1)).join(', ')} s), the first with an admission pending`) }
+  const recovery: Measurement =
+    kills.seconds.length === 0
+      ? { unknown: reasons[0]! }
+      : kills.notReady !== undefined
+        ? { value: longest(), source: `a lower bound, the time waited: ${kills.notReady}` }
+        : {
+            value: longest(),
+            source: atLeast(
+              `SIGKILL of a scratch Host while a Work of its Schedule ran, until host.status answered ready: the longest of ${kills.seconds.length} kills (${kills.seconds.map((one) => one.toFixed(1)).join(', ')} s), the first with an admission pending`,
+            ),
+          }
   // A part of the count is no value when it is 0; above 0 the losses it holds took place.
   return { recovery, 'lost-or-twice': reasons.length === 0 || count.value > 0 ? { ...count, source: atLeast(count.source) } : { unknown: reasons.join('; ') } }
 }
@@ -485,17 +585,20 @@ export async function exercise({ under = tmpdir(), signal = new AbortController(
 if (import.meta.main && process.argv[2] === 'guard') {
   await guard(process.argv[3]!)
 } else if (import.meta.main) {
-  const unknown = unsupported || (process.env.SYSTEM_HOME && 'SYSTEM_HOME is set: the faults command boots and kills Hosts of its own, and refuses to run beside a named Host home')
+  const unknown =
+    unsupported ||
+    (process.env.SYSTEM_HOME && 'SYSTEM_HOME is set: the faults command boots and kills Hosts of its own, and refuses to run beside a named Host home')
   if (unknown) {
     say(unknown)
     console.log(JSON.stringify({ recovery: { unknown }, 'lost-or-twice': { unknown } }))
     process.exitCode = 2
   } else {
     const stopper = new AbortController()
-    for (const signal of STOPS) process.on(signal, () => {
-      process.exitCode = 1
-      stopper.abort(new Error(`stopped by ${signal}`))
-    })
+    for (const signal of STOPS)
+      process.on(signal, () => {
+        process.exitCode = 1
+        stopper.abort(new Error(`stopped by ${signal}`))
+      })
     console.log(JSON.stringify(await exercise({ signal: stopper.signal })))
   }
 }

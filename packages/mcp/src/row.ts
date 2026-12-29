@@ -64,7 +64,8 @@ export function rowConfig(raw: unknown): Config | undefined {
   if (!isSettings(config)) throw refuse('it is no list of settings')
   if (Object.keys(config).some((key) => key !== 'serve' && key !== 'devices')) throw refuse('it has a setting that is not serve or devices')
   // Said before `serveConfig` would name the key.
-  if (isSettings(config.serve) && Object.keys(config.serve).some((key) => key !== 'https' && key !== 'command')) throw refuse('serve has a setting that is not https or command')
+  if (isSettings(config.serve) && Object.keys(config.serve).some((key) => key !== 'https' && key !== 'command'))
+    throw refuse('serve has a setting that is not https or command')
   const serve = config.serve === undefined ? undefined : serveConfig(config.serve, refuse)
   const devices = devicesOf<Device>(config.devices ?? [], OWN, refuse)
   // Taking out the last entry ends the access: a refusal would leave the config before it running.

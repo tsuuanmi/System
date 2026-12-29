@@ -45,7 +45,8 @@ const SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
  * For `merge`, `answer` and `reasons` are what the operator was shown of the gate, `ready` that it was no draft then, and
  * `pressed` is the ISO time of the press.
  */
-export type Request = { do: 'read'; number: number } | { do: 'merge'; number: number; head: string; answer: 'merge' | 'ask'; reasons: string[]; ready?: true; pressed?: string }
+export type Request =
+  { do: 'read'; number: number } | { do: 'merge'; number: number; head: string; answer: 'merge' | 'ask'; reasons: string[]; ready?: true; pressed?: string }
 
 export interface Reply {
   ok: boolean
@@ -72,7 +73,11 @@ export interface Reply {
   closed?: { merged: boolean; into: string; commit?: string }
 }
 
-export interface Setup { checkout: string; gate: string; seconds: (step: keyof typeof SECONDS) => number }
+export interface Setup {
+  checkout: string
+  gate: string
+  seconds: (step: keyof typeof SECONDS) => number
+}
 
 /**
  * A program that merges on the gate's `merge` alone, not on an approval. It holds the lock already, its request is what the
@@ -85,7 +90,9 @@ export interface Program {
 }
 
 /** Where the command is, for a stop halfway. */
-export interface Progress { step: string }
+export interface Progress {
+  step: string
+}
 
 /** The process groups that run now. Each program leads a group of its own, so what it starts in that group ends with it. */
 const groups = new Set<number>()
@@ -100,13 +107,18 @@ function end(group: number): void {
 /** What this process started ends with it. A signal is told, by its name, and ends it. */
 export function endTogether(tell: (signal: string) => void): void {
   process.on('exit', () => groups.forEach(end))
-  for (const signal of SIGNALS) process.on(signal, () => {
-    tell(signal)
-    process.exit(1)
-  })
+  for (const signal of SIGNALS)
+    process.on(signal, () => {
+      tell(signal)
+      process.exit(1)
+    })
 }
 
-interface Ran { status: number | null; out: string; err: string }
+interface Ran {
+  status: number | null
+  out: string
+  err: string
+}
 
 /** A program that did not start: nothing of what it was to do was done. */
 class NotStarted extends Error {}
@@ -118,7 +130,7 @@ function run(step: string, file: string, args: string[], { cwd, input, seconds }
     const unstarted = (error: Error) => new NotStarted(`${step} could not start: ${error.message}`)
     // With no file descriptor to spare the child has no pipes and never closes: its error is all there is.
     if (!child.stdout) {
-      child.on('error', error => reject(unstarted(error)))
+      child.on('error', (error) => reject(unstarted(error)))
       return
     }
     const group = child.pid
@@ -128,7 +140,10 @@ function run(step: string, file: string, args: string[], { cwd, input, seconds }
     let stopped: Error | undefined
     let drain: NodeJS.Timeout | undefined
     // A process that left the group may hold a pipe open: the pipes are closed, so it holds nothing up.
-    const close = () => { child.stdout.destroy(); child.stderr.destroy() }
+    const close = () => {
+      child.stdout.destroy()
+      child.stderr.destroy()
+    }
     const stop = (why: string) => {
       stopped ??= new Error(why)
       if (group) end(group)
@@ -146,12 +161,14 @@ function run(step: string, file: string, args: string[], { cwd, input, seconds }
     // A program that exits before it reads closes the pipe: its exit status is the answer.
     child.stdin.on('error', () => {})
     child.stdin.end(input)
-    child.on('error', error => { stopped = unstarted(error) })
+    child.on('error', (error) => {
+      stopped = unstarted(error)
+    })
     child.on('exit', () => {
       if (group) end(group)
       drain = setTimeout(close, 1000)
     })
-    child.on('close', status => {
+    child.on('close', (status) => {
       clearTimeout(timer)
       clearTimeout(drain)
       if (group) groups.delete(group)
@@ -164,7 +181,16 @@ function run(step: string, file: string, args: string[], { cwd, input, seconds }
 /** What a program said of a failure, on one line and not without end. */
 const said = ({ err, status }: Ran): string => err.trim().replace(/\s+/g, ' ').slice(0, 500) || `it ended with status ${status}`
 
-interface Pull { number: number; title: string; url: string; state: string; isDraft: boolean; baseRefName: string; headRefOid: string; mergeCommit?: { oid: string } | null }
+interface Pull {
+  number: number
+  title: string
+  url: string
+  state: string
+  isDraft: boolean
+  baseRefName: string
+  headRefOid: string
+  mergeCommit?: { oid: string } | null
+}
 
 /** The request of one line, or an error that says why it is none. */
 export function requestOf(line: string): Request {
@@ -178,12 +204,12 @@ export function requestOf(line: string): Request {
   const { do: verb, number, head, answer, reasons, ready, pressed } = found as Record<string, unknown>
   if (verb !== 'read' && verb !== 'merge') throw new Error('`do` is `read` or `merge`')
   const fields = verb === 'read' ? ['do', 'number'] : ['do', 'number', 'head', 'answer', 'reasons', 'ready', 'pressed']
-  if (Object.keys(found).some(key => !fields.includes(key))) throw new Error(`the request of \`${verb}\` has a field it does not know`)
+  if (Object.keys(found).some((key) => !fields.includes(key))) throw new Error(`the request of \`${verb}\` has a field it does not know`)
   if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) throw new Error('`number` is a positive whole number')
   if (verb === 'read') return { do: verb, number }
   if (typeof head !== 'string' || !/^[0-9a-f]{40}$/.test(head)) throw new Error('`head` is 40 lowercase hexadecimal digits')
   if (answer !== 'merge' && answer !== 'ask') throw new Error('`answer` is `merge` or `ask`, as it was shown')
-  if (!Array.isArray(reasons) || !reasons.every(one => typeof one === 'string')) throw new Error('`reasons` is a list of texts, as they were shown')
+  if (!Array.isArray(reasons) || !reasons.every((one) => typeof one === 'string')) throw new Error('`reasons` is a list of texts, as they were shown')
   if (ready !== undefined && ready !== true) throw new Error('`ready` is `true`, or is left out')
   const merge: Request = { do: verb, number, head, answer, reasons, ...(ready ? { ready } : {}) }
   if (pressed === undefined) return merge
@@ -228,15 +254,15 @@ function lineOf(stream: Readable, seconds: number): Promise<string> {
 export async function lock(repository: string, seconds: number): Promise<Server | undefined> {
   if (process.platform !== 'linux') throw new Error(`merging needs Linux; this is ${process.platform}`)
   const path = `\0system-approve:${createHash('sha256').update(repository.toLowerCase()).digest('hex')}`
-  for (const deadline = Date.now() + seconds * 1000; ;) {
-    const server = createServer(socket => socket.destroy())
+  for (const deadline = Date.now() + seconds * 1000; ; ) {
+    const server = createServer((socket) => socket.destroy())
     const held = await new Promise<boolean>((resolve, reject) => {
       server.once('error', (error: NodeJS.ErrnoException) => (error.code === 'EADDRINUSE' ? resolve(false) : reject(error)))
       server.listen({ path }, () => resolve(true))
     })
     if (held) return server
     if (Date.now() > deadline) return undefined
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await new Promise((resolve) => setTimeout(resolve, 100))
   }
 }
 
@@ -259,7 +285,18 @@ export async function reader(setup: Setup, progress: Progress) {
     return ran
   }
   const gh = async (...asked: Parameters<typeof call>): Promise<string> => (await call(...asked)).out
-  const view = async (number: number): Promise<Pull> => JSON.parse(await gh('gh pr view', ['pr', 'view', String(number), '--repo', repository, '--json', 'number,title,url,state,isDraft,baseRefName,headRefOid,mergeCommit'])) as Pull
+  const view = async (number: number): Promise<Pull> =>
+    JSON.parse(
+      await gh('gh pr view', [
+        'pr',
+        'view',
+        String(number),
+        '--repo',
+        repository,
+        '--json',
+        'number,title,url,state,isDraft,baseRefName,headRefOid,mergeCommit',
+      ]),
+    ) as Pull
 
   const gate = async (number: number) => {
     const ran = await start('the gate', process.execPath, [setup.gate, String(number)], setup.seconds('gate'))
@@ -272,12 +309,18 @@ export async function reader(setup: Setup, progress: Progress) {
 
   /** Every run of `check` on a commit, the newest first: a newer run has a higher ID. */
   const runs = async (ref: string, name: string) => {
-    const found = JSON.parse(await gh(`the read of \`${CHECK}\` on ${name}`, ['api', '--method', 'GET', `repos/${repository}/commits/${ref}/check-runs?check_name=${CHECK}&filter=all&per_page=100`])) as
-      { check_runs: { id: number; name: string; status: string; conclusion: string | null; check_suite: { id: number } }[] }
-    return found.check_runs.filter(one => one.name === CHECK).sort((a, b) => b.id - a.id)
+    const found = JSON.parse(
+      await gh(`the read of \`${CHECK}\` on ${name}`, [
+        'api',
+        '--method',
+        'GET',
+        `repos/${repository}/commits/${ref}/check-runs?check_name=${CHECK}&filter=all&per_page=100`,
+      ]),
+    ) as { check_runs: { id: number; name: string; status: string; conclusion: string | null; check_suite: { id: number } }[] }
+    return found.check_runs.filter((one) => one.name === CHECK).sort((a, b) => b.id - a.id)
   }
   /** The newest run of `check` in each suite of a commit, which can have a suite for each event. */
-  const checks = async (ref: string, name: string) => [...new Map((await runs(ref, name)).reverse().map(one => [one.check_suite.id, one])).values()]
+  const checks = async (ref: string, name: string) => [...new Map((await runs(ref, name)).reverse().map((one) => [one.check_suite.id, one])).values()]
   /** Why a program may merge nothing into `dev` now: `check` has not succeeded on its newest commit. */
   const red = async (): Promise<string | undefined> => {
     const newest = await checks(`heads/${BASE}`, BASE)
@@ -289,10 +332,20 @@ export async function reader(setup: Setup, progress: Progress) {
   }
   /** Why an approval waits: the newest run of `check` on `dev` that ended with a result, on whichever commit, did not succeed. */
   const failing = async (): Promise<string | undefined> => {
-    const result = async (ref: string) => (await runs(ref, BASE)).find(({ status, conclusion }) => status === 'completed' && conclusion !== 'cancelled' && conclusion !== 'skipped')
+    const result = async (ref: string) =>
+      (await runs(ref, BASE)).find(({ status, conclusion }) => status === 'completed' && conclusion !== 'cancelled' && conclusion !== 'skipped')
     let found = await result(`heads/${BASE}`)
     if (!found) {
-      const commits = JSON.parse(await gh(`the read of the commits of ${BASE}`, ['api', '--method', 'GET', `repos/${repository}/commits?sha=${BASE}&per_page=${COMMITS}`, '--jq', '[.[].sha]'])) as string[]
+      const commits = JSON.parse(
+        await gh(`the read of the commits of ${BASE}`, [
+          'api',
+          '--method',
+          'GET',
+          `repos/${repository}/commits?sha=${BASE}&per_page=${COMMITS}`,
+          '--jq',
+          '[.[].sha]',
+        ]),
+      ) as string[]
       for (const commit of commits.slice(1)) if ((found = await result(commit))) break
     }
     return found && found.conclusion !== 'success' ? `\`${CHECK}\` on ${BASE} ended ${found.conclusion}` : undefined
@@ -302,8 +355,8 @@ export async function reader(setup: Setup, progress: Progress) {
 
 /** What the gate's answer is for an approval, which passes over the line of an older `dev` and no other. */
 function approvable(answer: string, reasons: string[]): string {
-  const left = reasons.filter(one => !OUTDATED.test(one))
-  if (answer !== 'not-yet' || left.length === reasons.length || !left.every(one => one.startsWith('ask: '))) return answer
+  const left = reasons.filter((one) => !OUTDATED.test(one))
+  if (answer !== 'not-yet' || left.length === reasons.length || !left.every((one) => one.startsWith('ask: '))) return answer
   return left.length ? 'ask' : 'merge'
 }
 
@@ -325,7 +378,16 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
       if (pull.state === 'OPEN') return undefined
       const merged = pull.state === 'MERGED'
       const commit = merged ? pull.mergeCommit?.oid : undefined
-      return { ok: true, number, title: pull.title, head: pull.headRefOid, url: pull.url, answer: 'not-yet', reasons: ['missing: the pull request is closed'], closed: { merged, into: pull.baseRefName, ...(commit ? { commit } : {}) } }
+      return {
+        ok: true,
+        number,
+        title: pull.title,
+        head: pull.headRefOid,
+        url: pull.url,
+        answer: 'not-yet',
+        reasons: ['missing: the pull request is closed'],
+        closed: { merged, into: pull.baseRefName, ...(commit ? { commit } : {}) },
+      }
     }
     const pull = await view()
     const early = over(pull)
@@ -354,7 +416,17 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
   let url: string | undefined
   /** What the last look found. */
   let seen: Pull | undefined
-  const no = (reason: string, more: Partial<Reply> = {}): Reply => ({ ok: false, number, head, ...(url === undefined ? {} : { url }), merged: false, reason, ...(recorded ? { recorded: true as const } : {}), ...(seen?.isDraft === false && (more.unshown || more.later) ? { ready: true as const } : {}), ...more })
+  const no = (reason: string, more: Partial<Reply> = {}): Reply => ({
+    ok: false,
+    number,
+    head,
+    ...(url === undefined ? {} : { url }),
+    merged: false,
+    reason,
+    ...(recorded ? { recorded: true as const } : {}),
+    ...(seen?.isDraft === false && (more.unshown || more.later) ? { ready: true as const } : {}),
+    ...more,
+  })
   const look = async (): Promise<Pull> => {
     seen = await view()
     url = seen.url
@@ -377,7 +449,8 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     const steps = [...(readied ? ['`gh pr ready`'] : []), ...(commentSent ? ['the comment'] : [])]
     const sent = failure ?? (steps.length ? `only ${steps.join(' and ')} ${steps.length > 1 ? 'were' : 'was'} sent` : 'nothing was sent')
     const elsewhere = pull.baseRefName === BASE ? '' : `, into ${pull.baseRefName}, not ${BASE}`
-    if (pull.headRefOid !== head) return no(`it was merged already${elsewhere}, at the head ${pull.headRefOid}, not ${head}; ${sent}${earlier(pull.headRefOid)}`, { merged: true })
+    if (pull.headRefOid !== head)
+      return no(`it was merged already${elsewhere}, at the head ${pull.headRefOid}, not ${head}; ${sent}${earlier(pull.headRefOid)}`, { merged: true })
     if (elsewhere) return no(`it was merged already${elsewhere}; ${sent}`, { merged: true })
     const look = recorded ? '' : `. Look on the pull request for the comment that records ${records}`
     return { ok: true, number, head, url: pull.url, merged: true, reason: `it was merged already; ${sent}${look}` }
@@ -411,17 +484,31 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     return no(added ? `${reason}; the head is now ${pull.headRefOid}${added}` : ends === DRAFT ? `${reason}; ${ends}` : reason, ends ? {} : passes)
   }
 
-  const body = program?.comment ?? `${TITLE}\n\nThe operator approved on the dashboard, at ${asked.toISOString().slice(0, 19).replace('T', ' ')} UTC, the merge of head \`${head}\`. The approval holds for that head alone. This comment does not say that the pull request was merged.\n`
+  const body =
+    program?.comment ??
+    `${TITLE}\n\nThe operator approved on the dashboard, at ${asked.toISOString().slice(0, 19).replace('T', ' ')} UTC, the merge of head \`${head}\`. The approval holds for that head alone. This comment does not say that the pull request was merged.\n`
   const isBody = (one: string) => one.replace(/\r\n/g, '\n').trim() === body.trim()
   /** Whether an earlier run for the same press wrote its comment. Only what the account of `gh` wrote is heard. */
   const noted = async (): Promise<boolean> =>
-    (JSON.parse(await gh('the read of the comments', ['pr', 'view', ...of, '--json', 'comments', '--jq', `[.comments[] | select(.viewerDidAuthor and (.body | contains("${head}"))) | .body]`])) as string[]).some(isBody)
+    (
+      JSON.parse(
+        await gh('the read of the comments', [
+          'pr',
+          'view',
+          ...of,
+          '--json',
+          'comments',
+          '--jq',
+          `[.comments[] | select(.viewerDidAuthor and (.body | contains("${head}"))) | .body]`,
+        ]),
+      ) as string[]
+    ).some(isBody)
 
   /** Write the comment that records the approval: nothing when it is seen to be written, else why no merge may be sent. */
   const record = async (): Promise<string | undefined> => {
     // A comment names no time to come, and each try for one press has to write the same.
     const early = asked.getTime() - Date.now()
-    if (early > 0) await new Promise(resolve => setTimeout(resolve, early))
+    if (early > 0) await new Promise((resolve) => setTimeout(resolve, early))
     const written = Date.now()
     commentSent = true
     try {
@@ -439,8 +526,10 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
       // page: the first 100 comments changed since then.
       const since = new Date(written - 3_600_000).toISOString()
       try {
-        const found = JSON.parse(await gh('the read of the comments', ['api', '--method', 'GET', `repos/${repository}/issues/${number}/comments?per_page=100&since=${since}`])) as { body: string }[]
-        if (!found.some(one => isBody(one.body))) return unseen
+        const found = JSON.parse(
+          await gh('the read of the comments', ['api', '--method', 'GET', `repos/${repository}/issues/${number}/comments?per_page=100&since=${since}`]),
+        ) as { body: string }[]
+        if (!found.some((one) => isBody(one.body))) return unseen
       } catch (unread) {
         return `whether the comment that records ${records} was written is not known, so no merge was sent: ${failure}; ${(unread as Error).message}`
       }
@@ -468,7 +557,10 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     if (late) return { reply: no(late) }
     // Under `merge` the gate says what holds, and there is nothing to decide. Under `ask` each reason but the passed one is to
     // decide, and under `not-yet` each `ask:` line.
-    const added = verdict.answer === 'merge' ? [] : judged.reasons.filter(one => !request.reasons.includes(one) && (verdict.answer === 'ask' ? !OUTDATED.test(one) : one.startsWith('ask: ')))
+    const added =
+      verdict.answer === 'merge'
+        ? []
+        : judged.reasons.filter((one) => !request.reasons.includes(one) && (verdict.answer === 'ask' ? !OUTDATED.test(one) : one.startsWith('ask: ')))
     const unshown = (reason: string) => ({ reply: no(reason, { ...verdict, unshown: true }) })
     if (added.length) return unshown(`the gate now answers ${verdict.answer} with what was not shown: ${added.join('; ')}`)
     if (verdict.answer === 'not-yet') return { reply: no('the gate answers not-yet', { ...verdict, ...again() }) }
@@ -549,7 +641,10 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
     if (done) return done
     if (pull.state !== 'OPEN') return no(`${busy}; the pull request is closed`)
     const ends = wrong(pull)
-    return no(`${busy}; ${ends === DRAFT ? `${ends}; ` : ''}it is open, and whoever holds the lock may still merge it`, { merged: 'unknown', ...(ends ? {} : again()) })
+    return no(`${busy}; ${ends === DRAFT ? `${ends}; ` : ''}it is open, and whoever holds the lock may still merge it`, {
+      merged: 'unknown',
+      ...(ends ? {} : again()),
+    })
   }
   const carry = async (): Promise<Reply> => {
     let ready: Awaited<ReturnType<typeof prepare>>
@@ -576,7 +671,7 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
         break
       } catch (error) {
         if (reads < READS) {
-          await new Promise(resolve => setTimeout(resolve, PAUSE))
+          await new Promise((resolve) => setTimeout(resolve, PAUSE))
           continue
         }
         const unread = (error as Error).message
@@ -589,7 +684,9 @@ export async function perform(setup: Setup, request: Request, asked: Date, progr
       const merged = after.state === 'MERGED' || (after.state === 'OPEN' && !(failure && REFUSED.test(failure)) ? 'unknown' : false)
       const pending = merged === 'unknown' ? '; it is still open, and may still be merged' : ''
       const moved = after.headRefOid === head ? '' : `; the head is now ${after.headRefOid}${earlier(after.headRefOid)}`
-      return no(`${failure ?? 'gh pr merge ended without a failure'}; GitHub, read after it, does not say that this head was merged${moved}${pending}`, { merged })
+      return no(`${failure ?? 'gh pr merge ended without a failure'}; GitHub, read after it, does not say that this head was merged${moved}${pending}`, {
+        merged,
+      })
     }
     const elsewhere = after.baseRefName !== BASE ? `it was merged into ${after.baseRefName}, not ${BASE}` : undefined
 
@@ -611,7 +708,7 @@ export async function approve(args: string[], input: Readable): Promise<number> 
       writeSync(1, `${JSON.stringify(reply)}\n`)
     } catch {}
   }
-  endTogether(signal => tell({ ok: false, merged: 'unknown', reason: `stopped by ${signal} during ${progress.step}` }))
+  endTogether((signal) => tell({ ok: false, merged: 'unknown', reason: `stopped by ${signal} during ${progress.step}` }))
 
   let verb: Request['do'] | undefined
   try {
@@ -626,9 +723,9 @@ export async function approve(args: string[], input: Readable): Promise<number> 
     const [checkout] = rest
     if (rest.length !== 1 || !checkout || !gate || (limit !== undefined && !(limit > 0))) throw new Error(USAGE)
     const request = requestOf(await lineOf(input, limit ?? SECONDS.input))
-    const asked = new Date(request.do === 'merge' && request.pressed || Date.now())
+    const asked = new Date((request.do === 'merge' && request.pressed) || Date.now())
     verb = request.do
-    const reply = await perform({ checkout, gate, seconds: step => limit ?? SECONDS[step] }, request, asked, progress)
+    const reply = await perform({ checkout, gate, seconds: (step) => limit ?? SECONDS[step] }, request, asked, progress)
     tell(reply)
     return reply.ok ? 0 : 1
   } catch (error) {

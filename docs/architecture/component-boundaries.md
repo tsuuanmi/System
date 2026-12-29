@@ -134,10 +134,11 @@ not loaded. Nothing is deleted.
 The order is: the `verifiers` row, then the three `sandbox` settings, then the full set of
 Checks.
 
-<a id="full-set-of-checks"></a>The full set of Checks is these five, all in the one command `pnpm check`,
+<a id="full-set-of-checks"></a>The full set of Checks is these six, all in the one command `pnpm check`,
 which runs [fewer of the tests for documents alone](#tests-of-documents):
 
 - the documentation check: `docs.py check` and `docs.py sync --check`;
+- the lint: the format of the sources and the rules of [`biome.json`](../../biome.json);
 - the typecheck;
 - every test, less those that a run skips, which do not fail it: the run of the real `claude`
   (`packages/runtime/tests/real-cli.test.ts`), which costs money and runs only when asked, and each test
@@ -152,7 +153,7 @@ the choice fails or is empty, it runs every test. A renamed or deleted file coun
 the output of the tests and again after it, says which of the two it was ([`scripts/check-tests.ts`](../../scripts/check-tests.ts)). CI runs every test on every pull request.
 
 A member joins the Check, and blocks a merge, as soon as it is ready; the full set counts as on
-only when all five are in the Check and the [condition](#full-checks-condition) holds.
+only when all six are in the Check and the [condition](#full-checks-condition) holds.
 
 Two things stay outside it, because their answer for one commit can change: `docs.py impact`, a CI
 job that reads the pull request's body and base, and the upgrade rehearsal with real Accounts, a

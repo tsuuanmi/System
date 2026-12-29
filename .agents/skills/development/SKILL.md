@@ -48,8 +48,8 @@ There is no build step: Node runs the sources, and `pnpm typecheck` is the compi
 check. A checkout that does not install or run is set up by the
 [setup guide](../../../docs/operations/setup.md).
 
-Fastest first, each green before the next: the affected tests, then
-`pnpm typecheck`, then for documents the documentation checks
+Run `pnpm format` first. Then, fastest first, each green before the next: `pnpm lint`,
+the affected tests, `pnpm typecheck`, then for documents the documentation checks
 ([commands](../../project.md#commands)). Repeat steps 3 and 4 until the Task's
 acceptance holds and all of them are green on the final tree.
 

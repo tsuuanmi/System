@@ -37,20 +37,27 @@ export const requestSchema = z.discriminatedUnion('request', [
 ])
 
 /** An error of the provider's code, with what the row reads of it. */
-const fault = z.object({
-  name: z.string(),
-  message: z.string(),
-  /** The code of its cause, such as `ECONNREFUSED`. */
-  code: z.string().optional(),
-  /** Set for a `WebsiteError` alone. */
-  website: z.object({ unavailable: z.enum(['signed-out', 'quota', 'overloaded', 'too-long']).optional(), quota: quota.optional() }).strict().optional(),
-}).strict()
+const fault = z
+  .object({
+    name: z.string(),
+    message: z.string(),
+    /** The code of its cause, such as `ECONNREFUSED`. */
+    code: z.string().optional(),
+    /** Set for a `WebsiteError` alone. */
+    website: z
+      .object({ unavailable: z.enum(['signed-out', 'quota', 'overloaded', 'too-long']).optional(), quota: quota.optional() })
+      .strict()
+      .optional(),
+  })
+  .strict()
 const answers = {
   hello: z.object({ protocol: z.literal(PROTOCOL) }).strict(),
-  turn: z.object({
-    kept: z.object({ model: z.string(), conversation: z.string(), text: z.string(), raw: z.string(), secrets: z.array(z.string()) }).strict(),
-    fault: fault.optional(),
-  }).strict(),
+  turn: z
+    .object({
+      kept: z.object({ model: z.string(), conversation: z.string(), text: z.string(), raw: z.string(), secrets: z.array(z.string()) }).strict(),
+      fault: fault.optional(),
+    })
+    .strict(),
   email: z.object({ email: z.string().optional(), fault: fault.optional() }).strict(),
 }
 export type Answer = { [Name in keyof typeof answers]: z.infer<(typeof answers)[Name]> }
@@ -77,11 +84,18 @@ export const machineField = { machine: sshMachineSchema.optional() }
 export function onMachine(machine: SshMachine, row: string, fields: string[]) {
   const program = { label: 'website', program: 'packages/website/bin/website-machine.ts', version: PROTOCOL, answers, answerBytes: ANSWER_BYTES }
   /** A machine that does not do what it is asked is at fault itself, so another Account may take the step. */
-  const failed = (what: string) => (error: unknown): never => { throw noAnswer(`the machine ${machine.name}: ${error instanceof Error ? error.message : String(error)}; ${what}`) }
+  const failed =
+    (what: string) =>
+    (error: unknown): never => {
+      throw noAnswer(`the machine ${machine.name}: ${error instanceof Error ? error.message : String(error)}; ${what}`)
+    }
   const greet = (options: { signal: AbortSignal; attempt?: string }) =>
     callMachine(machine, program, { request: 'hello' }, { ...options, timeoutMs: HELLO_MS }).catch(failed('the turn was not sent'))
-  const loginOf = ({ account, credential }: { account: unknown; credential: string }) =>
-    ({ row, account: Object.fromEntries(fields.map(field => [field, (account as Record<string, unknown>)[field]])), credential })
+  const loginOf = ({ account, credential }: { account: unknown; credential: string }) => ({
+    row,
+    account: Object.fromEntries(fields.map((field) => [field, (account as Record<string, unknown>)[field]])),
+    credential,
+  })
 
   return {
     async turn({ attempt, mode, text, asksReport, signal, cancel, endsAt, ...account }: Turn<unknown>, kept: Kept): Promise<void> {
@@ -89,7 +103,9 @@ export function onMachine(machine: SshMachine, row: string, fields: string[]) {
       const limitMs = Math.max(1, Math.ceil(endsAt - performance.now()))
       const request = { request: 'turn' as const, ...loginOf(account), limitMs, mode, text, asksReport }
       // The time limit is kept there, so the answer says how far the turn came. A machine that is silent then is not waited for much longer.
-      const answer = await callMachine(machine, program, request, { signal: cancel, attempt, timeoutMs: limitMs + PARTING_MS }).catch(failed('the request was not repeated'))
+      const answer = await callMachine(machine, program, request, { signal: cancel, attempt, timeoutMs: limitMs + PARTING_MS }).catch(
+        failed('the request was not repeated'),
+      )
       Object.assign(kept, answer.kept)
       if (answer.fault) throw errorOf(answer.fault)
     },
