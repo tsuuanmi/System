@@ -8,7 +8,7 @@ Part of [ui](../README.md). The list has "What is new", which holds every insigh
 
 A Worker wrote the answers and the notes, with words of websites. So HTML is shown as letters, and only an `http` or `https` address is a link. An answer shows the whole address of a link, a report its site.
 
-**An answer** shows its text first. A quotation from a source that the citation check read is not in it: a small number stands at the end of the words before it, and a press on that opens the list at the source. "Sources" at the end has one line for the check, and each source with its passages, those with a passage not found first. It is open where a passage was not found, not opened or not checked. Each such passage says which. A quotation that has no such source stays in the text, and a line below the text counts those without an address, which are not checked. An answer from a Host that does not tell the passages is shown as it was written.
+**An answer** shows its text first. A quotation with the address of its source is not in it, whether the citation check could read that page or not: a small number stands at the end of the words before it, and a press on that opens the list at the source. "Sources" at the end has one line for the check, and each source with its passages, those with a passage not found first. It is open where a passage was not found, not opened or not checked. Each such passage says which, or their source does once where nothing of it was opened or checked. A quotation that the check does not list with a source stays in the text, and a line below the text counts those without an address, which are not checked. An answer from a Host that does not tell the passages is shown as it was written.
 
 ## A topic is its report
 

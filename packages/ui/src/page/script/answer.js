@@ -244,50 +244,45 @@ const blocks = (all, note) => {
   return out
 }
 
-// The words of a passage as text: the cells of a row of a table with a dot between them, and no marks of Markdown. A sign after a
-// backslash is no mark, so it is another character until the marks are gone.
-const wordsOf = (t) =>
-    unmarked(
-      t
-        .split('\n')
-        .map((x) => (x[0] !== '|' ? x : /^[|:\s-]+$/.test(x) ? '' : cells(x).filter(Boolean).join(' · ')))
-        .join(' ')
-        .replace(RegExp(SIGN, 'g'), (_, c) => String.fromCharCode(0xe000 + c.charCodeAt())),
-    )
-      .replace(/[\ue021-\ue07e]/g, (c) => String.fromCharCode(c.charCodeAt() - 0xe000))
-      .replace(/\s+/g, ' ')
-      .trim() || t,
+// A passage, or a line `Source:`, as a quotation in the text is drawn; the cells of a row of a table have a dot between them.
+const drawn = (t) =>
+    anon(t)
+      .split('\n')
+      .filter((x, i) => !i || !/^\|[|:\s-]+$/.test(x))
+      .map((x) => inline(/^\|.*\|$/.test(x) ? cells(x).filter(Boolean).join(' · ') : x))
+      .join('<br>'),
+  // What is read there. An email that shows only there, since marks stand in it, is hidden too.
+  readIn = (h) => h.replaceAll('<br>', ' ').replace(/<[^>]*>/g, ''),
+  shown = (t, read = readIn(drawn(t))) => (veiled(read) === read ? drawn(t) : veiled(read)),
   // What the check can say of a passage, the worst first.
   RANK = { 'not found': 0, 'not opened': 1, 'not checked': 1, found: 2 },
   worst = (x) => Math.min(...x.states.map((y) => RANK[y.state]))
 
 // The sources of an answer by their addresses, numbered in the order of the citations, each with its passages as they are
-// written and, by their words, what became of them and what their lines `Source:` say beside the address.
+// written and, by what is read, what became of them and their lines `Source:` that say more than the address.
 const sourcesOf = (citations) => {
   const all = new Map()
   for (const { quote, source, state: given, reason } of citations.filter((x) => x.source)) {
     if (!all.has(source)) all.set(source, { k: all.size + 1, source, written: new Set(), states: new Map() })
     const s = all.get(source),
       state = given === 'unchecked' ? 'not checked' : given,
-      words = wordsOf(quote)
+      read = readIn(drawn(quote))
     s.written.add(quote)
-    if (!(RANK[s.states.get(words)?.state] <= RANK[state])) s.states.set(words, { words, state, beside: [] })
+    if (!(RANK[s.states.get(read)?.state] <= RANK[state])) s.states.set(read, { quote, state, beside: [] })
     s.reason ??= reason
   }
   return [...all.values()]
 }
 
 // The source that a line `Source:` names, where all these passages are cited from it. The address in the text can have more marks at
-// its end. What else the line says goes to the passage above it.
+// its end. A line with other words goes to the passage above it.
 const sourceIn = (line, passages, sources) => {
   const to = /^Source:.*?(https?:\/\/[^\s<>[\]"]+)/.exec(line)?.[1],
     [s] = sources
       .filter((x) => to?.startsWith(x.source) && /^[.,;:!?)*_`']*$/.test(to.slice(x.source.length)))
       .sort((a, b) => b.source.length - a.source.length)
   if (!s || !passages.length || !passages.every((x) => s.written.has(x))) return
-  const left = line.replace(s.source, '').replace(/\[([^\]]*)\]\(\)/, '$1'),
-    more = left.replace(/^Source:[\s.,;:<>–—-]*|[\s,;:<>(]+$/g, '')
-  if (/[\p{L}\p{N}]/u.test(more)) s.states.get(wordsOf(passages.at(-1))).beside.push(more)
+  if (/[\p{L}\p{N}]/u.test(line.slice(7).replaceAll(s.source, ''))) s.states.get(readIn(drawn(passages.at(-1)))).beside.push(line)
   return s
 }
 
@@ -338,10 +333,10 @@ const quotedHtml = (sources) => {
     ),
     states = L.flatMap((x) => x.states.map((y) => y.state)),
     faults = ['not found', 'not opened', 'not checked'].map((x) => [states.filter((y) => y === x).length, x]).filter(([c]) => c),
-    // An email that shows only once the marks of Markdown are gone is hidden too.
-    note = (x) => `<p class="d">${veiled(wordsOf(x)) === wordsOf(x) ? inline(anon(x)) : e(veiled(wordsOf(x)))}</p>`,
-    passage = ({ words, state, beside }) =>
-      `<blockquote>${state === 'found' ? '' : `<b class="bad">${cap1(state)}</b> `}${e(words)}</blockquote>${[...new Set(beside)].map(note).join('')}`
+    // What holds for every passage of a source stands there once.
+    all = (L) => ['not opened', 'not checked'].find((x) => L.every((y) => y.state === x)),
+    passage = ({ quote, state, beside }, _, L) =>
+      `<blockquote>${state === 'found' || all(L) ? '' : `<b class="bad">${cap1(state)}</b> `}${shown(quote)}</blockquote>${[...new Set(beside)].map((x) => `<p class="d">${shown(x)}</p>`).join('')}`
   return `<details id="quoted" class="src"${faults.length ? ' open' : ''}><summary>Sources <span class="d">${L.length}</span> ${
     faults.length
       ? `<span class="bad">of ${n(states.length, 'passage')}: ${faults.map((x) => x.join(' ')).join(', ')}</span>`
@@ -350,7 +345,7 @@ const quotedHtml = (sources) => {
     ({ k, to, reason, states }) =>
       `<li id="quoted-${k}" tabindex="-1"><span class="d">${k}</span><div>${
         /^https?:\/\//i.test(to) ? `<a href="${e(to)}"><b>${e(siteOf(to))}</b>${e(to.replace(/^https?:\/\/[^\\/?#]*/i, ''))}</a>` : e(to)
-      }${bad(reason && 'Not opened: ' + reason)}${states.map(passage).join('')}</div>${cites.has(k) ? `<button data-unquote="${k}" aria-label="Back to the text of source ${k}">To the text</button>` : ''}</li>`,
+      }${bad((reason || all(states)) && cap1(all(states) || 'not opened') + (reason ? ': ' + reason : ''))}${states.map(passage).join('')}</div>${cites.has(k) ? `<button data-unquote="${k}" aria-label="Back to the text of source ${k}">To the text</button>` : ''}</li>`,
   ).join('')}</ol></details>`
 }
 

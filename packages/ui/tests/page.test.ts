@@ -1550,6 +1550,11 @@ test('a topic opens as its report: a line with the day and the minutes, a box wi
   const most = Number(/max-width:(\d+)px/.exec(declared('.whole.report', beside))![1])
   assert.ok(Math.abs(((most - 56) * 13) / 18 - 900) < 10, `${most}`)
   assert.match(declared('.whole.report', narrow), /margin:0 auto/)
+  // The box goes over both columns, and so do its lines; the rule for them comes after the one for every line and weighs as much.
+  assert.match(
+    beside,
+    /\.whole\.report :is\(p,ul,ol,pre,blockquote\):not\(\.src ?\*\)\{max-width:900px\}[^]*\.whole\.report \.top0 :is\(p,ul,ol,pre,blockquote\)\{max-width:1120px\}/,
+  )
   assert.match(declared('.whole.report .tb'), /overflow:auto/)
   assert.match(declared('.whole.report .top0'), /background:var\(--side\)/)
   // A note that begins with a heading has what stands under it in the box, also below headings with nothing under them, and without a line across at its end.
@@ -1914,11 +1919,17 @@ test('an answer shows its text without the passages, their addresses and the lin
   assert.match(list!, /^ class="src"><summary>/)
   assert.match(text(list!), /passages found Found says that the words are on the page, not that the claim follows from them\. 1 /)
   assert.deepEqual(listedIn(list), [
-    [1, 'example.com /a/b_(c)', ['On the total, once.', 'Way · Time', 'Never twice.'], true],
+    [1, 'example.com /a/b_(c)', ['On the *total*, once.', 'Way · Time', 'Never twice.'], true],
     [
       2,
       'example.com /a',
-      ['*Two* words and snake_case.', 'The *page*, page 3, and more ( https://example.org/_x_ )', 'Other.', 'page 5', 'After a line.'],
+      [
+        '*Two* words ( https://example.org/x ) and snake_case.',
+        `Source: The *page* ( ${a} ), page 3, and more ( https://example.org/_x_ )`,
+        'Other.',
+        `Source: ${a} , page 5`,
+        'After a line.',
+      ],
       true,
     ],
   ])
@@ -1929,6 +1940,34 @@ test('an answer shows its text without the passages, their addresses and the lin
     (await answering('Words\n> One.\nSource: https://example.com', [{ quote: 'One.', source: 'https://example.com' }])).line,
     'Sources 1 the one quoted passage found',
   )
+})
+
+test('a passage in the list of an answer is drawn as the same quotation in its text, and a line of its source stands whole below it where it has words beside the address', async () => {
+  const a = 'https://example.com/a'
+  const link = `<a href="${a}">${a}</a>`
+  const quotation = ['# Call __init__ before x**2 + y**2.', '- and `a_b`, _then_ \\*c\\*', '|d| > 0', '| __all__ | `x` |', '|---|:-:|', '| \\_1 | 2 |']
+  const source = (line: string) => `Words\n${quotation.map((x) => `> ${x}`).join('\n')}\n${line}`
+  const cited = [{ quote: quotation.join('\n'), source: a }]
+  const below = async (line: string) => {
+    const { list, said } = await answering(source(line), cited)
+    assert.equal(said, `<p>${kept(`Words${quoted(1)}`)}</p>`, line)
+    return /<\/a>(<blockquote>.*?<\/blockquote>)(.*?)<\/div>/.exec(list!)!.slice(1)
+  }
+  const [drawn, none] = await below(`Source: ${a}`)
+  const inText = /<blockquote>.*<\/blockquote>/.exec((await answering(source('End'), cited)).said)![0]
+  assert.match(inText, /^<blockquote># Call __init__ before x.*<br>- and <code>a_b<\/code>, _then_ \*c\*<br>\|d\| &#62; 0<br>\| __all__/)
+  assert.equal(drawn, inText.replace(/\| __all__.*(?=<\/blockquote>)/, '__all__ · <code>x</code><br>_1 · 2'))
+  assert.equal(none, '')
+  for (const [line, stands] of [
+    [`[${a}](${a})`, ''],
+    [`<${a}>.`, ''],
+    [`The page (${a})`, `The page (${link})`],
+    [`[The page](<${a}>)`, `[The page](&#60;${link}&#62;)`],
+    [`${a}, ${a}/b`, `${link}, <a href="${a}/b">${a}/b</a>`],
+  ] as const)
+    assert.equal((await below(`Source: ${line}`))[1], stands && `<p class="d">Source: ${stands}</p>`, line)
+  // The words use the width of the dialog.
+  assert.match(STYLE, /\.whole :is\(p,li,h2,h3,h4,h5,h6\)\{max-width:none\}/)
 })
 
 test('an answer whose check met a fault counts each kind in its line, and its list is open with the passages not found first, then the pages not opened, each with its reason', async () => {
@@ -1942,7 +1981,7 @@ test('an answer whose check met a fault counts each kind in its line, and its li
     { quote: 'Lost.', source: site(4), state: 'not found' },
     // The same words once more, of which one was not found.
     { quote: '**There.**', source: site(4), state: 'not found' },
-    { quote: '*Lost.*', source: site(4) },
+    { quote: '**Lost.**', source: site(4) },
     // A page that was read in part.
     { quote: 'Early.', source: site(5) },
     { quote: 'Late.', source: site(5), state: 'not opened', reason: 'the limit' },
@@ -1952,8 +1991,9 @@ test('an answer whose check met a fault counts each kind in its line, and its li
   assert.match(list!, /^ class="src" open><summary>Sources <span class="d">5<\/span> <span class="bad">of 8/)
   assert.deepEqual(listedIn(list), [
     [4, 'example.com /4', ['Not found There.', 'Not found Lost.'], true],
-    [2, 'example.com /2', ['Not opened: HTTP <403>', 'Not opened Closed.', 'Not opened Shut.'], true],
-    [3, 'example.com /3', ['Not checked Unread.'], true],
+    // Nothing of these two was read, which the source says once.
+    [2, 'example.com /2', ['Not opened: HTTP <403>', 'Closed.', 'Shut.'], true],
+    [3, 'example.com /3', ['Not checked', 'Unread.'], true],
     [5, 'example.com /5', ['Not opened: the limit', 'Early.', 'Not opened Late.'], true],
     [1, 'example.com /1', ['Fine.'], true],
   ])
@@ -2001,6 +2041,8 @@ test('what an answer quotes and its list cannot show stays in its text, and an a
   const twice = [a, `${a}_`].map((source) => ({ quote: 'Same.', source }))
   assert.equal((await answering(`Words\n> Same.\nSource: ${a}_.`, twice)).said, `<p>${kept(`Words${quoted(2)}`)}</p>`)
   assert.equal(occurrences('Citation check (', (await answering(`Words${CHECKED}`, twice)).html), 1)
+  // A line that ends in a backslash takes no mark: it would be read as a sign after the backslash.
+  assert.equal((await answering(`Words \\\n> Same.\nSource: ${a}`, twice)).said, `<p>Words \\</p><p>${kept(quoted(1))}</p>`)
   // Without an address there is no source to list.
   const none = await answering('First\n> No address.', [{ quote: 'No address.', state: 'unchecked' }])
   assert.equal(none.html, `<p>First</p><blockquote>No address.</blockquote>${bare}`)
@@ -2047,12 +2089,15 @@ test('with Hide emails on, no email stands in the passages of an answer, their a
     const { at, html, list } = await answering(source, cited, new Map([['hide-emails', on]]), view)
     assert.doesNotMatch(html, /\p{Bidi_Control}/u)
     assert.doesNotMatch(at.byId('whole').innerHTML, /href="(?!https?:)|<img|<[^>]*"onclick/)
-    assert.equal(occurrences('<a href="', list!), 4)
+    // The four sources and, where no email was split in them, the three lines.
+    assert.equal(occurrences('<a href="', list!), on ? 4 : 7)
     assert.match(text(list!), / javascript:alert\(9\) Nine/)
     // What its line said beside the address is in the list too.
     assert.equal(occurrences(on ? 'says hidden, hidden' : 'says ten@example.com, el<b>@</b>example.com', list!), 3)
-    if (on) assert.doesNotMatch(plain(html), /\w\\*@|@\w|night_desk/)
-    else for (const word of ['one', 'two', 'three', 'four', 'five', 'six', 'seven']) assert.ok(plain(html).includes(`${word}@example.com`), word)
+    // The dialog as it is written, with its links, and the list as it is read.
+    const both = `${plain(html)} ${plain(list!.replace(/<[^>]*>/g, ''))}`
+    if (on) assert.doesNotMatch(both, /\w\\*@|@\w|night_desk/)
+    else for (const word of ['one', 'two', 'three', 'four', 'five', 'six', 'seven']) assert.ok(both.includes(`${word}@example.com`), word)
   }
 })
 

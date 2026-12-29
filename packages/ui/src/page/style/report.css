@@ -8,7 +8,8 @@
 .whole.report > * {
   margin-top: 0;
 }
-.whole.report :is(p, li, h2, h3, h4, h5, h6) {
+/* The lines of an answer too are as long as their dialog. */
+.whole :is(p, li, h2, h3, h4, h5, h6) {
   max-width: none;
 }
 .whole.report > #mid {
@@ -225,9 +226,12 @@
   .whole.report .top0 {
     font-size: 1.19rem;
   }
-  /* A line is no longer than one of the text beside a heading. */
+  /* A line is no longer than one of the text beside a heading, but in the box, which goes over both columns. */
   .whole.report :is(p, ul, ol, pre, blockquote):not(.src *) {
     max-width: 900px;
+  }
+  .whole.report .top0 :is(p, ul, ol, pre, blockquote) {
+    max-width: 1120px;
   }
   .whole.report > section {
     display: grid;
