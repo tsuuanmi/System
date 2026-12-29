@@ -55,3 +55,21 @@
 .limits details > p {
   margin-bottom: 8px;
 }
+
+/* Beside the list, where the product has the room, its limits take two thirds and where its tasks stopped the rest. An older browser
+   leaves the one below the other. */
+.pane[id^='lane-product-'] {
+  container-type: inline-size;
+}
+@container (min-width: 900px) {
+  .halves {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    column-gap: 48px;
+    align-items: start;
+  }
+  /* The heading is in line with the title of the first limit. */
+  .stops .hh {
+    margin-top: 8px;
+  }
+}

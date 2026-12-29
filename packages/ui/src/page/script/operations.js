@@ -71,19 +71,21 @@ const limitRow = (p, m) => {
 // What stands under the title of a product; `h` is the level of a heading there.
 const productHtml = (p, h) => {
   const old = clock() - new Date(p.updated) > 936e5,
-    rank = (m) => (isBroken(m) ? 0 : isOpen(m) ? 1 : 2)
+    rank = (m) => (isBroken(m) ? 0 : isOpen(m) ? 1 : 2),
+    limits = `<section class="limits">${[...p.measures]
+      .sort((a, b) => rank(a) - rank(b))
+      .map((m) => limitRow(p, m))
+      .join('')}</section>`,
+    stops = p.stops.map((s) => `<div class="li qq"><div>${e(s.title)}</div><span class="d">${e(s.count)}</span></div>`).join('')
   return `<p class="${old ? 'bad' : 'd'}">${old ? 'Not measured since' : 'Measured at'} ${till(p.updated)}</p><nav class="stages" aria-label="Stages">${[
     ['research', 'research'],
     ['tasks', 'development'],
     ['operations', 'operations'],
   ]
     .map(([to, stage]) => `<a href="#${to}"${stage === p.stage ? ' aria-current="step"' : ''}>${cap1(stage)}</a>`)
-    .join('')}</nav><section class="limits">${[...p.measures]
-    .sort((a, b) => rank(a) - rank(b))
-    .map((m) => limitRow(p, m))
     .join(
       '',
-    )}</section>${p.stops.length ? `<${h} class="hh">Where tasks stopped</${h}>${p.stops.map((s) => `<div class="li qq"><div>${e(s.title)}</div><span class="d">${e(s.count)}</span></div>`).join('')}` : ''}`
+    )}</nav>${stops ? `<div class="halves">${limits}<section class="stops"><${h} class="hh">Where tasks stopped</${h}>${stops}</section></div>` : limits}`
 }
 
 const operations = () => {
@@ -101,5 +103,5 @@ const operations = () => {
       : group('measured', 'Measured', L.map((x) => productRow(x, p)).join('')) +
         files +
         group('unmeasured', 'Not measured', projects.map((x) => `<p class="li">${whose(x)}</p>`).join(''))
-  return `<h1>Operations</h1><div class="cols${p ? ' two' : ''}">${lane('lane-products', 'Products', list)}${p ? lane('lane-product-' + p.key, p.title, `<h2 id="mid" tabindex="-1">${e(p.title)}</h2>${productHtml(p, 'h3')}`, ' pane') : ''}</div>`
+  return `<h1>Operations</h1><div class="cols${p ? ' res' : ''}">${lane('lane-products', 'Products', list)}${p ? lane('lane-product-' + p.key, p.title, `<h2 id="mid" tabindex="-1">${e(p.title)}</h2>${productHtml(p, 'h3')}`, ' pane') : ''}</div>`
 }

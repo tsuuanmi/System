@@ -197,6 +197,13 @@ test('a product shows its broken limits first, then those not known, then those 
     ['The top 0 at most 0', false, 'Nothing more is known.'],
   ])
   assert.match(text(pane(html())), /Where tasks stopped First review 10 The Check 0$/)
+  // The limits and the stops are the two halves that stand beside each other where there is room.
+  assert.match(
+    html(),
+    /<\/nav><div class="halves"><section class="limits">[\s\S]*<\/details><\/section><section class="stops"><h3 class="hh">Where tasks stopped<\/h3>/,
+  )
+  // The list has the width of that of Research, and what is beside it the rest.
+  assert.match(html(), /<div class="cols res">/)
 })
 
 test('a product says when it was measured, and after 26 hours that it is not measured since; its stage is marked among the links to the three pages', async () => {
@@ -209,7 +216,9 @@ test('a product says when it was measured, and after 26 hours that it is not mea
     assert.equal(line, says)
     const [, stages] = /<nav class="stages" aria-label="Stages">(.*?)<\/nav>/.exec(html())!
     assert.equal(stages, '<a href="#research">Research</a><a href="#tasks" aria-current="step">Development</a><a href="#operations">Operations</a>')
-    assert.doesNotMatch(html(), /Where tasks stopped/)
+    // Without stops the limits have the whole width: there is no second column, not even an empty one.
+    assert.doesNotMatch(html(), /Where tasks stopped|class="(?:halves|stops)"/)
+    assert.match(html(), /<\/nav><section class="limits">/)
   }
 })
 
