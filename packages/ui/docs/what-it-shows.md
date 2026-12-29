@@ -4,7 +4,7 @@ covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/fail
 ---
 # What it shows
 
-Part of [ui](../README.md). The pages are Home, Tasks and [Research](research.md). A view over 10 minutes old has its age above the page; the round arrow asks for a new one. How a row names a thing, and how one Project is shown alone: [Rows and Projects](rows-and-projects.md).
+Part of [ui](../README.md). The pages are Home, [Research](research.md), Tasks and [Operations](operations-page.md). A view over 10 minutes old has its age above the page; the round arrow asks for a new one. How a row names a thing, and how one Project is shown alone: [Rows and Projects](rows-and-projects.md).
 
 ## Home
 

@@ -1,3 +1,11 @@
+/* A Project that is not measured has its dot and its name where a row of a product has them. */
+#unmeasured .li {
+  gap: 12px;
+}
+#unmeasured .dot {
+  margin: 0;
+}
+
 /* The three stages of a product, on one line. */
 .stages {
   display: flex;
@@ -34,6 +42,10 @@
 .limits .v {
   flex: 0 1 9.5em;
   font-size: var(--small);
+}
+/* The sign stands at the right edge, also where the value and the limit are on a line of their own. */
+.limits summary::after {
+  margin-left: auto;
 }
 /* The sign of a fold keeps its room when it is open, so that the values stay in line. */
 .limits [open] > summary::after {
