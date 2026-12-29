@@ -55,6 +55,9 @@ const wholeName = (t) => {
   return COMMIT.test(s) ? s : cap1(s) || t
 }
 
+// The words that an opened question begins with, with a capital as its row has, also after marks. An address stays as it is.
+const headOf = (t) => anon(t).replace(/^(?!\W*https?:)[\s*_~#>"'“(\[]*\p{Ll}/u, (m) => m.toUpperCase())
+
 const brief = (t) => {
   const s = unmarked(t)
       .trim()

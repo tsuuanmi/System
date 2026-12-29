@@ -35,6 +35,11 @@
 .hh {
   margin: 22px 0 4px;
 }
+h4.hh {
+  font-size: var(--small);
+  font-weight: 400;
+  color: var(--dim);
+}
 .hq {
   display: flex;
   flex-wrap: wrap;
@@ -57,7 +62,7 @@
   flex: 1;
 }
 
-/* What the middle shows in place of a report, in a narrower column. */
+/* What the middle shows in place of a report. Where the pane has the room, `report.css` gives it the box of one. */
 .behind {
   max-width: 690px;
   margin: 0 auto;
@@ -84,7 +89,7 @@
   color: var(--ink);
 }
 
-/* What is new: a sentence, with its Topic and day below it. */
+/* What is new: a sentence, with its Topic below it. */
 .nw {
   padding: 12px;
   line-height: 1.55;

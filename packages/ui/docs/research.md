@@ -4,7 +4,7 @@ covers: [packages/ui/src/page/script/research.js, packages/ui/src/page/script/sc
 ---
 # Research
 
-Part of [ui](../README.md). The list has "What is new", which holds every insight, the newest first, and then each Project with its topics: the short name and the day of the last answer or insight. A topic whose file of learning was left out has "Report not read" in the colour of a fault, and its page says why; a file whose name no topic has stands below the topics with the reason. Without the setting `schedules` there are no insights, reports, cadences or Questions, and a topic says that its report is not known. "What is new" says that what was learned is not known, then and where a file of learning was left out or not read, and why. Its row has the number of insights, but none where that would be 0 and a file was left out or not read.
+Part of [ui](../README.md). The list has "What is new", which holds every insight below its day, the newest first, and then each Project with its topics: the short name and the day of the last answer or insight. A topic whose file of learning was left out has "Report not read" in the colour of a fault, and its page says why; a file whose name no topic has stands below the topics with the reason. Without the setting `schedules` there are no insights, reports, cadences or Questions, and a topic says that its report is not known. "What is new" says that what was learned is not known, then and where a file of learning was left out or not read, and why. Its row has the number of insights, but none where that would be 0 and a file was left out or not read.
 
 A Worker wrote the answers and the notes, with words of websites. So HTML is shown as letters, and only an `http` or `https` address is a link. An answer shows the whole address of a link, a report its site.
 
@@ -14,12 +14,12 @@ A Worker wrote the answers and the notes, with words of websites. So HTML is sho
 
 ## A topic is its report
 
-The report is the note of the topic. Its line says the day of the last answer or insight, and one minute for 220 words. A topic without a note says "No report yet." and shows all that belongs to it. Where its file was left out, or may be one that was not read, it says that the report and what was learned are not known, and why.
+The report is the note of the topic. Its line says the day of the last answer or insight, and a minute for 220 words. A topic without a note says "No report yet." and shows all that belongs to it. Where its file was left out, or may be one that was not read, it says that the report and what was learned are not known, and why.
 
-- **A heading stands beside its text** where the column of the report has 860 px or more, and else above it. One of level 3 stays in view while its text scrolls.
-- **The contents** are the headings of the levels 2 and 3, with the one that is being read marked. From 1320 px on they stand beside the report, and else folded under its box.
-- **A small number** is a footnote. A press on it, or a pointer that rests there, shows the source; one higher than the window scrolls. "Sources" at the end has them all, and each that has a number in the text leads back to the first.
-- **Behind the report** stand Questions, Answers and Learned, each with its number, and each question and answer with its whole title, as far as two lines hold it: "3+" when more were not read, "not known" when none was. Questions that were not read count for each topic they may be of: all when the settings could not be read, and those of the same Project when a Schedule could not be read, has more than were read or is not in the settings. Each has an address of its own, as the topic has.
+- **A heading stands beside its text** where the column of the report has 860 px or more, and else above it, also in "What is new" and behind the report. In the report one of level 3 stays in view.
+- **The contents** are the headings of the levels 2 and 3, the one being read marked. From 1320 px on they stand beside the report, else folded under its box.
+- **A small number** is a footnote. A press or a resting pointer shows the source; one higher than the window scrolls. "Sources" at the end has them all, and each that has a number in the text leads back to the first.
+- **Behind the report** stand Questions, Answers and Learned, each with its number: "3+" when more were not read, "not known" when none was. A question or answer has its whole title, as far as two lines hold it, and Learned its days. Questions that were not read count for each topic they may be of: all when the settings could not be read, and those of the same Project when a Schedule could not be read, has more than were read or is not in the settings. Each part has an address.
 - **None of the three** is shown where the topic has no Schedule, no insight and no answer, read or named in its file, unless its questions are not known.
 
 ## Questions

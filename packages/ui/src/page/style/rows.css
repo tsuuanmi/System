@@ -41,14 +41,3 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.it .two {
-  display: flex;
-}
-.it .two > :first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.it .two > :last-child {
-  flex: none;
-  white-space: pre;
-}

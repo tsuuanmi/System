@@ -217,10 +217,13 @@
   background: var(--on);
 }
 
-/* Where the pane has the room, a heading stands beside its text. */
+/* Where the pane has the room, a heading stands beside its text, in a report and in what the middle shows in its place. */
 @container report (min-width: 860px) {
-  .whole.report {
+  .whole.report,
+  .behind {
     max-width: 1300px;
+  }
+  .whole.report {
     font-size: 1.0625rem;
   }
   .whole.report .top0 {
@@ -233,7 +236,8 @@
   .whole.report .top0 :is(p, ul, ol, pre, blockquote) {
     max-width: 1120px;
   }
-  .whole.report > section {
+  .whole.report > section,
+  .behind > section {
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 13fr);
     column-gap: clamp(32px, 4cqi, 56px);
@@ -241,6 +245,18 @@
     margin-top: 32px;
     padding-top: 24px;
     border-top: 1px solid var(--line);
+  }
+  /* The rows have room of their own, so the first line of each side is the same. */
+  .behind > section {
+    align-items: baseline;
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+  .behind > section > :is(.hh, .hq) {
+    margin: 0;
+  }
+  .behind > section > .hh:only-child {
+    grid-column: 1 / -1;
   }
   .whole.report > section :is(.s2, .s3, div > :first-child) {
     margin-top: 0;

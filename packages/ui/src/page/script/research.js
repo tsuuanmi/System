@@ -123,22 +123,42 @@ const topicOf = (T, hash = location.hash) => {
 const moreOf = (k, c, dotted) =>
   c > 0 ? `<p class="gap${dotted ? ' dotted' : ''}"><button data-more="${e(k)}">Show ${c} more</button></p>` : ''
 
+// A heading of level `h` with what it heads, which the style puts beside it where the pane has the room.
+const headedBy = (h, name, html) => {
+  const head = name.startsWith('<') ? name : `<${h} class="hh">${name}</${h}>`
+  return `<section>${head}${html && `<div>${html}</div>`}</section>`
+}
+
+// These insights, the newest first, under a heading for each day.
+const byDay = (L, h, row) =>
+  [...new Set(L.map((x) => x.since))]
+    .map((day) =>
+      headedBy(
+        h,
+        dayOf(day),
+        L.filter((x) => x.since === day)
+          .map(row)
+          .join(''),
+      ),
+    )
+    .join('')
+
 // An insight of a Topic, whole. A press says why, what to do and its source.
 const insightRow = (x) =>
-  `<button class="it an full" id="insight-${e(x.key)}" data-insight="${e(x.key)}"><span><span class="t">${e(bare(x.learned))}</span><span class="d">${dayOf(x.since)}</span></span></button>`
+  `<button class="it an full" id="insight-${e(x.key)}" data-insight="${e(x.key)}"><span><span class="t">${e(bare(x.learned))}</span></span></button>`
 
 // Why some of what was learned is not known.
 const unlearned = () => leftOut((x) => !x.project || mine(x))
 
-// All insights as sentences; a press opens the Topic. Then what is not known, and why.
-const news = () => {
+// All insights as sentences, under days of level `h`; a press opens the Topic. Then what is not known, and why.
+const news = (h) => {
   if (!D.learning) return none('What was learned is not known: this page does not read it.')
-  const rows = insights()
-      .map(
-        (x) =>
-          `<a class="it an full nw" id="insight-${e(x.key)}" href="${e(topicTo({ project: x.topic.project, id: x.topic.topic }))}"><span><span class="t">${e(bare(x.learned))}</span><span class="d two"><span>${e(x.topic.title)}</span><span> · ${dayOf(x.since)}</span></span></span></a>`,
-      )
-      .join(''),
+  const rows = byDay(
+      insights(),
+      h,
+      (x) =>
+        `<a class="it an full nw" id="insight-${e(x.key)}" href="${e(topicTo({ project: x.topic.project, id: x.topic.topic }))}"><span><span class="t">${e(bare(x.learned))}</span><span class="d">${e(x.topic.title)}</span></span></a>`,
+    ),
     unread = unlearned()
   return (
     rows + (unread ? none(`What ${rows ? 'else ' : ''}was learned is not known.`) + unread : rows ? '' : none('Nothing was learned yet.'))
@@ -225,17 +245,19 @@ const asked = (t, h) => {
     // One that is asked again after a failure moves the others, so their times are "about".
     when = (q) => (comes(q.s, q) ? (q.i ? 'about ' : '') + soon(q.at) : ''),
     asked = L.flatMap((s) => of(s, 'questions'))
-  return `<div class="hq"><${h} class="hh">Questions</${h}>${L.map((s) => `<button data-sch="${e(s.name)}" aria-label="Edit ${e(s.name)}">Edit${many ? ' ' + e(s.name) : ''}</button>`).join('')}</div>${L.map(
-    (s) => scheduleSays(s, many || topicsOf(s).length > 1, unasked(t)),
-  ).join('')}${asked
-    .sort((a, b) => new Date(comes(a.s, a) ? a.at : 8e15) - new Date(comes(b.s, b) ? b.at : 8e15))
-    .map(
-      (q) =>
-        `<div class="li qq"><div>${wholeOf(q.title || q.file, tip(q.title || q.file))}${bad(q.why)}</div><span class="d">${when(q)}</span></div>`,
-    )
-    .join('')}${L.flatMap((s) => of(s, 'refused'))
-    .map((q) => bad(`${q.file} is not asked: ${q.why}`))
-    .join('')}`
+  return headedBy(
+    h,
+    `<div class="hq"><${h} class="hh">Questions</${h}>${L.map((s) => `<button data-sch="${e(s.name)}" aria-label="Edit ${e(s.name)}">Edit${many ? ' ' + e(s.name) : ''}</button>`).join('')}</div>`,
+    `${L.map((s) => scheduleSays(s, many || topicsOf(s).length > 1, unasked(t))).join('')}${asked
+      .sort((a, b) => new Date(comes(a.s, a) ? a.at : 8e15) - new Date(comes(b.s, b) ? b.at : 8e15))
+      .map(
+        (q) =>
+          `<div class="li qq"><div>${wholeOf(q.title || q.file, tip(q.title || q.file))}${bad(q.why)}</div><span class="d">${when(q)}</span></div>`,
+      )
+      .join('')}${L.flatMap((s) => of(s, 'refused'))
+      .map((q) => bad(`${q.file} is not asked: ${q.why}`))
+      .join('')}`,
+  )
 }
 
 const answers = (t, h) => {
@@ -243,15 +265,19 @@ const answers = (t, h) => {
     L = t.answers.filter((r) => r.status !== 'running').sort((a, b) => new Date(b.at) - new Date(a.at)),
     k = 'answers ' + t.key,
     most = S.more[k] ? L.length : 5
-  return `<${h} class="hh">Answers</${h}>${
-    runs.length
-      ? fold(
-          'asking ' + t.key,
-          `${runs.length} still running`,
-          `<ul class="sum">${runs.map((r) => `<li${tip(r.title || r.id)}>${wholeOf(r.title || r.id)}</li>`).join('')}</ul>`,
-        )
-      : ''
-  }<section id="col-${e(k)}">${L.slice(0, most).map(answerRow).join('')}</section>${moreOf(k, L.length - most)}`
+  return headedBy(
+    h,
+    'Answers',
+    `${
+      runs.length
+        ? fold(
+            'asking ' + t.key,
+            `${runs.length} still running`,
+            `<ul class="sum">${runs.map((r) => `<li${tip(r.title || r.id)}>${wholeOf(r.title || r.id)}</li>`).join('')}</ul>`,
+          )
+        : ''
+    }<section id="col-${e(k)}">${L.slice(0, most).map(answerRow).join('')}</section>${moreOf(k, L.length - most)}`,
+  )
 }
 
 // The parts behind the report of a Topic, each with its number as far as it is known, and what stands there, under a heading of
@@ -278,7 +304,7 @@ const BEHIND = [
     'Learned',
     (t) => t.insights.length,
     (t) => unreadOf(t),
-    (t, h) => (t.insights.length ? `<${h} class="hh">Learned</${h}><section>${t.insights.map(insightRow).join('')}</section>` : ''),
+    (t, h) => (t.insights.length ? headedBy(h, 'Learned', '') + byDay(t.insights, 'h' + (+h[1] + 1), insightRow) : ''),
     'Nothing was learned yet.',
   ],
 ]
@@ -294,7 +320,7 @@ const behind = (t, now) =>
 // What the middle shows of a Topic, `title` its heading there: its report, a part behind it, or without a report all the parts.
 const topicHtml = (t, title, h, part, broad) => {
   const unread = unreadOf(t),
-    empty = (name, says) => `<${h} class="hh">${name}</${h}>${none(says)}`
+    empty = (name, says) => headedBy(h, name, none(says))
   if (!t.note.trim())
     return `<div class="behind">${title}<p class="empty">${unread || !D.learning ? 'The report is not known.' : 'No report yet.'}</p>${unread}${BEHIND.map(([k, name, , open, html]) => html(t, h) || (k !== 'questions' && open(t) ? empty(name, 'Not known.') : '')).join('')}</div>`
   if (!part) return reportHtml(t, title, broad)
@@ -364,7 +390,7 @@ const research = () => {
   if (t && !wide())
     return `${back}<h1>${e(t.title)}</h1><div class="cols">${lane((part ? `lane-${part[0]}-` : 'lane-topic-') + t.key, t.title, `<p class="d">${whose(t.project, 'No project')}</p>${said()}${topicHtml(t, '', 'h2', part)}${untold()}`)}</div>`
   if (!t && !wide() && location.hash === NEW)
-    return `${back}<h1>What is new</h1><div class="cols">${lane('lane-new', 'What is new', news())}</div>`
+    return `${back}<h1>What is new</h1><div class="cols">${lane('lane-new', 'What is new', news('h2'))}</div>`
   const top = `<div class="top"><h1>Research</h1>${askable().length ? `<button id="plus" class="round" data-ask="" aria-label="Ask a question" title="Ask a question">${svg('plus')}</button>` : ''}</div>`,
     fresh = `<a class="it one" id="new" href="${wide() ? '#research' : NEW}"${t || !wide() ? '' : ' aria-current="true"'}><span><span class="t">What is new</span><span class="d">${insights().length || (D.learning && !unlearned() ? 0 : '')}</span></span></a>`,
     // Without the Project of a file its line stands by itself.
@@ -381,7 +407,7 @@ const research = () => {
     )
   if (!wide()) return `${top}<div class="cols">${list}</div>`
   if (!t)
-    return `${top}<div class="cols res">${list}${lane('lane-new', 'What is new', `<div class="behind"><h2 id="mid" tabindex="-1">What is new</h2>${news()}</div>`, ' pane')}</div>`
+    return `${top}<div class="cols res">${list}${lane('lane-new', 'What is new', `<div class="behind"><h2 id="mid" tabindex="-1">What is new</h2>${news('h3')}</div>`, ' pane')}</div>`
   // The contents have a column of their own where the window has the room.
   const broad = BROAD.matches && paper?.heads.length > 0
   return `${top}<div class="cols res${broad ? ' broad' : ''}">${list}${lane((part ? `lane-${part[0]}-` : 'lane-topic-') + t.key, t.title, topicHtml(t, `<h2 id="mid" tabindex="-1">${e(t.title)}</h2>`, 'h3', part, broad), ' pane')}${broad ? lane('lane-contents-' + t.key, 'Contents', `<nav class="toc" aria-label="Contents">${contents()}</nav>${isAsked(t) ? behind(t, part?.[0]) : ''}`) : ''}</div>`
