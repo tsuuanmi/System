@@ -242,10 +242,9 @@ deleted Schedules, each kind in a fold, with how they repeat, where they can be 
 - **An insight and the note**: the file of `learning`, which also gives the title. A topic without a title is called by its ID in
   words, without the name of its Project in front.
 - **An answer**, the first that holds: the topic whose file names its Work in `answers`; that of the question of its Project with
-  its title that a Schedule holds and that does not rest; the `topic` of `research.list`, unless that is a Schedule with questions
-  of other topics. A paused or deleted Schedule counts too, unless one in use has its name; when questions of it are not read,
-  the page says so, and that their answers may stand under another topic. Else the answer stands under "Without a topic", the
-  last of its Project. What has no Project stands under "No project", the last of all.
+  its title that a Schedule in use still asks; the `topic` of `research.list`, unless that is a Schedule in use that has questions
+  of other topics among those read. The questions of a paused or deleted Schedule are not read, so they place no answer. Else it
+  stands under "Without a topic", the last of its Project. What has no Project stands under "No project", the last of all.
 
 **A topic** has these parts, each only where there is something: "Learned", a fold "Note", "Questions" and "Answers". Its address
 is `#research?topic=<project>/<topic>`: a reload keeps it, the back button leaves it, and for one that is not there the page
@@ -260,8 +259,8 @@ and moves the others. A time that cannot be told is left out: every one while th
 of another cadence. Where the calendar of this machine does not give the stored one, only the first question has a next time.
 At a question whose Task the Host refuses, the Schedule stops, since the Host asks that one again each time: the page says so
 with why, and neither it nor any after it has a next time. While the Host does not tell its Schedules, none has. Files that the
-Host does not ask are named below. At most 200 files of a Schedule are read, also of a paused or deleted one; the rest are
-counted, and then too only the first next time is known.
+Host does not ask are named below. At most 200 files of a Schedule are read; the rest are counted, and then too only the first
+next time is known.
 
 The dialog says a cadence in words where they are true of the expression (`every 6 hours`, `daily at 08:00`, `Mondays, every
 hour from 08:20 to 12:20`), in the time zone of the Host, and else as it is written behind "Expression".
@@ -865,8 +864,8 @@ where the last good view lists them, else the answer is 404, as for any path the
 other name, and for the three before while there is no good view, the answer is 200 with why in `failed`.
 
 With `schedules` each answer of `/view.json` also reads the settings file, the Question files and the state file of each
-Schedule in it, those of the paused and deleted ones, and the files of `learning`; the calendar of the machine is asked for a
-cadence again once its next time has passed.
+Schedule in it, and the files of `learning`; the calendar of the machine is asked for a cadence again once its next time has
+passed.
 
 - **Time.** A read ends within 60 seconds, and a read that is over asks nothing more. The task lists and the further pages of
   `work.list` have a third of it. When `status` cannot be read, System was not read; another operation that fails or is late

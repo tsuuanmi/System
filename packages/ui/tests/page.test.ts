@@ -867,41 +867,10 @@ test('an answer stands under the topic whose file names it, else that of the Que
       ['No project', 'Without a topic answered 15 Jan'],
     ],
   )
-  // A Schedule that is paused or deleted leaves its answers where they stand, and one of the name of another in use says nothing of that one's.
-  const [split, whole] = view.settings.turns
-  for (const as of ['paused', 'deleted']) {
-    const kept = (name: string, questions: object[]) => ({ id: name, name, project: 'shop', workflow: 'research', at: 'daily', as, since: AT, questions })
-    const settings = {
-      entries: view.settings.entries.slice(1),
-      turns: [whole],
-      aside: [kept('split', split!.questions), kept('whole', [{ title: 'Gone', topic: 'gone' }])],
-    }
-    assert.deepEqual(placed(await page({ ...view, settings })), places, as)
-  }
-  // What is not known of the Questions of one kept aside is said on the page and at each topic of its Project, since an answer
-  // may stand elsewhere for it. One that has questions of other topics among those not read takes no answer to its name.
-  const kept = (name: string, more: object) => ({ id: name, name, project: 'shop', workflow: 'research', at: 'daily', as: 'paused', since: AT, ...more })
-  const read = {
-    questions: [
-      { title: 'Other', topic: 'split' },
-      { file: 'x.yml', why: 'is over 1 MiB', topic: 'split' },
-    ],
-  }
-  for (const [more, says, sixth] of [
-    [{ ...read, more: 1, split: true }, '2 questions of split (paused) are not read, so an answer to one may stand under another topic.', ''],
-    [read, '1 question of split (paused) is not read, so an answer to it may stand under another topic.', 'split'],
-    [{ failed: 'no <i>directory' }, 'The questions of split (paused) are not read: no <i>directory. An answer to one may stand under another topic.', 'split'],
-  ] as const) {
-    const aside = [kept('split', more), kept('whole', { failed: 'no' })]
-    const at = await page({ ...view, settings: { entries: view.settings.entries.slice(1), turns: [whole], aside } })
-    assert.match(at(topicAt('shop', sixth)), /data-answer="w-0*6"/)
-    for (const hash of ['#research', topicAt('shop', 'whole')]) {
-      assert.ok(text(at(hash)).includes(says), `${hash}: ${text(at(hash))}`)
-      assert.doesNotMatch(at(hash), /<i>/)
-      assert.doesNotMatch(text(at(hash)), /of whole \(paused\)/)
-    }
-    assert.doesNotMatch(text(at(topicAt('library', 'far'))), /not read/)
-  }
+  // One that is kept aside is not read: its answers stand under the topic whose file names them, else under what the Host says.
+  const aside = [{ id: 'i', name: 'split', project: 'shop', workflow: 'research', at: 'daily', as: 'paused', since: AT }]
+  const paused = await page({ ...view, settings: { entries: view.settings.entries.slice(1), aside, turns: view.settings.turns.slice(1) } })
+  assert.deepEqual(placed(paused), [[1], [2], [], [4], [3, 5], [7], [8], [], [10], [6]])
 })
 
 test('the answers of a topic are the newest first, 5 and a button for the rest, with a sign where one failed, was cancelled or found nothing, and those that run as one line', async () => {

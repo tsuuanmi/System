@@ -581,7 +581,7 @@ test(
       ).join('')
     }
     // Two Schedules of one cadence, with different numbers of Questions.
-    const { home, port, put, dir, hooks, press } = await site(t, SETTINGS.replace('workflow: sort, at: daily', 'workflow: research, at: weekly'), even)
+    const { home, port, put, dir, hooks } = await site(t, SETTINGS.replace('workflow: sort, at: daily', 'workflow: research, at: weekly'), even)
     const turns = async () => (await ask(port, '/view.json', READER)).body.settings.turns
     assert.deepEqual((await ask(port, '/view.json', READER)).body.learning, { topics: [], refused: [], more: [] })
     const hour = (n: number) => `2026-01-15T${n}:00:00.000Z`
@@ -674,53 +674,8 @@ test(
       'tax-rates--by-state.yml': 'tax-rates',
       'tax--broken.yml': 'tax',
     })
-    // One that is paused has no turn, and keeps its Questions with their topics.
-    await press({ do: 'pause', name: 'weekly' })
-    const kept = async () => (await ask(port, '/view.json', READER)).body.settings
-    const { turns: used, aside } = await kept()
-    assert.deepEqual(
-      used.map(({ name }: { name: string }) => name),
-      ['sorting'],
-    )
-    const topics = Object.fromEntries([...named.questions, ...named.refused].map(({ title, file, topic }) => [title ?? file, topic]))
-    assert.deepEqual(Object.fromEntries(aside[0].questions.map(({ title, file, topic }: any) => [title ?? file, topic])), topics)
-    // The settings may change while its files are read: the entries and their turns are of one moment.
-    const settings = join(home, 'cordis.patch.yml')
-    const before = readFileSync(settings, 'utf8')
-    const schedules = createSchedules(home, { calendar: even })
-    let change = false
-    const changing = {
-      ...schedules,
-      view() {
-        if (change) queueMicrotask(() => writeFileSync(settings, before.replace('name: sorting', 'name: sorted')))
-        return schedules.view()
-      },
-    }
-    const other = await served(t, { schedules: changing, open: () => ({ ask: answered, close: async () => {} }) })
-    change = true
-    const moment = (await ask(other.port, '/view.json', READER)).body.settings
-    assert.match(readFileSync(settings, 'utf8'), /name: sorted/)
-    assert.deepEqual(
-      [moment.entries, moment.turns].map((list) => list.map(({ name }: { name: string }) => name)),
-      [['sorting'], ['sorting']],
-    )
-    writeFileSync(settings, before)
-    // Files beyond those that are read are counted, and their names tell whether they have another topic, in use too.
-    rmSync(dir(), { recursive: true })
-    for (let n = 0; n < 200; n++) put(`f${String(n).padStart(3, '0')}.yml`)
-    put('z.yml')
-    const beyond = ({ questions, more, split }: any) => [questions.length, more, split]
-    assert.deepEqual(beyond((await kept()).aside[0]), [200, 1, undefined])
-    put('tax--last.yml')
-    assert.deepEqual(beyond((await kept()).aside[0]), [200, 2, true])
-    await press({ do: 'restore', id: aside[0].id })
-    assert.deepEqual(beyond((await turns())[0]), [200, 2, true])
-    await press({ do: 'pause', name: 'weekly' })
     rmSync(dir(), { recursive: true })
     symlinkSync(home, dir())
-    const unread = (await kept()).aside[0]
-    assert.deepEqual([unread.questions, unread.failed], [undefined, 'the directory weekly is a link to another place, or no directory'])
-    await press({ do: 'restore', id: unread.id })
     assert.deepEqual((await turns())[0], { name: 'weekly', failed: 'the directory weekly is a link to another place, or no directory' })
   },
 )

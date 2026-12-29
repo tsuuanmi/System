@@ -19,18 +19,14 @@ const topicsOf = (s) => {
   return [...new Set(all.length ? all : [s.name])]
 }
 
-// The Schedules kept aside whose Questions count for the place of an answer: those whose name no other has.
-const setAside = (used) => (D.settings?.aside || []).filter((x) => !used.some((s) => s.name === x.name))
-
-// The Topic of an answer: the one whose file names its Work, else that of the Question that a Schedule holds, else what the Host
-// says, unless that is a Schedule whose Questions have Topics of their own. One that is kept aside counts too.
-const placer = (used) => {
-  const schedules = [...setAside(used).map((x) => ({ name: x.name, project: x.project || '', turn: x })), ...used],
-    named = new Map((D.learning?.topics || []).flatMap((t) => (t.answers || []).map((id) => [id, [t.project, t.topic]]))),
+// The Topic of an answer: the one whose file names its Work, else that of the Question that is still asked, else what the Host
+// says, unless that is a Schedule whose Questions have Topics of their own.
+const placer = (schedules) => {
+  const named = new Map((D.learning?.topics || []).flatMap((t) => (t.answers || []).map((id) => [id, [t.project, t.topic]]))),
     asked = new Map(
       schedules.flatMap((s) => (s.turn?.questions || []).map((q) => [JSON.stringify([s.project, q.title]), q.topic ?? s.name])),
     ),
-    split = new Set(schedules.filter((s) => s.turn?.split || topicsOf(s).some((t) => t !== s.name)).map((s) => s.name))
+    split = new Set(schedules.filter((s) => topicsOf(s).some((t) => t !== s.name)).map((s) => s.name))
   return (r) => {
     const project = r.project || ''
     return (
@@ -250,26 +246,8 @@ const leftOut = (p) =>
     .map((x) => bad(`${n(x.count, 'file')} of ${p}/learning ${x.count === 1 ? 'is' : 'are'} not read.`))
     .join('')
 
-// The Questions of a Schedule kept aside that are not known, which leaves the place of their answers open. In use it says so at its Topics.
-const unplaced = (project) =>
-  setAside(plans())
-    .filter((x) => project === undefined || (x.project || '') === project)
-    .map((x) => {
-      const c = (x.more || 0) + (x.questions || []).filter((q) => !q.title).length,
-        of = `of ${x.name} (${x.as})`
-      return x.failed
-        ? bad(`The questions ${of} are not read: ${x.failed}. An answer to one may stand under another topic.`)
-        : c
-          ? bad(
-              `${n(c, 'question')} ${of} ${c === 1 ? 'is' : 'are'} not read, so an answer to ${c === 1 ? 'it' : 'one'} may stand under another topic.`,
-            )
-          : ''
-    })
-    .join('')
-
-// What is not known of the questions and of the answers, which may be of any Topic, or of any of the Project.
-const untold = (project) =>
-  unplaced(project) +
+// What is not known of the questions and of the answers, which may be of any Topic.
+const untold = () =>
   newer(['host.status', 'research.list']) +
   (D.schedulesUnknown && !lacks('host.status') ? `<p class="d gap">The schedules are not known. ${WHY}</p>` : '') +
   (D.unknown.some((x) => x.startsWith('research.list: ')) ? `<p class="d gap">The answers are not known. ${WHY}</p>` : '') +
@@ -279,7 +257,7 @@ const research = () => {
   const T = tree(),
     t = topicOf(T)
   if (t && !wide())
-    return `<p class="back"><a href="#research">${svg('back')}Research</a></p><h1>${e(t.title)}</h1><p class="d">${e(t.project || 'No project')}</p>${said()}<div class="one">${topicHtml(t, 'h2')}${untold(t.project)}</div>`
+    return `<p class="back"><a href="#research">${svg('back')}Research</a></p><h1>${e(t.title)}</h1><p class="d">${e(t.project || 'No project')}</p>${said()}<div class="one">${topicHtml(t, 'h2')}${untold()}</div>`
   const top = `<div class="top"><h1>Research</h1>${askable().length ? `<button id="plus" class="round" data-ask="" aria-label="Ask a question" title="Ask a question">${svg('plus')}</button>` : ''}</div>${said()}`,
     // Without the Project of a file its line stands by itself.
     rest =
