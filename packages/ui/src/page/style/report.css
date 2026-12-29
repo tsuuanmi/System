@@ -217,8 +217,8 @@
   background: var(--on);
 }
 
-/* A line of a whole insight has about 100 characters at most. */
-.behind .full .t {
+/* A line of a question, an answer or an insight has about 100 characters at most. */
+.behind .t {
   max-width: 680px;
 }
 

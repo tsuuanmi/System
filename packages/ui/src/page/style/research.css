@@ -47,8 +47,9 @@ h4.hh {
   align-items: center;
   margin-top: 18px;
 }
+/* The heading keeps its word whole: buttons that leave less than that go to the next line. */
 .hq .hh {
-  flex: 1;
+  flex: 1 1 auto;
   max-width: none;
   margin: 0;
 }

@@ -1578,9 +1578,11 @@ test('a topic opens as its report: a line with the day and the minutes, a box wi
   assert.match(declared('.behind>section>.hh:only-child', beside), /grid-column:1 \/ -1/)
   // The name of a Schedule in "Edit <name>" stays in that column, also one word that is longer.
   assert.equal(declared('.behind>section>.hq button', beside), 'max-width:100%;overflow-wrap:anywhere')
-  // A line of a whole insight has about 100 characters at most, at each width: 100 of 14 px are about 676 px.
-  assert.equal(declared('.behind .full .t', narrow), 'max-width:680px')
-  assert.equal(declared('.behind .full .t', broad), '')
+  // The heading beside the buttons starts from the width of its word: buttons that leave less than that go to the next line.
+  assert.equal(declared('.hq .hh'), 'flex:1 1 auto;max-width:none;margin:0')
+  // A line of a question, an answer or an insight has about 100 characters at most, at each width: 100 of 14 px are about 676 px.
+  assert.deepEqual(declared('.behind .t', narrow).match(/max-width:[^;]*/g), ['max-width:680px'])
+  assert.equal(declared('.behind .t', broad), '')
   // For that each of its headings stands in a section of its own, right in the column, with what it heads in one element beside it.
   for (const [note, part, sections] of [
     ['', '', 6],
