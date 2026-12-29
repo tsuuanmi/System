@@ -6,7 +6,7 @@ related: ["[[docs/operations/tailscale]]"]
 
 The result is an account `system` on the other machine without administrator rights, which the Host's user enters over SSH with one key and a pinned host key. To only read this Host or submit to it, use [a token](mcp-over-tailnet.md).
 
-**Operator** steps run at the other machine with `sudo`. The Coordinator does the rest as the Host's user and gives the operator each command filled in, never the private key. No password goes into a chat or a file.
+**Operator** steps run at the other machine with `sudo`. The Coordinator does the rest as the Host's user and gives the operator each command filled in, never the private key. No password goes into a chat or file.
 
 ## Before you start
 

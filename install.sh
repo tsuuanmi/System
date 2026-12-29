@@ -148,6 +148,8 @@ restricted() { [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2
 # 25.04 on ships a profile for /usr/bin/bwrap that allows one alone. That one stays as it is: the group gets a copy with a
 # profile of its own. No package updates the copy, so one that differs from /usr/bin/bwrap is made again.
 make_own_bwrap() {
+  [[ ! -e $OWN_BWRAP || $(stat -c %G "$OWN_BWRAP") == "$1" ]] ||
+    die "$OWN_BWRAP is there for the group $(stat -c %G "$OWN_BWRAP"), and one machine has one: use another machine for this role."
   say "AppArmor lets no program make namespaces inside one another here. With these commands $OWN_BWRAP may, a copy of /usr/bin/bwrap that only the group $1 can run; the restriction stays on for every other program."
   as_root "sudo install -d -m 0755 ${OWN_BWRAP%/*}" \
     "sudo install -p -o root -g $1 -m 0750 /usr/bin/bwrap $OWN_BWRAP" \
@@ -563,6 +565,11 @@ git_version() { local version; read -r _ _ version _ < <("$1" --version 2>/dev/n
 # The git of the distribution, unless --git names another version.
 git_fits() { [[ -z $GIT ]] || [[ $(minor_of "$(git_version "${1:-git}")") == "$(minor_of "$GIT")" ]]; }
 
+# Whether the group $1 of the account needs no copy, or has one. An earlier install can allow /usr/bin/bwrap itself, by a
+# profile that the one for a copy would replace.
+bwrap_for_worker() {
+  ! restricted || namespace_works bwrap nested >/dev/null 2>&1 || { own_bwrap_is_current && [[ $(stat -c %G "$OWN_BWRAP") == "$1" ]]; }
+}
 account_there() { [[ $(getent passwd "$ACCOUNT") == "$ACCOUNT":*:*:*:System*:* ]]; }
 
 # The operator's part of a worker: everything that needs sudo, and nothing else.
@@ -592,9 +599,7 @@ worker_account() {
   as_root "sudo install -d -m 0700 -o $ACCOUNT -g $group ${key_file%/*}" \
     "sudo grep -qxF '$KEY' $key_file 2>/dev/null || echo '$KEY' | sudo tee -a $key_file >/dev/null" \
     "sudo chown $ACCOUNT:$group $key_file" "sudo chmod 0600 $key_file"
-  if restricted && { ! own_bwrap_is_current || [[ $(stat -c %G "$OWN_BWRAP") != "$group" ]]; }; then
-    make_own_bwrap "$group"
-  fi
+  bwrap_for_worker "$group" || make_own_bwrap "$group"
   printf '\nThe account is ready. Give this to whoever sets up the Host; nothing in it is secret.\n===== BEGIN =====\n'
   for key_file in "$SSH_KEYS"/ssh_host_*_key.pub; do [[ ! -e $key_file ]] || ssh-keygen -lf "$key_file"; done
   printf 'account: %s\n%s, %s, %s\n===== END =====\n' "$(id "$ACCOUNT")" "$(git --version)" "$(bwrap --version)" "$(uname -m)"
@@ -663,7 +668,7 @@ check_worker() {
   if [[ $(id -un) != "$ACCOUNT" ]]; then
     look 'git, bubblewrap and socat' 'the script installs them, with sudo' eval 'command -v git && command -v bwrap && command -v socat'
     look "the account $ACCOUNT" 'the script makes it, with sudo and the key of the Host' account_there
-    ! restricted || look "$OWN_BWRAP is a copy of the system's bubblewrap" 'the script makes it, with sudo' own_bwrap_is_current
+    look 'a bubblewrap for the account' 'the script makes it, with sudo' bwrap_for_worker "$(id -gn "$ACCOUNT" 2>/dev/null)"
     return
   fi
   local node=$HOME_DIR/node/v$NODE_VERSION/bin

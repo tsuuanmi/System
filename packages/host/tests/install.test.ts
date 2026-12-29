@@ -822,6 +822,17 @@ test('for a worker the operator makes an account that the key of the Host opens,
   assert.equal(m.called().match(/^sudo useradd/gm)?.length, 1)
   assert.equal((await run(['--check'])).status, 0)
 
+  // The one copy of a machine is not taken from the group it was made for.
+  m.standIn('stat', `[ "$2" = %G ] && echo others || exec /usr/bin/stat "$@"`)
+  const taken = await onTerminal(m, 'y', text, args)
+  assert.equal(taken.status, 1, taken.output)
+  assert.match(taken.output, /is there for the group others/)
+  // Where the bubblewrap of the system may do it already, no copy is made.
+  rmSync(m.own)
+  m.standIn('bwrap')
+  assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
+  assert.equal(existsSync(m.own), false)
+
   // Somebody else's account of that name is not touched.
   m.standIn('getent', `echo 'worker-account:x:1:1:A person:${home}:/bin/bash'`)
   assert.match((await run()).stderr, /that this script did not make/)
