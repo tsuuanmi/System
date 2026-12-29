@@ -301,7 +301,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     return workspaces.map(({ name, path }) => name ?? basename(path))
   }
 
-  /** The Schedules whose Project is no workspace, of the running `work` row or of the file: `work` would refuse each of their Firings. */
+  /** The Schedules whose Project is no workspace, of the running `work` row or of the file, and has no directory in the Host home: `work` would refuse each of their Firings. */
   async function homeless(desired: Map<string, Row>, where: Where): Promise<string[]> {
     const row = desired.get('schedule')
     if (row?.name !== '@system/schedule') return []
@@ -309,13 +309,17 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       if (!loads(row)) return []
       const known = new Set([...(await projects(initial.get('work'))), ...(await projects(desired.get('work')))])
       const declared = ((await import(row.name)) as typeof import('@system/schedule')).validateSchedules(interpolate(ctx, row.config))
-      return declared.flatMap(({ project }, index) =>
-        known.has(project)
-          ? []
-          : [
-              `schedule: schedules[${index}].project${where(row.id, 'config', ['schedules', index, 'project'])} is no workspace of the work row, neither in this file nor in the running Host, so each Firing would be refused`,
-            ],
+      const { hasNotes } = await import('@system/work')
+      const faults = await Promise.all(
+        declared.map(async ({ project }, index) =>
+          known.has(project) || (await hasNotes(process.env.DSH_HOME, project))
+            ? []
+            : [
+                `schedule: schedules[${index}].project${where(row.id, 'config', ['schedules', index, 'project'])} is no workspace of the work row, neither in this file nor in the running Host, and has no directory under projects/ in the Host home, so each Firing would be refused`,
+              ],
+        ),
       )
+      return faults.flat()
     } catch {
       // A config that does not fit is refused by `check`, which says why.
       return []

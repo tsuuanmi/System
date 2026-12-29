@@ -380,7 +380,7 @@ const researchFields = {
   status: workStatus,
   title: z.string().optional(),
   project: z.string().optional(),
-  /** The Schedule or the Topic that asked; absent for a Work submitted by hand. */
+  /** The topic the Work was submitted with, else the Schedule or the Topic that asked; absent when there is neither. */
   topic: z.string().optional(),
   admittedAt: z.string(),
   endedAt: z.string().optional(),
@@ -821,7 +821,13 @@ export const operations = {
           .min(1)
           .optional()
           .describe(
-            'The approved workspace name of the Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.',
+            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory, except diff-review. It is the name of an approved workspace or, but for a review or diff-review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A research Task with `round` needs a workspace that names a pull request destination: the Host posts the result there. Omit with repository.',
+          ),
+        topic: slug
+          .max(100)
+          .optional()
+          .describe(
+            'The topic of the Project that a research belongs to: a lower-case slug, only for research and only with project. research.list shows it and filters by it; use one that is there when it fits. It is part of the request, and goes before a topic that the key names.',
           ),
         ref: z
           .string()
@@ -936,7 +942,7 @@ export const operations = {
     params: z
       .object({
         project: projectName.optional().describe('Only the results of this Project.'),
-        topic: id.optional().describe('Only the results of this Schedule or Topic, as the list names it.'),
+        topic: id.optional().describe('Only the results of this topic, as the list names it: the one given with the Work, or its Schedule or Topic.'),
         status: workStatus.optional().describe('Only Works with this status; without it running, failed and cancelled ones are listed too.'),
         handled: z
           .enum(['yes', 'no', 'overdue'])

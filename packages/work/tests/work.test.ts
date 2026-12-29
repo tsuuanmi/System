@@ -23,6 +23,7 @@ import { fold, type WorkRecord } from '../src/record.ts'
 import { workIdOf } from '../src/index.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
 import { status } from '../../host/src/status.ts'
+import { listResearch } from '../../research/src/results.ts'
 import type { WorkerRequest, WorkerResult, Worker } from '../src/index.ts'
 import {
   profile,
@@ -4848,6 +4849,107 @@ test('brainstorm stores three texts, supplies ordered inputs and pinned Project 
   assert.equal('project' in plain, false)
   assert.equal('memory' in plain, false)
   assert.ok(seen.worker.slice(3).every((r) => !('memory' in r)))
+})
+
+/** What `research.list` says of the Works of this Host: each Work with its Project and its topic. */
+const researchBy = async (filter: Partial<Input<'research.list'>>) => {
+  const store = { fields: () => undefined, keep: async () => {}, handled: () => undefined, overdueMs: Infinity }
+  const { results } = await listResearch(work.facts().works, ctx.artifacts, store, operations['research.list'].params.parse(filter))
+  return results.map(({ work: id, project, topic }) => [id, project, topic])
+}
+const everyResearchStep = ['research.investigate', 'research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']
+
+test('a research keeps the topic it was given, also after a restart; the topic is part of the request, and one without a topic is the request it was', async (t) => {
+  t.after(registerWorker('pages/1', everyResearchStep))
+  const task = { title: 'Mulch', goal: 'Which mulch keeps water?', decides: 'What is bought.', evidence: 'Measurements.' }
+  const ask = (more: object) => work.submit({ workflow: 'research', project: 'named', task, reports: 1, ...more })
+  const count = work.counts().total
+  await assert.rejects(ask({ project: undefined, topic: 'soil' }), refused(/^topic: .*project/))
+  await assert.rejects(
+    work.submit({ workflow: 'brainstorm', project: 'named', task: { title: 'Idea', goal: 'One.' }, topic: 'soil' }),
+    refused(/^topic: the Workflow brainstorm .*research/),
+  )
+  assert.equal(work.counts().total, count)
+  const { params } = operations['work.submit']
+  for (const topic of ['Soil', 'soil water', '../soil', 'a'.repeat(101)])
+    assert.equal(params.safeParse({ workflow: 'research', project: 'named', task, topic }).success, false, topic)
+
+  const [plain, soil, water] = [await ask({}), await ask({ topic: 'soil' }), await ask({ topic: 'water' })]
+  assert.equal(new Set([plain.work, soil.work, water.work]).size, 3, 'another topic is another request')
+  const asked = { project: 'named', task, workflow: 'research', reports: 1 }
+  assert.equal(plain.key, hashDomain('system.work.key/v1', asked))
+  const admittedOf = (id: string) => work.facts().works.find(({ view }) => view.id === id)!.events[0] as unknown as Record<string, unknown>
+  assert.equal(admittedOf(plain.work).request, hashDomain('system.work.request/v1', asked))
+  assert.equal('topic' in admittedOf(plain.work), false)
+  assert.deepEqual([(await ask({ topic: 'soil' })).work, (await ask({ topic: 'soil' })).duplicate], [soil.work, true])
+  // A key in the form of a Schedule names another topic: the one given goes first.
+  const keyed = await ask({ topic: 'soil', key: 'schedule/daily/1' })
+  await assert.rejects(ask({ topic: 'water', key: 'schedule/daily/1' }), refused(/already admitted Work .* for a different request/))
+  await assert.rejects(ask({ key: 'schedule/daily/1' }), refused(/already admitted Work .* for a different request/))
+  for (const { work: id } of [plain, soil, water, keyed]) await finished(id)
+
+  await ctx.fiber.dispose()
+  await start()
+  assert.deepEqual((await researchBy({ topic: 'soil' })).toSorted(), [keyed.work, soil.work].map((id) => [id, 'named', 'soil']).toSorted())
+  assert.deepEqual(await researchBy({ topic: 'daily' }), [])
+  assert.deepEqual(
+    (await researchBy({ project: 'named' })).find(([id]) => id === plain.work),
+    [plain.work, 'named', undefined],
+  )
+})
+
+test('a prose Work is admitted for a Project that has only its directory in the Host home, made while the Host serves; what is no such directory is refused, with the Projects there are', async (t) => {
+  t.after(registerWorker('pages/1', everyResearchStep))
+  t.after(registerWorker('prose/1', ['brainstorm.idea', 'brainstorm.synthesis']))
+  behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
+  const projects = join(home, 'projects')
+  rmSync(projects, { recursive: true, force: true })
+  t.after(() => rmSync(projects, { recursive: true, force: true }))
+  const task = { title: 'Mulch', goal: `Which mulch keeps water? ${nextSerial()}`, decides: 'What is bought.', evidence: 'Measurements.' }
+  const ask = (project: string, more: object = {}) => work.submit({ workflow: 'research', project, task, reports: 1, ...more })
+  const count = work.counts().total
+  await assert.rejects(ask('garden'), refused(/^the Project garden is not there: .*; there are: named, stranger, third-repo$/))
+
+  mkdirSync(join(projects, 'garden'), { recursive: true })
+  mkdirSync(join(projects, 'Orchard'))
+  mkdirSync(join(projects, 'named'))
+  mkdirSync(join(projects, '.hidden'))
+  mkdirSync(join(projects, 'two words'))
+  writeFileSync(join(projects, 'file'), '')
+  symlinkSync(join(projects, 'garden'), join(projects, 'link'))
+  symlinkSync(join(projects, 'gone'), join(projects, 'dangling'))
+  for (const name of ['../projects/garden', 'garden/', './garden', '..', '.hidden', 'two words', 'file', 'link', 'dangling', 'absent', 'x'.repeat(300)])
+    await assert.rejects(ask(name), refused(/ is not there: .*; there are: garden, named, Orchard, stranger, third-repo$/), name)
+  await assert.rejects(ask('garden', { task: { ...task, round: '7' } }), refused(/^round: the Project garden names no pull request destination$/))
+  // What reads a repository takes a workspace alone, and is told of no other.
+  await assert.rejects(work.submit({ workflow: 'investigate', project: 'garden', task }), refused(/reads a repository; repository is required/))
+  await assert.rejects(
+    work.submit({ workflow: 'development', project: 'garden', task: taskObject('No repository.') }),
+    refused(/repository is required for the Workflow development/),
+  )
+  await assert.rejects(submit({ repository: join(projects, 'garden') }), refused(/is not a (git repository|workspace of this Host)/))
+  assert.equal(work.counts().total, count)
+
+  const bare = await finished((await ask('garden', { topic: 'soil' })).work)
+  assert.deepEqual([bare.status, bare.project, bare.memory], ['succeeded', 'garden', undefined], bare.reason)
+  assert.ok((await researchBy({ project: 'garden', topic: 'soil' })).some(([id]) => id === bare.id))
+  assert.equal((await every()).find(({ id }) => id === bare.id)!.project, 'garden')
+  writeFileSync(join(projects, 'garden', 'memory.md'), 'The beds are raised.\n')
+  seen.worker = []
+  const idea = await finished((await work.submit({ workflow: 'brainstorm', project: 'garden', task: { title: 'Beds', goal: 'Name one.' } })).work)
+  assert.equal(await read(idea.memory), 'The beds are raised.\n')
+  assert.ok(seen.worker.length === 3 && seen.worker.every(({ memory }) => memory === 'The beds are raised.\n'))
+
+  // 53 there are, with the three workspaces and no name twice: 50 are named.
+  rmSync(projects, { recursive: true })
+  for (let i = 10; i < 60; i++) mkdirSync(join(projects, `bed-${i}`), { recursive: true })
+  mkdirSync(join(projects, 'named'))
+  const first = Array.from({ length: 50 }, (_, i) => `bed-${i + 10}`).join(', ')
+  await assert.rejects(ask('absent'), (error: Error) => error.message.endsWith(`; there are: ${first} and 3 more`))
+  rmSync(join(projects, 'bed-59'), { recursive: true })
+  rmSync(join(projects, 'bed-58'), { recursive: true })
+  rmSync(join(projects, 'bed-57'), { recursive: true })
+  await assert.rejects(ask('absent'), (error: Error) => error.message.endsWith('bed-56, named, stranger, third-repo'))
 })
 
 test('a prose step fails on missing, blank or oversized text', async (t) => {

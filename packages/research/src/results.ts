@@ -367,8 +367,9 @@ export function readResult(
 }
 
 const admission = ({ events }: Work) => (events[0]?.type === 'admitted' ? events[0] : undefined)
-/** The Schedule that asked, or the Topic whose Question the command of `reports` asked: both stand in the key. */
+/** The topic it was submitted with; else the Schedule that asked, or the Topic whose Question the command of `reports` asked: both stand in the key. */
 const topicOf = (work: Work) =>
+  admission(work)?.topic ??
   /^(?:schedule\/([^/]+)\/|reports\/[^/]+\/(.+?)--)/
     .exec(admission(work)?.key ?? '')
     ?.slice(1)

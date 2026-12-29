@@ -15,7 +15,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `todo.list` | No | The [whole work list](#the-whole-work-list) of one Project, [in pages](#lists-in-pages). |
 | `todo.add` | Yes | Adds an item to the [work list](#the-operations-of-the-work-list) of a Project. |
 | `todo.change` | Yes | Changes, moves or removes an item of that list. |
-| `work.submit` | Yes | Admits a Work: a `task` with the [fields its Workflow declares](../work/README.md#the-task-and-criterion-report). A development, investigate or engineering Work needs an approved `repository`; the receipt of a development Work names its exact base. Brainstorm, research, attest, sort and review refuse `repository` and `ref`, and take a [`project`](../work/README.md#projects-and-memory) for its Memory. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
+| `work.submit` | Yes | Admits a Work: a `task` with the [fields its Workflow declares](../work/README.md#the-task-and-criterion-report). A development, investigate or engineering Work needs an approved `repository`; the receipt of a development Work names its exact base. Brainstorm, research, attest, sort and review refuse `repository` and `ref`, and take a [`project`](../work/README.md#projects-and-memory) for its Memory; a research also takes a `topic` of it. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
 | `work.show` | No | One Work by its ID: its status and what it waits for, its steps and Attempts with their reports and Artifacts, the candidate or the text `result`, the Check Verdict, the integration and the [publication](../../docs/operations/work-and-clients.md#from-a-work-to-dev). |
 | `work.wait` | No | A wait of at most 20 seconds for a Work to end; the command line repeats it up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
 | `work.cancel` | Yes | Ends a Work that is no longer wanted: at once when nothing of it runs, else once its Attempt or Check has stopped. See [cancelling](../../docs/operations/work-and-clients.md#cancel-a-work). |
@@ -153,7 +153,7 @@ Work, whenever it ended. The final text itself is the Artifact
 
 | Field | Where it comes from |
 | --- | --- |
-| `topic` | The Work's key: the name of the [Schedule](../schedule/README.md) that asked, or the Topic whose Question the [`reports`](../reports/README.md) command asked. Absent for a Work submitted another way. |
+| `topic` | The `topic` the Work was [submitted with](../work/README.md#projects-and-memory). Without one, the Work's key: the name of the [Schedule](../schedule/README.md) that asked, or the Topic whose Question the [`reports`](../reports/README.md) command asked. Absent when neither names one. |
 | `answeredBy` | The Workers whose report or idea steps succeeded. |
 | `outcome` | Of `research` from version 11: the first line of the synthesis, under any title: `Decision: ` with `change needed`, `no change needed` or `cannot tell`. |
 | `points` | Of `research` from version 11: the one `Evidence:` line of the synthesis that stands after its support and before the next heading, `Evidence: <n> of <m> found; missing: <point>; <point>`: `found`, `asked` and `missing`, the name of each point not found, as written. [When it is absent](#a-line-that-gives-no-field). The list cuts the names together to 400 characters, so it can give fewer of them. |

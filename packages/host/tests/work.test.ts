@@ -1513,7 +1513,9 @@ exec '${realGit}' "$@"
       /decides: missing; evidence: missing\. Declared fields:[^]*decides \(text, required\), evidence \(text, required\)/,
     )
     const asked = { ...question, decides: 'Whether to adopt the first course.', evidence: 'A quoted page that states the cost.' }
-    const research = await client.call('work_submit', { workflow: 'research', task: asked })
+    // A Project that has only its directory, made while this Host serves.
+    mkdirSync(join(home, 'projects', 'garden'), { recursive: true })
+    const research = await client.call('work_submit', { workflow: 'research', project: 'garden', topic: 'soil', task: asked })
     assert.equal(research.isError, undefined, JSON.stringify(research.content))
     const steps = ['reports-1.report', 'reports-1.citations', 'reports-2.report', 'reports-2.citations', 'synthesis', 'quotations', 'citations']
     {
@@ -1529,7 +1531,7 @@ exec '${realGit}' "$@"
       )
       assert.deepEqual(
         [done.repository, done.project, done.memory, done.candidate, done.check, done.integration],
-        [undefined, undefined, undefined, undefined, undefined, { state: 'none' }],
+        [undefined, 'garden', undefined, undefined, undefined, { state: 'none' }],
       )
       const finalText = (await client.call('artifact_read', { artifact: done.result! })).structuredContent.text
       assert.ok(finalText.startsWith('Left out: a statement, as it rests on a quotation no citation check found.\n\n---\n'), finalText)
@@ -1558,10 +1560,10 @@ exec '${realGit}' "$@"
       assert.match(prompt, /a last section headed `Findings`/)
       const shown = JSON.parse((await system(home, 'research', 'show', '--work', done.id)).stdout)
       assert.deepEqual([shown.title, shown.question.decides, shown.answeredBy, shown.result], [asked.title, asked.decides, [first, second], done.result])
-      const { results } = JSON.parse((await system(home, 'research', 'list', '--text', 'left out')).stdout)
+      const { results } = JSON.parse((await system(home, 'research', 'list', '--topic', 'soil', '--text', 'left out')).stdout)
       assert.deepEqual(
-        results.map(({ work }: { work: string }) => work),
-        [done.id],
+        results.map(({ work, project, topic }: Record<string, string>) => [work, project, topic]),
+        [[done.id, 'garden', 'soil']],
       )
       assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
       // What it was sorted into is written by one client and read by another.
@@ -2906,12 +2908,13 @@ ${schedule('repo')}${schedule(secret)}- insert:
       ['kimi-website', 'within'],
     )
 
-    // A workspace that only the file lists is one too: the restart brings it.
+    // A workspace that only the file lists is one too: the restart brings it. So is a Project that has only its directory in the Host home.
+    mkdirSync(join(home, 'projects', 'garden'), { recursive: true })
     const work = patches[0]!.config as { workspaces: { path: string }[] }
     const later = [{ id: 'work', config: { ...work, workspaces: [...work.workspaces, { ...work.workspaces[0], name: 'later' }] } }, patches[1]]
     writeFileSync(
       path,
-      `${JSON.stringify([...later, { id: 'schedule', config: { schedules: ['repo', 'later'].map((project) => ({ name: project, project, workflow: 'research', at: '2999-01-01' })) } }])}`,
+      `${JSON.stringify([...later, { id: 'schedule', config: { schedules: ['repo', 'later', 'garden'].map((project) => ({ name: project, project, workflow: 'research', at: '2999-01-01' })) } }])}`,
     )
     const { settings } = await settled(({ reason }) => reason === undefined)
     assert.equal(settings!.reason, undefined)

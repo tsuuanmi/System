@@ -58,7 +58,7 @@ There the operator can also
 with a new one, and rest and wake Questions. The page writes the same Question files as a hand does, below; by hand a
 Question rests and wakes [by a move of its file](../../.agents/skills/research/schedules.md#keep-the-findings-list).
 
-The Project must be an approved workspace of this Host. `round`, `tier` and `reports` are
+The Project must be an approved workspace of this Host or, without a Round, [a directory in the Host home](../../packages/work/README.md#projects-and-memory). `round`, `tier` and `reports` are
 optional; a Round needs the Project's pull request destination, and `reports` is [how many reports](work-and-clients.md#ask-for-research)
 each research asks for. Give `tier` only where the Accounts for the Workflow's steps map it under `models`
 ([coding agents](../../packages/runtime/README.md#accounts), [websites](../../packages/website/README.md#the-rows), which map `standard` by

@@ -21,8 +21,9 @@ ID, not a transcript or the previous operator's credentials.
   ask again first.
 - **The repository is approved, where the Workflow needs it.** `research`, `attest`, `sort` and `brainstorm` without a
   `project` need no approval. `development`, `investigate` and `engineering` run only in a repository the operator
-  listed on the Host, a `review` reads only a Work of one, and `project`, which a Schedule always gives, names one. To
-  register one, follow [Add a Project](setup.md#add-a-project): you prepare the row and try it; the operator approves
+  listed on the Host, and a `review` reads only a Work of one. `project`, which a Schedule always gives, names one or a
+  [Project that has only its directory](../../packages/work/README.md#projects-and-memory) in the Host home. To
+  register a repository, follow [Add a Project](setup.md#add-a-project): you prepare the row and try it; the operator approves
   it and the restart. To take one off: [Remove a Project](setup.md#remove-a-project). In
   a sandbox or not (`status`, `host.sandbox`), an approved repository holds no sensitive data
   ([ADR-0009](../decisions/ADR-0009-development-phase.md)). If this one does,
@@ -135,7 +136,7 @@ acceptance:
 | --- | --- | --- | --- |
 | `development` | `title`, `goal`, `acceptance` | `context`, `constraints`, `branch`, `repairs` | `repository`, maybe `ref` |
 | `investigate` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` | `repository`, maybe `ref` |
-| `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | `project` required with `round`, otherwise optional |
+| `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | `project` required with `round` or `topic`, otherwise optional; maybe `topic` |
 | `attest` | `title`, `report` | `decides`, `context`, `constraints` | maybe `project` |
 | `sort` | `title`, `goal`, `known`, `results` | `context`, `constraints` | maybe `project` |
 | `brainstorm` | `title`, `goal` | `context`, `constraints` | maybe `project` |
@@ -317,8 +318,10 @@ evidence: >
 
 For `research`, give the capabilities `research.investigate` and `research.synthesis` to Accounts whose Workers can open
 pages: today the website Workers. Submit with `system work submit --workflow research --task question.yml`. The Host refuses
-`repository` and `ref`. Give `--project <name>`, an approved workspace's Project, as [Submit once](#submit-once)
-says; every step then gets its Memory, and [a round](#follow-research-on-a-round) needs it.
+`repository` and `ref`. Give `--project <name>`, [an approved workspace or a directory in the Host home](../../packages/work/README.md#projects-and-memory),
+as [Submit once](#submit-once) says; every step then gets its Memory, and [a round](#follow-research-on-a-round) needs a workspace.
+Give `--topic <slug>` too, so that `system research list --project <name> --topic <slug>` finds the result: one that the list
+already shows when it fits, else a new one.
 
 - **How many reports.** By default one from each provider whose regular Accounts offer `research.investigate`, and at least
   two: to add a source or take one away, change that capability, not the Workflow. To choose the number, add

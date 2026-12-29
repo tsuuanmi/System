@@ -140,6 +140,14 @@ test('a review pins the head of a recorded open pull request while others fetch 
     s.prs.find((p: any) => p.number === number).state = 'OPEN'
   })
 
+  // It reads a repository, so its Project is a workspace: not one that has only its directory in the Host home.
+  mkdirSync(join(home, 'projects', 'garden'), { recursive: true })
+  t.after(() => rmSync(join(home, 'projects', 'garden'), { recursive: true }))
+  await assert.rejects(
+    review({}, { project: 'garden' }),
+    refused(/^the Project garden is not a workspace of this Host; there are: named, stranger, third-repo$/),
+  )
+
   // Admitted: the head as the remote has it, the merge base, no repository, no Check, no branch.
   behave.worker = reviewer
   const receipt = await whileOthersFetch('other', () => review({ context: 'Look at the tests.' }))

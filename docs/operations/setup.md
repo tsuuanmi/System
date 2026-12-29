@@ -403,8 +403,8 @@ Refused afterwards:
 
 - unless another entry of `workspaces` has the same path, a Work in the
   repository: `development`, repairs included, `investigate` and `engineering`;
-- unless another entry takes its name, a Work with `project` set to it, a review
-  of one of its Works and posting the comment of one of its research rounds.
+- unless another entry takes its name, a review of one of its Works, a new
+  research round for it and posting the comment of one of its rounds.
 
 What stays:
 
@@ -413,7 +413,9 @@ What stays:
   comment for a review;
 - `projects/<name>/` in the Host home, with the notes, the Memory and the
   Questions. `status` still shows what its notes ask of the operator and its
-  `TODO.yml`, where an item with a pull request can show `unknown`. A workspace
+  `TODO.yml`, where an item with a pull request can show `unknown`. As long as the
+  directory is there, a Work without a repository, such as research, still takes
+  the Project's name as `project`. A workspace
   added again under the same name uses the directory again.
 
 ## Turn the sandbox on or off
@@ -885,9 +887,10 @@ recommends one course.
    pnpm --silent system work submit --workflow brainstorm --project System --task brainstorm.yml
    ```
 
-   `--project` is optional. It names an approved workspace, and every step then
-   gets that [Project's Memory](#give-a-project-its-memory); the workspace's
-   repository is not read.
+   `--project` is optional. It names an approved workspace or a
+   [directory under `projects/`](../../packages/work/README.md#projects-and-memory),
+   and every step then gets that [Project's Memory](#give-a-project-its-memory); a
+   workspace's repository is not read.
 
 3. **Read the result.** `work show` names `result`, the Artifact that holds the
    synthesis, and the `output` of each Attempt:
