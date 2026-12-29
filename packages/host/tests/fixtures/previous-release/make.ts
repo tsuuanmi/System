@@ -11,8 +11,8 @@
  * of the machine that takes Checks. The `claude` stand-in is called through a few lines that give a review inside a
  * Work its findings and the repair of them its files, and ends with an error when no repair ran. It starts the Host
  * again for each set of Accounts and settings a kind of record needs: among them Works that go on through their review,
- * clean or repaired; a Work another machine submits; a Check that passes there and one that comes back; an Attempt
- * that reaches its time limit; and an Account that its provider blocks. It kills the Host once under a running
+ * clean or repaired; a Work a client cancels; a Work another machine submits; a Check that passes there and one that
+ * comes back; an Attempt that reaches its time limit; and an Account that its provider blocks. It kills the Host once under a running
  * synthesis and once under a change that has written a file, and at the end stops it with SIGTERM while one Work runs.
  * `host backup` of the same commit makes the copy.
  * Everything goes to `<directory>` (this one): `state.sqlite`, `attachments/`, and `expected.json`, what the release
@@ -75,7 +75,7 @@ async function finish(status: 'succeeded' | 'failed', request: Parameters<typeof
   await end(work, status)
   return work
 }
-async function end(work: string, status: 'succeeded' | 'failed'): Promise<void> {
+async function end(work: string, status: 'succeeded' | 'failed' | 'cancelled'): Promise<void> {
   const view = await until(`the end of ${work}`, () => { const now = show(work); return now.status !== 'running' && now })
   if (view.status !== status) throw new Error(`${work} ${view.status}: ${view.reason}`)
   ended.push(work)
@@ -162,6 +162,11 @@ try {
   await finish('succeeded', change('Write the right answer.', '42'))
   await finish('failed', change('Write a wrong answer.', '41'))
   await finish('succeeded', choice('Choose the colour of the shed.', {}))
+  // A client cancels a change while it runs.
+  const { work: unwanted } = submit(change('Write an answer that nobody wants.', '42', { mode: 'hang', pids: join(dir, 'unwanted') }))
+  await until('the change that is cancelled', () => existsSync(join(dir, 'unwanted')))
+  system('work', 'cancel', '--work', unwanted)
+  await end(unwanted, 'cancelled')
   await stop()
 
   // Pull requests, each with its review inside the Work: a clean one; then one whose important finding the writer repairs.

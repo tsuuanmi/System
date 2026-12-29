@@ -28,7 +28,7 @@ Part of [verification](../README.md). A Check goes to the first machine in `mach
 5. Try it as the user of the Host. Leave `sandbox` out when it is off, and put the machine's `readable` in when it has one:
 
    ```sh
-   echo '{"request":"hello","protocol":3,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
+   echo '{"request":"hello","protocol":4,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
      ssh -o BatchMode=yes -o StrictHostKeyChecking=yes checks@builder.example \
      /home/checks/node/bin/node /home/checks/System/packages/verification/bin/check-machine.ts
    ```

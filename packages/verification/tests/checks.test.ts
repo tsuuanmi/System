@@ -267,11 +267,23 @@ test('a command that outlives its limit times out, with the limit and the kill d
     const result = await run
     assert.deepEqual([result.timedOut, result.exitCode], [true, 124], row)
     // The command prints its parent, the `timeout` that holds it to both: seconds, whatever the machine takes to run it.
-    if (platform === 'linux') assert.match(result.stdout, sandbox ? /^timeout -s INT -k 10 1 / : /^timeout -s INT -k 11 1 /)
+    if (platform === 'linux') assert.match(result.stdout, sandbox ? /^(gnu)?timeout -s INT -k 10 1 / : /^(gnu)?timeout -s INT -k 11 1 /)
     // The wait for the background sleep has the same delay, and only its length shows it: 12 s with the limit where it
     // is 11 s. A tenfold delay is over the bound there, and a slow machine has 48 s to spare.
     assert.ok(result.durationMs < 60_000, `${row}: the background child was ended after the kill delay: the run took ${result.durationMs} ms`)
     assert.equal(spawnPgrep(nap(number)), '', `${row}: no sleep of the Check is left on the machine`)
+  })
+})
+
+test('where `gnutimeout` is on the PATH it holds the Check to its limit, and not a `timeout` that kills at once and answers 137', {
+  skip: onlyLinux,
+}, async (t) => {
+  // GNU's on this machine, under either name. Told to send KILL it does what the `timeout` of uutils does with `-s INT -k`.
+  const gnu = execFileSync('/bin/sh', ['-c', 'command -v gnutimeout || command -v timeout'], { encoding: 'utf8' }).trim()
+  onPath(t, { timeout: `[ "$1" != -s ] || { shift 4; set -- -s KILL "$@"; }\nexec ${gnu} "$@"`, gnutimeout: `exec ${gnu} "$@"` })
+  await sideBySide(t, [true, false], async (sandbox, ask) => {
+    const { timedOut, exitCode, stdout } = await runner({ sandbox }).run(ask(check("trap 'echo told; exit' INT; while :; do sleep 0.1; done", 1)))
+    assert.deepEqual([timedOut, exitCode, stdout], [true, 124, 'told\n'], `sandbox ${sandbox}`)
   })
 })
 
@@ -742,11 +754,10 @@ test('macOS: a Check that ends by itself reports its status, also 124 and 137 an
 /**
  * A `timeout` that is slow to note the child it has forked: it is stopped until a signal waits for it, and for a second when
  * none comes. Like the one of coreutils it leads a group, ends at a signal while it has noted no child, and passes a
- * later one on. It keeps no limit. Any other call than the one that holds a Check goes to the real one.
+ * later one on. It keeps no limit.
  */
 const SLOW_TIMEOUT = `#!/usr/bin/perl
 use POSIX ();
-exec "REAL", @ARGV if $ARGV[0] ne "-s";
 splice @ARGV, 0, 5;
 setpgrp(0, 0);
 my $noted;
@@ -781,8 +792,8 @@ exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
 test("a Check's command starts only when `timeout` has noted it, so a signal to its own group as its first act does not end the Check", {
   skip: onlyLinux,
 }, async (t) => {
-  const real = execFileSync('/bin/sh', ['-c', 'command -v timeout'], { encoding: 'utf8' }).trim()
-  writeFileSync(join(onPath(t), 'timeout'), SLOW_TIMEOUT.replace('REAL', real), { mode: 0o755 })
+  // Under the name that holds a Check on every Linux machine; what else the script asks of `timeout` goes to the real one.
+  writeFileSync(join(onPath(t), 'gnutimeout'), SLOW_TIMEOUT, { mode: 0o755 })
   const cases = [true, false].flatMap((sandbox) => ['HUP', 'INT', 'TERM'].map((signal) => ({ sandbox, signal })))
   await sideBySide(t, cases, async ({ sandbox, signal }, ask) => {
     const command = `trap '' ${signal}; kill -${signal} 0; echo after; ps -o args= -p $$; exit 3`
@@ -807,7 +818,7 @@ test('a Check starts at once where the state of `timeout` cannot be read, and on
   // It takes no signal, and ends by itself so that a run that nothing ends fails here. The clock runs out once it hangs.
   const hangs = join(bin, 'hangs')
   const hang = `sleep 120.${RUN}`
-  script(join(bin, 'timeout'), `trap '' HUP INT TERM\ntouch '${hangs}'\nexec ${hang}`)
+  script(join(bin, 'gnutimeout'), `trap '' HUP INT TERM\ntouch '${hangs}'\nexec ${hang}`)
   const clock = AbortSignal.timeout
   const backstop = new AbortController()
   t.mock.method(AbortSignal, 'timeout', (ms: number) => (ms === 25_000 ? backstop.signal : clock.call(AbortSignal, ms)))

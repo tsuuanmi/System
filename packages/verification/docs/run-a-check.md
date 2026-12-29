@@ -9,7 +9,7 @@ Part of [verification](../README.md).
 
 1. **Checkout.** A new worktree of the commit, in the scratch directory `system-check-<attempt>` under the system temp directory. Every file is there, also where the repository is sparse. It has 30 minutes.
 2. **Trial.** A command that does nothing runs under the same containment, or under the process namespace alone. If it fails, the Check does not run.
-3. **Command.** `/bin/sh -c <check.run>` runs in a [process namespace](../../runtime/docs/process-namespace.md) of its own. At its time limit it gets an interrupt, and 10 seconds later it is killed.
+3. **Command.** `/bin/sh -c <check.run>` runs in a [process namespace](../../runtime/docs/process-namespace.md) of its own. At its time limit it gets an interrupt, and 10 seconds later it is killed. `gnutimeout` holds the limit where the Check's `PATH` has one, as on a system whose `timeout` is not GNU's, and else `timeout`.
 4. **Result.** The exit status and the last 16 KiB of each stream are kept.
 5. **Cleanup.** The worktree, its registration and the scratch directory go, also after a failure or an abort.
 

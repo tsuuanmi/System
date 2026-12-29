@@ -164,8 +164,11 @@ export function makeRepo(t: TestContext): string {
     mkdirSync(join(made, 'src'))
     writeFileSync(join(made, 'README.md'), 'original\n')
     writeFileSync(join(made, 'src', 'a.txt'), 'a\n')
-    sh(made, 'add', '-A')
-    sh(made, 'commit', '-q', '-m', 'init')
+    // Else git can leave a process in the background, which changes the template while it is copied: maintenance after the
+    // commit, and the file system monitor where the configuration of the machine turns it on.
+    const alone = ['-c', 'maintenance.auto=false', '-c', 'core.fsmonitor=false']
+    sh(made, ...alone, 'add', '-A')
+    sh(made, ...alone, 'commit', '-q', '-m', 'init')
     // Only a whole one is copied.
     template = made
   }

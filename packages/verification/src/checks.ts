@@ -104,6 +104,8 @@ exec /bin/sh -c "$1"`
 
 /**
  * How a Check runs: `timeout -s INT -k <kill> <limit> /bin/sh -c <run>`, by way of `START` (`$1` kill, `$2` limit, `$3` run).
+ * Where the PATH has a `gnutimeout`, that is GNU's and holds the Check (`$5`): `timeout` is then the one of uutils, which with these
+ * arguments kills at once and answers 137.
  * It writes a line into the file `$4` just before: while that is empty the Check never started, because bubblewrap or this
  * script failed.
  * `timeout` returns when its own child dies, but a wrapper (`corepack pnpm`, `uv run`) dies at the interrupt while the
@@ -117,10 +119,11 @@ exec /bin/sh -c "$1"`
 const SUPERVISE = `trap 'exit 143' HUP INT TERM
 d="$4.out"
 mkfifo "$d" && echo >"$4" || exit 125
+command -v gnutimeout >/dev/null && set -- "$@" gnutimeout || set -- "$@" timeout
 exec 3>&1
 cat <"$d" >&3 &
 f=$!
-timeout -s INT -k "$1" "$2" /bin/sh -c '${START}' system-check "$3" >"$d" 3>&- &
+"$5" -s INT -k "$1" "$2" /bin/sh -c '${START}' system-check "$3" >"$d" 3>&- &
 p=$!
 trap 'kill -s INT "$p" 2>/dev/null' HUP INT TERM
 wait "$p"
