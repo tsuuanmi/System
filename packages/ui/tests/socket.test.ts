@@ -80,6 +80,7 @@ async function command(t: TestContext, home: string, args: string[], env: Record
   })
   return {
     line,
+    errors: () => errors,
     kill: async () => {
       child.kill('SIGKILL')
       await exited
@@ -409,4 +410,45 @@ test('a label that breaks a rule of the file, a ref that is no Account and a ref
   writeFileSync(page.names, broken)
   assert.deepEqual(await page.save('codex/1', 'New'), { status: 422, refused: 'the names file is refused: it is not JSON' })
   assert.equal(page.file(), broken)
+})
+
+test('a page started with --approve serves, says once that it is ignored, and refuses what asks it to read or merge a pull request as any unknown path, with no command started', {
+  timeout: 300_000,
+}, async (t) => {
+  const { home } = await host(t)
+  const dir = closed(t)
+  const [path, names, started] = [join(dir, 'ui.sock'), join(dir, 'names.json'), join(dir, 'started')]
+  writeFileSync(names, JSON.stringify(NAMES))
+  // A file that names a command, one of another form and one that is not there; the last two on a port.
+  const good = join(dir, 'approve.json')
+  writeFileSync(good, JSON.stringify({ repository: 'example/shop', command: ['/bin/sh', '-c', `echo started >> '${started}'`] }))
+  const bad = join(dir, 'bad.json')
+  writeFileSync(bad, '{')
+  const said = /^ui: --approve is ignored: the dashboard merges no pull request\n$/
+  for (const file of [bad, join(dir, 'none')]) {
+    const { line, errors } = await command(t, home, ['--port', '0', '--approve', file])
+    assert.equal((await fetch(line.slice('ui: '.length))).status, 200, file)
+    assert.match(errors(), said, file)
+  }
+
+  const page = await command(t, home, ['--socket', path, '--allow', LOGIN, '--names', names, '--approve', good])
+  assert.equal((await over(path, '/', READER)).status, 200)
+  const view = JSON.parse((await over(path, '/view.json', READER)).body)
+  assert.match(view.write, /^[0-9a-f]{64}$/)
+  const head = 'a'.repeat(40)
+  for (const body of [
+    { do: 'read', number: 41 },
+    { do: 'merge', number: 41, head, shown: 'b'.repeat(64) },
+    { do: 'take-back', number: 41, head },
+  ]) {
+    const sent = JSON.stringify({ token: view.write, ...body })
+    const refused = await over(path, '/approve', WRITER, 'POST', sent)
+    assert.deepEqual(refused, await over(path, '/no-such-path', WRITER, 'POST', sent), body.do)
+    assert.equal(refused.status, 405, body.do)
+  }
+  const state = await over(path, '/approve?number=41', READER)
+  assert.deepEqual(state, await over(path, '/no-such-path?number=41', READER))
+  assert.equal(state.status, 404)
+  assert.deepEqual([view.approve, existsSync(started)], [undefined, false])
+  assert.match(page.errors(), said)
 })

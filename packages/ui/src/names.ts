@@ -47,8 +47,8 @@ export async function readNames(path: string): Promise<Names> {
   }
 }
 
-/** The text of a file of at most `most` bytes, 1 MiB, of UTF-8. A pipe does not hold it up. */
-export function textOf(path: string, most = MOST_BYTES): string {
+/** The text of a file of at most 1 MiB, of UTF-8. A pipe does not hold it up. */
+function textOf(path: string): string {
   let file: number
   try {
     // Without O_NONBLOCK, opening a pipe waits for a writer.
@@ -60,7 +60,7 @@ export function textOf(path: string, most = MOST_BYTES): string {
   try {
     const stat = fstatSync(file)
     must(stat.isFile(), 'it is not a file')
-    must(stat.size <= most, 'it is over 1 MiB')
+    must(stat.size <= MOST_BYTES, 'it is over 1 MiB')
     const bytes = readFileSync(file)
     try {
       // Read leniently, a wrong byte would be written back as U+FFFD by the next save. A BOM stays, and is not JSON.
@@ -127,7 +127,7 @@ function holds(path: string, text: string): boolean {
 }
 
 /** What `act` gives; a failure of the file system is said without the path, which the page does not show. */
-export function fsOf<T>(act: () => T): T {
+function fsOf<T>(act: () => T): T {
   try {
     return act()
   } catch (error) {
@@ -191,10 +191,10 @@ function namesIn(text: string): Map<string, Named> {
 }
 
 /** How many string literals a JSON text holds. */
-export const literalsIn = (json: string) => json.match(/"[^"\\]*(?:\\.[^"\\]*)*"/g)?.length ?? 0
+const literalsIn = (json: string) => json.match(/"[^"\\]*(?:\\.[^"\\]*)*"/g)?.length ?? 0
 
 /** How many strings, keys among them, a parsed JSON value holds; without recursion, which a deep one would end. */
-export function stringsIn(value: unknown): number {
+function stringsIn(value: unknown): number {
   const left = [value]
   let count = 0
   while (left.length) {

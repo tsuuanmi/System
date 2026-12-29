@@ -114,9 +114,7 @@ The conditions are:
   adds a merge commit, on which CI runs and for which earlier reviews count as below.
   Wait while its `development` Work or a repair Work of it runs or has still to push: that push
   would be refused.
-  Join before asking the operator to approve a head, unless they press the button of the
-  dashboard, which [passes over an older `dev`](../../../packages/ui/docs/merge-command.md#what-a-merge-needs):
-  a join would end an approval that waits there. A conflict is
+  Join before asking the operator to approve a head. A conflict is
   [cleared by hand](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev)
   and makes a new head to review. Never close and reopen, rebase or force-push for a run, nor
   push to `dev` or `main`. Running a finished run again does not help: it
@@ -220,8 +218,7 @@ Always asked, whatever the size:
   does not list;
 - permissions, the sandbox of a Worker included, when a review names them or they are in a
   file or part the gate does not list;
-- this rule wherever it is written, what keeps a reviewer independent, and who may press
-  the merge button of the dashboard;
+- this rule wherever it is written, and what keeps a reviewer independent;
 - CI, every file of `scripts/` but those the gate lists as run by neither CI nor
   `pnpm check`, and what says which commands `pnpm check` runs;
 - a new dependency, a raised version, an install script allowed to run, or a change of `.npmrc` or

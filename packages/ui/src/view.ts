@@ -54,9 +54,6 @@ const ownWords = (state: string, because: string) => {
 const SPOKEN =
   /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
 
-/** The address of a pull request with at most one mark of punctuation written onto it. */
-const ADDRESS = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=(?!…)\p{P}?(?:\s|$))/gu
-
 /** An `owner/name` just before spoken words ("owner/name PR 41"), or just after ("PR 41 of owner/name"). */
 const NAMED_BEFORE = /(?<![\w./#-])([\w.-]+\/[\w.-]+)[`*]*(?:'s)?\s+$/
 const NAMED_AFTER = /^\s+(?:of|in|on|from|at)\s+(?:the\s+)?(?:repository\s+)?[`*]*([\w.-]+\/[\w.-]+)/i
@@ -167,12 +164,9 @@ export function view(answers: Answers) {
   const whole = new Set(status.pullRequests.items.flatMap((one) => (one.open && !one.open.omitted && !one.open.atLeast ? [one.repository.toLowerCase()] : [])))
 
   /**
-   * The pull requests an asked text names: by number as above, as "pull request 41" or "PR 41", or by address. One that
-   * `status` does not list, of a repository whose list is not whole, is `unlisted`: named in one of those two ways, or,
-   * with one repository, by a spoken number that the text does not say to be of another one. The page shows an unlisted
-   * one only for the repository it may approve in. One that a whole list does not hold is `gone`: not open any more, or,
-   * where it is `alone`, named only as `#41`, maybe an issue. `unsure`: one so named is neither, or what is left
-   * of the text without these plain forms holds a digit or github.com, which may name another in any spelling.
+   * The pull requests an asked text names that may be open: by number as above, as "pull request 41" or "PR 41", or by
+   * address. One that `status` does not list counts where the list of its repository is not whole: named in one of those
+   * two ways, or, with one repository, by a spoken number that the text does not say to be of another one.
    */
   const linkedIn = (text: string) => {
     const spoken = [...text.matchAll(SPOKEN)].map((match) => ({
@@ -191,8 +185,7 @@ export function view(answers: Answers) {
         ...text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?![\d…])/g),
       ].map(([, repository, number]) => [keyOf(repository!, Number(number)), { repository: repository!, number: Number(number) }]),
     )
-    const gone: { repository: string; number: number; alone?: true }[] = []
-    const found: { repository: string; number: number; unlisted?: true }[] = pulls.flatMap(({ repository, number, url }) => {
+    const found: { repository: string; number: number }[] = pulls.flatMap(({ repository, number, url }) => {
       const by = refs.filter((ref) => ref.url === url)
       // Not an address that only starts another, such as that of 41 in that of 410.
       const named =
@@ -204,11 +197,10 @@ export function view(answers: Answers) {
       return named || by.length ? [{ repository, number }] : []
     })
     const seen = new Set(found.map(({ repository, number }) => keyOf(repository, number)))
-    const add = (repository: string, number: number, alone?: true) => {
-      if (seen.has(keyOf(repository, number))) return
+    const add = (repository: string, number: number) => {
+      if (whole.has(repository.toLowerCase()) || seen.has(keyOf(repository, number))) return
       seen.add(keyOf(repository, number))
-      if (whole.has(repository.toLowerCase())) gone.push({ repository, number, ...(alone && { alone }) })
-      else found.push({ repository, number, unlisted: true })
+      found.push({ repository, number })
     }
     for (const { repository, number } of full.values()) add(repository, number)
     if (sole) {
@@ -222,20 +214,8 @@ export function view(answers: Answers) {
         if (other(before) || other(after)) for (const number of numbers) foreign.add(number)
       }
       for (const number of spoken.flatMap(({ numbers }) => numbers)) if (!foreign.has(number)) add(only, number)
-      if (whole.has(only.toLowerCase())) for (const { ref, number } of refs) if (ref === `#${number}` && !foreign.has(number)) add(only, number, true)
     }
-    const own = sole ? status.pullRequests.items[0]!.repository : ''
-    const named = spoken.flatMap(({ match, numbers }) => {
-      const beside = [NAMED_BEFORE.exec(text.slice(0, match.index)), NAMED_AFTER.exec(text.slice(match.index + match[0].length))]
-      const names = beside.flatMap((one) => one?.[1]!.replace(/\.+$/, '') ?? [])
-      return numbers.flatMap((number) => (names.length ? names : [own]).map((name) => keyOf(name, number)))
-    })
-    // A "|" stands for each form taken out, so that what was beside it makes no new one. After "PR" only the first number is one.
-    const left = text
-      .replace(SPOKEN, (words, plural) => (plural ? '|' : words.replace(/\d+/, '|')))
-      .replace(ADDRESS, '|')
-      .replace(/(?<![\w./#-])([\w.-]+\/[\w.-]+)?#(\d+)(?![\d…])/g, (_, name = own, number) => (named.push(keyOf(name, Number(number))), '|'))
-    return { found, gone, unsure: named.some((key) => !seen.has(key)) || /\p{N}|github\.com/iu.test(left) }
+    return found
   }
 
   const running = status.running.items.map(({ id, title, project, workflow, admittedAt, waiting }) => {
@@ -528,8 +508,6 @@ export function view(answers: Answers) {
       count: status.pullRequests.items.reduce((sum, one) => sum + (one.open?.omitted ?? 0), 0),
       atLeast: status.pullRequests.omitted > 0 || status.pullRequests.items.some((one) => one.open?.atLeast),
       repositories: status.pullRequests.omitted,
-      /** The repositories of which `status` lists some open pull requests and not all. */
-      cut: status.pullRequests.items.flatMap((one) => (one.open && (one.open.omitted || one.open.atLeast) ? [one.repository] : [])),
       /** The repositories that `status` lists, also one whose pull requests are not known. */
       listed: status.pullRequests.items.map((one) => one.repository),
     },

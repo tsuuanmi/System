@@ -80,6 +80,9 @@ const SENDS = 'button:is([data-save],[data-spause],[data-ssure],[data-ssave],[da
     }
   }
 
+// Whether the dialog of that turn is still open.
+const here = (mine) => mine === turn && $('dlg').open
+
 // The answer to a write; `why` where it did not go through, and `unknown` where it may have been done. The fetch keeps its default
 // mode: in another, the browser may send no Origin.
 const post0 = (url, body) =>

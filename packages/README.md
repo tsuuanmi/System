@@ -21,7 +21,7 @@ Each README says how its package works, what must stay true and where its code i
 | [`research`](research/README.md) | The stored results of research, the findings and insights sorted from them, and the removal of raw text | `research` |
 | [`runtime`](runtime/README.md) | Attempts of the Workers with a command line | `claude-code` and `codex`; `antigravity` is not in the Profile |
 | [`schedule`](schedule/README.md) | Declared Schedules and their Questions | `schedule` |
-| [`ui`](ui/README.md) | The dashboard, and the button and command that merge what the operator approved | `ui`, which runs the page beside the Host |
+| [`ui`](ui/README.md) | The dashboard, and the command that merges what the operator approved | `ui`, which runs the page beside the Host |
 | [`verification`](verification/README.md) | The Check, the check of quotations, and the limits of a case | `checks` and `verifiers` |
 | [`website`](website/README.md) | Attempts through a website session | One for each website; no Worker without an Account |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger | `work` |

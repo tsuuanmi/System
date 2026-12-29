@@ -82,10 +82,6 @@
     font-weight: 600;
   }
 
-  .main {
-    width: 100%;
-  }
-
   /* The source of a mark comes from below, over the bar of pages. */
   #pop {
     inset: auto 0 0 !important;
