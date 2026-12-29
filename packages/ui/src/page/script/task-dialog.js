@@ -102,7 +102,7 @@ const taskHtml = (X) => {
             .map((w) => workStep(X, w, full.get(w.id)))
             .join('')}</div>`,
     k = `${t.project} ${t.id}`,
-    state = GROUPS.find(([g]) => g === groupOf(t))[1]
+    state = waitsFor(t) ? GROUPS[0][1] : own(Object.fromEntries(COL), t.column)
   return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2><p class="d stands">${[state, ...still].join(', ')}</p>${works}<div class="about">${fold(
     'about ' + k,
     'About this task',

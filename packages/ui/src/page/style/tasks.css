@@ -33,6 +33,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A sign and the fact after it. Without room for both the fact wraps below the one line that is seen. */
+.ends {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  justify-content: flex-end;
+  column-gap: 12px;
+  max-width: 50%;
+  height: 1.35em;
+  overflow: hidden;
+  font-size: var(--small);
+}
 
 /* The field. Outside the phone layout there is no bar of pages. */
 #find {

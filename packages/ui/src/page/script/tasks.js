@@ -1,14 +1,12 @@
 // The page of Tasks: one list in groups with the chosen task beside it, or a table.
 
-// The groups in their order: a name, and whether it is open until a press folds it.
+// The groups in their order: a name, whether it is open until a press folds it, and a line that says what it means.
 const GROUPS = [
   ['waits', 'Waits for you', true],
   ['progress', 'In progress', true],
-  ['stalled', 'Stalled', true],
+  ['waiting', 'Waiting', false, 'Waiting: starts by itself or by you once the thing named is there.'],
   ['todo', 'To do', true],
-  ['waiting', 'Waiting', false],
-  ['unknown', 'Not known', false],
-  ['later', 'Later', false],
+  ['later', 'Later', false, 'Later: put aside on purpose, not planned yet.'],
   ['done', 'Done', false],
 ]
 
@@ -29,11 +27,15 @@ const stillOpen = (t) =>
       stillOpen(t).some((p) => asked.some((x) => x.number === p.number && x.repository.toLowerCase() === p.repository.toLowerCase()))
     )
   },
-  groupOf = (t) => (waitsFor(t) ? 'waits' : t.column),
+  // The group of its state: one that has a sign is in progress.
+  stateGroup = (t) => (own(SIGNS, t.column) ? 'progress' : t.column),
+  groupOf = (t) => (waitsFor(t) ? 'waits' : stateGroup(t)),
+  // These tasks in the order of their states, so that those with a sign come after those that move.
+  byState = (L) => COL.flatMap(([k]) => L.filter((t) => t.column === k)),
   // The groups that have one of these tasks, each with its tasks.
   inGroups = (L) => {
-    const of = L.map((t) => [groupOf(t), t])
-    return GROUPS.map(([k, name, open]) => ({ k, name, open, tasks: of.flatMap(([g, t]) => (g === k ? [t] : [])) })).filter(
+    const of = byState(L).map((t) => [groupOf(t), t])
+    return GROUPS.map(([k, name, open, says]) => ({ k, name, open, says, tasks: of.flatMap(([g, t]) => (g === k ? [t] : [])) })).filter(
       (g) => g.tasks.length,
     )
   }
@@ -56,7 +58,7 @@ const stand = () => {
   const L = inGroups(D.tasks.filter(mine)),
     all = L.flatMap((g) => g.tasks)
   if (P?.auto && all.some((t) => is(t.project, t.id))) return P
-  const t = L.find((g) => g.k === 'progress')?.tasks.find((t) => t.works?.length) || all[0]
+  const t = L.find((g) => g.k === 'progress')?.tasks.find((t) => t.column === 'progress' && t.works?.length) || all[0]
   if (t && is(t.project, t.id)) P.auto = true
   else P = t && reader({ project: t.project, id: t.id, auto: true })
   return P
@@ -64,9 +66,9 @@ const stand = () => {
 
 // A group folds at its heading. It shows 8 of its rows, and the rest on a press.
 const MOST = 8
-const groupOfRows = ({ k, name, open, dotted }, count, rows, end = '') => {
+const groupOfRows = ({ k, name, open, says, dotted }, count, rows, end = '') => {
   const note = 'group ' + k
-  return `<details class="g" id="col-${k}" data-note="${note}"${(S.open[note] ?? open) ? ' open' : ''}><summary><h2>${name}${count ? ` <span class="d">${count}</span>` : ''}</h2></summary>${rows
+  return `<details class="g" id="col-${k}" data-note="${note}"${(S.open[note] ?? open) ? ' open' : ''}><summary><h2>${name}${count ? ` <span class="d">${count}</span>` : ''}</h2></summary>${says ? dim(says) : ''}${rows
     .slice(0, S.more[k] ? rows.length : MOST)
     .join('')}${moreOf(k, S.more[k] ? 0 : rows.length - MOST, dotted)}${end}</details>`
 }
@@ -80,7 +82,7 @@ const tasks = (p) => {
   // A filter of the table is its id in S, its name, the word for all, the values that occur, and whether a task has one.
   const filters = table
     ? [
-        ['status', 'Status', 'All statuses', COL.filter(([k]) => all.some((t) => t.column === k)), (t, v) => t.column === v],
+        ['status', 'Status', 'All statuses', GROUPS.filter(([k]) => all.some((t) => stateGroup(t) === k)), (t, v) => stateGroup(t) === v],
         [
           'worker',
           'Worker',
@@ -150,10 +152,10 @@ const HEADS = [
 ]
 const tableOf = (L) =>
   `<table class="stack"><thead><tr>${HEADS.map(([k, h]) => `<th${S.sort.replace('-', '') === k ? ` aria-sort="${S.sort === k ? 'ascending' : 'descending'}"` : ''}><button data-sort="${k}">${h}</button>`).join('')}</tr></thead><tbody>${sorted(
-    COL.flatMap(([k, h], i) => L.filter((t) => t.column === k).map((t) => ({ t, h, rank: String(i) }))),
+    byState(L).map((t) => ({ t, rank: String(COL.findIndex(([k]) => k === t.column)) })),
   )
     .map(
-      ({ t, h }) =>
-        `<tr><td><span class="text"><a class="task"${tip(t.title)} href="${to0(t)}">${e(taskName(t))}</a></span></td><td>${h}</td><td>${whose(t.project)}</td><td><span class="text">${reason(t, false)}</span></td><td>${tags(t.workers, '', words)}</td><td>${e(cap(t.when))}</td></tr>`,
+      ({ t }) =>
+        `<tr><td><span class="text"><a class="task"${tip(t.title)} href="${to0(t)}">${e(taskName(t))}</a></span></td><td>${GROUPS.find(([k]) => k === stateGroup(t))[1]}${sign(t) && '<br>' + sign(t)}</td><td>${whose(t.project)}</td><td><span class="text">${reason(t, false)}</span></td><td>${tags(t.workers, '', words)}</td><td>${e(cap(t.when))}</td></tr>`,
     )
     .join('')}</tbody></table>`

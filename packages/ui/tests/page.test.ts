@@ -2840,7 +2840,7 @@ test('the heading of each column sorts the table by it and turns it round, with 
   at.turn(false)
   at.press({ mode: 'table' })
   const today = titles(at('#tasks'))
-  assert.deepEqual(today, ['Cut', 'Bake', '', 'Ask', 'Dig', 'Eat'])
+  assert.deepEqual(today, ['Cut', 'Bake', 'Eat', 'Ask', '', 'Dig'])
   assert.doesNotMatch(at('#tasks'), /aria-sort|data-usual/)
   const sorted = (column: string) => {
     at.press({ sort: column })
@@ -2860,13 +2860,13 @@ test('the heading of each column sorts the table by it and turns it round, with 
   assert.deepEqual(sorted('task'), ['descending', ['Eat', 'Dig', 'Cut', 'Bake', 'Ask', '']])
   assert.deepEqual(sorted('task'), ['ascending', ['Ask', 'Bake', 'Cut', 'Dig', 'Eat', '']])
   // The order of the states, not of their letters; Cut and Bake keep their order both ways.
-  assert.deepEqual(sorted('status'), ['ascending', ['Cut', 'Bake', '', 'Ask', 'Dig', 'Eat']])
-  assert.deepEqual(sorted('status'), ['descending', ['Eat', 'Dig', 'Ask', '', 'Cut', 'Bake']])
+  assert.deepEqual(sorted('status'), ['ascending', ['Cut', 'Bake', 'Eat', 'Ask', '', 'Dig']])
+  assert.deepEqual(sorted('status'), ['descending', ['Dig', '', 'Ask', 'Eat', 'Cut', 'Bake']])
   // By what is shown: a Work is "a Work", so Cut and Bake are equal.
   assert.deepEqual(sorted('why'), ['ascending', ['Cut', 'Bake', '', 'Eat', 'Ask', 'Dig']])
   assert.deepEqual(sorted('why'), ['descending', ['Ask', 'Eat', '', 'Cut', 'Bake', 'Dig']])
-  assert.deepEqual(sorted('worker'), ['ascending', ['Bake', 'Cut', '', 'Ask', 'Dig', 'Eat']])
-  assert.deepEqual(sorted('worker'), ['descending', ['Cut', 'Bake', '', 'Ask', 'Dig', 'Eat']])
+  assert.deepEqual(sorted('worker'), ['ascending', ['Bake', 'Cut', 'Eat', 'Ask', '', 'Dig']])
+  assert.deepEqual(sorted('worker'), ['descending', ['Cut', 'Bake', 'Eat', 'Ask', '', 'Dig']])
   // Now, then by the date, then other words. Read on 15 January, 30 December is the one just past.
   assert.deepEqual(sorted('due'), ['ascending', ['Bake', 'Cut', 'Ask', 'Eat', '', 'Dig']])
   assert.deepEqual(sorted('due'), ['descending', ['', 'Eat', 'Ask', 'Cut', 'Bake', 'Dig']])
@@ -2924,7 +2924,7 @@ test('the filters for status, Worker and due work alone and together on the tabl
   const set = (id: string, value: string) => at.emit('change', { id, value })
   const options = (id: string) =>
     [...new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(at('#tasks'))![1]!.matchAll(/<option[^>]*>([^<]*)/g)].map(([, name]) => name)
-  assert.deepEqual(options('status'), ['All statuses', 'In progress', 'To do', 'Waiting', 'Later'])
+  assert.deepEqual(options('status'), ['All statuses', 'In progress', 'Waiting', 'To do', 'Later'])
   assert.deepEqual(options('worker'), ['All Workers', 'claude-code/1', 'codex/1', 'Nobody'])
   assert.deepEqual(options('when'), ['Any time', 'Now', 'After stable'])
   {
@@ -3043,6 +3043,7 @@ test('a reason written by hand is marked, one from Works or pull requests is not
     made((answer) => {
       answer.todo.items[0].list.items = [
         item('Ask', { state: 'waiting', because: 'a word from the operator' }),
+        item('Day', { state: 'waiting', because: 'Which?; 2027-01-08 has not begun' }),
         item('Old', { state: 'done', because: 'done on 2026-01-02, says the list; its last Work failed' }),
         item('Merged', { state: 'done', because: '#12 is merged, the last on 2026-01-02' }),
         item('Named', { because: 'item#41 and #41 wait for #41…' }),
@@ -3060,7 +3061,8 @@ test('a reason written by hand is marked, one from Works or pull requests is not
   assert.match(row('Ask'), /A word from the operator\. Written by hand/)
   assert.match(row('Old'), /Its last Work failed\. Written by hand/)
   assert.match(row('Lost'), /Could not be checked: gh is not signed in/)
-  for (const title of ['Merged', 'Lost']) assert.doesNotMatch(row(title), /Written by hand/)
+  assert.match(row('Day'), /2027-01-08 has not begun\./)
+  for (const title of ['Day', 'Merged', 'Lost']) assert.doesNotMatch(row(title), /Written by hand/)
   for (const title of ['Ask', 'Old', 'Merged']) assert.doesNotMatch(row(title), /Could not be checked/)
   at.turn(false)
   at.press({ mode: 'table' })
@@ -3232,14 +3234,14 @@ const lineOfSteps = (html: string) =>
 const oneWork = (n: number, status = 'succeeded', more: object = {}) => ({ id: ref(n), workflow: 'development', status, ...more })
 const pullAt = (number: number, state = 'open') => ({ repository: 'example/shop', number, state })
 
-test('Tasks is one list in groups, in their order and with their numbers, those that can wait folded; each shows 8 tasks and a button for the rest, and a fold stays over a read', async () => {
+test('Tasks is one list in groups, in their order and with their numbers, those that can wait folded; each shows 8 tasks and a button for the rest, and a fold stays over a read; one stalled or not known stands with a sign behind those that move', async () => {
   const items = [
     item('Off', { when: 'after-stable' }),
-    item('Lost', { state: 'unknown' }),
+    item('Lost', { state: 'unknown', pulls: [pullAt(7)] }),
     item('End', { state: 'done' }),
     item('Ask', { state: 'waiting' }),
     ...Array.from({ length: 11 }, (_, n) => item(`T${n}`)),
-    item('Stop', { state: 'in progress', because: `the result of its last Work ${ref(3)} was not published` }),
+    item('Stop', { state: 'in progress', when: 'before-02-01', because: `the result of its last Work ${ref(3)} was not published`, works: [oneWork(6)] }),
     item('Bake', { state: 'in progress' }),
     item('Merge', { state: 'in progress', pulls: [pullAt(41)] }),
   ]
@@ -3255,16 +3257,47 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
       grouped(at('#tasks')).map(({ heading, open, names }) => [heading, open, names]),
       [
         ['Waits for you 1', true, ['Merge']],
-        ['In progress 1', true, ['Bake']],
-        ['Stalled 1', true, ['Stop']],
-        ['To do 11', true, eight],
+        ['In progress 3', true, ['Bake', 'Stop', 'Lost']],
         ['Waiting 1', false, ['Ask']],
-        ['Not known 1', false, ['Lost']],
+        ['To do 11', true, eight],
         ['Later 1', false, ['Off']],
         ['Done 1', false, ['End']],
         ['Other published changes 1', false, []],
       ],
     )
+  }
+  // One that moves is chosen before one that is stalled, also where only the second has a Work.
+  at.turn(false)
+  assert.deepEqual(current(at('#tasks')), ['Merge PR 41'])
+  at.turn(true)
+  // The sign stands before the fact of the row, which gives way as a whole where there is no room for both.
+  assert.deepEqual(taskRows(at('#tasks')).slice(1, 4), ['Bake', 'Stop Stalled Before 1 Feb', 'Lost Not known PR 7'])
+  const signs = [...at('#tasks').matchAll(/<span class="ends"><span class="st (\w+)">([^<]*)<\/span>/g)].map(([, kind, word]) => [kind, word])
+  assert.deepEqual(signs, [
+    ['failed', 'Stalled'],
+    ['unknown', 'Not known'],
+  ])
+  assert.doesNotMatch(STYLE, /\.st\.unknown/)
+  assert.match(declared('.ends'), /display:flex;flex-wrap:wrap;.*max-width:50%;height:1\.35em;overflow:hidden/)
+  // What Waiting and Later mean is a line below their heading, so it folds with them; no other place says it.
+  const lines = {
+    waiting: 'Waiting: starts by itself or by you once the thing named is there.',
+    later: 'Later: put aside on purpose, not planned yet.',
+  }
+  for (const [k, line] of Object.entries(lines)) {
+    const group = () => new RegExp(`<details class="g" id="col-${k}"[^>]*>(?:(?!</details>)[\\s\\S])*</details>`).exec(at('#tasks'))![0]
+    const held = `</h2></summary><p class="d">${line}</p><a class="card"`
+    assert.ok(group().includes(held), group())
+    assert.doesNotMatch(group(), /^<details[^>]* open>/)
+    at.emit('toggle', { dataset: { note: `group ${k}` }, open: true })
+    at.press({ now: '1' })
+    await at.settle()
+    assert.match(group(), /^<details[^>]* open>/)
+    assert.ok(group().includes(held), group())
+    at.emit('toggle', { dataset: { note: `group ${k}` }, open: false })
+    at.press({ now: '1' })
+    await at.settle()
+    assert.equal(occurrences(line, at('#tasks')), 1)
   }
   assert.match(at('#tasks'), /<button data-more="todo">Show 3 more<\/button>/)
   const open = (heading: string) => grouped(at('#tasks')).find((one) => one.heading.startsWith(heading))!.open
@@ -3291,6 +3324,43 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
   whole.turn(false)
   whole.press({ mode: 'table' })
   assert.equal(occurrences('class="task"', whole('#tasks')), items.length)
+  // It has the same groups as statuses, with the same signs, and so has its filter.
+  const statuses = () => [...whole('#tasks').matchAll(/<tr><td>[\s\S]*?<\/td><td>([\s\S]*?)<\/td>/g)].map(([, status]) => text(status!))
+  const all = [
+    ...['In progress', 'In progress', 'In progress Stalled', 'In progress Not known', 'Waiting'],
+    ...Array.from({ length: 11 }, () => 'To do'),
+    ...['Later', 'Done'],
+  ]
+  assert.deepEqual(statuses(), all)
+  whole.press({ sort: 'status' })
+  assert.deepEqual(statuses(), all)
+  assert.deepEqual(
+    [.../<select id="status"[^>]*>([\s\S]*?)<\/select>/.exec(whole('#tasks'))![1]!.matchAll(/<option[^>]*>([^<]*)/g)].map(([, name]) => name),
+    ['All statuses', 'In progress', 'Waiting', 'To do', 'Later', 'Done'],
+  )
+  whole.emit('change', { id: 'status', value: 'progress' })
+  whole.press({ now: '1' })
+  await whole.settle()
+  assert.deepEqual(titles(whole('#tasks')), ['Bake', 'Merge', 'Stop', 'Lost'])
+  whole.press({ clear: '1' })
+  // A task of each state is found by its name, and its address opens it with its state.
+  whole.turn(true)
+  for (const [name, state] of Object.entries({
+    Bake: 'In progress',
+    Stop: 'Stalled',
+    Lost: 'Not known',
+    Ask: 'Waiting',
+    T9: 'To do',
+    Off: 'Later',
+    End: 'Done',
+  })) {
+    whole('#tasks')
+    whole.emit('input', { id: 'find', value: name })
+    assert.deepEqual(titles(whole('#tasks')), [name])
+    whole.go(linkOf(whole('#tasks'), name))
+    assert.ok(text(whole.dialog().innerHTML).startsWith(`shop ${name} ${state}`), text(whole.dialog().innerHTML))
+    whole.dialog().close()
+  }
   // A group without a task is not there, and what is not shown is still said.
   const few = await page(lists([item('a')], {}, (answer) => (asks(answer), (answer.ended.latest.items = []), (answer.ended.schedules.succeeded = 0))))
   assert.deepEqual(
@@ -8127,12 +8197,13 @@ test('with todo.list failed, it is said that a published change may belong to a 
     may,
   )
   // A task put off that nothing is linked to is not one of them; one that waits does not tell.
-  const off = (state: string) =>
+  const off = (state: string, because = 'x') =>
     fold('', change(4), (answer) => {
-      answer.todo.items[0].list.items = [item('a', { state, when: 'after-stable', because: 'x' })]
+      answer.todo.items[0].list.items = [item('a', { state, when: 'after-stable', because })]
     })
   assert.match(await off('to do'), /^Other published changes 1 Change 4 (?!.*There may)/)
   assert.match(await off('waiting'), may)
+  assert.match(await off('waiting', '2027-01-08 has not begun'), may)
   // Whole numbers without that of the Work say that it is not of this task, and a Work of another Project is not.
   for (const [because, one] of [
     ['#9 is merged, the last on 2026-01-15', change(4)],
@@ -10287,15 +10358,15 @@ test('in the wide layout the table has a Project to sort by, each with its dot, 
   const rows = () => [...at('#tasks').matchAll(/<tr>(<td>[\s\S]*?)<\/tr>/g)].map(([, row]) => row!.split('</td>').slice(0, -1).map(text))
   assert.deepEqual(rows(), [
     ['Cut', 'In progress', 'shop', '1 Work runs', 'codex/1', 'Now'],
-    ['Sweep', 'To do', 'Bakery', 'nothing is linked', '', 'Now'],
     ['Ask', 'Waiting', 'shop', 'a word', '', 'Now'],
+    ['Sweep', 'To do', 'Bakery', 'nothing is linked', '', 'Now'],
   ])
   assert.deepEqual(
     [...at('#tasks').matchAll(/<td><i class="dot (p\d)"><\/i>(\w+)<\/td>/g)].map(([, colour, name]) => [name, colour]),
     [
       ['shop', 'p3'],
-      ['Bakery', 'p1'],
       ['shop', 'p3'],
+      ['Bakery', 'p1'],
     ],
   )
   const projects = () => {
@@ -10306,7 +10377,7 @@ test('in the wide layout the table has a Project to sort by, each with its dot, 
   assert.deepEqual(projects(), ['shop', 'shop', 'Bakery'])
   // A phone has the list in its own order, and the table is as it was after it.
   at.turn(false, 800)
-  assert.deepEqual(titles(at('#tasks')), ['Cut', 'Sweep', 'Ask'])
+  assert.deepEqual(titles(at('#tasks')), ['Cut', 'Ask', 'Sweep'])
   assert.doesNotMatch(at('#tasks'), /data-usual/)
   at.turn(false)
   assert.match(at('#tasks'), /data-usual/)

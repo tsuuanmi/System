@@ -34,6 +34,13 @@ const STOPPED = /^(?:its last Work w-[0-9a-f]{16} (?:failed|was cancelled)|the r
 /** A further part of such a reason that tells of nothing that goes on. */
 const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged)$/
 
+/** One thing of `until` that has not come, as the Host says it. */
+const LACKS =
+  /\d{4}-\d\d-\d\d has not begun|#\d+ is (?:open|closed without a merge|unknown: .*)|w-[0-9a-f]{16} (?:runs|failed|was cancelled)|the Host holds no Work w-[0-9a-f]{16}|the list has no item \S+|the item \S+ (?:is not done \(.*|can never be done: .*|and this one wait for each other)/
+    .source
+/** A reason that ends with such a thing, or with one and the beginning of the next where `status` cut it. The words of `waiting` stand before them, and end a reason only without `until`. */
+const AWAITED = RegExp(`(?:^|; )(?:${LACKS})(?: and \\d+ more|;? ?…|; (?:[#\\d]|w-|the )[^;]*…)?$`)
+
 /** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
 const SPOKEN =
   /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
@@ -321,8 +328,10 @@ export function view(answers: Answers) {
         because,
         found,
         doneAt,
-        // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
-        byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
+        // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`. False is one that
+        // waits for what `until` names.
+        byHand:
+          !made && state === 'waiting' ? !AWAITED.test(because) : (made ? byHand !== undefined : /^done on [^,]+, says the list/.test(because)) || undefined,
         column:
           when.startsWith('after-') && (state === 'waiting' || state === 'to do')
             ? ('later' as const)
