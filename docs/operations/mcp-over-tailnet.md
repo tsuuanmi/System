@@ -26,7 +26,7 @@ A client on another computer of your Tailscale network (tailnet) reaches the Hos
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash -s -- --role client
-   T=$(cat ~/.system/mcp/token)
+   T=$(cat "${SYSTEM_HOME:-$HOME/.system}/mcp/token")
    ```
 
    Give the Coordinator only the line `sha256:…` that is printed: the token goes into no chat. Keep this terminal open for `T`.
@@ -59,7 +59,7 @@ A client on another computer of your Tailscale network (tailnet) reaches the Hos
 - **Codex CLI** reads it from a variable: repeat the `export` in each terminal where you start it. Remove it with `codex mcp remove system`:
 
   ```sh
-  export SYSTEM_MCP_TOKEN="$(cat ~/.system/mcp/token)"
+  export SYSTEM_MCP_TOKEN="$(cat "${SYSTEM_HOME:-$HOME/.system}/mcp/token")"
   codex mcp add system --url https://<host>.<tailnet>.ts.net:8444/mcp --bearer-token-env-var SYSTEM_MCP_TOKEN
   ```
 

@@ -191,7 +191,7 @@ async function finish(m: Machine, args: string[] = [], text = m.text) {
   return { ...last, stderr: run.stderr + last.stderr }
 }
 
-/** Python: bash reads the script of the second argument, on a terminal of its own where the first is typed at the first question, and a y at each later one if it was y, and at the look of a Mac. */
+/** Python: bash reads the script of the second argument, on a terminal of its own where the first is typed at the first question, a y at each later one if it was y and options follow, and a y at the look of a Mac. */
 const TERMINAL = `
 import os, pty, re, sys
 answer, script, *args = sys.argv[1:]
@@ -215,7 +215,7 @@ while True:
             seen = None
         continue
     looked += chunk
-    if answer == 'y' and b'[y/N] ' in looked:
+    if answer == 'y' and args and b'[y/N] ' in looked:
         os.write(terminal, b'y\\n')
         looked = b''
     # A printed line holds the question's words too, with %s where the question names the account.
@@ -226,7 +226,7 @@ status = os.waitpid(pid, 0)[1]
 sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
 `
 
-/** The script piped to bash on a pseudo-terminal, where `answer` is typed at its first question, and a `y` at every one. */
+/** The script piped to bash on a pseudo-terminal, where `answer` is typed at its first question, and with `args` a `y` at every one. */
 function onTerminal(m: Machine, answer: string, text = m.text, args: string[] = []): Promise<{ status: number | null; output: string }> {
   const file = join(m.dir, 'install.sh')
   writeFileSync(file, text)
@@ -693,6 +693,13 @@ test('--check says what is missing and what is there, and changes and starts not
   assert.match(whole.stdout, /^ok[^]*\nNothing is missing, and nothing was changed\.\n$/)
   assert.doesNotMatch(whole.stdout, /^missing/m)
   assert.doesNotMatch(m.called().slice(calls), /^(curl|sudo)|enable|start|bootstrap/m)
+
+  // Another program of that name is not System's command.
+  rmSync(link(m))
+  writeFileSync(link(m), '')
+  const taken = await install(m, ['--check'])
+  assert.equal(taken.status, 1)
+  assert.match(taken.stdout, /^missing  ~\/\.local\/bin\/system: /m)
 })
 
 test('options that do not belong to the role, and a role a machine cannot have, are refused', async (t) => {
@@ -764,7 +771,11 @@ test('a client makes one token that only its user can read, shows its digest alo
   known = true
   // A page that anything else serves there is no Host.
   assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 1)
-  answer = '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"system"}}}'
+  const initialized = (name: string) => `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"${name}"}}}`
+  // Nor is another server of the same protocol.
+  answer = initialized('model')
+  assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 1)
+  answer = initialized('system')
   assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 0)
   // Cut short, the program for the headers is still there and prints none.
   writeFileSync(join(dir, 'headers.sh'), '#!/bin/sh\n')

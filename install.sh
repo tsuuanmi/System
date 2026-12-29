@@ -518,7 +518,7 @@ check_host() {
   fi
   look "a release in $HOME_DIR" 'the script installs it' test -e "$HOME_DIR/current"
   look "$HOME_DIR/bin/system" 'the script writes it' test -x "$HOME_DIR/bin/system"
-  look '~/.local/bin/system' 'the script links it' test -e "$HOME/.local/bin/system"
+  look '~/.local/bin/system' "the script links it, unless something else is there: the command is then $HOME_DIR/bin/system" test "$HOME/.local/bin/system" -ef "$HOME_DIR/bin/system"
   look 'the service system-host' "the script makes it$([[ $OS == Linux ]] || echo ', with sudo'), unless a Host has served from here" test -n "$UNIT"
   look 'the Host answers' 'the script starts a new one, and none that was stopped' host_answers
   [[ $OS != Linux ]] || look 'linger, so that the Host goes on when you log out' 'the script asks for it, or names the command where the service is there' lingers
@@ -744,11 +744,11 @@ check_client() {
   if [[ -n $URL ]]; then look "$URL takes the token" 'the Host does not know it yet, or is not reached' client_answers; fi
 }
 prints_header() { [[ $("$HOME_DIR/mcp/headers.sh") == *"Bearer $(cat "$HOME_DIR/mcp/token")"* ]]; }
-# Whether a Host answers there, and no other page. The token goes to curl on its standard input, so no other user reads it
+# Whether a Host answers there, and no other page or server. The token goes to curl on its standard input, so no other user reads it
 # among the arguments.
 client_answers() {
   printf 'header = "Authorization: Bearer %s"\n' "$(cat "$HOME_DIR/mcp/token")" | curl -fsS --max-time 20 --config - -H 'Content-Type: application/json' \
-    -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install.sh","version":"1"}}}' "$URL" | grep '"serverInfo"'
+    -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install.sh","version":"1"}}}' "$URL" | grep '"serverInfo":{"name":"system"'
 }
 
 main() {
