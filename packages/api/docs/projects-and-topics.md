@@ -16,7 +16,7 @@ Part of [api](../README.md). A Project is a workspace of the settings or a direc
 | `description` | From its `project.yml`; absent without one |
 | `workspace` | Whether Works may read and change a repository under this name |
 | `topics` | The latest result first: 20, or 200 of the one Project that `project` names. `omitted` counts the rest |
-| `unknown` | What could not be read. A directory that is a link is not read and makes no Project; a workspace of that name still takes research, with the Memory behind the link |
+| `unknown` | What could not be read. A directory that is a link is listed here and not read, and takes no research; a workspace of that name still does, with the Memory behind the link |
 
 A topic is known by [its file](../../ui/docs/files-of-learning.md), by a [Question](../../schedule/docs/a-firing.md#questions) named `<topic>--<question>.yml`, also a resting one, or by the [`topic`](research-results.md) of a result. A Question under another name is of the topic named as its Schedule.
 

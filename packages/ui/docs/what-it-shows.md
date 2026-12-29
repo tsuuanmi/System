@@ -33,4 +33,4 @@ From 821 px on, but not on a phone on its side, the page is as high as the windo
 
 ## Hide emails
 
-The switch at the end of Home makes every email read "hidden", for a screenshot, in this browser, also one written with a backslash before its signs, as `desk\@example.com`, and in what stays beside the list after it left it. **It hides what is on the page, not what the browser received:** `/view.json` still holds them, and an address cut off before its `@` still shows that part. An address with marks of Markdown after its `@`, as `desk@**example.com**`, is shown whole.
+The switch at the end of Home makes each email it recognizes read "hidden", for a screenshot, in this browser, also one written with a backslash before its signs, as `desk\@example.com`, and in what stays beside the list after it left it. **It hides what is on the page, not what the browser received:** `/view.json` still holds them, and an address cut off before its `@` still shows that part. An address with marks of Markdown after its `@`, as `desk@**example.com**`, or without a dot in its domain, can be shown whole: look before you share a screenshot.

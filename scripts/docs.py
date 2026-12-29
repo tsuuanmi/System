@@ -25,7 +25,11 @@ README_WORDS, PAGE_WORDS = 700, 900
 ANY_LENGTH = re.compile(r"docs/research/|docs/operations/work-and-clients\.md$")
 PAGE = re.compile(r"docs/.+\.md$|packages/README\.md$|packages/[^/]+/(README|docs/.+)\.md$")
 SOURCE = re.compile(r"packages/[^/]+/(src|bin|workflows)/")
-LINK = re.compile(r"\]\(\s*(<[^>\n]*>|(?:\([^()\s]*\)|[^()\s])+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)")
+# A bare target holds what is escaped, and parentheses in pairs, here to a depth of five.
+BARE = r"(?:\\.|[^()\s\\])"
+for _ in range(5):
+    BARE = rf"(?:\\.|[^()\s\\]|\({BARE}*\))"
+LINK = re.compile(rf"\]\(\s*(<[^>\n]*>|{BARE}+)(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)")
 RECORD = re.compile(r"docs/research/([A-Z]+-\d+)-")
 # A page and a reason, which the Host may have wrapped to the next line but not to a trailer, and not the `<reason>` of the message below.
 WAIVER = re.compile(r"(?im)^[ \t]*docs-unchanged:[ \t]*(\S+)[ \t]+[-—–]+(?:[ \t]+|[ \t]*\n(?![\w-]+:))[^\s<*#-]")
@@ -63,25 +67,29 @@ def prose(text):
 
 
 def shown(text):
-    """A text without what a comment holds. A comment mark in a code span begins none."""
-    return re.sub(r"(?s)(`[^`\n]*`)|<!--.*?-->", lambda found: found[1] or "", text)
+    """A text with a sign that is no word in place of each comment, since what follows one on its line begins no heading."""
+    return re.sub(r"(?s)(`[^`\n]*`)|<!--.*?-->", lambda found: found[1] or "\0", prose(text))
+
+
+def words(text):
+    """What is shown of a text and is not code."""
+    return re.sub(r"`[^`\n]*`", "", shown(text))
 
 
 def links(text):
-    """The targets of the links in the words of a text: not in code or a comment."""
-    words = re.sub(r"`[^`\n]*`", "", shown(prose(text)))
-    return [raw.strip("<>") for raw in LINK.findall(words)]
+    """The targets of the links in a text, without the escapes of Markdown."""
+    return [re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", raw.strip("<>")) for raw in LINK.findall(words(text))]
 
 
 def anchors(path):
     """The anchors GitHub gives the headings of a file."""
     found, seen = set(), {}
-    for heading in re.findall(r"(?m)^ {0,3}#{1,6} +(.+?)(?: +#+)? *$", shown(prose(split(path)[1]))):
+    for heading in re.findall(r"(?m)^ {0,3}#{1,6} +(.+?)(?: +#+)? *$", shown(split(path)[1])):
         heading = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)
         slug = re.sub(r"[^\w\- ]", "", heading.lower()).strip().replace(" ", "-")
         found.add(f"{slug}-{seen[slug]}" if slug in seen else slug)
         seen[slug] = seen.get(slug, 0) + 1
-    return found | set(re.findall(r'<a (?:id|name)="([^"]+)"', shown(read(path))))
+    return found | set(re.findall(r'<a (?:id|name)="([^"]+)"', words(read(path))))
 
 
 def section(text, name):

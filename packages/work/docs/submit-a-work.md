@@ -30,7 +30,7 @@ The ID of the Work is made from the key. A request sent again with its key finds
 
 ## Project and Memory
 
-A workspace is a Project. So is, for a Work that needs no repository and is no review, a name with only a directory `projects/<name>/` in the Host home (`DSH_HOME`). It is looked up at each admission, so it needs no setting and no restart, and is a directory itself, not a link. A refusal of an unknown name gives those there are, at most 50.
+A workspace is a Project. So is, for a Work that needs no repository and is no `review` or `diff-review`, a name with only a directory `projects/<name>/` in the Host home (`DSH_HOME`). It is looked up at each admission, so it needs no setting and no restart, and is a directory itself, not a link. A refusal of an unknown name gives those there are, at most 50.
 
 The Memory is `projects/<name>/memory.md`. The Host never writes one.
 
