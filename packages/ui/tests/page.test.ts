@@ -1293,9 +1293,16 @@ test('What is new lists every insight as a sentence with its topic, those of one
       day,
       [...those!.matchAll(/<a class="it an full nw" id="([^"]*)" href="([^"]*)">([\s\S]*?)<\/a>/g)].map(([, id, to, row]) => [id, plain(to!), text(row!)]),
     ])
+  // Every row of an insight, wherever it stands: one outside the days, or a second one, is seen here.
+  const every = (html: string) =>
+    [...html.matchAll(/<(a|button) [^>]*id="(insight-[^"]*)"(?: href="([^"]*)")?[^>]*>([\s\S]*?)<\/\1>/g)].map(([, , id, to = '', row]) => [
+      id,
+      plain(to),
+      text(row!),
+    ])
   const retries = topicAt('shop', 'retries')
   const tax = topicAt('library', 'tax')
-  const all = [
+  const all: [string, string[][]][] = [
     ['14 Jan', [['insight-shop/retries/1', retries, 'Use <i> twice Retries <i>']]],
     ['12 Jan', [['insight-library/tax/1', tax, 'Lesson 5 Tax']]],
     [
@@ -1308,12 +1315,13 @@ test('What is new lists every insight as a sentence with its topic, those of one
     ['1 Jan', [['insight-library/tax/2', tax, 'Lesson 6 Tax']]],
     ['30 Dec 2025', [['insight-shop/retries/2', retries, 'Lesson 3 Retries <i>']]],
   ]
+  const each = all.flatMap(([, those]) => those)
   const dated = (level: number) => all.map(([day]) => `${level} ${day}`)
   // On a phone it is the first row of the list, with the number of its insights, and none of them stands there.
   const list = at('#research')
   assert.match(text(list), /^Research What is new 6 library Tax 12 Jan /)
   assert.match(list, /<a class="it one" id="new" href="#research\?new"><span>/)
-  assert.deepEqual(rows(list), [])
+  assert.deepEqual(every(list), [])
   // Back from it is to its row, and back from a topic opened there to the insight that was pressed.
   const did: string[] = []
   for (const id of ['new', 'insight-library/tax/1']) Object.assign(at.byId(id), { focus: () => did.push(id) })
@@ -1321,7 +1329,7 @@ test('What is new lists every insight as a sentence with its topic, those of one
   at.go('#research')
   at.go('#research?new')
   assert.match(shown(), /^<p class="back"><a href="#research">/)
-  assert.deepEqual([headings(shown()), rows(shown())], [['1 What is new', ...dated(2)], all])
+  assert.deepEqual([headings(shown()), rows(shown()), every(shown())], [['1 What is new', ...dated(2)], all, each])
   assert.doesNotMatch(shown(), /<i>|<i class="dot/)
   const followed = { id: 'insight-library/tax/1', tagName: 'A', getAttribute: () => tax }
   at.emit('click', { closest: (selector: string) => (selector === 'a' ? followed : null) })
@@ -1334,7 +1342,7 @@ test('What is new lists every insight as a sentence with its topic, those of one
   // On a computer it stands in the middle until a topic is chosen.
   at.turn(false)
   const pane = paneOf(at('#research'))
-  assert.deepEqual([headings(pane), rows(pane)], [['2 What is new', ...dated(3)], all])
+  assert.deepEqual([headings(pane), rows(pane), every(pane)], [['2 What is new', ...dated(3)], all, each])
   assert.match(at('#research'), /<a class="it one" id="new" href="#research" aria-current="true"><span><span class="t">What is new<\/span><span class="d">6</)
   assert.doesNotMatch(paneOf(at(tax)), /What is new|class="[^"]* nw"/)
   // A long title of a Topic is cut.
@@ -1568,6 +1576,11 @@ test('a topic opens as its report: a line with the day and the minutes, a box wi
   assert.match(declared('.behind>section', beside), /^display:grid;[^]*column-gap:clamp\(32px,4cqi,56px\);[^]*align-items:baseline/)
   assert.equal(declared('.behind>section', narrow), '')
   assert.match(declared('.behind>section>.hh:only-child', beside), /grid-column:1 \/ -1/)
+  // The name of a Schedule in "Edit <name>" stays in that column, also one word that is longer.
+  assert.equal(declared('.behind>section>.hq button', beside), 'max-width:100%;overflow-wrap:anywhere')
+  // A line of a whole insight has about 100 characters at most, at each width: 100 of 14 px are about 676 px.
+  assert.equal(declared('.behind .full .t', narrow), 'max-width:680px')
+  assert.equal(declared('.behind .full .t', broad), '')
   // For that each of its headings stands in a section of its own, right in the column, with what it heads in one element beside it.
   for (const [note, part, sections] of [
     ['', '', 6],
@@ -7929,6 +7942,8 @@ test('the style holds the rules that no browser of these tests can see: for a ph
     // From 1100 px on so are a Project of 12 letters beside its dot and "claude-code/1" (80 px) in the ground of a tag.
     if (wide >= 1100) assert.ok(project - 16 - 16 >= 78 * 1.1 && worker - 16 - 18 >= 80 * 1.1, `${project}, ${worker}`)
   }
+  // The two columns of Tasks have the class `two`, and there a long title goes on below.
+  for (const one of ['.two>:first-child', '.two>:last-child']) assert.equal(declared(one), '', one)
   // The list of a phone is one column of whole rows, and neither it nor the row of the field scrolls sideways.
   for (const rule of [
     '\n#view .g .card{display:flex;',

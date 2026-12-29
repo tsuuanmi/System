@@ -217,6 +217,11 @@
   background: var(--on);
 }
 
+/* A line of a whole insight has about 100 characters at most. */
+.behind .full .t {
+  max-width: 680px;
+}
+
 /* Where the pane has the room, a heading stands beside its text, in a report and in what the middle shows in its place. */
 @container report (min-width: 860px) {
   .whole.report {
@@ -253,6 +258,11 @@
   }
   .behind > section > :is(.hh, .hq) {
     margin: 0;
+  }
+  /* A long name of a Schedule breaks in its button, and does not lie over the questions. */
+  .behind > section > .hq button {
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .behind > section > .hh:only-child {
     grid-column: 1 / -1;
