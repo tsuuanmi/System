@@ -24,7 +24,7 @@ ssh-keygen -t ed25519 -N '' -C system-machine -f ~/.ssh/system-machine
 
 ## 2. Make the account
 
-**Operator**, with the one line of `~/.ssh/system-machine.pub` as `<public key>`. `<version>` is the Host's `git --version`.
+**Operator**, with the one line of `~/.ssh/system-machine.pub` as `<public key>`. `<version>` is the number in the Host's `git --version`.
 
 **On Linux**, for Checks and Attempts:
 

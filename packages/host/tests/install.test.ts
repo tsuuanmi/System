@@ -866,10 +866,10 @@ test('for a worker the operator makes an account that the key of the Host opens,
     readFileSync(m.rule, 'utf8'),
     `abi <abi/4.0>,\ninclude <tunables/global>\nprofile system-worker-bwrap ${m.own} flags=(unconfined) {\n  userns,\n}\n`,
   )
-  // A git that this script can build brings the packages for it; for another the operator hears at once what to do.
+  // For a git that this script does not build the operator hears at once what to do, and is asked for no packages.
   m.standIn('apt-get')
   const build = await run(['--git', '2.55'])
-  assert.match(build.stderr, /sudo apt-get install -y .*gettext/)
+  assert.doesNotMatch(build.stderr, /this script builds/)
   const other = await run(['--git', '2.1'])
   assert.equal(other.status, 0, other.stderr)
   assert.match(other.stderr, /this script builds 2\.55\.1 only[^]*put a git 2\.1 at/)
