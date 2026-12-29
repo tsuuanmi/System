@@ -3704,7 +3704,7 @@ const opensTask = async (work: ReturnType<typeof detail>, status: string) => {
   return at
 }
 
-/** The groups of the list of Tasks: the heading with its number, whether it is open, and the short names in it. */
+/** The groups of the list of Tasks: the heading with its number, whether it is open, and the names in it. */
 const grouped = (html: string) =>
   [...html.matchAll(/<details class="g" id="col-\w+" data-note="[^"]*"( open)?><summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)].map(
     ([, open, heading, held]) => ({
@@ -3928,7 +3928,7 @@ test('a task waits for the operator while an open pull request of it is named by
   assert.deepEqual(grouped((await page(pressed))('#tasks')).map(({ heading }) => heading)[0], 'In progress 1')
 })
 
-test('the row of a task is its dot, its short name and one fact at most: a failed CI, else the step that runs, a last Work that failed, its open pull request, the day it is due', async () => {
+test('the row of a task is its dot, its name and one fact at most: a failed CI, else the step that runs, a last Work that failed, its open pull request, the day it is due', async () => {
   const all = { state: 'in progress', when: 'before-02-01' }
   const items = [
     item('CI', { ...all, works: [oneWork(1, 'running')], pulls: [pullAt(42)] }),
@@ -11836,6 +11836,13 @@ test('a row has a short name made from its text, and two that would have the sam
   // So in the lists of Research, those that run and those that ended.
   const bread = at(topicAt('shop', 'bread'))
   for (const [title] of cases.slice(-2)) assert.equal(occurrences(`>${title.split('. ')[0]}<`, bread), 2, title)
+  // So a task in the parts of System, while its row on the page Tasks has the whole name.
+  const whole = 'Sort the shelf: by the name of the author and by the year'
+  const given = lists([item('sort', { title: whole, found: '2026-01-15' })])
+  const task = await page({ ...given, tasks: [{ ...given.tasks[0]!, column: 'stalled' }] })
+  const named = (html: string) => [...html.matchAll(/<span class="t">([^<]*shelf[^<]*)<\/span>/g)].map(([, name]) => name)
+  for (const part of ['stalled', 'found']) assert.deepEqual(named(partOf(task, part)), ['Sort the shelf'], part)
+  assert.deepEqual(named(task('#tasks')), [whole])
 })
 
 test('the whole title of a thing stands in the title of its row and is the heading where it is opened, said once', async () => {
