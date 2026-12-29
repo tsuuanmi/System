@@ -50,6 +50,8 @@ The block behind the text begins with `Citation check` and gives the verdict, th
 
 All words of a passage must stand on the page together, with nothing dropped between them. White space, the form of quotation marks and the marks `` ` ``, `*`, `|`, `[` and `]` do not count. Case, dashes and `_` do. Digits written side by side must stand so on the page: `35` is not found in two cells `3` and `5`.
 
+A letter with its marks matches in composed and in decomposed form. With more than 30 combining marks on it, only the same spelling is sure to match: the check orders marks in groups of 30, so that its time follows the size of the text.
+
 A match does not begin or end inside a word or a number: `5% of patients` is not found in `45% of patients`. A match may begin or end at an HTML element, also inside a word.
 
 A passage that is absent as written is looked for again without a pair of double quotation marks around it, its `<br>` tags, and its closing punctuation where the page too has a mark or a break.

@@ -525,7 +525,11 @@ function decodePage(bytes: Buffer, contentType: string, html: boolean): string {
   }
   return decoder ? decoder.decode(bytes) : utf8
 }
-const dropped = /[\s`*|[\]\p{Cf}]+/gu
+// The form NFC. `normalize` alone takes time quadratic in a run of marks, so U+034F parts each 30 of them from the next, as in Unicode's Stream-Safe Text Format.
+const composed = (text: string) => text.replace(/\p{M}{30}(?=\p{M})/gu, '$&\u034f').normalize('NFC')
+
+// U+034F only before a mark, where `composed` puts it: one of the page's own at the end of a word stays, on both sides.
+const dropped = /[\s`*|[\]\p{Cf}]+|\u034f(?=\p{M})/gu
 
 /**
  * A text as it is matched: `flat` is `whole` without what is dropped. Of `places`, `at` has the place in `whole` of each
@@ -537,7 +541,7 @@ interface Normal {
   places(): { at: Uint32Array; parted: number[] }
 }
 function normalize(text: string): Normal {
-  const whole = text.normalize('NFC').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+  const whole = composed(text).replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
   const flat = whole.replace(dropped, '')
   let known: ReturnType<Normal['places']> | undefined
   return {
@@ -1033,10 +1037,10 @@ export async function checkCitations(
         }
     if (searched.length)
       nearestPassages(
-        all.replaceAll(`${border}\n`, '').normalize('NFC'),
+        composed(all.replaceAll(`${border}\n`, '')),
         searched.map(({ quotation, i }) => ({
-          plain: (quotation.plainPassages ?? quotation.passages)[i]!.normalize('NFC'),
-          written: quotation.passages[i]!.normalize('NFC'),
+          plain: composed((quotation.plainPassages ?? quotation.passages)[i]!),
+          written: composed(quotation.passages[i]!),
         })),
       ).forEach((words, k) => absent.get(searched[k]!.quotation)!.set(searched[k]!.i, words))
     return { absent, partial: page.partial, movedTo: page.movedTo }

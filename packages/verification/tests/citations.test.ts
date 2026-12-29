@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
 import dns from 'node:dns/promises'
 import { chmodSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -724,6 +725,27 @@ test('a passage is found only where the page says it, and a page that shows no t
     // The same visible words in other characters.
     [plain, 'Việt Nam có thuốc'.normalize('NFD'), ['Việt Nam có thuốc'], ['Viet Nam']],
     [plain, 'Việt Nam có thuốc', ['Việt Nam có thuốc'.normalize('NFD')], []],
+    // Also with more than 30 marks on a letter, in the same spelling.
+    [plain, `cafe${'\u0301\u0316'.repeat(20)}s open late`, [`cafe${'\u0301\u0316'.repeat(20)}s open`], []],
+    // The separator of a long run of marks changes no match: in words composed twice, in the nearest words quoted back, beside a dropped character.
+    [
+      plain,
+      `The cafe${'\u0301'.repeat(40)}s open late today.`,
+      [
+        `"The cafe${'\u0301'.repeat(40)}s open"`,
+        `The cafe${'\u0301'.repeat(40)}s<br>open late`,
+        `The caf\u00e9${'\u0301'.repeat(29)}\u034f${'\u0301'.repeat(10)}s open late today.`,
+      ],
+      [`The cafe${'\u0301'.repeat(39)}s open`, `The cafe${'\u0301'.repeat(30)}`],
+    ],
+    [plain, `The cafe${'\u0301'.repeat(20)}\u200c${'\u0301'.repeat(20)}s open`, [`The cafe${'\u0301'.repeat(40)}s open`], []],
+    // Nor at the end of a word, where a U+034F of the page itself stays.
+    [
+      plain,
+      `The cafe${'\u0301'.repeat(30)} is open at the cafe${'\u0301'.repeat(30)}\nThe bar\u034f is shut`,
+      [`The cafe${'\u0301'.repeat(30)}`, `The caf\u00e9${'\u0301'.repeat(29)}`, `at the cafe${'\u0301'.repeat(30)}.`, 'The bar\u034f'],
+      [],
+    ],
     [plain, 'effec\u00adtive in\u2060 Per\u200csian', ['effective in Persian', 'effective\u00ad in Per\u200csian'], []],
     // A closing mark where the page has another one, a line break or its end.
     [
@@ -1027,6 +1049,54 @@ test('a passage is found only where the page says it, and a page that shows no t
   const moved = await check(`> Absent words.\nSource: ${base}/moved`)
   assert.ok(moved.text.includes(`- not found: [report:1] "Absent words." at ${base}/moved (redirected to ${base}/other)\n`), moved.text)
   for (const path of ['/accepted-words', '/moved-home']) assert.equal((await check(`> Known words.\nSource: ${base}${path}`)).verdict, 'pass', path)
+})
+
+test('a run of combining marks as long as a page allows does not hold the process', { timeout: 120_000 }, async (t) => {
+  // In a process of its own, which can be killed while it is held: the time of the check, and the longest time in which no timer fired.
+  const program = `
+    import { createServer } from 'node:http'
+    import { checkCitations } from ${JSON.stringify(new URL('../src/citations.ts', import.meta.url).href)}
+    const run = (bytes, marks = '\\u0301\\u0316') => 'a' + marks.repeat(Math.floor(bytes / Buffer.byteLength(marks)))
+    // The marks of the page are two halves each, and those of the body and of the nearest words decompose into two.
+    const size = 8 * 1024 * 1024 - 200
+    const near = 'One two three four five six seven eight nine ten. '
+    const [type, body, words] = {
+      none: ['plain', near + 'x'.repeat(size), 'One two three four'],
+      page: ['plain', near + run(size, '\\u{1e8d0}\\u{1d165}'), 'One two three four'],
+      body: ['html', '<p>' + near + '</p><!--' + run(size, '\\u0344\\u0316') + '-->', 'One two three four'],
+      nearest: ['plain', near + run(size, '\\u0f73\\u0f75\\u0f81'), 'One two three four five six seven eight nine eleven'],
+      quotation: ['plain', near, near + run(size)],
+    }[process.argv[2]]
+    const server = createServer((_, res) => { res.setHeader('content-type', 'text/' + type + '; charset=utf-8'); res.end(body) })
+    await new Promise(done => server.listen(0, '127.0.0.1', done))
+    const began = performance.now()
+    let last = began
+    let held = 0
+    const tick = () => { const now = performance.now(); held = Math.max(held, now - last); last = now }
+    const timer = setInterval(tick, 20)
+    const { text, verdict } = await checkCitations({ step: 'report', text: '> ' + words + '\\nSource: http://page.test:' + server.address().port + '/' }, new AbortController().signal, async () => '127.0.0.1')
+    tick()
+    clearInterval(timer)
+    server.close()
+    server.closeAllConnections()
+    console.log(JSON.stringify({ verdict, nearest: text.includes('nearest on the page: "One two'), took: Math.round(last - began), held: Math.round(held) }))`
+  const home = mkdtempSync(join(tmpdir(), 'citations-marks-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  // A file: the thread of the page would take over the flags that a program on the command line needs.
+  writeFileSync(join(home, 'check.mjs'), program)
+  const ended = await Promise.all(
+    (['none', 'page', 'body', 'nearest', 'quotation'] as const).map(
+      (name) =>
+        new Promise<string>((done) => {
+          execFile(process.execPath, [join(home, 'check.mjs'), name], { timeout: 30_000, killSignal: 'SIGKILL' }, (error, stdout, stderr) => {
+            const seen = error ? undefined : (JSON.parse(stdout) as { verdict: string; nearest: boolean; took: number; held: number })
+            t.diagnostic(`${name}: ${seen ? `${seen.took} ms, no timer for ${seen.held} ms` : `killed ${error!.killed} ${stderr.slice(0, 500)}`}`)
+            done(`${name}: ${seen ? `${seen.verdict}${seen.nearest ? ', nearest words' : ''}${seen.held < 20_000 ? '' : ', held'}` : 'did not end'}`)
+          })
+        }),
+    ),
+  )
+  assert.deepEqual(ended, ['none: pass', 'page: pass', 'body: pass', 'nearest: fail, nearest words', 'quotation: fail, nearest words'])
 })
 
 test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async (t) => {
