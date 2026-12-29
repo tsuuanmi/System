@@ -85,7 +85,7 @@ const tree = () => {
     },
     schedules = plans().map((s) => ({ ...s, project: s.project || '' })),
     placed = placer(schedules)
-  for (const t of D.learning?.topics || []) Object.assign(at(t.project, t.topic), { title: t.title, note: t.note })
+  for (const t of D.learning?.topics || []) Object.assign(at(t.project, t.topic), { title: t.title, note: t.note, named: t.answers })
   for (const x of insights()) at(x.topic.project, x.topic.topic).insights.push(x)
   for (const s of schedules) for (const id of topicsOf(s)) at(s.project, id).schedules.push(s)
   for (const r of D.results) at(...placed(r)).answers.push(r)
@@ -283,6 +283,8 @@ const BEHIND = [
   ],
 ]
 
+// Whether anything asks the topic: else its report is written elsewhere. An answer that its file names may be one that was not read.
+const isAsked = (t) => unasked(t) || [t.schedules, t.answers, t.insights, t.named || []].some((x) => x.length)
 const behind = (t, now) =>
   `<div class="beh" role="group" aria-label="Behind the report">${BEHIND.map(([k, name, count, open]) => {
     const c = count(t)
@@ -382,5 +384,5 @@ const research = () => {
     return `${top}<div class="cols res">${list}${lane('lane-new', 'What is new', `<div class="behind"><h2 id="mid" tabindex="-1">What is new</h2>${news()}</div>`, ' pane')}</div>`
   // The contents have a column of their own where the window has the room.
   const broad = BROAD.matches && paper?.heads.length > 0
-  return `${top}<div class="cols res${broad ? ' broad' : ''}">${list}${lane((part ? `lane-${part[0]}-` : 'lane-topic-') + t.key, t.title, topicHtml(t, `<h2 id="mid" tabindex="-1">${e(t.title)}</h2>`, 'h3', part, broad), ' pane')}${broad ? lane('lane-contents-' + t.key, 'Contents', `<nav class="toc" aria-label="Contents">${contents()}</nav>${behind(t, part?.[0])}`) : ''}</div>`
+  return `${top}<div class="cols res${broad ? ' broad' : ''}">${list}${lane((part ? `lane-${part[0]}-` : 'lane-topic-') + t.key, t.title, topicHtml(t, `<h2 id="mid" tabindex="-1">${e(t.title)}</h2>`, 'h3', part, broad), ' pane')}${broad ? lane('lane-contents-' + t.key, 'Contents', `<nav class="toc" aria-label="Contents">${contents()}</nav>${isAsked(t) ? behind(t, part?.[0]) : ''}`) : ''}</div>`
 }

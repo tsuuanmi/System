@@ -103,6 +103,7 @@
     }
     .res > .pane {
       padding: 42px 48px 110px;
+      container: report / inline-size;
     }
     .pane > :is(h2:first-child, .who + h2) {
       font:
