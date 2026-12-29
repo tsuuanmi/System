@@ -286,7 +286,7 @@ export function macos(given?: Settings): Platform {
     trial: 'true',
     failure: 'no launchd job can be made for a command: a trial run failed',
     remedy:
-      'Attempts and Checks run in one of their own, so the Host does not start: on macOS this user must be able to start a job with launchctl in its domain user/<uid>, and to run sandbox-exec, ps and perl (packages/runtime/README.md)',
+      'Attempts and Checks run in one of their own, so the Host does not start: on macOS this user must be able to start a job with launchctl in its domain user/<uid>, and to run sandbox-exec, ps and perl (packages/runtime/docs/confinement-on-macos.md)',
     async processes(attempt, mark) {
       const { tools, records } = settings()
       try {

@@ -3012,8 +3012,8 @@ ${schedule('repo')}${schedule(secret)}- insert:
     skip: process.platform === 'darwin' && 'macOS refuses the sandbox',
   }, async (t) => {
     const { home } = site(t)
-    const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
-    const example = /^## Turn the sandbox on or off\n[^]*?```yaml\n([^]*?)```/m.exec(guide)![1]!.replace(/^ {3}/gm, '')
+    const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/turn-on-the-sandbox.md'), 'utf8')
+    const example = /^## Turn it on\n[^]*?```yaml\n([^]*?)```/m.exec(guide)![1]!.replace(/^ {3}/gm, '')
     const line = 'sandbox: &sandbox true'
     assert.equal(example.split(line).length, 2, 'the example has the one line')
     const path = join(home, 'cordis.patch.yml')
@@ -3500,10 +3500,10 @@ fs.chmodSync = (...args) => {
     assert.ok(leftOut.includes('projects/taken/later'), 'a file with the number of a login counts as the login')
     for (const name of ['one', 'two']) assert.ok(leftOut.includes(`projects/repo/${name}`), `the credentials led to ${name}`)
 
-    // The block of the recovery guide: on this home, whose path is relative, has a space and ends in a slash, and then on
+    // The block of the page on a restore: on this home, whose path is relative, has a space and ends in a slash, and then on
     // the default home, without the variable.
-    const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/recovery-and-releases.md'), 'utf8')
-    const block = /```sh\n([^`]*\n\s*backup=\$home-backups\/[^`]*)```/.exec(guide)![1]!
+    const restorePage = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/restore-a-backup.md'), 'utf8')
+    const block = /```sh\n([^`]*\n\s*backup=\$home-backups\/[^`]*)```/.exec(restorePage)![1]!
     const usual = join(user, '.system')
     for (const [at, variables] of [
       [home, { SYSTEM_HOME: 'a home/', CDPATH: '.' }],
@@ -3525,8 +3525,9 @@ fs.chmodSync = (...args) => {
       assert.equal(readFileSync(join(`${at}-replaced`, replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
     }
 
-    // The block of the same guide that copies the store beside a serving Host, for a user whose files others may read.
-    const beside = /```sh\n([^`]*require\("node:sqlite"\)[^`]*)```/.exec(guide)![1]!
+    // The block that copies the store beside a serving Host, for a user whose files others may read.
+    const copyPage = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/open-a-copy-of-the-store.md'), 'utf8')
+    const beside = /```sh\n([^`]*require\("node:sqlite"\)[^`]*)```/.exec(copyPage)![1]!
     const env = { ...process.env, HOME: user, TMPDIR: user, PATH: `${dirname(process.execPath)}:${process.env.PATH}` }
     const taken = await execute('sh', ['-c', `umask 022\n${beside}`], env)
     assert.equal(taken.status, 0, taken.stderr)

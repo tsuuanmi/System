@@ -1,42 +1,35 @@
 ---
-type: requirement
-status: active
-decided-by: [ADR-0001, ADR-0009]
-related: [requirements/vision, requirements/philosophy, requirements/stability, architecture/system-architecture, governance/documentation]
+summary: What System must deliver, for which kinds of work, what it leaves out and how success is measured
+related: ["[[docs/requirements/vision]]", "[[docs/requirements/philosophy]]", "[[docs/requirements/stability]]", "[[docs/architecture/system-architecture]]"]
 ---
-
 # Purpose
 
-System lets one operator delegate bounded work that stays reviewable across sessions, workers and devices. It owns continuity, authorization and evidence, not the entire AI toolchain.
+System lets one Operator delegate bounded work that stays reviewable across sessions, Workers and devices. It owns continuity, authority and evidence, not the whole set of AI tools.
 
 ## Target outcomes
 
-| Kind of work | What an accepted result must demonstrate |
+| Kind of work | What an accepted result must show |
 | --- | --- |
-| Engineering | A system, integration, workflow or pipeline meets its operational, reliability and data constraints. |
-| Development | A request becomes a concrete application, service, tool or change that meets the requested behavior on the exact version delivered, inside the architecture of its repository, with the checks that show it named. |
-| Scientific Research | A whole line of research, not one result, names the proposed direction it serves, goes on and changes with its findings and the operator's steering, and ends in a result that can be put to use (a research result, a development pipeline or a workflow) or in a stated reason to stop. A single result, a scoped claim or analysis, has traceable sources or reproducible methods, with counterevidence, uncertainty and limitations stated. Confirming citations is not proof of the claim. |
+| Engineering | A running system meets its operational, reliability and data limits |
+| Development | A request became a concrete change that behaves as asked, on the exact version delivered, inside the architecture of its repository, with the checks that show it named |
+| Research | A line of research names the direction it serves, changes with its findings and the Operator's steering, and ends in a result that can be put to use or in a stated reason to stop. A single result has traceable sources or reproducible methods, with counterevidence, uncertainty and limits stated |
 
-Three bundled Workflows serve these kinds of work: `engineering`, `development` and `research`. They share one Work ledger, one Artifact store and one set of contracts, and differ in method and acceptance criteria. One Intent can combine them. A line of research as the table describes it is intent: a `research` Work answers one Task, and a Coordinator takes the line from one Work to the next. No use case is qualified until the relevant checks pass.
+Three Workflows serve them: `engineering`, `development` and `research`. They share one ledger, one Artifact store and one set of contracts. A `research` Work answers one Task; a Coordinator takes the line from one Work to the next.
 
 ## Requirements
 
-- **Use existing clients.** A Coordinator can use a client such as Claude Projects for conversation and coordination. Use MCP as the client boundary; keep the Work record independent of chat context.
-- **Recover the same Work.** After an interruption, reopen by ID. Show what is running or waiting, what evidence remains, and who must act next. Do not promise that unrecorded context or partial output can be recovered.
-- **Verify before accepting.** Record the subject, criteria and verifier version so a Verdict cannot be applied to a changed result. Distinguish successful execution, passing checks and actual acceptance. A Verdict covers only its exact subject and criteria, not the broader Work outcome ([Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase)). Without a Verifier for the Work outcome, show it as unverified and record any human acceptance separately. For a Work with a pull request the merge records the acceptance: the operator's own, or a Coordinator's [on the operator's behalf](../decisions/ADR-0010-task-and-pull-request.md#review-and-merge), so it does not show by itself that a person judged the result. Not built: an operation that records the acceptance of a Work without a pull request.
-- **Act within delegated authority.** Require the relevant approval for sensitive or irreversible external changes. Hold unknown effects for reconciliation rather than retrying them blindly.
-- **Use the best authorized path.** Prefer one capable executor when it can deliver the whole outcome. Reuse existing tools, providers and compute; match each step to its permissions and data location. Add parallelism or infrastructure only for a demonstrated gap. What System reuses is in the [package index](../../packages/README.md#built-on), and why in [ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md).
+- **Use existing clients.** A Coordinator works in any client, over MCP. The Work record does not depend on a chat.
+- **Recover the same Work.** After an interruption it is reopened by its ID and shows what runs or waits, what evidence there is and who acts next. What was not recorded is not promised.
+- **Verify before accepting.** A Verdict names its subject, criteria and version, and covers nothing else. A finished run, a passing Check and an acceptance are three things ([what a pass is](pass.md)). For a Work with a pull request the merge is the acceptance. Not built: a record of the acceptance of any other Work.
+- **Act within delegated authority.** Sensitive or irreversible outside changes need the Operator's Approval. An unknown effect is looked up, not repeated ([Authority](../architecture/authority.md)).
+- **Use the best authorized path.** Prefer one capable Worker for the whole outcome, and match each step to its permissions and the place of its data.
 
 ## Non-goals
 
-Do not build a second chat UI, project-memory system, general-purpose coordinator or model runtime to prove the core. Do not assume provider limits, data access or idle compute grant authority. Multi-tenant operation is outside the initial scope.
+No second chat interface, no project-memory product, no general coordinator, no model runtime, no multi-tenant operation. A provider's limit, access to data or an idle machine gives no authority.
 
 ## Success measures
 
-Two measures decide whether System is worth its cost: **accepted outcomes per operator act** and **cost per accepted outcome**. Compare them with the best authorized whole-task baseline. Not built: a record of operator acts, so the [report](../operations/work-and-clients.md#read-the-report) cannot give the first measure, and a Coordinator counts the acts at each release.
+Two measures decide whether System is worth its cost: **accepted outcomes per Operator act** and **cost per accepted outcome**, against the best authorized way to do the whole task without it. Not built: a record of Operator acts, so a Coordinator counts them at each release.
 
-Use matched tasks, inputs and acceptance criteria. Record time, cost and operator actions from the first run, distinguishing Check results from human acceptance and Verifier judgments. Compare Verifier-qualified outcomes only within the applicable Verifier criteria.
-
-Also report latency, repeat failures, escaped defects and recovery fidelity. State denominators, and report missing observations as unknown. Do not count messages or completed runs as accepted outcomes.
-
-[Architecture](../architecture/README.md) explains ownership. [Stable release qualification](stability.md) defines the evidence for a release claim.
+Compare matched tasks with the same inputs and criteria. Also report latency, repeated failures, defects found late and how faithful recovery was. Give denominators, and call a missing observation unknown. Messages and finished runs are not accepted outcomes.

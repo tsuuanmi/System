@@ -1,10 +1,10 @@
 ---
-summary: What the pages of the dashboard show and mean
-covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/failures.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/faults.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/task-rows.js, packages/ui/src/page/script/tasks.js, packages/ui/src/page/script/works.js, packages/ui/src/page/script/task-dialog.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/looks.js, packages/ui/src/page/script/system.js, packages/ui/src/page/script/failures.js]
+summary: What Home shows, the two layouts, and how emails are hidden
+covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/failures.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/faults.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/system.js, packages/ui/src/page/script/failures.js]
 ---
 # What it shows
 
-Part of [ui](../README.md). The pages are Home, Tasks and [Research](research.md). A view over 10 minutes old has its age above the page; the round arrow asks for a new one. How a row names a thing, and how one Project is shown alone: [Rows and Projects](rows-and-projects.md).
+Part of [ui](../README.md). The pages are Home, [Tasks](tasks.md) and [Research](research.md). A view over 10 minutes old has its age above the page; the round arrow asks for a new one. How a row names a thing, and how one Project is shown alone: [Rows and Projects](rows-and-projects.md).
 
 ## Home
 
@@ -19,37 +19,13 @@ A press on a row shows the whole: beside the list, or on a phone in a dialog, as
 
 **Running:** each running Work and for how long.
 
-**To check:** what needs a look, a number for each kind. "Faults in System" are the items of the work lists that have [`found`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work) and are open or were done today. "Not read" counts what could not be read and may hide more. Without anything to check the group is left out.
+**To check:** what needs a look, a number for each kind. "Faults in System" are the items of the work lists that have [`found`](../../../docs/operations/list-of-the-work.md) and are open or were done today. "Not read" counts what could not be read and may hide more. Without anything to check the group is left out.
 
-**Quota used:** for each Account that a command signs in, the percent of its fullest window. "–" has reset or is not known; "~" is old or not sure. Below the name stands a free reset that expires within 48 hours. The colour of a fault means that the Account gets no new Work now: a press tells why, with each window, and names a [ceiling](../../work/README.md#routing) under 100%.
+**Quota used:** for each Account that a command signs in, the percent of its fullest window. "–" has reset or is not known; "~" is old or not sure. Below the name stands a free reset that expires within 48 hours. The colour of a fault means that the Account gets no new Work now: a press tells why, with each window, and names a [ceiling](../../work/docs/routing.md) under 100%.
 
 **System:** the open pull requests, and in the colour of a fault how many have failing checks, with "+" where more may, the Works of the last 24 hours with the failures, and the Host with the [Changelog](changelog.md). Each of these has an address, such as `#home?part=pulls`. Where it is known that nothing waits for you, the heading of the page is "All quiet", or "CI failed" while an open pull request has failing checks.
 
-A failed Work is settled when a later one with the same Project, Workflow and title succeeded, a later repair succeeded or its task is done. A task that the list calls done settles only Works that ended by then, and an unpublished Work only as its last one, when merged pull requests alone make the task done.
-
-## Tasks
-
-Every item of the work lists, but those done over 7 days ago, in groups that fold at their heading. Waiting and Later say in a line at their top what they mean, and the end of Done says how many are older. A running Work stands on Home.
-
-| Group | Holds |
-| --- | --- |
-| Waits for you | A task with an open pull request that an item asked of the operator in the same Project names |
-| In progress | First what a Work, an open pull request or the list says goes on. Then, with the sign "Stalled", what nothing moves that the page can see, and with "Not known" what could not be checked |
-| Waiting | What starts by itself or by you once the thing it names is there |
-| To do | What can begin |
-| Later | Waiting or to do, and its [`when`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work) begins with `after-` |
-| Done | What is finished |
-| Other published changes | What was published and is of no task shown, also where one waits for it, and "There may be more." where the page cannot tell. Without a change the group is left out |
-
-Beside its name a row has one fact, the first of these: "CI failed" of an open pull request, the step that runs now, "Failed" for its last Work, its open pull request, the day it is due. It stands after a sign where there is room for both. "At the Check" is a Work that waits for its Check, which may not run yet.
-
-In the wide layout a task stands beside the list, until you choose one the first that moves and has a Work, not a stalled one; without such a task it is the first of the list. On a phone a press opens it as a dialog. The heading of an open task, question or Work is its whole name. Its Works are steps from the first to the last, and a press on one shows its Workers, time and cost. They are read once, when the task is chosen, also when you go to Home and back; a running Work chosen on Home stays there in the same way.
-
-"Table", in the wide layout only, shows the same tasks to sort and to filter by status, Worker and due. The statuses are the groups, with the same signs, but for "Waits for you": a task there has the status of its state. The Workers of a task are those of its own Works that run, not of a Work that it waits for.
-
-"Written by hand", in "About this task", marks a reason that rests on words of the list. Where the page has only the `status` of a waiting task, it leaves the mark out when the reason ends in what the Host says of [`until`](../../../docs/operations/coordinator-notes.md#the-list-of-the-work).
-
-**A cost is what the Worker's command says the tokens would cost at API prices, not what is paid.** What was not recorded is counted as lacking, never as 0.
+A failed Work is settled when a later one with the same Project, Workflow and title succeeded and was published, a later repair succeeded or its task is done. A task that the list calls done settles only Works that ended by then, and an unpublished Work only as its last one, when merged pull requests alone make the task done.
 
 ## Layouts and the phone
 
@@ -57,4 +33,4 @@ From 821 px on, but not on a phone on its side, the page is as high as the windo
 
 ## Hide emails
 
-The switch at the end of Home makes every email read "hidden", for a screenshot, in this browser, also one written with a backslash before its signs, as `desk\@example.com`, and in what stays beside the list after it left it. **It hides what is on the page, not what the browser received:** `/view.json` still holds them, and an address cut off before its `@` still shows that part. An address with marks of Markdown after its `@`, as `desk@**example.com**`, is shown whole.
+The switch at the end of Home makes each email it recognizes read "hidden", for a screenshot, in this browser, also one written with a backslash before its signs, as `desk\@example.com`, and in what stays beside the list after it left it. **It hides what is on the page, not what the browser received:** `/view.json` still holds them, and an address cut off before its `@` still shows that part. An address with marks of Markdown after its `@`, as `desk@**example.com**`, or without a dot in its domain, can be shown whole: look before you share a screenshot.

@@ -69,7 +69,7 @@ const linux: Platform = {
   trial: '/bin/true',
   failure: 'no process namespace can be made: a trial run of bubblewrap failed',
   remedy:
-    'Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/setup.md)',
+    'Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/when-something-fails.md)',
   processes: (_attempt, mark) => marked(mark),
 }
 const here = process.platform === 'darwin' ? macos() : linux

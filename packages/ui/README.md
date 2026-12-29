@@ -27,10 +27,12 @@ The dashboard: one page that shows how System is doing. When set up for it, it a
 
 | You want to | Read |
 | --- | --- |
-| Read a page, or hide emails | [What it shows](docs/what-it-shows.md) |
-| Read what a release changed | [Changelog](docs/changelog.md) |
-| Know a short name, show one Project | [Rows and Projects](docs/rows-and-projects.md) |
+| Read Home, or hide emails | [What it shows](docs/what-it-shows.md) |
+| Read the tasks | [Tasks](docs/tasks.md) |
+| Read about a release | [Changelog](docs/changelog.md) |
+| Know a short name | [Rows and Projects](docs/rows-and-projects.md) |
 | Read answers of research | [Research](docs/research.md) |
+| Write a report | [The files of learning](docs/files-of-learning.md) |
 | Label an Account | [Names](docs/names.md) |
 | Edit a Schedule, ask a Question | [Change Schedules](docs/change-schedules.md) |
 | Approve a pull request | [Approve a merge](docs/approve-a-merge.md) |
@@ -42,7 +44,7 @@ The dashboard: one page that shows how System is doing. When set up for it, it a
 
 ## Settings
 
-Of the row `ui`. First read [Open the dashboard](../../docs/operations/setup.md#open-the-dashboard): the steps, and what a shared machine needs.
+Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open the dashboard](../../docs/operations/open-the-dashboard.md).
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -72,23 +74,4 @@ Without `allow`, `port` and `serve` the row starts nothing. With a config that d
 
 ## Connected
 
-It calls [api](../api/README.md) and the [gate](../gate/README.md); [merge](../merge/README.md) shares `src/approve.ts`. Its files: [host](../host/README.md#the-host-home). Who may approve: [why](../../docs/decisions/ADR-0010-task-and-pull-request.md).
-
-## Where a link leads
-
-Links from other documents to a part of this README end here:
-
-- <a id="home"></a>[Home](docs/what-it-shows.md#home)
-- <a id="tasks"></a>[Tasks](docs/what-it-shows.md#tasks)
-- <a id="what-it-shows"></a>[What it shows](docs/what-it-shows.md)
-- <a id="changelog"></a><a id="tell-what-each-release-brought"></a>[Changelog](docs/changelog.md)
-- <a id="the-files-of-learning"></a>[Research, its files of learning](docs/research.md#the-files-of-learning)
-- <a id="names-of-accounts"></a><a id="save-a-label-on-the-page"></a>[Names of Accounts, and labels](docs/names.md)
-- <a id="change-the-schedules-on-the-page"></a><a id="ask-and-rest-questions-on-the-page"></a>[Change the Schedules, ask and rest Questions](docs/change-schedules.md)
-- <a id="approve-a-merge-on-the-page"></a><a id="what-the-dialog-does"></a>[Approve a merge](docs/approve-a-merge.md)
-- <a id="merge-what-the-operator-approved"></a>[The merge command](docs/merge-command.md)
-- <a id="what-a-merge-needs"></a>[What a merge needs](docs/merge-command.md#what-a-merge-needs)
-- <a id="the-row-of-the-host"></a><a id="the-address-of-the-row"></a><a id="the-path-of-the-row"></a>[The row, its address and its path](docs/settings.md)
-- <a id="what-can-still-reach-it"></a><a id="the-guard-of-a-port"></a>[Who can reach it, and the guard of a port](docs/who-can-reach-it.md)
-- <a id="over-a-socket"></a>[Over a socket](docs/run-by-hand.md#over-a-socket)
-- <a id="approve-from-another-device"></a>[Approve from another device](docs/run-by-hand.md#approve-from-another-device)
+It calls [api](../api/README.md) and the [gate](../gate/README.md); [merge](../merge/README.md) shares `src/approve.ts`. Its files: [host](../host/docs/host-home.md). Who may approve: [why](../../docs/architecture/work-and-pull-request.md).
