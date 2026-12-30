@@ -219,6 +219,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     'research_cleanable',
     'research_list',
     'research_show',
+    'schedule_list',
     'status',
     'todo_add',
     'todo_change',

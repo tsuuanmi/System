@@ -25,9 +25,6 @@ const S = {
   // What Home put beside the list by itself, and the address that each other page was left at.
   first: '',
   left: {},
-  // What is said of a press on a Schedule, and the page where it was made.
-  said: '',
-  saidOn: '',
 }
 
 // The address is the view and, after "?task=", the Project and ID of the task whose dialog is open. The one of a Topic of Research is in research.js.

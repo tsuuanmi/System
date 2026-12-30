@@ -1,10 +1,9 @@
 /**
  * The server of the dashboard: the page and the view it shows. It asks System for no change, and keeps
- * the last good view in memory. It writes in three cases, and takes them only with a login to allow and a Unix socket or, on
+ * the last good view in memory. It writes in two cases, and takes them only with a login to allow and a Unix socket or, on
  * Linux, a port: with a login to allow, a port there answers only connections of the page's own user. It writes the label
- * of an Account in the operator's names file, when it has that file; and it edits the Schedules in the settings file of its
- * Host home and their Question files, when it was given them; and it stores the login of a website Account that the
- * website took, when it was given `logins`. `bin/ui.ts` gives it the last two on a port only for the row, which
+ * of an Account in the operator's names file, when it has that file; and it stores the login of a website Account that the
+ * website took, when it was given `logins`. `bin/ui.ts` gives it the last on a port only for the row, which
  * does so with `serve` alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
  * to allow. With a path, which the row gives with `serve`, only what is
  * asked under it is answered.
@@ -23,7 +22,6 @@ import { readOperations } from './operations.ts'
 import { read, readAnswer, readWorks, type Session } from './read.ts'
 import { createQuestions } from './questions.ts'
 import { Refused, type Schedules } from './schedules.ts'
-import { pressSchedule } from './schedules-press.ts'
 import type { View } from './view.ts'
 
 export interface Options {
@@ -35,7 +33,7 @@ export interface Options {
   path?: string
   /** The operator's names file, read with every read, and written by a save of a label. */
   names?: string
-  /** The Schedules of the page's own Host home, which it shows and, where it may write, edits. */
+  /** The Schedules of the page's own Host home, which it shows. */
   schedules?: Schedules
   /** Checks a pasted login of a website Account and stores it. */
   logins?: Logins
@@ -58,8 +56,6 @@ const RETRY_MS = 60_000
 const WORKS = 10
 /** A write is a ref, a label and a token. */
 const MOST_BODY = 4096
-/** A new Question holds a brief. */
-const MOST_BRIEF = 512 * 1024
 /** A pasted login can be a whole request, or the list of every cookie of a site. */
 const MOST_LOGIN = 256 * 1024
 /** While a new login waits for the word of the Host, its view is read this often: a refusal rests the Account for ten minutes or more, and tells nothing afterwards. */
@@ -73,7 +69,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   /** When the last read that ended failed; nothing after a good one. */
   let failedAt: number | undefined
   let reading: Promise<void> | undefined
-  /** The writes of the settings so far. */
+  /** The logins stored so far. */
   let writes = 0
   const begin = () => {
     const at = (began = now())
@@ -157,14 +153,14 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     if (!good.view.results.some(({ id }) => id === work)) return
     return readAnswer(open(), work, readMs).catch((failure: Error) => ({ failed: failure.message }))
   }
-  // After a write of the settings the next ask reads System again, however soon.
+  // After a login was stored the next ask reads System again, however soon.
   const written = () => {
     writes++
     began = failedAt = undefined
     if (good) good.began = -Infinity
   }
-  /** The Accounts and the Projects are those of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, projects: () => good?.view.projects ?? [], item, failed, answer, written })
+  /** The Accounts are those of the last good view. */
+  return Object.assign(view, { accounts: () => good?.view.accounts, item, failed, answer, written })
 }
 
 /**
@@ -219,7 +215,7 @@ const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
 const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
 
 /** The routes that the log names; any other could hold what somebody typed, or the path of the page. */
-const ROUTES = ['/', '/view.json', '/questions.json', '/item.json', '/failed.json', '/answer.json', '/label', '/schedule', '/login', ...HOME_SCREEN.keys()]
+const ROUTES = ['/', '/view.json', '/questions.json', '/item.json', '/failed.json', '/answer.json', '/label', '/login', ...HOME_SCREEN.keys()]
 
 /**
  * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
@@ -272,9 +268,6 @@ export function createUi(options: Options): Server {
     const writes = mayWrite() ? options.names : undefined
     const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
     if (writes !== undefined && request.method === 'POST' && path === '/label') return json(await save(request, writes))
-    const schedules = mayWrite() ? options.schedules : undefined
-    if (schedules && request.method === 'POST' && path === '/schedule')
-      return json(await pressSchedule(await written(request, MOST_BRIEF), schedules, questions!, view.projects(), view.written))
     const logins = mayWrite() ? options.logins : undefined
     if (logins && request.method === 'POST' && path === '/login') {
       const found = await written(request, MOST_LOGIN, 'That text is too long: copy the cookie alone.')
@@ -295,7 +288,7 @@ export function createUi(options: Options): Server {
       const scheduled = options.schedules
         ? {
             ...labelled,
-            settings: { ...options.schedules.view(), turns: await questions!.turns(), ...(schedules ? { token } : {}) },
+            settings: { ...options.schedules.view(), turns: await questions!.turns() },
             learning: readLearning(options.schedules.home),
             operations: readOperations(options.schedules.home),
           }

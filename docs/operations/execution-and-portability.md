@@ -1,5 +1,5 @@
 ---
-summary: Declare a Schedule, write and try its Questions, know what a Firing does, and remove it
+summary: Declare a Schedule, write and try its Questions, know what a Firing does, pause it and remove it
 related: ["[[docs/operations/schedule-status]]", "[[docs/architecture/system-architecture]]"]
 ---
 # Schedules
@@ -41,7 +41,7 @@ In `<Host home>/cordis.patch.yml`, set the row's whole configuration:
 
 The running Host applies the edit within seconds. It worked when `system host status` lists the Schedule with a `nextAt`. A refused edit leaves the active Schedules running, and `settings.reason` there names the refusal. Then [commit the files](keep-the-host-home-in-git.md).
 
-With `schedules: true` and `serve` of the row `ui`, the operator can also [change Schedules on the dashboard](../../packages/ui/docs/change-schedules.md).
+The operations [`schedule.change` and `question.change`](../../packages/api/docs/schedules.md) do the same without an editor, by MCP or the command line.
 
 ### What a Firing does
 
@@ -52,6 +52,8 @@ With `schedules: true` and `serve` of the row `ui`, the operator can also [chang
 
 The exact rules: [Time and state](../../packages/schedule/docs/a-firing.md).
 
-### Remove it
+### Pause or remove it
 
-Delete its entry, and write `schedules: []` when none is left: an empty `schedules:` is refused, and the Schedule goes on firing. It is gone when `system host status` no longer lists it.
+`paused: true` in its entry keeps it listed and asks nothing; without it, the Schedule waits for its next time. **Take `paused` out before you [go back](../../packages/schedule/README.md#going-back) to a release that does not know it.**
+
+To remove it, delete its entry, and write `schedules: []` when none is left: an empty `schedules:` is refused, and the Schedule goes on firing. It is gone when `system host status` no longer lists it.

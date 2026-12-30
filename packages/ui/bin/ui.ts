@@ -7,7 +7,7 @@
  * channel to the process that started it, as the row of the Profile does, it ends when that channel does.
  * With `SYSTEM_UI_PATH`, which the row gives with `serve` and which is read only with a channel, the port answers only
  * what is asked under that path.
- * `--schedules` needs `--socket` and `--allow`: by hand, the address of a port can stay when the page has ended, and another
+ * `--schedules` shows the Schedules and Questions of the Host home, and needs `--socket` and `--allow`: by hand, the address of a port can stay when the page has ended, and another
  * user of the machine then serve a page of the same origin. On a port it is taken only with a channel.
  * `--logins` lets the page store the login of a website Account, and needs what `--schedules` needs.
  */
@@ -55,12 +55,11 @@ function options(argv: string[]): {
     if (names === '') throw new Error('--names needs a file')
     const command = end < 0 ? undefined : argv.slice(end + 1)
     if (command && !command[0]) throw new Error('give a command after --')
-    // Over another machine's command the settings file is not there, and without a login nothing is written.
+    // Over another machine's command the Host home is not there, and without a login anybody of this machine could ask.
     for (const option of ['schedules', 'logins'] as const) {
       if (!values[option]) continue
       if (allow === undefined) throw new Error(`--${option} needs --allow`)
-      if (command)
-        throw new Error(`--${option} edits ${option === 'schedules' ? 'the settings' : 'the stored logins'} of this machine, so it takes no command after --`)
+      if (command) throw new Error(`--${option} is for the Host home of this machine, so it takes no command after --`)
       // A proxy to a port can stay when the page has ended, and then serve the page of whoever listens there. The row, which has a channel, gives it on a port only with `serve`, whose address goes with the page.
       if (socket === undefined && !process.send)
         throw new Error(`--${option} needs --socket and --allow: the address of a port can stay when the page has ended, for another user to serve`)
@@ -83,7 +82,7 @@ function options(argv: string[]): {
 }
 
 const { port, socket, allow, names, command, schedules, logins } = options(process.argv.slice(2))
-const editing = schedules ? createSchedules(hostHome()) : undefined
+const shown = schedules ? createSchedules(hostHome()) : undefined
 // Loaded only for this: it brings the code of the websites.
 const signing = logins ? (await import('../src/logins.ts')).createLogins(hostHome()) : undefined
 // What a page that was killed in a check left behind.
@@ -103,7 +102,7 @@ const server = createUi({
   open: command ? () => commandSession(command) : () => hostSession(hostHome()),
   ...(allow === undefined ? {} : { allow }),
   ...(names === undefined ? {} : { names }),
-  ...(editing ? { schedules: editing } : {}),
+  ...(shown ? { schedules: shown } : {}),
   ...(signing ? { logins: signing } : {}),
 })
 if (signing) {

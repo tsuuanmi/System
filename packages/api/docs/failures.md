@@ -27,6 +27,7 @@ After a "No" the same request is safe. After a "Perhaps":
 | --- | --- |
 | Every read, `work.publish`, `research.change`, `research.clean` | Safe |
 | `todo.add`, `todo.change`, `work.cancel` | Safe. If the first was carried out, an addition is `refused`, a removal `not_found`, and a cancel `refused` once the Work has ended |
+| `schedule.change`, `question.change` | **Can undo what somebody changed in between:** read `schedule.list` or the file first |
 | `project.add`, `topic.add` | Safe. If the first was carried out, it is `refused` as there already |
 | `work.submit` | **Can start a second Work**: follow the message and [After a late answer](../../../docs/operations/submit-and-follow.md#after-a-late-answer). Submit no new Work to recover an old one |
 

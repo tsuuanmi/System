@@ -160,7 +160,6 @@ const home = () => {
   if (at?.kind === 'run' && W?.work !== at.key) W = reader({ work: at.key })
   // Where the title says that it is not known what waits, no line says that nothing does.
   const list =
-      saidHere() +
       group('waits', 'For you', waiting || (hidden() ? '' : none('Nothing waits for you.'))) +
       group('runs', 'Running', working || (D.error || late() ? '' : none('Nothing runs.'))) +
       group('check', 'To check', check.map((x) => partRow(x, ' bad', now)).join('')),

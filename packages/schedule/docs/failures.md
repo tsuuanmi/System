@@ -38,7 +38,7 @@ Trouble clears, so the state file also keeps a record. `system work report --sin
 | `calendar` | Passed while the calendar could not be read |
 | `delayed` | Passed while an earlier turn was not finished, or the state could not be written |
 | `idle` | Passed while no turn ran for a minute or more, as when the machine slept |
-| `dropped` | Belonged to a cadence, a Schedule or a time zone that was changed or removed first |
+| `dropped` | Belonged to a cadence, a Schedule or a time zone that was changed, paused or removed first |
 
 `unreported` counts due times with neither a gap nor a Work. The report says `unknown` with the reason, never 0, when it cannot tell, as for a period that begins before the record does.
 

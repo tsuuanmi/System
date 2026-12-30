@@ -18,7 +18,6 @@ addEventListener('click', (v) => {
   followed = /\?(task|part)=/.test(to) ? key(a) : undefined
   const t = v.target.closest('button')
   if (!t) return
-  if (!waits0(t) && $('swhy')) $('swhy').textContent = ''
   for (const k in t.dataset)
     if (act[k]) {
       pressed = t
@@ -194,33 +193,10 @@ const seek = (v) => {
 addEventListener('input', (v) => {
   if (v.target.id === 'find') seek(v.target.value)
   if (v.target.id === 'label') v.target.dataset.typed = ++edits
-  form(v)
 })
-
-// What was checked is what Save writes: any edit of the form takes the button away.
-const form = (v) => {
-  const i = v.target.id
-  if (shownForm && /^(q(title|goal|decides|evidence|context|constraints|in|name)|cad|time|expr)$/.test(i))
-    draft = { ...draft, [i]: v.target.value }
-  if (i === 'qin') return void ($('qnew').hidden = !!v.target.value)
-  if (!['cad', 'time', 'expr', 'reports'].includes(i)) return
-  edits++
-  const next = $('next')
-  if (next) next.innerHTML = ''
-  if (i === 'cad') {
-    $('ftime').hidden = v.target.value !== 'daily'
-    $('fexpr').hidden = v.target.value !== 'custom'
-  }
-}
 
 addEventListener('change', (v) => {
   const i = v.target.id
-  if (i === 'qproject') {
-    choose(v.target.value)
-    openForm(v.target.value, shownForm)
-    return $('qproject').focus()
-  }
-  form(v)
   if (['when', 'status', 'worker'].includes(i)) {
     S[i] = v.target.value
     draw()

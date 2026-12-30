@@ -59,7 +59,6 @@ const SCRIPT = [
   'page/script/steps.js',
   'page/script/task-dialog.js',
   'page/script/schedule-dialog.js',
-  'page/script/question-form.js',
   'page/script/dialogs.js',
   'page/script/events.js',
 ]

@@ -9,6 +9,8 @@ export interface Declaration {
   at: string
   tier?: Params<'work.submit'>['tier']
   reports?: number
+  /** It stays listed and asks nothing. */
+  paused?: boolean
 }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -24,7 +26,7 @@ export function validateSchedules(config: unknown): Declaration[] {
       throw new Error(`Schedule ${label}: ${reason}`)
     }
     if (!isMap(value)) return refuse('expected a map')
-    for (const key of Object.keys(value)) if (!['name', 'project', 'workflow', 'at', 'tier', 'reports'].includes(key)) refuse(`unknown field ${key}`)
+    for (const key of Object.keys(value)) if (!['name', 'project', 'workflow', 'at', 'tier', 'reports', 'paused'].includes(key)) refuse(`unknown field ${key}`)
     for (const key of ['name', 'project', 'workflow', 'at'])
       if (typeof value[key] !== 'string' || !value[key].trim()) refuse(`${key} is required, a non-empty string`)
     if (typeof value.name !== 'string' || value.name.length > 40 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(value.name))
@@ -32,6 +34,7 @@ export function validateSchedules(config: unknown): Declaration[] {
     if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(value.project as string)) refuse('project must be a Project name')
     if (!operations['work.submit'].params.shape.workflow.safeParse(value.workflow).success) refuse('workflow must name a Workflow')
     if (!operations['work.submit'].params.shape.tier.safeParse(value.tier).success) refuse('tier must be economy, standard or frontier')
+    if (value.paused !== undefined && typeof value.paused !== 'boolean') refuse('paused must be true or false')
     const wrong = value.reports === undefined ? undefined : reportsRefusal(value.workflow as string, value.reports)
     if (wrong !== undefined) refuse(wrong)
     if (names.has(value.name as string)) refuse('name is used twice')

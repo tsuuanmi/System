@@ -101,10 +101,8 @@ async function page(
     hash = '',
     item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
     login = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
-    schedule = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
     questions = async (_name: string | null): Promise<object> => ({ questions: [], resting: [] }),
     standalone = false,
-    gone = new Set<string>(),
     whole = async (_work: string | null): Promise<{ status?: number; body: object }> => ({ status: 404, body: {} }),
   } = {},
 ) {
@@ -151,13 +149,6 @@ async function page(
   /** Whether the page holds an element of this ID now: one of its own, or one in what it wrote. The heading of a dialog gets its ID there. */
   const there = (id: string) =>
     id === 'dh' ? byId('dlg').innerHTML.includes('<h2') : IDS.has(id) || [...elements.values()].some(({ innerHTML }) => innerHTML.includes(`id="${id}"`))
-  // As in a browser: the option marked as selected, or else the first.
-  Object.defineProperty(byId('qproject'), 'value', {
-    get: () => {
-      const options = /<select id="qproject">([\s\S]*?)<\/select>/.exec(byId('dlg').innerHTML)![1]!
-      return (/<option selected>([^<]*)/.exec(options) ?? /<option>([^<]*)/.exec(options))![1]
-    },
-  })
   const location = { hash }
   /** The entries of the browser's history, for links and for going back. */
   const entries: { hash: string; state: unknown }[] = [{ hash, state: null }]
@@ -209,7 +200,7 @@ async function page(
     AbortController,
     CSS: { escape: (s: string) => s },
     document: {
-      getElementById: (id: string) => (gone.has(id) || !there(id) ? null : byId(id)),
+      getElementById: (id: string) => (!there(id) ? null : byId(id)),
       querySelector: (selector: string) =>
         selector === 'main' ? byId('main') : (found.get(selector) ?? (selector[0] === '#' && there(selector.slice(1)) ? byId(selector.slice(1)) : null)),
       querySelectorAll: (selector: string) => {
@@ -249,10 +240,6 @@ async function page(
       }
       if (url === 'login') {
         const answer = await login(JSON.parse(options!.body!))
-        return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
-      }
-      if (url === 'schedule') {
-        const answer = await schedule(JSON.parse(options!.body!))
         return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
       }
       if (options?.method !== 'POST') {
@@ -437,13 +424,6 @@ const topicAt = (project: string, topic: string) => `#research?topic=${encodeURI
 /** The pane of the wide layout. */
 const paneOf = (html: string) =>
   (html.split(/<div class="lane pane"[^>]*>/)[1] ?? assert.fail('there is no second column')).split('<div class="lane" id="lane-system"')[0]!
-/** The fold of the paused or of the deleted Schedules on Research: its line, and what it holds. */
-const planned = (html: string, note: string) => {
-  const fold = html.split(`<details data-note="${note}"`)[1]?.split('</details>')[0]
-  return fold === undefined
-    ? undefined
-    : { open: fold.startsWith(' open'), line: fold.split('</summary>')[0]!.replace(/^[^>]*>/, ''), rows: fold.slice(fold.indexOf('</summary>')) }
-}
 
 const text = (html: string) =>
   plain(html.replace(/<[^>]*>/g, ' '))
@@ -828,7 +808,6 @@ test('an answer stands under the topic of its Project whose file names it, else 
     schedules: [],
     settings: {
       entries: ['split', 'whole'].map((name) => ({ name, project: 'shop', workflow: 'research', at: 'daily' })),
-      aside: [],
       turns: [
         {
           name: 'split',
@@ -878,10 +857,9 @@ test('an answer stands under the topic of its Project whose file names it, else 
       ['No project', 'Other answers 05:00'],
     ],
   )
-  // One that is kept aside is not read: its answers stand under the topic whose file names them, else under what the Host says.
-  const aside = [{ id: 'i', name: 'split', project: 'shop', workflow: 'research', at: 'daily', as: 'paused', since: AT }]
-  const paused = await page({ ...view, settings: { entries: view.settings.entries.slice(1), aside, turns: view.settings.turns.slice(1) } })
-  assert.deepEqual(placed(paused), [[1, 11], [2], [], [4], [3, 5, 12], [7], [8], [], [10], [6]])
+  // One that was deleted is not read: its answers stand under the topic whose file names them, else under what the Host says.
+  const deleted = await page({ ...view, settings: { entries: view.settings.entries.slice(1), turns: view.settings.turns.slice(1) } })
+  assert.deepEqual(placed(deleted), [[1, 11], [2], [], [4], [3, 5, 12], [7], [8], [], [10], [6]])
 
   // The Host cuts the title of an answer at 200 characters. What two Questions of different topics share up to there is of neither.
   const long = (start: string, end = start) => start.padEnd(200, start.at(-1)!) + end.repeat(50)
@@ -1129,10 +1107,10 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   assert.deepEqual(groups(bare('#research')).at(-1), ['No project', 'Fine', 'Held In trouble'])
   assert.equal(
     text(bare(topicAt('', 'held'))),
-    'Research Held No project The report is not known. Questions Edit <b>no calendar</b> Next time not known Its questions are not known.',
+    'Research Held No project The report is not known. Questions Details <b>no calendar</b> Next time not known Its questions are not known.',
   )
   assert.doesNotMatch(bare(topicAt('', 'held')), /<b>/)
-  const view = scheduled({ aside: [] })
+  const view = scheduled()
   view.results = []
   view.schedules = [
     { name: 'often', title: 'Beta', nextAt: '2026-01-15T08:50:00.000Z', troubles: ['late'], last: 'running' },
@@ -1161,7 +1139,7 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   const at = await page(view)
   assert.equal(
     text(at(topicAt('shop', 'tax'))),
-    'Research Tax shop The report is not known. Questions Edit often: late often: Asking now often: 5 more questions not read. ' +
+    'Research Tax shop The report is not known. Questions Details often: late often: Asking now often: 5 more questions not read. ' +
       '<i>Gamma 11:00 tax--big.yml is over 1 MiB about Fri 13:00 Delta the Host <i>refuses it tax--c<i>.yml is not asked: is not a YAML map',
   )
   assert.doesNotMatch(at(topicAt('shop', 'tax')), /<i>/)
@@ -1171,12 +1149,12 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   assert.match(text(at(topicAt('shop', 'tax'))), / tax--big\.yml is over 1 MiB about Fri 13:00 <i>Gamma Delta /)
   assert.ok(groups(at('#research')).flat().includes('Tax In trouble'))
   at.passTo(AT)
-  assert.equal(text(at(topicAt('shop', 'five'))), 'Research Five shop The report is not known. Questions Edit Was due at 08:55 Late')
+  assert.equal(text(at(topicAt('shop', 'five'))), 'Research Five shop The report is not known. Questions Details Was due at 08:55 Late')
   // One the Host has not read yet gives no times, and one whose Questions could not be read has the topic of its name.
-  assert.equal(text(at(topicAt('library', 'tax'))), 'Research Tax library The report is not known. Questions Edit Not read by the Host yet Only')
+  assert.equal(text(at(topicAt('library', 'tax'))), 'Research Tax library The report is not known. Questions Details Not read by the Host yet Only')
   assert.equal(
     text(at(topicAt('library', 'odd'))),
-    'Research Odd library The report is not known. Questions Edit Not read by the Host yet The questions are not shown: no <i>directory.',
+    'Research Odd library The report is not known. Questions Details Not read by the Host yet The questions are not shown: no <i>directory.',
   )
   // With two Schedules in one topic each button and each line has the name of its own.
   view.settings.entries[2]!.project = 'shop'
@@ -1184,7 +1162,7 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   await at.settle()
   assert.match(
     text(at(topicAt('shop', 'tax'))),
-    /^Research Tax shop The report is not known\. Questions Edit often Edit morning often: late .* morning: Not read by the Host yet <i>Gamma 11:00 .* Only tax--c/,
+    /^Research Tax shop The report is not known\. Questions Details often Details morning often: late .* morning: Not read by the Host yet <i>Gamma 11:00 .* Only tax--c/,
   )
   // "Edit" opens the dialog of the Schedule, which says how it repeats. The page does not, but of one kept aside, which has no dialog.
   assert.match(text(at.press({ sch: 'often' })), /^Beta often\. Every 15 minutes\. 2 questions resting\. Next at 11:00 .*Questions/)
@@ -1206,7 +1184,7 @@ test('a topic says of each Schedule that asks its Questions what troubles it and
   assert.doesNotMatch(text(failed.press({ sch: 'five' })), /question failed/)
   // A Schedule without a file of a Question can still be opened.
   Object.assign(view.settings, { turns: [{ name: 'five', questions: [], refused: [], resting: 0 }] })
-  assert.match(text((await page(view))(topicAt('shop', 'five'))), /Questions Edit No question yet\. Next at 12:00$/)
+  assert.match(text((await page(view))(topicAt('shop', 'five'))), /Questions Details No question yet\. Next at 12:00$/)
   // The topic with the nearest question stands first. One has no next time where the Host refuses the Question that comes first, and
   // its row says so where its Questions could not be read, also beside another Schedule of it, whose question may not be the next one.
   const alpha = { project: 'shop', topic: 'alpha', title: 'Alpha', note: '', insights: [], answers: [] }
@@ -1329,7 +1307,7 @@ test('What is new lists every insight as a sentence with its topic, those of one
   // A long title of a Topic is cut.
   assert.match(pane, /<span class="d">Tax<\/span>/)
   // A file left out, and those past the limit, are said in their Project, also in one that has nothing else, and one of none before all.
-  const view = { ...scheduled({ entries: [], aside: [] }), schedules: [], results: [], learning: learning() }
+  const view = { ...scheduled({ entries: [] }), schedules: [], results: [], learning: learning() }
   Object.assign(view.learning, {
     refused: [
       { project: 'attic', file: 'bad<i>.yml', why: 'is not a YAML map' },
@@ -1397,7 +1375,7 @@ test('Research has a heading for each Project by name and a row for each topic, 
   ]
   const names = ['often', 'five']
   const view = {
-    ...scheduled({ aside: [], entries: names.map((name) => ({ name, project: 'shop', workflow: 'research', at: 'daily' })) }),
+    ...scheduled({ entries: names.map((name) => ({ name, project: 'shop', workflow: 'research', at: 'daily' })) }),
     results: made(undefined, { research: { result: research } }).results,
     schedules: names.map((name) => ({ name, nextAt: AT, troubles: [] })),
     learning: learning(),
@@ -2189,7 +2167,7 @@ test('questions, answers and what was learned stand behind the report with their
   assert.deepEqual(behind(shown()), parts())
   const middle = () => shown().split('<div class="behind">')[1]!.split('<div class="lane" id="lane-contents')[0]!
   for (const [part, says] of [
-    ['questions', 'Questions Edit Which? 11:00'],
+    ['questions', 'Questions Details Which? 11:00'],
     ['answers', 'Answers How do shops round tax? 4 h ago'],
     ['learned', 'Learned 14 Jan Use <i> twice 2 Jan Lesson 1 30 Dec 2025 Lesson 3'],
   ] as const) {
@@ -2204,10 +2182,10 @@ test('questions, answers and what was learned stand behind the report with their
     at.go(plain(/<a class="rep" href="([^"]*)">/.exec(shown())![1]!))
     assert.match(shown(), /<article/)
   }
-  // Each opens as it does without a report: a Schedule to edit, pause or delete, an answer to read, and why an insight holds.
+  // Each opens as it does without a report: the details of a Schedule, an answer to read, and why an insight holds.
   at.go(`${hash}&part=questions`)
   at.press({ sch: 'often' })
-  assert.match(at.byId('sact').innerHTML, /data-spause.*data-sedit.*data-sdelete/)
+  assert.match(text(at.dialog().innerHTML), /^often Every 15 minutes\./)
   at.dialog().close()
   at.go(`${hash}&part=answers`)
   assert.match(text(at.press({ answer: 'w-0000000000000005' })), /^How do shops round tax\? shop, /)
@@ -2253,7 +2231,7 @@ test('questions, answers and what was learned stand behind the report with their
   at.go(hash)
   assert.deepEqual(behind(articleOf(shown())), parts())
   at.go(`${hash}&part=questions`)
-  assert.equal(text(shown()), 'Research Retries <i> shop Report Questions Edit Which? 11:00')
+  assert.equal(text(shown()), 'Research Retries <i> shop Report Questions Details Which? 11:00')
   // A part that is not there is the report.
   at.go(`${hash}&part=gone`)
   assert.match(shown(), /<article/)
@@ -2276,7 +2254,7 @@ test('questions, answers and what was learned stand behind the report with their
   const failed = { questions: undefined, refused: undefined, resting: undefined, failed: 'no such directory' }
   const elsewhere = { questions: [{ title: 'Else?', topic: 'else' }], more: 3 }
   for (const change of [
-    (view: any) => Object.assign(view.settings, { failed: 'the settings file is not YAML', entries: [], aside: [], turns: [] }, (view.schedules = [])),
+    (view: any) => Object.assign(view.settings, { failed: 'the settings file is not YAML', entries: [], turns: [] }, (view.schedules = [])),
     other(failed),
     other(elsewhere),
     // One that the settings do not have, of which the page reads no Question, nor its Project where it never ran.
@@ -2302,7 +2280,7 @@ test('questions, answers and what was learned stand behind the report with their
   })
   assert.equal(behind(own.shown())[0]![2], 'Questions not known')
   own.at.go(`${hash}&part=questions`)
-  assert.match(text(own.shown()), / Questions Edit Questions not known\. /)
+  assert.match(text(own.shown()), / Questions Details Questions not known\. /)
   const unread = (view: any) => {
     view.settings.entries[0].name = view.schedules[0].name = 'retries'
     view.settings.turns = []
@@ -2365,7 +2343,7 @@ test('questions, answers and what was learned stand behind the report with their
 })
 
 test('a topic without a note says so and shows its questions, answers and insights at once, and one in trouble says it in its row and above its report', async () => {
-  const all = 'Questions Edit Which? 11:00 Answers How do shops round tax? 4 h ago Learned 14 Jan Use <i> twice 2 Jan Lesson 1 30 Dec 2025 Lesson 3'
+  const all = 'Questions Details Which? 11:00 Answers How do shops round tax? 4 h ago Learned 14 Jan Use <i> twice 2 Jan Lesson 1 30 Dec 2025 Lesson 3'
   const { at, shown } = await reported(' \n')
   assert.equal(text(paneOf(shown())), `Retries <i> No report yet. ${all}`)
   assert.deepEqual(headings(shown()), [
@@ -2396,7 +2374,7 @@ test('a topic without a note says so and shows its questions, answers and insigh
   assert.ok(groups(one.shown()).at(-1)!.includes('Retries <i> 14 Jan In trouble'))
   assert.match(text(articleOf(one.shown())), /^Retries <i> Updated 07:30, 14 Jan · 1 min to read the <b>calendar is late Conclusion /)
   assert.doesNotMatch(one.shown(), /<b>calendar/)
-  assert.match(text(paneOf((await troubled('')).shown())), /^Retries <i> No report yet\. Questions Edit the <b>calendar is late /)
+  assert.match(text(paneOf((await troubled('')).shown())), /^Retries <i> No report yet\. Questions Details the <b>calendar is late /)
 })
 
 test('a topic with a title of 40,000 characters of short parts with colons is drawn on Research', async () => {
@@ -2542,7 +2520,6 @@ test('what could not be read is said to be not known, not to be none', async () 
   const at = '2026-01-15T11:00:00.000Z'
   Object.assign(view, { schedules: [], schedulesUnknown: true })
   Object.assign(view.settings, {
-    aside: [],
     turns: [
       {
         name: 'often',
@@ -2559,7 +2536,7 @@ test('what could not be read is said to be not known, not to be none', async () 
   const untold = await page(view)
   assert.equal(
     text(untold(topicAt('shop', 'often'))),
-    'Research Often shop The report is not known. Questions Edit Next time not known Alpha Beta The schedules are not known. System says why.',
+    'Research Often shop The report is not known. Questions Details Next time not known Alpha Beta The schedules are not known. System says why.',
   )
   assert.doesNotMatch(text(untold('#research') + untold.press({ sch: 'often' })), /11:00/)
   const pulls = await page(
@@ -5481,7 +5458,7 @@ test('"To check" has a row for each kind of thing that needs a look, with its nu
     const part = text(partOf(one.at, 'unread'))
     assert.equal(occurrences(what.toLowerCase(), part.toLowerCase()), 1, `${what}: ${part}`)
   }
-  assert.deepEqual((await of(undefined, {}, { settings: { failed: 'The settings could not be read.', entries: [], aside: [] } })).rows, ['Not read 1 #unread'])
+  assert.deepEqual((await of(undefined, {}, { settings: { failed: 'The settings could not be read.', entries: [] } })).rows, ['Not read 1 #unread'])
   assert.equal(
     text(partOf((await of(hidden.at(-1)![0])).at, 'unread')),
     'Not read It is not known whether System is well. task list of garden: TODO.yml is not YAML',
@@ -5585,13 +5562,9 @@ test('each Check reads as it ended and the Verdict stands at its own, a result t
   assert.deepEqual(await lines('pass', 'succeeded', 'failed'), ['Check Passed 2 min', 'Check 2 Failed'])
 })
 
-test('a view of an older release, without `askedMore` and `settings.workspaces`, draws every page', async () => {
-  const {
-    askedMore: _,
-    settings: { workspaces: __, ...settings },
-    ...older
-  } = scheduled()
-  const at = await page({ ...older, settings })
+test('a view of an older release, without `askedMore`, draws every page', async () => {
+  const { askedMore: _, ...older } = scheduled()
+  const at = await page(older)
   for (const width of [800, 1280]) {
     at.turn(false, width)
     assert.deepEqual(
@@ -5809,7 +5782,6 @@ test('closing a dialog puts the focus on what opened it, also a link that got no
     ['', 'others'],
     [topicAt('shop', 'often'), 'sch'],
     [topicAt('shop', ''), 'answer'],
-    ['#research', 'ask'],
   ] as const)
     await close(button(hash, kind))
   at.go('#tasks')
@@ -6224,67 +6196,52 @@ test('a view with an error says why, over the last good view and without one', a
   assert.equal(text(none.byId('view').innerHTML), 'System was not read System could not be read: the <Host> is gone. The round arrow asks again.')
 })
 
-/** A view of the two Schedules of the Host, with the entries of the settings and two kept aside. */
+/** A view of a Schedule of the Host, with the entries of the settings. */
 const scheduled = (more: object = {}) => ({
   ...made(undefined, {
     host: {
       result: {
         ...hostStatus(),
-        schedules: [
-          { name: 'often', nextAt: AT },
-          { name: 'gone', nextAt: AT },
-        ],
+        schedules: [{ name: 'often', nextAt: AT }],
       },
     },
   }),
   settings: {
-    token: 't1',
-    workspaces: ['shop', 'library'],
     entries: [
       { name: 'often', project: 'shop', workflow: 'research', at: '*:5/15', reports: 4 },
       { name: 'five', project: 'shop', workflow: 'brainstorm', at: '*-*-* 2/6:00:00' },
       { name: 'morning', project: 'library', workflow: 'research', at: '*-*-* 08:00:00' },
       { name: 'odd', project: 'library', workflow: 'research', at: 'Mon *-*-* <b>:00' },
     ],
-    aside: [
-      { id: 'i1', name: 'resting', project: 'shop', workflow: 'research', at: 'hourly', as: 'paused', since: AT },
-      { id: 'i2', name: 'gone', project: 'library', workflow: 'research', at: 'daily', as: 'deleted', since: AT },
-    ],
     ...more,
   },
 })
 
-test('Research has the paused and the deleted Schedules folded below the Projects, each with its button', async () => {
-  const at = await page(scheduled())
-  for (const width of [800, 1280]) {
-    at.turn(false, width)
-    const html = at('#research').split('<div class="lane pane"')[0]!
-    assert.equal(
-      text(html.slice(html.lastIndexOf('</section>'))),
-      '1 paused resting Paused since 09:00. Every hour. shop Take up again 1 deleted gone Deleted 09:00. Daily at 00:00. library Put back',
-    )
-    assert.match(planned(html, 'paused')!.rows, /data-sback="i1"/)
-    assert.match(planned(html, 'deleted')!.rows, /data-sback="i2"/)
-    // The one the Host still reports after it was deleted stands among the deleted alone.
-    assert.deepEqual(
-      groups(html).map(([name, ...rows]) => [name, rows.map((row) => row.split(' ')[0])]),
-      [
-        ['library', ['Morning', 'Odd']],
-        ['shop', ['Often', 'Five', 'Other']],
-      ],
-    )
+test('a paused Schedule is shown as paused in its topic and in its dialog, and no page and no dialog has a control that changes a Schedule or a Question', async () => {
+  const view = scheduled()
+  Object.assign(view.settings.entries[0]!, { paused: true })
+  Object.assign(view.settings, {
+    turns: [{ name: 'often', nextAt: '2026-01-15T11:00:00.000Z', questions: [{ title: 'Which?', topic: 'often' }], refused: [], resting: 1 }],
+  })
+  // What went wrong before the pause is no trouble now.
+  Object.assign(view.schedules.find((one) => one.name === 'often')!, { last: 'failed', reason: 'calendar', troubles: ['two failed'] })
+  const at = await page(view, { questions: async () => ({ questions: [{ file: 'a.yml', title: 'Which?' }], resting: [{ file: 'r.yml', title: 'rests' }] }) })
+  const buttons = (html: string) => [...html.matchAll(/<button [^>]*?data-(\w+)/g)].map(([, kind]) => kind)
+  for (const phone of [false, true]) {
+    at.turn(phone)
+    const topic = at(topicAt('shop', 'often'))
+    assert.match(text(topic), /Questions Details Paused Which\?$/)
+    assert.deepEqual([...new Set(buttons(topic))], ['sch'])
+    assert.match(text(at.press({ sch: 'often' })), /^often Every 15 minutes\. .*Paused Read at /)
+    await at.settle()
+    assert.match(text(at.byId('qlist').innerHTML), /^Which\? Resting rests$/)
+    assert.deepEqual(buttons(at.dialog().innerHTML + at.byId('qlist').innerHTML), ['close'])
+    assert.doesNotMatch(at.dialog().innerHTML + at.byId('qlist').innerHTML, /<(input|select|textarea|form)\b/)
+    at.dialog().close()
   }
-  // An expression of the file is text in the dialog and in its field, and so is the name of an entry kept aside.
+  // An expression of the file is text.
   assert.match(text(at.press({ sch: 'odd' })), /Mon \*-\*-\* <b>:00/)
-  at.press({ sedit: '1' })
-  assert.doesNotMatch(at.dialog().innerHTML + at.byId('sact').innerHTML, /<b>:/)
-  const aside = ['paused', 'deleted'].map((as) => ({ id: as, name: `<img ${as}>`, project: 'shop', at: '<img at>', as, since: AT }))
-  const kept = (await page(scheduled({ aside })))('#research')
-  assert.doesNotMatch(kept, /<img/)
-  for (const as of ['paused', 'deleted']) assert.match(text(planned(kept, as)!.rows), /\. Expression <img at>\. shop /)
-  // With no Schedule in use the deleted ones can still be put back.
-  const deleted = { ...scheduled({ entries: [], aside: scheduled().settings.aside.slice(1) }), schedules: [] }
-  assert.match(text(planned((await page(deleted))('#research'), 'deleted')!.rows), /^gone Deleted .* library Put back$/)
+  assert.doesNotMatch(at.dialog().innerHTML, /<b>:/)
 })
 
 test('a cadence is said in words where they are true of the expression, and else as it is written behind "Expression"', async () => {
@@ -6335,267 +6292,22 @@ test('a cadence is said in words where they are true of the expression, and else
       ].map((at) => [at, `Expression ${at}`]),
     ),
   }).map(([at, said], n) => ({ name: `s${n}`, project: 'shop', workflow: 'brainstorm', at, said }))
-  const all = await page(scheduled({ entries, aside: [] }))
+  const all = await page(scheduled({ entries }))
   all('#research')
   for (const { name, said } of entries) assert.ok(text(all.press({ sch: name })).startsWith(`${name} ${said}. `), `${said}: ${text(all.dialog().innerHTML)}`)
-  const at = await page(scheduled({ entries: [{ name: 'odd', project: 'shop', workflow: 'research', at: '*-*-* 00..08:20:00' }], aside: [] }))
+  const at = await page(scheduled({ entries: [{ name: 'odd', project: 'shop', workflow: 'research', at: '*-*-* 00..08:20:00' }] }))
   at('#research')
-  // After a full stop it begins with a capital letter, after a comma not.
   assert.match(text(at.press({ sch: 'odd' })), /^odd Every hour from 00:20 to 08:20\. /)
-  assert.match(text(at.press({ ask: '' })), /odd, every hour from 00:20 to 08:20/)
 })
 
-test('without the token there is no button, and why the settings were not read or were refused is said', async () => {
-  const view = scheduled({ token: undefined, failed: 'the settings file is not YAML at line 3' })
+test('why the settings were not read or were refused is said', async () => {
+  const view = scheduled({ failed: 'the settings file is not YAML at line 3' })
   view.host.problems = ['an edit of the settings was refused: Schedule often: <why>']
-  const at = await page(view)
-  const shown = text(at('#research'))
+  const shown = text((await page(view))('#research'))
   assert.match(shown, /the settings file is not YAML at line 3/)
   assert.match(shown, /an edit of the settings was refused: Schedule often: <why>/)
-  assert.doesNotMatch(shown, /Take up again|Put back/)
-  assert.doesNotMatch(at.press({ sch: 'often' }) + at.byId('sact').innerHTML, /data-s(pause|edit|delete)/)
   const unknown = await page({ ...scheduled(), schedules: [], schedulesUnknown: true })
   assert.doesNotMatch(text(unknown('#research')), /Not read by the Host yet/)
-  const bare = await page(made())
-  bare('#research')
-  assert.doesNotMatch(bare.press({ sch: 'shop-formats' }), /data-s(pause|edit|delete)/)
-})
-
-test('the dialog changes to a picked cadence at the minutes of today, after the next times were shown', async () => {
-  const sent: any[] = []
-  let refuse = true
-  const at = await page(scheduled(), {
-    schedule: async (body) => {
-      sent.push(body)
-      if (refuse) return { status: 422, body: { refused: 'the expression never elapses <x>' } }
-      return { status: 200, body: body.do === 'check' ? { times: ['2026-01-15T09:05:00.000Z', '2026-01-15T12:05:00.000Z', '2026-01-15T15:05:00.000Z'] } : {} }
-    },
-  })
-  at('#research')
-  at.press({ sch: 'often' })
-  assert.match(at.byId('sact').innerHTML, /data-spause[\s\S]*data-sedit[\s\S]*data-sdelete/)
-  const form = () => at.byId('sact').innerHTML
-  at.press({ sedit: '1' })
-  assert.match(form(), /<option value="m15" selected>/)
-  assert.match(form(), /id="reports"[^>]*min="1"[^>]*value="4"/)
-  const set = (values: Record<string, string>) => {
-    for (const [id, value] of Object.entries(values)) at.byId(id).value = value
-  }
-  set({ cad: 'h3', reports: '4' })
-  at.press({ scheck: '1' })
-  assert.equal(text(at.byId('next').innerHTML), 'Asking…')
-  await at.settle()
-  assert.match(text(at.byId('next').innerHTML), /never elapses <x>/)
-  assert.doesNotMatch(at.byId('next').innerHTML, /data-ssave|<x>/)
-  refuse = false
-  // What a check shows is brought into sight, with its Save.
-  const brought: unknown[] = []
-  Object.assign(at.byId('next'), { scrollIntoView: (how: unknown) => brought.push(how) })
-  at.press({ scheck: '1' })
-  await at.settle()
-  assert.equal(brought.length, 1)
-  for (const [cad, expected] of [
-    ['m30', '*-*-* *:05/30:00'],
-    ['h1', '*-*-* *:05:00'],
-    ['h3', '*-*-* 0/3:05:00'],
-    ['daily', '*-*-* 07:45:00'],
-    ['custom', 'Sun 10:00'],
-    ['m15', '*:5/15'],
-  ] as const) {
-    set({ cad, time: '07:45', expr: ' Sun 10:00 ' })
-    at.press({ scheck: '1' })
-    await at.settle()
-    assert.deepEqual(sent.at(-1), { token: 't1', do: 'check', at: expected }, cad)
-  }
-  assert.match(text(at.byId('next').innerHTML), /09:05.*12:05.*15:05.*Save/)
-  // Also when the answer comes after the form was edited.
-  at.press({ scheck: '1' })
-  at.emit('input', { id: 'reports', dataset: {} })
-  await at.settle()
-  assert.equal(at.byId('next').innerHTML, '')
-  at.press({ scheck: '1' })
-  await at.settle()
-  // What is typed after the check takes the button away, so that Save is of what was shown.
-  at.emit('input', { id: 'reports', dataset: {} })
-  assert.equal(at.byId('next').innerHTML, '')
-  set({ reports: '' })
-  at.press({ scheck: '1' })
-  await at.settle()
-  set({ cad: 'h12' })
-  at.press({ ssave: '1' })
-  await at.settle()
-  assert.deepEqual(sent.at(-1), { token: 't1', do: 'change', name: 'often', at: '*:5/15', reports: null, was: { at: '*:5/15', reports: 4 } })
-  assert.equal(at.dialog().open, false)
-  assert.match(text(at('#research')), /Saved\. The Host takes it over within seconds\./)
-
-  // A step of hours that begins later than midnight goes on from the same hour, as far as the new step can hold it.
-  at.press({ sch: 'five' })
-  at.press({ sedit: '1' })
-  for (const [cad, expected] of [
-    ['h3', '*-*-* 2/3:00:00'],
-    ['h12', '*-*-* 2/12:00:00'],
-    ['h2', '*-*-* 0/2:00:00'],
-  ] as const) {
-    set({ cad })
-    at.press({ scheck: '1' })
-    await at.settle()
-    assert.equal(sent.at(-1).at, expected)
-  }
-  // What the browser cannot read as a number is not an empty field.
-  at.press({ sch: 'often' })
-  at.press({ sedit: '1' })
-  const before = sent.length
-  // The answer to an earlier check, which comes after, does not stand in its place.
-  at.press({ scheck: '1' })
-  Object.assign(at.byId('reports'), { value: '', validity: { badInput: true } })
-  at.press({ scheck: '1' })
-  await at.settle()
-  assert.equal(sent.length, before + 1)
-  assert.match(text(at.byId('next').innerHTML), /Reports is not a number/)
-})
-
-test('the dialog pauses at once and deletes after a second press; a row takes up and puts back; System is read again', async () => {
-  const sent: any[] = []
-  let answer = { status: 200, body: {} as object }
-  const view = scheduled()
-  const at = await page(view, { schedule: async (body) => (sent.push(body), answer) })
-  at('#research')
-  at.press({ sch: 'often' })
-  at.press({ spause: '1' })
-  await at.settle()
-  assert.deepEqual(sent, [{ token: 't1', do: 'pause', name: 'often' }])
-  assert.equal(at.dialog().open, false)
-  view.host.problems = ['an edit of the settings was refused: the new reason']
-  await at.later()
-  assert.match(text(at.byId('view').innerHTML), /the new reason/)
-
-  at.press({ sch: 'often' })
-  at.press({ sdelete: '1' })
-  assert.equal(sent.length, 1)
-  // It names no file.
-  assert.match(
-    text(at.byId('sact').innerHTML),
-    /^Delete this Schedule\? It is kept aside and can be put back from this page, and its Questions, its state and its Works stay\./,
-  )
-  at.press({ skeep: '1' })
-  await at.settle()
-  assert.equal(sent.length, 1, '"Keep it" deletes nothing')
-  assert.match(at.byId('sact').innerHTML, /data-sdelete/)
-  at.press({ sdelete: '1' })
-  at.press({ ssure: '1' })
-  await at.settle()
-  assert.deepEqual(sent.at(-1), { token: 't1', do: 'delete', name: 'often' })
-
-  at.press({ sback: 'i1' })
-  await at.settle()
-  assert.deepEqual(sent.at(-1), { token: 't1', do: 'restore', id: 'i1' })
-  answer = { status: 422, body: { refused: 'the name has an entry again' } }
-  at.press({ sback: 'i2' })
-  await at.settle()
-  assert.deepEqual(at.line(), ['Put back gone Not done: the name has an entry again.'])
-  at.press({ sch: 'often' })
-  at.press({ spause: '1' })
-  await at.settle()
-  assert.match(text(at.byId('swhy').textContent), /Not done: the name has an entry again\./)
-  assert.equal(at.dialog().open, true)
-  assert.equal(at.line().length, 1, 'what the dialog says is not said on the page too')
-
-  // A check that the server refuses after it was started again: the page reads the new token by itself.
-  Object.assign(view.settings, { token: 't2' })
-  answer = { status: 403, body: { refused: 'this page was started again' } }
-  at.press({ sedit: '1' })
-  assert.equal(at.byId('swhy').textContent, '', '"Not done" goes with the next press')
-  for (const [id, value] of Object.entries({ cad: 'm30', time: '', reports: '4' })) at.byId(id).value = value
-  at.press({ scheck: '1' })
-  await at.settle()
-  at.press({ scheck: '1' })
-  assert.equal(sent.at(-1)!.token, 't2')
-})
-
-test('the line of a saved press goes once a later read shows what the Host took over or why it refused', async () => {
-  const saved = /Saved\. The Host takes it over within seconds\./
-  const view = scheduled()
-  const at = await page(view, { schedule: async (body) => ({ status: 200, body: body.do === 'check' ? { times: [AT] } : {} }) })
-  const shown = () => text(at.byId('view').innerHTML)
-  const read = async () => {
-    at.press({ now: '1' })
-    await at.settle()
-  }
-  const press = async (data: Record<string, string>) => {
-    at.press({ sch: 'often' })
-    at.press(data)
-    await at.settle()
-  }
-  const [one] = view.schedules
-  const names = (...list: string[]) => {
-    view.schedules = list.map((name) => ({ ...one!, name }))
-  }
-  at('#research')
-  // A pause: until the Host no longer lists the Schedule, however often it is read.
-  names('often')
-  await press({ spause: '1' })
-  view.at = '2026-01-15T09:01:00.000Z'
-  await read()
-  assert.match(shown(), saved)
-  names()
-  await read()
-  assert.doesNotMatch(shown(), saved)
-  // A restore: until the Host lists it.
-  at.press({ sback: 'i1' })
-  await at.settle()
-  await read()
-  assert.match(shown(), saved)
-  names('resting')
-  await read()
-  assert.doesNotMatch(shown(), saved)
-  // A refusal that was there before the press says nothing of it; a new one does.
-  view.host.problems = ['an edit of the settings was refused: an old one']
-  await read()
-  names('often')
-  await press({ spause: '1' })
-  await read()
-  assert.match(shown(), saved)
-  view.host.problems = ['an edit of the settings was refused: the new one']
-  await read()
-  assert.doesNotMatch(shown(), saved)
-  assert.match(shown(), /the new one/)
-  // A change shows in nothing that the Host says, so a second read of System after it, with no refusal, is the sign.
-  at.press({ sch: 'often' })
-  at.press({ sedit: '1' })
-  for (const [id, value] of Object.entries({ cad: 'h3', time: '', reports: '4' })) at.byId(id).value = value
-  at.press({ scheck: '1' })
-  await at.settle()
-  at.press({ ssave: '1' })
-  await at.settle()
-  await read()
-  assert.match(shown(), saved)
-  // Not a view that is given while System is read again: it can be older than the change.
-  Object.assign(view, { at: '2026-01-15T09:02:00.000Z', reading: true })
-  await read()
-  assert.match(shown(), saved)
-  Object.assign(view, { reading: undefined })
-  await read()
-  assert.doesNotMatch(shown(), saved)
-})
-
-test('the read after a write counts from the end of the read that the write began, however long that takes', async () => {
-  const view: any = scheduled()
-  const at = await page(view, { schedule: async () => ({ status: 200, body: {} }) })
-  at('#research')
-  view.reading = true
-  at.press({ sch: 'often' })
-  at.press({ spause: '1' })
-  await at.settle()
-  await at.later()
-  assert.deepEqual(at.delays, [3000, 3000])
-  delete view.reading
-  await at.later()
-  assert.deepEqual(at.delays.slice(2), [6000])
-  // It reads again and begins no further one.
-  const before = at.views()
-  view.at = '2026-01-15T09:01:00.000Z'
-  await at.later()
-  assert.deepEqual([at.views(), at.timers.length, at.viewed().at(-1)], [before + 1, 0, 'view.json?refresh'])
 })
 
 test('the bar at the bottom and the side list hold the four pages, each with the same drawn icon and its name, and mark the present one', async () => {
@@ -6849,12 +6561,9 @@ test('the style holds the rules that no browser of these tests can see: for a ph
     'max-height:calc(100dvh - env(safe-area-inset-top) - 24px)',
     'overscroll-behavior:contain}',
     'padding-bottom:calc(16px + env(safe-area-inset-bottom));',
-    'dialog .act{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom));',
     '#find{flex:1 0 100%;max-width:none}',
     '.bar :is(input,select,button){min-height:44px}',
     '#tabs a{flex:1;',
-    'dialog .act button{width:100%}',
-    'padding:8px 0 calc(8px + env(safe-area-inset-bottom));max-width:none;',
   ])
     assert.ok(phone.includes(rule), rule)
   const finger = under('(pointer:coarse)')
@@ -7028,14 +6737,8 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   for (const [, name] of SOURCE.matchAll(/(--[\w-]+):/g)) assert.ok(SOURCE.includes(`var(${name})`), name)
   // A field in view stands above the bar of pages.
   assert.match(phone, /\nhtml\{scroll-padding-bottom:calc\(64px \+ env\(safe-area-inset-bottom\)\)\}/)
-  // The buttons and fields of the dialog of a Schedule are large, without `:has`, which drops the whole rule in a browser that does not know it.
-  assert.ok(STYLE.includes('@media(pointer:coarse),(max-width:500px){#sact button,#sact input,#sact select,#sact~.end2 button{min-height:44px}}'))
-  // And those of its Questions, and of the form of a new one.
-  assert.ok(
-    STYLE.includes(
-      '@media(pointer:coarse),(max-width:500px){#qlist :is(button,summary),#qlist~.end2 button,#qform :is(button,summary,input,select),#qform~.end2 button{min-height:44px}}',
-    ),
-  )
+  // What can be pressed in the dialog of a Schedule is large, without `:has`, which drops the whole rule in a browser that does not know it.
+  assert.ok(STYLE.includes('@media(pointer:coarse),(max-width:500px){#qlist summary,#qlist~.end2 button{min-height:44px}}'))
   // The line of the outcomes stands at the end of the window, above the bar of a phone, and covers at most a third of it.
   assert.match(SOURCE, /<\/main>\n<div id="foot"><div id="told" role="status"><\/div><nav id="tabs"/)
   for (const rule of [
@@ -7048,151 +6751,8 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   assert.match(STYLE, /\.field\{[^}]*max-width:none/, 'the fields of a new Question take the width of the dialog')
 })
 
-test('the one button of Research asks a question for the Project chosen in its form, which folds what is filled in, sends what was typed and keeps it when refused', async () => {
-  const sent: any[] = []
-  let answer: { status: number; body: object } = { status: 422, body: { refused: 'goal: empty <x>' } }
-  let release: (() => void) | undefined
-  let held: Promise<void> | undefined
-  const at = await page(scheduled(), {
-    schedule: async (body) => {
-      sent.push(body)
-      await held
-      return body.do === 'check' ? { status: 200, body: { times: [AT] } } : answer
-    },
-  })
-  const research = at('#research')
-  assert.match(research, /^<div class="top"><h1>Research<\/h1><button id="plus" class="round" data-ask="" aria-label="Ask a question"/)
-  assert.equal(research.split('data-ask').length, 2)
-  const form = at.press({ ask: '' })
-  assert.match(form, /<select id="qproject"><option selected>shop<\/option><option>library<\/option><\/select>/)
-  const [open, folded] = form.split(/<details><summary[^>]*>Already filled in<\/summary>/) as [string, string]
-  const fields = (html: string) => [...html.matchAll(/<(?:input|textarea|select) id="(\w+)"/g)].map(([, id]) => id)
-  assert.deepEqual(fields(open), ['qproject', 'qtitle', 'qgoal', 'qdecides'])
-  assert.deepEqual(fields(folded.split('</details>')[0]!), ['qevidence', 'qcontext', 'qconstraints', 'qin', 'qname', 'cad', 'time', 'expr'])
-  assert.match(text(form), /The text goes to outside websites, so put nothing private in it\./)
-  // What need not be filled in stands there, and is right as it is.
-  assert.match(form, /id="qevidence"[^>]*>Official documentation[^<]+<\/textarea>/)
-  assert.match(form, /id="qcontext"[^>]*>This brief is complete: you have no access to any file of the asker beyond the public pages named here\.<\/textarea>/)
-  assert.match(form, /id="qconstraints"[^>]*>Cite only pages you opened[\s\S]*700 words[\s\S]*<\/textarea>/)
-  for (const id of ['qtitle', 'qgoal', 'qdecides']) assert.match(form, new RegExp(`id="${id}"(?:(?!>)[\\s\\S])*>(</textarea>)?<`), id)
-  // The research Schedules of the Project, and a new one.
-  assert.match(form, /<select id="qin"><option value="often">often[^<]*<\/option><option value="">A new Schedule<\/option><\/select>/)
-  assert.match(form, /id="qnew" hidden/)
-  const set = (values: Record<string, string>) => {
-    for (const [id, value] of Object.entries(values)) at.byId(id).value = value
-  }
-  const typed = { qtitle: 'Which?', qgoal: 'Open it.', qdecides: 'That.', qevidence: 'Manuals.', qcontext: 'Alone.', qconstraints: 'Short.', qin: 'often' }
-  set(typed)
-  at.byId('dlg').innerHTML += 'as typed'
-  at.press({ qsend: '1' })
-  await at.settle()
-  const brief = { title: 'Which?', goal: 'Open it.', decides: 'That.', evidence: 'Manuals.', context: 'Alone.', constraints: 'Short.' }
-  assert.deepEqual(sent, [{ token: 't1', do: 'ask', project: 'shop', schedule: 'often', ...brief }])
-  assert.equal(at.byId('swhy').textContent, 'Not done: What to look at: empty <x>.')
-  assert.match(at.byId('dlg').innerHTML, /as typed$/)
-
-  // A new Schedule, at a picked cadence; the fields of the other choice are not drawn anew.
-  for (const [value, hidden] of [
-    ['often', true],
-    ['', false],
-  ] as const) {
-    at.emit('change', { id: 'qin', value, dataset: {} })
-    assert.equal(at.byId('qnew').hidden, hidden, value)
-  }
-  set({ qin: '' })
-  for (const [cad, time, expr, expected] of [
-    ['h3', '08:00', '', '*-*-* 0/3:00:00'],
-    ['daily', '07:45', '', '*-*-* 07:45:00'],
-    ['custom', '', ' Sun 10:00 ', 'Sun 10:00'],
-  ] as const) {
-    set({ qname: ' retries ', cad, time, expr })
-    at.press({ qsend: '1' })
-    await at.settle()
-    assert.deepEqual(sent.at(-1), { token: 't1', do: 'ask', project: 'shop', added: { name: 'retries', at: expected }, ...brief }, cad)
-  }
-  // Editing the cadence in this form is no error without the list of times of "Change".
-  at.emit('input', { id: 'cad', value: 'daily', dataset: {} })
-  assert.equal(at.byId('ftime').hidden, false)
-
-  // Two presses send one Question; the answer says when it is asked first.
-  answer = { status: 200, body: { name: '<i>', at: AT, before: 2 } }
-  held = new Promise<void>((resolve) => (release = resolve))
-  const before = sent.length
-  at.press({ qsend: '1' })
-  at.press({ qsend: '1' })
-  release!()
-  await at.settle()
-  assert.equal(sent.length, before + 1)
-  assert.match(text(at.dialog().innerHTML), /Question added.*Schedule <i> fires next at 09:00\. 2 Questions stand before it in its turn\./)
-  assert.ok(!at.dialog().innerHTML.includes('<i>'))
-  answer = { status: 200, body: { name: 'often', before: 1 } }
-  at.press({ ask: '' })
-  at.press({ qsend: '1' })
-  await at.settle()
-  assert.match(text(at.dialog().innerHTML), /fires next at an unknown time\. 1 Question stands before it/)
-  answer = { status: 200, body: { name: 'often', at: AT, before: 0 } }
-  at.press({ ask: '' })
-  at.press({ qsend: '1' })
-  await at.settle()
-  assert.match(text(at.dialog().innerHTML), /fires next at 09:00 and asks it then, unless its last Work still runs\.( Close)?$/)
-  // One whose directory already holds Questions asks them too.
-  for (const [there, says] of [
-    [2, / still runs\. Its directory already held 2 Questions, which it asks too\./],
-    [1, /held 1 Question, which/],
-  ] as const) {
-    answer = { status: 200, body: { name: 'retries', at: AT, before: 0, there } }
-    at.press({ ask: '' })
-    at.press({ qsend: '1' })
-    await at.settle()
-    assert.match(text(at.dialog().innerHTML), says)
-  }
-})
-
-test('another Project is chosen in the form with all that was typed and in its place, a Question goes to the one the field shows, and the one last chosen is the first in the next form; one without a research Schedule is asked for a new one, and without the token nothing is asked', async () => {
-  const storage = new Map<string, string>()
-  const sent: any[] = []
-  const view = scheduled()
-  const at = await page(view, { storage, schedule: async (body) => (sent.push(body), { status: 422, body: { refused: 'no' } }) })
-  at('#research')
-  at.press({ ask: '' })
-  at.emit('input', { id: 'qgoal', value: 'A long goal.', dataset: {} })
-  // A read that comes while the form is open takes the Project out of the list.
-  view.settings.workspaces = ['shop']
-  view.settings.entries = view.settings.entries.filter(({ project }) => project === 'shop')
-  at.press({ now: '1' })
-  await at.settle()
-  const focused: string[] = []
-  Object.assign(at.byId('qproject'), { focus: () => focused.push('qproject') })
-  at.emit('change', { id: 'qproject', value: 'library', dataset: {} })
-  const projects = (html: string) => [...html.split('</select>')[0]!.matchAll(/<option( selected)?>(\w+)/g)].map(([, on, name]) => name + (on ?? ''))
-  at.press({ qsend: /data-qsend="([^"]*)"/.exec(at.dialog().innerHTML)![1]! })
-  await at.settle()
-  assert.equal(sent[0].project, at.byId('qproject').value)
-  assert.deepEqual(projects(at.dialog().innerHTML), ['shop', 'library selected'])
-  assert.match(at.dialog().innerHTML, /id="qgoal" rows="4">A long goal\.</)
-  assert.deepEqual(focused, ['qproject'])
-  const again = await page(scheduled(), { storage })
-  again('#research')
-  assert.deepEqual(projects(again.press({ ask: '' })), ['library selected', 'shop'])
-  // One that the settings do not name as a workspace is not there, also with a research Schedule.
-  const some = await page(scheduled({ workspaces: ['shop'] }), { storage })
-  some('#research')
-  assert.deepEqual(projects(some.press({ ask: '' })), ['shop selected'])
-  assert.doesNotMatch((await page(scheduled({ workspaces: [] })))('#research'), /data-ask/)
-  const bare = await page(scheduled({ entries: [{ name: 'five', project: 'shop', workflow: 'brainstorm', at: 'daily' }], aside: [] }))
-  bare('#research')
-  const form = bare.press({ ask: '' })
-  // Its name is not filled in, so it is not in the fold.
-  assert.ok(form.indexOf('id="qname"') < form.indexOf('<details>'), form)
-  assert.match(form, /<select id="qin"><option value="">A new Schedule<\/option><\/select>/)
-  assert.doesNotMatch(form, /id="qnew" hidden/)
-  for (const view of [scheduled({ token: undefined }), made()]) assert.doesNotMatch((await page(view))('#research'), /data-ask/)
-})
-
-test('the dialog of a Schedule lists its Questions, rests and wakes one, and says why not', async () => {
-  const sent: any[] = []
-  let answer: { status: number; body: object } = { status: 200, body: {} }
-  let listing: object = {
+test('the dialog of a Schedule lists its Questions, those that rest, and why one is not read', async () => {
+  const listing = {
     questions: [
       { file: 'b.yml', title: '<b>bold</b> a@example.com' },
       { file: 'a.yml', title: 'second' },
@@ -7206,42 +6766,23 @@ test('the dialog of a Schedule lists its Questions, rests and wakes one, and say
     more: 3,
   }
   const asked: (string | null)[] = []
-  const at = await page(scheduled(), { schedule: async (body) => (sent.push(body), answer), questions: async (name) => (asked.push(name), listing) })
+  const at = await page(scheduled(), { questions: async (name) => (asked.push(name), listing) })
   at('#research')
   at.press({ sch: 'often' })
   await at.settle()
   assert.deepEqual(asked, ['often'])
-  const list = () => at.byId('qlist').innerHTML
+  const list = at.byId('qlist').innerHTML
   assert.match(
-    text(list()),
-    /<b>bold<\/b> a@example\.com Rest second Rest <c>\.yml is not a YAML map 3 more not shown\. Resting rests Wake s\.yml is not a file Wake 4 more not shown\.$/,
+    text(list),
+    /<b>bold<\/b> a@example\.com second <c>\.yml is not a YAML map 3 more not shown\. Resting rests s\.yml is not a file 4 more not shown\.$/,
   )
-  assert.ok(!/<b>|<c>/.test(list()), list())
-  const named = (html: string) => [...html.matchAll(/data-(?:qrest|qwake|sback)="[^"]*" aria-label="([^"]*)"/g)].map(([, name]) => plain(name!))
-  assert.deepEqual(named(list()), ['Rest <b>bold</b> a@example.com', 'Rest second', 'Wake rests', 'Wake s.yml'])
-  assert.deepEqual(named(at.byId('view').innerHTML), ['Take up again resting', 'Put back gone'])
-  // How many rest is said once, beside the cadence, and follows the list.
-  assert.match(list(), /<details[^>]*><summary>Resting<\/summary>/)
+  assert.ok(!/<b>|<c>/.test(list), list)
+  // How many rest is said once, beside the cadence.
+  assert.match(list, /<details><summary>Resting<\/summary>/)
   assert.equal(at.byId('srest').textContent, '6 questions resting. ')
-  assert.doesNotMatch(list(), /<details[^>]* open/)
 
-  at.press({ qrest: 'b.yml' })
-  listing = { questions: [{ file: 'a.yml', title: 'second' }], resting: [] }
-  await at.settle()
-  assert.deepEqual(sent, [{ token: 't1', do: 'rest', name: 'often', file: 'b.yml' }])
-  assert.equal(at.dialog().open, true)
-  assert.match(text(list()), /^second Rest$/)
-  assert.equal(at.byId('srest').textContent, '')
-  answer = { status: 422, body: { refused: 'the last Question of a Schedule cannot rest: pause the Schedule instead' } }
-  at.press({ qrest: 'a.yml' })
-  await at.settle()
-  assert.equal(at.byId('swhy').textContent, 'Not done: the last Question of a Schedule cannot rest: pause the Schedule instead.')
-  at.press({ qwake: 'r.yml' })
-  await at.settle()
-  assert.deepEqual(sent.at(-1), { token: 't1', do: 'wake', name: 'often', file: 'r.yml' })
-
-  // With emails hidden, a title holds none; without the token there is no button.
-  const hidden = await page(scheduled({ token: undefined }), {
+  // With emails hidden, a title holds none.
+  const hidden = await page(scheduled(), {
     storage: new Map([['hide-emails', '1']]),
     questions: async () => ({ questions: [{ file: 'b.yml', title: 'ask a@example.com' }], resting: [] }),
   })
@@ -7249,91 +6790,12 @@ test('the dialog of a Schedule lists its Questions, rests and wakes one, and say
   hidden.press({ sch: 'often' })
   await hidden.settle()
   assert.match(text(hidden.byId('qlist').innerHTML), /^ask hidden$/)
+  assert.equal(hidden.byId('srest').textContent, '')
   const failed = await page(scheduled(), { questions: async () => ({ failed: 'the directory shop is a link <x>' }) })
   failed('#research')
   failed.press({ sch: 'often' })
   await failed.settle()
   assert.match(failed.byId('qlist').innerHTML, /class="bad">The Questions are not shown: the directory shop is a link &#60;x&#62;/)
-})
-
-test('a refusal of a Question stands in the middle of the dialog, at the field it names, in the words of the form, and on the page where another dialog came over it', async () => {
-  let why = ''
-  let held: Promise<void> | undefined
-  const gone = new Set<string>()
-  const at = await page(scheduled(), {
-    gone,
-    schedule: async () => (await held, { status: 422, body: { refused: why } }),
-    questions: async () => ({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] }),
-  })
-  at('#research')
-  at.press({ ask: '' })
-  const seen: string[] = []
-  const stand = (id: string) =>
-    Object.assign(at.byId(id), {
-      focus: (options: object) => seen.push(`focus ${id} ${JSON.stringify(options)}`),
-      append: () => seen.push(`in ${id}`),
-      before: () => seen.push(`before ${id}`),
-    })
-  Object.assign(at.byId('swhy'), { scrollIntoView: (options: object) => seen.push(`scroll ${JSON.stringify(options)}`) })
-  for (const id of ['fqgoal', 'qgoal', 'qact', 'qname', 'fqname', 'expr', 'fexpr', 'time', 'ftime', 'cad', 'fcad', 'qin', 'fqin']) stand(id)
-  const refused = async (answer: string, cad = 'h3') => {
-    why = answer
-    at.byId('cad').value = cad
-    seen.length = 0
-    at.press({ qsend: '1' })
-    await at.settle()
-    return [at.byId('swhy').textContent, ...seen]
-  }
-  const centred = 'scroll {"block":"center"}'
-  const at_ = (id: string, field = `f${id}`) => [`in ${field}`, `focus ${id} {"preventScroll":true}`, centred]
-  assert.deepEqual(await refused('goal: empty; decides: empty'), [
-    'Not done: What to look at: empty; What the answer decides: empty.',
-    ...at_('qgoal', 'fqgoal'),
-  ])
-  assert.deepEqual(await refused('Schedule No Good: name must be 1 to 40'), ['Not done: Name of the new Schedule: must be 1 to 40.', ...at_('qname', 'fqname')])
-  at.byId('qin').value = 'often'
-  assert.deepEqual(await refused('Schedule often: name must be 1 to 40'), ['Not done: Name of the chosen Schedule: must be 1 to 40.', ...at_('qin', 'fqin')])
-  at.byId('qin').value = ''
-  for (const [cad, word, id] of [
-    ['custom', 'Expression', 'expr'],
-    ['daily', 'At', 'time'],
-    ['h3', 'How often', 'cad'],
-  ] as const)
-    assert.deepEqual(await refused('at: wrong', cad), [`Not done: ${word}: wrong.`, ...at_(id)], cad)
-  // A field in the fold is seen: the fold opens before it has the focus.
-  const fold = { open: false }
-  Object.assign(at.byId('qevidence'), {
-    closest: (selector: string) => (selector === 'details' ? fold : null),
-    focus: () => seen.push(`focus in a fold that is ${fold.open ? 'open' : 'closed'}`),
-  })
-  assert.ok((await refused('evidence: empty')).includes('focus in a fold that is open'))
-  // One that names no field stands before the button.
-  assert.deepEqual(await refused('the settings file was changed'), ['Not done: the settings file was changed.', 'before qact', centred])
-  // What is said of the next press leaves the field that the last answer named.
-  Object.assign(at.byId('swhy'), { closest: (selector: string) => (selector === '.field' ? {} : null) })
-  seen.length = 0
-  at.press({ qsend: '1' })
-  assert.deepEqual([at.byId('swhy').textContent, ...seen], ['Sending…', 'before qact'])
-  await at.settle()
-  // A rest that is refused, too.
-  at.press({ sch: 'often' })
-  await at.settle()
-  seen.length = 0
-  at.press({ qrest: 'a.yml' })
-  await at.settle()
-  assert.ok(seen.includes(centred), seen.join())
-  // The field that it names is not in the dialog that stands there then.
-  at.press({ ask: '' })
-  at.byId('cad').value = 'daily'
-  why = 'at: wrong'
-  let release!: () => void
-  held = new Promise<void>((resolve) => (release = resolve))
-  at.press({ qsend: '1' })
-  at.press({ sch: 'often' })
-  gone.add('cad')
-  release()
-  await at.settle()
-  assert.deepEqual(at.line(), ['Ask a question Not done: At: wrong.'])
 })
 
 test('without an answer the page says of no press that it was not done, also where its dialog was closed meanwhile, and reads System again', async () => {
@@ -7343,16 +6805,11 @@ test('without an answer the page says of no press that it was not done, also whe
   }
   let answer = none
   const send = () => answer()
-  const at = await page(
-    { ...scheduled(), write: 'made-up', logins: 'made-up' },
-    { schedule: send, label: send, login: send, questions: async () => ({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] }) },
-  )
+  const at = await page({ ...made(), write: 'made-up', logins: 'made-up' }, { label: send, login: send })
   const unknown = (why: string, then: string) => `It is not known whether this was done: ${why}. ${then}`
-  const twice = 'Pressing again, with nothing changed, adds nothing twice.'
   const look = 'System is read again: look at it before you press again.'
   /** All that the page says under its dialogs, the newest first: only presses whose dialog was gone. */
   const told: string[] = []
-  at('#research')
   for (const [lost, why] of [
     [none, 'the dashboard did not answer'],
     [async () => ({ status: 502, body: {} }), 'the dashboard answered 502'],
@@ -7360,9 +6817,6 @@ test('without an answer the page says of no press that it was not done, also whe
   ] as [Answer, string][]) {
     answer = lost
     for (const [open, press, where, then, what] of [
-      [{ ask: '' }, { qsend: '1' }, 'swhy', twice, 'Ask a question'],
-      [{ sch: 'often' }, { qrest: 'a.yml' }, 'swhy', twice, 'Rest a'],
-      [{ sch: 'often' }, { spause: '1' }, 'swhy', look, 'Pause often'],
       [{ acc: 'codex/1' }, { save: 'codex/1' }, 'said', look, 'Label of Codex 1'],
       [{ acc: 'muse-website/1' }, { login: 'muse-website/1' }, 'lsaid', 'Press Check again.', 'Sign-in of Muse 1'],
     ] as const) {
@@ -7381,10 +6835,6 @@ test('without an answer the page says of no press that it was not done, also whe
       told.unshift(`${what} ${unknown(why, then)}`)
       assert.deepEqual(at.line(), told, `${name}: its dialog was closed`)
     }
-    at.press({ sback: 'i1' })
-    await at.settle()
-    told.unshift(`Take up again resting ${unknown(why, look)}`)
-    assert.deepEqual(at.line(), told, `Take up again: ${why}`)
   }
 })
 
@@ -7395,44 +6845,37 @@ test('the outcome of a press whose dialog was closed stands in a line on every p
     [undefined, lost],
   ] as const
   const presses = [
-    [{ sch: 'often' }, { spause: '1' }, 'Pause Offers of the week', 'swhy', 'Not done: no.'],
-    [{ sch: 'often' }, { qrest: 'a.yml' }, 'Rest Which shop?', 'swhy', 'Not done: no.'],
-    [{ ask: '' }, { qsend: '1' }, 'Ask a question: What next?', 'swhy', 'Not done: no.'],
-    [{ acc: 'codex/1' }, { save: 'codex/1' }, 'Label of Codex 1', 'said', 'Not saved: no.'],
+    [{ acc: 'codex/1' }, { save: 'codex/1' }, 'Label of Codex 1', 'Not saved: no.', 'said'],
+    [{ acc: 'muse-website/1' }, { login: 'muse-website/1' }, 'Sign-in of Muse 1', 'no', 'lsaid'],
   ] as const
   for (const [answer, unknown] of answers)
-    for (const [open, press, what, where, refused] of presses) {
+    for (const [open, press, what, refused, where] of presses) {
       const says = `${what} ${unknown ?? refused}`
       const ends: ((well?: boolean) => void)[] = []
       const post = () =>
         new Promise<{ status: number; body: object }>((resolve, reject) => {
           ends.push((well) => (well ? resolve({ status: 200, body: {} }) : answer ? resolve(answer) : reject(new TypeError('lost'))))
         })
-      const shown: any = { ...scheduled(), write: 'made-up' }
-      shown.schedules.find((x: any) => x.name === 'often').title = 'Offers of the week'
-      const at = await page(shown, {
-        schedule: post,
-        label: post,
-        questions: async () => ({ questions: [{ file: 'a.yml', title: 'Which shop?' }], resting: [] }),
-      })
+      const workers = { result: { workers: [account('codex/1', 'ready'), account('muse-website/1', 'blind')] } as any }
+      const shown: any = { ...made(undefined, { workers }), write: 'made-up', logins: 'made-up' }
+      const at = await page(shown, { label: post, login: post })
       const holds = (lines: string[], step: string) =>
         assert.deepEqual(
           at.line().map((x) => x.replace(/(?<=did not answer\.).*/, '')),
           lines,
           `${says}: ${step}`,
         )
-      const start = async () => {
-        at('#research')
-        at.press(open)
+      const start = async (of = open, sends: Record<string, string> = press) => {
+        at('')
+        at.press(of)
         await at.settle()
-        at.byId('qtitle').value = 'What next?'
-        at.press(press)
+        at.press(sends)
       }
       await start()
       at.press({ close: '1' })
       at.press(open)
       await at.settle()
-      assert.match(at.byId(where).textContent, /^The press before is still being sent/)
+      assert.match(at.byId('said').textContent, /^The press before is still being sent/, says)
       ends.shift()!()
       await at.settle()
       // The dialog opened again no longer says that the press is being sent, and says where its outcome is.
@@ -7441,12 +6884,15 @@ test('the outcome of a press whose dialog was closed stands in a line on every p
       at.press({ close: '1' })
       holds([says], 'Close')
       // Another press, which goes through or not, and a newer view leave it, on every page and in a window that was out of sight.
-      at.press({ sback: 'i2' })
+      const [another] = presses.filter((x) => x[2] !== what)
+      await start(another![0], another![1])
+      at.press({ close: '1' })
       ends.shift()!()
       await at.settle()
-      const other = `Put back gone ${unknown ?? 'Not done: no.'}`
+      const other = `${another![2]} ${unknown ?? another![3]}`
       holds([other, says], 'another press')
-      at.press({ sback: 'i2' })
+      await start(another![0], another![1])
+      at.press({ close: '1' })
       ends.shift()!(true)
       await at.settle()
       holds([says], 'another press that went through')
@@ -7483,443 +6929,80 @@ test('the outcome of a press whose dialog was closed stands in a line on every p
     }
 })
 
-test('a dialog opened again before the answer to a press says that it went through, and a list of Questions there is read again', async () => {
+test('a dialog opened again before the answer to a press says that it went through', async () => {
   for (const [open, press, what, where] of [
-    [{ sch: 'often' }, { spause: '1' }, 'Pause Offers a@example.com', 'swhy'],
-    [{ sch: 'often' }, { qrest: 'a.yml' }, 'Rest Which shop?', 'swhy'],
-    [{ ask: '' }, { qsend: '1' }, 'Ask a question: What next?', 'swhy'],
     [{ acc: 'codex/1' }, { save: 'codex/1' }, 'Label of Codex 1', 'said'],
     [{ acc: 'muse-website/1' }, { login: 'muse-website/1' }, 'Sign-in of Muse 1', 'lsaid'],
   ] as const) {
     let release!: () => void
-    const post = () =>
-      new Promise<{ status: number; body: object }>((resolve) => (release = () => resolve({ status: 200, body: { name: 'often', before: 0 } })))
-    const shown: any = { ...scheduled(), write: 'made-up', logins: 'made-up' }
-    shown.schedules.find((x: any) => x.name === 'often').title = 'Offers a@example.com'
-    const lists: ((rests: boolean) => void)[] = []
-    const at = await page(shown, {
-      storage: new Map([['hide-emails', '1']]),
-      schedule: post,
-      label: post,
-      login: post,
-      questions: () =>
-        new Promise((resolve) => lists.push((rests) => resolve({ questions: rests ? [] : [{ file: 'a.yml', title: 'Which shop?' }], resting: [] }))),
-    })
-    at('#research')
+    const post = () => new Promise<{ status: number; body: object }>((resolve) => (release = () => resolve({ status: 200, body: {} })))
+    const at = await page({ ...made(), write: 'made-up', logins: 'made-up' }, { label: post, login: post })
     at.press(open)
-    lists.shift()?.(false)
-    await at.settle()
-    at.byId('qtitle').value = 'What next?'
     at.press(press)
     at.press({ close: '1' })
     at.press(open)
-    await at.settle()
-    const dim = new Map<string, boolean>()
-    at.found.set(
-      /SENDS='([^']*)'/.exec(SCRIPT)![1]!,
-      ['qrest', 'spause'].map((kind) => ({ dataset: { [kind]: '1' }, setAttribute: (_: string, on: boolean) => dim.set(kind, on) })),
-    )
     release()
     await at.settle()
-    assert.equal(at.byId(where).textContent, `This went through: ${what.replace('a@example.com', 'hidden')}`)
+    assert.equal(at.byId(where).textContent, `This went through: ${what}`)
     assert.deepEqual(at.line(), [], what)
-    if (!('qrest' in press)) continue
-    // The list that was asked for before the answer may come after the one that was asked for then.
-    assert.equal(lists.length, 2, 'the list is read again')
-    // The list that stands there does not hold the press yet, so its buttons wait for the next.
-    const stale = () => [dim.get('qrest'), dim.get('spause'), at.byId('qread').textContent]
-    assert.deepEqual(stale(), [true, false, 'Reading the Questions… Rest and Wake wait for it.'])
-    lists[1]!(true)
-    await at.settle()
-    assert.deepEqual([dim.get('qrest'), at.byId('qread').textContent], [false, ''])
-    lists[0]!(false)
-    await at.settle()
-    assert.match(at.byId('qlist').innerHTML, /No Question yet/)
-  }
-})
-
-test('what a press changes in a dialog opened again before its answer leaves the focus where the reader has it', async () => {
-  let release!: () => void
-  const post = () => new Promise<{ status: number; body: object }>((resolve) => (release = () => resolve({ status: 200, body: { name: 'often', before: 0 } })))
-  const again = async (
-    open: Record<string, string>,
-    press: Record<string, string>,
-    held: object,
-    prepare: (at: Awaited<ReturnType<typeof page>>, focused: string[]) => void,
-  ) => {
-    let files = ['a.yml', 'b.yml', 'c.yml']
-    const at = await page(scheduled(), {
-      schedule: post,
-      questions: async () => ({ questions: files.map((file) => ({ file, title: file })), resting: [{ file: 'r.yml', title: 'r' }] }),
-    })
-    at('#research')
-    at.press(open)
-    await at.settle()
-    at.byId('qtitle').value = 'What next?'
-    at.press(press)
-    at.press({ close: '1' })
-    at.press(open)
-    await at.settle()
-    const focused: string[] = []
-    prepare(at, focused)
-    at.focus({ closest: () => null, dataset: {}, ...held })
-    files = ['b.yml', 'c.yml']
-    release()
-    await at.settle()
-    return focused
-  }
-  const inList = (at: Awaited<ReturnType<typeof page>>, focused: string[]) => {
-    const list = at.byId('qlist')
-    Object.assign(list, {
-      querySelectorAll: (selector: string) =>
-        [...list.innerHTML.matchAll(new RegExp(`${selector.slice(1, -1)}="([^"]*)"`, 'g'))].map(([, file]) => ({
-          dataset: { [selector.slice(6, -1)]: file! },
-          focus: () => focused.push(file!),
-        })),
-      querySelector: (selector: string) => ({ open: true, focus: () => focused.push(selector) }),
-    })
-  }
-  const rest = (held: object) => again({ sch: 'often' }, { qrest: 'a.yml' }, held, inList)
-  assert.deepEqual(await rest({ dataset: { qrest: 'b.yml' } }), ['b.yml'])
-  assert.deepEqual(await rest({ dataset: { qrest: 'a.yml' } }), ['b.yml'])
-  assert.deepEqual(await rest({ dataset: { qwake: 'r.yml' } }), ['r.yml'])
-  assert.deepEqual(await rest({ closest: (selector: string) => (selector === '#qlist summary' ? {} : null) }), ['summary'])
-  assert.deepEqual(await rest({ dataset: { spause: '1' } }), [])
-  // The form is drawn again without what was added, its fold as it was: with the focus in a field, on the fold and on the button.
-  for (const what of ['field', 'fold', 'button']) {
-    const folds: boolean[] = []
-    const held: { id: string; tagName?: string; parentElement?: object; dataset: object } = {
-      id: what === 'field' ? 'qgoal' : '',
-      dataset: what === 'button' ? { qsend: '1' } : {},
-    }
-    const form = await again({ ask: '' }, { qsend: '1' }, held, (at, focused) => {
-      if (what === 'fold')
-        Object.assign(held, {
-          id: /<summary(?: id="([^"]*)")?>Already filled in</.exec(at.dialog().innerHTML)![1] ?? '',
-          tagName: 'SUMMARY',
-          parentElement: { dataset: {} },
-        })
-      Object.assign(at.byId('qform'), {
-        querySelector: () => ({
-          get open() {
-            return true
-          },
-          set open(open: boolean) {
-            folds.push(open)
-          },
-        }),
-      })
-      const takes = (name: string, element: object) => ({
-        focus: () => {
-          focused.push(name)
-          at.focus({ closest: () => null, dataset: {}, ...element })
-        },
-      })
-      at.dialog().querySelector = () => takes('heading', { id: 'dh' })
-      if (held.id) Object.assign(at.byId(held.id), takes(what, held))
-      else at.found.set('[data-qsend="1"]', takes(what, held) as never)
-    })
-    assert.deepEqual([form[0], form.at(-1), folds], ['heading', what, [true]])
   }
 })
 
 test('an outcome in the line holds no email while emails are hidden, is put away alone, and keeps a focus on its button when another comes', async () => {
-  const at = await page({ ...scheduled(), write: 'made-up' }, { schedule: async () => ({ status: 422, body: { refused: 'a@example.com <b>' } }) })
-  at('#research')
-  at.press({ sback: 'i1' })
-  await at.settle()
-  assert.deepEqual(at.line(), ['Take up again resting Not done: a@example.com <b>.'])
+  const refuse = async () => ({ status: 422, body: { refused: 'a@example.com <b>' } })
+  const at = await page({ ...made(), write: 'made-up', logins: 'made-up' }, { label: refuse, login: refuse })
+  const send = async (ref: string, press: Record<string, string>) => {
+    at.press({ acc: ref })
+    at.press(press)
+    at.dialog().close()
+    await at.settle()
+  }
+  await send('codex/1', { save: 'codex/1' })
+  assert.deepEqual(at.line(), ['Label of Codex 1 Not saved: a@example.com <b>.'])
   const focused: string[] = []
   Object.assign(at.byId('told'), { querySelector: (selector: string) => ({ focus: () => focused.push(selector) }) })
   at.focus({ tagName: 'BUTTON', dataset: { unsay: '1' }, closest: () => null })
-  at.press({ sback: 'i2' })
-  await at.settle()
-  assert.deepEqual([at.line().length, focused], [2, ['[data-unsay="1"]']])
+  await send('muse-website/1', { login: 'muse-website/1' })
+  assert.deepEqual([at.line().length, focused.at(-1)], [2, '[data-unsay="1"]'])
   at.press({ hide: '1' })
   assert.doesNotMatch(at.byId('told').innerHTML, /example|<b>\./)
   assert.match(at.line()[1]!, /hidden/)
   // Each has its own button.
   at.putAway()
-  assert.match(at.line().join(), /^Take up again resting Not done: [^,]*$/)
+  assert.match(at.line().join(), /^Label of Codex 1 Not saved: [^,]*$/)
 })
 
 test('until its answer a press is said to be sent and a second one is held off, and after the time limit its outcome is not known and presses work again', async () => {
   const sent: any[] = []
-  const hang = (body: any) => (sent.push(body), new Promise<never>(() => {}))
-  const cases: [string, Record<string, string>, Record<string, string>, string][] = [
-    ['pause', { sch: 'often' }, { spause: '1' }, 'swhy'],
-    ['delete', { sch: 'often' }, { ssure: '1' }, 'swhy'],
-    ['rest', { sch: 'often' }, { qrest: 'a.yml' }, 'swhy'],
-    ['ask', { ask: '' }, { qsend: '1' }, 'swhy'],
-    ['label', { acc: 'codex/1' }, { save: 'codex/1' }, 'said'],
-  ]
-  for (const [name, open, press, id] of cases) {
-    sent.length = 0
-    const at = await page(
-      { ...scheduled(), write: 'made-up' },
-      { schedule: hang, label: hang, questions: async () => ({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] }) },
-    )
-    at('#research')
-    at.press(open)
-    await at.settle()
-    const dim: string[] = []
-    const selector = /SENDS='([^']*)'/.exec(SCRIPT)?.[1] ?? 'none'
-    at.found.set(selector, [{ dataset: press, setAttribute: (...one: string[]) => dim.push(one.join('=')) }])
-    const says = () => [at.byId(id).textContent, at.byId(id).className]
-    at.press(press)
-    assert.deepEqual([says(), dim.at(-1)], [['Sending…', 'd'], 'aria-disabled=true'], name)
-    at.press(press)
-    await at.settle()
-    assert.deepEqual([says()[0], sent.length], ['The press before is still being sent. Press again after its answer.', 1], name)
-    // Another dialog says so as well.
-    at.dialog().close()
-    at.byId(id).textContent = ''
-    at.press(open)
-    assert.equal(says()[0], 'The press before is still being sent. Press again after its answer.', name)
-    at.dialog().close()
-    at.press(open)
-    await at.overdue()
-    assert.deepEqual([dim.at(-1), at.viewed().at(-1)], ['aria-disabled=false', 'view.json?refresh'], name)
-    assert.deepEqual(says(), ['What came of the press before is told on the page, under this dialog.', 'bad'], name)
-    assert.match(at.line().join(), /It is not known whether this was done/, name)
-    // In the dialog that stays open the outcome is told in it.
-    at.press(press)
-    await at.overdue()
-    assert.match(says()[0]!, /^It is not known whether this was done: the dashboard did not answer\./, name)
-    assert.deepEqual([says()[1], sent.length], ['bad', 2], name)
-  }
+  const at = await page({ ...made(), write: 'made-up' }, { label: (body) => (sent.push(body), new Promise<never>(() => {})) })
+  const [open, press] = [{ acc: 'codex/1' }, { save: 'codex/1' }]
+  at.press(open)
+  const dim: string[] = []
   // Every button that sends is dimmed.
-  const dimmed = /SENDS='([^']*)'/.exec(SCRIPT)![1]!
-  for (const kind of ['save', 'spause', 'ssure', 'ssave', 'sback', 'qsend', 'qrest', 'qwake']) assert.ok(dimmed.includes(`[data-${kind}]`), kind)
-  // A press on a row is told on the page.
-  const at = await page(scheduled(), { schedule: hang })
-  at('#research')
-  sent.length = 0
-  at.press({ sback: 'i1' })
-  assert.match(at.byId('view').innerHTML, /<p class="d" role="status">Sending…<\/p>/)
-  at.press({ sback: 'i2' })
-  assert.match(at.byId('view').innerHTML, /<p class="d" role="status">The press before is still being sent\./)
-  assert.equal(sent.length, 1)
-  await at.overdue()
-  assert.doesNotMatch(at.byId('view').innerHTML, /Sending|still being sent/)
-  assert.match(at.line()[0]!, /^Take up again resting It is not known whether this was done/)
+  const dimmed = /SENDS =\s*'([^']*)'/.exec(SCRIPT)?.[1] ?? /SENDS='([^']*)'/.exec(SCRIPT)![1]!
+  for (const kind of ['save', 'login']) assert.ok(dimmed.includes(`[data-${kind}]`), kind)
   assert.match(SOURCE, /\[aria-disabled=true\]\{opacity:/)
-  // What the page said of a press held off goes with the answer, also where that is told elsewhere.
-  let refuse = () => {}
-  const other = await page(
-    { ...scheduled(), write: 'made-up' },
-    {
-      label: () =>
-        new Promise((resolve) => {
-          refuse = () => resolve({ status: 422, body: { refused: 'no' } })
-        }),
-    },
-  )
-  other('#research')
-  other.press({ acc: 'codex/1' })
-  other.press({ save: 'codex/1' })
-  other.dialog().close()
-  other.press({ sback: 'i1' })
-  assert.match(other.byId('view').innerHTML, /still being sent/)
-  refuse()
-  await other.settle()
-  assert.doesNotMatch(other.byId('view').innerHTML, /still being sent/)
-})
-
-test('while the list is read again after a rest, what came of it stays, another rest is held off and every other press works, and that read ends after the time limit', async () => {
-  for (const [answer, says] of [
-    [
-      async () => {
-        throw new TypeError('lost')
-      },
-      /^It is not known whether this was done: the dashboard did not answer\./,
-    ],
-    [async () => ({ status: 422, body: { refused: 'it is the last' } }), /^Not done: it is the last\.$/],
-  ] as const) {
-    const sent: string[] = []
-    let list: Promise<object> = Promise.resolve({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] })
-    const at = await page(scheduled(), {
-      schedule: (body) => (sent.push(body.do), body.do === 'rest' ? answer() : Promise.resolve({ status: 422, body: { refused: 'no' } })),
-      questions: () => list,
-    })
-    at('#research')
-    at.press({ sch: 'often' })
-    await at.settle()
-    const dim = new Map<string, boolean>()
-    at.found.set(
-      /SENDS='([^']*)'/.exec(SCRIPT)![1]!,
-      ['qrest', 'spause'].map((kind) => ({ dataset: { [kind]: '1' }, setAttribute: (_: string, on: boolean) => dim.set(kind, on) })),
-    )
-    list = new Promise(() => {})
-    at.press({ qrest: 'a.yml' })
-    await at.settle()
-    assert.match(at.byId('swhy').textContent, says)
-    assert.deepEqual(
-      [...dim],
-      [
-        ['qrest', true],
-        ['spause', false],
-      ],
-    )
-    assert.equal(at.byId('qread').textContent, 'Reading the Questions… Rest and Wake wait for it.')
-    at.press({ qrest: 'a.yml' })
-    await at.settle()
-    assert.match(at.byId('swhy').textContent, says)
-    assert.deepEqual(sent, ['rest'])
-    await at.overdue()
-    assert.match(at.byId('swhy').textContent, says)
-    assert.match(at.byId('qlist').innerHTML, /The Questions are not shown: the dashboard did not answer\./)
-    assert.deepEqual([dim.get('qrest'), at.byId('qread').textContent], [false, ''])
-    // Another press works after it, and also while the list is read.
-    at.press({ qrest: 'a.yml' })
-    await at.settle()
-    at.press({ spause: '1' })
-    await at.settle()
-    assert.deepEqual([sent, at.byId('swhy').textContent], [['rest', 'rest', 'pause'], 'Not done: no.'])
-    // A dialog opened meanwhile reads its own list, and waits for no other.
-    list = Promise.resolve({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] })
-    at.dialog().close()
-    at.press({ sch: 'often' })
-    await at.settle()
-    assert.equal(dim.get('qrest'), false)
-    at.press({ qrest: 'a.yml' })
-    await at.settle()
-    assert.equal(sent.length, 4)
-    // A read of a dialog that was closed does not end the wait of a newer one.
-    const reads: ((list: object) => void)[] = []
-    const wait = async () => {
-      list = Promise.resolve({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] })
-      at.press({ sch: 'often' })
-      await at.settle()
-      list = new Promise((resolve) => reads.push(resolve))
-      at.press({ qrest: 'a.yml' })
-      await at.settle()
-      assert.equal(dim.get('qrest'), true)
-    }
-    await wait()
-    at.dialog().close()
-    await wait()
-    reads[0]!({ questions: [], resting: [] })
-    await at.settle()
-    at.press({ qrest: 'a.yml' })
-    await at.settle()
-    assert.deepEqual([dim.get('qrest'), sent.length], [true, 6])
-    reads[1]!({ questions: [], resting: [] })
-    await at.settle()
-    assert.equal(dim.get('qrest'), false)
-  }
-})
-
-test('one rest or wake is sent at a time, the fold stays as it was and the focus stays in the dialog', async () => {
-  const sent: any[] = []
-  let answer: { status: number; body: object } = { status: 200, body: {} }
-  let rows = ['a.yml', 'b.yml', 'c.yml']
-  let resting = ['r.yml']
-  let release: (() => void) | undefined
-  let held: Promise<void> | undefined
-  const at = await page(scheduled(), {
-    schedule: async (body) => (sent.push(body), answer),
-    questions: async () => (await held, { questions: rows.map((file) => ({ file, title: file })), resting: resting.map((file) => ({ file, title: 'r' })) }),
-  })
-  at('#research')
-  at.press({ sch: 'often' })
+  at.found.set(dimmed, [{ dataset: press, setAttribute: (...one: string[]) => dim.push(one.join('=')) }])
+  const says = () => [at.byId('said').textContent, at.byId('said').className]
+  at.press(press)
+  assert.deepEqual([says(), dim.at(-1)], [['Sending…', 'd'], 'aria-disabled=true'])
+  at.press(press)
   await at.settle()
-  // The buttons and the fold are read from what the list holds.
-  let open = false
-  const focused: string[] = []
-  const list = at.byId('qlist')
-  Object.assign(list, {
-    querySelectorAll: (selector: string) => {
-      const name = /^\[data-(\w+)\]$/.exec(selector)![1]!
-      return [...list.innerHTML.matchAll(new RegExp(`data-${name}="([^"]*)"`, 'g'))].map(([, file]) => ({
-        dataset: { [name]: file! },
-        focus: () => focused.push(file!),
-      }))
-    },
-    querySelector: (selector: string) => (selector === 'details' ? { open } : { focus: () => focused.push('summary') }),
-  })
-  held = new Promise<void>((resolve) => (release = resolve))
-  rows = ['a.yml', 'c.yml']
-  at.press({ qrest: 'b.yml' })
-  await at.settle()
-  // Answered, and the list not yet read again: the button is still there.
-  at.press({ qrest: 'b.yml' })
-  release!()
-  await at.settle()
-  assert.deepEqual([sent.length, focused], [1, ['c.yml']])
-  assert.doesNotMatch(list.innerHTML, /<details open/)
-  // Refused: the focus stays on the button that was pressed.
-  answer = { status: 422, body: { refused: 'no' } }
-  at.press({ qrest: 'a.yml' })
-  await at.settle()
-  assert.equal(focused.at(-1), 'a.yml')
-  answer = { status: 200, body: {} }
-  open = true
-  at.press({ qwake: 'r.yml' })
-  await at.settle()
-  assert.match(list.innerHTML, /<details open/)
-  assert.deepEqual([sent.length, focused.at(-1)], [3, 'r.yml'])
-  // With no button of its kind left, the heading of the dialog takes the focus.
-  Object.assign(at.byId('dh'), { focus: () => focused.push('heading') })
-  resting = []
-  at.press({ qwake: 'r.yml' })
-  await at.settle()
-  assert.equal(focused.at(-1), 'heading')
-})
-
-test('what was typed is in the form again after it is closed, until the Question is added', async () => {
-  let answer: { status: number; body: object } = { status: 422, body: { refused: 'no' } }
-  let held: Promise<void> | undefined
-  const at = await page(scheduled(), { schedule: async () => (await held, answer) })
-  at('#research')
-  at.press({ ask: '' })
-  const typed = { qtitle: 'A "long" <title>', qgoal: 'A long goal.', qin: '', qname: 'retries', cad: 'daily', time: '07:45', expr: 'Sun' }
-  for (const [id, value] of Object.entries(typed)) at.emit('input', { id, value, dataset: {} })
+  assert.deepEqual([says()[0], sent.length], ['The press before is still being sent. Press again after its answer.', 1])
+  // The dialog opened again says so as well.
   at.dialog().close()
-  // The cadence of another dialog does not take it.
-  at.press({ ask: '' })
-  at.press({ sch: 'often' })
-  at.press({ sedit: '1' })
-  at.emit('input', { id: 'cad', value: 'm15', dataset: {} })
-  const form = at.press({ ask: '' })
-  for (const expected of [
-    /id="qtitle" autocomplete="off" value="A &#34;long&#34; &#60;title&#62;"/,
-    /id="qgoal" rows="4">A long goal\.</,
-    /<option value="" selected>A new Schedule/,
-    /id="qnew">/,
-    /value="retries"/,
-    /value="daily" selected/,
-    /id="ftime"><label/,
-    /value="07:45"/,
-    /id="fexpr" hidden/,
-    /id="expr" autocomplete="off" value="Sun"/,
-  ])
-    assert.match(form, expected)
-  at.press({ qsend: '1' })
-  await at.settle()
-  assert.match(at.press({ ask: '' }), /A long goal/)
-  answer = { status: 200, body: { name: 'retries', before: 0 } }
-  at.press({ qsend: '1' })
-  await at.settle()
-  assert.doesNotMatch(at.press({ ask: '' }), /A long goal|retries/)
-  // What is typed while a Question is sent is not that Question.
-  let release!: () => void
-  held = new Promise<void>((resolve) => (release = resolve))
-  at.press({ qsend: '1' })
-  at.press({ ask: '' })
-  at.emit('input', { id: 'qgoal', value: 'The next one.', dataset: {} })
-  release()
-  await at.settle()
-  assert.match(at.press({ ask: '' }), /The next one\./)
-  // The form that another Project was chosen in meanwhile does not hold what was added.
-  held = new Promise<void>((resolve) => (release = resolve))
-  at.press({ qsend: '1' })
-  at.emit('change', { id: 'qproject', value: 'library', dataset: {} })
-  assert.match(at.dialog().innerHTML, /The next one\./)
-  release()
-  await at.settle()
-  assert.match(at.dialog().innerHTML, /<option selected>library<\/option>/)
-  assert.doesNotMatch(at.dialog().innerHTML, /The next one\./)
+  at.byId('said').textContent = ''
+  at.press(open)
+  assert.equal(says()[0], 'The press before is still being sent. Press again after its answer.')
+  await at.overdue()
+  assert.deepEqual([dim.at(-1), at.viewed().at(-1)], ['aria-disabled=false', 'view.json?refresh'])
+  assert.deepEqual(says(), ['What came of the press before is told on the page, under this dialog.', 'bad'])
+  assert.match(at.line().join(), /It is not known whether this was done/)
+  // In the dialog that stays open the outcome is told in it.
+  at.press(press)
+  await at.overdue()
+  assert.match(says()[0]!, /^It is not known whether this was done: the dashboard did not answer\./)
+  assert.deepEqual([says()[1], sent.length], ['bad', 2])
 })
 
 test('Home has every running Work of the Projects shown, the newest first, each with how long it runs, and none is on Tasks', async () => {
@@ -8135,7 +7218,7 @@ test('the most common reasons read as words, only those that came twice, and a l
   assert.equal(await health(group('once only', 1)), 'No reason came twice.')
 })
 
-test('System counts a result that was not published and each Schedule that cannot run, has troubles or whose last question failed, none kept aside, and Research marks it', async () => {
+test('System counts a result that was not published and each Schedule that cannot run, has troubles or whose last question failed, none that is paused, and Research marks it', async () => {
   const trouble = [{ kind: 'failing' as const, since: AT, message: 'two failed' }]
   const held = await page(
     made(undefined, {
@@ -8181,7 +7264,6 @@ test('System counts a result that was not published and each Schedule that canno
   view.schedules = [
     { name: 'often', nextAt: AT, troubles: [], last: 'failed' },
     { name: 'five', nextAt: AT, troubles: [], last: 'succeeded' },
-    { name: 'gone', nextAt: AT, troubles: [], last: 'failed' },
   ] as never
   const at = await page(view)
   assert.ok(looks(at()).includes('Schedules in trouble 1 #schedules'))
@@ -8192,50 +7274,15 @@ test('System counts a result that was not published and each Schedule that canno
   assert.match(text(partOf(at, 'schedules')), /^Schedules in trouble often The last question failed next 09:00$/)
   assert.ok(groups(at('#research')).some((rows) => rows.includes('Often In trouble')))
   assert.equal(at(topicAt('shop', 'often')).match(/class="bad">The last question failed</g)?.length, 1)
-  // One kept aside, whatever its reason.
-  view.schedules = [{ name: 'gone', nextAt: AT, reason: 'calendar', troubles: [] }] as never
-  assert.doesNotMatch(text(systemOf(await page(view))), /Schedules? in trouble/)
-})
-
-test('before a paused Schedule is taken up, the page says that it asks at once when its stored time has passed, and else when', async () => {
-  const paused = (name: string, due?: string) => ({
-    id: name,
-    name,
-    project: 'shop',
-    workflow: 'research',
-    at: 'hourly',
-    as: 'paused',
-    since: AT,
-    ...(due ? { due } : {}),
-  })
-  const aside = [
-    paused('passed', '2026-01-15T08:00:00Z'),
-    paused('now', AT),
-    paused('coming', '2026-01-15T10:00:00Z'),
-    paused('unknown'),
-    { ...paused('gone', '2026-01-15T08:00:00Z'), as: 'deleted' },
-    { ...paused('pending', '2026-01-15T10:00:00Z'), pending: true },
-    { ...paused('overdue', '2026-01-15T08:00:00Z'), pending: true },
-    { ...paused('failed', '2026-01-15T10:00:00Z'), retry: true },
-    { ...paused('timeless'), retry: true },
-  ]
-  const html = (await page(scheduled({ aside })))('#research')
-  const row = (name: string) =>
-    text(
-      html
-        .split('<div class="li">')
-        .find((part) => part.startsWith(`<div>${name}<br>`))!
-        .split('</button>')[0]!,
-    )
-  for (const name of ['passed', 'now']) assert.match(row(name), /Taken up again, it asks a Question at once, unless its last Work still runs\. Take up again$/)
-  assert.match(row('coming'), /Taken up again, it asks next at 10:00\. Take up again$/)
-  assert.doesNotMatch(row('unknown'), /Taken up again/)
-  assert.match(row('pending'), /Taken up again, it sends at once the request that was still pending, and asks next at 10:00\. Take up again$/)
-  // A stored time that has passed is no next one.
-  assert.match(row('overdue'), /Taken up again, it sends at once the request that was still pending\. Take up again$/)
-  assert.match(row('failed'), /Taken up again, it asks next at 10:00, and at once as well if its last Work failed\. Take up again$/)
-  assert.match(row('timeless'), /Taken up again, it asks at once if its last Work failed\. Take up again$/)
-  assert.match(row('gone'), /Put back, it asks a Question at once, unless its last Work still runs\. Put back$/)
+  // One that is paused, whatever its reason, by the settings or by what the Host says.
+  view.schedules = [
+    { name: 'often', reason: 'calendar', troubles: [] },
+    { name: 'gone', paused: true, last: 'failed', troubles: [] },
+  ] as never
+  Object.assign(view.settings.entries[0]!, { paused: true })
+  const quiet = await page(view)
+  assert.doesNotMatch(text(systemOf(quiet)), /Schedules? in trouble/)
+  assert.doesNotMatch(text(quiet('#research')), /In trouble/)
 })
 
 test('the reason and troubles of a Schedule say times as the page does, a Work ID as "a Work" and a firing as a run', async () => {
@@ -11037,57 +10084,6 @@ test('a task that was opened from a part of Home leads back to that part, by the
         at.history.back()
         assert.deepEqual([at.location.hash, at.dialog().open], ['#home', false], says)
       }
-})
-
-test('a press on a Schedule that was opened from Home is said to be saved on Home, also in the open part of a phone and when its answer comes late, and on no other page', async () => {
-  const saved = /Saved\. The Host takes it over within seconds\./
-  for (const phone of [false, true]) {
-    const view = scheduled()
-    Object.assign(view.schedules[0]!, { troubles: ['late'] })
-    let answer = () => {}
-    const at = await page(view, {
-      schedule: async () => {
-        await new Promise<void>((resolve) => (answer = resolve))
-        return { status: 200, body: {} }
-      },
-    })
-    at.turn(phone)
-    const home = () => text(at.byId('view').innerHTML)
-    const pause = async () => {
-      at.go('#home')
-      pressRow(at, 'look-schedules')
-      at.press({ sch: 'often' })
-      at.press({ spause: '1' })
-      await at.settle()
-    }
-    await pause()
-    assert.doesNotMatch(home(), saved)
-    answer()
-    await at.settle()
-    assert.match(home(), saved)
-    if (phone) assert.match(text(at.dialog().innerHTML), /^Schedules in trouble Saved\. The Host /)
-    else assert.equal(at.dialog().open, false)
-    at.go('#research')
-    assert.doesNotMatch(home(), saved)
-    // The Host took it over.
-    view.schedules = []
-    at.go('#home')
-    at.press({ now: '1' })
-    await at.settle()
-    assert.doesNotMatch(home(), saved)
-    // The answer comes on another page.
-    view.schedules = scheduled().schedules
-    Object.assign(view.schedules[0]!, { troubles: ['late'] })
-    at.press({ now: '1' })
-    await at.settle()
-    await pause()
-    at.go('#research')
-    answer()
-    await at.settle()
-    assert.doesNotMatch(home(), saved)
-    at.go('#home')
-    assert.match(home(), saved)
-  }
 })
 
 test('the answers without the operation, and the report and the insights of a topic whose file was not read, are said to be not known on its page, with why', async () => {
