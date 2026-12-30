@@ -53,6 +53,8 @@ export function answer(directory, [sender, command, ...rest], env) {
     .split('\n')
     .filter((line) => line.includes(`"${command}"`)).length
   if (mode === 'auth') return failed('auth error: hatch_sess refused\n', 2)
+  // A whole line as muse-cli prints it for a token it did not get.
+  if (mode.startsWith('auth error: ')) return failed(`${mode}\n`, 2)
   if (['401', '403'].includes(mode)) return refusal(mode, { code: 'unauthorized' })
   if (command === 'session-start') return printed({ session_id: 'side-7', title: 'System' })
   if (command === 'session-delete') {
@@ -66,6 +68,7 @@ export function answer(directory, [sender, command, ...rest], env) {
     const failure = unread?.[Math.min(times, unread.length) - 1] ?? 'ok'
     if (failure === 'text') return { code: 0, stdout: 'Traceback\n', stderr: '' }
     if (failure === 'connection') return failed('gateway error: [Errno 111] Connection refused\n')
+    if (failure.startsWith('auth error: ')) return failed(`${failure}\n`, 2)
     if (failure !== 'ok') return refusal(failure)
     const later = messages.slice(0, Math.max(0, times - 2))
     const pushed = assistant(10, 'A message nobody asked for.')

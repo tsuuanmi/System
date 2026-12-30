@@ -45,11 +45,17 @@ const LAST_READ_MS = 15_000
 const REMOVE_MS = 10_000
 /** muse-cli makes this 429 itself when the gateway refuses the WebSocket's HTTP upgrade (0.3.35, gateway.py): a refused connection, not the Account's limit. */
 const CONNECTION_REFUSED_429 = /gateway status=429\b.*refused the WebSocket connection \(HTTP 429\)/i
-const LOGIN_REFUSED = /^auth error|gateway status=40[13]\b/im
+/**
+ * muse-cli begins every fault of getting its token with "auth error", also a server's: with a status that follows as
+ * `hatch/token -> 503`, only 401 and 403 refuse the login.
+ */
+const LOGIN_REFUSED = /^auth error(?!: \S+ -> (?!40[13]\b)\d)|gateway status=40[13]\b/im
+/** A limit, at the gateway or at a request for the token. */
+const LIMITED = /(?:gateway status=|^auth error: \S+ -> )429\b/im
 /** How `status` says it, which asks another address than a turn. */
 const SESSION_REFUSED = /\bapi\/session -> 401\b/
-/** After login and 429 failures are classified, other gateway 4xx refuse the request except timeouts and conflicts. */
-const REQUEST_REFUSED = /^usage:|gateway status=4(?!08|09)\d\d/im
+/** After login and 429 failures are classified, other 4xx, of the gateway or for the token, refuse the request except timeouts and conflicts. */
+const REQUEST_REFUSED = /^usage:|(?:gateway status=|^auth error: \S+ -> )4(?!08|09)\d\d/im
 
 /** Ends the processes of an Attempt, then removes the private homes that a killed Host left of it. */
 async function settle(attempt: string): Promise<boolean> {
@@ -293,12 +299,15 @@ async function museTurn(
       if (LOGIN_REFUSED.test(ran.stderr)) throw new WebsiteError('muse.ai refused the login; a person must sign in again', 'signed-out')
       const unavailable = CONNECTION_REFUSED_429.test(ran.stderr)
         ? 'overloaded'
-        : /gateway status=429\b/i.test(ran.stderr)
+        : LIMITED.test(ran.stderr)
           ? 'quota'
           : REQUEST_REFUSED.test(ran.stderr)
             ? undefined
             : 'overloaded'
-      throw new WebsiteError(`muse-cli ${step} failed: ${ran.stderr.trim().split('\n').at(-1) || `exit ${ran.code}`}`, unavailable)
+      // The answer that `auth error` quotes may span lines: the first of them names the status.
+      const lines = ran.stderr.trim().split('\n')
+      const said = lines.find((line) => line.startsWith('auth error')) ?? lines.at(-1)
+      throw new WebsiteError(`muse-cli ${step} failed: ${said || `exit ${ran.code}`}`, unavailable)
     }
     const json = (step: string, ran: Ran): any => {
       if (ran.code !== 0) fail(step, ran)
