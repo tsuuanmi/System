@@ -1,5 +1,5 @@
 ---
-summary: Which steps an Account takes, and how the Host carries a finding through
+summary: Which steps an Account takes, and what each step needs
 ---
 # Choose which steps an Account takes
 
@@ -27,23 +27,3 @@ Two Workers each write a proposal; a third recommends one course. The Task has `
 system work submit --workflow brainstorm --project Website --task brainstorm.yml
 system artifact read --artifact <result>    # the `result` that `work show` names
 ```
-
-## Carry findings through
-
-The `evolution` row takes a finding that you or a Coordinator start [up to a reviewed draft pull request](../../packages/evolution/README.md). It is off by default. It needs:
-
-- the Project System, which alone has [the grant](../architecture/findings-loop.md), with a `pullRequest`;
-- Accounts that offer `investigate.report`, `develop.implement` with a model for `frontier`, and `review.finding`;
-- for a finding with `proposedBy`, an Account of another Provider than the one that proposed it.
-
-Set it, then [restart the Host](add-a-project.md#4-restart):
-
-```yaml
-- id: evolution
-  config:
-    on: true
-```
-
-**While it is on, an open run submits its next Work by itself, at any moment.** Before a backup or a copy that has to hold every Work, see that `system evolution list --limit 100` shows no run as `running` or `waiting`, or turn the row off.
-
-To turn it off, set `on: false` and restart. Open runs rest until it is on again. Close the pull request of a stopped run yourself.
