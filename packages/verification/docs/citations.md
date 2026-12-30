@@ -1,6 +1,6 @@
 ---
 summary: How to write a quotation that a program can check
-covers: [packages/verification/src/citations.ts, packages/verification/src/index.ts]
+covers: [packages/verification/src/citations.ts, packages/verification/src/quotations.ts, packages/verification/src/index.ts]
 ---
 # Citations
 
