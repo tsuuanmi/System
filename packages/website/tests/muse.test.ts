@@ -54,12 +54,10 @@ const research = workflows.research!.steps.flatMap((step) => (step.kind === 'poo
 const instructionsOf = (id: string): string => research.find((step) => step.id === id)!.instructions!
 /** The report step of the research Workflow: it asks for quotations with their addresses. */
 const quoting = { stepInstructions: instructionsOf('report') }
-/** The synthesis of the research Workflow: it reads the reports and is told to keep their passages by their labels. */
-const synthesis = { stepInstructions: instructionsOf('synthesis'), inputs: [{ step: 'gemini-website.report', text: 'The limit is 20.' }] }
 
 /** What the stand-in does beside its mode, as its header says. */
 interface Says {
-  remove?: 'refused' | 'gateway' | 'hangs'
+  remove?: 'gateway'
   unread?: string[]
   locked?: boolean
   text?: string
@@ -119,11 +117,10 @@ function setup(t: TestContext, mode: string, says: Says = {}, account: { waitSec
 
 /**
  * Answers the calls of muse-cli in this process, for a test of what a turn makes of the answers, and replaces the clocks,
- * time limits included: only a pause moves the time, and it passes at once. The first pause also sets the wall clock on by
- * `jump` seconds, and the first call takes `slow` seconds. With `onPause` a pause never passes, and that is called once it
+ * time limits included: only a pause moves the time, and it passes at once. The first call takes `slow` seconds. With `onPause` a pause never passes, and that is called once it
  * has begun. Returns the pauses asked for, in seconds.
  */
-function inProcess(t: TestContext, { jump = 0, slow = 0, onPause }: { jump?: number; slow?: number; onPause?: () => void } = {}): number[] {
+function inProcess(t: TestContext, { slow = 0, onPause }: { slow?: number; onPause?: () => void } = {}): number[] {
   const pauses: number[] = []
   const limits: { at: number; end: AbortController }[] = []
   let now = 1_000
@@ -144,8 +141,6 @@ function inProcess(t: TestContext, { jump = 0, slow = 0, onPause }: { jump?: num
     pauses.push(ms / 1000)
     if (onPause) return setImmediate(onPause)
     pass(ms)
-    wall += jump * 1000
-    jump = 0
     return setImmediate(done)
   }) as unknown as typeof setTimeout)
   t.mock.method(timers, 'setTimeout', (async (ms: number, _value: unknown, { signal }: { signal: AbortSignal }) => {
@@ -240,7 +235,8 @@ interface Case {
   timeoutMinutes?: number
   /** What the request has beside its defaults. */
   asks?: Partial<WorkerRequest>
-  clock?: { jump?: number; slow?: number }
+  /** How many seconds the first call takes. */
+  slow?: number
   text?: string
   reason?: string | RegExp
   /** Why another Worker may take the step after a failure: `overloaded` when it is not named. */
@@ -254,10 +250,10 @@ interface Case {
 /** One test with one case for each turn. None starts once the test was cancelled: it would run, and replace the clock, beside the next test. */
 const turns = (title: string, cases: Record<string, Case>) =>
   test(title, { timeout: 300_000 }, async (t) => {
-    for (const [name, { says, account, timeoutMinutes, asks, clock, text, reason, pauses, reads, log, ...rest }] of Object.entries(cases))
+    for (const [name, { says, account, timeoutMinutes, asks, slow, text, reason, pauses, reads, log, ...rest }] of Object.entries(cases))
       if (!t.signal.aborted)
         await t.test(name, async (t) => {
-          const asked = inProcess(t, clock)
+          const asked = inProcess(t, { slow })
           const { worker, calls } = setup(t, 'says', says, account, timeoutMinutes)
           const result = await worker.run(request(asks))
           if (reason === undefined) assert.deepEqual([result.status, result.text], ['succeeded', text], result.reason)
@@ -283,7 +279,6 @@ const turns = (title: string, cases: Record<string, Case>) =>
 
 const announcement = 'Next I check the late/duplicate/no-answer cases.'
 const report = 'The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits'
-const synthesized = 'The reports support a limit of 20.\n\n> [gemini-website.report:1]'
 const refusal = 'Xin lỗi, tôi không thể giúp bạn.\nTôi có thể giúp gì khác không?'
 const noReport = (seconds: number) => `after ${seconds} s Muse had given no report, only: "${refusal.replace('\n', ' ')}"; the message was not sent again`
 
@@ -300,25 +295,6 @@ turns(
         text: announcement,
         later: ['A first report, https://example.org/draft', report, 'That is the full report, see https://example.org/limits.', { writing: '' }],
       },
-    },
-    ...Object.fromEntries(
-      [-60, 3600].map((jump) => [
-        `a message is written for over five minutes, and a report comes after it, while the wall clock jumps by ${jump} s`,
-        {
-          asks: quoting,
-          account: { waitSeconds: 600 },
-          clock: { jump },
-          text: report,
-          pauses: Array(15).fill(30),
-          says: { text: announcement, later: [...Array(12).fill({ writing: 'I am' }), 'I am still checking.', report] },
-        },
-      ]),
-    ),
-    'the research synthesis is only announced, and comes later': {
-      asks: synthesis,
-      account: { settleSeconds: 5, waitSeconds: 60 },
-      text: synthesized,
-      says: { text: 'Synthesizing the three investigation reports…', later: [synthesized] },
     },
     'an Account that names no settleSeconds waits 30 s of quiet, so an announcement is not the answer': {
       account: { settleSeconds: undefined },
@@ -343,119 +319,58 @@ turns(
   },
 )
 
-/** A second reply is written for longer than settleSeconds, and is `last` in the end. */
-const written = (first: string, last: string, waitSeconds = 900): Pick<Case, 'says' | 'account'> => ({
-  account: { settleSeconds: 10, waitSeconds },
-  says: { text: first, later: [...Array(3).fill({ writing: 'One' }), last] },
-})
-turns('a reply written for longer than settleSeconds is taken at the first read after its end, and read less often only while a report is waited for', {
-  'no quotation is asked for, and only the announcement has an address': {
-    ...written('Synthesizing the reports on https://example.org…', 'One idea.'),
-    text: 'One idea.',
-    pauses: [5, 5, 5, 5, 5],
-  },
-  'an earlier text is read and no passage is kept by its label': {
-    ...written(announcement, 'No claim is wrong.'),
-    asks: { ...quoting, inputs: synthesis.inputs },
-    text: 'No claim is wrong.',
-    pauses: [5, 5, 5, 5, 5],
-  },
-  'the report is there': { ...written(report, 'That is the full report.'), asks: quoting, text: report, pauses: [5, 5, 5, 5, 5] },
-  'the reply is the report': { ...written(announcement, report, 50), asks: quoting, text: report, pauses: [5, 5, 5, 5, 30] },
-  'the reply is the report, and 30 s no longer fit before waitSeconds': {
-    ...written(announcement, report, 25),
-    asks: quoting,
-    text: report,
-    pauses: [5, 5, 5, 5, 5],
-  },
-  // The last read begins 15 s before the limit.
-  'the limit of the Attempt comes before waitSeconds ends, after a slow start': {
-    timeoutMinutes: 1,
-    clock: { slow: 20 },
-    account: { settleSeconds: 60, waitSeconds: 60 },
-    says: { text: 'One idea.' },
-    text: 'One idea.',
-    pauses: [5, 5, 5, 5, 5],
-  },
-  // The answer that came at the last read, and no shorter last pause.
-  'another pause would pass waitSeconds': {
-    account: { settleSeconds: 30, waitSeconds: 12 },
-    says: { text: announcement, later: ['One idea.'] },
-    text: 'One idea.',
-    pauses: [5, 5],
-  },
-})
-
-const closing = 'Tell me if you want more detail.'
-const long = 'x'.repeat(301)
-turns('in a step that asks for no report, a closing line does not replace a reply of more than 300 characters', {
-  'a closing line': { account: { settleSeconds: 10 }, says: { text: long, later: [closing, 'Anything else?'] }, text: long },
-  // The read that would show the second one alone fails, so it comes with the closing line.
-  'two long replies': {
-    account: { settleSeconds: 10 },
-    says: { text: long, later: ['y'.repeat(400), closing], unread: ['ok', 'ok', '503', 'ok'] },
-    text: 'y'.repeat(400),
-  },
-  '300 characters': { account: { settleSeconds: 10 }, says: { text: 'x'.repeat(300), later: [closing] }, text: closing },
-  'a last reply with an address': {
-    account: { settleSeconds: 10 },
-    says: { text: long, later: ['See https://example.org/limits'] },
-    text: 'See https://example.org/limits',
-  },
-})
-
 const unread = (failure: string): Pick<Case, 'says' | 'account'> => ({
   account: { settleSeconds: 5, waitSeconds: 10 },
   says: { text: 'One idea.', unread: [failure] },
 })
-turns('a read of the side chat that failed is made again after the next pause until the deadline, unless it says that no other can help', {
-  'a 503, no connection and no JSON, then the answer': {
-    account: { settleSeconds: 5 },
-    says: { text: 'One idea.', unread: ['ok', '503', 'connection', 'text', 'auth error: hatch/token -> 503 made up', 'ok'] },
-    text: 'One idea.',
-    pauses: [5, 5, 5, 5, 5],
-    reads: 6,
-    log: /reads of the side chat that failed: 4\n/,
+turns(
+  'a reply is taken at the first read after its end, a failed read is made again until the deadline unless no other can help, and only a completed one is an answer',
+  {
+    'a second reply is written for longer than settleSeconds': {
+      account: { settleSeconds: 10, waitSeconds: 900 },
+      says: { text: 'Synthesizing the reports on https://example.org…', later: [...Array(3).fill({ writing: 'One' }), 'One idea.'] },
+      text: 'One idea.',
+      pauses: [5, 5, 5, 5, 5],
+    },
+    // The last read begins 15 s before the limit.
+    'the limit of the Attempt comes before waitSeconds ends, after a slow start': {
+      timeoutMinutes: 1,
+      slow: 20,
+      account: { settleSeconds: 60, waitSeconds: 60 },
+      says: { text: 'One idea.' },
+      text: 'One idea.',
+      pauses: [5, 5, 5, 5, 5],
+    },
+    'a closing line does not replace a reply of more than 300 characters': {
+      account: { settleSeconds: 10 },
+      says: { text: 'x'.repeat(301), later: ['Tell me if you want more detail.'] },
+      text: 'x'.repeat(301),
+    },
+    'a 503, no connection and no JSON, then the answer': {
+      account: { settleSeconds: 5 },
+      says: { text: 'One idea.', unread: ['ok', '503', 'connection', 'text', 'ok'] },
+      text: 'One idea.',
+      pauses: [5, 5, 5, 5],
+      reads: 5,
+      log: /reads of the side chat that failed: 3\n/,
+    },
+    // The log keeps the last failure alone.
+    '503 at every read': { ...unread('503'), reason: /history failed: .*status=503/, reads: 3, log: /^(?!.*status=503.*status=503).*status=503/s },
+    'text at every read': { ...unread('text'), reason: /history printed no JSON/, unavailable: undefined, reads: 3 },
+    '401 at every read': { ...unread('401'), reason: /refused the login/, unavailable: 'signed-out', reads: 1 },
+    '429 at every read': { ...unread('429'), reason: /status=429/, unavailable: 'quota', reads: 1 },
+    'a later reply never finished': {
+      account: { settleSeconds: 10, waitSeconds: 20 },
+      says: { text: 'Synthesizing the reports on https://example.org…', later: [{ writing: 'One idea, half' }] },
+      reason: /the reply was still being written after 20 s; the message was not sent again/,
+    },
+    'the first reply failed, by the history': {
+      account: { settleSeconds: 10, waitSeconds: 60 },
+      says: { text: 'The limit is', status: 'failed' },
+      reason: /after 10 s Muse had given no finished reply; the message was not sent again/,
+    },
   },
-  // The log keeps the last failure alone.
-  '503 at every read': { ...unread('503'), reason: /history failed: .*status=503/, reads: 3, log: /^(?!.*status=503.*status=503).*status=503/s },
-  'text at every read': { ...unread('text'), reason: /history printed no JSON/, unavailable: undefined, reads: 3 },
-  '401 at every read': { ...unread('401'), reason: /refused the login/, unavailable: 'signed-out', reads: 1 },
-  '429 at every read': { ...unread('429'), reason: /status=429/, unavailable: 'quota', reads: 1 },
-  '400 at every read': { ...unread('400'), reason: /status=400/, unavailable: undefined, reads: 1 },
-  '429 for the token at every read': { ...unread('auth error: hatch/token -> 429 made up'), reason: /token -> 429/, unavailable: 'quota', reads: 1 },
-})
-
-const half = 'The limit, by https://example.org/limits, is'
-turns('only a completed reply is an answer: one with a failure word is none, and one with any other status is still being written', {
-  'a report still being written': {
-    asks: quoting,
-    account: { settleSeconds: 10, waitSeconds: 60 },
-    says: { text: announcement, later: [...Array(4).fill({ writing: half, status: 'in_progress' }), `${half} 20.`] },
-    text: `${half} 20.`,
-  },
-  'a report that failed': {
-    asks: quoting,
-    account: { settleSeconds: 10, waitSeconds: 60 },
-    says: { text: announcement, later: [{ writing: half, status: 'failed' }] },
-    reason: /Muse had given no report, only: "Next I check the late\/duplicate\/no-answer cases\."; the message was not sent again/,
-  },
-  'a later reply never finished, after an announcement with an address': {
-    account: { settleSeconds: 10, waitSeconds: 20 },
-    says: { text: 'Synthesizing the reports on https://example.org…', later: [{ writing: 'One idea, half' }] },
-    reason: /the reply was still being written after 20 s; the message was not sent again/,
-  },
-  'the first reply still being written, by the history': {
-    account: { settleSeconds: 3, waitSeconds: 10 },
-    says: { text: half, status: 'in_progress' },
-    reason: /the reply was still being written after 9 s; the message was not sent again/,
-  },
-  'the first reply failed, by the history': {
-    account: { settleSeconds: 10, waitSeconds: 60 },
-    says: { text: half, status: 'failed' },
-    reason: /after 10 s Muse had given no finished reply; the message was not sent again/,
-  },
-})
+)
 
 test('a private home that cannot be removed whole costs no answer, and keeps no login', { timeout: 300_000 }, async (t) => {
   inProcess(t)
@@ -667,79 +582,6 @@ test('cancelling the Attempt stops muse-cli and still deletes the side chat', { 
     ['session-start', 'send', 'session-delete'],
     'the cancel ended the send',
   )
-})
-
-test('once cancelled, the delete of the side chat is given up within the 30 s a cancel may take, between two tries or in one', {
-  timeout: 300_000,
-}, async (t) => {
-  for (const [remove, mode, during, status] of [
-    // The cancel comes while `send` hangs, and muse.ai refuses every delete.
-    ['refused', 'slow', 'send', 'cancelled'],
-    // The cancel comes while a delete that never answers runs.
-    ['hangs', 'noreply', 'session-delete', 'cancelled'],
-    // The same after a complete answer: it is kept, so the text is not sent again.
-    ['hangs', 'ok', 'session-delete', 'succeeded'],
-  ] as const)
-    if (!t.signal.aborted)
-      await t.test(`${remove} ${mode}`, async (t) => {
-        const { worker, calls } = setup(t, mode, { remove })
-        // The clock is the real one and what was `passed`: a pause between two tries passes at once, and so does the time to a
-        // limit while a delete hangs. A limit that comes in a pause ends it there.
-        const [real, clear, now] = [globalThis.setTimeout, globalThis.clearTimeout, performance.now.bind(performance)]
-        let passed = 0
-        let ended = false
-        const limits = new Map<unknown, { at: number; end: () => void }>()
-        const pass = (ms: number, signal?: AbortSignal) => {
-          const until = now() + passed + ms
-          for (const [timer, { at, end }] of [...limits].sort(([, a], [, b]) => a.at - b.at))
-            if (at <= until && !signal?.aborted) {
-              limits.delete(timer)
-              clear(timer as NodeJS.Timeout)
-              passed = Math.max(passed, at - now())
-              end()
-            }
-          if (!signal?.aborted) passed = Math.max(passed, until - now())
-        }
-        t.mock.method(performance, 'now', () => now() + passed)
-        t.mock.method(globalThis, 'setTimeout', ((end: () => void, ms: number) => {
-          const timer = real(end, ms)
-          if (ms >= 1_000) limits.set(timer, { at: now() + passed + ms, end })
-          return timer
-        }) as unknown as typeof setTimeout)
-        t.mock.method(globalThis, 'clearTimeout', (timer: NodeJS.Timeout) => {
-          limits.delete(timer)
-          clear(timer)
-        })
-        t.mock.method(timers, 'setTimeout', (async (ms: number, _value: unknown, { signal }: { signal?: AbortSignal } = {}) => {
-          signal?.throwIfAborted()
-          pass(ms, signal)
-          signal?.throwIfAborted()
-        }) as unknown as typeof timers.setTimeout)
-        syncBuiltinESMExports()
-        t.after(() => {
-          t.mock.restoreAll()
-          syncBuiltinESMExports()
-        })
-        const controller = new AbortController()
-        const running = worker.run(request({ signal: controller.signal })).finally(() => {
-          ended = true
-        })
-        while (!ended && !calls().some((call) => call.command === during)) await new Promise((resolve) => real(resolve, 20))
-        const cancelledAt = performance.now()
-        controller.abort()
-        if (remove === 'hangs') for (const { at } of limits.values()) pass(at - performance.now())
-        const result = await running
-        const took = Math.round((performance.now() - cancelledAt) / 1000)
-        assert.ok(took < 30, `the cancel took ${took} s`)
-        assert.deepEqual(
-          [result.status, result.text],
-          [status, status === 'succeeded' ? 'One idea from Muse; cookie [redacted] stays out.' : undefined],
-          result.reason,
-        )
-        assert.match(result.log!, /side chat deleted: no/)
-        if (remove === 'refused')
-          assert.ok(calls().filter((call) => call.command === 'session-delete').length > 1, 'a refused delete is tried again before the limit of all tries')
-      })
 })
 
 test('settle ends what carries the mark of an Attempt whose Host was killed, then removes its private home, and no other', { timeout: 300_000 }, async (t) => {

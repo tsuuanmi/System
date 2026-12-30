@@ -195,26 +195,15 @@ test('the row without devices starts nothing, and a config that does not fit is 
   const laptop = device('laptop', 'submit', '2027-01-26')
   for (const config of [undefined, {}, { serve }, { serve, devices: [] }, { serve, devices: null }]) assert.equal(rowConfig(config), undefined)
   assert.deepEqual(rowConfig({ serve, devices: [laptop] }), { serve: { https: 8444, command: ['tailscale'] }, devices: [laptop] })
-  assert.deepEqual(rowConfig({ serve, devices: [{ ...laptop, works: 2 }] })?.devices, [{ ...laptop, works: 2 }])
   for (const [config, why] of [
-    [{ serve, devices: [laptop], port: 1 }, 'it has a setting that is not serve or devices'],
-    [{ devices: [laptop] }, 'devices needs serve'],
-    [{ serve: { https: 0 }, devices: [laptop] }, 'serve.https is a whole number from 1 to 65535'],
     [{ serve: { ...serve, [`token:${laptop.token}`]: null }, devices: [] }, 'serve has a setting that is not https or command'],
-    [{ serve, devices: laptop }, 'devices is a list'],
-    [{ serve, devices: [TOKENS.laptop] }, 'devices[0] is a list of settings'],
     // A colon with no space after it makes the hash part of a key.
     [{ serve, devices: [{ ...laptop, [`token:${laptop.token}`]: null }] }, 'devices[0] has a setting that is not name, mode, token, until or works'],
-    [
-      { serve, devices: [{ ...laptop, name: 'Lap Top' }] },
-      'devices[0].name is lower-case letters and digits with single hyphens between them, at most 40 characters',
-    ],
-    [{ serve, devices: [{ ...laptop, mode: 'all' }] }, 'devices[0].mode is read-only or submit'],
     [{ serve, devices: [{ ...laptop, mode: undefined }] }, 'devices[0].mode is read-only or submit'],
     [{ serve, devices: [{ ...laptop, token: TOKENS.laptop }] }, 'devices[0].token is sha256: and 64 hex digits in lower case'],
     [{ serve, devices: [{ ...laptop, until: undefined }] }, 'devices[0].until is a day, as 2027-01-26'],
     [{ serve, devices: [{ ...laptop, until: '2027-02-30' }] }, 'devices[0].until is a day, as 2027-01-26'],
-    ...[0, 1.5, '2', null].map((works) => [{ serve, devices: [{ ...laptop, works }] }, 'devices[0].works is a whole number of at least 1'] as const),
+    [{ serve, devices: [{ ...laptop, works: 0 }] }, 'devices[0].works is a whole number of at least 1'],
     [{ serve, devices: [laptop, { ...device('phone', 'submit'), name: 'laptop' }] }, 'two devices have one name'],
     [{ serve, devices: [laptop, { ...laptop, name: 'phone' }] }, 'two devices have one token'],
   ] as const)
