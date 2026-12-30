@@ -209,6 +209,8 @@ export const workView = z
     /** The repository tree a text Work reads, separate from a change's base. */
     source: gitTree.optional(),
     project: z.string().optional(),
+    /** The item of the work list of the Project that the Work is for, as its record says; absent where that names none. */
+    item: z.string().optional(),
     /** The other machine a session submitted it from, by its name in the settings; absent for the Host's own. It is published nowhere and told to no Worker. */
     submittedFrom: z.string().optional(),
     /** The commit the Task was pinned to at admission. */
@@ -249,6 +251,8 @@ export const receipt = z
     key: z.string(),
     /** True when this request found the Work it had already admitted. */
     duplicate: z.boolean(),
+    /** Set when the work list had no such item and this request added it. */
+    itemAdded: z.literal(true).optional(),
   })
   .strict()
 export type Receipt = z.infer<typeof receipt>
@@ -359,7 +363,7 @@ const todoState = z.enum(['to do', 'in progress', 'waiting', 'done', 'unknown'])
 /** What both writes of the list take beside `project` and `id`. An empty value stands for a field the item does not have. */
 const todoParams = {
   works: todoFields.works.describe(
-    'The whole list of Work IDs that were not submitted with the key <id>/<n>; empty for none. On the command line, with commas between them.',
+    'The whole list of Work IDs that belong to it though their record names no item; empty for none. On the command line, with commas between them.',
   ),
   pulls: todoFields.pulls.describe(
     'The whole list of numbers of pull requests that no Work of the item made; empty for none. On the command line, with commas between them.',
@@ -790,7 +794,7 @@ export const operations = {
   'todo.add': operation({
     summary:
       'Add one item to the work list of a Project, its TODO.yml, in the order of priority: before or after another item, or by default after the last item with the same when, else at the end. ' +
-      'It answers with the item, the state that follows from its Works and pull requests, and the path of the file. A state is never given: to have a Work move the item, submit it with the key <id>/<n>. This submits no Work and commits nothing.',
+      'It answers with the item, the state that follows from its Works and pull requests, and the path of the file. A state is never given: to have a Work move the item, submit it with this id as item. This submits no Work and commits nothing.',
     read: false,
     params: z
       .object({
@@ -902,6 +906,7 @@ export const operations = {
     summary:
       'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; operations says whether a running system keeps the limits of a case in the repository. ' +
       'The same key returns the Work already admitted instead of a second one; without a key, the same request does so only while the commit it pins has not moved. ' +
+      'Say what the Work is for, with item or with topic: a new request with neither is refused, but for a review, a repair and a replay. ' +
       'Before a research call project.list: a new one is refused without a project.',
     read: false,
     params: z
@@ -921,11 +926,16 @@ export const operations = {
           .describe(
             'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. Omit with repository.',
           ),
+        item: todoFields.id
+          .optional()
+          .describe(
+            'The id of the item in the work list of the Project (its TODO.yml) that the Work is for; todo.list shows those there are. A new id adds the item, with the title of the Task, and the receipt then has itemAdded: true. Give item or topic, not both. A review and a repair take neither: they get the item of the Work they name. A replay needs neither. A brainstorm without a project takes only a topic. It is not part of the request that a key stands for.',
+          ),
         topic: slug
           .max(100)
           .optional()
           .describe(
-            'The topic of the Project that a research belongs to: a lower-case slug, only for research and only with project. project.list shows those there are: use one that fits. It is part of the request, and goes before a topic that the key names.',
+            'The topic that the Work is for, in place of item: a lower-case slug, only for research, investigate and brainstorm. project.list shows those of a Project: use one that fits. Only of a research is it part of the request, and there it goes before a topic that the key names.',
           ),
         ref: z
           .string()

@@ -432,7 +432,10 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
     view.project ?? (view.reviews && byId.has(view.reviews.work) ? projectOf(byId.get(view.reviews.work)!) : undefined)
   const linkedWorks = new Set(linked.flatMap(({ works }) => works))
   const linkedPulls = new Set(linked.flatMap(({ pulls }) => pulls.map(nameOf)))
-  const ofNoItem = works.filter((work) => !scheduled(work) && !linkedWorks.has(work) && !unread.some(({ project }) => project === projectOf(work.view)))
+  const topical = ({ events: [first] }: Work) => first?.type === 'admitted' && first.topic !== undefined
+  const ofNoItem = works.filter(
+    (work) => !scheduled(work) && !topical(work) && !linkedWorks.has(work) && !unread.some(({ project }) => project === projectOf(work.view)),
+  )
   /** The last Work of each change, by its first one, which every repair names. */
   const changeOf = ({ view: { id, repairs } }: Work) => repairs ?? id
   const lastOf = new Map(works.map((work) => [changeOf(work), work]))

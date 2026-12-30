@@ -52,7 +52,7 @@ The Task names the review and what to do about it. The Worker gets [the reviews 
 | `operations` | `title`, `case`, `since`, `until` | `context` |
 | `review` | `title`, `reviews` (a Work ID) | `context` |
 
-Submit `development`, `investigate` and `operations` with `repository` and maybe `ref`, `review` with neither, `research` with `project` and maybe `topic`, and `brainstorm` maybe with `project`.
+Submit `development`, `investigate` and `operations` with `repository` and maybe `ref`, `review` with neither, `research` with `project`, and `brainstorm` maybe with `project`. Beside the Task, each but a review and a repair also names [the item or the topic it is for](submit-and-follow.md#what-it-is-for).
 
 - `decides`: what the answer would change. `evidence`: what counts as an answer.
 - `case`: the ID of `cases/<id>.yml`, or [its path](judge-a-running-system.md).

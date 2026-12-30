@@ -60,7 +60,7 @@ test('the limit of a device is `works` of its entry, else that of the `machines`
         handlers: {} as Handlers,
         home: '/nowhere',
         config: () => ({ machines, mcp }),
-        work: { submit: async (_params, sender) => ((given = sender!.works), { work: 'w-1', status: 'running', key: 'k', duplicate: false }) },
+        work: { submit: async (_params, client) => ((given = client!.machine!.works), { work: 'w-1', status: 'running', key: 'k', duplicate: false }) },
       })['work.submit']({ workflow: 'research', task: { title: 'T' } } as never)
     } catch (error) {
       given = String(error)

@@ -32,4 +32,5 @@ Part of [api](../README.md). `system help <operation>` and the MCP tools say wha
 
 - `task` has the [fields its Workflow declares](../../../docs/architecture/work-and-pull-request.md#the-task).
 - Development, investigate and operations need an approved `repository`. The other Workflows refuse `repository` and `ref`, and take a [`project`](../../work/docs/submit-a-work.md#project-and-memory) for its Memory.
+- Each but a review, a repair and a replay needs [an `item` or a `topic`](../../../docs/operations/submit-and-follow.md#what-it-is-for).
 - The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved.

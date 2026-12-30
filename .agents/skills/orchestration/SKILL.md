@@ -41,8 +41,9 @@ are a pull request that is only read and never merged, and a parked one: a draft
 
 ## 3. Write the Task and submit once
 
-As `system` says from [Write the Task](../../../packages/mcp/skills/system/SKILL.md#write-the-task) on. The Worker has only the
-Task, the Memory and a checkout; a website Worker no checkout.
+As `system` says from [Write the Task](../../../packages/mcp/skills/system/SKILL.md#write-the-task) on. Name the `item`
+or the `topic` [it is for](../../../docs/operations/submit-and-follow.md#what-it-is-for). The Worker has only
+the Task, the Memory and a checkout; a website Worker no checkout.
 
 ## 4. Follow it
 

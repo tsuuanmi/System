@@ -66,6 +66,7 @@ test('initialize tells the client when to use System, which Workflow takes which
   assert.match(tools.find((tool: any) => tool.name === 'status').description, /lastAt is before host\.servingSince .*not as repaired/)
   const submit = tools.find((tool: any) => tool.name === 'work_submit')
   assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), [
+    'item',
     'key',
     'project',
     'ref',
@@ -246,7 +247,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
   const { instructions } = c.initialized
   for (const phrase of [
     'Call status first',
-    'the key <item>/<n>',
+    'as item the id',
     'todo_add',
     'project_list',
     'project_add',

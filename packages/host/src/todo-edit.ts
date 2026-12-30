@@ -43,7 +43,7 @@ function pathOf(home: string, project: string): string {
   return path
 }
 
-function read(path: string): { bytes: Buffer; mode: number } {
+export function read(path: string): { bytes: Buffer; mode: number } {
   let fd: number | undefined
   try {
     // Not blocking: opening a named pipe would hold the Host.
@@ -59,7 +59,7 @@ function read(path: string): { bytes: Buffer; mode: number } {
 }
 
 /** Put a whole new file in the place of the one that was read, unless somebody changed that one meanwhile. */
-function write(path: string, text: string, { bytes, mode }: ReturnType<typeof read>): void {
+export function write(path: string, text: string, { bytes, mode }: ReturnType<typeof read>): void {
   const temporary = `${path}.new`
   try {
     // One a killed Host left.

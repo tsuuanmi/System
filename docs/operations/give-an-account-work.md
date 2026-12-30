@@ -21,9 +21,9 @@ A [review](work-and-clients.md#ask-for-a-review) goes only to a login that is no
 
 ## Ask for a brainstorm
 
-Two Workers each write a proposal; a third recommends one course. The Task has `title` and `goal`, and no acceptance criteria. `--project` is optional and adds that Project's Memory:
+Two Workers each write a proposal; a third recommends one course. The Task has `title` and `goal`, and no acceptance criteria. `--project` is optional and adds that Project's Memory; without it give a `--topic` in place of [`--item`](submit-and-follow.md#what-it-is-for):
 
 ```sh
-system work submit --workflow brainstorm --project Website --task brainstorm.yml
+system work submit --workflow brainstorm --project Website --item new-front-page --task brainstorm.yml
 system artifact read --artifact <result>    # the `result` that `work show` names
 ```

@@ -19,6 +19,8 @@ Also when the Works have ended:
 | A `too-long` refusal, or a `lost` Attempt with [what it kept or why nothing](../../packages/work/docs/how-a-work-moves.md#what-runs-at-once) | From before those values |
 | A Work that [another machine submitted](connect-with-an-ssh-key.md) | Whose `record.ts` names neither `submittedFrom` nor `storedRecordSchema` |
 
+A Work with an `item` closes nothing: a release that does not know the field passes over it and links the Work by its key alone.
+
 **The general rule.** A release whose `record.ts` names `storedRecordSchema` keeps an unknown field of a Work record; an older one refuses the record. Every release refuses an unknown event type, an unknown value of a known field, a missing required field, and an Artifact record with an unknown field. What an older release may not ignore must be a new event type.
 
 **What you see.** The boot trial does not catch it. The Host exits 1, and its log says that a stored record `does not match its schema`. An update that restarted nothing does not go back by itself: run `system update --to` with the commit it printed as `previous`, then start the Host.

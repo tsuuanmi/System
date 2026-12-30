@@ -3079,10 +3079,6 @@ test('a research keeps the topic it was given, also after a restart; the topic i
   const ask = (more: object) => work.submit({ workflow: 'research', project: 'named', task, reports: 1, ...more })
   const count = work.counts().total
   await assert.rejects(ask({ project: undefined, topic: 'soil' }), refused(/^topic: .*project/))
-  await assert.rejects(
-    work.submit({ workflow: 'brainstorm', project: 'named', task: { title: 'Idea', goal: 'One.' }, topic: 'soil' }),
-    refused(/^topic: the Workflow brainstorm .*research/),
-  )
   assert.equal(work.counts().total, count)
   const { params } = operations['work.submit']
   for (const topic of ['Soil', 'soil water', '../soil', 'a'.repeat(101)])

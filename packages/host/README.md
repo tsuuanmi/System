@@ -1,6 +1,6 @@
 ---
 summary: Boots the Profile into one Host per home, serves its clients, and installs, updates and backs up that Host
-covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/host/src/todo.ts, packages/host/src/todo-edit.ts, packages/host/src/status.ts]
+covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/host/src/todo.ts, packages/host/src/todo-edit.ts, packages/host/src/items.ts, packages/host/src/status.ts]
 related: ["[[packages/api/README]]", "[[packages/work/README]]"]
 ---
 # host
@@ -56,6 +56,7 @@ Its own row is [`machines`](docs/other-machines.md).
 | `cordis.yml`, `bin/host.ts` | The Profile, and the launcher with its commands |
 | `src/index.ts`, `src/handlers.ts` | The readiness report, and the operations |
 | `src/status.ts`, `src/todo.ts`, `src/todo-edit.ts` | [`status`](../api/docs/status.md), and a Project's work list |
+| `src/items.ts` | [What the Work of a client is for](../work/docs/submit-a-work.md#the-item-or-the-topic) |
 | `src/home.ts`, `src/lock.ts` | The home and its locks |
 | `src/projects.ts` | [Projects and topics](../api/docs/projects-and-topics.md) |
 | `src/settings.ts`, `src/machines.ts` | Edits while the Host serves, and the row `machines` |

@@ -71,7 +71,7 @@ Of one product or system:
 
 ## The files of a Project
 
-The Host writes only when a client asks: `TODO.yml` when it [changes the list](../../api/docs/work-list.md#change-the-list), keeping no copy of the earlier one, and a new Project or topic when it [adds one](../../api/docs/projects-and-topics.md#add-one), first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
+The Host writes only when a client asks: `TODO.yml` when it [changes the list](../../api/docs/work-list.md#change-the-list) or [submits a Work for a new item](../../work/docs/submit-a-work.md#the-item-or-the-topic), keeping no copy of the earlier one, and a new Project or topic when it [adds one](../../api/docs/projects-and-topics.md#add-one), first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
 
 - `memory.md` at admission, for every Worker;
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;

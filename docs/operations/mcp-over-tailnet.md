@@ -89,9 +89,9 @@ Then ask for `status` in the client. Anything else: [When a device does not get 
 
 [Private text](private-data.md) goes into no Work. With mode `submit` the client:
 
-1. calls `status` and picks a Project with a work list ([make one](list-of-the-work.md#change-the-list) on the Host's machine, or add a Project for research with `project_add`);
-2. picks an item of it, or adds one with `todo_add`;
-3. calls `work_submit` once, with the `key` `<item>/<n>` and, without a repository, its `project` ([Submit once](submit-and-follow.md));
+1. calls `status` and picks a Project, or adds one for research with `project_add`;
+2. picks an item of its work list, a new id for one, or a topic ([which](submit-and-follow.md#what-it-is-for));
+3. calls `work_submit` once, with that `item` or `topic`, a `key` of its own and, without a repository, the `project`;
 4. follows it with `work_wait` and reads it with `work_show`.
 
 A repository is a full path on the Host's machine, and the Worker sees no file of the device. **With a [`research`](ask-for-research.md) Work the Project's Memory can reach outside websites**: choose a Project where that is allowed.

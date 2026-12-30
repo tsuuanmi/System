@@ -40,7 +40,7 @@ SYSTEM_HOME=$(mktemp -d) pnpm host check
 3. **[Write the Task](write-a-task.md)** and submit it. Nothing asks for a confirmation:
 
    ```sh
-   pnpm --silent system work submit --repository /home/me/workspaces/System --task task.yml
+   pnpm --silent system work submit --repository /home/me/workspaces/System --item <id> --task task.yml
    pnpm --silent system work show --work <work id>
    ```
 

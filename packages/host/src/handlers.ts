@@ -8,6 +8,7 @@ import { withoutEmails } from '@system/work/report'
 import type {} from '@system/research'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
+import { placeOf } from './items.ts'
 import { acquireLock, LockHeld } from './lock.ts'
 import { addProject, addTopic, listProjects } from './projects.ts'
 import { itemState, status, todoList } from './status.ts'
@@ -63,7 +64,7 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'schedule.list': (params) => mounted('schedule').operations['schedule.list'](params),
     'schedule.change': (params) => mounted('schedule').operations['schedule.change'](params),
     'question.change': (params) => mounted('schedule').operations['question.change'](params),
-    'work.submit': (params) => work.submit(params),
+    'work.submit': (params) => work.submit(params, { place: placeOf(hostHome(), params) }),
     'work.cancel': ({ work: id }) => work.cancel(id),
     'work.publish': ({ work: id }) => work.publish(id),
     'work.show': async ({ work: id }) => {

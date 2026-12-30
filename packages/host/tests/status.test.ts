@@ -793,7 +793,7 @@ test('an item that holds nothing but answers is done when the last one ended, un
   )
 })
 
-test('a Work submitted with the key of an item moves it, as do its repair and its review; what belongs to no item is named', async (t) => {
+test('a Work is of the item its record names and of no other; without one it is of the item of its key, as are its repair and its review; what belongs to no item and to no topic is named', async (t) => {
   const keyed = (n: number, key: string, project: string, more: object = {}) => record(n, undefined, { admitted: { ...change, project, key, ...more } })
   const target = { number: 7, url: 'https://github.com/test/project/pull/7', repository: 'test/project' }
   const review = { ...target, work: record(3).view.id, head: change.base, mergeBase: commit, evidence: 'e', writers: [] }
@@ -804,6 +804,10 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
       keyed(9, 'mine/1', 'repo'),
       keyed(8, 'theirs/1', 'other'),
       keyed(7, 'mine/x', 'repo'),
+      // Older than the others: the record says one item, the key and the list another.
+      keyed(40, 'mine/2', 'repo', { item: 'named' }),
+      keyed(41, 'mine/3', 'repo', { item: 'gone' }),
+      record(42, undefined, { admitted: { topic: 'soil' } }),
       record(4, { status: 'succeeded' }, { admitted: { ...change, key: 'repaired/1' }, later: [published(7)] }),
       keyed(3, 'k3', 'repo', { repair: { ...target, work: id(4), branch: 'b' } }),
       record(2, undefined, { admitted: { review } }),
@@ -818,15 +822,21 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
     ],
     ['other'],
   )
-  todo(sources.home, 'repo', listing(['idle', 'theirs', 'repaired', 'mine']))
+  todo(
+    sources.home,
+    'repo',
+    `${listing(['idle', 'theirs', 'repaired', 'mine'])}  - { id: named, title: T, when: soon }\n  - { id: lists, title: T, when: soon, works: [${id(40)}] }\n`,
+  )
   const answer = await answerOf(sources)
   assert.deepEqual(
     listOf(answer).list!.items.map(({ id, state, because }) => [id, state, because]),
     [
       ['repaired', 'in progress', `${id(3)}, ${id(2)} run; #7 is open`],
       ['mine', 'in progress', `${id(9)} runs`],
+      ['named', 'in progress', `${id(40)} runs`],
       ['idle', 'to do', 'nothing is linked'],
       ['theirs', 'to do', 'nothing is linked'],
+      ['lists', 'to do', `${id(40)} is of another item`],
     ],
     'what is in progress first, each part in the order of the file',
   )
@@ -840,7 +850,7 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   ])
   assert.deepEqual(pulls, [{ repository: 'test/project', number: 7, state: 'open' }])
   assert.deepEqual(answer.todo.unlisted, {
-    works: { items: [id(8), id(7), id(30)], omitted: 0 },
+    works: { items: [id(41), id(8), id(7), id(30)], omitted: 0 },
     pullRequests: { items: ['test/project#8'], omitted: 0 },
   })
 

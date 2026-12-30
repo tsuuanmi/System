@@ -44,7 +44,7 @@ The Worker does not see this conversation. Read `docs/operations/write-a-task.md
 
 ## Submit once, then follow the ID
 
-Before the first submit, read `docs/operations/submit-and-follow.md`. Call `work_submit` once, with the `key` `<item id>/<n>`: the item in `TODO.yml` and the next number not yet used for it. Keep the Work ID in `HANDOFF.md`.
+Before the first submit, read `docs/operations/submit-and-follow.md`. Call `work_submit` once, with the `item` in `TODO.yml` that it is for, or for `research`, `investigate` and `brainstorm` a `topic` instead; a review and a repair take neither. A new id adds the item, and `itemAdded` in the receipt says so. Give a `key` of your own too, such as `<item id>/<n>`. Keep the Work ID in `HANDOFF.md`.
 
 After a lost answer or a restart, find the Work by its ID or with `work_list`; never send a changed Task or a new `key` to get it back. The same request with the same `key` returns the same Work. On `not connected`, ask again for a minute or longer, then tell the operator and stop.
 

@@ -9,11 +9,20 @@ Code: `admit` in `src/index.ts`. What `work.submit` takes:
 
 - `development`, the default, needs `repository`, an approved workspace, and `ref`, by default `HEAD`: the base of the change. `investigate` and `operations` only read that commit.
 - `review` needs `reviews`, the Work whose pull request is read.
-- `research` needs `project`, unless it is a replay, and takes a `topic`. For `brainstorm`, `project` is optional.
+- `research` needs `project`, unless it is a replay. For `brainstorm`, `project` is optional.
 
 Only `development`, `investigate` and `operations` take `repository` and `ref`. A Worker for each step must be registered, and for a change the Check runner too.
 
-The Task is an object with [the fields that the Workflow declares](../../../docs/operations/write-a-task.md#the-fields-of-each-workflow). `workflow`, `repository`, `ref`, `project`, `tier`, `key`, `replay`, `reports` and `topic` are parameters beside it.
+The Task is an object with [the fields that the Workflow declares](../../../docs/operations/write-a-task.md#the-fields-of-each-workflow). `workflow`, `repository`, `ref`, `project`, `tier`, `key`, `replay`, `reports`, `item` and `topic` are parameters beside it.
+
+## The item or the topic
+
+[What a client has to say](../../../docs/operations/submit-and-follow.md#what-it-is-for) is held by `placeOf` in the [host](../../host/README.md), where the request of a client enters. A [Schedule](../../schedule/README.md) asks this package itself and is not held to it. `admit` calls it twice, in turn with every other admission:
+
+1. once the key has no Work yet and the Project is known: the refusal of a request that does not say it;
+2. as the last step before the record is written: a new item is put into the list. When the record cannot be written, it is taken out again. A Host killed between the two leaves the item without a Work.
+
+The record holds the answer as `item` or `topic`, and `work.show` gives `item`. Neither is part of the request, but for the `topic` of a `research`: the same request with another item finds the first Work.
 
 ## The key
 
@@ -38,10 +47,10 @@ The Memory is `projects/<name>/memory.md`. The Host never writes one.
 - The text is stored at admission, so a later edit reaches only later Works. At most 16 KiB is kept, and a line says how much was cut.
 - A file that cannot be read refuses the submission.
 
-`topic`, a lower-case slug of at most 100 characters, says to which [topic](../../api/docs/projects-and-topics.md) of its Project a `research` belongs. It is part of the request: the same Task with another topic is another Work, and under the same `key` it is refused. For another Workflow, or without `project`, it is refused.
+`topic` is a lower-case slug of at most 100 characters. A `research` with one needs a `project`, and the same Task with another topic is another Work, or refused under the same `key`.
 
 ## From another machine
 
-A session on [another machine](../../host/docs/other-machines.md) is held to more rules. Its `key` is `<item>/<n>`, and the [work list](../../../docs/operations/list-of-the-work.md) of the Project has that item; a Work without a Project is refused. The machine must have fewer unfinished Works than its limit.
+A session on [another machine](../../host/docs/other-machines.md) is held to more: it must have fewer unfinished Works than its limit, and some Workflows are refused.
 
 The record names the machine as `submittedFrom`; no published text does. A release that does not know the field [refuses the record](../../../docs/operations/update.md).

@@ -215,7 +215,7 @@ export async function listProjects(
 }
 
 /** Write a new file and have the disk keep it. It fails where the name is taken. */
-function create(path: string, text: string): void {
+export function create(path: string, text: string): void {
   const fd = openSync(path, 'wx', 0o600)
   try {
     writeFileSync(fd, text)
@@ -226,7 +226,7 @@ function create(path: string, text: string): void {
 }
 
 /** Do the steps of a write, and take `begun` away: what an earlier Host left of it before them, and what a failure leaves after them. */
-function writing(what: string, begun: string, run: () => void): void {
+export function writing(what: string, begun: string, run: () => void): void {
   const clear = () => rmSync(begun, { recursive: true, force: true })
   try {
     clear()

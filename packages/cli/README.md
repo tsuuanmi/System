@@ -17,7 +17,7 @@ The command-line route to a Host: `system <operation>` runs one operation of the
 `work wait` repeats step 3 up to its `--limit` ([Wait for the end](../../docs/operations/submit-and-follow.md#wait-for-the-end)).
 
 ```sh
-system work submit --repository /path/to/repo --task task.yml
+system work submit --repository /path/to/repo --item csv-export --task task.yml
 ```
 
 ### Values

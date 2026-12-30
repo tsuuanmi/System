@@ -12,7 +12,7 @@ related: ["[[docs/operations/coordinator-notes]]", "[[packages/api/docs/work-lis
 - `id`: a lower-case slug, unique in the file. Works are linked by it, so keep it.
 - `title`: the result of the work, on one line of about 50 characters, such as "Exports open in a spreadsheet": a row of the page Tasks shows its first sentence, [at most two lines](../../packages/ui/src/page/script/names.js) of it. The rest goes into `note`.
 - `when`: a slug of your choice, such as `now`. One that begins with `after-` puts an item that waits or is to do under Later on the [page Tasks](../../packages/ui/src/page/script/tasks.js).
-- `works`, `pulls`: Work IDs that no key brings to the item, and numbers of pull requests that no Work of it made, in the repository the Project publishes to.
+- `works`, `pulls`: IDs of Works that belong to the item though their record names none, and numbers of pull requests that no Work of it made, in the repository the Project publishes to.
 - `waiting`: the question or cause it waits for. Remove it when that ends.
 - `doing`: work by hand that the Host cannot see, and since when. Remove it when that ends.
 - `more`: `true` when something follows, so that neither a merge nor finished research closes the item.
@@ -24,7 +24,7 @@ Only the first three are required. Another field, a missing one or an `id` used 
 
 ## The state
 
-To an item belong the Project's Works with the key `<item id>/<number>`, those in `works`, their repairs and reviews, their pull requests and those in `pulls`. A review of its Work is not its last Work. Its state is the first that fits:
+To an item belong the Project's Works [submitted for it](submit-and-follow.md#what-it-is-for), their pull requests and those in `pulls`. Of the Works whose record names no item, it also has those with the key `<item id>/<number>`, those in `works`, and the repairs and reviews of its Works. A Work whose record names an item is of no other. A review of its Work is not its last Work. Its state is the first that fits:
 
 1. **done**: nothing of it runs or is open, and `done` is set. Or nothing runs and, without `more`, it has pull requests, all merged, and no last Work that stopped short after them. Or [finished research](#finished-research) closes it.
 2. **waiting**: none of its Works runs, and `waiting` is set. With `done` this is so while a pull request is open.
@@ -39,7 +39,7 @@ An item that holds nothing but answers is done when its last Work ended, if that
 
 ## Change the list
 
-Use `todo_add` and `todo_change`. Without any work the file is the line `items: []`.
+Use `todo_add` and `todo_change`; a Work submitted with a new id adds its item too. Without any work the file is the line `items: []`.
 
 ```sh
 system todo add --project <name> --id csv-export --title "Exports open in a spreadsheet" --when now

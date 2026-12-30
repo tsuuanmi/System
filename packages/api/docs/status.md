@@ -46,7 +46,7 @@ Each Work is counted once as `succeeded`, `failed`, `cancelled` or `notPublished
 
 - What waits or is in progress comes first, `done` last. Items done more than 7 days ago are only counted, and `omittedNotDone` says how many of the `omitted` ones are not done. [`todo.list`](work-list.md) gives every item.
 - `released` says whether the commit the Host runs contains the merged pull requests of a done item.
-- `unlisted` names what belongs to no item: open pull requests, and running or badly ended Works that no Schedule submitted.
+- `unlisted` names what belongs to no item: open pull requests, and running or badly ended Works that no Schedule submitted and that have no topic.
 
 ## Limits
 

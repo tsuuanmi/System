@@ -31,7 +31,7 @@ Part of [api](../README.md). The list is the [`TODO.yml`](../../../docs/operatio
 
 ## Change the list
 
-`todo.add` and `todo.change` write the file. They touch no Work.
+`todo.add` and `todo.change` write the file. They touch no Work. [`work.submit`](../../work/docs/submit-a-work.md#the-item-or-the-topic) with a new item adds it too.
 
 | | `todo.add` | `todo.change` |
 | --- | --- | --- |

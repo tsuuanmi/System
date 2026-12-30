@@ -77,27 +77,36 @@ export function pullOf({ view: { repository, publication }, events: [first] }: W
   return [{ repository: publication.repository, number: publication.number }]
 }
 
+/** `others` are the Works that the item lists and that are of another item, as their record says. */
 export interface Linked {
   works: Work[]
+  others: string[]
   pulls: Pull[]
 }
 
 /**
  * What belongs to an item of a Project. `works` are all Works, oldest first, so what a Work repairs or reviews comes
  * before it. They are looked through once, here, and then only the Works of the item are; `repository` is where the
- * numbers of `pulls` count.
+ * numbers of `pulls` count. A Work whose record names an item is of that one alone.
  */
 export function linkerOf(works: readonly Work[]): (item: Item, project: string, repository: string) => Linked {
-  /** The places in `works`, in order, of the Works that are, repair or review the Work of an ID, and of those with the key of an item. */
+  /** The places in `works`, in order, of the Works that are, repair or review the Work of an ID, and of those with an item in their record or, without one, with its key. */
   const naming = new Map<string, number[]>()
   const keyed = new Map<string, number[]>()
+  /** The Works whose record names an item, by ID. */
+  const placed = new Set<string>()
   const add = (places: Map<string, number[]>, name: string, place: number) => {
     const list = places.get(name)
     if (list) list.push(place)
     else places.set(name, [place])
   }
   const keyOf = (project: string, item: string) => JSON.stringify([project, item])
-  works.forEach(({ view: { id, repairs, reviews, project }, events: [first] }, place) => {
+  works.forEach(({ view: { id, repairs, reviews, project, item: own }, events: [first] }, place) => {
+    if (own !== undefined) {
+      placed.add(id)
+      if (project !== undefined) add(keyed, keyOf(project, own), place)
+      return
+    }
     for (const name of new Set([id, repairs, reviews?.work])) if (name !== undefined) add(naming, name, place)
     const item = project !== undefined && first?.type === 'admitted' ? /^(.*)\/\d+$/s.exec(first.key)?.[1] : undefined
     if (item !== undefined) add(keyed, keyOf(project!, item), place)
@@ -117,7 +126,8 @@ export function linkerOf(works: readonly Work[]): (item: Item, project: string, 
     }
     const linked = [...own].sort((a, b) => a - b).map((place) => works[place]!)
     const pulls = [...(item.pulls ?? []).map((number) => ({ repository, number })), ...linked.flatMap(pullOf)]
-    return { works: linked, pulls: [...new Map(pulls.map((pull) => [nameOf(pull), pull])).values()] }
+    const others = (item.works ?? []).filter((id) => placed.has(id) && !linked.some(({ view }) => view.id === id))
+    return { works: linked, others, pulls: [...new Map(pulls.map((pull) => [nameOf(pull), pull])).values()] }
   }
 }
 
@@ -153,7 +163,7 @@ export function stopOf({ view: { id, status, publication }, events, publishing }
 }
 
 /** The state of an item: the first that fits, in the order `docs/operations/list-of-the-work.md` gives them. */
-export function stateOf(item: Item, { works, pulls }: Linked, repository: string, lookup: Lookup): Stated {
+export function stateOf(item: Item, { works, others, pulls }: Linked, repository: string, lookup: Lookup): Stated {
   const seen = pulls.map((pull) => ({ repository: pull.repository, name: pull.repository === repository ? `#${pull.number}` : nameOf(pull), ...lookup(pull) }))
   const known = seen.flatMap((one) => ('unknown' in one ? [] : [one]))
   const unknown = seen.flatMap((one) => ('unknown' in one ? [one.unknown] : []))
@@ -165,9 +175,13 @@ export function stateOf(item: Item, { works, pulls }: Linked, repository: string
   /** A review of a Work of the item, or of one that a Work of the item repairs, carries nothing further, so it is not the last one. */
   const last = works.findLast(({ view }) => view.reviews === undefined || !changes.has(view.reviews.work))
   const stopped = last && stopOf(last)
-  const notHeld = (item.works ?? []).filter((id) => !ids.has(id))
+  const notHeld = (item.works ?? []).filter((id) => !ids.has(id) && !others.includes(id))
   // Told in every state, and first: the end of a long text is cut.
-  const told = [...(stopped ? [stopped.because] : []), ...(notHeld.length === 0 ? [] : [`the Host holds no Work ${some(notHeld)}`])]
+  const told = [
+    ...(stopped ? [stopped.because] : []),
+    ...(notHeld.length === 0 ? [] : [`the Host holds no Work ${some(notHeld)}`]),
+    ...say(others, 'is of another item', 'are of other items'),
+  ]
   const because = (...parts: string[]) => [...told, ...parts].join('; ')
 
   const held = item.done === undefined && (stopped || item.doing !== undefined) ? { held: true as const } : {}
