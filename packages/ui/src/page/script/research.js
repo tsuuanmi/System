@@ -21,7 +21,7 @@ const topicsOf = (s) => {
 // The Topic of an answer: the one whose file names its Work, of its own Project where it has one, else that of the Question that
 // is still asked, else what the Host says, unless that is a Schedule of its Project, or of any where it has none, whose Questions
 // have Topics of their own. The Host cuts the title of an answer at 200 characters: Questions of several Topics that are the same
-// up to there place none. The titles are those of `R`, since a hidden email moves the place of the cut.
+// up to there place none.
 const placer = (schedules) => {
   const titled = (project, title) => JSON.stringify([project, title.slice(0, 200)]),
     named = new Map(
@@ -29,24 +29,21 @@ const placer = (schedules) => {
         (t.answers || []).flatMap((id) => [id, `${t.project}/${id}`].map((k) => [k, [t.project, t.topic]])),
       ),
     ),
-    titles = new Map(D.results.map((r, i) => [r, R.results[i].title])),
     split = schedules.filter((s) => topicsOf(s).some((t) => t !== s.name)),
     asked = new Map()
-  for (const s of schedules) {
-    const whole = R.settings?.turns?.[D.settings.turns.indexOf(s.turn)]?.questions
-    for (const [i, q] of (s.turn?.questions || []).entries()) {
+  for (const s of schedules)
+    for (const q of s.turn?.questions || []) {
       if (!q.title) continue
-      const k = titled(s.project, whole[i].title),
+      const k = titled(s.project, q.title),
         topic = q.topic ?? s.name
       asked.set(k, (asked.get(k) ?? topic) === topic ? topic : '')
     }
-  }
   return (r) => {
     const project = r.project || ''
     return (
       named.get(project ? `${project}/${r.id}` : r.id) || [
         project,
-        (r.project && r.title && asked.get(titled(project, titles.get(r)))) ||
+        (r.project && r.title && asked.get(titled(project, r.title))) ||
           (split.some((s) => s.name === r.topic && (!project || s.project === project)) ? '' : r.topic || ''),
       ]
     )

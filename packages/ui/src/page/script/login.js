@@ -20,27 +20,27 @@ const login = async (r) => {
   if (sending) return tell('The press before is still being sent. Paste the login again after its answer.')
   f.disabled = true
   const mine = turn,
-    a = await once('login ' + r, () => written('login', { token: R.logins, ref: r, login: text })),
-    what = 'Sign-in of ' + signName(r)
+    a = await once(() => written('login', { token: D.logins, ref: r, login: text })),
+    // The dialog of this Account tells what became of the press, also one that was opened again meanwhile.
+    own0 = $('dlg').open && shownAcc === r
   f.disabled = false
   if (a.why) {
-    settled0(here(mine), {
-      k: 'login ' + r,
-      what,
-      said: a.unknown ? `It is not known whether this was done: ${a.why}. Press Check again.` : named(a.why),
-    })
+    if (own0) {
+      tell(a.unknown ? `It is not known whether this was done: ${a.why}. Press Check again.` : named(a.why), true)
+      // In the middle of the dialog: what stays in place covers its edges.
+      place()?.scrollIntoView?.({ block: 'center' })
+    }
     return a.unknown && load(true)
   }
-  R = {
-    ...R,
+  D = {
+    ...D,
     tag: undefined,
-    signedOut: R.signedOut.filter((x) => x.account !== r),
-    accounts: R.accounts.map((x) => (x.ref === r ? { ...x, state: 'blind', until: undefined, signedOutSince: undefined, saved: a.at } : x)),
+    signedOut: D.signedOut.filter((x) => x.account !== r),
+    accounts: D.accounts.map((x) => (x.ref === r ? { ...x, state: 'blind', until: undefined, signedOutSince: undefined, saved: a.at } : x)),
   }
-  D = veil(R)
   draw()
   load()
-  if (!here(mine)) return through(what)
-  act.acc(r)
-  tell(a.said)
+  // One that was opened again stays as it is but for this line: something can be typed there.
+  if (here(mine)) act.acc(r)
+  if (own0) tell(a.said)
 }

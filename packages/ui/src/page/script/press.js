@@ -13,47 +13,15 @@ const SENDS = 'button[data-login]',
     w.textContent = t
     w.className = bad ? 'bad' : 'd'
   },
-  // What became of presses whose dialog was gone at the answer, until it is put away or the same press (`k`) goes through.
-  air = () => {
-    const o = $('told'),
-      f = key(document.activeElement),
-      h = veil({ L: kept, accounts: R.accounts })
-        .L.map(
-          ({ id, what, said }) =>
-            `<p><span><b>${e(what)}</b> ${e(said)}</span><button class="round" data-unsay="${id}" aria-label="Put away: ${e(what)}">${svg('close')}</button></p>`,
-        )
-        .join('')
-    if (h === aired) return
-    o.innerHTML = aired = h
-    if (/unsay/.test(f)) (o.querySelector(f) || o.querySelector('button') || $('now')).focus({ preventScroll: !h })
-  },
-  // The reason stands in the middle of the dialog: what stays in place covers its edges.
-  settled0 = (own, x) => {
-    const why = place()
-    if (!own || !why) {
-      kept.unshift({ ...x, id: ++presses })
-      air()
-      return why && tell('What came of the press before is told on the page, under this dialog.', true)
-    }
-    tell(x.said, true)
-    why.scrollIntoView?.({ block: 'center' })
-  },
-  // A dialog that is not the one of the press says that it went through.
-  through = (what) => {
-    if (place()) tell(veil({ t: `This went through: ${what}`, accounts: R.accounts }).t)
-  },
-  once = async (k, act) => {
+  once = async (act) => {
     sending = true
     tell(SENDING)
     dims()
     try {
-      const a = await act()
-      if (!a.why) kept = kept.filter((x) => x.k !== k)
-      return a
+      return await act()
     } finally {
       sending = false
       dims()
-      air()
       const w = place()
       if (w) w.textContent = ''
     }

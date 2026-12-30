@@ -1,5 +1,5 @@
 /**
- * The operator's names file: the label, the email and the limit resets of Accounts, by ref. Nothing here
+ * The operator's names file: the label and the email of Accounts, by ref. Nothing here
  * writes it. A reason for refusing it names a place in the file and repeats nothing the file holds, because the page
  * shows it.
  */
@@ -8,17 +8,12 @@ import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs
 export interface Named {
   label?: string
   email?: string
-  /** Free limit resets; `until` is when one expires, as `toISOString` writes it. */
-  resets?: { name?: string; until?: string }[]
 }
 
 export type Names = { result: Map<string, Named> } | { failed: string }
 
 /** A larger file is refused: parsing it holds the server. */
 const MOST_BYTES = 1024 * 1024
-/** With `Z` or an offset: without one a time means another on another machine. */
-const TIME = /^(\d{4}-\d\d-\d\d)T([01]\d|2[0-3]):\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/
-const MOST_RESETS = 20
 const MOST_LABEL = 40
 /** What a page draws as nothing: controls, format and filler characters, and the empty Braille pattern. */
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu
@@ -64,7 +59,6 @@ function must(holds: boolean, otherwise: string): asserts holds {
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-const only = (value: object, fields: string[]) => Object.keys(value).every((key) => fields.includes(key))
 
 function namesIn(text: string): Map<string, Named> {
   let file: unknown
@@ -115,27 +109,13 @@ function stringsIn(value: unknown): number {
 
 function namedIn(entry: unknown, at: string): Named {
   must(isObject(entry), `${at} is not an object`)
-  must(only(entry, ['label', 'email', 'resets']), `${at} has a field that is not label, email or resets`)
-  const { label, email, resets } = entry
-  must(resets === undefined || Array.isArray(resets), `${at}: resets is not a list`)
-  must(resets === undefined || resets.length <= MOST_RESETS, `${at}: resets are more than ${MOST_RESETS}`)
-  return given({ label: labelIn(label, at), email: textIn(email, `${at}: email`), resets: resets?.map((reset) => resetIn(reset, at)) })
-}
-
-function resetIn(reset: unknown, at: string): { name?: string; until?: string } {
-  must(isObject(reset), `${at}: a reset is not an object`)
-  must(only(reset, ['name', 'until']), `${at}: a reset has a field that is not name or until`)
-  const { name, until } = reset
-  must(until === undefined || (typeof until === 'string' && isTime(until)), `${at}: until of a reset is not a time such as 2026-12-25T07:59:00Z`)
-  return given({ name: textIn(name, `${at}: name of a reset`), until: until === undefined ? undefined : new Date(until as string).toISOString() })
-}
-
-/** `Date.parse` moves a day that its month does not have, such as 30 February, to the next month. */
-function isTime(text: string): boolean {
-  const date = TIME.exec(text)?.[1]
-  if (date === undefined || Number.isNaN(Date.parse(text))) return false
-  const day = Date.parse(date)
-  return !Number.isNaN(day) && new Date(day).toISOString().startsWith(date)
+  // `resets` is left out, whatever it holds: a quota reading tells of them.
+  must(
+    Object.keys(entry).every((key) => ['label', 'email', 'resets'].includes(key)),
+    `${at} has a field that is not label or email`,
+  )
+  const { label, email } = entry
+  return given({ label: labelIn(label, at), email: textIn(email, `${at}: email`) })
 }
 
 /** A text as a reader of the page sees it: two that look the same are the same. */

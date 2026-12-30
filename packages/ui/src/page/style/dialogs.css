@@ -39,7 +39,7 @@ dialog > * {
   flex: none;
 }
 
-dialog > h2:first-child {
+dialog > :is(h2:first-child, .who + h2) {
   position: sticky;
   top: 0;
   z-index: 1;

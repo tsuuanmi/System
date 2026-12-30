@@ -50,11 +50,7 @@
   font-size: var(--small);
 }
 
-/* The field. Outside the phone layout there is no bar of pages. */
-#find {
-  flex: 0 1 260px;
-  appearance: none;
-}
+/* Outside the phone layout there is no bar of pages. */
 #tabs {
   display: none;
 }

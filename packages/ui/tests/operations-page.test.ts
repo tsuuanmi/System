@@ -17,7 +17,7 @@ const text = (html: string) =>
     .trim()
 
 /** Opens the page at `hash` on what System answers and these files of Operations. */
-async function open(operations: unknown, { hash = '#operations', width = 1280, hide = false, tasks = [] as string[], title = '' } = {}) {
+async function open(operations: unknown, { hash = '#operations', width = 1280, tasks = [] as string[], title = '' } = {}) {
   const shown = {
     ...view({
       status: {
@@ -89,7 +89,6 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, h
     },
     addEventListener: (name: string, listener: () => void) => listeners.set(name, listener),
     fetch: async (url: string) => ({ ok: url.startsWith('view.json'), status: 404, json: async () => JSON.parse(JSON.stringify(shown)) }),
-    localStorage: { getItem: () => (hide ? '1' : null), setItem() {} },
     setInterval() {},
     setTimeout() {},
     clearTimeout() {},
@@ -212,16 +211,16 @@ test('a product says when it is measured next, and in the list too that a measur
   }
 })
 
-test('with Hide emails on, an address that only the marks in a title interrupt is hidden in the link of a limit and in the row and the heading of its task', async () => {
-  // Each address as its title writes it, and as the name has it with the switch off: some marks stay in a name.
+test('a title with marks inside an address has one name in the link of a limit and in the row and the heading of its task', async () => {
+  // Each address as its title writes it, and as the name has it: some marks stay in a name.
   const cases = [
     ['desk@**example.com**', 'desk@example.com'],
     ['desk@**`example.com`**', 'desk@**example.com**'],
     ['desk@exam*ple*.com', 'desk@exam*ple*.com'],
     ['night\\_desk@**example.com**', 'night\\_desk@example.com'],
-  ].flatMap(([written, open]) => [false, true].map((hide) => ({ hide, written, name: `Ask ${hide ? 'hidden' : open} for a reading` })))
-  for (const { hide, written, name } of cases) {
-    const as = { hide, tasks: ['shop/broken-limit-errors'], title: `Ask ${written} for a reading` }
+  ].map(([written, open]) => ({ written, name: `Ask ${open} for a reading` }))
+  for (const { written, name } of cases) {
+    const as = { tasks: ['shop/broken-limit-errors'], title: `Ask ${written} for a reading` }
     const at = await open(files(product()), as)
     const link = limits(at.html())[0]![2]
     const row = (html: string) => text(/<a class="card"[^>]*>([\s\S]*?)<\/a>/.exec(html)![1]!)
@@ -247,7 +246,7 @@ test('a file that is left out is named with why; in one column the list stands f
   assert.equal(/id="product-([^"]*)"[^>]* aria-current="true"/.exec(wide.html())?.[1], 'shop/other')
 })
 
-test('the words of a file are shown as text, and an email in one is hidden with the switch on', async () => {
+test('the words of a file are shown as text', async () => {
   const bad = (what: string) => `<img alt="${what}"> ${what}@example.com`
   const shown = {
     ...files(
@@ -260,14 +259,11 @@ test('the words of a file are shown as text, and an email in one is hidden with 
     ),
     refused: [{ project: bad('project'), file: `${bad('file')}.yml`, why: 'title is no text' }],
   }
-  for (const width of [402, 1280])
-    for (const hide of [false, true]) {
-      const at = await open(shown, { hide, width })
-      const html = at.html() + at.go('#operations?product=shop/example')
-      assert.doesNotMatch(html, /<img/)
-      for (const what of ['title', 'name', 'unit', 'how', 'why', 'stop', 'kind', 'project', 'file']) {
-        assert.ok(plain(html).includes(`<img alt="${what}"> `), what)
-        assert.equal(plain(html).includes(`${what}@example.com`), !hide, `${what} ${hide}`)
-      }
-    }
+  for (const width of [402, 1280]) {
+    const at = await open(shown, { width })
+    const html = at.html() + at.go('#operations?product=shop/example')
+    assert.doesNotMatch(html, /<img/)
+    for (const what of ['title', 'name', 'unit', 'how', 'why', 'stop', 'kind', 'project', 'file'])
+      assert.ok(plain(html).includes(`<img alt="${what}"> ${what}@example.com`), what)
+  }
 })

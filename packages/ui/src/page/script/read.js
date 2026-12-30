@@ -23,44 +23,43 @@ const load = async (refresh, again, opened) => {
   const mine = ++asking
   inflight = true
   if (!again) reading = true
-  if (refresh) fresh ??= { at: R?.at, asks: 0 }
+  if (refresh) fresh ??= { at: D?.at, asks: 0 }
   says()
   let next,
     lost = false
   // The answer leaves out the view named here.
-  const query = [refresh ? 'refresh' : opened && 'open', R?.tag && 'have=' + R.tag].filter(Boolean).join('&')
+  const query = [refresh ? 'refresh' : opened && 'open', D?.tag && 'have=' + D.tag].filter(Boolean).join('&')
   try {
     const got = await within(LONG, async (signal) => {
       const a = await fetch('view.json' + (query && '?' + query), { cache: 'no-store', signal })
       if (!a.ok) throw Error('the dashboard answered ' + a.status)
       return a.json()
     })
-    next = { ...(got.tag && got.tag === R?.tag && R), error: undefined, reading: undefined, ...got }
+    next = { ...(got.tag && got.tag === D?.tag && D), error: undefined, reading: undefined, ...got }
   } catch (x) {
     lost = true
-    next = { ...R, reading: undefined, error: x instanceof TypeError ? 'the dashboard did not answer' : x.message }
+    next = { ...D, reading: undefined, error: x instanceof TypeError ? 'the dashboard did not answer' : x.message }
   }
   if (mine !== asking) return
-  const same = again && JSON.stringify(next) === JSON.stringify(R)
-  R = next
-  D = veil(R)
+  const same = again && JSON.stringify(next) === JSON.stringify(D)
+  D = next
   inflight = reading = false
   // Within 15 seconds of a read the server begins no other: a refresh is then asked for again.
   if (fresh) {
-    if (R.reading) fresh.began = true
-    else if (lost || fresh.began || R.at !== fresh.at || ++fresh.asks > 6) fresh = undefined
+    if (D.reading) fresh.began = true
+    else if (lost || fresh.began || D.at !== fresh.at || ++fresh.asks > 6) fresh = undefined
   }
   if (same) says()
   else {
     prune()
     draw()
   }
-  awaited = !!(R.reading || fresh) || (lost && awaited)
+  awaited = !!(D.reading || fresh) || (lost && awaited)
   if (awaited)
     timer = setTimeout(
       () => {
         timer = undefined
-        if (document.visibilityState === 'visible') load(!!fresh && !R.reading, true)
+        if (document.visibilityState === 'visible') load(!!fresh && !D.reading, true)
       },
       lost ? 15000 : 3000,
     )

@@ -1,11 +1,7 @@
-// The Works read so far, with no email while those are hidden.
-const read0 = (X) => new Map(veil({ w: [...X.full.values()], accounts: R.accounts }).w.map((w) => [w.id, w]))
-
 // These Works, the newest first, as changes: each with its reviews and repairs, from the first to the last. What still runs comes first,
 // then what has an open one of the pull requests `prs`.
 const chains = (X, L, prs = []) => {
-  const full = read0(X),
-    all = new Map(L.map((info) => [info.id, { id: info.id, info, w: full.get(info.id), x: known(info, full.get(info.id)) }])),
+  const all = new Map(L.map((info) => [info.id, { id: info.id, info, w: X.full.get(info.id), x: known(info, X.full.get(info.id)) }])),
     root = (one, seen = new Set()) => {
       const of = all.get(one.info.reviews || one.info.repairs || one.w?.reviews || one.w?.repairs)
       return !of || seen.has(of) ? one : root(of, seen.add(of))
@@ -67,7 +63,7 @@ const workRows = (X, all, said, prs = []) => {
 // What stands beside a list of changes: that they are read, why they were not, and the button for more.
 const rest = (X, total) =>
   (X.busy ? '<p class="d gap" role="status">Reading the Works…</p>' : '') +
-  bad(X.failed && veil({ f: `The Works could not be read: ${X.failed}.`, accounts: R.accounts }).f) +
+  bad(X.failed && `The Works could not be read: ${X.failed}.`) +
   (!X.busy && (X.failed || total > X.want)
     ? `<p class="gap"><button data-older="1">${X.failed ? 'Read again' : `Show older (${total - X.want} more)`}</button></p>`
     : '')

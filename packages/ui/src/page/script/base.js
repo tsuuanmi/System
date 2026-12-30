@@ -3,19 +3,14 @@ const $ = (i) => document.getElementById(i),
   link = (u) => (/^https:\/\//.test(u || '') ? u : '')
 
 let D,
-  R,
   asking = 0,
   inflight = false,
   reading = false,
   awaited = false,
   timer,
-  hide = false,
   shownAcc,
   shownAsk,
   sending = false,
-  kept = [],
-  aired = '',
-  presses = 0,
   followed,
   turn = 0,
   opener,
@@ -23,52 +18,6 @@ let D,
   want,
   fresh,
   away
-
-// What was read is R; what is shown is D, which with "Hide emails" on holds no email.
-try {
-  hide = localStorage.getItem('hide-emails') === '1'
-} catch {}
-
-// An address by its form, also one that was cut off with "…", and with the backslashes before its signs that Markdown does not show. A
-// match begins where a word does, and not after such a backslash, so a long line is read once.
-const PUNCT = /[!-/:-@[-`{-~]/.source,
-  WORD = /[^\s@<>()\[\]{}",;:\\\/]/.source,
-  LETTER = /(?:(?:\\+(?=-))?[\p{L}\p{N}-])/u.source,
-  MAIL = RegExp(
-    `(?<!${WORD}|\\\\(?=${PUNCT}))(?:(?:\\\\+(?=${PUNCT}))?${WORD})+\\\\*@(?:(?:${LETTER}+\\\\*\\.)+\\p{L}${LETTER}+|(?:${LETTER}|\\\\*\\.)*\\\\*…)`,
-    'gu',
-  ),
-  // A known address, with such backslashes or without.
-  escaped = (m) => RegExp([...m].map((c) => (RegExp(PUNCT).test(c) ? '\\\\*\\' + c : c)).join(''), 'g')
-
-// A label is hidden whole, also for an address without a dot or one with a character that is not drawn.
-const holds = (s) => /\S@\S/.test(s.normalize('NFKC').replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, ''))
-const veil = (d, accounts = d?.accounts) => {
-  if (!hide || !d) return d
-  const known = (accounts || [])
-      .map((a) => a.email)
-      .filter((x) => x?.includes('@'))
-      .map(escaped),
-    text = (s) => {
-      for (const m of known) s = s.replace(m, 'hidden')
-      return s.includes('@') ? s.replace(MAIL, 'hidden') : s
-    },
-    walk = (v) =>
-      typeof v === 'string'
-        ? text(v)
-        : Array.isArray(v)
-          ? v.map(walk)
-          : v && typeof v === 'object'
-            ? Object.fromEntries(Object.entries(v).map(([k, x]) => [text(k), walk(x)]))
-            : v,
-    out = walk(d)
-  for (const a of out.accounts || []) if (a.email) a.email = 'hidden'
-  if (d.labels) out.labels = Object.fromEntries(Object.entries(d.labels).map(([r, l]) => [r, holds(l) ? 'hidden' : text(l)]))
-  return out
-}
-
-// What the page keeps of an earlier read is kept as it was read, and is shown through this.
-const veiled = (x) => veil({ x }, R.accounts).x
 
 const clock = () => new Date()
 const z = (o) => new Intl.DateTimeFormat('en-GB', o),

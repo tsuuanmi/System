@@ -105,7 +105,7 @@ async function server(t: TestContext, home: string, options: Partial<Options> = 
   return (ui.address() as AddressInfo).port
 }
 
-test('the command prints its address on 127.0.0.1 and answers the page and the view of the Host in SYSTEM_HOME, with the labels, emails and resets of --names', {
+test('the command prints its address on 127.0.0.1 and answers the page and the view of the Host in SYSTEM_HOME, with the labels and emails of --names', {
   timeout: 300_000,
 }, async (t) => {
   const { home } = await host(t)
@@ -139,11 +139,7 @@ test('the command prints its address on 127.0.0.1 and answers the page and the v
     ['claude-code/1', 'codex/1', 'gemini-website/2'],
   )
   assert.deepEqual([view.labels, view.namesFailed], [{ 'claude-code/1': 'Night work' }, undefined], 'the labels of --names')
-  assert.deepEqual(
-    [view.accounts[0].email, view.accounts[0].resets],
-    ['night@example.com', [{ name: 'Full reset', until: '2026-12-25T07:59:00.000Z' }]],
-    'the email and the resets of --names',
-  )
+  assert.deepEqual([view.accounts[0].email, 'resets' in view.accounts[0]], ['night@example.com', false], 'the email of --names, and nothing of its resets')
 
   // Bound to every address, it would answer on another one of this machine too. The loopback of macOS has only the first.
   const another =
@@ -592,7 +588,7 @@ test('the route of an answer reads its whole text in parts, only for a listed on
   assert.equal((await answer(`work=${listed.work}`, {})).status, 403)
   for (const query of [`work=${ID(9)}`, '', `work=${listed.work}&from=1`]) assert.equal((await answer(query)).status, 404, query)
   assert.deepEqual(stand.asked, [])
-  assert.equal((await answer(`work=${listed.work}`)).body, JSON.stringify({ text: '# One\ntwo é', citations }))
+  assert.equal((await answer(`work=${listed.work}`)).body, JSON.stringify({ text: '# One\ntwo é' }))
   assert.deepEqual(
     (stand.asked as [string, unknown][]).map(([name, params]) => [name, (params as { offset?: number }).offset]),
     [
