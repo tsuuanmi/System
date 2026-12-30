@@ -34,7 +34,7 @@ A request can name the machine it is made for. The [submit mode](../../mcp/docs/
 
 - answers only while [its settings](../../host/docs/other-machines.md) list the name, read at each request;
 - allows `machineOperations`: every operation that changes nothing except `account.list`, and `work.submit`, `todo.add`, `todo.change`, `project.add` and `topic.add`, but no [Workflow that runs outside every sandbox](../../host/docs/other-machines.md);
-- admits a Work only [within a limit](../../work/docs/submit-a-work.md#from-another-machine).
+- admits a Work only for a Project and [within a limit](../../work/docs/submit-a-work.md#from-another-machine).
 
 Anything else is `refused` with the reason.
 

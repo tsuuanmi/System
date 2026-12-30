@@ -929,7 +929,7 @@ export const operations = {
         item: todoFields.id
           .optional()
           .describe(
-            'The id of the item in the work list of the Project (its TODO.yml) that the Work is for; todo.list shows those there are. A new id adds the item, with the title of the Task, and the receipt then has itemAdded: true. Give item or topic, not both. A review and a repair take neither: they get the item of the Work they name. A replay needs neither. A brainstorm without a project takes only a topic. It is not part of the request that a key stands for.',
+            'The id of the item in the work list of the Project (its TODO.yml) that the Work is for; todo.list shows those there are. A new id adds the item, with the title of the Task, and the receipt then has itemAdded: true. Give item or topic, not both. A review and a repair take neither: they get the item of the Work they name. A replay needs neither. A brainstorm without a project takes only a topic, and another machine always names a project. It is not part of the request that a key stands for.',
           ),
         topic: slug
           .max(100)

@@ -21,7 +21,7 @@ The Host refuses a request that does not say it, from this machine or another. G
 | The request | Takes |
 | --- | --- |
 | A `review`, or a `development` with `repairs` | Neither: it gets the item of the Work it names, while the list has that item |
-| A `brainstorm` without a `project` | Only a `topic` |
+| A `brainstorm` without a `project`, never [from another machine](../../packages/work/docs/submit-a-work.md#from-another-machine) | Only a `topic` |
 | A [replay](#run-a-recorded-task-again) | Either or none |
 
 ## Which key
