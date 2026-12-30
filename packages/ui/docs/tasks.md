@@ -9,7 +9,7 @@ Part of [ui](../README.md).
 
 **Running** comes first: the tasks of which a Work runs, and the running Works that no task holds. One that reads an open pull request has the title and number of that. A task that a question to you names stays in **Waits for you**.
 
-A task whose pull requests are all merged and to which nothing further is linked says "Merged"; one whose last Work failed, was cancelled or was not published says "Stalled".
+A task whose pull requests are all merged and to which nothing further is linked says "Merged"; where its last Work failed, was cancelled or was not published it says "Stalled".
 
 An opened task lists its Works by change: a Work of development with the reviews and repairs that name it. Where the first of them is not in the list, a review or a repair stands alone.
 

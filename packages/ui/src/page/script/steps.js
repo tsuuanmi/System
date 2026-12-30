@@ -203,17 +203,12 @@ const textHtml = (text) => {
 }
 
 // What a Worker said without a heading above it or the words before it that only name what was read; its first paragraph, with the list
-// that this ends in; and its first sentence. Words that say more than that, such as that a review was not finished, stay.
+// that this ends in; and its first sentence. The name ends at a colon, a full stop or its paragraph: in a sentence that goes on it stays.
 const REVIEWED =
-    /^(?:(?:an?|the|my|independent|adversarial|careful|full|final|second|third|code|security) )*(?:(?:re-)?review(?:ed)?|reading)(?: of)?(?: the)? (?:(?:pull request|PR) #?|#)\d+(?: at (?:commit |(?:its )?head ?)?(?:`?[0-9a-f]{7,40}`?)?)?(?:[:,] | and |\.?(?:\s+|$))|^\w+ conversation \w+(?:-\w+)*\.?$/i,
+    /^(?:(?:an?|the|my|independent|adversarial|careful|full|final|second|third|code|security) )*(?:(?:re-)?review(?:ed)?|reading)(?: of)?(?: the)? (?:(?:pull request|PR) #?|#)\d+(?: at (?:commit |(?:its )?head ?)?(?:`?[0-9a-f]{7,40}`?)?)?(?:[:.](?=\s|$)|(?=\s*$|[^\S\n]*\n[^\S\n]*\n))\s*|^\w+ conversation \w+(?:-\w+)*\.?$/i,
   letters = (t) => t.replace(/\s/g, '').length,
-  heard0 = (said = '') =>
-    cap1(
-      said
-        .trim()
-        .replace(REVIEWED, '')
-        .replace(/^(?:#{1,6} .*\n+)+/, ''),
-    ),
+  unnamed = (said) => cap1(said.trim().replace(REVIEWED, '')),
+  heard0 = (said = '') => cap1(unnamed(said).replace(/^(?:#{1,6} .*\n+)+/, '')),
   opening = (said) => {
     const [first, next] = heard0(said).split(/\n[^\S\n]*\n+/)
     return first.endsWith(':') && next ? `${first}\n\n${next}` : first
@@ -318,7 +313,7 @@ const stepRow = (w, s, heard) => {
       (s.reason !== last?.reason ? note(s.reason && cap1(because(s.reason))) : '') +
       dim(s.earlier && s.earlier + ' earlier Attempts not shown.') +
       triesHtml +
-      (heard0(said).replace(/\s+/g, ' ').replace(/\.$/, '') !== first ? textHtml(said.trim()) : ''),
+      (unnamed(said).replace(/\s+/g, ' ').replace(/\.$/, '') !== first ? textHtml(said.trim()) : ''),
     row = oneLine(roundOf(w, s), [kind, says], began, figuresOf(s)) + (first && `<div class="first">${inline(anon(first))}</div>`)
   return `<li${kind && ` class="${kind}"`}>${inside ? fold(`step ${w.id} ${s.id}`, row, inside) : row}${why && `<p class="bad">${inline(why)}</p>`}</li>`
 }

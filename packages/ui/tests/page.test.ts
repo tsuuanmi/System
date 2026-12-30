@@ -3973,6 +3973,17 @@ test('a step is one line with the first sentence of its Worker below it, and ope
     ['No review of PR 7: the files were missing.', 'No review of PR 7: the files were missing', undefined],
     ['Do not merge after reading 2: the guard is gone.', 'Do not merge after reading 2: the guard is gone', undefined],
     ['Two faults remain from review 2, both in the login.', 'Two faults remain from review 2, both in the login', undefined],
+    ...[
+      'Review of PR #12 was not finished: the files were missing',
+      'My review of pull request #7 at 1a2b3c4d could not be completed',
+      'Review of pull request #7, which I could not check out: nothing was read',
+      'Reviewed PR 41 and cannot say that it is safe',
+    ].map((one) => [`${one}.`, one, undefined] as const),
+    // A line that its writer broke goes on.
+    ['Review of pull request #7\nwas not finished.', 'Review of pull request #7 was not finished', undefined],
+    // A name that is a paragraph, and a heading above the one sentence, which only the whole report has.
+    ['Review of pull request #7\n\nOne fault.', 'One fault', undefined],
+    ['## Not checked\n\nThe tax.', 'The tax', 'Not checked The tax.'],
     ['Reviewed 3 files, and one has a fault.', 'Reviewed 3 files, and one has a fault', undefined],
     ['Two faults:\n\n- One.\n- Two.', 'Two faults', 'Two faults: One. Two.'],
     ['It stands, e.g. The tax.', 'It stands, e.g. The tax', undefined],
@@ -6871,7 +6882,9 @@ test('Quota used has one line for each Account that a command signs in, those th
     account('claude-code/1', 'headroom', usual(9, 38), { quotaCeilingPercent: 90 }),
     account('claude-code/2', 'over', usual(10, 92), { until }),
     account('claude-code/3', 'resting', usual(10, 100), { until: '2026-01-15T12:39:00.000Z' }),
-    account('claude-code/4', 'headroom', usual(10, 90), { quotaCeilingPercent: 90 }),
+    // Both windows are at the ceiling, and the later reset counts; of the other one window does not say when it resets.
+    account('claude-code/4', 'headroom', usual(90, 90), { quotaCeilingPercent: 90 }),
+    account('claude-code/9', 'headroom', { ...usual(90, 20), opus_week: { percentUsed: 95 } }, { quotaCeilingPercent: 90 }),
     account('claude-code/5', 'over', usual(10, 20), { until: '2026-02-03T12:39:00.000Z' }),
     account('claude-code/6', 'over'),
     account('claude-code/7', 'over', usual(10, 20)),
@@ -6911,7 +6924,7 @@ test('Quota used has one line for each Account that a command signs in, those th
   const works = ['claude-code/1', 'claude-code/8', 'codex/6', 'codex/1', 'codex/3', 'codex/4', 'codex/5', 'codex/7']
   assert.deepEqual(
     [...rows.keys()],
-    [...works, 'claude-code/2', 'claude-code/3', 'claude-code/4', 'claude-code/5', 'claude-code/6', 'claude-code/7', 'codex/2'],
+    [...works, 'claude-code/2', 'claude-code/3', 'claude-code/4', 'claude-code/9', 'claude-code/5', 'claude-code/6', 'claude-code/7', 'codex/2'],
   )
   assert.match(home, /<section id="quota" tabindex="-1"><h2>Quota used<\/h2><button class="q"/)
   /** The name of a line, its percent, whether anything in it has the colour of a fault, and what stands under the name. */
@@ -6939,6 +6952,7 @@ test('Quota used has one line for each Account that a command signs in, those th
     ['claude-code/2', 'Night work | 92% | Back Sat 12:39'],
     ['claude-code/3', 'Claude 3 | 100% | Back 12:39'],
     ['claude-code/4', 'Claude 4 | 90% | At its ceiling, back Sun 02:00'],
+    ['claude-code/9', 'Claude 9 | 95% | At its ceiling'],
     ['claude-code/5', 'Claude 5 | 20% | Back 3 Feb'],
     ['claude-code/6', 'Claude 6 | – | Out of quota'],
     ['claude-code/7', 'Claude 7 | 20% | At its ceiling'],
