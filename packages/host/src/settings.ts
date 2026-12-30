@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
-import { entryYamlErrorPosition, parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { applyEntryPatches, entryYamlErrorPosition, parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { EntryTree, interpolate, validateOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { loadOptionalPatches, reconcileProfilePatches, renderConfigDump } from '@deepseek-ai/dsh-app-boot'
 import { parse } from 'yaml'
@@ -26,14 +26,20 @@ interface Row extends FileRow {
   within: unknown[]
 }
 
-/** The rows the Profile and these patches make, by id, with `!!js` expressions left unevaluated. `warn` is told of each patch that reaches no row; without it stderr is. */
-export function composition(profile: string, patches: Patches, warn?: (line: string) => void): Map<string, Row> {
+/** The rows the Profile and these patches make, with `!!js` expressions left unevaluated. `warn` is told of each patch that reaches no row; without it stderr is. */
+function rowsOf(profile: string, patches: Patches, warn?: (line: string) => void): FileRow[] {
   const yaml = renderConfigDump('host', profile, [{ label: 'settings', patches }], warn)
-  const rows = parse(yaml, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => ({ __jsExpr: value }) }] }) as FileRow[]
+  return parse(yaml, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => ({ __jsExpr: value }) }] }) as FileRow[]
+}
+
+/** The rows the Profile and these patches make, by id. */
+export const composition = (profile: string, patches: Patches) => byId(rowsOf(profile, patches))
+
+function byId(rows: FileRow[]): Map<string, Row> {
   const result = new Map<string, Row>()
   function visit(rows: FileRow[], within: unknown[]) {
     for (const row of rows) {
-      result.set(row.id, { ...row, within, ...(row.group && { config: Array.isArray(row.config) ? [] : undefined }) })
+      result.set(row.id, { ...row, within, ...(row.group && { config: undefined }) })
       if (row.group && Array.isArray(row.config)) visit(row.config, row.disabled ? [...within, row.disabled] : within)
     }
   }
@@ -91,11 +97,28 @@ function placed(patches: Patches): Patches {
 const holdsPlain = (rows: unknown): boolean =>
   Array.isArray(rows) && rows.some((row: FileRow | string | null) => typeof row !== 'object' || row === null || (row.group && holdsPlain(row.config)))
 
-/** A row and the rows in it. The Loader mounts those of a `cordis:group` whatever its `group` says. */
-function* withInner(row: FileRow): Generator<FileRow> {
-  yield row
-  if ((row.group || row.name === 'cordis:group') && Array.isArray(row.config))
-    for (const inner of row.config as (FileRow | null)[]) if (typeof inner === 'object' && inner !== null) yield* withInner(inner)
+/** Each of the rows and the rows in it, without the plain values. The Loader mounts those of a `cordis:group` whatever its `group` says. */
+function* everyRow(rows: unknown[]): Generator<FileRow> {
+  for (const row of rows as (FileRow | string | null)[]) {
+    if (typeof row !== 'object' || row === null) continue
+    yield row
+    if ((row.group || row.name === 'cordis:group') && Array.isArray(row.config)) yield* everyRow(row.config)
+  }
+}
+
+/** The rows whose config a patch replaces that an earlier patch gave. */
+function replaced(profile: string, patches: Patches): string[] {
+  const base = parseEntryYaml(readFileSync(profile, 'utf8')) as Parameters<typeof applyEntryPatches>[0]
+  const after = (count: number) => applyEntryPatches(base, patches.slice(0, count))
+  return patches.flatMap(({ id, insert, ...given }, index) => {
+    if (!id || insert || !('config' in given)) return []
+    // DSH skips a patch that does not fit its row, and says so.
+    const owner = after(index + 1).index.key(id, 'config')
+    if (owner.type !== 'patch' || owner.index !== index) return []
+    const before = after(index)
+    const row = [...everyRow(before.data)].find((row) => row.id === id)
+    return row && 'config' in row && before.index.key(id, 'config').type !== 'file' ? [id] : []
+  })
 }
 
 /** The patches of the file, undefined when there is none. The parser's own message quotes the broken line, so a file that does not parse is refused without it. */
@@ -283,13 +306,18 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       const patches = contents === undefined ? [] : loadPatches(path, contents)
       if (patches === undefined) throw new Error('the file went away while it was read')
       if (patches.some(({ insert }) => holdsPlain(insert))) refused.push(`${UNNAMED} is no mapping but a plain value, and a start fails on it`)
-      const desired = composition(profile, placed(patches), (line) => {
+      const own = placed(patches)
+      const rows = rowsOf(profile, own, (line) => {
         process.stderr.write(`${line}\n`)
         refused.push(message(line.replace('host: [settings] ', '')))
       })
       if (contents !== undefined) kept.set(path, patches)
+      const desired = byId(rows)
+      for (const id of desired.keys()) if (id?.startsWith?.('\0')) refused.push(`${UNNAMED}: give it one, by which pendingRestart and a patch can name it`)
+      for (const id of replaced(profile, own))
+        refused.push(`${called(id)}: config replaces the config that an earlier patch of this file gives the row: only the last one counts`)
       // The Loader's own rule for the options it refuses.
-      for (const row of [...desired.values()].flatMap((row) => [...withInner(row)]))
+      for (const row of everyRow(rows))
         for (const issue of validateOptions(row, EntryTree.sep)) refused.push(`${called(row.id)}: ${message(issue.message)}, and a start refuses the row`)
       const pendingRestart: string[] = []
       for (const id of new Set([...initial.keys(), ...desired.keys()])) {

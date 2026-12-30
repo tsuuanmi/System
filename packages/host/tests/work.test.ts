@@ -2775,7 +2775,8 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     }
     const told = await settled(({ reason }) => reason !== undefined)
     const why = 'disabled must be a boolean, and a start refuses the row'
-    assert.deepEqual(told.settings, { pendingRestart: [], reason: `cordis.patch.yml: muse-website: ${why}; within: ${why}` })
+    const nameless = 'a row without an id: give it one, by which pendingRestart and a patch can name it'
+    assert.deepEqual(told.settings, { pendingRestart: [], reason: `cordis.patch.yml: ${nameless}; muse-website: ${why}; within: ${why}` })
     assert.equal(told.ready, true)
     assert.deepEqual(
       told.rows
@@ -2794,7 +2795,10 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     })
     const odd = (await settled(({ reason }) => reason !== undefined)).settings!
     assert.ok(odd.pendingRestart.includes('named') && odd.pendingRestart.every((id) => !id.startsWith('\0')), String(odd.pendingRestart))
-    assert.match(odd.reason!, /a row without an id: name is required, .*; 5: id must be a string, .*; a row without an id settings refused: [^;]*notASetting/)
+    assert.match(
+      odd.reason!,
+      /a row without an id is no mapping .*; a row without an id: give it one, [^;]*; 5: id must be a string, [^;]*; a row without an id settings refused: [^;]*notASetting/,
+    )
     child.kill('SIGTERM')
     assert.equal(await exited(child), 0)
   })

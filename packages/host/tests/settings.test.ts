@@ -159,7 +159,7 @@ test('a Schedule may name a Project that only the running `work` row approves, a
 test('an edit of rows without an id is not applied live, and each of them is checked', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const path = file(t)
-  // The last one is in a group that only a later patch makes one.
+  // The last one is in a group that only a later patch makes one. It is checked, and not told as one without an id.
   const contents = (config: string, other: string) => `- insert:
   - { name: '@system/website/muse', config: ${config} }
   - { name: '@system/website/muse', config: ${config} }
@@ -178,6 +178,7 @@ test('an edit of rows without an id is not applied live, and each of them is che
       .split('; ')
       .filter((one) => one.includes('settings refused')) ?? []
   assert.equal(refused.length, 3, reason)
+  assert.equal(reason!.split('a row without an id: give it one').length - 1, 3, reason)
   for (const one of refused) assert.match(one, /^a row without an id settings refused: .*notASetting/)
 })
 
@@ -204,17 +205,30 @@ test('an edit that enables a row with an Account of another row is told, whichev
   }
 })
 
-test('a wrong option is told of a row in a `cordis:group` whatever its `group` says, and a plain value in an `insert` also when the patch is skipped', async (t) => {
+test('a reason tells by its row a wrong option, also in a `cordis:group` whatever its `group` says, a row without an id, a plain value in an `insert` and a config that a later patch replaces', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const within = "config: [{ id: within, name: '@system/website/muse', disabled: no }] }]"
+  const plain = 'a row without an id is no mapping but a plain value, and a start fails on it'
+  const nameless = 'a row without an id: give it one, by which pendingRestart and a patch can name it'
+  const replaced = (id: string) => `${id}: config replaces the config that an earlier patch of this file gives the row: only the last one counts`
+  const skipped = 'patch: name mismatch for "codex" (expected "@system/runtime/codex", got "@example/other"), skipping'
   const wrong = 'within: disabled must be a boolean, and a start refuses the row'
   for (const [text, reason] of [
     [`- insert: [{ id: added, name: cordis:group, ${within}\n`, wrong],
     [`- insert: [{ id: added, name: cordis:group, group: true, ${within}\n- { id: added, group: false }\n`, wrong],
+    ['- { id: nowhere, insert: [text] }\n', `${plain}; patch insert: entry "nowhere" not found`],
+    ['- insert: [text]\n', plain],
+    // Once for each such row, also in a group.
     [
-      '- { id: nowhere, insert: [text] }\n',
-      'a row without an id is no mapping but a plain value, and a start fails on it; patch insert: entry "nowhere" not found',
+      "- insert: [{ name: '@system/website/muse' }, { id: added, name: cordis:group, group: true, config: [{ name: '@system/website/muse' }] }]\n",
+      `${nameless}; ${nameless}`,
     ],
+    ['- insert: [{ id: added, name: cordis:group, group: true, config: oops }]\n', 'added: config must be an array, and a start refuses the row'],
+    ['- { id: codex, config: {} }\n- { id: codex, config: {} }\n', replaced('codex')],
+    ["- insert: [{ id: added, name: '@system/website/muse', config: {} }]\n- { id: added, config: {} }\n", replaced('added')],
+    // DSH skips the patch with the other name, so neither replaces a config of this file.
+    ["- { id: codex, config: {} }\n- { id: codex, name: '@example/other', config: {} }\n", skipped],
+    ["- { id: codex, name: '@example/other', config: {} }\n- { id: codex, config: {} }\n", skipped],
   ] as const) {
     const path = file(t)
     writeFileSync(path, text)
