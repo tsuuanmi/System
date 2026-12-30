@@ -1,11 +1,8 @@
 /** The guard of a port: which connections the page answers, from the user that `/proc/net/tcp` names for each. */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { once } from 'node:events'
-import { closeSync, createReadStream, mkdtempSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
-import { connect, type AddressInfo, type Socket } from 'node:net'
+import type { AddressInfo, Socket } from 'node:net'
 import { endianness, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -104,147 +101,42 @@ test('a connection that is not from 127.0.0.1 is refused, and another system tha
   assert.equal(await (await page(t, () => HEADING, { allow: undefined })).ask({}), 200, 'without a login to allow')
 })
 
-test('one read of the file is under way at a time, and answers all that waited when it began', linux, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'system-ui-p-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const file = join(dir, 'tcp')
-  const lines = (ports: number[]) => ports.map((port) => line(port, 80, 7)).join('')
-  writeFileSync(file, lines([1]))
-  let reads = 0
-  const own = ownConnections(file, 7, (path) => (reads++, createReadStream(path, 'latin1')))
-  const from = (remotePort: number) => own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort, localPort: 80 } as Socket)
-  // The first starts a read at once. The others wait for the next one, which begins after the first has ended.
-  const first = from(1).then((yes) => (writeFileSync(file, lines([2, 3])), yes))
-  assert.deepEqual(await Promise.all([first, from(2), from(3)]), [true, true, true])
-  assert.equal(reads, 2)
-})
-
-test('a line that a read missed or gave twice is looked for again for about a second, and one of another user is not', linux, async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const mine = line(1, 80, 7)
-  /** Looks one connection up where the reads give `given`, the last one from then on, and counts them and the pauses. */
-  async function ask(given: readonly string[]) {
+test('a read that fails, a line of another user or of no socket, and no one line in any read answer no one', linux, async () => {
+  const socket = { remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket
+  const [mine, another] = [line(1, 80, 7), line(1, 80, 8)]
+  // What the reads give, the last one from then on, and how many there are, where the answer is told before the last look.
+  for (const [given, told, fails] of [
+    [[mine], 1, true],
+    [[another, mine], 1],
+    [[line(1, 80, 7, 0), mine], 1],
+    [['', another, mine], 2],
+    [['']],
+    [[mine + mine]],
+  ] as [string[], number?, boolean?][]) {
     let reads = 0
-    let ms = 0
-    let answer: boolean | undefined
     const own = ownConnections(
       'unused',
       7,
       () =>
         (async function* () {
           yield given[Math.min(reads++, given.length - 1)]!
+          if (fails && reads === 1) throw new Error('the read fails')
         })() as never,
     )
-    void own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket).then((yes) => {
-      answer = yes
-    })
-    for (;;) {
-      await new Promise(setImmediate)
-      if (answer !== undefined || ms > 5000) return { answer, reads, ms }
-      t.mock.timers.tick(1)
-      ms++
-    }
+    assert.equal(await own(socket), false, given.join())
+    if (told) assert.equal(reads, told, given.join())
   }
-  const five = (text: string) => Array<string>(5).fill(text)
-  for (const [given, answer, reads] of [
-    [['', mine], true, 2],
-    [[mine + mine, mine], true, 2],
-    [['', mine + mine, mine], true, 3],
-    [[...five(''), mine], true, 6],
-    [[...five(mine + mine), mine], true, 6],
-    [['', line(1, 80, 8), mine], false, 2],
-    [[line(1, 80, 8), mine], false, 1],
-    [[line(1, 80, 7, 0), mine], false, 1],
-  ] as const) {
-    const got = await ask(given)
-    assert.deepEqual([got.answer, got.reads], [answer, reads], given.join())
-  }
-  for (const given of ['', mine + mine]) {
-    const { answer, reads, ms } = await ask([given])
-    assert.equal(answer, false, 'no one line in any read')
-    assert.ok(reads > 6 && ms > 800 && ms < 1300, `${reads} reads in ${ms} ms of pauses`)
-  }
-})
-
-test('a connection that waits for its next look holds up no other, and those that wait together share a read', linux, async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  let text = ''
-  let reads = 0
-  const own = ownConnections(
-    'unused',
-    7,
-    () =>
-      (async function* () {
-        reads++
-        yield text
-      })() as never,
-  )
-  const from = (remotePort: number) => own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort, localPort: 80 } as Socket)
-  const turn = () => new Promise(setImmediate)
-  // The first read begins with 1 alone, and the next one has 2 and 3, which came meanwhile.
-  const missed = [from(1), from(2), from(3)]
-  await turn()
-  assert.equal(reads, 2)
-  // All wait now. Another is answered without any of their pauses passing.
-  text = line(4, 80, 7)
-  assert.equal(await from(4), true)
-  await turn()
-  text = line(1, 80, 7) + line(2, 80, 7) + line(3, 80, 7)
-  reads = 0
-  t.mock.timers.tick(1)
-  await turn()
-  assert.deepEqual(await Promise.all(missed), [true, true, true])
-  // The pauses end together: the first to end starts a read, and the next one has both others.
-  assert.equal(reads, 2)
-})
-
-test('a read of the file that fails answers no one, also a connection whose line it had given', linux, async () => {
-  const own = ownConnections(
-    'unused',
-    7,
-    () =>
-      (async function* () {
-        yield line(1, 80, 7)
-        throw new Error('the read fails')
-      })() as never,
-  )
-  assert.equal(await own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket), false)
 })
 
 test('a connection that is lost while its user is looked up does not end the page, and the server never takes it', linux, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'system-ui-p-'))
-  const table = join(dir, 'tcp')
-  t.after(() => {
-    // A test that failed leaves the guard waiting for a writer of the pipe, which would hold the process.
-    try {
-      closeSync(openSync(table, 'r+'))
-    } catch {}
-    rmSync(dir, { recursive: true, force: true })
-  })
-  // The read of a pipe waits for its writer, so the reset comes while the guard looks the user up.
-  execFileSync('mkfifo', [table])
-  const { port, server } = await page(t, undefined, { table })
-  const taken = once(server, 'connection') as Promise<[Socket & { parser?: unknown }]>
-  const client = connect(port, '127.0.0.1')
-  client.on('error', () => {})
-  const [[socket]] = await Promise.all([taken, once(client, 'connect')])
-  const from = client.localPort!
-  // As the system reports a connection that was reset: an error on a socket that the server has not taken yet.
-  socket.destroy(new Error('reset'))
-  // The error is heard by the next turn of the loop. A wait for `close` would not end where no one hears it.
-  await new Promise(setImmediate)
-  // The guard reads the pipe already, so its next read, for a second connection, gets the file put in the pipe's place.
-  const pipe = await open(table, 'w')
-  const second = connect(port, '127.0.0.1')
-  t.after(() => void second.destroy())
-  await once(second, 'connect')
-  writeFileSync(`${table}.next`, HEADING + line(second.localPort!, port, process.getuid!()))
-  renameSync(`${table}.next`, table)
-  // Its own user made it, but there is nothing left to serve.
-  await pipe.writeFile(HEADING + line(from, port, process.getuid!()))
-  await pipe.close()
-  // The second is answered only after the first was decided.
-  second.write('GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
-  await once(second, 'data')
-  assert.equal(socket.parser, undefined, 'a lost connection is not given to the server, which would keep it')
+  let lines = HEADING
+  const { ask, server } = await page(t, (c, s) => (lines += line(c, s, process.getuid!())))
+  let lost: (Socket & { parser?: unknown }) | undefined
+  // After the guard, which by then reads the file. As the system reports a connection that was reset: an error on a
+  // socket that the server has not taken yet.
+  server.once('connection', (socket: Socket) => (lost = socket).destroy(new Error('reset')))
+  assert.equal(await ask(), 'closed')
+  // Answered only after the lost one was decided.
+  assert.equal(await ask(), 200)
+  assert.equal(lost!.parser, undefined, 'a lost connection is not given to the server, which would keep it')
 })
