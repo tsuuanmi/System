@@ -17,13 +17,13 @@
       grid-template-areas: 'old old old old' 'back back back back' 'title pj plus now' 'cols cols cols cols';
     }
     main h1 {
-      padding: 20px 20px 16px;
+      padding: var(--s7) var(--s7) var(--s6);
     }
     #now {
-      margin: 0 22px 0 4px;
+      margin: 0 var(--s7) 0 var(--s2);
     }
     #old {
-      margin: 20px 22px 0;
+      margin: var(--s7) var(--s7) 0;
     }
     /* What goes over all columns of the head does not widen them. */
     #old,
@@ -33,7 +33,7 @@
       min-width: 100%;
     }
     .back {
-      padding: 20px 20px 0;
+      padding: var(--s7) var(--s7) 0;
     }
 
     .cols {
@@ -54,7 +54,7 @@
     }
     .lane {
       overflow: auto;
-      padding: 20px 20px 32px;
+      padding: var(--s7) var(--s7) var(--s9);
     }
     .lane + .lane,
     .beside {
@@ -63,7 +63,7 @@
     .lane,
     .beside {
       scrollbar-width: thin;
-      scrollbar-color: var(--mid) transparent;
+      scrollbar-color: var(--mid) var(--clear);
     }
     /* A quiet line, and none after a press in the column: `tab` says that the keyboard went there. */
     .lane:focus-visible {
@@ -74,13 +74,13 @@
       outline: none;
     }
     .lane > h2:first-child {
-      margin-top: 4px;
+      margin-top: var(--s2);
     }
     .pane {
-      padding: 24px 30px 40px;
+      padding: var(--s8) var(--s9) var(--s9);
     }
     .two > .pane {
-      padding: 32px clamp(24px, 3vw, 44px) 48px;
+      padding: var(--s9) clamp(var(--s8), 3vw, var(--s10)) var(--s10);
       container-type: inline-size;
     }
     /* Where the pane has the room, the facts of a task stand at the right of its Works and stay in view. */
@@ -88,7 +88,7 @@
       .opened {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 220px;
-        gap: 0 36px;
+        gap: 0 var(--s9);
         align-items: start;
       }
       .opened > .facts {
@@ -97,20 +97,16 @@
         top: 0;
         flex-direction: column;
         margin: 0;
-        padding-left: 20px;
+        padding-left: var(--s7);
         border-left: 1px solid var(--line);
       }
     }
     .res > .pane {
-      padding: 42px 48px 110px;
+      padding: var(--s9) var(--s10) var(--s10);
       container: report / inline-size;
     }
     .pane > :is(h2:first-child, .who + h2) {
-      font:
-        400 var(--title) / 1.3 Georgia,
-        serif;
-      color: var(--ink);
-      margin: 0 0 12px;
+      margin: 0 0 var(--s5);
     }
     /* Home: the list, beside it what was chosen, and quota and System below that, or in a column of their own where there is room. */
     .cols.home {
@@ -124,16 +120,16 @@
       border: 0;
     }
     .home .pane {
-      padding: 32px 44px 48px;
+      padding: var(--s9) var(--s10) var(--s10);
     }
     .home .pane > :is(h2:first-child, .who + h2) {
-      margin-bottom: 6px;
+      margin-bottom: var(--s3);
     }
     .home .pane > :is(h2:first-child, .who + h2) + .d {
-      margin-bottom: 24px;
+      margin-bottom: var(--s8);
     }
     #lane-system {
-      padding: 0 44px 32px;
+      padding: 0 var(--s10) var(--s9);
     }
     @media (min-width: 1320px) {
       .cols.home {
@@ -147,7 +143,7 @@
         border-left: 1px solid var(--line);
       }
       #lane-system {
-        padding: 20px 20px 32px;
+        padding: var(--s7) var(--s7) var(--s9);
       }
     }
 
@@ -166,7 +162,7 @@
     /* A row: its words, one line of them, and at the right what belongs to them. */
     #view .it > span:first-of-type:not(.t) {
       display: flex;
-      gap: 12px;
+      gap: var(--s5);
       align-items: baseline;
     }
 
@@ -190,7 +186,7 @@
     }
     #view .full .t + .d {
       max-width: none;
-      margin: 2px 0 0;
+      margin: var(--s1) 0 0;
     }
 
     /* An answer of an open Topic has two lines for its whole title. */
@@ -217,7 +213,7 @@
       table-layout: fixed;
     }
     .stack :is(th, td) {
-      padding-right: 16px;
+      padding-right: var(--s6);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -259,7 +255,7 @@
       white-space: nowrap;
     }
     #view .stack .task {
-      padding: 9px 0;
+      padding: var(--s4) 0;
     }
     #view .stack .task:not(:hover, :focus-visible) {
       text-decoration: none;
@@ -268,10 +264,10 @@
       color: var(--dim);
     }
     .stack td:first-child {
-      padding: 0 16px 0 0;
+      padding: 0 var(--s6) 0 0;
     }
     .stack .tag {
-      margin: 0 4px 0 0;
+      margin: 0 var(--s2) 0 0;
     }
     .stack .word {
       display: inline;
@@ -296,7 +292,7 @@
       height: 100dvh;
       max-height: none;
       border-width: 0 0 0 1px;
-      border-radius: 16px 0 0 16px;
+      border-radius: var(--r3) 0 0 var(--r3);
     }
   }
 }
