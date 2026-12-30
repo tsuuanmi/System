@@ -26,7 +26,7 @@ export function readQuotations(text: string): Quotation[] {
 
 /** Stands before each line in a code fence, so that nothing takes it for a quotation, its source or a statement. */
 const code = '\0'
-/** What opens a fence, also in a list item, and what closes one. Behind the last `~`, or a line that `.` does not match to its end is read again for each of them. */
+/** What opens a fence, also in a list item, and what closes one. `(?!~)` keeps a line that `.` does not match to its end from being read again for each `~`. */
 const fence = /^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)*(?:(`{3,})[^`]*|(~{3,})(?!~).*)$/
 const fenceEnd = /^\s*(`{3,}|~{3,})\s*$/
 
@@ -524,25 +524,14 @@ const composed = (text: string) => text.replace(/\p{M}{30}(?=\p{M})/gu, '$&\u034
 // U+034F only before a mark, where `composed` puts it: one of the page's own at the end of a word stays, on both sides.
 const dropped = /[\s`*|[\]\p{Cf}]+|\u034f(?=\p{M})/gu
 
-/** For each place up to `length`, the first of `places`, in order, that is not before it, or `length`. */
-function nextOf(places: number[], length: number): Uint32Array {
-  const next = new Uint32Array(length + 1).fill(length)
-  let from = 0
-  for (const place of places) {
-    next.fill(place, from, place + 1)
-    from = place + 1
-  }
-  return next
-}
-
 /**
  * A text as it is matched: `flat` is `whole` without what is dropped. Of `places`, `at` has the place in `whole` of each
- * character of `flat`, and `parted` for each the next digit of `flat`, itself included, that a line break, a tab or a pipe parts from the digit before it.
+ * character of `flat`, and `parted`, in order, each digit of `flat` that a line break, a tab or a pipe parts from the digit before it.
  */
 interface Normal {
   whole: string
   flat: string
-  places(): { at: Uint32Array; parted: Uint32Array }
+  places(): { at: Uint32Array; parted: number[] }
 }
 function normalize(text: string): Normal {
   const whole = composed(text).replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
@@ -563,7 +552,7 @@ function normalize(text: string): Normal {
         if (/[\n\t|]/.test(gap) && /^\p{Nd}{2}$/u.test(flat.slice(Math.max(0, n - 1), n + 1))) parted.push(n)
       }
       while (n < at.length) at[n++] = i++
-      return (known = { at, parted: nextOf(parted, at.length) })
+      return (known = { at, parted })
     },
   }
 }
@@ -608,18 +597,6 @@ const sidesIn =
   (whole: string) =>
   (at: number): Sides => [whole.slice(Math.max(0, at - 50), at), whole.slice(at, at + 50)]
 
-const indexesOf = (text: string, pattern: RegExp) => Array.from(text.matchAll(pattern), ({ index }) => index)
-/** How many of `places`, in order, are before `end`. */
-function countBefore(places: number[], end: number): number {
-  let low = 0
-  for (let high = places.length; low < high; ) {
-    const middle = (low + high) >> 1
-    if (places[middle]! >= end) high = middle
-    else low = middle + 1
-  }
-  return low
-}
-
 const readEntity = compile({ wordwrap: false })
 /** The same in HTML as served, where an entity next to the place is the character it stands for and a comment is nothing. What it reads for that counts in `search`. */
 function sidesInMarkup(whole: string, search: { left: number }): (at: number) => Sides {
@@ -633,9 +610,6 @@ function sidesInMarkup(whole: string, search: { left: number }): (at: number) =>
     return known.get(entity)!
   }
   const sides = sidesIn(whole)
-  // Found once, or a page with many of them is walked through again from each place.
-  let marks: { starts: number[]; ends: number[] } | undefined
-  const comments = () => (marks ??= { starts: indexesOf(whole, /<!--/g), ends: indexesOf(whole, /-->/g) })
   return (place) => {
     let [before, after] = ['', '']
     let at = place
@@ -649,10 +623,9 @@ function sidesInMarkup(whole: string, search: { left: number }): (at: number) =>
         continue
       }
       if (!left.endsWith('-->')) break
-      const { starts, ends } = comments()
-      const start = starts[countBefore(starts, at) - 1] ?? -1
+      const start = whole.lastIndexOf('<!--', at - 1)
       search.left -= 2 * (at - start)
-      if (start < 0 || ends[countBefore(ends, start + 4)] !== at - 3) break
+      if (start < 0 || whole.indexOf('-->', start + 4) !== at - 3) break
       at = start
     }
     before = sides(at)[0] + before
@@ -666,8 +639,7 @@ function sidesInMarkup(whole: string, search: { left: number }): (at: number) =>
         continue
       }
       if (!right.startsWith('<!--')) break
-      const { ends } = comments()
-      const end = ends[countBefore(ends, at + 4)] ?? -1
+      const end = whole.indexOf('-->', at + 4)
       search.left -= (end < 0 ? whole.length : end) - at
       if (end < 0) break
       at = end + 3
@@ -728,36 +700,21 @@ const searchLimit = 160 * pageSizeLimit
  * line break, a tab or a pipe parts in the text. Undefined when `search` has nothing left before that is known. `closedIn` are
  * texts with the `flat` of this one, in each of which `closing` must stand behind the passage.
  */
-function says(text: Normal, passage: Normal, search: { left: number }, sides?: (at: number) => Sides, closedIn: Normal[] = []): boolean | undefined {
+function says(text: Normal, passage: Normal, search: { left: number }, sides = sidesIn(text.whole), closedIn: Normal[] = []): boolean | undefined {
   const { flat } = passage
-  const plain = sidesIn(text.whole)
   const found = placesOf(text.flat, flat)
   let from = -1
-  let joined: Uint32Array | undefined
-  // The digit of the passage that the text parted last: at the next place it is often the same.
-  let clash = 0
   // The passage parts the digits too, or it is not what the text says.
   const joinsParted = () => {
     const { parted } = text.places()
-    if (!joined) {
-      const { at } = passage.places()
-      const pairs = indexesOf(flat, /(?<=\p{Nd})\p{Nd}/gu)
-      joined = nextOf(
-        pairs.filter((i) => at[i] === at[i - 1]! + 1),
-        flat.length,
-      )
+    const own = passage.places().at
+    let low = 0
+    for (let high = parted.length; low < high; ) {
+      const middle = (low + high) >> 1
+      if (parted[middle]! > from) high = middle
+      else low = middle + 1
     }
-    if (joined[clash] === clash && parted[from + clash] === from + clash) return true
-    // From a digit that the text parts to the next that the passage joins, and on, until they are one.
-    for (let i = 1; i < flat.length; ) {
-      const next = parted[from + i]! - from
-      if (next >= flat.length) return false
-      i = joined[next]!
-      if (i === next) {
-        clash = i
-        return true
-      }
-    }
+    for (; parted[low]! < from + flat.length; low++) if (own[parted[low]! - from] === own[parted[low]! - from - 1]! + 1) return true
     return false
   }
   while (search.left > 0) {
@@ -767,11 +724,8 @@ function says(text: Normal, passage: Normal, search: { left: number }, sides?: (
     from = next
     const { at } = text.places()
     const last = from + flat.length - 1
-    const [start, end] = [at[from]!, at[last]! + 1]
-    // First what takes the least. In HTML as served the end waits, as what is read at the start counts in `search`.
-    if (isWithin(plain(start)) || (!sides && isWithin(plain(end)))) continue
     if (!closedIn.every(({ whole, places }) => closing.test(sidesIn(whole)(places().at[last]! + 1)[1]))) continue
-    if (!joinsParted() && (!sides || (!isWithin(sides(start)) && !isWithin(sides(end))))) return true
+    if (!joinsParted() && !isWithin(sides(at[from]!)) && !isWithin(sides(at[last]! + 1))) return true
   }
   return undefined
 }
