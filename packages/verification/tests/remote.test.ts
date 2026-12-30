@@ -1,14 +1,28 @@
 /**
  * Checks on another machine: the real program (`bin/check-machine.ts`) in another home of this machine, called through
- * stand-ins for `ssh`, with real git repositories and the real Check runner on both sides. The runner that the program leaves
- * behind is always a process of its own. A call is one where a test needs its environment, its end or two calls at once.
+ * the stand-in for `ssh` of `@system/work`, with real git repositories and the real Check runner on both sides.
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
+import { text } from 'node:stream/consumers'
 import { setTimeout as delay } from 'node:timers/promises'
 import { git, type GitTree } from '@system/git'
 import type { Check, Checker, CheckRequest } from '@system/work'
@@ -16,28 +30,26 @@ import { apply, checkRunner } from '../src/checks.ts'
 import { resolveBwrap } from '../src/contain.ts'
 import { withMachines, type Machine } from '../src/remote.ts'
 import { bootTree, makeRepo, type Tree } from './support/index.ts'
-import { Machine as Elsewhere, standIn, type Faults } from './support/ssh.ts'
 
 const program = resolve(import.meta.dirname, '..', 'bin', 'check-machine.ts')
 const checkout = resolve(import.meta.dirname, '..', '..', '..')
 
-/** Where the stand-in for ssh is, first on the PATH of this process, and the machines it leads to. */
+/** Where the stand-in for ssh is, first on the PATH of this process, with the plan and the log of each machine. */
 const bin = mkdtempSync('/var/tmp/system-ssh-')
-const machines = new Map<string, Elsewhere>()
 const path = process.env.PATH!
-let hangUp: () => void
 let tree: Tree
 before(async () => {
-  hangUp = standIn(bin, machines)
+  symlinkSync(resolve(import.meta.dirname, '..', '..', 'work', 'tests', 'fixtures', 'ssh.mjs'), join(bin, 'ssh'))
   process.env.PATH = `${bin}:${path}`
   tree = await bootTree()
 })
 after(async () => {
-  hangUp()
   await tree.dispose()
   rmSync(bin, { recursive: true, force: true })
 })
 
+/** For each request a fault of every call, or a list, one for each call in turn; `ssh.mjs` says which there are. */
+type Faults = Record<string, unknown>
 const check = (run: string, timeoutSeconds = 60): Check => ({ name: 'unit', run, timeoutSeconds })
 let attempts = 0
 /** Of this run of the tests alone: the end of an Attempt ends every process of the user that carries its ID. */
@@ -56,9 +68,23 @@ let hosts = 0
 function elsewhere(t: TestContext) {
   const dir = mkdtempSync('/var/tmp/system-elsewhere-')
   const home = join(dir, 'home')
-  const ssh = `checks@host-${++hosts}`
-  const there = new Elsewhere(home)
-  machines.set(ssh, there)
+  const host = `host-${++hosts}`
+  const log = join(bin, `${host}.log`)
+  /** What goes wrong from now on. The calls are counted anew. */
+  const faults = (planned: Faults = {}) => {
+    writeFileSync(log, '')
+    // Replaced whole: a call that goes on reads it at any moment.
+    writeFileSync(join(bin, `${host}.new`), JSON.stringify({ home, faults: planned }))
+    renameSync(join(bin, `${host}.new`), join(bin, `${host}.json`))
+  }
+  faults()
+  /** A line for each call that came through ssh. */
+  const sent = () =>
+    readFileSync(log, 'utf8')
+      .split('\n')
+      .slice(0, -1)
+      .map((line) => JSON.parse(line) as { request: string; attempt?: string; options: string[]; sent: string[]; bundle?: string })
+  const requests = () => sent().map((call) => call.request)
   mkdirSync(home)
   // The remote shell gets these paths in one command line.
   const odd = join(dir, "it's odd")
@@ -86,37 +112,32 @@ function elsewhere(t: TestContext) {
       }
     }
   }
-  t.after(async () => {
-    await there.end()
+  t.after(() => {
     // A test that failed half way leaves nothing running either.
     killAll()
     spawnSync('/bin/chmod', ['-R', 'u+rwX', home])
     rmSync(dir, { recursive: true, force: true })
   })
   return {
-    machine: { ...machine, ssh, checkout: join(odd, 'System'), node: join(odd, 'node') },
+    machine: { ...machine, ssh: `checks@${host}`, checkout: join(odd, 'System'), node: join(odd, 'node') },
     home,
     dir,
     kept,
     marked,
     killAll,
-    /** What goes wrong from now on. The calls are counted anew. */
-    faults: (planned: Faults = {}) => void Object.assign(there, { faults: planned, calls: [] }),
+    faults,
+    sent,
+    requests,
     /** How often `request` came through ssh. */
-    calls: (request: string) => there.calls.filter((call) => call === request).length,
-    requests: () => there.calls,
-    /** The answer of the program. With `env` it is a process of its own, as ssh starts it, with that in its environment. */
-    async ask(question: object, env?: Record<string, string>): Promise<any> {
+    calls: (request: string) => requests().filter((call) => call === request).length,
+    /** The answer of the program, a process of its own as ssh starts it, with `env` in its environment. */
+    async ask(question: object, env: Record<string, string> = {}): Promise<any> {
       const input = JSON.stringify(question)
-      const run =
-        env === undefined
-          ? await Promise.race([
-              there.ask(program, [], input, path),
-              delay(120_000, undefined, { ref: false }).then(() => assert.fail(`no end of ${input.slice(0, 200)}`)),
-            ])
-          : spawnSync(process.execPath, [program], { input, env: { PATH: path, HOME: home, ...env }, encoding: 'utf8', timeout: 120_000 })
-      assert.equal(run.status, 0, 'stderr' in run ? run.stderr : run.error)
-      return JSON.parse('stdout' in run ? run.stdout : run.answer!)
+      const child = spawn(process.execPath, [program], { env: { PATH: path, HOME: home, ...env }, timeout: 120_000, killSignal: 'SIGKILL' })
+      child.stdin.end(input)
+      const [answer, error, [status, signal]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')])
+      assert.equal(status, 0, `${signal ?? status} at ${input.slice(0, 200)}: ${error}`)
+      return JSON.parse(answer)
     },
     /** Nothing of any Attempt stays there: no directory, no worktree and no process. A result does not wait long for the removal, so it is asked for until it is done; `at once` where the caller had to wait for it. */
     async assertClean(when: string, how: 'at once' | 'in time' = 'in time') {
@@ -145,21 +166,6 @@ function elsewhere(t: TestContext) {
 /** What runs a Check on the other machine reads /proc. */
 const LINUX = { skip: process.platform !== 'linux' && 'Checks on other machines need Linux' }
 const machine = { name: 'other', ssh: 'checks@nowhere', checkout, node: process.execPath, checks: 1 }
-/** For a PATH that has the stand-in which starts the whole command line there, as a process that ends with the connection; and its calls. */
-function whole({ machine: { ssh }, home }: ReturnType<typeof elsewhere>) {
-  const dir = mkdtempSync(join(bin, 'whole-'))
-  const file = join(dir, ssh.replace('checks@', ''))
-  symlinkSync(resolve(import.meta.dirname, '..', '..', 'work', 'tests', 'fixtures', 'ssh.mjs'), join(dir, 'ssh'))
-  writeFileSync(`${file}.json`, JSON.stringify({ home }))
-  return {
-    wholePath: `${dir}:${path}`,
-    calls: () =>
-      readFileSync(`${file}.log`, 'utf8')
-        .split('\n')
-        .slice(0, -1)
-        .map((line) => JSON.parse(line) as { request: string; attempt?: string; options: string[]; sent: string[]; bundle?: string }),
-  }
-}
 async function until(done: () => boolean | Promise<boolean>, what: string): Promise<void> {
   for (const end = Date.now() + 120_000; !(await done()); await delay(50)) if (Date.now() > end) assert.fail(`${what} did not happen`)
 }
@@ -225,18 +231,7 @@ if (process.argv[2] === 'run') {
 }
 `,
     )
-    const both = await Promise.all(
-      [1, 2].map(async () => {
-        const child = spawn(process.execPath, [program], {
-          env: { PATH: process.env.PATH, HOME: other.home, NODE_OPTIONS: `--import=${hold}` },
-          stdio: ['pipe', 'pipe', 'inherit'],
-        })
-        child.stdin.end(JSON.stringify(pair))
-        let text = ''
-        for await (const chunk of child.stdout) text += chunk
-        return JSON.parse(text)
-      }),
-    )
+    const both = await Promise.all([1, 2].map(() => other.ask(pair, { NODE_OPTIONS: `--import=${hold}` })))
     assert.deepEqual(both, [{ state: 'started' }, { state: 'started' }])
     const runners = readdirSync(gathered)
     await until(() => other.marked().filter((pid) => runners.includes(pid)).length === 1, 'the end of the second runner')
@@ -318,9 +313,8 @@ test(
     // Read through it, the first commit has the second as its parent, and the content of the third.
     await git(repository, ['update-ref', `refs/replace/${trees[0]!.commit}`, trees[2]!.commit])
     const other = elsewhere(t)
-    const { calls, wholePath } = whole(other)
-    const saved = { PATH: process.env.PATH, LANG: process.env.LANG, SYSTEM_TEST_CANARY: process.env.SYSTEM_TEST_CANARY }
-    Object.assign(process.env, { PATH: wholePath, LANG: 'canary', SYSTEM_TEST_CANARY: 'canary' })
+    const saved = { LANG: process.env.LANG, SYSTEM_TEST_CANARY: process.env.SYSTEM_TEST_CANARY }
+    Object.assign(process.env, { LANG: 'canary', SYSTEM_TEST_CANARY: 'canary' })
     t.after(() => {
       for (const [key, value] of Object.entries(saved)) value === undefined ? delete process.env[key] : (process.env[key] = value)
     })
@@ -356,9 +350,9 @@ test(
       'ControlMaster=no',
       'ControlPath=none',
     ]
-    for (const call of calls()) assert.deepEqual(call.options, ['-T', ...options.flatMap((option) => ['-o', option]), '--'], call.request)
+    for (const call of other.sent()) assert.deepEqual(call.options, ['-T', ...options.flatMap((option) => ['-o', option]), '--'], call.request)
     // What a `SendEnv` of the operator's ssh configuration could send along.
-    for (const call of calls())
+    for (const call of other.sent())
       assert.deepEqual(
         call.sent.filter((key) => !['PATH', 'HOME', 'SSH_AUTH_SOCK', 'SYSTEM_ATTEMPT'].includes(key)),
         [],
@@ -369,7 +363,7 @@ test(
     const ran = (content: string) => join(other.dir, content)
     const look = (content: string) => `${where(ran(content))}; cat a.txt; git show HEAD:a.txt`
     const second = checks.run(request(trees[1]!, check(`until [ -e ${release} ]; do sleep 0.1; done; ${look('two')}`)))
-    await until(() => calls().some((call) => call.request === 'status' && call.attempt?.endsWith(`.${attempts}`)), 'the second Check')
+    await until(() => other.sent().some((call) => call.request === 'status' && call.attempt?.endsWith(`.${attempts}`)), 'the second Check')
     assert.equal(readdirSync(join(other.kept, 'repositories')).length, 1, 'one repository is kept for one of the Host')
     const third = await checks.run(request(trees[0]!, check(where(ran('here')))))
     assert.deepEqual([third.stdout, third.machine, third.returned], ['here\n', undefined, undefined], 'the one place there is taken')
@@ -382,7 +376,8 @@ test(
       assert.deepEqual([returned, at, stdout, runs(ran(content))], [undefined, 'other', `elsewhere\n${content}\n${content}\n`, 1], content)
     }
     // The header of a bundle names what it builds on with a dash.
-    const [all, onFirst, nothing] = calls()
+    const [all, onFirst, nothing] = other
+      .sent()
       .filter((call) => call.request === 'start')
       .map((call) => call.bundle)
     assert.ok(all!.includes(trees[0]!.commit) && !all!.includes(`-${trees[0]!.commit}`), 'the first bundle builds on nothing')
@@ -567,10 +562,8 @@ test(
     const lines = closed.stdout.trim().split('\n')
     assert.deepEqual(lines.slice(0, -1), seen)
     assert.notEqual(lines.at(-1), network, 'network false holds there')
-    // Each request of this one starts the program itself, which has to end after the trial of the containment too.
     const before = process.env.PATH
     t.after(() => (process.env.PATH = before))
-    process.env.PATH = whole(other).wholePath
     const open = await row({ machines, sandbox: true }).run(request(trees[0]!, look))
     assert.deepEqual([open.machine, open.stdout.trim().split('\n')], ['other', [...seen, network]], open.returned)
     await other.assertClean('after contained Checks')
