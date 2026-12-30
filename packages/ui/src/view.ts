@@ -329,7 +329,12 @@ export function view(answers: Answers) {
         prs: own?.map(prOf),
         /** With `status` alone: the Works and pull requests that its reason names as its own, as they stand there. */
         holds: made ? undefined : [...named, ...pullsIn(words).map(({ ref }) => ref)],
-        works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
+        works: made?.map(({ pull, ...work }) => ({
+          ...work,
+          title: works.get(work.id)?.title,
+          at: works.get(work.id)?.admittedAt,
+          pull: pull && { number: pull.number, url: own?.filter((one) => one.number === pull.number && one.repository === pull.repository).map(prOf)[0]?.url },
+        })),
       }
     })
   })

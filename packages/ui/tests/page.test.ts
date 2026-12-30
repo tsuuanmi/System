@@ -4151,6 +4151,7 @@ test('an opened task with one change says without a press why it was made, what 
     ),
     shownWork(2, [['review', 'succeeded', [['succeeded', 'claude-code/1']]]], (work) => {
       work.workflow = { id: 'review', version: 1 }
+      work.publication = { attempts: [], number: 41, comment: 'https://example.com/c/1' }
       began(work, 0, day(14, '07:00'), 'Reviewed PR 41 at `abcdef0`: one fault.\n\n1. The tax is rounded twice. A long receipt shows it.')
     }),
     shownWork(3, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (work) => {
@@ -4223,17 +4224,22 @@ test('an opened task with one change says without a press why it was made, what 
         ['Repair'],
         ['Writing the change since 08:50, 15 Jan'],
         ['Check not begun'],
+        ['Pull request comment'],
       ],
     )
     assert.equal(occurrences('gave up', text(html)), 1)
     assert.ok(!html.includes('<b>reader'), html)
     // What a review found and a repair did stands below its line; what the change is stands above and is not said again but in the whole report.
     const words = text(html)
-    assert.match(words, / Review 07:00, 14 Jan .* One fault\. The tax is rounded twice\. Repair 08:20, 15 Jan .* The tax is rounded once\. Review failed /)
+    assert.match(
+      words,
+      / Review 07:00, 14 Jan .* One fault\. The tax is rounded twice\. A long receipt shows it\. Repair 08:20, 15 Jan .* The tax is rounded once\. Review failed /,
+    )
     assert.match(words, / Writing the change 05:00, 13 Jan [^.]* Whole report The receipt shows the tax\. .* Ran the tests of the shop\. Check passed /)
     assert.equal(occurrences('A test holds it.', words), 2)
     // The pull request stands above, and is not said again below.
     assert.equal(occurrences('PR 41', words), 1)
+    assert.match(html, /<b>Pull request<\/b> <a href="https:\/\/example\.com\/c\/1">comment<\/a>/)
     if (phone) at.dialog().close()
   }
   // What was not read, or not said, has no heading: another Workflow, a Task that could not be read, a Worker without words, a goal without text.
@@ -4254,6 +4260,42 @@ test('an opened task with one change says without a press why it was made, what 
   assert.deepEqual(await headings({ ...bare('It is so.'), workflow: 'research' }, 'research'), ['How it went', 'Details'])
 })
 
+test('of what a Worker said nothing is lost: the gist has each item whole up to its first full stop, a short rest stands with it and a longer one opens', async () => {
+  const opens = async (change: string, review: string) => {
+    const work = shownWork(
+      1,
+      [
+        ['implement', 'succeeded', [['succeeded', 'codex/1']]],
+        ['review', 'succeeded', [['succeeded', 'claude-code/1']]],
+      ],
+      (one) => {
+        one.steps[0].attempts[0].summary = change
+        one.steps[1].attempts[0].summary = review
+      },
+    )
+    const html = (await opensTask(work, 'succeeded')).dialog().innerHTML
+    const row = html.slice(html.indexOf('<b>Review</b>')).split('</li><li')[0]!.split('<section class="more">')[0]!
+    return { changed: partsOf(html)[0]![1], review: text(row), folds: row.includes(' review"><summary>More</summary>') }
+  }
+  for (const [said, gist] of [
+    [
+      'Done:\n\n- The tax is rounded once since the sum\n  is taken from cents. It was not.\n- Two.',
+      'Done: The tax is rounded once since the sum is taken from cents. Two.',
+    ],
+    ['Done:\n\n- One.\n  - deep\n    and deeper\n- Two.', 'Done: One. Two.'],
+    ['Done:\n\n- One.\n\n  More of it.\n\n- Two.\n\nThe end.', 'Done: One. Two.'],
+    ['## Summary\n\nThe tax stands.\n\nThe end.', 'The tax stands.'],
+    ['The tax stands\n  below the sum.', 'The tax stands below the sum.'],
+  ] as const)
+    assert.equal((await opens(said, 'Fine.')).changed, gist)
+  const short = await opens('Done.', 'Reviewed PR 41: one fault.\n\nThe tax is rounded twice in total.ts.')
+  assert.match(short.review, / One fault\. The tax is rounded twice in total\.ts\.$/)
+  assert.equal(short.folds, false)
+  const rest = `The tax is rounded twice ${'and once more '.repeat(9)}in total.ts.`
+  const long = await opens('Done.', `One fault.\n\n${rest}`)
+  assert.ok(long.review.endsWith(`One fault. More One fault. ${rest}`), long.review)
+})
+
 test('the text of a Worker and its evidence are drawn from Markdown: a list, a table of bars with its head from the words in brackets, one without, one with marks below its head; HTML stays text, only an https address is a link, and no email shows while they are hidden', async () => {
   const long = 'a case that is told in more than forty letters'
   const summary = [
@@ -4270,6 +4312,16 @@ test('the text of a Worker and its evidence are drawn from Markdown: a list, a t
     'No head:',
     `1 | ${long} | x`,
     `2 | ${long} | y`,
+    '',
+    'Pairs (way | time):',
+    'once | 1 s',
+    'twice | 2 s',
+    '',
+    'One row (rule | case | test):',
+    'tax | none | holds',
+    '',
+    'Run `a | b` first.',
+    'Then `c | d` too.',
     '',
     '| Way | Time |',
     '|---|---|',
@@ -4302,7 +4354,7 @@ test('the text of a Worker and its evidence are drawn from Markdown: a list, a t
   }
   const html = await open(false)
   const tables = [...html.matchAll(/<div class="frame" id="([^"]*)" role="region" aria-label="[^"]*" tabindex="0"><table>([\s\S]*?)<\/table><\/div>/g)]
-  assert.equal(new Set(tables.map(([, id]) => id)).size, 4)
+  assert.equal(new Set(tables.map(([, id]) => id)).size, 6)
   assert.deepEqual(
     tables.map(([, , table]) =>
       [...table!.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(([, row]) => [...row!.matchAll(/<t[hd]>([\s\S]*?)<\/t[hd]>/g)].map(([, cell]) => text(cell!))),
@@ -4319,6 +4371,15 @@ test('the text of a Worker and its evidence are drawn from Markdown: a list, a t
         ['2', long, 'y'],
       ],
       [
+        ['way', 'time'],
+        ['once', '1 s'],
+        ['twice', '2 s'],
+      ],
+      [
+        ['rule', 'case', 'test'],
+        ['tax', 'none', 'holds'],
+      ],
+      [
         ['Way', 'Time'],
         ['once', '1 s'],
       ],
@@ -4329,7 +4390,7 @@ test('the text of a Worker and its evidence are drawn from Markdown: a list, a t
     ],
   )
   // The words in brackets are the head and stand nowhere else, and what is code stays as it is.
-  assert.equal(occurrences('rule', html), 1)
+  assert.equal(occurrences('rule', html), 2)
   assert.match(html, /<p>Rows:<\/p><\/div><div class="frame"/)
   assert.match(html, /<pre>a \| b \| c\nd \| e \| f<\/pre>/)
   assert.match(html, /<li>One <b>thing<\/b>\./)
@@ -4478,6 +4539,17 @@ test('beside the list the Works that are not read say so, more of them come on a
   // All that are shown, the new one with them, and no other.
   assert.equal(at.asked.at(-1), `project=shop&item=a&works=${ref(60)},${asked(50, 39).split('works=')[1]}`)
   assert.doesNotMatch(text(pane()), /were not read/)
+  // Where reading them again failed, the button for it reads the same once more.
+  const again = at.asked.at(-1)
+  fail = true
+  at.press({ older: 'again' })
+  await come()
+  assert.match(text(pane()), /could not be read: the dashboard answered 500\. Read again/)
+  fail = false
+  at.press({ older: '1' })
+  await come()
+  assert.deepEqual(at.asked.slice(-2), [again, again])
+  assert.doesNotMatch(text(pane()), /could not be read/)
 })
 
 test('on a phone Tasks has no table, no button for it and no second column, and a press on a task opens the dialog', async () => {
@@ -4957,6 +5029,19 @@ test('the evidence is one press away, each criterion by its requirement with how
   await at.settle()
   assert.match(text(html()), /proof 2 of hidden The sum of hidden is right\./)
   assert.doesNotMatch(html(), /night@/)
+  // What opened by itself stays open once all is met.
+  let now = work
+  const tried = await page(lists([item('a', { works: [oneWork(1)] })]), { item: async () => ({ status: 200, body: { works: [now] } }) })
+  tried.turn(false)
+  tried('#tasks')
+  await tried.settle()
+  now = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) => (one.steps[0].attempts[0].report = criteria('met', 'met', 'met')))
+  tried.press({ older: 'again' })
+  await tried.settle()
+  assert.deepEqual(criteriaOf(paneOf(tried.byId('view').innerHTML)).slice(0, 2), [
+    ['Evidence 3 of 3 met', true],
+    ['c1', false],
+  ])
   // What the newest report says of a criterion counts, over a change and its repair.
   const works = [
     shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) => (one.steps[0].attempts[0].report = criteria('met', 'unmet'))),
@@ -5129,13 +5214,20 @@ test('a step of several tries says how many and opens to each with its day, its 
     ['Report, lane 1 failed', ' |  |  |  |  |  | ', 'No Worker is left'],
     ['Report, lane 2 not confirmed stopped', ' | Codex 1 |  |  |  |  | '],
   ])
-  // One without a try whose line says its whole reason has no fold that repeats it, and one whose reason is cut there has the whole in it.
+  // One without a try whose line says its whole reason has no fold that repeats it, also where that is long.
   assert.doesNotMatch(last.dialog().innerHTML, /data-note="step [^ ]* reports-1\.report"/)
   assert.equal(occurrences('No Worker is left', last.dialog().innerHTML), 1)
-  const long = `No Worker is left ${'for this shelf '.repeat(8)}today`
+  const long = `No Worker is left ${'for this shelf '.repeat(25)}today`
   open.steps[1]!.reason = long
   const cut = await opensTask(detail(open, 'Odd'), 'running')
   assert.equal(occurrences(long, cut.dialog().innerHTML), 1)
+  assert.equal(occurrences('No Worker is left', cut.dialog().innerHTML), 1)
+  // Nor is it said twice where the server cut it, once with the name of the step before it.
+  const endless = `no Worker is left ${'for this shelf '.repeat(60)}`
+  Object.assign(open, { status: 'failed', reason: `step reports-1.report failed: ${endless}` })
+  open.steps[1]!.reason = endless
+  const ended = await opensTask(detail(open, 'Odd'), 'failed')
+  assert.equal(occurrences('No Worker is left', ended.dialog().innerHTML), 1)
 })
 
 test('a row of a running Work on Home and one of a published change on Tasks open the steps of their Work, and the change keeps its link', async () => {
@@ -5277,6 +5369,7 @@ test('an opened task shows 10 changes and 10 more on a press, asks for the Works
   await at.settle()
   assert.equal(rows(), 10)
   assert.match(text(at.dialog().innerHTML), /Its steps could not be read: gone\..* Show older \(35 more\)/)
+  assert.match(changesOf(at.dialog().innerHTML)[1]![1] as string, / – –/)
   // What the task took is of the changes that are shown, and of nine of them it is not known.
   assert.equal(standing(at.dialog().innerHTML).facts.at(-2), 'Last 10 changes: 4 min+, $1.00+')
   fail = true
@@ -5527,6 +5620,41 @@ test('each change of a task is one row with its reviews and repairs, its pull re
   ])
   assert.ok(standing(html).facts.includes('40 min, $10.00'), standing(html).facts.join())
   assert.doesNotMatch(text(html), / ago\b/)
+  // One with an open pull request is among the 10 shown, and first, however old: the list tells whose it is, by its repository too.
+  const old = Array.from({ length: 12 }, (_, n) => oneWork(60 - n))
+  const pull = (n: number, repository: string) => ({ ...old[n], pull: { repository, number: 7 } })
+  const both = await page(
+    lists([
+      item('a', {
+        works: [pull(0, 'example/other'), ...old.slice(1, 11), pull(11, 'example/shop')],
+        pulls: [{ ...pullAt(7, 'merged'), repository: 'example/other' }, pullAt(7)],
+      }),
+    ]),
+    {
+      item: async (query) => ({
+        status: 200,
+        body: {
+          works: query
+            .get('works')!
+            .split(',')
+            .map((id) => shownWork(Number(id.slice(2)), [])),
+        },
+      }),
+      hash: '#tasks?task=shop/a',
+    },
+  )
+  await both.settle()
+  assert.equal(new URLSearchParams(both.asked[0]).get('works'), [ref(49), ...old.slice(0, 9).map(({ id }) => id)].join())
+  assert.deepEqual(
+    changesOf(both.dialog().innerHTML)
+      .slice(0, 3)
+      .map(([, line, open]) => [line, open]),
+    [
+      ['Title 49 PR 7 open 09:00, 15 Jan', true],
+      ['Title 60 PR 7 merged 09:00, 15 Jan', false],
+      ['Title 59 Development 09:00, 15 Jan', false],
+    ],
+  )
   // An address that is not https is named and not linked, of a pull request of the task and of what a Work published.
   const url = 'javascript:alert(1)'
   const bad = shownWork(1, [], (work) => {

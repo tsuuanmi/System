@@ -896,14 +896,14 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   const found = await behind()
   assert.deepEqual(found.get('repaired')!.works, [
     { id: id(2), workflow: 'brainstorm', status: 'running', reviews: id(3) },
-    development(3, 'running', { repairs: id(4) }),
-    development(4, 'succeeded'),
+    development(3, 'running', { repairs: id(4), pull: { repository: 'test/project', number: 7 } }),
+    development(4, 'succeeded', { pull: { repository: 'test/project', number: 7 } }),
   ])
   assert.deepEqual(found.get('repaired')!.pulls, [open(7)])
   assert.deepEqual(found.get('again')!.works, [
     { id: id(11), workflow: 'brainstorm', status: 'succeeded', reviews: id(14) },
-    development(12, 'failed', { repairs: id(14) }),
-    development(13, 'running', { repairs: id(14) }),
+    development(12, 'failed', { repairs: id(14), pull: { repository: 'test/project', number: 9 } }),
+    development(13, 'running', { repairs: id(14), pull: { repository: 'test/project', number: 9 } }),
   ])
   assert.deepEqual([found.get('again')!.pulls, found.get('idle')!.works, found.get('idle')!.pulls], [[open(9)], [], []])
 

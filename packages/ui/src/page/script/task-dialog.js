@@ -1,8 +1,9 @@
 // The Works read so far, with no email while those are hidden.
 const read0 = (X) => new Map(veil({ w: [...X.full.values()], accounts: R.accounts }).w.map((w) => [w.id, w]))
 
-// These Works, the newest first, as changes: each with its reviews and repairs, from the first to the last. What still runs comes first.
-const chains = (X, L) => {
+// These Works, the newest first, as changes: each with its reviews and repairs, from the first to the last. What still runs comes first,
+// then what has an open one of the pull requests `prs`.
+const chains = (X, L, prs = []) => {
   const full = read0(X),
     all = new Map(L.map((info) => [info.id, { id: info.id, info, w: full.get(info.id), x: known(info, full.get(info.id)) }])),
     root = (one, seen = new Set()) => {
@@ -16,15 +17,19 @@ const chains = (X, L) => {
     if (one === of) found.get(of).unshift(one)
     else found.get(of).push(one)
   }
-  const all0 = [...found.values()].reverse(),
-    now = (chain) => chain.some((c) => c.info.status === 'running')
-  return [...all0.filter(now), ...all0.filter((chain) => !now(chain))]
+  const last = (chain) => (chain.some((c) => c.info.status === 'running') ? 0 : pullOf(chain, prs)?.state === 'open' ? 1 : 2)
+  return [...found.values()].reverse().sort((a, b) => last(a) - last(b))
 }
 
-// The pull request of a change, as its Works name it, and its state, where the task tells it.
+// The pull request of a change, as the list or its Works name it, with its state where it is one of `prs`. Of two with its number, in two
+// repositories, it is the one with its address.
 const pullOf = (chain, prs) => {
-  const number = chain.findLast((c) => c.w?.pr)?.w.pr
-  return number && { number, state: prs.find((p) => p.number === number)?.state }
+  const c = chain.findLast((c) => c.info.pull || c.w?.pr)
+  if (!c) return
+  const { number, url } = c.info.pull ?? { number: c.w.pr, url: c.w.published?.url },
+    same = prs.filter((p) => p.number === number),
+    its = same.length > 1 ? same.find((p) => url && p.url?.toLowerCase() === url.toLowerCase()) : same[0]
+  return { number, told: !!its, state: its?.state }
 }
 
 // When the last step of a change ended, else when its last Work began.
@@ -35,34 +40,28 @@ const lastOf = (chain) =>
     .sort()
     .at(-1)
 
-// One change alone stands open. Of more each is a row that opens: those that still go on above, the first of them open. `said` is the
+// One change alone stands open. Of more each is a row that opens, the first open where it still goes on. `said` is the
 // title above them and `prs` are the pull requests there.
 const workRows = (X, all, said, prs = []) => {
-  if (all.length === 1)
-    return chainHtml(
-      X,
-      all[0],
-      prs.map((p) => p.number),
-    )
-  const rows = all.map((chain) => {
-      const pull = pullOf(chain, prs)
-      return { chain, pull, on: pull?.state === 'open' || chain.some((c) => c.x.status === 'running') }
-    }),
-    L = [...rows.filter((r) => r.on), ...rows.filter((r) => !r.on)]
-  return L.map(({ chain, pull, on }, i) => {
-    const { id, x } = chain[0],
-      { status } = (chain.find((c) => c.x.status === 'running') ?? chain.at(-1)).x,
-      over = ['merged', 'closed'].includes(pull?.state),
-      kind = (!over && own({ running: 'runs', failed: 'failed' }, status)) || '',
-      named = x.title && wholeName(x.title) !== wholeName(said),
-      says = [
-        pull ? [`PR ${pull.number}`, pull.state].filter(Boolean).join(' ') : named && x.kind,
-        !over && (kind || (status !== 'succeeded' && (own(ENDED, status) || status || '').toLowerCase())),
-      ].filter(Boolean),
-      [time = '', cost = ''] = sumOf(chain.map((c) => c.w || {})),
-      at = lastOf(chain)
-    return `<details class="work step${kind && ' ' + kind}" data-note="work ${e(id)}"${(S.open['work ' + id] ??= (on && !i) || undefined) ? ' open' : ''}><summary><i class="k"></i><span class="n">${e(named ? wholeName(bare(x.title)) : x.kind)}</span>${mark([kind, says.join(', ')])}<span class="f">${time}</span><span class="f">${cost}</span><span class="f at">${at ? moment(at) : ''}</span></summary><div class="held">${chainHtml(X, chain, [])}</div></details>`
-  }).join('')
+  if (all.length === 1) return chainHtml(X, all[0], prs)
+  return all
+    .map((chain, i) => {
+      const { id, x } = chain[0],
+        pull = pullOf(chain, prs),
+        on = pull?.state === 'open' || chain.some((c) => c.x.status === 'running'),
+        { status } = (chain.find((c) => c.x.status === 'running') ?? chain.at(-1)).x,
+        over = ['merged', 'closed'].includes(pull?.state),
+        kind = (!over && own({ running: 'runs', failed: 'failed' }, status)) || '',
+        named = x.title && wholeName(x.title) !== wholeName(said),
+        says = [
+          pull ? [`PR ${pull.number}`, pull.state].filter(Boolean).join(' ') : named && x.kind,
+          !over && (kind || (status !== 'succeeded' && (own(ENDED, status) || status || '').toLowerCase())),
+        ].filter(Boolean),
+        [time = '', cost = ''] = sumOf(chain.map((c) => c.w || {})),
+        at = lastOf(chain)
+      return `<details class="work step${kind && ' ' + kind}" data-note="work ${e(id)}"${(S.open['work ' + id] ??= (on && !i) || undefined) ? ' open' : ''}><summary><i class="k"></i><span class="n">${e(named ? wholeName(bare(x.title)) : x.kind)}</span>${mark([kind, says.join(', ')])}<span class="f">${time}</span><span class="f">${cost}</span><span class="f at">${at ? moment(at) : ''}</span></summary><div class="held">${chainHtml(X, chain, [])}</div></details>`
+    })
+    .join('')
 }
 
 // What stands beside a list of changes: that they are read, why they were not, and the button for more.
@@ -167,7 +166,7 @@ const taskHtml = (X) => {
   const over = prs.length > 5 ? prs.filter((_, i) => ['merged', 'closed'].includes(t.prs?.[i].state)) : [],
     still = prs.filter((x) => !over.includes(x)),
     shut = over.map((x) => `<li>${x}</li>`).join('')
-  const all = t.works && chains(X, t.works),
+  const all = t.works && chains(X, t.works, t.prs || t.pulls),
     total = all?.length,
     works = !all
       ? '<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>'
@@ -226,13 +225,14 @@ const repaint = (X) => {
 const readWorks = async (mine, again) => {
   mine.begun = true
   const of = mine.work ? rowOf(mine.work) || mine.row : D.tasks.find((t) => t.project === mine.project && t.id === mine.id),
-    ids = chains(mine, of?.works || [])
+    ids = chains(mine, of?.works || [], of?.prs || of?.pulls)
       .slice(0, mine.want)
       .flatMap((chain) => chain.map((c) => c.id))
       .filter((id) => again || !mine.full.has(id))
   if (mine.busy || !ids.length) return
   mine.busy = true
   mine.failed = ''
+  mine.again = again
   if (again) mine.at = undefined
   repaint(mine)
   const began = clock(),
