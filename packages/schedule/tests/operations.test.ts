@@ -115,6 +115,7 @@ test('a Schedule and its Questions are made, changed, paused, taken up, rested, 
   const path = join(questions, 'often', 'first.yml')
   assert.deepEqual(await ask('question.change', { project: 'shop', schedule: 'often', file: 'first.yml', task: TASK }), { path, resting: false })
   assert.deepEqual(parse(readFileSync(path, 'utf8')), TASK)
+  assert.equal(statSync(path).mode & 0o777, 0o600)
   const again = { ...TASK, title: 'Which one, of owner@example.com?' }
   const { replaced } = await ask('question.change', { project: 'shop', schedule: 'often', file: 'first.yml', task: again })
   assert.deepEqual(parse(replaced!), TASK, 'what was written over is answered')

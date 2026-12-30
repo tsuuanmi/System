@@ -239,6 +239,8 @@ test('a reason tells by its row a wrong option, also in a `cordis:group` whateve
     ['- insert: [{ id: added, name: cordis:group, group: true, config: oops }]\n', 'added: config must be an array, and a start refuses the row'],
     ['- { id: codex, config: {} }\n- { id: codex, config: {} }\n', replaced('codex')],
     ["- insert: [{ id: added, name: '@system/website/muse', config: {} }]\n- { id: added, config: {} }\n", replaced('added')],
+    // An email in the id of a faulty row is left out.
+    ["- insert: [{ id: owner@example.com, name: '@system/website/muse', config: {} }]\n- { id: owner@example.com, config: {} }\n", replaced('<email>')],
     // DSH skips the patch with the other name, so neither replaces a config of this file.
     ["- { id: codex, config: {} }\n- { id: codex, name: '@example/other', config: {} }\n", skipped],
     ["- { id: codex, name: '@example/other', config: {} }\n- { id: codex, config: {} }\n", skipped],

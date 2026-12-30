@@ -370,11 +370,15 @@ test('a scratch Host refuses an Account whose Attempts it cannot keep in its own
   assert.deepEqual([existsSync(made.home), existsSync(made.attempts), readdirSync(tmp)], [false, false, []])
 })
 
-test('a backup goes on when a directory of logins is gone before it is listed', (t) => {
+test('a backup goes on when a directory of logins is gone before it is listed, and follows no entry that is a link into `backups/`', (t) => {
   const home = scratch(t)
   assert.equal(host(['check'], { SYSTEM_HOME: home }).status, 0)
   const gone = join(home, 'accounts', 'codex', '1')
   mkdirSync(gone, { recursive: true })
+  // The destination is elsewhere, so only the rule on `backups/` itself keeps this out of the copy.
+  mkdirSync(join(home, 'backups'))
+  writeFileSync(join(home, 'backups', 'old.yml'), '[]\n')
+  symlinkSync(join(home, 'backups', 'old.yml'), join(home, 'reports.yml'))
   const removes = `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 const { readdirSync, rmdirSync } = fs
@@ -386,6 +390,7 @@ syncBuiltinESMExports()`
   const run = host(['backup', '--to', scratch(t)], { SYSTEM_HOME: home, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(removes)}` })
   assert.equal(run.status, 0, run.stderr)
   assert.equal(existsSync(gone), false, 'it went while the backup ran')
+  assert.deepEqual((JSON.parse(run.stdout) as { leftOut: string[] }).leftOut, ['reports.yml'])
 })
 
 function overrides(home: string, text: string): string {
