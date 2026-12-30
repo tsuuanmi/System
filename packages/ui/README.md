@@ -27,12 +27,11 @@ It shows how System is doing. When set up for it, it also labels Accounts, signs
 
 | You want to | Read |
 | --- | --- |
-| Read Home, or hide emails | [What it shows](docs/what-it-shows.md) |
-| Read the tasks | [Tasks](docs/tasks.md) |
-| Read a release | [Changelog](docs/changelog.md) |
-| Know a short name | [Rows and Projects](docs/rows-and-projects.md) |
-| Read research | [Research](docs/research.md) |
-| Read product limits | [Operations](docs/operations-page.md) |
+| Write a question, or hide emails | [What it shows](docs/what-it-shows.md) |
+| Know what a cost means | [Tasks](docs/tasks.md) |
+| Run the Changelog's command | [Changelog](docs/changelog.md) |
+| Mend a refused Question | [Research](docs/research.md) |
+| Write the file of a product | [Operations](docs/operations-page.md) |
 | Write a report | [The files of learning](docs/files-of-learning.md) |
 | Label an Account | [Names](docs/names.md) |
 | Sign one in | [Store a login](docs/store-a-login.md) |
