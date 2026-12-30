@@ -54,7 +54,7 @@ The fields are in [Settings](docs/settings.md).
 | --- | --- |
 | `claude-code` | One Worker on the operator's own login |
 | `codex` | None |
-| `antigravity`, for reviews only | None. The Profile does not name [this row](docs/antigravity.md#set-it-up) |
+| `antigravity`, for the synthesis of a research only | None. The Profile does not name [this row](docs/antigravity.md#set-it-up) |
 
 ## Code
 
