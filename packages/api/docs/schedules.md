@@ -31,6 +31,6 @@ system schedule change --project shop --name weekly --paused true
 Give `project`, `schedule`, `file` and one of:
 
 - `task`: the fields of the [Task](../../../docs/architecture/work-and-pull-request.md#the-task) of the Schedule's Workflow. A file of this name is written over, and `replaced` has its text; one too long for an answer is refused.
-- `resting`: `true` moves the file into `retired/`, `false` back. There is no delete.
+- `resting`: `true` moves the file into `retired/`, `false` back. There is no delete. A Schedule of which every Question rests has none to ask: pause it instead.
 
-No directory on the way may be a link, nor the file. A link put there by hand is followed by the Schedule and by `schedule.list`. **Two Questions of a Project with one title are not refused**: [reports](../../reports/README.md) match a result by its title, so give each its own.
+No directory on the way may be a link, nor the file. A linked file put there by hand is followed by the Schedule and by `schedule.list`. **Two Questions of a Project with one title are not refused**: [reports](../../reports/README.md) match a result by its title, so give each its own.

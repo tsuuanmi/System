@@ -177,8 +177,9 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
     }
     if (gone) {
       const [taken] = list.items.splice(n, 1) as YAMLMap[]
-      // What stands above an entry can be about more than that one, so it stays.
-      keep([taken!.commentBefore], list.items[n] as YAMLMap | undefined, list)
+      // What stands above an entry can be about more than that one, so it stays; of the last one `yaml` also holds what stands below the list.
+      const next = list.items[n] as YAMLMap | undefined
+      keep([taken!.commentBefore, next ? undefined : taken!.comment], next, list)
     } else if (n === entries.length) {
       if (!list.items.length) list.flow = false
       list.add(document.createNode(entry))

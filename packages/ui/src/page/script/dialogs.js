@@ -125,7 +125,6 @@ const act = {
   foot: (at) => (popped?.at === at && popped.pressed ? popOff(true) : popUp(at, true)),
   sources: (k) => {
     popOff()
-    S.open['sources ' + paper.key] = $('sources').open = true
     want = 'source-' + k
     bring()
   },
@@ -134,7 +133,6 @@ const act = {
     bring()
   },
   quote: (k) => {
-    $('quoted').open = true
     want = 'quoted-' + k
     bring()
   },

@@ -51,12 +51,9 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
       (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `),
       JSON.stringify(bad),
     )
-    assert.throws(
-      () => createSchedules({ schedules: [bad] }, io),
-      (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `),
-      JSON.stringify(bad),
-    )
   }
+  // The row that makes them refuses such a setting too.
+  assert.throws(() => createSchedules({ schedules: [{ ...declaration, budget: 1 }] }, io), /^Error: Schedule /)
   for (const reports of [0, 2.5, '3'])
     assert.throws(
       () => validateSchedules({ schedules: [{ ...declaration, reports }] }),

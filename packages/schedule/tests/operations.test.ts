@@ -165,7 +165,7 @@ test('a Schedule and its Questions are made, changed, paused, taken up, rested, 
   assert.ok(lstatSync(settings).isSymbolicLink(), 'a link stays a link')
   await ask('schedule.change', { project: 'shop', name: 'beat', delete: true })
   assert.deepEqual(await ask('schedule.list', {}), { schedules: [] })
-  assert.ok(text().includes('# The beat.'), 'a comment above a deleted entry stays')
+  for (const comment of ['# The beat.', '# after the list']) assert.ok(text().includes(comment), `${comment} stays, outside the deleted entry`)
   await ask('schedule.change', made)
   assert.match(text(), /\n +- name: often\n/, 'an emptied list is written in lines again')
   // Of two sent at once neither is refused or lost.

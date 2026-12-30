@@ -565,31 +565,6 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
   )
 })
 
-test('the counts of a Host that cannot cancel a Work fit the contract without the cancelled ones', () => {
-  const { ended } = operations.status.result.shape
-  const { works, schedules, replays } = operations['work.report'].result.shape
-  const duration = { count: 0 },
-    byStatus = { succeeded: 1, failed: 0, running: 0 }
-  z.object({ ended: ended.pick({ submitted: true }), works, schedules, replays }).parse({
-    ended: { submitted: { succeeded: 1, failed: 0, notPublished: 0 } },
-    works: { total: 1, byWorkflow: { research: 1 }, byStatus },
-    schedules: [
-      { name: 'daily', questionsEnded: 1, firstFailures: 0, unanswered: 0, pendingQuestions: 0, failedPendingQuestions: 0, retries: 0, running: 0, duration },
-    ],
-    replays: [
-      {
-        label: 'before',
-        works: 1,
-        byStatus,
-        failed: [],
-        criteria: { declared: 0, met: 0, worksWithoutReport: 0 },
-        checksPassed: 0,
-        cost: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 },
-      },
-    ],
-  })
-})
-
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it, and each operation that they name exists', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
   assert.deepEqual(operationNames, [

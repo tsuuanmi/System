@@ -85,18 +85,18 @@ const tree = () => {
     },
     schedules = plans().map((s) => ({ ...s, project: s.project || '' })),
     placed = placer(schedules)
-  for (const t of D.learning?.topics || []) Object.assign(at(t.project, t.topic), { title: t.title, note: t.note, named: t.answers })
+  for (const t of D.learning?.topics || []) {
+    const { title, note, answers: named, updated, looked, next: nextLook } = t
+    Object.assign(at(t.project, t.topic), { title, note, named, updated, looked, nextLook })
+  }
   for (const x of insights()) at(x.topic.project, x.topic.topic).insights.push(x)
   for (const s of schedules) for (const id of topicsOf(s)) at(s.project, id).schedules.push(s)
   for (const r of D.results) at(...placed(r)).answers.push(r)
   for (const x of [...(D.learning?.refused || []), ...(D.learning?.more || [])]) if (x.project) of(x.project)
   for (const t of all.values()) {
     t.next = t.schedules.flatMap((s) => nextOf(s, t.id)).sort((a, b) => new Date(a) - new Date(b))[0]
-    t.last = Math.max(
-      0,
-      ...t.insights.map((x) => +new Date(noon(x.since))),
-      ...t.answers.filter((r) => r.status !== 'running').map((r) => +new Date(r.at)),
-    )
+    t.answered = Math.max(0, ...t.answers.filter((r) => r.status !== 'running').map((r) => +new Date(r.at)))
+    t.last = Math.max(t.answered, ...t.insights.map((x) => +new Date(noon(x.since))))
   }
   const when = (t) => (t.next ? +new Date(t.next) : 8e15)
   return [...projects]
@@ -329,9 +329,12 @@ const isOf = (t, x) => !!t.id && x.project === t.project && x.file === t.id + '.
   // What the sign of a fault in its row says.
   faultOf = (t) => cap1([unusable(t) && 'report not read', t.schedules.some(trouble) && 'in trouble'].filter(Boolean).join(', '))
 
-// Its row, which says so where the Questions of a Schedule of it could not be read.
-const topicRow = (t, now, name) =>
-  `<a class="it an one" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${tip(t.title)}${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(name(t.title))}</span><span class="d">${t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : t.last ? dm(t.last) : ''}</span></span>${mark(faultOf(t) && ['failed', faultOf(t)])}</a>`
+// Its row, with the time of its report, or without one that of its newest answer. It says so where the Questions of a Schedule of it
+// could not be read.
+const topicRow = (t, now, name) => {
+  const at = t.note.trim() ? t.updated : t.answered
+  return `<a class="it an one" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${tip(t.title)}${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(name(t.title))}</span><span class="d">${t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : at ? dayOr(at) : ''}</span></span>${mark(faultOf(t) && ['failed', faultOf(t)])}</a>`
+}
 
 // A Topic beyond the first six of its Project has its row drawn with all the others.
 const reach = (T, t) => {

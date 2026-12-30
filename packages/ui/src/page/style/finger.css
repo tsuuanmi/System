@@ -1,8 +1,5 @@
 /* A finger, at any width: what can be pressed has 44 px of its own, and a field text that Safari does not zoom in on. */
 @media (pointer: coarse) {
-  :root {
-    --field: 1rem;
-  }
   button,
   .it,
   .q,
@@ -15,7 +12,7 @@
     min-height: 44px;
   }
   .g > summary + .d {
-    margin: 0 0 5px;
+    margin: 0 0 var(--s3);
   }
 
   :is(#view, #dlg) a[href] {
@@ -29,24 +26,24 @@
   #pulls-in .li > div:first-child > a[href] {
     display: inline;
     min-width: 0;
-    padding-block: 14px;
+    padding-block: var(--tap);
   }
   #pulls-in .li > div:first-child {
-    padding-block: 14px;
-    margin-block: -14px;
+    padding-block: var(--tap);
+    margin-block: calc(-1 * var(--tap));
   }
 
   /* A pull request among the facts of a task, so that its value stands on the line of the others. */
   :is(#view, #dlg) .facts dd > a[href] {
     display: inline;
-    padding: 14px 5px;
-    margin: 0 -5px;
+    padding: var(--tap) var(--s3);
+    margin: 0 calc(-1 * var(--s3));
   }
 
   /* In a line of a report what is pressed is higher than what is seen, so that the lines stay as they are. */
   #view .report :is(p, td, th, li, h2, h3, h4, h5, h6, blockquote, b, .src div) > a[href] {
     display: inline;
-    padding-block: 13px;
+    padding-block: var(--tap);
   }
   .whole .c::after {
     inset: -15px -14px;
@@ -58,7 +55,7 @@
   }
 
   .work details summary {
-    padding: 10px 0;
+    padding: var(--s5) 0;
   }
 }
 

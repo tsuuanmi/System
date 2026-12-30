@@ -34,9 +34,10 @@ picks. A fault repaired within a layout needs no choice.
 
 ## 3. Build from the parts
 
-- **Colour and type** come from `style/base.css`, for light and dark. A colour tells a state, and a sign or a word tells it too.
-  One thing on a page may be loud: what waits for the reader.
-- **Rank comes from grey, not from size:** add no size to [the scale](../../../packages/ui/docs/change-the-page.md#the-frame-and-the-scale).
+- **Colour, type, space and corners** come from [the standard](../../../packages/ui/docs/change-the-page.md#the-standard), for
+  light and dark: a page only applies it. A colour tells a state, and a sign or a word tells it too. One thing on a page may be
+  loud: what waits for the reader.
+- **One plain face, and rank by weight and grey, not by size:** a report, an answer and a dialog have the sizes of every page.
 - **A row** is one name and one fact, such as a time, with a sign or the dot of its Project before them. The page makes the name from the title
   ([the rule](../../../packages/ui/src/page/script/names.js)), and the whole title stands where the row opens.
   Take the row, the fold and the dot from the scripts of the page before you write one.
@@ -48,9 +49,9 @@ picks. A fault repaired within a layout needs no choice.
   page of its own where there is much to read. Each layer adds: of the one before it says again only the name.
 - **Many things** stand in one list down the page, in groups that say what the reader does with them (waits for you, runs, done),
   each with its count and folded where it can wait. A table is a second view, for who wants to sort.
-- **A text to read**, such as a synthesis of research, is the opposite of a list: open from the start, at reading width, with
-  its headings to jump by and the source of a citation one press away. What it was made from stands behind it. A wide pane is
-  filled by its contents and by setting each heading beside its text, not by longer lines.
+- **A text to read**, such as a synthesis of research, is the opposite of a list: open from the start, at reading width, with its
+  headings to jump by and the source of a citation one press away and all its sources open below it. What else it was made from
+  stands behind it. A wide pane is filled by its contents and by setting each heading beside its text, not by longer lines.
 - **An opened thing** says its facts once, a small dim word above each value, then what happened in one line each. IDs, models
   and figures stand in one table behind a press; what failed is open.
 - **Room:** on a computer a page fills the window and does not outgrow it: a rail of the pages, a head, and columns that reach

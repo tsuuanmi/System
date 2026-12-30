@@ -18,7 +18,13 @@ export interface Insight {
   source: string
   since: string
 }
-export interface Topic {
+/** When the report was written, when new results were last looked at, and when they are next, as the file writes them. */
+interface Times {
+  updated?: string
+  looked?: string
+  next?: string
+}
+export interface Topic extends Times {
   project: string
   topic: string
   title: string
@@ -39,7 +45,8 @@ export interface Learning extends Unread {
 export const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
 export const isDay = (value: unknown) =>
   typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value)
-export const isTime = (value: unknown) => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) && !Number.isNaN(Date.parse(value))
+export const isTime = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) && !Number.isNaN(Date.parse(value))
 const isWork = (value: unknown): value is string => typeof value === 'string' && /^w-[0-9a-f]{16}$/.test(value)
 const isAddress = (value: unknown) => typeof value === 'string' && /^https:\/\/[^\s<>"]+$/.test(value) && URL.canParse(value)
 /** What turns the direction of writing could hide an email, or the end of an address. */
@@ -71,15 +78,22 @@ function mapOf(path: string): Record<string, unknown> | undefined {
 }
 
 function topicOf(value: Record<string, unknown>, file: string): Omit<Topic, 'project'> {
-  const { topic, title, updated, work, insights, note, answers = [] } = value
+  const { topic, title, work, insights, note, answers = [] } = value
   if (typeof topic !== 'string' || `${topic}.yml` !== file) throw refused('topic is not the name of the file')
   if (!isText(title)) throw refused('title is no text')
   if (!Array.isArray(answers) || answers.length > MOST_ANSWERS || !answers.every(isWork))
     throw refused(`answers is no list of at most ${MOST_ANSWERS} Work IDs`)
-  const named = { topic, title: straight(title), answers }
+  const times: Times = {}
+  for (const key of ['updated', 'looked', 'next'] as const) {
+    const time = value[key]
+    if (time === undefined) continue
+    if (!isTime(time)) throw refused(`${key} is no time`)
+    times[key] = time
+  }
+  const named = { topic, title: straight(title), answers, ...times }
   // One that has no insight yet only names its Topic.
-  if ([updated, work, insights, note].every((one) => one === undefined)) return { ...named, note: '', insights: [] }
-  if (!isTime(updated)) throw refused('updated is no time')
+  if ([times.updated, work, insights, note].every((one) => one === undefined)) return { ...named, note: '', insights: [] }
+  if (!times.updated) throw refused('updated is no time')
   if (!isWork(work)) throw refused('work is no Work ID')
   if (typeof note !== 'string') throw refused('note is no text')
   if (!Array.isArray(insights) || insights.length > MOST_INSIGHTS) throw refused(`insights is no list of at most ${MOST_INSIGHTS}`)

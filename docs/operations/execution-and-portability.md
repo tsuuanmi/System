@@ -41,7 +41,7 @@ In `<Host home>/cordis.patch.yml`, set the row's whole configuration:
 
 The running Host applies the edit within seconds. It worked when `system host status` lists the Schedule with a `nextAt`. A refused edit leaves the active Schedules running, and `settings.reason` there names the refusal. Then [commit the files](keep-the-host-home-in-git.md).
 
-The operations [`schedule.change` and `question.change`](../../packages/api/docs/schedules.md) do the same without an editor, by MCP or the command line. Only the settings file can set a `round`.
+The operations [`schedule.change` and `question.change`](../../packages/api/docs/schedules.md) do the same without an editor, by MCP or the command line.
 
 ### What a Firing does
 
