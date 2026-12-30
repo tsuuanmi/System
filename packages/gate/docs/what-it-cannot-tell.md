@@ -1,18 +1,17 @@
 ---
 summary: What the gate does not see, so what a Coordinator checks before a merge
 covers: [packages/gate/src/rule.ts]
-related: ["[[packages/gate/docs/conditions]]", "[[packages/merge/docs/what-a-run-does]]"]
 ---
 # What the gate cannot tell
 
-Part of [gate](../README.md). What to do about it is in [step 6 of the `orchestration` skill](../../../.agents/skills/orchestration/SKILL.md#6-merge).
+What to do about each is in [step 6 of the `orchestration` skill](../../../.agents/skills/orchestration/SKILL.md#6-merge).
 
 ## The operator and the order of work
 
 - Whether the operator gave a standing yes, refused this pull request, or has a correction noted in `HANDOFF.md`.
 - Whether a release or a step on the installed Host goes with the merge.
 - Whether the operator approved deleting the feature of a deleted test. The answer stays `ask`, and the merge is made by hand.
-- Whether it is a pull request of the [findings loop](../../../docs/architecture/findings-loop.md).
+- Whether it is a pull request of the [findings loop](../../../docs/architecture/authority.md#the-findings-loop).
 
 ## GitHub and `dev`
 
@@ -24,7 +23,7 @@ Part of [gate](../README.md). What to do about it is in [step 6 of the `orchestr
 ## Reviews
 
 - Whether a review is right, and whether an earlier one read the whole change or only a repair.
-- A review of a pull request that no Work owns: the answer stays `not-yet`. An `investigate` Work that read the exact head stands for the review, and the merge is made by hand, when its text ends with the [fixed line](../../work/docs/review.md#what-a-program-reads-in-the-text), names nothing important, the Coordinator posted it, and its Account wrote no part: look that up, the Host does not bar a writer from it. The gate does not read what it names: a weakened test, or a kind other than `check`, is asked as from any review, and so is each `ask:` of the gate.
+- A review of a pull request that no Work owns: the answer stays `not-yet`. An `investigate` Work that read the exact head stands for the review, and the merge is made by hand, when its text ends with the [fixed line](../../work/workflows/review.yml), names nothing important, the Coordinator posted it, and its Account wrote no part: look that up, the Host does not bar a writer from it. The gate does not read what it names: a weakened test, or a kind other than `check`, is asked as from any review, and so is each `ask:` of the gate.
 - Whether an important finding is disputed, or older than the change. A counted one holds until a new review; on the operator's answer the Coordinator merges by hand.
 - Who wrote a commit without the trailer `Attempt:`.
 - The login behind a Worker: a writer's other row of one login counts as another Account.

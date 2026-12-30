@@ -34,7 +34,7 @@ Edit `cordis.patch.yml` in the Host home. **A patch's `config` replaces the whol
 | --- | --- |
 | `path` | Required. Absolute path of the repository |
 | `name` | Name of the Project and of its directory in `projects/` of the Host home: letters, digits, `.`, `_` and `-`, no leading dot, unique on the Host. Default: the last segment of `path` |
-| `pullRequest` | A git remote with a GitHub URL, and the destination branch. The Host's `git` must be able to fetch and push, and its `PATH` needs a signed-in `gh`. Without it a passed Work keeps a local branch, and `review` and `repairs` are refused |
+| `pullRequest` | A git remote with a GitHub URL, and the destination branch. It needs `git` that can push and a signed-in `gh`. Without it a passed Work keeps a local branch, and `review` and `repairs` are refused |
 | `check.name`, `check.run` | Required. The name recorded with the Verdict, and the shell command |
 | `check.timeoutSeconds` | A whole number up to 2147463; default 600 |
 
@@ -56,7 +56,7 @@ It worked when it prints `"ready": true`; otherwise stderr names the fault. **Me
 
 ## 4. Restart
 
-A restart interrupts running Attempts. Submit nothing, wait until `works.running` of `system host status` is 0, and [restart](run-the-host.md). It worked when the status says `"ready": true` and `settings.pendingRestart` names no row. This tries neither the Check nor publishing: carry one small `development` Work, and read its Verdict and its pull request.
+A restart interrupts running Attempts. Submit nothing, wait until `works.running` of `system host status` is 0, and [restart](run-the-host.md). It worked when `settings.pendingRestart` names no row. Then carry one small `development` Work, which tries the Check and publishing.
 
 ## Give it its Memory
 
@@ -71,4 +71,4 @@ This deletes nothing, and the operator approves it. In this order:
 3. Delete its entry from `workspaces`. After the last one write `workspaces: []`: an empty `workspaces:` is refused.
 4. [Try the settings](#3-try-the-settings), then [restart](#4-restart).
 
-The Host then refuses Works in its repository and reviews of this Project, unless another entry has its path or name. Its Works, Artifacts and `projects/<name>/` stay, and with that directory it [still takes research](../../packages/api/docs/projects-and-topics.md); a workspace added again under that name uses the directory again.
+The Host then refuses Works in its repository and reviews of this Project, unless another entry has its path or name. Its Works, Artifacts and `projects/<name>/` stay.

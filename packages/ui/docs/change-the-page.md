@@ -4,7 +4,7 @@ covers: [packages/ui/src/page.ts, packages/ui/src/page/index.html, packages/ui/s
 ---
 # Change the page
 
-Part of [ui](../README.md). `src/page.ts` joins the page when the server starts: `src/page/index.html`, with the files of `style/` and `script/` in the order it names. The scripts are one scope. Each file has the name of its subject.
+`src/page.ts` joins the page when the server starts: `src/page/index.html`, with the files of `style/` and `script/` in the order it names. The scripts are one scope. Each file has the name of its subject.
 
 How a page looks and what it says follows the skill [`frontend-design`](../../../.agents/skills/frontend-design/SKILL.md): read it before you change either.
 
@@ -22,7 +22,7 @@ How a page looks and what it says follows the skill [`frontend-design`](../../..
 - A script touches a style only to set what the page has measured or counted, such as a place or a width in per cent. `page.test.ts` lists these lines and fails with the file and line of any other; a colour, size or space is a class that a style file describes.
 - The test does not see a style that a script reaches without writing `style` or `cssText`, such as by `insertRule`, `attributeStyleMap` or a name built from pieces, and it refuses a space or a corner in px and `rem` only, not in another unit.
 - There are three sizes of text and the one of a field, also in a report, an answer and a dialog. Rank comes from weight and grey.
-- No style limits the width of a text or a report, which fills its column. A heading stands above its text at every width, and no line parts the columns, the head of a page or of a dialog, or the parts and sources of a report.
+- No style limits the width of a text or a report, which fills its column. A heading stands above its text at every width, and but for the line above the Accounts of Home no line parts the columns, the head of a page or of a dialog, or the parts and sources of a report.
 - The title of a page, of a dialog, of a report and of what was chosen has one rule, in `base.css`.
 - What no name fits takes the nearest one. A new name is a change of the standard, for every page.
 
@@ -31,6 +31,6 @@ The markup states the two colours of the browser's own bar, which no name reache
 ## The frame
 
 - **Two layouts, one edge.** `LIST` in `script/state.js` holds the windows of the one column, and `wide.css` is the rest. Change both together. `BROAD` there says from which width the contents of a report have a column.
-- **A column** is made by `lane` in `script/parts.js`. It has an ID, by which `draw` keeps its place, and in the wide layout a tab stop. Its line of focus is thin and there only after Tab: `tab` on the root element says so, as `ptr` says that a pointer was used, which takes every ring away until Tab, or until Enter or space outside a field. It is positioned, so what is positioned in it scrolls with it and does not make the window longer.
+- **A column** is made by `lane` in `script/parts.js`. It has an ID, by which `draw` keeps its place, and in the wide layout a tab stop. Its line of focus is thin and there only after Tab: `tab` on the root element says so, as `ptr` says that a pointer was used, which takes every ring away until Tab, or until Enter or space outside a field. Home has a third one under the other two, as high as it needs and at most 45% of the window. A column is positioned, so what is positioned in it scrolls with it and does not make the window longer.
 
 `page.test.ts` limits the words of Home, and reads the frame, the standard and the contrast in the style. No test uses a browser.

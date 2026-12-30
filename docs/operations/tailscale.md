@@ -1,16 +1,13 @@
 ---
 summary: Join the Host's machine and your devices with Tailscale so that nobody else gets in
-related: ["[[docs/operations/other-devices]]"]
 ---
 # Join your devices with Tailscale
 
-Without `sudo`, **and on every shared machine**, install it without administrator rights. Then set the policy and run [the check](check-what-is-open.md#the-check).
+Without `sudo`, **and on every shared machine**, install it without administrator rights, or every account there could reach your devices. Then set the policy and run [the check](check-what-is-open.md#the-check).
 
 ## Install with administrator rights
 
 **Operator:** install the [package](https://tailscale.com/download), run `sudo tailscale up` and sign in. Sign each other device in to the same network.
-
-On a shared machine every account could then reach your other devices.
 
 ## Install without them
 
@@ -47,7 +44,7 @@ Every later `tailscale` command takes that `--socket`. SSH from this machine to 
 **Operator**, in Tailscale's admin console:
 
 1. Edit the [policy](https://tailscale.com/docs/features/access-control/acls). A new network starts with a rule that allows all devices everything, and rules only add access: **remove that rule**.
-2. Allow your own devices to reach the Host's machine on the port of each address that `tailscale serve` gives ([the tools](mcp-over-tailnet.md#add-a-device), [the dashboard](open-the-dashboard.md)), on port 22 where a [job](other-devices.md#jobs-of-another-device) uses SSH, and nothing else to it.
+2. Allow your own devices to reach the Host's machine on the port of each address that `tailscale serve` gives ([the tools](mcp-over-tailnet.md#add-a-device), [the dashboard](open-the-dashboard.md)), on port 22 where a job uses SSH, and nothing else to it.
 3. Where the Host's machine enters [another machine](add-a-machine.md), allow port 22 from it to that machine.
 4. See a port refused: while `nc -l 8799` runs on the Host's machine, `nc -vz -w 5 <Host's address> 8799` from another device must not connect, and an allowed port must. Without the package install use `nc -l 127.0.0.1 8799`. Stop `nc` afterwards.
 

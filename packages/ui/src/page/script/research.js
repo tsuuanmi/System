@@ -104,10 +104,11 @@ const tree = () => {
 }
 
 // The Topic of the address, "?topic=<project>/<topic>", with "&part=<part>" where a part behind its report is shown; nothing for
-// one that is not there. "?new" is what is new, on a phone, where it is a page of its own.
+// one that is not there. "?new" is what is new, on a phone, where it is a page of its own, and "?questions" the questions of all Topics.
 const topicTo = (t, part) => `#research?topic=${encodeURIComponent(t.project)}/${encodeURIComponent(t.id)}${part ? '&part=' + part : ''}`,
   TOPIC = /^#research\?topic=([^/&]*)\/([^&]*)(?:&part=(\w*))?$/,
-  NEW = '#research?new'
+  NEW = '#research?new',
+  ASKS = '#research?questions'
 const topicOf = (T, hash = location.hash) => {
   const m = TOPIC.exec(hash)
   if (m)
@@ -196,6 +197,15 @@ const wholeOf = (t, more = '') => `<span data-fit="" class="t"${more}>${e(bare(t
 const answerRow = (r) =>
   `<button class="it an" id="answer-${e(r.id)}" data-answer="${e(r.id)}"${tip(r.title || r.id)}><span>${wholeOf(r.title || r.id)}<span class="d">${ago(r.at)} ago</span></span>${mark(r.status === 'failed' ? ['failed', 'Failed'] : r.status === 'cancelled' ? ['stalled', 'Cancelled'] : r.points?.found === 0 || r.evidence === 'not found' ? ['nothing', 'Found nothing'] : undefined)}</button>`
 
+// Why the Questions of a Schedule are not known, and how many more it has.
+const unreadOfTurn = (s, say) => {
+  const t = s.turn
+  return (
+    (t?.failed ? bad(say(`The questions are not shown: ${t.failed}.`)) : t ? '' : dim(say('Its questions are not known.'))) +
+    dim(t?.more && say(n(t.more, 'more question') + ' not read.'))
+  )
+}
+
 // What there is to say of a Schedule beside its Questions, with its name where more than one is meant. `open` is whether another
 // may have a question of the Topic.
 const scheduleSays = (s, name, open) => {
@@ -209,16 +219,15 @@ const scheduleSays = (s, name, open) => {
           : t?.questions && !t.questions.length && !t.refused.length
             ? `${open ? 'Questions not known' : 'No question yet'}. ${nextSays(s)}`
             : nextSays(s)
-  return (
-    bad(say(trouble(s))) +
-    dim(say(due)) +
-    (t?.failed ? bad(say(`The questions are not shown: ${t.failed}.`)) : t ? '' : dim(say('Its questions are not known.'))) +
-    dim(t?.more && say(n(t.more, 'more question') + ' not read.'))
-  )
+  return bad(say(trouble(s))) + dim(say(due)) + unreadOfTurn(s, say)
 }
 
 // The Questions of a Topic in the files of a Schedule: `k` says which, those that are asked or those that are refused.
 const heldBy = (t, s, k) => (s.turn?.[k] || []).map((q, i) => ({ ...q, i, s })).filter((q) => (q.topic ?? s.name) === t.id)
+
+// Whether the answers could not be read, and whether one may be one that was not.
+const noAnswers = () => D.unknown.some((x) => x.startsWith('research.list: ')),
+  unanswered = () => D.resultsMore || noAnswers()
 
 // Whether a question of the Topic may be one that was not read: of settings that failed, or of a Schedule of its Project, since only
 // the name of its file tells the Topic. A Schedule without a Project may be of any.
@@ -285,7 +294,7 @@ const BEHIND = [
     'answers',
     'Answers',
     (t) => t.answers.filter((r) => r.status !== 'running').length,
-    () => D.resultsMore || D.unknown.some((x) => x.startsWith('research.list: ')),
+    () => unanswered(),
     (t, h) => (t.answers.length ? answers(t, h) : ''),
     'No answer yet.',
   ],
@@ -369,21 +378,119 @@ const unreadOf = (t) =>
 // What is not known of the questions and of the answers, which may be of any Topic.
 const untold = () =>
   (D.schedulesUnknown ? '<p class="d gap">The schedules are not known.</p>' : '') +
-  (D.unknown.some((x) => x.startsWith('research.list: ')) ? '<p class="d gap">The answers are not known.</p>' : '') +
+  (noAnswers() ? '<p class="d gap">The answers are not known.</p>' : '') +
   (D.resultsMore ? '<p class="d gap">Older answers of research are not read.</p>' : '')
+
+// Of these Topics the answers that run, the newest first, and the Questions to come, the soonest first.
+const asksNow = (T) =>
+    T.flatMap(([, L]) => L)
+      .flatMap((t) =>
+        t.answers.filter((r) => r.status === 'running').map((r) => ({ id: 'asked-' + r.id, at: r.at, name: r.title || r.id, t })),
+      )
+      .sort((a, b) => new Date(b.at) - new Date(a.at)),
+  asksNext = (T) =>
+    T.flatMap(([, L]) => L)
+      .flatMap((t) =>
+        t.schedules.flatMap((s) =>
+          heldBy(t, s, 'questions')
+            .filter((q) => comes(s, q))
+            .map((q) => ({
+              id: `comes-${t.project}/${s.name}/${q.title || q.file}`,
+              at: q.at,
+              name: q.title || `${q.file}: ${q.why}`,
+              later: q.i > 0,
+              t,
+            })),
+        ),
+      )
+      .sort((a, b) => new Date(a.at) - new Date(b.at))
+
+// Whether a question that is asked now may be missing. `status` names the running Works or says how many it
+// left out, so older answers that were not read are no reason.
+const unheard = () =>
+  noAnswers() || D.runningLeft > 0 || D.running.some((w) => w.workflow === 'research' && !D.results.some((r) => r.id === w.id))
+
+// What is not known of the Questions that a Schedule asks next, of those shown and those that may be of any Project: which they are, or when
+// they come. None comes of one that is paused, nor of one whose first Question the Host refuses.
+const unplanned = () =>
+    plans()
+      .filter((s) => !s.paused && (!s.project || mine(s)))
+      .map((s) => {
+        const L = s.turn?.questions,
+          say = (x) => `${s.name}: ${x}`,
+          stop = L?.findIndex((q) => q.why && !q.file),
+          turns = L && (stop < 0 ? L : L.slice(0, stop)),
+          timeless = turns?.filter((q) => !comes(s, q)).length
+        return (
+          unreadOfTurn(s, say) +
+          dim(
+            !L || (timeless && timeless === turns.length)
+              ? say(nextSays(s))
+              : timeless && say(`when ${n(timeless, 'more question')} ${timeless === 1 ? 'comes' : 'come'} is not known.`),
+          )
+        )
+      })
+      .join(''),
+  // Whether a question to come may be missing.
+  unsure = () => !D.settings || !!D.settings.failed || !!D.schedulesUnknown || !!unplanned()
+
+// A question of any Topic: its hour, its title and its Topic, which a press opens.
+const askLine = (hour, { id, name, t }) =>
+  `<a class="it an full nw ask" id="${e(id)}" href="${e(topicTo(t))}"><span><span class="d hr">${hour}</span><span class="t">${e(bare(name))}</span><span class="d">${e(t.title)}</span></span></a>`
+
+// Every question that is asked now, and those to come under their days, of level `h`; then what is not known of them.
+const questions = (T, h) => {
+  const now = asksNow(T),
+    next = asksNext(T),
+    day = (q) => dm(q.at),
+    today = dm(clock())
+  return `${headedBy(h, 'Being asked now', now.map((q) => askLine(day(q) === today ? hm(q.at) : again(q.at), q)).join('') || none(unheard() ? 'Not known.' : 'None at this moment.'))}${[
+    ...new Set(next.map(day)),
+  ]
+    .map((d) =>
+      headedBy(
+        h,
+        d === today ? 'Today' : d,
+        next
+          .filter((q) => day(q) === d)
+          .map((q) => askLine(hm(q.at), q))
+          .join(''),
+      ),
+    )
+    .join('')}${dim(next.some((q) => q.later) && 'A question that fails is asked again, and those after it come later.')}${
+    unsure()
+      ? none(`Which ${next.length ? 'others' : 'questions'} come is not known.`) + unplanned()
+      : next.length
+        ? ''
+        : none('No question is to come.')
+  }`
+}
+
+// How many there are of each, "+" where there may be more.
+const asksSay = (T) =>
+  [
+    [asksNow(T).length, unheard(), 'now'],
+    [asksNext(T).length, unsure(), 'to come'],
+  ]
+    .filter(([c, open, when]) => c || (!open && when === 'to come'))
+    .map(([c, open, when]) => `${c}${open ? '+' : ''} ${when}`)
+    .join(', ')
 
 const research = () => {
   const T = tree(),
     t = topicOf(T),
     part = t?.note.trim() && BEHIND.find(([k]) => k === TOPIC.exec(location.hash)[3]),
+    asks = !t && location.hash === ASKS,
     back = `<p class="back"><a href="#research">${svg('back')}Research</a></p>`
   paper = t?.note.trim() ? paperOf(t) : undefined
   if (t && !wide())
     return `${back}<h1>${e(t.title)}</h1><div class="cols">${lane((part ? `lane-${part[0]}-` : 'lane-topic-') + t.key, t.title, `<p class="d">${whose(t.project, 'No project')}</p>${said()}${topicHtml(t, '', 'h2', part)}${untold()}`)}</div>`
+  if (asks && !wide())
+    return `${back}<h1>Questions</h1><div class="cols">${lane('lane-questions', 'Questions', said() + questions(T, 'h2') + untold())}</div>`
   if (!t && !wide() && location.hash === NEW)
     return `${back}<h1>What is new</h1><div class="cols">${lane('lane-new', 'What is new', news('h2'))}</div>`
   const top = `<div class="top"><h1>Research</h1></div>`,
-    fresh = `<a class="it one" id="new" href="${wide() ? '#research' : NEW}"${t || !wide() ? '' : ' aria-current="true"'}><span><span class="t">What is new</span><span class="d">${insights().length || (D.learning && !unlearned() ? 0 : '')}</span></span></a>`,
+    fresh = `<a class="it one" id="new" href="${wide() ? '#research' : NEW}"${t || asks || !wide() ? '' : ' aria-current="true"'}><span><span class="t">What is new</span><span class="d">${insights().length || (D.learning && !unlearned() ? 0 : '')}</span></span></a><a class="it one" id="questions" href="${ASKS}"${asks ? ' aria-current="true"' : ''}><span><span class="t">Questions</span><span class="d">${asksSay(T)}</span></span></a>`,
     // Without the Project of a file its line stands by itself.
     list = lane(
       'lane-topics',
@@ -396,8 +503,10 @@ const research = () => {
         untold(),
     )
   if (!wide()) return `${top}<div class="cols">${list}</div>`
-  if (!t)
-    return `${top}<div class="cols res">${list}${lane('lane-new', 'What is new', `<div class="behind"><h2 id="mid" tabindex="-1">What is new</h2>${news('h3')}</div>`, ' pane')}</div>`
+  if (!t) {
+    const [id, name, html] = asks ? ['lane-questions', 'Questions', questions(T, 'h3')] : ['lane-new', 'What is new', news('h3')]
+    return `${top}<div class="cols res">${list}${lane(id, name, `<div class="behind"><h2 id="mid" tabindex="-1">${name}</h2>${html}</div>`, ' pane')}</div>`
+  }
   // The contents have a column of their own where the window has the room.
   const broad = BROAD.matches && paper?.heads.length > 0
   return `${top}<div class="cols res${broad ? ' broad' : ''}">${list}${lane((part ? `lane-${part[0]}-` : 'lane-topic-') + t.key, t.title, topicHtml(t, `<h2 id="mid" tabindex="-1">${e(t.title)}</h2>`, 'h3', part, broad), ' pane')}${broad ? lane('lane-contents-' + t.key, 'Contents', `<nav class="toc" aria-label="Contents">${contents()}</nav>${isAsked(t) ? behind(t, part?.[0]) : ''}`) : ''}</div>`

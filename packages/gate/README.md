@@ -1,11 +1,8 @@
 ---
 summary: Says whether a pull request into dev meets the merge rule, and merges nothing
 covers: [packages/gate/bin/gate.ts]
-related: ["[[packages/merge/README]]", "[[packages/ui/README]]", "[[docs/architecture/work-and-pull-request]]"]
 ---
 # gate
-
-One command that says whether a pull request into `dev` meets the merge rule, so whether a Coordinator may merge it without asking the operator. It **merges nothing**.
 
 ## How it works
 
@@ -16,10 +13,6 @@ node ~/.system/current/packages/gate/bin/gate.ts <pull request number>
 ```
 
 It needs `git` 2.38 or later, a `gh` whose account may read the repository, and the serving Host that holds the `review` Works.
-
-1. It reads the pull request, its checks and its review threads from GitHub, the change from git, and the reviews and repairs from the Host.
-2. It holds them to [the conditions](docs/conditions.md).
-3. It prints the answer, the head it read and one line for each reason.
 
 | Answer | Exit status | Means | Lines |
 | --- | --- | --- | --- |
@@ -45,18 +38,3 @@ It needs `git` 2.38 or later, a `gh` whose account may read the repository, and 
 ## Settings
 
 `SYSTEM_HOME`: the home of the Host it asks, default `~/.system`.
-
-## Code
-
-| Path | Holds | Held by |
-| --- | --- | --- |
-| `bin/gate.ts` | The command | `tests/gate.test.ts` |
-| `src/index.ts` | What is read, and the answer | `tests/gate.test.ts` |
-| `src/rule.ts` | What the change itself asks, with the lists; that `check` stands for every CI job | `tests/gate.test.ts`, `tests/workflow.test.ts` |
-| `src/changes.ts` | What git says two commits differ in | `tests/gate.test.ts` |
-
-Test it: `node --test packages/gate/tests/*.test.ts`.
-
-## Connected
-
-[`merge`](../merge/README.md) runs it before it merges. Why: [Work and pull request](../../docs/architecture/work-and-pull-request.md).

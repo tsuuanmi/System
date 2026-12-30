@@ -1,11 +1,10 @@
 ---
 summary: How to write an operations case, and how it is judged
 covers: [packages/verification/src/operations.ts, packages/verification/src/index.ts]
-related: ["[[packages/work/README]]", "[[packages/runtime/README]]"]
 ---
 # Operations cases
 
-Part of [verification](../README.md). A case says which limits a running system must keep, and how they are measured. The Workflow [`operations`](../../work/docs/workflows.md#operations) runs it.
+The Workflow [`operations`](../../work/docs/workflows.md#operations) runs it.
 
 ## The case
 
@@ -26,7 +25,7 @@ The Task names it by its ID, for `cases/<id>.yml`, or by its path, `<directories
 
 ## What a command gets
 
-It runs with `/bin/sh -c` in a checkout of that commit, in a [process namespace](../../runtime/docs/process-namespace.md) of its own, for at most 30 minutes. **Nothing else contains it.** That `measure` only reads, and that `faults` leaves the serving Host alone, is for the review of the case to establish.
+It runs with `/bin/sh -c` in a checkout of that commit, in a [process namespace](../../runtime/docs/confinement.md#the-process-namespace) of its own, for at most 30 minutes. **Nothing else contains it.** That `measure` only reads, and that `faults` leaves the serving Host alone, is for the review of the case to establish.
 
 - Both get the window of the Task in `SYSTEM_SINCE` and `SYSTEM_UNTIL`, and a `TMPDIR` that is removed after the run.
 - `measure` gets the home of the serving Host in `SYSTEM_HOME`, and the operator's `HOME`.

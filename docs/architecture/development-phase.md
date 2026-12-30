@@ -1,59 +1,67 @@
 ---
-summary: What is on and off while System is being built, what the one Check runs, and when each control is turned on
-related: ["[[docs/requirements/stability]]", "[[docs/architecture/component-boundaries]]", "[[docs/architecture/authority]]"]
+summary: Which controls are on and off, what the one Check runs, when it counts as full, and the traps of the framework
 ---
 # The Development phase
 
-System is still being built. A full production gate would come before the first Work that could be tested; no gate would let a broken change become the next Work's base. So one Check gates integration, and every control that protects nothing yet is off, with the event that turns it on written here.
+One Check gates integration. Every control that protects nothing yet is off, with the event that turns it on.
 
 ## What is on and off
 
 | Control | Now | Turned on |
 | --- | --- | --- |
-| `checks`: one Check for each workspace | On, and a failure blocks integration | It is the [full set](#the-full-set-of-checks) once [its condition](#the-condition) holds |
+| `checks`: one Check for each workspace | On; a failure blocks integration | It is the [full set](#the-full-set-of-checks) once [its condition](#the-condition) holds |
 | `verifiers`: quotations, and the limits of a case | On | It does not judge whether a quotation supports the claim |
-| The setting `sandbox` of the rows whose Workers run commands, and of `checks` | Off by default; a Host may turn it on ([where](../requirements/stability.md#the-sandbox)) | After `verifiers`, before the full set |
+| `sandbox` of `checks` and of the rows whose Workers run commands | Off by default; [a Host may turn it on](../operations/turn-on-the-sandbox.md) | After `verifiers`, before the full set |
 | The framework's own `sandbox` row | Off | No event asks for it |
-| Operator Approval of an operation | Off: each operation runs when it is called | Before other outside effects or sensitive Work are admitted |
-| A [process namespace](../../packages/runtime/docs/process-namespace.md) for each Attempt, Check and command of a case | Always on, without a setting | It separates processes, not files or the network. A Host that cannot make one does not start |
+| Operator Approval of an operation | Off: each runs when it is called | Before other outside effects or sensitive Work |
+| A [process namespace](../../packages/runtime/docs/confinement.md#the-process-namespace) for each Attempt, Check and command of a case | Always on; a Host that cannot make one does not start | It separates processes, not files or the network |
 
-"Off" is a setting of the Profile: the row stays and is not loaded.
-
-**Only approved workspaces without sensitive data.** With the sandbox off, a Worker's commands and the Check have the Operator's own access to disk, home and network. The limit holds with it on too: [most of the disk stays readable](../operations/turn-on-the-sandbox.md). Before sensitive Work, turn it on and prove the isolation in the target environment.
-
-**One outside effect without Approval**: the Host publishes a candidate that passed as a draft pull request to the destination the workspace names, and its own comments there. The Task holds nothing private by rule. A failed publishing changes no result.
-
-**A passing Check is no acceptance.** It is evidence for its exact candidate. A result without a Verdict is unverified, and accepting it by hand never records missing evidence as a pass. Integration writes stay one at a time.
-
-What is never enough by itself: the Host keeps its environment from Workers and the Check, and a Worker may not push. A CLI has [some more limits of its own](../../packages/runtime/docs/confinement.md#with-the-sandbox-on-or-off). That is care, not a barrier: with the sandbox off a command can read the login files and the Host home.
+- **Only approved workspaces without sensitive data.** With the sandbox off, a Worker's commands and the Check have the Operator's disk, home, logins and network. With it on, most of the disk stays readable. Before sensitive Work, turn it on and prove the isolation there.
+- **One outside effect without Approval:** the Host publishes a candidate that passed as a draft to the destination the workspace names, and its own comments there.
+- **A paid API needs a budget of the Operator**; none is set. The terms of a free tier are read before its Account is listed. No service that fronts several Providers carries a turn.
+- **A passing Check is no acceptance.** A result without a Verdict is unverified, and accepting it by hand never records missing evidence as a pass.
 
 ## The full set of Checks
 
-Six members, all in the one command `pnpm check`:
+All in the one command `pnpm check`: `docs.py check`; the lint of [`biome.json`](../../biome.json); the typecheck; every test, but those a run skips, such as a real agent, which costs money, or one whose platform or program is not there; the test of the package layers; the test that opens the store of the previous release.
 
-- the documentation check, `docs.py check`;
-- the lint: the format of the sources and the rules of [`biome.json`](../../biome.json);
-- the typecheck;
-- every test, less those a run skips, such as the run of a real agent, which costs money, or one whose platform or program is not there;
-- the test of the package layers;
-- the test that opens the store of the previous release.
-
-A new member joins as soon as it is ready. Outside stay what can change its answer for one commit, or cannot run each time: `docs.py impact`, a CI job on every pull request; the rehearsal with real Accounts, a [step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit); and the [tests on macOS](../../.agents/project.md#the-run-on-macos), once a day and before a release.
+Outside stay `docs.py impact`, a CI job on every pull request; the rehearsal with real Accounts, a [step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit); and the [tests on macOS](../../.agents/project.md#the-run-on-macos), once a day and before a release.
 
 ### Tests of documents
 
-When every file that differs from the common ancestor with `origin/dev` is Markdown, `pnpm check` runs only the tests that [`scripts/tests.ts`](../../scripts/tests.ts) names for them. In every other case, also when no file differs or the choice fails, it runs all. A line that begins with `tests:` says which it was ([`scripts/check-tests.ts`](../../scripts/check-tests.ts)). CI runs every test on every pull request.
+When every file that differs from the common ancestor with `origin/dev` is Markdown, `pnpm check` runs only the tests that [`scripts/tests.ts`](../../scripts/tests.ts) names for them; in every other case, also when no file differs or the choice fails, all. Its line `tests:` says which. CI runs every test on every pull request.
 
 ## The condition
 
 The full set counts as on when all three hold:
 
 1. The `verifiers` row is enabled.
-2. The `sandbox` setting is on for every Worker that changes repositories and for the Check. The commands of an [operations case](../../packages/verification/docs/operations.md) run outside it, so the Host [refuses that Workflow from another machine](../../packages/host/docs/other-machines.md).
+2. `sandbox` is on for every Worker that changes repositories and for the Check. The commands of an [operations case](../../packages/verification/docs/operations.md) run outside it.
 3. It is proven in the target environment: a real Worker of each kind carried a `development` Work to a passing Check with it on, and each of these, tried from a Worker's command and from the Check, fails:
-   - reading the Host home, but for [the git directory that a command of Codex can read](../../packages/runtime/docs/the-git-directory.md) there, or any of [the logins that are hidden](../../packages/runtime/docs/confinement.md#the-logins-that-are-hidden);
+   - reading the Host home, but for [the git directory that Codex can read](../../packages/runtime/docs/confinement.md#the-git-directory), or any of [the hidden logins](../../packages/runtime/docs/confinement.md#the-logins-that-are-hidden);
    - leaving a file outside the checkout, the temporary directories and [what was opened for it](../../packages/runtime/docs/confinement.md);
-   - connecting to the socket of the machine's container daemon ([why](../requirements/stability.md#release-gates));
+   - connecting to the socket of the machine's container daemon, which gives control of the machine;
    - from a Worker's command only: sending a press to the [dashboard](../../packages/ui/README.md). A Check reaches the network unless its row has [`network: false`](../../packages/verification/README.md#settings).
 
-A [stable release](../requirements/stability.md) has the `verifiers` row, the sandbox and the full set on. It needs neither the framework's `sandbox` row nor Operator Approval.
+Each platform is proven by itself, and a pass on one says nothing of another: the exact transport, isolation, denial, containment of credentials, safe interruption and cleanup, with a safe offline case that must be refused.
+
+A [stable release](../requirements/requirements.md#a-stable-release) has all of this on. It needs neither the framework's `sandbox` row nor Operator Approval.
+
+## DSH and Cordis
+
+System uses DSH as a library of plugins on Cordis. Facts come from the installed packages, never from memory: the `README.md`, `lib/types/` and `src/` of the package, found from the System package that depends on it:
+
+```sh
+node -p "require('node:path').dirname(require.resolve('@deepseek-ai/dsh-app-boot/package.json', { paths: ['packages/host'] }))"
+```
+
+When reading does not settle it, boot a tree such as `packages/*/tests/cordis.yml` in a temporary home. The traps:
+
+- A file that augments Cordis (`declare module '@deepseek-ai/cordis'`) must also import from it, or the declaration replaces the module.
+- A patch entry's `config` replaces the row's whole config.
+- A bare row name is resolved from the `node_modules` beside the configuration file: add a row and its package to `packages/host` together.
+- `ctx.storageDomain.open` is asynchronous and fails when a stored record does not fit the schema.
+- `dsh-storage-sqlite` has no `busy_timeout`: patch it before a second process writes to the store.
+- The policy of `dsh-sandbox-local` cannot hide a path, pin one read-only or allow one writable file: patch it before the `sandbox` row is enabled.
+
+**To raise a version**, change the catalog, install, read the diff of each package's `README.md` and `lib/types/` for what System calls, delete here what the new version mends, and run the [checks of a change](../../.agents/skills/development/SKILL.md#2-fast-checks-then-the-check).

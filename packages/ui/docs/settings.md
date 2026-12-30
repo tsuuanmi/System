@@ -4,7 +4,7 @@ covers: [packages/ui/src/row.ts, packages/ui/src/beside.ts, packages/ui/bin/guar
 ---
 # The row
 
-Part of [ui](../README.md), which has the [table of settings](../README.md#settings). The row `ui` runs the page as a process beside the Host, which applies a change of the row without a restart.
+The [table of settings](../README.md#settings) is in the README. The row `ui` runs the page as a process beside the Host, which applies a change of the row without a restart.
 
 ## The address
 
