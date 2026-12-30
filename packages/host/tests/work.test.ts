@@ -421,9 +421,9 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
         ['citations/quote', ['citations.quote', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
         ['claude-code/1', ['develop.implement'], 'over'],
         ['claude-code/2', ['develop.implement', 'tier.economy'], 'headroom'],
-        ['engineering/faults', ['engineering.faults', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
-        ['engineering/measure', ['engineering.measure', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
-        ['engineering/verdict', ['engineering.verdict', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+        ['operations/faults', ['operations.faults', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+        ['operations/measure', ['operations.measure', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+        ['operations/verdict', ['operations.verdict', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
       ],
     )
     assert.deepEqual(
@@ -1491,6 +1491,7 @@ exec '${realGit}' "$@"
     for (const unknown of [
       { workflow: 'diff-review', task: { title: 'Read the diff', reviews: view.id } },
       { workflow: 'attest', task: { title: 'Check a report', report: 'Prices fell.' } },
+      { workflow: 'engineering', task: { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' } },
       { workflow: 'sort', task: { title: 'Sort', goal: 'One finding a line.', known: 'None.', results: 'Export CSV.' } },
     ]) {
       const said = await client.call('work_submit', unknown)
@@ -1625,10 +1626,12 @@ exec '${realGit}' "$@"
     assert.equal(fetched, 0, 'a real Host never connects to the local page')
   })
 
-  test('an engineering command that a kill or a stop of the Host cut off runs again, `faults` only where its case says so, and the checkouts of a killed Host are removed; engineering judges by the limits of a case at the pinned commit, whatever its report claims; investigate reads the pinned repository and Project Memory, returns text and keeps no change', {
+  test('an operations command that a kill or a stop of the Host cut off runs again, `faults` only where its case says so, and the checkouts of a killed Host are removed; operations judges by the limits of a case at the pinned commit, whatever its report claims; investigate reads the pinned repository and Project Memory, returns text and keeps no change', {
     timeout: 300_000,
   }, async (t) => {
-    const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report', 'investigate.report'] }], 2, true)
+    // As around an update to or from the release that calls this Workflow `engineering`: the Account names the step of both.
+    const capabilities = ['engineering.report', 'operations.report', 'investigate.report']
+    const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities }], 2, true)
     writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
     mkdirSync(join(repo, 'cases'))
     const steps = ['faults', 'measure'] as const
@@ -1685,7 +1688,7 @@ exec '${realGit}' "$@"
     const works: string[] = []
     // Each step has one Worker, so the Work that hangs in `faults` passes `measure` first.
     const hanging = async (id: string) => {
-      const { work } = await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, ref: pinned, task: judge(id) })
+      const { work } = await call(socketPath(home), 'work.submit', { workflow: 'operations', repository: repo, ref: pinned, task: judge(id) })
       await appears(file(id))
       return work
     }
@@ -1720,7 +1723,7 @@ exec '${realGit}' "$@"
     // While that Host serves: a case with what its commands saw, and a question about the repository.
     const claim = 'Every limit is met and the case holds.'
     const judging = await call(socketPath(home), 'work.submit', {
-      workflow: 'engineering',
+      workflow: 'operations',
       repository: repo,
       ref: pinned,
       task: {
@@ -1733,10 +1736,10 @@ exec '${realGit}' "$@"
     assert.deepEqual(
       judged.steps.map((step) => [step.id, step.attempts.map((attempt) => attempt.worker)]),
       [
-        ['measure', ['engineering/measure']],
-        ['faults', ['engineering/faults']],
+        ['measure', ['operations/measure']],
+        ['faults', ['operations/faults']],
         ['report', ['claude-code/1']],
-        ['verdict', ['engineering/verdict']],
+        ['verdict', ['operations/verdict']],
       ],
       'the steps and their Workers',
     )
@@ -2544,7 +2547,7 @@ ${claim}`,
     const submit = (params: object, from?: string) => request(socketPath(home), 'work.submit', params, undefined, from) as Promise<Result<'work.submit'>>
 
     const judged = {
-      workflow: 'engineering',
+      workflow: 'operations',
       repository: repo,
       key: numbered('more/3'),
       task: { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' },
@@ -2554,7 +2557,7 @@ ${claim}`,
       (error) =>
         error instanceof ApiError &&
         error.code === 'refused' &&
-        /workflow: engineering .*outside every sandbox.*submit it on the Host's own machine/.test(error.message),
+        /workflow: operations .*outside every sandbox.*submit it on the Host's own machine/.test(error.message),
     )
     assert.equal((await submit(judged)).duplicate, false, 'the refused submission left no Work')
 
@@ -2566,7 +2569,7 @@ ${claim}`,
       research: { project: 'repo', task: asks },
       review: { task: { title: 'T', reviews: works[0] } },
     }
-    assert.deepEqual([...Object.keys(others), 'development', 'engineering'].sort(), Object.keys(workflows).sort(), 'each bundled Workflow is tried')
+    assert.deepEqual([...Object.keys(others), 'development', 'operations'].sort(), Object.keys(workflows).sort(), 'each bundled Workflow is tried')
     const admitted = await Promise.all(
       Object.entries(others).map(
         async ([workflow, params], index) => (await submit({ workflow, key: numbered(`more/${index + 4}`), ...params }, machine)).work,
@@ -3636,6 +3639,10 @@ fs.chmodSync = (...args) => {
     const { workers } = await call(socketPath(home), 'work.report', {})
     const { byStatus, ...figures } = workers.find(({ worker }) => worker === `${gone}/1`)!
     assert.deepEqual([figures.attempts, byStatus], [attempts.length, { succeeded: attempts.length }], 'its Account is in the report')
+    assert.ok(
+      Object.values(artifacts).some(({ kind, text }) => kind === 'worker-prompt' && text),
+      'a Worker prompt of the stored release is read',
+    )
     for (const [artifact, old] of Object.entries(artifacts))
       assert.partialDeepStrictEqual(await call(socketPath(home), 'artifact.read', { artifact }), old, artifact)
     const again = await call(socketPath(home), 'work.submit', { workflow: 'brainstorm', project: 'repo', task: JSON.parse(artifacts[running.task]!.text), key })
@@ -3974,7 +3981,7 @@ syncBuiltinESMExports()`)}`,
     const refs = async () =>
       (await call(socketPath(home), 'worker.list', {})).workers
         .map((worker) => worker.ref)
-        .filter((ref) => !/^(citations|engineering|program)\//.test(ref))
+        .filter((ref) => !/^(citations|operations|program)\//.test(ref))
         .sort()
     const settings = async () => {
       const status = await call(socketPath(home), 'host.status', {})

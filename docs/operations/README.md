@@ -12,7 +12,7 @@ Each page answers one task. They describe the intended way; what was not tried s
 - [Install the Host](install.md), or [on a Mac](install-on-macos.md); [work on System itself](develop.md)
 - [Start, stop and change the Host](run-the-host.md)
 - [Connect a Coordinator](connect-a-coordinator.md), or [Codex as one](connect-codex.md)
-- [Add a Project](add-a-project.md), [run its Check by hand](prove-a-check.md), [remove it](add-a-project.md#remove-a-project)
+- [Add a Project](add-a-project.md), [remove it](add-a-project.md#remove-a-project)
 - [Turn the sandbox on or off](turn-on-the-sandbox.md)
 - [Open the dashboard](open-the-dashboard.md)
 
@@ -29,7 +29,7 @@ Each page answers one task. They describe the intended way; what was not tried s
 - [Before you submit](before-you-submit.md), [write a Task](write-a-task.md), [submit and follow a Work](submit-and-follow.md)
 - [Cancel a Work](cancel-a-work.md), or go on [after a failure](after-a-failure.md)
 - [Ask for research](ask-for-research.md), and [read a citation check](read-a-citation-check.md)
-- [Judge a running system](judge-a-running-system.md), or [a project's own analysis](check-an-analysis.md)
+- [Judge a running system](judge-a-running-system.md)
 - [Declare a Schedule](execution-and-portability.md), and [see how one is doing](schedule-status.md)
 - [Turn research into notes](research-notes.md)
 

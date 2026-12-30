@@ -14,7 +14,7 @@ System lets one Operator delegate bounded work that stays reviewable across sess
 | Development | A request became a concrete change that behaves as asked, on the exact version delivered, inside the architecture of its repository, with the checks that show it named |
 | Operations | A running system meets its operational, reliability and data limits |
 
-Three Workflows serve them: `research`, `development` and, for Operations, `engineering`. They share one ledger, one Artifact store and one set of contracts. A `research` Work answers one Task; a Coordinator takes the line from one Work to the next.
+Three Workflows serve them: `research`, `development` and `operations`. They share one ledger, one Artifact store and one set of contracts. A `research` Work answers one Task; a Coordinator takes the line from one Work to the next.
 
 ## The cycle of a product
 

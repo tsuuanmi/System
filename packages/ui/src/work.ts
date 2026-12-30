@@ -5,8 +5,11 @@ import { cut, short } from './text.ts'
 /** An Attempt that the Host cannot tell has ended, as it names it in what a Work waits for. */
 export const UNSTOPPED = /Attempt (\S+) of (?:an earlier Host|a cancelled Work) is not confirmed stopped/
 
-/** The runtimes whose Workers are programs of the Host, not Accounts. */
-export const PROGRAMS = ['citations', 'engineering']
+/**
+ * The runtimes whose Workers are programs of the Host, not Accounts. `engineering` is none of this release: it is here for
+ * the Works of that Workflow that a Host has stored.
+ */
+export const PROGRAMS = ['citations', 'operations', 'engineering']
 
 /** The most Attempts of a step and criteria of a report that a dialog holds; the newest Attempts stay. */
 const ATTEMPTS = 20

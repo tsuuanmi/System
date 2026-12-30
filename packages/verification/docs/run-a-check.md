@@ -32,7 +32,7 @@ Nothing of the Host's environment but:
 
 ## After a restart
 
-[Work](../../work/docs/how-a-work-moves.md#what-runs-at-once) ends the processes that carry the mark of the Attempt. Then the checkout, its registration in the repository and the scratch directory go; that of an engineering case is `system-case-<attempt>`. A step that was cut off runs again once.
+[Work](../../work/docs/how-a-work-moves.md#what-runs-at-once) ends the processes that carry the mark of the Attempt. Then the checkout, its registration in the repository and the scratch directory go; that of an operations case is `system-case-<attempt>`. A step that was cut off runs again once.
 
 ## What could not be removed
 

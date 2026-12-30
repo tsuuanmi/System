@@ -47,7 +47,7 @@ const LOGINS = 'logins or credentials'
 const PERMISSIONS = 'permissions'
 const RULE = 'the merge rule'
 const UNRUN = 'a script that neither CI nor `pnpm check` runs'
-const JUDGES = 'what judges Research or Engineering, or a skill'
+const JUDGES = 'what judges Research or Operations, or a skill'
 
 /** What needs reviews by two Accounts. The operator is asked about each other kind but `JUDGES`, which needs one review. */
 const REREAD = new Set([CHECK, LOGINS, PERMISSIONS, UNRUN])
@@ -56,7 +56,7 @@ const REREAD = new Set([CHECK, LOGINS, PERMISSIONS, UNRUN])
  * The scripts that neither CI nor `pnpm check` runs, but a test that runs one as the thing it tests; `workflow.test.ts` holds
  * the list to that. `scripts/tests.ts` is none of them: a test file with a rule of its own imports it, so its code runs beside that rule.
  */
-export const SCRIPTS = ['scripts/analysis-check.py', 'scripts/reopen-remote-control.sh']
+export const SCRIPTS = ['scripts/reopen-remote-control.sh']
 
 /** The files that count whenever they change, by what they hold. */
 const FILES: [string, { test(path: string): boolean }][] = [
@@ -82,7 +82,7 @@ const FILES: [string, { test(path: string): boolean }][] = [
   ],
   [
     RULE,
-    /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/(?:approve|peer)|bin\/(?:approve|guard))\.ts$|packages\/work\/workflows\/review\.yml$)/,
+    /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/peer|bin\/guard)\.ts$|packages\/work\/workflows\/review\.yml$)/,
   ],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
   // `packages/schedule/bin/` holds what the case of this repository runs.
@@ -161,7 +161,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   // What ends the address of the page with the Host.
   [RULE, 'packages/ui/src/beside.ts', ['GUARD']],
-  // Which file is the code that the merge program merges with.
+  // Which file is the code of that guard for another package.
   [RULE, 'packages/ui/package.json', ['exports']],
   // What keeps a login that wrote the change from reviewing it.
   [

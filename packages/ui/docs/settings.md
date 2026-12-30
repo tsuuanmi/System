@@ -6,16 +6,6 @@ covers: [packages/ui/src/row.ts, packages/ui/src/beside.ts, packages/ui/bin/guar
 
 Part of [ui](../README.md), which has the [table of settings](../README.md#settings). The row `ui` runs the page as a process beside the Host, which applies a change of the row without a restart.
 
-## The process
-
-The page gets its login in the environment, since other users can list arguments.
-
-With `logins` the page also gets `HOME`, `PATH`, `LANG`, `SSH_AUTH_SOCK` and each `MUSE_*` of the Host, with which a turn of a website runs.
-
-A page that ends by itself is started again after 10 seconds. The page ends with the Host.
-
-The setting `approve` is passed over, whatever it holds: the page starts, and the log says once that it is ignored. An approval kept in `ui/approvals.json` is not carried out, and the page does not show it: what became of its merge stands on the pull request. The setting `changelog` is passed over in the same way.
-
 ## The address
 
 With `serve`, the row runs `<command> serve --https=<https> http://127.0.0.1:<port>/<path>` in the foreground once the page listens, and ends it with the page. One that ends by itself is started again after 10 seconds. The address is served only while that command runs.

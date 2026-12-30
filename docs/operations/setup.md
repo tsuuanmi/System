@@ -33,7 +33,7 @@ A Mac is a trial: [its page](install-on-macos.md), [what was tried](add-a-machin
 
 ## Add a Project
 
-[Approve a repository](add-a-project.md) that holds nothing sensitive, [try its Check](prove-a-check.md), or [remove one](add-a-project.md#remove-a-project).
+[Approve a repository](add-a-project.md) that holds nothing sensitive, or [remove one](add-a-project.md#remove-a-project).
 
 ## Add an Account
 

@@ -49,10 +49,10 @@ The Task names the review and what to do about it. The Worker gets [the reviews 
 | `investigate` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` |
 | `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` |
 | `brainstorm` | `title`, `goal` | `context`, `constraints` |
-| `engineering` | `title`, `case`, `since`, `until` | `context` |
+| `operations` | `title`, `case`, `since`, `until` | `context` |
 | `review` | `title`, `reviews` (a Work ID) | `context` |
 
-Submit `development`, `investigate` and `engineering` with `repository` and maybe `ref`, `review` with neither, `research` with `project` and maybe `topic`, and `brainstorm` maybe with `project`.
+Submit `development`, `investigate` and `operations` with `repository` and maybe `ref`, `review` with neither, `research` with `project` and maybe `topic`, and `brainstorm` maybe with `project`.
 
 - `decides`: what the answer would change. `evidence`: what counts as an answer.
 - `round`: the pull request where the Host [posts the result](ask-for-research.md#follow-a-round), which may be public.
