@@ -756,12 +756,13 @@ test('a client makes one token that only its user can read, shows its digest alo
   assert.equal(readFileSync(join(dir, 'token'), 'utf8'), token)
 
   let known = false
+  let type = 'text/html'
   let answer = '<html>'
   let asked = 0
   const host = createServer((request, response) => {
     asked++
     const right = known && request.headers.authorization === `Bearer ${token}`
-    response.writeHead(right ? 200 : 401).end(answer)
+    response.writeHead(right ? 200 : 401, { 'content-type': type }).end(answer)
   }).listen(0, '127.0.0.1')
   t.after(() => host.close())
   await once(host, 'listening')
@@ -786,14 +787,36 @@ test('a client makes one token that only its user can read, shows its digest alo
   assert.ok(unknown.stdout.includes(`missing  ${url} takes the token`), unknown.stdout)
   assert.deepEqual([asked, proxied], [1, []], 'an address of this machine is asked directly')
   known = true
-  // A page that anything else serves there is no Host.
-  assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 1)
-  const initialized = (name: string) => `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"${name}"}}}`
-  // Nor is another server of the same protocol.
-  answer = initialized('model')
-  assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 1)
-  answer = initialized('system')
-  assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 0)
+  const words = '"result":{"serverInfo":{"name":"system"}}'
+  const initialized = (serverInfo: object) => ({
+    result: { protocolVersion: '2025-06-18', capabilities: { tools: { listChanged: true } }, serverInfo, instructions: `Say "}" or {${words}` },
+    jsonrpc: '2.0',
+    id: 1,
+  })
+  const system = initialized({ name: 'system', version: '0.0.0' })
+  const [json, stream] = ['application/json', 'text/event-stream']
+  const events = (...data: string[]) => data.map((text) => `event: message\r\nid: 1\r\ndata: ${text.replaceAll('\n', '\r\ndata: ')}\r\n\r\n`).join('')
+  const answers: [status: number, type: string, answer: string][] = [
+    [0, json, JSON.stringify(system)],
+    [0, `${json}; charset=utf-8`, JSON.stringify(system, null, '\t').replaceAll('": ', '"\t:\t')],
+    [0, stream, events('', '{"jsonrpc":"2.0","method":"notifications/message"}', JSON.stringify(system))],
+    [0, stream, events(JSON.stringify(system, null, 2))],
+    // A page that anything else serves there is no Host.
+    [1, 'text/html', JSON.stringify(system)],
+    [1, json, `<pre>${JSON.stringify(system)}</pre>`],
+    // Nor is another server of the same protocol, or a JSON that has the words elsewhere.
+    [1, json, JSON.stringify(initialized({ name: 'model', version: '0.0.0' }))],
+    [1, json, JSON.stringify(initialized({ name: 'model', by: { name: 'system' } }))],
+    [1, json, `{"jsonrpc":"2.0","id":1,"error":{${words}}}`],
+    [1, json, JSON.stringify({ ...system, jsonrpc: undefined })],
+    [1, json, JSON.stringify(system).slice(0, -1)],
+    [1, stream, events('{"jsonrpc":"2.0"}', `{${words}}`)],
+  ]
+  for (const [status, ...given] of answers) {
+    ;[type, answer] = given
+    assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, status, `${type} ${answer}`)
+  }
+  ;[, type, answer] = answers[0]!
   assert.equal((await install(m, ['--role', 'client', '--check', '--url', url.replace('127.0.0.1', 'localhost')])).status, 0)
   assert.deepEqual(proxied, [])
   // An https address goes through the proxy.
@@ -862,8 +885,23 @@ test('for a worker the operator makes an account that the key of the Host opens,
   assert.equal(printed.status, 1)
   assert.match(printed.stderr, /^  sudo useradd .* --password '\*' --user-group worker-account$/m)
   assert.doesNotMatch(m.called(), /^sudo/m)
+  // A name that stands where the new profile is written is no way for root to another file.
+  const fresh = join(m.dir, '.system-worker-bwrap.new')
+  const other = join(m.dir, 'other')
+  writeFileSync(other, 'as it was')
+  symlinkSync(other, fresh)
   const first = await onTerminal(m, 'y', text, args)
   assert.equal(first.status, 0, first.output)
+  assert.equal(readFileSync(other, 'utf8'), 'as it was')
+  // As they are shown. The new profile is beside its place, so that the move is one step, under a name that AppArmor skips.
+  assert.deepEqual(
+    first.output.split('\r\n').filter((line) => line.includes(m.rule) || line.includes(fresh)),
+    [
+      `  sudo rm -f ${fresh} && printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-worker-bwrap ${m.own} flags=(unconfined) {' '  userns,' '}' | sudo tee ${fresh} >/dev/null`,
+      `  sudo mv -T ${fresh} ${m.rule}`,
+      `  sudo apparmor_parser -r ${m.rule}`,
+    ],
+  )
   assert.match(m.called(), /^sudo useradd --create-home --shell \/bin\/bash --comment System --password \* --user-group worker-account$/m)
   const authorized = join(home, '.ssh', 'authorized_keys')
   assert.equal(readFileSync(authorized, 'utf8'), `\n${PUBLIC_KEY}\n`)
@@ -875,6 +913,18 @@ test('for a worker the operator makes an account that the key of the Host opens,
   assert.equal(readFileSync(m.own, 'utf8'), readFileSync(m.system, 'utf8'))
   assert.equal(readFileSync(authorized, 'utf8'), `\n${PUBLIC_KEY}\n`)
   assert.equal(m.called().match(/^sudo useradd/gm)?.length, 1)
+  // Without apt-get, what a git of the Host's version takes is named before the first command that changes anything.
+  const git = `[ "$1" = --version ] && echo 'git version 2.53.0' || exec /usr/bin/git "$@"`
+  m.standIn('git', git)
+  const elsewhere = text.replaceAll('apt-get', 'no-apt-get').replaceAll('/usr/include/', `${m.dir}/include/`).replace('socat=socat', 'no-socat=socat')
+  const needs = (version: string) => install(m, [...args, '--git', version], elsewhere)
+  assert.match(
+    (await needs('2.55')).stderr,
+    /^install: the Host's git is 2\.55[^\n]* 2\.53\.0[^\n]*~worker-account\/system-worker\/git[^\n]*2\.55\.1[^\n]*\/include\/expat\.h [^\n]*\n[^]*socat/,
+  )
+  // What no build of this script gives is not said to take one.
+  assert.doesNotMatch((await needs('2.54')).stderr, /expat/)
+  rmSync(join(m.bin, 'git'))
   const looked = await run(['--check'])
   assert.equal(looked.status, 0, looked.stdout)
   // Only the account can read whether the key is there, and the look does not say that nothing is missing.
@@ -884,13 +934,14 @@ test('for a worker the operator makes an account that the key of the Host opens,
   assert.deepEqual(
     m
       .called()
-      .match(/^sudo (install|tee|mv|apparmor_parser) .*$/gm)
-      ?.slice(0, 5),
+      .match(/^sudo (install|rm|tee|mv|apparmor_parser) .*$/gm)
+      ?.slice(0, 6),
     [
       // Both by name: a parent that install makes by itself has the umask of the operator, which may shut the account out.
       `sudo install -d -m 0755 ${join(m.own, '..', '..')} ${join(m.own, '..')}`,
-      `sudo tee ${join(m.own, '..', 'profile')}`,
-      `sudo mv ${join(m.own, '..', 'profile')} ${m.rule}`,
+      `sudo rm -f ${fresh}`,
+      `sudo tee ${fresh}`,
+      `sudo mv -T ${fresh} ${m.rule}`,
       `sudo apparmor_parser -r ${m.rule}`,
       `sudo install -p -o root -g ${userInfo().gid} -m 0750 ${m.system} ${m.own}`,
     ],
@@ -899,12 +950,17 @@ test('for a worker the operator makes an account that the key of the Host opens,
     readFileSync(m.rule, 'utf8'),
     `abi <abi/4.0>,\ninclude <tunables/global>\nprofile system-worker-bwrap ${m.own} flags=(unconfined) {\n  userns,\n}\n`,
   )
+  // Cut while the new one is written, the old one is whole in its place.
+  const works = readFileSync(join(m.bin, 'sudo'), 'utf8')
+  const whole = readFileSync(m.rule, 'utf8')
+  writeFileSync(join(m.bin, 'sudo'), works.replace('apparmor_parser) ', `tee) head -c 9 > "$2"; exit 1 ;; apparmor_parser) `))
+  assert.match((await onTerminal(m, 'y', text, args)).output, /this failed: sudo rm /)
+  assert.deepEqual([readFileSync(fresh, 'utf8').length, readFileSync(m.rule, 'utf8')], [9, whole])
   // The look misses a copy without its profile and one of an older bubblewrap, and a run mends both, also a profile that is not loaded.
   rmSync(m.rule)
   assert.equal((await run(['--check'])).status, 1)
   rmSync(m.loaded)
   // A command for root that fails ends the run before it says that the account is ready.
-  const works = readFileSync(join(m.bin, 'sudo'), 'utf8')
   writeFileSync(join(m.bin, 'sudo'), works.replace('apparmor_parser) ', 'apparmor_parser) exit 1; '))
   const failed = await onTerminal(m, 'y', text, args)
   assert.equal(failed.status, 1, failed.output)
@@ -1013,21 +1069,57 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   assert.equal((await worker('--to', answers("{ refused: 'another protocol' }"))).status, 1)
 
   // A git of another version than the Host's is built, never from an archive with another sum.
-  m.standIn('git', `[ "$1" != --version ] || { echo 'git version 2.53.0'; exit; }\nexec /usr/bin/git "$@"`)
-  m.standIn('make')
-  const built = await worker('--git', '2.55')
-  assert.equal(built.status, 1)
-  assert.match(built.stderr, /checksum of the downloaded git differs/)
-  assert.match((await worker('--git', '2.54')).stderr, /builds 2\.55\.1 only/)
+  const answersAs = (version: string) => `#!/bin/sh\n[ "$1" != --version ] || { echo 'git version ${version}'; exit; }\nexec /usr/bin/git "$@"\n`
+  m.standIn('git', answersAs('2.53.0'))
+  const source = join(m.dir, 'git-2.55.1')
+  const include = join(m.dir, 'include')
+  for (const path of [source, join(include, 'openssl')]) mkdirSync(path, { recursive: true })
+  assert.equal(spawnSync('tar', ['-cJf', `${source}.tar.xz`, '-C', m.dir, 'git-2.55.1']).status, 0)
+  const sum = createHash('sha256')
+    .update(readFileSync(`${source}.tar.xz`))
+    .digest('hex')
+  const programs = join(m.user, 'system-worker')
+  const own = join(programs, 'git', 'bin')
+  m.standIn('curl', `while [ $# -gt 0 ]; do [ "$1" = -o ] && cp '${source}.tar.xz' "$2"; shift; done`)
+  // The one that is built says what is in a file, so that it can stop to fit as it is.
+  const says = join(m.dir, 'built-version')
+  writeFileSync(join(m.dir, 'built-git'), answersAs(`$(cat '${says}')`).replace(/'git version (.*)'; exit/, '"git version $1"; exit'), { mode: 0o755 })
+  m.standIn(
+    'make',
+    `echo 2.55.1 > '${says}'; for a; do case "$a" in DESTDIR=*) d="\${a#*=}${own}"; mkdir -p "$d"; cp '${join(m.dir, 'built-git')}' "$d/git" ;; esac; done`,
+  )
+  for (const name of ['cc', 'msgfmt', 'curl-config']) m.standIn(name)
+  // Without apt-get it goes no further than naming what is missing.
+  const elsewhere = text.replaceAll('apt-get', 'no-apt-get').replaceAll('/usr/include/', `${include}/`)
+  const builds = (version: string, script = elsewhere.replace(/^GIT_SHA256=.*$/m, `GIT_SHA256=${sum}`)) =>
+    install(m, ['--role', 'worker', '--git', version, '--to', right], script)
+  const stopsAt = async (version: string, reason: RegExp) => {
+    const [before, called] = [tree(m.user), m.called().length]
+    const run = await builds(version)
+    assert.equal(run.status, 1)
+    assert.match(run.stderr, reason)
+    assert.deepEqual(tree(m.user), before)
+    assert.doesNotMatch(m.called().slice(called), /^(curl|make)/m)
+  }
+  await stopsAt('2.55', new RegExp(`needs ${include}/expat\\.h ${include}/zlib\\.h ${include}/openssl/ssl\\.h[^]*run this again`))
+  for (const name of ['expat.h', 'zlib.h', 'openssl/ssl.h']) writeFileSync(join(include, name), '')
+  await stopsAt('2.54', /builds 2\.55\.1 only/)
+  assert.match((await builds('2.55', elsewhere)).stderr, /checksum of the downloaded git differs/)
   assert.doesNotMatch(m.called(), /^make/m)
+  const built = await builds('2.55')
+  assert.equal(built.status, 0, built.stderr)
+  assert.ok(readFileSync(join(programs, 'tools', 'node'), 'utf8').includes(`/tools/bin:${own}:`))
+  // One that this script built is replaced once it does not fit.
+  writeFileSync(says, '2.52.0')
+  assert.equal((await builds('2.55')).status, 0)
+  assert.equal(m.called().match(/^make/gm)?.length, 2)
 
   // One that somebody put there is taken, in its own directory on PATH.
-  const own = join(m.user, 'system-worker', 'git', 'bin')
-  mkdirSync(own, { recursive: true })
-  writeFileSync(join(own, 'git'), `#!/bin/sh\n[ "$1" != --version ] || { echo 'git version 2.54.1'; exit; }\nexec /usr/bin/git "$@"\n`)
-  chmodSync(join(own, 'git'), 0o755)
-  assert.equal((await worker('--git', '2.54', '--to', right)).status, 0)
-  assert.ok(readFileSync(join(m.user, 'system-worker', 'tools', 'node'), 'utf8').includes(`/tools/bin:${own}:`))
+  writeFileSync(join(own, 'git'), answersAs('2.54.1'))
+  assert.equal((await builds('2.54')).status, 0)
+  // Where it is not of the Host's version either, it is named and stays, whatever else a build lacks.
+  rmSync(join(include, 'expat.h'))
+  await stopsAt('2.55', new RegExp(`${own}/git is 2\\.54\\.1, which this script did not build`))
 })
 
 test('a script cut before its last line changes and calls nothing', async (t) => {
