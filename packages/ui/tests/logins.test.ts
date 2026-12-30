@@ -209,7 +209,7 @@ test(
   },
 )
 
-test('every form of a pasted login gives one Cookie header, and a request to another site or a text without a cookie is told', linux, async (t) => {
+test('a request as cURL and the Cookie header give one Cookie header, and a request to another site or any other text is told', linux, async (t) => {
   const { press, sent, text } = await site(t)
   const cookies = `who=one@example.com; q="a\\b"; s=it's`
   const url = 'https://chatgpt.com/backend-api/me'
@@ -219,11 +219,6 @@ test('every form of a pasted login gives one Cookie header, and a request to ano
       .replace(/\\/g, '\\\\')
       .replace(/"/g, '\\"')
       .replace(/[^a-zA-Z0-9\s_\-:=+~'/.',?;()*`]/g, '^$&')}^"`
-  const list = [
-    { name: 'who', value: 'one@example.com', domain: '.chatgpt.com' },
-    { name: 'q', value: '"a\\b"', domain: 'chatgpt.com' },
-    { name: 's', value: "it's" },
-  ]
   const bash = cookies.replaceAll("'", "'\\''")
   const forms: Record<string, string> = {
     'the value': cookies,
@@ -237,9 +232,6 @@ test('every form of a pasted login gives one Cookie header, and a request to ano
     'cURL of many bytes': `curl '${url}' -H 'x-made-up: ${'x'.repeat(100_000)}' -b '${bash}'`,
     'all requests of a page as cURL': `curl 'https://other.example/' -b 'far=1' ;\ncurl '${url}' -b '${bash}' ;\ncurl 'https://other.example/2' \\\n  -b 'far=2'`,
     'all requests as cURL of Windows': `curl ${cmd(url)} ^\r\n  -b ${cmd(cookies)} &\r\ncurl ${cmd('https://other.example/')} ^\r\n  -b ${cmd('far=1')}`,
-    'JSON of cookies': JSON.stringify({ cookies: Object.fromEntries(list.map(({ name, value }) => [name, value])) }),
-    'the list of an extension': JSON.stringify([...list, { name: 'far', value: 'x', domain: '.other.example' }]),
-    'a cookie file': `# Netscape HTTP Cookie File\n\n#HttpOnly_.chatgpt.com\tTRUE\t/\tTRUE\t1799999999\twho\tone@example.com\nchatgpt.com\tFALSE\t/\tTRUE\t0\tq\t"a\\b"\n.other.example\tTRUE\t/\tFALSE\t0\tfar\tx\n.chatgpt.com\tTRUE\t/\tFALSE\t0\ts\tit's\n`,
   }
   for (const [form, login] of Object.entries(forms)) {
     sent.length = 0
@@ -253,10 +245,12 @@ test('every form of a pasted login gives one Cookie header, and a request to ano
     [`curl 'https://notchatgpt.com/' -b '${bash}'`, /another site/],
     [`curl '${url}' -H 'accept: */*'`, /no cookie/],
     [`curl '${url}' -b 'who=made-up`, /not whole/],
-    [JSON.stringify([{ name: 'a', value: 'made-up', domain: '.other.example' }]), /another site/],
-    ['.other.example\tTRUE\t/\tFALSE\t0\tfar\tmade-up', /another site/],
-    ['{"cookies": {"who": made-up', /not whole JSON/],
-    ['{"cookies": {}}', /no cookie/],
+    // JSON and a cookie file are no login: a piece of each of these reads as a pair of a header.
+    ['{"cookies": {"who": "made-up"}}', /^That text holds no cookie\.$/],
+    ['[{"name":"who","value":"made-up=="}]', /^That text holds no cookie\.$/],
+    ['{"who":"made-up=="}', /^That text holds no cookie\.$/],
+    ['# Netscape HTTP Cookie File\n.chatgpt.com\tTRUE\t/\tTRUE\t0\twho\tmade-up', /^That text holds no cookie\.$/],
+    ['#made=up\n.chatgpt.com\tTRUE\t/\tTRUE\t0\twho\tmade-up', /^That text holds no cookie\.$/],
     ['$session = New-Object made-up; a=b', /no cookie/],
     ['who=made-up\u2026', /character/],
   ] as const) {

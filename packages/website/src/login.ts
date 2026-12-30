@@ -29,71 +29,26 @@ export async function whose(row: Row, account: unknown, cookie: string, signal: 
   }
 }
 
-interface Pair {
-  name: string
-  value: string
-  /** Of which site it is, where the text says. */
-  domain?: string
-}
-
 /** Whether a browser would send a cookie of `domain` to the site, or `domain` is a part of the site. */
 const isOf = (domain: string, site: string) => {
   const bare = domain.toLowerCase().replace(/^\./, '')
   return bare === site || site.endsWith(`.${bare}`) || bare.endsWith(`.${site}`)
 }
 
-/** The Cookie header in a pasted text: that header itself, a request copied as cURL, the JSON of cookies, or a Netscape cookie file. */
+/** The Cookie header in a pasted text: that header itself, or a request copied as cURL. */
 export function cookieOf(text: string, row: Row): string {
-  const site = SITES[row]
   const given = text.trim()
+  // A bracket first or a tab is JSON or a cookie file, of which a piece could read as a header.
   const cookie = /^curl(\.exe)?\s/i.test(given)
-    ? cookieOfRequest(given, site)
-    : /^[[{]/.test(given)
-      ? headerOf(pairsOfJson(given), site)
-      : FILE_LINE.test(given)
-        ? headerOf(pairsOfFile(given), site)
-        : given.replace(/[\r\n]+/g, '').replace(/^cookie:\s*/i, '')
+    ? cookieOfRequest(given, SITES[row])
+    : /^[[{]|\t/.test(given)
+      ? ''
+      : given.replace(/[\r\n]+/g, '').replace(/^cookie:\s*/i, '')
   const pairs = cookie.split(';').map((pair) => pair.trim())
   if (!pairs.some((pair) => /^[^\s=]+=./.test(pair)) || pairs.some((pair) => /^[^=]*\s/.test(pair))) throw new NoLogin('That text holds no cookie.')
   if (/[^\t\x20-\x7e\x80-\xff]/.test(cookie)) throw new NoLogin('That cookie holds a character that no request can carry: copy it again.')
   return cookie
 }
-
-function headerOf(pairs: Pair[], site: string): string {
-  const own = pairs.filter(({ domain }) => domain === undefined || isOf(domain, site))
-  if (pairs.length > 0 && own.length === 0) throw new NoLogin(`Those cookies are of another site, not of ${site}.`)
-  // One that would end its pair or the header is none that a browser holds.
-  return own
-    .filter(({ name, value }) => /^[^\s=;]+$/.test(name) && !/[;\r\n]/.test(value))
-    .map(({ name, value }) => `${name}=${value}`)
-    .join('; ')
-}
-
-function pairsOfJson(text: string): Pair[] {
-  let given: unknown
-  try {
-    given = JSON.parse(text)
-  } catch {
-    // The parser's own message quotes the text.
-    throw new NoLogin('That text is not whole JSON: copy all of it.')
-  }
-  const cookies = Array.isArray(given) ? given : (given as { cookies?: unknown }).cookies
-  if (typeof cookies !== 'object' || cookies === null) return []
-  const list = Array.isArray(cookies) ? cookies : Object.entries(cookies).map(([name, value]) => ({ name, value }))
-  return list.flatMap((one) =>
-    typeof one?.name === 'string' && typeof one.value === 'string'
-      ? [{ name: one.name, value: one.value, ...(typeof one.domain === 'string' ? { domain: one.domain } : {}) }]
-      : [],
-  )
-}
-
-/** A line of a Netscape cookie file: domain, subdomains, path, secure, expiry, name and value. */
-const FILE_LINE = /^(#HttpOnly_)?([^\s#]\S*)[\t ]+(?:TRUE|FALSE)[\t ]+\/\S*[\t ]+(?:TRUE|FALSE)[\t ]+\d+[\t ]+(\S+)[\t ]*(.*)$/im
-const pairsOfFile = (text: string): Pair[] =>
-  text.split(/\r?\n/).flatMap((line) => {
-    const [, , domain, name, value] = FILE_LINE.exec(line) ?? []
-    return name === undefined ? [] : [{ domain: domain!, name, value: value! }]
-  })
 
 /** The cookies of a copied request to the site: of several, as a browser copies all of a page, those of the first that has some. */
 function cookieOfRequest(text: string, site: string): string {
