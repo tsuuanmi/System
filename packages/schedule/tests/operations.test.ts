@@ -1,7 +1,20 @@
 /** The operations that list and change Schedules and Questions, asked of a real Host in a home of its own. */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
@@ -88,6 +101,9 @@ test('a Schedule and its Questions are made, changed, paused, taken up, rested, 
   timeout: 300_000,
 }, async (t) => {
   const { home, settings, whole, questions, ask, running, listed, state, text } = await site(t)
+  // The settings file is a link, as of one that is kept elsewhere.
+  renameSync(settings, join(home, 'mine.yml'))
+  symlinkSync('mine.yml', settings)
   const often = { project: 'shop', name: 'often' }
   const made = { ...often, workflow: 'research', at: '2099-01-01 00:00:00' } as const
   assert.deepEqual(await ask('schedule.change', { ...made, tier: 'economy', reports: 3 }), {
@@ -142,6 +158,7 @@ test('a Schedule and its Questions are made, changed, paused, taken up, rested, 
   for (const comment of COMMENTS) assert.ok(text().includes(comment), comment)
   assert.deepEqual(parse(text()), parse(whole))
   assert.equal(statSync(settings).mode & 0o777, 0o640)
+  assert.ok(lstatSync(settings).isSymbolicLink(), 'a link stays a link')
   await ask('schedule.change', { project: 'shop', name: 'beat', delete: true })
   assert.deepEqual(await ask('schedule.list', {}), { schedules: [] })
   assert.ok(text().includes('# The beat.'), 'a comment above a deleted entry stays')
@@ -159,6 +176,36 @@ test('a Schedule and its Questions are made, changed, paused, taken up, rested, 
   writeFileSync(settings, text().replace(/( +)- name: last/, '$1# Over the last.\n$&'))
   await ask('schedule.change', { project: 'shop', name: 'last', delete: true })
   assert.match(text(), /# Over the last\./, 'also above one that follows another')
+
+  // The comments of a field stay when it is taken out, between others and at the end, and those of a value that is set.
+  const row = `- id: schedule
+  config:
+    schedules:
+      - name: often
+        project: shop
+        # why it is paused
+        paused: true # until May
+        workflow: research
+        at: &at daily # each day
+        # why economy
+        tier: economy # for now
+      - name: beat
+        project: shop
+        workflow: research
+        at: *at # as the other
+`
+  writeFileSync(settings, row)
+  await ask('schedule.change', { ...often, paused: false, tier: '' })
+  await ask('schedule.change', { project: 'shop', name: 'beat', at: 'weekly' })
+  assert.deepEqual(
+    (await ask('schedule.list', {})).schedules.map(({ questions: _, nextAt: __, ...one }) => one),
+    [
+      { ...often, workflow: 'research', at: 'daily', paused: false },
+      { project: 'shop', name: 'beat', workflow: 'research', at: 'weekly', paused: false },
+    ],
+  )
+  const comments = (yaml: string) => [...yaml.matchAll(/# ?(.*)/g)].map(([, words]) => words)
+  assert.deepEqual(comments(text()), comments(row))
 })
 
 test('what does not fit is refused, no reason quotes the settings, and nothing is written; another machine may only list', { timeout: 300_000 }, async (t) => {
@@ -184,6 +231,9 @@ test('what does not fit is refused, no reason quotes the settings, and nothing i
         .sort()
         .map((file) => [file, statSync(join(directory, file)).isFile() ? readFileSync(join(directory, file), 'utf8') : '']),
     )
+  for (const [n, directory] of ['.', 'retired'].entries()) writeFileSync(join(questions, 'beat', directory, 'both.yml'), `title: both ${n}\n`)
+  // Its text would not fit into an answer.
+  writeFileSync(join(questions, 'beat', 'big.yml'), `title: big\ngoal: ${'x'.repeat(1024 * 1024)}\n`)
   const before = files()
   const refuses = async <N extends OperationName>(name: N, params: Input<N>, why: RegExp) => {
     const kept = text()
@@ -226,16 +276,34 @@ test('what does not fit is refused, no reason quotes the settings, and nothing i
     [{ ...one, schedule: 'rests', file: 'secret.yml', resting: false }, /retired is a link/],
     [{ ...one, file: 'two.yml', task: TASK }, /two\.yml rests/],
     [{ ...one, file: 'none.yml', resting: true }, /no Question none\.yml/],
+    [{ ...one, file: 'both.yml', resting: true }, /both resting and not/],
+    [{ ...one, file: 'both.yml', resting: false }, /both resting and not/],
+    [{ ...one, file: 'big.yml', task: TASK }, /big\.yml is too long/],
     [one, /task or resting/],
   ] as [Input<'question.change'>, RegExp][])
     await refuses('question.change', params, why)
   const { schedules } = await ask('schedule.list', { project: 'shop' })
   assert.match(schedules.find(({ name }) => name === 'linked')!.unknown!, /is a link/)
   assert.deepEqual(schedules[0]!.questions, [
-    { file: 'link.yml', refusal: 'is a link, which is not read here', resting: false },
+    { file: 'big.yml', title: 'big', resting: false },
+    { file: 'both.yml', title: 'both 0', resting: false },
+    { file: 'link.yml', refusal: 'is a link, which is not read here; the Schedule follows it', resting: false },
     { file: 'one.yml', title: TASK.title, resting: false },
+    { file: 'both.yml', title: 'both 1', resting: true },
     { file: 'two.yml', title: TASK.title, resting: true },
   ])
+  // Of very many the first 1,000 are told, and how many more there are.
+  for (let n = 0; n < 1000; n++) writeFileSync(join(questions, 'rests', `q${n}.yml`), `title: ${'long '.repeat(100)}\n`)
+  const { schedules: many } = await ask('schedule.list', {})
+  assert.deepEqual(
+    many.map(({ questions, omitted }) => [questions.length, omitted]),
+    [
+      [6, undefined],
+      [0, undefined],
+      [994, 6],
+    ],
+  )
+  for (let n = 0; n < 1000; n++) rmSync(join(questions, 'rests', `q${n}.yml`))
 
   for (const operation of ['schedule.change', 'question.change'] as const) {
     assert.equal(machineOperations.includes(operation), false)

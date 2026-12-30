@@ -4,7 +4,7 @@ related: ["[[packages/schedule/README]]", "[[docs/operations/execution-and-porta
 ---
 # Schedules and Questions
 
-Part of [api](../README.md). `schedule.list` gives each entry of the [settings](../../schedule/README.md#settings), of one `project` or of all, with `paused`, its next time and its Questions. After a change the next time can lag a few seconds, until the Host took it over. A session on [another machine](call-an-operation.md#a-session-on-another-machine) may only list.
+Part of [api](../README.md). `schedule.list` gives each entry of the [settings](../../schedule/README.md#settings), of one `project` or of all, with `paused`, its next time and its Questions, at most 1,000 in all; `omitted` counts the others. After a change the next time can lag a few seconds, until the Host took it over. A session on [another machine](call-an-operation.md#a-session-on-another-machine) may only list.
 
 ```sh
 system schedule change --project shop --name weekly --workflow research --at weekly
@@ -30,7 +30,7 @@ system schedule change --project shop --name weekly --paused true
 
 Give `project`, `schedule`, `file` and one of:
 
-- `task`: the fields of the [Task](../../../docs/architecture/work-and-pull-request.md#the-task) of the Schedule's Workflow. A file of this name is written over, and `replaced` has its text.
+- `task`: the fields of the [Task](../../../docs/architecture/work-and-pull-request.md#the-task) of the Schedule's Workflow. A file of this name is written over, and `replaced` has its text; one too long for an answer is refused.
 - `resting`: `true` moves the file into `retired/`, `false` back. There is no delete.
 
-No directory on the way may be a link, nor the file. **Two Questions of a Project with one title are not refused**: [reports](../../reports/README.md) match a result by its title, so give each its own.
+No directory on the way may be a link, nor the file. A link put there by hand is not read by `schedule.list`, but the Schedule follows it. **Two Questions of a Project with one title are not refused**: [reports](../../reports/README.md) match a result by its title, so give each its own.

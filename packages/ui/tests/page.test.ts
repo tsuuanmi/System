@@ -7252,7 +7252,9 @@ test('System counts a result that was not published and each Schedule that canno
     { name: 'gone', paused: true, last: 'failed', troubles: [] },
   ] as never
   Object.assign(view.settings.entries[0]!, { paused: true })
-  assert.doesNotMatch(text(systemOf(await page(view))), /Schedules? in trouble/)
+  const quiet = await page(view)
+  assert.doesNotMatch(text(systemOf(quiet)), /Schedules? in trouble/)
+  assert.doesNotMatch(text(quiet('#research')), /In trouble/)
 })
 
 test('the reason and troubles of a Schedule say times as the page does, a Work ID as "a Work" and a firing as a run', async () => {

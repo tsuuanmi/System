@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { test, type TestContext } from 'node:test'
 import { createSchedules } from '../src/schedules.ts'
-import { ask, linux, LOGIN, READER, served, WRITER } from './support/press.ts'
+import { answered, ask, linux, LOGIN, READER, served, WRITER } from './support/press.ts'
 
 const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
 
@@ -53,7 +53,7 @@ test(
   linux,
   async (t) => {
     const { schedules, file } = site(t)
-    const { port, press } = await served(t, { schedules })
+    const { port, press } = await served(t, { schedules, open: () => ({ ask: answered, close: async () => {} }) })
     const { settings } = (await ask(port, '/view.json', READER)).body
     assert.deepEqual(settings.entries, [
       { name: 'daily-look', project: 'System', workflow: 'research', at: '*-*-* 08:00:00', paused: true },
@@ -70,6 +70,12 @@ test(
       assert.deepEqual(await press(body), unknown, body.do)
     assert.deepEqual(await ask(port, '/schedule', READER), await ask(port, '/nowhere', READER))
     assert.equal(readFileSync(file, 'utf8'), SETTINGS)
+    // A page that holds the view is given it again once the settings changed.
+    const { tag } = (await ask(port, '/view.json', READER)).body
+    const again = async () => (await ask(port, `/view.json?have=${tag}`, READER)).body.settings?.entries.length
+    assert.equal(await again(), undefined)
+    writeFileSync(file, SETTINGS.replace(/ *- \{ name: braces.*\n/, ''))
+    assert.equal(await again(), 2)
     // Without the setting none is shown.
     assert.equal((await ask((await served(t, {})).port, '/view.json', READER)).body.settings, undefined)
   },

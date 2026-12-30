@@ -1,5 +1,6 @@
+// Why a Schedule may need a look: nothing for one that is paused.
 const trouble = (s) =>
-  [s.reason, s.troubles[0] || (s.last === 'failed' && 'The last question failed')].filter(Boolean).map(told).join(' · ')
+  !s.paused && [s.reason, s.troubles[0] || (s.last === 'failed' && 'The last question failed')].filter(Boolean).map(told).join(' · ')
 
 // The Schedules of the Host and of its settings, of which the settings name the Project.
 // What the state file tells of the next time goes with the order of the Questions, and may be newer than what the Host said.

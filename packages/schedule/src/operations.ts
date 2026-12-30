@@ -12,7 +12,7 @@ import { hasNotes, type WorkService } from '@system/work'
 import { withoutEmails } from '@system/work/report'
 import { taskErrors } from '@system/work/task'
 import { workflows } from '@system/work/workflows'
-import { isMap, isScalar, isSeq, parseDocument, stringify, type Document, type YAMLMap, type YAMLSeq } from 'yaml'
+import { isMap, isScalar, isSeq, parseDocument, stringify, type Document, type Node, type YAMLMap, type YAMLSeq } from 'yaml'
 import { parseTimes, type Calendar } from './calendar.ts'
 import { validateSchedules, type Declaration } from './declaration.ts'
 import type { ScheduleService } from './index.ts'
@@ -33,6 +33,17 @@ const byHand = (why: string) => refused(`cordis.patch.yml ${why}: change it by h
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'unknown error'
 const words = (error: unknown) => withoutEmails(error instanceof Error ? error.message : String(error)).slice(0, 300)
 const shown = ({ paused = false, ...entry }: Declaration) => ({ ...entry, paused })
+
+/** The most Questions that a list tells, and the longest text of a file, as JSON, that is answered: a client takes a reply of 1 MiB. */
+const MOST_LISTED = 1000
+const MOST_ANSWERED = 1_000_000
+
+/** Keep the comments of what is taken out: above what follows it, else at the end of its list or map. */
+function keep(taken: (string | null | undefined)[], next: Node | undefined, parent: YAMLMap | YAMLSeq): void {
+  const joined = (after: string | null | undefined) => [...taken, after].filter(Boolean).join('\n') || undefined
+  if (next) next.commentBefore = joined(next.commentBefore)
+  else parent.comment = joined(parent.comment)
+}
 
 /** Put a whole file in its place; `ready` is asked in the last instant before. */
 function put(path: string, text: string, mode: number, ready = () => {}): void {
@@ -127,7 +138,7 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
         for await (const { file, path, ...one } of questionEntries(from, parseQuestion)) {
           const link = lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()
           const said = link
-            ? { refusal: 'is a link, which is not read here' }
+            ? { refusal: 'is a link, which is not read here; the Schedule follows it' }
             : 'task' in one
               ? { title: words(one.task.title) }
               : { refusal: words(one.refusal) }
@@ -165,21 +176,21 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
     if (gone) {
       const [taken] = list.items.splice(n, 1) as YAMLMap[]
       // What stands above an entry can be about more than that one, so it stays.
-      const above = taken!.commentBefore
-      const next = list.items[n] as YAMLMap | undefined
-      if (above && next) next.commentBefore = [above, next.commentBefore].filter(Boolean).join('\n')
-      else if (above) list.comment = [above, list.comment].filter(Boolean).join('\n')
+      keep([taken!.commentBefore], list.items[n] as YAMLMap | undefined, list)
     } else if (n === entries.length) {
       if (!list.items.length) list.flow = false
       list.add(document.createNode(entry))
     } else {
       const map = list.items[n] as YAMLMap
       for (const [key] of fields) {
-        const node = map.get(key, true)
-        // A tag such as `!!js` would give the new value another meaning.
-        if (isScalar(node)) delete node.tag
-        if (key in entry) map.set(key, entry[key])
-        else map.delete(key)
+        const at = map.items.findIndex((pair) => isScalar(pair.key) && pair.key.value === key)
+        const { key: named, value } = (map.items[at] ?? {}) as { key?: Node; value?: Node }
+        // A new node: a tag such as `!!js` would give the new value another meaning, and an alias has none of its own.
+        if (key in entry) map.set(key, Object.assign(document.createNode(entry[key]), { commentBefore: value?.commentBefore, comment: value?.comment }))
+        else if (at !== -1) {
+          map.items.splice(at, 1)
+          keep([named!.commentBefore, value?.commentBefore, value?.comment], map.items[at]?.key as Node | undefined, map)
+        }
       }
     }
     let text: string | undefined
@@ -214,6 +225,7 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
     if (fileOf(directory(home, entry, true), file)?.mode !== undefined) throw refused(`${file} rests: wake it first, or take another name`)
     const { path, mode } = fileOf(directory(home, entry, false, true), file)!
     const replaced = mode === undefined ? {} : { replaced: readFileSync(path, 'utf8') }
+    if (JSON.stringify(replaced).length > MOST_ANSWERED) throw refused(`${file} is too long to be answered as replaced: move it by hand, or take another name`)
     put(path, stringify(task, { lineWidth: 0 }), mode ?? 0o600)
     return { path, resting: false, ...replaced }
   }
@@ -226,7 +238,13 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
         const nextAt = entry.paused ? undefined : running.get(entry.name)?.nextAt
         return { ...shown(entry), ...(nextAt === undefined ? {} : { nextAt }), ...(await questionsOf(entry)) }
       })
-      return { schedules: await Promise.all(schedules) }
+      let room = MOST_LISTED
+      const cut = (one: Listed): Listed => {
+        const questions = one.questions.slice(0, room)
+        room -= questions.length
+        return { ...one, questions, ...(questions.length < one.questions.length ? { omitted: one.questions.length - questions.length } : {}) }
+      }
+      return { schedules: (await Promise.all(schedules)).map(cut) }
     },
     'schedule.change': inTurn(change),
     'question.change': inTurn(question),
