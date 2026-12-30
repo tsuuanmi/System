@@ -163,63 +163,55 @@ test('a pull request the git host could not give is listed with the reason and i
   ])
   const result = report({ views, pullRequests: states })
   assert.deepEqual(result.pullRequests.unknown, [
-    { work: 'B', url: 'https://github.com/o/r/pull/2', reason: 'gh auth login' },
-    { work: 'C', url: 'https://github.com/o/r/pull/3', reason: 'the pull request was not read' },
+    { reason: 'gh auth login', count: 1, works: ['B'] },
+    { reason: 'the pull request was not read', count: 1, works: ['C'] },
   ])
   assert.deepEqual([result.pullRequests.recorded, result.pullRequests.closed, result.pullRequests.merged, result.acceptedOutcomes.count], [3, 1, 0, 0])
-  // A long list is cut, and its last entry says how many are left out.
-  const long = report({ views: Array.from({ length: 6000 }, (_, n) => opened(`w-${n}`, n + 1)), pullRequests: none }).pullRequests.unknown
-  assert.ok(Buffer.byteLength(JSON.stringify(long)) < 65 * 1024 && long.length > 200, `${long.length} entries`)
-  assert.ok(long.at(-1)!.reason.endsWith(`; ${6000 - long.length} more pull requests of unknown state are left out of this list`), long.at(-1)!.reason)
 })
 
-test('a long list of failures is grouped by reason and cut, says how many Works are left out, and the reply fits the unchanged contract', () => {
+test('failures and unknown pull requests are grouped by reason, with a count and the first Works, and stay small however many there are', () => {
   const id = (n: number) => `w-${n.toString(16).padStart(16, '0')}`
+  const ids = (length: number, from = 0) => Array.from({ length }, (_, n) => id(from + n))
   const failed = (reasons: string[], over: Partial<WorkView> = {}) =>
     reasons.map((reason, n) => view(id(n), { status: 'failed', reason, steps: [worker({}, 'failed')], ...over }))
-  const failuresOf = (views: WorkView[]) => {
-    const result = report({ views, pullRequests: none })
-    // The contract has no field for the cut: a client that refuses every field it does not know reads the reply.
-    operations['work.report'].result.parse(result)
-    assert.ok(Buffer.byteLength(JSON.stringify(result, null, 2)) < 256 * 1024)
-    return { failures: result.failures, omitted: result.works.byStatus.failed - result.failures.reduce((sum, { works }) => sum + works.length, 0) }
-  }
+  const failuresOf = (views: WorkView[]) => report({ views, pullRequests: none }).failures
   /** A word of its own for each number, which no pattern takes for a number. */
   const word = (n: number) => [...String(n)].map((digit) => 'abcdefghij'[Number(digit)]).join('')
 
-  // Each reason is its own: the first ones stay, after the class that has one Work.
-  const own = Array.from({ length: 6000 }, (_, n) => `${'the Worker could not be run '.repeat(8)}${word(n)}`)
+  // Few or many, they are grouped alike: here one reason but for a number and an ID.
+  for (const [many, shown] of [
+    [2, 2],
+    [21, 20],
+    [6000, 20],
+  ] as const) {
+    assert.deepEqual(failuresOf(failed(ids(many).map((one, n) => `no answer in 9 s, try ${n} of ${one}`))), [
+      { class: 'other', reason: 'no answer in 9 s, try <number> of <work>', count: many, works: ids(shown) },
+    ])
+    assert.deepEqual(failuresOf(failed(ids(many), { steps: [worker({ status: 'lost' }, 'failed')] })), [
+      { class: 'attempt-lost', count: many, works: ids(shown) },
+    ])
+  }
+  assert.equal(failuresOf(failed(['ệ'.repeat(100_000)]))[0]!.reason, `${'ệ'.repeat(299)}…`)
+
+  // Each reason is its own and as long as JSON makes it: the last entry stands for all that have no room.
+  const own = Array.from({ length: 6000 }, (_, n) => `${word(n)} ${'\u0001'.repeat(1000)}`)
   const verdictless = view('w-check', { status: 'failed', steps: [worker(), check('failed')], integration: { state: 'pending' } })
-  const {
-    failures: [first, ...others],
-    omitted,
-  } = failuresOf([...failed(own), verdictless])
-  assert.deepEqual(first, { class: 'check-no-verdict', works: ['w-check'] })
-  assert.ok(others.length > 100 && omitted === 6000 - others.length, `${others.length} entries are shown`)
+  const openers = own.map((_, n) => opened(id(6000 + n), n + 1))
+  const states = new Map(openers.map((one, n) => [one.id, { state: 'unknown' as const, reason: own[n]! }]))
+  const result = operations['work.report'].result.parse(report({ views: [...failed(own), verdictless, ...openers], pullRequests: states }))
+  assert.ok(Buffer.byteLength(JSON.stringify(result, null, 2)) < 256 * 1024)
+  const { failures } = result
+  const { unknown } = result.pullRequests
+  assert.deepEqual(failures[0], { class: 'check-no-verdict', count: 1, works: ['w-check'] }, 'a class without a reason comes first')
+  assert.deepEqual(failures[1]!.works, [id(0)])
+  assert.deepEqual([failures.length, unknown.length], [30, 30])
+  assert.deepEqual(failures.at(-1), { class: 'other', reason: '5972 other reasons', count: 5972, works: ids(20, 28) })
+  assert.deepEqual(unknown.at(-1), { reason: '5971 other reasons', count: 5971, works: ids(20, 6029) })
   assert.deepEqual(
-    others.map(({ works }) => works),
-    others.map((_, n) => [id(n)]),
+    failuresOf(failed(own.slice(0, 30))).at(-1),
+    { ...failures[1]!, reason: `${word(29)} ${'\u0001'.repeat(296)}…`, works: [id(29)] },
+    'thirty reasons have room',
   )
-  assert.deepEqual(
-    others.map(({ reason }) => reason),
-    own.slice(0, others.length).map((reason, n) => (n < others.length - 1 ? reason : `${reason}; ${omitted} more failed Works are left out of this list`)),
-  )
-
-  // One reason but for a number and an ID, and one said by more Works than the list has room for.
-  const alike = failuresOf([...failed(own.slice(0, 1000)), ...failed(Array.from({ length: 4000 }, (_, n) => `no answer in 9 s, try ${n} of ${id(n)}`))])
-    .failures[0]!
-  assert.equal(alike.reason, 'no answer in 9 s, try <number> of <work>; 3980 more Works of this entry are left out')
-  assert.deepEqual(
-    alike.works,
-    Array.from({ length: 20 }, (_, n) => id(n)),
-  )
-  const lost = failuresOf(failed(own, { steps: [worker({ status: 'lost' }, 'failed')] }))
-  assert.deepEqual(lost.failures, [
-    { class: 'attempt-lost', works: Array.from({ length: 20 }, (_, n) => id(n)), reason: '5980 more Works of this entry are left out' },
-  ])
-
-  const [long] = failuresOf(failed(['ệ'.repeat(100_000)])).failures
-  assert.equal(long!.reason, `${'ệ'.repeat(299)}…`, 'nothing is left out, and nothing says so')
 })
 
 test('a failed Work falls in the class its record shows, and by its reason only where a repair nobody was asked for ended with its pull request or for want of a Worker', () => {
@@ -266,19 +258,18 @@ test('a failed Work falls in the class its record shows, and by its reason only 
     view('fine'),
   ]
   assert.deepEqual(report({ views, pullRequests: none }).failures, [
-    { class: 'criterion-not-met', works: ['criterion'] },
-    { class: 'check-failed', works: ['check-fail'] },
-    { class: 'check-no-verdict', works: ['check-none'] },
-    { class: 'attempt-lost', works: ['lost', 'lost-check'] },
-    { class: 'no-worker', works: ['no-worker', 'review-waits', 'nobody', 'writer-away'] },
-    { class: 'branch-not-made', works: ['branch', 'no-branch', 'no-branch-again'] },
-    { class: 'other', works: ['not-captured'], reason: 'reason of not-captured' },
-    { class: 'other', works: ['crash'], reason: 'reason of crash' },
-    { class: 'other', works: ['crash-too'], reason: 'the Worker could not be run: boom' },
-    { class: 'other', works: ['slow'], reason: 'no answer in 3 s' },
-    { class: 'other', works: ['slower'], reason: 'no answer in 4 s' },
-    { class: 'other', works: ['not-published'], reason: 'reason of not-published' },
-    { class: 'other', works: ['closed'], reason: 'reason of closed' },
+    { class: 'no-worker', count: 4, works: ['no-worker', 'review-waits', 'nobody', 'writer-away'] },
+    { class: 'branch-not-made', count: 3, works: ['branch', 'no-branch', 'no-branch-again'] },
+    { class: 'attempt-lost', count: 2, works: ['lost', 'lost-check'] },
+    { class: 'criterion-not-met', count: 1, works: ['criterion'] },
+    { class: 'check-failed', count: 1, works: ['check-fail'] },
+    { class: 'check-no-verdict', count: 1, works: ['check-none'] },
+    { class: 'other', reason: 'no answer in <number> s', count: 2, works: ['slow', 'slower'] },
+    { class: 'other', reason: 'reason of not-captured', count: 1, works: ['not-captured'] },
+    { class: 'other', reason: 'reason of crash', count: 1, works: ['crash'] },
+    { class: 'other', reason: 'the Worker could not be run: boom', count: 1, works: ['crash-too'] },
+    { class: 'other', reason: 'reason of not-published', count: 1, works: ['not-published'] },
+    { class: 'other', reason: 'reason of closed', count: 1, works: ['closed'] },
   ])
 })
 

@@ -156,7 +156,6 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
             status,
             admittedAt,
             answeredBy: [],
-            findings: 0,
             citations: { found: 0, total: 0 },
             ...(topic === undefined ? {} : { topic }),
             ...(handled.has(id) ? { handled: { at: admittedAt, to: 'dropped' as const } } : {}),

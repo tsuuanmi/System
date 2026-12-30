@@ -42,17 +42,6 @@ const POINTS = /^Evidence: (\d+) of ([1-9]\d{0,2}) found(?:; missing: (.+))?$/
 const SUMMARY = /^[\W_]*Evidence[\W_]*:/i
 /** A `*` that is no part of a path pattern such as `src/**` or `*.ts`, or a `_` that is not inside a word. */
 const EMPHASIS = /(?<=[^\s/*])\*|\*(?![\s/*]|\.\w|$)|(?<!\w)_|_(?!\w)/
-/** What the Host writes in place of a statement or a quotation that no check found, as an item of a list or alone. */
-const LEFT_OUT = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?Left out: a (?:statement|passage|quotation)\b/
-
-/** A line drawn across the text. */
-const RULE = /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/
-/** The start of an item of a list. */
-const ITEM = /^(?:[-*+]|\d+[.)])\s+/
-const ITEMS = new RegExp(ITEM.source, 'm')
-/** Where a paragraph begins that is not part of the item above it: it is not indented, and no code fence. */
-const BELOW_ITEM = /\n\n(?=\S)(?!`{3,}[^`\n]*(?:\n|$)|~{3})/
-
 /** The text without the marks that `linesOf` puts before what a code fence holds. */
 const withoutMarks = (text: string) => text.replace(/^\0/gm, '')
 
@@ -86,28 +75,6 @@ function citationsOf(body: string, block: string): Shown['citations'] {
     .filter(({ quote }) => quote)
 }
 
-/** Whether the paragraph that ends at this line only leads into what follows: it ends in a colon, and a list or a heading is next. */
-function leadsOn(lines: string[], end: number): boolean {
-  if (!/:[*_]*\s*$/.test(lines[end]!)) return false
-  let next = end + 1
-  while (next < lines.length && !lines[next]!.trim()) next++
-  return next < lines.length && (ITEM.test(lines[next]!) || isHeading(lines[next]!))
-}
-
-/** The lines of a section without each paragraph that only leads into a list or a heading. */
-function withoutLeads(lines: string[]): string[] {
-  const kept: string[] = []
-  for (let i = 0; i < lines.length; i++) {
-    const start = i
-    if (/^[^\s>#]/.test(lines[i]!) && !ITEM.test(lines[i]!)) {
-      while (i + 1 < lines.length && /^[^\s>#]/.test(lines[i + 1]!) && !ITEM.test(lines[i + 1]!)) i++
-      if (leadsOn(lines, i)) continue
-    }
-    for (let k = start; k <= i; k++) kept.push(lines[k]!)
-  }
-  return kept
-}
-
 const level = (line: string) => /^#*/.exec(line)![0].length
 const NUMBERED = /^#{1,6}\s+[*_]*(\d+)[.)]\s/
 const FINDINGS = /^#{1,6}\s+(?:\d+[.)]\s+)?[*_]*Findings\b/i
@@ -117,7 +84,7 @@ const ALONE = new RegExp(`${FINDINGS.source}[^\\p{L}\\p{N}]*$`, 'iu')
 /**
  * The lines below the heading `Findings`, the first of the shallowest level, up to the next one of its level or above.
  * Of one level, a heading with no further words comes before one with more, as a report asks for one that says only that.
- * Headings of its level that are numbered from 1 are proposals of the section. A title (`#`) with more words than
+ * Headings of its level that are numbered from 1 are part of the section. A title (`#`) with more words than
  * that one is no such heading when one without comes below it.
  */
 function sectionOf(lines: string[]): string[] | undefined {
@@ -139,35 +106,6 @@ function sectionOf(lines: string[]): string[] | undefined {
     numbered = true
   }
   return lines.slice(heading + 1, end)
-}
-
-/**
- * The findings of their section: each item of a list, with what is indented under it, and each paragraph. Below a heading of its own the text before a
- * list is one, with the heading. A heading with nothing below it but quotations and `Source:` lines is one too; over a
- * list or a deeper heading it is one only when it is numbered, and over only what the Host left out it is none.
- */
-function findingsOf(lines: string[]): string[] {
-  const parts: string[][] = [[]]
-  for (const line of withoutLeads(lines.filter((line) => !RULE.test(line)))) {
-    if (isHeading(line)) parts.push([line])
-    else parts.at(-1)!.push(line)
-  }
-  return parts
-    .flatMap((part, i) => {
-      const title = part.find(isHeading)
-      const own = (title === undefined ? part : part.slice(1)).filter((line) => !LEFT_OUT.test(line)).map((line) => (line.trim() ? line : ''))
-      const [before, ...lists] = joined(own).split(ITEMS)
-      const items = lists.flatMap((item) => {
-        const end = item.search(BELOW_ITEM)
-        return end < 0 ? [item] : [item.slice(0, end), ...item.slice(end + 2).split(/\n\n/)]
-      })
-      if (title === undefined) return [...before!.split(/\n\n/), ...items]
-      const alone = prose(part.slice(1)).every((line) => !line.trim()) && level(parts[i + 1]?.[0] ?? '') <= level(title)
-      const numbered = NUMBERED.test(title) && (items.length > 0 || !part.some((line) => LEFT_OUT.test(line)))
-      return before!.trim() || alone || numbered ? [`${title.replace(/^#+/, '')}\n${before}`, ...items] : items
-    })
-    .map((finding) => withoutMarks(finding).replace(/\s+/g, ' ').trim())
-    .filter(Boolean)
 }
 
 /** The names of the missing points as they were written; none when one is empty or a mark in them can be emphasis. */
@@ -218,7 +156,7 @@ function labelOf(lines: string[], at: number): Pick<Shown, 'evidence' | 'missing
   return { evidence, ...(missing ? { missing } : {}) }
 }
 
-/** What a final text says, field by field; `counted` when its Workflow asks for an outcome and a count. `note` says why it has no finding, or none but a line that leads into one. */
+/** What a final text says, field by field; `counted` when its Workflow asks for an outcome and a count. `findings` is the section of that name as it was written, and `note` says why there is none. */
 export function readResult(
   text: string,
   counted: boolean,
@@ -239,21 +177,13 @@ export function readResult(
   const end = lines.findIndex((line, i) => i > start && start >= 0 && (i === evidence || isHeading(line)))
   const conclusion = start < 0 || start === evidence ? '' : withoutMarks(joined(lines.slice(start, end < 0 ? undefined : end)))
   const section = sectionOf(lines)
-  const findings = findingsOf(section ?? [])
-  const leads = findings.length === 1 && /:[*_]*$/.test(findings[0]!) && !section!.some((line) => ITEM.test(line) || isHeading(line))
-  const note =
-    section === undefined
-      ? 'the final text has no section Findings'
-      : leads
-        ? 'the section Findings of the final text gives only a line that leads into something else'
-        : findings.length
-          ? undefined
-          : 'the section Findings of the final text gives no proposal'
+  const findings = section && withoutMarks(section.slice(section.findIndex((line) => line.trim())).join('\n')).trimEnd()
+  const note = section === undefined ? 'the final text has no section Findings' : findings ? undefined : 'the section Findings of the final text is empty'
   return {
     ...opening,
     ...(conclusion ? { conclusion } : {}),
     ...label,
-    findings,
+    ...(findings ? { findings } : {}),
     ...(note === undefined ? {} : { note }),
     citations: citationsOf(body, at < 0 ? '' : text.slice(at)),
   }
@@ -318,7 +248,7 @@ const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 
 /** Whether the Workflow asks for an outcome and a count of points, in place of the label that says whether evidence was found. */
 const isCounted = (work: Work) => isResearch(work) && work.view.workflow.version >= 11
 /** Which reader takes a result. Raise a number when that form is read differently, so that what is kept of it is read again. */
-const readerOf = (work: Work) => (isCounted(work) ? 13 : 12)
+const readerOf = (work: Work) => (isCounted(work) ? 15 : 14)
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -348,7 +278,7 @@ async function fieldsOf(work: Work, artifacts: Texts, store: Store): Promise<Fie
       ...(note !== undefined && status === 'succeeded' ? { note } : {}),
     }
   } catch (error) {
-    return { ...record, question: {}, findings: [], citations: [], note: `a text of this Work could not be read: ${said(error)}` }
+    return { ...record, question: {}, citations: [], note: `a text of this Work could not be read: ${said(error)}` }
   }
   if (fields.endedAt !== undefined) {
     try {
@@ -462,16 +392,20 @@ export async function listResearch(
   }
   const results = fits
     .slice(0, limit)
-    .map(({ work, fields: { question: _question, missing: _missing, task: _task, result: _result, conclusion, points, findings, citations, ...fields } }) => {
-      return {
-        ...fields,
-        ...became(work, store, now),
-        ...(conclusion === undefined ? {} : { conclusion: cut(conclusion) }),
-        ...(points === undefined ? {} : { points: { ...points, missing: cutNames(points.missing) } }),
-        findings: findings.length,
-        citations: { found: citations.filter(({ state }) => state === 'found').length, total: citations.length },
-      }
-    })
+    .map(
+      ({
+        work,
+        fields: { question: _question, missing: _missing, task: _task, result: _result, findings: _findings, conclusion, points, citations, ...fields },
+      }) => {
+        return {
+          ...fields,
+          ...became(work, store, now),
+          ...(conclusion === undefined ? {} : { conclusion: cut(conclusion) }),
+          ...(points === undefined ? {} : { points: { ...points, missing: cutNames(points.missing) } }),
+          citations: { found: citations.filter(({ state }) => state === 'found').length, total: citations.length },
+        }
+      },
+    )
   return { results, ...(fits.length > limit ? { next: results.at(-1)!.work } : {}) }
 }
 

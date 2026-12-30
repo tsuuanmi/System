@@ -298,23 +298,23 @@ test('fields that another reader kept are read again, each form by its own reade
   const { research, tables } = await row(t, works, [], {})
   const mark = { at: ENDED, to: 'dropped' }
   await tables.handled.put('w-1', mark)
-  for (const reader of [1, 3, 4, 6, 8, 10]) {
+  for (const reader of [1, 3, 4, 6, 8, 10, 12]) {
     await tables.results.put('w-1', { reader, fields: { conclusion: 'As once read.' } })
     const { conclusion, handled } = await research.show('w-1')
     assert.deepEqual([conclusion, handled], ['Yes.', mark])
   }
-  assert.equal((tables.results.get('w-1') as { reader: number }).reader, 12)
-  await tables.results.put('w-2', { reader: 12, fields: { conclusion: 'As once read.' } })
+  assert.equal((tables.results.get('w-1') as { reader: number }).reader, 14)
+  await tables.results.put('w-2', { reader: 14, fields: { conclusion: 'As once read.' } })
   assert.equal((await research.show('w-2')).conclusion, 'As once read.')
   // An earlier release that went on with a Work of version 11 read it in the form it knew.
   const counted = work('w-3')
   counted.view.workflow.version = 11
   const { research: later, tables: kept } = await row(t, [counted], [], {})
-  for (const reader of [1, 2, 4, 5, 7, 9, 11]) {
+  for (const reader of [1, 2, 4, 5, 7, 9, 11, 13]) {
     await kept.results.put('w-3', { reader, fields: { conclusion: 'As once read.' } })
     assert.equal((await later.show('w-3')).conclusion, 'Yes.')
   }
-  assert.equal((kept.results.get('w-3') as { reader: number }).reader, 13, 'and does not take these fields for its own')
+  assert.equal((kept.results.get('w-3') as { reader: number }).reader, 15, 'and does not take these fields for its own')
 })
 
 test('a Project that nothing tells of is not found, and one that is a workspace, has notes or has a Work is known', async (t) => {

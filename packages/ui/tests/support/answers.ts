@@ -138,7 +138,6 @@ export const researchList = (): Result<'research.list'> =>
         answeredBy: ['muse-website/1'],
         conclusion: 'Once, on the total.',
         evidence: 'found',
-        findings: 1,
         citations: { found: 1, total: 1 },
       },
     ],
