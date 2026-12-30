@@ -122,7 +122,9 @@
 .whole .src button:hover {
   background: var(--on);
 }
-/* The way back to the text is seen at the source that is pointed at, or has the focus or holds it: a press on a mark brings it there. */
+/* The way back to the text is seen, and takes a press, at the source that is pointed at, or has the focus or holds it: a press on a mark
+   brings it there, and a finger that presses the source shows it first. */
 .whole .src li:not(:hover, :focus, :focus-within) button {
   opacity: 0;
+  pointer-events: none;
 }
