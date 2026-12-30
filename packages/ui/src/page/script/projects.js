@@ -23,7 +23,15 @@ const chosen = () => (projectsNow.includes(S.project) ? S.project : ''),
 const colour = (p) => 'p' + ((projectsNow.indexOf(p) % 8) + 1),
   // The dot of a row; and in a line of words the dot with the name.
   dot = (p) => (projectsNow.includes(p) ? `<i class="dot ${colour(p)}" role="img" aria-label="${e(p)}" title="${e(p)}"></i>` : ''),
+  // That of a row, whose room stays where there is no Project, so that names stand in line.
+  rowDot = (p) => dot(p) || '<i class="dot"></i>',
   whose = (p, none = '') => (p ? `${projectsNow.includes(p) ? `<i class="dot ${colour(p)}"></i>` : ''}${e(p)}` : none)
+
+// The line of Projects fades at its right end while more is to be scrolled to there.
+const fade = () => {
+  const x = $('pj')
+  x.classList.toggle('cut', x.scrollWidth - x.clientWidth - x.scrollLeft >= 1)
+}
 
 const projectBar = () =>
   projectsNow.map((p) => `<button data-project="${e(p)}" aria-pressed="${p === chosen()}">${whose(p)}</button>`).join('')

@@ -26,6 +26,8 @@ export interface Asked {
   changedAt?: string
   /** What the page folds out. */
   rest?: string
+  /** The whole text, in place of `rest`, where the first sentence is longer than a `note` and was cut. */
+  whole?: string
   /** `status` left out what comes after this item. */
   cut?: true
 }
@@ -143,9 +145,9 @@ function formOf(item: string, cut: true | undefined, changedAt: string | undefin
   const end = below < 0 ? text.length : below
   const detail = text.slice(end).trim()
   const note = () => {
-    const { note, rest } = noteOf(text, end)
+    const { note, rest, whole } = noteOf(text, end)
     // With detail after it, what stands unfolded is whole: the cut is in the detail.
-    return cut ? { note: detail ? note : ended(note), rest: rest && ended(rest) } : { note, rest }
+    return cut ? { note: detail ? note : ended(note), rest: rest && ended(rest), whole: whole && ended(whole) } : { note, rest, whole }
   }
   if (text === item) return { ...note(), changedAt }
   const line = oneLine(text.slice(0, end))
@@ -163,36 +165,28 @@ function formOf(item: string, cut: true | undefined, changedAt: string | undefin
 /** The most characters of a note that stand unfolded. */
 const SHORT = 160
 
-/** The first sentence of the first `head` characters of a text, within `SHORT` characters, and the rest of the text. */
-function noteOf(text: string, head: number): { note: string; rest?: string } {
+/** The first sentence of the first `head` characters of a text and the rest of the text, or as much of it as `SHORT` holds and the whole text. */
+function noteOf(text: string, head: number): { note: string; rest?: string; whole?: string } {
   const first = text.slice(0, head)
   const sentence = new RegExp(String.raw`^[\s\S]*?${STOP}`, 'u').exec(first)?.[0] ?? first
-  let note = oneLine(sentence)
-  let end = sentence.length
-  if ([...note].length > SHORT) {
-    note = ''
-    end = 0
-    // Whole words, with room for "…"; a word that alone is longer is cut.
-    for (const { 0: word, index } of sentence.matchAll(/\S+/g)) {
-      const more = note ? `${note} ${word}` : word
-      if ([...more].length >= SHORT) {
-        if (!note) {
-          note = [...word].slice(0, SHORT - 1).join('')
-          end = index + note.length
-        }
-        break
-      }
-      note = more
-      end = index + word.length
+  const line = oneLine(sentence)
+  if ([...line].length <= SHORT) return { note: line, rest: text.slice(sentence.length).trim() || undefined }
+  let note = ''
+  // Whole words, with room for "…"; a word that alone is longer is cut.
+  for (const word of line.split(' ')) {
+    const more = note ? `${note} ${word}` : word
+    if ([...more].length >= SHORT) {
+      note ||= [...word].slice(0, SHORT - 1).join('')
+      break
     }
-    note += '…'
+    note = more
   }
-  return { note, rest: text.slice(end).trim() || undefined }
+  return { note: `${note}…`, whole: text.trim() }
 }
 
 type Pulls = { repository: string; number: number }[]
 /** With the pull requests that its texts name and that may be open. */
 export function linked(asked: Asked, linkedIn: (text: string) => Pulls): Asked & { linked?: Pulls } {
-  const found = linkedIn([asked.question, asked.options, asked.recommend, asked.note, asked.rest].filter(Boolean).join('\n'))
+  const found = linkedIn([asked.question, asked.options, asked.recommend, asked.note, asked.rest, asked.whole].filter(Boolean).join('\n'))
   return { ...asked, ...(found.length ? { linked: found } : {}) }
 }

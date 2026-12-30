@@ -7,15 +7,16 @@
   scroll-margin-top: 16px;
 }
 
-/* The way back to the list of a page. */
-.back a {
+/* The way back to the list of a page, and from a part behind a report to that. */
+.back a,
+.rep {
   display: inline-flex;
   align-items: center;
   gap: var(--s4);
   color: var(--dim);
   text-decoration: none;
 }
-.back svg {
+:is(.back, .rep) svg {
   width: 16px;
   height: 16px;
 }

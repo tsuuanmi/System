@@ -146,12 +146,14 @@ const sourcesHtml = () =>
 
 // When the report was written, when new results were last looked at where that was later, and when they are next where that is to come.
 const whenHtml = (t) =>
-  `<p class="d when">${dots([
-    'Updated ' + moment(t.updated),
-    new Date(t.looked) > new Date(t.updated) && 'Checked ' + moment(t.looked),
-    new Date(t.nextLook) > clock() && 'Next check ' + moment(t.nextLook),
-    paper.minutes + ' min to read',
-  ])}</p>`
+  `<p class="d when">${dots(
+    [
+      'Updated ' + moment(t.updated),
+      new Date(t.looked) > new Date(t.updated) && 'Checked ' + moment(t.looked),
+      new Date(t.nextLook) > clock() && 'Next check ' + moment(t.nextLook),
+      paper.minutes + ' min to read',
+    ].map((x) => x && `<span class="keep">${x}</span>`),
+  )}</p>`
 
 // `broad` where the contents and what stands behind the report have a column of their own.
 const reportHtml = (t, title, broad) =>
