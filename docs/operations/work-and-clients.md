@@ -1,22 +1,10 @@
 ---
-summary: Where each step of a Work is described, and the merge rule - prove, review, publish, merge, record an answer
-related: ["[[docs/architecture/work-and-pull-request]]", "[[docs/operations/recovery-and-releases]]", "[[docs/architecture/development-phase]]"]
+summary: The merge rule - prove, review, publish, merge, record an answer
+related: ["[[docs/architecture/work-and-pull-request]]", "[[docs/architecture/development-phase]]"]
 ---
 # Use System through a client
 
 System owns the durable Work, whatever client organizes the conversation: a new session needs only the repository and the Work ID.
-
-| Step | Page |
-| --- | --- |
-| Can System take it? | [Before you submit](before-you-submit.md) |
-| Write the Task | [Write a Task](write-a-task.md) |
-| Submit once, wait, or find it after a late answer | [Submit and follow a Work](submit-and-follow.md) |
-| Ask for research, and read its quotations | [Ask for research](ask-for-research.md), [Read a citation check](read-a-citation-check.md), [Follow a round](ask-for-research.md#follow-a-round) |
-| Judge a running system | [Judge a running system](judge-a-running-system.md) |
-| Act by the record, hand over or take over | [Reopen a Work](submit-and-follow.md#reopen-a-work) |
-| Cancel, or go on after a failure | [Cancel a Work](cancel-a-work.md), [After a failure](after-a-failure.md) |
-
-The [gate](../../packages/gate/README.md) reads the merge rule from the four sections below by their headings. Two more pages hold their details: the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge), and [what refuses a publication](../../packages/work/docs/publish.md#what-refuses-it).
 
 ## Record an operator's answer
 
@@ -57,7 +45,7 @@ For a workspace with a [pull request destination](add-a-project.md#2-add-the-row
 A `development` Work goes on. The Host gives the pull request to a reviewer whose Account wrote none of it, and gives an important finding back to the writer, at most twice. The Work succeeds when the Check passed and a review of that exact commit names no important finding. Else it ends `failed`, keeps its branch and pull request, and says how many findings are open ([the end](../../packages/work/docs/development.md)). What stays with the Coordinator: the Task, a second review of a large change, a Work that ended `failed`, and the merge.
 
 1. **Reopen** with `system work show --work <id>`. Read the result and the `publication` attempts apart: a failed publishing changes no result.
-2. **If publishing failed**, fix the cause and run `system work publish --work <id>`. While the Work goes on, the Host [tries again by itself](../../packages/work/docs/development.md#what-ends-the-work), and the command starts no try but still exits 0; after its end no timer does. A change published so gets no review by itself. The Host never replaces a closed or merged pull request.
+2. **If publishing failed**, fix [the cause](../../packages/work/docs/publish.md#what-refuses-it) and run `system work publish --work <id>`. While the Work goes on, the Host [tries again by itself](../../packages/work/docs/development.md#what-ends-the-work), and the command starts no try but still exits 0; after its end no timer does. A change published so gets no review by itself. The Host never replaces a closed or merged pull request.
 3. **Review on the pull request** with a comment review whose first line names your role and model. Post proof of the tests: what ran for real, and each test deleted, skipped, loosened or isolated.
 4. **Repair** what is left, once the Work has ended. Omit `ref`: the Host pins the remote head, human commits included. The repair waits for the Account that wrote the change and pushes to the same branch, never by force. Before you ask for a review of the new head, wait until `publication.attempts` has an entry that did not fail.
 5. **Merge** when the check named `check` has passed, no conversation is open, and the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows it or the operator said yes. Mark the pull request ready and squash-merge it, or, when the [gate](../../packages/gate/README.md#how-it-works) answers `merge`, leave that to the [merge program](../../packages/merge/README.md). A yes does not lift the hold of a noted correction. The Host never merges, deletes a remote branch, or edits or closes a pull request.
@@ -79,7 +67,7 @@ The Coordinator that follows the Work owns it.
 
 A `review` Work changes no repository. A Worker whose login is [no writer of the change](../../packages/work/docs/review.md) reads a recorded pull request at its head against the Task, and the Host brings the one comment there up to date.
 
-1. **Let an Account take it**: give `review.finding` to at least two Accounts, or to one that never writes ([setup](give-an-account-work.md#reviews)). When no Account offers it, the submission is refused.
+1. **Let an Account take it**: give `review.finding` to at least two Accounts, or to one that never writes ([setup](add-an-account.md#choose-which-steps-it-takes)). When no Account offers it, the submission is refused.
 2. **Submit** a Task of `title`, `reviews: <work id>` and optionally `context`, with `system work submit --workflow review --task review.yml`, without repository or ref. The Host pins the head. The same Task on the same head returns the first review: give a second one a `--key` of its own.
 3. **Read it**: `system work show --work <id>` names the reviewer and the `result`; `system artifact read --artifact <result>` opens the text. While `more` is true, read on with `--offset <next>`. The comment's state is that of the head it names.
 

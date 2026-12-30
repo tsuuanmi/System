@@ -21,7 +21,7 @@ related: ["[[docs/operations/coordinator-notes]]", "[[packages/api/docs/work-lis
 - `found`: the day System found the fault in itself, written by a program.
 - `note`: free text, which `status` does not show.
 
-Only the first three are required. Another field, a missing one or an `id` used twice makes the whole list `unknown`. An [older release](what-closes-the-way-back.md) refuses a list that holds `found` or `until`. Quote a text that holds `: ` or ` #`, or begins with a mark such as `[` or `#`.
+Only the first three are required. Another field, a missing one or an `id` used twice makes the whole list `unknown`. Quote a text that holds `: ` or ` #`, or begins with a mark such as `[` or `#`.
 
 ## A wait that ends by itself
 

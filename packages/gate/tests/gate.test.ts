@@ -507,18 +507,9 @@ const FILES: Record<string, string[]> = {
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
   // Some are listed above too, or in part below, and lead to that as well.
   [JUDGES]: [
-    ...[
-      'development/SKILL',
-      'docs/SKILL',
-      'orchestration/SKILL',
-      'release/SKILL',
-      'research/SKILL',
-      'research/schedules',
-      'test/SKILL',
-      'test/lean',
-      'test/standard',
-      'verify/SKILL',
-    ].map((name) => `.agents/skills/${name}.md`),
+    ...['development/SKILL', 'docs/SKILL', 'orchestration/SKILL', 'release/SKILL', 'research/SKILL', 'research/schedules', 'test/SKILL', 'verify/SKILL'].map(
+      (name) => `.agents/skills/${name}.md`,
+    ),
     'cases/small.yml',
     'packages/mcp/skills/intent/SKILL.md',
     'packages/mcp/skills/system/SKILL.md',
@@ -1264,7 +1255,7 @@ describe('the command', () => {
   test('a small change of what judges Research or Operations, or of a skill, added, removed or moved, is `merge` with one review of the head, and the operator is not asked', {
     timeout: LIMIT,
   }, async (t) => {
-    const [measure, brainstorm, skill] = ['packages/schedule/bin/measure.ts', 'packages/work/workflows/brainstorm.yml', '.agents/skills/test/lean.md']
+    const [measure, brainstorm, skill] = ['packages/schedule/bin/measure.ts', 'packages/work/workflows/brainstorm.yml', '.agents/skills/test/SKILL.md']
     const here = await site(t, {
       base: { [measure]: 'old\n', [brainstorm]: 'id: brainstorm\n' },
       change: {

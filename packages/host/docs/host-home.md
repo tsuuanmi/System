@@ -19,7 +19,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 | `ui/logins.json` | If [new logins](../../ui/docs/store-a-login.md#what-is-kept) may be forgotten |
 | `ui/approvals.*` | Yes: nothing reads them |
 | `.credentials.yaml`, yours and the dashboard's | No: sign in again |
-| `accounts/`, filled by [signing in](../../../docs/operations/sign-in-an-account.md#steps) | No: sign in again, and earlier sessions are lost |
+| `accounts/`, filled by [signing in](../../../docs/operations/add-an-account.md#steps) | No: sign in again, and earlier sessions are lost |
 | `state.sqlite`, `-wal`, `-shm` | No: every record |
 | `attachments/` | No: texts, logs and evidence. [Cleaning](../../research/docs/cleaning.md) removes what may go |
 | `schedules/<name>.json` | Only that of a removed Schedule |
@@ -31,7 +31,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 | `releases/<commit>/` | Not the one that `current` names, that the Host runs or that you would go back to |
 | `node/v<version>/` | Not the one that `bin/system` and the unit name |
 | `worker/` | While no Host uses it |
-| `mcp/`, **with a token** | Once the Host no longer knows [the device](../../../docs/operations/device-access.md) |
+| `mcp/`, **with a token** | Once the Host no longer knows [the device](../../../docs/operations/mcp-over-tailnet.md#take-one-back) |
 
 A name that ends in `.new` or `.tmp` is left by a killed write, and may go once no program writes there.
 

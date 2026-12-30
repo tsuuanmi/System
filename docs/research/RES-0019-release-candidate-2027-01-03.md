@@ -3,7 +3,7 @@ id: RES-0019
 status: active
 date: 2026-12-26
 summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result of the candidate.
-related: ["[[docs/requirements/stability]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]", "[[docs/operations/recovery-and-releases]]"]
+related: ["[[docs/requirements/stability]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]"]
 ---
 
 # Release candidate of 1 January 2027
@@ -39,7 +39,7 @@ This record is the scope that gate 1 asks for, decided by the operator. The meth
 | Installation | [Install the Host](../operations/install.md) |
 | Update and way back | [Update and go back](../operations/update.md) |
 | Approval | [Record an operator's answer](../operations/work-and-clients.md#record-an-operators-answer) |
-| Diagnosis | [When something fails](../operations/when-something-fails.md) and [Recover safely](../operations/recovery-and-releases.md#recover-safely) |
+| Diagnosis | [When something fails](../operations/when-something-fails.md) and [after a restart](../../packages/work/docs/after-a-restart.md) |
 
 The claim is that of a release candidate, not of a stable release. Of unattended operation, which
 gate 2 lets a candidate claim only when it was tested, it covers no more than what the case measures
@@ -117,9 +117,9 @@ The cases are those of [the requirement](../requirements/stability.md#recovery-c
 | --- | --- |
 | Stop just before, or just after, the Host records a finished step | `packages/host/tests/work.test.ts`: the tests of a Host killed around the record of a finished step, and between the push and the opening of a pull request |
 | Stop while a Check runs | The same file: the tests of a stop by SIGTERM and of a kill by name |
-| Read the records of the previous release | The same file: the test that opens the store of the previous release. [What it does not show](../operations/remake-the-previous-store.md) is shown by [opening a copy of the store](../operations/open-a-copy-of-the-store.md) with the candidate |
+| Read the records of the previous release | The same file: the test that opens the store of the previous release. [What it does not show](../operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) is shown by [opening a copy of the store](../operations/rehearse-a-release.md#open-a-copy-of-the-store) with the candidate |
 | Interrupt an update, or make one fail | `packages/host/tests/update.test.ts` |
-| Go back while a Work is unfinished, then update again | The same file, with stand-ins. With real releases: the [rehearsed way back](../operations/open-a-copy-of-the-store.md#rehearse-the-way-back) |
+| Go back while a Work is unfinished, then update again | The same file, with stand-ins. With real releases: the [rehearsed way back](../operations/rehearse-a-release.md#rehearse-the-way-back) |
 | Deliver the same request twice | `packages/work/tests/work.test.ts` |
 | Deliver the same signal twice | In parts, for the due time of a Schedule: `packages/schedule/tests/schedule.test.ts` and `faults.test.ts`. |
 

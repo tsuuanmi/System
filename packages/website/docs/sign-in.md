@@ -1,11 +1,11 @@
 ---
 summary: Copy a website login for the Host, see which email it belongs to, and find one that two Accounts share
 covers: [packages/website/src/secrets.ts, packages/website/src/login.ts]
-related: ["[[docs/operations/sign-in-an-account]]", "[[packages/website/docs/settings]]"]
+related: ["[[docs/operations/add-an-account]]", "[[packages/website/docs/settings]]"]
 ---
 # Sign in
 
-Part of [website](../README.md). The whole order of work: [Sign in an Account](../../../docs/operations/sign-in-an-account.md). System never signs in, and changes no stored login by itself.
+Part of [website](../README.md). The whole order of work: [Add an Account](../../../docs/operations/add-an-account.md#steps). System never signs in, and changes no stored login by itself.
 
 ## Copy a login
 
@@ -19,7 +19,7 @@ Part of [website](../README.md). The whole order of work: [Sign in an Account](.
    | Muse | The Cookie header of a request to `muse.ai` ([setup](../../../docs/operations/add-an-account.md#a-muse-account)) |
 
 3. Close the window at once, **without signing out**: signing out ends the session that the Host was given. Only then go on to the next Account.
-4. Paste it [on the dashboard](../../ui/docs/store-a-login.md), which checks and stores it, where the setting `logins` is on and the Account is listed. Else [send it to the Host's machine](../../../docs/operations/sign-in-an-account.md#steps) and store it under the name in `cookiesRef`, keeping the others. It is kept in `.credentials.yaml` in the Host home, a secret that only its owner may read (`chmod 600`).
+4. Paste it [on the dashboard](../../ui/docs/store-a-login.md), which checks and stores it, where the setting `logins` is on and the Account is listed. Else [send it to the Host's machine](../../../docs/operations/add-an-account.md#steps) and store it under the name in `cookiesRef`, keeping the others. It is kept in `.credentials.yaml` in the Host home, a secret that only its owner may read (`chmod 600`).
 5. Run `system account list`.
 
 Nothing renews a session; one can end within hours. When an Attempt is `signed-out`, sign in with the email that `account list` names, and replace the value: on the dashboard, or under the same name. Keep the `ref`. No restart is needed.

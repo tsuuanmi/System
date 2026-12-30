@@ -1,7 +1,7 @@
 ---
 summary: How to ask a question of the web or of a repository, and collect the results on a pull request
 covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml]
-related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/README]]"]
+related: ["[[packages/verification/docs/citations]]", "[[packages/reports/README]]"]
 ---
 # Ask for research
 
@@ -44,8 +44,15 @@ A Host with only one able Account refuses the Work without `--reports 1`. A Work
 
 Open `result` of `work_show` with `artifact_read`, or a `research` result with `research_show`. Its [opening](../../packages/api/docs/research-results.md) answers what `decides` names. Its `Findings` are proposals that no program judges.
 
-- `research` holds only passages that were found on their pages. That does not show that the claim follows: [read the check](read-a-citation-check.md).
+- `research` holds only passages that were found on their pages. That does not show that the claim follows. The Work succeeds whatever its last check finds: read the block at its end, by the table below.
 - `investigate` cites files with passages that nothing checks: open them.
+
+| State | Do |
+| --- | --- |
+| `found` | Judge that the passage supports the claim, then use it with its link |
+| `not opened`: `not public`, `credentials in address` | Do not open the address yourself either; mark the claim as unconfirmed |
+| `not opened`: any other reason | The check could not prove the words absent. Open the page and look for them, or mark the claim as unconfirmed |
+| `not found`, or without a source | Drop only what rests on this quotation, not the report |
 
 ## Afterwards
 

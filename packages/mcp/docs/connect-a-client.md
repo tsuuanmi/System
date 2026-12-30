@@ -1,7 +1,7 @@
 ---
 summary: How a client starts the MCP server on stdio, what each mode offers, and which skills go with it
 covers: [packages/mcp/bin/mcp.ts]
-related: ["[[packages/mcp/README]]", "[[docs/operations/setup]]", "[[packages/api/README]]"]
+related: ["[[packages/mcp/README]]", "[[docs/operations/connect-a-coordinator]]", "[[packages/api/README]]"]
 ---
 # Connect a client
 

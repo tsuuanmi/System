@@ -1,7 +1,7 @@
 ---
 summary: Answers a text step through a signed-in website - Gemini, ChatGPT or Muse
 covers: [packages/website/src/errors.ts, packages/website/src/answer.ts, packages/website/src/prompt.ts, packages/website/src/transport.ts]
-related: ["[[packages/work/README]]", "[[docs/architecture/workers]]", "[[docs/research/RES-0018-free-research-websites]]"]
+related: ["[[packages/work/README]]", "[[docs/architecture/workers]]"]
 ---
 # website
 
@@ -54,4 +54,4 @@ Test it: `node --test packages/website/tests/*.test.ts packages/host/tests/boot.
 
 ## Connected
 
-Called by [work](../work/README.md), which owns routing and records, and by the [dashboard](../ui/README.md) to check a login; the [host](../host/README.md) loads the rows. It imports no Host code. Account risk, and clients not to use: [RES-0018](../../docs/research/RES-0018-free-research-websites.md).
+Called by [work](../work/README.md), which owns routing and records, and by the [dashboard](../ui/README.md) to check a login; the [host](../host/README.md) loads the rows. It imports no Host code. The risk to an Account: [website Workers](../../docs/architecture/workers.md#website-workers).

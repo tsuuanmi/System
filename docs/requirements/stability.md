@@ -39,7 +39,7 @@ A **blocker** is any of these in the qualified Workflows:
 
 ## Recovery cases
 
-After each case, read back the records, the final result and the outside effects. Nothing is lost and nothing is done twice. A step that the stop cut off may [run again once](../operations/recovery-and-releases.md#recover-safely), and a Work that ends failed for it is not lost: its record stays, with its evidence and the reason.
+After each case, read back the records, the final result and the outside effects. Nothing is lost and nothing is done twice. A step that the stop cut off may [run again once](../../packages/work/docs/after-a-restart.md#the-step-that-was-stopped), and a Work that ends failed for it is not lost: its record stays, with its evidence and the reason.
 
 - Stop the Host just before and just after it records a finished step.
 - Stop the Host while a Check runs.

@@ -3545,7 +3545,7 @@ fs.chmodSync = (...args) => {
     }
 
     // The block that copies the store beside a serving Host, for a user whose files others may read.
-    const copyPage = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/open-a-copy-of-the-store.md'), 'utf8')
+    const copyPage = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/rehearse-a-release.md'), 'utf8')
     const beside = /```sh\n([^`]*require\("node:sqlite"\)[^`]*)```/.exec(copyPage)![1]!
     const env = { ...process.env, HOME: user, TMPDIR: user, PATH: `${dirname(process.execPath)}:${process.env.PATH}` }
     const taken = await execute('sh', ['-c', `umask 022\n${beside}`], env)

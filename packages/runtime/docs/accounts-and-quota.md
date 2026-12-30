@@ -1,6 +1,6 @@
 ---
 summary: How an Account is signed in, and when the publication check gets none of its secrets
-related: ["[[packages/runtime/docs/settings]]", "[[packages/runtime/docs/failures]]", "[[docs/operations/sign-in-an-account]]"]
+related: ["[[packages/runtime/docs/settings]]", "[[packages/runtime/docs/failures]]", "[[docs/operations/add-an-account]]"]
 ---
 # Accounts
 

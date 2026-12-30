@@ -1,5 +1,5 @@
 ---
-summary: How to move an installed Host to a newer or an earlier release, and what the update does by itself
+summary: How to move an installed Host to a newer or an earlier release, also with a backup, and what the update does by itself
 covers: [packages/host/src/release.ts]
 related: ["[[docs/operations/when-something-fails]]"]
 ---
@@ -39,7 +39,7 @@ system backup --to "$home/backups/before-update" && system update
 
 ## Go back
 
-First read [what closes the way back](what-closes-the-way-back.md). Make no new backup: it could remove the one from before the update. While the Host answers, `system update --to <commit>` is enough. When it does not, stop it first, or the update changes nothing ([on a Mac](install-on-macos.md#run-it)):
+First take out the [settings that close the way back](what-closes-the-way-back.md#settings-to-take-out-first). Make no new backup: it could remove the one from before the update. While the Host answers, `system update --to <commit>` is enough. When it does not, stop it first, or the update changes nothing ([on a Mac](install-on-macos.md#run-it)):
 
 ```sh
 systemctl --user stop system-host
@@ -48,6 +48,32 @@ systemctl --user start system-host
 ```
 
 `<commit>` is the release you noted. Else take `release` in the `backup.json` of the backup from before the update, or try the others in `~/.system/releases`, the newest first.
+
+In a release, the numbers are of [its step 4](../../.agents/skills/release/SKILL.md#4-move-main-update-the-host):
+
+- **The new release does not come up:** `system update` went back by itself, unless it was interrupted after the switch: then go back as above. Rule out [a slow start](when-something-fails.md), do steps 6 to 9 and report the reason it printed.
+- **It misbehaves:** do step 3 with every Schedule set aside, wait for `works.running` 0 and go back as above. Once the Host is `ready` with that `root`, do steps 6 to 9, the Schedules before the timer.
+
+After any failure but a store that cannot be read, restore nothing: report the reason.
+
+### Go back with a backup
+
+Only when the older release does not come up because it [cannot read the store](what-closes-the-way-back.md#records-in-the-store). **You give up every Work that came after the backup**, which must be one that release made or reads. Submit nothing until the last step is done.
+
+1. Stop [what submits](move-the-host.md#empty-and-stop-the-old-host), then [the Host and the backup timer](restore-a-backup.md#1-stop-the-host).
+2. `system update --to <commit>`.
+3. [Restore](restore-a-backup.md#2-move-aside-and-copy) `before-update/<time>`. The logins stay in the home.
+4. Put back from `<Host home>-replaced/<set aside>` the notes, with this block, `reports.yml` and, by hand, the later settings that do not close the way back. Never `schedules/`. **Then [set the Schedules aside](move-the-host.md#empty-and-stop-the-old-host)**: one whose time has passed fires at the start.
+
+   ```sh
+   home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd) &&
+   aside=$home-replaced/'<set aside>' && [ -d "$aside/projects" ] &&
+   { [ ! -e "$home/projects" ] || mv "$home/projects" "$aside/projects-of-the-backup"; } &&
+   cp -a "$aside/projects" "$home/"
+   ```
+
+5. [Start](restore-a-backup.md#4-before-the-first-start). `root` in the status must end in `<commit>`.
+6. [Move the other machines](#move-the-other-machines), connect the `system` MCP server again in each open session, put the Schedules back, then start what submits. A Schedule can [stand still](../../packages/host/docs/backup.md#a-schedule-that-stands-still).
 
 ## Move the other machines
 

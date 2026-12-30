@@ -1,6 +1,6 @@
 ---
 summary: How to prepare a command home and a package store so that Workers can install and test this repository in the sandbox
-related: ["[[docs/operations/setup]]", "[[packages/runtime/docs/sockets-and-temporary-directories]]", "[[packages/runtime/docs/settings]]"]
+related: ["[[docs/operations/turn-on-the-sandbox]]", "[[packages/runtime/docs/sockets-and-temporary-directories]]", "[[packages/runtime/docs/settings]]"]
 ---
 # This repository in the sandbox
 

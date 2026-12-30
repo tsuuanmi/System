@@ -1,7 +1,7 @@
 ---
 summary: How to run the command from a timer, what a run says, what it costs, and what private text it can carry
 covers: [packages/reports/bin/reports.ts]
-related: ["[[packages/reports/README]]", "[[docs/operations/recovery-and-releases]]"]
+related: ["[[packages/reports/README]]"]
 ---
 # Run it
 

@@ -4,7 +4,7 @@ related: ["[[docs/architecture/system-architecture]]", "[[docs/requirements/phil
 ---
 # Packages
 
-Each README says how its package works, what must stay true and where its code is; its `docs/` has the detail ([the format](../docs/governance/documentation.md#the-readme-of-a-package)).
+Each README says how its package works, what must stay true and where its code is; its `docs/` has the detail ([the format](../docs/governance/documentation.md#the-format)).
 
 | Package | Owns | Built on |
 | --- | --- | --- |
@@ -24,6 +24,8 @@ Each README says how its package works, what must stay true and where its code i
 | [`verification`](verification/README.md) | The Check, the check of quotations, and the limits of a case | [bubblewrap](https://github.com/containers/bubblewrap) or `sandbox-exec`; `git`, OpenSSH, Poppler, `undici` |
 | [`website`](website/README.md) | Attempts through a website session | [AGX](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) (MIT) for [Gemini](website/docs/providers.md#gemini), [chat2api](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) (MIT) for [ChatGPT](website/docs/providers.md#chatgpt), [muse-cli](https://github.com/nikships/muse-cli) (MIT) for Muse |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger | DSH storage, zod, `yaml`, `git`, OpenSSH |
+
+The skills `test` and `verify` began as files of `github.com/tsuuanmi/craft` at `dc257bc60e65957dd6aa5bc31db3f61258e8bf90`, which has no license file and the same author.
 
 Which rows are on: [the Development phase](../docs/architecture/development-phase.md).
 
@@ -57,5 +59,5 @@ Its name is one lowercase word for the responsibility it owns, not a provider, p
 
 ## Before a deferred part is added
 
-- **A browser transport for a website Worker:** [the condition](../docs/research/RES-0018-free-research-websites.md#what-live-turns-showed).
+- **A browser transport for a website Worker:** [the condition](website/docs/providers.md#chatgpt).
 - **A release distributed another way** than [the install](host/docs/update.md): the exact release and a compatible way back are tested first. Going back switches code and never rewrites records.

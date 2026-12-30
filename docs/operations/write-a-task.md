@@ -5,7 +5,7 @@ related: ["[[docs/operations/submit-and-follow]]", "[[docs/architecture/work-and
 ---
 # Write a Task
 
-First see that [System can take the work](before-you-submit.md). A Task from the operator's own words goes through the skill [`intent`](../../packages/mcp/skills/intent/SKILL.md).
+The repository is [approved](add-a-project.md) and holds nothing sensitive, and the work is committed: a Worker starts from `ref`, by default `HEAD`, and sees nothing uncommitted. A Task from the operator's own words goes through the skill [`intent`](../../packages/mcp/skills/intent/SKILL.md).
 
 The Worker does not see your conversation. It has the Task, the Project's Memory and, where the Workflow reads a repository, a checkout. Write down what else it needs.
 

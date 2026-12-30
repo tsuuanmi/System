@@ -26,8 +26,8 @@ A `lost` or `cancelled` Attempt opens its step again **once**. A second one of t
 
 ## Cancel a Work
 
-[How to cancel](../../../docs/operations/cancel-a-work.md).
+`system work cancel --work <id>`, or `work_cancel`; one that comes after the end stops nothing. A repair or review that is a Work of its own goes on: cancel it by its own ID. To start the same Task again, give a new `key`: the old one finds the cancelled Work.
 
-The candidate, the branch, the pull request and a kept change stay, and `work.publish` refuses the Work.
+The candidate, the branch, the pull request (close it yourself) and a kept change stay, and `work.publish` refuses the Work.
 
 **After a killed Host, look yourself.** It can leave a branch, a pushed commit, a pull request or a comment that the record does not name, and no later Host looks for them once the Work is being cancelled. Look for the [branch](how-a-work-moves.md#branch-names) in the repository and on the git host.

@@ -8,7 +8,6 @@ Each page answers one task. They describe the intended way; what was not tried s
 
 ## Install and set up
 
-- [Set up System](setup.md): the order of everything below
 - [Install the Host](install.md), or [on a Mac](install-on-macos.md); [work on System itself](install.md#from-a-checkout)
 - [Start, stop and change the Host](run-the-host.md)
 - [Connect a Coordinator](connect-a-coordinator.md), or [Codex as one](connect-codex.md)
@@ -18,17 +17,14 @@ Each page answers one task. They describe the intended way; what was not tried s
 
 ## Accounts
 
-- [Sign in an Account](sign-in-an-account.md): every kind of login, step by step
-- [Add an Account](add-an-account.md) with a command line, or [for Muse](add-an-account.md#a-muse-account)
-- [Send a login to the Host's machine](sign-in-an-account.md#steps) without showing it
-- [Choose which steps an Account takes](give-an-account-work.md)
+- [Add an Account](add-an-account.md), sign it in, and choose [which steps it takes](add-an-account.md#choose-which-steps-it-takes)
 
 ## Give System work
 
 - [Use System through a client](work-and-clients.md): the way of a Work to `dev`, with the merge rule
-- [Before you submit](before-you-submit.md), [write a Task](write-a-task.md), [submit and follow a Work](submit-and-follow.md)
-- [Cancel a Work](cancel-a-work.md), or go on [after a failure](after-a-failure.md)
-- [Ask for research](ask-for-research.md), and [read a citation check](read-a-citation-check.md)
+- [Write a Task](write-a-task.md), [submit and follow a Work](submit-and-follow.md)
+- [Cancel a Work](../../packages/work/docs/after-a-restart.md#cancel-a-work), or go on [after a failure](after-a-failure.md)
+- [Ask for research](ask-for-research.md), and [read its citation check](ask-for-research.md#read-the-answer)
 - [Judge a running system](judge-a-running-system.md)
 - [Declare a Schedule](execution-and-portability.md), and [see how one is doing](execution-and-portability.md#read-its-status)
 - [Turn research into notes](research-notes.md)
@@ -40,10 +36,9 @@ Each page answers one task. They describe the intended way; what was not tried s
 
 ## Update, back up and recover
 
-- [Recover Work or change a release](recovery-and-releases.md): what to do first
 - [When something fails](when-something-fails.md): messages and symptoms
-- [Update and go back](update.md), [what closes the way back](what-closes-the-way-back.md), [go back with a backup](go-back-with-a-backup.md)
-- [Rehearse a release](rehearse-a-release.md), [open a copy of the store](open-a-copy-of-the-store.md), [remake the previous store](remake-the-previous-store.md)
+- [Update and go back](update.md), [what closes the way back](what-closes-the-way-back.md), [go back with a backup](update.md#go-back-with-a-backup)
+- [Rehearse a release](rehearse-a-release.md), [open a copy of the store](rehearse-a-release.md#open-a-copy-of-the-store), [remake the previous store](rehearse-a-release.md#remake-the-store-of-the-previous-release)
 - [Back up every day](back-up.md), [restore a backup](restore-a-backup.md), [keep the Host home in Git](keep-the-host-home-in-git.md)
 - [Move the Host to another machine](move-the-host.md)
 
@@ -51,6 +46,6 @@ Each page answers one task. They describe the intended way; what was not tried s
 
 - [Add another machine](add-a-machine.md) that carries out steps
 - [Join your devices with Tailscale](tailscale.md), then [MCP over the tailnet](mcp-over-tailnet.md); or [an SSH key](connect-with-an-ssh-key.md)
-- [Renew or take back a device's access](device-access.md), and [take a device away or check what is open](check-what-is-open.md)
+- [Renew or take back a device's access](mcp-over-tailnet.md#renew-one), and [take a device away or check what is open](check-what-is-open.md)
 - [Use a machine with private data](private-data.md)
 - [Reopen Remote Control](reopen-remote-control.md) after an update of the agent

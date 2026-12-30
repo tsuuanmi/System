@@ -65,7 +65,7 @@ On a new machine, first [install the Host](install.md), with the repositories at
 - **The Host continues the unfinished Works of the backup.** First reconcile each branch or pull request made since. A continued `development` Work whose branch is there ends `failed` and names it; the branch is not moved. Use that result, or send the Task again with another `--key`. A Task sent again under the key of a Work that the backup does not hold gets that Work's ID, so it can meet its branch and end the same way.
 - **An Attempt on [another machine](../../packages/runtime/docs/other-machines.md#where-an-attempt-runs) can run twice**: a backup does not hold `elsewhere/`, which names them. For another home, bring that directory from the old one if you can. See on that machine that no Attempt runs there.
 
-To read the records first, [open a copy of the store](open-a-copy-of-the-store.md).
+To read the records first, [open a copy of the store](rehearse-a-release.md#open-a-copy-of-the-store).
 
 ## 5. Start and look
 

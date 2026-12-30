@@ -48,11 +48,11 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
 - **`corepack pnpm audit --prod`** in a checkout of the release commit. A `high` or `critical` fault holds step 4 in the same
   way; name the others, or that the audit could not run.
 - **[Rehearse the release](../../../docs/operations/rehearse-a-release.md)** on a Host of its own, and
-  [open a copy of the store](../../../docs/operations/open-a-copy-of-the-store.md) with it. When the update path changed, try
+  [open a copy of the store](../../../docs/operations/rehearse-a-release.md#open-a-copy-of-the-store) with it. When the update path changed, try
   that too: on a scratch home, never with the installed `system`, which would move the installed Host.
 - **A change at a boundary with the outside** needs its [one real run](../../project.md#evidence-map), within the operator's
   limit.
-- **[Rehearse the way back](../../../docs/operations/open-a-copy-of-the-store.md#rehearse-the-way-back)**, and note which new event kind, Workflow or
+- **[Rehearse the way back](../../../docs/operations/rehearse-a-release.md#rehearse-the-way-back)**, and note which new event kind, Workflow or
   setting [closes it](../../../docs/operations/what-closes-the-way-back.md), which it does not show.
 
 ## 4. Move `main`, update the Host
@@ -65,13 +65,10 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
      [steps 2 and 10 of a move](../../../docs/operations/move-the-host.md) do. One whose time passes fires once when back.
 4. At `works.running` 0, `system backup --to <Host home>/backups/before-update`, where no daily backup removes it: it can be the
    only way back. A release that refuses this as inside the Host home gets `<Host home>-backups/before-update`. Note the
-   `path` it prints in `HANDOFF.md`. When it fails because an attachment is missing, on a release
-   without `research.clean` after a cleaning, make it with `pnpm --silent host backup` and the same `--to`,
-   [from a checkout of the newer release](../../../docs/operations/what-closes-the-way-back.md). When it fails otherwise, do not
-   update: go to step 9.
+   `path` it prints in `HANDOFF.md`. When it fails, do not update: go to step 9.
 5. Directly after it, `system update --to <commit>`.
 6. Wait for `ready: true` in `system host status`, also after an update that went back. When no Host answers within some
-   minutes, [go back](go-back.md). After an update that stayed, when
+   minutes, [go back](../../../docs/operations/update.md#go-back). After an update that stayed, when
    `grep StartLimitIntervalSec=0 ~/.config/systemd/user/system-host.service` prints nothing,
    [write the unit again](../../../docs/operations/run-the-host.md#write-the-unit-again), which restarts the Host, and wait
    again.
@@ -89,13 +86,13 @@ Done when:
 - a Work admitted after the update `succeeded`;
 - the dashboard, if any, opens on a device it is used from (else ask the operator): its port on the machine of the Host does not show that;
 - `HANDOFF.md` names the release and what stays unproven;
-- the store the Check opens is [remade](../../../docs/operations/remake-the-previous-store.md) from this release by a pull
+- the store the Check opens is [remade](../../../docs/operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) from this release by a pull
   request;
 - the operator, also on their overview page, was told what runs, what it changes for them and how far back they can go.
 
 ## 6. Go back
 
-When the new release fails or misbehaves: [Go back](go-back.md).
+When the new release fails or misbehaves: [Go back](../../../docs/operations/update.md#go-back).
 
 ## 7. Reopen Remote Control
 

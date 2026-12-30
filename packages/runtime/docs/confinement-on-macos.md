@@ -1,6 +1,6 @@
 ---
 summary: What confines a Worker on a Mac, where the login must be, and what a command can still read there
-related: ["[[packages/work/README]]", "[[packages/runtime/docs/confinement]]", "[[packages/runtime/docs/process-namespace]]", "[[docs/operations/setup]]"]
+related: ["[[packages/work/README]]", "[[packages/runtime/docs/confinement]]", "[[packages/runtime/docs/process-namespace]]", "[[docs/operations/install-on-macos]]"]
 ---
 # Confinement on macOS
 

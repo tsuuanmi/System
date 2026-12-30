@@ -71,7 +71,7 @@ For a key that submits, write `system_submit` for `system_read`, `system-submit`
 
 ## Take back a key that submits
 
-1. **Remove the name** from `names`, and a `submit` entry of that name from the [`mcp` row](device-access.md#take-one-back), which lets the key in too. The Host refuses the machine's next call, over open connections too. Its Works go on.
+1. **Remove the name** from `names`, and a `submit` entry of that name from the [`mcp` row](mcp-over-tailnet.md#take-one-back), which lets the key in too. The Host refuses the machine's next call, over open connections too. Its Works go on.
 2. **[Revoke the key](#revoke-a-key)**, or it is let in again when the name is.
 
 When the device goes on with its token, keep the `mcp` entry: then only the second step stops the key, also its open connections.

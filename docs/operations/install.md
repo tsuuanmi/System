@@ -12,7 +12,14 @@ A Host that carries Works runs from an **install** in the Host home, `~/.system`
 curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash
 ```
 
-[`install.sh`](../../install.sh) installs and starts the Host, and prints what is left for you.
+[`install.sh`](../../install.sh) installs and starts the Host, and prints what is left for you. For another role put `bash -s -- <options>` in place of `bash`:
+
+| The machine is to | Options |
+| --- | --- |
+| Carry Checks and Attempts for a Host elsewhere | `--role worker --key '<public key>'`, then `--role worker`: [the steps](add-a-machine.md) |
+| Only read a Host, or give it work | `--role client`: [the steps](mcp-over-tailnet.md#add-a-device) |
+
+For a Host:
 
 | Topic | Behaviour |
 | --- | --- |
@@ -48,7 +55,7 @@ To try a change, the Host runs from a checkout on Linux: [the commands](../../.a
 
 To run a Work from it:
 
-1. **Approve a workspace.** Run `mkdir -p -m 700 ~/.system` and write `cordis.patch.yml` in it with [the row of a Project](add-a-project.md#2-add-the-row) for the repository. For System itself its Check is `corepack pnpm install --frozen-lockfile && node --run check`. Leave `pullRequest` out until an Account offers [`review.finding`](give-an-account-work.md#reviews).
+1. **Approve a workspace.** Run `mkdir -p -m 700 ~/.system` and write `cordis.patch.yml` in it with [the row of a Project](add-a-project.md#2-add-the-row) for the repository. For System itself its Check is `corepack pnpm install --frozen-lockfile && node --run check`. Leave `pullRequest` out until an Account offers [`review.finding`](add-an-account.md#choose-which-steps-it-takes).
 2. **Serve:** `pnpm host serve`, ready once it prints `{"listening":`.
 3. [Write the Task](write-a-task.md) and [submit it](submit-and-follow.md), with `pnpm --silent system` for `system`; a `development` Work also needs `--repository <absolute path of the repository>`.
 

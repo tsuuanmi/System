@@ -5,7 +5,7 @@ related: ["[[packages/verification/docs/operations]]", "[[docs/operations/submit
 ---
 # Judge a running system
 
-A Work of the Workflow `operations` measures a system from `since` to `until`, injects faults and compares both with the limits of a case. It needs an approved repository and an Account with [`operations.report`](give-an-account-work.md).
+A Work of the Workflow `operations` measures a system from `since` to `until`, injects faults and compares both with the limits of a case. It needs an approved repository and an Account with [`operations.report`](add-an-account.md#choose-which-steps-it-takes).
 
 1. **Write the case and merge it before the window it will judge**, as `cases/<id>.yml` or `<directories>/cases/<id>.yml` ([format](../../packages/verification/docs/operations.md)). Review its two commands as code that runs as the operator: `measure` may only read the serving Host, and `faults` works on a scratch Host it starts itself. Write `faultsRepeatable: true` only when `faults` may run again after a cut at any point.
 2. **Submit**, naming the commit the system runs:

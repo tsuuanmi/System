@@ -5,7 +5,7 @@ related: ["[[packages/host/docs/host-home]]"]
 ---
 # Update the install
 
-Part of [host](../README.md). How to use it and go back: [the setup guide](../../../docs/operations/update.md). Only `host update` changes `source/`, `releases/`, `current` and `bin/system` in the [Host home](host-home.md).
+Part of [host](../README.md). How to use it and go back: [the guide](../../../docs/operations/update.md). Only `host update` changes `source/`, `releases/`, `current` and `bin/system` in the [Host home](host-home.md).
 
 ```sh
 system update [--to <rev>]    # from a checkout: pnpm host update
