@@ -17,11 +17,12 @@ import { addItem, changeItem, type Edited } from './todo-edit.ts'
 export function handlers(ctx: Context, root: string, settings: () => NonNullable<Result<'host.status'>['settings']>): Handlers {
   const { work, artifacts } = ctx
   const loader = () => ctx.get('loader') as LoaderView | undefined
-  const research = () => {
-    const service = ctx.get('research')
-    if (!service) throw new ApiError('refused', 'the row research is not mounted; see host.status')
+  const mounted = <N extends 'research' | 'schedule'>(row: N) => {
+    const service = ctx.get(row)
+    if (!service) throw new ApiError('refused', `the row ${row} is not mounted; see host.status`)
     return service
   }
+  const research = () => mounted('research')
   /** The answer of a write of the work list: another device reads it, so no text of the item shows an email. The file keeps them. */
   const stated = async (project: string, { item, ...edited }: Edited) => {
     const whole = { ...item, ...(await itemState(work.facts(), project, item)) }
@@ -59,6 +60,9 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'todo.list': (params) => todoList({ home: hostHome(), root, work }, params),
     'todo.add': (params) => stated(params.project, addItem(hostHome(), params)),
     'todo.change': (params) => stated(params.project, changeItem(hostHome(), params)),
+    'schedule.list': (params) => mounted('schedule').operations['schedule.list'](params),
+    'schedule.change': (params) => mounted('schedule').operations['schedule.change'](params),
+    'question.change': (params) => mounted('schedule').operations['question.change'](params),
     'work.submit': (params) => work.submit(params),
     'work.cancel': ({ work: id }) => work.cancel(id),
     'work.publish': ({ work: id }) => work.publish(id),

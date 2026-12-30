@@ -1,5 +1,5 @@
 ---
-summary: How to turn the Host's web page on for your devices, let it change Schedules and take it away
+summary: How to turn the Host's web page on for your devices, let it show Schedules and take it away
 ---
 # Open the dashboard
 
@@ -35,11 +35,10 @@ Each stands beside `allow` and is off by default ([all settings](../../packages/
 
 | Setting | What the page then does | What it needs |
 | --- | --- | --- |
-| `changelog: owner/name` | Shows [each release](../../packages/ui/docs/changelog.md) | `gh` on the Host's `PATH`, signed in under its `HOME` |
-| `schedules: true` | [Changes and deletes Schedules](../../packages/ui/docs/change-schedules.md), and asks Questions, whose text goes to outside websites | `serve` |
+| `schedules: true` | Shows [Schedules, Questions, reports and what was learned](../../packages/ui/docs/research.md) | `serve` |
 | `logins: true` | [Stores the login](../../packages/ui/docs/store-a-login.md) that you paste for a website Account, once the website took it | `serve` |
 
-**Before `schedules` or `logins`**, read [who else can then press](../../packages/ui/docs/who-can-reach-it.md), and turn off each proxy of your own at the address or to the page's port. If one ever served the page there, give `serve.https` a port that no proxy of yours ever served.
+**Before `schedules` or `logins`**, read [who else can then read and press](../../packages/ui/docs/who-can-reach-it.md), and turn off each proxy of your own at the address or to the page's port. If one ever served the page there, give `serve.https` a port that no proxy of yours ever served.
 
 ## Move it
 

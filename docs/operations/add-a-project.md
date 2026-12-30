@@ -67,8 +67,8 @@ The Memory is one file with [what every Worker of the Project must know](coordin
 This deletes nothing, and the operator approves it. In this order:
 
 1. In `cordis.patch.yml`, remove from the `schedule` row each entry whose `project` is this one; write `schedules: []` when none is left. Remove its entry of [`reports.yml`](../../packages/reports/README.md#settings) once its answers are carried.
-2. While the Project is still listed, ask for the reviews and repairs you want, and post each research comment that failed (`system work publish --work <id>`). Then wait until `system status` shows none of its Works among `running`, with `running.omitted` at 0: removing the row stops none.
+2. While the Project is still listed, ask for the reviews and repairs you want. Then wait until `system status` shows none of its Works among `running`, with `running.omitted` at 0: removing the row stops none.
 3. Delete its entry from `workspaces`. After the last one write `workspaces: []`: an empty `workspaces:` is refused.
 4. [Try the settings](#3-try-the-settings), then [restart](#4-restart).
 
-The Host then refuses Works in its repository, reviews and research comments of this Project, unless another entry has its path or name. Its Works, Artifacts and `projects/<name>/` stay, and with that directory it [still takes research](../../packages/api/docs/projects-and-topics.md); a workspace added again under that name uses the directory again.
+The Host then refuses Works in its repository and reviews of this Project, unless another entry has its path or name. Its Works, Artifacts and `projects/<name>/` stay, and with that directory it [still takes research](../../packages/api/docs/projects-and-topics.md); a workspace added again under that name uses the directory again.

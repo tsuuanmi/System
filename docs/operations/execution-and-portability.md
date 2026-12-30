@@ -1,16 +1,16 @@
 ---
-summary: Declare a Schedule, write and try its Questions, know what a Firing does, and remove it
+summary: Declare a Schedule, write and try its Questions, know what a Firing does, pause it and remove it
 related: ["[[docs/operations/schedule-status]]", "[[docs/architecture/system-architecture]]"]
 ---
 # Schedules
 
 ## Schedule as a Coordinator
 
-A Schedule asks Questions, in order, for one Project: an approved workspace or, without a `round`, [a directory in the Host home](../../packages/work/docs/submit-a-work.md#project-and-memory). It needs the operator's approval beforehand. Cadence: [Schedules and Questions](../../.agents/skills/research/schedules.md).
+A Schedule asks Questions, in order, for one Project: an approved workspace or [a directory in the Host home](../../packages/work/docs/submit-a-work.md#project-and-memory). It needs the operator's approval beforehand. Cadence: [Schedules and Questions](../../.agents/skills/research/schedules.md).
 
 ### Write Questions
 
-Put `.yml` Task files of the Workflow in `<Host home>/projects/<project>/schedules/<schedule>/` before you declare it. Names give the order ([the rule](../../packages/schedule/docs/a-firing.md#questions)), and changed files need no restart. When the Schedule has a `round`, its files hold none.
+Put `.yml` Task files of the Workflow in `<Host home>/projects/<project>/schedules/<schedule>/` before you declare it. Names give the order ([the rule](../../packages/schedule/docs/a-firing.md#questions)), and changed files need no restart.
 
 Try one by hand, with the Schedule's own `--tier` and `--reports`, and a new `--key` to try an unchanged file again. Give another Project when the Host does not have this one or its Memory may not go to outside websites:
 
@@ -29,20 +29,19 @@ In `<Host home>/cordis.patch.yml`, set the row's whole configuration:
       - name: dependencies
         project: example
         workflow: research
-        round: 12
         at: "*-*-* 0/3:00:00"
         tier: standard
         reports: 2
 ```
 
-`round`, `tier` and `reports` are optional; [the fields and their limits](../../packages/schedule/README.md#settings).
+`tier` and `reports` are optional; [the fields and their limits](../../packages/schedule/README.md#settings).
 
-- A `round` needs the Project's pull request destination. `reports` is [how many](ask-for-research.md#how-many-reports).
+- `reports` is [how many](ask-for-research.md#how-many-reports).
 - **Give `tier` only where the Accounts for the Workflow's steps map it** under `models` ([coding agents](../../packages/runtime/docs/settings.md#an-account-of-either-row), [websites](../../packages/website/docs/settings.md)). Otherwise each Firing is refused.
 
 The running Host applies the edit within seconds. It worked when `system host status` lists the Schedule with a `nextAt`. A refused edit leaves the active Schedules running, and `settings.reason` there names the refusal. Then [commit the files](keep-the-host-home-in-git.md).
 
-With `schedules: true` and `serve` of the row `ui`, the operator can also [change Schedules on the dashboard](../../packages/ui/docs/change-schedules.md).
+The operations [`schedule.change` and `question.change`](../../packages/api/docs/schedules.md) do the same without an editor, by MCP or the command line.
 
 ### What a Firing does
 
@@ -53,6 +52,8 @@ With `schedules: true` and `serve` of the row `ui`, the operator can also [chang
 
 The exact rules: [Time and state](../../packages/schedule/docs/a-firing.md).
 
-### Remove it
+### Pause or remove it
 
-Delete its entry, and write `schedules: []` when none is left: an empty `schedules:` is refused, and the Schedule goes on firing. It is gone when `system host status` no longer lists it.
+`paused: true` in its entry keeps it listed and asks nothing; without it, the Schedule waits for its next time. **Take `paused` out before you [go back](../../packages/schedule/README.md#going-back) to a release that does not know it.**
+
+To remove it, delete its entry, and write `schedules: []` when none is left: an empty `schedules:` is refused, and the Schedule goes on firing. It is gone when `system host status` no longer lists it.

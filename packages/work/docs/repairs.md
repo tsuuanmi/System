@@ -5,7 +5,7 @@ related: ["[[packages/work/docs/development]]"]
 ---
 # Repairs
 
-Code: `writerFor` and `recordOf` in `src/index.ts`, `repairOutdated` in `src/publish.ts`. A repair is a `development` Work with `repairs: <Work ID>`, or a step [inside a Work](development.md).
+Code: `writerFor` and `recordOf` in `src/index.ts`, `publishCandidate` in `src/publish.ts`. A repair is a `development` Work with `repairs: <Work ID>`, or a step [inside a Work](development.md).
 
 ## Submit one
 
@@ -21,12 +21,6 @@ The login that changed the pull request last: its session can go on. The repair 
 - **`resting`**: when it is back within 60 minutes of the latest of: the step became ready, its last Attempt of the step started, or one ended at its time limit with a change.
 - **Anything else**, such as out of quota or signed out: the repair is [routed](routing.md) like any step.
 
-**A place is kept.** The login that changed a pull request last keeps its last place for a repair, while a `review` of it has not ended, or until the last repair of a Work that reviews its change succeeded. Every other step sees the login as busy. A login with a limit of 1 keeps none.
-
-## The look before it starts
-
-Just before each Attempt the Host looks at the pull request and its branch. When it is not open, or the branch is not at the commit that the repair starts from, the Work fails and nothing runs: submit a new repair if it is still open. An answer that does not come does not stop the repair.
-
 ## What the Worker is given
 
 At the same tier a Worker that [still holds the session](../../runtime/docs/go-on-in-a-session.md) of the change goes on in it and is shown only the reviews. Any other gets the Task, and a record: the Task, the reports and the Verdict of the original Work and of each pushed repair, and each review that succeeded on the head it starts from.
@@ -39,7 +33,7 @@ No comment is read from the git host: what a person wrote on the pull request re
 
 ## How it lands
 
-The commit is pushed to the branch of the pull request, on the condition that it is still at the commit the repair started from (`--force-with-lease`).
+While a repair waits and runs, the Host does not look whether the pull request is still open or its branch moved: it finds out when it publishes. The commit is pushed to the branch of the pull request, on the condition that it is still at the commit the repair started from (`--force-with-lease`).
 
 - A branch that moved or was deleted refuses the push: a new repair is needed. A deleted branch is not made again.
 - A pull request that is closed, or merged without the commit, makes the try `failed`.

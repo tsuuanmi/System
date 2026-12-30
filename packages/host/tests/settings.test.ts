@@ -1,9 +1,9 @@
 /** Follows a settings file with the clock of the test: `tick` is one read of the file. */
 import assert from 'node:assert/strict'
-import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
 import { loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
@@ -94,123 +94,7 @@ test('a settings file that is gone is told and takes nothing away for some ten s
   assert.deepEqual(none.status(), { pendingRestart: [] })
 })
 
-test('the patches of the setup guides and a `disabled` expression give no reason', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] })
-  // Each path is written whole: `scripts/tests.ts` finds by it that a change of the page reaches this test.
-  const examples = [
-    '../../../docs/operations/add-a-project.md',
-    '../../../docs/operations/add-an-account.md',
-    '../../../docs/operations/connect-with-an-ssh-key.md',
-    '../../../docs/operations/open-the-dashboard.md',
-    '../../../docs/operations/turn-on-the-sandbox.md',
-  ].flatMap((page) => {
-    const patches = [...readFileSync(resolve(import.meta.dirname, page), 'utf8').matchAll(/^( *)```yaml\n([^]*?)^ *```/gm)]
-      .map(([, indent, text]) => text!.replaceAll(new RegExp(`^${indent}`, 'gm'), ''))
-      .filter((text) => text.startsWith('- id: '))
-    assert.ok(patches.length > 0, `${page} has an example of a patch`)
-    return patches
-  })
-  const wide = `- insert:
-    - id: added
-      name: cordis:group
-      group: true
-      disabled: !!js 'true'
-      config:
-        - { id: within, name: '@system/website/muse', inject: [], intercept: {}, isolate: {}, config: {} }
-- { id: muse-website, name: '@system/website/muse', disabled: !!js "process.platform === 'none'" }
-- { id: codex, disabled: null }
-`
-  // Each row is right as the later patch leaves it.
-  const filled = `- insert: [{ id: added, name: cordis:group, group: true }]
-- { id: added, insert: [{ id: within, name: '@system/website/muse' }] }
-`
-  const mended = `- insert: [{ id: added, name: '@system/website/muse', disabled: no }]
-- { id: added, disabled: false }
-- { id: codex, disabled: no }
-- { id: codex, disabled: true }
-`
-  for (const text of [...examples, wide, filled, mended]) {
-    const path = file(t)
-    writeFileSync(path, text)
-    assert.deepEqual(await follow(t, path).told(), { pendingRestart: [] }, text)
-  }
-})
-
-test('a reason is true of the row that the patches leave, and names the line that makes it so', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] })
-  const kind = 'is refused: disabled must be a boolean, and a start leaves out a row that has it'
-  const key = 'is no key of a row and has no effect: a setting of the plugin stands under config'
-  const unnamed = 'give it one, by which pendingRestart and a patch can name it'
-  for (const [text, ...reasons] of [
-    [
-      `- insert:
-  - { id: empty, name: cordis:group, group: true }
-  - { id: broken, name: '@system/website/muse' }
-- { id: broken, disabled: no }
-`,
-      'empty: config (line 2) is refused: config is required, and a start leaves out a row that has it',
-      `broken: disabled (line 4) ${kind}`,
-    ],
-    // The rows of a group that a patch supplies, one of them without an id.
-    [
-      `- insert: [{ id: added, name: cordis:group, group: true, config: [] }]
-- id: added
-  config:
-  - { id: within, name: '@system/website/muse', disabled: no }
-  - { name: '@system/website/muse', model: sonnet }
-`,
-      'added: config (line 3) replaces the config that an earlier patch of this file gives the row: only the last one counts',
-      `within: disabled (line 4) ${kind}`,
-      `a row without an id: model (line 5) ${key}`,
-      `a row without an id (line 5): ${unnamed}`,
-    ],
-    // A start fails on a text among inserted rows, also in a patch it skips. A list in the config of a plugin holds no rows.
-    [
-      `- { id: nowhere, insert: [text] }
-- { id: research, config: [text] }
-`,
-      'patch insert: entry "nowhere" not found',
-      'a row without an id (line 1) is no mapping but a plain value, and a start fails on it',
-    ],
-    // The Loader mounts the rows of a `cordis:group` whatever its `group` says.
-    [
-      `- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/muse', disabled: no }] }]
-- { id: added, group: false }
-`,
-      `within: disabled (line 1) ${kind}`,
-    ],
-    // DSH skips the patch with the other name, so neither replaces a config of this file.
-    [
-      `- { id: codex, config: {} }
-- { id: codex, name: '@example/other', config: {} }
-`,
-      'patch: name mismatch for "codex" (expected "@system/runtime/codex", got "@example/other"), skipping',
-    ],
-    [
-      `- { id: codex, name: '@example/other', config: {} }
-- { id: codex, config: {} }
-`,
-      'patch: name mismatch for "codex" (expected "@system/runtime/codex", got "@example/other"), skipping',
-    ],
-  ] as const) {
-    const path = file(t)
-    writeFileSync(path, text)
-    const { reason } = await follow(t, path).told()
-    assert.deepEqual(reason?.replace('cordis.patch.yml: ', '').split('; ').toSorted(), reasons.toSorted(), text)
-  }
-})
-
-test('a Schedule may name a Project that only the running `work` row approves', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] })
-  const path = file(t)
-  const schedule = '- { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: daily }] } }\n'
-  writeFileSync(path, `${schedule}- { id: work, config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] } }\n`)
-  const { told } = follow(t, path)
-  writeFileSync(path, schedule)
-  assert.deepEqual(await told(), { pendingRestart: ['work'] })
-})
-
-test('an edit applies live beside rows that are patched in a group with `group: false`, and a fault without a line is not told; a later edit saved by halves is not applied', async (t) => {
+test('an edit applies live beside rows that are patched in a group with `group: false`; a later edit saved by halves is not applied', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const path = file(t)
   const contents = (at: string) => `- insert: [{ id: added, name: cordis:group, group: true, config: [{ id: within, name: '@system/website/muse' }] }]
@@ -219,7 +103,7 @@ test('an edit applies live beside rows that are patched in a group with `group: 
 - insert: [{ id: other, name: '@system/website/muse', group: true, config: [{ id: lost, name: '@system/website/muse' }] }]
 - { id: other, group: false }
 - { id: lost, config: {} }
-- insert: [{ id: plain, name: cordis:group, config: [null, { name: '@system/website/muse', disabled: no }] }]
+- insert: [{ id: plain, name: cordis:group, config: [null, { name: '@system/website/muse' }] }]
 - { id: work, config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] } }
 - { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: ${at} }] } }
 `
@@ -248,10 +132,34 @@ test('an edit applies live beside rows that are patched in a group with `group: 
   assert.deepEqual([await told(), applied], [{ pendingRestart: [] }, ['schedule']])
 })
 
+test('a Schedule may name a Project that only the running `work` row approves, and one that nothing approves is told unless it has a directory in the Host home', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const path = file(t)
+  const schedule = '- { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: daily }] } }\n'
+  writeFileSync(path, `${schedule}- { id: work, config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] } }\n`)
+  const { told } = follow(t, path)
+  writeFileSync(path, schedule)
+  assert.deepEqual(await told(), { pendingRestart: ['work'] })
+  const other = follow(t, path)
+  assert.match(
+    (await other.told()).reason!,
+    /^cordis\.patch\.yml: schedule: schedules\[0\]\.project is no workspace of the work row, .*, so each Firing would be refused$/,
+  )
+  // Its directory in the Host home is enough.
+  const before = process.env.DSH_HOME
+  t.after(() => {
+    if (before === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = before
+  })
+  process.env.DSH_HOME = dirname(path)
+  mkdirSync(join(dirname(path), 'projects', 'repo'), { recursive: true })
+  assert.deepEqual(await follow(t, path).told(), { pendingRestart: [] })
+})
+
 test('an edit of rows without an id is not applied live, and each of them is checked; a number is no id that waits for the restart', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const path = file(t)
-  // The last one is in a group that only a later patch makes one.
+  // The last one is in a group that only a later patch makes one. It is checked, and not told as one without an id.
   const contents = (config: string, other: string) => `- insert:
   - { name: '@system/website/muse', config: ${config} }
   - { name: '@system/website/muse', config: ${config} }
@@ -264,8 +172,13 @@ test('an edit of rows without an id is not applied live, and each of them is che
   writeFileSync(path, contents('{ notASetting: true }', '{ accounts: [] }'))
   const { pendingRestart, reason } = await told()
   assert.deepEqual([applied, pendingRestart], [[], []])
-  const refused = reason?.split('; ').filter((one) => one.includes('settings refused')) ?? []
+  const refused =
+    reason
+      ?.replace('cordis.patch.yml: ', '')
+      .split('; ')
+      .filter((one) => one.includes('settings refused')) ?? []
   assert.equal(refused.length, 3, reason)
+  assert.equal(reason!.split('a row without an id: give it one').length - 1, 3, reason)
   for (const one of refused) assert.match(one, /^a row without an id settings refused: .*notASetting/)
 
   // The contract of `host.status` takes only texts as the ids of rows.
@@ -302,6 +215,37 @@ test('an edit that enables a row with an Account of another row is told, whichev
     const { told } = follow(t, path)
     writeFileSync(path, after)
     assert.equal((await told()).reason, reason, after)
+  }
+})
+
+test('a reason tells by its row a wrong option, also in a `cordis:group` whatever its `group` says, a row without an id, a plain value in an `insert` and a config that a later patch replaces', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const within = "config: [{ id: within, name: '@system/website/muse', disabled: no }] }]"
+  const plain = 'a row without an id is no mapping but a plain value, and a start fails on it'
+  const nameless = 'a row without an id: give it one, by which pendingRestart and a patch can name it'
+  const replaced = (id: string) => `${id}: config replaces the config that an earlier patch of this file gives the row: only the last one counts`
+  const skipped = 'patch: name mismatch for "codex" (expected "@system/runtime/codex", got "@example/other"), skipping'
+  const wrong = 'within: disabled must be a boolean, and a start refuses the row'
+  for (const [text, reason] of [
+    [`- insert: [{ id: added, name: cordis:group, ${within}\n`, wrong],
+    [`- insert: [{ id: added, name: cordis:group, group: true, ${within}\n- { id: added, group: false }\n`, wrong],
+    ['- { id: nowhere, insert: [text] }\n', `${plain}; patch insert: entry "nowhere" not found`],
+    ['- insert: [text]\n', plain],
+    // Once for each such row, also in a group.
+    [
+      "- insert: [{ name: '@system/website/muse' }, { id: added, name: cordis:group, group: true, config: [{ name: '@system/website/muse' }] }]\n",
+      `${nameless}; ${nameless}`,
+    ],
+    ['- insert: [{ id: added, name: cordis:group, group: true, config: oops }]\n', 'added: config must be an array, and a start refuses the row'],
+    ['- { id: codex, config: {} }\n- { id: codex, config: {} }\n', replaced('codex')],
+    ["- insert: [{ id: added, name: '@system/website/muse', config: {} }]\n- { id: added, config: {} }\n", replaced('added')],
+    // DSH skips the patch with the other name, so neither replaces a config of this file.
+    ["- { id: codex, config: {} }\n- { id: codex, name: '@example/other', config: {} }\n", skipped],
+    ["- { id: codex, name: '@example/other', config: {} }\n- { id: codex, config: {} }\n", skipped],
+  ] as const) {
+    const path = file(t)
+    writeFileSync(path, text)
+    assert.deepEqual(await follow(t, path).told(), { pendingRestart: [], reason: `cordis.patch.yml: ${reason}` }, text)
   }
 })
 

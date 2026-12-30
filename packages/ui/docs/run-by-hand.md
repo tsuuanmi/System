@@ -7,7 +7,7 @@ covers: [packages/ui/bin/ui.ts, packages/ui/src/listen.ts]
 Part of [ui](../README.md). It runs from a checkout or an [install](../../../docs/operations/install.md), and prints its address:
 
 ```sh
-node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--changelog <owner/name>] [--schedules] [--logins] [-- <command> ...]
+node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--schedules] [--logins] [-- <command> ...]
 ```
 
 | Option | What it is |
@@ -16,9 +16,8 @@ node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--n
 | `--socket` | [A Unix socket](#over-a-socket) in place of a port. Needs `--allow` |
 | `--allow` | The one login that is answered, or `SYSTEM_UI_ALLOW`, which other users cannot list. **Without it any user of the machine can read the page** |
 | `--names` | The [names file](names.md) |
-| `--schedules` | [Edit the Schedules](change-schedules.md) of `SYSTEM_HOME`. Needs `--socket` and `--allow` ([why](who-can-reach-it.md#why-editing-needs-serve-or-a-socket)), and no command |
+| `--schedules` | Show the [Schedules, Questions and reports](research.md) of `SYSTEM_HOME`. Needs `--socket` and `--allow` ([why](who-can-reach-it.md#why-they-need-serve-or-a-socket)), and no command |
 | `--logins` | [Store a website login](store-a-login.md) in `SYSTEM_HOME`. Needs what `--schedules` needs |
-| `--changelog` | The repository of the [Changelog](changelog.md) |
 | `-- <command>` | Reads through this command, which speaks MCP on stdio, not the Host of `SYSTEM_HOME` (default `~/.system`) |
 
 **From another device,** use a [key that only reads](../../../docs/operations/connect-with-an-ssh-key.md), under a name of your SSH configuration: `node packages/ui/bin/ui.ts -- ssh -T -o BatchMode=yes system-host`.

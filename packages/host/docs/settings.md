@@ -36,7 +36,7 @@ The Host reads the file every half second and applies an edit once two reads are
 
 ## When an edit is refused
 
-A row that refuses its edit goes on with the config it has, and the other rows still apply. A file that does not parse changes nothing. `settings.reason` names each fault. **It can repeat a key or a value of the file**, and every client reads it, a read-only one included.
+A row that refuses its edit goes on with the config it has, and the other rows still apply. A file that does not parse changes nothing. `settings.reason` names each fault but the ones [below](#what-a-start-passes-over) that it does not tell. **It can repeat a key or a value of the file**, and every client reads it, a read-only one included.
 
 - Checked at once, also when it waits for a restart: the config of `schedule`, `machines`, `ui`, `mcp`, `work` and the Worker rows.
 - The check of `claude-code` and `codex` makes the login directory of each Account that the row lists, also when the edit is taken back.
@@ -45,13 +45,16 @@ A row that refuses its edit goes on with the config it has, and the other rows s
 
 ## What a start passes over
 
-`settings.reason` tells such faults too:
+`settings.reason` tells such faults by the row, without a line:
 
 - An option of the wrong kind, such as a number as `id`, or `disabled: no`, which YAML reads as a text: the next start leaves the row out.
 - A plain value among the rows of an `insert`: **the next start fails**.
-- An unknown key, such as `accounts` beside `config`: no effect.
-- Two patches that both give a row a `config`: only the last one counts.
+- A row without an id: it works, but `pendingRestart` does not name it and no patch reaches it. One in a group that only a later patch makes a group is not told.
+- An Account that two rows list, when an edit of a Worker row waits for a restart: **the next start fails**.
 - A Schedule whose `project` is no workspace and had no directory under `projects/` when the file was read. That is a warning: a Firing is refused only while there is none.
+- Two patches that both give a row a `config`: only the last one counts.
+
+It does not tell an unknown key, such as `accounts` beside `config`, or a `config` beside `insert`: it has no effect.
 
 ## Marks of an Account
 

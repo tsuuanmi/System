@@ -277,7 +277,8 @@ describe('without --merge', { concurrency: 4 }, () => {
     git(remote, ['init', '--quiet', '--bare'])
     const commit = (parents: string[], files: Record<string, string>) => commitTree(remote, treeOn(remote, parents[0], files), parents, 'a commit')
     const tested = commit([], { 'packages/api/src/a.ts': 'a\n', 'packages/api/src/b.ts': 'b\n' })
-    const own = commit([tested], { 'packages/api/src/a.ts': 'changed\n' })
+    // An ordinary document, which needs no review.
+    const own = commit([tested], { 'packages/api/README.md': 'changed\n' })
     git(remote, ['update-ref', 'refs/heads/dev', commit([tested], { 'packages/api/src/b.ts': 'changed\n' })])
     git(remote, ['update-ref', 'refs/heads/topic', own])
     execFileSync('git', ['-C', here.checkout, 'config', `url.${remote}.insteadOf`, `https://github.com/${here.repository}.git`])

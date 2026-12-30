@@ -12,9 +12,9 @@
       height: 100vh;
       height: 100dvh;
       overflow: hidden;
-      grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) auto auto;
+      grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) auto;
       grid-template-rows: auto auto auto minmax(0, 1fr);
-      grid-template-areas: 'old old old old' 'back back back back' 'title pj plus now' 'cols cols cols cols';
+      grid-template-areas: 'old old old' 'back back back' 'title pj now' 'cols cols cols';
     }
     main h1 {
       padding: var(--s7) var(--s7) var(--s6);
@@ -146,13 +146,13 @@
     }
 
     /* A row: its words, one line of them, and at the right what belongs to them. */
-    #view .it:not(.new) > span:first-of-type:not(.t) {
+    #view .it > span:first-of-type:not(.t) {
       display: flex;
       gap: var(--s5);
       align-items: baseline;
     }
 
-    #view .it:not(.new) .t {
+    #view .it .t {
       display: block;
       white-space: nowrap;
       text-overflow: ellipsis;
@@ -164,10 +164,10 @@
     }
 
     /* An insight in the pane is read whole, with its Topic below it. */
-    #view .full:not(.new) > span:first-of-type:not(.t) {
+    #view .full > span:first-of-type:not(.t) {
       display: block;
     }
-    #view .full:not(.new) .t {
+    #view .full .t {
       white-space: normal;
     }
     #view .full .t + .d {

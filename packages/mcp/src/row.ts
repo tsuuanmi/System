@@ -111,7 +111,7 @@ function server({ serve, devices }: Config): Kept {
       // however this process ends, and the server ends with it. A group of its own keeps from it a signal to the Host's.
       const env: NodeJS.ProcessEnv = { SYSTEM_HOME: hostHome(), SYSTEM_MCP_PATH: path, SYSTEM_MCP_DEVICES: JSON.stringify(devices) }
       if (process.env.TZ !== undefined) env.TZ = process.env.TZ
-      return { child: spawn(process.execPath, [HTTP], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true }) }
+      return spawn(process.execPath, [HTTP], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true })
     },
   }
 }

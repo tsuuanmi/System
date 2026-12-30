@@ -9,7 +9,7 @@ Part of [git](../README.md).
 
 ## Add and remove
 
-`addWorktree` registers a detached, locked worktree [in turn](#take-a-turn), then checks its files out, which can take minutes. It is as sparse as the repository's checkout; with `whole` it gets every file.
+`addWorktree` registers a detached, locked worktree [in turn](#take-a-turn), then checks its files out, which can take minutes. A repository whose own checkout is sparse, so that it shows only some of its files, is refused; with `whole` the worktree gets every file.
 
 `removeWorktree` removes a worktree with its registration. **What git cannot remove is not reported**: `hasWorktree` says whether a path is still registered.
 
@@ -30,7 +30,7 @@ A call waits at most 10 seconds for those before it, then runs beside them. **Do
 `captureTree` makes one commit on the base of everything in the worktree except ignored files that its index does not hold. Commits made inside are flattened into it, and an unchanged worktree is the base itself.
 
 - **What git cannot read, and a nested repository, are left out.** The result then has `leftOut`: the first three paths and how many more. The message of the commit repeats it as `Left-Out`.
-- **A file that the worktree's own sparse checkout leaves out is not a deletion.** Where that cannot be told, the capture fails.
+- **A worktree that hides a tracked file, as with `git sparse-checkout`, is not captured.** The file would count as deleted. While a sparse checkout is on there, any missing tracked file counts as hidden.
 - **What a Worker left is data.** The configuration of a nested repository or of the worktree's own git directory is not read, or runs nothing: [what a capture takes](../../runtime/docs/what-a-capture-takes.md).
 
 The `.git` in a worktree is a Worker's to write, so `worktreeGitDirectory` finds the git directory without running git and refuses one that git did not make.

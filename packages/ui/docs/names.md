@@ -1,6 +1,6 @@
 ---
 summary: The file that gives an Account a label, an email and its limit resets
-covers: [packages/ui/src/names.ts]
+covers: [packages/ui/src/names.ts, packages/ui/src/page/script/press.js]
 ---
 # Names of Accounts
 
@@ -20,4 +20,4 @@ With a mistake in it the file is left out whole, and System says why. A label mu
 
 **It is for you alone:** mode 0600, outside any repository. [Whoever can reach the page](who-can-reach-it.md) can read its emails, so on a shared machine use `--names` with a port only on Linux and with `--allow`. A backup [does not hold](../../host/docs/host-home.md) the file of the row.
 
-A save of a label on the page that was killed can leave a `<file>.<hex>.tmp` beside it, with the emails in it: delete that.
+**When the page says that it is not known** whether a label was saved, it sends nothing again: look before you press again. A save that was killed can leave a `<file>.<hex>.tmp` beside it, with the emails in it: delete that.

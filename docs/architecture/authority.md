@@ -23,8 +23,8 @@ Not built: an executor for other effects, operations that approve, and a record 
 
 ## Integration and release
 
-- Only the candidate that passed is integrated. When the integration branch moved, the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) says whether the run still counts.
-- The Check's command is the Operator's setting outside the checkout, pinned at admission. What the command runs comes from the candidate: a change of tests or scripts is for the reviews and the [listed files](../../packages/gate/docs/listed-files.md) to catch.
+- Only the candidate that passed is integrated. When the integration branch moved, the [gate](../../packages/gate/docs/conditions.md#the-run-of-check) says whether the run still counts.
+- The Check's command is the Operator's setting outside the checkout, pinned at admission. What the command runs comes from the candidate: a change of tests or scripts is for the reviews and the [listed files](../../packages/gate/docs/conditions.md#what-is-asked) to catch.
 - A release is a decision of its own about one fixed commit whose Check passed. It names the release to go back to. Checks after the install are a stage of their own and no permission to run a candidate's code against production.
 - A Host takes a release only through its [update](../operations/update.md): it first boots the release on a copy of the settings, waits until no Work is unfinished, and goes back when the new one does not answer. It leaves the store as it is.
 

@@ -35,7 +35,7 @@ steps:
 
 Either every step gives a text and there is no Check, or the steps make a change and the only text is a review after a Check.
 
-A Work pins the whole definition, so a changed or deleted file reaches only later admissions: a stored Work of a Workflow that is gone is read, and goes on. The Host reads every file as it starts, and **one that is refused stops the start**.
+A Work pins the whole definition, so a changed or deleted file reaches only later admissions: a stored Work of a Workflow that is gone is read, and goes on. One is only read: a `research` whose steps name a `provider`, up to version 7, [ends](failures.md) where a step is left to do. The Host reads every file as it starts, and **one that is refused stops the start**.
 
 ## Lanes
 

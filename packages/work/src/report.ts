@@ -4,7 +4,7 @@
  * finds the ones that belong together by a map.
  */
 import type { Result, WorkView } from '@system/api'
-import { isProgram, providerOf } from './record.ts'
+import { isProgram } from './record.ts'
 import { unmetCriteria } from './task.ts'
 
 export type Report = Result<'work.report'>
@@ -13,7 +13,7 @@ export type Report = Result<'work.report'>
 export type PullRequestState = { state: 'open' | 'closed' } | { state: 'merged'; mergedAt: string } | { state: 'unknown'; reason: string }
 
 /** `endedBy` is the ID of the failed step that ended the Work. */
-type ReportWork = WorkView & { key?: string; dispatchedAt?: string; endedAt?: string; endedBy?: string }
+type ReportWork = WorkView & { key?: string; endedAt?: string; endedBy?: string }
 
 export interface ReportInput {
   /** The Works of the period. */
@@ -24,7 +24,7 @@ export interface ReportInput {
   pullRequests: Map<string, PullRequestState>
 }
 
-/** A Work that opened a pull request: it recorded a number and is neither a repair, a review nor a research Work that posted to a round (it has a destination and no base: no candidate). */
+/** A Work that opened a pull request: it recorded a number and is neither a repair, a review nor a stored research Work that posted its result on one (it has a destination and no base: no candidate). */
 export const opensPullRequest = (view: WorkView) =>
   view.publication?.number !== undefined &&
   view.repairs === undefined &&
@@ -88,7 +88,7 @@ export function failureClass(view: WorkView): Report['failures'][number]['class'
 const median = (sorted: number[]) => (sorted.length % 2 ? sorted[(sorted.length - 1) / 2]! : (sorted[sorted.length / 2 - 1]! + sorted[sorted.length / 2]!) / 2)
 
 /** The criteria of the first Works: the Workers' own statement in the last report each gave. */
-function criteriaOf(works: WorkView[]): Report['criteria'] {
+function criteriaOf(works: WorkView[]): Report['replays'][number]['criteria'] {
   let declared = 0
   let met = 0
   let worksWithoutReport = 0
@@ -123,29 +123,6 @@ function replaysOf(replays: WorkView[]): Report['replays'] {
   })
 }
 
-/** Each Worker that made an Attempt in the period, by its ref: how its Attempts ended, when it was unavailable, how long it took. */
-function workersOf(views: WorkView[]): Report['workers'] {
-  const by = new Map<string, { byStatus: Record<string, number>; unavailable: Record<string, number>; durations: number[]; attempts: number }>()
-  for (const attempt of views.flatMap(workerAttempts)) {
-    if (attempt.worker === undefined) continue
-    const entry = by.get(attempt.worker) ?? { byStatus: {}, unavailable: {}, durations: [], attempts: 0 }
-    entry.attempts++
-    entry.byStatus[attempt.status] = (entry.byStatus[attempt.status] ?? 0) + 1
-    if (attempt.unavailable !== undefined) entry.unavailable[attempt.unavailable] = (entry.unavailable[attempt.unavailable] ?? 0) + 1
-    if (attempt.usage?.durationMs !== undefined) entry.durations.push(attempt.usage.durationMs)
-    by.set(attempt.worker, entry)
-  }
-  return [...by]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([worker, { attempts, byStatus, unavailable, durations }]) => ({
-      worker,
-      attempts,
-      byStatus,
-      unavailable,
-      ...(durations.length === 0 ? {} : { medianDurationMs: median(durations.sort((a, b) => a - b)) }),
-    }))
-}
-
 /** The match of the admission key of a Schedule's Work: the name, the Firing and `/retry`. A replay is no Work of a Schedule. */
 export const scheduleKey = (view: { replay?: string; key?: string }) =>
   view.replay === undefined ? /^schedule\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(0|[1-9][0-9]*)(\/retry)?$/.exec(view.key ?? '') : null
@@ -175,28 +152,6 @@ function workflowsOf(views: WorkView[]): Report['workflows'] {
   return [...byWorkflow.keys()].sort().map((workflow) => {
     const works = byWorkflow.get(workflow)!
     return { workflow, works: works.length, ...spentOn(works.flatMap(workerAttempts).filter((attempt) => !byHost(attempt.worker))) }
-  })
-}
-
-function projectWorks(works: ReportWork[]) {
-  const running = works.filter((work) => work.status === 'running')
-  const waiting = running.filter((work) => !work.steps.some((step) => step.attempts.some((attempt) => attempt.status === 'running')))
-  return { works: works.length, running: running.length, waiting: waiting.length, toFirstDispatch: timesFromAdmission(works, (work) => work.dispatchedAt) }
-}
-
-/** One entry for each Project of these Works, by name, and last the one of the Works that name none. */
-function projectsOf(views: ReportWork[]): Report['projects'] {
-  const byProject = Map.groupBy(views, (view) => view.project)
-  return [...byProject.keys()].sort().map((project) => {
-    const works = byProject.get(project)!
-    const attempts = works.flatMap(workerAttempts).filter((attempt) => attempt.worker !== undefined && !byHost(attempt.worker))
-    const providers = [...new Set(attempts.map((attempt) => providerOf(attempt.worker!)))].sort()
-    return {
-      project: project ?? null,
-      direct: projectWorks(works.filter((work) => !scheduleKey(work))),
-      scheduled: projectWorks(works.filter((work) => scheduleKey(work))),
-      providers: providers.map((provider) => ({ provider, ...spentOn(attempts.filter((attempt) => providerOf(attempt.worker!) === provider)) })),
-    }
   })
 }
 
@@ -398,7 +353,6 @@ export function report(input: ReportInput): Report {
   const count = { open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, mergedRepairedInside: 0 }
   const unknown: Report['pullRequests']['unknown'] = []
   const accepted: ReturnType<typeof workerAttempts> = []
-  const times: number[] = []
   for (const { first, repairs, state } of groups) {
     if (!state || state.state === 'unknown') {
       unknown.push({
@@ -412,9 +366,7 @@ export function report(input: ReportInput): Report {
     if (state.state !== 'merged') continue
     if (repairs.length === 0) count[repairsInside(first) === 0 ? 'mergedWithoutRepair' : 'mergedRepairedInside']++
     accepted.push(...[first, ...repairs].flatMap(workerAttempts))
-    times.push(Date.parse(state.mergedAt) - Date.parse(first.admittedAt))
   }
-  times.sort((a, b) => a - b)
 
   const repairWorks = groups.reduce((sum, group) => sum + group.repairs.length + repairsInside(group.first), 0)
   return {
@@ -427,14 +379,10 @@ export function report(input: ReportInput): Report {
       unknown: cutUnknown(unknown),
     },
     acceptedOutcomes: { count: count.merged, ...spentOn(accepted) },
-    criteria: criteriaOf(views),
-    timeToMerge: { count: times.length, ...(times.length === 0 ? {} : { medianMs: median(times), longestMs: times.at(-1)! }) },
     failures: failuresOf(views),
-    workers: workersOf(views),
     schedules: schedulesOf(input),
     scheduleDuration: durationsOf(input.views.filter((work) => scheduleKey(work))),
     workflows: workflowsOf(views),
-    projects: projectsOf(views),
     replays,
   }
 }

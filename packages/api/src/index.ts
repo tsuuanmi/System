@@ -172,7 +172,7 @@ export const publicationAttempt = z
     commit: sha.optional(),
     number: count.optional(),
     url: z.string().optional(),
-    /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
+    /** The URL of the comment that names this review or repair, or that holds the result of a stored research. */
     comment: z.string().optional(),
     /** For a Work that goes on through its review: the step whose result this try published. With `commit`, for a review, the commit it read. */
     step: id.optional(),
@@ -186,7 +186,7 @@ export const publicationView = z
     number: count.optional(),
     url: z.string().optional(),
     repository: z.string().optional(),
-    /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
+    /** The URL of the comment that names this review or repair, or that holds the result of a stored research. */
     comment: z.string().optional(),
     /** Observed only for this response, never stored. */
     state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(),
@@ -271,18 +271,11 @@ const MAX_WAIT_SECONDS = 31_536_000
 
 const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operation<P, R>): Operation<P, R> => definition
 
-/** The Works of one kind of a Project in the report, the Attempts one provider made for it, and those the Works of one Workflow took. */
-const projectWorks = z
+/** What the Attempts that the Works of one Workflow took used. */
+const workflowSpent = z
   .object({
+    workflow: z.string(),
     works: count,
-    running: count,
-    waiting: count,
-    toFirstDispatch: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
-  })
-  .strict()
-const providerSpent = z
-  .object({
-    provider: z.string(),
     attempts: count,
     inputTokens: count,
     outputTokens: count,
@@ -292,12 +285,13 @@ const providerSpent = z
     attemptsWithoutCost: count,
   })
   .strict()
-const workflowSpent = providerSpent.omit({ provider: true }).extend({ workflow: z.string(), works: count }).strict()
 
 /** A declared Schedule's next time and last admitted Work, including a retry. */
 const scheduleView = z
   .object({
     name: z.string(),
+    /** It stays listed and asks nothing. */
+    paused: z.literal(true).optional(),
     nextAt: z.string().optional(),
     last: z.object({ work: id, status: workStatus, retry: z.boolean() }).strict().optional(),
     reason: z.string().optional(),
@@ -314,6 +308,19 @@ const scheduleView = z
           .strict(),
       )
       .optional(),
+  })
+  .strict()
+
+/** A Schedule as the settings declare it. */
+const declaredSchedule = z
+  .object({
+    name: z.string(),
+    project: z.string(),
+    workflow: z.string(),
+    at: z.string(),
+    tier: tier.optional(),
+    reports: z.number().optional(),
+    paused: z.boolean(),
   })
   .strict()
 
@@ -825,6 +832,72 @@ export const operations = {
       }),
     result: todoResult,
   }),
+  'schedule.list': operation({
+    summary:
+      'List the declared Schedules, as the settings of the Host have them now: the fields of each, whether it is paused, its next time as far as the Host knows it, and its Questions by file name with their title and whether each is resting. refusal says why a file is not told as a Question, and unknown why the Questions could not be read. Of very many only the first are told, and omitted counts the others of a Schedule: ask for one Project then. ' +
+      'Whether a Schedule runs without trouble is in host.status.',
+    read: true,
+    params: z.object({ project: project.optional().describe('Only the Schedules of this Project.') }).strict(),
+    result: z
+      .object({
+        schedules: z.array(
+          declaredSchedule
+            .extend({
+              nextAt: z.string().optional(),
+              questions: z.array(z.object({ file: z.string(), title: z.string().optional(), refusal: z.string().optional(), resting: z.boolean() }).strict()),
+              omitted: count.optional(),
+              unknown: z.string().optional(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  }),
+  'schedule.change': operation({
+    summary:
+      'Make, change or delete one Schedule in the settings of the Host. With workflow and at it makes a new one; without workflow it sets the fields given of the one there, or deletes it. The Host takes it over within seconds, without a restart. ' +
+      'A paused Schedule stays listed and asks nothing; taken up again it waits for the next time that at names. A delete answers with the entry that went, and leaves its Questions, its Works and its state, which a new Schedule of the same name goes on from. Comments of the settings file stay, but for those inside a deleted entry.',
+    read: false,
+    params: z
+      .object({
+        project,
+        name: id.describe('The Schedule: 1 to 40 lowercase letters or digits with single hyphens, used once in the Host.'),
+        workflow: z.string().optional().describe('Only for a new Schedule: the Workflow of its Works, such as research.'),
+        at: z.string().optional().describe('When it asks: a calendar expression of systemd in the time zone of the Host, such as daily or *-*-* 08:00:00.'),
+        tier: z
+          .enum([...tier.options, ''])
+          .optional()
+          .describe('How strong a model its Works ask for; empty for none.'),
+        reports: z.number().int().min(0).optional().describe('How many reports each research Work asks for; 0 for no number of its own.'),
+        paused: z.boolean().optional().describe('true pauses it, false takes it up again.'),
+        delete: z.literal(true).optional().describe('true deletes the Schedule; give nothing else with it.'),
+      })
+      .strict(),
+    result: z.object({ schedule: declaredSchedule, deleted: z.literal(true).optional() }).strict(),
+  }),
+  'question.change': operation({
+    summary:
+      'Write one Question of a Schedule from a Task, or let it rest or wake it. A Schedule asks its Questions in the order of their file names. A file of this name is written over, and replaced then has the text it held. A resting Question is kept in retired/ and not asked. There is no delete.',
+    read: false,
+    params: z
+      .object({
+        project,
+        schedule: id.describe('The name of the Schedule.'),
+        file: z
+          .string()
+          .max(200)
+          .regex(
+            /^[A-Za-z0-9_][A-Za-z0-9._-]*\.yml$/,
+            'a file name is letters, digits, ".", "_" and "-", begins with none of the marks but "_", and ends in .yml',
+          )
+          .describe('The file name, such as retries--which-method.yml: <topic>--<question>.yml puts it under a topic.'),
+        task: z.record(z.string(), z.unknown()).optional().describe('The Task: the fields that the Workflow of the Schedule declares.'),
+        resting: z.boolean().optional().describe('true lets the Question rest, false wakes it.'),
+      })
+      .strict()
+      .refine(({ task, resting }) => (task === undefined) !== (resting === undefined), { path: ['task'], error: 'give one of task or resting' }),
+    result: z.object({ path: z.string(), resting: z.boolean(), replaced: z.string().optional() }).strict(),
+  }),
   'work.submit': operation({
     summary:
       'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; operations says whether a running system keeps the limits of a case in the repository. ' +
@@ -846,7 +919,7 @@ export const operations = {
           .min(1)
           .optional()
           .describe(
-            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. A research Task with `round` needs a workspace that names a pull request destination: the Host posts the result there. Omit with repository.',
+            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. Omit with repository.',
           ),
         topic: slug
           .max(100)
@@ -923,7 +996,7 @@ export const operations = {
   }),
   'work.publish': operation({
     summary:
-      'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review or the result of a research round as a comment on its pull request, each safely finding what is already there first.',
+      'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review as a comment on its pull request, each safely finding what is already there first.',
     read: false,
     params: z.object({ work: id.describe('The Work ID to publish.') }).strict(),
     result: workView,
@@ -1084,7 +1157,7 @@ export const operations = {
   }),
   'work.report': operation({
     summary:
-      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion and with criteria left to the Check), how long a Task took to reach its merge, why Works failed, what the Works of each Workflow took, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, why Works failed, what the Works of each Workflow took, which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
       'Computed when asked from the Work records, the git host and the quota readings the Host keeps for 90 days; the report itself is not stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
     params: z
@@ -1191,27 +1264,9 @@ export const operations = {
             attemptsWithoutCost: count,
           })
           .strict(),
-        criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
-        timeToMerge: z.object({ count, medianMs: z.number().optional(), longestMs: z.number().optional() }).strict(),
         failures: z.array(z.object({ class: failureClass, works: z.array(id), reason: z.string().optional() }).strict()),
-        /** Each Worker that made an Attempt in a Work of the period, by its ref: Attempts by how they ended, the times it was unavailable by kind, and the median duration of those that report one. */
-        workers: z.array(
-          z
-            .object({
-              worker: z.string(),
-              attempts: count,
-              byStatus: z.record(z.string(), count),
-              unavailable: z.record(z.string(), count),
-              medianDurationMs: z.number().nonnegative().optional(),
-            })
-            .strict(),
-        ),
         /** One entry for each Workflow with Works in the period, by its ID; absent from a Host that does not report them. */
         workflows: z.array(workflowSpent).optional(),
-        /** One entry for each Project with Works in the period, `project` null for the Works that name none; absent from a Host that does not report them. */
-        projects: z
-          .array(z.object({ project: z.string().nullable(), direct: projectWorks, scheduled: projectWorks, providers: z.array(providerSpent) }).strict())
-          .optional(),
         /**
          * One entry for each Account and each week (`seven_day`) that ended in the period, from the kept quota readings,
          * and one with only `unknown` for an Account of which no week is known. `percentUsed` and `observedAt` are of the

@@ -44,11 +44,10 @@ A Workflow is a file whose resolved form each Work pins ([format](../../packages
 - **A repair adds a commit to the same pull request.** It is a step of the Work, or a Task that names the Work.
 - **One comment of the Host** names each review and repair, and says whether the newest head is clean. The Host acts on no comment and changes none but its own.
 - **There is no milestone branch.** One Work is one pull request, merged by squash.
-- **Research on a round** is posted to one pull request that a Coordinator opened, which is never merged for it.
 
 ## Review and merge
 
-- **A review is made on a login that wrote none of the change**, and one is enough. It is about the head it read, and what the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) lets follow. The reviewer, not the Coordinator, says whether a fault is older than the change.
+- **A review is made on a login that wrote none of the change**, and one is enough. It is about the head it read, and what the [gate](../../packages/gate/docs/conditions.md#the-review) lets follow. The reviewer, not the Coordinator, says whether a fault is older than the change.
 - **What a session reviews itself is written on the pull request** as a comment review. Every comment of an agent begins with a line that names its role and model: one without it is the Operator's.
 - **The Host never merges.** A Coordinator does, or the [merge program](../../packages/merge/README.md) for a pull request that the [gate](../../packages/gate/README.md) answers `merge` for. It takes a draft too, once its Work and every repair and review of it have ended and a review succeeded.
 - **The label `hold` keeps a pull request back from that program.** It is put on before one is kept back, and on one with a known fault or a noted correction, since the gate cannot tell these.

@@ -1,7 +1,6 @@
 // The parts of System that Home shows, each by its address "#home?part=<key>": beside the list, or on a phone in a dialog.
 
-// A Schedule that cannot run, has troubles or whose last question failed.
-const troubled = () => plans().filter((s) => s.reason || s.troubles.length || s.last === 'failed'),
+const troubled = () => plans().filter(trouble),
   stalled = () => D.tasks.filter((t) => t.column === 'stalled')
 
 const unreadHtml = () =>
@@ -58,7 +57,7 @@ const pullsLeft = () => {
 }
 
 const hostHtml = () =>
-  `<div class="wrap">${D.host.ready ? 'Ready' : '<span class="bad">Not ready</span>'}, release ${e(D.host.release)}${D.host.problems.map((x) => `<br><span class="bad">${e(times(x))}</span>`).join('')}</div>${changelog()}`
+  `<div class="wrap">${D.host.ready ? 'Ready' : '<span class="bad">Not ready</span>'}, release ${e(D.host.release)}${D.host.problems.map((x) => `<br><span class="bad">${e(times(x))}</span>`).join('')}</div>`
 
 const worksHtml = () =>
   `<p class="d">Since ${till(D.ended.since)}: ${D.ended.succeeded} succeeded, ${D.ended.failed} failed, ${D.ended.notPublished} not published.</p>${counts()}<div id="col-failed">${failures()}</div><h3 class="gap">Most common reasons</h3>${D.ended.reasons.length ? box(D.ended.reasons.map((f) => `<div class="li"><div class="d">${e(f.reason)}${f.full ? fold(`reason ${f.full}`, 'The whole reason', `<div class="note">${e(f.full)}</div>`) : ''}</div><span class="tag">${n(f.count, 'time')}</span></div>`).join('')) : none(D.ended.failed || D.ended.notPublished ? 'No reason came twice.' : 'None.')}`
@@ -70,7 +69,6 @@ const stalledHtml = () => {
 }
 
 const schedulesHtml = () =>
-  (wide() ? '' : saidHere()) +
   troubled()
     .map(
       (s) =>

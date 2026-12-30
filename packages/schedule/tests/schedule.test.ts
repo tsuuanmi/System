@@ -16,7 +16,7 @@ import { writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { localCalendar } from '../src/calendar.ts'
 import { createSchedules, parseCalendar, parseTimes, validateSchedules, type ScheduleService } from '../src/index.ts'
 
-const declaration = { name: 'nightly', project: 'P', workflow: 'research', at: '*-*-* 0/3:00:00', tier: 'standard', round: 66 }
+const declaration = { name: 'nightly', project: 'P', workflow: 'research', at: '*-*-* 0/3:00:00', tier: 'standard' }
 function site(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), 'system-schedule-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
@@ -40,19 +40,11 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
     calendar: async () => '',
   }
   for (const bad of [
-    { ...declaration, budget: 1 },
+    { ...declaration, round: 66 },
     ...['name', 'project', 'workflow', 'at'].map((key) => Object.fromEntries(Object.entries(declaration).filter(([field]) => field !== key))),
-    ...[
-      { name: 'Bad' },
-      { name: 'a'.repeat(41) },
-      { name: 'a--b' },
-      { project: '../P' },
-      { round: 0 },
-      { round: 1.5 },
-      { round: '66' },
-      { tier: 'other' },
-      { workflow: 'brainstorm', reports: 3 },
-    ].map((patch) => ({ ...declaration, ...patch })),
+    ...[{ name: 'Bad' }, { name: 'a'.repeat(41) }, { name: 'a--b' }, { project: '../P' }, { tier: 'other' }, { workflow: 'brainstorm', reports: 3 }].map(
+      (patch) => ({ ...declaration, ...patch }),
+    ),
   ]) {
     assert.throws(
       () => validateSchedules({ schedules: [bad] }),
@@ -223,15 +215,13 @@ function harness(t: TestContext) {
   }
 }
 
-test('a Schedule waits, fires in filename order, skips running Work, wraps, rereads Questions, catches up once after restart and sets only its own Round', async (t) => {
+test('a Schedule waits, fires in filename order, skips running Work, wraps, rereads Questions and catches up once after restart', async (t) => {
   const h = harness(t)
   let row = await h.begin()
   assert.deepEqual(row.status(), [{ name: 'nightly', nextAt: utc('03') }])
   assert.equal(h.submitted.length, 0, 'a new Schedule waits for its first time')
   await h.turn(row, '03', '06')
-  assert.deepEqual(h.submitted, [
-    { key: 'schedule/nightly/0', project: 'P', workflow: 'research', tier: 'standard', task: { title: 'a', goal: 'ask a', round: '66' } },
-  ])
+  assert.deepEqual(h.submitted, [{ key: 'schedule/nightly/0', project: 'P', workflow: 'research', tier: 'standard', task: { title: 'a', goal: 'ask a' } }])
   assert.deepEqual(row.status(), [{ name: 'nightly', nextAt: utc('06'), last: { work: 'w-1', status: 'running', retry: false } }])
   await h.turn(row, '06', '09')
   assert.equal(h.submitted.length, 1, 'running Work skips the Firing')
@@ -280,19 +270,6 @@ test('a Schedule waits, fires in filename order, skips running Work, wraps, rere
   }
   h.works.clear()
   assert.deepEqual(row.status()[0]!.last, { work: 'w-4', status: 'failed', retry: false }, 'a Work the Host no longer holds is not running')
-
-  const { round: _round, ...plain } = declaration
-  const without = harness(t)
-  writeFileSync(join(without.questions, 'a.yml'), 'title: a\ngoal: ask a\nround: "5"\n')
-  row = await without.begin([plain])
-  await without.turn(row, '03', '06')
-  without.works.get('w-1')!.status = 'succeeded'
-  await without.turn(row, '06', '09')
-  assert.deepEqual(
-    without.submitted.map((params) => params.task.round),
-    ['5', undefined],
-    'a Schedule without a Round leaves the Round of the Task as it is',
-  )
 })
 
 test('a refused entry is named with its reason while the other Questions are asked, until a Firing finds it repaired', async (t) => {
@@ -419,7 +396,7 @@ test('a failed Firing is asked once more immediately with its pinned Task, inclu
   h.works.get('w-1')!.status = 'failed'
   writeFileSync(join(h.questions, 'a.yml'), 'title: changed\ngoal: later\n')
   // Restart with changed settings too. The retry must keep the failed request.
-  row = await h.begin([{ ...declaration, round: 77, tier: 'economy' }])
+  row = await h.begin([{ ...declaration, tier: 'economy' }])
   assert.equal(h.submitted.length, 2, 'failure is retried before the next calendar time')
   assert.deepEqual(h.submitted[1], { ...h.submitted[0], key: 'schedule/nightly/0/retry' })
   assert.deepEqual(row.status(), [{ name: 'nightly', nextAt: utc('06'), last: { work: 'w-2', status: 'running', retry: true } }])
@@ -540,15 +517,6 @@ test('each Schedule keeps its reason, isolates trouble and recovers; a refused a
       fix: (h) => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n'),
     },
     {
-      name: 'round in both',
-      reason: /a.yml.*round/,
-      break: (h) => {
-        rmSync(join(h.questions, 'c.yml'))
-        writeFileSync(join(h.questions, 'a.yml'), 'title: a\nround: 8\n')
-      },
-      fix: (h) => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n'),
-    },
-    {
       name: 'refused',
       reason: /not admitted/,
       break: (h) =>
@@ -630,7 +598,7 @@ test('an uncertain admission resumes its saved request and key after restart; a 
   h.setClock('2026-12-21T03:01:00.000Z')
   h.answer()
   writeFileSync(join(h.questions, 'a.yml'), 'title: changed\n')
-  row = await h.begin([{ ...declaration, round: 77, at: 'daily' }])
+  row = await h.begin([{ ...declaration, at: 'daily' }])
   assert.deepEqual(h.submitted[2], h.submitted[0], 'restart tries at once and preserves a pending request across a changed expression')
   h.works.get('w-3')!.status = 'failed'
   h.answer(() => {
@@ -653,6 +621,59 @@ test('an uncertain admission resumes its saved request and key after restart; a 
   await other.turn(row, '03', '06')
   assert.match(row.status()[0]!.reason!, /receipt is for schedule\/nightly\/9, expected schedule\/nightly\/0/)
   assert.ok(other.saved().pending, 'a receipt for another key is not taken')
+})
+
+test('a paused Schedule asks nothing, not even what waited, and taken up again it waits for its next time', async (t) => {
+  const paused = { ...declaration, paused: true }
+  assert.throws(() => validateSchedules({ schedules: [{ ...declaration, paused: 'yes' }] }), /^Error: Schedule nightly: paused must be true or false/)
+  const waits = async (h: Harness, sent: number, why: string) => {
+    let row = await h.begin([paused])
+    assert.deepEqual([row.status()[0]!.paused, row.status()[0]!.nextAt, row.status()[0]!.reason], [true, undefined, undefined], why)
+    await h.turn(row, '10', '12')
+    row = await h.begin([paused])
+    assert.equal(h.submitted.length, sent, `${why}: paused`)
+    row = await h.begin()
+    assert.deepEqual([h.submitted.length, row.status()[0]!.nextAt, row.status()[0]!.trouble], [sent, utc('12'), undefined], `${why}: taken up`)
+    h.answer()
+    await h.turn(row, '12', '15')
+    return h.submitted.slice(sent).map(({ key, task }) => [key, task.title])
+  }
+
+  const due = harness(t)
+  await due.begin()
+  due.at('04', '12')
+  assert.deepEqual(await waits(due, 0, 'a time that passed'), [['schedule/nightly/0', 'a']])
+  const [entry] = await due.rows([paused]).history({ since: utc('02'), until: utc('11') })
+  assert.deepEqual(
+    entry!.gaps.map(({ kind, since }) => [kind, since]),
+    [['dropped', utc('03')]],
+    'the record says that the time fired nothing',
+  )
+
+  const failed = harness(t)
+  await failed.turn(await failed.begin(), '03', '06')
+  failed.works.get('w-1')!.status = 'failed'
+  assert.deepEqual(await waits(failed, 1, 'a last Work that failed'), [['schedule/nightly/1', 'c']])
+
+  // Without a receipt: the Work was admitted or it was not.
+  for (const admitted of [false, true]) {
+    const h = harness(t)
+    if (admitted) {
+      const { submit } = h.io.work
+      h.io.work.submit = async (params) => {
+        const receipt = await submit(params)
+        h.works.get(receipt.work)!.status = 'succeeded'
+        if (h.submitted.length === 1) throw new ApiError('internal', 'lost receipt')
+        return receipt
+      }
+    } else
+      h.answer(() => {
+        throw new ApiError('internal', 'lost receipt')
+      })
+    await h.turn(await h.begin(), '03', '06')
+    assert.ok(h.saved().pending)
+    assert.deepEqual(await waits(h, 1, 'a request without a receipt'), [admitted ? ['schedule/nightly/1', 'c'] : ['schedule/nightly/0', 'a']])
+  }
 })
 
 test('a Schedule moved to another Project sends nothing more to the old one, and keeps a Work it already admitted', async (t) => {
@@ -1270,106 +1291,6 @@ test('the due times are unknown with the reason, never 0, where the state, its s
     })
 })
 
-test('after a clock that ran months ahead is corrected, also while the Host is down, the next Firing comes at the next time of the calendar', async (t) => {
-  for (const restart of [false, true]) {
-    const order = restart ? 'corrected while the Host is down' : 'corrected while the Host serves'
-    const h = periodic(harness(t))
-    h.setClock('2027-03-21T01:00:00.000Z')
-    let row = await h.begin([threeHourly])
-    assert.equal(row.status()[0]!.nextAt, '2027-03-21T03:00:00.000Z')
-    h.setClock(utc('01'))
-    if (restart) row = h.rows([threeHourly])
-    await row.tick()
-    assert.equal(row.status()[0]!.nextAt, utc('03'), order)
-    assert.equal(h.submitted.length, 0, `nothing fires at the correction: ${order}`)
-    await h.turn(row, '03')
-    assert.deepEqual(
-      h.submitted.map((params) => params.key),
-      ['schedule/nightly/0'],
-      order,
-    )
-    h.works.get('w-1')!.status = 'succeeded'
-    assert.deepEqual(
-      (await row.history(day)).map(({ due, unreported, gaps }) => [due, unreported, gaps]),
-      [[1, 0, []]],
-      `the record begins at the corrected time: ${order}`,
-    )
-
-    // A small step back over the due time that fired does not bring it again.
-    h.setClock('2026-12-21T02:59:59.000Z')
-    await row.tick()
-    assert.equal(row.status()[0]!.nextAt, utc('06'), `a small step back: ${order}`)
-
-    // A release that does not know `lookup` keeps it and moves `nextAt` on: the lookup then says nothing of that time.
-    const { cadences, gaps, recordedSince, dueFrom: _, seal: __, ...rest } = h.saved()
-    const moved = { ...rest, nextAt: utc('09') }
-    const seal = createHash('sha256').update(JSON.stringify(moved)).digest('hex')
-    writeFileSync(h.state, JSON.stringify({ ...moved, cadences, gaps, recordedSince, dueFrom: utc('09'), seal }))
-    h.setClock(utc('01'))
-    row = await h.begin([threeHourly])
-    assert.equal(row.status()[0]!.nextAt, utc('09'), `a time of another release: ${order}`)
-  }
-})
-
-test('a due time that was never handled is asked however the clock was set, and one that fired can come again', async (t) => {
-  const yesterday = '2026-12-20T22:00:00.000Z'
-  // Every three hours. Each step is what the clock reads at a turn, and `asked` what it read at each Work. The lookup of
-  // the first step can fail, and the clock can be set again during it.
-  for (const { declared, steps, asked, fails = false, during, from } of [
-    // Ahead and corrected: served over the due time, or down until after the wrong time, also when that clock fired.
-    { declared: '2026-12-21T03:01:30.000Z', steps: [utc('02'), utc('03'), utc('06')], asked: [utc('03'), utc('06')] },
-    { declared: '2026-12-22T01:00:00.000Z', steps: [utc('01'), '2026-12-22T02:00:00.000Z'], asked: ['2026-12-22T02:00:00.000Z'] },
-    {
-      declared: '2026-12-22T01:00:00.000Z',
-      steps: ['2026-12-22T03:00:00.000Z', utc('02'), '2026-12-22T04:00:00.000Z'],
-      asked: ['2026-12-22T03:00:00.000Z', '2026-12-22T04:00:00.000Z'],
-    },
-    // Behind after 03 fired: until 03 comes again, or right again before 06 or after it.
-    { declared: utc('01'), steps: [utc('03'), utc('02'), utc('03'), utc('06')], asked: [utc('03'), utc('03'), utc('06')] },
-    { declared: utc('01'), steps: [utc('03'), utc('02'), utc('04'), utc('06')], asked: [utc('03'), utc('04'), utc('06')] },
-    { declared: utc('01'), steps: [utc('03'), utc('02'), utc('07'), utc('09')], asked: [utc('03'), utc('07'), utc('09')] },
-    // Behind before 03 fired, and right again after it. The calendar of a corrected clock fails over 03.
-    { declared: utc('01'), steps: [yesterday, utc('04'), utc('06')], asked: [utc('04'), utc('06')], from: utc('03'), fails: true },
-    { declared: utc('01'), steps: [yesterday, utc('04'), utc('06')], asked: [utc('04'), utc('06')], from: utc('03'), fails: true, during: utc('04') },
-    { declared: utc('01'), steps: [yesterday, utc('04'), utc('06')], asked: [utc('04'), utc('06')], during: utc('04') },
-    { declared: '2026-12-22T01:00:00.000Z', steps: [utc('01'), utc('04'), utc('06')], asked: [utc('04'), utc('06')], fails: true },
-  ] as { declared: string; steps: string[]; asked: string[]; fails?: boolean; during?: string; from?: string }[])
-    for (const restart of [false, true]) {
-      const h = periodic(harness(t))
-      h.setClock(declared)
-      let row = await h.begin([threeHourly])
-      const ask = h.io.calendar
-      if (fails || during !== undefined)
-        h.io.calendar = async (at, list) => {
-          h.io.calendar = ask
-          const answer = await ask(at, list)
-          if (during !== undefined) h.setClock(during)
-          if (fails) throw new Error('cannot run')
-          return answer
-        }
-      for (const step of steps) {
-        h.setClock(step)
-        // The wait after a failed lookup is over.
-        elapsed += 60_000
-        if (restart) row = h.rows([threeHourly])
-        await row.tick()
-        for (const work of h.works.values()) work.status = 'succeeded'
-      }
-      const order = `${declared}, ${steps.join(', ')}${fails ? ', a failed lookup' : ''}${during === undefined ? '' : `, ${during} during the lookup`}${restart ? ', with restarts' : ''}`
-      assert.deepEqual(
-        [...h.works.values()].map((work) => work.admittedAt),
-        asked,
-        order,
-      )
-      const gaps = await told(row)
-      assert.ok(
-        gaps.every(([, since], index) => index === 0 || since! >= gaps[index - 1]![2]!),
-        `no gap is written twice: ${order}`,
-      )
-      if (from !== undefined) assert.equal(gaps[0]![1], from, `the record goes on from the stored time: ${order}`)
-    }
-})
-
 test('after a change of the time zone the next Firing comes once, at the time of the new zone', async (t) => {
   const before = process.env.TZ
   t.after(() => {
@@ -1435,6 +1356,16 @@ test('after a change of the time zone the next Firing comes once, at the time of
   back.h.answer(() => back.h.at('10'))
   await back.row.tick()
   assert.deepEqual(await told(back.row), [['delayed', utc('08'), utc('10')]], 'the calendar is not blamed for a later wait')
+
+  // A release that does not know `lookup` keeps it and moves `nextAt` on: the lookup then says nothing of that time.
+  const older = await started()
+  const { cadences, gaps: kept, recordedSince, dueFrom: _, seal: __, ...rest } = older.h.saved()
+  const moved = { ...rest, nextAt: '2026-12-22T08:00:00.000Z' }
+  const seal = createHash('sha256').update(JSON.stringify(moved)).digest('hex')
+  writeFileSync(older.h.state, JSON.stringify({ ...moved, cadences, gaps: kept, recordedSince, dueFrom: moved.nextAt, seal }))
+  process.env.TZ = 'America/New_York'
+  const next = await older.h.begin([plan])
+  assert.equal(next.status()[0]!.nextAt, moved.nextAt, 'a time of another release')
 
   // The Host was down over the change and the time of the old zone: a time of the new one that passed too fires late.
   for (const [start, hours, gaps] of [

@@ -3,7 +3,7 @@
  * tells one person from another by the made-up cookie, and stand-ins of the two websites that are asked over HTTP.
  */
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
@@ -308,24 +308,37 @@ test('a login of another person is not stored, by the email that the website giv
   assert.equal(rest(), undefined)
 })
 
-test('the command with --logins checks one login at a time, and leaves none on disk when it is ended in a check, or when it starts after it was killed in one', {
+test('the command with --logins checks one login at a time, and leaves none on disk when a signal, an error of its server or the end of what started it ends it in a check, or when it starts after it was killed in one', {
   timeout: 120_000,
 }, async (t) => {
   const { home, calls, text } = await site(t)
   const socket = join(home, 'own', 'ui.sock')
   mkdirSync(join(home, 'own'), { mode: 0o700 })
-  const start = async () => {
-    const child = spawn(process.execPath, [UI, '--socket', socket, '--allow', LOGIN, '--logins'], {
+  // SIGUSR2 gives the server that listens an error.
+  const failing = `import net from 'node:net'
+    const { listen } = net.Server.prototype
+    net.Server.prototype.listen = function (...args) {
+      process.on('SIGUSR2', () => this.emit('error', new Error('made-up failure')))
+      return listen.apply(this, args)
+    }`
+  const bySocket = ['--socket', socket]
+  const byPort = ['--port', '0']
+  /** Where the page that started last listens. */
+  let at: { socketPath: string } | { host: string; port: number }
+  /** By hand it has no channel; the row starts it with one, on a port. */
+  const start = async (where = bySocket, channel?: 'ipc') => {
+    const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(failing)}`, UI, ...where, '--allow', LOGIN, '--logins'], {
       env: { PATH: process.env.PATH, SYSTEM_HOME: home },
-      stdio: ['ignore', 'pipe', 'inherit'],
+      stdio: ['ignore', 'pipe', 'inherit', ...(channel ? [channel] : [])],
     })
     t.after(() => void child.kill('SIGKILL'))
-    await once(child.stdout, 'data')
+    const [line] = await once(child.stdout!, 'data')
+    at = where === bySocket ? { socketPath: socket } : { host: '127.0.0.1', port: Number(/:(\d+)\/\n/.exec(String(line))![1]) }
     return child
   }
   const over = (path: string, body?: object) =>
     new Promise<{ status: number; body: any }>((done, failed) => {
-      request({ socketPath: socket, path, method: body ? 'POST' : 'GET', headers: WRITER, agent: false }, (answer) => {
+      request({ ...at, path, method: body ? 'POST' : 'GET', headers: WRITER, agent: false }, (answer) => {
         let got = ''
         answer.on('data', (chunk) => (got += chunk)).on('end', () => done({ status: answer.statusCode!, body: JSON.parse(got) }))
       })
@@ -347,6 +360,27 @@ test('the command with --logins checks one login at a time, and leaves none on d
   first.kill('SIGTERM')
   await once(first, 'exit')
   assert.deepEqual(homes(home), [])
+  for (const signal of ['SIGINT', 'SIGHUP'] as const) {
+    const child = await start()
+    await slow()
+    child.kill(signal)
+    const [, by] = await once(child, 'exit')
+    assert.deepEqual([by, homes(home)], [signal, []])
+  }
+  // Each kind of address listens for errors of its own.
+  for (const [where, channel, end, status] of [
+    [bySocket, undefined, (child: ChildProcess) => child.kill('SIGUSR2'), 1],
+    [byPort, 'ipc', (child: ChildProcess) => child.kill('SIGUSR2'), 1],
+    [byPort, 'ipc', (child: ChildProcess) => child.disconnect(), 0],
+  ] as const) {
+    // Over a port a login is stored only on Linux.
+    if (where === byPort && process.platform !== 'linux') continue
+    const child = await start(where, channel)
+    await slow()
+    end(child)
+    const [code] = await once(child, 'exit')
+    assert.deepEqual([code, homes(home), text()], [status, [], STORED])
+  }
 
   const killed = await start()
   await slow()
@@ -455,4 +489,61 @@ test('after a login was stored the view asks for no sign-in, also of a page star
   ;[at, host] = ['2026-01-15T09:16:00.000Z', { since: old.since! }]
   await five()
   assert.deepEqual(await seen('2026-01-15T09:20:00.000Z', host), [1, 'signed-out', undefined])
+})
+
+test('a view asked for after a login was stored is of a read that began after it', linux, async (t) => {
+  let reads = 0
+  let time = 0
+  let held: Promise<void> | undefined
+  let fails = false
+  // A read that succeeds, since a failed one keeps no view.
+  const { port, press } = await site(t, {
+    now: () => time,
+    open: () => ({
+      ...nowhere(),
+      ask: async (op) => {
+        // A press asks for the Accounts by itself; a read of the view begins with the status.
+        if (op === 'status') reads++
+        else if (op === 'worker.list') return answered(op)
+        await held
+        if (fails) throw new Error('gone')
+        return answered(op)
+      },
+    }),
+  })
+  const store = async (who: string) => assert.equal((await press('muse-website/1', COOKIE(who))).status, 200)
+  let release!: () => void
+  const hold = () => (held = new Promise<void>((resolve) => (release = resolve)))
+  const view = async (path = '/view.json') => (await ask(port, path, READER)).body
+  /** Ask as the page does, until nothing is being read. */
+  const settled = async () => {
+    while ((await view()).reading) await new Promise((done) => setTimeout(done, 5))
+  }
+  hold()
+  time = 60_000
+  assert.equal((await view('/view.json?refresh')).reading, true)
+  assert.equal(reads, 2)
+  await store('new')
+  release()
+  await settled()
+  assert.equal(reads, 3)
+  // Also when that read has ended by the time of the next ask, and one that fails does not hold up the one after the write.
+  hold()
+  time = 120_000
+  await view('/view.json?refresh')
+  await store('new-again')
+  fails = true
+  release()
+  await new Promise((done) => setTimeout(done, 50))
+  fails = false
+  await settled()
+  assert.equal(reads, 5)
+  fails = true
+  time = 180_000
+  await view('/view.json?refresh')
+  await settled()
+  fails = false
+  await store('new')
+  await settled()
+  assert.equal(reads, 7)
 })

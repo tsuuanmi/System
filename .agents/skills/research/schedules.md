@@ -7,15 +7,13 @@ How to declare and follow a Schedule:
 
 Name what the Topic watches, or decides: then it ends with the decision.
 
-**Ask the operator first**, for a Schedule and for a Question in one: it asks again and again, with its Project's Memory, and a
-`round` or [`reports.yml`](../../../packages/reports/README.md) can post results on a pull request. Add to a Schedule that
+**Ask the operator first**, for a Schedule and for a Question in one: it asks again and again, with its Project's Memory, and
+[`reports.yml`](../../../packages/reports/README.md) can post results on a pull request. Add to a Schedule that
 covers the Topic (`schedules` of `host status`); a second is only for another cadence. Unless its results go to files, a Schedule holds one Topic.
 
 A project that the Host does not serve asks by one-off `research` Works in [a Project for research](../../../packages/api/docs/projects-and-topics.md#add-one),
 or in a served one the operator chooses, whose Memory goes along. One with [sensitive data](../../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say)
 must not be served and asks only in general terms that name nothing of it.
-
-To post results on a pull request, follow [research on a Round](../../../docs/operations/ask-for-research.md#follow-a-round).
 
 ## Write a research Question
 
@@ -74,8 +72,9 @@ it; the smallest change; what shows it done; the event that admits it; its sourc
 5. Correct from the `closed` rows the `context` of each Question, but keep the list out of it, so answers stay independent.
 
 A Question rests after its first result with no new finding, but in a watch Topic. Ask it again when what it concerns changes or
-evidence contradicts a finding. To rest it, move its file into `schedules/<name>/retired/`; to wake it, move it back. Before the
-last active file moves, write a replacement or take the Schedule out of the settings.
+evidence contradicts a finding. To rest or wake it, give `resting` to
+[`question.change`](../../../packages/api/docs/schedules.md#change-a-question). Before the last active one rests, write a
+replacement or pause the Schedule.
 
 ## Turn results into a report
 

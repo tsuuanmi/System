@@ -242,6 +242,8 @@ test('a Schedule has the title and Project of its last Work in work.list, and wi
     },
     { name: 'library-search', reason: 'calendar', last: 'failed', troubles: ['2 questions in a row ended without an answer'] },
   ])
+  const paused = { ...hostStatus(), schedules: [{ name: 'a', paused: true as const }] }
+  assert.deepEqual(made({ host: { result: paused } }).schedules, [{ name: 'a', paused: true, troubles: [] }])
 })
 
 test('only Accounts are listed, with their quota windows and since when one is signed out', () => {

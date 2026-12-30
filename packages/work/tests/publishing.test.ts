@@ -8,7 +8,7 @@ import { join, resolve as resolvePath } from 'node:path'
 import { after, before, test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '../src/index.ts'
-import { destinationRepository, findingsOf, ghRun, postRound, postSummary, REMOTE_LIMIT, rendersMention, SUMMARY, summaryBody } from '../src/publish.ts'
+import { destinationRepository, ghRun, REMOTE_LIMIT, SUMMARY } from '../src/publish.ts'
 // @ts-expect-error: a program of plain JavaScript.
 import { gh } from './fixtures/gh.mjs'
 import { writeState } from './fixtures/ghstate.ts'
@@ -366,7 +366,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   delete process.env.GIT_DIR
   assert.equal(view.publication!.attempts[0]!.outcome, 'opened', view.publication!.attempts[0]!.reason)
   const body: string = github().prs[0].body
-  assert.ok(body.startsWith(`System Host: Work ${view.id}\n\n## What changes\n\n### Goal\n\n${instructions.goal}\n\n`), body)
+  assert.ok(body.startsWith(`System Host: Work ${view.id}\n\n## What changes\n\n### Goal\n\n\`\`\`\n${instructions.goal}\n\`\`\`\n\n`), body)
   assert.deepEqual(outline(body), [
     '## What changes',
     '### Goal',
@@ -386,11 +386,12 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     .replace(' [link]', '\n[link]')
   const inert = `\n\n\`\`\`\`\n${mapped}\n\`\`\`\`\n`
   assert.ok(changes.endsWith(`### Worker's summary\n\nThe Worker's own statement, not a Verdict.${inert}\n`), changes)
-  assert.equal(criteriaPart.trim(), '| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `add-file` | met | Add the file. |')
+  assert.equal(criteriaPart.trim(), '| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `add-file` | met | `Add the file.` |')
   assert.equal(checkPart.trim(), `**${view.check!.name}** — ${view.check!.verdict} on commit \`${view.check!.subject}\` in 0.0 min`)
-  // `<pid>` would be a tag, so this one field is fenced; the other is rendered.
   assert.ok(
-    details.includes(`### Context\n\n\`\`\`\n${instructions.context}\n\`\`\`\n\n### Constraints\n\n- First constraint.\n- Second constraint.\n\n</details>`),
+    details.includes(
+      `### Context\n\n\`\`\`\n${instructions.context}\n\`\`\`\n\n### Constraints\n\n\`\`\`\n- First constraint.\n- Second constraint.\n\`\`\`\n\n</details>`,
+    ),
     details,
   )
   assert.ok(details.includes(`The Worker's own statement, not a Verdict.\n\n\`add-file\` — met${inert}`), details)
@@ -438,51 +439,6 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     })
   })
 
-  // A Task that names a user, outside a code span, is posted with its fields fenced; a failed rendering posts nothing.
-  const rendered = () => github().calls.filter((c: any) => c.args[0] === 'api').length
-  const sentence = 'The fields of the Task are shown as written, because rendered they would notify a user or a team.'
-  const naming = {
-    ...taskObject('Name a user.'),
-    goal: 'Ask @alice to look, with ```` inside.',
-    acceptance: [{ id: 'add-file', requirement: 'Tell @alice: a|b.' }],
-  }
-  const noMention = async (text: string) =>
-    assert.doesNotMatch((await gh(['api', 'markdown', '--input', '-'], process.env, () => JSON.stringify({ text }))).out, /(user|team)-mention/, text)
-  setGithub((s) => {
-    s.users = ['alice']
-    s.mode = 'fail-render'
-  })
-  const prs = github().prs.length
-  const unrendered = await publication((await submit({ task: naming })).work)
-  assert.equal(unrendered.publication!.attempts[0]!.outcome, 'failed')
-  assert.match(unrendered.publication!.attempts[0]!.reason!, /rendering failed/)
-  assert.equal(github().prs.length, prs, 'nothing is opened when the rendering fails')
-  setGithub((s) => {
-    delete s.mode
-  })
-  await work.publish(unrendered.id)
-  assert.equal(github().prs.length, prs + 1)
-  const fencedBody: string = github().prs.at(-1).body
-  assert.ok(fencedBody.includes(`\n\n${sentence}\n\n## What changes\n\n### Goal\n\n\`\`\`\`\`\n${naming.goal}\n\`\`\`\`\`\n`), fencedBody)
-  assert.ok(fencedBody.includes('| `add-file` | met | `Tell @alice: a\\|b.` |'), fencedBody)
-  await noMention(fencedBody)
-  const asked = rendered()
-  await work.publish(unrendered.id)
-  assert.equal(rendered(), asked, 'a pull request already open is not rendered again')
-  setGithub((s) => {
-    delete s.users
-    s.teams = ['test/reviewers']
-  })
-  await publication((await submit({ task: { ...taskObject('Name a team.'), goal: 'Ask @test/reviewers to look.' } })).work)
-  const teamBody: string = github().prs.at(-1).body
-  assert.ok(teamBody.includes(sentence), teamBody)
-  await noMention(teamBody)
-  // The steps below count the pull requests the stand-in holds.
-  setGithub((s) => {
-    s.prs.pop()
-    delete s.teams
-  })
-
   const hook = join(remote, 'hooks/pre-receive')
   writeFileSync(hook, REFUSING_HOOK, { mode: 0o755 })
   const creates = github().calls.filter((c: any) => c.args[1] === 'create').length
@@ -509,7 +465,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
       const { outcome, reason } = (await work.publish(view.id)).publication!.attempts.at(-1)!
       if (state === 'MERGED') assert.equal(outcome, 'found', reason)
       else assert.match(reason!, /is closed; it will not be replaced/)
-      assert.equal(github().prs.length, 2)
+      assert.equal(github().prs.length, 1)
     }
   }
   setGithub((s) => {
@@ -632,29 +588,13 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   setGithub((s) => {
     s.prs.find((p: any) => p.number === pr.number).state = 'OPEN'
   })
-  // The comment names a repair, and holds nothing of its Task. A failed rendering leaves it as it was.
-  setGithub((s) => {
-    s.users = ['alice']
-    s.mode = 'fail-render'
-  })
+  // The comment names a repair, and holds nothing of its Task.
   const naming2 = await publication(
     (await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal: 'Ask @alice to look.' } })).work,
   )
-  assert.match(naming2.publication!.attempts[0]!.reason!, /rendering failed/)
   const comments = () => github().prs.find((p: any) => p.number === pr.number).comments
-  assert.deepEqual(comments(), pr.comments, 'the comment is not changed when the rendering fails')
-  setGithub((s) => {
-    delete s.mode
-  })
-  await work.publish(naming2.id)
   assert.equal(comments().length, 1)
   assert.ok(comments()[0].body.includes(`- Repair \`${naming2.id}\``) && !comments()[0].body.includes('to look'), comments()[0].body)
-  const askedRepair = rendered()
-  await work.publish(naming2.id)
-  assert.equal(rendered(), askedRepair, 'a comment that says all already is not rendered again')
-  setGithub((s) => {
-    delete s.users
-  })
   const normalWorker = behave.worker
   let release = () => {}
   t.after(() => release())
@@ -699,7 +639,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   const quotedPr = github().prs.find((p: any) => p.headRefName === `system/${quoted.id}`)
   assert.ok(quotedPr.body.includes('I recall: [line of the Memory]') && quotedPr.body.includes('[line of the Memory] at added.txt:1'), quotedPr.body)
   assert.equal(quotedPr.body.split('Never push').length, 2, 'only the goal says it')
-  assert.ok(quotedPr.body.includes('### Goal\n\nNever push to main directly.'), 'a Task field is posted as written')
+  assert.ok(quotedPr.body.includes('### Goal\n\n```\nNever push to main directly.\n```'), 'a Task field is posted as written')
   assert.equal(quotedPr.title, 'Fix [path outside repository] now')
   rmSync(memoryFile)
   behave.worker = normalWorker
@@ -755,7 +695,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     uncaught++
   })
   try {
-    await throughProgram(() => assert.rejects(rendersMention('test/project', 'x'.repeat(300_000)), /gh auth login/))
+    await throughProgram(() => assert.rejects(ghRun(['api', 'markdown', '--input', '-'], 'x'.repeat(300_000)), /gh auth login/))
     await new Promise((done) => setTimeout(done, 100))
   } finally {
     process.removeAllListeners('uncaughtException')
@@ -944,39 +884,6 @@ exec '${realGit}' "$@"
     )
     assert.match(body, /\nLine \d+ of the goal\.$/)
   })
-
-  // The mentions alone make the first too long; the second only once its addresses are in code spans too.
-  await t.test('a round whose code spans make it too long is shown as written', async () => {
-    for (const text of ['@a\n'.repeat(19_000), '@a https://github.com/o/p/issues/1\n'.repeat(1_700)]) {
-      const { number } = github().prs.find((pr: any) => pr.state === 'OPEN')
-      const line = `System Host: a long round of ${text.length}`
-      // A comment of another login with that line is not the Host's.
-      const other = `https://github.com/test/project/pull/${number}#issuecomment-of-another-login-${text.length}`
-      setGithub((s) => {
-        s.prs.find((pr: any) => pr.number === number).comments.push({ body: `${line}\n\nnot the Host`, url: other, viewerDidAuthor: false })
-      })
-      const posted = await postRound('test/project', number, line, text, () => {})
-      assert.equal(posted.outcome, 'opened', `${text.length}: ${posted.reason}`)
-      assert.notEqual(posted.comment, other, `${text.length}`)
-      assert.deepEqual(await postRound('test/project', number, line, text, () => {}), { ...posted, outcome: 'found' }, `${text.length}`)
-    }
-  })
-
-  await t.test('a finding that refers to an issue is shown as written', async () => {
-    const { number } = github().prs.find((pr: any) => pr.state === 'OPEN')
-    const [head, finding] = ['a'.repeat(40), 'a.ts:1: as in other/project#12']
-    const entry = { work: 'w-1', head, found: findingsOf(`Short findings:\n- important: ${finding}`), clean: (text: string) => text }
-    await postSummary(
-      'test/project',
-      number,
-      async () => (asWritten) => summaryBody([entry], head, asWritten),
-      () => {},
-    )
-    const { body } = github()
-      .prs.find((pr: any) => pr.number === number)
-      .comments.at(-1)
-    assert.ok(body.includes(`\n- \`w-1\`: \`${finding}\`\n`) && body.includes('refer to an issue'), body)
-  })
 })
 
 test('a gh that ran out of time is told with the time, and that its work may have been done', async () => {
@@ -999,7 +906,7 @@ test('a criterion that the Worker leaves to the Check is decided by the Check, a
   assert.deepEqual(passed.steps[0]!.attempts[0]!.report!.criteria, criteria, 'work show has the status and the evidence of the Worker')
   const body: string = github().prs.find((pr: any) => pr.number === passed.publication!.number).body
   const shown = 'check (answered by the Check, not by the Worker; Verdict of the Check: pass)'
-  assert.ok(body.includes(`| \`add-file\` | met | Add the file. |\n| \`check-passes\` | ${shown} | The Check passes. |`), body)
+  assert.ok(body.includes(`| \`add-file\` | met | \`Add the file.\` |\n| \`check-passes\` | ${shown} | \`The Check passes.\` |`), body)
   assert.ok(body.includes(`\`check-passes\` — ${shown}\n\n\`\`\`\nran added.test.ts alone: 3 pass\n`), body)
 
   t.after(registerWorker('reviewer/1', ['review.finding']))

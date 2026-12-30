@@ -39,7 +39,7 @@ Each runs git through `git()`, which [sets what git may do](docs/call-git.md).
 | --- | --- | --- |
 | `src/index.ts` | Every function; each says what it does | `tests/git.test.ts` |
 
-Test it: `node --test packages/git/tests/git.test.ts`. It needs git 2.41 or later.
+Test it: `node --test packages/git/tests/git.test.ts`.
 
 ## Connected
 

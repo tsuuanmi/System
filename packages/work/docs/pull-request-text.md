@@ -9,7 +9,7 @@ Code: `publicationBody` and `summaryBody` in `src/publish.ts`.
 
 ## The body
 
-It holds the Task, the Worker's report, the Verdict and the record of the Work. **The Task is posted as you wrote it, so it must be fit to publish.** The Worker's words are fenced, so mentions in them notify nobody. A body over 60,000 characters is cut.
+It holds the Task, the Worker's report, the Verdict and the record of the Work. **The Task is posted as you wrote it, so it must be fit to publish.** Its fields and the Worker's words stand in code blocks and code spans as plain text, so a mention in them notifies nobody. In a code block a line over 100 characters is broken at a space. A body over 60,000 characters is cut.
 
 ## Paths and the Memory
 
@@ -19,15 +19,9 @@ This holds for the words of a Worker, a review, the command of a Check and the t
 - Another absolute path becomes `[path outside repository]`; `tests/work.test.ts` holds where one is seen. **Some stay as written**: one right after a letter, a digit or a mark such as `.`, `~`, `-`, `)`, `]`, `}`, `<` or `>`, so `file:///srv/x` and `2>/srv/x`, and a glob such as `**/dir/**`.
 - A whole line of the Memory, of 20 characters or more, becomes `[line of the Memory]`. **A paraphrase is not caught**.
 
-In a [research comment](research.md#a-round) only the rules on the home, the temporary directory and the Memory hold.
-
-## The rendering check
-
-Before it posts, the Host asks the git host how the text renders. If that would notify somebody, or in the comment link an issue, a pull request or a discussion, the markup is shown and not rendered. When the request fails nothing is posted, though the branch may be pushed already: `work.publish` tries again.
-
 ## The comment on reviews and repairs
 
-A pull request has one, made anew when a review is published or a repair was pushed. It holds each review and repair, the important findings on the newest head, and its state. The states:
+A pull request has one, made anew when a review is published or a repair was pushed. It holds each review and repair, the important findings on the newest head, each in a code span, and its state. The states:
 
 - `Not reviewed`: no review that succeeded read this head. One of an earlier head does not count, also where only a merge of the base came after it: the [gate](../../gate/README.md) judges that.
 - `Not clean`: a review of this head names an important finding.

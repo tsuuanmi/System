@@ -8,11 +8,12 @@ related: ["[[packages/work/docs/routing]]"]
 Code: `movesOf` in `src/record.ts`. The `reason` in `work.show` says why a Work ended. What a Coordinator does next is in [After a failure](../../../docs/operations/after-a-failure.md).
 
 - `no Worker is left for ...`: every Account is spent, away for too long, or [may not take it](routing.md#when-no-worker-is-left).
+- `this Host does not go on with a research whose steps name a provider`: it was admitted under version 7 of `research` or before. Ask the question again.
 - `invalid structured final result: ...`: [the report](run-an-attempt.md#the-report).
 - `the Check gave no Verdict: ...`: [it could not run](../../verification/docs/run-a-check.md#why-it-stopped), or was stopped twice.
 - `the Host stopped while the Attempt was running`: a second stop [of the same step](after-a-restart.md#the-step-that-was-stopped).
 - `the branch <name> already exists at ...`: [its result is there](how-a-work-moves.md#branch-names), or somebody made it.
-- `the pull request branch moved`: a repair started from [an older head](repairs.md#the-look-before-it-starts).
+- `the pull request branch moved`: others pushed to it or deleted it [before the repair was pushed](repairs.md#how-it-lands).
 - `the Host could not carry out the <kind> move: ...`: git or the disk failed, [as below](#a-move-that-fails).
 - `the result of step <step> could not be put on the pull request`: [publishing failed](development.md#when-it-cannot-be-published) for good.
 

@@ -13,7 +13,7 @@ A file `<topic>--<question>.yml`, both in lowercase letters, digits and single h
 
 A Question is submitted when no `research` Work of the Project was given its present Task, by this command, a Schedule or a person.
 
-- A change to the Task asks again. A change to a comment in the file does not, nor does a Schedule's `round`.
+- A change to the Task asks again. A change to a comment in the file does not, nor does a `round` in the Task of a stored Work.
 - A failed or cancelled Question is not asked again: each run names it, until there is a later Work, the Task changes or the Question rests.
 - While the Task of one `research` Work of a Project cannot be read, nothing is asked for that Project, because that Work may have asked any Question.
 

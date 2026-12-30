@@ -120,8 +120,7 @@ const draw = () => {
 const says = () => {
   if (D?.at && late() !== agedAs) return draw()
   const on = reading || fresh || R?.reading
-  $('sync').textContent =
-    (D?.at && on ? `Updated ${till(D.at)} · ` : '') + (on || (partNamed() === 'host' && Log?.reading) ? 'Reading…' : '')
+  $('sync').textContent = (D?.at && on ? `Updated ${till(D.at)} · ` : '') + (on ? 'Reading…' : '')
   if (!D?.at) return
   const o = $('old'),
     t = D.error

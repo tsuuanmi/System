@@ -25,13 +25,12 @@ A repair goes to [the login that wrote the change](repairs.md#who-takes-it) whil
 
 The first of these that tells two Workers apart decides:
 
-1. For a review: a login that neither runs nor gave a review of the same head.
-2. One never asked for this step.
-3. The login that runs the fewest Worker Attempts now.
-4. `headroom` before `blind`.
-5. The one whose weekly window resets first, within 48 hours.
-6. The most headroom under the ceiling, by the fullest window.
-7. The one used least recently, then the one registered first.
+1. One never asked for this step.
+2. The login that runs the fewest Worker Attempts now.
+3. `headroom` before `blind`.
+4. The one whose weekly window resets first, within 48 hours.
+5. The most headroom under the ceiling, by the fullest window.
+6. The one used least recently, then the one registered first.
 
 ## When an Account is unavailable
 
@@ -48,7 +47,7 @@ Any other failure ends the Work, but a [lane](workflows.md#when-a-lane-drops-out
 - **A busy one** is waited for without a bound.
 - **One that is away** is waited for when it is known to be back within 60 minutes of the time the step became ready. A Worker that can take the step sooner gets it. If no return is known or the first is later, the Work fails at once.
 
-A refused login has no known return: a person must renew it. A second rest starts no new hour; only an Attempt that reached its time limit with a change does. Time in a queue is left out, but a restart forgets it, and the Work can then fail. A step of a pool waits for no return.
+A refused login has no known return: a person must renew it. A second rest starts no new hour; only an Attempt that reached its time limit with a change does. The time the step waited for a busy Account or a Slot counts in the hour, so a step that queued long can fail at once. A step of a pool waits for no return.
 
 ## When no Worker is left
 

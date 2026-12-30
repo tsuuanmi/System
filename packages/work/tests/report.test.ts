@@ -48,7 +48,7 @@ const met = (...statuses: Array<'met' | 'unmet' | 'blocked' | 'check'>) => ({
   criteria: statuses.map((status, i) => ({ id: `c${i}`, status, evidence: 'e' })),
 })
 
-test('pull requests, repairs, accepted outcomes and time to merge come from the groups, and each Workflow gets what its Works took', () => {
+test('pull requests, repairs and accepted outcomes come from the groups, and each Workflow gets what its Works took', () => {
   const views = [
     // A: merged after two repairs; one Attempt reported no usage.
     opened('A', 1, { steps: [worker({ usage: usage(1) }), check('succeeded')] }),
@@ -67,7 +67,7 @@ test('pull requests, repairs, accepted outcomes and time to merge come from the 
       publication: { attempts: [], number: 1 },
       steps: [worker({ usage: usage(50) })],
     }),
-    // A research Work that posted to a round: a destination and a number, and no candidate. It is counted under its Workflow and holds no pull request.
+    // A stored research Work that posted its result on a pull request: a destination and a number, and no candidate. It is counted under its Workflow and holds no pull request.
     view('Q', {
       workflow: { id: 'research', version: 4 },
       publication: {
@@ -132,7 +132,6 @@ test('pull requests, repairs, accepted outcomes and time to merge come from the 
     attemptsWithoutUsage: 8,
     attemptsWithoutCost: 1,
   })
-  assert.deepEqual(result.timeToMerge, { count: 4, medianMs: 3.5 * 3600_000, longestMs: 10 * 3600_000 })
   const took = (workflow: string, works: number, attempts: number, n: number, without = 0) => ({
     workflow,
     works,
@@ -167,11 +166,7 @@ test('a pull request the git host could not give is listed with the reason and i
     { work: 'B', url: 'https://github.com/o/r/pull/2', reason: 'gh auth login' },
     { work: 'C', url: 'https://github.com/o/r/pull/3', reason: 'the pull request was not read' },
   ])
-  assert.deepEqual(
-    [result.pullRequests.recorded, result.pullRequests.closed, result.pullRequests.merged, result.acceptedOutcomes.count, result.timeToMerge.count],
-    [3, 1, 0, 0, 0],
-  )
-  assert.deepEqual(report({ views: [], pullRequests: none }).timeToMerge, { count: 0 })
+  assert.deepEqual([result.pullRequests.recorded, result.pullRequests.closed, result.pullRequests.merged, result.acceptedOutcomes.count], [3, 1, 0, 0])
 })
 
 test('a long list of unknown pull requests is cut, its last entry says how many are left out, and the reply fits the unchanged contract', () => {
@@ -273,18 +268,6 @@ test('a Host with no recorded pull request gives no repairs per pull request, an
     assert.equal(result.pullRequests.repairsPerPullRequest, 0)
     operations['work.report'].result.parse(result)
   }
-})
-
-test('criteria are counted over the first Works, from the last report each gave', () => {
-  const views = [
-    view('review', { workflow: { id: 'review', version: 1 }, steps: [worker({ report: met('met', 'met') })] }),
-    view('brainstorm', { workflow: { id: 'brainstorm', version: 1 }, steps: [worker({ report: met('met') })] }),
-    opened('opened', 1, { base: BASE, steps: [worker({ report: met('met', 'met', 'met') }), check('succeeded')] }),
-    first('unmet', { status: 'failed', integration: { state: 'pending' }, steps: [worker({ report: met('met', 'unmet', 'check') }, 'failed')] }),
-    first('silent', { status: 'failed', integration: { state: 'pending' }, steps: [worker({}, 'failed')] }),
-    first('repair', { repairs: 'opened', steps: [worker({ report: met('met', 'met') })] }),
-  ]
-  assert.deepEqual(report({ views, pullRequests: none }).criteria, { declared: 6, met: 4, worksWithoutReport: 1 })
 })
 
 test('a failed Work falls in the class its record shows, and by its reason only where a repair nobody was asked for ended with its pull request or for want of a Worker', () => {
@@ -396,55 +379,6 @@ test('replays are counted apart by label and are in none of the other figures', 
       cost: { count: 1, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 1, attemptsWithoutUsage: 1, attemptsWithoutCost: 0 },
     },
   ])
-})
-
-test('each Worker gets its Attempts by how they ended, the times it was unavailable by kind, and its median duration', () => {
-  const ms = (durationMs: number) => ({ durationMs })
-  const views = [
-    view('A', {
-      workflow: { id: 'research', version: 7 },
-      integration: { state: 'none' },
-      steps: [
-        { id: 'a.report', kind: 'worker', state: 'succeeded', attempts: [{ id: '1', status: 'succeeded', worker: 'muse-website/1', usage: ms(30) }] },
-        {
-          id: 'synthesis',
-          kind: 'worker',
-          state: 'succeeded',
-          attempts: [
-            { id: '2', status: 'failed', worker: 'muse-website/1', unavailable: 'quota', usage: ms(10) },
-            { id: '3', status: 'succeeded', worker: 'gemini-website/1', usage: ms(40) },
-          ],
-        },
-      ],
-    }),
-    view('B', {
-      status: 'failed',
-      reason: 'x',
-      integration: { state: 'none' },
-      steps: [
-        {
-          id: 'synthesis',
-          kind: 'worker',
-          state: 'failed',
-          attempts: [
-            { id: '4', status: 'failed', worker: 'muse-website/1', usage: ms(20) },
-            { id: '5', status: 'lost', worker: 'gemini-website/1' },
-          ],
-        },
-      ],
-    }),
-    view('R', { replay: 'a', steps: [worker({ worker: 'muse-website/1' })] }),
-  ]
-  const result = report({ views, pullRequests: none })
-  operations['work.report'].result.parse(result)
-  assert.deepEqual(
-    result.workers,
-    [
-      { worker: 'gemini-website/1', attempts: 2, byStatus: { succeeded: 1, lost: 1 }, unavailable: {}, medianDurationMs: 40 },
-      { worker: 'muse-website/1', attempts: 3, byStatus: { succeeded: 1, failed: 2 }, unavailable: { quota: 1 }, medianDurationMs: 20 },
-    ],
-    "a replay is in no Worker's figures, and an Attempt without a duration is in no median",
-  )
 })
 
 test('Schedules group Firings with their retry, count running Works apart and time only ended Works', () => {
@@ -561,78 +495,4 @@ test('Schedules group Firings with their retry, count running Works apart and ti
     },
   ])
   assert.deepEqual([ended.works.byStatus, ended.failures.map(({ works }) => works)], [{ succeeded: 0, failed: 1, cancelled: 2, running: 0 }, [['t']]])
-})
-
-test('each Project gets its direct and Schedule Works, their wait for the first dispatch, and its Worker Attempts by provider', () => {
-  const minutes = (n: number) => new Date(Date.parse('2026-12-01T00:00:00.000Z') + n * 60_000).toISOString()
-  const of = (
-    id: string,
-    project: string | undefined,
-    status: WorkView['status'],
-    dispatched: number | undefined,
-    steps: Step[],
-    over: { key?: string; replay?: string; workflow?: WorkView['workflow'] } = {},
-  ) => ({
-    ...view(id, { status, steps, ...(project === undefined ? {} : { project }) }),
-    ...(dispatched === undefined ? {} : { dispatchedAt: minutes(dispatched) }),
-    ...over,
-  })
-  const scheduled = (n: number) => ({ key: `schedule/daily/${n}` })
-  const live: Step = { id: 'implement', kind: 'worker', state: 'running', attempts: [{ id: 'l', status: 'running', worker: 'muse-website/1' }] }
-  const views = [
-    of('a1', 'beta', 'succeeded', 10, [worker({ worker: 'codex/1', usage: usage(1) }), check('succeeded')]),
-    of('a2', 'beta', 'running', 30, [live]),
-    of('a3', 'beta', 'running', undefined, []),
-    // Between two steps: dispatched, and no Attempt runs now. Its first Attempt told no tokens, the others told 0.
-    of(
-      's1',
-      'beta',
-      'running',
-      1,
-      [{ durationMs: 500 }, { inputTokens: 0, outputTokens: 0, durationMs: 250 }, { outputTokens: 0 }].map((usage) => worker({ worker: 'codex/2', usage })),
-      scheduled(0),
-    ),
-    of('s2', 'beta', 'failed', 3, [worker({ worker: 'codex/1' }, 'failed')], { key: 'schedule/daily/0/retry' }),
-    // Its Check runs: it does not wait, though no Attempt of a Worker runs.
-    of('b3', 'alpha', 'running', 9, [worker(), check('running', { status: 'running' })]),
-    of('b1', 'alpha', 'succeeded', 5, [worker({ worker: 'operations/measure', usage: usage(9) }), worker({ worker: 'codex/1', usage: usage(2) })]),
-    // A stored Work of `engineering`, which is no Workflow of this release.
-    of('b2', 'alpha', 'succeeded', 7, [worker({ worker: 'citations/note', usage: usage(9) }), worker({ worker: 'engineering/measure', usage: usage(9) })], {
-      ...scheduled(1),
-      workflow: { id: 'engineering', version: 2 },
-    }),
-    of('n1', undefined, 'succeeded', 2, [worker({ worker: 'codex/1', usage: usage(3) })]),
-    of('r1', 'beta', 'running', 90, [live], { replay: 'trial' }),
-  ]
-  const result = report({ views, pullRequests: none })
-  operations['work.report'].result.parse(result)
-  const waited = (...ms: number[]) =>
-    ms.length === 0
-      ? { count: 0 }
-      : { count: ms.length, medianMs: (ms.reduce((a, b) => a + b) / ms.length) * 60_000, p95Ms: ms.at(-1)! * 60_000, longestMs: ms.at(-1)! * 60_000 }
-  const group = (works: number, running: number, waiting: number, ...ms: number[]) => ({ works, running, waiting, toFirstDispatch: waited(...ms) })
-  const spent = (provider: string, attempts: number, n: number, over: object = {}) => ({
-    provider,
-    attempts,
-    inputTokens: n,
-    outputTokens: 2 * n,
-    costUsd: n / 10,
-    durationMs: 1000 * n,
-    attemptsWithoutUsage: 0,
-    attemptsWithoutCost: 0,
-    ...over,
-  })
-  assert.deepEqual(result.projects, [
-    { project: 'alpha', direct: group(2, 1, 0, 5, 9), scheduled: group(1, 0, 0, 7), providers: [spent('codex', 1, 2)] },
-    {
-      project: 'beta',
-      direct: group(3, 2, 1, 10, 30),
-      scheduled: group(2, 1, 1, 1, 3),
-      providers: [
-        spent('codex', 5, 1, { durationMs: 1750, attemptsWithoutUsage: 2, attemptsWithoutCost: 3 }),
-        spent('muse-website', 1, 0, { attemptsWithoutUsage: 1 }),
-      ],
-    },
-    { project: null, direct: group(1, 0, 0, 2), scheduled: group(0, 0, 0), providers: [spent('codex', 1, 3)] },
-  ])
 })

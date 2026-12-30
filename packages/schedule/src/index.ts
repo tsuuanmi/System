@@ -10,6 +10,7 @@ import { hostHome } from '@system/api/socket'
 import { workIdOf, type WorkService } from '@system/work'
 import { machineCalendar, machineZone, parseTimes, type Calendar } from './calendar.ts'
 import { validateSchedules } from './declaration.ts'
+import { createOperations, type Operations } from './operations.ts'
 
 export { parseTimes, validateSchedules }
 
@@ -292,6 +293,32 @@ function closeCadence(state: State, now: number, work: Io['work']): void {
   if (state.at !== open.at) state.cadences = state.cadences!.filter((cadence) => cadence !== open)
 }
 
+/**
+ * Leave nothing that a paused Schedule could ask when it is taken up again: that waits for the next time of its calendar. A
+ * request that got no receipt counts as asked when its Work was admitted, and is dropped else.
+ */
+function rest(state: State, name: string, now: number, work: Io['work']): void {
+  const { pending } = state
+  if (pending) {
+    if (unanswered(state)) delete state.nextAt
+    const admitted = work.show(workIdOf(`schedule/${name}/${pending.firing}${pending.retry ? '/retry' : ''}`))
+    if (admitted) {
+      state.last = { ...pending, work: admitted.id }
+      state.next = pending.firing + 1
+      state.lastQuestion = pending.file
+    }
+    delete state.pending
+  }
+  closeCadence(state, now, work)
+  state.cadences ??= []
+  if (state.last) {
+    state.last.retryAsked = true
+    // Nor is it told as one that failed after its retry.
+    state.settledFiring = state.last.firing
+  }
+  for (const key of ['nextAt', 'lookup', 'reason', 'reasons', 'refusedFiles', 'trouble', 'skipped'] as const) delete state[key]
+}
+
 /** Whether the file was last written without keeping the record, so due times may have passed unrecorded. */
 const unrecorded = (state: State) => !state.cadences || state.seal !== digest(state)
 
@@ -313,7 +340,7 @@ function gapMessage({ kind, since, until, count, work, detail }: Gap): string {
     case 'idle':
       return `${span} passed while no turn of the Schedule ran: the machine slept, the Host stood still or the clock was set forward; one late Firing at most stands for them.`
     case 'dropped':
-      return `${span} fired nothing: the cadence or the time zone was changed, or the Schedule removed, first.`
+      return `${span} fired nothing: the cadence or the time zone was changed, or the Schedule paused or removed, first.`
   }
 }
 
@@ -357,7 +384,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       }
     }
     const open = state.cadences?.at(-1)
-    const adopted = !open || open.until !== undefined || open.at !== plan.at
+    if (plan.paused) rest(state, plan.name, now, io.work)
+    const adopted = !plan.paused && (!open || open.until !== undefined || open.at !== plan.at)
     if (adopted) closeCadence(state, now, io.work)
     if (state.at !== plan.at) delete state.nextAt
     if (adopted) {
@@ -422,10 +450,10 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     return found
   }
   /**
-   * Ask for the next time, or keep the reason why it is not known. After a change of zone, or a step of the clock back
-   * to `back`, `replaced` is the lookup before it, whose time stays stored until the calendar answers.
+   * Ask for the next time, or keep the reason why it is not known. After a change of zone `replaced` is the lookup before
+   * it, whose time stays stored until the calendar answers.
    */
-  async function calendar(entry: (typeof entries)[number], replaced?: Lookup, back?: string): Promise<void> {
+  async function calendar(entry: (typeof entries)[number], replaced?: Lookup): Promise<void> {
     const { state, plan, turns } = entry
     const cadence = state.cadences!.at(-1)!
     // Read before the calendar is asked, so that a change meanwhile is seen at the next turn.
@@ -435,8 +463,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     try {
       if (replaced) {
         // When the old zone's time has passed unasked, one of the new zone that passed too fires late in its place.
-        const late = back !== undefined || replaced.nextAt <= asked.at
-        const after = back ?? (late ? replaced.at : later(replaced.at, cadence.since))
+        const late = replaced.nextAt <= asked.at
+        const after = late ? replaced.at : later(replaced.at, cadence.since)
         nextAt = parseCalendar(await io.calendar(plan.at, { after, count: 1 }))
         if (!late && nextAt <= asked.at) {
           skipped = nextAt
@@ -454,7 +482,6 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     state.lookup = { ...asked, nextAt }
     explain(state, { calendar: undefined })
     const now = io.now()
-    if (back !== undefined && Date.parse(cadence.since) > Date.parse(back)) cadence.since = back
     if (skipped !== undefined) record(state, { kind: 'dropped', since: skipped, until: iso(now) }, now)
     if (replaced && Date.parse(nextAt) <= now) {
       // It fires late, and what passed is recorded after that, from the old zone's time when that was earlier.
@@ -506,10 +533,9 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const refusals: string[] = []
     let refusedCount = 0
     for await (const entry of questionEntries(directory, parseQuestion)) {
-      const refusal = entry.refusal ?? (plan.round !== undefined && 'round' in entry.task ? "holds round beside the Schedule's round" : undefined)
-      if (refusal !== undefined) {
-        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${refusal}`)
-      } else if (entry.refusal === undefined) {
+      if (entry.refusal !== undefined) {
+        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${entry.refusal}`)
+      } else {
         first ??= entry
         if (state.lastQuestion === undefined || entry.file > state.lastQuestion) next ??= entry
       }
@@ -526,7 +552,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         project: plan.project,
         ...(plan.tier === undefined ? {} : { tier: plan.tier }),
         ...(plan.reports === undefined ? {} : { reports: plan.reports }),
-        task: { ...task, ...(plan.round === undefined ? {} : { round: String(plan.round) }) },
+        task,
       },
     }
   }
@@ -589,6 +615,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   async function turn(entry: (typeof entries)[number]): Promise<void> {
     const { plan, state, turns } = entry
     if (entry.unreadable) return
+    if (plan.paused) return save(entry)
     if (io.now() - turns.ended >= MINUTE) turns.idle.push({ from: turns.ended, until: io.now() })
     // The start of a cadence, and what an earlier turn could not write, are on disk before anything is submitted.
     if (entry.adopted || entry.unwritten !== undefined) {
@@ -624,21 +651,16 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       }
       const { lookup } = state
       if (lookup !== undefined && lookup.nextAt === state.nextAt) {
-        const now = io.now()
-        // The clock ran ahead when the time was asked for, or is behind now.
-        const back = Date.parse(lookup.at) - now >= MINUTE
-        if (back && Date.parse(state.dueFrom!) > now) state.dueFrom = iso(now)
-        if (back || lookup.zone !== machineZone()) {
+        if (lookup.zone !== machineZone()) {
           if (elapsed() < entry.calendarAfter) return
-          await calendar(entry, lookup, back ? state.dueFrom : undefined)
+          await calendar(entry, lookup)
           save(entry)
           // Without an answer the stored time does not fire.
           if (stopped || state.lookup === lookup) return
         } else if (state.reasons?.calendar !== undefined) {
-          // The stored time holds again without an answer, as when the zone was changed back or the clock is right again.
+          // The stored time holds again without an answer, as when the zone was changed back.
           explain(state, { calendar: undefined })
-          state.dueFrom = later(state.dueFrom!, lookup.nextAt)
-          if (Date.parse(lookup.nextAt) > now) settle(turns)
+          if (Date.parse(lookup.nextAt) > io.now()) settle(turns)
         }
       }
       if (state.nextAt !== undefined && Date.parse(state.nextAt) <= io.now()) {
@@ -884,6 +906,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         .map((entry) => ({ ...entry, reason: reasonOf(entry) }))
         .map(({ plan, state, reason }) => ({
           name: plan.name,
+          ...(plan.paused ? { paused: true as const } : {}),
           ...(state.nextAt === undefined ? {} : { nextAt: state.nextAt }),
           ...(state.last === undefined
             ? {}
@@ -907,7 +930,7 @@ export const inject = ['work']
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    schedule: ScheduleService
+    schedule: ScheduleService & { operations: Operations }
   }
 }
 
@@ -915,13 +938,8 @@ declare module '@deepseek-ai/cordis' {
 const host: Serving = { turns: new Map() }
 
 export function apply(ctx: Context, config: unknown): void {
-  const service = createSchedules(config, {
-    home: hostHome(),
-    work: ctx.work,
-    now: Date.now,
-    calendar: machineCalendar(process.platform, Date.now),
-    host,
-  })
-  ctx.provide('schedule', service)
+  const io = { home: hostHome(), work: ctx.work, calendar: machineCalendar(process.platform, Date.now) }
+  const service = createSchedules(config, { ...io, now: Date.now, host })
+  ctx.provide('schedule', { ...service, operations: createOperations({ ...io, status: service.status, parseQuestion }) })
   ctx.effect(() => () => service.stop(), 'Schedules')
 }

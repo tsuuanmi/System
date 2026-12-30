@@ -41,15 +41,3 @@
   width: 16px;
   height: 16px;
 }
-
-/* The Changelog: a row is one link, with its number and time at the right. A sentence stands whole, a title has two lines. */
-.it.new .t:not(:last-child) {
-  -webkit-line-clamp: 2;
-}
-.new > span:first-child {
-  overflow-wrap: anywhere;
-}
-.new .st span {
-  display: block;
-  text-align: end;
-}

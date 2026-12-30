@@ -74,4 +74,4 @@ To read the records first, [open a copy of the store](open-a-copy-of-the-store.m
 3. `ready` does not show a missing login. `system worker list` says `signed-out` only once the Host has asked the Account.
 4. **Only now start the backup**, which deletes older backups: `systemctl --user start system-backup.timer`. On a Mac, the `bootstrap` of step 1 with `system-backup.plist`.
 
-**Schedules.** One can [stand still until you act](../../packages/host/docs/backup.md#a-schedule-that-stands-still). Any other counts on from the backup, so its next Works get the IDs of those made after it. [Reports](../../packages/reports/docs/files-it-writes.md) and [Rounds](ask-for-research.md#follow-a-round) take those for delivered: read them with `system research show --work <id>`.
+**Schedules.** One can [stand still until you act](../../packages/host/docs/backup.md#a-schedule-that-stands-still). Any other counts on from the backup, so its next Works get the IDs of those made after it. [Reports](../../packages/reports/docs/files-it-writes.md) take those for delivered: read them with `system research show --work <id>`.

@@ -4,13 +4,13 @@ covers: [packages/ui/src/text.ts]
 ---
 # ui
 
-It shows how System is doing. When set up for it, it also labels Accounts, signs in those of websites, edits Schedules and shows a release.
+It shows how System is doing. When set up for it, it also labels Accounts and signs in those of websites.
 
 ## How it works
 
 1. The row `ui` starts the page as a process beside the Host.
 2. `tailscale serve` gives it an HTTPS address inside your tailnet. The server asks the Host.
-3. A press on a label, login, Schedule or Question changes files of the Host.
+3. A press on a label or a login changes files of the Host.
 
 ## Contract
 
@@ -27,13 +27,11 @@ It shows how System is doing. When set up for it, it also labels Accounts, signs
 | --- | --- |
 | Write a question, or hide emails | [What it shows](docs/what-it-shows.md) |
 | Know what a cost means | [Tasks](docs/tasks.md) |
-| Run the Changelog's command | [Changelog](docs/changelog.md) |
 | Mend a refused Question | [Research](docs/research.md) |
 | Write the file of a product | [Operations](docs/operations-page.md) |
 | Write a report | [The files of learning](docs/files-of-learning.md) |
 | Label an Account | [Names](docs/names.md) |
 | Sign one in | [Store a login](docs/store-a-login.md) |
-| Edit Schedules or Questions | [Change Schedules](docs/change-schedules.md) |
 | Read the row's log | [The row](docs/settings.md) |
 | See who can press | [Who can reach it](docs/who-can-reach-it.md) |
 | Start it by hand | [Run it by hand](docs/run-by-hand.md) |
@@ -51,9 +49,8 @@ Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open t
 | `serve.command` | `[tailscale]` | `tailscale` and its options, as a list |
 | `port` | a free one with `serve` | The port of 127.0.0.1. Needed without `serve` |
 | `names` | `ui/names.json` | The [names file](docs/names.md), a path from the Host home |
-| `schedules` | `false` | `true`: [edit Schedules](docs/change-schedules.md). Needs `serve` |
+| `schedules` | `false` | `true`: shows [Schedules, Questions and reports](docs/research.md). Needs `serve` |
 | `logins` | `false` | `true`: [store a website login](docs/store-a-login.md). Needs `serve` |
-| `changelog` | none | `owner/name`: the repository of the [Changelog](docs/changelog.md) |
 
 Without `allow`, `port` and `serve` the row starts nothing. With a config that does not fit a Host does not boot; a running one keeps its page and says why in `host.status`.
 
@@ -63,8 +60,8 @@ Without `allow`, `port` and `serve` the row starts nothing. With a config that d
 | --- | --- |
 | `src/row.ts`, `src/beside.ts` | The row, its process and its address |
 | `src/server.ts`, `src/read.ts`, `src/view.ts` | The routes, a read of the Host, the view |
-| `src/schedules-press.ts`, `src/questions.ts`, `src/logins.ts` | The writes of Schedules, Questions and logins |
-| `src/changelog.ts`, `src/changelog-read.ts` | The Changelog's command, and its run |
+| `src/schedules.ts`, `src/questions.ts` | The reads of Schedules and Questions |
+| `src/logins.ts` | The write of a login |
 | `src/page.ts`, `src/page/` | The page of the browser |
 
 `tests/` has stand-ins; [`host/tests/ui.test.ts`](../host/tests/ui.test.ts) boots a real Host.
