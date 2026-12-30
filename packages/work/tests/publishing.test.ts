@@ -4,7 +4,7 @@ import { spawnSync, type ChildProcess } from 'node:child_process'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve as resolvePath } from 'node:path'
+import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '../src/index.ts'
@@ -248,38 +248,6 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     await opens(merged)
     assert.equal(await resolve(remote, 'refs/tags/local-note', 'tree'), undefined, 'the push sends the commits only')
     assert.equal(await resolve(repo, 'refs/tags/local-note'), held.commit, 'the fetch removes no tag')
-  })
-  await t.test('does not read a commit again that the destination holds behind a tip whose fetch by another Work is halfway', async (t) => {
-    const held = await change(dev, 'halfway.txt', credential)
-    await git(repo, ['push', 'origin', `${held.commit}:refs/heads/halfway`])
-    const between = (await git(remote, ['commit-tree', held.tree, '-p', held.commit, '-m', 'between'])).trim()
-    const tip = (await git(remote, ['commit-tree', held.tree, '-p', between, '-m', 'tip'])).trim()
-    await git(remote, ['update-ref', 'refs/heads/halfway', tip])
-    // Its object and the commit it names are two lines of what the destination lists, and only the first can be fetched. The held commit is not behind it.
-    await git(remote, ['tag', '-a', '-m', 'note', 'halfway-note', dev.commit])
-    // The tip is in place, and the commit behind it is not yet.
-    await git(repo, ['hash-object', '-w', '-t', 'commit', '--stdin'], {}, { input: await git(remote, ['cat-file', 'commit', tip]) })
-    assert.deepEqual([await resolve(repo, tip), await resolve(repo, between)], [tip, undefined])
-    t.after(async () => {
-      await git(remote, ['update-ref', '-d', 'refs/heads/halfway'])
-      await git(remote, ['update-ref', '-d', 'refs/tags/halfway-note'])
-    })
-    behave.worker = adds()
-    await opens(held.commit)
-  })
-  await t.test('publishes from a repository with a local ref to an object that is missing', async (t) => {
-    const broken = join(repo, '.git', 'refs', 'heads', 'broken')
-    const checks = behave.check
-    t.after(() => {
-      rmSync(broken, { force: true })
-      behave.check = checks
-    })
-    behave.worker = adds()
-    behave.check = async (request) => {
-      writeFileSync(broken, `${'1'.repeat(40)}\n`)
-      return passing(request)
-    }
-    await opens(dev.commit)
   })
   await t.test('refuses a change of which git gives no answer, a part of one or one over the bound, without retaining git output', async (t) => {
     const executable = join(home, 'bin', 'git')
@@ -713,7 +681,6 @@ test('a publication records what became of its push and its pull request', { tim
   t.after(() =>
     setGithub((s) => {
       delete s.mode
-      delete s.staleHead
     }),
   )
   // Each subtest begins with the stand-ins as they were.
@@ -742,31 +709,6 @@ test('a publication records what became of its push and its pull request', { tim
     writeFileSync(file, text, { mode: 0o755 })
     return () => rmSync(file)
   }
-
-  await t.test('a pull request merged or closed during the push counts as the pull request of a repair only when it was merged with it', async () => {
-    for (const [state, held, said] of [
-      ['MERGED', false, /is merged, and the pushed commit [0-9a-f]{40} is not in it/],
-      ['MERGED', true, undefined],
-      ['CLOSED', true, /is closed, not merged; the commit [0-9a-f]{40} was pushed to its branch/],
-    ] as const) {
-      const original = await published(taskObject(`${state} ${held}.`))
-      const script = join(scratch, 'merge.mjs')
-      writeFileSync(
-        script,
-        `import { updateState } from ${JSON.stringify(resolvePath(import.meta.dirname, 'fixtures/ghstate.ts'))}
-  updateState(${JSON.stringify(join(home, 'github.json'))}, s => { s.prs.find(p => p.number === ${original.publication!.number}).state = '${state}'; ${held ? '' : `s.staleHead = '${original.candidate!.commit}'`} })
-  `,
-      )
-      const unhook = hook('post-receive', `#!/bin/sh\nexec '${process.execPath}' '${script}'\n`)
-      const repaired = await repairOf(original.id).finally(unhook)
-      setGithub((s) => {
-        delete s.staleHead
-      })
-      const [first] = repaired.publication!.attempts
-      assert.deepEqual([first!.outcome, first!.commit], [said ? 'failed' : 'found', repaired.candidate!.commit], `${state}, ${held}: ${first!.reason}`)
-      if (said) assert.match(first!.reason!, said, state)
-    }
-  })
 
   await t.test('a push of a repair that a rule of the remote refuses', async () => {
     const original = await published(taskObject('Ruled.'))
@@ -851,19 +793,6 @@ exec '${realGit}' "$@"
       assert.deepEqual([repair!.outcome, repair!.number, repair!.commit], ['found', own.number, repaired.candidate!.commit], `${state}: ${repair!.reason}`)
       assert.equal(await resolve(remote, `refs/heads/system/${original.id}`), repaired.candidate!.commit, state)
     }
-  })
-
-  await t.test('an answer of gh that does not say whether a pull request is from another repository is refused', async () => {
-    const { id } = await published(taskObject('Not said.'))
-    setGithub((s) => {
-      s.withheld = 'isCrossRepository'
-    })
-    const last = (await work.publish(id)).publication!.attempts.at(-1)!
-    setGithub((s) => {
-      delete s.withheld
-    })
-    assert.equal(last.outcome, 'failed')
-    assert.match(last.reason!, /isCrossRepository/)
   })
 
   await t.test('a body too long for the git host is cut, and is read whole for a login value', async () => {

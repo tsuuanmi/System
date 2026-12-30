@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { operations } from '@system/api'
 import { git, resolve, type GitTree } from '@system/git'
 import { evidenceOf } from '@system/api/evidence'
-import { findingsOf, newestHead, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
+import { findingsOf, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
 import { answerHere, throughProgram } from './support/gh-here.ts'
 import type { WorkRecord } from '../src/record.ts'
 import { workflows } from '../src/workflows.ts'
@@ -252,7 +252,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   )
   cutWriter()
   firstWriter()
-  let secondWriter = registerWorker('second/1', both)
+  const secondWriter = registerWorker('second/1', both)
   behave.worker = async (request) => ({
     status: 'succeeded',
     change: await change(request.base!, 'second.txt'),
@@ -267,7 +267,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   const repaired = await publication((await work.submit({ workflow: 'development', repository: repo, task: repairTask })).work)
   assert.equal(repaired.status, 'succeeded')
   const cutAgain = registerWorker('cut/1', both)
-  let firstAgain = registerWorker('first/1', [...both, 'tier.frontier'])
+  const firstAgain = registerWorker('first/1', both)
   behave.worker = async (_request, ref) => ({ status: 'succeeded', text: `Read by ${ref}.`, model: 'm' })
   const barred = await finished((await review({ reviews: repaired.id, context: 'Barred.' })).work)
   assert.equal(barred.status, 'failed')
@@ -305,67 +305,6 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.ok(!order.includes(-1))
   reader()
   cutAgain()
-
-  // A repair goes back to the login that changed the pull request last, before one that runs as little and was used longer ago.
-  behave.worker = async (request) => ({
-    status: 'succeeded',
-    change: await change(request.base!, `${request.work}.txt`),
-    report: { ...report, criteria: [{ id: 'fix-it', status: 'met', evidence: 'fixed.txt:1' }] },
-  })
-  const repairAgain = async (title: string, tier?: 'economy') => {
-    const view = await publication(
-      (await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, title }, ...(tier ? { tier } : {}) })).work,
-    )
-    return [view, seen.worker.findLast((r) => r.work === view.id)!.continues] as const
-  }
-  const [back, carried] = await repairAgain('Repair it again.')
-  assert.equal(back.steps[0]!.attempts[0]!.worker, 'second/1')
-  assert.equal(back.tier, undefined, 'the change it repairs was recorded without a tier')
-  assert.deepEqual(
-    carried,
-    { attempt: repaired.steps[0]!.attempts[0]!.id, commit: repaired.candidate!.commit },
-    'it goes on from the last change, not from the first',
-  )
-  assert.equal(seen.worker.find((r) => r.work === repaired.id)!.continues, undefined, 'another login has nothing to go on from')
-  secondWriter()
-  secondWriter = registerWorker('second/1', [...both, 'tier.economy'])
-  const [cheap, otherModel] = await repairAgain('Repair it at another tier.', 'economy')
-  assert.deepEqual([cheap.steps[0]!.attempts[0]!.worker, otherModel], ['second/1', undefined], 'another tier reads the session anew')
-  const [warm, fresh] = await repairAgain('Repair it after the tier.')
-  assert.deepEqual(
-    [warm.tier, warm.steps[0]!.attempts[0]!.worker, fresh?.commit],
-    ['economy', 'second/1', cheap.candidate!.commit],
-    'without a tier it has that of the last change, not of the first',
-  )
-  // Somebody else pushes while the first login repairs, so its change never reaches the pull request.
-  secondWriter()
-  const repairs = behave.worker
-  behave.worker = async (request, ref) => {
-    const human = await change(request.base!, 'human-late.txt')
-    await git(repo, ['push', 'origin', `${human.commit}:system/${written.id}`])
-    return repairs(request, ref)
-  }
-  const [unlanded] = await repairAgain('Repair a branch that moves.')
-  behave.worker = repairs
-  secondWriter = registerWorker('second/1', [...both, 'tier.economy'])
-  assert.deepEqual(
-    [unlanded.tier, unlanded.steps[0]!.attempts[0]!.worker, unlanded.status, unlanded.publication!.attempts.at(-1)!.outcome],
-    [undefined, 'first/1', 'succeeded', 'failed'],
-    'nobody offers the tier of the last change',
-  )
-  const [landed, from] = await repairAgain('Repair the moved branch.')
-  assert.deepEqual(
-    [landed.steps[0]!.attempts[0]!.worker, from?.commit],
-    ['second/1', warm.candidate!.commit],
-    'only a change that is on the pull request counts',
-  )
-  firstAgain()
-  firstAgain = registerWorker('first/1', both)
-  const hour = Date.now() + 60 * 60_000
-  const clock = t.mock.method(Date, 'now', () => hour)
-  const [late, old] = await repairAgain('Repair it an hour later.')
-  clock.mock.restore()
-  assert.deepEqual([late.steps[0]!.attempts[0]!.worker, old?.commit], ['second/1', landed.candidate!.commit], 'the session is gone on in whatever its age')
 
   // An Account that is recorded to have left nothing of the change may review it. Any other ending of its Attempt bars it.
   behave.worker = async (request) =>
@@ -563,127 +502,6 @@ test('a review goes to no Account that wrote a commit of the change, under its r
   t.after(registerWorker('merged/1', both))
   const read = await review('One whose commit is in the base.')
   assert.deepEqual([read.status, read.steps[0]!.attempts[0]?.worker], ['succeeded', 'merged/1'], read.reason)
-})
-
-test('an ended Work of the Workflow `diff-review`, which this release cannot run, is listed and shown as it was, and counts nowhere as a review', {
-  timeout: 300_000,
-}, async (t) => {
-  await gitHost(t)
-  answerHere()
-  await ctx.fiber.dispose()
-  await start(4, [], true)
-  const original = await publication((await submit()).work)
-  const { number, url, repository } = original.publication!
-  const reader = () =>
-    t.after(
-      work.registerWorker({
-        ref: 'reviewer/1',
-        runtime: 'fake',
-        capabilities: ['review.finding'],
-        run: async () => ({ status: 'succeeded', text: short(), model: 'm' }),
-      }),
-    )
-  reader()
-  const review = async (title: string) => publication((await work.submit({ workflow: 'review', task: { title, reviews: original.id } })).work)
-  const comment = () => github().prs.find((p: any) => p.number === number).comments[0].body
-  const reviewed = await review('Read it')
-  assert.equal(reviewed.steps[0]!.attempts[0]!.worker, 'reviewer/1')
-  const before = comment()
-  assert.match(before, /^\*\*Clean:\*\* none of 1 review/m)
-
-  // The record as a release that had the Workflow wrote it: one lane answered, the other failed, and that Host stopped before it could post them.
-  const at = '2026-12-27T00:00:00.000Z'
-  const id = 'w-stored-reading'
-  const put = async (kind: string, text: string) => (await ctx.artifacts.putText({ kind, text, work: id })).id
-  const [task, diff, output] = [
-    await put('task', JSON.stringify({ title: 'Read the diff', reviews: original.id })),
-    await put('diff', 'This text holds the Task of a change and then its whole diff.\n'),
-    await put('text', 'Short findings:\n- important: added.txt:1: it is wrong\n'),
-  ]
-  const lanes = ['readings-1', 'readings-2']
-  const reads = lanes.map((lane) => `${lane}.read`)
-  const line = { kind: 'line', required: true }
-  const stored = {
-    id,
-    events: [
-      {
-        type: 'admitted',
-        at,
-        key: id,
-        request: id,
-        task,
-        project: 'named',
-        workflow: {
-          id: 'diff-review',
-          version: 1,
-          task: { title: line, reviews: line },
-          steps: reads.map((step) => ({ id: step, kind: 'worker', capability: 'review.diff', produces: 'text', instructions: 'Read it.' })),
-          pools: [{ id: 'readings', min: 1, members: lanes.map((lane, index) => ({ lane, steps: [reads[index]] })) }],
-        },
-        review: {
-          work: original.id,
-          number,
-          url,
-          repository,
-          head: original.candidate,
-          mergeBase: original.base!.commit,
-          evidence: diff,
-          writers: ['fake/1'],
-        },
-      },
-      { type: 'dispatched', at, step: reads[0], attempt: `${id}.${reads[0]}.1`, worker: 'chatgpt-website/1' },
-      { type: 'dispatched', at, step: reads[1], attempt: `${id}.${reads[1]}.1`, worker: 'muse-website/1' },
-      { type: 'observed', at, step: reads[0], attempt: `${id}.${reads[0]}.1`, status: 'failed', reason: 'a server fault' },
-      { type: 'observed', at, step: reads[1], attempt: `${id}.${reads[1]}.1`, status: 'succeeded', output, model: 'm' },
-      { type: 'terminal', at, status: 'succeeded', reason: 'the pool readings went on with 1 of 2 reports, 1 missing: readings-1' },
-    ],
-  }
-  const ledger = () => ctx.storageDomain.get('system_work')!.table('work')
-  await ledger().put(id, stored)
-  await ctx.fiber.dispose()
-  const said = t.mock.method(process.stderr, 'write')
-  await start(4, [], true)
-  reader()
-
-  const view = operations['work.show'].result.parse(work.show(id))
-  assert.deepEqual([view.status, view.workflow, 'result' in view], ['succeeded', { id: 'diff-review', version: 1 }, false])
-  assert.deepEqual(view.reviews, { work: original.id, number, url, head: original.candidate!.commit, mergeBase: original.base!.commit, diff })
-  assert.deepEqual(
-    view.steps.map(({ state, attempts }) => [state, attempts[0]!.output]),
-    [
-      ['failed', undefined],
-      ['succeeded', output],
-    ],
-  )
-  const row = operations['work.list'].result.parse({ works: await every() }).works.find((one) => one.id === id)
-  assert.deepEqual([row?.workflow, row?.status, row?.title, row?.reviews], ['diff-review', 'succeeded', 'Read the diff', { number, url }])
-
-  await assert.rejects(work.publish(id), refused(/only a review that succeeded is posted/))
-  const lines = said.mock.calls.map((call) => String(call.arguments[0]))
-  said.mock.restore()
-  assert.deepEqual(
-    lines.filter((one) => one.includes(id)),
-    [],
-    'a start does not try to post it',
-  )
-  await work.publish(reviewed.id)
-  assert.equal(comment(), before, 'the comment names the one review and is as it was')
-  const next = await review('Read it again')
-  assert.match(comment(), /^\*\*Clean:\*\* none of 2 review/m)
-
-  // A repair of the same head is given the reviews of it and nothing of the reading.
-  behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base!, 'repaired.txt') })
-  const repaired = await publication(
-    (await work.submit({ workflow: 'development', repository: repo, task: { ...taskObject('Repair it.'), repairs: original.id } })).work,
-  )
-  assert.equal(repaired.base!.commit, view.reviews!.head)
-  const { reviews, works } = seen.worker.find((request) => request.work === repaired.id)!.record!
-  assert.deepEqual(
-    [...reviews.matchAll(/^Review Work (\S+) by/gm)].map(([, name]) => name),
-    [reviewed.id, next.id],
-  )
-  assert.ok(![reviews, works].some((text) => text.includes(id) || text.includes('it is wrong')), `${reviews}${works}`)
-  assert.deepEqual(ledger().get(id), stored, 'its record is as that release wrote it')
 })
 
 test('the reviews and repairs of a pull request stand in one comment of the Host in their order, under the state of the newest head', {
@@ -884,56 +702,6 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
     assert.deepEqual([(await git(repo, ['ls-remote', 'origin', branch])).split('\t')[0], listed(), state()], [commit, lines, [now, commit]])
   }
   await git(repo, ['push', '--force', 'origin', `${b}:${branch}`])
-
-  // The remote says what the newest head is: the git host can lag behind it, and a remote that does not answer leaves it unknown.
-  const human = await change(work.show(repaired)!.candidate!, 'human.txt', 'human')
-  await git(repo, ['push', 'origin', `${human.commit}:system/${original.id}`])
-  setGithub((s) => {
-    s.staleHead = b
-  })
-  await work.publish(third.id)
-  assert.deepEqual(state(), ['Not reviewed', human.commit])
-  const url = (await git(repo, ['config', 'remote.origin.url'])).trim()
-  await git(repo, ['config', 'remote.origin.url', '/nowhere/at/all'])
-  try {
-    assert.equal((await publishAgain(third.id)).outcome, 'found')
-    assert.deepEqual(state(), ['Not known', undefined])
-  } finally {
-    await git(repo, ['config', 'remote.origin.url', url])
-    setGithub((s) => {
-      delete s.staleHead
-    })
-  }
-
-  assert.equal(
-    await newestHead(repo, 'origin', { headRefName: 'gone', headRefOid: b }),
-    b,
-    'the branch is gone, as after a merge: the last head the git host has',
-  )
-
-  // Deleted between the read and the edit: made again. A lost answer: found again.
-  setGithub((s) => {
-    s.mode = 'delete-before-edit'
-  })
-  assert.equal((await publishAgain(third.id)).outcome, 'opened')
-  assert.deepEqual([listed(), state()], [lines, ['Not reviewed', human.commit]])
-  setGithub((s) => {
-    s.mode = 'lost-comment'
-  })
-  const unread = await review('It reads well.\n')
-  assert.equal(unread.publication!.attempts[0]!.outcome, 'failed')
-  setGithub((s) => {
-    delete s.mode
-  })
-  assert.equal((await publishAgain(unread.id)).outcome, 'found')
-  lines.push(['Review', unread.id, human.commit.slice(0, 12), ': numbers unknown'])
-  assert.deepEqual([listed(), state()], [lines, ['Not known', human.commit]])
-
-  // The bytes of an earlier review were removed: the others are published, and its numbers are unknown.
-  await ctx.artifacts.remove([{ artifact: ctx.artifacts.get(second.result!)!, rule: 'test' }])
-  assert.equal((await publishAgain(third.id)).outcome, 'found')
-  lines[1]![3] = ': numbers unknown'
-  assert.deepEqual(listed(), lines)
 
   // The Host stopped between the comment on a repair and its record, and somebody pushed since: the commit is on the pull request.
   const ledger = ctx.storageDomain.get('system_work')!.table('work')

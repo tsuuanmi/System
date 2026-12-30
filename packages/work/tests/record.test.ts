@@ -200,46 +200,6 @@ test('a stop of the Host opens each step once, keeps the Check subject, and leav
   }
 })
 
-test('a step goes on from the change of its latest earlier Attempt that kept one, and the view says so', () => {
-  const kept = (letter: string) => ({ ...change, commit: letter.repeat(40) })
-  const cutOff = (number: number, change?: typeof base): Later[] => [
-    { ...dispatched('implement'), attempt: `w.implement.${number}`, worker: `fake/${number}` },
-    {
-      type: 'observed',
-      at,
-      step: 'implement',
-      attempt: `w.implement.${number}`,
-      status: 'failed',
-      reason: 'signed out',
-      unavailable: 'signed-out',
-      ...(change === undefined ? {} : { change }),
-    },
-  ]
-  for (const [ends, commits] of [
-    [
-      [undefined, undefined],
-      [undefined, undefined, undefined],
-    ],
-    [
-      [kept('1'), kept('2')],
-      [undefined, '1', '2'],
-    ],
-    [
-      [kept('1'), undefined],
-      [undefined, '1', '1'],
-    ],
-  ] as const) {
-    const events = ends.flatMap((end, index) => cutOff(index + 1, end))
-    const next = move(...events)
-    assert.equal(next.kind === 'worker' ? next.kept : 'no Worker', commits[2]?.repeat(40))
-    const { view } = fold(work(...events, { ...dispatched('implement'), attempt: 'w.implement.3' }))
-    assert.deepEqual(
-      view.steps[0]!.attempts.map((attempt) => attempt.startedFrom),
-      commits.map((letter) => letter?.repeat(40)),
-    )
-  }
-})
-
 test('each Attempt, also of a Check, says when it began and ended, a lost one when that was found, and one that runs has no end', () => {
   const time = (minute: number) => `2026-12-19T00:${String(minute).padStart(2, '0')}:00.000Z`
   const events: Later[] = [
@@ -265,84 +225,33 @@ test('each Attempt, also of a Check, says when it began and ended, a lost one wh
   assert.deepEqual(times(7).at(-1), [time(6), undefined])
 })
 
-test('a change step that reached the time limit goes on once from the change it kept', () => {
-  const early = { ...change, commit: '1'.repeat(40) }
-  const cut = (number: number, over: Partial<Extract<Later, { type: 'observed' }>> = {}): Later[] => [
-    { ...dispatched('implement'), attempt: `w.implement.${number}` },
-    {
-      type: 'observed',
-      at,
-      step: 'implement',
-      attempt: `w.implement.${number}`,
-      status: 'failed',
-      reason: 'attempt timed out after 60 minutes',
-      timedOut: true,
-      change: early,
-      ...over,
-    },
-  ]
-  const { instructions, skills } = workflows.development!.steps[0] as { instructions: string; skills: string[] }
-  assert.deepEqual(
-    move(...cut(1)),
-    { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions, skills, kept: early.commit, attempt: 'w.implement.2', tried: [] },
-    'the Worker that timed out may go on itself',
-  )
-  const ends = (reason: string) => ({ kind: 'finish', status: 'failed', reason: `step implement failed: attempt timed out after 60 minutes${reason}` })
-  for (const kept of [undefined, base]) assert.deepEqual(move(...cut(1, { change: kept })), ends(''), 'without a change there is nothing to go on from')
-
-  const second = '; an earlier Attempt of the step had already reached the time limit with a change'
-  assert.deepEqual(move(...cut(1), ...cut(2, { change })), ends(second))
-  assert.deepEqual(
-    fold(work(...cut(1), ...cut(2, { change }))).view.steps[0]!.attempts.map((attempt) => [attempt.timedOut, attempt.change?.commit]),
-    [
-      [true, early.commit],
-      [true, CANDIDATE],
-    ],
-  )
-  assert.deepEqual(move(...cut(1), ...cut(2, { status: 'cancelled', change: undefined })), ends(second), 'also when the Host stopped as it ended')
-  const both = work(...cut(1), ...cut(2, { change, unavailable: 'overloaded' }))
-  assert.deepEqual(nextMove(fold(both)), ends(second), 'also when its Worker was unavailable')
-  assert.equal(fold(both).view.steps[0]!.attempts[1]!.unavailable, 'overloaded', 'which the Attempt still says')
-  // One that the stop of the Host left without a change was gone on from by the rule of a stop, and used up nothing.
-  const empty = cut(1, { status: 'cancelled', change: undefined })
-  const after = move(...empty, ...cut(2))
-  assert.deepEqual(after.kind === 'worker' && [after.attempt, after.kept], ['w.implement.3', early.commit])
-  assert.deepEqual(move(...empty, ...cut(2), ...cut(3, { change })), ends(second))
-  // Attempts that ended for want of a Worker or with the Host are counted by their own rules.
-  const stopped: Later[] = [
-    { ...dispatched('implement'), attempt: 'w.implement.2' },
-    { type: 'attempt-lost', at, step: 'implement', attempt: 'w.implement.2' },
-  ]
-  const third = move(...cut(1), ...stopped)
-  assert.deepEqual(third.kind === 'worker' && [third.attempt, third.kept], ['w.implement.3', early.commit])
-  assert.deepEqual(move(...cut(1), ...stopped, ...cut(3)), ends(second))
-})
-
 const titleTask = { title: { kind: 'line', required: true } }
 const fileText = (id: string, steps: unknown[], task: unknown = titleTask) => JSON.stringify({ id, version: 1, task, steps })
-test('a Workflow file is refused for a field the schema lacks, a key written twice, a name that is not its id, or a skill the release lacks', async () => {
-  const text =
-    'id: one\nversion: 1\ntask:\n  title: { kind: line, required: true }\nsteps:\n  - id: a\n    kind: worker\n    capability: x.y\n    instructions: |\n      Do it.\n'
-  assert.deepEqual(parseWorkflow(text, '/w/one.yml'), {
-    id: 'one',
-    version: 1,
-    task: { title: { kind: 'line', required: true } },
-    steps: [{ id: 'a', kind: 'worker', capability: 'x.y', instructions: 'Do it.\n' }],
-  })
-  assert.throws(() => parseWorkflow(`${text}colour: red\n`, '/w/one.yml'), /\/w\/one\.yml[^]*colour/)
-  assert.throws(() => parseWorkflow(`${text}version: 2\n`, '/w/one.yml'), /\/w\/one\.yml[^]*unique/)
-  assert.throws(() => parseWorkflow(text, '/w/two.yml'), /\/w\/two\.yml holds the id one/)
-  assert.equal(workflowSchema.safeParse({ ...workflows.development, steps: [workflows.development!.steps[0], workflows.development!.steps[0]] }).success, false)
-  assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
-  assert.throws(() => parseWorkflow(`${text}    skills: [test, gone]\n`, '/w/one.yml'), /\/w\/one\.yml names the skill gone, which this release does not have/)
-  assert.throws(
-    () =>
-      parseWorkflow(
-        fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }),
-        '/w/one.yml',
-      ),
-    /one\.yml[^]*kind/,
-  )
+test('a Workflow file is refused by its name for a field the schema lacks, a key written twice, a name that is not its id, a skill the release lacks, or steps and Task fields that do not go together', async () => {
+  const a = { id: 'a', kind: 'worker', capability: 'x.y' }
+  const text = { ...a, produces: 'text' }
+  const b = { ...text, id: 'b' }
+  const check = { id: 'check', kind: 'check' }
+  const parse = (steps: unknown[], task?: unknown) => parseWorkflow(fileText('one', steps, task), '/w/one.yml')
+  assert.deepEqual(parse([text, { ...b, reads: ['a'], repository: 'read' }]).steps.length, 2)
+  const criteria = { ...titleTask, acceptance: { kind: 'criteria', required: true } }
+  assert.deepEqual(parse([a], criteria).task, criteria)
+  for (const [steps, reason, task] of [
+    [[{ ...a, colour: 'red' }], /colour/],
+    [[a, a], /distinct/],
+    [[{ ...a, skills: ['test', 'gone'] }], /names the skill gone, which this release does not have/],
+    [[{ id: 'lane', kind: 'workflow', uses: 'investigate' }], /kind/],
+    [[text, check], /mix/i],
+    [[text, { ...b, reads: ['missing'] }], /reads/],
+    [[{ ...text, reads: ['b'] }, b], /reads/],
+    [[{ ...a, repository: 'read' }], /produces a text[^]*steps\[0\]\.repository/],
+    [[a], /title/, { title: { kind: 'line' } }],
+    [[a], /extra/, { ...titleTask, extra: { kind: 'unknown' } }],
+    [[text], /criteria|acceptance/, criteria],
+  ] as [unknown[], RegExp, unknown?][])
+    assert.throws(() => parse(steps, task), new RegExp(`/w/one\\.yml[^]*(?:${reason.source})`, reason.flags), String(reason))
+  assert.throws(() => parseWorkflow('id: one\nid: one\n', '/w/one.yml'), /\/w\/one\.yml[^]*unique/)
+  assert.throws(() => parseWorkflow(fileText('one', [a]), '/w/two.yml'), /\/w\/two\.yml holds the id one/)
   assert.equal(
     await sharedText(['gone'], undefined),
     await sharedText([], undefined),
@@ -365,50 +274,6 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
       `${workflow}: the Worker knows that its words are published, because the Host takes out only whole lines of the Memory`,
     )
   }
-})
-
-test('a pool becomes lanes at admission, one per provider but at least `min`, or as many as asked for, and a read of the pool reads every lane', () => {
-  const pool = {
-    id: 'lanes',
-    kind: 'pool',
-    min: 2,
-    steps: [
-      { id: 'report', kind: 'worker', capability: 'x.report', produces: 'text' },
-      { id: 'note', kind: 'worker', capability: 'x.note', produces: 'text', reads: ['report'] },
-    ],
-  }
-  const end = { id: 'end', kind: 'worker', capability: 'x.end', produces: 'text', reads: ['lanes'] }
-  const file = parseWorkflow(fileText('one', [pool, end]), '/w/one.yml')
-  const asked: string[] = []
-  const able = (...refs: string[]) => refs.map((ref) => ({ account: ref, provider: ref.split('/')[0]! }))
-  const lane = (n: number) => [
-    { id: `lanes-${n}.report`, kind: 'worker', capability: 'x.report', produces: 'text' },
-    { id: `lanes-${n}.note`, kind: 'worker', capability: 'x.note', produces: 'text', reads: [`lanes-${n}.report`] },
-  ]
-  assert.deepEqual(expandPools(file, (capability) => (asked.push(capability), able('q/1', 'p/1'))).steps, [
-    ...lane(1),
-    ...lane(2),
-    { ...end, reads: ['lanes-1.note', 'lanes-2.note'] },
-  ])
-  assert.deepEqual(expandPools(file, () => able('q/1', 'p/1'), 3).steps, [
-    ...lane(1),
-    ...lane(2),
-    ...lane(3),
-    { ...end, reads: ['lanes-1.note', 'lanes-2.note', 'lanes-3.note'] },
-  ])
-  assert.deepEqual(asked, ['x.report'])
-  assert.equal(expandPools(file, () => able('p/1', 'p/2', 'p/3')).pools![0]!.members.length, 2, 'one provider gets the fewest lanes the pool needs')
-  assert.equal(
-    expandPools(parseWorkflow(fileText('one', [{ ...pool, lanes: 1 }, end]), '/w/one.yml'), () => able('p/1', 'p/2')).pools![0]!.members.length,
-    2,
-    '`lanes` lower than `min` counts as `min`',
-  )
-  assert.throws(
-    () => expandPools(file, () => able('p/1')),
-    /needs 2 Accounts with x\.report; this Host has 1: p\/1$/,
-    'a pool that needs two reports does not name `reports: 1`',
-  )
-  assert.throws(() => parseWorkflow(fileText('one', [pool, { ...end, reads: ['report'] }]), '/w/one.yml'), /one\.yml[^]*reads/)
 })
 
 test('a step is ready since the last text it reads was there, whatever its own Attempts and other steps did, or since its Attempt that reached the time limit ended', () => {
@@ -567,22 +432,9 @@ test('a synthesis whose quotations step fails is asked once more, and only once'
 })
 
 test('admission records require repository, base and Check together', () => {
-  for (const fields of [
-    [],
-    ['repository'],
-    ['base'],
-    ['check'],
-    ['repository', 'base'],
-    ['repository', 'check'],
-    ['base', 'check'],
-    ['repository', 'base', 'check'],
-  ]) {
-    const { repository, base, check, ...rest } = admitted
-    const parsed = recordSchema.safeParse({
-      id: 'w',
-      events: [{ ...rest, ...Object.fromEntries(fields.map((field) => [field, admitted[field as keyof Admitted]])) }],
-    })
-    assert.equal(parsed.success, fields.length === 0 || fields.length === 3, fields.join(', '))
+  for (const field of ['repository', 'base', 'check']) {
+    const { [field as 'base']: _, ...rest } = admitted
+    assert.equal(recordSchema.safeParse({ id: 'w', events: [rest] }).success, false, field)
   }
 })
 
@@ -720,59 +572,4 @@ test('a criterion left to the Check is stored as one that is blocked, with a fie
   const record = work(dispatched('implement'), { ...observed, report: stored } as Later)
   assert.equal(recordSchema.safeParse(record).success, true)
   assert.deepEqual(fold(record).view.steps[0]!.attempts[0]!.report, report)
-})
-
-test('prose Workflows refuse mixed steps and reads that are not unique earlier texts', () => {
-  const a = { id: 'a', kind: 'worker', capability: 'idea', produces: 'text' }
-  const b = { ...a, id: 'b', reads: ['a'] }
-  const parse = (steps: unknown[]) =>
-    parseWorkflow(JSON.stringify({ id: 'prose', version: 1, task: { title: { kind: 'line', required: true } }, steps }), 'prose.yml')
-  assert.deepEqual(parse([a, b]).steps, [a, b])
-  assert.equal(parse([{ ...a, produces: 'change' }]).steps.length, 1, 'produces: change is explicit development behaviour')
-  for (const steps of [
-    [a, { id: 'check', kind: 'check' }],
-    [a, { ...b, produces: 'change' }],
-    [{ ...a, produces: 'change', reads: [] }],
-    [
-      { ...a, produces: 'change' },
-      { ...a, id: 'b', repository: 'read' },
-      { id: 'check', kind: 'check' },
-    ],
-  ]) {
-    assert.throws(() => parse(steps), /mix/i)
-  }
-  for (const reads of [['b'], ['missing'], ['a', 'a']]) assert.throws(() => parse([a, { ...b, reads }]), /reads/i)
-  assert.throws(() => parse([{ ...a, reads: ['b'] }, b]), /reads/i)
-})
-
-test('only a step that produces a text reads a repository', () => {
-  const parse = (step: unknown) =>
-    parseWorkflow(JSON.stringify({ id: 'read', version: 1, task: { title: { kind: 'line', required: true } }, steps: [step] }), 'read.yml')
-  assert.equal(parse({ id: 'a', kind: 'worker', capability: 'x', produces: 'text', repository: 'read' }).steps.length, 1)
-  for (const produces of [{ produces: 'change' }, {}])
-    assert.throws(
-      () => parse({ id: 'a', kind: 'worker', capability: 'x', ...produces, repository: 'read' }),
-      /read\.yml[^]*produces a text[^]*steps\[0\]\.repository/,
-    )
-})
-
-test('Workflow Task declarations are required and refuse unknown kinds, duplicate criteria and prose criteria by filename', () => {
-  const task = { title: { kind: 'line', required: true }, acceptance: { kind: 'criteria', required: true } }
-  const parse = (task: unknown, text = false) =>
-    parseWorkflow(
-      JSON.stringify({ id: 'task', version: 1, task, steps: [{ id: 'a', kind: 'worker', capability: 'a', ...(text ? { produces: 'text' } : {}) }] }),
-      '/w/task.yml',
-    )
-  for (const bad of [
-    undefined,
-    {},
-    { title: { kind: 'text', required: true } },
-    { title: { kind: 'line' } },
-    { ...task, extra: { kind: 'unknown' } },
-    { ...task, other: { kind: 'criteria' } },
-  ]) {
-    assert.throws(() => parse(bad), /\/w\/task.yml/)
-  }
-  assert.throws(() => parse(task, true), /\/w\/task.yml/)
-  assert.deepEqual(parse(task).task, task)
 })

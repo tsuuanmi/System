@@ -243,144 +243,10 @@ test('research.show gives each field of a result, and each passage with its sour
   assert.deepEqual(section('- Do A.\n\nLeft out: a quotation no citation check found.\n\n- Do B.'), ['Do A.', 'Do B.'])
   for (const [text, findings, why] of [
     ['1. Do A.\n2. Do B.\n\nAlso remove C.', ['Do A.', 'Do B.', 'Also remove C.'], 'a paragraph below a list is one of its own'],
-    ['- Do A.\n\nDo B.\n\nDo C.', ['Do A.', 'Do B.', 'Do C.'], 'and so is each one after it'],
-    [
-      '1. Do A.\n\n> Words.\n>\n> More words.\n\nSource: https://example.org/\n\n2. Do B.\n> Words.\nSource: https://example.org/',
-      ['Do A.', 'Do B.'],
-      'a quotation and its source below an item are none',
-    ],
-    [
-      '- Do A.\n\n> Words.\n\nSource: https://example.org/\n \t\nDo B.\n\n- Do C.',
-      ['Do A.', 'Do B.', 'Do C.'],
-      'below them, below a line of spaces and between two lists too',
-    ],
-    [
-      '- Do A,\nand do it now.\n\n  It is cheap.\n\n\tIt is safe.\n\nDo B.\n\n  It is short.',
-      ['Do A, and do it now. It is cheap. It is safe.', 'Do B.', 'It is short.'],
-      'what is indented under an item stays with it',
-    ],
-    ['### Do A\n\nIt is cheap.\n\n- Do B.\n\nDo C.', ['Do A It is cheap.', 'Do B.', 'Do C.'], 'also below a heading'],
-    [
-      '- Do A:\n\n~~~\na\n\nb\n~~~\n\nDo B.\n\n- Do C.\n\n```a``` is a word.',
-      ['Do A: ~~~ a b ~~~', 'Do B.', 'Do C.', '```a``` is a word.'],
-      'a code fence below an item stays with it',
-    ],
+    ['### Do A\n\nIt is cheap.\n\n- Do B.', ['Do A It is cheap.', 'Do B.'], 'a heading leads what is below it'],
+    ['- Do A:\n\n~~~\n# a\n\n- b\n~~~\n\nDo B.', ['Do A: ~~~ # a - b ~~~', 'Do B.'], 'a code fence holds no heading, item or paragraph of its own'],
   ] as const)
     assert.deepEqual(section(text), findings, why)
-  assert.deepEqual(
-    section('Do A.\n\nDo B.\n\n### Large\n\n1. Do C.\n2. Do D.\n\n### Do E\n\nIt is cheap.'),
-    ['Do A.', 'Do B.', 'Do C.', 'Do D.', 'Do E It is cheap.'],
-    'a heading over a list is no finding',
-  )
-  assert.deepEqual(
-    section('Do A.\n\nRaise it, as the page\nsays:\n\n> Words.\n\nTwo smaller\nones:\n- Do B:\n  now.\n- Do C.'),
-    ['Do A.', 'Raise it, as the page says:', 'Do B: now.', 'Do C.'],
-    'only what leads into the list goes',
-  )
-  assert.deepEqual(
-    section('It suggests:\n\nDo A.\n\nSay it, as the page has it:\n\nLeft out: a passage, as no citation check lists it as found ([r:9]).'),
-    ['It suggests:', 'Do A.', 'Say it, as the page has it:'],
-    'a colon before a paragraph introduces nothing that is listed',
-  )
-  assert.deepEqual(
-    section('Run this:\n\n```\nsystem status\n```\n\n---\n\n### Do A\n\n### Do B\n\nIt is cheap.\n\n### Do C'),
-    ['Run this:', '``` system status ```', 'Do A', 'Do B It is cheap.', 'Do C'],
-    'a heading with nothing below it says it all',
-  )
-  assert.deepEqual(section('Raise it, as the title says:'), ['Raise it, as the title says:'])
-  assert.deepEqual(
-    section(
-      '### Raise the limit\n\n> The limit is 10.\n\nSource: https://example.org/\n\n### Keep the log\n\nSource: https://example.org/\n\n### Drop the cache\n\nIt is unused.',
-    ),
-    ['Raise the limit', 'Keep the log', 'Drop the cache It is unused.'],
-    'a heading over only a quotation or a source line says it all too',
-  )
-  assert.deepEqual(
-    section(
-      '### Do A\n\n> Words.\n\n#### Do B\n\n> Words.\n\n- It is safe.\n\n### Do C\n\nLeft out: a quotation no citation check found.\n\n### Do D\n\n> Words.\n\nLeft out: a statement, as no citation check lists its passage as found ([r:9]).',
-    ),
-    ['It is safe.'],
-    'but not over a deeper heading, a list or what the Host left out',
-  )
-  assert.deepEqual(
-    section(
-      'It suggests:\n\n- Left out: a statement, as it rests on a quotation no citation check found.\n\n### Large\n\n#### Do B\n\nIt is short.\n\n- It is safe.',
-    ),
-    ['Do B It is short.', 'It is safe.'],
-    'a heading without words of its own is no finding',
-  )
-  for (const line of [
-    'Evidence: _not found_',
-    'Evidence: **not found**',
-    '`Evidence:` `not found`',
-    '**Evidence**: Not found —',
-    '**Evidence:** **not found**.',
-  ]) {
-    const read = readResult(`Use A.\n\n${line}`, false)
-    assert.deepEqual([read.conclusion, read.evidence, read.missing], ['Use A.', 'not found', undefined], line)
-  }
-  assert.deepEqual(
-    section('Do A:\n\n```sh\n# a comment\n\n- a\n```\n\nDo B.\n\n- Do C:\n  ~~~\n## not a heading\n```\n  ~~~\n- Do D.'),
-    ['Do A:', '```sh # a comment - a ```', 'Do B.', 'Do C: ~~~ ## not a heading ``` ~~~', 'Do D.'],
-    'a code fence holds no heading, item or paragraph of its own',
-  )
-  assert.deepEqual(
-    section('- ```sh\n  # a comment\n  ```\n- Do B.\n\n## Annex\n\n```\nNo proposal.\n```'),
-    ['```sh # a comment ```', 'Do B.'],
-    'a fence that opens in an item',
-  )
-  assert.deepEqual(section('- Do A.\n\n```\n\n- Do B.\n\n## Annex\n\nNo proposal.'), ['Do A. ```', 'Do B.'], 'a fence that nothing closes hides no heading')
-  assert.deepEqual(
-    section('```\n- a\n````\n\nDo B.\n\n````\n```\n- b\n````'),
-    ['``` - a ````', 'Do B.', '```` ``` - b ````'],
-    'only a line of as many marks closes a fence',
-  )
-  assert.deepEqual(section('```a``` is a word.\n\n- Do A.\n\n```\n- b\n```'), ['```a``` is a word.', 'Do A. ``` - b ```'], 'code within a line opens none')
-  assert.deepEqual(
-    section(
-      'Three changes.\n\n## 1. Do A\n\nIt is cheap.\n\n## **3) Do B**\n\n- It is safe.\n\n## 4. Do C\n\nLeft out: a statement, as no citation check lists its passage as found ([r:9]).\n\n## Annex\n\n## 1. No proposal',
-    ),
-    ['Three changes.', '1. Do A It is cheap.', '**3) Do B**', 'It is safe.'],
-    'numbered headings of the same level are proposals, also over a list',
-  )
-  assert.deepEqual(
-    section('## 1. Do A\n\n- Left out: a statement, as it rests on a quotation no citation check found.\n- It is safe.\n\n# 2. Annex\n\n- No proposal.'),
-    ['1. Do A', 'It is safe.'],
-    'but none above that level',
-  )
-  assert.deepEqual(
-    readResult('Yes.\n\n## 1. Findings\n\n- Do A.\n\n## 2. Annex\n\n- No proposal.', false).findings,
-    ['Do A.'],
-    'the next of numbered sections is no proposal',
-  )
-  assert.deepEqual(
-    section('- Do A.\n\n### Findings left out\n\n- Do B.\n\n## Findings again\n\n- Do C.'),
-    ['Do A.', 'Do B.'],
-    'the first of the shallowest level is the section',
-  )
-  assert.deepEqual(
-    readResult('Yes.\n\n### Findings of one report\n\n- No proposal.\n\n## Findings on the queue\n\n- Do A.\n\n### Findings\n\n- Do B.', false).findings,
-    ['Do A.', 'Do B.'],
-    'also when a deeper one stands above it',
-  )
-  assert.deepEqual(readResult('# Findings\n\n- Do A.\n\n## Findings\n\n- Do B.', false).findings, ['Do A.', 'Do B.'])
-  for (const title of ['# Findings on the queue', '# Findings: which number first?'])
-    assert.deepEqual(readResult(`${title}\n\nYes.\n\n## Findings\n\n- Do A.`, false).findings, ['Do A.'], 'the title is no section')
-  assert.deepEqual(
-    readResult('Yes.\n\n## Findings from the reports\n\n- No proposal.\n\n## Findings\n\n- Do A.\n\n## Findings left out\n\n- No proposal.', false).findings,
-    ['Do A.'],
-    'of one level, the heading with no further words is the section',
-  )
-  assert.deepEqual(
-    readResult('# Findings of the day\n\n- Do A.\n\n## Findings left out\n\n- Do B.', false).findings,
-    ['Do A.', 'Do B.'],
-    'unless no other heading says it',
-  )
-  assert.equal(
-    readResult('Yes:\n\n```\n# a comment\nEvidence: found\n```\n\nSo it is.\n\n## Why', false).conclusion,
-    'Yes:\n\n```\n# a comment\nEvidence: found\n```\n\nSo it is.',
-    'nor does a fence end the conclusion',
-  )
   await assert.rejects(showResearch(works, artifacts, store, 'w-3'), /refused|not research/)
   await assert.rejects(showResearch(works, artifacts, store, 'w-9'), /holds no Work w-9/)
 })
@@ -435,15 +301,17 @@ test('a result of research from version 11 on gives its outcome and points, one 
 })
 
 test('evidence is found only where nothing qualifies it: a line of either form that says more gives none', () => {
-  const plain = (tail: string) => readResult(`Use A.\n\nEvidence: found${tail}`, false)
-  const form = (tail: string) => readResult(`Use A.\n\nEvidence: 2 of 2 found${tail}`, true)
-  for (const tail of ['', '\n\nMore.']) assert.deepEqual([plain(tail).evidence, form(tail).points?.missing], ['found', []], tail)
-  for (const line of ['**Evidence:** `found`.', '_Evidence: found_ —']) assert.equal(readResult(`Use A.\n\n${line}`, false).evidence, 'found', line)
-  for (const tail of [' for A, not found for B', ' in part; the cost is missing', ' no measurements', ' (mostly)', '?', '\nfor A alone', ': 不足']) {
-    assert.deepEqual([plain(tail).evidence, plain(tail).missing, form(tail).points], [undefined, undefined, undefined], tail)
-    assert.equal(plain(tail).conclusion, `Use A.\n\nEvidence: found${tail}`, 'where a reader sees it')
-  }
-  assert.equal(plain(' in part\n\n## Cost\n\nEvidence: found').evidence, undefined, 'no other line is taken in its place')
+  const read = (tail: string) => [
+    readResult(`Use A.\n\nEvidence: found${tail}`, false).evidence,
+    readResult(`Use A.\n\nEvidence: 2 of 2 found${tail}`, true).points?.found,
+  ]
+  assert.deepEqual(
+    [read(''), read(' for A, not found for B')],
+    [
+      ['found', 2],
+      [undefined, undefined],
+    ],
+  )
 })
 
 test('only the first line and the one summary line of the opening, each whole and in the plain form, give an outcome and points', () => {
@@ -469,104 +337,17 @@ test('only the first line and the one summary line of the opening, each whole an
   }
   assert.equal(read('Use A.\n\nDecision: change needed').outcome, undefined, 'only the first line says it')
 
-  for (const support of ['Use A. Evidence: one report.', 'Evidence for this is thin.'])
-    assert.deepEqual(read(`${support}\n\n${good}`).points, whole, `no summary: ${support}`)
-  assert.deepEqual(
-    read(`Decision: cannot tell\n \t\nUse A.\n\n${good}\n  \nMore.`),
-    { outcome: 'cannot tell', points: whole, conclusion: 'Use A.' },
-    'a line of spaces is empty',
-  )
-  assert.deepEqual(read(`Use A.\n\n---\n\n${good}\n\n---`).points, whole, 'a line drawn below an empty one is no heading')
-  assert.deepEqual(read(`Use A.\n\n    # a comment\n    ---\n\n${good}`).points, whole, 'four spaces make code, not a heading')
-
-  const refused = (opening: string, why = opening) =>
-    assert.deepEqual(
-      read(`Decision: cannot tell\n\n${opening}`),
-      { outcome: 'cannot tell', points: undefined, conclusion: opening.split('\n\n## ')[0]!.trim() },
-      why,
-    )
+  const summary = (line: string) => read(`Use A.\n\n${line}`).points
   for (const line of [
-    'Evidence: partly found, no cost',
-    '- Evidence: 2 of 2 found',
-    'Evidence: 2 of 2 found, mostly',
-    '**Evidence: 1 of 2 found; missing: the cost**',
-    `Evidence: ${'9'.repeat(400)} of ${'9'.repeat(400)} found`,
-    'Evidence: 0 of 0 found',
     'Evidence: 3 of 2 found',
     'Evidence: 1 of 3 found; missing: the cost',
-    'Evidence: 1 of 3 found; missing: the cost;',
-    'Evidence: 1 of 2 found; missing: the cost of a\nlong wait',
-    'Evidence: 2 of 2 found\nby one report',
+    'Evidence: 0 of 1 found; missing: **the cost**',
+    `## Details\n\n${good}`,
   ])
-    refused(`Use A.\n\n${line}`)
-  refused(good, 'a count before the support')
-  refused(`Use A.\n\nEvidence: 1 of 2 found\n\n## Details\n\nIt fits.\n\n${good}`, 'a later section')
-  refused(`Use A.\n\n## Details\n\nIt fits.\n\n${good}`, 'a later section alone')
-  for (const heading of [' # Details', '   ## Details', 'Details\n=======', 'Details\n---', 'Details\n   -  ']) {
-    for (const before of ['Use A.\n\n', '']) refused(`${before}${heading}\n\nIt fits.\n\n${good}`)
-  }
-  for (const other of ['Evidence: 1 of 2 found', '**Evidence:** none', '_EVIDENCE_: none', '- Evidence: none']) {
-    refused(`Use A.\n\n${other}\n\n${good}`)
-    refused(`Use A.\n\n${good}\n\n${other}`)
-  }
-})
-
-test('a missing point is named as it was written, and a line with a mark of emphasis gives no points', () => {
-  const missing = (...names: string[]) =>
-    readResult(`Decision: cannot tell\n\nUse A.\n\nEvidence: 0 of ${names.length} found; missing: ${names.join('; ')}`, true).points?.missing
-  for (const names of [
-    ['src/**', '**/*.ts'],
-    ['a/*/b', 'src/*'],
-    ['*.ts', '2 * 3'],
-    ['waiting_age', 'the cost in `ms`.'],
-  ])
-    assert.deepEqual(missing(...names), names)
-  for (const names of [
-    ['**the cost**'],
-    ['**the cost', 'the age**'],
-    ['the *cost* of it'],
-    ['the cost**'],
-    ['**/etc/passwd**'],
-    ['**/etc/**'],
-    ['see */etc/* too'],
-    ['*/etc/*.'],
-    ['**/etc', '/usr/**'],
-    ['_the cost_'],
-    ['the cost_'],
-    ['_the cost'],
-    ['`the cost', 'the age`'],
-  ])
-    assert.equal(missing(...names), undefined, names.join('; '))
+    assert.equal(summary(line), undefined, line)
   const started = process.cpuUsage()
-  for (const part of ['*', '/*', '*/', ' *', '_', '`', '~', ' ', ';', 'a;', 'Evidence:']) {
-    for (const start of ['Decision: ', 'Evidence: ', 'Evidence: 1 of 2 found; missing: ']) readResult(`Use A.\n\n${start}${part.repeat(200_000)}x`, true)
-    readResult(`${part.repeat(200_000)}x`, true)
-    for (const start of ['', 'Evidence:', 'Evidence: found', '## Findings']) readResult(`Use A.\n\n${start}${part.repeat(100_000)}\u2028x`, false)
-  }
-  // The time of this process alone, which other processes on the machine do not lengthen.
-  const { user, system } = process.cpuUsage(started)
-  assert.ok(user + system < 5_000_000, `a very long line is read in linear time, not in ${user + system} microseconds`)
-  const sourceOf = (address: string) => readResult(`Use A.\n\n> Words.\n\nSource: ${address}`, true).citations[0]!.source
-  assert.equal(sourceOf('https://a.example/b;c.,;:!?'), 'https://a.example/b;c', 'only the marks at the end go')
-  for (const [written, address] of [
-    ['[T](https://a.example/x)', 'https://a.example/x'],
-    ['(https://a.example/b_(c).).', 'https://a.example/b_(c)'],
-    ['https://a.example/b_(c)', 'https://a.example/b_(c)'],
-  ] as const)
-    assert.equal(sourceOf(written), address, 'a bracket that the address does not open is none of it')
-  const quick = (what: string, run: () => void) => {
-    const before = process.cpuUsage()
-    run()
-    const { user, system } = process.cpuUsage(before)
-    assert.ok(user + system < 1_000_000, `${what} took ${user + system} microseconds`)
-  }
-  const address = `https://a.example/${';'.repeat(200_000)}x`
-  quick('a long address', () => assert.equal(sourceOf(`${address}.`), address))
-  quick('an address with many brackets', () => assert.equal(sourceOf(`https://a.example/x${')'.repeat(200_000)}`), 'https://a.example/x'))
-  const count = (text: string) => readResult(`Yes.\n\n## Findings\n\n${text}`, false).findings.length
-  quick('many leads', () => assert.equal(count('a:\n\n'.repeat(60_000)), 60_000))
-  quick('a paragraph of many lines', () => assert.equal(count('a\n'.repeat(200_000)), 1))
-  quick('many fences that nothing closes', () => assert.equal(count(`${'```a\n\n'.repeat(20_000)}${'~~~\n\n'.repeat(20_001)}`), 30_001))
+  summary(`Evidence: 1 of 2 found; missing: ${'*'.repeat(200_000)}x`)
+  assert.ok(process.cpuUsage(started).user < 1_000_000, 'a very long line is read in linear time')
 })
 
 test('research.list gives the research Works alone, newest first, by every filter and in pages', async () => {

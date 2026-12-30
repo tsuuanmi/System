@@ -62,8 +62,6 @@ async function call(args, env, input) {
       const { body } = JSON.parse(input())
       state.calls.push({ args, input: { text: body } })
       if (state.mode === 'fail-comment') fail('commenting failed')
-      // Someone deletes it right before the edit.
-      if (state.mode === 'delete-before-edit') for (const pr of state.prs) pr.comments = pr.comments?.filter((comment) => !comment.url.endsWith(`-${edited}`))
       const comment = state.prs.flatMap((pr) => pr.comments ?? []).find(({ url }) => url.endsWith(`#issuecomment-${edited}`))
       if (comment && comment.viewerDidAuthor !== false) comment.body = body
       writeState(file, state)
@@ -80,7 +78,6 @@ async function call(args, env, input) {
       Object.fromEntries(
         flag('--json')
           .split(',')
-          .filter((key) => key !== state.withheld)
           .map((key) => [key, value[key]]),
       )
     // What `view` and `list` give of a pull request.
@@ -92,7 +89,7 @@ async function call(args, env, input) {
         isCrossRepository: false,
         ...pr,
         ...(pr.comments ? { comments: pr.comments.map((comment) => ({ viewerDidAuthor: true, ...comment })) } : {}),
-        headRefOid: state.staleHead ?? pr.staleHead ?? (current?.status === 0 ? current.stdout.trim() : pr.headRefOid),
+        headRefOid: pr.staleHead ?? (current?.status === 0 ? current.stdout.trim() : pr.headRefOid),
         closed: pr.state !== 'OPEN',
         mergedAt: pr.state === 'MERGED' ? (pr.mergedAt ?? '2026-12-20T00:00:00Z') : null,
       })

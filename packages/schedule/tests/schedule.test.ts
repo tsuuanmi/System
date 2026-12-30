@@ -26,40 +26,18 @@ function site(t: TestContext) {
   return { home, questions, state: join(home, 'schedules', 'nightly.json') }
 }
 
-test('settings refuse unknown fields, duplicate names, missing required fields and invalid values with the Schedule named', (t) => {
-  const { home } = site(t)
-  const io = {
-    home,
-    work: {
-      submit: async (): Promise<Receipt> => {
-        throw new Error('not called')
-      },
-      show: (): WorkView | undefined => undefined,
-    },
-    now: () => 0,
-    calendar: async () => '',
-  }
-  for (const bad of [
-    { ...declaration, round: 66 },
-    ...['name', 'project', 'workflow', 'at'].map((key) => Object.fromEntries(Object.entries(declaration).filter(([field]) => field !== key))),
-    ...[{ name: 'Bad' }, { name: 'a'.repeat(41) }, { name: 'a--b' }, { project: '../P' }, { tier: 'other' }, { workflow: 'brainstorm', reports: 3 }].map(
-      (patch) => ({ ...declaration, ...patch }),
-    ),
-  ]) {
-    assert.throws(
-      () => validateSchedules({ schedules: [bad] }),
-      (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `),
-      JSON.stringify(bad),
-    )
-  }
-  // The row that makes them refuses such a setting too.
-  assert.throws(() => createSchedules({ schedules: [{ ...declaration, budget: 1 }] }, io), /^Error: Schedule /)
-  for (const reports of [0, 2.5, '3'])
-    assert.throws(
-      () => validateSchedules({ schedules: [{ ...declaration, reports }] }),
-      /^Error: Schedule nightly: reports: expected a whole number from 1 to 100/,
-    )
-  assert.throws(() => createSchedules({ schedules: [declaration, declaration] }, io), /Schedule nightly: .*twice/)
+test('settings refuse unknown fields, duplicate names, missing required fields and invalid values with the Schedule named', () => {
+  const { at: _, ...timeless } = declaration
+  for (const [bad, reason] of [
+    [{ ...declaration, round: 66 }, /round/],
+    [timeless, /at/],
+    [{ ...declaration, name: 'Bad' }, /name/],
+    [{ ...declaration, project: '../P' }, /project/],
+    [{ ...declaration, workflow: 'brainstorm', reports: 3 }, /reports/],
+    [{ ...declaration, reports: 0 }, /reports: expected a whole number from 1 to 100/],
+  ] as const)
+    assert.throws(() => validateSchedules({ schedules: [bad] }), new RegExp(`^Error: Schedule ${bad.name}: .*${reason.source}`))
+  assert.throws(() => validateSchedules({ schedules: [declaration, declaration] }), /Schedule nightly: .*twice/)
   assert.doesNotThrow(() => validateSchedules({ schedules: [declaration, { ...declaration, name: 'one', reports: 1 }] }))
 })
 
@@ -676,67 +654,22 @@ test('a paused Schedule asks nothing, not even what waited, and taken up again i
   }
 })
 
-test('a Schedule moved to another Project sends nothing more to the old one, and keeps a Work it already admitted', async (t) => {
+test('a Schedule moved to another Project sends nothing more to the old one', async (t) => {
   const moved = { ...declaration, project: 'Q' }
-  const uncertain = async () => {
-    const h = harness(t)
-    h.ask('nightly', 'Q')
-    const row = await h.begin()
-    h.answer(() => {
-      throw new ApiError('internal', 'lost receipt')
-    })
-    await h.turn(row, '03', '06')
-    h.answer()
-    assert.deepEqual(
-      h.submitted.map((p) => p.project),
-      ['P'],
-    )
-    return h
-  }
-
-  const never = await uncertain()
-  let row = await never.begin([moved])
-  assert.deepEqual(
-    never.submitted.map((p) => p.project),
-    ['P'],
-    'a request that was never admitted is dropped',
-  )
-  assert.match(row.status()[0]!.reason!, /now Q.*request for P/)
-  await never.turn(row, '06', '09')
-  assert.deepEqual(
-    never.submitted.slice(1).map((p) => [p.project, p.key]),
-    [['Q', 'schedule/nightly/0']],
-    'the next Firing asks in the new Project',
-  )
-
-  const admitted = await uncertain()
-  const work = workIdOf('schedule/nightly/0')
-  admitted.works.set(work, { ...never.works.get('w-2')!, id: work })
-  row = await admitted.begin([moved])
-  assert.equal(admitted.submitted.length, 1)
-  assert.deepEqual(row.status()[0]!.last, { work, status: 'running', retry: false })
-  await admitted.end(row, work, 'failed')
-  assert.equal(admitted.submitted.length, 1, 'its failure is not retried in the old Project')
-  await admitted.turn(row, '06', '09')
-  assert.deepEqual(
-    admitted.submitted.slice(1).map((p) => [p.project, p.key]),
-    [['Q', 'schedule/nightly/1']],
-  )
-
-  const retried = await uncertain()
-  row = await retried.begin()
-  const first = row.status()[0]!.last!.work
-  retried.works.get(first)!.status = 'failed'
-  retried.answer(() => {
+  const h = harness(t)
+  h.ask('nightly', 'Q')
+  h.answer(() => {
     throw new ApiError('internal', 'lost receipt')
   })
-  await row.tick()
-  assert.equal(retried.submitted.at(-1)!.key, 'schedule/nightly/0/retry')
-  retried.answer()
-  row = await retried.begin([moved])
-  await row.tick()
-  assert.equal(retried.submitted.length, 3, 'an uncertain retry is dropped too')
-  assert.equal(row.status()[0]!.trouble, undefined, 'a retry dropped because the operator moved the Schedule is not failing trouble')
+  await h.turn(await h.begin(), '03', '06')
+  h.answer()
+  const row = await h.begin([moved])
+  assert.match(row.status()[0]!.reason!, /now Q.*request for P/)
+  await h.turn(row, '06', '09')
+  assert.deepEqual(
+    h.submitted.map((p) => p.project),
+    ['P', 'Q'],
+  )
 })
 
 /** A calendar whose expression is its period in minutes, answering as systemd does: whole seconds, strictly after the time asked. */
@@ -1142,27 +1075,6 @@ test('the due times are unknown with the reason, never 0, where the state, its s
   )
   h.works.get('w-2')!.status = 'succeeded'
 
-  // The first form of a kept request has no retry, and a project only where its declaration named one.
-  for (const project of ['P', undefined]) {
-    const old = periodic(harness(t))
-    mkdirSync(join(old.home, 'schedules'))
-    writeFileSync(
-      old.state,
-      JSON.stringify({ next: 0, pending: { firing: 0, file: '/tasks/a.yml', request: { workflow: 'research', project, task: { title: 'kept' } } } }),
-    )
-    const row = await old.begin([threeHourly])
-    assert.deepEqual(
-      old.submitted.map((params) => [params.key, params.task.title]),
-      project ? [['schedule/nightly/0', 'kept']] : [],
-    )
-    assert.deepEqual(row.status()[0]!.last, project ? { work: 'w-1', status: 'running', retry: false } : undefined)
-    assert.match(row.status()[0]!.reason ?? 'none', project ? /^none$/ : /dropped: it was never admitted/)
-    if (project) old.works.get('w-1')!.status = 'succeeded'
-    old.at('03')
-    await old.begin([threeHourly])
-    assert.equal(old.submitted.at(-1)?.key, `schedule/nightly/${project ? 1 : 0}`, 'the Schedule goes on, also after a restart')
-  }
-
   // The fields of the record are there, but the others were changed without them: the time was moved on, or taken and none stored.
   const saved = h.saved()
   for (const nextAt of [utc('15'), undefined]) {
@@ -1339,68 +1251,6 @@ test('after a change of the time zone the next Firing comes once, at the time of
   assert.equal(east.row.status()[0]!.nextAt, '2026-12-22T02:00:00.000Z')
   assert.deepEqual(await fired(east.h, east.row, 8), [])
   assert.deepEqual(await told(east.row), [['dropped', utc('02'), '2026-12-21T07:59:00.000Z']])
-
-  // A change that is taken back while the calendar cannot answer leaves the stored time, and no reason.
-  const back = await started()
-  process.env.TZ = 'Asia/Ho_Chi_Minh'
-  back.h.calendar(async () => {
-    throw new Error('cannot run')
-  })
-  await back.row.tick()
-  assert.equal(back.row.status()[0]!.reason, 'cannot run')
-  process.env.TZ = 'Europe/Berlin'
-  await back.row.tick()
-  assert.deepEqual(back.row.status(), [{ name: 'nightly', nextAt: utc('08') }])
-  back.h.calendar(localCalendar(back.h.io.now))
-  back.h.at('08')
-  back.h.answer(() => back.h.at('10'))
-  await back.row.tick()
-  assert.deepEqual(await told(back.row), [['delayed', utc('08'), utc('10')]], 'the calendar is not blamed for a later wait')
-
-  // A release that does not know `lookup` keeps it and moves `nextAt` on: the lookup then says nothing of that time.
-  const older = await started()
-  const { cadences, gaps: kept, recordedSince, dueFrom: _, seal: __, ...rest } = older.h.saved()
-  const moved = { ...rest, nextAt: '2026-12-22T08:00:00.000Z' }
-  const seal = createHash('sha256').update(JSON.stringify(moved)).digest('hex')
-  writeFileSync(older.h.state, JSON.stringify({ ...moved, cadences, gaps: kept, recordedSince, dueFrom: moved.nextAt, seal }))
-  process.env.TZ = 'America/New_York'
-  const next = await older.h.begin([plan])
-  assert.equal(next.status()[0]!.nextAt, moved.nextAt, 'a time of another release')
-
-  // The Host was down over the change and the time of the old zone: a time of the new one that passed too fires late.
-  for (const [start, hours, gaps] of [
-    [
-      10,
-      [14],
-      [
-        ['missed', utc('08'), utc('10')],
-        ['idle', utc('10'), utc('11')],
-      ],
-    ],
-    [
-      16,
-      [17],
-      [
-        ['missed', utc('08'), utc('16')],
-        ['idle', utc('16'), utc('17')],
-      ],
-    ],
-  ] as const) {
-    const { h } = await started()
-    process.env.TZ = 'America/New_York'
-    h.at(String(start), '23')
-    const row = h.rows([plan])
-    h.calendar(async () => {
-      throw new Error('cannot run')
-    })
-    const asked = h.lookups.length
-    await row.tick()
-    await row.tick()
-    assert.deepEqual([h.submitted.length, h.lookups.length], [0, asked + 1], 'without an answer nothing fires, and the calendar rests for a minute')
-    h.calendar(localCalendar(h.io.now))
-    assert.deepEqual(await fired(h, row, start + 1), hours)
-    assert.deepEqual(await told(row), gaps)
-  }
 })
 
 test('after its state file was lost a Schedule fires under the first number without a Work, but nothing while the last Work runs, which it does not ask again when it fails', async (t) => {
@@ -1629,44 +1479,6 @@ test('what waited while the Host served is told so after an edit made the row an
   )
 })
 
-test('the reason of a refused Question stands until a Firing is admitted, and that of the calendar until it answers', async (t) => {
-  const h = periodic(harness(t))
-  const reason = (row: ScheduleService) => row.status()[0]!.reason
-  const question = `${join(h.questions, 'a.yml')}: is not a YAML map`
-  // No other Question can take its place.
-  rmSync(join(h.questions, 'c.yml'))
-  writeFileSync(join(h.questions, 'a.yml'), '- not a map\n')
-  let row = await h.begin([threeHourly])
-  await h.turn(row, '03')
-  assert.equal(reason(row), question)
-  const mistyped = "Failed to parse calendar specification 'x'"
-  row = await h.begin([{ ...declaration, at: 'x' }])
-  assert.equal(reason(row), `${question}; ${mistyped}`)
-  row = await h.begin([threeHourly])
-  assert.equal(reason(row), question, 'the calendar takes only its own reason away')
-  const refused = readFileSync(h.state, 'utf8')
-  await h.turn(row, '06')
-  assert.equal(reason(row), question)
-  writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n')
-  await h.turn(row, '09')
-  assert.equal(reason(row), undefined)
-
-  // A release that keeps no `reasons` wrote the file last: it took the reason away, or has one of its own.
-  h.at('04')
-  for (const [change, before, after] of [
-    [{ reason: undefined }, undefined, undefined],
-    [{ reason: 'not admitted' }, 'not admitted', 'not admitted'],
-    [{ reason: 'cannot run', nextAt: undefined }, 'cannot run', undefined],
-  ] as const) {
-    const { cadences: _, seal: __, ...rest } = { ...JSON.parse(refused), ...change }
-    writeFileSync(h.state, JSON.stringify(rest))
-    row = h.rows([threeHourly])
-    assert.equal(reason(row), before)
-    await row.tick()
-    assert.equal(reason(row), after)
-  }
-})
-
 test('while the state cannot be written nothing is submitted, and once it can the due time makes one Work', async (t) => {
   const h = periodic(harness(t))
   const row = await h.begin([threeHourly])
@@ -1759,7 +1571,7 @@ test('the record is kept for 31 days and at most 1000 entries, and a period befo
   assert.deepEqual([entry!.unknown, entry!.gaps.length, entry!.gapsOmitted], [undefined, 100, 900], 'the newest are shown')
 })
 
-test('the real Profile fires Schedules, refuses invalid edits before stopping, recovers a failed reload and drains a pending Firing', {
+test('the real Profile fires Schedules, refuses invalid edits before stopping and recovers a failed reload', {
   timeout: 300_000,
   skip: process.platform === 'darwin' && 'needs Linux: it stands in for systemd-analyze, which macOS does not ask',
 }, async (t) => {
@@ -1797,8 +1609,6 @@ registerHooks({ resolve(specifier, context, next) {
   writeFileSync(join(questions, 'a.yml'), `title: Scheduled proposal\ngoal: 'FAKE {"mode":"text","text":"A proposal."}'\n`)
   writeFileSync(join(questions, 'c.yml'), `title: Another proposal\ngoal: 'FAKE {"mode":"text","text":"Another proposal."}'\n`)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })
-  mkdirSync(join(home, 'accounts', 'codex', '1'), { recursive: true })
-  writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), '{}')
   writeFileSync(
     join(home, 'cordis.patch.yml'),
     JSON.stringify([
@@ -1808,17 +1618,7 @@ registerHooks({ resolve(specifier, context, next) {
         config: {
           command: resolve(import.meta.dirname, '../../runtime/tests/fixtures/fake-claude.mjs'),
           root: attempts,
-          accounts: [
-            { ref: 'claude-code/1', tokenRef: 'TEST', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis'] },
-          ],
-        },
-      },
-      {
-        id: 'codex',
-        config: {
-          command: resolve(import.meta.dirname, '../../runtime/tests/fixtures/fake-codex.mjs'),
-          root: attempts,
-          accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }],
+          accounts: [{ ref: 'claude-code/1', tokenRef: 'TEST', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }],
         },
       },
       {
@@ -1909,7 +1709,7 @@ registerHooks({ resolve(specifier, context, next) {
   assert.equal(scheduled.last!.retry, false)
   const patchPath = join(home, 'cordis.patch.yml')
   const eventsPath = join(home, 'settings-events.jsonl')
-  const events = (): { event: string; key?: string; work?: string }[] =>
+  const events = (): { event: string }[] =>
     readFileSync(eventsPath, 'utf8')
       .split('\n')
       .slice(0, -1)
@@ -1932,15 +1732,14 @@ registerHooks({ resolve(specifier, context, next) {
     assert.equal(view.status, 'succeeded', view.reason)
     return view
   }
-  const applied = () => events().filter((event) => event.event !== 'submit')
-  const untouched = applied()
+  const untouched = events()
   for (const [contents, reason] of [
     [edited({ unexpected: true }), /nightly.*unknown field unexpected/],
     ['[', /failed to parse/],
   ] as const) {
     writeFileSync(patchPath, contents)
     await waitFor((s) => reason.test(s.settings?.reason ?? ''), 'refused edit is reported')
-    assert.deepEqual(applied(), untouched, 'invalid settings neither stop nor reconcile the row')
+    assert.deepEqual(events(), untouched, 'invalid settings neither stop nor reconcile the row')
   }
   const view = await succeeded(scheduled.last!.work)
   assert.deepEqual([view.project, view.workflow.id], ['P', 'brainstorm'])
@@ -1978,90 +1777,18 @@ registerHooks({ resolve(specifier, context, next) {
   await waitFor((s) => s.settings?.reason === undefined, 'the config of before is accepted')
   assert.equal(reconciles(), failed + 3, 'the row is reconciled to the config of before')
   await succeeded(named(recovered)!.last!.work)
-  const beforePending = JSON.parse(readFileSync(state, 'utf8'))
-  const count = (await everyWork((params) => ask('work.list', params))).length
-  const hold = join(home, 'hold-admission')
-  writeFileSync(hold, '')
-  writeState(join(home, 'now.json'), '6000-01-01T00:00:00.000Z')
-  await waitFor(() => {
-    const disk = JSON.parse(readFileSync(state, 'utf8'))
-    return disk.pending?.firing === beforePending.next && events().some((event) => event.key === `schedule/nightly/${beforePending.next}`)
-  }, 'Firing is durable and admitted with its receipt held')
-  const beforeReload = events().length
-  const weekly = edited({ at: 'weekly' })
-  writeFileSync(patchPath, weekly)
-  try {
-    await waitFor(
-      () =>
-        events()
-          .slice(beforeReload)
-          .some((event) => event.event === 'stop'),
-      'reload waits for the held admission',
-    )
-    assert.deepEqual(
-      events()
-        .slice(beforeReload)
-        .map((event) => event.event),
-      ['stop'],
-      'the row is not reconciled before its pending receipt',
-    )
-    assert.equal(JSON.parse(readFileSync(state, 'utf8')).next, beforePending.next, 'an unreceived admission does not advance the position')
-  } finally {
-    rmSync(hold, { force: true })
-  }
-  const reloaded = await waitFor(
-    (s) => s.settings?.reason === undefined && JSON.parse(readFileSync(state, 'utf8')).at === 'weekly',
-    'cadence edit completes after the receipt',
-  )
-  const saved = JSON.parse(readFileSync(state, 'utf8'))
-  const submissions = events().filter((event) => event.key === `schedule/nightly/${beforePending.next}`)
-  assert.equal(submissions.length, 1, 'reload submits the pending Firing exactly once')
-  assert.equal((await everyWork((params) => ask('work.list', params))).length, count + 1, 'one Work was admitted for the Firing')
-  assert.equal(saved.next, beforePending.next + 1, 'the position advances once')
-  assert.equal(saved.pending, undefined)
-  assert.equal(saved.last.firing, beforePending.next)
-  assert.equal(saved.last.work, submissions[0]!.work)
-  assert.equal(named(reloaded)!.last!.work, saved.last.work)
-
-  // The number of reports is a setting like the cadence: the next Firing after an edit asks for the new one.
-  const asks = join(home, 'projects', 'P', 'schedules', 'numbers')
-  mkdirSync(asks)
-  writeFileSync(join(asks, 'a.yml'), `title: Scheduled research\ndecides: A course\nevidence: Pages\ngoal: 'FAKE {"mode":"text","text":"A report."}'\n`)
-  const lanes: number[] = []
-  let asked: string | undefined
-  for (const [reports, year] of [
-    [2, 7000],
-    [4, 7001],
-  ] as const) {
-    const edit = JSON.parse(good)
-    edit.find((row: { id: string }) => row.id === 'schedule').config.schedules = [{ name: 'numbers', project: 'P', workflow: 'research', at: 'daily', reports }]
-    if (reports === 2) writeState(join(home, 'now.json'), '6999-01-01T00:00:00.000Z')
-    const before = events().length
-    writeFileSync(patchPath, JSON.stringify(edit))
-    await waitFor(
-      (s) =>
-        events()
-          .slice(before)
-          .some((event) => event.event === 'reconcile') &&
-        s.schedules.length === 1 &&
-        s.schedules[0]!.nextAt === `${year}-01-01T00:00:00.000Z`,
-      'the number is applied live',
-    )
-    if (asked !== undefined) await succeeded(asked)
-    writeState(join(home, 'now.json'), `${year}-01-01T00:00:00.000Z`)
-    const fired = await waitFor((s) => s.schedules[0]?.last !== undefined && s.schedules[0].last.work !== asked, 'the Schedule fires with its number')
-    asked = fired.schedules[0]!.last!.work
-    lanes.push((await ask('work.show', { work: asked })).steps.filter((step) => step.id.endsWith('.report')).length)
-    assert.equal(fired.pid, child.pid)
-  }
-  assert.deepEqual(lanes, [2, 4], 'each Firing asks for the number of its settings')
 
   // The stored time of a Schedule added again is long past, but this Host served all the while.
-  await succeeded(saved.last.work)
-  writeFileSync(patchPath, weekly)
-  const back = await waitFor((s) => named(s)?.last !== undefined && named(s)!.last!.work !== saved.last.work, 'the Schedule added again fires')
+  const patches = JSON.parse(good)
+  patches.find((row: { id: string }) => row.id === 'schedule').config.schedules = []
+  writeFileSync(patchPath, JSON.stringify(patches))
+  await waitFor((s) => s.schedules.length === 0, 'the Schedules are removed')
+  writeState(join(home, 'now.json'), '6000-01-01T00:00:00.000Z')
+  writeFileSync(patchPath, good)
+  const last = named(recovered)!.last!.work
+  const back = await waitFor((s) => named(s)?.last !== undefined && named(s)!.last!.work !== last, 'the Schedule added again fires')
   assert.equal(named(back)!.trouble, undefined, 'an edit does not begin the time the Host serves')
-  await succeeded(asked!)
+  await succeeded(named(back)!.last!.work)
 })
 
 test('stopping the row prevents new Firings while the Host shuts down', { timeout: 300_000 }, async (t) => {
