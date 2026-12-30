@@ -98,6 +98,7 @@ export { countingWindows } from './headroom.ts'
 export { destinationRepository, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
 export { pullRequestStates as recordedPullRequestStates } from './pull-requests.ts'
 export { failureClass, scheduleKey } from './report.ts'
+export { hasNotes } from './projects.ts'
 export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
 export const name = 'work'

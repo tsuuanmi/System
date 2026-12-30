@@ -36,7 +36,7 @@ The Host reads the file every half second and applies an edit once two reads are
 
 ## When an edit is refused
 
-A row that refuses its edit goes on with the config it has, and the other rows still apply. A file that does not parse changes nothing. `settings.reason` names each fault. **It can repeat a key or a value of the file**, and every client reads it, a read-only one included.
+A row that refuses its edit goes on with the config it has, and the other rows still apply. A file that does not parse changes nothing. `settings.reason` names each fault but [those a start passes over in silence](#what-a-start-passes-over). **It can repeat a key or a value of the file**, and every client reads it, a read-only one included.
 
 - Checked at once, also when it waits for a restart: the config of `schedule`, `machines`, `ui`, `mcp`, `work` and the Worker rows.
 - The check of `claude-code` and `codex` makes the login directory of each Account that the row lists, also when the edit is taken back.
@@ -45,17 +45,17 @@ A row that refuses its edit goes on with the config it has, and the other rows s
 
 ## What a start passes over
 
-`settings.reason` tells two such faults, by the row:
+`settings.reason` tells such faults by the row, without a line:
 
 - An option of the wrong kind, such as a number as `id`, or `disabled: no`, which YAML reads as a text: the next start leaves the row out.
-- A plain value among the rows of an `insert`, told as a row without an id: **the next start fails**.
+- A plain value among the rows of an `insert`: **the next start fails**.
+- An Account that two rows list, when an edit of a Worker row waits for a restart: **the next start fails**.
+- A Schedule whose `project` is no workspace and had no directory under `projects/` when the file was read. That is a warning: a Firing is refused only while there is none.
 
 It does not tell these, so look for them yourself:
 
-- An Account that two rows list, when the edit waits for a restart: **the next start fails**.
-- An unknown key, such as `accounts` beside `config`: no effect.
+- An unknown key, such as `accounts` beside `config`, or a `config` beside `insert`: no effect.
 - Two patches that both give a row a `config`: only the last one counts.
-- A Schedule whose `project` is no workspace and has no directory under `projects/`: each Firing is refused.
 
 ## Marks of an Account
 

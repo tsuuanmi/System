@@ -1212,6 +1212,7 @@ exec '${realGit}' "$@"
       run: [process.execPath, '-e', `fs.writeFileSync(${JSON.stringify(mode)}, (fs.statSync('../..').mode & 0o7777).toString(8))`],
       ran: `${mode}.ran`,
     }
+    await assert.rejects(call(socket, 'work.submit', { repository: repo, task: task('Add sum elsewhere.', adds) }), /is not a workspace of this Host/)
     const { work } = await call(socket, 'work.submit', { repository: scratch.repository, task: task('Add sum with a test.', { ...adds, ...looks }) })
     const view = await finished(scratch.home, work)
     assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.worker, view.check?.verdict], ['succeeded', 'claude-code/2', 'pass'], view.reason)
@@ -2398,10 +2399,17 @@ ${claim}`,
 
     for (const key of [undefined, 'schedule/total/1']) assert.match(await refusal('work_submit', asked(key)), /key: .*<item>\/<n>.*todo\.add/, String(key))
     assert.match(await refusal('work_submit', asked('more/1')), /key: .*TODO\.yml of the Project repo has no item more; add it with todo\.add/)
+    const nowhere = { workflow: 'brainstorm', task: { title: 'T', goal: 'G' }, key: 'total/1' }
+    assert.match(await refusal('work_submit', nowhere), /project: .*name the Project of the item total/)
     await accepted('todo_add', { project: 'repo', id: 'more', title: 'More', when: 'now' })
     const works: string[] = []
-    for (const key of ['more/1', 'total/1', 'total/2']) works.push((await accepted('work_submit', asked(key))).work)
-    assert.match(await refusal('work_submit', asked('total/3')), /3 Works/)
+    for (const key of ['more/1', 'total/1']) works.push((await accepted('work_submit', asked(key))).work)
+    const last = await Promise.all(['total/2', 'total/3'].map((key) => client.call('work_submit', asked(key))))
+    const [taken] = last.filter(({ isError }) => !isError)
+    const [late] = last.filter(({ isError }) => isError)
+    assert.ok(taken && late, `one of two takes the last place: ${JSON.stringify(last)}`)
+    assert.match(late.content[0].text, /3 Works/)
+    works.push(taken.structuredContent.work)
     const again = await accepted('work_submit', asked('more/1'))
     assert.deepEqual([again.work, again.duplicate], [works[0], true], 'a request sent again is not held to the limit')
     // Only the Works of the machine count, and only it is held to the limit.
@@ -3489,10 +3497,14 @@ fs.chmodSync = (...args) => {
     symlinkSync('missing-schedule-state', join(home, 'schedules'))
     const to = join(dir, "it's copies")
     // What looks like a backup and is none, a directory of the operator, and what a killed run leaves.
-    const others = ['.system-backup-partial-notes', '2000-01-01T00-00-00.000Z']
+    const others = ['.system-backup-partial-notes', ...[0, 1, 2].map((n) => `2000-01-01T00-00-00.00${n}Z`)]
     for (const name of [...others, '.system-backup-partial-2000-01-02T00-00-00.000Z']) mkdirSync(join(to, name), { recursive: true })
-    writeFileSync(join(to, others[1]!, 'backup.json'), JSON.stringify({ made: 'system backup', home }))
+    // Each lacks one thing: the whole manifest, the store, and a store that is no link.
+    const manifest = { made: 'system backup', home, at: '2000-01-01T00:00:00.000Z', works: 1, artifacts: 1, bytes: 1 }
+    for (const [n, name] of others.slice(1).entries())
+      writeFileSync(join(to, name, 'backup.json'), JSON.stringify(n === 0 ? { ...manifest, at: undefined } : manifest))
     writeFileSync(join(to, others[1]!, 'state.sqlite'), '')
+    symlinkSync('backup.json', join(to, others[3]!, 'state.sqlite'))
     /** A backup that fails with `status` and `says` why, and leaves `at` as it was. */
     const refuses = async (says: RegExp | string, args: string[], { status = 1, at = to } = {}) => {
       const before = tree(at)
@@ -3508,15 +3520,19 @@ fs.chmodSync = (...args) => {
       assert.deepEqual(report.leftOut, ['schedules'], 'a broken entry is named; an absent entry is not')
       return report.path.slice(to.length + 1)
     }
-    chmodSync(to, 0o702)
-    const close = /chmod go-w '.*'(?=[;\n])/.exec(await refuses('may be written by other users', ['--to', to]))
-    assert.equal((await execute('sh', ['-c', close![0]])).status, 0)
-    assert.equal(statSync(to).mode & 0o777, 0o700, 'the command it names closes the directory')
+    for (const mode of [0o720, 0o702]) {
+      chmodSync(to, mode)
+      const close = /chmod go-w '.*'(?=[;\n])/.exec(await refuses('may be written by other users', ['--to', to]))
+      assert.equal((await execute('sh', ['-c', close![0]])).status, 0)
+      assert.equal(statSync(to).mode & 0o777, 0o700, 'the command it names closes the directory')
+    }
     await refuses(/^host backup: \/usr belongs to another user: .*mkdir -m 700/, ['--to', '/usr'])
 
     const first = await run(2)
-    const { release } = JSON.parse(readFileSync(join(to, first, 'backup.json'), 'utf8')) as { release: string }
+    const { release, ...earlier } = JSON.parse(readFileSync(join(to, first, 'backup.json'), 'utf8')) as Record<string, unknown>
     assert.equal(release, git(import.meta.dirname, 'rev-parse', 'HEAD'), 'the commit of the code that made it')
+    // One without it, as an earlier release made, counts all the same: it is shared with and removed.
+    writeFileSync(join(to, first, 'backup.json'), JSON.stringify(earlier))
     const second = await run(2)
     const inode = (name: string) => statSync(join(to, name, attachment(text))).ino
     assert.equal(inode(second), inode(first), 'an unchanged attachment is shared with the previous backup')
@@ -3557,22 +3573,34 @@ fs.chmodSync = (...args) => {
       await refuses(`a Host backup is already running on ${locked}`, ['--to', at], { status: 3 })
       await lock.release()
     }
+    /** A backup into `to` for which `change` was made to `fs`, as an odd disk or another user would. */
+    const altered = (change: string) => {
+      const odd = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const { lstatSync, mkdirSync } = fs
+${change}
+syncBuiltinESMExports()`
+      return execute(
+        process.execPath,
+        ['--import', `data:text/javascript,${encodeURIComponent(odd)}`, launcher, 'backup', '--to', to, '--keep', '1'],
+        environment(home),
+      )
+    }
+    const { path: strange } = JSON.parse(last.stdout) as { path: string }
+    const own = await altered(`fs.lstatSync = (path, ...rest) => {
+  const stat = lstatSync(path, ...rest)
+  if (path === ${JSON.stringify(strange)}) stat.uid += 1
+  return stat
+}`)
+    assert.equal(own.status, 0, own.stderr)
+    assert.ok(existsSync(strange), 'one that another user owns is no backup of this one, and stays')
     const before = tree(to)
     // A disk that keeps no modes, on which others could read the copy, and one without links.
     for (const change of [
       `fs.mkdirSync = (path, ...rest) => { mkdirSync(path, ...rest); if (path.includes('partial')) fs.chmodSync(path, 0o755) }`,
       `fs.linkSync = () => { throw Object.assign(new Error('EPERM: link'), { code: 'EPERM', syscall: 'link' }) }`,
     ]) {
-      const odd = `import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
-const { mkdirSync } = fs
-${change}
-syncBuiltinESMExports()`
-      const unfit = await execute(
-        process.execPath,
-        ['--import', `data:text/javascript,${encodeURIComponent(odd)}`, launcher, 'backup', '--to', to],
-        environment(home),
-      )
+      const unfit = await altered(change)
       assert.deepEqual([unfit.status, unfit.stdout, tree(to)], [1, '', before], unfit.stderr)
       assert.match(unfit.stderr, /^host backup: the disk of .* does not keep .*: name a directory on another disk with --to.*\n$/)
     }

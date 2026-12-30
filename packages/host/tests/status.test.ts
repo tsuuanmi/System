@@ -1141,6 +1141,9 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
     [['pullRequest(number: 1)', 'pullRequest(number: 2)']],
   )
   await assert.rejects(todoOf(sources, { after: 'gone' }), { code: 'not_found', message: /^after: .* has no item gone/ })
+  // A shallow clone does not hold every commit it contains.
+  writeFileSync(join(root, '.git', 'shallow'), `${runs}\n`)
+  assert.deepEqual((await seen())[0], ['has done yes', 'ahead done unknown', 'not-known done unknown', 'recent done yes'])
   // The Host does not run the code of another repository.
   git('remote', 'set-url', 'origin', 'https://github.com/test/other.git')
   assert.deepEqual((await seen())[0], ['has done unknown', 'ahead done unknown', 'not-known done unknown', 'recent done unknown'])
@@ -1197,7 +1200,7 @@ test('100 items merged long ago hide no open item, and none that waits, when the
   )
 })
 
-test('todo.list asks for every repository of the pull requests of the page, of the sixth Project too', async (t) => {
+test('todo.list asks for every repository of the pull requests of the page, of the sixth Project too, five calls at once', async (t) => {
   const repositories = Array.from({ length: 6 }, (_, n) => `test/project-${n}`)
   // The sixth Project has a pull request by its number, and one that a Work published to each repository.
   const works = repositories.map((repository, n) =>
@@ -1215,8 +1218,23 @@ test('todo.list asks for every repository of the pull requests of the page, of t
     repositories,
     prs: repositories.flatMap((repository) => [1, 2].map((number) => ({ repository, number, title: 'T', url: 'u', isDraft: false, state: 'OPEN' }))),
   })
+  // Each call to the git host notes when it starts and when it ends.
+  const calls = join(home, 'calls')
+  const gh = join(home, 'bin', 'gh')
+  rmSync(gh)
+  writeFileSync(
+    gh,
+    `#!/bin/sh\necho + >> '${calls}'\nsleep 0.5\n'${resolve(import.meta.dirname, '../../work/tests/fixtures/gh.mjs')}' "$@"\ncode=$?\necho - >> '${calls}'\nexit $code\n`,
+    { mode: 0o755 },
+  )
   todo(home, 'p5', 'items:\n  - { id: one, title: T, when: soon, pulls: [1] }\n  - { id: spread, title: T, when: soon }\n')
   const [one, spread] = (await todoOf(sources, { project: 'p5' })).items!
+  let running = 0
+  const most = readFileSync(calls, 'utf8')
+    .trim()
+    .split('\n')
+    .map((mark) => (running += mark === '+' ? 1 : -1))
+  assert.equal(Math.max(...most), 5, 'the most calls at once')
   assert.deepEqual([one!.state, one!.pulls], ['in progress', [{ repository: 'test/project-5', number: 1, state: 'open' }]])
   assert.deepEqual(spread!.pulls, repositories.map((repository) => ({ repository, number: 2, state: 'open' })).reverse())
 })

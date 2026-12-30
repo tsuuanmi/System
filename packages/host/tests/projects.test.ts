@@ -138,6 +138,11 @@ test('what project.list cannot read or parse is said to be not known, beside all
   assert.equal(topics.good, 'Good')
   for (const [name, why] of Object.entries({ broken: /not YAML/, large: /over 32 KiB/, link: /is a link/ })) assert.match(topics[name]!, why)
   assert.doesNotMatch(JSON.stringify(answer), new RegExp(`${secret}|system-projects-`))
+
+  const other = homeOf(t, { 'outside/garden/project.yml': 'description: D\n' })
+  symlinkSync(join(other, 'outside'), join(other, 'projects'))
+  const none = await list(other, { projects: workspaces('repo') })
+  assert.deepEqual([none.projects.map(({ name }) => name), none.unknown], [['repo'], 'projects in the Host home is a link or no directory'])
 })
 
 test('project.list gives a bounded page and says what it left out: every Project once over the pages, 20 topics of each and up to 200 of one that is named', async (t) => {
@@ -154,6 +159,18 @@ test('project.list gives a bounded page and says what it left out: every Project
   ] as const)
     assert.deepEqual([topics.items.length, topics.omitted], [shown, 230 - shown])
   await assert.rejects(list(home, {}, { project: 'none' }), refusal('not_found', /no Project none; .*p-00, .* and 5 more/))
+
+  // The socket carries at most 1 MiB in one answer, so a page of many long texts ends early and the next goes on.
+  const title = `title: '${'"'.repeat(900)}'\n`
+  const files = names.flatMap((name) => Array.from({ length: 20 }, (_, n) => [`projects/${name}/learning/t-${n}.yml`, `topic: t-${n}\n${title}`]))
+  const wide = homeOf(t, Object.fromEntries(files))
+  const early = await list(wide, {}, { limit: 100 })
+  assert.ok(Buffer.byteLength(JSON.stringify(early)) < 700_000 && early.next === early.projects.at(-1)!.name)
+  const rest = await list(wide, {}, { limit: 100, after: early.next })
+  assert.deepEqual(
+    [...early.projects, ...rest.projects].map(({ name }) => name),
+    names,
+  )
 })
 
 test('project.add makes a Project that project.list and todo.add know at once, and refuses one that is there in any form or letter case, changing nothing', async (t) => {
