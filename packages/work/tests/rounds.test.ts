@@ -17,8 +17,10 @@ import {
   gitHost,
   github,
   listPage,
+  publication,
   read,
   refused,
+  registerLogin,
   repo,
   report,
   setGithub,
@@ -927,6 +929,41 @@ test('a repair that queued past its hour for the login that wrote the change wai
     })
 })
 
+test('a repair inside a Work takes a freed place of the login that wrote the change before a Work whose turn is earlier', { timeout: 120_000 }, async (t) => {
+  const { send, register } = await rounds(t)
+  const { promise: gate, resolve: free } = Promise.withResolvers<void>()
+  t.after(() => free())
+  register('single/1', { capabilities: ['develop.implement', 'tier.frontier'] })
+  let earlier = ''
+  // A Work of a Schedule: every other one has its turn before it.
+  const id = await send(
+    {
+      reviews: [
+        async () => {
+          const first = async (request: WorkerRequest): Promise<WorkerResult> => {
+            await gate
+            return { status: 'succeeded', change: await change(request.base!, 'holds.txt'), report }
+          }
+          const holder = await send({ first }, { tier: 'frontier' })
+          await soon(() => requests(holder, 'implement').length === 1)
+          earlier = await send({}, { tier: 'frontier' })
+          return verdictOf(1)
+        },
+      ],
+    },
+    { tier: 'frontier', key: 'schedule/daily/0' },
+  )
+  await soon(() => /wrote the change$/.test(work.show(id)!.waiting ?? '') && /^an Account: single/.test(work.show(earlier)!.waiting ?? ''))
+  assert.equal(work.show(id)!.waiting, 'an Account: single/1 runs 1 of 1 Attempts, and wrote the change')
+  free()
+  for (const one of [id, earlier]) assert.equal((await finished(one)).status, 'succeeded')
+  const turns = asked.filter(({ work: of, step }) => (of === id && step === 'repair-1') || (of === earlier && step === 'implement'))
+  assert.deepEqual(
+    turns.map(({ work: of }) => of),
+    [id, earlier],
+  )
+})
+
 test('each branch of a Work waits out a fault of its repository, and nothing of one is carried into the next', { timeout: 300_000 }, async (t) => {
   const { send } = await rounds(t)
   const faulty = faultyGit(t, repo)
@@ -981,13 +1018,20 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   await soon(() => ids.every((id) => failedTries(id, 'repair-1') === 1), 90)
   for (const id of ids)
     assert.deepEqual([failedTries(id, 'repair-1'), await remoteHead(work.show(id)!)], [1, work.show(id)!.candidate!.commit], work.show(id)!.reason)
+  setGithub((s) => {
+    delete s.mode
+  })
+  // A review Work of the pushed commit names an important finding, and the comment that shows it holds a login value.
+  const beside = await send(
+    { reviews: [verdictOf(1)] },
+    { tier: undefined, repository: undefined, ref: undefined, workflow: 'review', task: { title: 'Read it too', reviews: merged } },
+  )
+  assert.equal((await publication(beside)).publication!.attempts.at(-1)!.outcome, 'found')
+  const removeLogin = registerLogin('comment/login', () => ['`: `added.txt:3: line 3 is wrong'])
   await mergeAndDelete(merged)
   setPr(closed, 'CLOSED')
   const before = requests(reset, 'repair-1')[0]!.base!.commit
   await git(github().remote, ['update-ref', `refs/heads/system/${reset}`, before])
-  setGithub((s) => {
-    delete s.mode
-  })
   // Past the time of the second try and not of a third: the first one that meets what happened has to settle each Work.
   clock.ahead(61_000)
   wakeLane()
@@ -998,6 +1042,11 @@ test('a repair that was pushed is not pushed again when only its comment failed,
     JSON.stringify(views.map(({ reason }) => reason)),
   )
   assert.match(views[0]!.reason!, /was merged when its review was published$/)
+  assert.match(
+    views[0]!.publication!.attempts.findLast((one) => one.step === 'repair-1')!.reason ?? '',
+    /^the comment on the reviews and repairs holds a credential of Worker comment\/login[^]*; it was written without any finding$/,
+  )
+  removeLogin()
   assert.match(views[1]!.reason!, /the pull request branch moved to/)
   assert.equal(await remoteHead(views[1]!), before, 'who took the commit off the branch meant to')
   assert.match(views[2]!.reason!, /is closed, not merged; the commit [0-9a-f]{40} was pushed to its branch/)

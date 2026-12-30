@@ -2753,10 +2753,15 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   let remove = [port('later/1', reading(90, inMs(30 * 60_000))), port('first/1', reading(90, reset))]
   const over = (await submit()).work
   await waitsFor(over, 'first/1', reset)
+  let looks = 0
   const holder = work.registerWorker({
     ref: 'holder/1',
     login: 'later/1',
     runtime: 'fake',
+    get concurrency() {
+      looks += 1
+      return 1
+    },
     capabilities: ['brainstorm.idea', 'brainstorm.synthesis'],
     run: async () => {
       await gate
@@ -2791,7 +2796,52 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
     assert.deepEqual(attempts(await finished(id)), [['idle/1', undefined]])
     idle()
   }
+  // While every Slot is taken no answer could help the step, so an Account over its ceiling is asked again only once one is free.
+  let asks = 0
+  const stale = work.registerWorker({
+    ref: 'stale/1',
+    runtime: 'fake',
+    capabilities: ['develop.implement'],
+    quota: async () => ({ quota: reading(asks++ === 0 ? 90 : 5) }),
+    run: (request) => behave.worker(request, 'stale/1').then((result) => ({ ...result, report })),
+  })
+  const sooner = await heldUp()
+  const { promise: slotGate, resolve: freeSlot } = Promise.withResolvers<void>()
+  t.after(() => freeSlot())
+  const filler = work.registerWorker({
+    ref: 'filler/1',
+    runtime: 'fake',
+    capabilities: ['brainstorm.idea'],
+    run: async () => {
+      await slotGate
+      return { status: 'succeeded', text: 'An idea.' }
+    },
+  })
+  await says(sooner, 'a slot: 2 of 2 taken')
+  minutes(30)
+  wakeLane()
+  await new Promise((done) => setTimeout(done, 100))
+  assert.equal(asks, 1, 'nobody is asked while every Slot is taken')
+  freeSlot()
+  assert.deepEqual(attempts(await finished(sooner)), [['stale/1', undefined]])
+  filler()
+  stale()
+  // Until a return further off than one timer can be set the controller rests: it looks at no Account again.
+  remove.push(registerWorker('month/1'))
+  behave.worker = async (request, ref) =>
+    ref === 'month/1'
+      ? { status: 'failed', reason: 'out of quota', unavailable: 'quota', quota: reading(100, inMs(30 * 24 * 60 * 60_000)) }
+      : succeed(request, ref)
+  const rests = await heldUp()
+  await new Promise((done) => setTimeout(done, 100))
+  const before = looks
+  await new Promise((done) => setTimeout(done, 100))
+  assert.equal(looks, before, 'no pass is started while the step waits')
   release()
+  assert.deepEqual(attempts(await finished(rests)), [
+    ['month/1', 'quota'],
+    ['later/1', undefined],
+  ])
   behave.worker = succeed
   await finished(held)
   holder()
@@ -3573,7 +3623,7 @@ test('a block of one Account pauses its provider, over time and a restart, until
 test('the newest reading of an Account routes, whichever Attempt ends last, and its age counts from when it was taken, the last question or the last quota failure', {
   timeout: 300_000,
 }, async (t) => {
-  const { minutes, reading, add, step, together } = await accounts(t)
+  const { minutes, reading, add, step, marked, together } = await accounts(t)
 
   // Attempts that bring no reading leave what is known as old as it is: an Account that is never idle is asked again too.
   let asked = 0
@@ -3626,8 +3676,33 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
   removeEarly()
   remove()
 
+  // A reading that a refused login dropped still tells which ones are older: none of them becomes the known one, and a newer one does.
+  remove = add('dropped/1', { concurrency: 4 })
+  end = await together('dropped/1', 4)
+  const older = reading(10, 300)
+  minutes(1)
+  const dropped = reading(100)
+  minutes(1)
+  const newer = reading(20, 300)
+  minutes(1)
+  await end(0, { status: 'succeeded', quota: dropped })
+  assert.deepEqual(await end(1, { unavailable: 'signed-out' }), ['signed-out', 10])
+  await end(2, { status: 'succeeded', quota: older })
+  minutes(10)
+  assert.deepEqual(marked('dropped/1'), ['blind'], 'older than the one dropped')
+  assert.deepEqual(await end(3, { status: 'succeeded', quota: newer }), ['headroom'], 'newer than the one dropped')
+  remove()
+
   const timed = (observedAt: string) => ({ quota: { ...reading(20, 300), observedAt } })
   const hours = (count: number) => new Date(Date.now() + count * 60 * 60_000).toISOString()
+  // An answer counts from when it was given, whatever time it names. The second is of now, so that a Host that asks at once does not ask without end.
+  asked = 0
+  remove = add('dated/1', { quota: async () => (asked++ === 0 ? timed(hours(-1)) : { quota: reading(20, 300) }) })
+  await step('dated/1')
+  minutes(9)
+  await step('dated/1')
+  assert.equal(asked, 1, 'asked once in nine minutes')
+  remove()
   // The reading of an Attempt that names no time is as old as the Attempt, and one that names a later time than now is of now.
   for (const [observedAt, wait] of [
     ['', 0],
@@ -3658,6 +3733,17 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
   assert.deepEqual(await end(0, { unavailable: 'quota', quota: { ...reading(100, 300), observedAt: hours(-1) } }), ['over', 300])
   minutes(29)
   assert.deepEqual([await step('failed/1'), asked], [[false, 'over', 271], 1])
+  remove()
+  // A success that ends the rest of a refused login early is no reason to ask again within the ten minutes.
+  asked = 0
+  answer = { quota: reading(5, 300) }
+  remove = add('ended/1', { concurrency: 2, quota: async () => (asked++, answer) })
+  end = await together('ended/1', 2)
+  minutes(1)
+  await end(0, { unavailable: 'signed-out' })
+  minutes(2)
+  assert.deepEqual(await end(1, { status: 'succeeded' }), ['blind'])
+  assert.deepEqual([await step('ended/1'), asked], [[true, 'blind'], 1])
   remove()
 })
 
@@ -4953,14 +5039,12 @@ test('a publication leaves an empty part out, names the step of each of several 
     )
     assert.ok(!body.includes('undefined'), body)
   })
-  await t.test('a long line of a statement is broken at spaces, and nothing else in it changes', () => {
+  await t.test('a long line of a statement and of a Task field is broken at spaces, and nothing else in it changes', () => {
     const word = 'w'.repeat(120)
     const summary = `${'a'.repeat(49)} ${'b'.repeat(50)} c  d\n\n- ${word} \`\`\` e\n${'f'.repeat(50)} ${'g'.repeat(50)}`
-    const body = publicationBody(state('brainstorm', ...observed('idea-a', { summary })), { title: 'T', goal: 'G' }, [])
-    assert.ok(
-      body.includes(`\n\n\`\`\`\`\n${'a'.repeat(49)} ${'b'.repeat(50)}\nc  d\n\n-\n${word}\n\`\`\` e\n${'f'.repeat(50)}\n${'g'.repeat(50)}\n\`\`\`\`\n`),
-      body,
-    )
+    const body = publicationBody(state('brainstorm', ...observed('idea-a', { summary })), { title: 'T', goal: summary }, [])
+    const broken = `\n\n\`\`\`\`\n${'a'.repeat(49)} ${'b'.repeat(50)}\nc  d\n\n-\n${word}\n\`\`\` e\n${'f'.repeat(50)}\n${'g'.repeat(50)}\n\`\`\`\`\n`
+    assert.equal(body.split(broken).length - 1, 2, body)
   })
   await t.test('without a goal and a statement', () => {
     assert.deepEqual(outline(publicationBody(state('brainstorm', ...observed('idea-a', {})), { title: 'Nothing said' }, [])), ['## Details', ...record])

@@ -9,7 +9,7 @@ Code: `publicationBody` and `summaryBody` in `src/publish.ts`.
 
 ## The body
 
-It holds the Task, the Worker's report, the Verdict and the record of the Work. **The Task is posted as you wrote it, so it must be fit to publish.** Its fields and the Worker's words stand in code blocks and code spans as plain text, so a mention in them notifies nobody. A body over 60,000 characters is cut.
+It holds the Task, the Worker's report, the Verdict and the record of the Work. **The Task is posted as you wrote it, so it must be fit to publish.** Its fields and the Worker's words stand in code blocks and code spans as plain text, so a mention in them notifies nobody. In a code block a line over 100 characters is broken at a space. A body over 60,000 characters is cut.
 
 ## Paths and the Memory
 

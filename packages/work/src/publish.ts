@@ -698,7 +698,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   const field = ([name, { kind }]: (typeof fields)[number]): string => {
     const value = task[name]!
     const text = kind === 'list' ? (value as string[]).map((entry) => `- ${entry}`).join('\n') : String(value)
-    return `### ${name[0]!.toUpperCase()}${name.slice(1)}\n\n${fenced(text)}`
+    return `### ${name[0]!.toUpperCase()}${name.slice(1)}\n\n${fenced(wrapped(text))}`
   }
   const first = fields.filter(([name]) => name === 'goal')
   const others = fields.filter(([name, { kind }]) => name !== 'goal' && name !== 'title' && kind !== 'criteria')

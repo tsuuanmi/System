@@ -3636,8 +3636,14 @@ fs.chmodSync = (...args) => {
     // A view may say more than the release did, never less or something else; `events` in it shows that nothing was added to the record.
     for (const old of ended) assert.partialDeepStrictEqual(await call(socketPath(home), 'work.show', { work: old.id }), old)
     const attempts = carried.steps.flatMap((step) => step.attempts)
-    const { workflows } = await call(socketPath(home), 'work.report', {})
-    assert.ok(workflows!.find(({ workflow }) => workflow === 'brainstorm')!.attempts >= attempts.length, 'its Attempts are in the report')
+    // The period of this Work alone: the unfinished one is of the same Workflow, and goes on.
+    const end = new Date(Date.parse(carried.admittedAt) + 1).toISOString()
+    const { workflows } = await call(socketPath(home), 'work.report', { since: carried.admittedAt, until: end })
+    assert.deepEqual(
+      workflows!.map(({ workflow, attempts }) => [workflow, attempts]),
+      [['brainstorm', attempts.length]],
+      'its Attempts are in the report',
+    )
     for (const [artifact, old] of Object.entries(artifacts))
       assert.partialDeepStrictEqual(await call(socketPath(home), 'artifact.read', { artifact }), old, artifact)
     const again = await call(socketPath(home), 'work.submit', { workflow: 'brainstorm', project: 'repo', task: JSON.parse(artifacts[running.task]!.text), key })
