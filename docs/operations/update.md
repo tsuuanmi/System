@@ -39,7 +39,7 @@ system backup --to "$home/backups/before-update" && system update
 
 ## Go back
 
-First take out the [settings that close the way back](what-closes-the-way-back.md#settings-to-take-out-first). Make no new backup: it could remove the one from before the update. While the Host answers, `system update --to <commit>` is enough. When it does not, stop it first, or the update changes nothing ([on a Mac](install-on-macos.md#run-it)):
+First read all of [what closes the way back](what-closes-the-way-back.md): settings to take out, and Works to let end. Make no new backup: it could remove the one from before the update. While the Host answers, `system update --to <commit>` is enough. When it does not, stop it first, or the update changes nothing ([on a Mac](install-on-macos.md#run-it)):
 
 ```sh
 systemctl --user stop system-host
@@ -49,12 +49,7 @@ systemctl --user start system-host
 
 `<commit>` is the release you noted. Else take `release` in the `backup.json` of the backup from before the update, or try the others in `~/.system/releases`, the newest first.
 
-In a release, the numbers are of [its step 4](../../.agents/skills/release/SKILL.md#4-move-main-update-the-host):
-
-- **The new release does not come up:** `system update` went back by itself, unless it was interrupted after the switch: then go back as above. Rule out [a slow start](when-something-fails.md), do steps 6 to 9 and report the reason it printed.
-- **It misbehaves:** do step 3 with every Schedule set aside, wait for `works.running` 0 and go back as above. Once the Host is `ready` with that `root`, do steps 6 to 9, the Schedules before the timer.
-
-After any failure but a store that cannot be read, restore nothing: report the reason.
+After a release, follow [its steps](../../.agents/skills/release/SKILL.md#6-go-back).
 
 ### Go back with a backup
 

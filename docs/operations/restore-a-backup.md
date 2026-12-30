@@ -7,6 +7,8 @@ related: ["[[packages/host/docs/backup]]"]
 
 A [backup](back-up.md) holds **no login** and no repository: a branch the Host never pushed lives only in its repository. Restore it with the release that `release` in its `backup.json` names, or a newer one.
 
+**When the store was lost or damaged**, restore first to an isolated environment: read records back, open the Artifacts they name, and report what is missing. An integrity check repairs nothing.
+
 ## 1. Stop the Host
 
 On a new machine, first [install the Host](install.md), with the repositories at the paths the settings name. For another home, stop the Host of the old one too: [only one may serve the store](move-the-host.md).

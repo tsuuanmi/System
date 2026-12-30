@@ -6,7 +6,8 @@ description: Use in this repository when implementing, fixing, refactoring or bu
 # Development
 
 Outside a Work, give a new change to a `development` Work, but for the
-[exceptions](../orchestration/SKILL.md#2-choose-who-does-it).
+[exceptions](../orchestration/SKILL.md#2-choose-who-does-it). A session outside a Work runs `git fetch origin dev` and branches
+from `origin/dev`.
 
 ## 1. Red, then green
 
@@ -26,3 +27,9 @@ merge.
 
 A change at a boundary with the outside (an agent CLI, the git host, the update path) also needs one real run on a Host booted
 on its own `SYSTEM_HOME` ([evidence map](../../project.md#evidence-map)). Never try it on the installed Host.
+
+## 3. The pull request
+
+A session outside a Work opens one to `dev`, after the [template](../../../.github/pull_request_template.md), with the tests you
+ran and the finished table of cases. A change the operator will notice also has the line `Changelog: <sentence>` ("A line for
+the operator" in [Write a Task](../../../docs/operations/write-a-task.md)).

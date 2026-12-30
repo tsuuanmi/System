@@ -74,6 +74,7 @@ The guards of a boundary, such as a sandbox or a permission, stay even where the
 - A method that only tests call lives in the test helpers.
 - Assert exit codes, JSON, structured fields and files, not a tool's human-readable text.
 - Each test owns its directory, ports, environment and state, and never touches the real repository, home or service, nor a real credential.
+- Wait for a condition, not for a duration; pin the clock and the random seed.
 - A missing prerequisite fails the test; a skip happens only behind an explicit, named switch.
 - For automation, test the dry run, the real run, a second run that changes nothing more, and an interrupted run resumed. A step whose side effect is unknown after a failure (a payment, a push) is tested to stop and report, never to retry blindly.
 

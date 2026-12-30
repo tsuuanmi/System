@@ -68,7 +68,7 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
    `path` it prints in `HANDOFF.md`. When it fails, do not update: go to step 9.
 5. Directly after it, `system update --to <commit>`.
 6. Wait for `ready: true` in `system host status`, also after an update that went back. When no Host answers within some
-   minutes, [go back](../../../docs/operations/update.md#go-back). After an update that stayed, when
+   minutes, [go back](#6-go-back). After an update that stayed, when
    `grep StartLimitIntervalSec=0 ~/.config/systemd/user/system-host.service` prints nothing,
    [write the unit again](../../../docs/operations/run-the-host.md#write-the-unit-again), which restarts the Host, and wait
    again.
@@ -92,7 +92,23 @@ Done when:
 
 ## 6. Go back
 
-When the new release fails or misbehaves: [Go back](../../../docs/operations/update.md#go-back).
+The numbers of "the update" are those of step 4.
+
+**The new release does not come up:** `system update` went back by itself, unless it was interrupted after the switch: then
+[go back by hand](../../../docs/operations/update.md#go-back). Rule out [a slow start](../../../docs/operations/when-something-fails.md), do steps 6
+to 9 of the update and report the reason it printed.
+
+**It runs and misbehaves:** go back by hand, and say so.
+
+1. Do step 3 of the update with every Schedule set aside, and wait for `works.running` 0. Make no backup: it could remove the one
+   made before the update.
+2. [Go back](../../../docs/operations/update.md#go-back). On `"restarted": false`, have whoever started the Host restart it on that release,
+   unless it runs it already.
+3. Once the Host is `ready` with that `root`, do steps 6 to 9 of the update, in step 9 the Schedules before the timer.
+
+Only when the older release cannot read the store, do steps 1 to 5 of
+[Go back with a backup](../../../docs/operations/update.md#go-back-with-a-backup), with the backup noted in step 4 of the update, and only
+then steps 6 to 9: a restore after them would lose what was submitted. After any other failure restore nothing: report the reason.
 
 ## 7. Reopen Remote Control
 

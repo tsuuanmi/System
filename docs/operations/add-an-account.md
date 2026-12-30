@@ -6,14 +6,14 @@ related: ["[[packages/website/docs/sign-in]]"]
 
 **No login value is ever shown, typed on a command line or put in a chat.**
 
-An Account is one login of one person, and has its number for good: a renewed login keeps its number and credential name, a new Account takes the next number never used. It is one more entry under the same `accounts:` of `cordis.patch.yml`: a second patch of the row replaces the first and its Accounts.
+An Account is one login of one person, and has its number for good: a renewed login keeps its number and credential name, a new Account takes the next number never used. It is an entry under the one `accounts:` of `cordis.patch.yml`: a second patch of the row replaces the first.
 
 ## Steps
 
 The operator can [renew a website login on the dashboard](../../packages/ui/docs/store-a-login.md) alone. Otherwise:
 
-1. The Coordinator asks the kind, number and email.
-2. The operator signs in: [Claude Code](#a-claude-code-account), [Codex](#a-codex-account), [Muse](#a-muse-account), or a website in [a private window of its own](../../packages/website/docs/sign-in.md#copy-a-login).
+1. The Coordinator asks kind, number and email.
+2. The operator signs in: [Claude Code](#a-claude-code-account), [Codex](#a-codex-account), or a website, [Muse](#a-muse-account) too, in [a private window of its own](../../packages/website/docs/sign-in.md#copy-a-login).
 3. The operator copies the value and sends it from their computer, here for Muse Account 2 (`wl-paste` on Linux). In a Host home under Git, `git check-ignore accounts/x` must first print the path.
 
    ```sh
@@ -60,17 +60,17 @@ An Account takes only the steps that its `capabilities` name, by default `develo
 
 - `review.finding`: on two Accounts, or one that never writes. Without it a `development` Work with `pullRequest` is refused.
 - `brainstorm.idea`, `brainstorm.synthesis`; `research.investigate`, `research.synthesis`: [research](ask-for-research.md).
-- `investigate.report`: a question about a repository. `operations.report`: an operations case.
+- `investigate.report`: a question about a repository. `operations.report`.
 
 ## Look
 
 The Host applies an edit within seconds; else `settings.reason` of `system host status` says why. `system worker list` names the state of each Worker: `headroom` and `blind`, without a reading of its quota, take steps; `over` and `resting` wait until a time; `signed-out` [needs a login](#renew-a-login); `paused` follows a [block of another Account](../../packages/work/docs/accounts.md#when-a-provider-blocks-an-account).
 
-`quotaCeilingPercent` of an Account keeps a part for yourself ([all fields](../../packages/runtime/docs/settings.md#an-account-of-either-row)).
+`quotaCeilingPercent` keeps a part for yourself ([all fields](../../packages/runtime/docs/settings.md#an-account-of-either-row)).
 
 ## Take one out
 
-**An Attempt that ran when its Host was killed is settled only while its Account is listed**: when `unconfirmed` in `system host status` names one, put the Account back.
+**An Attempt that ran when its Host was killed is settled only while its Account is listed**: when `unconfirmed` in `system host status` names one, put the Account back. For one on your own login, the row must list none, or `claude-code/1`.
 
 ## Renew a login
 
@@ -78,7 +78,7 @@ Store the new value under the same name, or sign in into the same directory. The
 
 ## A Claude Code Account
 
-The operator runs `claude setup-token` in their own terminal. **A Coordinator never runs it: its output is recorded.** The token lasts one year.
+The operator runs `claude setup-token` in a terminal. **A Coordinator never runs it: its output is recorded.** The token lasts one year.
 
 ```yaml
 - id: claude-code
