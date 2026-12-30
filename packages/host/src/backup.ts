@@ -139,18 +139,10 @@ function reach<T>(read: () => T): T | undefined {
   }
 }
 
-/**
- * The logins: the real path of each file and directory, and the time of birth of each file by its identity. A login keeps
- * both when it is renamed; a new file that gets the number of a deleted login is born later.
- */
+/** The logins: the real path of each file and directory, and the identity of each file, which it keeps when it is renamed. */
 interface Logins {
   paths: Set<string>
-  files: Map<string, bigint>
-  /**
-   * The devices that tell the time of birth: a path there has another one than its time of the last change. Where it is
-   * not known, Node gives that time, or 0 for every file, and then none is born later than another.
-   */
-  births: Set<bigint>
+  files: Set<string>
 }
 
 /** Add `path` and every file below it to `found`. */
@@ -158,8 +150,7 @@ function findLogins(path: string, found: Logins, visited = new Set<string>()): v
   const stat = reach(() => statSync(path, { bigint: true }))
   const real = reach(() => realpathSync(path))
   if (real !== undefined) found.paths.add(real)
-  if (stat !== undefined && stat.birthtimeNs !== stat.ctimeNs) found.births.add(stat.dev)
-  if (stat?.isFile()) found.files.set(identity(stat), stat.birthtimeNs)
+  if (stat?.isFile()) found.files.add(identity(stat))
   if (!stat?.isDirectory() || visited.has(identity(stat))) return
   visited.add(identity(stat))
   for (const entry of reach(() => readdirSync(path)) ?? []) findLogins(join(path, entry), found, visited)
@@ -184,11 +175,10 @@ interface Copy {
 
 /**
  * Whether the file `real` is a login: by its path, by a directory of logins it is in, where one may be saved meanwhile, or
- * as the same file under another name. Where the time of birth is not known, the number of a login is enough.
+ * by its number, as the same file under another name. A new file that got the number of a deleted login counts as one too.
  */
-function isLogin({ paths, files, births }: Logins, real: string, stat: BigIntStats): boolean {
-  const born = files.get(identity(stat))
-  if (born !== undefined && !(births.has(stat.dev) && stat.birthtimeNs > born)) return true
+function isLogin({ paths, files }: Logins, real: string, stat: BigIntStats): boolean {
+  if (files.has(identity(stat))) return true
   for (let at = real; ; at = dirname(at)) {
     if (paths.has(at)) return true
     if (at === dirname(at)) return false
@@ -397,7 +387,7 @@ export async function backupHome({
       // On a disk without modes every account could read the copy.
       if (statSync(partial).mode & 0o077) throw new BackupFailed(unfit(destination))
       const excluded = [realpathSync(destination), realPath(backups)]
-      const logins: Logins = { paths: new Set(), files: new Map(), births: new Set() }
+      const logins: Logins = { paths: new Set(), files: new Set() }
       const look = () => {
         // Either may be a link, which can lead elsewhere the next time.
         for (const login of ['.credentials.yaml', 'accounts'].map((name) => realPath(join(source, name)))) {

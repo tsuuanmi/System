@@ -24,6 +24,7 @@ The output names under `leftOut` the paths left out. A [restore](../../../docs/o
 
 - **Logins**: `.credentials.yaml` and `accounts/`, also through a link or under another name.
 - Every other entry of [the Host home](host-home.md), such as `backups/`, `ui/`, `elsewhere/` and the releases.
+- A note that got the file number of a login deleted while the backup runs. `leftOut` names it, and the next backup has it.
 - A link below a copied entry, unless its target is copied too. An entry that is itself a link is followed, but not into `backups/`.
 
 **Some logins are not recognised.** Keep none in a copied entry. These can get into the copy:

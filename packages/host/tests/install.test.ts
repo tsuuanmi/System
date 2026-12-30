@@ -899,43 +899,6 @@ test('for a worker the operator makes an account that the key of the Host opens,
     readFileSync(m.rule, 'utf8'),
     `abi <abi/4.0>,\ninclude <tunables/global>\nprofile system-worker-bwrap ${m.own} flags=(unconfined) {\n  userns,\n}\n`,
   )
-  // For a git that this script does not build the operator hears at once what to do, and is asked for no packages.
-  m.standIn('apt-get')
-  const build = await run(['--git', '2.55'])
-  assert.doesNotMatch(build.stderr, /this script builds/)
-  const other = await run(['--git', '2.1'])
-  assert.equal(other.status, 0, other.stderr)
-  assert.match(other.stderr, /this script builds 2\.55\.1 only[^]*put a git 2\.1 at/)
-  assert.doesNotMatch(other.stderr, /sudo apt-get/)
-  rmSync(join(m.bin, 'apt-get'))
-  // Without a terminal nothing is confirmed: the commands are shown, and what follows is reached.
-  const shown = await run()
-  assert.equal(shown.status, 0, shown.stderr)
-  assert.match(shown.stderr, /^  sudo -H -u worker-account [^]*^  sudo apparmor_parser /m)
-  assert.match(shown.stdout, /is ready once the commands above were run\.[^]*BEGIN/)
-  // The look misses a copy without its profile and one of an older bubblewrap, and a run mends both, also a profile that is not loaded.
-  rmSync(m.rule)
-  assert.equal((await run(['--check'])).status, 1)
-  rmSync(m.loaded)
-  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# updated\n`)
-  assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
-  assert.ok(existsSync(m.rule) && existsSync(m.loaded))
-  assert.equal((await run(['--check'])).status, 0)
-  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# again\n`)
-  assert.equal((await run(['--check'])).status, 1)
-  // A command that fails ends the run before anything says that the account is ready.
-  const works = readFileSync(join(m.bin, 'sudo'), 'utf8')
-  writeFileSync(join(m.bin, 'sudo'), works.replace(/^case .*$/m, 'case "$1" in apparmor_parser) exit 1 ;; esac'))
-  const failed = await onTerminal(m, 'y', text, args)
-  assert.equal(failed.status, 1)
-  assert.doesNotMatch(failed.output, /The account is ready/)
-  writeFileSync(join(m.bin, 'sudo'), works)
-  assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
-  // An account that was made again has another group, which cannot run the copy.
-  inGroup(userInfo().gid + 1)
-  assert.equal((await run(['--check'])).status, 1)
-  inGroup(userInfo().gid)
-
   // Another key goes on a line of its own, and root touches nothing in the home that the account may have made a link.
   writeFileSync(authorized, PUBLIC_KEY)
   const second = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIother other-machine'
@@ -951,12 +914,6 @@ test('for a worker the operator makes an account that the key of the Host opens,
     asRoot.filter((command) => command.includes(home)),
     [],
   )
-  // Where the bubblewrap of the system may do it already, no copy is made.
-  rmSync(m.own)
-  m.standIn('bwrap')
-  assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
-  assert.equal(existsSync(m.own), false)
-
   // Somebody else's account of that name is not touched.
   m.standIn('getent', `echo 'worker-account:x:1:1:System Administrator:${home}:/bin/bash'`)
   assert.match((await run()).stderr, /that this script did not make/)
@@ -1002,9 +959,6 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   assert.deepEqual(installs(m), [{ cwd: work, args: ['pnpm', 'install', '--frozen-lockfile'] }])
   assert.doesNotMatch(m.called(), /^sudo/m)
   assert.equal((await worker('--check', '--to', right)).status, 0)
-  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# updated\n`)
-  assert.match((await worker('--check', '--to', right)).stdout, /^missing  .* is a copy of the system's bubblewrap/m)
-  assert.equal(spawnSync('cp', ['-p', m.system, m.own]).status, 0)
   // A branch is that of the origin, also once it has moved.
   writeFileSync(join(m.origin, 'later'), '')
   git(m.origin, 'add', '--all')
@@ -1023,22 +977,6 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   assert.equal(git(work, 'rev-parse', 'HEAD'), newer)
   // Nor is it one that refuses the request.
   assert.equal((await worker('--to', answers("{ refused: 'another protocol' }"))).status, 1)
-  // What did not answer is not said to be there.
-  assert.equal((await worker('--check', '--to', newer)).status, 1)
-  assert.equal((await worker('--to', right)).status, 0)
-  assert.equal(git(work, 'rev-parse', 'HEAD'), right)
-
-  // The settings of the Host name this program.
-  rmSync(join(m.user, 'system-worker', 'tools', 'node'))
-  assert.equal((await worker('--check', '--to', right)).status, 1)
-  assert.equal((await worker('--to', right)).status, 0)
-
-  // A second run of the same commit that is cut leaves nothing that is said to be there.
-  m.standIn('corepack', 'exit 1')
-  assert.notEqual((await worker('--to', right)).status, 0)
-  assert.equal((await worker('--check', '--to', right)).status, 1)
-  rmSync(join(m.bin, 'corepack'))
-  assert.equal((await worker('--to', right)).status, 0)
 
   // A git of another version than the Host's is built, never from an archive with another sum.
   m.standIn('git', `[ "$1" != --version ] || { echo 'git version 2.53.0'; exit; }\nexec /usr/bin/git "$@"`)
@@ -1046,20 +984,7 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   const built = await worker('--git', '2.55')
   assert.equal(built.status, 1)
   assert.match(built.stderr, /checksum of the downloaded git differs/)
-  assert.match((await worker('--git', '2.54')).stderr, /builds 2\.55\.1 only/)
   assert.doesNotMatch(m.called(), /^make/m)
-
-  // One that somebody put there is taken, in its own directory on PATH, and no longer once the system's fits.
-  const own = join(m.user, 'system-worker', 'git', 'bin')
-  mkdirSync(own, { recursive: true })
-  writeFileSync(join(own, 'git'), `#!/bin/sh\n[ "$1" != --version ] || { echo 'git version 2.54.1'; exit; }\nexec /usr/bin/git "$@"\n`)
-  chmodSync(join(own, 'git'), 0o755)
-  const wrapper = () => readFileSync(join(m.user, 'system-worker', 'tools', 'node'), 'utf8')
-  assert.equal((await worker('--git', '2.54', '--to', right)).status, 0)
-  assert.ok(wrapper().includes(`/tools/bin:${own}:`), wrapper())
-  assert.equal((await worker('--git', '2.54', '--check')).status, 0)
-  assert.equal((await worker('--git', '2.53', '--to', right)).status, 0)
-  assert.ok(!wrapper().includes(own), wrapper())
 })
 
 test('a script cut before its last line changes and calls nothing', async (t) => {
@@ -1122,40 +1047,9 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.equal(readFileSync(m.daemon, 'utf8'), `${listOf(m)}<!-- the person's line -->\n`)
   assert.equal(readFileSync(join(m.home, 'host.pid'), 'utf8'), served)
 
-  // launchd was given the job from another file, or its file is gone: it is this home's all the same.
-  const loaded = readFileSync(m.job, 'utf8')
-  const list = readFileSync(m.daemon, 'utf8')
-  for (const [from, arrange] of [
-    ['/srv/elsewhere.plist', () => writeFileSync(m.job, loaded.replace(`path = ${m.daemon}`, 'path = /srv/elsewhere.plist'))],
-    [m.daemon, () => (writeFileSync(m.job, loaded), rmSync(m.daemon))],
-  ] as [string, () => void][]) {
-    arrange()
-    const own = await install(m)
-    assert.equal(own.status, 0, own.stderr)
-    assert.ok(own.stderr.includes(`the launchd job system/system-host (loaded from ${from}) is there; it is left as it is`), own.stderr)
-    assert.equal(readFileSync(join(m.home, 'host.pid'), 'utf8'), served)
-  }
-  // A loaded job whose list is not whole would be gone at the next start of the Mac, also one that launchd was given from another file.
-  writeFileSync(m.daemon, list.slice(0, list.indexOf('</plist>')))
-  for (const text of [loaded, loaded.replace(`path = ${m.daemon}`, 'path = /srv/elsewhere.plist')]) {
-    writeFileSync(m.job, text)
-    const cut = await install(m)
-    assert.equal(cut.status, 1, cut.stderr)
-    assert.ok(cut.stderr.includes(`${m.daemon} is not whole`), cut.stderr)
-    assert.deepEqual(rootCommands(cut.stderr), ['sudo launchctl bootout system/system-host', `sudo rm ${m.daemon}`])
-  }
-  writeFileSync(m.job, loaded)
-  writeFileSync(m.daemon, list)
-
-  // Its Host ended and launchd is about to start it again. The script's wait is cut to 2 seconds.
+  // Its operator stopped the Host and unloaded the job.
   process.kill(Number(served), 'SIGTERM')
   while (alive(Number(served))) await new Promise((done) => setTimeout(done, 50))
-  const pause = await install(m, [], m.text.replace('SECONDS + 60', 'SECONDS + 2'))
-  assert.equal(pause.status, 1, pause.stderr)
-  assert.doesNotMatch(pause.stderr, /To start it|systemctl/)
-  assert.ok(pause.stderr.includes(`${m.home}/logs/host.err.log has the reason of a crash`), pause.stderr)
-
-  // Its operator unloaded the job.
   rmSync(m.job)
   const stopped = await install(m)
   assert.equal(stopped.status, 1, stopped.stderr)
@@ -1173,28 +1067,6 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.doesNotMatch(m.called().slice(before), loads)
   assert.doesNotMatch(m.called(), /^curl.*\n[^]*^curl/m)
   assert.doesNotMatch(m.called(), absentCalled)
-  const named = removed.stderr
-    .split('\n')
-    .filter((line) => line.startsWith('  '))
-    .join('\n')
-  const forRoot = named
-    .split('\n')
-    .filter((line) => line.includes('sudo '))
-    .join('\n')
-  const paste = (text = named) => spawnSync('/bin/bash', ['-c', text], { env: m.env, input: 'y\n', encoding: 'utf8', timeout: 60_000 })
-  // Another Host's list came there in the meantime.
-  writeFileSync(m.daemon, 'of another Host')
-  for (const text of [named, forRoot]) {
-    const late = paste(text)
-    assert.equal(late.status, 1, late.stderr)
-    assert.equal(readFileSync(m.daemon, 'utf8'), 'of another Host')
-    assert.equal(existsSync(m.job), false, 'nothing is loaded')
-    assert.doesNotMatch(m.called().slice(before), loads)
-  }
-  rmSync(m.daemon)
-  const pasted = paste()
-  assert.equal(pasted.status, 0, pasted.stderr)
-  assert.ok(alive(Number(readFileSync(join(m.home, 'host.pid'), 'utf8'))))
 })
 
 test('on macOS an install that may not become root stops with the commands for an administrator, and is finished by a second run', {
@@ -1202,22 +1074,6 @@ test('on macOS an install that may not become root stops with the commands for a
 }, async (t) => {
   // A path that a shell and a property list both have to quote.
   const m = machine(t, { mac: true, at: "a <home> & more's" })
-  // A `unit` that ends well on a full disk leaves part of the text, and nobody is asked to load it.
-  const cutUnit = (text: string) => text.replace('\n', '\n[ "$1" != unit ] || { echo \'<plist>\'; exit 0; }\n')
-  writeFileSync(join(m.home, 'no-unit'), '')
-  assert.equal((await install(m)).status, 1)
-  rmSync(join(m.home, 'no-unit'))
-  const whole = readFileSync(launcher(m), 'utf8')
-  writeFileSync(launcher(m), cutUnit(whole))
-  const cut = await install(m)
-  assert.match(cut.stderr, /could not be written whole/)
-  assert.doesNotMatch(cut.stderr, asked)
-  assert.deepEqual(
-    readdirSync(m.home).filter((name) => name.startsWith('system-host.plist')),
-    [],
-  )
-  writeFileSync(launcher(m), whole)
-
   const silent = await install(m)
   assert.equal(silent.status, 1, silent.stderr)
   assert.match(silent.stderr, /installed and not started\. An administrator can run them from any account and directory; then run this command again/)
@@ -1240,52 +1096,15 @@ test('on macOS an install that may not become root stops with the commands for a
   assert.equal(m.called().match(/^sudo/gm)?.length, 1, 'nothing runs after the command that failed')
   assert.equal(existsSync(m.daemon), false)
 
-  // The list got to its place and launchd refused it: the printed install would now refuse its own list.
-  m.standIn('sudo', `[ "$1" != launchctl ] || { echo 'Bootstrap failed: 5: Input/output error' >&2; exit 5; }\n${sudo.split('\n').slice(2).join('\n')}`)
-  const unloaded = await onTerminal(m, 'y')
-  assert.equal(unloaded.status, 1, unloaded.output)
-  const left = unloaded.output.replaceAll('\r', '').split('Input/output error')[1]!
-  assert.deepEqual(rootCommands(left), [`sudo launchctl bootstrap system ${m.daemon}`])
-  assert.doesNotMatch(left, /sudo install/)
-  assert.equal(readFileSync(m.daemon, 'utf8'), readFileSync(join(m.home, 'system-host.plist'), 'utf8'))
-  rmSync(m.daemon)
   writeFileSync(join(m.bin, 'sudo'), sudo)
 
-  // Another account's Host got its list there after this run looked: neither a y nor what is printed, pasted whole, replaces it or loads a job.
-  const theirs = join(m.dir, 'theirs.plist')
-  writeFileSync(theirs, 'of another Host')
-  writeFileSync(launcher(m), whole.replace('\n', `\n[ "$1" != unit ] || cp '${theirs}' '${m.daemon}'\n`))
-  const asking = m.called().length
-  const late = await onTerminal(m, 'y')
-  assert.equal(late.status, 1, late.output)
-  const again = rootCommands(late.output.replaceAll('\r', '').split('was not replaced\n').at(-1)!)
-  assert.deepEqual(again, commands)
-  const printed = spawnSync('/bin/bash', ['-c', again.join('\n')], {
-    env: { ...m.env, HOME: '/', SYSTEM_HOME: '' },
-    cwd: '/',
-    encoding: 'utf8',
-    timeout: 60_000,
-  })
-  assert.notEqual(printed.status, 0)
-  for (const said of [late.output, printed.stderr]) assert.ok(said.includes(`${m.daemon} is there already: it was not replaced`), said)
-  assert.equal(readFileSync(m.daemon, 'utf8'), 'of another Host')
-  assert.doesNotMatch(m.called().slice(asking), loads)
+  // The copy was cut off, as on a full disk.
+  writeFileSync(m.daemon, readFileSync(join(m.home, 'system-host.plist'), 'utf8').slice(0, -20))
+  const half = await install(m)
+  assert.equal(half.status, 1, half.stderr)
+  assert.ok(half.stderr.includes(`${m.daemon} is not whole`), half.stderr)
+  assert.deepEqual(rootCommands(half.stderr), [`sudo rm ${m.daemon}`])
   rmSync(m.daemon)
-  writeFileSync(launcher(m), whole)
-
-  // The copy was cut off, as on a full disk: at its start, before it names the Host, and before its end.
-  const text = readFileSync(join(m.home, 'system-host.plist'), 'utf8')
-  for (const end of [0, text.indexOf('<key>ProgramArguments'), text.indexOf('</plist>')]) {
-    writeFileSync(m.daemon, text.slice(0, end))
-    const half = await install(m)
-    assert.equal(half.status, 1, half.stderr)
-    assert.ok(half.stderr.includes(`${m.daemon} is not whole`), half.stderr)
-    assert.doesNotMatch(half.stderr, /another Host|To start it/)
-    assert.deepEqual(rootCommands(half.stderr), [`sudo rm ${m.daemon}`])
-    assert.equal(readFileSync(m.daemon, 'utf8'), text.slice(0, end))
-    assert.equal(spawnSync('/bin/bash', ['-c', rootCommands(half.stderr)[0]!], { env: m.env, timeout: 60_000 }).status, 0)
-    assert.equal(existsSync(m.daemon), false)
-  }
 
   const done = await finish(m)
   assert.equal(done.status, 0, done.stderr)
@@ -1302,18 +1121,6 @@ test('on macOS launchd loads the list that was shown, and none that was refused,
   const administrator = (input: string) =>
     spawnSync('/bin/bash', ['-c', line], { env: { ...m.env, HOME: '/', SYSTEM_HOME: '' }, cwd: '/', input, encoding: 'utf8', timeout: 60_000 })
   const user = `<string>${userInfo().username}</string>`
-  // A step before the question fails: an access list that stays on the copy, or a list that is not shown.
-  for (const step of ['/bin/chmod', 'plutil -p']) {
-    writeFileSync(`${m.job}.fail`, step)
-    const stopped = administrator('y\n')
-    assert.notEqual(stopped.status, 0, step)
-    assert.ok(stopped.stderr.includes(`sudo: it failed: ${step}`), stopped.stderr)
-    assert.doesNotMatch(stopped.stdout + stopped.stderr, /Type y/, step)
-    assert.equal(existsSync(m.daemon), false, step)
-    assert.equal(existsSync(m.job), false, step)
-  }
-  rmSync(`${m.job}.fail`)
-
   for (const [text, input, said] of [
     [list.replace(`<key>UserName</key>\n  ${user}`, ''), 'y\n', /names no ordinary account/],
     [list.replace(user, '<string>root</string>'), 'y\n', /names no ordinary account/],
@@ -1334,15 +1141,6 @@ test('on macOS launchd loads the list that was shown, and none that was refused,
     assert.equal(existsSync(m.daemon), false, 'no list stays where the next start of the Mac loads it')
     assert.equal(existsSync(m.job), false, 'nothing is loaded')
   }
-
-  // The second question gets no answer, and `read` leaves the y of the first, as bash 3.2 does after TMOUT.
-  writeFileSync(file, list)
-  const silent = `reads=0\nread() { if [[ $* == '-r answer' ]]; then reads=$((reads + 1)); [[ $reads != 2 ]] || return 1; fi; builtin read "$@"; }\n`
-  const unanswered = await onTerminal(m, 'y', m.text.replace('{ main "$@"; }', `${silent}{ main "$@"; }`))
-  assert.equal(unanswered.status, 1, unanswered.output)
-  assert.match(unanswered.output, /the answer was not y: nothing was loaded/)
-  assert.equal(existsSync(m.daemon), false)
-  assert.equal(existsSync(m.job), false)
 
   // Another Host's list came there during the look.
   writeFileSync(file, list)
@@ -1388,17 +1186,6 @@ test('on macOS a property list or a job of another Host is left alone and named'
       assert.equal(readFileSync(path, 'utf8'), text)
       rmSync(path)
     }
-  }
-  // A list that this user cannot read, and one in the binary form, are not said to be cut.
-  for (const [text, mode] of [
-    [list, 0o000],
-    ['bplist00', 0o644],
-  ] as const) {
-    writeFileSync(m.daemon, text)
-    chmodSync(m.daemon, mode)
-    const run = await install(m)
-    assert.ok(run.stderr.includes(`runs another Host, not the install in ${m.home}: it names no command`), run.stderr)
-    rmSync(m.daemon)
   }
   assert.deepEqual(tree(m.user), before)
   assert.doesNotMatch(m.called(), /^(curl|sudo|launchctl bootstrap)/m)

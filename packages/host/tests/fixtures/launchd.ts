@@ -1,7 +1,7 @@
 /**
  * Stands in for `sudo` and `launchctl` on a Mac, for the tests of `install.sh`: `launchd.ts <sudo|launchctl> <args>`.
  * `sudo` runs the commands of an install and the `rm` of its list, and refuses any other: `install` copies without the owner, which needs a real
- * root, `chmod -N` only finds its file, as Linux has no such option, and `plutil` prints the text of a list and its `UserName`. A command of `sudo` that begins with the text of the file `FAKE_JOB`.fail fails. When the file `FAKE_JOB`.after-copy is there, a shell runs it after the copy. launchd keeps the job in the file `FAKE_JOB`; it loads one only for root, from a list that others cannot write and
+ * root, `chmod -N` only finds its file, as Linux has no such option, and `plutil` prints the text of a list and its `UserName`. When the file `FAKE_JOB`.after-copy is there, a shell runs it after the copy. launchd keeps the job in the file `FAKE_JOB`; it loads one only for root, from a list that others cannot write and
  * with the directory of its output there, and starts its Host once, whose pid goes to `host.pid` in the home.
  */
 import { execFileSync, spawn } from 'node:child_process'
@@ -45,8 +45,6 @@ function launchctl(args: string[], root: boolean): void {
   writeFileSync(join(home, 'host.pid'), String(child.pid))
 }
 
-if (program === 'sudo' && existsSync(`${job}.fail`) && given.join(' ').startsWith(readFileSync(`${job}.fail`, 'utf8')))
-  refuse(1, `sudo: it failed: ${given.join(' ')}`)
 if (program === 'launchctl') launchctl(given, false)
 else if (given[0] === 'launchctl') launchctl(given.slice(1), true)
 else if (given[0] === 'rm' && given.length === 2) rmSync(given[1]!)

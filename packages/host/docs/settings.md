@@ -45,13 +45,17 @@ A row that refuses its edit goes on with the config it has, and the other rows s
 
 ## What a start passes over
 
-`settings.reason` tells such faults too:
+`settings.reason` tells two such faults, by the row:
 
 - An option of the wrong kind, such as a number as `id`, or `disabled: no`, which YAML reads as a text: the next start leaves the row out.
-- A plain value among the rows of an `insert`: **the next start fails**.
+- A plain value among the rows of an `insert`, told as a row without an id: **the next start fails**.
+
+It does not tell these, so look for them yourself:
+
+- An Account that two rows list, when the edit waits for a restart: **the next start fails**.
 - An unknown key, such as `accounts` beside `config`: no effect.
 - Two patches that both give a row a `config`: only the last one counts.
-- A Schedule whose `project` is no workspace and had no directory under `projects/` when the file was read. That is a warning: a Firing is refused only while there is none.
+- A Schedule whose `project` is no workspace and has no directory under `projects/`: each Firing is refused.
 
 ## Marks of an Account
 
