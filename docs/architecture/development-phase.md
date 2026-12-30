@@ -18,6 +18,7 @@ One Check gates integration. Every control that protects nothing yet is off, wit
 
 - **Only approved workspaces without sensitive data.** With the sandbox off, a Worker's commands and the Check have the Operator's disk, home, logins and network. With it on, most of the disk stays readable. Before sensitive Work, turn it on and prove the isolation there.
 - **One outside effect without Approval:** the Host publishes a candidate that passed as a draft to the destination the workspace names, and its own comments there.
+- **A paid API needs a budget of the Operator**; none is set. The terms of a free tier are read before its Account is listed. No service that fronts several Providers carries a turn.
 - **A passing Check is no acceptance.** A result without a Verdict is unverified, and accepting it by hand never records missing evidence as a pass.
 
 ## The full set of Checks

@@ -114,9 +114,11 @@ Gate 3 asks for each of [the cases](../requirements/requirements.md#recovery-cas
 
 | Case | Test, or what would show it |
 | --- | --- |
-| Stop around the record of a finished step, or while a Check runs | `packages/host/tests/work.test.ts` |
-| Read the records of the previous release | The same file and `store.test.ts`, and [a copy of the store](../operations/rehearse-a-release.md#open-a-copy-of-the-store) opened with the candidate |
-| Interrupt an update, or make one fail; go back while a Work is unfinished, then update again | `packages/host/tests/update.test.ts`; with real releases, the [rehearsed way back](../operations/rehearse-a-release.md#rehearse-the-way-back) |
+| Stop just before, or just after, the Host records a finished step | `packages/host/tests/work.test.ts`: the tests of a Host killed around the record of a finished step, and between the push and the opening of a pull request |
+| Stop while a Check runs | The same file: the tests of a stop by SIGTERM and of a kill by name |
+| Read the records of the previous release | The same file: the test that opens the store of the previous release. [What it does not show](../operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) is shown by [opening a copy of the store](../operations/rehearse-a-release.md#open-a-copy-of-the-store) with the candidate |
+| Interrupt an update, or make one fail | `packages/host/tests/update.test.ts` |
+| Go back while a Work is unfinished, then update again | The same file, with stand-ins. With real releases: the [rehearsed way back](../operations/rehearse-a-release.md#rehearse-the-way-back) |
 | Deliver the same request twice | `packages/work/tests/work.test.ts` |
 | Deliver the same signal twice | In parts, for the due time of a Schedule: `packages/schedule/tests/schedule.test.ts` and `faults.test.ts` |
 

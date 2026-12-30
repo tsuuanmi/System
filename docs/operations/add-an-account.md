@@ -9,7 +9,7 @@ covers: [packages/website/src/secrets.ts, packages/website/src/login.ts]
 ## Steps
 
 1. The operator gets the login: [a website](#copy-a-website-login), [Claude Code](#a-claude-code-account) or [Codex](#a-codex-account).
-2. A website login goes [on the dashboard](../../packages/ui/docs/store-a-login.md) where that is on. Else the operator sends the value from their computer, here for Muse Account 2 (`wl-paste` on Linux). In a home under Git, `git check-ignore accounts/x` must first print the path.
+2. A website login goes [on the dashboard](../../packages/ui/docs/store-a-login.md) where that is on. Else the operator sends the value from their computer, here for Muse Account 2 (`wl-paste` on Linux). For another Host home, change `~/.system` in every command. In one under Git, `git check-ignore accounts/x`, run there, must first print the path.
 
    ```sh
    N=2; ssh <host> "mkdir -p -m 700 ~/.system/accounts; rm -f ~/.system/accounts/muse$N-login.txt"
@@ -21,17 +21,17 @@ covers: [packages/website/src/secrets.ts, packages/website/src/login.ts]
 4. [Store it](#store-a-sent-login), or not. **Then delete the file at once**: `rm ~/.system/accounts/muse2-login.txt`.
 5. List a new Account, and [look](#look).
 
-**Stop and tell the operator** when the count is `0`, another Account holds the login, something a step needs is missing, a login is refused or an Account stays `signed-out`. When a value was pasted into the chat or printed, do not repeat it, and ask them to end that session and sign in again.
+**Stop and tell the operator** when the count is `0`, another Account holds the login, a step lacks something, a login is refused or an Account stays `signed-out`. When a value was pasted into the chat or printed, do not repeat it: ask them to end that session and sign in again.
 
 ### Copy a website login
 
-1. Close every private window: open ones share a session. Open one and sign in with one account.
-2. Copy the complete Cookie header, without `Cookie:`, of a request to `gemini.google.com`, `chatgpt.com` or `muse.ai`; for ChatGPT also the User-Agent, for `userAgent`.
+1. Close every private window: open ones share a session. Sign in to one account in a new one.
+2. Copy the complete Cookie header of a request to `gemini.google.com`, `chatgpt.com` or `muse.ai`; for ChatGPT also the User-Agent, for `userAgent`.
 3. Close the window at once, **without signing out**, which would end the session.
 
 ### Store a sent login
 
-On the Host's machine, with [Node 24](install.md#with-one-command). The first line names the file and the credential. **Nothing else may write `.credentials.yaml` meanwhile.**
+On the Host's machine, with [Node 24](install.md#with-one-command). The first line names the file and the credential. **Nothing else may write `.credentials.yaml` meanwhile.** A client that may not read that file leaves this to the operator.
 
 ```sh
 node - ~/.system/accounts/muse2-login.txt MUSE_WEBSITE_COOKIES_2 <<'EOF'
@@ -70,7 +70,7 @@ Those in its `capabilities`, by default `develop.implement` for a coding agent, 
 
 ## Renew a login, or take one out
 
-Store the new value under the same name, or sign in into the same directory. The next step uses it, unless the Account has [another mark than `signed-out`](../../packages/host/docs/settings.md#marks-of-an-account). A website session can end within hours.
+Store the new value under the same name, or sign in into the same directory. The next step uses it, but for [another mark than `signed-out`](../../packages/host/docs/settings.md#marks-of-an-account).
 
 **An Attempt that ran when its Host was killed is settled only while its Account is listed**: when `unconfirmed` in `system host status` names one, put the Account back. For one on your own login, the row must list none, or `claude-code/1`.
 
@@ -89,7 +89,7 @@ The operator runs `claude setup-token`, **never a Coordinator: its output is rec
 
 ### Claude Code for the sandbox on macOS
 
-Any command there can read the environment: list the Account without `tokenRef`. The operator signs in over SSH (from the Mac itself `ssh -t localhost`), or the login goes to the Keychain:
+Any command there can read the environment: list the Account without `tokenRef`. The operator signs in over SSH (on the Mac `ssh -t localhost`), or the login goes to the Keychain:
 
 ```sh
 home=${SYSTEM_HOME:-~/.system}
@@ -100,7 +100,7 @@ ls -l "$home/accounts/claude-code/2/.credentials.json"    # must show -rw-------
 
 ## A Codex Account
 
-Allow device code login in the ChatGPT security settings, run this on the Host's machine, and list `ref: codex/1` with its `models` in the row `codex`:
+Allow device code login in ChatGPT's security settings, run this on the Host's machine, and list `ref: codex/1` with its `models` in the row `codex`:
 
 ```sh
 home=${SYSTEM_HOME:-~/.system}
@@ -112,7 +112,7 @@ CODEX_HOME="$home/accounts/codex/1" codex login --device-auth
 
 ## A Muse Account
 
-**Use an Account with no connected apps.** [Muse](../../packages/website/docs/muse.md) can act on them, and a Task's text reaches it. As the Host's user, `uv tool install muse-cli` ([0.3.35](https://github.com/nikships/muse-cli) or later). List its full path:
+**Use an Account with no connected apps**: [Muse](../../packages/website/docs/muse.md) acts on them. As the Host's user, `uv tool install muse-cli` ([0.3.35](https://github.com/nikships/muse-cli) or later). List its full path:
 
 ```yaml
 - id: muse-website

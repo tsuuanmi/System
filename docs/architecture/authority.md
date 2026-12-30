@@ -12,7 +12,6 @@ summary: What nobody but the Operator may do, who reviews and merges, and the gr
 - A Workflow gets no credential, installs nothing, opens no network and authorizes no effect.
 - **Only the Operator grants an Approval**, [recorded](../operations/work-and-clients.md#record-an-operators-answer) for its exact destination and subject: a merge, unless a standing rule covers it, a release, a step on the installed Host, and every outside effect but the Host's drafts and comments.
 - No login is in a prompt, a result, a log or an Artifact. What is derived keeps its inputs' restrictions; nothing enforces that.
-- A paid API needs a budget of the Operator; none is set. The terms of a free tier are read before its Account is listed. No service that fronts several Providers carries a turn.
 - System works around no limit, lock or block, and records each move of a step to another Account. A new way to read a Provider is first compared with the old on the same results.
 
 Most of this is [a rule and no barrier yet](development-phase.md).
@@ -20,7 +19,7 @@ Most of this is [a rule and no barrier yet](development-phase.md).
 ## Review and merge
 
 - **A review is made on a login that wrote none of the change**, and one is enough, for the head it read and what the [gate](../../packages/gate/docs/conditions.md#the-review) lets follow. The reviewer, not the Coordinator, says whether a fault is older than the change.
-- An agent's comment begins with its role and model: one without that line is the Operator's. A session writes its own review on the pull request.
+- An agent's comment begins with its role and model: one without that line is the Operator's. A session puts its own review there.
 - **The Host never merges.** A Coordinator does, or the [merge program](../../packages/merge/README.md) where the gate answers `merge`; [a draft](../../packages/merge/docs/drafts-and-hold.md#drafts) only once its Works have ended and a review succeeded. The label `hold` keeps one from it.
 - The git host protects `dev`, for administrators too: the required check passes and every conversation is resolved.
 
@@ -32,20 +31,21 @@ A Coordinator submits Works and merges. A Worker never pushes, has none of Syste
 
 Another machine schedules nothing. While it is silent the step is not given out again and its place stays taken; a late result is not read. The Operator names the machine on an Account and the repository on the machine. An Attempt is sent again only under its own ID, and only that machine's answer ends it. Two exceptions:
 
-- **A Check** runs again on the Host's machine. Only a pass is taken from elsewhere, with the Host's major and minor version of git and major version of Node.
-- **A website turn** only writes a text: its Account is free at once, while the lost turn may go on for the row's time limit and 15 seconds. Accepted: one more turn at once for that login, and the quota of a lost answer.
+- **A Check** runs again on the Host's machine. Only a pass is taken from elsewhere, with the Host's major and minor version of git and major of Node.
+- **A website turn** only writes a text: its Account is free at once, while the lost turn may last the row's time limit and 15 seconds. Accepted: one more turn at once for that login, and a lost answer's quota.
 
 ## Website Workers
 
-Only the rows of [`website`](../../packages/website/README.md) and its [check of a pasted login](../../packages/ui/docs/store-a-login.md) use a private protocol, within [its contract](../../packages/website/README.md#contract). **The Operator accepts that this may be outside a provider's terms and that an Account may be restricted.** An Account that another person may still open gets only Tasks that hold nothing private, and no kind of work depends on it alone. No program checks this.
+Only the rows of [`website`](../../packages/website/README.md) and its [check of a pasted login](../../packages/ui/docs/store-a-login.md) use a private protocol, within [its contract](../../packages/website/README.md#contract). **The Operator accepts that this may break a provider's terms and that an Account may be restricted.** An Account that another person may still open gets only Tasks that hold nothing private, and no kind of work depends on it alone. No program checks this.
 
 ## The findings loop
 
 One grant without asking: a program outside the Host may submit a `development` Work for a fault of System's own repository and have a **draft** opened, checked, reviewed and repaired.
 
-- **It qualifies** when a second Worker ran the pinned commit and saw the fault that a first read, **and** shows it in the newest code by file and line. One only read waits for a Coordinator. Without a test that fails before the change it stops. Its Task quotes only the Host's record and code.
-- **At most** 2 Works a day, 3 not yet merged or closed, 3 open pull requests, 2 repairs each. One without a pull request frees its place. The same fault is submitted once, but by a Coordinator.
-- It changes no file that an earlier open pull request, or another running Work of the loop, changes.
-- It marks none ready, merges none, closes none. Each draft gets an independent review, and `hold` until its Work ended and a Coordinator read it. It names System as its author. Before a release candidate none is merged.
-- **Never under the grant, asked first:** logins, permissions, CI, the Check and what runs or contains it, a new dependency, a raised version, an install script, a test deleted, skipped, loosened or isolated, a release, the installed Host, its settings, `docs/architecture/`, `docs/requirements/`, the merge rule and these limits. Such a finding goes to `propose` with the reason.
-- **It stops** at a broken limit, and after two dropped in a row, one without a pull request counted, until the Operator answers. One switch turns it off. After 10 pull requests it stays only with at least 7 merged, at most 1 with a wrong cause, under 5 minutes of the Operator a day.
+- **Once a day** one Worker reads a part of the repository for faults, and a second runs each at the pinned commit. **One qualifies** when the second saw it happen **and** shows it in the newest code by file and line; one only read waits for a Coordinator.
+- The second writes the Task: what it saw and, as first criterion, a test that fails before the change, else the Work stops. It quotes only the Host's record and code.
+- **At most** 2 Works a day, 3 not yet merged or closed, 3 open pull requests, 2 repairs each. A Work that ended without a pull request frees its place. No fault is submitted twice, but by a Coordinator.
+- Before the change it waits for every open pull request that shares a file, and once its own is open only for those opened earlier. It changes no file that another running Work of the loop changes.
+- It marks none ready, merges none, closes none. Each draft gets an independent review, and `hold` until its Work ended and a Coordinator read it. It names System as author. Before a release candidate none is merged.
+- **Never under the grant, asked first:** logins, permissions, CI, the Check and what runs or contains it, a new dependency, a raised version, an install script, a test deleted, skipped, loosened or isolated, a release, the installed Host, its settings, `docs/architecture/`, `docs/requirements/`, the merge rule and these limits. Such a finding goes to `propose` with its reason.
+- **It stops** at a broken limit, and after two dropped in a row, one without a pull request counted, until the Operator answers. One switch turns it off. After 10 pull requests it stays only with at least 7 merged, at most 1 with a wrong cause, under 5 Operator minutes a day.
