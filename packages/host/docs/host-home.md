@@ -19,6 +19,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 ├── state.sqlite             the store, with state.sqlite-wal and state.sqlite-shm
 ├── attachments/             the bytes of the Artifacts
 ├── schedules/<name>.json    where each Schedule stands
+├── backups/                 the backups
 ├── elsewhere/               the Attempts on other machines
 ├── namespaces/              macOS: the running jobs
 ├── host.sock                where the Host listens
@@ -36,7 +37,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 └── mcp/                     a client's token and its header
 ```
 
-**Delete nothing marked "No".** What is not named here is yours, such as [your own `.git`](../../../docs/operations/keep-the-host-home-in-git.md): the Host leaves it alone. A [backup](backup.md) holds `cordis.patch.yml`, `reports.yml`, `projects/`, `state.sqlite`, `attachments/` and `schedules/`, and nothing else.
+**Delete nothing marked "No".** What is not named here is yours, such as [your own `.git`](../../../docs/operations/keep-the-host-home-in-git.md): the Host leaves it alone. A backup holds [a few of these](backup.md) alone.
 
 | Entry | May it go |
 | --- | --- |
@@ -52,6 +53,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 | `state.sqlite`, `-wal`, `-shm` | No: every record |
 | `attachments/` | No: texts, logs and evidence. [Cleaning](../../research/docs/cleaning.md) removes what may go |
 | `schedules/<name>.json` | Only that of a removed Schedule ([when lost](../../schedule/docs/after-a-restart.md#when-the-state-file-is-lost)) |
+| `backups/` | Each backup you would not restore |
 | `elsewhere/`, `namespaces/` | No: what still runs could not be found, and a step could run twice |
 | `host.sock` | While no Host runs |
 | `system-trial-*/`, **with a copy of `.credentials.yaml`** | While no [update](update.md) runs |
@@ -85,12 +87,12 @@ It does not read `operations/<product>.yml`, the limits of a product in use ([it
 | Place | What it is |
 | --- | --- |
 | The [unit](../../../docs/operations/install.md) | Keeps the Host running |
-| `<home>-backups/`, `<home>-replaced/` | The [backups](backup.md), and what a [restore](../../../docs/operations/restore-a-backup.md) set aside |
+| `<home>-replaced/`, `<home>-backups/` | What a [restore](../../../docs/operations/restore-a-backup.md) set aside, and backups of an earlier release |
 | The [`root`](../../runtime/docs/run-an-attempt.md#the-root) of a Runtime row | The files of each Attempt: outside, so that the whole home can be denied to a Worker |
 | The repositories of the workspaces | [Branches of Works](../../git/README.md), and `refs/system/` for the commits that records name |
 | Your own logins, token files and client settings, and Tailscale's state | Used where they are, with [links to the skills](update.md#links-to-the-skills) |
 | `~/.ssh/system-machine` | Reaches [another machine](../../../docs/operations/add-a-machine.md). **This private key has no passphrase: it is a login** |
 | `~/.ssh/authorized_keys` | A line for each [device](../../../docs/operations/connect-with-an-ssh-key.md), bound to one command |
-| Another machine | An account `system`, with `~/.system-workers`, `~/.system-checks` and `~/system-worker`: Node, git and other programs, which Attempts run and could not see in the home |
+| Another machine | An account `system`, with `~/.system-workers`, `~/.system-checks` and `~/system-worker`: programs that Attempts run |
 | `/etc/apparmor.d/system-bwrap`, on Ubuntu | [Allows `bwrap`](../../../docs/operations/when-something-fails.md#allow-bubblewrap-its-namespaces-on-ubuntu-2404), and any program through it, to make namespaces |
 | `/usr/local/libexec/system/` and `/etc/apparmor.d/system-worker-bwrap`, on an Ubuntu worker | [The bubblewrap of the account](../../../docs/operations/when-something-fails.md#the-bubblewrap-of-a-workers-account) |

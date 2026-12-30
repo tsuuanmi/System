@@ -5,9 +5,9 @@ related: ["[[docs/operations/restore-a-backup]]"]
 ---
 # Back up every day
 
-`system backup` copies [what the Host knows](../../packages/host/docs/backup.md) into a new directory of `~/.system-backups` and keeps the newest 7 (`--keep <n>`). The Host goes on serving. **The copy holds no login and no repository.**
+`system backup` copies [what the Host knows](../../packages/host/docs/backup.md) into a new directory of `~/.system/backups`, in the Host home, and keeps the newest 7 (`--keep <n>`). The Host goes on serving. **The copy holds no login and no repository.**
 
-**A copy on the same disk does not survive the loss of that disk.** `--to <directory>` names one on another disk, in which nobody else may write. **Give each Host its own**, or one can remove the backups of the other.
+**A backup inside the Host home is lost with the home**: when the home is deleted or its disk fails, both are gone. Only a copy on another disk or machine protects against that. `--to <directory>` names a directory on another disk, in which nobody else may write. **Give each Host its own**, or one can remove the backups of the other.
 
 A backup that failed leaves every older copy in place.
 

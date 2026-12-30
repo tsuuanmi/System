@@ -14,7 +14,7 @@ A move is a [restore](restore-a-backup.md) on the new machine. **Only one Host m
 2. **Set the Schedules aside.** In `cordis.patch.yml` of the Host home, comment out the `schedules` list of the `schedule` row and write `schedules: []`. A serving Host applies this live: go on once `schedules` in `system host status` is empty and no `settings.reason` refuses the edit.
 3. **Let the Works end.** Wait for `works.running` 0 in the status; `system work list` does not count publications in flight.
 4. **Stop the Host and its backup** for good. Linux: `systemctl --user disable --now system-host system-backup.timer`. Mac: `sudo launchctl bootout system/system-host`, then `sudo rm /Library/LaunchDaemons/system-host.plist`, or the next start of the Mac loads it again; the same for `system-backup`.
-5. **Take the last backup** with `system backup`, and bring it to `~/.system-backups/` on the new machine.
+5. **Take the last backup** with `system backup`, and bring it to `~/.system/backups/` on the new machine.
 
 ## Fill and start the new one
 

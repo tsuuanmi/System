@@ -22,8 +22,10 @@ Run this once `works.running` of `system host status` is 0. For a Host home othe
 # Where a restore looks, and apart from the daily backups, which are pruned:
 home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd)
 # To the head of origin/main; `update --to <commit or branch>` names another release:
-system backup --to "$home-backups/before-update" && system update
+system backup --to "$home/backups/before-update" && system update
 ```
+
+**When the backup is refused as inside the Host home**, the release that runs is one that writes beside it: name `"$home-backups/before-update"`, where a restore looks too.
 
 **It worked** when `system host status` is `ready` and its `root` ends in the `release` that the update printed. Restart yourself a Host that no `system-host` unit or job runs. Else see [When something fails](when-something-fails.md#an-update).
 
