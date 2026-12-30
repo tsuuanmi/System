@@ -1002,7 +1002,7 @@ describe('the command', () => {
         ['packages/api/src/new.ts'],
         ['packages/api/tests/new.test.ts'],
         ['packages/api/tests/new.md'],
-        ['.agents/skills/test/lean.md'],
+        ['.agents/skills/test/more.md'],
         ['packages/mcp/skills/system/new.md'],
         ['.claude/commands/new.md'],
         ['packages/work/workflows/brainstorm.yml'],
@@ -1393,7 +1393,7 @@ describe('the command', () => {
   test("a review still counts over merges of dev that are git's own and over edits of ordinary documents, and over no other commit", {
     timeout: LIMIT,
   }, async (t) => {
-    const [guide, skill, rule] = ['AGENTS.md', '.agents/skills/test/lean.md', 'packages/gate/docs/conditions.md']
+    const [guide, skill, rule] = ['AGENTS.md', '.agents/skills/test/more.md', 'packages/gate/docs/conditions.md']
     const here = await site(t, {
       base: { [guide]: source(guide), [skill]: 'old\n', 'docs/old.md': 'old\n' },
     })

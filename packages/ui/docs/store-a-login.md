@@ -10,4 +10,4 @@ It needs the setting `logins`, or `--logins` by hand, and is for the Accounts of
 2. [Copy the login](../../../docs/operations/add-an-account.md#copy-a-website-login), paste it and press Check. Each press empties the field.
 3. Read the line under it. "Signed in. The next Work uses it." needs no restart. A refusal says why, and stores nothing.
 
-**An Account whose stored login gets no answer, without an `email` in the settings or, for Muse, an earlier check, cannot be compared**: that the new login is not its own is then for you to know.
+**An Account whose stored login gets no answer can be compared only by its `email` in the settings (ChatGPT, Gemini) or by an earlier check (Muse)**: that the new login is not its own is then for you to know.

@@ -193,10 +193,12 @@ packages/work/tests/flows.test.ts
 
 test('each page that install.sh names is there, with the heading', () => {
   const system = resolve(packages, '..')
-  const named = [...readFileSync(join(system, 'install.sh'), 'utf8').matchAll(/(?:\$GUIDE|%s|docs\/operations)\/([a-z-]+\.md)(?:#([\w-]+))?/g)]
+  const named = [
+    ...readFileSync(join(system, 'install.sh'), 'utf8').matchAll(/(?:\$GUIDE|%s|(?:blob\/main\/)?((?:docs|packages)[\w/-]*))\/([\w-]+\.md)(?:#([\w-]+))?/g),
+  ]
   assert.ok(named.length >= 10, 'the links are found')
-  const missing = named.flatMap(([link, page, heading]) => {
-    const path = join(system, 'docs/operations', page!)
+  const missing = named.flatMap(([link, folder = 'docs/operations', page, heading]) => {
+    const path = join(system, folder, page!)
     const headings = existsSync(path) ? [...readFileSync(path, 'utf8').matchAll(/^#+ (.+)$/gm)].map(([, text]) => text!.toLowerCase().replaceAll(' ', '-')) : []
     return existsSync(path) && (!heading || headings.includes(heading)) ? [] : [link]
   })
