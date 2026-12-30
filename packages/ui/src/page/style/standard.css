@@ -81,6 +81,8 @@
   --s10: 48px;
   /* Above and below a link in a line of text, so that a finger has 44 px. */
   --tap: 14px;
+  /* The room of a word such as "Not met" before its text, and before what stands under that. */
+  --word: 4rem;
 
   /* Corners: of a mark, of a row or a field, of a sheet, and of a button. */
   --r1: 6px;
@@ -88,11 +90,8 @@
   --r3: 16px;
   --r4: 999px;
 
-  /* The dot of a Project, and how wide are a text, a line of a report or an answer, which stays below 100 letters, and a report. */
+  /* The dot of a Project. */
   --dot: 8px;
-  --measure: 40em;
-  --long: 640px;
-  --page: 940px;
 }
 
 /* A phone, also on its side, is read from further away, and Safari does not zoom in on a field of 16 px. */

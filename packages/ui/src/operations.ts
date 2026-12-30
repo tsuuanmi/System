@@ -11,7 +11,6 @@ const MOST_MEASURES = 50
 const MOST_STOPS = 20
 const MOST_KINDS = 20
 const MOST_DAYS = 400
-const STAGES = ['research', 'development', 'operations']
 
 /** It has either `min` or `max`. A value of null is not known. */
 export interface Measure {
@@ -29,7 +28,6 @@ export interface Product {
   project: string
   product: string
   title: string
-  stage: string
   updated: string
   /** When the next measurement is due, and when the latest one failed: a good one writes a file without `failed`. */
   next?: string
@@ -80,10 +78,9 @@ function measureOf(value: unknown, nth: string): Measure {
 }
 
 function productOf(value: Record<string, unknown>, file: string): Omit<Product, 'project'> {
-  const { product, title, stage, updated, next, failed, measures, stops = [], perWriting } = value
+  const { product, title, updated, next, failed, measures, stops = [], perWriting } = value
   if (typeof product !== 'string' || `${product}.yml` !== file) throw refused('product is not the name of the file')
   if (!isText(title)) throw refused('title is no text')
-  if (typeof stage !== 'string' || !STAGES.includes(stage)) throw refused('stage is not research, development or operations')
   if (!isTime(updated)) throw refused('updated is no time')
   if (next !== undefined && !isTime(next)) throw refused('next is no time')
   if (failed !== undefined && !isTime(failed)) throw refused('failed is no time')
@@ -96,7 +93,6 @@ function productOf(value: Record<string, unknown>, file: string): Omit<Product, 
   return {
     product,
     title: straight(title),
-    stage,
     updated: updated as string,
     ...(next !== undefined && { next: next as string }),
     ...(failed !== undefined && { failed: failed as string }),

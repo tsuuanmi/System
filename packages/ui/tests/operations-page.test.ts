@@ -72,7 +72,7 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, h
     location,
     NOW: AT,
     // A browser can lack the rest of `Intl`, such as `ListFormat`.
-    Intl: { DateTimeFormat: Intl.DateTimeFormat, Collator: Intl.Collator },
+    Intl: { DateTimeFormat: Intl.DateTimeFormat, Collator: Intl.Collator, NumberFormat: Intl.NumberFormat },
     URLSearchParams,
     AbortController,
     CSS: { escape: (s: string) => s },
@@ -124,7 +124,6 @@ const product = (more: object = {}) => ({
   project: 'shop',
   product: 'example',
   title: 'Example',
-  stage: 'operations',
   updated: '2026-01-15T06:00:00.000Z',
   measures: [measure('errors')],
   stops: [],
@@ -138,10 +137,6 @@ const rows = (html: string) =>
     text(row!),
     /class="st ?(\w*)"/.exec(row!)![1],
   ])
-const unmeasured = (html: string) => {
-  const [, group] = /<section id="unmeasured"><h2>Not measured<\/h2>([\s\S]*?)<\/section>/.exec(html) ?? []
-  return group && [...group.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map(([, name]) => text(name!))
-}
 /** The limits of the product that is shown: the line of each, whether it has the colour of a fault, and what it opens to. */
 const limits = (html: string) =>
   [...html.matchAll(/<details data-note="limit [^"]*"[^>]*><summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)].map(([, line, held]) => [
@@ -149,6 +144,8 @@ const limits = (html: string) =>
     /\bbad\b/.test(line!),
     text(held!),
   ])
+/** The head of the product that is shown: its name, and when it was measured. */
+const HEAD = /<h2 id="mid" tabindex="-1">(?:<i [^>]*><\/i>)?Example<\/h2>(<p class="(\w+)">([^<]*)<\/p>)/
 const pane = (html: string) => html.split('id="lane-product-')[1] ?? assert.fail('no product is shown')
 
 test('a product shows its broken limits first, then those not known, then those kept, each with its value, its limit and what it opens to; its row counts them', async () => {
@@ -184,8 +181,8 @@ test('a product shows its broken limits first, then those not known, then those 
     ),
   )
   assert.deepEqual(rows(html()), [
-    ['#operations?product=shop/example', 'Example 2 of 5 broken', 'bad'],
-    ['#operations?product=shop/a', 'A kept one All 2 kept', ''],
+    ['#operations?product=shop/example', 'Example 2 of 5 missed', 'bad'],
+    ['#operations?product=shop/a', 'A kept one All 2 met', ''],
     ['#operations?product=shop/b', 'B not known 2 not known', ''],
     ['#operations?product=shop/c', 'C without No limits', ''],
   ])
@@ -196,40 +193,43 @@ test('a product shows its broken limits first, then those not known, then those 
     .map(([day, value]) => `${String(day).slice(-2)} Dec 2025: ${value ?? 'not known'}`)
     .join(' · ')
   assert.deepEqual(limits(pane(html())), [
-    ['The above 6.5 USD, broken at most 6 USD', true, 'The cost of a day.'],
-    ['The below 84.9 %, broken at least 85 %', true, last],
+    ['The above $6.5 at most $6', true, 'The cost of a day.'],
+    ['The below 84.9% at least 85%', true, last],
     ['The unknown not known at most 1', false, 'Due times without a record. Not known: The record is too young.'],
     // Exactly on the limit is kept, and a line of one value is none.
-    ['The exact 85 % at least 85 %', false, 'Nothing more is known.'],
+    ['The exact 85% at least 85%', false, 'Nothing more is known.'],
     ['The top 0 at most 0', false, 'Nothing more is known.'],
   ])
   assert.match(text(pane(html())), /Where tasks stopped First review 10 The Check 0$/)
   // The limits and the stops are the two halves that stand beside each other where there is room.
   assert.match(
     html(),
-    /<\/nav><div class="halves"><section class="limits">[\s\S]*<\/details><\/section><section class="stops"><h3 class="hh">Where tasks stopped<\/h3>/,
+    /<\/p><div class="halves"><section class="limits">[\s\S]*<\/details><\/section><section class="stops"><h3 class="hh">Where tasks stopped<\/h3>/,
   )
   // The list has the width of that of Research, and what is beside it the rest.
   assert.match(html(), /<div class="cols res">/)
 })
 
-test('a product says when it was measured, and after 26 hours that it is not measured since; its stage is marked among the links to the three pages', async () => {
+test('a product says when it was measured, and after 26 hours that it is not measured since; one product alone has no list beside it, at every width', async () => {
   for (const [updated, says] of [
     ['2026-01-14T07:00:00.000Z', '<p class="d">Measured at 07:00, 14 Jan</p>'],
     ['2026-01-14T06:59:00.000Z', '<p class="bad">Not measured since 06:59, 14 Jan</p>'],
   ] as const) {
-    const { html } = await open(files(product({ updated, stage: 'development' })))
-    const [, line] = /<h2 id="mid" tabindex="-1">Example<\/h2>(<p [^>]*>[^<]*<\/p>)/.exec(pane(html()))!
+    const { html } = await open(files(product({ updated })))
+    const [, line] = HEAD.exec(pane(html()))!
     assert.equal(line, says)
-    const [, stages] = /<nav class="stages" aria-label="Stages">(.*?)<\/nav>/.exec(html())!
-    assert.equal(stages, '<a href="#research">Research</a><a href="#tasks" aria-current="step">Development</a><a href="#operations">Operations</a>')
+    for (const width of [402, 1280]) {
+      const alone = (await open(files(product({ updated })), { width })).html()
+      assert.match(alone, /^<h1>Operations<\/h1><div class="cols"><div class="lane pane" id="lane-product-shop\/example"/)
+      assert.deepEqual([rows(alone), alone.split('class="lane').length - 1], [[], 1], `${width} px`)
+    }
     // Without stops the limits have the whole width: there is no second column, not even an empty one.
     assert.doesNotMatch(html(), /Where tasks stopped|class="(?:halves|stops)"/)
-    assert.match(html(), /<\/nav><section class="limits">/)
+    assert.match(html(), /<\/p><section class="limits">/)
   }
   // Nor is there one for limits that a product with stops does not have.
   const { html } = await open(files(product({ measures: [], stops: [{ title: 'First review', count: 10 }] })))
-  assert.match(html(), /<\/nav><section class="stops"><h3 class="hh">Where tasks stopped<\/h3>/)
+  assert.match(html(), /<\/p><section class="stops"><h3 class="hh">Where tasks stopped<\/h3>/)
   assert.doesNotMatch(html(), /class="(?:halves|limits)"/)
 })
 
@@ -238,7 +238,7 @@ test('a product says when it is measured next, and that a measurement failed or 
   const updated = '2026-01-15T06:00:00.000Z'
   const next = '2026-01-16T06:00:00.000Z'
   const before = '2026-01-14T06:00:00.000Z'
-  const kept = ['All 1 kept', '']
+  const kept = ['All 1 met', '']
   const not = ['Not measured', 'bad']
   for (const [times, name, says, fact] of [
     [{ updated, next }, 'd', 'Measured at 06:00, next at 06:00, 16 Jan', kept],
@@ -253,41 +253,24 @@ test('a product says when it is measured next, and that a measurement failed or 
     [{ updated: '2026-01-14T07:00:00.000Z' }, 'd', 'Measured at 07:00, 14 Jan', kept],
     [{ updated: '2026-01-14T06:59:00.000Z' }, 'bad', 'Not measured since 06:59, 14 Jan', not],
   ] as const) {
-    const { html } = await open(files(product(times)))
-    const [, colour, line] = /<h2 id="mid" tabindex="-1">Example<\/h2><p class="(\w+)">([^<]*)<\/p>/.exec(pane(html()))!
+    // Beside another, so that it has a row.
+    const { html } = await open(files(product(times), product({ product: 'z', title: 'Z' })), { hash: '#operations?product=shop/example' })
+    const [, , colour, line] = HEAD.exec(pane(html()))!
     assert.deepEqual([colour, line], [name, says])
-    assert.deepEqual(rows(html()), [['#operations?product=shop/example', `Example ${fact[0]}`, fact[1]]], says)
+    assert.deepEqual(rows(html())[0], ['#operations?product=shop/example', `Example ${fact[0]}`, fact[1]], says)
   }
   // It stands in place of the count of the broken limits.
-  const { html } = await open(files(product({ measures: [measure('a', { value: 2 })], updated: before, failed: updated })))
+  const { html } = await open(
+    files(product({ measures: [measure('a', { value: 2 })], updated: before, failed: updated }), product({ product: 'z', title: 'Z' })),
+  )
   assert.deepEqual(rows(html())[0]!.slice(1), ['Example Not measured', 'bad'])
 })
 
-/** The row of the bottleneck, each of its three parts; and the rows under "Spent for each $1 of writing". */
-const bottleneck = (html: string) =>
-  // The names stand in a `p` of the row, which base.css keeps to the length of a line.
-  /<div class="li"><span class="d">(Bottleneck[^<]*)<\/span><p>([^<]*)<\/p><span class="d">([^<]*)<\/span><\/div>/.exec(html)?.slice(1).map(text)
+/** The rows under "Spent for each $1 of writing". */
 const writing = (html: string) => {
   const [, held] = /<h\d class="hh">Spent for each \$1 of writing<\/h\d>([\s\S]*?)<\/section>/.exec(html) ?? []
   return held && [...held.matchAll(/<div class="li qq"><div>([\s\S]*?)<\/div><span class="d">([\s\S]*?)<\/span><\/div>/g)].map(([, ...row]) => row.map(text))
 }
-
-test('the place that stops the most tasks stands above the limits with its count and that of all, each that shares the first place is named, and without a stop there is none', async () => {
-  const at = async (...counts: number[]) => {
-    const stops = counts.map((count, n) => ({ title: ['The Check', 'First review', 'A repair', 'The merge'][n], count }))
-    const { html } = await open(files(product({ stops })))
-    const shown = bottleneck(html())
-    if (shown) assert.ok(html().indexOf('>Bottleneck this week<') < html().indexOf('<section class="limits">'), 'above the limits')
-    assert.equal(/Bottleneck/.test(html()), shown !== undefined)
-    return shown
-  }
-  assert.deepEqual(await at(4, 12, 9), ['Bottleneck this week', 'First review', '12 of 25'])
-  assert.deepEqual(await at(9, 4, 9), ['Bottleneck this week', 'The Check and A repair', '9 of 22 each'])
-  assert.deepEqual(await at(5, 5, 5, 1), ['Bottleneck this week', 'The Check, First review and A repair', '5 of 16 each'])
-  assert.equal(await at(), undefined)
-  // Places that stopped nothing are no bottleneck.
-  assert.equal(await at(0, 0), undefined)
-})
 
 test('what is spent for each $1 of writing has a row for each kind of work, the highest first, in the column of the stops, and no empty column without limits or stops', async () => {
   const perWriting = [
@@ -296,9 +279,9 @@ test('what is spent for each $1 of writing has a row for each kind of work, the 
     { title: 'Repairs', value: 3.7 },
   ]
   const spent = [
-    ['Features', '10.25 USD'],
-    ['Repairs', '3.7 USD'],
-    ['Documents', '0 USD'],
+    ['Features', '$10.25'],
+    ['Repairs', '$3.7'],
+    ['Documents', '$0'],
   ]
   const stops = [{ title: 'First review', count: 10 }]
   const both = (await open(files(product({ perWriting, stops })))).html()
@@ -309,10 +292,10 @@ test('what is spent for each $1 of writing has a row for each kind of work, the 
   // Beside limits alone it is the second column; alone it has the whole width, and no other section is drawn.
   const beside = (await open(files(product({ perWriting })))).html()
   assert.match(beside, /<div class="halves"><section class="limits">[\s\S]*<\/section><section class="stops"><h3 class="hh">Spent for/)
-  assert.doesNotMatch(beside, /Where tasks stopped|Bottleneck/)
+  assert.doesNotMatch(beside, /Where tasks stopped/)
   const alone = (await open(files(product({ measures: [], perWriting })))).html()
   assert.deepEqual(writing(alone), spent)
-  assert.match(alone, /<\/nav><section class="stops"><h3 class="hh">Spent for/)
+  assert.match(alone, /<\/p><section class="stops"><h3 class="hh">Spent for/)
   assert.deepEqual([alone.split('<section class="stops">').length, /class="(?:halves|limits)"|Where tasks stopped/.test(alone)], [2, false])
 })
 
@@ -330,7 +313,7 @@ test('an opened limit links to the task that mends it where its own Project has 
   assert.equal(limits(bare.html())[0]![2], '.')
 })
 
-test('with Hide emails on, an address that only the marks in a title interrupt is hidden in the link of a limit and in the row, the table and the heading of its task', async () => {
+test('with Hide emails on, an address that only the marks in a title interrupt is hidden in the link of a limit and in the row and the heading of its task', async () => {
   // Each address as its title writes it, and as the name has it with the switch off: some marks stay in a name.
   const cases = [
     ['desk@**example.com**', 'desk@example.com'],
@@ -342,24 +325,20 @@ test('with Hide emails on, an address that only the marks in a title interrupt i
     const as = { hide, tasks: ['shop/broken-limit-errors'], title: `Ask ${written} for a reading` }
     const at = await open(files(product()), as)
     const link = limits(at.html())[0]![2]
-    const row = (html: string) => text(/<a class="(?:card|task)"[^>]*>([\s\S]*?)<\/a>/.exec(html)![1]!)
+    const row = (html: string) => text(/<a class="card"[^>]*>([\s\S]*?)<\/a>/.exec(html)![1]!)
     const list = row(at.go('#tasks'))
-    const table = row(at.press({ mode: 'table' }))
     const opened = await open(files(product()), { ...as, hash: '#tasks?task=shop/broken-limit-errors' })
     const heading = text(/<h2><span class="d who">[\s\S]*?<\/span>([^<]*)<\/h2>/.exec(opened.html())![1]!)
-    assert.deepEqual({ link, list, table, heading }, { link: name, list: name, table: name, heading: name })
+    assert.deepEqual({ link, list, heading }, { link: name, list: name, heading: name })
   }
 })
 
-test('a Project without a file is not measured, one whose file is left out is named with why, and a Project chosen in the head shows only what is of it', async () => {
-  const at = await open(files(product()))
-  assert.deepEqual([rows(at.html()).length, unmeasured(at.html())], [1, ['library']])
-  assert.match(at.html(), /<section id="measured"><h2>Measured<\/h2><a class="it" id="product-shop\/example"/)
+test('a Project whose file is left out is named with why, and a Project chosen in the head shows only what is of it', async () => {
+  const at = await open(files(product(), product({ product: 'other', title: 'Other' })))
   at.press({ project: 'library' })
-  assert.deepEqual([rows(at.html()), unmeasured(at.html())], [[], ['library']])
-  assert.doesNotMatch(at.html(), /Measured<|lane-product-|No product/)
+  assert.equal(text(at.html()), 'Operations')
   at.press({ project: 'shop' })
-  assert.deepEqual([rows(at.html()).length, unmeasured(at.html())], [1, undefined])
+  assert.equal(rows(at.html()).length, 2)
   // Without any file one sentence says so.
   assert.equal(text((await open(files())).html()), 'Operations No product is measured yet.')
   const unread = (more: object) => open({ ...files(), ...more })
@@ -427,7 +406,6 @@ test('the words of a file are shown as text, and an email in one is hidden with 
       const at = await open(shown, { hide, width })
       const html = at.html() + at.go('#operations?product=shop/example')
       assert.doesNotMatch(html, /<img/)
-      assert.match(String(bottleneck(html)?.[1]), hide ? /^<img alt="stop"> (?!stop@)/ : /^<img alt="stop"> stop@example\.com$/)
       for (const what of ['title', 'name', 'unit', 'how', 'why', 'stop', 'kind', 'project', 'file']) {
         assert.ok(plain(html).includes(`<img alt="${what}"> `), what)
         assert.equal(plain(html).includes(`${what}@example.com`), !hide, `${what} ${hide}`)

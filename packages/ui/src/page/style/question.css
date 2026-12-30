@@ -4,12 +4,3 @@
   padding: var(--tap) var(--s3);
   margin: 0 calc(-1 * var(--s3));
 }
-
-.rw {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}

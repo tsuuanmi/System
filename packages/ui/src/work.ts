@@ -14,6 +14,7 @@ export const PROGRAMS = ['citations', 'operations', 'engineering']
 /** The most Attempts of a step and criteria of a report that a dialog holds; the newest Attempts stay. */
 const ATTEMPTS = 20
 const CRITERIA = 50
+const stands = ({ status }: { status: string }) => status === 'met' || status === 'check'
 
 type Attempt = Result<'work.show'>['steps'][number]['attempts'][number]
 const isProgram = ({ worker }: Attempt) => worker !== undefined && PROGRAMS.includes(worker.split('/')[0]!)
@@ -111,7 +112,11 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
           inputTokens: usage?.inputTokens,
           cacheReadTokens: usage?.cacheReadTokens,
           outputTokens: usage?.outputTokens,
-          criteria: report?.criteria.slice(0, CRITERIA).map((one) => ({ id: cut(one.id, 100), status: one.status, evidence: cut(one.evidence, 4000) })),
+          // Those that are not met first, so that none of them is left out for one that is.
+          criteria: report?.criteria
+            .toSorted((a, b) => Number(stands(a)) - Number(stands(b)))
+            .slice(0, CRITERIA)
+            .map((one) => ({ id: cut(one.id, 100), status: one.status, evidence: cut(one.evidence, 4000) })),
           criteriaLeft: Math.max(0, (report?.criteria.length ?? 0) - CRITERIA) || undefined,
         }
       }),

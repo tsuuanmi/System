@@ -56,9 +56,9 @@ test(
     const { port, press } = await served(t, { schedules, open: () => ({ ask: answered, close: async () => {} }) })
     const { settings } = (await ask(port, '/view.json', READER)).body
     assert.deepEqual(settings.entries, [
-      { name: 'daily-look', project: 'System', workflow: 'research', at: '*-*-* 08:00:00', paused: true },
-      { name: 'often', project: 'shop', workflow: 'research', at: '*:0/15', reports: 4 },
-      { name: 'braces', project: 'shop', workflow: 'sort', at: 'daily' },
+      { name: 'daily-look', project: 'System', paused: true },
+      { name: 'often', project: 'shop' },
+      { name: 'braces', project: 'shop' },
     ])
     assert.deepEqual(Object.keys(settings).sort(), ['entries', 'turns'], 'nothing that a press would need')
     const unknown = await ask(port, '/nowhere', WRITER, '{}')

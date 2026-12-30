@@ -32,6 +32,9 @@
       width: 0;
       min-width: 100%;
     }
+    #old {
+      min-width: calc(100% - 2 * var(--s7));
+    }
     .back {
       padding: var(--s7) var(--s7) 0;
     }
@@ -40,7 +43,6 @@
       display: grid;
       grid-template-rows: minmax(0, 1fr);
       min-height: 0;
-      border-top: 1px solid var(--line);
     }
     .cols.two {
       grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
@@ -55,10 +57,6 @@
     .lane {
       overflow: auto;
       padding: var(--s7) var(--s7) var(--s9);
-    }
-    .lane + .lane,
-    .beside {
-      border-left: 1px solid var(--line);
     }
     .lane,
     .beside {
@@ -81,20 +79,14 @@
     }
     .two > .pane {
       padding: var(--s9) clamp(var(--s8), 3vw, var(--s10)) var(--s10);
-      container: report / inline-size;
-    }
-    .two .behind {
-      max-width: none;
-      margin: 0;
     }
     .res > .pane {
       padding: var(--s9) var(--s10) var(--s10);
-      container: report / inline-size;
     }
     .pane > :is(h2:first-child, .who + h2) {
       margin: 0 0 var(--s5);
     }
-    /* Home: the list, beside it what was chosen, and quota and System below that, or in a column of their own where there is room. */
+    /* Home: the list, beside it what was chosen, and quota and the release below that, or in a column of their own where there is room. */
     .cols.home {
       grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr);
     }
@@ -103,7 +95,6 @@
     }
     .beside .lane {
       overflow: visible;
-      border: 0;
     }
     .home .pane {
       padding: var(--s9) var(--s10) var(--s10);
@@ -126,7 +117,6 @@
       }
       .beside .lane {
         overflow: auto;
-        border-left: 1px solid var(--line);
       }
       #lane-system {
         padding: var(--s7) var(--s7) var(--s9);
@@ -138,14 +128,7 @@
       padding-bottom: 33vh;
     }
 
-    #sync,
-    .card,
-    .text,
-    .pane .li > div {
-      max-width: none;
-    }
-
-    /* A row: its words, one line of them, and at the right what belongs to them. */
+    /* A row: its words, at most two lines of them, and at the right what belongs to them. */
     #view .it > span:first-of-type:not(.t) {
       display: flex;
       gap: var(--s5);
@@ -153,9 +136,7 @@
     }
 
     #view .it .t {
-      display: block;
-      white-space: nowrap;
-      text-overflow: ellipsis;
+      -webkit-line-clamp: 2;
     }
     #view .it .t + .d {
       flex: none;
@@ -163,22 +144,10 @@
       margin-left: auto;
     }
 
-    /* An insight in the pane is read whole, with its Topic below it. */
-    #view .full > span:first-of-type:not(.t) {
-      display: block;
-    }
+    /* An insight in the pane is read whole, with its Topic at its right. */
     #view .full .t {
-      white-space: normal;
-    }
-    #view .full .t + .d {
-      max-width: none;
-      margin: var(--s1) 0 0;
-    }
-
-    /* An answer of an open Topic has two lines for its whole title. */
-    #view .behind .an:not(.full) .t {
-      display: -webkit-box;
-      white-space: normal;
+      display: block;
+      flex: 1;
     }
 
     .it > .st {
@@ -187,87 +156,8 @@
       text-overflow: ellipsis;
     }
 
-    /* Above the list the button of the table stands beside the field, and what is shown below them. */
     .slim #find {
       flex: 1 1 200px;
-    }
-    .slim #count {
-      flex: 1 0 60%;
-    }
-
-    .stack {
-      table-layout: fixed;
-    }
-    .stack :is(th, td) {
-      padding-right: var(--s6);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    /* The name has 53 parts of 100 of what the others leave to it and to "Why", the wider of the two; from 1100 px on 60. The table
-       is as wide as the window without 126 px. */
-    .stack th:nth-child(1) {
-      width: calc(42.4vw - 53.5px - 7.8rem);
-    }
-    .stack th:nth-child(2) {
-      width: 6.5rem;
-    }
-    .stack th:nth-child(3) {
-      width: 10%;
-    }
-    .stack th:nth-child(5) {
-      width: 10%;
-    }
-    .stack th:nth-child(6) {
-      width: 8.25rem;
-    }
-    @media (min-width: 1100px) {
-      .stack th:nth-child(1) {
-        width: calc(60vw - 75.5px - 18.75rem);
-      }
-      .stack th:nth-child(3) {
-        width: 8rem;
-      }
-      .stack th:nth-child(5) {
-        width: 8.5rem;
-      }
-    }
-
-    #view .stack :is(.text, .task) {
-      display: block;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    #view .stack .task {
-      padding: var(--s4) 0;
-    }
-    #view .stack .task:not(:hover, :focus-visible) {
-      text-decoration: none;
-    }
-    .stack td:nth-child(4) {
-      color: var(--dim);
-    }
-    .stack td:first-child {
-      padding: 0 var(--s6) 0 0;
-    }
-    .stack .tag {
-      margin: 0 var(--s2) 0 0;
-    }
-    .stack .word {
-      display: inline;
-      max-width: none;
-    }
-
-    /* A line of a pull request, a failed Work or a Schedule ends in its column. */
-    #pulls-in .li > div:first-child,
-    #view .acc > span {
-      display: block;
-      max-width: none;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
 
     /* A dialog is a sheet at the right, as high as the window. */

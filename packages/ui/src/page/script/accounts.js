@@ -97,11 +97,11 @@ const accHtml = (r, pane) => {
     who = ids(a || { ref: r }, name),
     top = pane && paneHead('', e(`Sign in ${name}`), gone(r)) + dim(who) + loginLink(r)
   if (!a)
-    return `${top || `${sub(e(name))}${dim(who)}<p class="bad">${gone(r)}</p>${loginHtml(r)}`}${twinHtml(r)}${D.accountsUnknown ? `<p class="d gap">The Accounts are not known. ${WHY}</p>` : ''}${works}${readAt()}`
+    return `${top || `${sub(e(name))}${dim(who)}<p class="bad">${gone(r)}</p>${loginHtml(r)}`}${twinHtml(r)}${D.accountsUnknown ? `<p class="d gap">The Accounts are not known.</p>` : ''}${works}`
   const most = fuller(a),
     old = dated(a),
     L = a.windows.filter(live).sort((x, y) => (y === most) - (x === most))
-  return `${top || `${sub(e(name))}<p class="d" id="who"${who ? '' : ' hidden'}>${e(who)}</p><div id="fld">${field(r)}</div><p class="${ready(a) ? 'd' : 'bad'}">${e(a.state === 'blind' && L.length && !a.saved ? 'Quota read at ' + till(L[0].readAt) : state(a))}</p>${loginHtml(r)}`}${twinHtml(r)}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : 'Gives no number'))}${L.length ? sub('Usage limits') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}${works}${readAt()}`
+  return `${top || `${sub(e(name))}<p class="d" id="who"${who ? '' : ' hidden'}>${e(who)}</p><div id="fld">${field(r)}</div>${a.state === 'headroom' && !a.saved ? '' : `<p class="${a.state === 'signed-out' && !a.saved ? 'bad' : 'd'}">${e(a.state === 'blind' && L.length && !a.saved ? 'Quota read at ' + till(L[0].readAt) : state(a))}</p>`}${loginHtml(r)}`}${twinHtml(r)}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : 'Gives no number'))}${L.length ? sub('Quota') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}${works}`
 }
 
 // The Accounts that no command signs in, by the place where they sign in.
@@ -118,8 +118,8 @@ const othersHtml = () => {
     row = (a) => {
       const b = busy(a.ref).length,
         ends = expiring(a),
-        who = [ids(a), b && running0(b), ends && 'reset expires ' + again(ends)].filter(Boolean).join(', ')
-      return `<button class="acc" data-acc="${e(a.ref)}"><span>${e(called(a.ref))}${who ? `<br><span class="d">${e(who)}</span>` : ''}${ready(a) && !a.saved ? '' : `<br><span class="${ready(a) ? 'd' : 'bad'}">${e(state(a))}</span>`}</span></button>`
+        who = [a.email, b && running0(b), ends && 'reset expires ' + again(ends)].filter(Boolean).join(', ')
+      return `<button class="acc" data-acc="${e(a.ref)}"><span>${e(signName(a.ref))}${who ? `<br><span class="d">${e(who)}</span>` : ''}${ready(a) && !a.saved ? '' : `<br><span class="${ready(a) ? 'd' : 'bad'}">${e(state(a))}</span>`}</span></button>`
     }
   return `<h2>${othersName()}</h2>${[...GR, ...[...new Set(L.map(at))].filter((x) => !known.includes(x)).map((x) => [x, cap(x)])]
     .filter(([k]) => L.some((a) => at(a) === k))

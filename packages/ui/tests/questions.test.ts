@@ -1,4 +1,4 @@
-/** The Questions as the page shows them: the list of a Schedule, and its turn. */
+/** The Questions as the page shows them: the turn of each Schedule. */
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -52,13 +52,14 @@ async function site(t: TestContext, settings = SETTINGS, elapses?: Calendar) {
     writeFileSync(join(dir(schedule, project), name), text)
   }
   const { port } = await served(t, { schedules, open: () => ({ ask: answered, close: async () => {} }) })
-  const list = async (schedule: string) => (await ask(port, `/questions.json?schedule=${encodeURIComponent(schedule)}`, READER)).body
-  return { home, hooks, dir, put, list, port }
+  /** The turn of each Schedule of the settings. */
+  const turns = async () => (await ask(port, '/view.json', READER)).body.settings.turns
+  return { home, hooks, dir, put, turns, port }
 }
 
-test('the list gives the Questions in the order they are asked, what is none with why, and the resting ones, at most 200 of them', linux, async (t) => {
-  const { home, dir, put, list } = await site(t)
-  assert.deepEqual(await list('weekly'), { questions: [], resting: [] })
+test('a turn has the files that are a Question in their order, what is none with why, and how many rest, of at most 200 files', linux, async (t) => {
+  const { home, dir, put, turns } = await site(t)
+  assert.deepEqual((await turns())[0], { name: 'weekly', questions: [], refused: [], resting: 0 })
   put('b.yml', 'title: <b>second</b>\n')
   put('B.yml', 'title: first\n')
   put('c.yml', 'goal: a@example.com\n')
@@ -72,40 +73,42 @@ test('the list gives the Questions in the order they are asked, what is none wit
   writeFileSync(join(home, 'secret.yml'), 'title: a@example.com\n')
   symlinkSync(join(home, 'secret.yml'), join(dir(), 'j.yml'))
   put('retired/r.yml', 'title: rests\n')
-  const got = await list('weekly')
+  const [got] = await turns()
   assert.doesNotMatch(JSON.stringify(got), /example\.com/)
   assert.deepEqual(
-    got.questions.map((one: any) => [one.file, one.title?.slice(0, 20), one.why?.replace(/ at line.*/, '')]),
+    got.questions.map((one: any) => one.title?.slice(0, 20) ?? [one.file, one.why]),
     [
-      ['B.yml', 'first', undefined],
-      ['b.yml', '<b>second</b>', undefined],
-      ['c.yml', undefined, 'has no title that is text'],
-      ['d.yml', undefined, 'is not YAML that can be read: BAD_INDENT'],
-      ['e.yml', undefined, 'is over 1 MiB'],
-      ['f.yml', 'long long long long ', undefined],
-      ['g.yml', undefined, 'is not a file'],
-      ['h.yml', undefined, 'could not be read (ENOENT)'],
-      ['i.yml', '<b>second</b>', undefined],
-      ['j.yml', undefined, 'is a link out of the Schedules of this Project, which the page does not read'],
+      'first',
+      '<b>second</b>',
+      ['e.yml', 'is over 1 MiB'],
+      'long long long long ',
+      '<b>second</b>',
+      ['j.yml', 'is a link out of the Schedules of this Project, which the page does not read'],
     ],
   )
-  assert.equal(got.questions[5].title.length, 301)
-  assert.deepEqual(got.resting, [{ file: 'r.yml', title: 'rests' }])
+  assert.equal(got.questions[3].title.length, 301)
+  assert.deepEqual(
+    got.refused.map((one: any) => [one.file, one.why.replace(/ at line.*/, '')]),
+    [
+      ['c.yml', 'has no title that is text'],
+      ['d.yml', 'is not YAML that can be read: BAD_INDENT'],
+      ['g.yml', 'is not a file'],
+      ['h.yml', 'could not be read (ENOENT)'],
+    ],
+  )
+  assert.equal(got.resting, 1)
 
-  // What the list takes for a Question is what the Host takes, but for the link out, which the page does not read.
+  // What has a turn is what the Host takes for a Question.
   const host: string[] = []
   for await (const one of questionEntries(dir(), parse)) if (one.refusal === undefined) host.push(one.file)
-  assert.deepEqual(
-    got.questions.filter((one: any) => one.title).map((one: any) => one.file),
-    host.filter((file) => file !== 'e.yml' && file !== 'j.yml'),
-  )
+  assert.deepEqual(host, ['B.yml', 'b.yml', 'e.yml', 'f.yml', 'i.yml', 'j.yml'])
 
   for (let n = 0; n < 1000; n++) put(`q${String(n).padStart(4, '0')}.yml`, undefined, 'sorting')
-  const { questions, more } = await list('sorting')
-  assert.deepEqual([questions.length, more, questions.at(-1).file], [200, 800, 'q0199.yml'], 'very many files do not hold up the list')
+  const { questions, more } = (await turns())[1]
+  assert.deepEqual([questions.length, more, questions.at(-1).title], [200, 800, 'q0199.yml'], 'very many files do not hold up the page')
   rmSync(dir('sorting'), { recursive: true })
   symlinkSync('gone', dir('sorting'))
-  assert.match((await list('sorting')).failed, /is a link/, 'a directory that is a link to nothing')
+  assert.match((await turns())[1].failed, /is a link/, 'a directory that is a link to nothing')
 })
 
 test(
@@ -125,8 +128,7 @@ test(
       ).join('')
     }
     // Two Schedules of one cadence, with different numbers of Questions.
-    const { home, port, put, dir, hooks } = await site(t, SETTINGS.replace('workflow: sort, at: daily', 'workflow: research, at: weekly'), even)
-    const turns = async () => (await ask(port, '/view.json', READER)).body.settings.turns
+    const { home, port, put, dir, hooks, turns } = await site(t, SETTINGS.replace('workflow: sort, at: daily', 'workflow: research, at: weekly'), even)
     assert.deepEqual((await ask(port, '/view.json', READER)).body.learning, { topics: [], refused: [], more: [] })
     const hour = (n: number) => `2026-01-15T${n}:00:00.000Z`
     for (const name of ['a.yml', 'b.yml', 'd.yml', 'retired/x.yml', 'retired/y.yml']) put(name)
@@ -230,7 +232,7 @@ test(
 )
 
 test('a Question of very many keys does not hold up the page, and a key that stands twice refuses it as the Host does', linux, async (t) => {
-  const { put, list } = await site(t)
+  const { put, turns } = await site(t)
   put('many.yml', `title: many\n${Array.from({ length: 30_000 }, (_, n) => `k${n}: 1\n`).join('')}`)
   put('twice.yml', 'title: a\nmore: { x: 1, x: 2 }\n')
   // The parser's check of keys looks through the keys before at each key: it is asked for none, however busy the machine.
@@ -239,23 +241,22 @@ test('a Question of very many keys does not hold up the page, and a key that sta
     require('./compose/util-map-includes.js') as { mapIncludes: (context: { options: { uniqueKeys?: unknown } }) => boolean },
     'mapIncludes',
   )
-  const got = await list('weekly')
+  const [got] = await turns()
   const many = includes.mock.calls
     .filter((call) => (call.arguments as unknown as [unknown, unknown[]])[1].length > 1000)
     .map((call) => call.arguments[0].options.uniqueKeys)
   assert.ok(many.length >= 28_000, `${many.length}`)
   assert.equal(many.filter((unique) => unique !== false).length, 0)
-  assert.deepEqual(got.questions, [
-    { file: 'many.yml', title: 'many' },
-    { file: 'twice.yml', why: 'is not YAML that can be read: DUPLICATE_KEY' },
-  ])
+  assert.deepEqual(
+    [got.questions.map((one: any) => one.title), got.refused],
+    [['many'], [{ file: 'twice.yml', why: 'is not YAML that can be read: DUPLICATE_KEY', topic: 'weekly' }]],
+  )
 })
 
-test('the list follows no name and no link out of the Schedules of the Project, and only the login is given it', linux, async (t) => {
-  const { home, dir, put, list, port } = await site(t)
+test('a turn follows no name and no link out of the Schedules of the Project, and only the login is given it', linux, async (t) => {
+  const { home, dir, put, turns, port } = await site(t)
   put('a.yml')
   put('retired/r.yml')
-  for (const name of ['none', '../weekly', '.']) assert.match((await list(name)).failed, /no Schedule of this name/)
   // Each directory on the way, in turn, a link to one elsewhere.
   const elsewhere = mkdtempSync(join(tmpdir(), 'system-ui-q-out-'))
   t.after(() => rmSync(elsewhere, { recursive: true, force: true }))
@@ -265,25 +266,26 @@ test('the list follows no name and no link out of the Schedules of the Project, 
     const kept = join(elsewhere, 'kept')
     renameSync(path, kept)
     symlinkSync(kept, path)
-    assert.match((await list('weekly')).failed ?? '', /is a link/, path)
+    const [got] = await turns()
+    // Those that rest are only counted: a link there is not followed.
+    if (n === way.length - 1) assert.equal(got.resting, 0)
+    else assert.match(got.failed ?? '', /is a link/, path)
     rmSync(path)
     renameSync(kept, path)
   }
   // A link that stays below the schedules of the Project is followed.
   renameSync(dir(), dir('shared'))
   symlinkSync('shared', dir())
-  assert.equal((await list('weekly')).questions.length, 1, 'a link within the schedules')
+  assert.equal((await turns())[0].questions.length, 1, 'a link within the schedules')
   // A name or a Project of the settings that would lead out.
-  for (const [from, to, name] of [
-    ['name: weekly', 'name: "../../../out"', '../../../out'],
-    ['name: weekly\n        project: shop', 'name: weekly\n        project: ".."', 'weekly'],
+  for (const [from, to] of [
+    ['name: weekly', 'name: "../../../out"'],
+    ['name: weekly\n        project: shop', 'name: weekly\n        project: ".."'],
   ] as const) {
     const other = await site(t, SETTINGS.replace(from, to))
     mkdirSync(join(other.home, 'out'))
     writeFileSync(join(other.home, 'out', 'a.yml'), 'title: a@example.com\n')
-    assert.match((await other.list(name)).failed ?? '', /(name must be|project must be)/, to)
+    assert.match((await other.turns())[0].failed ?? '', /(name must be|project must be)/, to)
   }
-  assert.equal((await ask(port, '/questions.json?schedule=weekly', { Host: PAGE })).status, 403)
-  // Without the setting no Question is shown.
-  assert.equal((await ask((await served(t, {})).port, '/questions.json?schedule=weekly', READER)).status, 404)
+  assert.equal((await ask(port, '/view.json', { Host: PAGE })).status, 403)
 })

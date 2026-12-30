@@ -84,9 +84,6 @@ export const shown = (value: unknown) =>
 const fieldsOf = (entry: Record<string, unknown>) => ({
   name: shown(entry.name)!,
   project: shown(entry.project),
-  workflow: shown(entry.workflow),
-  at: shown(entry.at),
-  reports: typeof entry.reports === 'number' && Number.isFinite(entry.reports) ? entry.reports : undefined,
   ...(entry.paused === true ? { paused: true as const } : {}),
 })
 

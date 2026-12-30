@@ -16,7 +16,7 @@ Part of [ui](../README.md). The names file is JSON, by Account ref: the setting 
 | `email` | Shown where the Account is open, and in the list of those that no command signs in |
 | `resets` | The free limit resets you know of, at most 20. A quota reading that tells of resets replaces them |
 
-With a mistake in it the file is left out whole, and System says why. A label must not be used twice or have the form of another ref.
+With a mistake in it the file is left out whole, and the page shows the refs; a label that you save is then refused, with why. A label must not be used twice or have the form of another ref.
 
 **It is for you alone:** mode 0600, outside any repository. [Whoever can reach the page](who-can-reach-it.md) can read its emails, so on a shared machine use `--names` with a port only on Linux and with `--allow`. A backup [does not hold](../../host/docs/host-home.md) the file of the row.
 

@@ -45,9 +45,7 @@ dialog > h2:first-child {
   z-index: 1;
   margin: 0 calc(-1 * var(--x)) var(--s4);
   padding: var(--s6) calc(var(--s10) + var(--x)) var(--s5) var(--x);
-  max-width: none;
   background: var(--bg);
-  border-bottom: 1px solid var(--line);
   max-height: 30dvh;
   overflow: auto;
 }
