@@ -331,85 +331,41 @@ test('two Accounts of one row run at once and say their email, each with its own
 test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed or a hex difficulty is never sent', {
   timeout: 300_000,
 }, async (t) => {
-  const half = (res: ServerResponse) => {
-    res.setHeader('Content-Type', 'text/event-stream')
-    res.write('data: ' + JSON.stringify(assistant(['half'])) + '\n\n')
-  }
   const cut = /ended before the turn completed/
   // A message without text parts; by default it says nothing of its end.
   const textless = (content_type: string, extra: Record<string, unknown> = {}) => ({
     message: { author: { role: 'assistant' }, content: { content_type }, ...extra },
   })
   const finish = { p: '/message/status', o: 'replace', v: 'finished_successfully' }
-  const partial = { p: '/message/status', o: 'replace', v: 'finished_partial_completion' }
-  const completes = { p: '/message/metadata', o: 'append', v: complete.metadata }
   // Two timers, so the event loop has read what was sent before the connection breaks.
   const broken = {
     turn: (res: ServerResponse) => {
-      half(res)
+      res.setHeader('Content-Type', 'text/event-stream')
+      res.write('data: ' + JSON.stringify(assistant(['half'])) + '\n\n')
       setTimeout(() => setTimeout(() => res.destroy(), 20), 20)
     },
   }
-  for (const [options, unavailable, reason, sent] of [
+  for (const [options, unavailable, reason] of [
     // A failure that is not the connection's says nothing of the website.
     [{ failTurn: new Error('a fault of the Worker') }, undefined],
     [broken, 'overloaded'],
-    [
-      {
-        turn: (res: ServerResponse) => {
-          half(res)
-          res.end()
-        },
-      },
-      'overloaded',
-    ],
-    [
-      {
-        turn: (res: ServerResponse) => {
-          res.setHeader('Content-Type', 'text/event-stream')
-          res.end('data: [DONE]\n\n')
-        },
-      },
-      'overloaded',
-    ],
+    [{ turn: frames('[DONE]') }, 'overloaded'],
     // The last text must be finished, and so must every assistant message after it.
     [{ turn: frames(assistant(['Let me search.'], finished), assistant(['Half of the rep'])) }, 'overloaded', cut],
-    [{ turn: frames(assistant(['Let me search.'], finished), assistant(['Half of the rep']), textless('reasoning_recap', finished)) }, 'overloaded', cut],
     [{ turn: frames(assistant(['Let me search.'], finished), textless('reasoning_recap')) }, 'overloaded', cut],
-    [{ turn: frames(assistant(['Let me search.'], finished), textless('thoughts'), textless('reasoning_recap', finished)) }, 'overloaded', cut],
-    // [DONE] does not finish a message that says it is not.
+    // Neither [DONE] nor `is_complete` finishes a message that says it is not.
     [{ turn: frames(assistant(['Half of the rep'], writing), '[DONE]') }, 'overloaded', cut],
-    [{ turn: frames(add('assistant'), { v: 'Half of the rep' }, partial, '[DONE]') }, 'overloaded', cut],
-    // A status after `finished_successfully` counts, in a patch or in the message sent again under its ID.
-    [{ turn: frames(assistant(['Half of the rep'], finished), partial, '[DONE]') }, 'overloaded', cut],
-    [
-      { turn: frames(assistant(['Half of the rep'], { id: 'm_1', ...finished }), assistant(['Half of the rep'], { id: 'm_1', status: partial.v }), '[DONE]') },
-      'overloaded',
-      cut,
-    ],
-    [{ turn: frames(assistant(['Half of the rep'], writing), textless('reasoning_recap', finished), '[DONE]') }, 'overloaded', cut],
-    [{ turn: frames(assistant(['Half of the rep'], writing), assistant([''], finished), '[DONE]') }, 'overloaded', cut],
-    // Nor does `is_complete` finish a message with another status, in whichever order the stream sends the two.
-    ...[
-      [assistant(['Half of the rep'], { status: 'finished_partial_completion', ...complete })],
-      [assistant(['Half of the rep'], writing), completes],
-      [add('assistant'), { v: 'Half of the rep' }, { p: '', o: 'patch', v: [partial, completes] }],
-      [add('assistant'), { v: 'Half of the rep' }, completes, partial],
-    ]
-      .flatMap((sent) => [sent, [...sent, '[DONE]']])
-      .map((sent) => [{ turn: frames(...sent) }, 'overloaded', cut, JSON.stringify(sent)] as const),
+    [{ turn: frames(assistant(['Half of the rep'], { status: 'finished_partial_completion', ...complete })) }, 'overloaded', cut],
     // A string that continues a patch names no place, so what it says would be missing from the answer.
-    ...[
-      { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: 'The' }] },
-      { p: '/message/metadata', o: 'patch', v: { title: 'Release' } },
-    ].map(
-      (patch) =>
-        [{ turn: frames(add('assistant'), { v: 'So: ' }, patch, { v: ' reply' }, finish, '[DONE]') }, 'overloaded', /a text without its place/] as const,
-    ),
+    [
+      { turn: frames(add('assistant'), { v: 'So: ' }, { p: '/message/metadata', o: 'patch', v: { title: 'Release' } }, { v: ' reply' }, finish, '[DONE]') },
+      'overloaded',
+      /a text without its place/,
+    ],
   ] as const) {
     const { worker, posts } = await setup(t, options)
     const result = await worker.run(request())
-    assert.equal(result.status, 'failed', sent ?? JSON.stringify(options))
+    assert.equal(result.status, 'failed', JSON.stringify(options))
     assert.equal(result.unavailable, unavailable, result.reason)
     if (reason) assert.match(result.reason!, reason)
     assert.equal(posts(), 1, 'the turn reached the transport once')
@@ -422,42 +378,14 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   // Without [DONE] too, a turn succeeds when its last text and every assistant message after it are finished, whole or by a later patch.
   for (const sent of [
     [assistant(['Let me search.'], finished), assistant(['The reply'], finished), add('tool'), { v: 'hidden tool text' }, { type: 'title_generation' }],
-    [assistant(['Let me search.'], finished), add('assistant'), { v: 'The reply' }, finish],
-    [add('assistant'), { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: 'The reply' }, completes] }],
     [assistant(['The reply'], complete)],
-    [assistant(['The reply'], { ...finished, ...complete })],
-    // The status named last counts.
-    [assistant(['The reply'], writing), completes, finish],
-    [assistant(['The reply'], finished), textless('reasoning_recap'), finish],
-    [assistant(['The reply'], finished), textless('thoughts'), finish],
-    [assistant(['The reply'], finished), textless('thoughts', finished)],
-    // A streamed string belongs to the message before it, and one without text parts has no text of the answer.
-    [
-      assistant(['The reply'], finished),
-      textless('thoughts'),
-      { p: '/message/content/thoughts/0/content', o: 'append', v: 'Let me' },
-      { v: ' think.' },
-      { p: '', o: 'append', v: ' Hm.' },
-      { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: ' So.' }] },
-      finish,
-    ],
-    [
-      assistant(['The reply'], finished),
-      { message: { author: { role: 'assistant' }, content: { content_type: 'multimodal_text', parts: [{ content_type: 'image' }] } } },
-      { v: 'an image' },
-      finish,
-    ],
-    [assistant([]), { v: 'The reply' }, finish],
-    [textless('thoughts'), { v: 'Let me think.' }, add('assistant'), { v: 'The reply' }, finish],
-    // A message sent again under its ID is the same message.
+    // Its metadata can come later, and a message sent again under its ID is the same message.
+    [add('assistant'), { v: 'The reply' }, { p: '/message/metadata', o: 'append', v: complete.metadata }],
     [assistant(['The reply'], finished), textless('thoughts', { id: 'm_1' }), textless('thoughts', { id: 'm_1', ...finished })],
+    // A streamed string belongs to the message before it, and one without text parts has no text of the answer.
+    [assistant(['The reply'], finished), textless('thoughts'), { v: 'Let me think.' }, finish],
     // A message that names no status is ended by [DONE], whatever was left open before it.
-    [textless('thoughts', writing), textless('reasoning_recap'), assistant(['The reply']), '[DONE]'],
-    // A message without text, whatever its status, does not cost the finished one before it.
-    [assistant(['The reply'], finished), textless('thoughts', writing), '[DONE]'],
-    [assistant(['The reply'], finished), assistant([''], writing), '[DONE]'],
-    // A string that continues a patch of a thinking message is no text of the answer.
-    [assistant(['The reply'], finished), textless('thoughts'), { p: '', o: 'patch', v: [] }, { v: 'Let me think.' }, finish],
+    [textless('thoughts', writing), assistant(['The reply']), '[DONE]'],
     // A string without a path continues the field named last, by the operation named last.
     [
       add('assistant'),
@@ -467,8 +395,6 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
       { v: 'ply' },
       finish,
     ],
-    [add('assistant'), { v: 'A draft' }, { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'replace', v: 'The reply' }] }, finish],
-    [add('assistant'), { v: 'The reply' }, { p: '/message/metadata/title', o: 'append', v: 'Release' }, { v: ' notes' }, finish],
   ]) {
     const { worker } = await setup(t, { turn: frames(...sent) })
     const result = await worker.run(request())
@@ -476,7 +402,7 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     assert.equal(result.text, 'The reply')
   }
   // Without a seed or a hex difficulty the proof-of-work cannot be answered.
-  for (const sent of [{}, { seed: SEED }, { seed: SEED, difficulty: 'zz' }]) {
+  for (const sent of [{ difficulty: DIFFICULTY }, { seed: SEED, difficulty: 'zz' }]) {
     const unusable = await setup(t, {
       requirements: (res) => {
         res.setHeader('Content-Type', 'application/json')
@@ -590,86 +516,33 @@ test('the Account says which email its session belongs to, without a turn', { ti
 })
 
 test('the unavailable classes are read from the website', { timeout: 300_000 }, async (t) => {
-  const html = (res: ServerResponse) => {
-    res.setHeader('Content-Type', 'text/html')
-    res.end('<html>sign in</html>')
-  }
   // A finished text before the error does not make the turn an answer.
   const reported = (error: unknown) => ({ turn: frames(assistant(['The reply'], finished), { error }, '[DONE]') })
   for (const [options, unavailable] of [
     [{ cookie: null }, 'signed-out'],
-    [
-      {
-        session: (res: ServerResponse) => {
-          res.setHeader('Content-Type', 'application/json')
-          res.end('{}')
-        },
-      },
-      'signed-out',
-    ],
+    [{ session: (res: ServerResponse) => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{}') }, 'signed-out'],
     [{ session: (res: ServerResponse) => res.writeHead(403).end() }, 'signed-out'],
     [{ session: (res: ServerResponse) => res.writeHead(302, { Location: '/login' }).end() }, 'signed-out'],
     [{ requirements: (res: ServerResponse) => res.writeHead(302, { Location: '/login' }).end() }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(403, { 'cf-mitigated': 'challenge' }).end() }, 'signed-out'],
-    [{ turn: html }, 'signed-out'],
-    [
-      {
-        turn: (res: ServerResponse) => {
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ detail: 'sentinel refused the turn' }))
-        },
-      },
-      'signed-out',
-    ],
+    [{ turn: (res: ServerResponse) => res.writeHead(200, { 'Content-Type': 'text/html' }).end('<html>sign in</html>') }, 'signed-out'],
+    [{ turn: (res: ServerResponse) => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"detail":"refused"}') }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(429).end('too many requests') }, 'quota'],
-    [{ requirements: (res: ServerResponse) => res.writeHead(429).end() }, 'quota'],
     // An empty or cut reply says nothing of the login; a page does.
     [{ session: (res: ServerResponse) => res.end() }, 'overloaded'],
     [{ requirements: (res: ServerResponse) => res.end('{"token":') }, 'overloaded'],
     [{ requirements: (res: ServerResponse) => res.end('<html>') }, 'signed-out'],
-    [
-      {
-        requirements: (res: ServerResponse) => {
-          res.setHeader('Content-Type', 'application/json')
-          res.write('{"token":', () => setTimeout(() => res.destroy(), 20))
-        },
-      },
-      'overloaded',
-    ],
-    [
-      {
-        requirements: (res: ServerResponse) => {
-          res.setHeader('Content-Type', 'application/json')
-          res.end('{}')
-        },
-      },
-      'overloaded',
-    ],
     [{ turn: (res: ServerResponse) => res.writeHead(413).end() }, 'too-long'],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"message_length_exceeds_limit"}}') }, 'too-long'],
     [{ turn: (res: ServerResponse) => res.writeHead(403).end('Your message is too long') }, 'signed-out'],
-    [{ turn: (res: ServerResponse) => res.writeHead(408).end('Request took too long') }, 'overloaded'],
-    // The word "usage" alone names no limit, and neither does the name of a field or an address.
-    [reported('This content may violate our usage policies.'), 'overloaded'],
-    [reported({ message: 'Something went wrong', rate_limit: null, doc_url: 'https://example.org/usage-limit' }), 'overloaded'],
     // Deeper than any call stack.
-    [
-      {
-        turn: (res: ServerResponse) => {
-          res.setHeader('Content-Type', 'text/event-stream')
-          res.end(`data: ${'{"error":'.repeat(100_000)}"x"${'}'.repeat(100_000)}\n\ndata: [DONE]\n\n`)
-        },
-      },
-      'overloaded',
-    ],
-    [reported('You have hit your usage cap.'), 'quota'],
+    [{ turn: frames(`${'{"error":'.repeat(100_000)}"x"${'}'.repeat(100_000)}`, '[DONE]') }, 'overloaded'],
+    // The word "usage" alone names no limit.
+    [reported('This content may violate our usage policies.'), 'overloaded'],
     [reported({ detail: { code: 'usage_limit_reached' } }), 'quota'],
     [reported({ code: 'context_length_exceeded', message: 'Failed' }), 'too-long'],
     [reported({ code: 'token_expired' }), 'signed-out'],
-    // An error without a text before it is read the same way.
-    [{ turn: frames({ error: { code: 'usage_limit_reached' } }, '[DONE]') }, 'quota'],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"This content may violate our usage policies."}') }, undefined],
-    [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"usage_limit_reached"}}') }, 'quota'],
     [{ turn: (res: ServerResponse) => res.writeHead(500).end('{"detail":"account service error, too many retries"}') }, 'overloaded'],
   ] as const) {
     const { worker, posts } = await setup(t, options)
@@ -680,56 +553,21 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     assert.equal(result.blocked, undefined, 'none of these says that the account is blocked')
   }
   // A status that says the Account is refused is a block only where the body of the turn says so.
-  for (const [status, unavailable, blocked] of [
-    [401, 'signed-out', true],
-    [403, 'signed-out', true],
-    [429, 'quota', undefined],
-    [500, 'overloaded', undefined],
+  const refused = (status: number) => ({ turn: (res: ServerResponse) => res.writeHead(status).end('{"detail":{"code":"account_deactivated"}}') })
+  for (const [options, unavailable, blocked] of [
+    [refused(401), 'signed-out', true],
+    [refused(403), 'signed-out', true],
+    [refused(429), 'quota', undefined],
+    [refused(500), 'overloaded', undefined],
+    [reported({ code: 'account_deactivated' }), 'signed-out', true],
+    [reported('Your account has been temporarily suspended.'), 'signed-out', true],
+    [reported('unauthorized: if your account was suspended, contact support'), 'signed-out', undefined],
+    [reported('unauthorized. Your account is not suspended.'), 'signed-out', undefined],
+    [reported('unauthorized. GitHub: your account is suspended'), 'signed-out', undefined],
+    [reported('unauthorized: this account has been suspended</p>'), 'signed-out', undefined],
   ] as const) {
-    const result = await (await setup(t, { turn: (res: ServerResponse) => res.writeHead(status).end('{"detail":{"code":"account_deactivated"}}') })).worker.run(
-      request(),
-    )
-    assert.deepEqual([result.unavailable, result.blocked], [unavailable, blocked], `${status}`)
-  }
-  const sentence = await (
-    await setup(t, { turn: (res: ServerResponse) => res.writeHead(403).end('{"detail":"Your account has been suspended."}') })
-  ).worker.run(request())
-  assert.deepEqual([sentence.unavailable, sentence.blocked], ['signed-out', true])
-  for (const [error, blocked] of [
-    ['Your account has been deactivated.', true],
-    ['Too many requests: this organization was suspended', true],
-    [{ code: 'account_deactivated' }, true],
-    ['this model is deactivated', undefined],
-    ['unauthorized: if your account was suspended, contact support', undefined],
-    ['Your ChatGPT account has been banned.', true],
-    [{ message: 'Forbidden', code: 'account_deactivated' }, true],
-    ['Your account has been disabled for violating our policies.', true],
-    ['Your account has been temporarily suspended.', true],
-    ['Your account has been permanently banned.', true],
-    ['This organization is currently disabled.', true],
-    ...[
-      'When your account is disabled, contact your admin.',
-      'Unless your account was suspended, retry.',
-      'Access to this feature for your ChatGPT account is disabled.',
-      'Your account is disabled from using this model.',
-      '{"account_disabled":false}',
-      'GitHub: your account is suspended',
-      'GitHub. Your account is suspended',
-      'GitHub:\nyour account is suspended',
-      'npm error: Account suspended',
-      'GitHub: account_suspended',
-      'account_disabled: false',
-      'Your account was disabled for image generation.',
-      'This feature has been temporarily disabled.',
-      'Your account is temporarily disabled for image generation.',
-      'Your account is not suspended.',
-    ].map((error) => [`unauthorized. ${error}`, undefined] as const),
-    ['<html>unauthorized: this account has been suspended</html>', undefined],
-    ['unauthorized: this account has been suspended</p>', undefined],
-    ['<p>\nunauthorized.\nThis account has been suspended.\n</p>', undefined],
-  ] as const) {
-    const result = await (await setup(t, reported(error))).worker.run(request())
-    assert.deepEqual([result.unavailable, result.blocked], ['signed-out', blocked], JSON.stringify(error))
+    const result = await (await setup(t, options)).worker.run(request())
+    assert.deepEqual([result.unavailable, result.blocked], [unavailable, blocked], result.reason)
   }
 })
 

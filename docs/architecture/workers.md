@@ -8,7 +8,7 @@ System works with any kind of Worker through one contract, whatever reaches the 
 
 - **One contract**, the `Worker` of [`work`](../../packages/work/README.md). It reports what a Worker can do, whether it is ready and how much it takes at once. Each outside protocol has a row of its own.
 - **Any Worker can take a step that writes a text.** A step that changes a repository needs a Runtime with a worktree, and a supported command line.
-- **System chooses** the Provider, model, tier and Account of every step ([routing](../../packages/work/docs/routing.md)). The part of a ref before the slash names the Provider, and steps that must differ in Provider rest on it.
+- **System chooses** the Provider, model, tier and Account of every step ([routing](../../packages/work/docs/routing.md)). The part of a ref before the slash names the Provider, and the preference of research [lanes](../../packages/work/docs/workflows.md#who-takes-a-lane) for different Providers rests on it.
 - **Subscriptions and free tiers only.** The terms of a free tier are read before its Account is listed, notably whether prompts are used for training. A paid API needs a budget that the Operator sets; none is set.
 - **No service in between** that fronts several Providers carries a Worker's turn: a trial showed no practical gain.
 - **Logins stay secret.** A login is a scoped handle or a file in the Account's own directory. It is never in a result, a log or an Artifact.

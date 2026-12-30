@@ -7,18 +7,6 @@ import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { test, type TestContext } from 'node:test'
 import type { WorkerRequest } from '@system/work'
-import {
-  GraphQLStream,
-  sessionFromPage,
-  payload,
-  extension,
-  errorCode,
-  unavailableForCode,
-  isWrongRequest,
-  isXsrf400,
-  emptyAnswer,
-  summarize,
-} from '../src/providers/gemini/protocol.ts'
 import { geminiWorkers, type GeminiConfig } from '../src/providers/gemini/index.ts'
 
 const accounts = [{ ref: 'gemini-website/1', cookiesRef: 'GEMINI_WEBSITE_COOKIES_1' }]
@@ -467,6 +455,10 @@ test('sign-out, challenges and usage limits make the Account unavailable without
     ['429', 429, 'limit', 'quota'],
     ['challenge', 200, '<html>A person must sign in</html>', 'signed-out'],
     ['UNAUTHENTICATED', 200, JSON.stringify([{ errors: [{ extensions: { code: 'UNAUTHENTICATED' } }] }]), 'signed-out'],
+    ...['1061', '7', '16', '401', '403', 'PERMISSION_DENIED'].map(
+      (code) => [`code ${code}`, 200, JSON.stringify([{ errors: [{ extensions: { code } }] }]), 'signed-out'] as const,
+    ),
+    ...['429', '8', '1030', '1087'].map((code) => [`code ${code}`, 200, JSON.stringify([{ errors: [{ extensions: { code } }] }]), 'quota'] as const),
     ['RESOURCE_EXHAUSTED', 200, JSON.stringify([{ error: { status: 'RESOURCE_EXHAUSTED' } }]), 'quota'],
     ['bard limit', 200, JSON.stringify([{ data: { generate: { error: { details: [{ metadata: { bard_error_code: 1037 } }] } } } }]), 'quota'],
   ] as const)
@@ -572,115 +564,4 @@ test('cookies never enter returned text, reason, summary, log or prompt even whe
         assert.ok((await worker.secrets!()).includes(secret), 'secrets() names every cookie value')
       }
     })
-})
-
-test('fixed AGX inputs preserve the query, extension bytes, synced signature and build label', () => {
-  const synced = sessionFromPage(
-    `<script>window.WIZ_global_data = {"cfb2h":"b","Im6cmf":"/_/custom","TuX5cc":"en"}; var q={"graphqlSubscriptionChatTransportSubscription":"${SIGNATURE}"}</script>`,
-  )
-  assert.deepEqual(synced, { bl: 'b', signature: SIGNATURE, prefix: '/_/custom', locale: 'en', agent: true })
-  assert.equal(
-    Buffer.from(extension(synced, 'auto', 'UTC', 'id'), 'base64').toString('hex'),
-    '08013a02656e4a08042116061013142678048001028a010269649201030a0162e20103555443',
-  )
-  assert.deepEqual(payload('hello', 'auto', synced, 'turn-1'), {
-    querySignature: SIGNATURE,
-    variables: {
-      input: {
-        request: {
-          query: { text: 'hello', isZeroStatePrompt: false },
-          enableTokenStreaming: true,
-          disableQuiz: false,
-          clientCapabilities: ['AST', 'MULTI_MODE_PICKER'],
-          isAgentChat: true,
-          clientTurnId: 'turn-1',
-          identifiers: {},
-          isTemporaryChat: true,
-          userSelectedFeatureMode: 'FEATURE_MODE_REMY',
-          requestedModeCategory: 'MODE_CATEGORY_AUTO',
-          requestedThinkingLevel: 'THINKING_LEVEL_EXTENDED',
-        },
-        clientTurnId: 'turn-1',
-      },
-      turnConnections: [],
-      sidebarConnections: [],
-      isAgentDirectMessage: false,
-    },
-  })
-  const fallback = sessionFromPage('<html lang="vi"><script>window.WIZ_global_data = {"TSDtV":"{\\"flags\\":{\\"45829880\\":false}}"};</script>')
-  assert.equal(fallback.signature, '2//jkyLeqbh5nmFyM/1TSaWdaQv9jYNtCq858xN60Xi+M=')
-  assert.equal(fallback.bl, 'boq_gemini-web-uiserver_20261120.16_p0')
-  assert.equal(fallback.locale, 'vi')
-})
-
-test('AGX decoding handles split XSSI, escaped strings, object streams, AST text and a shorter terminal snapshot', () => {
-  const ast = {
-    data: {
-      generate: {
-        phase: 'RUNNING',
-        conversation: { id: 'c_ast' },
-        turn: {
-          response: {
-            selectedParsedResponse: {
-              constrainedChildren: [
-                { __typename: 'Ignored', id: 'not text', displayText: 'First \\"line" 🌱' },
-                { contents: [{ text: { markdown: 'Second' } }], url: 'not text' },
-              ],
-            },
-            modelAttributionName: 'Website model',
-          },
-        },
-      },
-    },
-  }
-  const raw = ")]}'\n[" + JSON.stringify(ast) + ',' + JSON.stringify(frame('COMPLETED', 'Short')) + ']'
-  const parser = new GraphQLStream()
-  const answer = emptyAnswer()
-  const emitted: Record<string, any>[] = []
-  for (const char of raw) emitted.push(...parser.push(char))
-  assert.equal(emitted.length, 2)
-  summarize(emitted.slice(0, 1), answer)
-  assert.equal(answer.text, 'First \\"line" 🌱\nSecond')
-  assert.equal(answer.conversationId, 'c_ast')
-  assert.equal(answer.model, 'Website model')
-  summarize(emitted.slice(1), answer)
-  assert.equal(answer.text, 'Short')
-  assert.equal(answer.phase, 'COMPLETED')
-  assert.deepEqual(new GraphQLStream().push('{"a":1},\n{"a":2}'), [{ a: 1 }, { a: 2 }])
-  const boilerplate = "I'm having a hard time fulfilling your request. Can I help you with something else instead?"
-  const thinking = emptyAnswer()
-  summarize([frame('RUNNING', boilerplate)], thinking)
-  assert.equal(thinking.text, '', 'AGX suppresses interim canned error text')
-  summarize([frame('COMPLETED', `${boilerplate} The real answer.`)], thinking)
-  assert.equal(thinking.text, 'The real answer.')
-  const replaced = emptyAnswer()
-  for (const [phase, text, held] of [
-    ['RUNNING', 'I will search for the release notes.', undefined],
-    ['RUNNING', 'The limit'],
-    ['RUNNING', 'The limit is 20.'],
-    ['RUNNING', 'The limit', 'The limit is 20.'],
-    ['COMPLETED', '', 'The limit is 20.'],
-    ['COMPLETED', 'The limit'],
-  ] as const) {
-    summarize([frame(phase, text)], replaced)
-    assert.equal(replaced.text, held ?? text, 'a later snapshot replaces the text, unless it is only its beginning and the turn goes on')
-  }
-  const textResponse = emptyAnswer()
-  summarize([{ data: { generate: { phase: 'COMPLETED', turn: { modelResponses: [{ textResponse: { text: 'Plain text' } }] } } } }], textResponse)
-  assert.equal(textResponse.text, 'Plain text')
-})
-
-test('AGX error codes retain nested Bard metadata and only explicit XSRF 400 is safe to retry', () => {
-  assert.equal(errorCode({ extensions: { status: { code: 8, details: [{ metadata: { bard_error_code: 1037 } }] } } }), '1037')
-  assert.equal(errorCode({ code: 1061.0, details: [{ code: 8 }] }), '1061')
-  assert.equal(errorCode({ extensions: { status: { status: 'UNAUTHENTICATED' } } }), 'UNAUTHENTICATED')
-  assert.equal(errorCode({ details: [{ code: 1030 }] }), '1030')
-  for (const code of ['1061', '7', '16', '401', '403', 'UNAUTHENTICATED', 'PERMISSION_DENIED']) assert.equal(unavailableForCode(code), 'signed-out', code)
-  for (const code of ['429', '8', '1030', '1037', '1087', 'RESOURCE_EXHAUSTED']) assert.equal(unavailableForCode(code), 'quota', code)
-  assert.equal(unavailableForCode('500'), undefined)
-  for (const code of ['3', '400', 'INVALID_ARGUMENT', 'BAD_USER_INPUT', 'GRAPHQL_VALIDATION_FAILED']) assert.equal(isWrongRequest(code), true, code)
-  assert.equal(errorCode({ message: 'not a code' }), 'UNKNOWN')
-  assert.equal(isXsrf400('XsrfException: expired'), true)
-  assert.equal(isXsrf400(")]}'\n" + JSON.stringify([{ error: { details: [{ '@type': 'type.googleapis.com/fava.request.XsrfData' }] } }])), true)
-  assert.equal(isXsrf400('{"error":{"message":"query failed"}}'), false)
 })

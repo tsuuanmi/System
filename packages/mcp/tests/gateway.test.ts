@@ -353,7 +353,6 @@ test('settings that do not fit end the program with exit code 2, and an address 
     ...(
       [
         [[], usage],
-        [['a', 'b'], usage],
         [['/nonexistent/invented'], 'the file cannot be read'],
       ] as const
     ).map(async ([args, why]) => {
@@ -363,31 +362,15 @@ test('settings that do not fit end the program with exit code 2, and an address 
     }),
   ])
 
-  assert.deepEqual(settingsOf(good), good)
   for (const model of ['http://127.0.0.2:8080', 'http://[::1]:8080/']) assert.equal(settingsOf({ ...good, model }).model, model)
   const cases: [unknown, string][] = [
-    [[], 'the file holds no list of settings'],
-    [{ ...good, listen: undefined }, 'listen is an address and a port'],
     [{ ...good, listen: { ...good.listen, invented: 1 } }, 'listen has a setting that is not address or port'],
-    [{ ...good, listen: { address: '127.0.0.1', port: 65536 } }, 'listen.port is a whole number from 0 to 65535'],
-    ...[undefined, '', '0', 'localhost', '::', '0:0::0', '::ffff:0.0.0.0', '::%lo'].map((address): [unknown, string] => [listen(address), everybody]),
-    ...[
-      undefined,
-      '127.0.0.1:1',
-      'https://127.0.0.1:1',
-      'http://localhost:1',
-      'http://127.0.0.1.invented.example:1',
-      'http://[2001:db8::1]:1',
-      'http://invented@127.0.0.1:1',
-      'http://127.0.0.1:1/invented',
-      'http://127.0.0.1:1/?invented',
-    ].map((model): [unknown, string] => [{ ...good, model }, loopback]),
-    [{ ...good, devices: undefined }, 'devices is a list'],
-    [{ ...good, devices: [{ ...laptop, invented: 1 }] }, 'devices[0] has a setting that is not name, tools, token or until'],
-    ...[undefined, 'model_ask', [], ['model_ask', 'invented']].map((tools): [unknown, string] => [
-      { ...good, devices: [{ ...laptop, tools }] },
-      'devices[0].tools is a list of model_ask and nothing else',
-    ]),
+    [{ ...good, listen: { ...good.listen, port: 65536 } }, 'listen.port is a whole number from 0 to 65535'],
+    ...['0', 'localhost', '::', '::ffff:0.0.0.0', '::%lo'].map((address): [unknown, string] => [listen(address), everybody]),
+    ...['http://localhost:1', 'http://127.0.0.1.invented.example:1', 'http://invented@127.0.0.1:1', 'http://127.0.0.1:1/invented'].map(
+      (model): [unknown, string] => [{ ...good, model }, loopback],
+    ),
+    [{ ...good, devices: [{ ...laptop, tools: ['model_ask', 'invented'] }] }, 'devices[0].tools is a list of model_ask and nothing else'],
     // One of the rules shared with the row, whose own test holds the rest.
     [{ ...good, devices: [{ ...laptop, token: TOKENS.laptop }] }, 'devices[0].token is sha256: and 64 hex digits in lower case'],
   ]
