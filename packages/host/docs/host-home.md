@@ -32,8 +32,8 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 ├── current                  a link to the release that a start runs
 ├── bin/system               the launcher
 ├── node/v<version>/         the Node of an install by install.sh
-├── worker/                  on a worker: its checkout of System
-└── mcp/                     on a client: its token, and the header made of it
+├── worker/                  a worker's checkout of System
+└── mcp/                     a client's token and its header
 ```
 
 **Delete nothing marked "No".** What is not named here is yours, such as [your own `.git`](../../../docs/operations/keep-the-host-home-in-git.md): the Host leaves it alone. A [backup](backup.md) holds `cordis.patch.yml`, `reports.yml`, `projects/`, `state.sqlite`, `attachments/` and `schedules/`, and nothing else.
@@ -57,7 +57,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 | `source/`, `current`, `bin/system` | No: updates, the Host or `system` stop working |
 | `releases/<commit>/` | Not the one that `current` names, that the Host runs or that you would go back to |
 | `node/v<version>/` | Not the one that `bin/system` and the unit name |
-| `worker/` | While no Host uses it: `install.sh` makes it again |
+| `worker/` | While no Host uses it |
 | `mcp/`, **with a token** | Once the Host no longer knows [the device](../../../docs/operations/device-access.md) |
 
 A name that ends in `.new` or `.tmp` is left by a killed write, and may go once no program writes there.
@@ -90,6 +90,6 @@ It does not read `operations/<product>.yml`, the limits of a product in use ([it
 | Your own logins, token files and client settings, and Tailscale's state | Used where they are, with [links to the skills](update.md#links-to-the-skills) |
 | `~/.ssh/system-machine` | Reaches [another machine](../../../docs/operations/add-a-machine.md). **This private key has no passphrase: it is a login** |
 | `~/.ssh/authorized_keys` | A line for each [device](../../../docs/operations/connect-with-an-ssh-key.md), bound to one command |
-| Another machine | An account `system`, with `~/.system-workers`, `~/.system-checks` and `~/system-worker`: the Node, git and other programs that the commands of Attempts run too, which cannot see the home |
+| Another machine | An account `system`, with `~/.system-workers`, `~/.system-checks` and `~/system-worker`: Node, git and other programs, which Attempts run and could not see in the home |
 | `/etc/apparmor.d/system-bwrap`, on Ubuntu | [Allows `bwrap`](../../../docs/operations/when-something-fails.md#allow-bubblewrap-its-namespaces-on-ubuntu-2404), and any program through it, to make namespaces |
-| `/usr/local/libexec/system/` and `/etc/apparmor.d/system-worker-bwrap`, on an Ubuntu that is a worker | [The bubblewrap of the account](../../../docs/operations/when-something-fails.md#the-bubblewrap-of-a-workers-account) |
+| `/usr/local/libexec/system/` and `/etc/apparmor.d/system-worker-bwrap`, on an Ubuntu worker | [The bubblewrap of the account](../../../docs/operations/when-something-fails.md#the-bubblewrap-of-a-workers-account) |
