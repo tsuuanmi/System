@@ -22,8 +22,6 @@ Answer in the operator's language and time zone, in at most about 120 words: wha
 | `omitted` above 0 | Something was cut: read `work_list`, `worker_list` or `host_status` |
 | `omittedNotDone` above 0 | The open work shown is not whole: [`todo_list`](../../packages/api/docs/work-list.md#read-the-whole-list) gives it |
 
-The rest: [the status](../../packages/api/docs/status.md).
-
 ## Read the work report
 
 ```sh
@@ -38,4 +36,4 @@ It covers the Works admitted in the period, or all. A bound is [a date, or a tim
 - The Schedules: `schedules`, `scheduleDuration`, `dueTimes`.
 - Two labels of [replays](submit-and-follow.md#run-a-recorded-task-again) compared: `replays`.
 
-[What each part counts](../../packages/api/docs/report.md). Operator acts are not in it: a Coordinator counts them at each release.
+[Cost and failure classes](../../packages/api/docs/report.md). Operator acts are not in it: a Coordinator counts them at each release.

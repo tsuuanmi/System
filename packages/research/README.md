@@ -48,4 +48,4 @@ The store is the storage domain `system_research`. Test it: `node --test package
 
 ## Connected
 
-The [Host](../host/README.md) answers the [`research` operations](../api/docs/research-results.md) with it. It removes text through [artifacts](../artifacts/README.md). How results are sorted: [the `research` skill](../../.agents/skills/research/schedules.md#keep-the-findings-list).
+The [Host](../host/README.md) answers the [`research` operations](../api/README.md) with it. It removes text through [artifacts](../artifacts/README.md). How results are sorted: [the `research` skill](../../.agents/skills/research/schedules.md#keep-the-findings-list).

@@ -49,9 +49,9 @@ With `schedules: true` and `serve` of the row `ui`, the operator can also [chang
 - It asks the first name after the last admitted Question, starting again after the last. One whose Work failed is asked once more at once.
 - `at` is read in the machine's time zone. A new Schedule waits for its first time.
 - While the last Work runs, a due Firing is skipped. Times missed while the Host was down fire once together.
-- **Keep the state file** `<Host home>/schedules/<name>.json`, also of a removed Schedule: [without it](../../packages/schedule/docs/after-a-restart.md#when-the-state-file-is-lost) the Schedule begins again with its first Question. To start over, use a new name.
+- **Keep the state file** `<Host home>/schedules/<name>.json`, also of a removed Schedule: without it the Schedule begins again with its first Question. To start over, use a new name.
 
-The exact rules: [Time and state](../../packages/schedule/docs/a-firing.md).
+The exact rules: [A Firing](../../packages/schedule/docs/a-firing.md).
 
 ### Remove it
 

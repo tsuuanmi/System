@@ -41,7 +41,7 @@ A restart reads blocks back from the records, also one that another login had en
 
 ## When it is asked
 
-Before a step is routed, the idle Workers it may go to are asked their quota when what is known is older than 10 minutes, an `over` one after 30 or at its return. A blind Account that gave neither a reading nor a refusal has [`noReadingSince`](../../api/docs/status.md#no-reading-since) in `status`.
+Before a step is routed, the idle Workers it may go to are asked their quota when what is known is older than 10 minutes, an `over` one after 30 or at its return. A blind Account that gave neither a reading nor a refusal has [`noReadingSince`](../../api/docs/status.md) in `status`.
 
 `account.list` asks each website [which login](../../website/docs/sign-in.md#see-whose-login-it-is) its Account holds, and warns of one used twice, not declared or signed out.
 

@@ -11,7 +11,7 @@ Fires the Schedules declared in the Host's settings: at each due time it asks on
 
 1. The [calendar](docs/calendar.md) gives the next due time.
 2. At a due time the Schedule takes the [Question](docs/a-firing.md#questions) after the last admitted one.
-3. It writes the request into its state file, submits it, and writes the answer. This is a [Firing](docs/a-firing.md).
+3. It writes the request into its state file, submits it, and writes the answer. This is a Firing.
 4. A Work that failed is asked once more, at once.
 5. A due time that made no Firing on time is [recorded with its reason](docs/failures.md#due-times-without-a-firing).
 
@@ -29,10 +29,10 @@ Fires the Schedules declared in the Host's settings: at each due time it asks on
 | You want to | Read |
 | --- | --- |
 | Set up a Schedule | [Schedule as a Coordinator](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator) |
-| Write Question files, or follow a due time to its Work | [A Firing](docs/a-firing.md) |
-| Write `at`, or know what a change of clock or zone does | [The calendar](docs/calendar.md) |
-| Read `reason` and `trouble`, or judge a past period | [Failures](docs/failures.md) |
-| Know what a restart or a lost state file does | [After a restart](docs/after-a-restart.md) |
+| Write Question files, or edit a Schedule | [A Firing](docs/a-firing.md) |
+| Write `at` on macOS | [The calendar](docs/calendar.md) |
+| Read `trouble`, or judge a past period | [Failures](docs/failures.md) |
+| Act on a refused state file | [After a restart](docs/after-a-restart.md) |
 | Measure the Schedules of a Host, or kill and starve scratch Hosts | [The Schedule case](docs/measure.md) |
 
 ## Settings
@@ -44,7 +44,7 @@ Row `schedule`, field `schedules`: a list, `[]` by default. Each entry:
 | `name` | required | 1 to 40 lowercase letters or digits with single hyphens, used once |
 | `project` | required | The Project that is asked. Admission must accept it |
 | `workflow` | required | The Workflow of each Work |
-| `at` | required | The [calendar expression](docs/calendar.md), in the machine's time zone |
+| `at` | required | A systemd calendar expression ([on macOS](docs/calendar.md)), in the machine's time zone |
 | `tier` | none | `economy`, `standard` or `frontier` |
 | `round` | none | A positive whole number, written into each Task |
 | `reports` | none | How many reports each Work asks for: [limits](../work/docs/research.md) |

@@ -14,7 +14,7 @@ related: ["[[docs/operations/execution-and-portability]]", "[[packages/schedule/
 - `missed`: check the service logs, and keep the Host serving at due times.
 - `failing`: inspect `work` and any `reason`. Correct the Question or the setup.
 
-Trouble clears. For a past period read [`dueTimes`](../../packages/api/docs/report.md#schedules) of [the work report](answer-how-system-is-doing.md#read-the-work-report). An `unreported` above 0 is a due time the Host lost: compare `unreportedAt` with the service logs.
+Trouble clears. For a past period read `dueTimes` of [the work report](answer-how-system-is-doing.md#read-the-work-report). An `unreported` above 0 is a due time the Host lost: compare `unreportedAt` with the service logs.
 
 ## Reasons
 

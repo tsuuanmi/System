@@ -5,7 +5,7 @@ related: ["[[packages/ui/docs/rows-and-projects]]", "[[docs/operations/list-of-t
 ---
 # Tasks
 
-Part of [ui](../README.md). Every item of the work lists, but those done over 7 days ago, in groups that fold at their heading. Waiting and Later say in a line at their top what they mean, and the end of Done says how many are older. Where a whole list could not be read, the page has the shorter one of [`status`](../../api/docs/status.md#the-work-list), and says how many it leaves out or that other lists are not known. A running Work stands on Home.
+Part of [ui](../README.md). Every item of the work lists, but those done over 7 days ago, in groups that fold at their heading. Waiting and Later say in a line at their top what they mean, and the end of Done says how many are older. Where a whole list could not be read, the page has the shorter one of [`status`](../../api/docs/status.md), and says how many it leaves out or that other lists are not known. A running Work stands on Home.
 
 | Group | Holds |
 | --- | --- |
