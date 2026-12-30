@@ -189,7 +189,8 @@ describe('reopen-remote-control.sh', { concurrency: true }, () => {
     m.standIn(
       'sleep',
       `#!/bin/sh
-[ "$1" != 1 ] || until [ -s "$TMPDIR/second" ]; do /bin/sleep 0.05; done
+# Half a minute at most: a second server that never comes must not leave this loop behind.
+[ "$1" != 1 ] || { n=0; until [ -s "$TMPDIR/second" ] || [ $n -ge 600 ]; do n=$((n + 1)); /bin/sleep 0.05; done; }
 [ "$1" != 3 ] || { p=$(cat "$TMPDIR/second"); kill -9 "$p"; while grep -q . "/proc/$p/cmdline" 2>/dev/null; do /bin/sleep 0.05; done; }
 exec /bin/sleep "$1"
 `,
@@ -247,17 +248,23 @@ exec /bin/sleep "$1"
     // The shell would drop the newline of this name, and so name `one`.
     const newline = m.project('one\n')
     assert.equal(m.run([newline]).lines.at(-1), ': cannot be resolved to one directory')
-    // No `claude`, a directory in its place, and a program that is not the installer's link.
+    // Not the installer's link, and links that lead to nothing, to a directory and to a file that cannot be run.
     const refused = [`ERROR: ${m.claude} is not a link to an installed program that can run: nothing was stopped`]
-    rmSync(m.claude)
-    assert.deepEqual(m.run([one]).lines, refused)
-    mkdirSync(m.claude)
-    assert.deepEqual(m.run([one]).lines, refused)
-    rmSync(m.claude, { recursive: true })
-    writeFileSync(m.claude, '#!/bin/sh\n', { mode: 0o755 })
-    assert.deepEqual(m.run([one]).lines, refused)
-    assert.equal(alive(pid), true)
-    assert.equal(m.calls(), '')
+    const file = join(m.dir, 'file')
+    writeFileSync(file, '#!/bin/sh\n', { mode: 0o644 })
+    const inPlace = {
+      'a program': () => writeFileSync(m.claude, '#!/bin/sh\n', { mode: 0o755 }),
+      'a link to nothing': () => symlinkSync(join(m.dir, 'gone'), m.claude),
+      'a link to a directory': () => symlinkSync(one, m.claude),
+      'a link to a file that cannot be run': () => symlinkSync(file, m.claude),
+    }
+    for (const [what, put] of Object.entries(inPlace)) {
+      rmSync(m.claude)
+      put()
+      assert.deepEqual(m.run([one]).lines, refused, what)
+      assert.equal(alive(pid), true, what)
+      assert.equal(m.calls(), '', what)
+    }
   })
 
   test('on a system other than Linux it refuses with one line', { timeout: 30_000 }, () => {
