@@ -21,7 +21,7 @@ The runner takes the first [other machine](docs/other-machines.md) with a free p
 | You want to | Read |
 | --- | --- |
 | Contain a Check | [Containment](docs/containment.md) |
-| Run Checks on a Mac | [On macOS](../runtime/docs/confinement-on-macos.md#the-sandbox-of-a-check) |
+| Run Checks on a Mac | [Containment on macOS](docs/containment.md#on-macos) |
 | Let another machine take Checks | [Checks on other machines](docs/other-machines.md) |
 | Write quotations | [Citations](docs/citations.md) |
 | Write an operations case | [Operations cases](docs/operations.md) |

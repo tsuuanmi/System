@@ -5,50 +5,50 @@ summary: What System reuses, builds and leaves out, what a pass of each Workflow
 
 ## Reuse order
 
-**Reuse** what does it already; **evaluate** quality, cost and verifiability; **integrate** it behind a stable contract instead of copying it; **build** only what is missing; **replace** a part only when the better one passes the same task and criteria, with recovery and a way back kept.
+**Reuse** what does it already; **evaluate** quality, cost and verifiability; **integrate** it behind a stable contract; **build** only what is missing; **replace** a part only when the better one passes the same task and criteria, with recovery and a way back kept.
 
 ## The order of the steps
 
-Every plan takes them before its Task is written.
+Before a Task is written:
 
-1. **Question each requirement**, with who asked and what happens without it. Only the Operator drops one of theirs.
+1. **Question each requirement**: who asked, and what happens without it. Only the Operator drops theirs.
 2. **Delete** before adding. Before a plan deletes features, tests, data or protections, ask the Operator one question for them all; a change's [surplus](../../.agents/skills/test/SKILL.md#delete-the-surplus) needs none.
 3. **Simplify** only what is left.
 4. **Make faster** the longest part, measured first.
-5. **Automate last** what was done by hand several times.
+5. **Automate last** what was often done by hand.
 
 ## Whole tasks first
 
-Split a task only when its parts are independent, need other expertise or access or a separate check, or a measurement shows that it does better.
+Split a task only when its parts are independent, need other expertise, access or checks, or do better when measured.
 
 ## Add on evidence
 
-A correction needed twice becomes an instruction, and an instruction broken again a check by a program. A part is added when a named Work failed for want of it, or when it removes an [Operator act](../../GLOSSARY.md). Harm that cannot be undone is prevented first; the [findings loop](../architecture/authority.md#the-findings-loop) has its grant.
+A correction needed twice becomes an instruction, and an instruction broken again a check by a program. A part is added when a named Work failed for want of it, or when it removes an [Operator act](../../GLOSSARY.md). Harm that cannot be undone is prevented first.
 
 ## What a result must show
 
 | Work | An accepted result |
 | --- | --- |
-| Development | A real change that behaves as asked, on the exact version delivered, with a regression check where feasible, the checks on the candidate and the joined result, and an authorized delivery |
+| Development | A real change that behaves as asked, on the exact version delivered, with a regression check where feasible, the checks on the candidate and the joined result, no test that both passed and failed on one commit, and an authorized delivery |
 | Operations | One named running system. Its limits are merged before the run and measured on the pinned version over the agreed window; injected faults show how it recovers. It holds for that system alone |
-| Research from sources | Checked citations, counterevidence and limits, and a review of what the evidence establishes |
+| Research from sources | Checked citations, counterevidence and limits, no point of the Task left out, each finding with its quotation, a conclusion other than "cannot tell", a review of what the evidence establishes. A `brainstorm` only proposes and never passes |
 | Research by analysis | Versioned code, result and finding, which the approved Host reproduces from pinned inputs that stay in their approved place |
 
 - **One subject:** when it, criteria or environment changes, it is judged again.
-- **Pass, fail or no verdict.** Missing, unreadable or unmeasured evidence gives no verdict. Every condition is met; none makes up for another. `succeeded` says that steps ran and is no pass.
+- **Pass, fail or no verdict.** Missing, unreadable or unmeasured evidence gives none. Every condition is met. `succeeded` says that steps ran and is no pass.
 - **Nobody judges their own result:** a program judges what it can, another Account the rest.
-- **Operations** also needs: the release that ran is the commit judged, the window is over, long enough and has enough samples, and each injected fault that took effect is listed. No program checks these.
+- **Operations** also needs: the release that ran is the commit judged; the case and its files are unchanged since the window began; the window is over, long enough and has enough samples; and each injected fault that took effect is listed. No program checks these.
 
 ## A stable release
 
-One pinned commit, for the uses and environments that were qualified. A merge into `dev` is no release, and none is stable while the [full set of Checks](../architecture/development-phase.md#the-full-set-of-checks) does not count as on.
+One pinned commit, for the uses and environments that were qualified. None is stable while the [full set of Checks](../architecture/development-phase.md#the-full-set-of-checks) does not count as on.
 
 ### Two levels
 
 - **Release candidate:** passed gates 1 to 3 and 48 hours of real use without an open blocker.
 - **Stable:** its last pinned commit, after 7 days in a row of real use without an open blocker, accepted at gate 4. A wider environment than one Operator on one machine needs its own window.
 
-A **fix** makes a new commit: repeat the gates it touches. The Operator decides, on a written assessment, whether the window starts again; the scope record holds the decision and its reason, and until then the window has not passed. A **new feature** makes a new candidate. The current one is [RES-0019](../research/RES-0019-release-candidate-2027-01-03.md).
+A **fix** makes a new commit: repeat the gates it touches. The Operator decides, on a written assessment, whether the window starts again; the scope record holds the decision and its reason, and until then the window has not passed. A **new feature** makes a new candidate: now [RES-0019](../research/RES-0019-release-candidate-2027-01-03.md).
 
 A **blocker** is a lost record or lost evidence; an outside effect doubled or not authorized; a stale Verdict taken as current; a Host that does not come back by itself after a stop; a required Check that passes and fails on the same commit.
 
@@ -61,7 +61,7 @@ A **blocker** is a lost record or lost evidence; an outside effect doubled or no
 
 ### Recovery cases
 
-After each, the records, the result and the outside effects show nothing lost and nothing done twice. A step cut off may [run once more](../operations/run-the-host.md#what-a-restart-does-to-running-works); a Work that fails for it keeps its record.
+After each, the records, the result and the outside effects show nothing lost and nothing done twice. A step cut off may [run once more](../operations/run-the-host.md#what-a-restart-does-to-running-works); a Work failed for it keeps its record.
 
 - Stop the Host just before and just after it records a finished step, and while a Check runs.
 - Read the records of the previous release with the new one.

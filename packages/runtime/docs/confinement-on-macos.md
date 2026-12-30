@@ -1,6 +1,6 @@
 ---
 summary: What confines Workers and Checks on a Mac, what they can still reach there, and how launchd keeps the Host
-covers: [packages/work/src/macos.ts, packages/work/bin/macos-namespace.ts, packages/verification/src/contain.ts, packages/host/src/awake.ts]
+covers: [packages/work/src/macos.ts, packages/work/bin/macos-namespace.ts, packages/host/src/awake.ts]
 ---
 # On macOS
 
@@ -21,16 +21,7 @@ Each command runs in a launchd job in place of the process namespace, and can si
 
 - Keep the `commandHome` of `claude-code` outside the Host home and `denyRead`, and the `root` of `codex` out of `/tmp`.
 - Give `claude-code` a short `root`, such as `/Users/me/.sw`: the path of its temporary directory has at most 40 bytes, `/private` counted.
-- Write `mktemp "$TMPDIR/x.XXXXXX"`; without a template it is refused. A contained Check needs it too.
-
-## The sandbox of a Check
-
-**Leave it off for a Check that uses `sandbox-exec`, `launchctl` or a pseudo-terminal**, as the tests of this repository do. A hidden path inside a `readable` one stays hidden, unlike on Linux; one named in both is open. It does not close:
-
-- `/System`, `/Library`, `/Applications`, `/usr`, `/opt`, most of `/private` and files directly in `/`: add secret places to `hide`;
-- the `configDir` of an Account with a `tokenRef` outside the refused directories: name it in `hide` when it holds a login;
-- with `network: true`, every port of the machine;
-- system services, and shared memory of the user's programs.
+- Write `mktemp "$TMPDIR/x.XXXXXX"`; without a template it is refused.
 
 ## The Host under launchd
 

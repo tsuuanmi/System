@@ -50,7 +50,13 @@ covers: [packages/host/src/scratch.ts, packages/host/tests/fixtures/previous-rel
    ```
 
 2. Write its `cordis.patch.yml` with `disabled: true` for every Runtime, every website, `checks` and `verifiers`. Copy no settings and no credentials.
-3. In the worktree run `SYSTEM_HOME=<copy-home> pnpm host serve`. In another shell, with the same variable, `pnpm --silent system host status` must be `ready` with every Work counted.
+3. In the worktree run `SYSTEM_HOME=<copy-home> pnpm host serve`. In another shell there, since the installed `system` would ask the installed Host:
+
+   ```sh
+   SYSTEM_HOME=<copy-home> pnpm --silent system host status    # `ready`, with every Work counted
+   SYSTEM_HOME=<copy-home> pnpm --silent system work show --work <id>
+   ```
+
 4. Stop it by its process ID and remove `<copy-home>`.
 
 When it exits with `does not match its schema`, do not release the commit. Attachments are not read.
@@ -59,7 +65,7 @@ When it exits with `does not match its schema`, do not release the commit. Attac
 
 1. In the worktree, for some minutes: `store=$(mktemp -d) && node packages/host/tests/fixtures/previous-release/make.ts <full commit> "$store" && echo "$store"`.
 2. Write its `cordis.patch.yml` as above, and a `gh` that fails, or GitHub is asked for invented pull requests with your login: `mkdir <store>/bin && printf '#!/bin/sh\nexit 1\n' > <store>/bin/gh && chmod +x <store>/bin/gh`.
-3. In a worktree at the installed release, serve it with `PATH="<store>/bin:$PATH" SYSTEM_HOME=<store> pnpm host serve`. It passes when `work show` shows each Work, a pull request as `unknown`. Stop it and remove `<store>`.
+3. In a worktree at the installed release, serve it with `PATH="<store>/bin:$PATH" SYSTEM_HOME=<store> pnpm host serve`. It passes when `work show`, asked as above, shows each Work, a pull request as `unknown`. Stop it and remove `<store>`.
 
 When it exits with `does not match its schema`, only [a backup](update.md#go-back-with-a-backup) leads back: tell the operator before the update. It tries neither settings nor every kind of record: read [what closes it](update.md#what-closes-the-way-back).
 

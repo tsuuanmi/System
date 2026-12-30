@@ -10,6 +10,37 @@ The row reaches [muse.ai](https://muse.ai/) through [muse-cli](https://github.co
 
 A turn cut before its side chat was deleted can leave that chat on the Account.
 
+## Two Accounts with one login
+
+`muse-cli status` prints a `vm_id`, one for each person whatever cookies the login has. This prints a short hash of it for the sent login file and each stored login you name, and no login. **Equal hashes are one person**: a new login must match none, a renewed one only its own number. The [dashboard](../../ui/docs/store-a-login.md) compares by itself.
+
+```sh
+node - ~/.system/accounts/muse2-login.txt MUSE_WEBSITE_COOKIES_1 <<'EOF'
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const [file, ...names] = process.argv.slice(2)
+const home = process.env.SYSTEM_HOME || path.join(os.homedir(), '.system')
+const { parse } = require(require.resolve('yaml', { paths: [path.join(home, 'current/packages/host')] }))
+let refs
+try { refs = parse(fs.readFileSync(path.join(home, '.credentials.yaml'), 'utf8')).refs }
+catch { console.error('.credentials.yaml could not be read'); process.exit(1) }
+const sent = fs.readFileSync(file, 'utf8').replace(/[\r\n]+/g, '').trim().replace(/^cookie:\s*/i, '')
+for (const [name, cookie] of [['new', sent], ...names.map(name => [name, refs[name]])]) {
+  if (!cookie) { console.log(name + ': no login'); continue }
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'muse-check-'))
+  try {
+    fs.mkdirSync(path.join(own, '.config/muse-cli'), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(path.join(own, '.config/muse-cli/cookies.txt'), cookie + '\n', { mode: 0o600 })
+    const ran = require('node:child_process').spawnSync(path.join(os.homedir(), '.local/bin/muse-cli'), ['status'],
+      { encoding: 'utf8', timeout: 60000, env: { HOME: own, PATH: process.env.PATH, LANG: 'C.UTF-8', MUSE_NO_UPDATE_CHECK: '1' } })
+    let id
+    try { id = JSON.parse(ran.stdout).vm_id } catch {}
+    console.log(name + ': ' + (id ? require('node:crypto').createHash('sha256').update(String(id)).digest('hex').slice(0, 8)
+      : (ran.stdout + ran.stderr).includes('api/session -> 401') ? 'refused (api/session -> 401)' : 'no vm_id, exit ' + ran.status))
+  } finally { fs.rmSync(own, { recursive: true, force: true }) }
+}
+EOF
+```
+
 ## The private home
 
 `system-muse-*` in the [Host home](../../host/docs/host-home.md), readable by the Host's user alone, holds the login.

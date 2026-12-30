@@ -62,7 +62,9 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
      [steps 2 and 10 of a move](../../../docs/operations/move-the-host.md) do. One whose time passes fires once when back.
 4. At `works.running` 0, `system backup --to <Host home>/backups/before-update`, where no daily backup removes it: it can be the
    only way back. [Refused](../../../docs/operations/update.md#update): beside the home. Note the
-   `path` it prints in `HANDOFF.md`. When it fails, do not update: go to step 9.
+   `path` it prints in `HANDOFF.md`. When an attachment is missing on a release without `research.clean`, make it
+   [from a newer checkout](../../../docs/operations/update.md#what-closes-the-way-back). When it fails otherwise, do not update: go
+   to step 9.
 5. Directly after it, `system update --to <commit>`.
 6. Wait for `ready: true` in `system host status`, also after an update that went back. When no Host answers within some
    minutes, [go back](#6-go-back). After an update that stayed, when
@@ -102,7 +104,7 @@ to 9 of the update and report the reason it printed.
 2. [Go back](../../../docs/operations/update.md#go-back). On `"restarted": false`, have whoever started the Host restart it on that release.
 3. Once the Host is `ready` with that `root`, do steps 6 to 9 of the update, in step 9 the Schedules before the timer.
 
-Only when the older release cannot read the store, do steps 1 to 5 of
+**In either case**, only when no Host answers because the older release cannot read the store, do steps 1 to 5 of
 [Go back with a backup](../../../docs/operations/update.md#go-back-with-a-backup), with the backup noted in step 4 of the update, and only
 then steps 6 to 9: a restore after them would lose what was submitted. After any other failure restore nothing: report the reason.
 

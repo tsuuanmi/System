@@ -112,11 +112,20 @@ The case ran whole on the installed Host three times before, and the claim rests
 
 Gate 3 asks for each of [the cases](../requirements/requirements.md#recovery-cases) on the candidate itself, while the tests use stand-ins: to come, for every one.
 
+| Case | Test, or what would show it |
+| --- | --- |
+| Stop around the record of a finished step, or while a Check runs | `packages/host/tests/work.test.ts` |
+| Read the records of the previous release | The same file and `store.test.ts`, and [a copy of the store](../operations/rehearse-a-release.md#open-a-copy-of-the-store) opened with the candidate |
+| Interrupt an update, or make one fail; go back while a Work is unfinished, then update again | `packages/host/tests/update.test.ts`; with real releases, the [rehearsed way back](../operations/rehearse-a-release.md#rehearse-the-way-back) |
+| Deliver the same request twice | `packages/work/tests/work.test.ts` |
+| Deliver the same signal twice | In parts, for the due time of a Schedule: `packages/schedule/tests/schedule.test.ts` and `faults.test.ts` |
+
 ## Known risks
 
 - **The isolation is not verified in the target environment.** The runs that
   [the condition](../architecture/development-phase.md#the-condition) asks for, the
   container daemon's socket among them, are to come. Until then the sandbox does not count at gate 3.
+- **The sample is small.** Ten tasks of one operator on one machine show nothing about a rate of failure.
 - **The Operations run has few Questions**, about 48 in six days at the last pace. Among fewer than 50 that ended, one without a result breaks the limit of 2 percent (`unanswered`); among fewer than 60, three failed first Works break that of 5 percent (`first-failure`). So the result is read with the number of Questions that ended.
 - **The Operations run does not measure the recovery of the installed Host.** The case restarts scratch Hosts at once. systemd waits 60 seconds before it starts the installed one again, so a met limit `recovery` may not be cited for it.
 

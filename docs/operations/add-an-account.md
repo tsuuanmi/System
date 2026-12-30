@@ -4,34 +4,34 @@ covers: [packages/website/src/secrets.ts, packages/website/src/login.ts]
 ---
 # Add an Account
 
-**No login value is ever shown, typed on a command line or put in a chat.** A new one takes the next number never used, as an entry under the one `accounts:` of its row in `cordis.patch.yml`.
+**No login value is ever shown, typed on a command line or put in a chat.** A new one takes the next number never used, under the one `accounts:` of its row in `cordis.patch.yml`.
 
 ## Steps
 
 1. The operator gets the login: [a website](#copy-a-website-login), [Claude Code](#a-claude-code-account) or [Codex](#a-codex-account).
-2. A website login goes [on the dashboard](../../packages/ui/docs/store-a-login.md) where that is on. Else the operator sends the value from their computer, here for Muse Account 2 (`wl-paste` on Linux). In a Host home under Git, `git check-ignore accounts/x` must first print the path.
+2. A website login goes [on the dashboard](../../packages/ui/docs/store-a-login.md) where that is on. Else the operator sends the value from their computer, here for Muse Account 2 (`wl-paste` on Linux). In a home under Git, `git check-ignore accounts/x` must first print the path.
 
    ```sh
    N=2; ssh <host> "mkdir -p -m 700 ~/.system/accounts; rm -f ~/.system/accounts/muse$N-login.txt"
    pbpaste | ssh <host> "umask 077; cat > ~/.system/accounts/muse$N-login.txt; grep -c hatch_sess ~/.system/accounts/muse$N-login.txt"
    ```
 
-   `0` means the wrong value. For ChatGPT count `cf_clearance`, for Gemini `__Secure-1PSID`; a token by `wc -c <`.
-3. **One login, one Account:** ask whose it is. One that another Account holds is not stored.
-4. [Store it](#store-a-sent-login), or not. **Then delete the file.**
+   For ChatGPT count `cf_clearance`, for Gemini `__Secure-1PSID`; a token by `wc -c <`.
+3. **One login, one Account:** ask whose it is, and [compare a Muse login](../../packages/website/docs/muse.md#two-accounts-with-one-login). One that another Account holds is not stored.
+4. [Store it](#store-a-sent-login), or not. **Then delete the file at once**: `rm ~/.system/accounts/muse2-login.txt`.
 5. List a new Account, and [look](#look).
 
-**Stop and tell the operator** when a login is refused or an Account stays `signed-out`. When a value was pasted into the chat or printed, do not repeat it, and ask them to end that session and sign in again.
+**Stop and tell the operator** when the count is `0`, another Account holds the login, something a step needs is missing, a login is refused or an Account stays `signed-out`. When a value was pasted into the chat or printed, do not repeat it, and ask them to end that session and sign in again.
 
 ### Copy a website login
 
-1. Close every private window, since open ones share a session. Open one and sign in with one account.
+1. Close every private window: open ones share a session. Open one and sign in with one account.
 2. Copy the complete Cookie header, without `Cookie:`, of a request to `gemini.google.com`, `chatgpt.com` or `muse.ai`; for ChatGPT also the User-Agent, for `userAgent`.
 3. Close the window at once, **without signing out**, which would end the session.
 
 ### Store a sent login
 
-On the Host's machine, with [Node 24 on `PATH`](install.md#with-one-command). The first line names the file and the credential. **Nothing else may write `.credentials.yaml` while it runs.**
+On the Host's machine, with [Node 24](install.md#with-one-command). The first line names the file and the credential. **Nothing else may write `.credentials.yaml` meanwhile.**
 
 ```sh
 node - ~/.system/accounts/muse2-login.txt MUSE_WEBSITE_COOKIES_2 <<'EOF'
@@ -57,9 +57,9 @@ EOF
 
 ## Choose which steps it takes
 
-Only those that its `capabilities` name, by default `develop.implement` for a coding agent, `brainstorm.idea` for a website, on Gemini also `brainstorm.synthesis`. Name all: `capabilities: [develop.implement, review.finding]`. The others are `research.investigate`, `research.synthesis`, `investigate.report` and `operations.report`.
+Those in its `capabilities`, by default `develop.implement` for a coding agent, `brainstorm.idea` for a website, on Gemini also `brainstorm.synthesis`. Name all: `capabilities: [develop.implement, review.finding]`. The others are `research.investigate`, `research.synthesis`, `investigate.report` and `operations.report`.
 
-`review.finding` goes on two Accounts, or one that never writes. Without it a `development` Work with `pullRequest` is refused.
+`review.finding` goes on two Accounts, or one that never writes: without it a `development` Work with `pullRequest` is refused.
 
 ## Look
 
@@ -76,7 +76,7 @@ Store the new value under the same name, or sign in into the same directory. The
 
 ## A Claude Code Account
 
-The operator runs `claude setup-token` in a terminal. **A Coordinator never runs it: its output is recorded.** The token lasts one year.
+The operator runs `claude setup-token`, **never a Coordinator: its output is recorded.** The token lasts one year.
 
 ```yaml
 - id: claude-code
@@ -89,7 +89,7 @@ The operator runs `claude setup-token` in a terminal. **A Coordinator never runs
 
 ### Claude Code for the sandbox on macOS
 
-There any command could read a token in the environment, so list the Account without `tokenRef`. The operator signs in over SSH (from the Mac itself `ssh -t localhost`), or the login goes to the Keychain:
+Any command there can read the environment: list the Account without `tokenRef`. The operator signs in over SSH (from the Mac itself `ssh -t localhost`), or the login goes to the Keychain:
 
 ```sh
 home=${SYSTEM_HOME:-~/.system}

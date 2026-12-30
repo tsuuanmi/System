@@ -42,6 +42,8 @@ The full set counts as on when all three hold:
    - connecting to the socket of the machine's container daemon, which gives control of the machine;
    - from a Worker's command only: sending a press to the [dashboard](../../packages/ui/README.md). A Check reaches the network unless its row has [`network: false`](../../packages/verification/README.md#settings).
 
+Each platform is proven by itself, and a pass on one says nothing of another: the exact transport, isolation, denial, containment of credentials, safe interruption and cleanup, with a safe offline case that must be refused.
+
 A [stable release](../requirements/requirements.md#a-stable-release) has all of this on. It needs neither the framework's `sandbox` row nor Operator Approval.
 
 ## DSH and Cordis

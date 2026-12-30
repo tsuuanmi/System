@@ -4,7 +4,7 @@ covers: [packages/verification/src/contain.ts]
 ---
 # Containment
 
-`sandbox: true` on the row `checks` turns it on. This page is about Linux, where bubblewrap contains the Check; [macOS](../../runtime/docs/confinement-on-macos.md#the-sandbox-of-a-check) differs.
+`sandbox: true` on the row `checks` turns it on. This page is about Linux, where bubblewrap contains the Check; [macOS](#on-macos) differs.
 
 ## Turn it on
 
@@ -45,3 +45,20 @@ Every Check that gets the cache can write in it for the next one. Give it only t
 - The history of the repository. Memory, processor and disk have no limit, and there is no seccomp filter.
 
 A repository with `objects/info/alternates` is not handled.
+
+## On macOS
+
+A `sandbox-exec` profile contains the Check, in [a launchd job](../../runtime/docs/confinement-on-macos.md). **Leave it off for a Check that uses `sandbox-exec`, `launchctl` or a pseudo-terminal**, as the tests of this repository do. `mktemp` needs a template: `mktemp "$TMPDIR/x.XXXXXX"`. A path in `readable` or `writable` that is not there, or a hidden one in a `writable` one, stops the Check without a Verdict.
+
+- **Refused**, to read, write, run or link: `/Users`, `/Volumes` and every other directory in `/` that is not of the system, the shared temporary directories, the operator's home, the Host home, the login directory of each Account that signs in from a file, and `hide`.
+- **Open again:** the tools on `PATH`, the git directory of the repository and `readable`. A hidden path inside a `readable` one stays hidden, unlike on Linux; one named in both is open.
+- **Written:** the scratch directory and `writable`.
+- **`network: false` refuses every address**, the loopback one included. A Unix socket is open only in the scratch directory and `writable`, or when `readable` names it.
+
+It does not close:
+
+- **the environment of the user's other processes**: keep tokens out of it, and turn on the sandbox of `claude-code` too;
+- `/System`, `/Library`, `/Applications`, `/usr`, `/opt`, most of `/private` and files directly in `/`: add secret places to `hide`;
+- the `configDir` of an Account with a `tokenRef` outside the refused directories: name it in `hide` when it holds a login;
+- with `network: true`, every port of the machine;
+- system services, and shared memory of the user's programs.

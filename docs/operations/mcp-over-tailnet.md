@@ -94,12 +94,12 @@ A repository is a full path on the Host's machine. **With a [`research`](ask-for
 
 ## Renew one
 
-Decide again each month. **Coordinator:** change `until`. For a new token the **operator** removes `~/.system/mcp/token`, [makes another](#add-a-device) and [registers again](#register-the-client), and the Coordinator replaces the digits of the entry.
+Decide again each month. **Coordinator:** change `until`. For a new token the **operator** removes `~/.system/mcp/token`, in the `SYSTEM_HOME` it was made with if that was set, [makes another](#add-a-device) there and gives only its SHA-256. The Coordinator replaces the digits of the entry. Then the operator removes each registration and [registers again](#register-the-client).
 
 ## Take one back
 
 1. **Coordinator:** remove the entry and save; to end every device, set `disabled: true` on the row. Within seconds the token is refused, also for a connected client.
-2. **Operator:** in a new terminal, `read -rs T` and paste the token; `echo ${#T}` must print `64`. [Try it](#try-it) must now print `401`, or `000` after the last device. Only then remove each registration, the token file and the skills.
+2. **Operator:** in a new terminal, `read -rs T` and paste the token; `echo ${#T}` must print `64`. [Try it](#try-it) must now print `401`, or `000` after the last device. Only then remove each registration, the token file and [the skills](connect-a-coordinator.md#on-a-device-without-a-host).
 3. **Coordinator:** `system host status` must have no `settings.reason`. **An SSH key of the device still submits** while `names` of the `machines` row lists its name: [take it back too](connect-with-an-ssh-key.md#take-back-a-key-that-submits).
 
 ## What a token may and may not do
