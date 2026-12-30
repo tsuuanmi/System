@@ -451,10 +451,10 @@ test('a run that was cut short is finished by the next without a second update, 
   assert.equal(pasted.status, 0, pasted.stderr)
   assert.ok(existsSync(launcher(m)))
   assert.equal(current(m), `releases/${m.first}`)
-  // With no store it writes the launcher itself.
+  // With no store it writes the launcher itself, and goes on to the unit.
   rmSync(launcher(m))
   rmSync(store)
-  await install(m)
+  stopped(await install(m), /could not be written whole/)
   assert.ok(existsSync(launcher(m)))
   rmSync(join(m.home, 'no-unit'))
 
@@ -468,7 +468,7 @@ test('a run that was cut short is finished by the next without a second update, 
     stopped(await install(m), /\/etc\/systemd\/user\/system-host\.service is there[^]*does not answer/)
     assert.equal(existsSync(unitFile(m)), false)
     m.systemctl()
-    assert.doesNotMatch(m.called().slice(before), /systemctl .*(enable|start|daemon-reload)|enable-linger/)
+    assert.doesNotMatch(m.called().slice(before), /systemctl .*(enable|start|daemon-reload)|^loginctl/m)
 
     // A release whose `unit` ends well on a full disk leaves part of the text: it is not put in place, and nothing is started.
     const whole = readFileSync(launcher(m), 'utf8')
@@ -1035,9 +1035,10 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   assert.equal((await builds('2.55')).status, 0)
   assert.equal(m.called().match(/^make/gm)?.length, 2)
 
-  // One that somebody put there is taken.
+  // One that somebody put there is taken, in its own directory on PATH.
   writeFileSync(join(own, 'git'), answersAs('2.54.1'))
   assert.equal((await builds('2.54')).status, 0)
+  assert.ok(readFileSync(join(programs, 'tools', 'node'), 'utf8').includes(`/tools/bin:${own}:`))
   // Where it is not of the Host's version either, it is named and stays, whatever else a build lacks.
   rmSync(join(include, 'expat.h'))
   const theirs = new RegExp(`${own}/git is 2\\.54\\.1, which this script did not build`)
