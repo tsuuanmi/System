@@ -172,7 +172,7 @@ export const publicationAttempt = z
     commit: sha.optional(),
     number: count.optional(),
     url: z.string().optional(),
-    /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
+    /** The URL of the comment that names this review or repair, or that holds the result of a stored research. */
     comment: z.string().optional(),
     /** For a Work that goes on through its review: the step whose result this try published. With `commit`, for a review, the commit it read. */
     step: id.optional(),
@@ -186,7 +186,7 @@ export const publicationView = z
     number: count.optional(),
     url: z.string().optional(),
     repository: z.string().optional(),
-    /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
+    /** The URL of the comment that names this review or repair, or that holds the result of a stored research. */
     comment: z.string().optional(),
     /** Observed only for this response, never stored. */
     state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(),
@@ -835,7 +835,7 @@ export const operations = {
           .min(1)
           .optional()
           .describe(
-            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. A research Task with `round` needs a workspace that names a pull request destination: the Host posts the result there. Omit with repository.',
+            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. Omit with repository.',
           ),
         topic: slug
           .max(100)
@@ -912,7 +912,7 @@ export const operations = {
   }),
   'work.publish': operation({
     summary:
-      'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review or the result of a research round as a comment on its pull request, each safely finding what is already there first.',
+      'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review as a comment on its pull request, each safely finding what is already there first.',
     read: false,
     params: z.object({ work: id.describe('The Work ID to publish.') }).strict(),
     result: workView,

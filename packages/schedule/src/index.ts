@@ -505,10 +505,9 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const refusals: string[] = []
     let refusedCount = 0
     for await (const entry of questionEntries(directory, parseQuestion)) {
-      const refusal = entry.refusal ?? (plan.round !== undefined && 'round' in entry.task ? "holds round beside the Schedule's round" : undefined)
-      if (refusal !== undefined) {
-        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${refusal}`)
-      } else if (entry.refusal === undefined) {
+      if (entry.refusal !== undefined) {
+        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${entry.refusal}`)
+      } else {
         first ??= entry
         if (state.lastQuestion === undefined || entry.file > state.lastQuestion) next ??= entry
       }
@@ -525,7 +524,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         project: plan.project,
         ...(plan.tier === undefined ? {} : { tier: plan.tier }),
         ...(plan.reports === undefined ? {} : { reports: plan.reports }),
-        task: { ...task, ...(plan.round === undefined ? {} : { round: String(plan.round) }) },
+        task,
       },
     }
   }

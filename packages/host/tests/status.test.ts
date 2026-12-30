@@ -523,7 +523,7 @@ test('the state of each item follows from its Works, its pull requests and the l
     record(3, { status: 'failed', reason: 'x' }),
     record(4, { status: 'succeeded' }, { admitted: change, later: [published(1)] }),
     { ...record(5, { status: 'succeeded' }), publishing: true },
-    // The post of a research round is a comment on a pull request that is not the Work's.
+    // The post of a stored research Work is a comment on a pull request that is not the Work's.
     record(6, { status: 'succeeded' }, { later: [published(3)] }),
     // A review that ended after the failed Work it read.
     record(

@@ -1,5 +1,5 @@
 id: research
-version: 13
+version: 14
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -7,7 +7,6 @@ task:
   evidence: { kind: text, required: true }
   context: { kind: text }
   constraints: { kind: list }
-  round: { kind: line }
 steps:
   # As many reports as the Work asks for, each with its citation note and of another Account; by default one for each
   # provider that offers research.investigate when the Work is admitted, and at least two: of different providers when

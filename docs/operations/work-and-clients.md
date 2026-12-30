@@ -11,7 +11,7 @@ System owns the durable Work, whatever client organizes the conversation: a new 
 | Can System take it? | [Before you submit](before-you-submit.md) |
 | Write the Task | [Write a Task](write-a-task.md) |
 | Submit once, wait, or find it after a late answer | [Submit and follow a Work](submit-and-follow.md) |
-| Ask for research, and read its quotations | [Ask for research](ask-for-research.md), [Read a citation check](read-a-citation-check.md), [Follow a round](ask-for-research.md#follow-a-round) |
+| Ask for research, and read its quotations | [Ask for research](ask-for-research.md), [Read a citation check](read-a-citation-check.md) |
 | Judge a running system | [Judge a running system](judge-a-running-system.md) |
 | Act by the record, hand over or take over | [Reopen a Work](submit-and-follow.md#reopen-a-work) |
 | Cancel, or go on after a failure | [Cancel a Work](cancel-a-work.md), [After a failure](after-a-failure.md) |

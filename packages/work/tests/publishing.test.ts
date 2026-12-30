@@ -8,7 +8,7 @@ import { join, resolve as resolvePath } from 'node:path'
 import { after, before, test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '../src/index.ts'
-import { destinationRepository, findingsOf, ghRun, postRound, postSummary, REMOTE_LIMIT, rendersMention, SUMMARY, summaryBody } from '../src/publish.ts'
+import { destinationRepository, findingsOf, ghRun, postSummary, REMOTE_LIMIT, rendersMention, SUMMARY, summaryBody } from '../src/publish.ts'
 // @ts-expect-error: a program of plain JavaScript.
 import { gh } from './fixtures/gh.mjs'
 import { writeState } from './fixtures/ghstate.ts'
@@ -943,23 +943,6 @@ exec '${realGit}' "$@"
       body.slice(0, 400),
     )
     assert.match(body, /\nLine \d+ of the goal\.$/)
-  })
-
-  // The mentions alone make the first too long; the second only once its addresses are in code spans too.
-  await t.test('a round whose code spans make it too long is shown as written', async () => {
-    for (const text of ['@a\n'.repeat(19_000), '@a https://github.com/o/p/issues/1\n'.repeat(1_700)]) {
-      const { number } = github().prs.find((pr: any) => pr.state === 'OPEN')
-      const line = `System Host: a long round of ${text.length}`
-      // A comment of another login with that line is not the Host's.
-      const other = `https://github.com/test/project/pull/${number}#issuecomment-of-another-login-${text.length}`
-      setGithub((s) => {
-        s.prs.find((pr: any) => pr.number === number).comments.push({ body: `${line}\n\nnot the Host`, url: other, viewerDidAuthor: false })
-      })
-      const posted = await postRound('test/project', number, line, text, () => {})
-      assert.equal(posted.outcome, 'opened', `${text.length}: ${posted.reason}`)
-      assert.notEqual(posted.comment, other, `${text.length}`)
-      assert.deepEqual(await postRound('test/project', number, line, text, () => {}), { ...posted, outcome: 'found' }, `${text.length}`)
-    }
   })
 
   await t.test('a finding that refers to an issue is shown as written', async () => {
