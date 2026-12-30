@@ -30,7 +30,7 @@ With the setting `logins` of the dashboard, the operator does it alone: open the
    ```
 
    For another Host home, change its path. It prints only the count: `1`, or with `wc` the length. On Linux, `wl-paste` stands for `pbpaste`.
-4. **One login, one Account.** [The dashboard](../../packages/ui/docs/store-a-login.md) compares a website login by itself, but not with an Account of the same `cookiesRef`, nor with one that has no email in the settings, never said whose login it holds and does not answer now. Else the Coordinator asks the operator which login it is.
+4. **One login, one Account.** [The dashboard](../../packages/ui/docs/store-a-login.md) compares a website login by itself, but not with an Account of the same `cookiesRef`, nor with one of which it cannot learn whose login it holds, as when the website does not say. Else the Coordinator asks the operator which login it is.
 5. **[Store it](#store-a-sent-login)**, or decide not to. **Then delete the file at once**: `rm ~/.system/accounts/muse2-login.txt`.
 6. **List** a new Account, and [look](add-an-account.md#look); for a website also at `system account list`.
 
