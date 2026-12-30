@@ -225,8 +225,9 @@ const scheduleSays = (s, name, open) => {
 // The Questions of a Topic in the files of a Schedule: `k` says which, those that are asked or those that are refused.
 const heldBy = (t, s, k) => (s.turn?.[k] || []).map((q, i) => ({ ...q, i, s })).filter((q) => (q.topic ?? s.name) === t.id)
 
-// Whether an answer may be one that was not read.
-const unanswered = () => D.resultsMore || D.unknown.some((x) => x.startsWith('research.list: '))
+// Whether the answers could not be read, and whether one may be one that was not.
+const noAnswers = () => D.unknown.some((x) => x.startsWith('research.list: ')),
+  unanswered = () => D.resultsMore || noAnswers()
 
 // Whether a question of the Topic may be one that was not read: of settings that failed, or of a Schedule of its Project, since only
 // the name of its file tells the Topic. A Schedule without a Project may be of any.
@@ -377,7 +378,7 @@ const unreadOf = (t) =>
 // What is not known of the questions and of the answers, which may be of any Topic.
 const untold = () =>
   (D.schedulesUnknown ? '<p class="d gap">The schedules are not known.</p>' : '') +
-  (D.unknown.some((x) => x.startsWith('research.list: ')) ? '<p class="d gap">The answers are not known.</p>' : '') +
+  (noAnswers() ? '<p class="d gap">The answers are not known.</p>' : '') +
   (D.resultsMore ? '<p class="d gap">Older answers of research are not read.</p>' : '')
 
 // Of these Topics the answers that run, the newest first, and the Questions to come, the soonest first.
@@ -403,6 +404,11 @@ const asksNow = (T) =>
         ),
       )
       .sort((a, b) => new Date(a.at) - new Date(b.at))
+
+// Whether a question that is asked now may be missing. `status` names the running Works or says how many it
+// left out, so older answers that were not read are no reason.
+const unheard = () =>
+  noAnswers() || D.runningLeft > 0 || D.running.some((w) => w.workflow === 'research' && !D.results.some((r) => r.id === w.id))
 
 // What is not known of the Questions that a Schedule asks next, of those shown and those that may be of any Project: which they are, or when
 // they come. None comes of one that is paused, nor of one whose first Question the Host refuses.
@@ -438,7 +444,7 @@ const questions = (T, h) => {
     next = asksNext(T),
     day = (q) => dm(q.at),
     today = dm(clock())
-  return `${headedBy(h, 'Being asked now', now.map((q) => askLine(day(q) === today ? hm(q.at) : again(q.at), q)).join('') || none(unanswered() ? 'Not known.' : 'None at this moment.'))}${[
+  return `${headedBy(h, 'Being asked now', now.map((q) => askLine(day(q) === today ? hm(q.at) : again(q.at), q)).join('') || none(unheard() ? 'Not known.' : 'None at this moment.'))}${[
     ...new Set(next.map(day)),
   ]
     .map((d) =>
@@ -463,7 +469,7 @@ const questions = (T, h) => {
 // How many there are of each, "+" where there may be more.
 const asksSay = (T) =>
   [
-    [asksNow(T).length, unanswered(), 'now'],
+    [asksNow(T).length, unheard(), 'now'],
     [asksNext(T).length, unsure(), 'to come'],
   ]
     .filter(([c, open, when]) => c || (!open && when === 'to come'))

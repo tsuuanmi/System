@@ -5598,6 +5598,7 @@ test('Questions has every question that is asked now with the hour it began, the
       const one = await open(view(change, list))
       return [one.row, text(one.shown())] as const
     }
+    const runs = (one: any, n: number) => one.running.push({ ...one.running[0], id: ref(n), workflow: 'research' })
     const none = (one: any) => ((one.results = []), (one.settings.turns = [turn('often'), turn('morning')]))
     const cases: [string, readonly [string, string], string, RegExp, RegExp?][] = [
       [
@@ -5649,7 +5650,37 @@ test('Questions has every question that is asked now with the hour it began, the
         /Which questions come is not known\. often: Next time not known morning: Next time not known/,
         /No question is to come/,
       ],
-      ['older answers', await says((one) => (one.results = []), { next: ref(30) }), 'Questions 4 to come', /Being asked now Not known\./, /None at/],
+      // Every running Work is known, so older answers that were not read hide nothing that is asked now.
+      [
+        'older answers',
+        await says((one) => (one.results = []), { next: ref(30) }),
+        'Questions 4 to come',
+        /Being asked now None at this moment\./,
+        /not known/i,
+      ],
+      ['older answers beside those asked', await says((one) => runs(one, 21), { next: ref(30) }), 'Questions 2 now, 4 to come', /08:40 How long/, /not known/i],
+      [
+        'the answers',
+        await says((one) => ((one.results = []), one.unknown.push('research.list: gone'))),
+        'Questions 4 to come',
+        /Being asked now Not known\./,
+        /None at/,
+      ],
+      [
+        'running Works left out',
+        await says((one) => ((one.results = []), (one.runningLeft = 1))),
+        'Questions 4 to come',
+        /Being asked now Not known\./,
+        /None at/,
+      ],
+      [
+        'a running research that is not among the answers',
+        await says((one) => ((one.results = []), runs(one, 31)), { next: ref(30) }),
+        'Questions 4 to come',
+        /Being asked now Not known\./,
+        /None at/,
+      ],
+      ['the same beside those asked', await says((one) => runs(one, 31), { next: ref(30) }), 'Questions 2+ now, 4 to come', /08:40 How long/],
     ]
     for (const [what, [line, whole], wanted, said, never] of cases) {
       assert.equal(line, wanted, what)
