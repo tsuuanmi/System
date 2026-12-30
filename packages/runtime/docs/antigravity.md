@@ -1,11 +1,11 @@
 ---
-summary: How to set up reviews by the Antigravity CLI, which Account and root it takes, and what a run can reach
+summary: How to have the Antigravity CLI write the synthesis of a research, what is sent to the vendor, and what stays open
 covers: [packages/runtime/src/antigravity.ts]
 related: ["[[packages/work/README]]", "[[packages/runtime/docs/confinement]]", "[[packages/runtime/docs/failures]]"]
 ---
 # Antigravity
 
-Part of [runtime](../README.md). The row registers one Worker, for the step `review.finding` alone, through the CLI `agy` on the operator's own login. System does not send, copy or change that login: it reads the file only to keep its value out of what it stores and publishes. A Host has the row only when [its own settings](../../host/README.md) add it.
+Part of [runtime](../README.md). The row registers one Worker, for the step [`research.synthesis`](../../work/docs/research.md) alone, through the CLI `agy` on the operator's own login. System does not send, copy or change that login: it reads the file only to keep its value out of what it stores and publishes. A Host has the row only when [its own settings](../../host/README.md) add it.
 
 ## Set it up
 
@@ -36,34 +36,25 @@ Part of [runtime](../README.md). The row registers one Worker, for the step `rev
 | `accounts` | `[]` | At most one, on Linux only. The [vendor](https://antigravity.google/docs/faq/) forbids the use of its token in other software and the pooling of Accounts |
 | `accounts[].ref` | required | `antigravity/<number>` |
 | `accounts[].model` | required | `--model`. It also says which quota counts |
-| `accounts[].standby` | `false` | It takes a review only when no regular Worker is left |
+| `accounts[].standby` | `false` | It takes the step only when no regular Worker is left |
 | `accounts[].quotaCeilingPercent` | that of the `work` row | As for [the other rows](settings.md#an-account-of-either-row) |
-
-**Choose a `gemini-...` model where the review must come from another model.** To [routing](../../work/docs/routing.md) `antigravity` is a provider of its own, whatever model it runs.
 
 ## The root
 
-**No command of another Worker may be able to write it, or a directory above it.** An Attempt fails with a root in the home, `/srv`, a git repository or a directory that every user can write, such as `/tmp`. **The row does not see the rest**: keep it out of every path that another row lists in `allowWrite` or as `commandHome`, and out of a directory that a group or an access list may write.
+**No command of another Worker may be able to write it, or a directory above it.** An Attempt fails with a root that lies in a git repository, or that every user can write, itself or a directory above it, as in `/tmp`. **The row does not see the rest**: keep it out of every path that another row lists in `allowWrite` or as `commandHome`, and out of a directory that a group or an access list may write.
 
 ## One run
 
-- **The CLI starts in an empty directory beside the checkout.** It runs the hooks and MCP servers that `.agents` of its workspace names outside its sandbox, whatever the settings deny: in the checkout, those of the change under review with the operator's rights.
-- **An action that the settings refuse ends the turn, and the review is lost.** The prompt says what they refuse. One of more than 190,000 bytes is refused as `too-long`.
+- **The CLI starts in an empty directory, and its settings refuse** commands, reading, writing, URLs and MCP tools. It takes no paid credits.
+- **The prompt goes to the vendor**: the instructions of the step, the Task, and the texts and evidence that the step reads. The row does not send the Memory of the Project, but a report that repeats a part of it is sent as it is.
+- **The answer is the text**, in no structured result. An empty one fails, and so does a turn with a refused action, which the reason names.
+- A prompt of more than 190,000 bytes is refused as `too-long`, a step that makes a change or reads a repository with a reason.
 - **An overload, and a login that expired or was revoked, look like any other failure.** A quota reading spends no turn.
 
-## What a run can reach
+## What stays open
 
-Closed, for tools and commands:
-
-- **Reads** of the home, the Host homes, [every login](confinement.md#the-logins-that-are-hidden) and each entry of `/` that is not the system's own.
-- **Writes** anywhere but in `TMPDIR` of the Attempt, the checkout included.
-- **The network** for commands, tools that open a URL and MCP servers; and **paid credits**.
-
-Open:
-
-- **The operator's own hooks and MCP servers of the CLI**, in `~/.gemini/config`, start in a review too, outside the sandbox.
-- **The conversations** that the CLI keeps in the operator's home. System does not remove them, so what a review read stays there.
-- **Reads of `/etc`, `/run` and `/var`**, so of a repository or secret there, and of what others leave readable in `/var/tmp`.
-- **Perhaps the machine's sockets** in `/run`, a [way out of the sandbox](sockets-and-temporary-directories.md), and the operator's personal skills. Not tried.
-- **Perhaps the operator's own allow rules**, beside those of the run. Not tried.
+- **The operator's own hooks and MCP servers of the CLI**, in `~/.gemini/config`, start in a run too, outside its sandbox and whatever the settings refuse.
+- **The conversations** that the CLI keeps in the operator's home, with the prompt and the text. System does not remove them.
+- **An answer that says it could not do the step** counts as its text.
+- **Perhaps the operator's own allow rules and personal skills**, beside the settings of the run. Not tried.
 - A web search that the model asks of the service, and a subagent that it starts in the same session.
