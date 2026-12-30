@@ -8,7 +8,6 @@
     "./row": "./src/row.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "catalog:",
     "@system/api": "workspace:*",
     "@system/schedule": "workspace:*",
     "@system/website": "workspace:*",

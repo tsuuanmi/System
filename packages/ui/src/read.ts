@@ -1,8 +1,7 @@
 /**
- * One read of System: the operations of `@system/api` that the view is made of, asked over the socket of the Host home
- * or of a command that speaks MCP on stdio. Nothing else is asked, and none of these changes anything.
+ * One read of System: the operations of `@system/api` that the view is made of, asked over the socket of the Host
+ * home. Nothing else is asked, and none of these changes anything.
  */
-import { setTimeout as sleep } from 'node:timers/promises'
 import type { Input, OperationName, Result } from '@system/api'
 import { request, socketPath } from '@system/api/socket'
 import { ApiError } from '@system/api'
@@ -35,68 +34,6 @@ export function hostSession(home: string): Session {
       return request(socketPath(home), name, params, READ_MS)
     },
     close: async () => void (closed = true),
-  }
-}
-
-/** Close a transport and wait until its process is gone: the library does not wait after it has killed one. */
-async function ended(pid: number | null, close: () => Promise<void>) {
-  await close()
-  while (pid !== null && alive(pid)) await sleep(10)
-}
-
-function alive(pid: number): boolean {
-  try {
-    return process.kill(pid, 0)
-  } catch {
-    return false
-  }
-}
-
-/** Over a command that speaks MCP on stdio, such as `ssh` with a key limited to `system mcp --read-only`. One process. */
-export function commandSession([command, ...args]: [string, ...string[]]): Session {
-  let opened: { close(): Promise<void> }[] = []
-  /** Loaded here, so that the route over the socket needs no MCP library. */
-  const connect = async () => {
-    const [{ Client }, { StdioClientTransport }] = await Promise.all([import('@modelcontextprotocol/client'), import('@modelcontextprotocol/client/stdio')])
-    // The read may have ended while the library was loading.
-    if (closed) throw new Error('the read is over')
-    // The whole environment: without one the transport passes a few names only, and `ssh` needs its agent.
-    const transport = new StdioClientTransport({ command, args, env: process.env as Record<string, string>, stderr: 'inherit' })
-    const client = new Client({ name: 'system-ui', version: '0.0.0' })
-    // The client closes the transport itself after a failed handshake, and does not wait: every caller gets that one close.
-    const close = transport.close.bind(transport)
-    let closing: Promise<void> | undefined
-    transport.close = () => (closing ??= ended(transport.pid, close))
-    opened = [client, transport]
-    await client.connect(transport)
-    return client
-  }
-  let connected: ReturnType<typeof connect> | undefined
-  let closed = false
-  return {
-    async ask(name, params) {
-      if (closed) throw new Error('the read is over')
-      const client = await (connected ??= connect())
-      const tool = name.replaceAll('.', '_')
-      const answer = await client.callTool({ name: tool, arguments: params as Record<string, unknown> }, { timeout: READ_MS }).catch((error: Error) => {
-        // What an MCP server answers for a tool it does not have, the whole text.
-        throw error.message === `Tool ${tool} not found` ? new ApiError('unknown_operation', error.message) : error
-      })
-      if (answer.isError) {
-        const text = answer.content
-          .map((part) => (part.type === 'text' ? part.text : ''))
-          .join(' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-        // A server newer than its Host passes on what the Host says of an operation it does not have.
-        throw text.startsWith(`unknown_operation: unknown operation ${name}`) ? new ApiError('unknown_operation', text) : new Error(text)
-      }
-      return answer.structuredContent
-    },
-    async close() {
-      closed = true
-      await Promise.allSettled(opened.map((one) => one.close()))
-    },
   }
 }
 

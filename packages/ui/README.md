@@ -4,13 +4,13 @@ covers: [packages/ui/src/text.ts, packages/ui/src/learning.ts, packages/ui/src/n
 ---
 # ui
 
-It shows how System is doing. When set up for it, it also labels Accounts and signs in those of websites.
+It shows how System is doing. When set up for it, it also signs in the Accounts of websites.
 
 ## How it works
 
 1. The row `ui` starts the page as a process beside the Host.
 2. `tailscale serve` gives it an HTTPS address inside your tailnet. The server asks the Host.
-3. A press on a label or a login changes files of the Host.
+3. A press that stores a login changes files of the Host.
 
 ## Contract
 

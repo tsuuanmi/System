@@ -102,12 +102,11 @@ test('settings that are not one row schedule with a list, or cannot be read, are
   assert.match(schedules.view().failed!, /not a file/)
 })
 
-test('--schedules and --logins need a login to allow and a socket, and read no Host through a command; --changelog is no option', async () => {
+test('--schedules and --logins need a login to allow and a socket; --changelog is no option', async () => {
   const needs = ['--schedules', '--logins'].flatMap(
     (option) =>
       [
         [[option], new RegExp(`${option} needs --allow`)],
-        [[option, '--allow', LOGIN, '--', 'true'], new RegExp(`${option} .*command`)],
         [[option, '--allow', LOGIN], new RegExp(`${option} needs --socket`)],
       ] as const,
   )

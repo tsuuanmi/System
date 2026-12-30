@@ -21,9 +21,3 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-
-/* Below the field for the label: what became of a save, and the state of the Account. */
-#said:not(:empty),
-#fld:not(:empty) + p {
-  margin-top: var(--s4);
-}

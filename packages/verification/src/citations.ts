@@ -26,8 +26,8 @@ export function readQuotations(text: string): Quotation[] {
 
 /** Stands before each line in a code fence, so that nothing takes it for a quotation, its source or a statement. */
 const code = '\0'
-/** What opens a fence, also in a list item, and what closes one. */
-const fence = /^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)*(?:(`{3,})[^`]*|(~{3,}).*)$/
+/** What opens a fence, also in a list item, and what closes one. `(?!~)` keeps a line that `.` does not match to its end from being read again for each `~`. */
+const fence = /^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)*(?:(`{3,})[^`]*|(~{3,})(?!~).*)$/
 const fenceEnd = /^\s*(`{3,}|~{3,})\s*$/
 
 const opensQuotation = /^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)*>/
@@ -89,6 +89,21 @@ function linesOf(text: string): string[] {
   return lines
 }
 
+/** A link, or what is no link from a `[` to the next `]` or the end: it is read over at once, not again from each `[` in it. */
+const link = /\[([^\]]*)(?:\](\((?:[^()]|\([^()]*\))*\))?|$)/g
+
+/** The address without what it ends in of closing marks and of closing brackets that it does not open. */
+function trimmedAddress(address: string): string {
+  let unopened = 0
+  for (const sign of address) unopened += sign === ')' ? 1 : sign === '(' ? -1 : 0
+  let end = address.length
+  for (; ; end--) {
+    const last = address[end - 1]!
+    if (last === ')' && unopened > 0) unopened--
+    else if (!'.,;:!?'.includes(last)) return address.slice(0, end)
+  }
+}
+
 const parseQuotations = (text: string) => quotationsOf(linesOf(text))
 
 function quotationsOf(written: string[]): Written[] {
@@ -120,23 +135,12 @@ function quotationsOf(written: string[]): Written[] {
       plainPassages.pop()
       runs.pop()
     }
-    for (let p = 0; p < plainPassages.length; p++) plainPassages[p] = plainPassages[p]!.replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    for (let p = 0; p < plainPassages.length; p++) plainPassages[p] = plainPassages[p]!.replace(link, (all, words, target) => (target ? words : all))
     let source = i
     if (lines[source]?.trim() === '') source++
     const line = lines[source]
-    let address = line?.startsWith('Source:') ? line.match(/https?:\/\/[^\s<>\[\]"]+/)?.[0] : undefined
-    while (address) {
-      const trimmed = address.replace(/[.,;:!?]+$/, '')
-      if (trimmed !== address) {
-        address = trimmed
-        continue
-      }
-      if (address.endsWith(')') && (address.match(/\)/g)?.length ?? 0) > (address.match(/\(/g)?.length ?? 0)) {
-        address = address.slice(0, -1)
-        continue
-      }
-      break
-    }
+    const cited = line?.startsWith('Source:') ? line.match(/https?:\/\/[^\s<>\[\]"]+/)?.[0] : undefined
+    const address = cited && trimmedAddress(cited)
     quotations.push({
       passages,
       runs,
@@ -657,6 +661,38 @@ function isWithin([left, right]: Sides): boolean {
   return /^[\p{L}\p{M}]/u.test(after) && /[\p{L}\p{M}]$/u.test(before) && !unspaced.test([...after][0]! + [...before].at(-1)!) && !escapeEnd.test(before)
 }
 
+/**
+ * Where the passage stands in the text, also where two places overlap: each character of both is read a few times at most
+ * (Knuth, Morris and Pratt), while `indexOf` can read the passage again at each character of the text.
+ */
+function* placesOf(text: string, passage: string): Generator<number, undefined> {
+  if (passage.length > text.length) return
+  // For each count of characters, how many of them at the end, not all, are also the beginning of the passage.
+  const again = new Uint32Array(passage.length + 1)
+  for (let i = 1, same = 0; i < passage.length; i++) {
+    while (same && passage.charCodeAt(i) !== passage.charCodeAt(same)) same = again[same]!
+    if (passage.charCodeAt(i) === passage.charCodeAt(same)) same++
+    again[i + 1] = same
+  }
+  // `indexOf` is fast, and short words keep it in line with the text.
+  const head = passage.slice(0, 16)
+  let i = 0
+  for (let same = 0; ; same = again[same]!) {
+    if (!same) {
+      const next = text.indexOf(head, i)
+      if (next < 0) return
+      same = head.length
+      i = next + same
+    }
+    while (same < passage.length && i < text.length && text.charCodeAt(i) === passage.charCodeAt(same)) {
+      i++
+      same++
+    }
+    if (same === passage.length) yield i - same
+    else if (i === text.length) return
+  }
+}
+
 /** What one check may search: 160 walks over a page of the largest size. A place looked at costs as much as 2,000 characters and the passage. */
 const searchLimit = 160 * pageSizeLimit
 /**
@@ -666,6 +702,7 @@ const searchLimit = 160 * pageSizeLimit
  */
 function says(text: Normal, passage: Normal, search: { left: number }, sides = sidesIn(text.whole), closedIn: Normal[] = []): boolean | undefined {
   const { flat } = passage
+  const found = placesOf(text.flat, flat)
   let from = -1
   // The passage parts the digits too, or it is not what the text says.
   const joinsParted = () => {
@@ -681,7 +718,7 @@ function says(text: Normal, passage: Normal, search: { left: number }, sides = s
     return false
   }
   while (search.left > 0) {
-    const next = text.flat.indexOf(flat, from + 1)
+    const next = found.next().value ?? -1
     search.left -= next < 0 ? text.flat.length - from : next - from + 2_000 + flat.length
     if (next < 0) return false
     from = next

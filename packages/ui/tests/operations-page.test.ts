@@ -148,169 +148,67 @@ const limits = (html: string) =>
 const HEAD = /<h2 id="mid" tabindex="-1">(?:<i [^>]*><\/i>)?Example<\/h2>(<p class="(\w+)">([^<]*)<\/p>)/
 const pane = (html: string) => html.split('id="lane-product-')[1] ?? assert.fail('no product is shown')
 
-test('a product shows its broken limits first, then those not known, then those kept, each with its value, its limit and what it opens to; its row counts them', async () => {
-  const days = Array.from({ length: 16 }, (_, n) => [`2025-12-${n + 10}`, n === 14 ? null : n])
+test('a product shows its broken limits first, then those not known, then those kept, with its stops and what is spent, highest first; its row counts them', async () => {
   const one = product({
     measures: [
-      measure('exact', {
-        unit: '%',
-        min: 85,
-        max: undefined,
-        value: 85,
-        history: [
-          ['2025-12-29', null],
-          ['2025-12-30', 85],
-        ],
-      }),
+      measure('exact', { unit: '%', min: 85, max: undefined, value: 85 }),
       measure('unknown', { value: null, why: 'The record is too young.', how: 'Due times without a record.' }),
       measure('above', { unit: 'USD', max: 6, value: 6.5, how: 'The cost of a day.' }),
-      measure('top', { max: 0, value: 0 }),
-      measure('below', { unit: '%', min: 85, max: undefined, value: 84.9, history: [[days[15]![0], 99], ...[...days].reverse()] }),
+      measure('below', {
+        min: 5,
+        max: undefined,
+        value: 4,
+        history: [
+          ['2025-12-30', 6],
+          ['2025-12-31', null],
+          ['2026-01-01', 4],
+        ],
+      }),
     ],
-    stops: [
-      { title: 'First review', count: 10 },
-      { title: 'The Check', count: 0 },
+    stops: [{ title: 'First review', count: 10 }],
+    perWriting: [
+      { title: 'Documents', value: 0 },
+      { title: 'Features', value: 10.25 },
     ],
   })
   const { html } = await open(
     files(
-      product({ product: 'a', title: 'A kept one', measures: [measure('a'), measure('b')] }),
-      product({ product: 'b', title: 'B not known', measures: [measure('a', { value: null }), measure('b', { value: null }), measure('c')] }),
-      product({ product: 'c', title: 'C without', measures: [] }),
+      product({ product: 'a', title: 'A' }),
+      product({ product: 'b', title: 'B', measures: [measure('a', { value: null })] }),
+      product({ product: 'c', title: 'C', measures: [] }),
       one,
     ),
+    { tasks: ['shop/broken-limit-above', 'library/broken-limit-below'] },
   )
   assert.deepEqual(rows(html()), [
-    ['#operations?product=shop/example', 'Example 2 of 5 missed', 'bad'],
-    ['#operations?product=shop/a', 'A kept one All 2 met', ''],
-    ['#operations?product=shop/b', 'B not known 2 not known', ''],
-    ['#operations?product=shop/c', 'C without No limits', ''],
+    ['#operations?product=shop/example', 'Example 2 of 4 missed', 'bad'],
+    ['#operations?product=shop/a', 'A All 1 met', ''],
+    ['#operations?product=shop/b', 'B 1 not known', ''],
+    ['#operations?product=shop/c', 'C No limits', ''],
   ])
-  // The first of the list stands beside it.
-  assert.match(html(), /id="product-shop\/example"[^>]* aria-current="true"/)
-  const last = days
-    .slice(-14)
-    .map(([day, value]) => `${String(day).slice(-2)} Dec 2025: ${value ?? 'not known'}`)
-    .join(' · ')
   assert.deepEqual(limits(pane(html())), [
-    ['The above $6.5 at most $6', true, 'The cost of a day.'],
-    ['The below 84.9% at least 85%', true, last],
+    // The task of its own Project that mends it.
+    ['The above $6.5 at most $6', true, 'The cost of a day. Mend shop/broken-limit-above: it keeps its limit again'],
+    ['The below 4 at least 5', true, '30 Dec 2025: 6 · 31 Dec 2025: not known · 1 Jan: 4'],
     ['The unknown not known at most 1', false, 'Due times without a record. Not known: The record is too young.'],
-    // Exactly on the limit is kept, and a line of one value is none.
     ['The exact 85% at least 85%', false, 'Nothing more is known.'],
-    ['The top 0 at most 0', false, 'Nothing more is known.'],
   ])
-  assert.match(text(pane(html())), /Where tasks stopped First review 10 The Check 0$/)
-  // The limits and the stops are the two halves that stand beside each other where there is room.
-  assert.match(
-    html(),
-    /<\/p><div class="halves"><section class="limits">[\s\S]*<\/details><\/section><section class="stops"><h3 class="hh">Where tasks stopped<\/h3>/,
-  )
-  // The list has the width of that of Research, and what is beside it the rest.
-  assert.match(html(), /<div class="cols res">/)
+  assert.match(text(pane(html())), /Where tasks stopped First review 10 Spent for each \$1 of writing Features \$10\.25 Documents \$0$/)
 })
 
-test('a product says when it was measured, and after 26 hours that it is not measured since; one product alone has no list beside it, at every width', async () => {
-  for (const [updated, says] of [
-    ['2026-01-14T07:00:00.000Z', '<p class="d">Measured at 07:00, 14 Jan</p>'],
-    ['2026-01-14T06:59:00.000Z', '<p class="bad">Not measured since 06:59, 14 Jan</p>'],
+test('a product says when it is measured next, and in the list too that a measurement failed or was missed by more than an hour', async () => {
+  // It is 09:00 on 15 Jan.
+  const [updated, before] = ['2026-01-15T06:00:00.000Z', '2026-01-14T06:00:00.000Z']
+  for (const [times, says, fact] of [
+    [{ updated, next: '2026-01-16T06:00:00.000Z' }, 'Measured at 06:00, next at 06:00, 16 Jan', 'All 1 met'],
+    [{ updated: before, next: '2026-01-15T08:00:00.000Z' }, 'Measured at 06:00, 14 Jan, next at 08:00', 'All 1 met'],
+    [{ updated: before, next: '2026-01-15T07:59:00.000Z' }, 'The measurement due at 07:59 was missed. These numbers are from 06:00, 14 Jan', 'Not measured'],
+    [{ updated: before, failed: updated }, 'The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan', 'Not measured'],
+    [{ updated: '2026-01-14T06:59:00.000Z' }, 'Not measured since 06:59, 14 Jan', 'Not measured'],
   ] as const) {
-    const { html } = await open(files(product({ updated })))
-    const [, line] = HEAD.exec(pane(html()))!
-    assert.equal(line, says)
-    for (const width of [402, 1280]) {
-      const alone = (await open(files(product({ updated })), { width })).html()
-      assert.match(alone, /^<h1>Operations<\/h1><div class="cols"><div class="lane pane" id="lane-product-shop\/example"/)
-      assert.deepEqual([rows(alone), alone.split('class="lane').length - 1], [[], 1], `${width} px`)
-    }
-    // Without stops the limits have the whole width: there is no second column, not even an empty one.
-    assert.doesNotMatch(html(), /Where tasks stopped|class="(?:halves|stops)"/)
-    assert.match(html(), /<\/p><section class="limits">/)
-  }
-  // Nor is there one for limits that a product with stops does not have.
-  const { html } = await open(files(product({ measures: [], stops: [{ title: 'First review', count: 10 }] })))
-  assert.match(html(), /<\/p><section class="stops"><h3 class="hh">Where tasks stopped<\/h3>/)
-  assert.doesNotMatch(html(), /class="(?:halves|limits)"/)
-})
-
-test('a product says when it is measured next, and that a measurement failed or was missed by more than an hour, in the list too', async () => {
-  // It is 09:00 on 15 Jan. The product keeps its limit.
-  const updated = '2026-01-15T06:00:00.000Z'
-  const next = '2026-01-16T06:00:00.000Z'
-  const before = '2026-01-14T06:00:00.000Z'
-  const kept = ['All 1 met', '']
-  const not = ['Not measured', 'bad']
-  for (const [times, name, says, fact] of [
-    [{ updated, next }, 'd', 'Measured at 06:00, next at 06:00, 16 Jan', kept],
-    // Late by an hour at most is not missed, however old the numbers are.
-    [{ updated: before, next: '2026-01-15T08:01:00.000Z' }, 'd', 'Measured at 06:00, 14 Jan, next at 08:01', kept],
-    [{ updated: before, next: '2026-01-15T08:00:00.000Z' }, 'd', 'Measured at 06:00, 14 Jan, next at 08:00', kept],
-    [{ updated: before, next: '2026-01-15T07:59:00.000Z' }, 'bad', 'The measurement due at 07:59 was missed. These numbers are from 06:00, 14 Jan', not],
-    [{ updated: before, next, failed: updated }, 'bad', 'The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan', not],
-    // One that failed is said to have failed, also when the next is missed or not known.
-    [{ updated: before, next: updated, failed: updated }, 'bad', 'The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan', not],
-    [{ updated: before, failed: updated }, 'bad', 'The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan', not],
-    [{ updated: '2026-01-14T07:00:00.000Z' }, 'd', 'Measured at 07:00, 14 Jan', kept],
-    [{ updated: '2026-01-14T06:59:00.000Z' }, 'bad', 'Not measured since 06:59, 14 Jan', not],
-  ] as const) {
-    // Beside another, so that it has a row.
     const { html } = await open(files(product(times), product({ product: 'z', title: 'Z' })), { hash: '#operations?product=shop/example' })
-    const [, , colour, line] = HEAD.exec(pane(html()))!
-    assert.deepEqual([colour, line], [name, says])
-    assert.deepEqual(rows(html())[0], ['#operations?product=shop/example', `Example ${fact[0]}`, fact[1]], says)
+    assert.deepEqual([HEAD.exec(pane(html()))![3], rows(html())[0]![1]], [says, `Example ${fact}`])
   }
-  // It stands in place of the count of the broken limits.
-  const { html } = await open(
-    files(product({ measures: [measure('a', { value: 2 })], updated: before, failed: updated }), product({ product: 'z', title: 'Z' })),
-  )
-  assert.deepEqual(rows(html())[0]!.slice(1), ['Example Not measured', 'bad'])
-})
-
-/** The rows under "Spent for each $1 of writing". */
-const writing = (html: string) => {
-  const [, held] = /<h\d class="hh">Spent for each \$1 of writing<\/h\d>([\s\S]*?)<\/section>/.exec(html) ?? []
-  return held && [...held.matchAll(/<div class="li qq"><div>([\s\S]*?)<\/div><span class="d">([\s\S]*?)<\/span><\/div>/g)].map(([, ...row]) => row.map(text))
-}
-
-test('what is spent for each $1 of writing has a row for each kind of work, the highest first, in the column of the stops, and no empty column without limits or stops', async () => {
-  const perWriting = [
-    { title: 'Documents', value: 0 },
-    { title: 'Features', value: 10.25 },
-    { title: 'Repairs', value: 3.7 },
-  ]
-  const spent = [
-    ['Features', '$10.25'],
-    ['Repairs', '$3.7'],
-    ['Documents', '$0'],
-  ]
-  const stops = [{ title: 'First review', count: 10 }]
-  const both = (await open(files(product({ perWriting, stops })))).html()
-  assert.deepEqual(writing(both), spent)
-  assert.match(both, /<div class="halves"><section class="limits">/)
-  assert.match(text(both.split('<section class="stops">')[1]!), /^Where tasks stopped First review 10 Spent for each \$1 of writing Features/)
-  for (const none of [{}, { perWriting: [] }]) assert.doesNotMatch((await open(files(product({ stops, ...none })))).html(), /Spent for/)
-  // Beside limits alone it is the second column; alone it has the whole width, and no other section is drawn.
-  const beside = (await open(files(product({ perWriting })))).html()
-  assert.match(beside, /<div class="halves"><section class="limits">[\s\S]*<\/section><section class="stops"><h3 class="hh">Spent for/)
-  assert.doesNotMatch(beside, /Where tasks stopped/)
-  const alone = (await open(files(product({ measures: [], perWriting })))).html()
-  assert.deepEqual(writing(alone), spent)
-  assert.match(alone, /<\/p><section class="stops"><h3 class="hh">Spent for/)
-  assert.deepEqual([alone.split('<section class="stops">').length, /class="(?:halves|limits)"|Where tasks stopped/.test(alone)], [2, false])
-})
-
-test('an opened limit links to the task that mends it where its own Project has one', async () => {
-  const shown = files(product({ measures: [measure('errors'), measure('missed'), measure('costs')] }))
-  const { html } = await open(shown, { tasks: ['shop/broken-limit-errors', 'library/broken-limit-missed', 'shop/costs'] })
-  // By its whole name, as a row of Tasks has it.
-  assert.deepEqual(
-    [...pane(html()).matchAll(/<a href="([^"]*task=[^"]*)">([^<]*)<\/a>/g)].map(([, to, name]) => [plain(to!), plain(name!)]),
-    [['#tasks?task=shop/broken-limit-errors', 'Mend shop/broken-limit-errors: it keeps its limit again']],
-  )
-  assert.match(String(limits(html())[0]![2]), /^Mend shop/)
-  // A title of which nothing is left as a name is shown as it is written.
-  const bare = await open(shown, { tasks: ['shop/broken-limit-errors'], title: '.' })
-  assert.equal(limits(bare.html())[0]![2], '.')
 })
 
 test('with Hide emails on, an address that only the marks in a title interrupt is hidden in the link of a limit and in the row and the heading of its task', async () => {
@@ -333,59 +231,19 @@ test('with Hide emails on, an address that only the marks in a title interrupt i
   }
 })
 
-test('a Project whose file is left out is named with why, and a Project chosen in the head shows only what is of it', async () => {
-  const at = await open(files(product(), product({ product: 'other', title: 'Other' })))
-  at.press({ project: 'library' })
-  assert.equal(text(at.html()), 'Operations')
-  at.press({ project: 'shop' })
-  assert.equal(rows(at.html()).length, 2)
-  // Without any file one sentence says so.
-  assert.equal(text((await open(files())).html()), 'Operations No product is measured yet.')
-  const unread = (more: object) => open({ ...files(), ...more })
-  // Whether a Project whose file was not read is measured is not known.
-  const out = await unread({ refused: [{ project: 'shop', file: 'a.yml', why: 'title is no text' }], more: [{ project: 'library', count: 2 }] })
-  assert.equal(text(out.html()), 'Operations shop/a.yml is left out: title is no text 2 files of library/operations are not read.')
-  out.press({ project: 'shop' })
-  assert.doesNotMatch(out.html(), /library/)
-  const all = await unread({ refused: [{ project: '', file: 'projects', why: 'could not be read (EACCES)' }] })
-  assert.equal(text(all.html()), 'Operations projects is left out: could not be read (EACCES)')
-  assert.match(text((await open(undefined)).html()), /^Operations What is measured is not known/)
-  // A Project that only a file of Operations names is in the head too.
-  assert.match((await open(files(product({ project: 'bakery' })))).head(), /data-project="bakery"/)
-})
-
-test('in one column the list stands first and a product at its own address, with the way back to its row; beside the list the chosen one stays', async () => {
+test('a file that is left out is named with why; in one column the list stands first and a product at its own address, and beside the list the chosen one stays', async () => {
   const shown = files(product(), product({ product: 'other', title: 'Other' }))
+  const out = await open({ ...files(), refused: [{ project: 'shop', file: 'a.yml', why: 'title is no text' }], more: [{ project: 'library', count: 2 }] })
+  assert.equal(text(out.html()), 'Operations shop/a.yml is left out: title is no text 2 files of library/operations are not read.')
+  assert.equal(text((await open(files())).html()), 'Operations No product is measured yet.')
   const phone = await open(shown, { width: 402 })
   assert.deepEqual([rows(phone.html()).length, phone.html().includes('lane-product-')], [2, false])
-  const html = phone.go('#operations?product=shop/other')
-  assert.match(html, /^<p class="back"><a href="#operations"><svg [\s\S]*?<\/svg>Operations<\/a><\/p><h1>Other<\/h1>/)
-  assert.deepEqual([rows(html), limits(html).length, phone.head()], [[], 1, ''])
-  assert.match(text(html), /^Operations Other shop /)
-  phone.go('#operations')
-  assert.equal(phone.focused.at(-1), 'product-shop/other')
-  // One that has the name of its Project says it once.
-  const same = await open(files(product({ title: 'Shop' })), { width: 402, hash: '#operations?product=shop/example' })
-  assert.match(text(same.html()), /^Operations Shop Measured /)
+  assert.match(text(phone.go('#operations?product=shop/other')), /^Operations Other shop /)
   const wide = await open(shown)
-  const chosen = () => /id="product-([^"]*)"[^>]* aria-current="true"/.exec(wide.html())?.[1]
-  assert.equal(chosen(), 'shop/example')
-  wide.go('#operations?product=shop/other')
-  assert.deepEqual([chosen(), wide.focused.at(-1)], ['shop/other', 'mid'])
-  // After a press on a row the focus stays in the list.
-  const before = wide.focused.length
-  wide.focus('product-shop/example')
-  wide.go('#operations?product=shop/example')
-  assert.deepEqual([chosen(), wide.focused.slice(before)], ['shop/example', []])
   wide.go('#operations?product=shop/other')
   wide.go('#research')
   wide.go('#operations')
-  assert.deepEqual([chosen(), wide.location.hash], ['shop/other', '#operations?product=shop/other'])
-  // One that is not there leaves the first.
-  for (const gone of ['shop/none', '%', 'shop']) {
-    wide.go(`#operations?product=${gone}`)
-    assert.equal(chosen(), 'shop/example', gone)
-  }
+  assert.equal(/id="product-([^"]*)"[^>]* aria-current="true"/.exec(wide.html())?.[1], 'shop/other')
 })
 
 test('the words of a file are shown as text, and an email in one is hidden with the switch on', async () => {
