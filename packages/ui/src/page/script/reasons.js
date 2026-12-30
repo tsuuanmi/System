@@ -53,6 +53,7 @@ const QN = { five_hour: '5-hour limit', seven_day: 'Weekly limit' },
   GR = [
     ['claude-code', 'Claude'],
     ['codex', 'Codex'],
+    ['antigravity', 'Antigravity'],
     ['gemini-website', 'Gemini'],
     ['chatgpt-website', 'ChatGPT'],
     ['deepseek-website', 'DeepSeek'],
