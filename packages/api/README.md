@@ -32,7 +32,7 @@ The client contract: one table of the operations a client can ask of a Host, wit
 | Call it: times, pages, other machines, the socket | [Call an operation](docs/call-an-operation.md) |
 | Read an error, or send again | [Failures](docs/failures.md) |
 | Know what `status` does with an email | [The status](docs/status.md) |
-| Change the work list of a Project | [The work list](docs/work-list.md) |
+| Change a Project's work list, or date a done item | [The work list](docs/work-list.md) |
 | Know what adding a Project or topic leaves out | [Projects and topics](docs/projects-and-topics.md) |
 | Know why a research result lacks its outcome | [A research result](docs/research-results.md) |
 | Read the cost and failure classes of the report, and the weeks Accounts lost | [The report](docs/report.md) |

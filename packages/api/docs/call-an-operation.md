@@ -7,7 +7,7 @@ related: ["[[packages/api/docs/failures]]", "[[packages/cli/README]]", "[[packag
 
 Part of [api](../README.md).
 
-## Names
+## Dates and times
 
 `since` and `until` take a date alone, which is the start of that day in UTC, or a date and a time that ends with `Z` or an offset.
 

@@ -30,7 +30,7 @@ Fires the Schedules declared in the Host's settings: at each due time it asks on
 | --- | --- |
 | Set up a Schedule | [Schedule as a Coordinator](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator) |
 | Write Question files, or edit a Schedule | [A Firing](docs/a-firing.md) |
-| Write `at` on macOS | [The calendar](docs/calendar.md) |
+| Write `at` on macOS, or know what a clock step back does | [The calendar](docs/calendar.md) |
 | Read `trouble`, or judge a past period | [Failures](docs/failures.md) |
 | Act on a refused state file | [After a restart](docs/after-a-restart.md) |
 | Measure the Schedules of a Host, or kill and starve scratch Hosts | [The Schedule case](docs/measure.md) |

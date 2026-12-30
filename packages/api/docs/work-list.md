@@ -1,5 +1,5 @@
 ---
-summary: What a change of the work list replaces, and which `until` is refused
+summary: When an item was done, what a change of the work list replaces, and which `until` is refused
 covers: [packages/host/src/todo-edit.ts]
 related: ["[[packages/api/docs/status]]", "[[docs/operations/coordinator-notes]]"]
 ---
@@ -10,6 +10,13 @@ Part of [api](../README.md). The list is the [`TODO.yml`](../../../docs/operatio
 ## Read the whole list
 
 After a change of the order, or when `after` of `todo.list` is `not_found`, list again from the start.
+
+### When it was done
+
+`doneAt` is a time, or a day alone: the latest of its last merge, the day of `done`, and one of these:
+
+- without `done`, the end of a last Work that succeeded, did not stay unpublished and changes no repository;
+- with `done`, when a last Work failed or was cancelled, or when its last try to publish failed.
 
 ## Change the list
 

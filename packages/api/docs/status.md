@@ -5,4 +5,4 @@ related: ["[[packages/api/docs/work-list]]", "[[docs/operations/coordinator-note
 ---
 # The status
 
-Part of [api](../README.md). The description of the operation `status` says what each part of the answer means. An email is shown as `[email]`.
+Part of [api](../README.md). The description of the operation `status` and its [result schema](../src/index.ts) give the parts of the answer. An email is shown as `[email]`.

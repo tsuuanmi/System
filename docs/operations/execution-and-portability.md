@@ -51,7 +51,7 @@ With `schedules: true` and `serve` of the row `ui`, the operator can also [chang
 - While the last Work runs, a due Firing is skipped. Times missed while the Host was down fire once together.
 - **Keep the state file** `<Host home>/schedules/<name>.json`, also of a removed Schedule: without it the Schedule begins again with its first Question. To start over, use a new name.
 
-The exact rules: [A Firing](../../packages/schedule/docs/a-firing.md).
+Questions and settings edits: [A Firing](../../packages/schedule/docs/a-firing.md).
 
 ### Remove it
 

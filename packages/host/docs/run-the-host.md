@@ -27,6 +27,8 @@ More: [update](update.md), [backup](backup.md), [scratch](scratch-host.md). `pnp
 | 2 | Usage |
 | 3 | Another process has the lock: a Host, a check, an update, a backup or a [cleaning](../../research/docs/cleaning.md) |
 
+**On Linux another network namespace does not see a lock:** run every command on one home in the same network namespace.
+
 A `serve` that meets a `host check` exits 1: start it again when the check has ended. The unit does so by itself.
 
 ## Stop

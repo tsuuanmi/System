@@ -22,7 +22,7 @@ A reason stops neither the Host nor other Schedules. One of a refused Question o
 
 | Reason | Do |
 | --- | --- |
-| The expression is refused or never elapses | Correct `at`: one systemd calendar expression with a future time, on macOS in [the form read there](../../packages/schedule/docs/a-firing.md) |
+| The expression is refused or never elapses | Correct `at`: one systemd calendar expression with a future time, on macOS in [the form read there](../../packages/schedule/docs/calendar.md) |
 | `systemd-analyze` cannot run (Linux) | Make it reachable on the Host's `PATH` |
 | The Question directory is missing or empty | Add `.yml` Task files in the Project's `schedules/<name>/` |
 | A `.yml` entry is refused | Correct or move the named entry. The other Questions are asked meanwhile |

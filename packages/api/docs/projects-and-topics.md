@@ -5,7 +5,7 @@ related: ["[[packages/work/docs/submit-a-work]]", "[[packages/ui/docs/files-of-l
 ---
 # Projects and topics
 
-Part of [api](../README.md). A Project is a workspace of the settings or a directory under `projects/` in the Host home.
+Part of [api](../README.md). A Project is a workspace of the settings or a directory under `projects/` in the Host home. A `projects/<name>/` that is a link is not read by `project.list` and takes no research; a workspace of that name still does, and its Workers get the Memory behind the link.
 
 ## Add one
 

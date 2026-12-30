@@ -28,7 +28,7 @@ Answer in the operator's language and time zone, in at most about 120 words: wha
 system work report [--since <time>] [--until <time>]     # MCP: work_report
 ```
 
-It covers the Works admitted in the period, or all. A bound is [a date, or a time with its zone](../../packages/api/docs/call-an-operation.md#names).
+It covers the Works admitted in the period, or all. A bound is [a date, or a time with its zone](../../packages/api/docs/call-an-operation.md#dates-and-times).
 
 - The Works, by end, cause and Workflow: `works`, `failures`, `criteria`, `workflows`.
 - The pull requests and their cost: `pullRequests`, `acceptedOutcomes`, `timeToMerge`.
