@@ -70,7 +70,7 @@ test('project.list gives each workspace and each notes directory once, by name, 
     'projects/garden/learning/water.yml': `topic: water\ntitle: Watering, ann@example.com\n${report}`,
     'projects/garden/schedules/weekly/water--how-much.yml': 'title: How much?\n',
     'projects/garden/schedules/weekly/retired/light--hours.yml': 'title: How long?\n',
-    'projects/repo/HANDOFF.md': '',
+    'projects/repo/handoff.md': '',
     'projects/a-file': '',
     'outside.yml': 'topic: ../../../outside\ntitle: Outside\n',
   })
@@ -126,7 +126,7 @@ test('what project.list cannot read or parse is said to be not known, beside all
 
 test('project.list gives a bounded page and says what it left out: every Project once over the pages, 20 topics of each and up to 200 of one that is named', async (t) => {
   const names = Array.from({ length: 25 }, (_, n) => `p-${String(n).padStart(2, '0')}`)
-  const home = homeOf(t, Object.fromEntries(names.map((name) => [`projects/${name}/HANDOFF.md`, ''])))
+  const home = homeOf(t, Object.fromEntries(names.map((name) => [`projects/${name}/handoff.md`, ''])))
   const works = Array.from({ length: 230 }, (_, n) => work('p-00', `schedule/t-${n}/1`, '2026-06-01'))
   const first = await list(home, { works })
   const second = await list(home, { works }, { after: first.next })
@@ -173,7 +173,7 @@ test('project.add and topic.add refuse what is there in any form or letter case,
   const home = homeOf(t, {
     'projects/garden/learning/water.yml': '[ kept',
     'projects/taken': 'a file',
-    'projects/half/HANDOFF.md': '',
+    'projects/half/handoff.md': '',
     'outside/kept': '',
   })
   const learning = join(home, 'projects', 'garden', 'learning')
