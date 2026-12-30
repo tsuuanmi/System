@@ -18,7 +18,7 @@
 /* A row of the list: its short name, and at the right its day or number. */
 .one > span:first-of-type {
   display: flex;
-  gap: 12px;
+  gap: var(--s5);
   align-items: baseline;
 }
 .one .t + .d {
@@ -33,19 +33,19 @@
 
 /* The parts of a Topic, with the buttons of its Schedules beside "Questions". */
 .hh {
-  margin: 22px 0 4px;
+  margin: var(--s7) 0 var(--s2);
 }
 h4.hh {
   font-size: var(--small);
-  font-weight: 400;
+  font-weight: var(--plain);
   color: var(--dim);
 }
 .hq {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--s4);
   align-items: center;
-  margin-top: 18px;
+  margin-top: var(--s6);
 }
 /* The heading keeps its word whole: buttons that leave less than that go to the next line. */
 .hq .hh {
@@ -65,15 +65,11 @@ h4.hh {
 
 /* What the middle shows in place of a report, in the box of one. */
 .behind {
-  max-width: 1300px;
+  max-width: var(--page);
   margin: 0 auto;
 }
 .behind > h2:first-child {
-  font:
-    400 var(--title) / 1.3 Georgia,
-    serif;
-  color: var(--ink);
-  margin: 0 0 12px;
+  margin: 0 0 var(--s5);
 }
 #mid {
   max-width: none;
@@ -92,7 +88,7 @@ h4.hh {
 
 /* What is new: a sentence, with its Topic below it. */
 .nw {
-  padding: 12px;
+  padding: var(--s5);
   line-height: 1.55;
 }
 
@@ -103,9 +99,9 @@ h4.hh {
   align-items: center;
   width: 100%;
   min-height: 32px;
-  padding: 6px 12px;
+  padding: var(--s3) var(--s5);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r2);
   background: none;
   text-align: start;
   text-decoration: none;
@@ -114,7 +110,7 @@ h4.hh {
   color: var(--dim);
 }
 .toc .deep {
-  padding-left: 24px;
+  padding-left: var(--s8);
 }
 .toc button:hover,
 .toc [aria-current='true'],
@@ -124,7 +120,7 @@ h4.hh {
   color: var(--ink);
 }
 .beh {
-  margin-top: 26px;
+  margin-top: var(--s8);
 }
 .beh .d {
   margin-left: auto;

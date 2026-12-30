@@ -1,86 +1,3 @@
-:root {
-  color-scheme: light;
-  --bg: #faf9f5;
-  --card: #fff;
-  --side: #f2f0e8;
-  --on: #ebe8dd;
-  --ink: #141413;
-  --dim: #61605a;
-  --line: #e4e1d6;
-  --clay: #9c4526;
-  --soft: #f6e4dc;
-  --softink: #8a3b1f;
-  --mid: #8f8d84;
-  --blue: #1b58c4;
-  --p1: #c98a6e;
-  --p2: #7fa3cf;
-  --p3: #cdaa5c;
-  --p4: #7fb394;
-  --p5: #a797d2;
-  --p6: #cf8fae;
-  --p7: #6db3bb;
-  --p8: #a3ad62;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    color-scheme: dark;
-    --bg: #262624;
-    --card: #2e2e2b;
-    --side: #1f1e1d;
-    --on: #383733;
-    --ink: #faf9f5;
-    --dim: #b5b3a9;
-    --line: #3b3a36;
-    --clay: #e89a7e;
-    --soft: #4a332b;
-    --softink: #f0b39b;
-    --mid: #8f8d84;
-    --blue: #7eaef5;
-    --p1: #bd8369;
-    --p2: #7394bd;
-    --p3: #b89a58;
-    --p4: #74a487;
-    --p5: #9688bd;
-    --p6: #b87d9a;
-    --p7: #629fa6;
-    --p8: #919a58;
-  }
-}
-
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --bg: #262624;
-  --card: #2e2e2b;
-  --side: #1f1e1d;
-  --on: #383733;
-  --ink: #faf9f5;
-  --dim: #b5b3a9;
-  --line: #3b3a36;
-  --clay: #e89a7e;
-  --soft: #4a332b;
-  --softink: #f0b39b;
-  --mid: #8f8d84;
-  --blue: #7eaef5;
-  --p1: #bd8369;
-  --p2: #7394bd;
-  --p3: #b89a58;
-  --p4: #74a487;
-  --p5: #9688bd;
-  --p6: #b87d9a;
-  --p7: #629fa6;
-  --p8: #919a58;
-}
-
-/* The scale: the title of a page, the text, and what is small beside it: times, states and notes. */
-:root {
-  --title: 1.5rem;
-  --body: 0.875rem;
-  --small: 0.8125rem;
-  --field: var(--body);
-  --measure: 40em;
-}
-
 * {
   box-sizing: border-box;
   min-width: 0;
@@ -102,7 +19,7 @@ body {
 .box {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
-  column-gap: 32px;
+  column-gap: var(--s9);
   align-items: start;
 }
 
@@ -117,30 +34,37 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font:
-    var(--body) / 1.45 system-ui,
-    sans-serif;
+  font: var(--body) / 1.45 var(--face);
   display: grid;
   grid-template-columns: 86px minmax(0, 1fr);
   overflow-x: clip;
 }
 
+/* The title of a page, of a dialog, of a report and of what was chosen. */
+h1,
+dialog > h2:first-child,
+.pane > :is(h2:first-child, .who + h2),
+.behind > h2:first-child,
+#mid {
+  font: var(--strong) var(--title) / 1.3 var(--face);
+  color: var(--ink);
+}
 h1 {
-  font:
-    400 var(--title) / 1.3 Georgia,
-    serif;
   margin: 0;
+}
+b {
+  font-weight: var(--strong);
 }
 
 /* A heading of a group is a few small dim words. */
 h2,
 h3 {
   font-size: var(--small);
-  font-weight: 400;
+  font-weight: var(--plain);
   color: var(--dim);
 }
 h2 {
-  margin: 28px 0 8px;
+  margin: var(--s8) 0 var(--s4);
 }
 h3 {
   margin: 0;
@@ -166,7 +90,7 @@ p {
 .bad {
   color: var(--clay);
   font-size: var(--small);
-  font-weight: 500;
+  font-weight: var(--strong);
 }
 a {
   color: inherit;
@@ -179,16 +103,16 @@ aside {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 14px 0;
+  gap: var(--s3);
+  padding: var(--s5) 0;
 }
 aside a {
   width: 78px;
-  padding: 8px 0 6px;
-  border-radius: 12px;
+  padding: var(--s4) 0 var(--s3);
+  border-radius: var(--r2);
   display: grid;
   justify-items: center;
-  gap: 3px;
+  gap: var(--s2);
   text-decoration: none;
   font-size: var(--small);
   color: var(--dim);
@@ -241,7 +165,7 @@ main h1 {
 #pj {
   grid-area: pj;
   display: flex;
-  gap: 2px;
+  gap: var(--s1);
   overflow: auto hidden;
   scrollbar-width: none;
 }
@@ -249,11 +173,11 @@ main h1 {
   flex: none;
   display: flex;
   align-items: center;
-  border-color: #0000;
+  border-color: var(--clear);
   background: none;
   color: var(--dim);
   font-size: var(--small);
-  padding: 5px 11px;
+  padding: var(--s3) var(--s5);
 }
 #pj button:hover,
 #pj [aria-pressed='true'] {
@@ -263,9 +187,9 @@ main h1 {
 .dot {
   flex: none;
   display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 8px;
+  width: var(--dot);
+  height: var(--dot);
+  margin-right: var(--s4);
   border-radius: 50%;
 }
 .p1 {
@@ -330,8 +254,8 @@ svg {
 }
 #old {
   grid-area: old;
-  border-radius: 10px;
-  padding: 10px 14px;
+  border-radius: var(--r2);
+  padding: var(--s4) var(--s5);
 }
 
 /* What became of a press, above the bar of a phone. */
@@ -345,21 +269,23 @@ svg {
 #told {
   max-height: 33dvh;
   overflow: auto;
-  padding: 0 max(16px, 3vw, env(safe-area-inset-right), env(safe-area-inset-left));
+  padding: 0 max(var(--s6), 3vw, env(safe-area-inset-right), env(safe-area-inset-left));
 }
 
 #told p {
   display: flex;
-  gap: 12px;
+  gap: var(--s5);
   align-items: center;
-  padding: 6px 0;
+  padding: var(--s3) 0;
   overflow-wrap: anywhere;
 }
 #told button {
   margin-left: auto;
 }
 button,
-select {
+select,
+input,
+textarea {
   color: var(--ink);
   background: var(--card);
   border: 1px solid var(--line);
@@ -367,19 +293,19 @@ select {
 }
 button {
   font: inherit;
-  border-radius: 999px;
-  padding: 6px 16px;
+  border-radius: var(--r4);
+  padding: var(--s3) var(--s6);
   cursor: pointer;
 }
 button:hover {
   background: var(--on);
 }
-select {
-  font:
-    400 var(--field) system-ui,
-    sans-serif;
-  border-radius: 9px;
-  padding: 6px 12px;
+select,
+input,
+textarea {
+  font: var(--plain) var(--field) var(--face);
+  border-radius: var(--r2);
+  padding: var(--s3) var(--s5);
 }
 
 /* Quiet until the pointer is on it. */
@@ -387,28 +313,28 @@ select {
 [data-more],
 [data-older],
 #mode {
-  border-color: #0000;
+  border-color: var(--clear);
   background: none;
 }
 /* The words of a button for more begin where the names of the rows above it do: `--in` is the dot before these with its room. */
 [data-more],
 .gap > [data-older] {
-  margin-left: calc(var(--in) - 13px);
-  padding: 6px 12px;
+  margin-left: calc(var(--in) - var(--s5) - 1px);
+  padding: var(--s3) var(--s5);
 }
 .gap {
   --in: 0px;
 }
 .card + .gap {
-  --in: 20px;
+  --in: calc(var(--dot) + var(--s5));
 }
 .gap.dotted {
-  --in: 16px;
+  --in: calc(var(--dot) + var(--s4));
 }
 select {
   appearance: none;
-  padding-right: 32px;
-  background-image: linear-gradient(45deg, #0000 50%, var(--dim) 50%), linear-gradient(-45deg, #0000 50%, var(--dim) 50%);
+  padding-right: var(--s9);
+  background-image: linear-gradient(45deg, var(--clear) 50%, var(--dim) 50%), linear-gradient(-45deg, var(--clear) 50%, var(--dim) 50%);
   background-size: 6px 6px;
   background-position:
     right 18px center,

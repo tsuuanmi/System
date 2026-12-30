@@ -419,6 +419,14 @@ test('a publication that failed or goes on is not read as fine, failures that di
     [[publishing.view.id, 'the git host: its result is being published']],
   )
   assert.ok(!ended.latest.items.some(({ id }) => id === publishing.view.id), 'a Work is running or ended, never both')
+
+  // The controller names a busy Account by its login: the answer names the Account.
+  const busy = record(18)
+  const named = sourcesOf(t, [busy], {
+    facts: () => ({ works: [busy], accounts: [{ ref: 'codex/1', login: '/login/one' }], projects: [] }),
+    show: () => ({ ...busy.view, waiting: 'an Account: /login/one runs 1 of 1 Attempts' }),
+  })
+  assert.equal((await answerOf(named)).running.items[0]!.waiting, 'an Account: codex/1 runs 1 of 1 Attempts')
 })
 
 test('notes that cannot be read are unknown with the reason, every other part stands, and the question that has waited longest is shown first, before every note that says in its own way that nothing is asked', async (t) => {
@@ -472,6 +480,7 @@ test('notes that cannot be read are unknown with the reason, every other part st
   quiet.forEach((text, n) => note(`quiet-${n}`, text, (9 + n) * HOUR))
   const { items, omitted } = await seen()
   assert.deepEqual([items.map(({ project }) => project), omitted], [[8, 7, 6, 5, 4, 3, 2, 1].map((n) => `asks-${n}`), 1 + quiet.length])
+  assert.equal(items.find(({ project }) => project === 'asks-7')!.changedAt, new Date(now - 7 * HOUR).toISOString())
 })
 
 /** Sources whose Project `repo` publishes to test/project; `prs` are what the git host has. */

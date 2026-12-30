@@ -42,7 +42,16 @@ const close = (page: string) =>
     )
     .replace(/(?<=<script>)[\s\S]*?(?=<\/script>)/, (script) => script.replace(/ (=>?)\s+/g, '$1').replace(/(?<=\S)\n(?=\n|const )/g, ';\n'))
 const SOURCE = close(SERVED)
-const STYLE = /<style>([\s\S]*?)<\/style>/.exec(SOURCE)![1]!
+/** The style with the value of the standard in the place of each space, corner, width and weight; a colour and a size of text keep their name. */
+const STYLE = (() => {
+  const style = /<style>([\s\S]*?)<\/style>/.exec(SOURCE)![1]!
+  const standard = readFileSync(join(import.meta.dirname, '../src/page/style/standard.css'), 'utf8')
+  const values = new Map([...standard.matchAll(/^ *(--[\w-]+): (\d+px|[46]00|#0000);/gm)].map(([, name, value]) => [name, value]))
+  return style
+    .replace(/var\((--[\w-]+)\)/g, (use, name) => values.get(name) ?? use)
+    .replace(/calc\(-1\*(\d+px)\)/g, '-$1')
+    .replace(/-1\*(?=\d+px)/g, '-')
+})()
 const SCRIPT = /<script>([\s\S]*?)<\/script>/.exec(SOURCE)![1]!
 /** Compiled once for all the pages, as it is served. */
 const PROGRAM = new Script(/<script>([\s\S]*?)<\/script>/.exec(SERVED)![1]!)
@@ -64,6 +73,8 @@ class DateTimeFormat {
 const PHONE = '(max-width:820px),(max-height:500px) and (pointer:coarse)'
 /** The windows of one column, whose board is one list: those of a phone. */
 const LIST = PHONE
+/** Where the rules of a phone begin, `phone.css`, which is after what the standard sets for one. */
+const ON_PHONE = `@media${PHONE}{\n`
 /** The windows of the wide layout: each condition of `LIST` denied, one query in the other, so that each window has exactly one of the two. An older browser does not read `not (… or …)`. */
 const WIDE = LIST.split(',')
   .map((one) => `not all and ${one}`)
@@ -867,9 +878,9 @@ test('an answer stands under the topic of its Project whose file names it, else 
   assert.deepEqual(
     groups(at('#research')).map(([name, ...rows]) => [name, rows.at(-1)]),
     [
-      ['library', 'Host 15 Jan'],
-      ['shop', 'Other answers 15 Jan'],
-      ['No project', 'Other answers 15 Jan'],
+      ['library', 'Host 05:00'],
+      ['shop', 'Other answers 05:00'],
+      ['No project', 'Other answers 05:00'],
     ],
   )
   // One that is kept aside is not read: its answers stand under the topic whose file names them, else under what the Host says.
@@ -1078,7 +1089,7 @@ test('a press on an answer reads it whole and shows it as text with its headings
   assert.equal(plain(shown()), `<p>${run}</p>`)
   assert.ok(performance.now() - began < 2_000, `it took ${Math.round(performance.now() - began)} ms`)
   // A line without a space wraps, and code does.
-  assert.match(STYLE, /dialog\{overflow-wrap:anywhere\}/)
+  assert.match(STYLE, /dialog\{overflow-wrap:anywhere;/)
   assert.match(STYLE, /\.whole pre\{[^}]*white-space:pre-wrap/)
 
   reply = async () => ({ body: { failed: 'the text was <removed>' } })
@@ -1234,6 +1245,7 @@ const learning = (note = '') => ({
       project: 'shop',
       topic: 'retries',
       title: 'Retries <i>',
+      updated: '2026-01-14T07:30:00Z',
       note,
       insights: [LEARNED(1, '2026-01-02'), LEARNED(2, '2026-01-14', { learned: 'Use <i> `twice`', do: 'Set <i> one' }), LEARNED(3, '2025-12-30')],
       // The one of `researchList`.
@@ -1243,6 +1255,7 @@ const learning = (note = '') => ({
       project: 'library',
       topic: 'tax',
       title: 'Tax',
+      updated: '2026-01-11T07:30:00Z',
       note: 'Other note',
       insights: [LEARNED(4, '2026-01-10'), LEARNED(5, '2026-01-12'), LEARNED(6, '2026-01-01')],
       answers: [] as string[],
@@ -1292,7 +1305,7 @@ test('What is new lists every insight as a sentence with its topic, those of one
   const dated = (level: number) => all.map(([day]) => `${level} ${day}`)
   // On a phone it is the first row of the list, with the number of its insights, and none of them stands there.
   const list = at('#research')
-  assert.match(text(list), /^Research What is new 6 library Tax 12 Jan /)
+  assert.match(text(list), /^Research What is new 6 library Tax 11 Jan /)
   assert.match(list, /<a class="it one" id="new" href="#research\?new"><span>/)
   assert.deepEqual(every(list), [])
   // Back from it is to its row, and back from a topic opened there to the insight that was pressed.
@@ -1334,7 +1347,7 @@ test('What is new lists every insight as a sentence with its topic, those of one
   })
   assert.match(
     text((await page(view))('#research')),
-    / What is new 6 projects is left out: could not be read \(EACCES\) attic attic\/bad<i>\.yml is left out: is not a YAML map library Tax 12 Jan 1 file of library\/learning is not read\. shop Retries <i> 14 Jan 2 files of shop\/learning are not read\.$/,
+    / What is new 6 projects is left out: could not be read \(EACCES\) attic attic\/bad<i>\.yml is left out: is not a YAML map library Tax 11 Jan 1 file of library\/learning is not read\. shop Retries <i> 2 files of shop\/learning are not read\.$/,
   )
   // A page that reads no file of the Host home does not say that nothing was learned, and gives no number.
   const unread = await page(made())
@@ -1373,7 +1386,7 @@ test('What is new lists every insight as a sentence with its topic, those of one
   }
 })
 
-test('Research has a heading for each Project by name and a row for each topic, those with a question to come first, then by the newest answer or insight, each with the day of that, and six before a button', async () => {
+test('Research has a heading for each Project by name and a row for each topic, those with a question to come first, then by the newest answer or insight, each with the time of its report or else of its newest answer, an hour for today, and six before a button', async () => {
   const day = (n: number) => `2026-01-${n}T09:00:00.000Z`
   const research = researchList()
   const first = research.results[0]!
@@ -1383,7 +1396,9 @@ test('Research has a heading for each Project by name and a row for each topic, 
     { ...first, work: ref(3), topic: 'retries', admittedAt: day(11) },
     // One that still runs is no answer yet.
     { ...first, work: ref(4), topic: 'my-shop-runs', project: 'My Shop', status: 'running' },
-    { ...first, work: ref(6), topic: 'my-shop-runs', project: 'My Shop', admittedAt: day(13) },
+    { ...first, work: ref(6), topic: 'my-shop-runs', project: 'My Shop', admittedAt: '2026-01-15T07:05:00.000Z' },
+    // The report of this topic is older than its answer.
+    { ...first, work: ref(7), topic: 'tax', project: 'library', admittedAt: day(14) },
   ]
   const names = ['often', 'five']
   const view = {
@@ -1408,10 +1423,10 @@ test('Research has a heading for each Project by name and a row for each topic, 
     ],
   })
   const at = await page(view)
-  const shop = ['Soon', 'Five', 'Later', 'Retries <i> 14 Jan', 'New 13 Jan', 'Old 10 Jan']
+  const shop = ['Soon', 'Five', 'Later', 'Retries <i> 11 Jan', 'New 13 Jan', 'Old 10 Jan']
   const all = [
-    ['library', 'Tax 12 Jan'],
-    ['My Shop', 'Runs 13 Jan'],
+    ['library', 'Tax 11 Jan'],
+    ['My Shop', 'Runs 07:05'],
     ['shop', ...shop],
   ]
   for (const width of [800, 1280]) {
@@ -1419,8 +1434,11 @@ test('Research has a heading for each Project by name and a row for each topic, 
     assert.deepEqual(groups(at('#research')), all)
     assert.doesNotMatch(at('#research'), /data-more="topics/)
   }
+  // A report of today has its hour.
+  view.learning.topics[1]!.updated = '2026-01-15T08:20:00+01:00'
+  all[0] = ['library', 'Tax 07:20']
   // A seventh waits for the button, or for its own address.
-  view.learning.topics.push({ project: 'shop', topic: 'bare', title: 'Bare', note: '', insights: [], answers: [] })
+  view.learning.topics.push({ project: 'shop', topic: 'bare', title: 'Bare', note: '', insights: [], answers: [] } as never)
   at.press({ now: '1' })
   await at.settle()
   assert.deepEqual(groups(at('#research')), all)
@@ -1458,11 +1476,11 @@ const reported = async (note: string, width = 1440, change: (view: any) => void 
 const articleOf = (html: string) => /<article class="whole report">([\s\S]*)<\/article>/.exec(html)![1]!
 /** The HTML with the signs that `e` writes as numbers, but for those of a tag. */
 const signs = (html: string) => html.replace(/&#(38|40|41|34|39);/g, (_, code) => String.fromCharCode(Number(code)))
-/** What a report holds after its line with the day and the minutes, up to its sources. */
+/** What a report holds after its line with the times and the minutes, up to its sources. */
 const bodyOf = (html: string) =>
   signs(articleOf(html))
     .replace(/^[\s\S]*? min to read<\/p>/, '')
-    .replace(/<(details id="sources"|div class="beh")[\s\S]*$/, '')
+    .replace(/<(section id="sources"|div class="beh")[\s\S]*$/, '')
 /** The mark of a footnote, by its number and its place among the marks of that number. */
 const cite = (nth: number, place = 1) =>
   `<button class="c" id="cite-${nth}-${place}" data-foot="${nth}-${place}" aria-haspopup="dialog" aria-expanded="false" aria-label="Source ${nth}">${nth}</button>`
@@ -1497,9 +1515,9 @@ const NOTE = [
   '[^b]: A talk, see [notes](https://example.org/n)',
 ].join('\n')
 
-test('a topic opens as its report: a line with the day and the minutes, a box with the callout or what stands under the first heading, then a section for each heading with what stands under it, its lists, links and tables, each in a frame', async () => {
+test('a topic opens as its report: a line with its times and the minutes, a box with the callout or what stands under the first heading, then a section for each heading with what stands under it, its lists, links and tables, each in a frame', async () => {
   const { at, hash, shown } = await reported(NOTE)
-  assert.match(text(articleOf(shown())), /^Retries <i> Updated 15 Jan, 1 min to read Conclusion Wait twice 1 \. What was tried /)
+  assert.match(text(articleOf(shown())), /^Retries <i> Updated 07:30, 14 Jan · 1 min to read Conclusion Wait twice 1 \. What was tried /)
   assert.equal(
     bodyOf(shown()),
     [
@@ -1519,17 +1537,16 @@ test('a topic opens as its report: a line with the day and the minutes, a box wi
   noSkip(shown(), 'report')
   at.turn(true)
   noSkip(shown(), 'report on a phone')
-  assert.match(text(at(hash)), /^Research Retries <i> shop Updated 15 Jan, 1 min to read Conclusion /)
+  assert.match(text(at(hash)), /^Research Retries <i> shop Updated 07:30, 14 Jan · 1 min to read Conclusion /)
   // The text, the box and the frame of a table. Heading and text stand side by side only from a width of the pane on, never by the window.
   const [, narrow, broad] = /^([\s\S]*?)@container report \(min-width: ?860px\) ?\{([\s\S]*)$/.exec(STYLE) ?? assert.fail('no width of the pane')
   const beside = broad!.slice(0, broad!.search(/\}\s*\}/) + 1)
   assert.match(declared('.res>.pane'), /container:report \/ inline-size/)
-  assert.match(declared('.whole.report', narrow), /font-size:1\.03125rem/)
   assert.doesNotMatch(declared('.whole.report', narrow), /max-width/)
   assert.equal(declared('.whole.report>section', narrow), '')
   assert.match(
     declared('.whole.report>section', beside),
-    /display:grid;grid-template-columns:minmax\(0,5fr\) minmax\(0,13fr\);column-gap:clamp\(32px,4cqi,56px\);[^}]*border-top:1px/,
+    /display:grid;grid-template-columns:minmax\(0,5fr\) minmax\(0,13fr\);column-gap:clamp\(32px,4cqi,48px\);[^}]*border-top:1px/,
   )
   assert.match(declared('.whole.report>section>.s3', beside), /position:sticky/)
   // A line across before a heading is not drawn there, since the section has its own.
@@ -1546,15 +1563,15 @@ test('a topic opens as its report: a line with the day and the minutes, a box wi
   const grids = (one: string) => [...declared(one, beside).matchAll(/grid-template-columns:([^;]*)/g)].map(([, columns]) => columns)
   assert.deepEqual(grids('.whole.report>section'), ['minmax(0,5fr) minmax(0,13fr)'])
   assert.equal(grids('.behind>section').at(-1), '9rem minmax(0,1fr)')
-  assert.match(declared('.behind>section', beside), /^display:grid;[^]*column-gap:clamp\(32px,4cqi,56px\);[^]*align-items:baseline/)
+  assert.match(declared('.behind>section', beside), /^display:grid;[^]*column-gap:clamp\(32px,4cqi,48px\);[^]*align-items:baseline/)
   assert.equal(declared('.behind>section', narrow), '')
   assert.match(declared('.behind>section>.hh:only-child', beside), /grid-column:1 \/ -1/)
   // The name of a Schedule in "Edit <name>" stays in that column, also one word that is longer.
   assert.equal(declared('.behind>section>.hq button', beside), 'max-width:100%;overflow-wrap:anywhere')
   // The heading beside the buttons starts from the width of its word: buttons that leave less than that go to the next line.
   assert.equal(declared('.hq .hh'), 'flex:1 1 auto;max-width:none;margin:0')
-  // A line of a question, an answer or an insight has about 100 characters at most, at each width: 100 of 14 px are about 676 px.
-  assert.deepEqual(declared('.behind .t', narrow).match(/max-width:[^;]*/g), ['max-width:680px'])
+  // A line of a question, an answer or an insight has about 100 characters at most, at each width: 100 of 14 px are about 650 px in a narrow face.
+  assert.deepEqual(declared('.behind .t', narrow).match(/max-width:[^;]*/g), ['max-width:640px'])
   assert.equal(declared('.behind .t', broad), '')
   // For that each of its headings stands in a section of its own, right in the column, with what it heads in one element beside it.
   for (const [note, part, sections] of [
@@ -1580,15 +1597,18 @@ test('a topic opens as its report: a line with the day and the minutes, a box wi
     )
     assert.equal(occurrences('class="hh"', middle!), sections, part)
   }
-  // The text is 13 of 18 parts beside the widest gap, at most about 900 px, and the whole stays in the middle.
+  // The text is 13 of 18 parts beside the widest gap, at most about the 640 px of a line, and the whole stays in the middle.
   const most = Number(/max-width:(\d+)px/.exec(declared('.whole.report', beside))![1])
-  assert.ok(Math.abs(((most - 56) * 13) / 18 - 900) < 10, `${most}`)
+  assert.ok(Math.abs(((most - 48) * 13) / 18 - 640) < 10, `${most}`)
   assert.match(declared('.whole.report', narrow), /margin:0 auto/)
-  // The box goes over both columns, and so do its lines; the rule for them comes after the one for every line and weighs as much.
-  assert.match(
-    beside,
-    /\.whole\.report :is\(p,ul,ol,pre,blockquote\):not\(\.src ?\*\)\{max-width:900px\}[^]*\.whole\.report \.top0 :is\(p,ul,ol,pre,blockquote\)\{max-width:1120px\}/,
-  )
+  // A line of a report or an answer has less than 100 characters at each width of the pane, also in the box, which goes over both
+  // columns: the rule for it comes after the one for every word and weighs as much, and nothing else sets one.
+  const lines = [...STYLE.matchAll(/([^{}]*\.whole[^{}]*)\{[^}]*max-width:([^;}]*)/g)].map(([, heads, width]) => [heads!.trim(), width])
+  assert.deepEqual(lines, [
+    ['.whole :is(p,li,h2,h3,h4,h5,h6)', 'none'],
+    ['.whole :is(p,ul,ol,pre,blockquote)', '640px'],
+    ['.whole.report', `${most}px`],
+  ])
   assert.match(declared('.whole.report .tb'), /overflow:auto/)
   assert.match(declared('.whole.report .top0'), /background:var\(--side\)/)
   // A note that begins with a heading has what stands under it in the box, also below headings with nothing under them, and without a line across at its end.
@@ -1612,7 +1632,31 @@ test('a topic opens as its report: a line with the day and the minutes, a box wi
     [1320, 6],
   ] as const) {
     const read = text((await reported(`${'word '.repeat(words)}[^1] -\n[^1]: ${'x '.repeat(500)}`)).shown())
-    assert.ok(read.includes(`, ${minutes} min to read`), `${words}`)
+    assert.ok(read.includes(` · ${minutes} min to read`), `${words}`)
+  }
+})
+
+test('a report says when it was written, when new results were last looked at where that was later, and when they are next where that is to come, each with day and hour', async () => {
+  const updated = '2026-01-14T07:30:00Z'
+  const [written, checked, coming] = ['Updated 07:30, 14 Jan', 'Checked 08:00, 15 Jan', 'Next check 08:00, 16 Jan']
+  for (const [times, says] of [
+    [{}, [written]],
+    [{ looked: '2026-01-15T08:00:00Z', next: '2026-01-16T08:00:00Z' }, [written, checked, coming]],
+    [{ looked: '2026-01-15T08:00:00Z' }, [written, checked]],
+    [{ next: '2026-01-16T08:00:00Z' }, [written, coming]],
+    // The same moment, and one before it that reads as later, or after it that reads as earlier.
+    ...['2026-01-14T07:30Z', '2026-01-14T07:30:00.000Z', '2026-01-14T09:30:00+02:00', '2026-01-14T08:00:00+01:00'].map(
+      (looked) => [{ looked }, [written]] as const,
+    ),
+    [{ looked: '2026-01-15T03:00:00-05:00' }, [written, checked]],
+    [{ looked: '2026-01-14T02:31-05:00' }, [written, 'Checked 07:31, 14 Jan']],
+    // Now, before now though it reads as later, and after now though it reads as earlier.
+    ...[AT, '2026-01-15T10:59:00+02:00'].map((next) => [{ next }, [written]] as const),
+    [{ next: '2026-01-15T04:01-05:00' }, [written, 'Next check 09:01, 15 Jan']],
+    [{ updated: '2025-12-31T23:30:00-01:00', looked: '2025-12-31T23:59:00Z' }, ['Updated 00:30, 1 Jan']],
+  ] as [object, string[]][]) {
+    const { shown } = await reported('Words', 1440, (view) => Object.assign(view.learning.topics[0], { updated }, times))
+    assert.equal(text(articleOf(shown())).split(' min to read')[0], `Retries <i> ${[...says, '1'].join(' · ')}`, JSON.stringify(times))
   }
 })
 
@@ -1782,29 +1826,27 @@ test('a mark of a footnote shows its source to a resting pointer and to a press,
       const y = top(bottom, high)
       assert.ok(y >= 12 && y + pop.offsetHeight <= 810 - 12, `${high} px at ${bottom}: ${y}`)
     }
-  assert.match(
-    STYLE.slice(STYLE.indexOf(`@media${PHONE}{`)),
-    /@supports \(height:100dvh\)\{#pop\{max-height:calc\(100dvh - env\(safe-area-inset-top\) - 24px\)\}\}/,
-  )
-  assert.match(STYLE.slice(STYLE.indexOf(`@media${PHONE}{`)), /#pop\{inset:auto 0 0!important/)
+  assert.match(STYLE.slice(STYLE.indexOf(ON_PHONE)), /@supports \(height:100dvh\)\{#pop\{max-height:calc\(100dvh - env\(safe-area-inset-top\) - 24px\)\}\}/)
+  assert.match(STYLE.slice(STYLE.indexOf(ON_PHONE)), /#pop\{inset:auto 0 0!important/)
   // A read keeps it open, beside the mark that was drawn anew.
   at.press({ now: '1' })
   at.emit('click', on('1-1'))
   ;(at.byId('cite-1-1') as any).ariaExpanded = 'false'
   await at.settle()
   assert.deepEqual([pop.hidden, (at.byId('cite-1-1') as any).ariaExpanded], [false, 'true'])
-  // "All sources" opens the fold at the source, which leads back to the first mark in the text.
-  const sources = () => /<details id="sources"[^>]*>.*?<\/details>/.exec(shown())![0]
-  assert.match(sources(), /^<details id="sources" class="src" data-note="sources shop\/retries"><summary>/)
+  // The sources stand open below the text. "All sources" leads to the source, which leads back to the first mark in the text.
+  const sources = () => /<section id="sources"[^>]*>.*?<\/section>/.exec(shown())![0]
+  assert.match(sources(), /^<section id="sources" class="src"><h3 class="s2">Sources <span class="d">2<\/span><\/h3><ol><li id="source-1"/)
+  assert.match(shown(), /Few\.<\/p><\/div><\/section><section id="sources"/)
   at.emit('click', on('1-2'))
   did.splice(0)
   at.emit('click', { closest: (selector: string) => (selector === 'button' ? { dataset: { sources: '1' } } : selector === '#pop' ? pop : null) })
-  assert.deepEqual([state(), (at.byId('sources') as any).open], [['closed', ['source-1']], true])
+  assert.deepEqual(state(), ['closed', ['source-1']])
   at.press({ cite: '1' })
   assert.deepEqual(did.splice(0), ['cite-1-1'])
   at.press({ now: '1' })
   await at.settle()
-  assert.match(sources(), /data-note="sources shop\/retries" open>/)
+  assert.doesNotMatch(sources(), /<details|<summary/)
   assert.equal(text(sources()), 'Sources 2 1 Tries [2] <i> example.com, opened 10 Jan To the text 2 A talk, see notes (example.org) To the text')
   assert.match(signs(sources()), /<a href="https:\/\/www\.example\.com\/tries\?a=1">Tries \[2\] &#60;i&#62;<\/a>/)
   // Another topic closes what is shown, also one that has a mark of the same number.
@@ -1882,8 +1924,8 @@ const answering = async (source: string, citations?: Cited[], storage = new Map<
   at.press({ answer: 'w-0000000000000005' })
   await at.settle()
   const html = signs(at.byId('whole').innerHTML)
-  const [said, list] = html.split('<details id="quoted"') as [string, string | undefined]
-  return { at, html, said, list, line: text(/<summary>(.*?)<\/summary>/.exec(list ?? '')?.[1] ?? '') }
+  const [said, list] = html.split('<section id="quoted"') as [string, string | undefined]
+  return { at, html, said, list, line: text(/^ class="src">(<h3>.*?<\/h3><p class="(?:d|bad)">.*?<\/p>)/.exec(list ?? '')?.[1] ?? '') }
 }
 /** The number of a source in an answer, by its place among those of that number. */
 const quoted = (nth: number, place = 1) => `<button class="c" id="quote-${nth}-${place}" data-quote="${nth}" aria-label="Source ${nth}">${nth}</button>`
@@ -1894,7 +1936,7 @@ const listedIn = (list = '') =>
     return [Number(n), text(head!).replace(/^\d+ /, ''), rest.map(text), one!.includes(`data-unquote="${n}"`)]
   })
 
-test('an answer shows its text without the passages, their addresses and the lines of the check, with a number for each place, and then its passages by source in a closed list with one line', async () => {
+test('an answer shows its text without the passages, their addresses and the lines of the check, with a number for each place, and then its passages by source in an open list with one line', async () => {
   const [a, b] = ['https://www.example.com/a', 'https://www.example.com/a/b_(c)']
   const { at, said, list, line } = await answering(
     [
@@ -1950,7 +1992,8 @@ test('an answer shows its text without the passages, their addresses and the lin
   )
   // The count is of the passages below it, each once for its source.
   assert.equal(line, 'Sources 2 all 6 quoted passages found')
-  assert.match(list!, /^ class="src"><summary>/)
+  assert.match(list!, /^ class="src"><h3>Sources <span class="d">2<\/span><\/h3><p class="d">all 6/)
+  assert.doesNotMatch(list!, /<details|<summary/)
   assert.match(text(list!), /passages found Found says that the words are on the page, not that the claim follows from them\. 1 /)
   assert.deepEqual(listedIn(list), [
     [1, 'example.com /a/b_(c)', ['On the *total*, once.', 'Way · Time', 'Never twice.'], true],
@@ -2004,7 +2047,7 @@ test('a passage in the list of an answer is drawn as the same quotation in its t
   assert.match(STYLE, /\.whole :is\(p,li,h2,h3,h4,h5,h6\)\{max-width:none\}/)
 })
 
-test('an answer whose check met a fault counts each kind in its line, and its list is open with the passages not found first, then the pages not opened, each with its reason', async () => {
+test('an answer whose check met a fault counts each kind in its line, and its list has the passages not found first, then the pages not opened, each with its reason', async () => {
   const site = (n: number) => `https://example.com/${n}`
   const passages: Cited[] = [
     { quote: 'Fine.', source: site(1) },
@@ -2022,7 +2065,7 @@ test('an answer whose check met a fault counts each kind in its line, and its li
   ]
   const { list, line, html } = await answering(passages.map((x) => `Words\n> ${x.quote}\nSource: ${x.source}\n`).join('\n'), passages)
   assert.equal(line, 'Sources 5 of 8 passages: 2 not found, 3 not opened, 1 not checked')
-  assert.match(list!, /^ class="src" open><summary>Sources <span class="d">5<\/span> <span class="bad">of 8/)
+  assert.match(list!, /^ class="src"><h3>Sources <span class="d">5<\/span><\/h3><p class="bad">of 8/)
   assert.deepEqual(listedIn(list), [
     [4, 'example.com /4', ['Not found There.', 'Not found Lost.'], true],
     // Nothing of these two was read, which the source says once.
@@ -2084,7 +2127,7 @@ test('what an answer quotes and its list cannot show stays in its text, and an a
   assert.match(old.html, /^<p>Words<\/p><blockquote>Taken out\.<\/blockquote><p>Source: .*<hr><p>Citation check \(.*\[quotations:1\] Once<\/li><\/ul>$/)
 })
 
-test('a press on a number of an answer opens the list at its source with the focus there, and "To the text" leads back to the number', async () => {
+test('a press on a number of an answer leads to its source in the list with the focus there, and "To the text" leads back to the number', async () => {
   const a = 'https://example.com/a'
   const { at, list } = await answering(`Words\n> One.\nSource: ${a}`, [
     { quote: 'One.', source: a },
@@ -2092,9 +2135,8 @@ test('a press on a number of an answer opens the list at its source with the foc
   ])
   const did: string[] = []
   for (const id of ['quoted-1', 'quote-1-1']) Object.assign(at.byId(id), { scrollIntoView: () => did.push(`${id} in view`), focus: () => did.push(id) })
-  assert.ok(!(at.byId('quoted') as any).open)
   at.press({ quote: '1' })
-  assert.deepEqual([(at.byId('quoted') as any).open, did.splice(0)], [true, ['quoted-1 in view', 'quoted-1']])
+  assert.deepEqual(did.splice(0), ['quoted-1 in view', 'quoted-1'])
   at.press({ unquote: '1' })
   assert.deepEqual(did, ['quote-1-1 in view', 'quote-1-1'])
   // A source that no number names has no way back.
@@ -2356,8 +2398,8 @@ test('a topic without a note says so and shows its questions, answers and insigh
       view.schedules = [{ name: 'often', nextAt: AT, troubles: ['the <b>calendar is late'] }]
     })
   const one = await troubled(NOTE)
-  assert.ok(groups(one.shown()).at(-1)!.includes('Retries <i> 15 Jan In trouble'))
-  assert.match(text(articleOf(one.shown())), /^Retries <i> Updated 15 Jan, 1 min to read the <b>calendar is late Conclusion /)
+  assert.ok(groups(one.shown()).at(-1)!.includes('Retries <i> 14 Jan In trouble'))
+  assert.match(text(articleOf(one.shown())), /^Retries <i> Updated 07:30, 14 Jan · 1 min to read the <b>calendar is late Conclusion /)
   assert.doesNotMatch(one.shown(), /<b>calendar/)
   assert.match(text(paneOf((await troubled('')).shown())), /^Retries <i> No report yet\. Questions Edit the <b>calendar is late /)
 })
@@ -3648,7 +3690,7 @@ test('the Worker filter lists and the Worker column sorts by the labels, and the
   assert.deepEqual(titles(at('#tasks')), ['Cut', 'Bake'])
   // Each word of a Worker is apart, so a label breaks between words and a ref or a word with "-" or "/" never.
   assert.match(at('#tasks'), /<span class="tag"><span class="word">Night-shift<\/span> <span class="word">&#60;two&#62;<\/span><\/span>/)
-  const [wide] = SOURCE.split('@media(max-width:820px)') as [string]
+  const [wide] = SOURCE.split(ON_PHONE) as [string]
   // A cell that may break anywhere gives its column less than its longest word.
   assert.doesNotMatch(/[}]th,td\{[^}]*\}/.exec(wide)![0], /overflow-wrap|word-break/)
   assert.match(wide, /\.stack td:nth-child\(1\),\.stack td:nth-child\(3\)\{overflow-wrap:anywhere\}/)
@@ -3761,7 +3803,7 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
     later: 'Put aside on purpose, not planned yet.',
   }
   // It is as far from the first row as from the heading: in the wide layout, on a phone and under a finger.
-  assert.equal(declared('.g>summary+.d'), 'margin-top:3px;margin:0 0 5px;margin:0 0 5px')
+  assert.equal(declared('.g>summary+.d'), 'margin-top:4px;margin:0 0 6px;margin:0 0 6px')
   for (const [k, line] of Object.entries(lines)) {
     const group = () => new RegExp(`<details class="g" id="col-${k}"[^>]*>(?:(?!</details>)[\\s\\S])*</details>`).exec(at('#tasks'))![0]
     const held = `</h2></summary><p class="d">${line}</p><a class="card"`
@@ -4113,14 +4155,14 @@ test('a task shows its Works as steps from the first to the last, each with its 
     const html = () => (phone ? at.dialog().innerHTML : paneOf(at.byId('view').innerHTML))
     assert.match(
       text(html()),
-      /^shop Sell the stock: all that is left of it on the shelves example\/other#9 is open\. Written by hand State In progress Pull requests PR 41 open, PR 7 merged Due Before 1 Feb ID a Change 40 min 4 h ago /,
+      /^shop Sell the stock: all that is left of it on the shelves example\/other#9 is open\. Written by hand State In progress Pull requests PR 41 open, PR 7 merged Due Before 1 Feb ID a Development 40 min 4 h ago /,
     )
     assert.match(
       html(),
       /<a href="https:\/\/example\.com\/shop\/pull\/41">PR 41<\/a> open, <a href="https:\/\/github\.com\/example\/shop\/pull\/7">PR 7<\/a> merged/,
     )
     assert.deepEqual(lineOfSteps(html()), [
-      ['', 'Change 40 min 4 h ago'],
+      ['', 'Development 40 min 4 h ago'],
       ['failed', 'Review failed 5 min 2 h ago'],
       ['runs', 'Repair runs 10 min ago'],
     ])
@@ -4129,7 +4171,7 @@ test('a task shows its Works as steps from the first to the last, each with its 
     assert.ok(held.every((one) => !/^[^>]* open>/.test(one)))
     assert.match(
       text(held[0]!.split('</summary>').slice(1).join(' ')),
-      /^Title 1 Writing the change Done 4 min Pull request PR 41 Models, time and cost Succeeded, began 05:00, took 40 min, development w-0{15}1 All steps: 4 min · \$2\.00 .* Writing the change Opus 5\.6 Codex 1 4 min .* \$2\.00 Costs are at API prices, not what is paid\./,
+      /^Title 1 Writing the change Done 4 min Pull request PR 41 Models, time and cost Succeeded, began 05:00, took 40 min w-0{15}1 All steps: 4 min · \$2\.00 .* Writing the change Opus 5\.6 Codex 1 4 min .* \$2\.00 Costs are at API prices, not what is paid\./,
     )
     assert.match(
       text(held[1]!),
@@ -4578,7 +4620,7 @@ test('a Work folds out its steps with Worker, duration, outcome, criteria, Check
   assert.deepEqual([...rows.keys()], [ref(1), ref(4), ref(3), ref(5), ref(2)])
   assert.match(
     see(1),
-    /Change 5 min 1 min ago Title 1 Writing the change 1 of 4 met, 1 left to the Check 4 min Unmet second none Blocked third no network first <b>proof<\/b> Left to the Check fourth ran it alone Check Passed 2 min Pull request PR 41 Models, time and cost Succeeded, began 09:00, took 5 min, development w-0000000000000001 All steps: 6 min · no cost was recorded .* Writing the change gpt-x Night 4 min 1,200 not recorded 30 not recorded Check Host 2 min/,
+    /Development 5 min 1 min ago Title 1 Writing the change 1 of 4 met, 1 left to the Check 4 min Unmet second none Blocked third no network first <b>proof<\/b> Left to the Check fourth ran it alone Check Passed 2 min Pull request PR 41 Models, time and cost Succeeded, began 09:00, took 5 min w-0000000000000001 All steps: 6 min · no cost was recorded .* Writing the change gpt-x Night 4 min 1,200 not recorded 30 not recorded Check Host 2 min/,
   )
   assert.ok(!html.includes('<b>proof'))
   assert.match(
@@ -4598,7 +4640,7 @@ test('a Work folds out its steps with Worker, duration, outcome, criteria, Check
   )
   assert.match(
     see(5),
-    /Change runs 1 min ago Title 5 Waiting for a free Slot Writing the change Running Check Not begun Models, time and cost Running, began 09:00, development w-0000000000000005 .* Writing the change not recorded yet Night/,
+    /Development runs 1 min ago Title 5 Waiting for a free Slot Writing the change Running Check Not begun Models, time and cost Running, began 09:00 w-0000000000000005 .* Writing the change not recorded yet Night/,
   )
   assert.doesNotMatch(see(5), /took|passed|All steps/i)
   // A Host still holds Works of `attest`, which no client can submit.
@@ -4706,11 +4748,9 @@ test('an opened Work has a line for each step with what came of it and its time,
   )
   assert.match(text(html), /5 min 1 min ago Writing the change .* 2 min Pull request PR 41 , comment Models, time and cost /)
   const [above, below] = html.split(`<details data-note="figures ${ref(1)}"><summary>Models, time and cost</summary>`) as [string, string]
-  assert.doesNotMatch(text(above), /w-0|Opus|Haiku|token|1,200|\$|development|began/i)
-  assert.match(
-    text(below),
-    /^Succeeded, began 09:00, took 5 min, development w-0{15}1 All steps: 8 min · \$2\.50 .* Costs are at API prices, not what is paid\. Read at/,
-  )
+  // Its kind is there once, and the ID of its Workflow is not.
+  assert.doesNotMatch(text(above).replace(' Development ', ' '), /w-0|Opus|Haiku|token|1,200|\$|development|began/i)
+  assert.match(text(below), /^Succeeded, began 09:00, took 5 min w-0{15}1 All steps: 8 min · \$2\.50 .* Costs are at API prices, not what is paid\. Read at/)
   assert.deepEqual(triesOf(below), [
     ['Writing the change', 'Opus 5.6', 'Codex 1', '4 min from 08:10', '1,200', '1,100', '30', '$2.00'],
     ['Check', '', 'Host', '2 min', '', '', '', ''],
@@ -4967,8 +5007,8 @@ test('a row of a running Work on Home and one of a published change on Tasks ope
   )
   assert.match(html, /<\/button><\/div><a href="https:\/\/github\.com\/example\/shop\/pull\/3">PR 3<\/a>/)
   for (const [id, says] of [
-    [RUNNING, /^The export command writes CSV shop, w-0{15}1 Step not known Steps Change runs .* Running, began .*, development /],
-    [ref(3), /^Published it shop, w-0{15}3 Steps Change .* Succeeded, began .*, development /],
+    [RUNNING, /^The export command writes CSV shop, w-0{15}1 Step not known Steps Development runs .* Running, began [\d:]+, took \d+ min w-/],
+    [ref(3), /^Published it shop, w-0{15}3 Steps Development .* Succeeded, began [^a-z]*, took \d+ min w-/],
   ] as const) {
     at.press({ [id === RUNNING ? 'run' : 'work']: id })
     await at.settle()
@@ -4984,7 +5024,7 @@ test('a row of a running Work on Home and one of a published change on Tasks ope
   shown.running = []
   await at.refresh({ dataset: {}, classList: { contains: () => false } })
   const gone = at.dialog().innerHTML
-  assert.match(text(gone), /Change no longer listed .* Its steps were read while it ran\. .* No longer listed, began .*, development /)
+  assert.match(text(gone), /Development no longer listed .* Its steps were read while it ran\. .* No longer listed, began [\d:]+, took \d+ min w-/)
   assert.equal(stepRows(gone).length, 1)
 })
 
@@ -5015,7 +5055,7 @@ test('a Work that left the list keeps the end that was read of it, and where its
   ] as const) {
     reply = work(status)
     await leaves()
-    assert.match(says(), new RegExp(`Steps Change .* ${word}, began .*, development `))
+    assert.match(says(), new RegExp(`Steps Development .* ${word}, began [^w]* w-`))
     assert.doesNotMatch(says(), /No longer listed|read while it ran/i)
     at.dialog().close()
   }
@@ -5268,7 +5308,7 @@ test('a dialog names the pull request of each Work, calls a review and a repair 
       const [, pull] = /<b>Pull request<\/b><span>([^<]*)</.exec(row) ?? []
       return [kind, workflow, pull].filter(Boolean).join(', ')
     }),
-    ['Research', 'Repair, development, PR 278', 'Review, PR 278', 'Change, development, PR 290', 'Repair, development, PR 290', 'Review, PR 290'],
+    ['Research', 'Repair, development, PR 278', 'Review, PR 278', 'Development, PR 290', 'Repair, development, PR 290', 'Review, PR 290'],
   )
   // Each has its duration and its age in its line, its title below that, and in the fold when it began and how long it took.
   assert.deepEqual(
@@ -5631,7 +5671,7 @@ test('a dialog follows the newer state of its Works, says when the list is not k
   await at.settle()
   assert.match(
     text(at.dialog().innerHTML),
-    /Change runs 1 min ago Title 1 Waiting for a free Slot .* 1 more criterion Models, time and cost Running, .* Read at 09:00, its Works at 09:00\.$/,
+    /Development runs 1 min ago Title 1 Waiting for a free Slot .* 1 more criterion Models, time and cost Running, .* Read at 09:00, its Works at 09:00\.$/,
   )
   Object.assign(shown, lists([item('a', { works: [{ id: work.id, workflow: 'development', status: 'failed' }] })]))
   // Written again, the dialog of the stand-in is at its top and has lost the focus, so the page has to put both back.
@@ -5667,7 +5707,7 @@ test('a dialog follows the newer state of its Works, says when the list is not k
   at.press({ now: '1' })
   await at.settle()
   assert.deepEqual([table.scrollLeft, focused.at(-1)], [90, frame])
-  assert.match(text(at.dialog().innerHTML), /Change failed 1 min ago Title 1 .* Failed, began /)
+  assert.match(text(at.dialog().innerHTML), /Development failed 1 min ago Title 1 .* Failed, began /)
   assert.match(text(at.dialog().innerHTML), /Its steps were read while it ran/)
   assert.doesNotMatch(text(at.dialog().innerHTML), /Waiting for/)
   const unread = made((answer) => {
@@ -6806,7 +6846,7 @@ test('the style holds the rules that no browser of these tests can see: for a ph
     'aside{display:none}',
     '#tabs{display:flex;',
     'padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)',
-    'main{padding:calc(28px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}',
+    'main{padding:calc(24px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(48px + 32px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}',
     '#sync{top:calc(6px + env(safe-area-inset-top))}',
     '#tabs a[aria-current]{color:var(--ink);font-weight:600}',
     'html:has(dialog[open]),html:has(dialog[open]) body{overflow:hidden}',
@@ -6819,18 +6859,18 @@ test('the style holds the rules that no browser of these tests can see: for a ph
     '.bar :is(input,select,button){min-height:44px}',
     '#tabs a{flex:1;',
     'dialog .act button{width:100%}',
-    'padding:10px 0 calc(10px + env(safe-area-inset-bottom));max-width:none;',
+    'padding:8px 0 calc(8px + env(safe-area-inset-bottom));max-width:none;',
   ])
     assert.ok(phone.includes(rule), rule)
   const finger = under('(pointer:coarse)')
   for (const rule of [
     'button,.it,.q,.acc,.card,select,input,aside a,:is(#view,#dlg) summary{min-height:44px}',
     ':is(#view,#dlg) a[href]{display:inline-flex;align-items:center;min-height:44px;min-width:44px}',
-    '.work details summary{padding:10px 0}',
+    '.work details summary{padding:12px 0}',
   ])
     assert.ok(finger.includes(rule), rule)
   // A field is at least 16 px at every width, so that Safari does not zoom in on it.
-  assert.ok(phone.includes('--field:1rem}') && finger.includes('--field:1rem}'))
+  assert.ok(STYLE.includes(`@media${PHONE}{:root{--body:.9375rem;--field:1rem}}@media(pointer:coarse){:root{--field:1rem}}`))
   // Tasks, Research and Home take the width of the window, a row is one line, and a dialog is as high as the window.
   const wideLayout = under(WIDE)
   for (const rule of [
@@ -6864,7 +6904,7 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   ])
     assert.ok(wideLayout.includes(rule), rule)
   // A pull request is a row as others are, its state at the right or, where there is no room, below: as close then as another row of two lines.
-  const room = /padding:5px (?:0|12px)(?:;|$)/
+  const room = /padding:6px (?:0|12px)(?:;|$)/
   for (const row of ['#pulls-in .li', '.acc']) {
     assert.match(declared(row), room, row)
     assert.match(declared(row), /line-height:1\.35(?:;|$)/, row)
@@ -6876,7 +6916,7 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   assert.equal(declared('#pulls-in .li>div:first-child>a[href]', finger), 'display:inline;min-width:0;padding-block:14px')
   assert.equal(declared('#pulls-in .li>div:first-child', finger), 'padding-block:14px;margin-block:-14px')
   // So is that of a task among its facts, so that its value stands on the line of the others; one in a fold has a line of its own.
-  assert.equal(declared(':is(#view,#dlg) .facts dd>a[href]', finger), 'display:inline;padding:14px 5px;margin:0 -5px')
+  assert.equal(declared(':is(#view,#dlg) .facts dd>a[href]', finger), 'display:inline;padding:14px 6px;margin:0 -6px')
   // Home: the list, what was chosen, and quota and System below that, which scroll together; from 1320 px on they are a column of their own.
   const three = wideLayout.indexOf('@media(min-width:1320px){')
   const [below, above] = [wideLayout.slice(0, three), wideLayout.slice(three)]
@@ -6948,7 +6988,7 @@ test('the style holds the rules that no browser of these tests can see: for a ph
     '.it .d{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     ':is(#view,#dlg) a.it[href]{display:flex;',
-    '\n:is(#dlg,.home) .say a[href]{display:inline;padding:14px 5px;margin:0 -5px}',
+    '\n:is(#dlg,.home) .say a[href]{display:inline;padding:14px 6px;margin:0 -6px}',
     '\ndialog[open]{display:flex;flex-direction:column}dialog>*{flex:none}',
     '\ndialog>h2:first-child{position:sticky;top:0;',
     'max-height:30dvh;overflow:auto',
@@ -6964,7 +7004,7 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   // Outside those queries the bar is not there.
   assert.ok(STYLE.includes('#tabs{display:none}'))
   // The content takes the window beside the rail.
-  const [wide, narrow] = SOURCE.split('@media(max-width:820px)') as [string, string]
+  const [wide, narrow] = SOURCE.split(ON_PHONE) as [string, string]
   assert.match(wide, /body\{[^}]*grid-template-columns:86px minmax\(0,1fr\)/)
   // The menu has the rail but for 4 px at each side.
   assert.match(wide, /\}aside a\{width:78px;/)
@@ -6976,7 +7016,7 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   const kept = /:where\(([^)]*)\)\{max-width:var\(--measure\)\}/.exec(wide)![1]!.split(',')
   for (const one of ['p', 'li', 'h1', 'h2', 'h3', '.li>div', '.acc>span', '.note', '.card', '.text']) assert.ok(kept.includes(one), one)
   // A line of about 80 characters, and columns that a window of a computer holds side by side.
-  const measure = Number(/--measure:(\d+)em\}/.exec(wide)![1])
+  const measure = Number(/--measure:(\d+)em;/.exec(wide)![1])
   assert.ok(measure >= 25 && measure <= 40, `${measure}em`)
   const least = [...wide.matchAll(/minmax\(min\(100%,(\d+)px\),1fr\)/g)].map(([, px]) => Number(px))
   assert.equal(least.length, 1)
@@ -10123,17 +10163,16 @@ test('a read keeps the place of each column and of the table of the tries, and a
   )
 })
 
-test('every size of text in the style is one of the three of the scale, but for fields and what stands inside a note', () => {
+test('every size of text in the style is one of the three of the standard, but for fields, also in a report and an answer', () => {
   for (const [name, size] of [
-    ['title', '1.5rem'],
+    ['title', '1.125rem'],
     ['body', '.875rem'],
     ['small', '.8125rem'],
   ])
     assert.ok(STYLE.includes(`--${name}:${size}`), name)
-  const phone = STYLE.slice(STYLE.indexOf(`@media${PHONE}{`))
-  assert.match(phone, /^[^{]*\{\s*:root\{--body:\.9375rem;--field:1rem\}/)
+  assert.ok(STYLE.includes(`@media${PHONE}{:root{--body:.9375rem;--field:1rem}}`))
   const other = [...STYLE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, heads, set]) =>
-    /^(.*(input|select|textarea|\.whole).*)$/.test(heads!.trim())
+    /^(.*(input|select|textarea).*)$/.test(heads!.trim())
       ? []
       : [...set!.matchAll(/(?:^|;)font(?:-size)?:([^;]*)/g)]
           .map(([, size]) => size!)
@@ -10145,7 +10184,111 @@ test('every size of text in the style is one of the three of the scale, but for 
   assert.match(declared('select'), /font:400 var\(--field\)/)
   assert.match(declared('input'), /font:400 var\(--field\)/)
   assert.match(declared('textarea'), /font:400 var\(--field\)/)
-  assert.ok(STYLE.slice(STYLE.lastIndexOf('@media(pointer:coarse){')).includes(':root{--field:1rem}'))
+  // Set for a finger after what the page begins with, and by nothing after that.
+  assert.equal(STYLE.slice(STYLE.lastIndexOf('--field:')).split('}')[0], '--field:1rem')
+  assert.ok(STYLE.includes('@media(pointer:coarse){:root{--field:1rem}}'))
+})
+
+test('the title of a page, of a dialog, of a report and of what was chosen has one rule, and no face is a serif', () => {
+  const titled = [...STYLE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , set]) => set!.includes('var(--title)'))
+  assert.deepEqual(
+    titled.map(([, heads, set]) => [heads!.trim(), set]),
+    [['h1,dialog>h2:first-child,.pane>:is(h2:first-child,.who+h2),.behind>h2:first-child,#mid', 'font:600 var(--title) / 1.3 var(--face);color:var(--ink)']],
+  )
+  assert.deepEqual(
+    [...SERVED.matchAll(/--(?:face|code): ([^;]*);/g)].map(([, face]) => face),
+    ['system-ui, sans-serif', 'ui-monospace, monospace'],
+  )
+  assert.doesNotMatch(SERVED, /(?<!sans-)serif|Georgia/)
+})
+
+/** The names of the declarations that only the standard gives a value: of text and of room. */
+const TEXT = /^font(-family|-size|-weight)?$/
+const ROOM = /^((margin|padding)(-\w+)*|(grid-)?((row|column)-)?gap|border(-\w+)*-radius)$/
+/** Every colour that CSS has a name for, and those of the machine. */
+const NAMED =
+  'transparent aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgr[ae]y darkgreen darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategr[ae]y darkturquoise darkviolet deeppink deepskyblue dimgr[ae]y dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gr[ae]y green greenyellow honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgr[ae]y lightgreen lightpink lightsalmon lightseagreen lightskyblue lightslategr[ae]y lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategr[ae]y snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'
+const MACHINE =
+  'accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext'
+/** One of them as a word of its own: with a hyphen before or after it, it is another. */
+const COLOUR = RegExp(`(?<![\\w-])(${`${NAMED} ${MACHINE}`.replaceAll(' ', '|')})(?![\\w-])`, 'i')
+/** The variables that another style file sets, each a room at the side. Every other one is of the standard alone. */
+const LOCAL = ['--x', '--in']
+/** Whether a declaration states by itself what the standard has: a variable, a colour, a face, a size or a weight of text, or a room in px. */
+const states = (written: string, value: string) => {
+  if (written.startsWith('--') && !LOCAL.includes(written)) return true
+  // A browser reads the name of a property in any case.
+  const name = written.toLowerCase()
+  const own = value.replace(/var\(--[\w-]+\)/g, '').replace(/!important/i, '')
+  const colour = /#[\da-f]{3,8}\b|\b(rgba?|hsla?|hwb|(ok)?lab|(ok)?lch|color(-mix)?|device-cmyk)\(/i.test(own) || COLOUR.test(own.replace(/'[^']*'/g, ''))
+  // Beside the names of the standard a text has only the height of its line.
+  const text = TEXT.test(name) && own.replace(/\/ ?[\d.]+/, '').trim() !== '' && own.trim() !== 'inherit'
+  // 0, and 1 px on either side of it, which is the width of a line.
+  const room = (ROOM.test(name) || name.startsWith('--')) && [...own.matchAll(/([\d.]+)px/gi)].some(([, px]) => ![0, 1].includes(Number(px)))
+  return colour || text || room
+}
+/** The declarations of a style; of a script, the colours that stand in its texts and HTML. What it sets on a style is in `SET_BY_SCRIPT`. */
+const declarations = (file: string, source: string): [string, string][] => {
+  if (file.endsWith('.css'))
+    return [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<=^|[{;\s])([\w-]+):\s*([^;{}]+)(?=[;}]|$)/g)].map(([, name, value]) => [
+      name!,
+      value!.trim(),
+    ])
+  return [
+    // A text that is the name of a colour and nothing else; `field` is a word of the page too.
+    ...[...source.matchAll(RegExp(`["'\`](${`${NAMED} ${MACHINE}`.replaceAll(' ', '|')})["'\`]`, 'gi'))]
+      .filter(([, name]) => name !== 'field')
+      .map(([, name]) => ['a text', name!] as [string, string]),
+    ...[...source.matchAll(/\s(font-\w+|fill|stroke|color)=\\?["']([^"']*)/g)].map(([, name, value]) => [name!, value!] as [string, string]),
+    // A colour in any other text, which is no number of a sign and no place that a link or the address names.
+    ...[...source.matchAll(/(?<!\b(?:href|hash)\s*={1,3}\s*\\?)["'`:\s]#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})\b/gi)].map(
+      ([, hex]) => ['a text', `#${hex}`] as [string, string],
+    ),
+  ]
+}
+
+/** What a file states of what only the standard has, each with the file. */
+const stated = (file: string, source: string) =>
+  declarations(file, source)
+    .filter(([name, value]) => states(name, value))
+    .map(([name, value]) => `${file} ${name}: ${value}`)
+
+/** A line of a script that touches a style: the word as an attribute, a property, an element or a name in a call, and `cssText`. */
+const TOUCHES = /\.style\b|(?<![\w-])style\s*[=:]|<style\b|["'`]style["'`]|[{,]\s*style\s*[,}]|cssText/i
+/**
+ * Every such line of the page. Each sets what the page has measured or counted: a place, or a width in per cent. A colour,
+ * a size or a space is not set by a script: give the element a class that a style file describes.
+ */
+const SET_BY_SCRIPT = [
+  "draw.js for (const i of document.querySelectorAll('i[data-w]')) i.style.width = i.dataset.w + '%'",
+  "draw.js for (const i of document.querySelectorAll('b[data-c]')) i.style.left = i.dataset.c + '%'",
+  "report.js p.style.left = Math.max(12, Math.min(m.left - 20, innerWidth - p.offsetWidth - 12)) + 'px'",
+  "report.js p.style.top = Math.max(12, Math.min(m.bottom + 10 <= end ? m.bottom + 10 : m.top - high - 10, end)) + 'px'",
+]
+
+test('only the standard states a colour, a face, a size or a weight of text, or a space or a corner in px: the other styles take them by name, and a script touches a style only at the places listed here', () => {
+  const folder = join(import.meta.dirname, '..', 'src', 'page')
+  const unmet = [...SET_BY_SCRIPT]
+  const found = ['style', 'script'].flatMap((kind) =>
+    readdirSync(join(folder, kind))
+      .filter((file) => /\.(css|js)$/.test(file) && file !== 'standard.css')
+      .flatMap((file) => {
+        const source = readFileSync(join(folder, kind, file), 'utf8')
+        const touched = (kind === 'script' ? source.split('\n') : []).flatMap((line, at) => {
+          if (!TOUCHES.test(line)) return []
+          const listed = unmet.indexOf(`${file} ${line.trim()}`)
+          if (listed < 0) return [`${kind}/${file}:${at + 1} ${line.trim()}`]
+          unmet.splice(listed, 1)
+          return []
+        })
+        return [...stated(`${kind}/${file}`, source), ...touched]
+      }),
+  )
+  assert.deepEqual(found, [], 'a value outside the standard, or a style that a script touches and SET_BY_SCRIPT does not list')
+  assert.deepEqual(unmet, [], 'listed in SET_BY_SCRIPT and in no script')
+  // A variable would carry a size, a weight or a face past the rule, under a name of the standard or a new one.
+  for (const set of ['--body: 1.125rem', '--heavy: 800', '--f: Verdana'])
+    assert.deepEqual(stated('style/report.css', `.whole.report { ${set}; }`), [`style/report.css ${set}`])
 })
 
 test('between the number and the title of an open pull request stands one space, whatever its digits', async () => {
@@ -10165,12 +10308,17 @@ test('between the number and the title of an open pull request stands one space,
 })
 
 test('"Show n more" begins where the names of the rows above it begin: after the dot of a Project, and at the edge where the rows have none', async () => {
-  const px = (selector: string, name: string) => Number(new RegExp(`(?:^|;)${name}:(-?\\d+)px`).exec(declared(selector))![1])
+  /** A length of the style, also one that is a sum. */
+  const px = (selector: string, name: string) =>
+    [...new RegExp(`(?:^|;)${name}:(?:calc\\()?(-?\\d+px(?: \\+ \\d+px)*)\\)?(?:;|$)`).exec(declared(selector))![1]!.matchAll(/-?\d+/g)].reduce(
+      (sum, [one]) => sum + Number(one),
+      0,
+    )
   // The ground of the button reaches beyond its words, which begin at the edge of the column or `--in` after it.
   const [, back, pad] =
-    /(?:^|;)margin-left:calc\(var\(--in\) - (\d+)px\);padding:6px (\d+)px/.exec(declared('[data-more]')) ??
+    /(?:^|;)margin-left:calc\(var\(--in\) - (\d+)px - 1px\);padding:6px (\d+)px/.exec(declared('[data-more]')) ??
     assert.fail('the button begins at no place of its own')
-  assert.equal(Number(back), Number(pad) + 1, 'the room and the line of the button')
+  assert.equal(back, pad, 'the room of the button, beside its line of 1 px')
   assert.equal(declared('.gap>[data-older]'), declared('[data-more]').split(';').slice(-2).join(';'))
   assert.match(declared('.gap'), /(?:^|;)--in:0px/)
   const dot = px('.dot', 'width')
@@ -10516,10 +10664,10 @@ test('a press of the pointer takes the ring of focus away, and a key that moves 
   assert.match(declared(':focus-visible'), /outline:2px solid/)
   assert.match(declared('html.ptr :focus-visible'), /outline:none/)
   // That of a fold stands as far from its words as that of a row, and as round; what the fold holds begins apart from its line.
-  assert.match(declared('.it'), /margin:0 -12px;padding:5px 12px;.*border-radius:10px/)
+  assert.match(declared('.it'), /margin:0 -12px;padding:6px 12px;.*border-radius:10px/)
   assert.match(declared(':is(#view,#dlg) summary'), /margin-inline:-12px;padding-inline:12px;border-radius:10px/)
-  assert.match(declared(':is(#view,#dlg) [open]>summary'), /margin-bottom:10px/)
-  assert.match(declared('.held>p:first-child'), /margin-bottom:10px/)
+  assert.match(declared(':is(#view,#dlg) [open]>summary'), /margin-bottom:8px/)
+  assert.match(declared('.held>p:first-child'), /margin-bottom:8px/)
   // A column takes the focus from a press in it, and keeps it with a key that scrolls it.
   assert.equal(at.root.has('tab'), true)
   for (const [event, quiet, tagName] of [
@@ -10540,7 +10688,7 @@ test('a press of the pointer takes the ring of focus away, and a key that moves 
   assert.equal(at.root.has('tab'), true)
   assert.match(declared('.lane:focus-visible'), /outline:1px solid var\(--mid\);outline-offset:-1px/)
   assert.match(declared('html:not(.tab) .lane:focus-visible'), /outline:none/)
-  for (const column of ['.lane', '.beside']) assert.match(declared(column), /scrollbar-width:thin;scrollbar-color:var\(--mid\) transparent/)
+  for (const column of ['.lane', '.beside']) assert.match(declared(column), /scrollbar-width:thin;scrollbar-color:var\(--mid\) #0000/)
   // The line is seen against the ground of the page, in both colour schemes.
   const light = (hex: string) =>
     [1, 3, 5]
