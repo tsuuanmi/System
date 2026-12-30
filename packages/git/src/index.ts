@@ -4,20 +4,7 @@
  * Callers also use git() for explicit remote fetches and pushes.
  */
 import { execFile } from 'node:child_process'
-import {
-  closeSync,
-  constants,
-  existsSync,
-  fstatSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { lstat, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
@@ -240,9 +227,9 @@ const REMOVAL_MS = 30_000
  * A `git worktree prune` of another process, which a fetch or commit can start, takes a registration that is not locked yet.
  * Git then fails with nothing made at `path`, and the registration is tried once more, with a `timeoutMs` of its own.
  *
- * `git worktree add` gives the worktree the patterns of the sparse checkout of `repository`. With `whole` they are dropped, so
- * every file of the commit comes, and no later git in the worktree leaves one out again, as it would after a mere
- * `-c core.sparseCheckout=false` here.
+ * `git worktree add` gives the worktree the patterns of the sparse checkout of `repository`, which is refused. With `whole` they
+ * are dropped instead, so every file of the commit comes, and no later git in the worktree leaves one out again, as it would
+ * after a mere `-c core.sparseCheckout=false` here.
  */
 export async function addWorktree(
   repository: string,
@@ -272,7 +259,8 @@ export async function addWorktree(
         throw error
       }
     })
-    if (whole) rmSync(join(pointer(join(worktree, '.git'), 'gitdir: '), 'info', 'sparse-checkout'), { force: true })
+    const patterns = () => join(pointer(join(worktree, '.git'), 'gitdir: '), 'info', 'sparse-checkout')
+    if (whole) rmSync(patterns(), { force: true })
     // What `git worktree add` itself runs for the files. Named, so that git looks for no repository around a worktree that is gone.
     await git(
       worktree,
@@ -280,6 +268,7 @@ export async function addWorktree(
       { ...env, GIT_DIR: join(worktree, '.git'), GIT_WORK_TREE: worktree },
       { signal, timeoutMs },
     )
+    if (!whole && existsSync(patterns())) throw new Error(`${repository} shows only some of its files: run \`git sparse-checkout disable\` there`)
   } catch (error) {
     if (made) await removeWorktree(repository, worktree, env, Math.min(timeoutMs ?? REMOVAL_MS, REMOVAL_MS))
     throw error
@@ -365,21 +354,6 @@ function pointer(file: string, prefix = ''): string {
   const text = plain(file, POINTER_BYTES)
   if (!text.startsWith(prefix)) throw new Error(`no ${prefix}`)
   return resolvePath(dirname(file), text.slice(prefix.length).replace(/\r?\n$/, ''))
-}
-
-/** More than the patterns of a sparse checkout take. */
-const SPARSE_BYTES = 1024 * 1024
-
-/** The patterns of the sparse checkout of a worktree, from the file in its git directory; undefined when there is none. */
-function ofSparseCheckout(file: string): string | undefined {
-  try {
-    return plain(file, SPARSE_BYTES)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
-    throw new Error(`the sparse checkout of the worktree cannot be read from ${file}: ${error instanceof Error ? error.message : String(error)}`, {
-      cause: error,
-    })
-  }
 }
 
 /**
@@ -486,9 +460,8 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
  * a git that follows the configuration it finds there, so those are kept from it. Any other nested repository would be an ID
  * of a commit that nobody has.
  *
- * No sparse checkout is in force here. A file that is in the worktree is captured wherever it is; of one that is not there, the
- * worktree's own index and patterns say whether it was left out, and keeps what that index holds, or was deleted. Where they
- * disagree the capture fails.
+ * A tracked file that is not there fails the capture when the worktree's index marks it as left out, or while a sparse checkout is
+ * on in the worktree: it would count as deleted.
  *
  * With `flush` false git is not told to flush what it writes.
  */
@@ -522,35 +495,6 @@ export async function captureTree(
     const call = async (args: string[], more: Record<string, string>, input?: string) => (await heard(args, more, input)).stdout
     const scratched = { GIT_DIR: common, ...index }
     const inside = (args: string[], input?: string) => call(args, scratched, input)
-    /** Those of `paths` that the patterns leave out, read by git as the file of a git directory that holds nothing else. */
-    const outside = async (patterns: string, paths: string[]) => {
-      const alone = join(scratch, 'patterns')
-      mkdirSync(join(alone, 'info'), { recursive: true })
-      writeFileSync(join(alone, 'HEAD'), `${base}\n`)
-      writeFileSync(join(alone, 'info', 'sparse-checkout'), patterns)
-      // So begins a list of directories, which git looks up; any other patterns it tries one by one, for each path.
-      const cone = patterns.startsWith('/*\n!/*/\n')
-      const kept = new Set(
-        (
-          await call(
-            ['-c', 'core.sparseCheckout=true', '-c', `core.sparseCheckoutCone=${cone}`, 'sparse-checkout', 'check-rules'],
-            { GIT_DIR: alone, ...index },
-            `${paths.join('\n')}\n`,
-          )
-        ).split('\n'),
-      )
-      return new Set(paths.filter((path) => !kept.has(path)))
-    }
-    /** Whether the worktree has its sparse checkout on, as git itself finds it: its own setting, or else that of the repository, with the files they include. */
-    const inForce = async () => {
-      try {
-        // Not by `call`, which sets it off.
-        return (await git(top, ['config', '--type=bool', '--get', 'core.sparseCheckout'], { ...places, GIT_DIR: own }, { signal })) === 'true\n'
-      } catch (error) {
-        if (error instanceof GitError && error.exitCode === 1) return false
-        throw error
-      }
-    }
     // Seed tracked paths from the attempt's commits: a later ignore rule must not hide a newly committed file.
     await call(['read-tree', 'HEAD'], { GIT_DIR: own, ...index })
     const listIgnored = ['ls-files', '--stage', '--cached', '--ignored', '--exclude-standard']
@@ -567,43 +511,19 @@ export async function captureTree(
       const held = existsSync(join(own, 'index')) ? new Set((await call(['ls-files'], { GIT_DIR: own })).split('\n')) : undefined
       taken = held === undefined ? [] : taken.filter((path) => !held.has(path))
     }
-    // What the worktree's own index marks as left out of the worktree, by path.
-    const readMarked = async () =>
-      new Map(
-        (await call(['ls-files', '-t', '--stage'], { GIT_DIR: own }))
-          .split('\n')
-          .flatMap((line) => (line.startsWith('S ') ? [[pathOf(line), line.slice(2)]] : [])),
-      )
-    const patterns = ofSparseCheckout(join(own, 'info', 'sparse-checkout'))
-    let marked = patterns === undefined ? undefined : await readMarked()
-    // A file can be staged and then left out: only the index holds it.
-    if (marked?.size) await inside(['update-index', '--index-info'], `${[...marked.values()].join('\n')}\n`)
+    const hides = (path: string) => new Error(`${worktree} hides ${path} (git sparse-checkout), which would count as deleted`)
+    for (const line of (await call(['ls-files', '-t'], { GIT_DIR: own })).split('\n'))
+      if (line.startsWith('S ') && !(await lstat(at(top, line.slice(2))).catch(() => undefined))) throw hides(line.slice(2))
     const add = ['add', '--all', '--ignore-errors']
     const nested: string[] = []
-    const missing: string[] = []
     const listed = await heard(['ls-files', '-t', '--stage', '--deleted'], scratched)
-    for (const line of listed.stdout.split('\n')) {
-      if (line.startsWith('R ')) missing.push(pathOf(line))
-      else if (line.startsWith('H 160000 ') && (await isDirectoryIn(top, pathOf(line)))) nested.push(pathOf(line))
+    // An index that was removed or read anew has no marks. The patterns stay when a sparse checkout ends, so its setting is asked, not by `call`, which sets it off.
+    const missing = listed.stdout.split('\n').find((line) => line.startsWith('R '))
+    if (missing && existsSync(join(own, 'info', 'sparse-checkout'))) {
+      const on = await git(top, ['config', '--type=bool', '--default=false', '--get', 'core.sparseCheckout'], { ...places, GIT_DIR: own }, { signal })
+      if (on === 'true\n') throw hides(pathOf(missing))
     }
-    if (missing.length > 0) {
-      marked ??= await readMarked()
-      const hidden = missing.filter((path) => marked!.has(path))
-      // Patterns that are not in force stay behind when a sparse checkout ends: they leave out nothing that the index does not mark.
-      const on = patterns !== undefined && hidden.length < missing.length && (await inForce())
-      const out = patterns !== undefined && (on || hidden.length > 0) ? await outside(patterns, missing) : new Set<string>()
-      const left = hidden.filter((path) => out.has(path))
-      const unsure = missing.filter((path) => (marked!.has(path) ? !out.has(path) : on && out.has(path)))
-      if (unsure.length > 0)
-        throw new Error(
-          `cannot be told whether ${unsure[0]} was deleted or is left out by the sparse checkout of ${worktree}${unsure.length > 1 ? `, nor ${unsure.length - 1} more` : ''}: its index and its patterns disagree`,
-        )
-      if (left.length > 0) {
-        await inside(['update-index', '--skip-worktree', '--stdin'], `${left.join('\n')}\n`)
-        // Without it git refuses a worktree of which everything is left out.
-        add.push('--sparse')
-      }
-    }
+    for (const line of listed.stdout.split('\n')) if (line.startsWith('H 160000 ') && (await isDirectoryIn(top, pathOf(line)))) nested.push(pathOf(line))
     const out = new Set(taken)
     const kept = nested.filter((path) => !out.has(path))
     // This reads the commit of each, and leaves one that has none, or is not checked out, as it is.
