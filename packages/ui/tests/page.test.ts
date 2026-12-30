@@ -3862,9 +3862,12 @@ test('the frame: from 821 px on the page is as high as the window and each colum
   // An older browser drops a height in `dvh`: without the same in `vh` before it the columns would not scroll.
   for (const one of ['body', 'main']) assert.match(declared(one, wideLayout), /height:100vh;height:100dvh/)
   assert.match(declared('.lane', wideLayout), /^overflow:auto;/)
-  // Home with nothing that waits has the row of the Accounts first, and no empty column.
+  // The Accounts below the list of Home have a line above them and at most 45% of the window.
+  assert.match(declared('#lane-system', wideLayout), /(^|;)max-height:45vh;.*;border-top:1px solid var\(--line\)$/)
+  // With nothing that waits they stand alone, as high as the page below its heading, and the column scrolls in that.
   assert.match(declared('.cols.home', wideLayout), /grid-template-rows:minmax\(0,1fr\) auto$/)
-  assert.equal(declared('.cols.home.idle', wideLayout), 'grid-template-rows:auto minmax(0,1fr)')
+  assert.equal(declared('.cols.home.idle', wideLayout), 'grid-template-rows:minmax(0,1fr)')
+  assert.equal(declared('.idle>#lane-system', wideLayout), 'max-height:none;border-top:0')
   assert.equal(declared('.idle>.lane:not(#lane-system)', wideLayout), 'display:none')
   const at = await page(projects())
   for (const [hash, wide] of [

@@ -88,9 +88,9 @@
       grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr);
       grid-template-rows: minmax(0, 1fr) auto;
     }
-    /* Nothing waits: the quota stands at the top, without the empty columns. */
+    /* Nothing waits: the quota stands alone, without the empty columns, and has the height of the page below the heading. */
     .cols.home.idle {
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
     }
     .idle > .lane:not(#lane-system) {
       display: none;
@@ -109,6 +109,10 @@
       max-height: 45vh;
       padding: var(--s6) var(--s7) var(--s7);
       border-top: 1px solid var(--line);
+    }
+    .idle > #lane-system {
+      max-height: none;
+      border-top: 0;
     }
 
     /* A row: its words, at most two lines of them, and at the right what belongs to them. */
