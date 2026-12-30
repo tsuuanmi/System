@@ -10214,15 +10214,17 @@ test('the title of a page, of a dialog, of a report and of what was chosen has o
 /** The names of the declarations that only the standard gives a value: of text and of room. */
 const TEXT = /^font(-family|-size|-weight)?$/
 const ROOM = /^((margin|padding)(-\w+)*|(grid-)?((row|column)-)?gap|border(-\w+)*-radius)$/
+/** Every colour that CSS has a name for, and those of the machine, which in a script are other words too. */
+const NAMED =
+  'aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgr[ae]y darkgreen darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategr[ae]y darkturquoise darkviolet deeppink deepskyblue dimgr[ae]y dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gr[ae]y green greenyellow honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgr[ae]y lightgreen lightpink lightsalmon lightseagreen lightskyblue lightslategr[ae]y lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategr[ae]y snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'
+const MACHINE =
+  'accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext'
+/** One of them as a word of its own: with a hyphen before or after it, it is another. */
+const COLOUR = RegExp(`(?<![\\w-])(${`${NAMED} ${MACHINE}`.replaceAll(' ', '|')})(?![\\w-])`, 'i')
 /** What a declaration states by itself of what the standard has: a colour, a face, a size or a weight of text, or a room in px. */
 const states = (name: string, value: string) => {
   const own = value.replace(/var\(--[\w-]+\)/g, '').replace(/!important/, '')
-  const colour =
-    /#[\da-f]{3,8}\b|\b(rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\(/i.test(own) ||
-    (/^(color|background|border|outline|fill|stroke|(box|text)-shadow|(caret|accent|scrollbar|text-decoration)-color)/.test(name) &&
-      /(?<![\w-])(white|black|gr[ae]y|silver|red|green|blue|yellow|orange|purple|pink|brown|navy|teal|cyan|magenta|(light|dark|medium|pale|deep)[a-z]+)(?![\w-])/i.test(
-        own,
-      ))
+  const colour = /#[\da-f]{3,8}\b|\b(rgba?|hsla?|hwb|(ok)?lab|(ok)?lch|color(-mix)?|device-cmyk)\(/i.test(own) || COLOUR.test(own.replace(/'[^']*'/g, ''))
   // Beside the names of the standard a text has only the height of its line.
   const text = TEXT.test(name) && own.replace(/\/ ?[\d.]+/, '').trim() !== '' && own.trim() !== 'inherit'
   const room = (ROOM.test(name) || name.startsWith('--')) && [...own.matchAll(/([\d.]+)px/g)].some(([, px]) => Number(px) > 1)
@@ -10235,6 +10237,8 @@ const declarations = (file: string, source: string): [string, string][] => {
   if (file.endsWith('.css')) return pairs(source.replace(/\/\*[\s\S]*?\*\//g, ''))
   const kebab = (name: string) => name.replace(/[A-Z]/g, (one) => `-${one.toLowerCase()}`)
   return [
+    // A text that is the name of a colour and nothing else.
+    ...[...source.matchAll(RegExp(`["'\`](${NAMED.replaceAll(' ', '|')})["'\`]`, 'gi'))].map(([, name]) => ['a text', name!] as [string, string]),
     ...[...source.matchAll(/style=\\?["']([^"']*)/g)].flatMap(([, held]) => pairs(held!)),
     ...[...source.matchAll(/\.style\.cssText\s*\+?=\s*["'`]([^"'`]*)/g)].flatMap(([, held]) => pairs(held!)),
     ...[...source.matchAll(/\.style\.(\w+)\s*=\s*([^\n;]*)/g)].map(([, name, value]) => [kebab(name!), value!.replace(/["'`]/g, '')] as [string, string]),
@@ -10243,7 +10247,7 @@ const declarations = (file: string, source: string): [string, string][] => {
     ),
     ...[...source.matchAll(/\s(font-\w+|fill|stroke|color)=\\?["']([^"']*)/g)].map(([, name, value]) => [name!, value!] as [string, string]),
     // A colour in any other text, which is no number of a sign and no address.
-    ...[...source.matchAll(/["'`:\s]#(?=[\da-f]*\d)([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})\b/gi)].map(([, hex]) => ['a text', `#${hex}`] as [string, string]),
+    ...[...source.matchAll(/["'`:\s]#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})\b/gi)].map(([, hex]) => ['a text', `#${hex}`] as [string, string]),
   ]
 }
 
