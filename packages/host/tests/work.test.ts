@@ -2772,7 +2772,10 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     assert.equal(view.status, 'succeeded', view.reason)
     assert.equal(view.steps[0]!.attempts.length, 1, 'the Work finishes in its original Attempt')
     assert.equal((await status()).works.total, 1, 'no duplicate Work was submitted')
-    assert.deepEqual(child.said().match(/^schedule: .*round.*$/gm), ['schedule: the field round of nightly is passed over: remove it from the settings'])
+    assert.deepEqual(
+      child.said().match(/^schedule: .*round.*$/gm),
+      ['nightly', 'newcomer'].map((name) => `schedule: the field round of ${name} is passed over: remove it from the settings`),
+    )
   })
 
   test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason, names each row that an edit enables with a config that does not fit, a work row that the restart would refuse and none that a start would not load, and stops on SIGTERM', {

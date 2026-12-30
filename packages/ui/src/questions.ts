@@ -27,6 +27,7 @@ import {
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { HOLDS_ROUND } from '@system/api/questions'
 import { validateSchedules } from '@system/schedule/declaration'
 import { taskErrors } from '@system/work/task'
 import { workflows } from '@system/work/workflows'
@@ -153,6 +154,12 @@ async function question(within: string, path: string): Promise<Read> {
   } catch (error) {
     return { why: error instanceof Refused ? error.message.trim() : `could not be read (${codeOf(error)})` }
   }
+}
+
+/** The same for one that is to be asked: a Schedule passes over a Task with a `round`. */
+async function askable(within: string, path: string): Promise<Read> {
+  const one = await question(within, path)
+  return 'task' in one && 'round' in one.task ? { why: HOLDS_ROUND } : one
 }
 
 /**
@@ -291,7 +298,7 @@ export function createQuestions(schedules: Schedules) {
     const files = ymls(directory)
     const found: Listed[] = []
     for (const file of files.slice(0, MOST_LISTED)) {
-      const one = await question(within, join(directory!, file))
+      const one = await askable(within, join(directory!, file))
       found.push({ file, ...('title' in one ? { title: shown(one.title)! } : { why: one.why }) })
     }
     return [found, files.length - found.length]
@@ -387,7 +394,7 @@ export function createQuestions(schedules: Schedules) {
       // The place of the first that the Host refuses at admission: it asks that one again each time, and none after it.
       let stop = Infinity
       for (const file of order.slice(0, MOST_LISTED)) {
-        const one = await question(within, join(directory!, file))
+        const one = await askable(within, join(directory!, file))
         const topic = topicOf(file, name)
         if ('title' in one) {
           const why = stop === Infinity ? refusal(entry, one.task) : undefined
@@ -430,7 +437,7 @@ export function createQuestions(schedules: Schedules) {
     let there = 0
     for (const other of ymls(directory)) {
       if (other === file) continue
-      const one = await question(within, join(directory, other))
+      const one = await askable(within, join(directory, other))
       if (!('title' in one) && !one.unread) continue
       there++
       if (file > after ? other > after && other < file : other > after || other < file) before++
@@ -462,7 +469,7 @@ export function createQuestions(schedules: Schedules) {
         const path = join(directory!, other)
         // A link to the file that is to rest leads nowhere after.
         if (lstatSync(path).isSymbolicLink() && (await realpath(path).catch(() => undefined)) === (await realpath(source))) continue
-        const one = await question(within, path)
+        const one = await askable(within, path)
         if ('title' in one && refusal(entry, one.task) === undefined) {
           another = true
           break

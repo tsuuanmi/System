@@ -222,7 +222,8 @@ function harness(t: TestContext) {
 
 test('a Schedule waits, fires in filename order, skips running Work, wraps, rereads Questions and catches up once after restart', async (t) => {
   const h = harness(t)
-  let row = await h.begin()
+  // The settings name a `round`, and no Task that is asked holds one.
+  let row = await h.begin([{ ...declaration, round: 66 }])
   assert.deepEqual(row.status(), [{ name: 'nightly', nextAt: utc('03') }])
   assert.equal(h.submitted.length, 0, 'a new Schedule waits for its first time')
   await h.turn(row, '03', '06')
@@ -275,6 +276,23 @@ test('a Schedule waits, fires in filename order, skips running Work, wraps, rere
   }
   h.works.clear()
   assert.deepEqual(row.status()[0]!.last, { work: 'w-4', status: 'failed', retry: false }, 'a Work the Host no longer holds is not running')
+})
+
+test('a Question that holds a round is passed over and named, and has its turn once the line is gone', async (t) => {
+  const h = harness(t)
+  const path = join(h.questions, 'a.yml')
+  writeFileSync(path, 'title: a\nround: 7\n')
+  const row = await h.begin()
+  const asked = async (now: string, following: string) => {
+    await h.turn(row, now, following)
+    for (const work of h.works.values()) work.status = 'succeeded'
+    return [h.submitted.at(-1)?.key, h.submitted.at(-1)?.task.title, h.saved().lastQuestion, row.status()[0]!.reason]
+  }
+  const reason = `${path}: holds round, which no Task takes: remove the line`
+  assert.deepEqual(await asked('03', '06'), ['schedule/nightly/0', 'c', 'c.yml', reason])
+  assert.deepEqual(await asked('06', '09'), ['schedule/nightly/1', 'c', 'c.yml', reason], 'it holds up no other')
+  writeFileSync(path, 'title: a\n')
+  assert.deepEqual(await asked('09', '12'), ['schedule/nightly/2', 'a', 'a.yml', undefined])
 })
 
 test('a refused entry is named with its reason while the other Questions are asked, until a Firing finds it repaired', async (t) => {

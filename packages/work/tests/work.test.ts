@@ -14,7 +14,7 @@ import { dirname, join, resolve as resolvePath } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { boot } from '@deepseek-ai/dsh-app-boot'
-import { ApiError, operations, workView, type Input, type WorkView } from '@system/api'
+import { ApiError, operations, perform, workView, type Input, type Result, type WorkView } from '@system/api'
 import { canonicalJson, hashDomain } from '@system/artifacts'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
 import { citationWorkers } from '../../verification/src/index.ts'
@@ -22,6 +22,7 @@ import { inertMentions, publicationBody, repositoryPaths } from '../src/publish.
 import { fold, type WorkRecord } from '../src/record.ts'
 import { workIdOf } from '../src/index.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
+import { handlers } from '../../host/src/handlers.ts'
 import { status } from '../../host/src/status.ts'
 import { listResearch, showResearch } from '../../research/src/results.ts'
 import type { WorkerRequest, WorkerResult, Worker } from '../src/index.ts'
@@ -6176,54 +6177,78 @@ test("the number of reports is refused below the pool's minimum, when it is not 
   await Promise.all([finished(three.work), finished(two.work)])
 })
 
-test('a stored research of version 7 whose Task had a round is listed, shown and reported as it was, and nothing more of it is posted', async (t) => {
-  await gitHost(t)
+/** A research as version 7 pinned it, whose pool members are providers, or as version 13 did, whose members are lanes; the Task of both had a `round`. */
+function olderResearch(version: 7 | 13) {
   const text = { kind: 'text', required: true }
-  const pages = ['pages-a', 'pages-b']
+  const members = version === 7 ? ['pages-a', 'pages-b', 'pages-c'] : ['reports-1', 'reports-2']
   const own = { kind: 'worker', produces: 'text' }
-  const workflow = {
+  return {
     id: 'research',
-    version: 7,
+    version,
     task: { title: { kind: 'line', required: true }, goal: text, decides: text, evidence: text, context: { kind: 'text' }, round: { kind: 'line' } },
     steps: [
-      ...pages.flatMap((provider) => [
-        { ...own, id: `${provider}.report`, capability: 'research.investigate', instructions: 'Answer.', provider },
-        { ...own, id: `${provider}.citations`, capability: 'citations.note', reads: [`${provider}.report`] },
+      ...members.flatMap((name) => [
+        { ...own, id: `${name}.report`, capability: 'research.investigate', instructions: 'Answer.', ...(version === 7 ? { provider: name } : {}) },
+        { ...own, id: `${name}.citations`, capability: 'citations.note', reads: [`${name}.report`] },
       ]),
-      { ...own, id: 'synthesis', capability: 'research.synthesis', reads: pages.map((provider) => `${provider}.citations`) },
-      { ...own, id: 'citations', capability: 'citations.gate', reads: ['synthesis'] },
+      { ...own, id: 'synthesis', capability: 'research.synthesis', reads: members.map((name) => `${name}.citations`) },
+      { ...own, id: 'citations', capability: version === 7 ? 'citations.gate' : 'citations.note', reads: ['synthesis'] },
     ],
-    pools: [{ id: 'reports', min: 2, members: pages.map((provider) => ({ provider, steps: [`${provider}.report`, `${provider}.citations`] })) }],
+    pools: [
+      {
+        id: 'reports',
+        min: version === 7 ? 2 : 1,
+        members: members.map((name) => ({ [version === 7 ? 'provider' : 'lane']: name, steps: [`${name}.report`, `${name}.citations`] })),
+      },
+    ],
   }
-  const at = '2025-06-01T00:00:00.000Z'
-  const hint = '- not found: [synthesis:2] "The rat sat" at https://example.org/; nearest on the page: "The cat sat"'
-  const result = `Answer.\n\n> The cat sat\nSource: https://example.org/\n\n> The rat sat\nSource: https://example.org/\n\n---\nCitation check (citations, version 6) of step synthesis, sha256 ab: fail\n- found: [synthesis:1] "The cat sat"\n${hint}`
+}
+const olderTask = { title: 'Question', goal: 'Sources', decides: 'A course', evidence: 'Pages', round: '77' }
+const olderAt = '2025-06-01T00:00:00.000Z'
+/** The events of such a Work up to these steps, each done by the Worker named. */
+async function olderEvents(id: string, version: 7 | 13, steps: string[], result = 'Text') {
+  const put = async (kind: string, text: string) => (await ctx.get('artifacts')!.putText({ kind, text, work: id })).id
+  const done = []
+  for (const step of steps) {
+    const attempt = { step, attempt: `${id}.${step}.1`, at: olderAt }
+    const output = await put('worker-output', step === 'citations' ? result : `Text of ${step}`)
+    done.push(
+      { type: 'dispatched', ...attempt, worker: step.endsWith('.report') ? `${step.split('.')[0]}/1` : 'steps/1' },
+      { type: 'observed', ...attempt, status: 'succeeded', output },
+    )
+  }
+  const task = await put('task', JSON.stringify(olderTask))
+  const destination = { remote: 'origin', base: 'dev' }
+  return [{ type: 'admitted', at: olderAt, key: id, request: id, task, workflow: olderResearch(version), project: 'named', destination }, ...done]
+}
+const workTable = () => ctx.storageDomain.get('system_work')!.table('work')
+/** An operation as a client calls it, with what it answers checked against the contract. */
+const operate = <N extends 'work.show' | 'work.report'>(name: N, params: Input<N>) =>
+  perform(
+    handlers(ctx, repo, () => ({ pendingRestart: [] })),
+    name,
+    params,
+  ) as Promise<Result<N>>
+
+test('a stored research whose Task had a round, of version 7 or later, is listed, shown and reported as it was, and nothing more of it is posted', async (t) => {
+  await gitHost(t)
   const url = 'https://github.com/test/project/pull/77'
-  const post = { type: 'published', at, outcome: 'opened', repository: 'test/project', number: 77, url, comment: `${url}#issuecomment-1` }
-  const records = await Promise.all(
-    [
-      { id: 'w-0000000000000071', later: [post] },
-      // Its Host was stopped before a try to post it was recorded.
-      { id: 'w-0000000000000072', later: [] },
-    ].map(async ({ id, later }) => {
-      const put = async (kind: string, text: string) => (await ctx.get('artifacts')!.putText({ kind, text, work: id })).id
-      const steps = await Promise.all(
-        workflow.steps.map(async ({ id: step }) => {
-          const attempt = { step, attempt: `${id}.${step}.1`, at }
-          const output = await put('worker-output', step === 'citations' ? result : `Text of ${step}`)
-          return [
-            { type: 'dispatched', ...attempt, worker: step.endsWith('.report') ? `${step.split('.')[0]}/1` : 'steps/1' },
-            { type: 'observed', ...attempt, status: 'succeeded', output },
-          ]
-        }),
-      )
-      const task = await put('task', JSON.stringify({ title: 'Question', goal: 'Sources', decides: 'A course', evidence: 'Pages', round: '77' }))
-      const admitted = { type: 'admitted', at, key: id, request: id, task, workflow, project: 'named', destination: { remote: 'origin', base: 'dev' } }
-      return { id, events: [admitted, ...steps.flat(), { type: 'terminal', at, status: 'succeeded' }, ...later] }
-    }),
-  )
-  const table = () => ctx.storageDomain.get('system_work')!.table('work')
-  for (const record of records) await table().put(record.id, record as never)
+  setGithub((s) => {
+    s.prs.push({ number: 77, url, title: 'R', body: '', state: 'OPEN', isDraft: false, baseRefName: 'dev', headRefName: 'r', headRefOid: 'a'.repeat(40) })
+  })
+  const check = (verdict: string, rest: string) =>
+    `Answer.\n\n> The cat sat\nSource: https://example.org/\n${rest ? '\n> The rat sat\nSource: https://example.org/\n' : ''}\n---\nCitation check (citations, version 6) of step synthesis, sha256 ab: ${verdict}\n- found: [synthesis:1] "The cat sat"${rest}`
+  const passed = check('pass', '')
+  const hinted = check('fail', '\n- not found: [synthesis:2] "The rat sat" at https://example.org/; nearest on the page: "The cat sat"')
+  const post = { type: 'published', at: olderAt, outcome: 'opened', repository: 'test/project', number: 77, url, comment: `${url}#issuecomment-1` }
+  const end = { type: 'terminal', at: olderAt, status: 'succeeded' }
+  const [seventh, later] = [olderResearch(7), olderResearch(13)].map((workflow) => workflow.steps.map((step) => step.id))
+  const records = [
+    { id: 'w-0000000000000071', events: [...(await olderEvents('w-0000000000000071', 7, seventh!, passed)), end, post] },
+    // Its Host was stopped before a try to post it was recorded.
+    { id: 'w-0000000000000072', events: [...(await olderEvents('w-0000000000000072', 13, later!, hinted)), end] },
+  ]
+  for (const record of records) await workTable().put(record.id, record as never)
   await ctx.fiber.dispose()
   const said = t.mock.method(process.stderr, 'write')
   t.after(async () => {
@@ -6243,18 +6268,19 @@ test('a stored research of version 7 whose Task had a round is listed, shown and
     listed.map(({ id, status, title }) => [id, status, title]).sort(),
     records.map(({ id }) => [id, 'succeeded', 'Question']),
   )
-  const [posted, unposted] = records.map(({ id }) => work.show(id)!)
-  assert.deepEqual(posted!.workflow, { id: 'research', version: 7 })
+  const [posted, unposted] = [await operate('work.show', { work: records[0]!.id }), await operate('work.show', { work: records[1]!.id })]
+  assert.deepEqual([posted.workflow, unposted.workflow.version], [{ id: 'research', version: 7 }, 13])
   assert.deepEqual(
-    posted!.steps.map((step) => [step.id, step.state, step.attempts.map((one) => one.worker)]),
-    workflow.steps.map(({ id }) => [id, 'succeeded', [id.endsWith('.report') ? `${id.split('.')[0]}/1` : 'steps/1']]),
+    posted.steps.map((step) => [step.id, step.state, step.attempts.map((one) => one.worker)]),
+    seventh!.map((id) => [id, 'succeeded', [id.endsWith('.report') ? `${id.split('.')[0]}/1` : 'steps/1']]),
   )
-  assert.equal((await ctx.get('artifacts')!.readText(posted!.result!))?.text, result)
-  assert.deepEqual([posted!.publication!.number, posted!.publication!.comment, unposted!.publication!.attempts], [77, post.comment, []])
-  const reported = await work.report({ since: at, until: '2025-06-02T00:00:00.000Z' })
+  assert.equal((await ctx.get('artifacts')!.readText(posted.result!))?.text, passed)
+  const { number, comment, state } = posted.publication!
+  assert.deepEqual([number, comment, state, unposted.publication!.attempts], [77, post.comment, 'open', []])
+  const reported = await operate('work.report', { since: olderAt, until: '2025-06-02T00:00:00.000Z' })
   assert.deepEqual([reported.works.byWorkflow, reported.works.byStatus.succeeded, reported.pullRequests.recorded], [{ research: 2 }, 2, 0])
   const store = { fields: () => undefined, keep: async () => {}, handled: () => undefined, overdueMs: Infinity }
-  const shown = await showResearch(work.facts().works, ctx.get('artifacts')!, store, posted!.id)
+  const shown = await showResearch(work.facts().works, ctx.get('artifacts')!, store, unposted.id)
   assert.deepEqual(
     shown.citations.map(({ quote, state }) => [quote, state]),
     [
@@ -6262,7 +6288,77 @@ test('a stored research of version 7 whose Task had a round is listed, shown and
       ['The rat sat', 'not found'],
     ],
   )
-  for (const record of records) assert.deepEqual(table().get(record.id), record, 'the store is not rewritten')
+  for (const record of records) assert.deepEqual(workTable().get(record.id), record, 'the store is not rewritten')
+})
+
+test('an unfinished research of version 7 asks no Worker more and ends with its reason, and one whose steps are all done ends as it did', async (t) => {
+  const steps = olderResearch(7).steps.map((step) => step.id)
+  const dropped = { type: 'abandoned', at: olderAt, step: 'pages-c.report', reason: 'no Worker is left' }
+  const half = await olderEvents('w-0000000000000073', 7, ['pages-a.report', 'pages-a.citations'])
+  const whole = await olderEvents(
+    'w-0000000000000074',
+    7,
+    steps.filter((step) => !step.startsWith('pages-c')),
+  )
+  // Its Host stopped while the next report was written, and a third report was still to be asked for.
+  const lost = { type: 'dispatched', at: olderAt, step: 'pages-b.report', attempt: 'w-0000000000000073.pages-b.report.1', worker: 'pages-b/1' }
+  await workTable().put('w-0000000000000073', { id: 'w-0000000000000073', events: [...half, lost] } as never)
+  await workTable().put('w-0000000000000074', { id: 'w-0000000000000074', events: [...whole, dropped] } as never)
+  await ctx.fiber.dispose()
+  await start(3)
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    await start()
+  })
+  seen.worker.length = 0
+  behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}` })
+  let held: string | undefined
+  // One of another provider and those of the providers that the steps name.
+  for (const ref of ['pages-d/1', 'pages-c/1']) registerWorker(ref, ['research.investigate'])
+  work.registerWorker({
+    ref: 'pages-b/1',
+    runtime: 'fake',
+    capabilities: ['research.investigate'],
+    settle: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      held = work.show('w-0000000000000073')!.status
+      return true
+    },
+    run: async (request) => {
+      seen.worker.push(request)
+      return behave.worker(request, 'pages-b/1')
+    },
+  })
+  registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.gate'])
+  const [ended, done] = [await finished('w-0000000000000073'), await finished('w-0000000000000074')]
+  assert.equal(held, 'running', 'it does not end before the stopped Attempt is settled')
+  assert.deepEqual(seen.worker, [])
+  assert.deepEqual([ended.status, ended.reason], ['failed', 'this Host does not go on with a research whose steps name a provider: ask the question again'])
+  assert.deepEqual(
+    ended.steps.find((step) => step.id === 'pages-b.report')!.attempts.map((one) => one.status),
+    ['lost'],
+  )
+  assert.deepEqual([done.status, done.reason], ['succeeded', 'the pool reports went on with 2 of 3 reports, 1 missing: pages-c'])
+})
+
+test('a request whose Task held a round finds the Work it was admitted as, a retry too, and admits none', async () => {
+  const about = { project: 'named', task: olderTask, workflow: 'research' }
+  const before = work.counts().total
+  for (const key of ['schedule/older/0', 'schedule/older/0/retry']) {
+    const id = workIdOf(key)
+    const [admitted, ...events] = await olderEvents(
+      id,
+      13,
+      olderResearch(13).steps.map((step) => step.id),
+    )
+    const request = hashDomain('system.work.request/v1', about)
+    await workTable().put(id, { id, events: [{ ...admitted, key, request }, ...events, { type: 'terminal', at: olderAt, status: 'succeeded' }] } as never)
+    const receipt = await work.submit({ ...about, workflow: 'research', key })
+    assert.deepEqual([receipt.work, receipt.duplicate, receipt.status], [id, true, 'succeeded'])
+    await assert.rejects(work.submit({ ...about, workflow: 'research', key, task: { ...olderTask, goal: 'Other' } }), refused(/already admitted Work/))
+  }
+  await assert.rejects(work.submit({ ...about, workflow: 'research', key: 'schedule/older/1' }), refused(/round: not a field of this Workflow/))
+  assert.equal(work.counts().total, before + 2)
 })
 
 test('research asks by default one report for each provider at once, each from another provider, before synthesizing checked texts', async (t) => {

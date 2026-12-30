@@ -301,9 +301,9 @@ test('an added Question is a new file after the others, that holds the brief and
     ['at-once.yml'],
   )
   rmSync(join(dir(), 'at-once.yml'))
-  // Also of a new Schedule whose directory holds it.
+  // Also of a new Schedule whose directory holds it, in a file with a `round`, which the Host passes over.
   mkdirSync(dir('retries'), { recursive: true })
-  writeFileSync(join(dir('retries'), 'older.yml'), admitted('Held'))
+  writeFileSync(join(dir('retries'), 'older.yml'), `${admitted('Held')}round: 3\n`)
   assert.equal((await press(fresh({ title: 'Held' }))).body.refused, sameTitle('retries'))
   assert.deepEqual(readdirSync(dir('retries')), ['older.yml'])
   assert.equal(settingsText(), SETTINGS)
@@ -555,6 +555,10 @@ test('the list gives the Questions in the order they are asked, what is none wit
     host.filter((file) => file !== 'e.yml' && file !== 'j.yml'),
   )
 
+  // The Host passes over one that holds a `round`.
+  put('a.yml', 'title: a\nround: 3\n', 'sorting')
+  assert.deepEqual((await list('sorting')).questions, [{ file: 'a.yml', why: 'holds round, which no Task takes: remove the line' }])
+  rmSync(join(dir('sorting'), 'a.yml'))
   for (let n = 0; n < 1000; n++) put(`q${String(n).padStart(4, '0')}.yml`, undefined, 'sorting')
   const { questions, more } = await list('sorting')
   assert.deepEqual([questions.length, more, questions.at(-1).file], [200, 800, 'q0199.yml'], 'very many files do not hold up the list')

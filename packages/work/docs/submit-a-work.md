@@ -17,7 +17,7 @@ The Task is an object with [the fields that the Workflow declares](../../../docs
 
 ## The key
 
-The ID of the Work is made from the key. A request sent again with its key finds its Work; another request with that key is refused. Without `key` the Host makes one from the request and the pinned commit: once the ref has moved, the same request makes a new Work.
+The ID of the Work is made from the key. A request sent again with its key finds its Work, also when the Workflow no longer takes a field of its Task; another request with that key is refused. Without `key` the Host makes one from the request and the pinned commit: once the ref has moved, the same request makes a new Work.
 
 `replay: <label>` runs the same Task on the same commit once more, as a Work of its own under each label. Nothing of it is pushed or posted. A review and a repair cannot be replays.
 

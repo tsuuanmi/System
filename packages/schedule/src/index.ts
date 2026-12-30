@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { LineCounter, parseDocument, visit, type Document, type YAMLError } from 'yaml'
 import { ApiError, type Params, type Result } from '@system/api'
-import { questionEntries } from '@system/api/questions'
+import { HOLDS_ROUND, questionEntries } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import { workIdOf, type WorkService } from '@system/work'
 import { machineCalendar, machineZone, parseTimes, type Calendar } from './calendar.ts'
@@ -506,9 +506,10 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const refusals: string[] = []
     let refusedCount = 0
     for await (const entry of questionEntries(directory, parseQuestion)) {
-      if (entry.refusal !== undefined) {
-        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${entry.refusal}`)
-      } else {
+      const refusal = entry.refusal ?? ('round' in entry.task ? HOLDS_ROUND : undefined)
+      if (refusal !== undefined) {
+        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${refusal}`)
+      } else if (entry.refusal === undefined) {
         first ??= entry
         if (state.lastQuestion === undefined || entry.file > state.lastQuestion) next ??= entry
       }
@@ -912,7 +913,8 @@ declare module '@deepseek-ai/cordis' {
 
 /** One Host runs in a process, and the row is applied again at each edit of its config. */
 const host: Serving = { turns: new Map() }
-let roundTold = false
+/** The Schedules whose `round` was named on stderr. */
+const roundTold = new Set<unknown>()
 
 export function apply(ctx: Context, config: unknown): void {
   const service = createSchedules(config, {
@@ -922,10 +924,10 @@ export function apply(ctx: Context, config: unknown): void {
     calendar: machineCalendar(process.platform, Date.now),
     host,
   })
-  const named = ((config as { schedules: Record<string, unknown>[] } | undefined)?.schedules ?? []).filter((one) => 'round' in one).map((one) => one.name)
-  if (named.length && !roundTold) {
-    roundTold = true
-    process.stderr.write(`schedule: the field round of ${named.join(', ')} is passed over: remove it from the settings\n`)
+  for (const one of (config as { schedules: Record<string, unknown>[] } | undefined)?.schedules ?? []) {
+    if (!('round' in one) || roundTold.has(one.name)) continue
+    roundTold.add(one.name)
+    process.stderr.write(`schedule: the field round of ${one.name} is passed over: remove it from the settings\n`)
   }
   ctx.provide('schedule', service)
   ctx.effect(() => () => service.stop(), 'Schedules')

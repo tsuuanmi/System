@@ -42,7 +42,7 @@ export const workerStepSchema = z
       .array(z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not the name of a skill'))
       .min(1)
       .optional(),
-    /** Pinned by `research` up to version 7 for a pool member. It is read, and binds no Worker. */
+    /** Pinned by `research` up to version 7 for a pool member. A Work that still has such a step to do ends. */
     provider: z.string().min(1).optional(),
   })
   .strict()
@@ -686,7 +686,7 @@ function dropped(workflow: Workflow, view: WorkView): { steps: Set<string>; went
     }
     if (out.length === 0) continue
     for (const member of out) member.steps.forEach((step) => steps.add(step))
-    const names = out.map((member) => member.lane).join(', ')
+    const names = out.map((member) => member.lane ?? member.provider).join(', ')
     went.push(`the pool ${pool.id} went on with ${left.length} of ${pool.members.length} reports, ${out.length} missing: ${names}`)
   }
   return { steps, went, short }
@@ -833,6 +833,13 @@ function movesOf(state: WorkState): Move[] {
     if (!view.candidate) return [{ kind: 'finish', status: 'failed', reason: 'there is no candidate for the Check to run on' }]
     return [{ kind: 'check', step: step.id, attempt, subject: view.candidate }]
   }
+  // Only one provider may take such a step, and no routing holds a step to one.
+  if (moves.length && admitted.workflow.steps.some((step) => step.kind === 'worker' && step.provider !== undefined))
+    return [
+      running
+        ? { kind: 'wait', step: running.id }
+        : { kind: 'finish', status: 'failed', reason: 'this Host does not go on with a research whose steps name a provider: ask the question again' },
+    ]
   if (moves.length) return moves
   if (running) return [{ kind: 'wait', step: running.id }]
   const went = [...pools.went, ...oneProvider(state)].join('; ')
