@@ -50,7 +50,7 @@ Three rows, `<provider>-website`. Each registers no Worker until an Account is l
 | `src/remote.ts`, `bin/website-machine.ts` | Turns on another machine | `tests/machine.test.ts` |
 | `src/providers/` | For each provider a directory | The test named for it |
 
-Test it: `node --test packages/website/tests/*.test.ts packages/host/tests/boot.test.ts`. They use local stand-ins, so a live website may still fail.
+Test it: `node --test packages/website/tests/*.test.ts packages/host/tests/boot.test.ts`. They use local stand-ins, so a live website may still fail. No scheduled probe tells when a changed website or an expired login stops a Worker.
 
 ## Connected
 

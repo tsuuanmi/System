@@ -31,6 +31,6 @@ A call waits at most 10 seconds for those before it, then runs beside them. **Do
 
 - **What git cannot read, and a nested repository, are left out.** The result then has `leftOut`: the first three paths and how many more. The message of the commit repeats it as `Left-Out`.
 - **A file that the worktree's own sparse checkout leaves out is not a deletion.** Where that cannot be told, the capture fails.
-- **What a Worker left is data.** The configuration of a nested repository or of the worktree's own git directory is not read, or runs nothing: [what a capture takes](../../runtime/docs/what-a-capture-takes.md).
+- **What a Worker left is data.** The configuration of a nested repository or of the worktree's own git directory is not read, or runs nothing.
 
 The `.git` in a worktree is a Worker's to write, so `worktreeGitDirectory` finds the git directory without running git and refuses one that git did not make.

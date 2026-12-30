@@ -13,4 +13,4 @@ A row makes its `root` with mode 0700. One that belongs to another user, or that
 
 ## What is kept
 
-The files of a change step are captured as one commit after `done` or `blocked`, when the Worker was unavailable, at the time limit, and after a cancel when 3 seconds are enough. **After an invalid result, or another failure of the CLI, nothing is kept.**
+The files of a change step are captured as one commit after `done` or `blocked`, when the Worker was unavailable, at the time limit, and after a cancel when 3 seconds are enough. **Otherwise, as after an invalid result, nothing is kept.**

@@ -21,3 +21,5 @@ The rest is kept, and the reason names the first paths.
 - With [`commandHome`](settings.md): a file that only the operator's own ignore rules match, though the Worker's git shows it as untracked.
 
 Where a `.gitignore` cannot be read, **the files that it would ignore are captured**.
+
+In a sparse checkout, a capture with missing files needs git 2.41 or later.
