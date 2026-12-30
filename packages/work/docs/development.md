@@ -9,6 +9,8 @@ related: ["[[packages/work/docs/repairs]]"]
 
 ## What ends the Work
 
+A failed publication is tried again after one minute and after five, and the third failure ends the Work as `failed`. It ends at the first failure when no retry can help: the pull request is closed or merged, its branch moved or was deleted, the base already holds the head, a text holds a login value, or the change is too large to look through.
+
 A clean review ends it as `succeeded`; when the pull request has another head by then, the reason names both commits. It is `failed` when:
 
 - the review after the second repair still names an important finding;

@@ -11,6 +11,8 @@ It holds the Task, the Worker's report, the Verdict and the record of the Work. 
 
 ## Paths and the Memory
 
+The path rule holds for the words of a Worker and of a review, the command of the Check and the title of the pull request; the Memory rule for those words only. The other fields of the Task stay as written.
+
 - An absolute path outside the repository becomes `[path outside repository]`. **Some stay as written**: one right after a letter, a digit or a mark such as `.`, `~`, `-`, `)`, `]`, `}`, `<` or `>`, so `file:///srv/x` and `2>/srv/x`, and a glob such as `**/dir/**`.
 - A whole line of the Memory, of 20 characters or more, becomes `[line of the Memory]`. **A paraphrase is not caught**.
 

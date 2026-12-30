@@ -50,4 +50,4 @@ A Codex reading also has `resets`, the free resets of a limit. **System only rea
 
 ## The publication check
 
-Each Worker gives the secret values of its login to the [publication check](../../work/docs/how-a-work-moves.md), read anew at each call. **It gives no values, and no error, when the file or the credential cannot be read, and for Claude Code without Accounts.**
+Each Worker gives the secret values of its login to the [publication check](../../work/docs/publish.md#what-refuses-it), read anew at each call. **It gives no values, and no error, when the file or the credential cannot be read, and for Claude Code without Accounts.**
