@@ -11,6 +11,7 @@
  * the row it gets `HOME`, `PATH` and `SYSTEM_HOME` and no other variable.
  * `--schedules` needs `--socket` and `--allow`: by hand, the address of a port can stay when the page has ended, and another
  * user of the machine then serve a page of the same origin. On a port it is taken only with a channel.
+ * `--logins` lets the page store the login of a website Account, and needs what `--schedules` needs.
  * `--approve` is taken with any value, said to be ignored, and does nothing.
  */
 import type { AddressInfo } from 'node:net'
@@ -31,6 +32,7 @@ const rowEnv = () => Object.fromEntries(['HOME', 'PATH', 'SYSTEM_HOME'].flatMap(
 
 function options(argv: string[]): {
   schedules?: boolean
+  logins?: boolean
   port: number
   socket?: string
   allow?: string
@@ -50,6 +52,7 @@ function options(argv: string[]): {
         approve: { type: 'string' },
         changelog: { type: 'string' },
         schedules: { type: 'boolean' },
+        logins: { type: 'boolean' },
       },
     })
     const { port = String(PORT), socket, allow = process.env.SYSTEM_UI_ALLOW, names, approve, changelog } = values
@@ -65,15 +68,20 @@ function options(argv: string[]): {
     const command = end < 0 ? undefined : argv.slice(end + 1)
     if (command && !command[0]) throw new Error('give a command after --')
     // Over another machine's command the settings file is not there, and without a login nothing is written.
-    if (values.schedules && allow === undefined) throw new Error('--schedules needs --allow')
-    if (values.schedules && command) throw new Error('--schedules edits the settings of this machine, so it takes no command after --')
-    // A proxy to a port can stay when the page has ended, and then serve the page of whoever listens there. The row, which has a channel, gives it on a port only with `serve`, whose address goes with the page.
-    if (values.schedules && socket === undefined && !process.send)
-      throw new Error('--schedules needs --socket and --allow: the address of a port can stay when the page has ended, for another user to serve')
+    for (const option of ['schedules', 'logins'] as const) {
+      if (!values[option]) continue
+      if (allow === undefined) throw new Error(`--${option} needs --allow`)
+      if (command)
+        throw new Error(`--${option} edits ${option === 'schedules' ? 'the settings' : 'the stored logins'} of this machine, so it takes no command after --`)
+      // A proxy to a port can stay when the page has ended, and then serve the page of whoever listens there. The row, which has a channel, gives it on a port only with `serve`, whose address goes with the page.
+      if (socket === undefined && !process.send)
+        throw new Error(`--${option} needs --socket and --allow: the address of a port can stay when the page has ended, for another user to serve`)
+    }
     if (approve !== undefined)
       process.stderr.write('ui: --approve is ignored: the dashboard merges no pull request, and an approval kept in ui/approvals.json is not carried out\n')
     return {
       ...(values.schedules ? { schedules: true } : {}),
+      ...(values.logins ? { logins: true } : {}),
       port: Number(port),
       ...(socket === undefined ? {} : { socket: resolve(socket) }),
       ...(allow === undefined ? {} : { allow }),
@@ -83,22 +91,26 @@ function options(argv: string[]): {
     }
   } catch (error) {
     process.stderr.write(
-      `ui: ${(error as Error).message}\nusage: node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--changelog <owner/name>] [--schedules] [-- <command> ...]\n`,
+      `ui: ${(error as Error).message}\nusage: node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--changelog <owner/name>] [--schedules] [--logins] [-- <command> ...]\n`,
     )
     process.exit(2)
   }
 }
 
-const { port, socket, allow, names, changelog, command, schedules } = options(process.argv.slice(2))
+const { port, socket, allow, names, changelog, command, schedules, logins } = options(process.argv.slice(2))
 const editing = schedules ? createSchedules(hostHome()) : undefined
+// Loaded only for this: it brings the code of the websites.
+const signing = logins ? (await import('../src/logins.ts')).createLogins(hostHome()) : undefined
+// What a page that was killed in a check left behind.
+await signing?.stop()
 // The row is told of each command, so that it can end one that this process did not live to end.
 const watch: Watch = (group, running) => void (process.connected && process.send!({ group, running }, () => {}))
 const telling =
   changelog === undefined
     ? undefined
     : changelogs({ repository: changelog, command: [process.execPath, CHANGELOG, changelog], ...(process.send ? { env: rowEnv() } : {}) }, { watch })
-/** Each command leads a group of its own, so neither a signal to this process nor its end reaches it. */
-const stopAll = async () => telling?.stop()
+/** Each command leads a group of its own, so neither a signal to this process nor its end reaches it. A check has a login on disk until it ends. */
+const stopAll = async () => void (await Promise.all([telling?.stop(), signing?.stop()]))
 // However the process that started this one ends, a kill included, the channel closes.
 if (process.send)
   process.on('disconnect', async () => {
@@ -114,8 +126,9 @@ const server = createUi({
   ...(names === undefined ? {} : { names }),
   ...(telling ? { changelog: telling } : {}),
   ...(editing ? { schedules: editing } : {}),
+  ...(signing ? { logins: signing } : {}),
 })
-if (telling) {
+if (telling || signing) {
   const signals = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const
   const stop = async (signal: NodeJS.Signals) => {
     await stopAll()

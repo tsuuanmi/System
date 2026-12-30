@@ -8,7 +8,7 @@
  */
 import { callMachine, sshMachineSchema, type SshMachine } from '@system/work/ssh'
 import { z } from 'zod'
-import { WebsiteError, noAnswer } from './errors.ts'
+import { NotAsked, WebsiteError, noAnswer } from './errors.ts'
 import type { Kept, Turn } from './row.ts'
 
 const PROTOCOL = 1
@@ -86,7 +86,7 @@ export function onMachine(machine: SshMachine, row: string, fields: string[]) {
   const failed =
     (what: string) =>
     (error: unknown): never => {
-      throw noAnswer(`the machine ${machine.name}: ${error instanceof Error ? error.message : String(error)}; ${what}`)
+      throw new NotAsked(`the machine ${machine.name}: ${error instanceof Error ? error.message : String(error)}; ${what}`)
     }
   const greet = (options: { signal: AbortSignal; attempt?: string }) =>
     callMachine(machine, program, { request: 'hello' }, { ...options, timeoutMs: HELLO_MS }).catch(failed('the turn was not sent'))

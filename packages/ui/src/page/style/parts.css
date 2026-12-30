@@ -179,6 +179,12 @@ textarea {
   padding: 7px 12px;
   resize: vertical;
 }
+textarea:disabled {
+  opacity: 0.5;
+}
+#lform details {
+  margin-top: 0;
+}
 
 /* A row of any page. Its ground reaches beyond its words, which stay in line with the words around it. */
 .it,

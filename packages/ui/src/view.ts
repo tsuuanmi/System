@@ -462,6 +462,7 @@ export function view(answers: Answers) {
       // `status` keeps the time until a sign-in succeeds, so such an Account waits for the operator.
       state: signedOutSince.has(ref) ? ('signed-out' as const) : state,
       until,
+      rest: restOf({ state, until }),
       signedOutSince: signedOutSince.get(ref),
       email: named.get(ref)?.email,
       resets: named.get(ref)?.resets,
@@ -525,7 +526,14 @@ export function view(answers: Answers) {
   }
 }
 
-export type View = ReturnType<typeof view>
+export type View = Omit<ReturnType<typeof view>, 'accounts'> & {
+  /** `saved` is when a new login was stored by the page, while the Host has said nothing of it. */
+  accounts: (ReturnType<typeof view>['accounts'][number] & { saved?: string | undefined })[]
+}
+
+/** What the Host says of the rest of a signed-out Account: its end, which each refusal sets anew, or that a block has none. */
+export const restOf = (worker: { state: string; until?: string | undefined } | undefined): string | undefined =>
+  worker?.state === 'signed-out' ? (worker.until ?? 'blocked') : undefined
 
 function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'status'>['host']): string[] {
   const names = ({ items, omitted }: { items: string[]; omitted: number }) => `${items.join(', ')}${omitted ? ` and ${omitted} more` : ''}`

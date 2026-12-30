@@ -244,7 +244,7 @@ test('only Accounts are listed, with their quota windows and since when one is s
   assert.deepEqual(made().accounts, [
     { ref: 'claude-code/1', state: 'headroom', windows: [{ name: 'five_hour', used: 35, resetsAt: '2026-01-15T11:00:00.000Z', readAt: AT }] },
     { ref: 'codex/1', state: 'over', until: '2026-01-16T02:00:00.000Z', windows: [] },
-    { ref: 'gemini-website/2', state: 'signed-out', signedOutSince: '2026-01-15T03:00:00.000Z', windows: [] },
+    { ref: 'gemini-website/2', state: 'signed-out', rest: 'blocked', signedOutSince: '2026-01-15T03:00:00.000Z', windows: [] },
   ])
 })
 

@@ -8,6 +8,7 @@ const reserve = (a) => {
 }
 
 const state = (a) => {
+  if (a.saved) return `New sign-in saved at ${till(a.saved)}`
   const past = a.until && new Date(a.until) < clock()
   return (
     (reserve(a) ? 'Kept in reserve' : ST[a.state] || cap(a.state)) +
@@ -83,7 +84,7 @@ const resets = (a, sub) => {
 }
 
 // The dialog of an Account. One that only `status` names, as signed out, has no more than that. The pane of Home, which shows one to
-// sign in, leaves the field of the label to the dialog.
+// sign in, leaves the fields to the dialog.
 const accHtml = (r, pane) => {
   const a = D.accounts.find((x) => x.ref === r),
     sub = (t) => `<h2>${t}</h2>`,
@@ -94,13 +95,13 @@ const accHtml = (r, pane) => {
         .join('') + left() || none('Nothing is running.')),
     name = heads(r),
     who = ids(a || { ref: r }, name),
-    top = pane && paneHead('', e(`Sign in ${name}`), gone(r)) + dim(who)
+    top = pane && paneHead('', e(`Sign in ${name}`), gone(r)) + dim(who) + loginLink(r)
   if (!a)
-    return `${top || `${sub(e(name))}${dim(who)}<p class="bad">${gone(r)}</p>`}${twinHtml(r)}${D.accountsUnknown || lacks('worker.list') ? `<p class="d gap">The Accounts are not known. ${WHY}</p>` : ''}${works}${readAt()}`
+    return `${top || `${sub(e(name))}${dim(who)}<p class="bad">${gone(r)}</p>${loginHtml(r)}`}${twinHtml(r)}${D.accountsUnknown || lacks('worker.list') ? `<p class="d gap">The Accounts are not known. ${WHY}</p>` : ''}${works}${readAt()}`
   const most = fuller(a),
     old = dated(a),
     L = a.windows.filter(live).sort((x, y) => (y === most) - (x === most))
-  return `${top || `${sub(e(name))}<p class="d" id="who"${who ? '' : ' hidden'}>${e(who)}</p><div id="fld">${field(r)}</div><p class="${ready(a) ? 'd' : 'bad'}">${e(a.state === 'blind' && L.length ? 'Quota read at ' + till(L[0].readAt) : state(a))}</p>`}${twinHtml(r)}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : 'Gives no number'))}${L.length ? sub('Usage limits') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}${works}${readAt()}`
+  return `${top || `${sub(e(name))}<p class="d" id="who"${who ? '' : ' hidden'}>${e(who)}</p><div id="fld">${field(r)}</div><p class="${ready(a) ? 'd' : 'bad'}">${e(a.state === 'blind' && L.length && !a.saved ? 'Quota read at ' + till(L[0].readAt) : state(a))}</p>${loginHtml(r)}`}${twinHtml(r)}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : 'Gives no number'))}${L.length ? sub('Usage limits') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}${works}${readAt()}`
 }
 
 // The Accounts that no command signs in, by the place where they sign in.
@@ -118,7 +119,7 @@ const othersHtml = () => {
       const b = busy(a.ref).length,
         ends = expiring(a),
         who = [ids(a), b && running0(b), ends && 'reset expires ' + again(ends)].filter(Boolean).join(', ')
-      return `<button class="acc" data-acc="${e(a.ref)}"><span>${e(called(a.ref))}${who ? `<br><span class="d">${e(who)}</span>` : ''}${ready(a) ? '' : `<br><span class="bad">${e(state(a))}</span>`}</span></button>`
+      return `<button class="acc" data-acc="${e(a.ref)}"><span>${e(called(a.ref))}${who ? `<br><span class="d">${e(who)}</span>` : ''}${ready(a) && !a.saved ? '' : `<br><span class="${ready(a) ? 'd' : 'bad'}">${e(state(a))}</span>`}</span></button>`
     }
   return `<h2>${othersName()}</h2>${[...GR, ...[...new Set(L.map(at))].filter((x) => !known.includes(x)).map((x) => [x, cap(x)])]
     .filter(([k]) => L.some((a) => at(a) === k))

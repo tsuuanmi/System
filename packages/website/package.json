@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./login": "./src/login.ts",
     "./gemini": "./src/providers/gemini/index.ts",
     "./chatgpt": "./src/providers/chatgpt/index.ts",
     "./muse": "./src/providers/muse/index.ts"

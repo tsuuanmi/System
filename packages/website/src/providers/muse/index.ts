@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { hostHome } from '@system/api/socket'
 import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
 import { hasQuotation, isLong, isNoReport, oneLine } from '../../answer.ts'
-import { WebsiteError } from '../../errors.ts'
+import { NotAsked, WebsiteError, noAnswer, signedOut } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 
 export const name = 'muse-website'
@@ -45,8 +45,27 @@ const LAST_READ_MS = 15_000
 const REMOVE_MS = 10_000
 /** muse-cli makes this 429 itself when the gateway refuses the WebSocket's HTTP upgrade (0.3.35, gateway.py): a refused connection, not the Account's limit. */
 const CONNECTION_REFUSED_429 = /gateway status=429\b.*refused the WebSocket connection \(HTTP 429\)/i
+const LOGIN_REFUSED = /^auth error|gateway status=40[13]\b/im
+/** How `status` says it, which asks another address than a turn. */
+const SESSION_REFUSED = /\bapi\/session -> 401\b/
 /** After login and 429 failures are classified, other gateway 4xx refuse the request except timeouts and conflicts. */
 const REQUEST_REFUSED = /^usage:|gateway status=4(?!08|09)\d\d/im
+
+/** Ends the processes of an Attempt, then removes the private homes that a killed Host left of it. */
+async function settle(attempt: string): Promise<boolean> {
+  if (!(await settleAttempt(attempt))) return false
+  let timer: NodeJS.Timeout | undefined
+  // A Host of an older release made them in the temporary directory.
+  const removed = Promise.all([hostHome(), tmpdir()].map((directory) => removeHomes(attempt, directory)))
+  await Promise.race([
+    removed,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, REMOVE_MS)
+    }),
+  ])
+  clearTimeout(timer)
+  return true
+}
 
 const row = websiteRow({
   name,
@@ -65,20 +84,7 @@ const row = websiteRow({
     settleSeconds: z.number().int().min(0).max(300).default(30),
   },
   turn: museTurn,
-  async settle(attempt) {
-    if (!(await settleAttempt(attempt))) return false
-    let timer: NodeJS.Timeout | undefined
-    // A Host of an older release made them in the temporary directory.
-    const removed = Promise.all([hostHome(), tmpdir()].map((directory) => removeHomes(attempt, directory)))
-    await Promise.race([
-      removed,
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, REMOVE_MS)
-      }),
-    ])
-    clearTimeout(timer)
-    return true
-  },
+  settle,
 })
 export type MuseConfig = z.input<typeof row.schema>
 export const museWorkers = row.workers
@@ -99,6 +105,18 @@ import runpy
 runpy.run_path(script, run_name='__main__')
 `
 
+/** The file that a command names, a path or a name on `path`, when it can be run. */
+async function executable(command: string, path: string): Promise<string | undefined> {
+  for (const candidate of command.includes('/') ? [command] : path.split(delimiter).map((directory) => join(directory || '.', command))) {
+    try {
+      if (!(await stat(candidate)).isFile()) continue
+      await access(candidate, constants.X_OK)
+      return candidate
+    } catch {}
+  }
+  return undefined
+}
+
 /**
  * The argv that starts `command` with a text read from stdin: every user of the machine can read a command line. It is
  * followed by the command's arguments, and the text goes after the first of them. It rejects a command whose first line
@@ -106,15 +124,7 @@ runpy.run_path(script, run_name='__main__')
  */
 export async function textOnStdin(command: string, path: string): Promise<string[]> {
   const refused = (why: string) => new WebsiteError(`muse-cli cannot be given the text: ${why}; nothing was sent`, 'overloaded')
-  let script: string | undefined
-  for (const candidate of command.includes('/') ? [command] : path.split(delimiter).map((directory) => join(directory || '.', command))) {
-    try {
-      if (!(await stat(candidate)).isFile()) continue
-      await access(candidate, constants.X_OK)
-      script = candidate
-      break
-    } catch {}
-  }
+  const script = await executable(command, path)
   let head = ''
   try {
     const file = await open(script!)
@@ -168,6 +178,65 @@ async function removeHomes(attempt: string, directory: string): Promise<void> {
   }
 }
 
+/**
+ * What `act` gives with the environment of a private home that holds the login. The login lives only there, inside the
+ * Host home, readable by the Host's user alone, and goes with it.
+ */
+async function inPrivateHome<T>(attempt: string, credential: string, act: (env: Record<string, string>) => Promise<T>): Promise<T> {
+  const home = await mkdtemp(join(hostHome(), homePrefix(attempt)))
+  try {
+    await mkdir(join(home, '.config', 'muse-cli'), { recursive: true, mode: 0o700 })
+    await writeFile(loginFile(home), `${credential}\n`, { mode: 0o600 })
+    const env: Record<string, string> = {
+      HOME: home,
+      PATH: process.env.PATH ?? '/usr/bin:/bin',
+      LANG: process.env.LANG ?? 'C.UTF-8',
+      MUSE_NO_UPDATE_CHECK: '1',
+      [ATTEMPT_ENV]: attempt,
+    }
+    for (const [key, value] of Object.entries(process.env)) if (key.startsWith('MUSE_') && value !== undefined) env[key] = value
+    return await act(env)
+  } finally {
+    await removeHome(home)
+  }
+}
+
+/** Runs a command to its end, with `text` on its stdin. An abort signals only the process started here, so the end of that one ends the command. */
+const start = (command: string[], env: Record<string, string>, signal: AbortSignal, text?: string) =>
+  new Promise<Ran>((resolve) => {
+    const [file, ...argv] = inNamespace(command, '--die-with-parent')
+    const child = execFile(file!, argv, { env, signal, maxBuffer: 32 * 1024 * 1024, killSignal: 'SIGTERM' }, (error, stdout, stderr) => {
+      const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : null) : 0
+      resolve({ code, stdout: String(stdout), stderr: String(stderr) })
+    })
+    // A command that ends before it read the text says why by its exit status.
+    child.stdin!.on('error', () => {})
+    child.stdin!.end(text)
+  })
+
+/** The mark of the checks of a login that is not stored: one for each Host home, so that what a killed page left there is found. */
+const checkMark = () => `login-check ${hostHome()}`
+/** Ends what the checks of this Host home have running or left behind, a private home with a login among it. */
+export const endLoginChecks = async (): Promise<void> => void (await settle(checkMark()))
+
+/**
+ * Whose login this is, as a short hash of the ID that `muse-cli status` prints for each person. It throws as a turn does, and
+ * never with what the command printed, which can quote the login. `endLoginChecks` follows it.
+ */
+export function museLogin(account: unknown, credential: string, signal: AbortSignal): Promise<string> {
+  const { command } = row.schema.parse({ accounts: [account] }).accounts[0] as unknown as { command: string }
+  return inPrivateHome(checkMark(), credential, async (env) => {
+    if (!(await executable(command, env.PATH!))) throw new NotAsked('muse-cli is no file that can be run')
+    const { code, stdout, stderr } = await start([command, 'status'], env, signal)
+    let person: unknown
+    try {
+      person = code === 0 && JSON.parse(stdout).vm_id
+    } catch {}
+    if (person && ['string', 'number'].includes(typeof person)) return createHash('sha256').update(String(person)).digest('hex').slice(0, 8)
+    throw LOGIN_REFUSED.test(stderr) || SESSION_REFUSED.test(stdout + stderr) ? signedOut() : noAnswer('muse-cli status named nobody')
+  })
+}
+
 /** A command that ended well and whose output cannot be read. */
 class NoJson extends WebsiteError {}
 
@@ -214,37 +283,14 @@ async function museTurn(
       `the text is too long for Muse: ${size} bytes as muse-cli sends it (${Buffer.byteLength(o.text)} bytes of UTF-8), at most ${SEND_LIMIT}; nothing was sent`,
       'too-long',
     )
-  // The login lives only in a home of this turn, inside the Host home, readable by the Host's user alone, and goes with it.
-  const home = await mkdtemp(join(hostHome(), homePrefix(o.attempt)))
-  try {
-    await mkdir(join(home, '.config', 'muse-cli'), { recursive: true, mode: 0o700 })
-    await writeFile(loginFile(home), `${o.credential}\n`, { mode: 0o600 })
-    const env: Record<string, string> = {
-      HOME: home,
-      PATH: process.env.PATH ?? '/usr/bin:/bin',
-      LANG: process.env.LANG ?? 'C.UTF-8',
-      MUSE_NO_UPDATE_CHECK: '1',
-      [ATTEMPT_ENV]: o.attempt,
-    }
-    for (const [key, value] of Object.entries(process.env)) if (key.startsWith('MUSE_') && value !== undefined) env[key] = value
+  await inPrivateHome(o.attempt, o.credential, async (env) => {
     // Found before anything is started, so a command that cannot be given the text makes no side chat.
     const sending = await textOnStdin(o.account.command, env.PATH!)
     const run = (args: string[], signal: AbortSignal, text?: string) =>
-      new Promise<Ran>((resolve) => {
-        // An abort signals only the process started here, so the end of that one ends the command.
-        const [file, ...argv] = inNamespace([...(text === undefined ? [o.account.command] : sending), ...args], '--die-with-parent')
-        const child = execFile(file!, argv, { env, signal, maxBuffer: 32 * 1024 * 1024, killSignal: 'SIGTERM' }, (error, stdout, stderr) => {
-          const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : null) : 0
-          resolve({ code, stdout: String(stdout), stderr: String(stderr) })
-        })
-        // A command that ends before it read the text says why by its exit status.
-        child.stdin!.on('error', () => {})
-        child.stdin!.end(text)
-      })
+      start([...(text === undefined ? [o.account.command] : sending), ...args], env, signal, text)
     const fail = (step: string, ran: Ran): never => {
       kept.raw += `${step}: exit ${ran.code}\n${ran.stderr}\n`
-      if (/^auth error|gateway status=40[13]\b/im.test(ran.stderr))
-        throw new WebsiteError('muse.ai refused the login; a person must sign in again', 'signed-out')
+      if (LOGIN_REFUSED.test(ran.stderr)) throw new WebsiteError('muse.ai refused the login; a person must sign in again', 'signed-out')
       const unavailable = CONNECTION_REFUSED_429.test(ran.stderr)
         ? 'overloaded'
         : /gateway status=429\b/i.test(ran.stderr)
@@ -390,7 +436,5 @@ async function museTurn(
       o.cancel.removeEventListener('abort', cancelled)
       kept.raw += `side chat deleted: ${removed.code === 0 ? 'yes' : `no (exit ${removed.code}) ${removed.stderr.trim().split('\n').at(-1) ?? ''}`}\n`
     }
-  } finally {
-    await removeHome(home)
-  }
+  })
 }

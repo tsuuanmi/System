@@ -22,6 +22,8 @@ export interface Config {
   names: string
   /** Whether the page shows and edits the Schedules of the Host home. */
   schedules?: true
+  /** Whether the page takes a pasted login of a website Account and stores it. */
+  logins?: true
   serve?: Serve
   /** The repository whose releases the page tells, by `bin/changelog.ts`. */
   changelog?: string
@@ -49,7 +51,7 @@ export function rowConfig(raw: unknown): Config | undefined {
   const refuse = (why: string) => new Error(`the config of the ui row is not valid: ${why}`)
   const config = raw ?? {}
   if (!isSettings(config)) throw refuse('it is no list of settings')
-  const unknown = Object.keys(config).filter((key) => !['port', 'allow', 'names', 'serve', 'approve', 'changelog', 'schedules'].includes(key))
+  const unknown = Object.keys(config).filter((key) => !['port', 'allow', 'names', 'serve', 'approve', 'changelog', 'schedules', 'logins'].includes(key))
   if (unknown.length > 0) throw refuse(`it has no setting ${unknown.join(', ')}`)
   const { port, allow, names = join('ui', 'names.json'), serve, changelog } = config
   if (typeof names !== 'string' || names === '' || names.includes('\0')) throw refuse('names is a path')
@@ -61,16 +63,19 @@ export function rowConfig(raw: unknown): Config | undefined {
   if (changelog !== undefined && !(typeof changelog === 'string' && CHANGELOG_REPOSITORY.test(changelog)))
     throw refuse('changelog is a text of the form owner/name')
   if (changelog !== undefined && allow === undefined) throw refuse('changelog needs allow')
-  const { schedules = false } = config
-  if (typeof schedules !== 'boolean') throw refuse('schedules is true or false')
-  if (schedules && allow === undefined) throw refuse('schedules needs allow')
-  // Another user could serve a page of the same origin on a port that nothing of ours listens on, and its script would live on.
-  if (schedules && serve === undefined) throw refuse('schedules needs serve, with which the address goes when the page goes')
+  const writes = (['schedules', 'logins'] as const).filter((key) => {
+    const { [key]: on = false } = config
+    if (typeof on !== 'boolean') throw refuse(`${key} is true or false`)
+    if (on && allow === undefined) throw refuse(`${key} needs allow`)
+    // Another user could serve a page of the same origin on a port that nothing of ours listens on, and its script would live on.
+    if (on && serve === undefined) throw refuse(`${key} needs serve, with which the address goes when the page goes`)
+    return on
+  })
   if (port === undefined && allow === undefined && serve === undefined) return undefined
   if (serve === undefined && (port === undefined || allow === undefined)) throw refuse('give both port and allow, or neither')
   if (allow === undefined) throw refuse('serve needs allow')
   return {
-    ...(schedules ? { schedules } : {}),
+    ...Object.fromEntries(writes.map((key) => [key, true as const])),
     ...(port === undefined ? {} : { port }),
     allow,
     names: resolve(hostHome(), names),
@@ -113,7 +118,7 @@ async function endGroups(groups: Set<number>): Promise<void> {
 }
 
 /** The page of `config`, as `keepBeside` starts it. */
-function page({ port, allow, names, serve, changelog, schedules }: Config): Kept {
+function page({ port, allow, names, serve, changelog, schedules, logins }: Config): Kept {
   return {
     row: 'ui',
     what: 'page',
@@ -129,11 +134,24 @@ function page({ port, allow, names, serve, changelog, schedules }: Config): Kept
       // `at` elapses as the Host would, it needs that zone and the Host's `systemd-analyze` too.
       for (const key of schedules ? ['PATH', 'TZ'] : ['TZ']) if (process.env[key] !== undefined) env[key] = process.env[key]
       if (serve) env.SYSTEM_UI_PATH = path
+      // A check of a login runs as a turn of the Host does: `muse-cli` by `PATH` with its `MUSE_*`, and `ssh` to the machine of an Account.
+      if (logins)
+        for (const [key, value] of Object.entries(process.env))
+          if (['HOME', 'PATH', 'LANG', 'SSH_AUTH_SOCK'].includes(key) || key.startsWith('MUSE_')) env[key] = value
       // The command of the page finds `gh` on the Host's `PATH`, and the sign-in of `gh` under its `HOME`.
       if (changelog) for (const key of ['HOME', 'PATH']) if (process.env[key] !== undefined) env[key] = process.env[key]
       const child = spawn(
         process.execPath,
-        [UI, '--port', String(port ?? 0), '--names', names, ...(changelog ? ['--changelog', changelog] : []), ...(schedules ? ['--schedules'] : [])],
+        [
+          UI,
+          '--port',
+          String(port ?? 0),
+          '--names',
+          names,
+          ...(changelog ? ['--changelog', changelog] : []),
+          ...(schedules ? ['--schedules'] : []),
+          ...(logins ? ['--logins'] : []),
+        ],
         { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true },
       )
       /** The process groups of the commands the page says it runs. */

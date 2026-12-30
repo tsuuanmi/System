@@ -15,6 +15,13 @@ export class WebsiteError extends Error {
  */
 export const noAnswer = (reason: string): WebsiteError => new WebsiteError(reason, 'overloaded')
 
+/** The website was not asked at all: a program or a machine that the question goes through is missing or does not answer. */
+export class NotAsked extends WebsiteError {
+  constructor(reason: string) {
+    super(reason, 'overloaded')
+  }
+}
+
 export const signedOut = (): WebsiteError => new WebsiteError('the Account is signed out; a person must sign in again', 'signed-out')
 export const blockedAccount = (): WebsiteError =>
   Object.assign(new WebsiteError('the website says that it blocked the account', 'signed-out'), { blocked: true })

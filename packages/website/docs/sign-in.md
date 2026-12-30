@@ -1,11 +1,11 @@
 ---
 summary: Copy a website login for the Host, see which email it belongs to, and find one that two Accounts share
-covers: [packages/website/src/secrets.ts]
+covers: [packages/website/src/secrets.ts, packages/website/src/login.ts]
 related: ["[[docs/operations/sign-in-an-account]]", "[[packages/website/docs/settings]]"]
 ---
 # Sign in
 
-Part of [website](../README.md). The whole order of work: [Sign in an Account](../../../docs/operations/sign-in-an-account.md). System never signs in, and writes no login back.
+Part of [website](../README.md). The whole order of work: [Sign in an Account](../../../docs/operations/sign-in-an-account.md). System never signs in, and changes no stored login by itself.
 
 ## Copy a login
 
@@ -19,16 +19,16 @@ Part of [website](../README.md). The whole order of work: [Sign in an Account](.
    | Muse | The Cookie header of a request to `muse.ai` ([setup](../../../docs/operations/add-an-account.md#a-muse-account)) |
 
 3. Close the window at once, **without signing out**: signing out ends the session that the Host was given. Only then go on to the next Account.
-4. [Send it to the Host's machine](../../../docs/operations/sign-in-an-account.md#steps) and store it under the name in `cookiesRef`, keeping the others. It is kept in `.credentials.yaml` in the Host home, a secret that only its owner may read (`chmod 600`).
+4. Paste it [on the dashboard](../../ui/docs/store-a-login.md), which checks and stores it, where the setting `logins` is on and the Account is listed. Else [send it to the Host's machine](../../../docs/operations/sign-in-an-account.md#steps) and store it under the name in `cookiesRef`, keeping the others. It is kept in `.credentials.yaml` in the Host home, a secret that only its owner may read (`chmod 600`).
 5. Run `system account list`.
 
-Nothing renews a session; one can end within hours. When an Attempt is `signed-out`, sign in with the email that `account list` names, replace the value under the same name and keep the `ref`. No restart is needed.
+Nothing renews a session; one can end within hours. When an Attempt is `signed-out`, sign in with the email that `account list` names, and replace the value: on the dashboard, or under the same name. Keep the `ref`. No restart is needed.
 
 ## See whose login it is
 
 `system account list` (MCP: `account_list`) asks each website anew, without a turn, and shows the declared email and the one the website says. It warns of two Accounts with one login, which adds no quota, of an email other than the declared one, and of an Account that is signed out.
 
-- Muse is not asked: the state is `unknown`, and only a declared `email` is compared.
+- Muse is not asked here: the state is `unknown`, and only a declared `email` is compared.
 - No answer within 20 seconds, or a [machine](other-machine.md) that is away, gives `unknown`.
 
 An email is a personal detail: it is only in the settings and in this answer, never in the reason or log of an Attempt, which can be published.
@@ -37,7 +37,7 @@ An email is a personal detail: it is only in the settings and in this answer, ne
 
 Do not keep a login that another Account holds.
 
-For Muse, `muse-cli status` prints a `vm_id`, one for each person whatever cookies the login has. This program prints a short hash of it for the sent login file and each stored login you name. Equal hashes are one person: a new login must match none, a renewed one only its own number.
+For Muse, `muse-cli status` prints a `vm_id`, one for each person whatever cookies the login has. This program prints a short hash of it for the sent login file and each stored login you name. Equal hashes are one person: a new login must match none, a renewed one only its own number. The dashboard makes this comparison itself.
 
 ```sh
 node - ~/.system/accounts/muse2-login.txt MUSE_WEBSITE_COOKIES_1 <<'EOF'

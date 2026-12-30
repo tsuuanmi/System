@@ -24,7 +24,7 @@ Not built: a version of the settings in the record of an Attempt, and a program 
 
 ## Website Workers
 
-They spend the quota of websites the Operator already uses, over each website's own web protocol. Only the rows of the [`website`](../../packages/website/README.md) package may do so: nothing else uses a private protocol of a Provider, or takes a login or an answer through an interface that is not supported. **The Operator accepts that it may be outside a provider's terms and that an Account may be restricted** ([evidence](../research/RES-0018-free-research-websites.md)).
+They spend the quota of websites the Operator already uses, over each website's own web protocol. Only the rows of the [`website`](../../packages/website/README.md) package may do so, and its [check of a login](../../packages/ui/docs/store-a-login.md) that the Operator pastes on the dashboard: nothing else uses a private protocol of a Provider, or takes a login or an answer through an interface that is not supported. **The Operator accepts that it may be outside a provider's terms and that an Account may be restricted** ([evidence](../research/RES-0018-free-research-websites.md)).
 
 - Off by default: no Account listed, no Worker. An Account takes one Attempt at a time unless its setting says more.
 - A prompt is sent once in an Attempt, except once more after an [explicit refusal of the XSRF token](../../packages/website/docs/providers.md#gemini).

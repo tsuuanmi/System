@@ -14,6 +14,10 @@ The operator signs in. No login value is ever shown, typed on a command line or 
 | Gemini | The same | `grep -c __Secure-1PSID` |
 | Muse | The same, for [its Account](add-an-account.md#a-muse-account) | `grep -c hatch_sess` |
 
+## A website Account again
+
+With the setting `logins` of the dashboard, the operator does it alone: open the Account that says "Sign-in needed", paste the new login and press Check. [The page](../../packages/ui/docs/store-a-login.md) asks the website, compares and stores, and leaves no file to delete. The steps below are for a new Account, another kind, or a dashboard without it.
+
 ## Steps
 
 1. **Which Account.** The Coordinator asks the kind, new or again, the [number](add-an-account.md) and the email, and says what the kind needs first.

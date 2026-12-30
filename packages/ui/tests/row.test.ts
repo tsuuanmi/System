@@ -465,7 +465,7 @@ test('a reason that changes each time, such as one with an ID, is said once in f
   await until('the changed reason is said after five minutes', () => count(told) === 2)
 })
 
-test('a config is refused without a value of it: no port without serve, and a serve or schedules that does not fit; an approve is passed over', () => {
+test('a config is refused without a value of it: no port without serve, and a serve, schedules or logins that does not fit; an approve is passed over', () => {
   const serve = { https: 8443 }
   const fits = rowConfig({ allow: LOGIN, serve })!
   assert.deepEqual([fits.port, fits.serve], [undefined, { https: 8443, command: ['tailscale'] }])
@@ -499,9 +499,14 @@ test('a config is refused without a value of it: no port without serve, and a se
     ),
     [{ changelog: 'example/shop' }, 'changelog needs allow'],
     [{ allow: LOGIN, port: 8787, names: '~/names.json' }, 'names is a path, and ~ is not your home in it'],
-    [{ schedules: true }, 'schedules needs allow'],
-    [{ port: 8787, allow: LOGIN, schedules: 'yes' }, 'schedules is true or false'],
-    [{ port: 8787, allow: LOGIN, schedules: true }, 'schedules needs serve, with which the address goes when the page goes'],
+    ...['schedules', 'logins'].flatMap(
+      (key) =>
+        [
+          [{ [key]: true }, `${key} needs allow`],
+          [{ port: 8787, allow: LOGIN, [key]: 'yes' }, `${key} is true or false`],
+          [{ port: 8787, allow: LOGIN, [key]: true }, `${key} needs serve, with which the address goes when the page goes`],
+        ] as const,
+    ),
     ...(first > 1 ? [[{ allow: LOGIN, port: first - 1 }, 'port is one that only root can take'] as const] : []),
   ] as const) {
     assert.throws(() => rowConfig(config), { message: `the config of the ui row is not valid: ${why}` }, JSON.stringify(config))
@@ -740,11 +745,14 @@ test('no process of the command of the changelog is left, however the page ends 
   await until('nothing is left after the process that started the page', () => ![Number(pid), ...pids].some(lives), 5_000)
 })
 
-test('the page is given the time zone of the Host, with schedules its PATH too and with changelog its HOME and PATH, which the command of the changelog gets with SYSTEM_HOME alone', {
+test('the page is given the time zone of the Host, with schedules its PATH too, with logins what a turn of a website gets, and with changelog its HOME and PATH, which the command of the changelog gets with SYSTEM_HOME alone', {
   timeout: 300_000,
 }, async (t) => {
   setEnv(t, 'TZ', 'Asia/Ho_Chi_Minh')
   setEnv(t, 'INVENTED_TOKEN', 'invented')
+  setEnv(t, 'LANG', 'C.UTF-8')
+  setEnv(t, 'MUSE_INVENTED', 'invented')
+  setEnv(t, 'SSH_AUTH_SOCK', '/invented')
   const { home, mount, pages, serve, target } = site(t)
   const seen = starting(t)
   // A `gh` that writes down what it was given.
@@ -762,6 +770,7 @@ test('the page is given the time zone of the Host, with schedules its PATH too a
     [
       [{ serve: serve('stay'), schedules: true }, ['PATH', 'TZ']],
       [{ serve: serve('stay'), changelog: 'example/shop' }, ['HOME', 'PATH', 'TZ']],
+      [{ serve: serve('stay'), logins: true }, ['HOME', 'LANG', 'MUSE_INVENTED', 'PATH', 'SSH_AUTH_SOCK', 'TZ']],
       // The address alone gives the page no more than one without it has.
       [{ serve: serve('stay') }, ['TZ']],
       [{}, ['TZ']],
@@ -771,12 +780,12 @@ test('the page is given the time zone of the Host, with schedules its PATH too a
     const { port } = await until('the page runs', () => pages()[n])
     const what = Object.keys(config).join()
     const { args, envPairs } = seen.pages()[n]!
-    assert.equal(args.includes('--schedules'), 'schedules' in config, what)
+    for (const key of ['schedules', 'logins']) assert.equal(args.includes(`--${key}`), key in config, what)
     assert.equal(args[args.indexOf('--changelog') + 1], 'changelog' in config ? config.changelog : args[0], what)
     assert.deepEqual(
       envPairs
         .map((pair) => pair.split('=')[0]!)
-        .filter((key) => ['HOME', 'PATH', 'TZ', 'INVENTED_TOKEN'].includes(key))
+        .filter((key) => ['HOME', 'PATH', 'TZ', 'INVENTED_TOKEN', 'LANG', 'MUSE_INVENTED', 'SSH_AUTH_SOCK'].includes(key))
         .sort(),
       keys,
       what,
