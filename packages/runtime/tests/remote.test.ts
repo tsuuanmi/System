@@ -13,6 +13,7 @@ import { captureTree } from '@system/git'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { WorkerRequest, WorkerResult } from '@system/work'
 import { claudeCodeWorkers, type Deps } from '../src/claude-code.ts'
+import { TEXT_BYTES } from '../src/machine-protocol.ts'
 import { bootTree, fakeClaude, git, holding, makeRepo, makeRequest, marked, scratch, shortRoot, told, until } from './support/index.ts'
 
 const checkout = resolve(import.meta.dirname, '..', '..', '..')
@@ -61,10 +62,10 @@ describe('an Account that names a machine', LINUX, () => {
     symlinkSync(repo, link)
     const token = `token-${randomBytes(16).toString('hex')}`
     const log = join(bin, `${host}.log`)
-    /** What goes wrong from now on, and the home that the address leads to; the calls are counted anew. */
-    const faults = (planned: object = {}, leadsTo = home) => {
+    /** What goes wrong from now on, the home that the address leads to, and the command that makes it another machine; the calls are counted anew. */
+    const faults = (planned: object = {}, leadsTo = home, within: string[] = []) => {
       rmSync(log, { force: true })
-      writeFileSync(join(bin, `${host}.json`), JSON.stringify({ home: leadsTo, faults: planned }))
+      writeFileSync(join(bin, `${host}.json`), JSON.stringify({ home: leadsTo, faults: planned, within }))
     }
     faults()
     const entry = { name: 'other', ssh: `checks@${host}`, checkout, node: process.execPath, repositories: [link], command: fakeClaude, root, ...over.entry }
@@ -475,6 +476,24 @@ describe('an Account that names a machine', LINUX, () => {
     assert.equal(show(s.repo, result, 'new.txt'), 'new\n')
   })
 
+  test('goes on, and gives its result, while the address leads to another machine that shares the home', async (t) => {
+    const s = await site(t)
+    const release = join(s.out, 'release')
+    const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } })
+    const run = s.worker.run(request)
+    await until(() => s.ran().length === 1, 'the start of the CLI')
+    const machineId = join(s.dir, 'machine-id')
+    writeFileSync(machineId, `${randomBytes(16).toString('hex')}\n`)
+    s.faults({}, s.home, ['bwrap', '--dev-bind', '/', '/', '--ro-bind', machineId, '/etc/machine-id', '--unshare-pid', '--proc', '/proc', '--'])
+    await until(() => s.calls().length > 3, 'the answers of the other machine')
+    assert.deepEqual(new Set(s.calls().map((call) => call.request)), new Set(['status']), 'the other machine answered for the Attempt')
+    s.faults()
+    writeFileSync(release, '')
+    const result = await run
+    assert.deepEqual([result.status, s.ran()], ['succeeded', ['there']], result.reason)
+    assert.equal(show(s.repo, result, 'new.txt'), 'new\n')
+  })
+
   test('ends the git that takes its change when the Host stops', async (t) => {
     const s = await site(t, { clocks: { partingMs: 3_000 } })
     const [real, hold, held] = [spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim(), join(s.out, 'hold'), join(s.out, 'held')]
@@ -495,13 +514,15 @@ describe('an Account that names a machine', LINUX, () => {
     writeFileSync(release, '')
     await until(() => existsSync(held) && readFileSync(held, 'utf8') !== '', 'the git that waits')
     const pid = Number(readFileSync(held, 'utf8'))
-    t.after(() => {
-      if (holding('cmdline', 'sleep').includes(pid)) process.kill(pid, 'SIGKILL')
-    })
-    stopper.abort()
-    await until(() => result !== undefined, 'the end of the Attempt')
-    assert.match(result!.reason!, /did not say in time/)
-    await until(() => !holding('cmdline', 'sleep').includes(pid), 'the end of git')
+    const holds = () => holding('cmdline', 'sleep').includes(pid)
+    try {
+      stopper.abort()
+      await until(() => result !== undefined, 'the end of the Attempt')
+      assert.match(result!.reason!, /did not say in time/)
+      await until(() => !holds(), 'the end of git')
+    } finally {
+      if (holds()) process.kill(pid, 'SIGKILL')
+    }
   })
 
   test('leaves the files of a change that could not be captured on the machine, names both in the reason, and removes nothing there', async (t) => {
@@ -513,6 +534,32 @@ describe('an Account that names a machine', LINUX, () => {
     assert.ok(result.reason!.startsWith(`could not capture the change, its files stay on the machine other in ${files}: `), result.reason)
     assert.equal(readFileSync(join(files, 'new.txt'), 'utf8'), 'a new file\n')
     assert.deepEqual([s.asked('remove'), existsSync(file(request.attempt))], [0, false])
+
+    // A result that no answer can hold, because a filter says so much, of a Worker whose own words name files that stay elsewhere.
+    const loud = `git config filter.loud.clean 'head -c ${TEXT_BYTES} /dev/zero | tr "\\0" x >&2; exit 1'; git config filter.loud.required true; echo 'half.txt filter=loud' > .gitattributes`
+    const wordy = await s.request({
+      mode: 'blocked',
+      reason: 'could not capture the change, its files stay in /elsewhere/work: a word',
+      says: ['sh', '-c', loud],
+    })
+    const large = await s.worker.run(wordy)
+    const place = join(s.root, wordy.attempt, 'work')
+    assert.ok(large.reason!.startsWith(`could not capture the change, its files stay on the machine other in ${place}: git add `), large.reason!.slice(0, 300))
+    assert.match(large.reason!, /; the result has \d+ bytes besides its log, [^;]*$/)
+    assert.ok(large.reason!.length < 6_000, `${large.reason!.length} characters`)
+    assert.equal(readFileSync(join(place, 'half.txt'), 'utf8'), 'half done\n')
+
+    // The start is refused at length though the Attempt began, and the stop arrives once its capture has failed.
+    const why = 'x'.repeat(600)
+    s.faults({ start: { patch: { refused: why } }, stop: 'down' })
+    const begun = await s.request({ mode: 'edit', says: ['git', 'symbolic-ref', 'HEAD', 'refs/heads/none'] })
+    const running = s.worker.run(begun)
+    await until(() => existsSync(join(s.kept, 'attempts', begun.attempt, 'result.json')), 'the end of the Attempt there')
+    s.faults()
+    const refused = await running
+    assert.deepEqual([refused.status, refused.unavailable], ['failed', 'overloaded'])
+    assert.match(refused.reason!, /^the start on the machine other failed: it refused start: x+…: could not capture the change, /)
+    assert.ok(refused.reason!.includes(`its files stay on the machine other in ${join(s.root, begun.attempt, 'work')}: `), refused.reason)
   })
 
   test('takes the words of a Worker about files that stay for no more than words', async (t) => {

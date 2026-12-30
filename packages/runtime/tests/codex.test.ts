@@ -1090,6 +1090,11 @@ test(
       assert.throws(refused, why, name)
       assert.deepEqual([loginNames(), readdirSync(own)], [logins, entries], name)
     }
+    assert.equal(
+      codexWorkers({ ...row('packages'), command: fakeCodex }, { subprocess }).length,
+      1,
+      'the row itself may move its program and keep a login there',
+    )
     for (const end of ends) end()
     assert.equal(startClaude('packages').length, 1, 'a row that is gone has nothing to lose')
   },

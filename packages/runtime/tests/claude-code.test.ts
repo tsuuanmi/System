@@ -512,6 +512,8 @@ test(
       }
     }
 
+    const pipe = join(scratch(t), 'pipe')
+    spawnSync('mkfifo', [pipe])
     const refused: [name: string, put: () => void, reason: RegExp][] = [
       [
         'a plugin file behind the link of a skill',
@@ -523,8 +525,22 @@ test(
         settings({ enabledPlugins: { 'off@one': false, 'on@one': true } }),
         /\.claude\/settings\.json of the worktree enables or offers a Claude Code plugin with enabledPlugins,/,
       ],
+      ['a value that is not false', settings({ enabledPlugins: { 'on@one': ['1.0.0'] } }), /with enabledPlugins,/],
+      ['no list of plugins', settings({ enabledPlugins: 'on@one' }), /with enabledPlugins,/],
       ['a marketplace', settings({ extraKnownMarketplaces: { one: { source: { source: 'directory', path: './one' } } } }), /with extraKnownMarketplaces,/],
       ['a link for the skills', () => (file('kept/one/SKILL.md'), link('skills', 'kept')), /\.claude\/skills of the worktree cannot be read, .*it is a link/],
+      [
+        'a skill that is a link to a pipe',
+        () => link('skills/one', pipe),
+        /\.claude\/skills\/one of the worktree cannot be read, .*it is no regular file or directory/,
+      ],
+      [
+        'a skill whose name is no text',
+        () => (
+          file('skills/README.md'), mkdirSync(Buffer.from(at('skills/\xff'), 'latin1')), writeFileSync(Buffer.from(at('skills/\xff/SKILL.md'), 'latin1'), '')
+        ),
+        /of the worktree cannot be read, .*it is listed and not found under its name/,
+      ],
     ]
     const started: [name: string, put: () => void][] = [
       [
@@ -1155,6 +1171,8 @@ test(
     await repair({}, '')
     const kept = join(dir, 'projects', '-tmp-of-the-earlier-attempt')
     mkdirSync(kept, { recursive: true })
+    writeFileSync(join(kept, `${written}.jsonl`), '{"type":"mode"}\n')
+    assert.equal((await repair()).resumed, undefined, 'a session that does not say what it used is not gone on in')
     const total = (inputTokens: number, outputTokens: number, costUSD: number, cacheReadInputTokens: number) => ({
       m: { inputTokens, outputTokens, cacheReadInputTokens, costUSD },
     })
