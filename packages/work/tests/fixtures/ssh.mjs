@@ -57,12 +57,6 @@ const fault = Array.isArray(planned) ? planned[turn] : planned
 
 if (fault === 'down') fail('connection refused')
 if (fault === 'hang') await delay(600_000)
-if (fault?.gather) {
-  // The connection is lost when so many calls hang on it. A line says so for each that was still waiting then.
-  while (calls().filter((call) => call.request === request).length < fault.gather) await delay(50)
-  appendFileSync(log, `${JSON.stringify({ request: 'gathered' })}\n`)
-  fail('connection reset')
-}
 if (fault?.answer !== undefined) {
   process.stdout.write(fault.answer)
   process.exit(0)
