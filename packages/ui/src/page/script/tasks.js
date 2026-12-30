@@ -71,12 +71,9 @@ const groupOfRows = ({ k, name, open, says }, count, rows, end = '') => {
     .join('')}${moreOf(k, S.more[k] ? 0 : rows.length - MOST)}${end}</details>`
 }
 
-// The list, and the parts of it that change while a task is looked for.
+// The list.
 const tasks = (p) => {
-  const typed = sought(),
-    all = D.tasks.filter((t) => !p || t.project === p),
-    L = all.filter((t) => has(t, typed)),
-    names = p ? [p] : D.projects,
+  const names = p ? [p] : D.projects,
     cut = names.reduce((s, x) => s + (own(D.tasksLeft, x) || 0), 0),
     // Those done over 7 days ago.
     early = names.reduce((s, x) => s + (own(D.doneEarlier || {}, x) || 0), 0),
@@ -84,10 +81,10 @@ const tasks = (p) => {
       more(cut, 'tasks') +
       (D.listsLeft ? dim(`The task lists of ${n(D.listsLeft, 'more Project')} are not shown.`) : '') +
       (D.listsUnknown ? bad('The task lists are not known.') : ''),
-    groups = inGroups(L)
+    groups = inGroups(D.tasks.filter((t) => !p || t.project === p))
   // Where every running Work that is known is of another Project, those that were left out are still said.
-  if (!typed.length && D.runningLeft && groups[0]?.k !== 'running') groups.unshift({ k: 'running', name: 'Running', open: true, tasks: [] })
-  const found =
+  if (D.runningLeft && groups[0]?.k !== 'running') groups.unshift({ k: 'running', name: 'Running', open: true, tasks: [] })
+  return (
     (groups
       .map((g) =>
         groupOfRows(
@@ -102,9 +99,5 @@ const tasks = (p) => {
         ),
       )
       .join('') || (unread ? '' : none('No task here.'))) + unread
-  return {
-    count: typed.length ? n(L.length, 'task') + ' found' : '',
-    found,
-    whole: `<div class="row bar slim"><input id="find" type="search" aria-label="Find a task" placeholder="Find a task" autocomplete="off" autocapitalize="none" spellcheck="false" value="${e(S.find)}"><span id="count" class="d" role="status">${typed.length ? n(L.length, 'task') + ' found' : ''}</span></div><div id="found">${found}</div>`,
-  }
+  )
 }

@@ -1,5 +1,5 @@
 ---
-summary: How Home reads a question of the notes, what Tasks and Research count, and what hiding emails leaves visible
+summary: How Home reads a question of the notes, and what Tasks and Research count
 covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/names.js, packages/ui/src/page/script/projects.js]
 ---
 # What it shows
@@ -29,7 +29,3 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 ## Research
 
 **Questions** has those of all Topics: what is asked now, and what comes under its day. It leaves out a Question of which no time to come is known. Where the page could not read all of them it says so, and the number in its row ends in "+" or is missing.
-
-## Hide emails
-
-The switch at the end of Home makes each email it recognizes read "hidden", for a screenshot, in this browser, also one written with a backslash before its signs, as `desk\@example.com`. **It hides what is on the page, not what the browser received:** `/view.json` still holds them, and an address cut off before its `@` still shows that part. An address with marks of Markdown after its `@`, as `desk@**example.com**`, is hidden in a name made from a title, which then can lose its other marks too, and can be shown in any other text, also in the title under the pointer. One without a dot in its domain can be shown in both: look before you share a screenshot.

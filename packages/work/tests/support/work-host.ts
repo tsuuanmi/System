@@ -279,10 +279,12 @@ export async function gitHost(t: TestContext, unreviewed = true): Promise<string
   })
   // What an earlier Work pinned, and a repair by hand has: a Work whose steps end with its Check.
   if (unreviewed) {
-    const { steps } = workflows.development!
+    const { steps, task } = workflows.development!
+    const { review: _, ...earlier } = task
     workflows.development!.steps = steps.filter((step) => step.kind !== 'review')
+    workflows.development!.task = earlier
     t.after(() => {
-      workflows.development!.steps = steps
+      Object.assign(workflows.development!, { steps, task })
     })
   }
   await ctx.fiber.dispose()

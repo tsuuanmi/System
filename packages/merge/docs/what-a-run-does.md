@@ -17,7 +17,7 @@ covers: [packages/merge/src/index.ts, packages/merge/src/programs.ts, packages/m
 | --- | --- |
 | `merge`, with `--merge` `merged` | The gate answers `merge`, and it goes first |
 | `join`, with `--merge` `joined` | Only a run of `check` that covers the join with `dev` is missing, and it goes first |
-| `wait` | Something is missing or failed, another goes first, an earlier run tried this head, the label `hold` keeps it back, or it is [a draft](drafts-and-hold.md) whose Works have not ended, that no Work opened, or of which no review succeeded |
+| `wait` | Something is missing or failed, another goes first, an earlier run tried this head, the label `hold` keeps it back, or it is [a draft](drafts-and-hold.md) whose Works have not ended, that no Work opened, or that lacks its review |
 | `ask` | The gate answers `ask`, or it goes into another branch or comes from another repository, where its author can mark it ready |
 
 The exit status is 1 when something was not read or judged, the list was cut at the newest 1000 open pull requests, a merge or join failed or its outcome is not known, the lock was not free, or the run was stopped. A join that GitHub refuses, as for a conflict, and a head that was tried leave it 0.

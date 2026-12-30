@@ -13,16 +13,21 @@ function directory(t: TestContext): string {
   return dir
 }
 
-test('every field is optional, and a blank email is none', async (t) => {
+test('every field is optional, a blank email is none, and `resets` of any form are left out and refuse nothing', async (t) => {
   const path = join(directory(t), 'names.json')
-  writeFileSync(path, JSON.stringify({ 'codex/1': {}, 'codex/2': { email: ' ', resets: [{}] }, 'codex/3': { label: ' Spare ' } }))
+  writeFileSync(path, JSON.stringify({ 'codex/1': {}, 'codex/2': { email: ' ' }, 'codex/3': { label: ' Spare ' } }))
   assert.deepEqual(await readNames(path), {
     result: new Map<string, object>([
       ['codex/1', {}],
-      ['codex/2', { resets: [{}] }],
+      ['codex/2', {}],
       ['codex/3', { label: 'Spare' }],
     ]),
   })
+  const forms = [[], [{ name: 'Full reset', until: '2026-12-25T07:59:00Z' }], [{ until: 'soon' }], Array.from({ length: 21 }, () => ({})), 'none', null]
+  for (const resets of forms) {
+    writeFileSync(path, JSON.stringify({ 'codex/1': { label: 'Spare', email: 'a@example.com', resets } }))
+    assert.deepEqual(await readNames(path), { result: new Map([['codex/1', { label: 'Spare', email: 'a@example.com' }]]) }, JSON.stringify(resets))
+  }
 })
 
 test('a wrong field is named by the number of its entry, never by what the file holds', async (t) => {
@@ -31,21 +36,9 @@ test('a wrong field is named by the number of its entry, never by what the file 
     [['Secret'], 'it is not an object'],
     [null, 'it is not an object'],
     [{ 'codex/1': {}, Secret: 'Secret' }, 'entry 2 is not an object'],
-    [{ Secret: { Secret: 1 } }, 'entry 1 has a field that is not label, email or resets'],
+    [{ Secret: { Secret: 1 } }, 'entry 1 has a field that is not label or email'],
     [{ Secret: { label: 7 } }, 'entry 1: label is not text'],
     [{ Secret: { email: ['Secret'] } }, 'entry 1: email is not text'],
-    [{ Secret: { resets: 'Secret' } }, 'entry 1: resets is not a list'],
-    [{ Secret: { resets: ['Secret'] } }, 'entry 1: a reset is not an object'],
-    [{ Secret: { resets: [{ Secret: 1 }] } }, 'entry 1: a reset has a field that is not name or until'],
-    [{ Secret: { resets: [{ name: 7 }] } }, 'entry 1: name of a reset is not text'],
-    // Without a zone the time would depend on the machine that reads it.
-    [{ Secret: { resets: [{ until: '2026-12-25T07:59:00' }] } }, 'entry 1: until of a reset is not a time such as 2026-12-25T07:59:00Z'],
-    [{ Secret: { resets: [{ until: '2026-13-25T07:59:00Z' }] } }, 'entry 1: until of a reset is not a time such as 2026-12-25T07:59:00Z'],
-    [{ Secret: { resets: [{ until: 'Secret' }] } }, 'entry 1: until of a reset is not a time such as 2026-12-25T07:59:00Z'],
-    ...['2026-02-30T07:59:00Z', '2026-04-31T07:59:00Z', '2026-12-25T24:00:00Z', '2027-02-29T07:59:00+07:00'].map((until): [unknown, string] => [
-      { Secret: { resets: [{ until }] } },
-      'entry 1: until of a reset is not a time such as 2026-12-25T07:59:00Z',
-    ]),
     ...['', '   ', '\u200b', ' \u3164\u2060 ', '\u2800'].map((label): [unknown, string] => [{ Secret: { label } }, 'entry 1: label shows nothing']),
     ...['codex/2', ' codex/2 ', 'co\u200bdex/2', '\uff43odex/2'].map((label): [unknown, string] => [
       { 'codex/1': { label } },
@@ -53,7 +46,6 @@ test('a wrong field is named by the number of its entry, never by what the file 
     ]),
     [{ 'codex/1': { label: 'Night work' }, 'codex/2': { label: ' Night  work\u200b' } }, 'entry 2: label is also that of another entry'],
     [{ Secret: { label: 'x'.repeat(41) } }, 'entry 1: label is over 40 characters'],
-    [{ Secret: { resets: Array.from({ length: 21 }, () => ({})) } }, 'entry 1: resets are more than 20'],
   ]
   for (const [file, failed] of cases) {
     writeFileSync(path, JSON.stringify(file))
@@ -61,13 +53,12 @@ test('a wrong field is named by the number of its entry, never by what the file 
   }
 })
 
-test('what is at a limit is taken: 40 characters, 20 resets, its own ref, and 29 February of a leap year', async (t) => {
+test('what is at a limit is taken: a label of 40 characters, and one that is its own ref', async (t) => {
   const path = join(directory(t), 'names.json')
-  const resets = Array.from({ length: 20 }, () => ({ until: '2028-02-29T23:59:00Z' }))
-  writeFileSync(path, JSON.stringify({ 'codex/1': { label: '\u{1f319}'.repeat(40), resets }, 'codex/2': { label: 'codex/2' } }))
+  writeFileSync(path, JSON.stringify({ 'codex/1': { label: '\u{1f319}'.repeat(40) }, 'codex/2': { label: 'codex/2' } }))
   const read = await readNames(path)
   assert.ok('result' in read, JSON.stringify(read))
-  assert.equal(read.result.get('codex/1')!.resets!.length, 20)
+  assert.equal([...read.result.get('codex/1')!.label!].length, 40)
 })
 
 // A pipe that nobody writes to would hold the read for ever.

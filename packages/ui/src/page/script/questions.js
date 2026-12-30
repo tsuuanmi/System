@@ -34,8 +34,8 @@ const to = (u, t) => `<a href="${u}">${t}</a>`,
     }),
   flat = (t) => t.replace(PULL, (all, _, u, r, c) => (u && ours(r) ? 'PR ' + c : all))
 
-// The text, cut at the end of a word: about what two lines of a phone hold, where `fit` cuts it further when they do not.
-const short = (t, most = 85) =>
+// The text, cut at the end of a word: at most `most` letters.
+const short = (t, most) =>
   t.length <= most
     ? t
     : t
@@ -44,10 +44,10 @@ const short = (t, most = 85) =>
         .slice(0, most)
         .replace(/[\uD800-\uDBFF]$/, '') + '…'
 
-// Two that begin alike differ in the rest, and two that are the same in their place in `L`.
-const askId = (a, L = D.asked) => {
+// Two that begin alike differ in the rest, and two that are the same in their place in the list.
+const askId = (a) => {
   const k = (x) => `ask ${x.project} ${[x.at || x.said, x.recommend, x.rest, x.question || x.note].join(' ')}`,
-    nth = L.filter((x) => k(x) === k(a)).indexOf(a)
+    nth = D.asked.filter((x) => k(x) === k(a)).indexOf(a)
   return k(a) + (nth > 0 ? ` ${nth + 1}` : '')
 }
 
@@ -55,35 +55,13 @@ const askId = (a, L = D.asked) => {
 const item = (id, data, project, name, fact, whole = name, now = false) =>
   `<button class="it" id="${e(id)}" data-${data}${tip(whole)}${now ? ' aria-current="true"' : ''}>${dot(project)}<span><span data-fit="" class="t">${e(name)}</span></span>${fact ? `<span class="st">${e(fact)}</span>` : ''}</button>`
 
-// The one linked pull request of a question that is nothing else than whether to merge it.
-const only = (a) => {
-  const says = [a.question || a.note, a.recommend && 'Recommend: ' + a.recommend, a.options, a.rest]
-      .filter(Boolean)
-      .join(' ')
-      .replace(/\s+/g, ' '),
-    y = a.linked?.length === 1 && a.linked[0],
-    m =
-      !a.cut &&
-      y &&
-      ours(y.repository) &&
-      /^(?:Merge (?!.* be merged)|May (?=.* be merged))(?:PR |pull request |([\w.-]+\/[\w.-]+)#|https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/)(\d+)(?: be merged)?\?(?: Recommend: \p{L}+\.?)?$/u.exec(
-        says,
-      ),
-    r = m && (m[1] || m[2])
-  return m && +m[3] === y.number && (!r || r.toLowerCase() === y.repository.toLowerCase()) ? y : undefined
-}
-
 // What a row is named after: the question, or else the note from its first word. The server has ended most cut texts with "…" already.
-const says0 = (a) => a.question || [a.note, a.rest].filter(Boolean).join(' ') + (a.cut && !(a.rest || a.note).endsWith('…') ? ' …' : ''),
-  asks = (a) => {
-    const y = only(a)
-    return !y ? says0(a) : /^May /.test(says0(a)) ? `May PR ${y.number} be merged?` : `Merge PR ${y.number}?`
-  }
+const says0 = (a) => a.question || [a.note, a.rest].filter(Boolean).join(' ') + (a.cut && !(a.rest || a.note).endsWith('…') ? ' …' : '')
 
 // Its fact is how long ago it was asked.
 const askRow = (a, at) => {
   const k = askId(a)
-  return item(k, `wait="${e(k)}"`, a.project, brief(asks(a)), ageOf(a), flat(says0(a)), at?.kind === 'wait' && at.key === k)
+  return item(k, `wait="${e(k)}"`, a.project, brief(says0(a)), ageOf(a), flat(says0(a)), at?.kind === 'wait' && at.key === k)
 }
 
 // How long ago it was asked, or else its notes changed; nothing for a date that is no day or is still to come.
@@ -97,27 +75,14 @@ const ageOf = (a) => {
   return c < 0 ? '' : c ? n(c, 'day') + ' ago' : 'today'
 }
 
-// The same in a dialog, which says what the age is of, and a date without a time that can be read as it is written.
+// The same where it is opened, which says what the age is of, and a date without a time that can be read as it is written.
 const askedAt = (a) => {
   const age = ageOf(a)
   return a.at ? 'asked ' + age : a.said ? `asked ${age && age + ', '}on ${a.said}` : age && 'notes changed ' + age
 }
 
-const askHtml = (a) => {
-  const L = a.linked || [],
-    advice = short(a.recommend || '', 200),
-    say = (t) => prose(t, L),
-    note = (t) => (t ? `<div class="note gap say">${say(t)}</div>` : ''),
-    listed = L.map((y) => D.pulls.find((x) => x.repository === y.repository && x.number === y.number)).filter(Boolean),
-    [, yes, why = ''] = /^(.*?[^\s.,;:])(?=[.,;:]?$|[.,;:]\s|\s+because\s)([\s\S]*)$/.exec(advice) || [, advice],
-    rest =
-      (advice === a.recommend ? '' : note(a.recommend)) +
-      note(a.rest) +
-      (a.cut ? '<p class="d gap">There is more in this Project’s notes than is shown here.</p>' : '')
-  return `<h2 class="ask0 say">${say(headOf(a.question || a.note))}</h2><p class="d">${[whose(a.project), e(askedAt(a))].filter(Boolean).join(', ')}</p>${listed.map((p) => `<p class="gap">${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p>`).join('')}${yes ? `<p class="gap say"><b>I recommend: ${say(yes)}</b>${say(why)}</p>` : ''}${a.recommendCut ? '<p class="gap">The recommendation was cut; see “Why”.</p>' : ''}${note(a.options)}${rest ? fold('why ' + askId(a), 'Why', rest) : ''}<p class="d gap">You answer in your chat with the Coordinator.</p>`
-}
-
-// The same in the pane: the whole question and when it was asked, then what is recommended and the rest.
+// A question that is opened, in a dialog or beside the list: whose it is, the whole of it and when it was asked, then what is recommended
+// and the rest.
 const askPane = (a) => {
   const L = a.linked || [],
     say = (t) => prose(t, L),

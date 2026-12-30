@@ -30,7 +30,7 @@ What to do about each is in [step 6 of the `orchestration` skill](../../../.agen
 
 ## The change
 
-The reviewer looks for these, and the Coordinator where no review was needed:
+The reviewer looks for these, and where no review was needed the Coordinator, before a merge by hand. The [merge program](../../merge/README.md) looks for none of them: what it merges without a review nobody has read, so [a change that may loosen a test or touch such code is not `none`](../../../docs/operations/write-a-task.md#how-many-reviews).
 
 - What an ordinary document says, also one that states a policy, as [what is on and off](../../../docs/architecture/development-phase.md#what-is-on-and-off).
 - A login, a permission, the merge rule, CI or the Check in a file or part that is [not asked about](conditions.md#what-is-asked), such as a rule in a new section or an operation of `api` newly marked `read: true`, which another device may ask.

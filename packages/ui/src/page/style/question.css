@@ -4,3 +4,16 @@
   padding: var(--tap) var(--s3);
   margin: 0 calc(-1 * var(--s3));
 }
+
+/* A question in a dialog: whose it is stands above its heading, clear of the button that closes, and room parts what follows the time
+   under it, as beside the list. */
+dialog > .who {
+  margin: 0;
+  padding: var(--s6) var(--s10) 0 0;
+}
+dialog > .who + h2 {
+  padding-top: var(--s2);
+}
+dialog > .who ~ :not(h2, h2 + .d, .end2) {
+  margin-top: var(--s7);
+}

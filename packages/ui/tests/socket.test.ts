@@ -202,11 +202,8 @@ test('an edit of the names file by hand shows with no read of System, and a file
   assert.deepEqual((await view(open, { Host: 'localhost' })).labels, {})
   writeFileSync(names, '{"codex/1": {"label": "Night work", "email": "night@example.com", "resets": [{"until": "2026-12-25T14:59:00+07:00"}]}}')
   const edited = await view()
-  const { email, resets } = edited.accounts.find(({ ref }: { ref: string }) => ref === 'codex/1')
-  assert.deepEqual(
-    [edited.labels, email, resets, edited.namesFailed],
-    [{ 'codex/1': 'Night work' }, 'night@example.com', [{ until: '2026-12-25T07:59:00.000Z' }], undefined],
-  )
+  const one = edited.accounts.find(({ ref }: { ref: string }) => ref === 'codex/1')
+  assert.deepEqual([edited.labels, one.email, 'resets' in one, edited.namesFailed], [{ 'codex/1': 'Night work' }, 'night@example.com', false, undefined])
   assert.deepEqual((await view(open, { Host: 'localhost' })).labels, { 'codex/1': 'Night work' })
   assert.equal(reads(), 2, 'one for each page')
 

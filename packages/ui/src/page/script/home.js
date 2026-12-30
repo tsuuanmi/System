@@ -61,47 +61,20 @@ const signRow = (r, at) => {
   )
 }
 
-// What a question may call an Account: its ref, "Muse 1" for muse-website/1, and its label, which may be that of another one
-// too where the Accounts were not read. It is the label as it was read: hidden ones are all the same word.
-const calls = (r, name) =>
-  [r, r.replace(/(-(website|code))?\//, ' '), (!D.accountsUnknown && own(R.labels, r)) || ''].some(
-    (x) => x.toLowerCase() === name.toLowerCase(),
-  )
-
-// The Accounts that an entry asks to sign in again where it asks nothing else, in its first sentence, and the row of each asks that: every
-// Account that it may mean has one, or has a new sign-in that answers it. What follows that sentence is in the dialog of each. Options, a pull request and what was cut keep its row.
-const twins = (shown) => {
-  const a = R.asked[D.asked.indexOf(shown)],
-    words = [a.question || a.note, a.recommend, a.rest].join(' '),
-    name = !a.options && !a.cut && !a.linked && words.split('?').length === 2 && /^Sign in to ([^?]+) again\?(?=\s)/i.exec(words)?.[1],
-    rows = [...out(), ...D.accounts.filter((x) => x.saved).map((x) => x.ref)],
-    L = name ? [...new Set([...rows, ...D.accounts.map((x) => x.ref)])].filter((r) => calls(r, name)) : []
-  return L.every((r) => rows.includes(r)) ? L : []
-}
-
-const twinHtml = (r) =>
-  D.asked
-    .filter((a) => twins(a).includes(r))
-    .map(
-      (a) =>
-        `<p class="d gap">${e([a.project, askedAt(a)].filter(Boolean).join(', '))}</p><div class="note say">${prose([a.question || a.note, a.recommend && 'Recommend: ' + a.recommend, a.rest].filter(Boolean).join('\n'))}</div>`,
-    )
-    .join('')
-
 // The questions that wait, in the order of the notes; the Accounts to sign in come after them.
-const questionsNow = () => D.asked.filter((a) => mine(a) && !twins(a).length)
+const questionsNow = () => D.asked.filter((a) => mine(a))
 
 // What stands in the pane: what was chosen, else the first that waits, which stays while it is in the list, whatever a read brings
-// before it. `S.at` has the key of a question as it was read, and so has `S.first`.
+// before it.
 const atNow = () => {
   const at = S.at
   if (at?.kind === 'wait') {
-    const a = D.asked[R.asked.findIndex((a) => askId(a, R.asked) === at.key)]
-    if (a && mine(a) && !twins(a).length) return { ...at, key: askId(a), a }
+    const a = D.asked.find((a) => askId(a) === at.key)
+    if (a && mine(a)) return { ...at, a }
   }
   if (at?.kind === 'sign' && out().includes(at.key)) return at
   const L = [...questionsNow().map((a) => ({ kind: 'wait', key: askId(a), a })), ...out().map((key) => ({ kind: 'sign', key }))],
-    id = (x) => `${x.kind} ${x.a ? askId(R.asked[D.asked.indexOf(x.a)], R.asked) : x.key}`,
+    id = (x) => `${x.kind} ${x.key}`,
     now = L.find((x) => id(x) === S.first) || L[0]
   S.first = now && id(now)
   return now
@@ -128,11 +101,8 @@ const home = () => {
       out()
         .map((r) => signRow(r, at))
         .join(''),
-    system =
-      `<section id="quota" tabindex="-1">${quota()}</section>` +
-      (D.accounts.length || hide ? `<p><button data-hide="1" role="switch" aria-checked="${hide}">Hide emails</button></p>` : ''),
     top = `<h1>${waits()}</h1><div class="cols home">${lane('lane-list', 'What waits for you', list)}`,
-    last = () => lane('lane-system', 'Quota and release', system)
+    last = () => lane('lane-system', 'Quota and release', quota())
   if (!wide()) return `${top}${last()}</div>`
   const k = at ? `${at.kind}-${at.key}` : 'none'
   return `${top}${lane('lane-' + k, 'What was chosen', paneHtml(at), ' pane')}${last()}</div>`

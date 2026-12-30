@@ -61,7 +61,7 @@
   position: absolute;
   inset: -9px -3px;
 }
-.whole .c:is(:hover, [aria-expanded='true']) {
+.whole .c:hover {
   color: var(--bg);
   background: var(--ink);
 }
@@ -110,9 +110,6 @@
 .whole .src div > .d {
   display: block;
 }
-.whole .src :is(blockquote, p + ol) {
-  margin-top: var(--s4);
-}
 .whole .src button {
   padding: var(--s1) var(--s4);
   border: 0;
@@ -122,42 +119,5 @@
   color: var(--dim);
 }
 .whole .src button:hover {
-  background: var(--on);
-}
-
-/* The source of a mark, beside it. */
-#pop {
-  position: fixed;
-  z-index: 4;
-  width: 330px;
-  max-height: calc(100vh - 24px);
-  max-height: calc(100dvh - 24px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: var(--s5) var(--s6);
-  border: 1px solid var(--line);
-  border-radius: var(--r3);
-  background: var(--card);
-  box-shadow: var(--over);
-  overflow-wrap: anywhere;
-}
-#pop b {
-  display: block;
-  line-height: 1.35;
-}
-#pop .row {
-  margin-top: var(--s5);
-}
-#pop :is(.go, button) {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  padding: var(--s3) var(--s5);
-  border: 1px solid var(--line);
-  border-radius: var(--r4);
-  background: none;
-  text-decoration: none;
-}
-#pop :is(.go, button):hover {
   background: var(--on);
 }

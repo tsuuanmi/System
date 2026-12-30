@@ -25,7 +25,7 @@ It shows how System is doing. When set up for it, it also signs in the Accounts 
 
 | You want to | Read |
 | --- | --- |
-| Write a question, or hide emails | [What it shows](docs/what-it-shows.md) |
+| Write a question | [What it shows](docs/what-it-shows.md) |
 | Mend a refused Question | [`question.change`](../api/docs/schedules.md#change-a-question) |
 | Sign one in | [Store a login](docs/store-a-login.md) |
 | Read the row's log | [The row](docs/settings.md) |

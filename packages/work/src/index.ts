@@ -2124,6 +2124,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   const admit = async (params: Params<'work.submit'>, client?: Client): Promise<Receipt> => {
     if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
+    if (client?.machine && /^(schedule|reports)\//.test(params.key ?? ''))
+      throw new ApiError(
+        'refused',
+        'key: a key that begins with schedule/ or reports/ is one that a program of the Host makes, and no other machine may give it; give another key, or none, then send this request again',
+      )
     const declared = workflows[params.workflow]
     if (!declared) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
     const workflow = shapeOf(declared)
@@ -2325,7 +2330,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             },
             params.reports,
           )
-          return destination && !repair ? withRounds(declared, own) : own
+          return destination && !repair && params.task.review !== 'none' ? withRounds(declared, own) : own
         } catch (error) {
           throw new ApiError('refused', message(error))
         }
@@ -2614,19 +2619,22 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
               })
               if (head.commit !== candidate!.commit)
                 throw new Refused(`the pull request branch moved to ${head.commit}, which is not the commit that passed the Check`)
-              // As after a merge by a merge commit: a review of the empty range would be a clean one of nothing.
-              if (mergeBase === head.commit)
-                throw new Refused(`the base branch ${base} already holds the head ${head.commit} of the pull request, so there is no range left to review`)
-              const text = evidenceFor(
-                id,
-                { number: result.number!, url: result.url!, baseRefName: base },
-                head.commit,
-                mergeBase,
-                work.admitted.check,
-                await reportsOn([work], missing),
-              )
-              const writers = await writersIn([work], work.admitted.repository!, mergeBase, head.commit)
-              outcome = { ...outcome, writers, evidence: (await artifacts.putText({ kind: 'review-evidence', text, work: id })).id }
+              // Nobody reads the change of a Work whose Task asks for no review.
+              if (hasRounds(work.admitted.workflow)) {
+                // As after a merge by a merge commit: a review of the empty range would be a clean one of nothing.
+                if (mergeBase === head.commit)
+                  throw new Refused(`the base branch ${base} already holds the head ${head.commit} of the pull request, so there is no range left to review`)
+                const text = evidenceFor(
+                  id,
+                  { number: result.number!, url: result.url!, baseRefName: base },
+                  head.commit,
+                  mergeBase,
+                  work.admitted.check,
+                  await reportsOn([work], missing),
+                )
+                const writers = await writersIn([work], work.admitted.repository!, mergeBase, head.commit)
+                outcome = { ...outcome, writers, evidence: (await artifacts.putText({ kind: 'review-evidence', text, work: id })).id }
+              }
             }
           }
         } catch (error) {

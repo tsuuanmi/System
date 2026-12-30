@@ -7,9 +7,8 @@ const wide = () => !LIST.matches
 const BROAD = matchMedia('(min-width:1320px)')
 BROAD.addEventListener('change', () => draw())
 
-// What was chosen, typed and unfolded on the pages.
+// What was chosen and unfolded on the pages.
 const S = {
-  find: '',
   project: '',
   open: {},
   more: {},

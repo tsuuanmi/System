@@ -34,6 +34,10 @@ acceptance:
 - **A document:** the criterion names the code or test that holds each new statement.
 - **Four more cases each get a criterion with what the reader sees**, shown by a run: the action fails or is cancelled halfway; the input is malformed; there is more than the answer can hold; something else changes the same thing meanwhile, arrives out of order or was left by an earlier run. When one cannot happen, say why in the Task.
 
+## How many reviews
+
+`review` says how many reviews the change gets. You decide, by one question: could a fault here stop Works from running right, or harm logins, permissions or stored data? If not, as in most changes of the dashboard, reports and research, `none`: the Check is enough. If so, `one`, and `two` where such a fault would be serious or hard to undo. In doubt, or without the field, it is `one`. At `none` nobody reads the change, so a loosened test, or code of logins, permissions or the Check that the gate does not list, is asked of nobody: a change that may do that is not `none`. Nor is one of the findings loop.
+
 ## A repair
 
 The Worker gets the reviews and the record of the earlier Works; what was found another way stands in the Task, with how it was seen.
@@ -42,7 +46,7 @@ The Worker gets the reviews and the record of the earlier Works; what was found 
 
 | Workflow | Required fields | Optional fields |
 | --- | --- | --- |
-| `development` | `title`, `goal`, `acceptance` | `context`, `constraints`, `branch`, `repairs` |
+| `development` | `title`, `goal`, `acceptance` | `context`, `constraints`, `branch`, `repairs`, `review` |
 | `investigate` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` |
 | `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` |
 | `brainstorm` | `title`, `goal` | `context`, `constraints` |

@@ -97,14 +97,6 @@ summary::after {
   margin-bottom: 0;
 }
 
-input {
-  flex: 1;
-}
-[role='switch'][aria-checked='true'] {
-  background: var(--on);
-  box-shadow: 0 0 0 1px var(--mid);
-}
-
 .field {
   margin: var(--s5) 0 0;
 }
@@ -147,9 +139,6 @@ textarea:disabled {
 .card:hover,
 [aria-current='true'] {
   background: var(--on);
-}
-.bar {
-  margin: var(--s5) 0;
 }
 .gap {
   margin-top: var(--s4);

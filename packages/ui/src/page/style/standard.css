@@ -49,12 +49,11 @@
   }
 }
 
-/* Nothing, the shade behind a dialog and that of what lies over the page. A backdrop takes no value from the root in an older browser. */
+/* Nothing, and the shade behind a dialog. A backdrop takes no value from the root in an older browser. */
 :root,
 ::backdrop {
   --clear: #0000;
   --shade: #0007;
-  --over: 0 8px 30px #0003;
 }
 
 /* Three sizes of text and the one of a field, one face and two weights: rank comes from weight and grey. */
