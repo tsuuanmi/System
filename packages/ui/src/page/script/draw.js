@@ -110,7 +110,7 @@ const draw = () => {
   syncPart()
   if (want) bring()
   // The steps of the Work in the pane are read once.
-  if (wide() && r === 'home' && W && !W.asked && !W.busy && !W.failed && atNow()?.key === W.work) readWorks(W)
+  if (wide() && r === 'home' && W && !W.full.size && !W.busy && !W.failed && atNow()?.key === W.work) readWorks(W)
   spot()
   repop()
 }

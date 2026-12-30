@@ -58,7 +58,7 @@ const FLOOR_MS = 15_000
 /** After a read that failed, only a press on "Read again" begins one sooner than this: a page that waits for a read would else have a Host that fails slowly read without end. */
 const RETRY_MS = 60_000
 /** The most Works of a task one answer holds. */
-const WORKS = 10
+const WORKS = 50
 /** A write is a ref, a label and a token. */
 const MOST_BODY = 4096
 /** A new Question holds a brief. */
@@ -111,7 +111,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
   }
   const details = new Map<string, ReturnType<typeof readWorks>>()
   /**
-   * The Works of a task that the last good view lists, at most `WORKS` of them from the one at `from`; none for any other
+   * Those of the Works named in `works`, at most `WORKS`, that the last good view lists for a task; none for any other
    * query. Presses that ask for the same Works while they are read share that read.
    */
   const item = (query: string | undefined) =>
@@ -132,14 +132,14 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     listed: (view: View, params: URLSearchParams) => { id: string; title?: string | undefined }[] | undefined,
   ) => {
     const params = new URLSearchParams(query)
-    const from = params.get('from') ?? '0'
-    if ([...params.keys()].some((key) => !['from', ...keys].includes(key)) || !/^\d{1,6}$/.test(from)) return
+    const named = new Set(params.get('works')?.split(','))
+    if ([...params.keys()].some((key) => !['works', ...keys].includes(key)) || !named.size || named.size > WORKS) return
     if (!good) await view()
     // Without a view it is not known whether the task is listed.
     if (!good) return { failed: error ?? 'System was not read' }
     const all = listed(good.view, params)
     if (!all) return
-    const asked = all.slice(Number(from), Number(from) + WORKS)
+    const asked = all.filter(({ id }) => named.has(id))
     const key = asked.map(({ id }) => id).join()
     let shown = details.get(key)
     if (!shown && asked.length)

@@ -62,6 +62,7 @@
 /* A task that is opened: its Project above its name, why it stands there, its facts, and its Works, one below the other. */
 .who {
   display: block;
+  font-weight: var(--plain);
   margin-bottom: var(--s2);
 }
 .stands {
@@ -70,12 +71,16 @@
 .facts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s5) var(--s8);
+  gap: var(--s1) var(--s6);
   margin: 0 0 var(--s6);
   overflow-wrap: anywhere;
 }
-.facts :is(dd, details) {
+.facts details {
   margin: 0;
+}
+.facts details:not([open]) > summary {
+  min-height: 0;
+  padding-block: 0;
 }
 
 /* A Work is a ring, its kind and its facts on one line. The line from ring to ring is their order. */
@@ -87,7 +92,7 @@
   align-items: center;
   gap: var(--s5);
   min-height: 42px;
-  padding: 0 var(--s5) 0 0;
+  padding: var(--s3) var(--s5) var(--s3) 0;
   border-radius: var(--r2);
 }
 .step > summary::after {
@@ -126,7 +131,7 @@
 .step .n {
   flex: 1;
 }
-.step .f {
+:is(.step, .steps) .f {
   flex: none;
   min-width: 56px;
   color: var(--dim);
@@ -134,24 +139,43 @@
   text-align: end;
   white-space: nowrap;
 }
+.step .at {
+  min-width: 92px;
+}
 .held {
   margin: var(--s1) 0 var(--s6) var(--s8);
+}
+/* In a narrow window the name has the whole line, and its facts stand below. */
+@media (max-width: 500px) {
+  .step > summary {
+    flex-wrap: wrap;
+    align-items: baseline;
+    row-gap: 0;
+  }
+  .step .n {
+    flex-basis: calc(100% - var(--s9));
+  }
+  .step .n ~ span {
+    min-width: 0;
+  }
+  .step .n + span {
+    margin-left: var(--s8);
+  }
 }
 /* The title of the Work, or why it failed, stands apart from its steps. */
 .held > p:first-child {
   margin-bottom: var(--s4);
 }
 
-/* The table of the tries scrolls in its own frame. */
+/* A table that a Worker wrote scrolls in its own frame. */
 .frame {
   overflow: auto;
   margin: var(--s4) 0;
 }
 .frame :is(th, td) {
-  padding: var(--s3) var(--s6) var(--s3) 0;
+  min-width: 110px;
+  padding: var(--s2) var(--s6) var(--s2) 0;
   font-size: var(--small);
-  white-space: nowrap;
-}
-.frame :is(th, td):nth-child(n + 5) {
-  text-align: end;
+  white-space: normal;
+  vertical-align: top;
 }

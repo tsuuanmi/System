@@ -44,15 +44,16 @@ const RUNS = RegExp('(?:^|; )' + IDS + ' runs?(?=$|;|…)'),
     t.column !== 'done' &&
     (t.works?.length ? t.works[0].status === 'failed' : /^its last Work w-[0-9a-f]{16} failed(?=$|;|…)/.test(t.because))
 
-// The one fact of a row, the first that holds, with its kind. A `when` in other words than a day is none.
+// The one fact of a row, the first that holds, with its kind: of one that is done its day. A `when` in other words than a day is none.
 const factOf = (t) => {
+  if (t.column === 'done') return t.doneAt && ['', dm(t.doneAt)]
   const open = stillOpen(t),
     step = stepOf(t)
   if (open.some((p) => p.seen?.checks === 'failing')) return ['failed', CI.failing]
   if (step) return ['runs', step]
   if (lastFailed(t)) return ['failed', 'Failed']
   if (open.length) return ['pull', 'PR ' + open[0].number]
-  if (t.column !== 'done' && /^(before|after)-\d\d-\d\d$/.test(t.when)) return ['due', cap(t.when)]
+  if (/^(before|after)-\d\d-\d\d$/.test(t.when)) return ['due', cap(t.when)]
 }
 
 // How a thing stands, a word at the right of its row: only one that runs or failed has a colour.

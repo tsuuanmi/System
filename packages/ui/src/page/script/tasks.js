@@ -155,6 +155,6 @@ const tableOf = (L) =>
   )
     .map(
       ({ t }) =>
-        `<tr><td><span class="text"><a class="task"${tip(t.title)} href="${to0(t)}">${e(wholeName(t.title))}</a></span></td><td>${GROUPS.find(([k]) => k === stateGroup(t))[1]}${sign(t) && '<br>' + sign(t)}</td><td>${whose(t.project)}</td><td><span class="text">${reason(t, false)}</span></td><td>${tags(t.workers, '', words)}</td><td>${e(cap(t.when))}</td></tr>`,
+        `<tr><td><span class="text"><a class="task"${tip(t.title)} href="${to0(t)}">${e(wholeName(t.title))}</a></span></td><td>${GROUPS.find(([k]) => k === stateGroup(t))[1]}${sign(t) && '<br>' + sign(t)}${t.column === 'done' ? doneOn(t) : ''}</td><td>${whose(t.project)}</td><td><span class="text">${reason(t, false)}</span></td><td>${tags(t.workers, '', words)}</td><td>${e(cap(t.when))}</td></tr>`,
     )
     .join('')}</tbody></table>`

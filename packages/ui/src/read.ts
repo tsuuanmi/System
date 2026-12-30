@@ -8,7 +8,8 @@ import { request, socketPath } from '@system/api/socket'
 import { ApiError } from '@system/api'
 import { readNames } from './names.ts'
 import { view, type Answer, type View } from './view.ts'
-import { detail, type Work } from './work.ts'
+import { cut } from './text.ts'
+import { type Asked, detail, type Work } from './work.ts'
 
 /** The route to the Host for one read. */
 export interface Session {
@@ -269,6 +270,18 @@ async function within<T>(session: Session, ms: number, reading: Promise<T>): Pro
 /** Read once, within `ms`, with the names file when one is given. */
 export const read = (session: Session, ms = READ_MS, namesFile?: string): Promise<View> => within(session, ms, answers(session, namesFile, ms))
 
+/** What the Task in this Artifact asks for, when its first page has it whole. */
+async function askedOf(answer: ReturnType<typeof timely>, artifact: string): Promise<Asked | undefined> {
+  const one = await answer('artifact.read', { artifact })
+  if ('failed' in one || one.result.more) return undefined
+  try {
+    const { goal, acceptance } = JSON.parse(one.result.text) as { goal: string; acceptance: { id: string; requirement: string }[] }
+    return { goal: cut(goal, 3000), needs: Object.fromEntries(acceptance.map(({ id, requirement }) => [id, cut(requirement, 600)])) }
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * `work.show` of each of these Works, within `ms`; one that does not answer in that time is a failed one. A title that is
  * not known yet is looked for in the pages of `work.list` after `next`. `unconfirmed` are the Attempts that the read of the view did not know to be stopped.
@@ -296,10 +309,17 @@ export function readWorks(
   return within(
     session,
     ms,
-    Promise.all([untitled(), ...works.map(({ id }) => answer('work.show', { work: id }))]).then(([, ...shown]) =>
-      shown.map((one, n) => {
+    Promise.all([
+      untitled(),
+      ...works.map(async ({ id }) => {
+        const one = await answer('work.show', { work: id })
+        return { one, asked: 'result' in one && one.result.workflow.id === 'development' ? await askedOf(answer, one.result.task) : undefined }
+      }),
+    ]).then(([, ...shown]) =>
+      shown.map((read, n) => {
+        const { one, asked } = read!
         const { id } = works[n]!
-        return 'failed' in one! ? { id, ...one } : detail(one!.result, titles.get(id), unconfirmed)
+        return 'failed' in one ? { id, ...one } : detail(one.result, titles.get(id), unconfirmed, asked)
       }),
     ),
   )
