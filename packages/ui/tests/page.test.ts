@@ -400,37 +400,47 @@ const text = (html: string) =>
 
 /**
  * What a page or a dialog says, a line for each heading, row and paragraph: `#` is a heading by its level, `==` a column, `>` what is
- * chosen, `!` what has the colour of a fault, `+` a shut fold and `-` an open one, and `[shop]` the dot of a Project.
+ * chosen, `!` what has the colour of a fault, `+` a shut fold and `-` an open one, and `[shop]` the dot of a Project. What a fold holds
+ * is set in under it.
  */
-const seen = (html: string) =>
-  html
+const seen = (html: string) => {
+  const lines: string[] = []
+  let deep = 0
+  const marked = html
     .replace(/<summary><(?:h\d|div)\b[^>]*>/g, '<summary>')
     .replace(/<i class="dot [^>]*aria-label="([^"]*)"[^>]*><\/i>/g, '[$1] ')
     .replace(/<div class="lane[^>]*aria-label="([^"]*)"[^>]*>/g, '\n== $1\n')
-    .replace(/<details[^>]*?( open)?><summary>/g, (_, open) => `\n${open ? '-' : '+'} `)
+    .replace(/<details[^>]*?( open)?><summary>/g, (_, open) => `\n\x01${open ? '-' : '+'} `)
+    .replaceAll('</details>', '\n\x02\n')
     .replace(/<h(\d)[^>]*>/g, (_, level) => `\n${'#'.repeat(level)} `)
     .replace(/<\w+ [^>]*aria-current="true"[^>]*>/g, '\n> ')
     .replace(/<(\w+) [^>]*class="[^"]*\b(?:bad|failed)\b[^"]*"[^>]*>/g, (_, tag) => `${tag === 'p' ? '\n' : ' '}! `)
     .replace(/<\/?(?:p|div|li|tr|section|summary|h\d|details|ol|ul|pre|blockquote|nav|textarea)\b[^>]*>|<(?:a|button) [^>]*class="(?:it|card|q)\b[^>]*>/g, '\n')
     .replace(/<t[dh]>/g, ' | ')
-    .split('\n')
-    .map(text)
-    .filter(Boolean)
+  for (const line of marked.split('\n')) {
+    if (line === '\x02') deep--
+    const said = text(line.replace(/[\x01\x02]/g, ''))
+    if (said) lines.push('  '.repeat(deep) + said)
+    if (line.startsWith('\x01')) deep++
+  }
+  return lines
+}
 /** That it says these lines and no other, and that no heading in it is more than one level under the one before it. */
 const reads = (html: string, lines: string, where?: string) => {
   assert.deepEqual(seen(html), seenAs(lines), where)
   noSkip(html.startsWith('<h1') || html.includes('<h1') ? html : `<h1></h1>${html}`, where ?? '')
 }
-const seenAs = (lines: string) =>
-  lines
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
+/** The lines of an expected text without the room that all of them have in front. */
+const seenAs = (lines: string) => {
+  const all = lines.split('\n').filter((line) => line.trim())
+  const room = Math.min(...all.map((line) => line.search(/\S/)))
+  return all.map((line) => line.slice(room).trimEnd())
+}
 
 test('a row of Home has the question or the first sentence of a note, and opened that is the heading with all the rest, where an address is a link that ends before the mark after it', async () => {
   const link = (url: string, as = url) => `<a href="${url}">${as}</a>`
   const [shop, other, a] = ['https://github.com/example/shop/pull/41', 'https://github.com/example/other/pull/7', 'https://example.com/a']
-  for (const [note, row, heading, rest = ''] of [
+  for (const [note, row, heading, rest = '', cut] of [
     // A date in front of it, Markdown, the ID of a Work and the address of a pull request, which is a link once it is open.
     ['2026-01-14 07:4x UTC: Merge PR 41? Recommend: yes.', 'Merge PR 41?', `Merge ${link(shop, 'PR 41')}?`, 'yes.'],
     [`Merge ${shop}? Restart the Host after it.`, 'Merge PR 41?', `Merge ${link(shop, 'PR 41')}?`, 'Restart the Host after it.'],
@@ -451,8 +461,20 @@ test('a row of Home has the question or the first sentence of a note, and opened
       'Look.',
       'So http://example.com/a javascript:https://example.com/a https://example.com/ab…',
     ],
-  ] as [string, string, string, string?][]) {
-    const { at } = await asks([], { items: [note] })
+    // As owner/name#41 it is a link to the pull request of that repository, in any capitals.
+    ['Merge Example/Shop#41?', 'Merge Example/Shop#41?', `Merge ${link(shop, 'Example/Shop#41')}?`],
+    [
+      'Take example/shop#41 or example/other#41?',
+      'Take example/shop#41 or example/other#41?',
+      `Take ${link(shop, 'example/shop#41')} or ${link(shop.replace('shop', 'other'), 'example/other#41')}?`,
+    ],
+    // One that the list does not hold is a link only where that list was cut, and none is that was cut itself.
+    ['Merge PR 370?', 'Merge PR 370?', 'Merge PR 370?'],
+    ['Merge PR 370?', 'Merge PR 370?', `Merge ${link(shop.replace('41', '370'), 'PR 370')}?`, '', { omitted: 4 }],
+    ['Merge example/shop#370?', 'Merge example/shop#370?', `Merge ${link(shop.replace('41', '370'), 'example/shop#370')}?`, '', { omitted: 4 }],
+    ['Merge example/shop#37…', 'Merge example/shop#37…', 'Merge example/shop#37…', '', { omitted: 4 }],
+  ] as [string, string, string, string?, object?][]) {
+    const at = await asks(note, cut)
     for (const width of [820, 1280]) {
       at.turn(false, width)
       const [one] = waiting(at())
@@ -527,7 +549,14 @@ test('where a question or a sign-in may be hidden, Home does not say that nothin
       const lines = seen(at.byId('view').innerHTML)
       // Of the row that stands beside the list the mark is no matter here.
       const list = lines.slice(0, lines.indexOf(width === 402 ? '== Quota and release' : '== What was chosen'))
-      assert.equal(list.join(' ').replace('> [', '['), says, `${change} at ${width}`)
+      assert.equal(
+        list
+          .map((line) => line.trim())
+          .join(' ')
+          .replace('> [', '['),
+        says,
+        `${change} at ${width}`,
+      )
     }
 })
 
@@ -843,7 +872,7 @@ test('Research says every topic, question, answer and insight in its place, and 
       09:30
       ## Answers
       + 1 still running
-      How long do shops wait?
+        How long do shops wait?
       How do shops round tax? 4 h ago
       ## Learned
       ### 14 Jan
@@ -1691,7 +1720,7 @@ test('what could not be read reads "not known", never none and never 0, with why
       # Tasks
       == Tasks
       - Running 1
-      > [shop] The export command writes CSV Running
+        > [shop] The export command writes CSV Running
       ! The task lists are not known.
       == The chosen task
       ## shop The export command writes CSV
@@ -1841,7 +1870,7 @@ test('a ref or a Project named constructor or __proto__ changes nothing', async 
       # Tasks
       == Tasks
       - To do 1
-      [constructor] Lay the floor
+        [constructor] Lay the floor
     `,
     )
   }
@@ -1980,6 +2009,14 @@ test('the dialog of an Account has its state, each live window with its reset, p
   assert.equal(occurrences('Reset expires', text(at())), 1)
   // An address stands only where its Account is open.
   for (const hash of ['', '#tasks', '#research']) assert.doesNotMatch(at(hash), /night@|day@|Nobody/, hash)
+  // One that was read before its reset and is drawn after it is told as it was read, without the end that has passed.
+  const early = '2026-01-15T08:00:00.000Z'
+  const over = account('codex/1', 'over', { five_hour: win(100, early), seven_day: win(50) }, { until: early })
+  const before = await page(made((answer) => (quiet(answer), (answer.at = '2026-01-15T07:00:00.000Z')), { workers: { result: { workers: [over] } as any } }))
+  for (const html of [before(), before.press({ acc: 'codex/1' })]) {
+    assert.match(text(html), /out of quota/i)
+    assert.doesNotMatch(text(html), /reserve|ceiling|until|back/)
+  }
   // With the Accounts not read, one that `status` names as signed out has its dialog.
   const unread = await page(made(undefined, { workers: { failed: 'no' } }))
   reads(
@@ -2139,44 +2176,44 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
     # Tasks
     == Tasks
     - Running 4
-    > [shop] Mine Check 2
-    [library] Of another At the Check
-    [shop] A receipt shows the tax Review PR 41
-    [shop] Alone. More of it Writing
-    2 running Works not shown.
+      > [shop] Mine Check 2
+      [library] Of another At the Check
+      [shop] A receipt shows the tax Review PR 41
+      [shop] Alone. More of it Writing
+      2 running Works not shown.
     - Waits for you 1
-    [shop] Merge Waiting
+      [shop] Merge Waiting
     - In progress 10
-    [shop] Bake
-    [shop] CI ! CI failed
-    [shop] Fails ! Failed
-    [shop] Mended PR 43
-    [shop] Due Before 1 Feb
-    [shop] Stop ! Stalled Before 1 Feb
-    [shop] Landed Merged
-    [shop] Closed ! Stalled
-    [shop] Unread ! Stalled ! Failed
-    [shop] Lost Not known PR 7
+      [shop] Bake
+      [shop] CI ! CI failed
+      [shop] Fails ! Failed
+      [shop] Mended PR 43
+      [shop] Due Before 1 Feb
+      [shop] Stop ! Stalled Before 1 Feb
+      [shop] Landed Merged
+      [shop] Closed ! Stalled
+      [shop] Unread ! Stalled ! Failed
+      [shop] Lost Not known PR 7
     + Waiting 1
-    Starts by hand once the thing named is there.
-    [shop] Ask
+      Starts by hand once the thing named is there.
+      [shop] Ask
     - To do 10
-    [shop] T0
-    [shop] T1
-    [shop] T2
-    [shop] T3
-    [shop] T4
-    [shop] T5
-    [shop] T6
-    [shop] T7
-    Show 2 more
+      [shop] T0
+      [shop] T1
+      [shop] T2
+      [shop] T3
+      [shop] T4
+      [shop] T5
+      [shop] T6
+      [shop] T7
+      Show 2 more
     + Later 1
-    Put aside on purpose, not planned yet.
-    [shop] Off
+      Put aside on purpose, not planned yet.
+      [shop] Off
     + Done 1
-    Listed tasks, the last 7 days.
-    [shop] End 14 Jan
-    4 older tasks are not shown.
+      Listed tasks, the last 7 days.
+      [shop] End 14 Jan
+      4 older tasks are not shown.
     The task lists of 1 more Project are not shown.
   `
   for (const width of [402, 820, 821, 1320]) {
@@ -2213,8 +2250,8 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
   assert.deepEqual([focused, group('todo').length], [['T8'], 11])
   // A group without a task is not there, but that of running Works that were left out is.
   for (const [omitted, says] of [
-    [0, '# Tasks\n== Tasks\n- To do 1\n[shop] Idle'],
-    [1, '# Tasks\n== Tasks\n- Running\n1 running Work not shown.\n- To do 1\n[shop] Idle'],
+    [0, '# Tasks\n== Tasks\n- To do 1\n  [shop] Idle'],
+    [1, '# Tasks\n== Tasks\n- Running\n  1 running Work not shown.\n- To do 1\n  [shop] Idle'],
   ] as const)
     reads((await page(lists([item('Idle')], {}, (answer) => (answer.running = { items: [], omitted }))))('#tasks'), says)
 })
@@ -2238,15 +2275,15 @@ test('without the whole list of a Project Tasks has what `status` gives, reads f
     # Tasks
     == Tasks
     - Running 2
-    [shop] Mine Running
-    [shop] Cut Running
-    2 running Works not shown.
+      [shop] Mine Running
+      [shop] Cut Running
+      2 running Works not shown.
     + Waiting 1
-    Starts by hand once the thing named is there.
-    [shop] Ask ! Failed
+      Starts by hand once the thing named is there.
+      [shop] Ask ! Failed
     + Done 1
-    Listed tasks, the last 7 days.
-    [shop] Old
+      Listed tasks, the last 7 days.
+      [shop] Old
     4 more tasks not shown.
     The task lists of 2 more Projects are not shown.
   `,
@@ -2291,7 +2328,7 @@ test('a task waits for the operator while an open pull request of it is named by
     const lines = seen((await page(pulls ? lists([{ ...one, pulls }], {}, ask) : made(ask)))('#tasks'))
     assert.deepEqual(
       lines.slice(2, 4).map((line) => line.replace(/ PR 41$/, '')),
-      [group, '[shop] Merge'],
+      [group, '  [shop] Merge'],
       question,
     )
   }
@@ -2398,6 +2435,15 @@ test('an opened task says each of its facts once, in one line under its title, a
     } finally {
       process.env.TZ = 'UTC'
     }
+  // Without a Work it says whether none is linked or the Host no longer holds those that were.
+  const gone = await page(lists([item('new'), item('gone', { because: `the Host holds no Work ${a}` })]))
+  for (const [id, says] of [
+    ['new', 'No Work is linked.'],
+    ['gone', 'The Host no longer holds the Works this task names.'],
+  ] as const) {
+    gone.go(`#tasks?task=shop/${id}`)
+    assert.equal(seen(gone.dialog().innerHTML).at(-1), says)
+  }
   // One that waits for the operator says its own state too, the Worker of its step, and links its pull request.
   const busyOne = item('a', {
     ...all,
@@ -2534,25 +2580,25 @@ test('an opened task with one change says without a press why it was made, what 
       The receipt shows the tax.
       ### How it went 13 Jan
       + Writing – –
-      Began 05:00 · Model – on Codex 1 · Tokens –
-      The receipt shows the tax.
-      It stands below the sum. It has two digits.
-      A test holds it.
-      Ran the tests of the shop.
+        Began 05:00 · Model – on Codex 1 · Tokens –
+        The receipt shows the tax.
+        It stands below the sum. It has two digits.
+        A test holds it.
+        Ran the tests of the shop.
       + Check passed –
-      Began 05:40 · Host
+        Began 05:40 · Host
       + Review – –
-      Began 07:00, 14 Jan · Model – on Claude 1 · Tokens –
-      Reviewed PR 41 at abcdef0 : one fault.
-      The tax is rounded twice. A long receipt shows it.
+        Began 07:00, 14 Jan · Model – on Claude 1 · Tokens –
+        Reviewed PR 41 at abcdef0 : one fault.
+        The tax is rounded twice. A long receipt shows it.
       + Repair – –
-      Began 08:20, 15 Jan · Model – on Codex 1 · Tokens –
-      The tax is rounded once.
+        Began 08:20, 15 Jan · Model – on Codex 1 · Tokens –
+        The tax is rounded once.
       + Review 2 ! failed – –
-      Began 08:30, 15 Jan · Model – on Claude 1 · Tokens –
+        Began 08:30, 15 Jan · Model – on Claude 1 · Tokens –
       ! The <b>reader</b> gave up. One finding is open.
       + Repair 2 since 08:50, 15 Jan
-      Codex 1
+        Codex 1
       Check 2 not begun
     `,
     )
@@ -2610,7 +2656,7 @@ test('Why and What changed show two sentences, without a name of what was read, 
   }
 })
 
-test('the text of a Worker and its evidence are drawn from Markdown: a list, a table of bars with its head from the words in brackets, one without, one with marks below its head, and none of two lines or items with one bar each; HTML stays text, only an https address is a link, and no email shows while they are hidden', async () => {
+test('the text of a Worker and its evidence are drawn from Markdown: a list, a table of bars with its head from the words in brackets, one without, one with marks below its head, and none of two lines or items with one bar each; HTML stays text, and only an https address is a link', async () => {
   const long = 'a case that is told in more than forty letters'
   const summary = [
     'Done.',
@@ -2679,37 +2725,37 @@ test('the text of a Worker and its evidence are drawn from Markdown: a list, a t
     Done.
     ### How it went
     + Writing – –
-    Model – on Codex 1 · Tokens –
-    Done.
-    One thing .
-    A page ( https://example.com/a ) and a [trap](javascript:alert).
-    Rows:
-    | rule | case | test
-    | <img src=x> | ask night@example.com | holds
-    | two | a case that is told in more than forty letters | t ( https://example.com/t )
-    No head:
-    | | |
-    | 1 | a case that is told in more than forty letters | x
-    | 2 | a case that is told in more than forty letters | y
-    Pairs:
-    | way | time
-    | once | 1 s
-    | twice | 2 s
-    One row:
-    | rule | case | test
-    | tax | none | holds
-    Run a | b first. Then c | d too.
-    Either this | or that. Or these | or those.
-    red | blue
-    green | grey
-    | Way | Time
-    | once | 1 s
-    a | b | c
-    d | e | f
+      Model – on Codex 1 · Tokens –
+      Done.
+      One thing .
+      A page ( https://example.com/a ) and a [trap](javascript:alert).
+      Rows:
+      | rule | case | test
+      | <img src=x> | ask night@example.com | holds
+      | two | a case that is told in more than forty letters | t ( https://example.com/t )
+      No head:
+      | | |
+      | 1 | a case that is told in more than forty letters | x
+      | 2 | a case that is told in more than forty letters | y
+      Pairs:
+      | way | time
+      | once | 1 s
+      | twice | 2 s
+      One row:
+      | rule | case | test
+      | tax | none | holds
+      Run a | b first. Then c | d too.
+      Either this | or that. Or these | or those.
+      red | blue
+      green | grey
+      | Way | Time
+      | once | 1 s
+      a | b | c
+      d | e | f
     + Evidence 1 of 1 met
-    + ✓ The receipt of night@example.com has <img src=x>.
-    | File | Tests | Red
-    | shop.ts | 4 | night@example.com
+      + ✓ The receipt of night@example.com has <img src=x>.
+        | File | Tests | Red
+        | shop.ts | 4 | night@example.com
   `,
   )
   const frames = [...html.matchAll(/<div class="frame" id="([^"]*)" role="region" aria-label="[^"]*" tabindex="0"><table>/g)].map(([, id]) => id)
@@ -2875,51 +2921,51 @@ test('a task of several changes has a row for each with its reviews and repairs,
     30 min, $7.00 at API prices
     Nothing is linked.
     - Title 6 Development, runs 09:00, 6 Jan
-    ### How it went 6 Jan
-    + Writing since 10:00
-    Night
-    Check not begun
+      ### How it went 6 Jan
+      + Writing since 10:00
+        Night
+      Check not begun
     + Title 4 PR 300 open 4 min $1.00 09:00, 15 Jan
-    ### How it went 4 Jan
-    + Writing 4 min $1.00
-    Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
-    PR 300
+      ### How it went 4 Jan
+      + Writing 4 min $1.00
+        Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
+      PR 300
     + Title 8 Repair 4 min $1.00 10:04, 8 Jan
-    ### How it went 8 Jan
-    + Repair 4 min $1.00
-    Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
+      ### How it went 8 Jan
+      + Repair 4 min $1.00
+        Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
     + Title 7 Review 4 min $1.00 10:04, 7 Jan
-    ### How it went 7 Jan
-    + Review 4 min $1.00
-    Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
+      ### How it went 7 Jan
+      + Review 4 min $1.00
+        Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
     + Title 5 Research 4 min $1.00 10:04, 5 Jan
-    ### How it went 5 Jan
-    + Report 1 4 min $1.00
-    Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
-    Synthesis
+      ### How it went 5 Jan
+      + Report 1 4 min $1.00
+        Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
+      Synthesis
     + Title 1 PR 290 merged 14 min $3.00 09:00, 15 Jan
-    ### How it went 1 Jan
-    + Writing ! 1 of 4 met, 1 left to the Check 4 min $1.00
-    Began 10:00 · Opus 5.6 on Night · Tokens 1.2K in, – cached, 30 out
-    + Check passed 2 min
-    Host
-    + Review 4 min $1.00
-    Began 10:00, 2 Jan · Model – on Claude 1 · Tokens 1.2K in, – cached, 30 out
-    + Repair ! failed 4 min $1.00
-    Began 10:00, 3 Jan · Model – on Night · Tokens 1.2K in, – cached, 30 out
-    Gave up
-    ! Refused <img src=x> at 07:30, 14 Jan.
-    PR 290
-    ! Not published: no network
-    - Evidence 1 of 4 met
-    - ! Not met second
-    none
-    - ! Not met third
-    no network
-    + ✓ first
-    <b>proof</b>
-    + Check fourth
-    ran it alone
+      ### How it went 1 Jan
+      + Writing ! 1 of 4 met, 1 left to the Check 4 min $1.00
+        Began 10:00 · Opus 5.6 on Night · Tokens 1.2K in, – cached, 30 out
+      + Check passed 2 min
+        Host
+      + Review 4 min $1.00
+        Began 10:00, 2 Jan · Model – on Claude 1 · Tokens 1.2K in, – cached, 30 out
+      + Repair ! failed 4 min $1.00
+        Began 10:00, 3 Jan · Model – on Night · Tokens 1.2K in, – cached, 30 out
+        Gave up
+      ! Refused <img src=x> at 07:30, 14 Jan.
+      PR 290
+      ! Not published: no network
+      - Evidence 1 of 4 met
+        - ! Not met second
+          none
+        - ! Not met third
+          no network
+        + ✓ first
+          <b>proof</b>
+        + Check fourth
+          ran it alone
   `,
   )
   // The pull request that no line above names stands below the steps of its change, and the comment there nowhere.
@@ -3001,15 +3047,15 @@ test('the evidence has each criterion by its requirement, those that are not met
     Sell.
     ### How it went
     + Writing ! 2 of 3 met – –
-    Model – on Codex 1 · Tokens –
+      Model – on Codex 1 · Tokens –
     ! The second is not met
     - Evidence 2 of 3 met
-    - ! Not met The tax stands there.
-    proof 2 of night@example.com
-    + ✓ The sum of night@example.com is right.
-    proof 1 of night@example.com
-    + ✓ c3
-    proof 3 of night@example.com
+      - ! Not met The tax stands there.
+        proof 2 of night@example.com
+      + ✓ The sum of night@example.com is right.
+        proof 1 of night@example.com
+      + ✓ c3
+        proof 3 of night@example.com
   `,
   )
   at.emit('toggle', { dataset: { note: `crit ${ref(1)}` }, open: false })
@@ -3038,10 +3084,10 @@ test('the evidence has each criterion by its requirement, those that are not met
   assert.match((await opensTask(again, 'running')).dialog().innerHTML, /<span class="st runs">2 tries · since 08:14<\/span>/)
   const met = (count: number) => Array<string>(count).fill('met')
   for (const [statuses, line, end] of [
-    [['check', ...met(50)], 'Evidence 49 met, 1 left to the Check, 1 not shown', '1 more criterion'],
-    [['unmet', ...met(52)], 'Evidence 49 met, 1 not met, 3 not shown', '3 more criteria'],
+    [['check', ...met(50)], 'Evidence 49 met, 1 left to the Check, 1 not shown', '  1 more criterion'],
+    [['unmet', ...met(52)], 'Evidence 49 met, 1 not met, 3 not shown', '  3 more criteria'],
     // One that is not met is not among those left out.
-    [[...met(52), 'unmet'], 'Evidence 49 met, 1 not met, 3 not shown', '3 more criteria'],
+    [[...met(52), 'unmet'], 'Evidence 49 met, 1 not met, 3 not shown', '  3 more criteria'],
   ] as const) {
     const { innerHTML } = (await opensTask(reported(1, [...statuses]), 'succeeded')).dialog()
     assert.deepEqual([criteriaOf(innerHTML)[0]![0], seen(innerHTML).at(-1)], [line, end])
@@ -3115,34 +3161,39 @@ test('a step of several tries says how many and opens to each with its hour, its
       Nothing is linked.
       ### How it went 15 Jan
       + Writing 2 tries 6 min $2.10
-      Began 08:10 · Opus 5.6 on Claude 3 · Tokens 1.2M+ in, 1.1M+ cached, 30+ out
-      Try 1 ! Failed 1 min $0.10
-      Began 08:10 · Opus 5.6 on Claude 3 · Tokens –
-      The Worker could not take it: overloaded
-      Gave up on the shelf
-      Try 2 Done 5 min $2.00
-      Began 08:12 · Opus 5.6 on Claude 3 · Tokens 1.2M in, 1.1M cached, 30 out
+        Began 08:10 · Opus 5.6 on Claude 3 · Tokens 1.2M+ in, 1.1M+ cached, 30+ out
+        Try 1 ! Failed 1 min $0.10
+        Began 08:10 · Opus 5.6 on Claude 3 · Tokens –
+        The Worker could not take it: overloaded
+        Gave up on the shelf
+        Try 2 Done 5 min $2.00
+        Began 08:12 · Opus 5.6 on Claude 3 · Tokens 1.2M in, 1.1M cached, 30 out
       + Check passed 12 min
-      Began 08:18 · Host
+        Began 08:18 · Host
       + Review 3 min $0.60
-      Began 08:30 · claude-haiku-5-5-20260101 on Claude 1 · Tokens –
+        Began 08:30 · claude-haiku-5-5-20260101 on Claude 1 · Tokens –
       + Repair 2 tries 2 min+ $0.50+
-      Began 08:33 · Model – on Claude 3 · Tokens –
-      Try 1 Done 2 min $0.50
-      Began 08:33 · Opus 5.6 on Claude 3 · Tokens –
-      Try 2 Lost, found at 08:59 – –
-      Began 08:35 · Model – on Claude 3 · Tokens –
+        Began 08:33 · Model – on Claude 3 · Tokens –
+        Try 1 Done 2 min $0.50
+        Began 08:33 · Opus 5.6 on Claude 3 · Tokens –
+        Try 2 Lost, found at 08:59 – –
+        Began 08:35 · Model – on Claude 3 · Tokens –
       + Check 2 ! failed 4 min
-      Began 08:35 · Host
+        Began 08:35 · Host
       ! Exited with 1
       + Report 4 min –
-      Began 08:40 · auto on Web · Tokens –
+        Began 08:40 · auto on Web · Tokens –
       + Quotations 1 min
-      Began 08:44 · Host, citations/quote
+        Began 08:44 · Host, citations/quote
     `,
     )
     at.dialog().close()
   }
+  // Without any cost there is no word of prices.
+  const bare = shownWork(2, [['implement', 'succeeded', []]], (one) => {
+    one.steps[0].attempts = [worker('codex/1', 10, 14, { durationMs: 240_000 })]
+  })
+  assert.equal(standing((await opensTask(bare, 'succeeded')).dialog().innerHTML).facts.at(-1), '4 min, –')
   // Why a step failed or is open again: its own reason, or that its Worker was not there; and a cost below a cent is not $0.00. Without
   // a try the line says the whole reason once, also where the server cut it; a step that runs says since when.
   const reason = `no Worker is left ${'for this shelf '.repeat(60)}`
@@ -3209,7 +3260,7 @@ test('a task shows 10 changes and 10 more on a press, asks once for the Works th
       assert.match(here(), says)
       assert.doesNotMatch(here(), not)
     }
-    await see(() => at.go('#tasks?task=shop/a'), ids(50, 41), /Its steps could not be read: gone\..* Show older \(2 more\)/)
+    await see(() => at.go('#tasks?task=shop/a'), ids(50, 41), /Last 10 changes: –, – .*Its steps could not be read: gone\..* Show older \(2 more\)/)
     assert.equal(rows(), 10)
     reply = async () => ({ status: 500, body: {} })
     await see(() => at.press({ older: '1' }), ids(40, 39), /The Works could not be read: the dashboard answered 500\. Read again/)
@@ -3218,7 +3269,7 @@ test('a task shows 10 changes and 10 more on a press, asks once for the Works th
     reply = async () => ({ status: 404, body: {} })
     await see(() => at.press({ older: '1' }), ids(40, 39), /The Works could not be read: the dashboard no longer lists this task\. Read again/)
     reply = async (query) => answers(query)
-    await see(() => at.press({ older: '1' }), ids(40, 39), /How|Title/, /could not be read: the|Show older/)
+    await see(() => at.press({ older: '1' }), ids(40, 39), /How|Title/, /could not be read: the|Show older|Last \d+ changes/)
     assert.equal(rows(), 12)
     // One that began since can be read without choosing the task again: with all that are shown.
     Object.assign(list, lists([item('a', { works: [oneWork(60), ...works] })], {}, noneRuns))
@@ -3447,6 +3498,9 @@ test('closing a dialog puts the focus on what opened it, also a link that got no
     pressRow(at, id)
     await close(`#${plain(id)}`)
   }
+  at.go(topicAt('shop', ''))
+  pressRow(at, 'answer-w-0000000000000005')
+  await close('#answer-w-0000000000000005')
   at.go('#tasks')
   const href = linkOf(at.byId('view').innerHTML, 'a')
   const link = { tagName: 'A', dataset: {}, getAttribute: () => href }
@@ -3820,50 +3874,15 @@ test('Home with three questions, a sign-in and six Accounts has at most 170 word
   }
 })
 
-/**
- * The dialogs of these questions of the notes, over the open pull requests 41, 365 and 366 of the first repository, of
- * which `cut` says more are open. `pulls` are those of the tasks of the Project, as `todo.list` gives them.
- */
-const asks = async (
-  questions: string[],
-  {
-    repositories = ['example/shop'],
-    cut = {} as object,
-    pulls = undefined as object[] | undefined,
-    omitted = 0,
-    mark = '- ',
-    items = questions.map((one) => `2026-01-15 07:00 UTC: ${one}`),
-  } = {},
-) => {
-  const lists: Answers['lists'] = pulls && [
-    [
-      'shop',
-      {
-        result: {
-          project: 'shop',
-          doneEarlier: 0,
-          items: [{ id: 'a', title: 'a', when: 'now', state: 'to do', because: 'nothing is linked', works: [], pulls: pulls as never }],
-        },
-      },
-    ],
-  ]
-  const shown = made(
-    (answer) => {
+/** The page with this item of the notes, over three open pull requests of the one repository, of which `cut` says more are open. */
+const asks = (note: string, cut: object = {}) =>
+  page(
+    made((answer) => {
       quiet(answer)
-      answer.pullRequests.items = repositories.map((repository, n) => ({
-        repository,
-        open: { omitted: 0, items: n ? [] : [41, 365, 366].map((number) => pullOf(number)), ...(n ? {} : cut) },
-      }))
-      answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text: items.map((one) => `${mark}${one}`).join('\n'), omitted }]
-    },
-    { ...noAccounts, ...(lists ? { lists } : {}) },
+      answer.pullRequests.items = [{ repository: 'example/shop', open: { omitted: 0, items: [41, 365, 366].map((number) => pullOf(number)), ...cut } }]
+      answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text: `- ${note}`, omitted: 0 }]
+    }, noAccounts),
   )
-  const at = await page(shown)
-  const rows = sheets(at).join('')
-  /** The pull requests of the first repository that they link, each once. */
-  const links = [...new Set([...rows.matchAll(/<a href="https:\/\/github\.com\/example\/shop\/pull\/(\d+)"/gi)].map(([, number]) => Number(number)))]
-  return { shown, at, rows, links }
-}
 
 const account = (ref: string, state: string, windows?: object, more: object = {}) => ({
   ref,
@@ -4322,6 +4341,33 @@ test('only the standard states a colour, a face, a size or a weight of text, or 
     assert.deepEqual(stated('style/report.css', `.whole.report { ${set}; }`), [`style/report.css ${set}`])
 })
 
+test('no style limits the width of a text or a report, no line parts the columns, the heads or the parts and sources of a report, and a heading stands above its text; the bar of the browser has the ground of the page', () => {
+  const rules = [...STYLE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, heads, held]) =>
+    held!.split(';').map((one) => [heads!.trim().replace(/\s+/g, ' '), one.trim()] as const),
+  )
+  const having = (which: RegExp) => [...new Set(rules.filter(([, one]) => which.test(one)).map(([heads]) => heads))].sort()
+  // What has a widest size is the fact at the right of a row, a field and a dialog.
+  assert.deepEqual(having(/^max-(?:width|inline-size):/), ['#view .it .t+.d', '.card>.st', '.ends', '.field textarea', '.it>.st', 'dialog'])
+  assert.deepEqual(having(/^inline-size:|^width:(?:min|clamp)\(/), ['dialog'])
+  // `#lane-system` has the line above the Accounts of Home.
+  assert.deepEqual(having(/^border(?:-(?:top|right|bottom|left|width|block|inline)(?:-\w+)?)?:(?!0$)/), [
+    '#lane-system',
+    '.meter',
+    '.whole blockquote',
+    '.whole hr',
+    '.whole tbody td',
+    'aside',
+    'button,textarea',
+    'dialog',
+  ])
+  // No section of a report or of a topic lays its parts out beside each other.
+  for (const [heads, one] of rules)
+    if (/^(?:display:(?:grid|flex)|grid-template|position:sticky|float)/.test(one))
+      assert.doesNotMatch(heads, /(?:\.report|\.behind|\.whole)>section|\.hh|\.s[234]/, heads)
+  for (const [scheme, ground] of [...STYLE.matchAll(/\{color-scheme:(light|dark);--bg:(#\w+)/g)].map((one) => one.slice(1)))
+    assert.ok(SOURCE.includes(`<meta name="theme-color" content="${ground}" media="(prefers-color-scheme: ${scheme})">`), scheme)
+})
+
 test('the words of every state and page are read on each ground they stand on, in both schemes', () => {
   const light = (hex: string) =>
     [1, 3, 5]
@@ -4364,6 +4410,7 @@ test('a press on a Project shows only what is of it on Home, Tasks and Research,
           every.map((name, n) => `${name} ${shown.length === 1 && name === shown[0]} p${n + 1} ${name}`),
         )
         for (const hash of ['', '#tasks', '#research']) assert.deepEqual(shows(hash), shown, `${hash} ${when}`)
+        assert.equal(headings(at(''))[0], shown.length > 1 ? '1 3 things for you' : '1 1 thing for you')
         assert.deepEqual(
           dots(at('#tasks').split('<div class="lane pane"')[0]!).sort(),
           shown.map((name) => [name, `p${every.indexOf(name) + 1}`]),
