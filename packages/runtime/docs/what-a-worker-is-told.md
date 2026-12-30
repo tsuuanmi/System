@@ -5,7 +5,7 @@ related: ["[[packages/work/README]]", "[[packages/runtime/docs/run-an-attempt]]"
 ---
 # What a Worker is told
 
-Part of [runtime](../README.md). Code: `src/prompt.ts`. All rows share the prompt.
+Part of [runtime](../README.md). Code: `src/prompt.ts`. `claude-code` and `codex` share the prompt; [`antigravity`](antigravity.md#one-run) has its own.
 
 ## A change step
 
