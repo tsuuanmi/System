@@ -10,11 +10,21 @@ System lets one Operator delegate bounded work that stays reviewable across sess
 
 | Kind of work | What an accepted result must show |
 | --- | --- |
-| Engineering | A running system meets its operational, reliability and data limits |
-| Development | A request became a concrete change that behaves as asked, on the exact version delivered, inside the architecture of its repository, with the checks that show it named |
 | Research | A line of research names the direction it serves, changes with its findings and the Operator's steering, and ends in a result that can be put to use or in a stated reason to stop. A single result has traceable sources or reproducible methods, with counterevidence, uncertainty and limits stated |
+| Development | A request became a concrete change that behaves as asked, on the exact version delivered, inside the architecture of its repository, with the checks that show it named |
+| Operations | A running system meets its operational, reliability and data limits |
 
-Three Workflows serve them: `engineering`, `development` and `research`. They share one ledger, one Artifact store and one set of contracts. A `research` Work answers one Task; a Coordinator takes the line from one Work to the next.
+Three Workflows serve them: `research`, `development` and, for Operations, `engineering`. They share one ledger, one Artifact store and one set of contracts. A `research` Work answers one Task; a Coordinator takes the line from one Work to the next.
+
+## The cycle of a product
+
+A product goes through Research, Development and Operations, and back again. It can enter a stage again at any time.
+
+- **Research to Development:** a finding becomes an item of the [work list](../operations/list-of-the-work.md) whose `note` says "done when": what will show that it is done.
+- **Development to Operations:** a change to a product in use names the limit it must keep.
+- **Operations to Research or Development:** a broken limit becomes an item of the list. Its repair starts when the Operator agrees.
+
+Whoever coordinates keeps these rules; the Host enforces none of them. The dashboard shows [the stage and the limits](../../packages/ui/docs/operations-page.md) of a product.
 
 ## Requirements
 
