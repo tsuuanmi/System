@@ -13,12 +13,11 @@ First ask `system host status`, and read the Host's log: `journalctl --user -u s
 | "no process namespace can be made", or a Check rejected with "containment" | `bwrap` is missing or may not make user namespaces: [allow them](#allow-bubblewrap-its-namespaces-on-ubuntu-2404) |
 | Exit 3 | A Host already serves this home, or another check runs. On a shared machine it can be [another user](install.md#on-a-machine-that-others-use) |
 | "Cannot find module" with a path under `current`, or no `bin/system` | The install is damaged or missing. In a checkout: `pnpm --silent host update` |
-| A Work failed | [After a failure](after-a-failure.md) |
-| A new login shell has lost its `PATH` | Delete `~/.bash_profile` if it is empty: a CLI's sandbox left it, and it hides `~/.profile` |
+| A new login shell has lost its `PATH` | Delete an empty `~/.bash_profile` |
 
 ## An update
 
-Most failures leave `current` and the Host as they were. Mend [what the message names](../../packages/host/docs/update.md#when-it-fails) and run the update again.
+Mend what the message names and run the update again.
 
 | `system update` | Cause and fix |
 | --- | --- |
@@ -26,9 +25,18 @@ Most failures leave `current` and the Host as they were. Mend [what the message 
 | Says that the Host is not the unit, or runs from a checkout | It switched and restarted nothing. Restart the Host yourself; for one from a checkout, stop it and [write the unit](run-the-host.md#write-the-unit-again) |
 | "is not what the commit holds" | Often a git older than 2.31 |
 
-## From a checkout
+## A device does not get through
 
-`ERR_PNPM_IGNORED_BUILDS`, or a version that is too new: the comments of [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml) say what to answer. When `pnpm host check` exits 1, stderr names the row and its reason.
+| What you see | What to do |
+| --- | --- |
+| `000`, or no connection | Turn Tailscale on and check [the policy](tailscale.md#the-policy-of-the-network). **Coordinator:** check that the Host runs, the lines `mcp: …` of its log and `settings.reason` in `system host status` |
+| `000` on the Host's machine itself | In userspace networking its programs do not reach the address: use [`system mcp`](connect-a-coordinator.md) |
+| `401` | The token is wrong, or its entry is past its day or gone. Take the SHA-256 with `printf %s`: `echo` adds a newline |
+| No `work_submit` | The entry is `read-only`. If the operator wants more, hide private files first ([steps 1 to 3](connect-with-an-ssh-key.md#before-a-key-that-submits)), then set `mode: submit` |
+| `the settings of this Host do not list the machine` | Check the entry's name, mode and day. `disabled: true` on the `machines` row refuses every device that submits: take it off only on the operator's word |
+| `the settings of this Host cannot be read`, or a changed entry has no effect | No device can submit, and the server keeps its old entries, **so one you took out still reads**. Mend what `settings.reason` says |
+| `has 3 Works that have not ended` | Wait, or set a higher `works` if the operator agrees |
+| `Not logged in`, from Claude Code on macOS over SSH | In the same session run `security unlock-keychain ~/Library/Keychains/login.keychain-db`; else sign in again |
 
 ## Allow bubblewrap its namespaces on Ubuntu 24.04
 
@@ -45,7 +53,7 @@ It worked when `bwrap --dev-bind / / --unshare-pid --proc /proc true` exits 0. T
 
 A machine that takes Checks or Attempts needs namespaces inside one another, which Ubuntu 24.04 and later refuse. There `install.sh --role worker --key` gives the account a copy at `/usr/local/libexec/system/bwrap` that may make them. Only root and the account's group can run it, and every other program stays restricted.
 
-No package updates the copy. After an update of bubblewrap `--check` in the account says so, and the operator's command makes it again. To undo it:
+After an update of bubblewrap the operator's command makes the copy again. To undo it:
 
 ```sh
 sudo apparmor_parser -R /etc/apparmor.d/system-worker-bwrap

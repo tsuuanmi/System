@@ -1,20 +1,12 @@
 ---
 summary: Runs a repository's one Check on one exact commit, checks quotations and judges the limits of a case
-covers: [packages/verification/src/index.ts]
-related: ["[[packages/work/README]]", "[[packages/runtime/README]]", "[[docs/architecture/development-phase]]"]
+covers: [packages/verification/src/index.ts, packages/verification/src/page-text.ts, packages/verification/src/pdf-text.ts, packages/verification/src/checks.ts, packages/verification/src/scratch.ts]
 ---
 # verification
 
-Runs a repository's one Check on one exact commit and reports what happened. The Work Controller turns the report into a Verdict.
-
 ## How it works
 
-1. `work` asks for a Check, and the runner takes the first [other machine](docs/other-machines.md) with a free place, else the Host's own.
-2. It checks the commit out into a new worktree in a scratch directory.
-3. It tries the containment, or the process namespace alone, on a command that does nothing.
-4. The Check runs under its time limit, and the worktree goes.
-
-Quotations and cases are steps of a [Workflow](../work/README.md), run by the Workers of the row `verifiers`, which use no model.
+The runner takes the first [other machine](docs/other-machines.md) with a free place, else the Host's own. It checks the commit out into a new worktree, tries the containment on a command that does nothing, and runs the Check under its time limit. Quotations and cases are steps of a [Workflow](../work/README.md), run by the Workers of the row `verifiers`, which use no model.
 
 ## Contract
 
@@ -28,17 +20,15 @@ Quotations and cases are steps of a [Workflow](../work/README.md), run by the Wo
 
 | You want to | Read |
 | --- | --- |
-| See what a Check gets, why it stopped, or what a killed Host leaves | [Run a Check](docs/run-a-check.md) |
 | Contain a Check | [Containment](docs/containment.md) |
-| Run Checks on a Mac | [Containment on macOS](docs/containment-on-macos.md) |
+| Run Checks on a Mac | [Containment on macOS](docs/containment.md#on-macos) |
 | Let another machine take Checks | [Checks on other machines](docs/other-machines.md) |
-| Write or check quotations | [Citations](docs/citations.md) |
-| See why a page was not opened | [Open a page](docs/open-a-page.md) |
+| Write quotations | [Citations](docs/citations.md) |
 | Write an operations case | [Operations cases](docs/operations.md) |
 
 ## Settings
 
-Row `checks`. Every field is optional; a mistake in one stops the row from mounting and names the field. Row `verifiers` has no settings. [macOS](docs/containment-on-macos.md) refuses `bwrap` and `machines`.
+Row `checks`. Every field is optional; a mistake in one stops the row from mounting and names the field. Row `verifiers` has no settings. macOS refuses `bwrap` and `machines`.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -50,19 +40,3 @@ Row `checks`. Every field is optional; a mistake in one stops the row from mount
 | `bwrap` | `bwrap` | The bubblewrap program |
 | `env` | none | More variables. Not `HOME`, `PATH`, `CI`, `GIT_NO_REPLACE_OBJECTS` or `SYSTEM_ATTEMPT` |
 | `machines` | none | [Other machines](docs/other-machines.md) that take Checks |
-
-## Code
-
-| Path | Holds | Held by |
-| --- | --- | --- |
-| `src/checks.ts`, `src/scratch.ts` | The row `checks`, the runner and the scratch directory | `tests/checks.test.ts` |
-| `src/contain.ts` | The rules of the containment | `tests/contain.test.ts` |
-| `src/remote.ts`, `src/protocol.ts`, `bin/check-machine.ts` | Checks on other machines | `tests/remote.test.ts` |
-| `src/index.ts`, `src/citations.ts`, `src/page-text.ts`, `src/pdf-text.ts` | The row `verifiers`, quotations, and the text of a page | `tests/citations.test.ts` |
-| `src/operations.ts` | Cases, their commands and the table of limits | `tests/operations.test.ts` |
-
-Test it: `node --test packages/verification/tests/*.test.ts`.
-
-## Connected
-
-Called by [work](../work/README.md). Why the containment is off by default: [the Development phase](../../docs/architecture/development-phase.md#what-is-on-and-off).

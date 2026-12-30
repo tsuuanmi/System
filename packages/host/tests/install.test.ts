@@ -297,10 +297,10 @@ test('one command installs a serving Host; run again it downloads, updates and r
   for (const left of [
     /claude/i,
     /gh auth login/,
-    /#add-an-account/,
-    /#add-a-project/,
-    /#connect-a-coordinator/,
-    /#back-up-every-day/,
+    /add-an-account\.md/,
+    /add-a-project\.md/,
+    /connect-a-coordinator\.md/,
+    /back-up\.md/,
     /\.local\/bin.*PATH/,
     /time zone/i,
   ])
@@ -406,7 +406,7 @@ test('a run after one that ended between the release and the unit finishes witho
     /chmod go-w .*\.config\/systemd\/user .*system-host\.service\n/,
     /systemctl --user daemon-reload\n/,
     /systemctl --user enable --now system-host\n/,
-    /#install-the-host/,
+    /install\.md#by-hand/,
     moved,
   ])
     assert.match(served.stderr, command)
@@ -553,7 +553,7 @@ test('another system, root, a Mac that is too old or without its Command Line To
       true,
     ],
     [
-      /state\.sqlite.*no install[^]*`host check`[^]*setup\.md/,
+      /state\.sqlite.*no install[^]*`host check`[^]*install\.md#by-hand/,
       (m) => (mkdirSync(m.home, { recursive: true }), writeFileSync(join(m.home, 'state.sqlite'), 'store')),
     ],
   ]
@@ -1074,7 +1074,7 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.equal(current(m), `releases/${m.first}`)
   assert.deepEqual(readdirSync(join(m.home, 'node')), [`v${NODE_VERSION}`])
   assert.equal(readlinkSync(link(m)), launcher(m))
-  assert.match(run.output, /The Host is serving[^]*#add-an-account[^]*in the time zone of this machine: Asia\/Tokyo, \S+ UTC[+-]\d{4}\r?\n/)
+  assert.match(run.output, /The Host is serving[^]*add-an-account\.md[^]*in the time zone of this machine: Asia\/Tokyo, \S+ UTC[+-]\d{4}\r?\n/)
   assert.doesNotMatch(run.output, /log out/)
 
   // The person changed the list. Nothing is fetched for a complete install.
@@ -1104,7 +1104,7 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   writeFileSync(join(m.home, 'state.sqlite'), 'store')
   const removed = await install(m)
   assert.equal(removed.status, 1, removed.stderr)
-  assert.match(removed.stderr, /has served before[^]*#install-the-host/)
+  assert.match(removed.stderr, /has served before[^]*install\.md#by-hand/)
   assert.match(removed.stderr, moved)
   assert.equal(existsSync(join(m.home, 'system-host.plist')), false)
   assert.doesNotMatch(m.called().slice(before), loads)

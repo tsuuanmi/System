@@ -1,18 +1,11 @@
 ---
 summary: What a run of the merge program does and prints, how to free a head it tried, and its timer
 covers: [packages/merge/src/index.ts, packages/merge/src/programs.ts, packages/merge/bin/merge.ts]
-related: ["[[packages/merge/docs/drafts-and-hold]]", "[[packages/gate/docs/what-it-cannot-tell]]"]
 ---
 # What a run does
 
-Part of [merge](../README.md), which has the steps. What holds in them:
-
-- With `--merge` it holds a lock of the repository, so two runs in one network namespace of a machine never merge at once, also of two releases.
-- Before a join and before the comment, the ready mark and the merge, it reads `check` on `dev` and the pull request again. One that changed, or that GitHub refused, is passed over for the next.
-- After a merge or join, or one whose outcome is not known, it merges and joins nothing more.
-- It joins none while another pull request, one that the gate finds lacking or that could not be judged, has a merge commit as its head, also one made by hand, whose `check` has not run or still runs, unless that head was [tried](#a-head-that-was-tried) or it is a [draft that would wait](drafts-and-hold.md#drafts) all the same.
-- After the time for judging it begins no further join. One whose last reading began in time is still sent.
-- It never joins into a head branch named `main` or `dev`, because the join is a commit on it.
+- With `--merge` it holds a lock of the repository: two runs in one network namespace of a machine never merge at once.
+- It joins none while another pull request waits for its run of `check` after a join. When that run never comes, put `hold` on that one or close it.
 
 ## What it prints
 
@@ -33,15 +26,15 @@ The exit status is 1 when something was not read or judged, the list was cut at 
 
 The comment is written before the merge. A later run that finds it for the present head writes nothing for that pull request and says `wait`, whatever the gate answers. A comment is also left when the label `hold`, a red `dev` or another change stopped the merge after it. A Coordinator then merges it by hand, pushes a new head or joins `dev` into it, or deletes the comment, after which the same head is tried again.
 
-Only a comment by the program's own account or by an owner, member or collaborator of the repository counts. An edit of its first line or of the words that name the head acts as a deletion.
+Only a comment by the program's own account or by an owner, member or collaborator of the repository counts.
 
 ## Time limits
 
-The wait for the lock and each run of the gate take at most 120 seconds, `git` 30 and a call of `gh` 60. After 8 minutes no further pull request is judged, and after 15 the run stops where it is. The first reading of the Works of the drafts, which gives the order, counts in these times; one with the label `hold` is left out of it. A gate that is killed can leave its directory `system-gate-objects-*` in the temporary directory.
+The wait for the lock and each run of the gate take at most 120 seconds, `git` 30 and a call of `gh` 60. After 8 minutes no further pull request is judged, and after 15 the run stops where it is.
 
 ## Run it from a timer
 
-The Host does not install these units of systemd. Write them by hand, with a `PATH` that finds `node`, `gh` and `git`:
+Write these units by hand, with a `PATH` that finds `node`, `gh` and `git`:
 
 ```ini
 # ~/.config/systemd/user/system-merge.service
@@ -58,13 +51,7 @@ OnCalendar=*:0/5
 WantedBy=timers.target
 ```
 
-Start it and read its lines:
-
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now system-merge.timer
-journalctl --user -u system-merge
-```
+Start it with `systemctl --user daemon-reload` and `systemctl --user enable --now system-merge.timer`; its lines are in `journalctl --user -u system-merge`.
 
 ### Turn merging on and off
 
@@ -83,13 +70,3 @@ systemctl --user stop system-merge.service
 ```
 
 The last line of a run stopped during a merge or join names the pull request: look at it.
-
-## What it cannot tell
-
-- What [the gate cannot tell](../../gate/docs/what-it-cannot-tell.md). The label `hold` tells the program.
-- Who marked a pull request ready, and at which head. One opened without the draft state is not held to its Works.
-- The merge order in `HANDOFF.md`, and a group that shares one CI run.
-- Whether a joined pull request will get its run of `check`. Without one it holds every other join: put `hold` on it or close it.
-- Which `dev` was tested, when the gate cannot tell: a Coordinator joins there.
-- Open pull requests before the newest 1000.
-- A merge made in another way or on another machine: the lock does not hold it.

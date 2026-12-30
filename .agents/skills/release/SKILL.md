@@ -25,7 +25,7 @@ and stop at step 2.
 ## 2. Merge into `dev`
 
 [Squash-merge](../../../docs/operations/work-and-clients.md#from-a-work-to-dev) in the order you gave. The last merge is the
-release commit; until then other pull requests wait. Its evidence is its own `check` run, not that of the pull request's head:
+release commit; until then other pull requests wait. Its evidence is its own `check` run:
 
 ```sh
 gh api repos/<owner>/<repository>/commits/<commit>/check-runs --jq '.check_runs[] | "\(.name) \(.conclusion)"'
@@ -33,7 +33,6 @@ gh api repos/<owner>/<repository>/commits/<commit>/check-runs --jq '.check_runs[
 
 At once, while it is the head of `dev`, start the [tests on macOS](../../project.md#the-run-on-macos), listed as `macos`. When
 it cannot run, also after three runs without a runner, go on and tell the operator that this release is not proven on macOS.
-Where the workflow was not on `main` yet, start it once `main` has moved.
 
 Done when `check`, and `macos` unless it could not run, says `success` for the full hash of the release commit.
 
@@ -43,17 +42,15 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
   the release commit reads the change since the commit that serves (`root` in `system host status`). Divide a large change by
   package, leaving nothing out. Ask for every fault of behaviour, `important` or `minor`, with file, line and pull request,
   without a limit on their number. Step 4 waits for the reading, and an important fault holds it until repaired or the operator
-  decides. When the release commit moves, a Work reads what came after the last commit read and the code it touches; step 4
-  waits for that too.
+  decides. When the release commit moves, a Work reads what came after
+  too.
 - **`corepack pnpm audit --prod`** in a checkout of the release commit. A `high` or `critical` fault holds step 4 in the same
   way; name the others, or that the audit could not run.
-- **[Rehearse the release](../../../docs/operations/rehearse-a-release.md)** on a Host of its own, and
-  [open a copy of the store](../../../docs/operations/open-a-copy-of-the-store.md) with it. When the update path changed, try
-  that too: on a scratch home, never with the installed `system`, which would move the installed Host.
+- **[Rehearse the release](../../../docs/operations/rehearse-a-release.md)**: on a scratch Host, on a copy of the store, the way
+  back and, when it changed, the update path. Note which new event kind, Workflow or setting
+  [closes the way back](../../../docs/operations/update.md#what-closes-the-way-back), which it does not show.
 - **A change at a boundary with the outside** needs its [one real run](../../project.md#evidence-map), within the operator's
   limit.
-- **[Rehearse the way back](../../../docs/operations/open-a-copy-of-the-store.md#rehearse-the-way-back)**, and note which new event kind, Workflow or
-  setting [closes it](../../../docs/operations/what-closes-the-way-back.md), which it does not show.
 
 ## 4. Move `main`, update the Host
 
@@ -64,14 +61,10 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
    - the Schedules, when one is due before step 8 is done or shows no `nextAt` in `system host status`: set them aside as
      [steps 2 and 10 of a move](../../../docs/operations/move-the-host.md) do. One whose time passes fires once when back.
 4. At `works.running` 0, `system backup --to <Host home>/backups/before-update`, where no daily backup removes it: it can be the
-   only way back. A release that refuses this as inside the Host home gets `<Host home>-backups/before-update`. Note the
-   `path` it prints in `HANDOFF.md`. When it fails because an attachment is missing, on a release
-   without `research.clean` after a cleaning, make it with `pnpm --silent host backup` and the same `--to`,
-   [from a checkout of the newer release](../../../docs/operations/what-closes-the-way-back.md). When it fails otherwise, do not
-   update: go to step 9.
+   only way back. Note the `path` it prints in `HANDOFF.md`. **When it fails, do not update**: go to step 9.
 5. Directly after it, `system update --to <commit>`.
 6. Wait for `ready: true` in `system host status`, also after an update that went back. When no Host answers within some
-   minutes, [go back](go-back.md). After an update that stayed, when
+   minutes, [go back](#6-go-back). After an update that stayed, when
    `grep StartLimitIntervalSec=0 ~/.config/systemd/user/system-host.service` prints nothing,
    [write the unit again](../../../docs/operations/run-the-host.md#write-the-unit-again), which restarts the Host, and wait
    again.
@@ -89,13 +82,28 @@ Done when:
 - a Work admitted after the update `succeeded`;
 - the dashboard, if any, opens on a device it is used from (else ask the operator): its port on the machine of the Host does not show that;
 - `HANDOFF.md` names the release and what stays unproven;
-- the store the Check opens is [remade](../../../docs/operations/remake-the-previous-store.md) from this release by a pull
+- the store the Check opens is [remade](../../../docs/operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) from this release by a pull
   request;
-- the operator, also on their overview page, was told what runs, what it changes for them and how far back they can go.
+- the operator was told what runs, what it changes for them and how far back they can go.
 
 ## 6. Go back
 
-When the new release fails or misbehaves: [Go back](go-back.md).
+The numbers of "the update" are those of step 4.
+
+**It does not come up:** `system update` went back by itself, unless it was interrupted after the switch: then
+[go back by hand](../../../docs/operations/update.md#go-back). Rule out [a slow start](../../../docs/operations/when-something-fails.md), do steps 6
+to 9 of the update and report the reason it printed.
+
+**It runs and misbehaves:** go back by hand, and say so.
+
+1. Do step 3 of the update with every Schedule set aside, and wait for `works.running` 0. Make no backup: it could remove the one
+   made before the update.
+2. [Go back](../../../docs/operations/update.md#go-back). On `"restarted": false`, have whoever started the Host restart it on that release.
+3. Once the Host is `ready` with that `root`, do steps 6 to 9 of the update, in step 9 the Schedules before the timer.
+
+**In either case**, only when no Host answers because the older release cannot read the store, do steps 1 to 5 of
+[Go back with a backup](../../../docs/operations/update.md#go-back-with-a-backup), with the backup noted in step 4 of the update, and only
+then steps 6 to 9: a restore after them would lose what was submitted. After any other failure restore nothing: report the reason.
 
 ## 7. Reopen Remote Control
 
