@@ -48,12 +48,12 @@ const calls = (r, name) =>
   )
 
 // The Accounts that an entry asks to sign in again where it asks nothing else, in its first sentence, and the row of each asks that: every
-// Account that it may mean has one. What follows that sentence is in the dialog of each. Options, a pull request and what was cut keep its row.
+// Account that it may mean has one, or has a new sign-in that answers it. What follows that sentence is in the dialog of each. Options, a pull request and what was cut keep its row.
 const twins = (shown) => {
   const a = R.asked[D.asked.indexOf(shown)],
     words = [a.question || a.note, a.recommend, a.rest].join(' '),
     name = !a.options && !a.cut && !a.linked && words.split('?').length === 2 && /^Sign in to ([^?]+) again\?(?=\s)/i.exec(words)?.[1],
-    rows = out(),
+    rows = [...out(), ...D.accounts.filter((x) => x.saved).map((x) => x.ref)],
     L = name ? [...new Set([...rows, ...D.accounts.map((x) => x.ref)])].filter((r) => calls(r, name)) : []
   return L.every((r) => rows.includes(r)) ? L : []
 }

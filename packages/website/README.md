@@ -47,6 +47,7 @@ Three rows, `<provider>-website`. Each registers no Worker until an Account is l
 | `src/prompt.ts`, `src/transport.ts` | The prompt, and how `fetch` is called | `tests/gemini.test.ts` |
 | `src/errors.ts` | The kinds of failure | The test of each provider |
 | `src/answer.ts` | Which answer is no report | `tests/muse.test.ts` |
+| `src/login.ts` | A pasted login: its cookies, and whose it is | `../ui/tests/logins.test.ts` |
 | `src/secrets.ts` | What is redacted | `tests/chatgpt.test.ts`, `tests/gemini.test.ts` |
 | `src/remote.ts`, `bin/website-machine.ts` | Turns on another machine | `tests/machine.test.ts` |
 | `src/providers/` | For each provider a directory | The test named for it |
@@ -55,4 +56,4 @@ Test it: `node --test packages/website/tests/*.test.ts packages/host/tests/boot.
 
 ## Connected
 
-Called by [work](../work/README.md), which owns routing and records; the [host](../host/README.md) loads the rows. It imports no Host code. Account risk, and clients not to use: [RES-0018](../../docs/research/RES-0018-free-research-websites.md).
+Called by [work](../work/README.md), which owns routing and records, and by the [dashboard](../ui/README.md) to check a login; the [host](../host/README.md) loads the rows. It imports no Host code. Account risk, and clients not to use: [RES-0018](../../docs/research/RES-0018-free-research-websites.md).

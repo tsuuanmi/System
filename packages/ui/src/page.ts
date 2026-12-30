@@ -55,6 +55,7 @@ const SCRIPT = [
   'page/script/draw.js',
   'page/script/read.js',
   'page/script/press.js',
+  'page/script/login.js',
   'page/script/steps.js',
   'page/script/task-dialog.js',
   'page/script/schedule-dialog.js',

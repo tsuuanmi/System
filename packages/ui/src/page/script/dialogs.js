@@ -4,7 +4,7 @@ const show = (h) => {
   if (!$('dlg').open) opener = from
   else if (shownPiece) inPiece = from
   followed = undefined
-  shownAcc = shownForm = shownAsk = shownPiece = undefined
+  shownAcc = shownForm = shownAsk = shownPiece = spoken = undefined
   turn++
   $('dlg').innerHTML = h + CLOSE
   bars()
@@ -30,6 +30,7 @@ const act = {
     return load(true)
   },
   save,
+  login,
   hide: () => {
     hide = !hide
     try {

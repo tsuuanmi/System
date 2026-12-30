@@ -7,7 +7,7 @@ import { settleAttempt } from '@system/work/processes'
 import type { SshMachine } from '@system/work/ssh'
 import { asksReport, isNoReport, oneLine } from './answer.ts'
 import { websitePrompt } from './prompt.ts'
-import { WebsiteError, noAnswer } from './errors.ts'
+import { WebsiteError, noAnswer, signedOut } from './errors.ts'
 import { ASK_TIMEOUT_MS, machineField, onMachine } from './remote.ts'
 import { accountSecrets, cookieSecrets, redact as redactSecrets } from './secrets.ts'
 import { z } from 'zod'
@@ -118,6 +118,8 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
     })
     .strict()
 
+  const providerOf = (account: Account) => (account.machine ? onMachine(account.machine, spec.name, Object.keys(spec.account ?? {})) : spec)
+
   function workers(input: unknown, deps: Dependencies): Worker[] {
     const parsed = schema.safeParse(input ?? {})
     if (!parsed.success) throw new Error(`the config of the ${spec.name} row is not valid: ${z.prettifyError(parsed.error)}`)
@@ -134,7 +136,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
       const login = account[spec.credential] as string
       const models = account.models
       let running = 0
-      const provider = account.machine ? onMachine(account.machine, spec.name, Object.keys(spec.account ?? {})) : spec
+      const provider = providerOf(account)
       const read = async () => (await deps.credentials.resolve(credentialRef(login)))?.value?.trim()
       return {
         ref: account.ref,
@@ -247,12 +249,24 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
   ): Promise<{ email?: string; signedOut?: boolean }> {
     try {
       const credential = await read()
-      if (!credential || NOT_IN_A_HEADER.test(credential)) return { signedOut: true }
-      const found = await email({ http, credential, account: account as never, signal: AbortSignal.any([signal, AbortSignal.timeout(ASK_TIMEOUT_MS)]) })
+      if (!credential) return { signedOut: true }
+      const found = await emailOf(account, email, http, credential, signal)
       return found ? { email: found } : {}
     } catch (error) {
       return error instanceof WebsiteError && error.unavailable === 'signed-out' ? { signedOut: true } : {}
     }
+  }
+
+  /** The email that a website says a login is of; it throws as the provider does. */
+  async function emailOf(account: Account, email: NonNullable<RowSpec<Shape>['email']>, http: typeof fetch, credential: string, signal: AbortSignal) {
+    if (NOT_IN_A_HEADER.test(credential)) throw signedOut()
+    return email({ http, credential, account: account as never, signal: AbortSignal.any([signal, AbortSignal.timeout(ASK_TIMEOUT_MS)]) })
+  }
+
+  /** The same for a login that is not stored, of an Account as the settings have it, asked where its turns run. */
+  function askLogin(input: unknown, credential: string, signal: AbortSignal, http: typeof fetch = fetch): Promise<string | undefined> {
+    const [account] = schema.parse({ accounts: [input] }).accounts as unknown as [Account]
+    return emailOf(account, providerOf(account).email!, http, credential, signal)
   }
 
   /** The Workers a config gives, without registering them; it throws when the row refuses the config. */
@@ -264,6 +278,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
     schema,
     workers,
     rowWorkers,
+    askLogin,
     apply(ctx: Context, config: unknown): void {
       for (const worker of rowWorkers(ctx, config)) ctx.effect(() => ctx.work.registerWorker(worker))
     },

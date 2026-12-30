@@ -1,5 +1,6 @@
 // The buttons that send. One press is sent at a time: until its answer they are dim.
-const SENDS = 'button:is([data-save],[data-spause],[data-ssure],[data-ssave],[data-sback],[data-qsend],[data-qrest],[data-qwake])',
+const SENDS =
+    'button:is([data-save],[data-spause],[data-ssure],[data-ssave],[data-sback],[data-qsend],[data-qrest],[data-qwake],[data-login])',
   SENDING = 'Sending…',
   STILL = 'The press before is still being sent. Press again after its answer.',
   // `moving` is the turn of the dialog whose Questions are read again after a rest or wake.
@@ -7,8 +8,8 @@ const SENDS = 'button:is([data-save],[data-spause],[data-ssure],[data-ssave],[da
   dims = () => {
     for (const b of document.querySelectorAll(SENDS)) b.setAttribute('aria-disabled', waits0(b))
   },
-  // Where the open dialog tells of a press. With none open, Research says that one is sent.
-  place = () => $('dlg').open && ($('swhy') || $('said')),
+  // Where the open dialog tells of a press: beside the field of the last one, where that has a place of its own. With none open, Research says that one is sent.
+  place = () => $('dlg').open && ((spoken && $(spoken)) || $('swhy') || $('said')),
   tell = (t, bad) => {
     const w = place()
     if (w) {
@@ -85,14 +86,14 @@ const here = (mine) => mine === turn && $('dlg').open
 
 // The answer to a write; `why` where it did not go through, and `unknown` where it may have been done. The fetch keeps its default
 // mode: in another, the browser may send no Origin.
-const post0 = (url, body) =>
-    within(LIMIT, async (signal) => {
+const post0 = (url, body, ms = LIMIT) =>
+    within(ms, async (signal) => {
       const a = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
       return { ok: a.ok, status: a.status, got: await a.json().catch(() => null) }
     }),
-  written = async (url, body) => {
+  written = async (url, body, ms) => {
     try {
-      const { ok, status, got } = await post0(url, body)
+      const { ok, status, got } = await post0(url, body, ms)
       if (ok && got) return got
       if (status === 403) load()
       if (got?.refused) return { why: got.refused }
@@ -121,6 +122,7 @@ const saved = (r, label, at) => {
 
 // Save the label in the field of the dialog.
 const save = async (r) => {
+  spoken = undefined
   if (!free()) return
   const label = $('label').value,
     at = edits,

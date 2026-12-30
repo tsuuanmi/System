@@ -10,7 +10,7 @@ Part of [ui](../README.md). The pages are Home, [Research](research.md), [Tasks]
 
 A press on a row shows the whole: beside the list, or on a phone in a dialog, as an Account of the quota does everywhere. Until then the first that waits for you stands beside the list, and stays while it is in the list. Closing a task that you opened from a part of Home leads back to that part.
 
-**For you:** what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, then the Accounts that are signed out, each by its [label](names.md) or a name such as "Muse 1", with its reference where it is open. You answer in the chat with the Coordinator.
+**For you:** what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, then the Accounts that are signed out, each by its [label](names.md) or a name such as "Muse 1", with its reference where it is open; one with a [new login](store-a-login.md#until-the-host-has-used-it) is left out. You answer in the chat with the Coordinator.
 
 - `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press.
 - `#41` in a question can be of another repository than the page takes it for: read in the dialog which one its link opens.

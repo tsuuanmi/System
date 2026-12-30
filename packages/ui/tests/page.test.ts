@@ -89,6 +89,7 @@ async function page(
     gate = {} as { held?: Promise<unknown> },
     hash = '',
     item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
+    login = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
     schedule = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
     questions = async (_name: string | null): Promise<object> => ({ questions: [], resting: [] }),
     standalone = false,
@@ -239,6 +240,10 @@ async function page(
       if (url.startsWith('changelog.json')) {
         const told = JSON.stringify(await changelog(url))
         return { ok: told !== undefined, status: told === undefined ? 404 : 200, json: async () => JSON.parse(told) }
+      }
+      if (url === 'login') {
+        const answer = await login(JSON.parse(options!.body!))
+        return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
       }
       if (url === 'schedule') {
         const answer = await schedule(JSON.parse(options!.body!))
@@ -9924,6 +9929,82 @@ test('the open dialog of a sign-in keeps such a name when its label is taken awa
   at.press({ save: 'muse-website/1' })
   await at.settle()
   assert.deepEqual([at.byId('dh').textContent, at.byId('who').textContent], ['Muse 1', 'muse-website/1'])
+})
+
+test('the dialog of a website Account takes a pasted login in one field, which no browser keeps and each press empties, and says what became of it', async () => {
+  const muse = 'muse-website/1'
+  const noted = 'Sign in to Muse 1 again? It was signed out.'
+  const made0 = (saved?: string) => {
+    const shown = made(
+      (answer) => {
+        quiet(answer)
+        answer.operator.signedOut.items = saved ? [] : [{ account: muse, since: '2026-01-15T03:00:00.000Z' }]
+        answer.operator.asked.items = [{ project: 'shop', text: noted, omitted: 0 }]
+      },
+      {
+        workers: {
+          result: { workers: [account(muse, saved ? 'blind' : 'signed-out'), account('gemini-website/1', 'blind'), account('codex/1', 'signed-out')] } as any,
+        },
+      },
+    )
+    for (const one of shown.accounts as { ref: string; saved?: string }[]) if (saved && one.ref === muse) one.saved = saved
+    return shown
+  }
+  const sent: any[] = []
+  let answer: { status: number; body: object } = { status: 422, body: { refused: 'muse.ai refused this login.' } }
+  let during = () => {}
+  const shown: any = { ...made0(), logins: 'made-up' }
+  const at = await page(shown, { login: async (body) => (sent.push(body), during(), answer) })
+  const block = (html: string) => /<div id="lform">[\s\S]*?<\/div>/.exec(html)?.[0] ?? ''
+
+  // Open where a sign-in is needed, a closed fold where not, and only for the three rows and with the setting.
+  const open = at.press({ acc: muse })
+  assert.match(open, /Sign-in needed/)
+  assert.doesNotMatch(block(open), /<details/)
+  assert.match(block(open), /muse\.ai/)
+  const [tag] = /<textarea [^>]*>/.exec(open)!
+  for (const part of ['autocomplete="off"', 'spellcheck="false"', 'data-1p-ignore', 'data-lpignore="true"']) assert.ok(tag.includes(part), part)
+  assert.doesNotMatch(tag, / name=/)
+  assert.equal(occurrences('<p class="d">', block(open)) <= 2, true, 'a guide of two lines')
+  assert.match(block(at.press({ acc: 'gemini-website/1' })), /<details data-note="[^"]*"><summary>[\s\S]*gemini\.google\.com/)
+  assert.equal(block(at.press({ acc: 'codex/1' })), '')
+  assert.equal(block((await page(made0())).press({ acc: muse })), '')
+  // On a computer the pane leads to that dialog.
+  at.turn(false)
+  pressRow(at, `signin-${muse}`)
+  assert.match(paneOf(at.byId('view').innerHTML), new RegExp(`<button data-acc="${muse}">`))
+  at.turn(true)
+
+  const check = async (login: string) => {
+    at.byId('login').value = login
+    at.press({ login: muse })
+    await at.settle()
+  }
+  at.press({ acc: muse })
+  during = () => assert.deepEqual([(at.byId('login') as any).disabled, at.byId('login').value], [true, ''], 'dim and empty while the check runs')
+  await check('hatch_sess=made-up-secret')
+  assert.deepEqual(sent, [{ token: 'made-up', ref: muse, login: 'hatch_sess=made-up-secret' }])
+  assert.deepEqual(
+    [at.byId('lsaid').textContent, at.byId('lsaid').className, (at.byId('login') as any).disabled],
+    ['muse.ai refused this login.', 'bad', false],
+  )
+  assert.equal(at.bounds.at(-1), 90_000, 'the page waits longer than a check may take')
+
+  answer = { status: 200, body: { said: 'Signed in. The next Work uses it.', at: AT } }
+  Object.assign(shown, made0(AT))
+  await check('hatch_sess=made-up-secret')
+  assert.deepEqual([at.byId('lsaid').textContent, at.byId('lsaid').className], ['Signed in. The next Work uses it.', 'd'])
+  const after = at.dialog().innerHTML
+  assert.match(text(after), /New sign-in saved at 09:00/)
+  assert.match(block(after), /<details/)
+  assert.doesNotMatch(at() + after + at.press({ others: '1' }), /Sign-in needed|Sign in Muse|made-up-secret/)
+  assert.match(text(at.dialog().innerHTML), /New sign-in saved at 09:00/)
+  assert.match(text(at()), /^1 thing for you/)
+  // The note of the Coordinator that asks for the same goes with it.
+  assert.deepEqual(
+    waiting(at()).map(({ sign }) => sign),
+    ['codex/1'],
+  )
 })
 
 test('from 821 px on the page is as high as the window, its columns scroll by themselves with a tab stop, and below that it is one column', async () => {
