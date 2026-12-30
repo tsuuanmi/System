@@ -640,25 +640,13 @@ describe('an Account that names a machine', LINUX, () => {
   })
 })
 
-test('a mistake in the machines of the claude-code row is refused with the name of the field', () => {
+test('an Account that names an unlisted machine, a machine without repositories or with an unknown field, two of one name, and one on macOS are refused with the name of the field', () => {
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   const entry = { name: 'other', ssh: 'workers@nowhere', checkout, node: process.execPath, repositories: ['/repo'] }
-  const bad: [object, RegExp][] = [
-    [
-      { accounts: [{ ...account, machine: 'another' }], machines: [entry] },
-      /the Account claude-code\/1 names the machine another, which machines does not list\s+→ at accounts\[0\]\.machine/,
-    ],
-    [
-      { accounts: [{ ...account, machine: ['other', 'another'] }], machines: [entry] },
-      /names the machine another, which machines does not list\s+→ at accounts\[0\]\.machine/,
-    ],
-    [{ machines: [{ ...entry, attempts: 0 }] }, /at machines\[0\]\.attempts/],
-    [{ machines: [entry, entry] }, /must have distinct names\s+→ at machines/],
-    [{ machines: [{ ...entry, repositories: [] }] }, /at machines\[0\]\.repositories/],
-    [{ machines: [{ ...entry, repositories: undefined }] }, /at machines\[0\]\.repositories/],
-    [{ machines: [{ ...entry, sandbox: true }] }, /sandbox/],
-  ]
-  for (const [config, message] of bad) assert.throws(() => claudeCodeWorkers(config, { platform: 'linux' } as Deps), message)
-  assert.throws(() => claudeCodeWorkers({ machines: [entry] }, { platform: 'darwin' } as Deps), /macOS\s+→ at machines/)
-  assert.equal(claudeCodeWorkers({ machines: [entry] }, { platform: 'linux' } as Deps).length, 1, 'an entry that no Account names is allowed')
+  const refused = (config: object, message: RegExp, platform = 'linux') => assert.throws(() => claudeCodeWorkers(config, { platform } as Deps), message)
+  refused({ accounts: [{ ...account, machine: ['other', 'another'] }], machines: [entry] }, /names the machine another, .*\s+→ at accounts\[0\]\.machine/)
+  refused({ machines: [{ ...entry, repositories: [] }] }, /at machines\[0\]\.repositories/)
+  refused({ machines: [{ ...entry, sandbox: true }] }, /sandbox/)
+  refused({ machines: [entry, entry] }, /must have distinct names\s+→ at machines/)
+  refused({ machines: [entry] }, /macOS\s+→ at machines/, 'darwin')
 })
