@@ -17,7 +17,7 @@ On Linux, from the repository root:
    ```
 
 2. Run `node --test packages/host/tests/store.test.ts packages/host/tests/work.test.ts`.
-3. Commit all it wrote.
+3. Commit all it wrote. Of the Worker prompts it wrote the text of one, and no `attachments/v1/file-objects/`, for no test reads more.
 
 ## A new kind of record
 

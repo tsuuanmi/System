@@ -17,11 +17,14 @@
  * `host backup` of the same commit makes the copy.
  * Everything goes to `<directory>` (this one): `state.sqlite`, `attachments/`, and `expected.json`, what the release
  * itself answers when it starts again after the copy, with no Worker for the step that was stopped, and the pull
- * requests its `gh` then held. Times, durations, commits and the directory differ from one run to the next, and with
- * them the IDs of the Works and Artifacts made from one; the rest is equal. The Tasks are invented, and a store that
+ * requests its `gh` then held. Of the Worker prompts, which are large and alike, it keeps the text of one; and nothing
+ * under `attachments/v1/file-objects/`, the second name the attachment store gives each text, which no read uses.
+ * Times, durations, commits and the directory differ from one run to the next, and with them the IDs of the Works and
+ * Artifacts made from one; the rest is equal. The Tasks are invented, and a store that
  * names the home or the user of whoever runs this is refused.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, hostname, tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -271,8 +274,17 @@ try {
   const ids = index.prepare('SELECT key FROM u_system_artifacts_artifacts ORDER BY key').all().map((row) => String(row.key))
   index.close()
   if (ids.length !== stored) throw new Error(`the store indexes ${ids.length} Artifacts and the backup copied ${stored}`)
-  const read = (id: string) => { const { kind, text } = system('artifact', 'read', '--artifact', id); return [id, { kind, text }] }
-  const expected = { release: commit, ...views, key, pullRequests: githubState().prs, artifacts: Object.fromEntries(ids.map(read)) }
+  const read = (id: string) => { const { kind, text } = system('artifact', 'read', '--artifact', id) as { kind: string; text: string }; return [id, { kind, text }] as const }
+  const artifacts = ids.map(read)
+  const [, ...prompts] = artifacts.filter((entry) => entry[1].kind === 'worker-prompt')
+  const dropped = new Set(prompts.map(([id]) => id))
+  // An Artifact read as text is all of it: its hash names the file that holds it.
+  for (const [, { text }] of prompts) {
+    const hex = createHash('sha256').update(text).digest('hex')
+    rmSync(join(copy, 'attachments/v1/files', hex.slice(0, 2), hex), { recursive: true })
+  }
+  rmSync(join(copy, 'attachments/v1/file-objects'), { recursive: true })
+  const expected = { release: commit, ...views, key, pullRequests: githubState().prs, artifacts: Object.fromEntries(artifacts.filter(([id]) => !dropped.has(id))) }
   writeFileSync(join(copy, 'expected.json'), `${JSON.stringify(expected, null, 1)}\n`)
   const made = ['state.sqlite', 'attachments', 'expected.json']
   // A user or a machine called `system` is named as the product is, which every store holds.

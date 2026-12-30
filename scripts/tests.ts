@@ -13,13 +13,8 @@
  * a file names which is neither TypeScript, JavaScript nor a `cordis.yml`; through a path whose quote pairs with one
  * before it on the line, as in a shell line or a regular expression; or by `README.md` or a name with a space.
  *
- * `packages/host/tests/layers.test.ts` holds the choice to the documents that a test reads: it works out each path in
- * the sources that a test reaches, and names the test whose document is missing here. It cannot see a document read by
- * the listing of a directory, by a name from a loop, a destructured value, an object or the text of a file, by a function
- * that another file calls or that is handed on as a value, as in `.map(read)`, by a path that a function returns, by a
- * constant of another file in a file that itself holds no text `.md`, by a program that is neither TypeScript nor
- * JavaScript, or by a file that the choice does not reach. Three such cases that are known are held there by name; of
- * the skills, which the Host loads all, those count that a Workflow names.
+ * No test finds a document that is missing from `ALSO`: `packages/host/tests/layers.test.ts` holds a few of the things
+ * that no import shows, by name, and CI runs every test.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
