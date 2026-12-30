@@ -58,7 +58,7 @@ Follow [Prove the result](../../../docs/operations/work-and-clients.md#prove-the
 - What the table of cases lacks goes into the repair. Every Account that wrote a part is lost as a reviewer, so a repair waits,
   where possible, for the Account that wrote the change.
 - A pull request gets at most two repairs of review findings, those inside the Work counted. A join with `dev`, a new run of
-  CI and a commit that only adds a test or changes wording are none, but you still read such a commit.
+  CI and a commit that only adds a test or changes wording are none, but read such a commit.
 - When the review after the second still names an important finding, cut the change, write the Task anew or ask the operator.
 
 Done when each criterion has evidence you opened, each important finding is closed and each minor one repaired or answered.
@@ -69,15 +69,15 @@ Done when each criterion has evidence you opened, each important finding is clos
 [what its lines leave out](../../../packages/gate/docs/conditions.md). Where `coordinator.md` records the operator's standing
 yes, a pull request for which it answers `merge`, and which nothing below holds back, is merged without asking: by you
 ([steps](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)) or, once the operator turned it on, by the
-[merge program](../../../packages/merge/README.md). So is, by you, one that no Work owns when only its review is `missing:` and
-[an `investigate` Work stands for it](../../../packages/gate/docs/what-it-cannot-tell.md#reviews). Without that yes every merge
-is asked. You judge
+[merge program](../../../packages/merge/README.md). So is, by you, one that no Work owns when the gate prints only its
+missing review, no `ask:`, and [an `investigate` Work](../../../packages/gate/docs/what-it-cannot-tell.md#reviews) stands for it
+and names nothing to ask. Without that yes every merge is asked. You judge
 [what the gate cannot tell](../../../packages/gate/docs/what-it-cannot-tell.md).
 
 **An important finding** is closed by a repair and a new review, never by your own answer. A disputed one goes to the operator.
 
 **The label [`hold`](../../../packages/merge/docs/drafts-and-hold.md#the-label-hold)** keeps a pull request from the program,
-which judges drafts too and does not wait until you read them. Put it on first, on a draft while its Work still runs, for:
+which judges drafts too, read or not. Put it on first, on a draft while its Work still runs, for:
 
 - a known fault, or something still to be asked;
 - a correction noted in `HANDOFF.md`: nobody merges, asked or not, until the head holds it and was reviewed, or the operator

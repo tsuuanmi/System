@@ -1302,6 +1302,12 @@ describe('the command', () => {
     await answers(here, 'not-yet', /missing: the review Attempt \S+ names 1 important/)
     own(head, 'succeeded', CONTRADICTED)
     await answers(here, 'not-yet', /missing: the review Attempt \S+ names 1 important/)
+    // Its Account also wrote a part. That of an Attempt of the review that was lost did not write the text.
+    own(head)
+    const [wrote, , reads] = here.works.get(id)!.steps
+    wrote!.attempts[0]!.worker = 'codex/1'
+    reads!.attempts.unshift({ id: `${id}.review.0`, status: 'lost', worker: 'codex/2' })
+    await answers(here, 'not-yet', /missing: a review by an Account that wrote no part .*; not counted: the review Attempt \S+\.review\.1 by codex\/1$/)
     own(head, 'running')
     await answers(here, 'not-yet', /missing: the review of Work w-00000000000000aa is still running, or a repair after it/)
     // It pushed its commit, and the answer that names the pull request was lost, or no try to open one is recorded yet.
