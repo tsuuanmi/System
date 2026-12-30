@@ -4,10 +4,10 @@
  */
 import { spawn } from 'node:child_process'
 import { writeSync } from 'node:fs'
-import { BASE, endTogether } from './approve.ts'
 import { CHANGELOG_REPOSITORY } from './changelog-read.ts'
 
 const USAGE = 'usage: changelog [--limit <seconds>] <owner/name>, such as example/shop'
+const BASE = 'dev'
 /** The seconds the whole command may take, when `--limit` names no other. */
 const SECONDS = 120
 /** The most a timer of Node holds. */
@@ -193,7 +193,11 @@ export async function changelog(args: string[]): Promise<number> {
     } catch {}
   }
   process.on('exit', end)
-  endTogether((signal) => tell({ ok: false, reason: `stopped by ${signal} during ${progress.step}` }))
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const)
+    process.on(signal, () => {
+      tell({ ok: false, reason: `stopped by ${signal} during ${progress.step}` })
+      process.exit(1)
+    })
   try {
     const seconds = args[0] === '--limit' ? Number(args[1]) : SECONDS
     const [repository = '', ...rest] = args[0] === '--limit' ? args.slice(2) : args
