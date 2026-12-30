@@ -67,10 +67,13 @@ const windowRow = (w, old) => {
   return `<span class="w"><span class="d">${e(own({ five_hour: '5 hours', seven_day: 'Week' }, w.name) ?? cap(w.name))}</span>${bar}<span class="st">${says}</span><span class="d">${when}</span></span>`
 }
 
+// Whether a command signs it in: it tells windows, or its Provider is no website.
+const commanded = (a) => a.windows.length > 0 || !/^[^/]+-website\//.test(a.ref)
+
 // An Account: its name with why it does no work now. One that a command signs in has beside that a line for each of its two usual windows,
 // and for another that is fuller. Only one that is signed out has the colour of a fault: every other comes back by itself.
 const quotaRow = (a) => {
-  const two = COMMAND.test(a.ref),
+  const two = commanded(a),
     most = fuller(a),
     shown = two ? [...WINDOWS.flatMap((name) => a.windows.find((w) => w.name === name) ?? []), ...(most ? [most] : [])] : [],
     old = two && dated(a),
@@ -91,18 +94,26 @@ const quotaRow = (a) => {
   return `<button class="q${two ? ' two' : ''}" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}"><span class="nm"><span class="t">${e(title(a.ref))}</span>${why ? `<span class="${a.state === 'signed-out' ? 'bad' : 'd'}">${e(cap1(why))}</span>` : ''}</span>${shown.length ? `<span>${shown.map((w) => windowRow(w, old)).join('')}</span>` : ''}</button>`
 }
 
-// The Accounts by their Provider, each a column: Claude, Codex, the websites, then any other.
+// The Accounts by their Provider, in the order of `GR` with an unknown one last. The first that a command signs in has a column, all others
+// of these stand below each other in the second, and each website has its own.
 const quota = () => {
   const at = (a) => a.ref.split('/')[0],
     others = [...new Set(D.accounts.map(at))].filter((k) => !GR.some(([x]) => x === k)).map((k) => [k, cap(k)]),
-    columns = [...GR, ...others]
+    all = [...GR, ...others]
       .map(([k, name]) => [name, D.accounts.filter((a) => at(a) === k).sort((a, b) => order(a.ref, b.ref))])
-      .filter(([, L]) => L.length)
-      .map(
-        ([name, L]) =>
-          `<section class="pv${COMMAND.test(L[0].ref) ? ' two' : ''}"><h3>${e(name)}</h3>${L.map(quotaRow).join('')}</section>`,
-      )
-      .join('')
+      .filter(([, L]) => L.length),
+    told = all.filter(([, L]) => L.some(commanded)),
+    column = (providers, more = '') =>
+      providers.length
+        ? `<div class="pv${more}">${providers.map(([name, L]) => `<section><h3>${e(name)}</h3>${L.map(quotaRow).join('')}</section>`).join('')}</div>`
+        : '',
+    columns =
+      column(told.slice(0, 1), ' two') +
+      column(told.slice(1), ' two') +
+      all
+        .filter((one) => !told.includes(one))
+        .map((one) => column([one]))
+        .join('')
   return `<div class="qh"><h2>Accounts</h2><span class="d">Release ${e(D.host.release)}</span></div>${
     D.accountsUnknown ? none('The quota is not known.') : columns ? `<div class="qs">${columns}</div>` : none('No account is ready.')
   }`
