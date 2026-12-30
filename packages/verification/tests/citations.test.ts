@@ -104,7 +104,7 @@ Source: https://source.test/end!`),
     [['One.', 'Two.', 'Three. more']],
   )
   // A closed code fence holds no quotation, unless it is the whole text or its quotation has a source.
-  const sourced = '> a\nSource: https://s.test/a'
+  const sourced = '> a\nSource: http://s.test/a'
   for (const [text, passages] of [
     ['```sh\n> a\n\n\nSource: https://s.test/a\n\n> b\n\nIt ends.\nSource: https://s.test/a\n> c\nSource: none\n```\n> d', ['d']],
     ['```\n> a\n```\n\n- ~~~\n  > b\n  ~~~', []],
@@ -235,7 +235,9 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     ['/comment-script', `<body><!-- ${incapsula} --></body>`, noText],
     ['/text-incapsula', `<body>A short real page.${incapsula}</body>`],
     ['/data-incapsula', `<head><script type="application/ld+json">{"name":"${'x'.repeat(1000)}"}</script>${incapsula}</head>`, noText],
+    ['/data-src-script', '<body><script data-src="/_Incapsula_Resource?example" src="/app.js"></script></body>', noText],
     ['/moment', '<title>Just a moment...</title><body>Just a moment...</body>', wall],
+    ['/moment-title', '<!doctype html><title>Just a moment...</title><script src="/app.js"></script>', wall],
     ['/moment-words', '<body>Just a moment... of silence was kept. The words after it count.</body>'],
     ['/moment-challenge', '<title>Einen Moment</title><body>source.test<script>window._cf_chl_opt = {}</script></body>', wall],
     ['/unclosed-scripts', `<body><!--${'<script '.repeat(32 * 1024)}--></body>`, noText],
@@ -318,6 +320,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     assert.ok((user + system) / 1000 < 5000, `${path} took ${(user + system) / 1000} ms of the processor (limit 5000 ms)`)
     const line = reason ? `- not opened: ${base}${path} (${reason})` : `- not found: [report:1] "Absent quotation." at ${base}${path}`
     assert.ok(text!.includes(`\n${line}\n`), text)
+    assert.match(text!, reason ? /0 found, 0 not found, 1 not opened/ : /0 found, 1 not found, 0 not opened/)
     assert.equal(hits.filter((hit) => hit === path).length, 1, 'one request, with no browser-check retry')
   }
   for (const [path, , , , read] of encodedPages) {
@@ -508,8 +511,8 @@ test('a passage is found only where the page says it, and a page that shows no t
     // Whole words and numbers at the edges. A full stop or a comma between two digits is within a number, but not after a word or `%`.
     [
       plain,
-      'It is ineffective in children12 of 45% there. It gives 1500.5 MW to 10,000 towns, p < .05 now. It began in 2020.12 Then adults.12 Then by 45%.12 On...4 left.',
-      ['ineffective in children', '45% there', '1500.5 MW', 'Then adults.', 'by 45%.', '4 left.'],
+      'It is ineffective in children12 of 45% there. It gives 1500.5 MW to 10,000 towns, p < .05 now. It began in 2020.12 Then adults.12 Then by 45%.12 On...4 left, then 10mg (all).3',
+      ['ineffective in children', '45% there', '1500.5 MW', 'Then adults.', 'by 45%.', '4 left', 'then 10', '10mg (all).'],
       ['effective in children', '5% there', 'It gives 1500', 'It gives 1500.', '5 MW', 'to 10', '000 towns', '05 now', 'It began in 2020.'],
     ],
     // A place that only holds the passage within a word does not hide a later one, also where the passage begins within itself.
@@ -517,20 +520,25 @@ test('a passage is found only where the page says it, and a page that shows no t
     [plain, `${'no '.repeat(12)}yes`, [`${'no '.repeat(9)}yes`], [`${'no '.repeat(13)}yes`]],
     [plain, '该药对儿童无效且安全。患者为45%。ยานี้ปลอดภัยสำหรับเด็ก', ['儿童无效', 'ปลอดภัย'], ['5%。']],
     // Digits that cells, columns or line breaks part. In HTML a space parts none, but in a `pre` each one does.
-    [html, '<table><tr><td>Deaths</td><td>3</td><td>5</td></tr><tr><td>All</td><td>1 000</td></tr></table>', ['Deaths | 3 | 5', 'All 1000'], ['Deaths 35']],
+    [
+      html,
+      '<table><tr><td>Deaths</td><td>3</td><td>5</td></tr><tr><td>All</td><td>1 000</td></tr></table>',
+      ['Deaths | 3 | 5', '3', 'All 1000'],
+      ['Deaths 35'],
+    ],
     [plain, '| Deaths | 3 | 5 |\nLosses\t3\t5\nGains  3  5', ['Deaths 3', 'Losses 3 5'], ['Deaths 35', 'Losses 35', 'Gains 35']],
     [
       html,
       '<PRE class="a">Deaths 3    5\nLosses 3\t5\nCosts 3\n5 <pre>Gains <b>1</b> 000</pre><b>Men 3 </b><i> 5</i></PRE><p>Births 3\n  5</p>',
-      ['Deaths 3 5', 'Gains 1000', 'Births 35'],
+      ['Deaths 3 5', 'Costs 3.', 'Gains 1000', 'Births 35'],
       ['Deaths 35', 'Losses 35', 'Costs 35', 'Men 35'],
     ],
     // Where a `pre` of the page as served begins and ends: none is in a comment or a script.
     [
       html,
-      '<!--><pre>Losses 3   5 now</pre><!-- <pre> --><script>x = "<pre>Costs 3   5 there"</script><pre>a </prefix> Deaths 3   5 now\rBirths 3\r5 now</pre>',
+      '<!--><pre>Losses 3   5 now</pre><!-- <pre> --><script>x = "<pre>Costs 3   5 there"</script><pre>a </prefix> Deaths 3   5 now\rBirths 3\r5 now\fMen 3\f5 now</pre>',
       ['Costs 35 there', 'Deaths 3 5 now'],
-      ['Losses 35 now', 'Deaths 35 now', 'Births 35 now'],
+      ['Losses 35 now', 'Deaths 35 now', 'Births 35 now', 'Men 35 now'],
     ],
     // What stands apart on the page without a space in its source, and where an element begins or ends; within one text a passage cannot begin.
     [
@@ -542,16 +550,16 @@ test('a passage is found only where the page says it, and a page that shows no t
     // The markup counts for several words only, and an escape of a script before them is no letter of theirs.
     [
       html,
-      '<link href="app.37f2.css"><p>Text.</p><script>x = "one\\nThe drug works, 45% of all\\x3cp\\x3eIt heals."; y = "%3EThe cure for%C3%AAteria food"</script>',
-      ['The drug works', 'It heals', 'The cure for'],
+      '<link href="app.37f2.css"><p>Text.</p><script>x = "one\\nThe drug works, 45% of all\\x3cp\\x3eIt heals."; y = "%3EThe cure for%C3%AAteria food, and\\u00207 units left"</script>',
+      ['The drug works', 'It heals', 'The cure for', '7 units left'],
       ['37', 'drug', 'he drug works', '5% of all', 'teria food'],
     ],
     // There an entity counts as the character it stands for, and a comment as nothing.
     [
       html,
-      '<p>It is in&shy;effective now.</p><p>4&#46;5% of men, 4<!-- a -->5% of cases, caf&eacute;s open</p><script>x = "one&nbsp;The cure&mdash;now &quot;It heals&quot;"; while (n-->5 of m)</script>',
+      '<p>It is in&shy;effective now.</p><p>Here 4&#46;5% of men, 4<!-- a -->5% of cases, caf&eacute;s open</p><p>We saw 1&shy;<!-- a --><!-- b -->2 of them.</p><script>x = "one&nbsp;The cure&mdash;now &quot;It heals&quot;"; while (n-->5 of m)</script>',
       ['ineffective now.', '4.5% of men', '45% of cases', 'The cure', 'It heals', '5 of m'],
-      ['effective now', '5% of men', 'men, 4', '5% of cases', 's open', 'cases, caf'],
+      ['effective now', 'Here 4', '5% of men', 'men, 4', '5% of cases', 's open', 'cases, caf', '2 of them.', 'We saw 1'],
     ],
     // The strings of JSON count decoded too, names included, each by itself and with the rules of a page text.
     ...['application/json', 'application/ld+json; charset=utf-8', 'text/json'].map((type): [string, string, string[], string[]] => [
@@ -560,6 +568,7 @@ test('a passage is found only where the page says it, and a page that shows no t
       ['he said "go home" now', 'café is open now.', 'the "key" words', 'à 3 5', 'is open now",{"the'],
       ['now café', 'afé is open now', 'à 35'],
     ]),
+    ['application/json', '"caf\\u00e9 is open now"', ['café is open now'], []],
     // One that does not parse, and one of another type, count only as served.
     ['application/json', '["caf\\u00e9 is open now","it is here"', ['it is here'], ['café is open now']],
     [plain, '["caf\\u00e9 is open now","it is here"]', ['it is here'], ['café is open now']],
@@ -574,6 +583,7 @@ test('a passage is found only where the page says it, and a page that shows no t
         `The caf\u00e9${marks(29)}\u034f${marks(10)}s<br>open`,
         `cafe${marks(40)}s shut`,
         `At the cafe${marks(30)}.`,
+        `At the caf\u00e9${marks(29)}`,
         'The bar\u034f',
       ],
       [`The cafe${marks(39)}s open`, `The cafe${marks(30)}`],
@@ -610,7 +620,7 @@ test('a passage is found only where the page says it, and a page that shows no t
       html,
       '<p>S$60 for LTVP<br>S$30 for a Visa</p><p>one two</p><p>Room 35 beds, 4.5 m, 1,000</p>',
       ['LTVP<br> S$30', 'one<br />two', 'one<BR><br>two;'],
-      ['one<b>two', 'Room 3<br>5 beds', '4.<br>5 m', '1<br>,000'],
+      ['one<b>two', 'Room 3<br>5 beds', '3<br> <br />5 beds', '4.<br>5 m', '1<br>,000'],
     ],
     [plain, 'a<br>b "c" d.. 3<br>5', ['a<br>b', '"c"', 'd..', '3<br>5'], []],
     // The title, a description and the body, with what follows an early end of it, are read alike, and each is a text of its own: in the Host and in a thread.
@@ -642,6 +652,7 @@ test('a passage is found only where the page says it, and a page that shows no t
     ['/script', 200, `<body>${app}</body>`, 'no page text'],
     ['/title-script', 200, `<html><head><title>The app</title>${app}</head></html>`, 'no page text'],
     ['/title-words', 200, `<title>The app</title>${app}It helps.`, undefined],
+    ['/javascript', 200, '<body><p>You need to enable JavaScript to run this app.</p></body>', 'needs JavaScript'],
     ['/js', 200, '<body><p>Please enable JS and disable any ad blocker</p></body>', 'needs JavaScript'],
     ['/about-javascript', 200, `<p>You need to enable JavaScript to run this app.${' Readers of research articles meet it.'.repeat(8)}</p>`, undefined],
     // A page that still loads or leads on is read as it is served.
@@ -794,7 +805,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
     'raw evidence',
     "A mapping's keys are “unique”.\n>\n> Middle text.",
     // The number of a list goes from each line, and stays where the page has it. A link counts by its words, a formula once.
-    '1. Case matters.\n> 2. “Curly”—dash.',
+    '3) Case matters.\n> + “Curly”—dash.\n> * A mapping’s [keys] are “unique”.',
     '###### Case matters.',
     '5. Literal marker.\n> 6. More literal.',
     'Read [linked words](https://example.org/words) here (today).',
@@ -823,13 +834,13 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
     ],
     ['No written quotations.', 'no verdict', '0 quotations: 0 found, 0 not found, 0 not opened, 0 without a source.', 0],
     [quote('Unchecked', 'file:///unused'), 'no verdict', '1 quotations: 0 found, 0 not found, 0 not opened, 1 without a source.', 0],
-    // Missing evidence cannot erase a demonstrated mismatch.
+    // Neither missing evidence nor another passage that is there can erase a demonstrated mismatch.
     [
-      `> No source.\nProse.\n${quote('Absent.')}`,
+      `> No source.\nProse.\n${quote('Case matters.\n>\n> Absent.')}`,
       'fail',
       '2 quotations: 0 found, 1 not found, 0 not opened, 1 without a source.',
       1,
-      `not found: [report:2] "Absent." at ${address}`,
+      `not found: [report:3] "Absent." at ${address}`,
     ],
     [
       Array.from({ length: 41 }, () => quote('Case matters.')).join('\n'),
@@ -955,6 +966,7 @@ test('the quote Worker puts the found passages in place of their labels, and lea
   ] as const) {
     const fenced = `\`\`\`sh\n> out.txt\n\`\`\`\n\n> True.\nSource: ${address}\n\n---\n${header(version)}\n- found: [lane.report:${n}] "True."`
     assert.equal((await quoted(`> [lane.report:${n}]`, fenced)).text, `> True.\n\nSource: ${address}`, `version ${version}`)
+    assert.equal((await quoted('> [lane.report:9]', fenced)).status, 'failed', 'also where the checks found one passage')
   }
   // A name that can mean only one checked text is read as that one: another last part, or the part before it alone. One that fits two means neither.
   assert.equal((await quoted('> [lane.citations:1]\n> [lane:2]', checkedLane)).text, both)
@@ -997,6 +1009,7 @@ test('the quote Worker puts the found passages in place of their labels, and lea
     [`A claim.\n${own}\n\n> [lane:5]`, none('a quotation no citation check found', '[lane:5]')],
     [`It says:\n${own}`, `It says:\n\n${ownPassage}`],
     [`Before.\n\n\`\`\`\n${own}\n\`\`\``, `Before.\n\n\`\`\`\n\n${ownPassage}\n\n\`\`\``],
+    [`Before.\n\n- ~~~\n- > Own.\n  Source: ${address}\n  ~~~`, `Before.\n\n- ~~~\n\n${ownPassage}\n\n  ~~~`],
     // The words of a found passage at its address are that passage, as its report wrote it; elsewhere, or in part, they are not.
     [`A claim.\n> First line second\n> line.\n\n> Other passage.\nSource: ${address}\nAfter.`, `A claim.\n\n${first}\n\n${other}\nAfter.`],
     ...[`> Other passage.\nSource: ${address}y`, `> Other\nSource: ${address}`, `> Third.\nSource: ${address}x`].map((near): [string, string] => [
@@ -1004,7 +1017,7 @@ test('the quote Worker puts the found passages in place of their labels, and lea
       ownStatement,
     ]),
     // A quotation in a list item is one, and so is a line that Markdown reads as the continuation of a quotation line.
-    ...['2. - > Costs doubled in July.\n     ', '> Costs doubled\nin\nJuly.\n\n'].map((hidden): [string, string] => [
+    ...['2. - > Costs doubled in July.\n     ', '- > Costs doubled\n  in\n  July.\n\n  '].map((hidden): [string, string] => [
       `A claim.\n${hidden}Source: ${address}\n\nAfter.`,
       `${ownStatement}\n\nAfter.`,
     ]),
