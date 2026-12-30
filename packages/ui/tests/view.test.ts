@@ -687,10 +687,16 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
   assert.deepEqual(figures(), timed)
   const many = workShow(RUNNING, [['implement', 'running', Array.from({ length: 23 }, (): [string, string] => ['lost', 'codex/1'])]])
   Object.assign(many.steps[0]!.attempts.at(-1)!, {
-    report: { status: 'done', reason: '', criteria: Array.from({ length: 52 }, (_, n) => ({ id: `c${n}`, status: 'met', evidence: 'x' })) },
+    report: {
+      status: 'done',
+      reason: '',
+      criteria: Array.from({ length: 52 }, (_, n) => ({ id: `c${n}`, status: n === 51 ? 'unmet' : 'met', evidence: 'x' })),
+    },
   })
   const [step] = sent(detail(many)).steps
   assert.deepEqual([step.attempts.length, step.earlier, step.attempts.at(-1).criteria.length, step.attempts.at(-1).criteriaLeft], [20, 3, 50, 2])
+  // Of the criteria those that are not met are kept first.
+  assert.deepEqual([step.attempts.at(-1).criteria[0].id, step.attempts.at(-1).criteria.at(-1).id], ['c51', 'c48'])
   // A publication that was tried again moved the time of the last event: the end is not known.
   Object.assign(work, {
     publication: {

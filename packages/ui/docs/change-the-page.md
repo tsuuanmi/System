@@ -18,9 +18,9 @@ How a page looks and what it says follows the skill [`frontend-design`](../../..
 
 `style/standard.css` holds every colour, face, size and weight of text, space and corner, for light and dark, a phone and a finger. **A new page only applies it:** it takes each value by its name.
 
-- No other style file states a colour, a face, a size or a weight of text. Nor does one state a `margin`, `padding`, `gap` or `border-radius` in px, but for 0 and for 1 px on either side of it, the width of a line. Nor does one set a variable, but for `--x` and `--in`. `page.test.ts` fails with the file and the declaration.
+- No other style file states a colour, a face, a size or a weight of text. Nor does one state a `margin`, `padding`, `gap` or `border-radius` in px or `rem`, but for 0 and for 1 px on either side of it, the width of a line. Nor does one set a variable, but for `--x` and `--in`. `page.test.ts` fails with the file and the declaration.
 - A script touches a style only to set what the page has measured or counted, such as a place or a width in per cent. `page.test.ts` lists these lines and fails with the file and line of any other; a colour, size or space is a class that a style file describes.
-- The test does not see a style that a script reaches without writing `style` or `cssText`, such as by `insertRule`, `attributeStyleMap` or a name built from pieces, and it refuses a space or a corner in px only, not in `rem` or another unit.
+- The test does not see a style that a script reaches without writing `style` or `cssText`, such as by `insertRule`, `attributeStyleMap` or a name built from pieces, and it refuses a space or a corner in px and `rem` only, not in another unit.
 - There are three sizes of text and the one of a field, also in a report, an answer and a dialog. Rank comes from weight and grey.
 - No style limits the width of a text or a report, which fills its column. A heading stands above its text at every width, and no line parts the columns, the head of a page or of a dialog, or the parts and sources of a report.
 - The title of a page, of a dialog, of a report and of what was chosen has one rule, in `base.css`.

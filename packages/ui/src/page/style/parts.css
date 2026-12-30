@@ -428,7 +428,7 @@ details:not([open]) > summary > .lead > :last-child::after {
 /* The criteria of a change: whether each is met and its first line; pressed, all of it and what shows it. */
 .proof summary {
   display: grid;
-  grid-template-columns: 4rem minmax(0, 1fr);
+  grid-template-columns: var(--word) minmax(0, 1fr);
   align-items: baseline;
   color: var(--ink);
 }
@@ -444,6 +444,6 @@ details:not([open]) > summary > .lead > :last-child::after {
   white-space: nowrap;
 }
 .proof details > :not(summary) {
-  margin: 0 0 var(--s5) 4rem;
+  margin: 0 0 var(--s5) var(--word);
   color: var(--dim);
 }

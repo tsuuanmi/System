@@ -81,6 +81,8 @@
   --s10: 48px;
   /* Above and below a link in a line of text, so that a finger has 44 px. */
   --tap: 14px;
+  /* The room of a word such as "Not met" before its text, and before what stands under that. */
+  --word: 4rem;
 
   /* Corners: of a mark, of a row or a field, of a sheet, and of a button. */
   --r1: 6px;

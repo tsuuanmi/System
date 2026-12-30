@@ -89,6 +89,8 @@ const draw = () => {
   bars()
   dims()
   air()
+  // The question stands beside the list of Home, with no dialog over it there.
+  if (wide() && shownAsk && $('dlg').open) $('dlg').close()
   const back = f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : head ? 'pj' : 'view')).querySelector(f)
   if (back) {
     if (back.tagName === 'H1') back.tabIndex = -1

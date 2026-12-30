@@ -45,8 +45,14 @@ const factOf = (t) => {
 const mark = (s) => (s ? `<span class="st ${s[0]}">${e(s[1])}</span>` : '')
 // The sign of a task that stands in the group In progress though nothing is known to move it.
 const SIGNS = { stalled: ['failed', 'Stalled'], unknown: ['unknown', 'Not known'] },
-  // Nothing is stuck where all pull requests are merged and nothing further is linked.
-  landed = (t) => t.column === 'stalled' && !lastFailed(t) && t.prs?.length > 0 && t.prs.every((p) => p.state === 'merged'),
+  // Nothing is stuck where all pull requests are merged and nothing further is linked. After a last Work that failed, was cancelled or was
+  // not published the reason says that in its place, but not after a review that failed.
+  landed = (t) =>
+    t.column === 'stalled' &&
+    /nothing further is linked$/.test(t.because) &&
+    !lastFailed(t) &&
+    t.prs?.length > 0 &&
+    t.prs.every((p) => p.state === 'merged'),
   sign = (t) => mark(landed(t) ? ['', 'Merged'] : own(SIGNS, t.column)),
   ends = (t) => (sign(t) ? `<span class="ends">${sign(t)}${mark(factOf(t))}</span>` : mark(factOf(t)))
 const taskRow = (t) =>

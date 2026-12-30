@@ -202,10 +202,10 @@ const textHtml = (text) => {
   return out
 }
 
-// What a Worker said, without a heading above it or the words that only name what was read: whole, its first paragraph, with the list
-// that this ends in, and its first sentence.
+// What a Worker said without a heading above it or the words before it that only name what was read; its first paragraph, with the list
+// that this ends in; and its first sentence. Words that say more than that, such as that a review was not finished, stay.
 const REVIEWED =
-    /^(?:[\w-]+ )*(?:(?:re-)?review(?:ed)?|reading)(?: of)?(?: the)? (?:pull request |PR )?#?\d+(?: at (?:commit |(?:its )?head ?)?(?:`?[0-9a-f]{7,40}`?)?)?(?:[:,.]| and|$) *|^\w+ conversation \w+(?:-\w+)*\.?$/i,
+    /^(?:(?:an?|the|my|independent|adversarial|careful|full|final|second|third|code|security) )*(?:(?:re-)?review(?:ed)?|reading)(?: of)?(?: the)? (?:(?:pull request|PR) #?|#)\d+(?: at (?:commit |(?:its )?head ?)?(?:`?[0-9a-f]{7,40}`?)?)?(?:[:,] | and |\.?(?:\s+|$))|^\w+ conversation \w+(?:-\w+)*\.?$/i,
   letters = (t) => t.replace(/\s/g, '').length,
   heard0 = (said = '') =>
     cap1(
@@ -221,10 +221,17 @@ const REVIEWED =
   // The first two sentences of a text in Markdown, which open to the rest where that is more than a few words. Where they end in a list
   // that a colon announces, they have all of it.
   LISTED = /^[^]*?:[^\S\n]*\n\s*(?:[-*]|\d+[.)]) [^]*?(?=\n\s*\n(?!\s*(?:[-*]|\d+[.)]) |[^\S\n]{2})|$)/,
+  // As much of the beginning of a text as ends outside a block of code.
+  uncut = (text) => {
+    const L = text.split('\n'),
+      open = outsideCode([...L, ''])
+    return open.at(-1) ? text : L.slice(0, open.lastIndexOf(true) + 1).join('\n')
+  },
   lead = (key, text) => {
     const [begins] = /^(?:[^]*?(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.?!](?=\s+["'(*`]*[\p{Lu}\p{N}])){2}/u.exec(text) || [],
       [listed] = LISTED.exec(text) || [],
-      two = begins && listed && begins.length > listed.search(/:[^\S\n]*\n\s*(?:[-*]|\d+[.)]) /) ? listed : begins
+      most = begins && listed && begins.length > listed.search(/:[^\S\n]*\n\s*(?:[-*]|\d+[.)]) /) ? listed : begins,
+      two = most && uncut(most)
     return !two || letters(text) - letters(two) < 60
       ? textHtml(text)
       : fold(key, `<div class="lead">${marked(two)}</div>`, textHtml(text.slice(two.length).trim()))
@@ -247,7 +254,7 @@ const evidence = (chain) => {
     key = 'crit ' + chain[0].id
   return fold(
     key,
-    `Evidence: ${L.filter((c) => c.status === 'met').length} of ${L.length} met`,
+    `Evidence: ${left ? cameOf('succeeded', '', { criteria: L, criteriaLeft: left })[1] : `${L.filter((c) => c.status === 'met').length} of ${L.length} met`}`,
     `<div class="proof">${L.map((c) =>
       fold(
         `${key} ${c.id}`,
@@ -291,7 +298,7 @@ const stepRow = (w, s, heard) => {
     broke = s.state === 'failed' || (s.state === 'pending' && last),
     why = (broke && ((s === brokeAt(w) && endedBy(w)) || cap1(because(s.reason || last?.reason || '')) || (last && wasOff(last)))) || '',
     [kind, says] = stepCame(s),
-    said = (s.state === 'succeeded' && heard0(last?.said)) || '',
+    said = (s.state === 'succeeded' && last?.said) || '',
     began = s.state !== 'running' && L[0]?.startedAt,
     first = heard ? '' : firstOf(said),
     one = s.tries < 2 && (!last || s.state === 'running' || last.status === s.state),
@@ -311,7 +318,7 @@ const stepRow = (w, s, heard) => {
       (s.reason !== last?.reason ? note(s.reason && cap1(because(s.reason))) : '') +
       dim(s.earlier && s.earlier + ' earlier Attempts not shown.') +
       triesHtml +
-      (said.replace(/\s+/g, ' ').replace(/\.$/, '') !== first ? textHtml(said) : ''),
+      (heard0(said).replace(/\s+/g, ' ').replace(/\.$/, '') !== first ? textHtml(said.trim()) : ''),
     row = oneLine(roundOf(w, s), [kind, says], began, figuresOf(s)) + (first && `<div class="first">${inline(anon(first))}</div>`)
   return `<li${kind && ` class="${kind}"`}>${inside ? fold(`step ${w.id} ${s.id}`, row, inside) : row}${why && `<p class="bad">${inline(why)}</p>`}</li>`
 }

@@ -369,7 +369,8 @@ const unreadOf = (t) =>
 // What is not known of the questions and of the answers, which may be of any Topic.
 const untold = () =>
   (D.schedulesUnknown ? '<p class="d gap">The schedules are not known.</p>' : '') +
-  (D.unknown.some((x) => x.startsWith('research.list: ')) ? '<p class="d gap">The answers are not known.</p>' : '')
+  (D.unknown.some((x) => x.startsWith('research.list: ')) ? '<p class="d gap">The answers are not known.</p>' : '') +
+  (D.resultsMore ? '<p class="d gap">Older answers of research are not read.</p>' : '')
 
 const research = () => {
   const T = tree(),

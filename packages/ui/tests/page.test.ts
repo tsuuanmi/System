@@ -521,6 +521,16 @@ test('a press on a question opens it whole, with what is recommended, its Projec
     ),
   )
   const [question, cut, note, options] = sheets(at) as [string, string, string, string]
+  // In a window that becomes wide the question stands beside the list, and no dialog over it; one of something else stays.
+  assert.equal(at.dialog().open, true)
+  at.turn(false)
+  assert.equal(at.dialog().open, false)
+  at.turn(true)
+  at.press({ others: '1' })
+  at.turn(false)
+  assert.equal(at.dialog().open, true)
+  at.dialog().close()
+  at.turn(true)
   for (const html of [question, at()]) assert.ok(!html.includes('<img'), html)
   assert.equal(text(question), `${long} shop, asked 2 h ago I recommend: ${bad} . Why It costs nothing. You answer in your chat with the Coordinator.`)
   assert.match(question, /<details data-note="[^"]*"><summary>Why<\/summary>/)
@@ -2455,13 +2465,16 @@ test('what could not be read is said to be not known, not to be none', async () 
   assert.doesNotMatch(text((await page(made()))('#tasks')), /not known\./)
 })
 
-test('Tasks says how many lists of Projects are not shown', async () => {
+test('Tasks says how many lists of Projects are not shown, and Research that older answers are not read', async () => {
   const cut = await page(
     made((answer) => {
       answer.todo.omitted = 4
     }),
   )
   assert.match(text(cut('#tasks')), /The task lists of 4 more Projects are not shown\./)
+  const older = await page(made(undefined, { research: { result: { ...researchList(), next: RUNNING } } }))
+  for (const hash of ['#research', topicAt('shop', '')]) assert.match(text(older(hash)), / Older answers of research are not read\.$/, hash)
+  assert.doesNotMatch(text(cut('#research')), /Older answers/)
 })
 
 const quota = (used: number, weekly = '2026-01-18T02:00:00.000Z', hours?: number) => ({
@@ -3408,14 +3421,39 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
       item('Landed', { ...landed, works: [oneWork(1)], pulls: [pullAt(7, 'merged')] }),
       item('Failed', { ...landed, because: failed, works: [oneWork(4, 'failed')], pulls: [pullAt(7, 'merged')] }),
       item('Closed', { ...landed, works: [oneWork(1)], pulls: [pullAt(7, 'merged'), pullAt(8, 'closed')] }),
+      item('Stopped', {
+        ...landed,
+        because: `its last Work ${ref(5)} was cancelled; #7 is merged`,
+        works: [oneWork(5, 'cancelled')],
+        pulls: [pullAt(7, 'merged')],
+      }),
+      item('Kept', {
+        ...landed,
+        because: `the result of its last Work ${ref(6)} was not published; #7 is merged`,
+        works: [oneWork(6)],
+        pulls: [pullAt(7, 'merged')],
+      }),
+      // The newest is a review that failed, which the reason does not name; then one that is newer than the Work that failed.
+      item('Unread', { ...landed, works: [oneWork(4, 'failed'), oneWork(1)], pulls: [pullAt(7, 'merged')] }),
+      item('Read', { ...landed, because: failed, works: [oneWork(3), oneWork(4, 'failed')], pulls: [pullAt(7, 'merged')] }),
     ]),
   )
-  assert.deepEqual(taskRows(over('#tasks')), ['Landed Merged', 'Failed Stalled Failed', 'Closed Stalled'])
+  assert.deepEqual(taskRows(over('#tasks')), [
+    'Landed Merged',
+    'Failed Stalled Failed',
+    'Closed Stalled',
+    'Stopped Stalled',
+    'Kept Stalled',
+    'Unread Stalled Failed',
+    'Read Stalled',
+  ])
   assert.match(over('#tasks'), /<span class="st ">Merged<\/span>/)
   for (const [name, state, says, colour] of [
     ['Landed', 'Merged', 'The list does not say what comes next.', false],
     ['Failed', 'Stalled', 'Its last Work failed.', true],
     ['Closed', 'Stalled', 'The list does not say what comes next.', true],
+    ['Stopped', 'Stalled', 'Its last Work was cancelled.', true],
+    ['Kept', 'Stalled', 'The result of its last Work was not published.', true],
   ] as const) {
     over.go(linkOf(over('#tasks'), name))
     await over.settle()
@@ -3508,7 +3546,7 @@ test('the group Running comes first, with each task of which a Work runs and eac
     ])
   }
   assert.match(at('#tasks'), /<p class="d gap">2 running Works not shown\.<\/p><\/details><details class="g" id="col-waits"/)
-  assert.match(at('#tasks'), /<div class="card" title="A receipt shows the tax">/)
+  assert.match(at('#tasks'), /<div class="card" id="run-w-0{15}3" tabindex="-1" title="A receipt shows the tax">/)
   // While a task is looked for only tasks stand there.
   at.emit('input', { id: 'find', value: 'mine' })
   assert.deepEqual(held(at.byId('found').innerHTML), [['Running 1', 'Mine Check 2']])
@@ -3525,6 +3563,29 @@ test('the group Running comes first, with each task of which a Work runs and eac
     ),
   )
   assert.deepEqual(held(older('#tasks')), [['Running 2', 'Mine Check 2', 'Alone Writing']])
+  // A press on "Show more" leads to the first row that it brought, also one of no task.
+  const long = await page(
+    lists([], {}, (answer) => {
+      answer.running.items = Array.from({ length: 10 }, (_, n) => ({
+        id: ref(n + 1),
+        title: `Alone ${n}`,
+        workflow: 'development',
+        project: 'shop',
+        admittedAt: `2026-01-15T08:0${9 - n}:00.000Z`,
+      }))
+    }),
+  )
+  long.turn(true)
+  long('#tasks')
+  const focused: string[] = []
+  long.byId('view').querySelectorAll = () =>
+    [...long.byId('view').innerHTML.matchAll(/<div class="card"(?: id="([^"]*)" tabindex="-1")?[^>]*>([\s\S]*?)<\/div>/g)].map(([, id, row]) => ({
+      id,
+      dataset: {},
+      focus: () => focused.push(text(row!)),
+    }))
+  long.press({ more: 'running' })
+  assert.deepEqual(focused, ['Alone 8 Running'])
   // Where none that is known is of this Project, those that were left out may be.
   const cut = await page(
     lists([item('Idle')], {}, (answer) => {
@@ -3864,14 +3925,14 @@ test('an opened task with one change says without a press why it was made, what 
     assert.match(text(html.replace(/<\/summary>[\s\S]*?<\/details>/g, '')), /gave up/)
     assert.deepEqual(foldsOf(html), [
       ['implement', '', 'The receipt shows the tax. It stands below the sum. It has two digits. A test holds it. Ran the tests of the shop.'],
-      ['review', 'One fault', 'One fault. The tax is rounded twice. A long receipt shows it.'],
+      ['review', 'One fault', 'Reviewed PR 41 at abcdef0 : one fault. The tax is rounded twice. A long receipt shows it.'],
     ])
     assert.ok(!html.includes('<b>reader'), html)
     // A repair that said one sentence has it below its line.
     const words = text(html)
     assert.match(words, / Repair 08:20, 15 Jan [^.]* The tax is rounded once Review 2 failed /)
-    // The pull request stands above, and is not said again below.
-    assert.equal(occurrences('PR 41', words), 1)
+    // The pull request stands above, and is not said again below but by a Worker in its whole report.
+    assert.equal(occurrences('PR 41', text(html.replace(/<\/summary>[\s\S]*?<\/details>/g, ''))), 1)
     assert.match(html, /<span class="sn">Pull request<\/span> <a href="https:\/\/example\.com\/c\/1">comment<\/a>/)
     if (phone) at.dialog().close()
   }
@@ -3904,8 +3965,15 @@ test('a step is one line with the first sentence of its Worker below it, and ope
   }
   for (const [said, first, rest] of [
     ['One fault. The tax is rounded twice.\n\nRan the tests.', 'One fault', 'One fault. The tax is rounded twice. Ran the tests.'],
-    ['Reviewed PR 41: one fault.\n\n- The tax is rounded twice.', 'One fault', 'One fault. The tax is rounded twice.'],
-    ['## Summary\n\nThe tax stands.\n\nThe end.', 'The tax stands', 'The tax stands. The end.'],
+    ['Reviewed PR 41: one fault.\n\n- The tax is rounded twice.', 'One fault', 'Reviewed PR 41: one fault. The tax is rounded twice.'],
+    ['Independent re-review of pull request #7 at `1a2b3c4d`. One fault.', 'One fault', undefined],
+    ['## Summary\n\nThe tax stands.\n\nThe end.', 'The tax stands', 'Summary The tax stands. The end.'],
+    // Words that say more than what was read stay.
+    ['I could not review pull request #7: the files were missing.', 'I could not review pull request #7: the files were missing', undefined],
+    ['No review of PR 7: the files were missing.', 'No review of PR 7: the files were missing', undefined],
+    ['Do not merge after reading 2: the guard is gone.', 'Do not merge after reading 2: the guard is gone', undefined],
+    ['Two faults remain from review 2, both in the login.', 'Two faults remain from review 2, both in the login', undefined],
+    ['Reviewed 3 files, and one has a fault.', 'Reviewed 3 files, and one has a fault', undefined],
     ['Two faults:\n\n- One.\n- Two.', 'Two faults', 'Two faults: One. Two.'],
     ['It stands, e.g. The tax.', 'It stands, e.g. The tax', undefined],
     ['The tax stands\n  below the sum.', 'The tax stands below the sum', undefined],
@@ -3950,6 +4018,14 @@ test('Why and What changed show two sentences and open to the rest, and a text t
   const html = (await opensTask(goal, 'succeeded')).dialog().innerHTML
   assert.deepEqual(partsOf(html)[0], ['Why', 'It adds: One. It has a reason. It has two. Two.'])
   assert.ok(text(html).includes(more), html)
+  // A block of code is not cut in two: it stands behind the press.
+  const code = withTask(
+    shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]]),
+    `One is so.\n\n\`\`\`\nRun it. Then stop. Then go.\n\`\`\`\n\n${more}`,
+  )
+  const block = (await opensTask(code, 'succeeded')).dialog().innerHTML
+  assert.deepEqual(partsOf(block)[0], ['Why', 'One is so.'])
+  assert.match(block, /<\/summary><div class="whole"><pre[^>]*>(?:<code>)?Run it\. Then stop\. Then go\./)
 })
 
 test('the text of a Worker and its evidence are drawn from Markdown: a list, a table of bars with its head from the words in brackets, one without, one with marks below its head, and none of two lines or items with one bar each; HTML stays text, only an https address is a link, and no email shows while they are hidden', async () => {
@@ -4699,7 +4775,7 @@ test('the evidence is one press away, each criterion by its requirement with how
   // A step that ended well says nothing of them in its line.
   assert.deepEqual(stepLines(kept), [['Writing', '– | Codex 1 | – | – | – | – | –']])
   assert.deepEqual(criteriaOf(kept).slice(0, 2), [
-    ['Evidence: 49 of 50 met', false],
+    ['Evidence: 49 met, 1 left to the Check, 1 not shown', false],
     ['Check c1', false],
   ])
   assert.match(text(kept), / 1 more criterion /)
@@ -5278,7 +5354,7 @@ test('a dialog follows the newer state of its Works, says when the list is not k
   const at = await page(shown, { item: async () => ({ status: 200, body: { works: [work] } }) })
   at.go(linkOf(at('#tasks'), 'a'))
   await at.settle()
-  assert.match(text(at.dialog().innerHTML), / Waiting for a free Slot Evidence: 50 of 50 met .* 1 more criterion w-0{15}1$/)
+  assert.match(text(at.dialog().innerHTML), / Waiting for a free Slot Evidence: 50 met, 1 not shown .* 1 more criterion w-0{15}1$/)
   Object.assign(shown, lists([item('a', { works: [{ id: work.id, workflow: 'development', status: 'failed' }] })]))
   // Written again, the dialog of the stand-in is at its top and has lost the focus, so the page has to put both back.
   const dlg = at.dialog() as ReturnType<typeof at.dialog> & { scrollTop: number }
@@ -6862,7 +6938,7 @@ test('Quota used has one line for each Account that a command signs in, those th
     ['codex/5', 'Codex 5 | – | Quota not known'],
     ['claude-code/2', 'Night work | 92% | Back Sat 12:39'],
     ['claude-code/3', 'Claude 3 | 100% | Back 12:39'],
-    ['claude-code/4', 'Claude 4 | 90% | At its ceiling'],
+    ['claude-code/4', 'Claude 4 | 90% | At its ceiling, back Sun 02:00'],
     ['claude-code/5', 'Claude 5 | 20% | Back 3 Feb'],
     ['claude-code/6', 'Claude 6 | – | Out of quota'],
     ['claude-code/7', 'Claude 7 | 20% | At its ceiling'],
@@ -7422,7 +7498,7 @@ const MACHINE =
 const COLOUR = RegExp(`(?<![\\w-])(${`${NAMED} ${MACHINE}`.replaceAll(' ', '|')})(?![\\w-])`, 'i')
 /** The variables that another style file sets, each a room at the side. Every other one is of the standard alone. */
 const LOCAL = ['--x', '--in']
-/** Whether a declaration states by itself what the standard has: a variable, a colour, a face, a size or a weight of text, or a room in px. */
+/** Whether a declaration states by itself what the standard has: a variable, a colour, a face, a size or a weight of text, or a room in px or rem. */
 const states = (written: string, value: string) => {
   if (written.startsWith('--') && !LOCAL.includes(written)) return true
   // A browser reads the name of a property in any case.
@@ -7431,8 +7507,10 @@ const states = (written: string, value: string) => {
   const colour = /#[\da-f]{3,8}\b|\b(rgba?|hsla?|hwb|(ok)?lab|(ok)?lch|color(-mix)?|device-cmyk)\(/i.test(own) || COLOUR.test(own.replace(/'[^']*'/g, ''))
   // Beside the names of the standard a text has only the height of its line.
   const text = TEXT.test(name) && own.replace(/\/ ?[\d.]+/, '').trim() !== '' && own.trim() !== 'inherit'
-  // 0, and 1 px on either side of it, which is the width of a line.
-  const room = (ROOM.test(name) || name.startsWith('--')) && [...own.matchAll(/([\d.]+)px/gi)].some(([, px]) => ![0, 1].includes(Number(px)))
+  // 0, and 1 px on either side of it, which is the width of a line; in `rem` nothing but 0.
+  const room =
+    (ROOM.test(name) || name.startsWith('--')) &&
+    [...own.matchAll(/([\d.]+)(px|rem)/gi)].some(([, size, unit]) => Number(size) !== 0 && !(Number(size) === 1 && unit!.toLowerCase() === 'px'))
   return colour || text || room
 }
 /** The declarations of a style; of a script, the colours that stand in its texts and HTML. What it sets on a style is in `SET_BY_SCRIPT`. */
@@ -7766,7 +7844,7 @@ test('the whole title of a thing stands in the title of its row and is the headi
     assert.ok(link!.includes(` title="${long}"`), link)
     // The row of a task has it whole.
     assert.equal(text(held!), long)
-    const [, whole] = /<div class="card" title="([^"]*)">/.exec(at('#tasks'))!
+    const [, whole] = /<div class="card" id="[^"]*" tabindex="-1" title="([^"]*)">/.exec(at('#tasks'))!
     assert.equal(whole, running)
     at.go('#tasks?task=shop/t')
     await at.settle()

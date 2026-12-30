@@ -73,7 +73,7 @@ const groupOfRows = ({ k, name, open, says }, count, rows, end = '') => {
 // A running Work that no task holds, and its step. One that reads a pull request is named after that.
 const looseRow = (w) => {
   const name = w.reads?.title || w.title || w.id
-  return `<div class="card"${tip(name)}>${dot(w.project)}<span data-fit="" class="t">${e(brief(name))}</span><span class="ends">${mark(['runs', stepAt(w)])}${mark(w.reads && ['', 'PR ' + w.reads.number])}</span></div>`
+  return `<div class="card" id="run-${e(w.id)}" tabindex="-1"${tip(name)}>${dot(w.project)}<span data-fit="" class="t">${e(brief(name))}</span><span class="ends">${mark(['runs', stepAt(w)])}${mark(w.reads && ['', 'PR ' + w.reads.number])}</span></div>`
 }
 
 // The list, and the parts of it that change while a task is looked for.

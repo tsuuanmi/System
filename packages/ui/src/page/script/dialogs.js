@@ -3,7 +3,7 @@ const show = (h) => {
   const from = key(pressed) || followed || key(document.activeElement) || 'h1'
   if (!$('dlg').open) opener = from
   followed = undefined
-  shownAcc = spoken = undefined
+  shownAcc = shownAsk = spoken = undefined
   turn++
   $('dlg').innerHTML = h + CLOSE
   bars()
@@ -65,6 +65,7 @@ const act = {
     pick({ kind: 'wait', key: askId(R.asked[D.asked.indexOf(a)], R.asked) })
     if (wide()) return
     show(askHtml(a))
+    shownAsk = true
   },
   sign: (r) => {
     pick({ kind: 'sign', key: r })
