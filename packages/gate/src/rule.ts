@@ -56,7 +56,7 @@ const REREAD = new Set([CHECK, LOGINS, PERMISSIONS, UNRUN])
  * The scripts that neither CI nor `pnpm check` runs, but a test that runs one as the thing it tests; `workflow.test.ts` holds
  * the list to that. `scripts/tests.ts` is none of them: a test file with a rule of its own imports it, so its code runs beside that rule.
  */
-export const SCRIPTS = ['scripts/analysis-check.py', 'scripts/reopen-remote-control.sh']
+export const SCRIPTS = ['scripts/reopen-remote-control.sh']
 
 /** The files that count whenever they change, by what they hold. */
 const FILES: [string, { test(path: string): boolean }][] = [

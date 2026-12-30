@@ -424,7 +424,7 @@ const TWICE = [CHECK, LOGINS, PERMISSIONS, UNRUN]
 /** Every listed file, by what it holds. */
 const FILES: Record<string, string[]> = {
   [CI]: ['.github/workflows/check.yml', '.nvmrc', 'biome.json', 'package.json', 'scripts/docs.py', 'scripts/new.sh', 'scripts/tests.ts', 'tsconfig.json'],
-  [UNRUN]: ['scripts/analysis-check.py', 'scripts/reopen-remote-control.sh'],
+  [UNRUN]: ['scripts/reopen-remote-control.sh'],
   [CHECK]: [
     'packages/git/src/index.ts',
     'packages/verification/bin/check-machine.ts',
@@ -1440,15 +1440,15 @@ describe('the command', () => {
   test('a listed script needs two reviews of the head, the same two as a login and permissions beside it, and another script is `ask`', {
     timeout: LIMIT,
   }, async (t) => {
-    const script = 'scripts/analysis-check.py'
+    const script = 'scripts/reopen-remote-control.sh'
     const here = await site(t, { base: { [script]: 'old\n' }, change: { [script]: 'new\n' } })
     await answers(
       here,
       'not-yet',
-      /missing: reviews of this head by two Accounts are needed, and there is codex\/1: the change touches a script that neither CI nor `pnpm check` runs: scripts\/analysis-check\.py$/,
+      /missing: reviews of this head by two Accounts are needed, and there is codex\/1: the change touches a script that neither CI nor `pnpm check` runs: scripts\/reopen-remote-control\.sh$/,
     )
     here.review({ worker: 'codex/2' })
-    await answers(here, 'merge', ...four, /met: two Accounts .*scripts\/analysis-check\.py$/)
+    await answers(here, 'merge', ...four, /met: two Accounts .*scripts\/reopen-remote-control\.sh$/)
 
     const two = { reviews: [{ worker: 'codex/1' }, { worker: 'codex/2' }] }
     const mixed = await site(t, { change: { [script]: 'new\n', [backup]: 'new\n', 'packages/host/cordis.yml': 'new\n' }, ...two })

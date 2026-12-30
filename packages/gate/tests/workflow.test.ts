@@ -203,7 +203,6 @@ test('nothing that CI or `pnpm check` runs names a script that two reviews settl
   ]
   const files = Object.fromEntries(paths.map((path) => [path, readFileSync(join(ROOT, path), 'utf8')]))
   const tests = {
-    'scripts/analysis-check.py': ['packages/verification/tests/analysis-check.test.ts'],
     'scripts/reopen-remote-control.sh': ['packages/host/tests/remote-control.test.ts'],
   }
   assert.deepEqual(Object.fromEntries(Object.entries(naming(files)).map(([script, found]) => [script, found.sort()])), tests)
