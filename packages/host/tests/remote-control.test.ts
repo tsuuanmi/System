@@ -28,25 +28,32 @@ const linux = { timeout: 120_000, skip: process.platform !== 'linux' && 'the scr
 
 /** An old server has `OLD` set and ends on SIGINT, but in a directory with `.deaf`. A new one ends at once with `.down`, soon after with `.dies`; with `.twice` it is two. */
 const server = `
-[ -n "$OLD" ] || { [ ! -e .down ] || exit 1; echo $$ >> "$PIDS"; [ ! -e .dies ] || { /bin/sleep 2; exit 1; }; [ ! -e .twice ] || { ( export OLD=1; exec -a claude "$BASH" remote-control ) & echo $! >> "$PIDS"; }; }
+[ -n "$OLD" ] || { [ ! -e .down ] || exit 1; echo $$ >> "$PIDS"; [ ! -e .dies ] || { /bin/sleep 2; exit 1; }; [ ! -e .twice ] || { ( export OLD=1; exec -a claude "$BASH" remote-control ) & echo $! >> "$PIDS"; echo $! > "$TMPDIR/second"; }; }
 trap 'exit 0' INT
 [ ! -e .deaf ] || trap '' INT
 : > ".up.$$"
 while :; do /bin/sleep 0.05; done
 `
 
-/** It logs each call, and runs the command of a new window in that window's directory. */
+/**
+ * It logs each call, runs the command of a new window in that window's directory, and prints with \`-P\` the process of the
+ * window. With \`elsewhere\`, the command of the window fails and the same server is started by something else.
+ */
 const tmux = `#!/bin/bash
 echo "$*" >> "$TMPDIR/tmux.log"
 [ "$1" != has-session ] || { [ -e "$TMPDIR/session" ]; exit; }
 [ ! -e "$TMPDIR/broken" ] || exit 1
 : > "$TMPDIR/session"
+case " $* " in *' -P '*) print=1 ;; esac
 # tmux reads \`#{…}\` of -c as a format, here an empty one, and \`##\` as one \`#\`.
 while [ $# -gt 1 ]; do
   [ "$1" != -c ] || { c=\${2//'##'/$'\\1'}; c=\${c//'#{x}'/}; cd "\${c//$'\\1'/#}"; }
   shift
 done
 /bin/sh -c "$1" </dev/null >/dev/null 2>&1 &
+pane=$!
+[ ! -e "$TMPDIR/elsewhere" ] || { /bin/sh -c true >/dev/null 2>&1 & pane=$!; }
+[ -z "$print" ] || echo "$pane"
 `
 
 const alive = (pid: number) => {
@@ -70,9 +77,10 @@ function machine(t: TestContext) {
   for (const version of ['1.0.0', '2.0.0']) copyFileSync('/bin/bash', join(versions, version))
   for (const version of ['1.0.0', '2.0.0']) chmodSync(join(versions, version), 0o755)
   symlinkSync(join(versions, '2.0.0'), claude)
-  writeFileSync(join(bin, 'tmux'), tmux)
-  writeFileSync(join(bin, 'pgrep'), '#!/bin/sh\necho "$*" > "$TMPDIR/pgrep.log"\ncat "$PIDS"\n')
-  for (const name of ['tmux', 'pgrep']) chmodSync(join(bin, name), 0o755)
+  /** A program that the script finds before the one of the machine. */
+  const standIn = (name: string, text: string) => writeFileSync(join(bin, name), text, { mode: 0o755 })
+  standIn('tmux', tmux)
+  standIn('pgrep', '#!/bin/sh\necho "$*" > "$TMPDIR/pgrep.log"\ncat "$PIDS"\n')
   writeFileSync(pids, '')
   const env = { HOME: user, SYSTEM_HOME: home, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: dir, PIDS: pids }
   const started = () => readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number)
@@ -100,19 +108,19 @@ function machine(t: TestContext) {
   }
   const list = (...lines: string[]) => writeFileSync(join(home, 'remote-control.txt'), lines.map((line) => `${line}\n`).join(''))
   const run = (args: string[] = [], seconds = 30, extra: Record<string, string> = {}) => {
-    const { status, stdout } = spawnSync('/bin/bash', [script, ...args], {
+    const { status, stdout, stderr } = spawnSync('/bin/bash', [script, ...args], {
       cwd: dir,
       env: { ...env, REOPEN_WAIT: String(seconds), ...extra },
       encoding: 'utf8',
       timeout: 90_000,
     })
-    return { status, lines: stdout.split('\n').filter(Boolean) }
+    return { status, lines: `${stdout}${stderr}`.split('\n').filter(Boolean) }
   }
   /** The processes that now work in `cwd` on the installed version. */
   const reopened = (cwd: string) =>
     started().filter((pid) => alive(pid) && readlinkSync(`/proc/${pid}/exe`) === join(versions, '2.0.0') && readlinkSync(`/proc/${pid}/cwd`) === cwd)
   const calls = () => (existsSync(join(dir, 'tmux.log')) ? readFileSync(join(dir, 'tmux.log'), 'utf8') : '')
-  return { dir, claude, project, old, list, run, reopened, calls }
+  return { dir, claude, standIn, project, old, list, run, reopened, calls }
 }
 
 describe('reopen-remote-control.sh', { concurrency: true }, () => {
@@ -135,8 +143,8 @@ describe('reopen-remote-control.sh', { concurrency: true }, () => {
     assert.deepEqual(others.map(alive), [true, true, true, true])
     // The search asks for the processes of this user alone.
     assert.equal(readFileSync(join(m.dir, 'pgrep.log'), 'utf8'), `-u ${process.getuid!()} -f remote-control\n`)
-    assert.match(m.calls(), /^new-session -d -s claude-rc /m)
-    assert.match(m.calls(), /^new-window -d -t =claude-rc: /m)
+    assert.match(m.calls(), /^new-session -d -P -F #\{pane_pid\} -s claude-rc /m)
+    assert.match(m.calls(), /^new-window -d -P -F #\{pane_pid\} -t =claude-rc: /m)
   })
 
   test('a server that does not stop is left running, and no later project is touched', linux, async (t) => {
@@ -169,10 +177,36 @@ describe('reopen-remote-control.sh', { concurrency: true }, () => {
     const pid = await m.old(later)
     for (const mark of ['.down', '.dies'] as const) {
       const broken = m.project(mark.slice(1), mark)
-      assert.deepEqual(m.run([broken, later], 3), { status: 1, lines: [`ERROR: ${broken}: no new server runs there, see the tmux session claude-rc`] })
+      assert.deepEqual(m.run([broken, later], 3), {
+        status: 1,
+        lines: [`ERROR: ${broken}: the window opened for it runs no server, see the tmux session claude-rc`],
+      })
     }
     const twice = m.project('twice', '.twice')
-    assert.deepEqual(m.run([twice, later], 3).lines, [`ERROR: ${twice}: more than one new server runs there, see the tmux session claude-rc`])
+    const two = [`ERROR: ${twice}: more than one new server runs there, see the tmux session claude-rc`]
+    assert.deepEqual(m.run([twice, later], 3).lines, two)
+    // Two at the first look count, also when one of them has ended by the second: the wait between them ends it.
+    m.standIn(
+      'sleep',
+      `#!/bin/sh
+[ "$1" != 1 ] || until [ -s "$TMPDIR/second" ]; do /bin/sleep 0.05; done
+[ "$1" != 3 ] || { p=$(cat "$TMPDIR/second"); kill -9 "$p"; while grep -q . "/proc/$p/cmdline" 2>/dev/null; do /bin/sleep 0.05; done; }
+exec /bin/sleep "$1"
+`,
+    )
+    rmSync(join(m.dir, 'second'))
+    const again = m.project('again', '.twice')
+    assert.deepEqual(m.run([again, later], 3).lines, [two[0]!.replace(twice, again)])
+    assert.equal(alive(pid), true)
+  })
+
+  test('a server that something else started does not pass for the new one', linux, async (t) => {
+    const m = machine(t)
+    const one = m.project('one')
+    const later = m.project('later')
+    const pid = await m.old(later)
+    writeFileSync(join(m.dir, 'elsewhere'), '')
+    assert.deepEqual(m.run([one, later], 3), { status: 1, lines: [`ERROR: ${one}: the window opened for it runs no server, see the tmux session claude-rc`] })
     assert.equal(alive(pid), true)
   })
 
@@ -186,26 +220,53 @@ describe('reopen-remote-control.sh', { concurrency: true }, () => {
     assert.deepEqual(pids.map(alive), [false, true])
   })
 
-  test('a server that would archive its sessions is left running', linux, async (t) => {
+  test('a server that would archive its sessions, or whose options cannot be read, is left running', linux, async (t) => {
     const m = machine(t)
+    const refused = (cwd: string, pid: number) => ({
+      status: 1,
+      lines: [`ERROR: ${cwd}: a stop of server ${pid} could archive its sessions: it runs with --no-create-session-in-dir, or its options cannot be read`],
+    })
     const one = m.project('one')
     const pid = await m.old(one, ['remote-control', '--no-create-session-in-dir'])
-    assert.deepEqual(m.run([one]).lines, [`ERROR: ${one}: the server ${pid} runs with --no-create-session-in-dir, and a stop would archive its sessions`])
-    assert.equal(alive(pid), true)
+    assert.deepEqual(m.run([one]), refused(one, pid))
+    const two = m.project('two')
+    const unread = await m.old(two)
+    m.standIn('tr', '#!/bin/sh\nexit 1\n')
+    assert.deepEqual(m.run([two]), refused(two, unread))
+    assert.deepEqual([pid, unread].map(alive), [true, true])
     assert.equal(m.calls(), '')
   })
 
-  test('without Linux, a project, every directory or a claude to start, nothing is stopped', linux, async (t) => {
+  test('without a project, every directory or an installed claude to start, nothing is stopped', linux, async (t) => {
     const m = machine(t)
     const one = m.project('one')
     const pid = await m.old(one)
     assert.match(m.run().lines.join('\n'), /^ERROR: no project: .*remote-control\.txt$/)
     // A bad path is refused before an earlier project is touched.
     for (const path of ['one', join(m.dir, 'gone')]) assert.deepEqual(m.run([one, path]).lines, [`ERROR: ${path}: not an absolute path of a directory`])
-    assert.deepEqual(m.run([one], 30, { OSTYPE: 'darwin24' }).lines, ['ERROR: this script reads /proc and runs on Linux alone: nothing was stopped'])
+    // The shell would drop the newline of this name, and so name `one`.
+    const newline = m.project('one\n')
+    assert.equal(m.run([newline]).lines.at(-1), ': cannot be resolved to one directory')
+    // No `claude`, a directory in its place, and a program that is not the installer's link.
+    const refused = [`ERROR: ${m.claude} is not a link to an installed program that can run: nothing was stopped`]
     rmSync(m.claude)
-    assert.deepEqual(m.run([one]).lines, [`ERROR: ${m.claude} cannot be run: nothing was stopped`])
+    assert.deepEqual(m.run([one]).lines, refused)
+    mkdirSync(m.claude)
+    assert.deepEqual(m.run([one]).lines, refused)
+    rmSync(m.claude, { recursive: true })
+    writeFileSync(m.claude, '#!/bin/sh\n', { mode: 0o755 })
+    assert.deepEqual(m.run([one]).lines, refused)
     assert.equal(alive(pid), true)
     assert.equal(m.calls(), '')
+  })
+
+  test('on a system other than Linux it refuses with one line', { timeout: 30_000 }, () => {
+    const { status, stdout, stderr } = spawnSync('/bin/bash', [script], {
+      encoding: 'utf8',
+      env: { OSTYPE: 'darwin24', HOME: '/nowhere', PATH: '/usr/bin:/bin' },
+      timeout: 20_000,
+    })
+    assert.equal(status, 1)
+    assert.equal(stdout + stderr, 'ERROR: this script reads /proc and runs on Linux alone: nothing was stopped\n')
   })
 })

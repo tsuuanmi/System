@@ -16,25 +16,25 @@ servers() { # the servers of this user that work in directory $1
 [[ $OSTYPE == linux* ]] || fail "this script reads /proc and runs on Linux alone: nothing was stopped"
 [ $# -gt 0 ] || { mapfile -t listed < <(grep -v '^[[:space:]]*$' "$LIST" 2>/dev/null); set -- "${listed[@]}"; }
 [ $# -gt 0 ] || fail "no project: name directories, or write them into $LIST"
-[ -x "$BIN" ] || fail "$BIN cannot be run: nothing was stopped"
+[[ -L $BIN && -f $BIN && -x $BIN ]] || fail "$BIN is not a link to an installed program that can run: nothing was stopped"
 for named; do [[ $named == /* && -d $named ]] || fail "$named: not an absolute path of a directory"; done
 for named; do
-  dir=$(readlink -f -- "$named")
+  dir=$(readlink -f -- "$named"); [[ $dir -ef $named ]] || fail "$named: cannot be resolved to one directory" # $() drops a newline at the end
   old=$(servers "$dir")
   [[ $old != *$'\n'* ]] || fail "$dir: more than one server works there, processes ${old//$'\n'/ }"
   if [ -n "$old" ]; then
-    [[ $(tr '\0' ' ' < "/proc/$old/cmdline") != *" --no-create-session-in-dir "* ]] || fail "$dir: the server $old runs with --no-create-session-in-dir, and a stop would archive its sessions"
+    args=$(tr '\0' ' ' < "/proc/$old/cmdline") && [[ $args != *" --no-create-session-in-dir "* ]] || fail "$dir: a stop of server $old could archive its sessions: it runs with --no-create-session-in-dir, or its options cannot be read"
     kill -INT "$old"
     for ((i = 0; i < WAIT; i++)); do [ -z "$(servers "$dir")" ] && break; sleep 1; done
     [ -z "$(servers "$dir")" ] || fail "$dir: the server did not stop within $WAIT seconds"
   fi
   run="$(printf %q "$BIN") remote-control; exec bash" at=${dir//\#/##} # tmux reads a `#` of -c as a format
-  if tmux has-session -t =claude-rc 2>/dev/null; then tmux new-window -d -t =claude-rc: -c "$at" "$run"
-  else tmux new-session -d -s claude-rc -c "$at" "$run"; fi || fail "$dir: no tmux window could be opened"
+  if tmux has-session -t =claude-rc 2>/dev/null; then pane=$(tmux new-window -d -P -F '#{pane_pid}' -t =claude-rc: -c "$at" "$run")
+  else pane=$(tmux new-session -d -P -F '#{pane_pid}' -s claude-rc -c "$at" "$run"); fi || fail "$dir: no tmux window could be opened"
   for ((i = 0; i < WAIT; i++)); do sleep 1; new=$(servers "$dir"); [ -n "$new" ] && break; done
   sleep 3 # a server that cannot start ends soon
   after=$(servers "$dir")
-  [[ $after != *$'\n'* ]] || fail "$dir: more than one new server runs there, see the tmux session claude-rc"
-  [[ -n $new && $after == "$new" ]] || fail "$dir: no new server runs there, see the tmux session claude-rc"
+  [[ $new != *$'\n'* && $after != *$'\n'* ]] || fail "$dir: more than one new server runs there, see the tmux session claude-rc"
+  [[ -n $new && $after == "$new" && $(< "/proc/$new/status") == *$'\nPPid:\t'"$pane"$'\n'* ]] || fail "$dir: the window opened for it runs no server, see the tmux session claude-rc"
   echo "$dir: reopened"
 done
