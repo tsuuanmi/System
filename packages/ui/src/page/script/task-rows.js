@@ -1,21 +1,7 @@
-// What a row of a task says, and how one is found.
+// What a row of a task says.
 const order = new Intl.Collator(undefined, { numeric: true }).compare
 
 const to0 = (t) => `#${e(view0())}?task=${e(encodeURIComponent(t.project))}/${e(encodeURIComponent(t.id))}`
-
-// The words typed, without regard to case and accents. Some letters are no letter with an accent to Unicode.
-const flatly = (t) =>
-  t
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .replace(/[đøł]/g, (c) => ({ đ: 'd', ø: 'o', ł: 'l' })[c])
-
-const sought = () => flatly(S.find).split(/\s+/).filter(Boolean),
-  has = (t, L) => {
-    const all = flatly([t.title, t.id, t.project].join('\n'))
-    return L.every((w) => all.includes(w))
-  }
 
 // The step of a running Work, and that of a task of which one runs; and whether the last Work of a task failed, which without its Works
 // the reason begins with.

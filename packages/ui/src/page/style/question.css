@@ -4,3 +4,15 @@
   padding: var(--tap) var(--s3);
   margin: 0 calc(-1 * var(--s3));
 }
+
+/* A question in a dialog: whose it is stands above its heading, and room parts what follows. */
+dialog > .who {
+  margin: 0;
+  padding: var(--s6) var(--s10) 0 0;
+}
+dialog > .who + h2 {
+  padding-top: var(--s2);
+}
+dialog > .who ~ p ~ :not(.end2) {
+  margin-top: var(--s7);
+}

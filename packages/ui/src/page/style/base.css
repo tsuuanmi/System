@@ -26,8 +26,7 @@ body {
 
 /* The title of a page, of a dialog, of a report and of what was chosen. */
 h1,
-dialog > h2:first-child,
-.pane > :is(h2:first-child, .who + h2),
+:is(dialog, .pane) > :is(h2:first-child, .who + h2),
 .behind > h2:first-child,
 #mid {
   font: var(--strong) var(--title) / 1.3 var(--face);
@@ -224,43 +223,15 @@ svg {
   stroke-linejoin: round;
 }
 
-#old,
-#told {
-  background: var(--soft);
-  color: var(--softink);
-}
 #old {
   grid-area: old;
+  background: var(--soft);
+  color: var(--softink);
   border-radius: var(--r2);
   padding: var(--s4) var(--s5);
 }
 
-/* What became of a press, above the bar of a phone. */
-#foot {
-  position: fixed;
-  left: 86px;
-  right: 0;
-  bottom: 0;
-  z-index: 3;
-}
-#told {
-  max-height: 33dvh;
-  overflow: auto;
-  padding: 0 max(var(--s6), 3vw, env(safe-area-inset-right), env(safe-area-inset-left));
-}
-
-#told p {
-  display: flex;
-  gap: var(--s5);
-  align-items: center;
-  padding: var(--s3) 0;
-  overflow-wrap: anywhere;
-}
-#told button {
-  margin-left: auto;
-}
 button,
-input,
 textarea {
   color: var(--ink);
   background: var(--card);
@@ -276,7 +247,6 @@ button {
 button:hover {
   background: var(--on);
 }
-input,
 textarea {
   font: var(--plain) var(--field) var(--face);
   border-radius: var(--r2);

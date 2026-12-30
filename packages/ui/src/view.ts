@@ -381,8 +381,6 @@ export function view(answers: Answers) {
       rest: restOf({ state, until }),
       signedOutSince: signedOutSince.get(ref),
       email: named.get(ref)?.email,
-      resets: named.get(ref)?.resets,
-      // Apart from those of the names file, which the server puts on again after an edit of it.
       freeResets: quota?.resets,
       // The percent used at which System gives the Account no new Work; at 100 there is nothing to mark.
       ceiling: ceiling !== undefined && ceiling < 100 ? ceiling : undefined,

@@ -158,7 +158,7 @@ async function relabelled(view: Partial<View>, path: string): Promise<Partial<Vi
     const label = names.result.get(ref)?.label
     return label === undefined ? [] : [[ref, label]]
   })
-  const named = accounts.map((account) => ({ ...account, email: names.result.get(account.ref)?.email, resets: names.result.get(account.ref)?.resets }))
+  const named = accounts.map((account) => ({ ...account, email: names.result.get(account.ref)?.email }))
   return {
     ...view,
     accounts: named,

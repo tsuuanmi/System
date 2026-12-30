@@ -16,7 +16,7 @@ const bars = () => {
 }
 
 const key = (x) => {
-  if (!x || x === document.body || x.closest?.('#pop')) return
+  if (!x || x === document.body) return
   if (x.tagName === 'H1') return 'h1'
   if (x.id) return '#' + CSS.escape(x.id)
   if (x.tagName === 'A') return `a[href="${CSS.escape(x.getAttribute('href'))}"]`
@@ -24,8 +24,7 @@ const key = (x) => {
     const k = x.parentElement.dataset.note
     if (k) return `[data-note="${CSS.escape(k)}"]>summary`
   }
-  for (const k of ['project', 'more', 'older', 'acc', 'hide', 'close', 'unsay'])
-    if (k in x.dataset) return `[data-${k}="${CSS.escape(x.dataset[k])}"]`
+  for (const k of ['project', 'more', 'older', 'acc', 'close']) if (k in x.dataset) return `[data-${k}="${CSS.escape(x.dataset[k])}"]`
 }
 
 const state0 = () => {
@@ -33,29 +32,11 @@ const state0 = () => {
   return `<h1>${said ? 'System was not read' : 'Reading System'}</h1><div class="cols">${lane('lane-first', 'The first read', `<p class="empty d">${said ? `System could not be read: ${e(said)}. The round arrow asks again.` : 'The first read can take a minute.'}</p>`)}</div>`
 }
 
-// While a letter is put together from several keys, as one with an accent can be, the page waits to be drawn: a new field would cut it off.
-// A field that lost the focus, as one that is gone has, may never say that it ended: what waits looks for that by itself.
-let composing,
-  held = false
-
-const lapse = () => {
-  if (held) composing === document.activeElement ? setTimeout(lapse, 500) : draw()
-}
-
 // What scrolls inside the page: its columns. Each stays where it was when the page is drawn again.
 const rolls = () => lanes.map($).filter(Boolean)
 
 const draw = () => {
-  if (composing && composing === document.activeElement) {
-    if (!held) setTimeout(lapse, 500)
-    held = true
-    return
-  }
-  composing = undefined
-  held = false
-  const x = document.activeElement,
-    f = key(x),
-    caret = x?.id === 'find' ? [x.selectionStart, x.selectionEnd] : undefined,
+  const f = key(document.activeElement),
     side = document.activeElement?.closest?.('aside'),
     bar = document.activeElement?.closest?.('#tabs'),
     head = document.activeElement?.closest?.('#pj')
@@ -88,26 +69,23 @@ const draw = () => {
   for (const [id, x, y] of at) Object.assign($(id) || {}, { scrollLeft: x, scrollTop: y })
   bars()
   dims()
-  air()
   // The question stands beside the list of Home, with no dialog over it there.
   if (wide() && shownAsk && $('dlg').open) $('dlg').close()
   const back = f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : head ? 'pj' : 'view')).querySelector(f)
   if (back) {
     if (back.tagName === 'H1') back.tabIndex = -1
     back.focus({ preventScroll: true })
-    if (caret) back.setSelectionRange?.(...caret)
   }
   sync()
   if (want) bring()
   spot()
-  repop()
 }
 
 // The time of the view is said while System is read: by this request, or by the server while it gives the last view. Its age is
 // said whenever it is old, also while a request for the next one has no answer.
 const says = () => {
   if (D?.at && late() !== agedAs) return draw()
-  const on = reading || fresh || R?.reading
+  const on = reading || fresh || D?.reading
   $('sync').textContent = (D?.at && on ? `Updated ${till(D.at)} · ` : '') + (on ? 'Reading…' : '')
   if (!D?.at) return
   const o = $('old'),

@@ -2,7 +2,7 @@
  * One read of System: the operations of `@system/api` that the view is made of, asked over the socket of the Host
  * home. Nothing else is asked, and none of these changes anything.
  */
-import type { Input, OperationName, Result } from '@system/api'
+import type { Input, OperationName } from '@system/api'
 import { request, socketPath } from '@system/api/socket'
 import { ApiError, projectName } from '@system/api'
 import { readNames } from './names.ts'
@@ -57,17 +57,17 @@ function timely(session: Session, ms: number): ReturnType<typeof asker> {
   return (name, params) => Promise.race([answer(name, params), late])
 }
 
-/** The whole text of an answer of research with the passages it quotes, or, where it has none, why. */
+/** The whole text of an answer of research, or, where it has none, why. */
 export function readAnswer(
   session: Session,
   work: string,
   ms = READ_MS,
-): Promise<{ text?: string; reason?: string | undefined; failed?: string; missing?: true } & Partial<Pick<Result<'research.show'>, 'citations'>>> {
+): Promise<{ text?: string; reason?: string | undefined; failed?: string; missing?: true }> {
   const answer = asker(session)
   const reading = async () => {
     const shown = await answer('research.show', { work })
     if ('failed' in shown) return shown
-    const { result: artifact, reason, citations } = shown.result
+    const { result: artifact, reason } = shown.result
     if (artifact === undefined) return { reason }
     let text = ''
     for (let offset: number | undefined = 0; offset !== undefined; ) {
@@ -76,7 +76,7 @@ export function readAnswer(
       text += part.result.text
       offset = part.result.next
     }
-    return { text, reason, citations }
+    return { text, reason }
   }
   return within(session, ms, reading())
 }

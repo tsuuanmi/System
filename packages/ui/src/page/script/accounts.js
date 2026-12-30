@@ -49,12 +49,12 @@ const meter = (w) =>
     `${Math.round(w.used)}% used`,
   )
 
-// Those of a reading that says anything of resets replace those of the names file. The reading counts also the ones
-// its Provider did not name, and says that a named one without an end does not expire.
+// The free resets of a reading. It counts also the ones its Provider did not name, and says that a named one without an end does
+// not expire.
 const unexpired = (a) => {
-  const f = a.freeResets,
-    L = (f ? f.known : a.resets || []).filter((r) => !r.until || new Date(r.until) > clock()).map((r) => ({ ...r, lasts: f && !r.until })),
-    more = f ? f.available - f.known.length : 0
+  const { known, available } = a.freeResets ?? { known: [], available: 0 },
+    L = known.filter((r) => !r.until || new Date(r.until) > clock()).map((r) => ({ ...r, lasts: !r.until })),
+    more = available - known.length
   return more > 0 ? [...L, { count: more }] : L
 }
 
@@ -88,18 +88,13 @@ const resets = (a, sub) => {
 const accHtml = (r, pane) => {
   const a = D.accounts.find((x) => x.ref === r),
     sub = (t) => `<h2>${t}</h2>`,
-    works =
-      sub('Running') +
-      (busy(r)
-        .map((x) => work(x))
-        .join('') + left() || none('Nothing is running.')),
     name = heads(r),
     who = ids(a || { ref: r }, name),
     top = pane && paneHead('', e(`Sign in ${name}`), gone(r)) + dim(who) + loginLink(r)
   if (!a)
-    return `${top || `${sub(e(name))}${dim(who)}<p class="bad">${gone(r)}</p>${loginHtml(r)}`}${twinHtml(r)}${D.accountsUnknown ? `<p class="d gap">The Accounts are not known.</p>` : ''}${works}`
+    return `${top || `${sub(e(name))}${dim(who)}<p class="bad">${gone(r)}</p>${loginHtml(r)}`}${D.accountsUnknown ? `<p class="d gap">The Accounts are not known.</p>` : ''}`
   const most = fuller(a),
     old = dated(a),
     L = a.windows.filter(live).sort((x, y) => (y === most) - (x === most))
-  return `${top || `${sub(e(name))}${dim(who)}${a.state === 'headroom' && !a.saved ? '' : `<p class="${a.state === 'signed-out' && !a.saved ? 'bad' : 'd'}">${e(a.state === 'blind' && L.length && !a.saved ? 'Quota read at ' + till(L[0].readAt) : state(a))}</p>`}${loginHtml(r)}`}${twinHtml(r)}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : 'Gives no number'))}${L.length ? sub('Quota') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}${works}`
+  return `${top || `${sub(e(name))}${dim(who)}${a.state === 'headroom' && !a.saved ? '' : `<p class="${a.state === 'signed-out' && !a.saved ? 'bad' : 'd'}">${e(a.state === 'blind' && L.length && !a.saved ? 'Quota read at ' + till(L[0].readAt) : state(a))}</p>`}${loginHtml(r)}`}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : 'Gives no number'))}${L.length ? sub('Quota') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}`
 }

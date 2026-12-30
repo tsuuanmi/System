@@ -104,11 +104,6 @@
       border-top: 1px solid var(--line);
     }
 
-    /* What became of a press lies over the end of the columns. */
-    html:has(#told p) .lane {
-      padding-bottom: 33vh;
-    }
-
     /* A row: its words, at most two lines of them, and at the right what belongs to them. */
     #view .it > span:first-of-type:not(.t) {
       display: flex;
@@ -135,10 +130,6 @@
       max-width: 50%;
       overflow: hidden;
       text-overflow: ellipsis;
-    }
-
-    .slim #find {
-      flex: 1 1 200px;
     }
 
     /* A dialog is a sheet at the right, as high as the window. */

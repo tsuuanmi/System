@@ -7,9 +7,6 @@ const outside = (a) => {
 }
 
 addEventListener('click', (v) => {
-  // A press elsewhere closes the source of a mark. The focus goes back to the mark, unless the press gave it to something.
-  if (popped && !v.target.closest('#pop') && !v.target.closest('[data-foot]'))
-    popOff(!v.target.closest('a,button,summary,input,select,textarea'))
   const a = v.target.closest('a')
   outside(a)
   if (/^(insight|asked|comes)-/.test(a?.id)) came = a.id
@@ -34,29 +31,15 @@ addEventListener('pointerdown', () => {
   document.documentElement.classList.remove('tab')
 })
 
-// The source of a mark comes to a resting pointer, and what scrolls moves it and the mark in the contents.
-addEventListener('pointerover', rests)
-for (const k of ['scroll', 'resize'])
-  addEventListener(
-    k,
-    () => {
-      spot()
-      popAt()
-    },
-    true,
-  )
+// What scrolls moves the mark in the contents.
+for (const k of ['scroll', 'resize']) addEventListener(k, spot, true)
 
 addEventListener('keydown', (v) => {
   // With another key held it is the browser's or the system's, and in a field Enter and space write.
   if (!v.altKey && !v.ctrlKey && !v.metaKey) {
     const tab = v.key === 'Tab'
-    if (tab || (['Enter', ' '].includes(v.key) && !/^(INPUT|TEXTAREA)$/.test(v.target.tagName)))
-      document.documentElement.classList.remove('ptr')
+    if (tab || (['Enter', ' '].includes(v.key) && v.target.tagName !== 'TEXTAREA')) document.documentElement.classList.remove('ptr')
     if (tab) document.documentElement.classList.add('tab')
-  }
-  if (v.key === 'Escape' && popped) {
-    v.preventDefault?.()
-    return popOff(true)
   }
 })
 
@@ -71,7 +54,6 @@ addEventListener(
   true,
 )
 
-settle()
 let last = location.hash,
   // The row that was pressed under "What is new" or "Questions".
   came
@@ -115,7 +97,6 @@ const again0 = (page) => {
 }
 
 addEventListener('hashchange', () => {
-  settle()
   const from = last
   // Only the task in the address changed: the page under the dialog stays as it is, and beside the list stands another.
   const at = (h) => h.slice(1).split('?')[0] || 'home'
@@ -131,7 +112,6 @@ addEventListener('hashchange', () => {
   }
   opener = undefined
   if ($('dlg').open) $('dlg').close()
-  popOff()
   // Another Topic or product changes the pane alone: the focus stays in the list, or goes to what the pane shows. On a phone the way back
   // is to the row that was pressed.
   const pane = D?.at && at(from) === at(last) && ['research', 'operations'].includes(at(last))
@@ -163,28 +143,6 @@ addEventListener('hashchange', () => {
     h.tabIndex = -1
     h.focus({ preventScroll: true })
   }
-})
-
-addEventListener('compositionstart', (v) => {
-  composing = v.target
-})
-
-addEventListener('compositionend', () => {
-  composing = undefined
-  if (held) draw()
-})
-
-// What is typed to find a task writes only what is found, never the field.
-const seek = (v) => {
-  S.find = v
-  const { count, found } = tasks(chosen())
-  $('count').textContent = count
-  $('found').innerHTML = found
-  bars()
-}
-
-addEventListener('input', (v) => {
-  if (v.target.id === 'find') seek(v.target.value)
 })
 
 const old = () => !D?.at || clock() - new Date(D.at) >= 3e5

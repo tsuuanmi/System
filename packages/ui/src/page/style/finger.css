@@ -4,7 +4,6 @@
   .it,
   .q,
   .card,
-  input,
   aside a,
   :is(#view, #dlg) summary {
     min-height: 44px;
@@ -36,8 +35,7 @@
     inset: -15px -14px;
   }
   .rep,
-  .toc button,
-  #pop :is(.go, button) {
+  .toc button {
     min-height: 44px;
   }
 

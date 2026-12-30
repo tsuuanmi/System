@@ -10,11 +10,3 @@ section[id] {
 .home .pane > :is(.note, div) {
   margin-bottom: var(--s7);
 }
-
-[data-hide] {
-  margin-left: calc(-1 * var(--s5));
-  padding: var(--s3) var(--s5);
-  border-color: var(--clear);
-  background: none;
-  color: var(--dim);
-}

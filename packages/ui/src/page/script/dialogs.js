@@ -17,20 +17,8 @@ const show = (h) => {
 }
 
 const act = {
-  unsay: (i) => {
-    kept = kept.filter((x) => x.id !== +i)
-    air()
-  },
   now: () => load(true),
   login,
-  hide: () => {
-    hide = !hide
-    try {
-      localStorage.setItem('hide-emails', hide ? '1' : '')
-    } catch {}
-    D = veil(R)
-    draw()
-  },
   project: (p) => {
     S.project = S.project === p ? '' : p
     // A task of another Project does not stay beside the list of this one.
@@ -61,9 +49,9 @@ const act = {
   wait: (k) => {
     const a = D.asked.find((x) => askId(x) === k)
     if (!a) return
-    pick({ kind: 'wait', key: askId(R.asked[D.asked.indexOf(a)], R.asked) })
+    pick({ kind: 'wait', key: k })
     if (wide()) return
-    show(askHtml(a))
+    show(askPane(a))
     shownAsk = true
   },
   sign: (r) => {
@@ -84,22 +72,12 @@ const act = {
       spot()
     } else location.hash = paper.to
   },
-  foot: (at) => (popped?.at === at && popped.pressed ? popOff(true) : popUp(at, true)),
-  sources: (k) => {
-    popOff()
+  foot: (k) => {
     want = 'source-' + k
     bring()
   },
   cite: (k) => {
     want = `cite-${k}-1`
-    bring()
-  },
-  quote: (k) => {
-    want = 'quoted-' + k
-    bring()
-  },
-  unquote: (k) => {
-    want = `quote-${k}-1`
     bring()
   },
   answer: (id) => {
