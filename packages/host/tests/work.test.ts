@@ -1037,7 +1037,7 @@ StatementSync.prototype.run = function (...values) {
     assert.equal(await itemOf({ repository: repo, task: { ...task('Repair again.', adds), repairs: view.id } }), undefined)
   })
 
-  test('a machine the settings name submits Works for items of the work list through `mcp --submit`, up to its limit; the Host records which machine, publishes it nowhere, and refuses it other operations and the Workflow whose commands run outside every sandbox', {
+  test('a machine the settings name submits Works for items of the work list through `mcp --submit`, up to its limit; the Host records which machine, publishes it nowhere, and refuses it other operations, the Workflow whose commands run outside every sandbox and the keys that programs of the Host make', {
     timeout: 300_000,
   }, async (t) => {
     const machine = 'laptop-7q'
@@ -1053,6 +1053,8 @@ StatementSync.prototype.run = function (...values) {
       key: numbered(key),
     })
     const judged = { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' }
+    const program = { repository: repo, task: task('Add sum here.', adds), item: 'total', key: `reports/repo/soil--lime.yml/${RUN}` }
+    const kept = /\bkey: .*begins with schedule\/ or reports\/.*give another key/
     for (const [operation, params, why] of [
       ...['work.publish', 'account.list', 'work.destroy'].map((operation) => [operation, { work: 'w-0' }, /may not ask for/] as const),
       [
@@ -1061,6 +1063,8 @@ StatementSync.prototype.run = function (...values) {
         /project: .*from another machine names the Project it is for/,
       ],
       ['work.submit', { workflow: 'operations', repository: repo, key: numbered('total/3'), task: judged }, /workflow: operations .*outside every sandbox/],
+      ['work.submit', { ...program, key: numbered('schedule/watch/1') }, kept],
+      ['work.submit', program, kept],
     ] as const)
       await assert.rejects(
         request(socketPath(home), operation, params, undefined, machine),
@@ -1075,8 +1079,10 @@ StatementSync.prototype.run = function (...values) {
     const { work } = both[n]!.structuredContent
     const again = (await client.call('work_submit', asked(keys[n]!))).structuredContent
     assert.deepEqual([again.work, again.duplicate], [work, true], 'a request sent again is not held to the limit')
-    // Only the machine is held to the limit.
-    const own = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum here.', adds) })
+    // Only the machine is held to the limit, and to keys that no program of the Host makes: `reports` asks as a client of this machine.
+    const own = await call(socketPath(home), 'work.submit', program)
+    assert.deepEqual([own.key, own.duplicate], [program.key, false])
+    await assert.rejects(request(socketPath(home), 'work.submit', program, undefined, machine), kept, 'also once the key has its Work')
     writeFileSync(join(dir, 'release'), '')
     const views = [await publication(home, work), await publication(home, own.work)]
     assert.deepEqual(

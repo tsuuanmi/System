@@ -62,11 +62,12 @@ async function until<T>(what: string, read: () => T | undefined | false): Promis
 const criteria = [{ id: 'answer', status: 'met', evidence: 'answer.txt:1' }]
 const change = (title: string, answer: string, plan: object = {}) => ({
   repository: repo,
+  item: 'colour',
   task: { title, goal: `Write the answer.\nFAKE ${JSON.stringify({ mode: 'write', files: { 'answer.txt': `${answer}\n` }, criteria, ...plan })}`, context: 'An invented repository.', constraints: ['One file.'], acceptance: [{ id: 'answer', requirement: 'The answer is 42.' }] },
 })
 const texts = { 'idea-a': 'Paint the shed green.', 'idea-b': 'Paint the shed blue.', synthesis: 'Paint the shed green, for it hides the moss: “xanh lá”.' }
-const choice = (title: string, plan: object) => ({ workflow: 'brainstorm', project: 'repo', task: { title, goal: `Choose a colour.\nFAKE ${JSON.stringify({ mode: 'text', texts, ...plan })}`, constraints: ['One colour.'] } })
-const question = (workflow: string, title: string, plan: object) => ({ workflow, project: 'repo', task: { title, goal: `Say what the answer is.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The answer is a number.', ...plan })}`, decides: 'Whether the answer is kept.', evidence: 'A file that names it.' } })
+const choice = (title: string, plan: object) => ({ workflow: 'brainstorm', project: 'repo', topic: 'colours', task: { title, goal: `Choose a colour.\nFAKE ${JSON.stringify({ mode: 'text', texts, ...plan })}`, constraints: ['One colour.'] } })
+const question = (workflow: string, title: string, plan: object) => ({ workflow, project: 'repo', topic: 'answers', task: { title, goal: `Say what the answer is.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The answer is a number.', ...plan })}`, decides: 'Whether the answer is kept.', evidence: 'A file that names it.' } })
 const submit = ({ task, ...flags }: { task: object; [flag: string]: unknown }): { work: string; key: string } => {
   writeFileSync(join(dir, 'task.json'), JSON.stringify(task))
   return system('work', 'submit', '--task', join(dir, 'task.json'), ...Object.entries(flags).flatMap(([name, value]) => [`--${name}`, String(value)]))
@@ -152,7 +153,6 @@ try {
   symlinkSync(join(release, 'packages/work/tests/fixtures/ssh.mjs'), join(dir, 'bin', 'ssh'))
   mkdirSync(join(dir, 'builder'))
   writeFileSync(join(dir, 'bin', 'builder.json'), JSON.stringify({ home: join(dir, 'builder') }))
-  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - id: colour\n    title: Choose a colour.\n    when: now\n')
   const { request, socketPath } = (await import(join(release, 'packages/api/src/socket.ts'))) as typeof import('../../../../api/src/socket.ts')
   writeFileSync(github, JSON.stringify({ remote, prs: [], calls: [] }))
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WORKS: stand-in\n  HANGS: stand-in-that-hangs\n  READS: stand-in-that-reads\n  SPENT: stand-in-out-of-quota\n', { mode: 0o600 })
@@ -161,6 +161,7 @@ try {
   const hangs = account(2, 'HANGS', ['brainstorm.synthesis'])
 
   await serve([works, hangs])
+  system('todo', 'add', '--project', 'repo', '--id', 'colour', '--title', 'Choose a colour.', '--when', 'now')
   await finish('succeeded', change('Write the right answer.', '42'))
   await finish('failed', change('Write a wrong answer.', '41'))
   await finish('succeeded', choice('Choose the colour of the shed.', {}))
@@ -195,7 +196,8 @@ try {
   // A review and a repair that are Works of their own, then a reading of the repository and a replay. The review reads the
   // Task of the change, whose `FAKE` line comes first: the stand-in acts on it and answers with its `text`.
   await published(await finish('succeeded', { workflow: 'review', task: { title: 'Review the answer.', reviews: opened, context: 'FAKE {"mode":"text","text":"The change holds."}' } }), 'found')
-  const repair = change('Name the unit.', '42', { files: { 'unit.txt': 'metres\n' } })
+  // The Host gives a repair the item of the Work it repairs.
+  const { item: _item, ...repair } = change('Name the unit.', '42', { files: { 'unit.txt': 'metres\n' } })
   await published(await finish('succeeded', { ...repair, task: { ...repair.task, repairs: opened } }), 'found')
   const { project: _, ...reading } = question('investigate', 'Read what the repository says.', {})
   await finish('succeeded', { ...reading, repository: repo })
@@ -212,7 +214,7 @@ try {
 
   // A session on a machine the settings name submits a Work, for an item of the Project's work list.
   await serve([works, hangs], { rows: [{ id: 'machines', config: { names: ['laptop'] } }] })
-  const { work: sent } = (await request(socketPath(home), 'work.submit', { ...choice('Choose the colour of the door.', {}), key: 'colour/1' }, undefined, 'laptop')) as { work: string }
+  const { work: sent } = (await request(socketPath(home), 'work.submit', { ...choice('Choose the colour of the door.', {}), topic: undefined, item: 'colour', key: 'colour/1' }, undefined, 'laptop')) as { work: string }
   await end(sent, 'succeeded')
   await stop()
 
