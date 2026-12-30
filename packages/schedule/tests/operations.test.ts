@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -58,7 +59,7 @@ async function until<T>(what: string, tried: () => T | Promise<T>): Promise<NonN
 }
 
 async function site(t: TestContext) {
-  const home = mkdtempSync(join(tmpdir(), 'system-schedule-operations-'))
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'system-schedule-operations-')))
   dirs.push(home)
   const settings = join(home, 'cordis.patch.yml')
   // Two Accounts of stand-ins, without which no research is admitted.
