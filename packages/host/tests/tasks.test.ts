@@ -70,8 +70,8 @@ async function atOnce(home: string, requests: [name: string, params: object][], 
       if (++replies === requests.length) break
     }
   } catch (error) {
-    // A Host that is killed ends the connection or resets it, and `readline` throws a reset.
-    if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') throw error
+    // A Host that is killed ends the connection or resets it, or breaks it while the requests are still written; `readline` throws the last two.
+    if (!['ECONNRESET', 'EPIPE'].includes((error as NodeJS.ErrnoException).code!)) throw error
   }
   socket.destroy()
   return done
