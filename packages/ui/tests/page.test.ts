@@ -3521,7 +3521,6 @@ test('a reason written by hand is marked, one from Works or pull requests is not
     made((answer) => {
       answer.todo.items[0].list.items = [
         item('Ask', { state: 'waiting', because: 'a word from the operator' }),
-        item('Day', { state: 'waiting', because: 'Which?; 2027-01-08 has not begun' }),
         item('Old', { state: 'done', because: 'done on 2026-01-02, says the list; its last Work failed' }),
         item('Merged', { state: 'done', because: '#12 is merged, the last on 2026-01-02' }),
         item('Named', { because: 'item#41 and #41 wait for #41…' }),
@@ -3539,8 +3538,7 @@ test('a reason written by hand is marked, one from Works or pull requests is not
   assert.match(row('Ask'), /A word from the operator\. Written by hand/)
   assert.match(row('Old'), /Its last Work failed\. Written by hand/)
   assert.match(row('Lost'), /Could not be checked: gh is not signed in/)
-  assert.match(row('Day'), /2027-01-08 has not begun\./)
-  for (const title of ['Day', 'Merged', 'Lost']) assert.doesNotMatch(row(title), /Written by hand/)
+  for (const title of ['Merged', 'Lost']) assert.doesNotMatch(row(title), /Written by hand/)
   for (const title of ['Ask', 'Old', 'Merged']) assert.doesNotMatch(row(title), /Could not be checked/)
   at.turn(false)
   at.press({ mode: 'table' })
@@ -8015,7 +8013,6 @@ test('with todo.list failed, it is said that a published change may belong to a 
     })
   assert.match(await off('to do'), /^Other published changes 1 Change 4 (?!.*There may)/)
   assert.match(await off('waiting'), may)
-  assert.match(await off('waiting', '2027-01-08 has not begun'), may)
   // Whole numbers without that of the Work say that it is not of this task, and a Work of another Project is not.
   for (const [because, one] of [
     ['#9 is merged, the last on 2026-01-15', change(4)],
@@ -8024,9 +8021,7 @@ test('with todo.list failed, it is said that a published change may belong to a 
     assert.match(await fold(because, one), /^Other published changes 1 Change 4 (?!.*There may)/, because)
 })
 
-test('a published change is held by the task whose own pull request it is, and not by one that waits for it', async () => {
-  const until = 'nothing starts before the shop opens; #4 is open'
-  const says = 'the list says it waits for: '
+test('a published change is held by the task whose own pull request it is, or whose words name it where only those are read', async () => {
   const fold = async (shown: ReturnType<typeof made>) => {
     const at = await page(shown)
     const html = at('#tasks')
@@ -8053,28 +8048,15 @@ test('a published change is held by the task whose own pull request it is, and n
   const shows = /^Other published changes 1 Change 4 /
   assert.match((await whole('#4 is open', [own])).rows, shows)
   assert.equal((await whole('#4 is open', [{ ...own, number: 4 }])).rows, '')
-  for (const because of [
-    '#4 is open',
-    until,
-    '#4 is open; #5 is open',
-    `${ref(4)} runs`,
-    `its last Work ${ref(3)} failed; example/shop#4 is stuck; #4 is open`,
-  ]) {
-    const { rows, html } = await alone(because)
-    // What such a task publishes itself it does not tell.
-    assert.match(rows, /^Other published changes 1 Change 4 .* There may be more\.$/, because)
-    // The reason of the task keeps its link.
-    if (because === '#4 is open') assert.match(html, /<a href="https:\/\/github\.com\/example\/shop\/pull\/4">#4<\/a>|PR 4/)
-  }
-  // Beside a Work that runs, what stands before the wait is its own, also where `status` cut that.
-  for (const wait of [`${says}#4 is open`, `${says}${until}`, `the list sa…; #4 is open`]) {
-    assert.match((await alone(`${ref(3)} runs; #9 is open; ${wait}`, 'in progress')).rows, shows, wait)
-    assert.equal((await alone(`${ref(3)} runs; #4 is open; ${wait}`, 'in progress')).rows, '', wait)
-  }
-  // Without `until` the words tell as before.
+  // A task whose words name no pull request may have published it, and the page says that there may be more.
+  const { rows } = await alone('nothing starts before the shop opens')
+  assert.match(rows, /^Other published changes 1 Change 4 .* There may be more\.$/)
+  // The reason of the task keeps its link.
+  assert.match((await alone('#4 is open')).html, /<a href="https:\/\/github\.com\/example\/shop\/pull\/4">#4<\/a>|PR 4/)
   for (const [because, state] of [
     ['#4 is open', 'in progress'],
     ['Say when #4 is to be merged', 'waiting'],
+    ['#9 is open; the list says it waits for: #4 is open', 'in progress'],
   ] as const)
     assert.equal((await alone(because, state)).rows, '', because)
 })

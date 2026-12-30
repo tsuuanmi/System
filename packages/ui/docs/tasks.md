@@ -23,6 +23,6 @@ In the wide layout a task stands beside the list, until you choose one the first
 
 "Table", in the wide layout only, shows the same tasks to sort and to filter by status, Worker and due. The name has the widest column, and "Why" what the others leave. The statuses are the groups, with the same signs, but for "Waits for you": a task there has the status of its state. The Workers of a task are those of its own Works that run, not of a Work that it waits for.
 
-"Written by hand", above the facts of a task, marks a reason that rests on words of the list. Where the page has only the `status` of a waiting task, it leaves the mark out when the reason ends in what the Host says of [`until`](../../../docs/operations/list-of-the-work.md#a-wait-that-ends-by-itself).
+"Written by hand", above the facts of a task, marks a reason that rests on words of the list. Where the page has only the `status` of a task, the mark stands on every waiting one.
 
 **A cost is what the Worker's command says the tokens would cost at API prices, not what is paid.** What was not recorded is counted as lacking, never as 0.
