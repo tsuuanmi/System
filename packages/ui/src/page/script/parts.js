@@ -39,7 +39,6 @@ const told = (t) =>
 const bare = (t) => anon(t).replace(/`/g, ''),
   tip = (t) => ` title="${e(bare(t).replace(/\s+/g, ' ').trim())}"`
 const pr = (p) => (link(p.url) ? `<a href="${e(p.url)}">PR ${e(p.number)}</a>` : `PR ${e(p.number)}`),
-  box = (h) => `<div class="box">${h}</div>`,
   none = (t) => `<p class="empty d">${t}</p>`,
   more = (c, w) => (c ? `<p class="d gap">${c} more ${w} not shown.</p>` : '')
 

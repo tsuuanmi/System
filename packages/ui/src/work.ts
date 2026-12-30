@@ -58,14 +58,12 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
   const tried = publication?.attempts ?? []
   const last = tried.at(-1)
   const url = publication?.url
-  const comment = publication?.comment
   // The Host gives the Verdict of the newest Check alone, which tells how long that one ran where the Host does not give the
   // times.
   const judged = work.steps
     .flatMap((step) => (step.kind === 'check' ? step.attempts : []))
     .findLast((one) => one.status === (check?.verdict === 'pass' ? 'succeeded' : 'failed'))
   const timeOf = (one: Attempt) => ranFor(one) ?? (one === judged ? check?.durationMs : undefined)
-  const steps = work.steps.map((step) => ({ step, sums: sumsOf(step, timeOf) }))
   return {
     id,
     status,
@@ -83,17 +81,16 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
         : Date.parse(work.updatedAt) - Date.parse(work.admittedAt),
     reason: short(work.reason),
     waiting: status === 'running' ? short(work.waiting) : undefined,
-    total: { ms: sum(steps.map(({ sums }) => sums.ms)), costUsd: sum(steps.map(({ sums }) => sums.costUsd)) },
     pr: publication?.number ?? work.reviews?.number,
-    published: url || comment ? { number: publication!.number, url, comment } : undefined,
+    published: url === undefined ? undefined : { number: publication!.number, url },
     notPublished: last?.outcome === 'failed' ? short(last.reason ?? 'no reason was given') : undefined,
-    steps: steps.map(({ step, sums }) => ({
+    steps: work.steps.map((step) => ({
       id: step.id,
       kind: step.kind,
       state: step.state,
       reason: short(step.reason),
       tries: step.attempts.length,
-      ...sums,
+      ...sumsOf(step, timeOf),
       earlier: Math.max(0, step.attempts.length - ATTEMPTS) || undefined,
       attempts: step.attempts.slice(-ATTEMPTS).map((attempt) => {
         const { id, status, worker, model, reason, unavailable, usage, report, summary, startedAt, endedAt } = attempt

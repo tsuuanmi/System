@@ -2,12 +2,6 @@
 section[id] {
   scroll-margin-top: 16px;
 }
-.home section > h2 {
-  margin-top: var(--s9);
-}
-.home .lane > section:first-child > h2 {
-  margin-top: var(--s2);
-}
 
 /* What was chosen: whose it is, its short name, when it began, then its text. */
 .who {

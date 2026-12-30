@@ -130,7 +130,6 @@ textarea:disabled {
 /* A row of any page. Its ground reaches beyond its words, which stay in line with the words around it. */
 .it,
 .q,
-.acc,
 .card {
   width: calc(100% + 2 * var(--s5));
   min-height: 38px;
@@ -145,14 +144,9 @@ textarea:disabled {
 }
 .it:hover,
 .q:hover,
-.acc:hover,
 .card:hover,
 [aria-current='true'] {
   background: var(--on);
-}
-.acc {
-  display: block;
-  overflow-wrap: anywhere;
 }
 .bar {
   margin: var(--s5) 0;
@@ -226,117 +220,72 @@ textarea:disabled {
 .work details summary {
   padding: var(--s2) 0;
 }
-/* The steps of a Work: a ring each, from the first to the last, with what came of it, its figures and what was said. */
-.steps {
+/* The steps of a Work, from the first to the last: each a line with its name, what came of it, its time and its cost, which opens to the rest. */
+ol.steps {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 .steps > li {
-  position: relative;
   margin: 0;
-  padding: 0 0 var(--s6) var(--s8);
 }
-.steps > li::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--mid);
-  border-radius: var(--r4);
-}
-.steps > li:not(:last-child)::after,
-.steps:not(:last-child) > li::after {
-  content: '';
-  position: absolute;
-  left: 4px;
-  top: 19px;
-  bottom: -2px;
-  width: 1px;
-  background: var(--line);
-}
-.steps > .failed::before {
-  background: var(--clay);
-  border-color: var(--clay);
-}
-.steps > .runs::before {
-  background: var(--blue);
-  border-color: var(--blue);
-}
-/* The figures of each step stand in the same columns, below one line of heads; in a narrow place below the name, the tokens with a word. */
-.went {
-  container: went / inline-size;
-}
-.went .line {
+.steps .line {
   display: grid;
-  grid-template-columns: 5.4rem 6.4rem minmax(0, 1fr) auto;
-  gap: var(--s1) var(--s4);
+  grid-template-columns: minmax(0, 1fr) minmax(4.5rem, auto) minmax(3.6rem, auto);
+  gap: var(--s5);
   align-items: baseline;
 }
-.went .line > :first-child {
+.steps .line > :first-child {
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--s4);
   align-items: baseline;
-  grid-column: 1 / -1;
 }
-.went .line .d {
-  margin-left: auto;
-  font-size: var(--small);
-  white-space: nowrap;
-}
-.went .line > .f {
-  min-width: 0;
-  color: var(--dim);
-  font-size: var(--small);
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-.went .f:empty,
-.went .heads {
-  display: none;
-}
-.went .f:nth-child(2) {
-  grid-area: 2 / 1;
-}
-.went .f:nth-child(3) {
-  grid-area: 2 / 2;
-}
-.went .f:nth-child(4) {
-  grid-area: 2 / 3;
-}
-.went .f:nth-child(8) {
-  grid-area: 2 / 4;
-  text-align: end;
-}
-.went .f:nth-child(5) {
-  grid-area: 3 / 1;
-}
-.went .f:nth-child(6) {
-  grid-area: 3 / 2;
-}
-.went .f:nth-child(7) {
-  grid-area: 3 / 3 / auto / span 2;
-}
-.went .f:nth-child(5)::after {
-  content: ' in';
-}
-.went .f:nth-child(6)::after {
-  content: ' cached';
-}
-.went .f:nth-child(7)::after {
-  content: ' out';
+.steps > li > .line {
+  padding: var(--s3) 0;
 }
 .steps .st {
   font-size: var(--small);
   white-space: normal;
 }
-/* The line of a step and the sentence below it open to the rest, which begins with that sentence. */
+.sn {
+  font-size: var(--body);
+  white-space: nowrap;
+}
+.steps details {
+  margin: 0;
+}
+.steps details[open] {
+  padding-bottom: var(--s5);
+}
+.steps details > summary {
+  padding-block: var(--s3);
+  font-size: var(--small);
+}
+.steps summary:hover {
+  background: var(--on);
+}
+.steps details > :not(summary) {
+  margin-left: var(--s6);
+}
+.steps p.bad {
+  margin: 0 0 var(--s4);
+  font-weight: var(--plain);
+}
+.steps .whole li + li {
+  margin-top: var(--s2);
+}
+/* How a Work ended, or why its steps are not there, stands below them. */
+.steps + :is(p, .bad, .d) {
+  margin: 0 0 var(--s6);
+}
+
+/* The line of a step and the first sentences of a text open to the rest. */
 .behind summary:has(> .lead, > .line) {
-  padding-block: 0;
   color: inherit;
+}
+.behind summary:has(> .lead) {
+  padding-block: 0;
 }
 .behind summary:has(> .lead, > .line)::after {
   content: none;
@@ -358,61 +307,11 @@ details:not([open]) > summary > .lead > :last-child::after {
   content: ' ›';
   color: var(--dim);
 }
-.sn {
-  font-size: var(--body);
-  white-space: nowrap;
-}
-.steps .first {
-  color: var(--dim);
-  font-size: var(--small);
-}
-[open] > summary > .first {
-  display: none;
-}
 .on {
   margin-left: var(--s5);
   font-size: var(--small);
   font-weight: var(--plain);
   color: var(--dim);
-}
-/* How a Work ended, or why its steps are not there, stands below them. */
-.steps + :is(p, .bad, .d) {
-  margin: 0 0 var(--s6) var(--s8);
-}
-@container went (min-width: 600px) {
-  .went .line {
-    grid-template-columns: minmax(0, 1fr) 4.8rem 5.3rem 3.2rem 4rem 3.4rem 4.4rem 2.8rem;
-  }
-  .went .line > :first-child {
-    grid-column: auto;
-  }
-  .went .line > .f:nth-child(n) {
-    display: block;
-    grid-area: auto;
-  }
-  .went .line > .f:nth-child(n + 4) {
-    text-align: end;
-  }
-  .went .f:nth-child(n)::after {
-    content: none;
-  }
-  .went .heads {
-    display: grid;
-    padding: 0 0 var(--s4) var(--s8);
-  }
-}
-.steps .whole li + li {
-  margin-top: var(--s2);
-}
-.steps details {
-  margin: 0;
-}
-.steps summary {
-  padding: var(--s2) 0;
-  font-size: var(--small);
-}
-.steps p.bad {
-  font-weight: var(--plain);
 }
 
 .open {
@@ -425,10 +324,22 @@ details:not([open]) > summary > .lead > :last-child::after {
   overflow-wrap: anywhere;
 }
 
-/* The criteria of a change: whether each is met and its first line; pressed, all of it and what shows it. */
+/* The criteria of a change, under a heading that opens to them: before each a tick or that it is not met, then its first line; pressed, all of
+   it and what shows it. */
+:is(#view, #dlg) .behind > details {
+  margin-top: var(--s8);
+}
+.behind > details > summary > h3 {
+  display: inline;
+}
+summary > h3 > .d {
+  margin-left: var(--s4);
+  font-weight: var(--plain);
+}
 .proof summary {
   display: grid;
-  grid-template-columns: var(--word) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--s4);
   align-items: baseline;
   color: var(--ink);
 }
@@ -444,6 +355,6 @@ details:not([open]) > summary > .lead > :last-child::after {
   white-space: nowrap;
 }
 .proof details > :not(summary) {
-  margin: 0 0 var(--s5) var(--word);
+  margin: 0 0 var(--s5) var(--s8);
   color: var(--dim);
 }
