@@ -29,7 +29,7 @@ Just before each Attempt the Host looks at the pull request and its branch. When
 
 ## What the Worker is given
 
-At the same tier a Worker that [still holds the session](../../runtime/docs/go-on-in-a-session.md) of the change goes on in it and is shown only the reviews. Any other gets the Task, and a record: the Task, the reports and the Verdict of the original Work and of each pushed repair, and each review that succeeded on the head it starts from.
+At the same tier a Worker that still holds the session of the change goes on in it and is shown only the reviews. Any other gets the Task, and a record: the Task, the reports and the Verdict of the original Work and of each pushed repair, and each review that succeeded on the head it starts from.
 
 - Each part holds about 128 KiB, the newest text first.
 - In reports and reviews the paths and the lines of the Memory are [replaced](pull-request-text.md#paths-and-the-memory).

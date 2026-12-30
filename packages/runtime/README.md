@@ -1,5 +1,6 @@
 ---
 summary: Runs one Attempt of a Worker with an agent CLI and returns its change or its text
+covers: [packages/runtime/src/prompt.ts]
 related: ["[[packages/work/README]]", "[[packages/verification/README]]", "[[docs/architecture/development-phase]]"]
 ---
 # runtime
@@ -30,14 +31,12 @@ Runs an agent CLI for one Attempt of a Worker, in a worktree at the pinned base 
 
 | Task | Read |
 | --- | --- |
-| Follow an Attempt | [Run an Attempt](docs/run-an-attempt.md) |
-| Prompt and report | [What a Worker is told](docs/what-a-worker-is-told.md) |
+| What is kept | [Run an Attempt](docs/run-an-attempt.md) |
 | A file missing from a change | [What a capture takes](docs/what-a-capture-takes.md) |
 | Files left on disk | [Files that stay](docs/files-that-stay.md) |
 | Set a row or Account | [Settings](docs/settings.md) |
-| Sign in, read quota | [Accounts and quota](docs/accounts-and-quota.md) |
-| Understand a failure | [Failures](docs/failures.md) |
-| Repair in the same session | [Go on in a session](docs/go-on-in-a-session.md) |
+| Sign in | [Accounts](docs/accounts-and-quota.md) |
+| Sign in again | [Failures](docs/failures.md) |
 | What a Worker can reach | [Confinement](docs/confinement.md), [its git directory](docs/the-git-directory.md), [its processes](docs/process-namespace.md), [on macOS](docs/confinement-on-macos.md) |
 | Hide your own paths | [Hide paths](docs/hide-paths.md) |
 | Open sockets, shorten `root` | [Sockets and temporary directories](docs/sockets-and-temporary-directories.md) |

@@ -21,7 +21,7 @@ What a failure leaves:
 
 ## Take a turn
 
-`git worktree add`, `list` and `remove` read the registration of every worktree of the repository, and fail when another one goes meanwhile. So the three functions above go through `inTurn`: one at a time for each repository. The removal of [scratch directories](../../verification/docs/run-a-check.md#after-a-restart) and of [an Attempt](../../runtime/docs/files-that-stay.md#a-directory-that-could-not-be-removed) does too.
+`git worktree add`, `list` and `remove` read the registration of every worktree of the repository, and fail when another one goes meanwhile. So the three functions above go through `inTurn`: one at a time for each repository. The removal of [scratch directories](../../verification/docs/run-a-check.md) and of [an Attempt](../../runtime/docs/files-that-stay.md#a-directory-that-could-not-be-removed) does too.
 
 A call waits at most 10 seconds for those before it, then runs beside them. **Do not call `inTurn` inside a turn of the same repository**: it would wait for itself. A git that this process did not start, such as the operator's, takes no turn and can still meet a call.
 

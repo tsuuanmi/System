@@ -69,4 +69,4 @@ Without an Account, `claude-code` registers `claude-code/1` on the operator's ow
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`. A relative path is taken from `accounts` there. It must be writable and stay the same directory: the CLI refreshes `auth.json` there. **System [deletes its old sessions](go-on-in-a-session.md#codex)** |
+| `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`. A relative path is taken from `accounts` there. It must be writable and stay the same directory: the CLI refreshes `auth.json` there. **Each Attempt deletes the files under its `sessions` that did not change for 30 days**, also a person's old sessions; a `sessions` that is a link is not cleaned |

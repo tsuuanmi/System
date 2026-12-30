@@ -14,7 +14,7 @@ Code: `workflows/`, `postRound` in `src/publish.ts`. How to ask and how to read 
 
 1. In each [lane](workflows.md#lanes) `report` (`research.investigate`) answers, and `citations` (`citations.note`) looks its passages up.
 2. `synthesis` (`research.synthesis`) reads every citation note, and keeps a passage by its label.
-3. `quotations` (`citations.quote`) writes the passage and its address there, or says [what it left out](../../verification/docs/citations.md#what-citationsquote-does-with-a-label).
+3. `quotations` (`citations.quote`) writes the passage and its address there, or says what it left out.
 4. `citations` (`citations.note`) opens every page again. A passage that is absent now is told to the reader and fails nothing.
 
 ## The opening of a result

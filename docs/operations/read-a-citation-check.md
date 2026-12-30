@@ -15,4 +15,4 @@ A `research` succeeds whatever its last check finds: read the block at the end o
 | `not opened`: any other reason | The check could not prove the words absent. Open the page and look for them, or mark the claim as unconfirmed |
 | `not found`, or without a source | Drop only what rests on this quotation, not the report |
 
-A finding copied into a document takes its link and its state along. [Open a page](../../packages/verification/docs/open-a-page.md) explains each reason.
+A finding copied into a document takes its link and its state along.
