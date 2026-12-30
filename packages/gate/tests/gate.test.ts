@@ -1453,8 +1453,13 @@ describe('the command', () => {
     const two = { reviews: [{ worker: 'codex/1' }, { worker: 'codex/2' }] }
     const mixed = await site(t, { change: { [script]: 'new\n', [backup]: 'new\n', 'packages/host/cordis.yml': 'new\n' }, ...two })
     await answers(mixed, 'merge', ...four, /met: two Accounts (?=.*a script )(?=.*logins or credentials: )(?=.*permissions: )/)
-    const others = await site(t, { change: { 'scripts/docs.py': 'new\n', 'scripts/new.sh': 'new\n', [script]: 'new\n' }, ...two })
-    await answers(others, 'ask', /ask: .*CI or what `pnpm check` runs: scripts\/docs\.py; scripts\/new\.sh$/)
+    const gone = 'scripts/analysis-check.py'
+    const others = await site(t, {
+      base: { [gone]: 'old\n' },
+      change: { 'scripts/docs.py': 'new\n', 'scripts/new.sh': 'new\n', [gone]: undefined, [script]: 'new\n' },
+      ...two,
+    })
+    await answers(others, 'ask', /ask: .*CI or what `pnpm check` runs: scripts\/analysis-check\.py; scripts\/docs\.py; scripts\/new\.sh$/)
   })
 
   test('a change of one line of a file that is listed whole needs two reviews, whichever declaration it is in', { timeout: LIMIT }, async (t) => {

@@ -14,7 +14,7 @@ related: ["[[docs/operations/write-a-task]]", "[[docs/operations/setup]]"]
    You prepare the row; the operator approves it and the restart: [Add a Project](add-a-project.md), [Remove a Project](add-a-project.md#remove-a-project).
 
    **An approved repository holds no sensitive data**, with a sandbox or without ([the Development phase](../architecture/development-phase.md#what-is-on-and-off)). If this one does, [no Work reads or changes it](../../packages/mcp/skills/system/SKILL.md#what-may-a-task-say).
-3. **A new Project first carries one small `development` Work.** Read its Verdict and its pull request ([Add a Project](add-a-project.md#4-restart)), and repair what the Check reports.
+3. **A new Project first has [its trial](add-a-project.md#4-restart).**
 4. **The work is committed.** A Worker starts from the commit `ref`, by default `HEAD`, and sees nothing uncommitted.
 
 ## Try a new environment
