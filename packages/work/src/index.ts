@@ -147,18 +147,25 @@ export interface Facts {
   projects: { name: string; path: string; pullRequest?: { remote: string; base: string } | undefined }[]
 }
 
-/** Another machine that asks for a Work, and what admission holds it to. */
-export interface Sender {
-  machine: string
-  /** The most Works of the machine that may run or wait at once. */
-  works: number
-  /** Throws the refusal of an item that the work list of the Project does not have. */
-  requireItem(project: string, item: string): void
+/** What binds the request of a client. */
+export interface Client {
+  /** The other machine it comes from, and the most Works of that machine that may run or wait at once; absent for the Host's own. */
+  machine?: { name: string; works: number }
+  /**
+   * What the Work is for. Asked once the request has no Work yet and its Project is known, with the item of the Work that
+   * it repairs or reviews; it throws the refusal. What it gives is called just before the Work is recorded.
+   */
+  place(project: string | undefined, inherited: string | undefined): () => Taken | undefined | Promise<Taken>
+}
+/** The item of the work list that a Work is recorded with. `undo` is there when the item was added for it, and takes it away again. */
+export interface Taken {
+  item: string
+  undo?: () => Promise<void>
 }
 
 export interface WorkService extends Registry {
-  /** Admit a Work, or find the one this request already admitted. Without a `sender` it is asked for on the Host's own machine. */
-  submit(params: Params<'work.submit'>, sender?: Sender): Promise<Receipt>
+  /** Admit a Work, or find the one this request already admitted. Without a `client` a program of the Host asks, such as a Schedule, and `item` is not looked at. */
+  submit(params: Params<'work.submit'>, client?: Client): Promise<Receipt>
   show(id: string): WorkView | undefined
   wait(id: string, seconds: number, signal?: AbortSignal): Promise<Result<'work.wait'>>
   /**
@@ -2115,23 +2122,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  const admit = async (params: Params<'work.submit'>, sender?: Sender): Promise<Receipt> => {
+  const admit = async (params: Params<'work.submit'>, client?: Client): Promise<Receipt> => {
     if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
-    const item = /^([a-z0-9]+(?:-[a-z0-9]+)*)\/\d+$/.exec(params.key ?? '')?.[1]
-    if (sender && item === undefined)
-      throw new ApiError(
-        'refused',
-        'key: a Work from another machine needs the key <item>/<n>: the id of an item in the work list of its Project and a number not used for it yet, such as report/1; todo.add adds an item',
-      )
     const declared = workflows[params.workflow]
     if (!declared) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
     const workflow = shapeOf(declared)
     const wrong = params.reports === undefined ? undefined : reportsRefusal(workflow.id, params.reports)
     if (wrong !== undefined) throw new ApiError('refused', wrong)
-    if (params.topic !== undefined) {
-      if (workflow.id !== 'research') throw new ApiError('refused', `topic: the Workflow ${workflow.id} takes none; only a research has a topic`)
-      if (params.project === undefined) throw new ApiError('refused', 'topic: a topic belongs to a Project; name it with project')
-    }
+    if (params.topic !== undefined && workflow.id === 'research' && params.project === undefined)
+      throw new ApiError('refused', 'topic: a topic belongs to a Project; name it with project')
     const errors = taskErrors(params.task, declared.task)
     if (errors.length)
       throw new ApiError(
@@ -2254,7 +2253,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const asked = { ...(params.tier === undefined ? {} : { tier: params.tier }), ...(params.replay === undefined ? {} : { replay: params.replay }) }
     const lanes = params.reports === undefined ? {} : { reports: params.reports }
     const topic = params.topic === undefined ? {} : { topic: params.topic }
-    const request = hashDomain('system.work.request/v1', { ...about, task: params.task, workflow: workflow.id, ...asked, ...lanes, ...topic })
+    // Of a research alone: a request for another Workflow finds its Work also when a release that took no topic for it admitted that.
+    const asksTopic = workflow.id === 'research' ? topic : {}
+    const request = hashDomain('system.work.request/v1', { ...about, task: params.task, workflow: workflow.id, ...asked, ...lanes, ...asksTopic })
     const pinned = base?.commit ?? review?.head.commit
     const key =
       params.key ??
@@ -2265,7 +2266,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         ...(pinned === undefined ? {} : { commit: pinned }),
         ...asked,
         ...lanes,
-        ...topic,
+        ...asksTopic,
       })
     const id = workIdOf(key)
     // Only from here does one admission wait for another: what is above reads repositories and the git host, and can be slow.
@@ -2289,21 +2290,23 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           'refused',
           'project: a research needs the Project it is for: call project.list and give one that fits, or add one with project.add when none does, then send this request again',
         )
-      if (sender) {
-        if (project === undefined)
-          throw new ApiError(
-            'refused',
-            `project: a Work from another machine belongs to an item of the work list of a Project; name the Project of the item ${item}`,
-          )
-        sender.requireItem(project, item!)
+      const named = repair?.work ?? review?.work
+      const machine = client?.machine
+      if (machine && project === undefined)
+        throw new ApiError(
+          'refused',
+          'project: a Work from another machine names the Project it is for; give project with the name of one, then send this request again',
+        )
+      const take = client?.place(project, named === undefined ? undefined : state(named)?.admitted.item)
+      if (machine) {
         // In turn: the Work of an admission before this one is recorded, so two cannot both take the last place.
         const open = running()
-          .filter((work) => work.admitted.submittedFrom === sender.machine)
+          .filter((work) => work.admitted.submittedFrom === machine.name)
           .map((work) => work.view.id)
-        if (open.length >= sender.works)
+        if (open.length >= machine.works)
           throw new ApiError(
             'refused',
-            `the machine ${sender.machine} has ${open.length} Works that have not ended, and may have ${sender.works}: ${open.join(', ')}; submit this one when one of them has ended`,
+            `the machine ${machine.name} has ${open.length} Works that have not ended, and may have ${machine.works}: ${open.join(', ')}; submit this one when one of them has ended`,
           )
       }
       const offered = (tier: Tier): boolean => workflow.steps.every((step) => step.kind !== 'worker' || capable([step.capability, `tier.${tier}`]).length > 0)
@@ -2349,32 +2352,51 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered, MEMORY_BYTES, 'The Memory'), work: id })
       const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: 'review-evidence', text: evidence, work: id })
       const recordArtifact = record === undefined ? undefined : await artifacts.putText({ kind: 'repair-record', text: canonicalJson(record), work: id })
+      // Last, so that a refusal before it leaves no new item in the list.
+      const taken = await take?.()
       // Not through the lane, which may be waiting for a Worker's quota: nothing else writes a record that is not there yet.
-      await add({
-        id,
-        events: [
-          {
-            type: 'admitted',
-            at: now(),
-            key,
-            request,
-            workflow: expanded,
-            ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }),
-            ...(project === undefined ? {} : { project }),
-            ...topic,
-            ...(sender ? { submittedFrom: sender.machine } : {}),
-            ...(destination ? { destination } : {}),
-            ...(repair ? { repair: { ...repair, record: recordArtifact!.id } } : {}),
-            ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }),
-            task: task.id,
-            ...(memory === undefined ? {} : { memory: memory.id }),
-            ...asked,
-            ...(tier === undefined ? {} : { tier }),
-          },
-        ],
-      })
+      try {
+        await add({
+          id,
+          events: [
+            {
+              type: 'admitted',
+              at: now(),
+              key,
+              request,
+              workflow: expanded,
+              ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }),
+              ...(project === undefined ? {} : { project }),
+              ...topic,
+              ...(taken ? { item: taken.item } : {}),
+              ...(machine ? { submittedFrom: machine.name } : {}),
+              ...(destination ? { destination } : {}),
+              ...(repair ? { repair: { ...repair, record: recordArtifact!.id } } : {}),
+              ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }),
+              task: task.id,
+              ...(memory === undefined ? {} : { memory: memory.id }),
+              ...asked,
+              ...(tier === undefined ? {} : { tier }),
+            },
+          ],
+        })
+      } catch (error) {
+        try {
+          await taken?.undo?.()
+        } catch (left) {
+          process.stderr.write(`work: the item ${taken!.item}, added for a Work that could not be recorded, stays in the work list: ${message(left)}\n`)
+        }
+        throw error
+      }
       kick()
-      return { work: id, status: 'running', ...(prose || base === undefined ? {} : { base }), key, duplicate: false }
+      return {
+        work: id,
+        status: 'running',
+        ...(prose || base === undefined ? {} : { base }),
+        key,
+        duplicate: false,
+        ...(taken?.undo ? { itemAdded: true as const } : {}),
+      }
     })
   }
 
@@ -2771,8 +2793,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (checkRunner === runner) checkRunner = undefined
       }
     },
-    submit(params, sender) {
-      const admission = admit(params, sender)
+    submit(params, client) {
+      const admission = admit(params, client)
       admitting.add(admission)
       const done = () => void admitting.delete(admission)
       admission.then(done, done)

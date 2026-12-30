@@ -118,7 +118,7 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     overdueMs: config.overdueDays * 86_400_000,
   }
 
-  /** Refuse a Project of which there is no workspace, no directory in the Host home as `todo.list` takes one and no Work. */
+  /** Refuse a Project of which there is no workspace, no directory in the Host home and no Work. */
   function requireProject(project: string) {
     const { works, projects } = work.facts()
     if (

@@ -10,7 +10,7 @@ A Work of the Workflow `operations` measures a system from `since` to `until`, i
 2. **Submit**, naming the commit the system runs:
 
    ```sh
-   system work submit --workflow operations --repository <workspace> --ref <commit> --task judge.yml
+   system work submit --workflow operations --repository <workspace> --ref <commit> --item <id> --task judge.yml
    ```
 
    ```yaml

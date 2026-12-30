@@ -28,7 +28,7 @@ covers: [packages/work/workflows/research.yml, packages/work/workflows/investiga
 
    ```sh
    system work submit --workflow research --project <name> --topic <topic> --task question.yml
-   system work submit --workflow investigate --repository <workspace> --ref <commit> --task question.yml
+   system work submit --workflow investigate --repository <workspace> --ref <commit> --topic <topic> --task question.yml
    ```
 
    `research` refuses `repository` and `ref`. Without `--ref`, `investigate` pins `HEAD`.

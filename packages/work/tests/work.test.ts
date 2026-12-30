@@ -1770,7 +1770,16 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(await routed(), { asked: 1, worker: 'probed/1', state: 'headroom', until: undefined }, 'asked as soon as the window has reset')
 
   // `status` names an Account whose probe said signed out until a later probe or Attempt of it succeeds, also once its rest is over.
-  const hostOf = () => ({ home, root: home, readiness: { ready: true, rows: [] }, sandbox: {}, settings: { pendingRestart: [] }, schedules: [], work })
+  const hostOf = () => ({
+    home,
+    root: home,
+    readiness: { ready: true, rows: [] },
+    sandbox: {},
+    settings: { pendingRestart: [] },
+    schedules: [],
+    work,
+    tasks: { lists: () => new Map(), knows: () => false },
+  })
   const signedOut = async () => {
     return [
       work.workers().find((one) => one.ref === 'probed/1')!.state,
@@ -2818,7 +2827,16 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
   assert.deepEqual([await step('ended/1'), asked], [[true, 'blind'], 1])
   remove()
   // A success also takes away the refusal that a question found while that Attempt ran.
-  const host = { home, root: home, readiness: { ready: true, rows: [] }, sandbox: {}, settings: { pendingRestart: [] }, schedules: [], work }
+  const host = {
+    home,
+    root: home,
+    readiness: { ready: true, rows: [] },
+    sandbox: {},
+    settings: { pendingRestart: [] },
+    schedules: [],
+    work,
+    tasks: { lists: () => new Map(), knows: () => false },
+  }
   const signedOut = async () => (await status(host, 24)).operator.signedOut.items.map(({ account, since }) => [account, since])
   answer = { quota: reading(5, 300) }
   remove = add('late/1', { login: 'late', concurrency: 2, quota: async () => answer })
@@ -3079,10 +3097,6 @@ test('a research keeps the topic it was given, also after a restart; the topic i
   const ask = (more: object) => work.submit({ workflow: 'research', project: 'named', task, reports: 1, ...more })
   const count = work.counts().total
   await assert.rejects(ask({ project: undefined, topic: 'soil' }), refused(/^topic: .*project/))
-  await assert.rejects(
-    work.submit({ workflow: 'brainstorm', project: 'named', task: { title: 'Idea', goal: 'One.' }, topic: 'soil' }),
-    refused(/^topic: the Workflow brainstorm .*research/),
-  )
   assert.equal(work.counts().total, count)
   const { params } = operations['work.submit']
   for (const topic of ['Soil', 'soil water', '../soil', 'a'.repeat(101)])

@@ -3,7 +3,7 @@
  * home and a few questions to the git host for each repository. It stores nothing and asks no Account.
  * `todo.list` is answered here too, so that it and `status` derive the state of an item with the same code.
  */
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { ApiError, type Params, type Result } from '@system/api'
 import { git } from '@system/git'
@@ -20,8 +20,10 @@ import {
 } from '@system/work'
 import { groupFailures, withoutEmails } from '@system/work/report'
 import type { Readiness } from './index.ts'
+import { projectNames } from './projects.ts'
 import { inRelease } from './release.ts'
-import { linkerOf, nameOf, pullOf, readList, runs, stateOf, stopOf, type Item, type Linked, type Lookup, type Pull, type Stated } from './todo.ts'
+import type { Item, Tasks } from './tasks.ts'
+import { linkerOf, nameOf, pullOf, runs, stateOf, stopOf, type Linked, type Lookup, type Pull, type Stated } from './todo.ts'
 
 type Status = Result<'status'>
 type Work = Facts['works'][number]
@@ -35,6 +37,7 @@ export interface Sources {
   settings: NonNullable<Result<'host.status'>['settings']>
   schedules: Result<'host.status'>['schedules']
   work: Pick<WorkService, 'facts' | 'show' | 'workers' | 'capacity'>
+  tasks: Pick<Tasks, 'lists' | 'knows'>
 }
 
 /** The most items of each list; `pullRequests` for one repository. */
@@ -355,7 +358,7 @@ export async function itemState(facts: Facts, project: string, item: Item): Prom
   return { state, because }
 }
 
-type List = NonNullable<Status['todo']['items'][number]['list']>
+type List = Status['todo']['items'][number]['list']
 type Row = List['items'][number]
 /** A list and what it may show: what waits, goes on or is to do, then what may be done long ago, then the done ones, the last done first. */
 interface Queue {
@@ -389,28 +392,37 @@ function fill(queues: Queue[], room: number): void {
 }
 
 /** The work each Project lists, with the states that follow from its Works and pull requests, and what no list names. */
-async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promise<Pick<Status, 'pullRequests' | 'todo'> & { fill: (room: number) => void }> {
+async function todoOf(
+  { home, root, tasks }: Sources,
+  facts: Facts,
+  now: number,
+): Promise<Pick<Status, 'pullRequests' | 'todo'> & { fill: (room: number) => void }> {
   const destinations = await destinationsOf(facts.projects)
   const works = oldestFirst(facts)
   const linkedTo = linkerOf(works)
-  const { names, unknown } = projectsOf(home, facts.projects, 'TODO.yml')
-  const lists = names.map((project) => {
-    const read = readList(home, project)
+  const kept = tasks.lists()
+  let names = facts.projects.map(({ name }) => name)
+  let unknown: string | undefined
+  try {
+    names = projectNames(home, facts.projects)
+  } catch (error) {
+    unknown = line(message(error))
+  }
+  // A list stays when the directory of its Project is gone.
+  const lists = [...new Set([...names, ...kept.keys()])].map((project) => {
     const repository = repositoryOf(destinations, project)
-    return { project, repository, ...('items' in read ? { items: read.items.map((item) => ({ item, linked: linkedTo(item, project, repository) })) } : read) }
+    return { project, repository, items: (kept.get(project) ?? []).map((item) => ({ item, linked: linkedTo(item, project, repository) })) }
   })
-  const linked = lists.flatMap((one) => ('items' in one ? one.items.map((item) => item.linked) : []))
+  const linked = lists.flatMap(({ items }) => items.map((item) => item.linked))
   const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(linked.flatMap(({ pulls }) => pulls))), containedBy(root, linked)])
-  // The Projects that have something to say first.
+  // The Projects that have an item first.
   const shown = cut(
-    lists.toSorted((a, b) => Number('none' in a) - Number('none' in b)),
+    lists.toSorted((a, b) => Number(a.items.length === 0) - Number(b.items.length === 0)),
     MOST.lists,
   )
   const queues: Queue[] = []
-  const items = shown.items.map((one): Status['todo']['items'][number] => {
-    const { project, repository } = one
-    if (!('items' in one)) return 'none' in one ? { project, none: true } : { project, unknown: line(one.unknown) }
-    const stated = one.items.map(({ item, linked }) => ({ item, stated: stateOf(item, linked, repository, host.lookup) }))
+  const items = shown.items.map(({ project, repository, items }): Status['todo']['items'][number] => {
+    const stated = items.map(({ item, linked }) => ({ item, stated: stateOf(item, linked, repository, host.lookup) }))
     const current = stated.filter(({ stated }) => !isEarlier(stated, now))
     // Without the git host each item merged long ago is unknown, and must not push out what is known to be open, nor what waits, failed last or is worked on by hand.
     const rank = ({ stated: { state, waits, held } }: (typeof stated)[number]) =>
@@ -424,15 +436,10 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
     return { project, list }
   })
 
-  /** A list that cannot be read may name them, so what is of its Project is not said to belong to no item. */
-  const unread = lists.filter((one) => 'unknown' in one)
-  const byId = new Map(works.map(({ view }) => [view.id, view]))
-  /** A review has no Project of its own: it is of the one whose Work it reads. */
-  const projectOf = (view: Work['view']): string | undefined =>
-    view.project ?? (view.reviews && byId.has(view.reviews.work) ? projectOf(byId.get(view.reviews.work)!) : undefined)
   const linkedWorks = new Set(linked.flatMap(({ works }) => works))
   const linkedPulls = new Set(linked.flatMap(({ pulls }) => pulls.map(nameOf)))
-  const ofNoItem = works.filter((work) => !scheduled(work) && !linkedWorks.has(work) && !unread.some(({ project }) => project === projectOf(work.view)))
+  const topical = ({ events: [first] }: Work) => first?.type === 'admitted' && first.topic !== undefined
+  const ofNoItem = works.filter((work) => !scheduled(work) && !topical(work) && !linkedWorks.has(work))
   /** The last Work of each change, by its first one, which every repair names. */
   const changeOf = ({ view: { id, repairs } }: Work) => repairs ?? id
   const lastOf = new Map(works.map((work) => [changeOf(work), work]))
@@ -460,10 +467,7 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
           MOST.running,
         ),
         pullRequests: {
-          ...cut(
-            host.open.filter((pull) => !linkedPulls.has(nameOf(pull)) && !unread.some(({ repository }) => repository === pull.repository)).map(nameOf),
-            MOST.unlistedPullRequests,
-          ),
+          ...cut(host.open.filter((pull) => !linkedPulls.has(nameOf(pull))).map(nameOf), MOST.unlistedPullRequests),
           ...(host.more ? { atLeast: true as const } : {}),
         },
         ...(host.unread.length === 0 ? {} : { unknown: line(`the open pull requests of ${host.unread.join(', ')} were not read`) }),
@@ -472,24 +476,28 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
   }
 }
 
+/** Refuse a Project that `project.list` does not give and that never had an item. */
+export function requireProject(home: string, { projects }: Facts, tasks: Pick<Tasks, 'knows'>, project: string): void {
+  if (tasks.knows(project) || projects.some(({ name }) => name === project) || projectNames(home, projects).includes(project)) return
+  throw new ApiError('not_found', `project: this Host knows no Project ${project}`)
+}
+
 /**
- * One page of the work list of a Project, in the order of the file, with what is behind each state. The git host is
+ * One page of the work list of a Project, in the order of the list, with what is behind each state. The git host is
  * asked only for the pull requests of the page, in every repository they are in.
  */
 export async function todoList(
-  { home, root, work }: Pick<Sources, 'home' | 'root' | 'work'>,
+  { home, root, work, tasks }: Pick<Sources, 'home' | 'root' | 'work' | 'tasks'>,
   { project, after, limit, earlier }: Params<'todo.list'>,
 ): Promise<Result<'todo.list'>> {
   const now = Date.now()
   const facts = work.facts()
-  const read = readList(home, project)
-  if ('none' in read && !facts.projects.some(({ name }) => name === project) && !existsSync(join(home, 'projects', project)))
-    throw new ApiError('not_found', `project: this Host knows no Project ${project}`)
-  if (!('items' in read)) return 'none' in read ? { project, none: true } : { project, unknown: line(read.unknown) }
-  const from = after === undefined ? 0 : read.items.findIndex(({ id }) => id === after) + 1
+  requireProject(home, facts, tasks, project)
+  const items = tasks.lists().get(project) ?? []
+  const from = after === undefined ? 0 : items.findIndex(({ id }) => id === after) + 1
   if (after !== undefined && from === 0)
-    throw new ApiError('not_found', `after: the TODO.yml of the Project ${project} has no item ${after}; list it again from the start`)
-  const page = read.items.slice(from, from + limit)
+    throw new ApiError('not_found', `after: the work list of the Project ${project} has no item ${after}; list it again from the start`)
+  const page = items.slice(from, from + limit)
 
   const destinations = await destinationsOf(facts.projects.filter(({ name }) => name === project))
   const repository = repositoryOf(destinations, project)
@@ -540,7 +548,7 @@ export async function todoList(
         }
       }),
     })),
-    ...(from + limit < read.items.length ? { next: page.at(-1)!.id } : {}),
+    ...(from + limit < items.length ? { next: page.at(-1)!.id } : {}),
     doneEarlier: stated.length - shown.length,
     ...(foundEarlier === 0 ? {} : { foundEarlier }),
   }
@@ -593,8 +601,8 @@ function askedOf(home: string, project: string, most: number): { note: Status['o
   }
 }
 
-/** The approved Projects, and every other directory that holds `file`: a repository that is not approved has notes too. */
-function projectsOf(home: string, projects: Facts['projects'], file: string): { names: string[]; unknown?: string } {
+/** The approved Projects, and every other directory that holds a `HANDOFF.md`: a repository that is not approved has notes too. */
+function notedIn(home: string, projects: Facts['projects']): { names: string[]; unknown?: string } {
   const directory = join(home, 'projects')
   let unknown: string | undefined
   let names: string[] = []
@@ -606,7 +614,7 @@ function projectsOf(home: string, projects: Facts['projects'], file: string): { 
   /** False for a file, and for a directory without the notes; a directory that cannot be read may have them. */
   const kept = names.filter((name) => {
     try {
-      return lstatSync(join(directory, name, file)) !== undefined
+      return lstatSync(join(directory, name, 'HANDOFF.md')) !== undefined
     } catch (error) {
       return !['ENOENT', 'ENOTDIR'].includes(codeOf(error))
     }
@@ -615,7 +623,7 @@ function projectsOf(home: string, projects: Facts['projects'], file: string): { 
 }
 
 function notesOf(home: string, projects: Facts['projects']): Status['operator']['asked'] {
-  const { names: all, unknown } = projectsOf(home, projects, 'HANDOFF.md')
+  const { names: all, unknown } = notedIn(home, projects)
   const most = Math.min(NOTE, Math.floor(NOTES / Math.min(all.length, MOST.notes)))
   // Those that ask something, the longest waiting first; then the others, the last changed first.
   const asked = all

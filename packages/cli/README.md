@@ -11,7 +11,7 @@ covers: [packages/cli/src/index.ts, packages/cli/bin/system.ts]
 `system help` lists the operations, and `system help work.submit` the parameters of one. Each flag becomes a parameter, by its type in the schema. Only the result goes to stdout, messages go to stderr. The [exit status](src/index.ts) says how it ended.
 
 ```sh
-system work submit --repository /path/to/repo --task task.yml
+system work submit --repository /path/to/repo --item csv-export --task task.yml
 ```
 
 ### Values

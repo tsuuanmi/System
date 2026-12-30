@@ -384,7 +384,11 @@ const listing = (change: Partial<Handlers> = {}): Partial<Handlers> => ({
   status: () =>
     status((answer) => {
       answer.running.items = []
-      answer.todo.items = [{ project: 'shop', list: { items: [], omitted: 2, omittedNotDone: 2, doneEarlier: 0 } }]
+      answer.todo.items = [
+        { project: 'shop', list: { items: [], omitted: 2, omittedNotDone: 2, doneEarlier: 0 } },
+        // A workspace without a name has that of its directory, which the operations need not take.
+        { project: 'my shop', list: { items: [], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } },
+      ]
     }),
   'todo.list': (({ after }: { after?: string }) =>
     after === undefined
@@ -428,7 +432,7 @@ test('a read asks the Host only these seven operations, none of which changes an
   assert.deepEqual(asked.find(([name]) => name === 'research.list')![1], { limit: 100 })
 })
 
-test('a read asks todo.list for each Project with a list, all its pages; with a Host that does not know it, the view has what status gives', async (t) => {
+test('a read asks todo.list for each Project whose name it takes, all its pages; with a Host that does not know it, the view has what status gives', async (t) => {
   const stand = await host(t, listing())
   const view = await viewOf(await server(t, stand.home))
   assert.deepEqual(
@@ -455,7 +459,7 @@ test('a read asks todo.list for each Project with a list, all its pages; with a 
   assert.deepEqual([left.tasks, left.tasksLeft], [[], { shop: 2 }])
   // A Host whose pages never end does not hold the read for ever.
   let page = 0
-  const endless = await host(t, listing({ 'todo.list': (() => ({ project: 'shop', items: [], next: `n${++page}` })) as never }))
+  const endless = await host(t, listing({ 'todo.list': (() => ({ project: 'shop', items: [], doneEarlier: 0, next: `n${++page}` })) as never }))
   const stopped = await viewOf(await server(t, endless.home))
   assert.deepEqual([page, stopped.tasksLeft, stopped.unknown.includes('todo.list shop: it has over 100 pages')], [100, { shop: 2 }, true])
 })

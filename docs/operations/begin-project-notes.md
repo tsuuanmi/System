@@ -70,4 +70,4 @@ Repository: <its `origin` URL without any login, else its path>
 ## Next step
 ```
 
-`coordinator.md` has the sections `## The operator's decisions`, each dated, in their words, `## Preferences` and `## Machine and method`; `memory.md` one fact a line; `TODO.yml` [its fields](list-of-the-work.md), or `items: []`.
+`coordinator.md` has the sections `## The operator's decisions`, each dated, in their words, `## Preferences` and `## Machine and method`; `memory.md` one fact a line. What is to be done goes into the [list of the work](list-of-the-work.md#change-the-list) with `todo_add`; it needs no file.

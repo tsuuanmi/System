@@ -128,8 +128,10 @@ const admitted = z
     source: gitTree.optional(),
     base: gitTree.optional(),
     project: z.string().optional(),
-    /** The topic a research was submitted with; absent when none was given, also where the key names one. */
+    /** The topic it was submitted with; absent when none was given, also where the key names one. */
     topic: z.string().optional(),
+    /** The item of the work list of its Project that a client gave, or that a repair or a review has from the Work it names. */
+    item: z.string().optional(),
     /** The other machine a session submitted it from. Never written for the Host's own: a release that does not know the field refuses the record. */
     submittedFrom: z.string().optional(),
     /** The Artifact holding the instructions. */
@@ -382,6 +384,7 @@ export function fold(stored: WorkRecord): WorkState {
     ...(first.repository === undefined ? {} : { repository: first.repository, base: first.base }),
     ...(first.source === undefined ? {} : { source: first.source }),
     ...(first.project === undefined ? {} : { project: first.project }),
+    ...(first.item === undefined ? {} : { item: first.item }),
     ...(first.submittedFrom === undefined ? {} : { submittedFrom: first.submittedFrom }),
     task: first.task,
     ...(first.repair ? { repairs: first.repair.work } : {}),

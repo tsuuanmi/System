@@ -27,7 +27,7 @@ The update boots the new release once on a copy of your settings, waits until no
 
 An older release must read what the store holds. **Go back no further than release `b1704367`.**
 
-- **Records.** A release passes over an unknown field of a Work record and keeps it at its next write, so what it must not pass over gets a new event type. It refuses an unknown event type, an unknown value of a known field, a missing required field, and an Artifact record with an unknown field, also when the Works have ended. The boot trial does not catch it: the Host exits 1 and logs `does not match its schema`. An update that restarted nothing does not go back.
+- **Records.** A release passes over an unknown field of a Work record and keeps it at its next write, so what it must not pass over gets a new event type. It refuses an unknown event type, an unknown value of a known field, a missing required field, and an Artifact record with an unknown field, also when the Works have ended. The boot trial does not catch it: the Host exits 1 and logs `does not match its schema`. An update that restarted nothing does not go back. A release without `packages/host/src/tasks.ts` does not show the work lists.
 - **Settings.** A row refuses a setting or value it does not know. **Add one that only the newer release knows after the update, and take it out before going back**: added before, it also breaks the automatic way back.
 - **Works of [`operations`](judge-a-running-system.md)**, which release `b1704367` calls `engineering`. Let them end before updating from it or going back to it, and first name both `engineering.report` and `operations.report` in the [`capabilities`](add-an-account.md#choose-which-steps-it-takes) of each Account that writes its report.
 - **The merge program** of release `b1704367` ignores the label `hold`, and leaves drafts alone: make what you hold back a draft.
@@ -46,7 +46,7 @@ systemctl --user start system-host
 
 ### Go back with a backup
 
-Only when the older release does not come up because it cannot read the store. **You give up every Work that came after the backup**, which must be one that release made or reads. Submit nothing until the last step is done.
+Only when the older release does not come up because it cannot read the store. **You give up every Work and every change of a work list that came after the backup**, which must be one that release made or reads. Submit nothing until the last step is done.
 
 1. Stop [what submits](move-the-host.md#empty-and-stop-the-old-host), then [the Host and the backup timer](restore-a-backup.md#1-stop-the-host).
 2. `system update --to <commit>`.

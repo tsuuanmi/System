@@ -31,7 +31,7 @@ The reason says `its files stay in <root>/<attempt>/work`, which may be the only
 2. Write a Task that names the failed Work and what remains, and submit it from the kept commit:
 
    ```sh
-   system work submit --repository <repository> --task <task.yml> --ref <commit>
+   system work submit --repository <repository> --task <task.yml> --ref <commit> --item <id>
    ```
 
 Say in that Task that the files of a cut-off Worker may be half written or wrong, which the new Worker is not told, and to make again what was left out: the old version is gone.

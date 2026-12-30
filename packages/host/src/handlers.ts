@@ -4,33 +4,31 @@ import { ApiError, type Handlers, type Result } from '@system/api'
 import { hostHome } from '@system/api/socket'
 import type {} from '@system/artifacts'
 import type {} from '@system/work'
-import { withoutEmails } from '@system/work/report'
 import type {} from '@system/research'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
+import { listWrites, placeOf } from './items.ts'
 import { acquireLock, LockHeld } from './lock.ts'
 import { addProject, addTopic, listProjects } from './projects.ts'
-import { itemState, status, todoList } from './status.ts'
-import { addItem, changeItem, type Edited } from './todo-edit.ts'
+import { status, todoList } from './status.ts'
+import type {} from './tasks.ts'
+
+/** The service of a row that the settings may disable, or the refusal that says so. */
+export const mountedOf =
+  (ctx: Context) =>
+  <N extends 'research' | 'schedule' | 'tasks'>(row: N) => {
+    const service = ctx.get(row)
+    if (!service) throw new ApiError('refused', `the row ${row} is not mounted; see host.status`)
+    return service
+  }
 
 /** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */
 export function handlers(ctx: Context, root: string, settings: () => NonNullable<Result<'host.status'>['settings']>): Handlers {
   const { work, artifacts } = ctx
   const loader = () => ctx.get('loader') as LoaderView | undefined
-  const mounted = <N extends 'research' | 'schedule'>(row: N) => {
-    const service = ctx.get(row)
-    if (!service) throw new ApiError('refused', `the row ${row} is not mounted; see host.status`)
-    return service
-  }
+  const mounted = mountedOf(ctx)
   const research = () => mounted('research')
-  /** The answer of a write of the work list: another device reads it, so no text of the item shows an email. The file keeps them. */
-  const stated = async (project: string, { item, ...edited }: Edited) => {
-    const whole = { ...item, ...(await itemState(work.facts(), project, item)) }
-    return {
-      ...edited,
-      item: Object.fromEntries(Object.entries(whole).map(([key, value]) => [key, typeof value === 'string' ? withoutEmails(value) : value])) as typeof whole,
-    }
-  }
+  const tasks = () => mounted('tasks')
   return {
     status: ({ hours }) =>
       status(
@@ -42,6 +40,7 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
           settings: settings(),
           schedules: ctx.get('schedule')?.status() ?? [],
           work,
+          tasks: tasks(),
         },
         hours,
       ),
@@ -57,13 +56,14 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'project.list': (params) => listProjects(hostHome(), work.facts().projects, research().topics(), params),
     'project.add': (params) => addProject(hostHome(), work.facts().projects, params),
     'topic.add': (params) => addTopic(hostHome(), work.facts().projects, params),
-    'todo.list': (params) => todoList({ home: hostHome(), root, work }, params),
-    'todo.add': (params) => stated(params.project, addItem(hostHome(), params)),
-    'todo.change': (params) => stated(params.project, changeItem(hostHome(), params)),
+    'todo.list': (params) => todoList({ home: hostHome(), root, work, tasks: tasks() }, params),
+    'todo.history': (params) => tasks().history(params),
+    'todo.add': (params) => listWrites(hostHome(), work, tasks)['todo.add'](params),
+    'todo.change': (params) => listWrites(hostHome(), work, tasks)['todo.change'](params),
     'schedule.list': (params) => mounted('schedule').operations['schedule.list'](params),
     'schedule.change': (params) => mounted('schedule').operations['schedule.change'](params),
     'question.change': (params) => mounted('schedule').operations['question.change'](params),
-    'work.submit': (params) => work.submit(params),
+    'work.submit': (params) => work.submit(params, { place: placeOf(tasks, params) }),
     'work.cancel': ({ work: id }) => work.cancel(id),
     'work.publish': ({ work: id }) => work.publish(id),
     'work.show': async ({ work: id }) => {

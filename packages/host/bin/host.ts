@@ -18,7 +18,7 @@ import type { Beside } from '@system/ui/beside'
 import { namespaceRemedy, probeNamespace } from '@system/work/processes'
 import { keepAwake } from '../src/awake.ts'
 import { backupHome, BackupFailed } from '../src/backup.ts'
-import { handlers } from '../src/handlers.ts'
+import { handlers, mountedOf } from '../src/handlers.ts'
 import { openHome } from '../src/home.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
 import { acquireLock, acquireToServe, LockHeld } from '../src/lock.ts'
@@ -231,6 +231,7 @@ const path = socketPath(home)
 const machines = {
   handlers: operations,
   work: ctx.work,
+  tasks: () => mountedOf(ctx)('tasks'),
   home,
   config: () => (scratch ? { machines: undefined, mcp: undefined } : configNow(ctx, PROFILE, join(home, 'cordis.patch.yml'), 'machines', 'mcp')),
 }

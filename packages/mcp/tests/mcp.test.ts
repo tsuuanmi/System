@@ -66,6 +66,7 @@ test('initialize tells the client when to use System, which Workflow takes which
   assert.match(tools.find((tool: any) => tool.name === 'status').description, /lastAt is before host\.servingSince .*not as repaired/)
   const submit = tools.find((tool: any) => tool.name === 'work_submit')
   assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), [
+    'item',
     'key',
     'project',
     'ref',
@@ -111,7 +112,11 @@ test('an answer of a newer Host reaches the client with the fields and the texts
   }
   const workers = { workers: [{ ref: 'codex/1', runtime: 'codex', capabilities: [], state: 'later' }] }
   const served = await serve(socketPath(home), async (name, params) =>
-    name === 'worker.list' ? workers : name === 'todo.list' ? { none: 'later' } : answers[(params as { work: string }).work],
+    name === 'worker.list'
+      ? workers
+      : name === 'todo.history'
+        ? { project: 'p', id: 'x', changes: [{ at: 'now', removed: 'later' }] }
+        : answers[(params as { work: string }).work],
   )
   t.after(async () => {
     await served.close()
@@ -133,7 +138,7 @@ test('an answer of a newer Host reaches the client with the fields and the texts
     ['work_publish', 'lacking', 'task'],
     ['work_publish', 'wrong', 'steps.0.attempts.0.status'],
     ['work_publish', 'unsaid', 'steps.0.attempts.0.status'],
-    ['todo_list', 'a text where only `true` fits', 'none'],
+    ['todo_history', 'a text where only `true` fits', 'changes.0.removed'],
   ]) {
     const reply = await c.rpc('tools/call', { name: tool, arguments: { work } })
     assert.ok(reply.error !== undefined || reply.result.isError === true, work)
@@ -143,10 +148,10 @@ test('an answer of a newer Host reaches the client with the fields and the texts
   for (const { name, outputSchema } of (await c.rpc('tools/list')).result.tools) {
     assert.doesNotMatch(JSON.stringify(outputSchema), /"additionalProperties":false/, name)
     assert.doesNotMatch(JSON.stringify(outputSchema), /"enum":\[|"const":"/, name)
-    if (name === 'todo_list') assert.match(JSON.stringify(outputSchema), /"const":true/, 'a field that is only ever true is not opened')
+    if (name === 'todo_history') assert.match(JSON.stringify(outputSchema), /"const":true/, 'a field that is only ever true is not opened')
     // Inside a choice between objects the server would refuse a further field as a choice that does not fit.
     assert.doesNotMatch(JSON.stringify(outputSchema), /"(?:anyOf|oneOf)":\[[^\]]*"type":"object"/, name)
-    assert.ok(outputSchema.required?.length > 0 || name.startsWith('todo_'), `${name} still says which fields an answer has`)
+    assert.ok(outputSchema.required?.length > 0, `${name} still says which fields an answer has`)
   }
   // The issue of a union does not say that only a value is unknown: fixed texts are one `z.enum` or one `z.literal`, which may be nullable.
   for (const name of operationNames)
@@ -223,6 +228,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     'status',
     'todo_add',
     'todo_change',
+    'todo_history',
     'todo_list',
     'topic_add',
     'work_list',
@@ -246,7 +252,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
   const { instructions } = c.initialized
   for (const phrase of [
     'Call status first',
-    'the key <item>/<n>',
+    'as item the id',
     'todo_add',
     'project_list',
     'project_add',

@@ -1,66 +1,13 @@
 /**
- * The work a Project lists in `projects/<name>/TODO.yml`, and the state of each item: it follows from the Works and the
- * pull requests of the item and from what the list says. This only reads the file; `todo-edit.ts` changes it.
+ * The state of an item of a work list: it follows from the Works and the pull requests of the item and from what the
+ * list says. `tasks.ts` holds the list.
  */
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { todoFields, type Result } from '@system/api'
+import type { Result } from '@system/api'
 import type { Facts, PullRequestState } from '@system/work'
-import { parse, type YAMLParseError } from 'yaml'
-import { z } from 'zod'
+import type { Item } from './tasks.ts'
 
 type Work = Facts['works'][number]
-export type State = NonNullable<Result<'status'>['todo']['items'][number]['list']>['items'][number]['state']
-
-const listSchema = z
-  .object({
-    items: z.array(z.object(todoFields).strict()).superRefine((items, ctx) => {
-      const seen = new Set<string>()
-      items.forEach((item, n) => {
-        const { id } = item
-        if (seen.has(id)) ctx.addIssue({ code: 'custom', path: [n, 'id'], message: `${id} is the id of an earlier item` })
-        seen.add(id)
-      })
-    }),
-  })
-  .strict()
-export type Item = z.infer<typeof listSchema>['items'][number]
-
-const pathOf = (path: readonly PropertyKey[]) =>
-  path
-    .map((part) => (typeof part === 'number' ? `[${part}]` : `.${String(part)}`))
-    .join('')
-    .replace(/^\./, '')
-
-/** The list of a Project; without the file, `none`. */
-export function readList(home: string, project: string): { items: Item[] } | { none: true } | { unknown: string } {
-  let whole: string
-  try {
-    whole = readFileSync(join(home, 'projects', project, 'TODO.yml'), 'utf8')
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code ?? 'unknown error'
-    return code === 'ENOENT' ? { none: true } : { unknown: `TODO.yml could not be read (${code})` }
-  }
-  return parseList(whole)
-}
-
-/** The list a text holds, or what is wrong with it. */
-export function parseList(whole: string): { items: Item[] } | { unknown: string } {
-  let value: unknown
-  try {
-    value = parse(whole)
-  } catch (error) {
-    // The parser's own message quotes the broken line.
-    const { name, code = name, linePos } = error as YAMLParseError
-    return { unknown: `TODO.yml is not YAML: ${code}${linePos ? ` at line ${linePos[0].line}, column ${linePos[0].col}` : ''}` }
-  }
-  const read = listSchema.safeParse(value)
-  if (read.success) return read.data
-  // A field that is not known is not quoted: it may be a part of a text that was not put in quotes.
-  const wrong = (issue: z.core.$ZodIssue) =>
-    issue.code === 'unrecognized_keys' ? `a field other than ${Object.keys(issue.path.length ? todoFields : listSchema.shape).join(', ')}` : issue.message
-  return { unknown: `TODO.yml: ${read.error.issues.map((issue) => `${issue.path.length ? `${pathOf(issue.path)}: ` : ''}${wrong(issue)}`).join('; ')}` }
-}
+export type State = Result<'todo.list'>['items'][number]['state']
 
 export interface Pull {
   repository: string
@@ -77,33 +24,40 @@ export function pullOf({ view: { repository, publication }, events: [first] }: W
   return [{ repository: publication.repository, number: publication.number }]
 }
 
+/** `others` are the Works that the item lists and that are of another item, as their record says. */
 export interface Linked {
   works: Work[]
+  others: string[]
   pulls: Pull[]
 }
 
 /**
  * What belongs to an item of a Project. `works` are all Works, oldest first, so what a Work repairs or reviews comes
  * before it. They are looked through once, here, and then only the Works of the item are; `repository` is where the
- * numbers of `pulls` count.
+ * numbers of `pulls` count. A Work whose record names an item is of that one alone.
  */
 export function linkerOf(works: readonly Work[]): (item: Item, project: string, repository: string) => Linked {
-  /** The places in `works`, in order, of the Works that are, repair or review the Work of an ID, and of those with the key of an item. */
+  /** The places in `works`, in order, of the Works that are, repair or review the Work of an ID, and of those with an item in their record. */
   const naming = new Map<string, number[]>()
-  const keyed = new Map<string, number[]>()
+  const recorded = new Map<string, number[]>()
+  /** The Works whose record names an item, by ID. */
+  const placed = new Set<string>()
   const add = (places: Map<string, number[]>, name: string, place: number) => {
     const list = places.get(name)
     if (list) list.push(place)
     else places.set(name, [place])
   }
   const keyOf = (project: string, item: string) => JSON.stringify([project, item])
-  works.forEach(({ view: { id, repairs, reviews, project }, events: [first] }, place) => {
+  works.forEach(({ view: { id, repairs, reviews, project, item: own } }, place) => {
+    if (own !== undefined) {
+      placed.add(id)
+      if (project !== undefined) add(recorded, keyOf(project, own), place)
+      return
+    }
     for (const name of new Set([id, repairs, reviews?.work])) if (name !== undefined) add(naming, name, place)
-    const item = project !== undefined && first?.type === 'admitted' ? /^(.*)\/\d+$/s.exec(first.key)?.[1] : undefined
-    if (item !== undefined) add(keyed, keyOf(project!, item), place)
   })
   return (item, project, repository) => {
-    const own = new Set(keyed.get(keyOf(project, item.id)))
+    const own = new Set(recorded.get(keyOf(project, item.id)))
     const reach = (name: string, after: number) => {
       for (const place of naming.get(name) ?? []) if (place > after) own.add(place)
     }
@@ -117,7 +71,8 @@ export function linkerOf(works: readonly Work[]): (item: Item, project: string, 
     }
     const linked = [...own].sort((a, b) => a - b).map((place) => works[place]!)
     const pulls = [...(item.pulls ?? []).map((number) => ({ repository, number })), ...linked.flatMap(pullOf)]
-    return { works: linked, pulls: [...new Map(pulls.map((pull) => [nameOf(pull), pull])).values()] }
+    const others = (item.works ?? []).filter((id) => placed.has(id) && !linked.some(({ view }) => view.id === id))
+    return { works: linked, others, pulls: [...new Map(pulls.map((pull) => [nameOf(pull), pull])).values()] }
   }
 }
 
@@ -153,7 +108,7 @@ export function stopOf({ view: { id, status, publication }, events, publishing }
 }
 
 /** The state of an item: the first that fits, in the order `docs/operations/list-of-the-work.md` gives them. */
-export function stateOf(item: Item, { works, pulls }: Linked, repository: string, lookup: Lookup): Stated {
+export function stateOf(item: Item, { works, others, pulls }: Linked, repository: string, lookup: Lookup): Stated {
   const seen = pulls.map((pull) => ({ repository: pull.repository, name: pull.repository === repository ? `#${pull.number}` : nameOf(pull), ...lookup(pull) }))
   const known = seen.flatMap((one) => ('unknown' in one ? [] : [one]))
   const unknown = seen.flatMap((one) => ('unknown' in one ? [one.unknown] : []))
@@ -165,9 +120,13 @@ export function stateOf(item: Item, { works, pulls }: Linked, repository: string
   /** A review of a Work of the item, or of one that a Work of the item repairs, carries nothing further, so it is not the last one. */
   const last = works.findLast(({ view }) => view.reviews === undefined || !changes.has(view.reviews.work))
   const stopped = last && stopOf(last)
-  const notHeld = (item.works ?? []).filter((id) => !ids.has(id))
+  const notHeld = (item.works ?? []).filter((id) => !ids.has(id) && !others.includes(id))
   // Told in every state, and first: the end of a long text is cut.
-  const told = [...(stopped ? [stopped.because] : []), ...(notHeld.length === 0 ? [] : [`the Host holds no Work ${some(notHeld)}`])]
+  const told = [
+    ...(stopped ? [stopped.because] : []),
+    ...(notHeld.length === 0 ? [] : [`the Host holds no Work ${some(notHeld)}`]),
+    ...say(others, 'is of another item', 'are of other items'),
+  ]
   const because = (...parts: string[]) => [...told, ...parts].join('; ')
 
   const held = item.done === undefined && (stopped || item.doing !== undefined) ? { held: true as const } : {}

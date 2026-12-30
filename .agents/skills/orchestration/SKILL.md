@@ -37,7 +37,8 @@ are a pull request that is only read and never merged, and a parked one: a draft
 
 ## 3. Submit once
 
-As `system` says from [Write the Task](../../../packages/mcp/skills/system/SKILL.md#write-the-task) on.
+As `system` says from [Write the Task](../../../packages/mcp/skills/system/SKILL.md#write-the-task) on. Name the `item`
+or the `topic` [it is for](../../../docs/operations/submit-and-follow.md#what-it-is-for).
 
 ## 4. Follow it
 
