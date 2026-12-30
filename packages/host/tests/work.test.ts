@@ -36,6 +36,7 @@ import { workflows } from '@system/work/workflows'
 import { acquireLock, defaultPlatform } from '../src/lock.ts'
 import { limitWorks, prepareScratch } from '../src/scratch.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
+import { serveHost, until, type Serving } from './support/process.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 const commandLine = resolve(import.meta.dirname, '..', '..', 'cli', 'bin', 'system.ts')
@@ -145,35 +146,25 @@ async function serve(
   heard: (line: string) => void = () => {},
   node: string[] = [],
 ): Promise<ChildProcess & { said(): string }> {
-  const child = spawn(process.execPath, [...node, launcher, ...command], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
-  let stderr = ''
-  child.stderr.on('data', (chunk) => (stderr += chunk))
-  t.after(async () => {
-    if (child.exitCode !== null || child.signalCode !== null) return
-    child.kill('SIGTERM')
-    const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
-    try {
-      await exited(child)
-    } finally {
-      clearTimeout(timer)
-    }
-  })
-  await new Promise<void>((ready, fail) => {
-    const timer = setTimeout(() => fail(new Error(`the Host did not start: ${stderr}`)), 120_000)
-    child.stdout.once('data', (chunk) => (clearTimeout(timer), heard(String(chunk)), ready()))
-    child.once('exit', (code) => (clearTimeout(timer), fail(new Error(`the Host exited with ${code}: ${stderr}`))))
-  })
-  return Object.assign(child, { said: () => stderr })
+  const ended = ({ child }: Serving) =>
+    t.after(async () => {
+      if (child.exitCode !== null || child.signalCode !== null) return
+      child.kill('SIGTERM')
+      const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
+      try {
+        await exited(child)
+      } finally {
+        clearTimeout(timer)
+      }
+    })
+  const { child, output } = await serveHost(environment(home), ended, { args: command, node })
+  heard(output.stdout)
+  return Object.assign(child, { said: () => output.stderr })
 }
 
 /** The processes whose command line matches, as the machine sees them: a process of an Attempt knows itself by another ID. */
 const matching = (pattern: string) => spawnSync('pgrep', ['-f', '--', pattern], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean)
 
-/** Wait until `holds`; `what` says what did not happen in that time. */
-async function until(holds: () => unknown, what: string | (() => unknown), limit = 120_000): Promise<void> {
-  for (const end = Date.now() + limit; !(await holds()); await new Promise((wake) => setTimeout(wake, 50)))
-    if (Date.now() > end) assert.fail(`not within ${limit} ms: ${typeof what === 'string' ? what : await what()}`)
-}
 const appears = (file: string, limit = 60_000) => until(() => existsSync(file), `${file} appears`, limit)
 
 async function finished(home: string, work: string): Promise<Result<'work.show'>> {

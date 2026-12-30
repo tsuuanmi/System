@@ -10,8 +10,8 @@ import { createServer, type IncomingHttpHeaders, type IncomingMessage, type Serv
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, describe, test, type TestContext } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
+import { lives, until } from '../../host/tests/support/process.ts'
 import { processes } from '../../work/tests/support/worker-contract.ts'
 import { museWorkers } from '../src/providers/muse/index.ts'
 import { ANSWER_BYTES, PARTING_MS } from '../src/remote.ts'
@@ -46,17 +46,6 @@ const request = (more: Partial<WorkerRequest> = {}): WorkerRequest => ({
   signal: new AbortController().signal,
   ...more,
 })
-async function until(done: () => boolean, what: string, ms = 20_000): Promise<void> {
-  for (const end = performance.now() + ms; !done(); await delay(50)) if (performance.now() > end) assert.fail(`${what} did not happen within ${ms / 1000} s`)
-}
-const alive = (pid: number) => {
-  try {
-    return process.kill(pid, 0)
-  } catch {
-    return false
-  }
-}
-
 let machines = 0
 /** The website of `row`, whose turn goes as `turn` says, and its Account in the Host and on another machine. */
 async function visit(
@@ -328,8 +317,8 @@ describe('the end of a turn', { concurrency: 5 }, () => {
       await stop(worker, step, cancel, site.here())
       const { status, unavailable, reason } = await running
       assert.deepEqual({ status, unavailable, reason }, expected)
-      assert.ok(alive(pid), 'the program waits for its turn')
-      await until(() => site.turns()[0]!.ended && !alive(pid), 'the end of the turn there', ENDS_MS - (performance.now() - stopped))
+      assert.ok(lives(pid), 'the program waits for its turn')
+      await until(() => site.turns()[0]!.ended && !lives(pid), 'the end of the turn there', ENDS_MS - (performance.now() - stopped))
       assert.deepEqual([site.turns().length, site.asked.at(-1)!.path], [1, '/stopped'])
     })
 })
@@ -348,7 +337,7 @@ test('the time limit of the row ends a turn on another machine with the result i
       .sort(),
     ['elsewhere true', 'host true'],
   )
-  await until(() => !alive(site.programs().at(-1).pid), 'the end of the program', ENDS_MS)
+  await until(() => !lives(site.programs().at(-1).pid), 'the end of the program', ENDS_MS)
 })
 
 test('the login and what the turn learned stay out of every command line, environment, line on stderr and field of the result', BOUND, async (t) => {

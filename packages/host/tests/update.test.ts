@@ -30,6 +30,7 @@ import { inRelease, launcherText, ready, unitLauncher, type UpdateInput } from '
 import { serviceFor } from '../src/service.ts'
 import { unitText } from '../src/unit.ts'
 import { commit, git } from './fixtures/origin.ts'
+import { lives } from './support/process.ts'
 
 const fixtures = resolve(import.meta.dirname, 'fixtures')
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -524,13 +525,6 @@ syncBuiltinESMExports()`
     readdirSync(dir)
       .filter((name) => name.startsWith('system-trial-'))
       .sort()
-  const alive = (id: number) => {
-    try {
-      return process.kill(id, 0)
-    } catch {
-      return false
-    }
-  }
 
   test('an update that is ended during its boot trial leaves no copy of the settings, and the next one removes what a killed update left but nothing in use', {
     timeout: 300_000,
@@ -568,8 +562,8 @@ syncBuiltinESMExports()`
       run.child.kill(signal)
       await run.done
       assert.equal(run.child.signalCode, signal, run.stderr())
-      assert.equal(alive(run.check), false, `${signal}: the trial has ended too`)
-      assert.ok(alive(run.sleeper), `${signal}: what the trial left behind is not waited for`)
+      assert.equal(lives(run.check), false, `${signal}: the trial has ended too`)
+      assert.ok(lives(run.sleeper), `${signal}: what the trial left behind is not waited for`)
       assert.deepEqual(trials(home), [], signal)
       assert.equal(current(s.home), `releases/${s.first}`, `${signal}: current is not switched`)
     }
@@ -577,7 +571,7 @@ syncBuiltinESMExports()`
     const killed = await begun()
     killed.child.kill('SIGKILL')
     await killed.done
-    await until('the killed trial to end', () => !alive(killed.check))
+    await until('the killed trial to end', () => !lives(killed.check))
     assert.deepEqual(trials(home), [killed.name])
     // A killed update can leave its boot running: only the lock of that Host is on the trial.
     const left = mkdtempSync(join(home, 'system-trial-'))

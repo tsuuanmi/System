@@ -23,6 +23,7 @@ import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { usage as attemptUsage } from '@system/api'
 import { inNamespace } from '@system/work/processes'
+import { lives } from '../../host/tests/support/process.ts'
 import { apply, codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { loginNames } from '../src/index.ts'
@@ -1047,14 +1048,6 @@ test(
 /** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */
 const plan = (home: string, body: Record<string, unknown>) => writeFileSync(join(home, 'app-server.json'), JSON.stringify(body))
 const quotaSeen = (home: string) => JSON.parse(readFileSync(join(home, 'app-server-seen.json'), 'utf8'))
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
 
 test('quota reads the two windows of the Account, named by their length, and its free resets that can still be used, and ends the CLI', BOUND, async (t) => {
   canary(t)
@@ -1076,7 +1069,7 @@ test('quota reads the two windows of the Account, named by their length, and its
   const seen = quotaSeen(home)
   assert.equal(seen.attempt, undefined)
   assert.deepEqual([seen.argv, seen.codexHome, seen.canary], [['app-server'], home, undefined])
-  assert.equal(alive(seen.pid), false, 'the process is gone')
+  assert.equal(lives(seen.pid), false, 'the process is gone')
 
   // The soonest to expire is first; one spent or expired is no reset to use, and the count of the vendor loses the expired one.
   const now = Math.floor(Date.now() / 1000)
@@ -1117,7 +1110,7 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
   stop.abort()
   assert.deepEqual(await reading, {})
   limit.mock.restore()
-  assert.equal(alive(quotaSeen(home).pid), false, 'an aborted reading ends the process')
+  assert.equal(lives(quotaSeen(home).pid), false, 'an aborted reading ends the process')
 
   rmSync(join(home, 'app-server-seen.json'))
   rmSync(join(home, 'auth.json'))
