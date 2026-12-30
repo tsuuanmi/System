@@ -1,7 +1,4 @@
 /* Home: groups of rows, and beside them what was chosen. */
-section[id] {
-  scroll-margin-top: 16px;
-}
 
 /* What was chosen: whose it is, its short name, when it began, then its text. */
 .who {

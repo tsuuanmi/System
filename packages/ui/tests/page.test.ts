@@ -4378,7 +4378,7 @@ test('the address names the open task: it opens again after a reload, and going 
   at.go('#?task=shop/a%20b')
   assert.deepEqual([at.dialog().open, at.byId('view').innerHTML], [true, 'as it was'])
   const bare = await page(view, { hash: '#?task=shop/a%20b' })
-  assert.match(bare.byId('view').innerHTML, /<section id="quota"/)
+  assert.match(bare.byId('view').innerHTML, /<div class="qh"><h2>Accounts</)
   assert.equal(bare.dialog().open, true)
   bare.dialog().close()
   assert.equal(bare.location.hash, '#home')
@@ -5432,6 +5432,8 @@ test('the style holds the rules that no browser of these tests can see: for a ph
     '\ndialog[open]{display:flex;flex-direction:column}dialog>*{flex:none}',
     '\ndialog>:is(h2:first-child,.who+h2){position:sticky;top:0;',
     'max-height:30dvh;overflow:auto',
+    // Of a question the Project stands above that heading, clear of the button, and room parts what follows the time under it.
+    '\ndialog>.who{margin:0;padding:16px 48px 0 0}dialog>.who+h2{padding-top:4px}dialog>.who~:not(h2,h2+.d,.end2){margin-top:20px}',
     '\ndialog>.end2{order:-1;align-self:flex-end;position:sticky;top:0;height:0;',
   ])
     assert.ok(STYLE.includes(rule), rule)
@@ -5520,7 +5522,7 @@ test('without an answer the dialog says of no press that it was not done, and Sy
   }
 })
 
-test('the dialog of an Account opened again before the answer to its press says what became of it, and that of another Account does not', async () => {
+test('the dialog of an Account opened again before the answer to its press says what became of it and keeps what is typed there, and that of another Account says nothing', async () => {
   const lost = 'It is not known whether this was done: the dashboard did not answer. Press Check again.'
   for (const [answer, says] of [
     [{ status: 200, body: { said: 'Signed in.', at: AT } }, 'Signed in.'],
@@ -5543,9 +5545,13 @@ test('the dialog of an Account opened again before the answer to its press says 
       at.press({ close: '1' })
       at.press({ acc: opened })
       assert.match(at.byId('lsaid').textContent, /^The press before is still being sent/)
+      // Drawn anew, the dialog would lose what is typed in its field meanwhile, and the focus.
+      const typed = `${at.byId('dlg').innerHTML}<!-- typed -->`
+      at.byId('dlg').innerHTML = typed
       end()
       await at.settle()
       assert.equal(at.byId('lsaid').textContent, told, `${opened}: ${says}`)
+      assert.equal(at.byId('dlg').innerHTML, typed, `${opened}: ${says}`)
     }
 })
 
@@ -5718,7 +5724,7 @@ test('Home begins with how many things wait for the operator, one row each, besi
       html.replace(/<div class="lane pane"[\s\S]*?(?=<div class="lane")/, ''),
       /<details|A receipt shows|How do shops round tax|The export command|<h2>(?!Accounts)|\/pull\/|<p class="bad"|failed|published|running|merged/i,
     )
-    assert.match(html, /<section id="quota"><div class="qh"><h2>Accounts<\/h2><span class="d">Release aaaaaaa<\/span><\/div>/)
+    assert.match(html, /aria-label="Quota and release"[^>]*><div class="qh"><h2>Accounts<\/h2><span class="d">Release aaaaaaa<\/span><\/div>/)
   }
   at.turn(false, 800)
   assert.match(text(at.press({ sign: rows[2]!.sign! as string })), /^Gemini 2 gemini-website\/2 /)

@@ -101,9 +101,8 @@ const home = () => {
       out()
         .map((r) => signRow(r, at))
         .join(''),
-    system = `<section id="quota">${quota()}</section>`,
     top = `<h1>${waits()}</h1><div class="cols home">${lane('lane-list', 'What waits for you', list)}`,
-    last = () => lane('lane-system', 'Quota and release', system)
+    last = () => lane('lane-system', 'Quota and release', quota())
   if (!wide()) return `${top}${last()}</div>`
   const k = at ? `${at.kind}-${at.key}` : 'none'
   return `${top}${lane('lane-' + k, 'What was chosen', paneHtml(at), ' pane')}${last()}</div>`

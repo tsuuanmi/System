@@ -19,7 +19,8 @@ const login = async (r) => {
   f.value = ''
   if (sending) return tell('The press before is still being sent. Paste the login again after its answer.')
   f.disabled = true
-  const a = await once(() => written('login', { token: D.logins, ref: r, login: text })),
+  const mine = turn,
+    a = await once(() => written('login', { token: D.logins, ref: r, login: text })),
     // The dialog of this Account tells what became of the press, also one that was opened again meanwhile.
     own0 = $('dlg').open && shownAcc === r
   f.disabled = false
@@ -39,7 +40,7 @@ const login = async (r) => {
   }
   draw()
   load()
-  if (!own0) return
-  act.acc(r)
-  tell(a.said)
+  // One that was opened again stays as it is but for this line: something can be typed there.
+  if (here(mine)) act.acc(r)
+  if (own0) tell(a.said)
 }
