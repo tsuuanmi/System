@@ -4,7 +4,7 @@ covers: [packages/runtime/src/index.ts, packages/runtime/src/claude-code.ts, pac
 ---
 # Confinement
 
-**With the sandbox off, the default, a command can read and write whatever the operator can**, the Host home and the logins included. `sandbox: true` turns on the CLI's own sandbox for commands: [the steps, and what each can then reach](../../../docs/operations/turn-on-the-sandbox.md). This is about Linux; see also [Antigravity](antigravity.md#what-a-run-can-reach) and [macOS](confinement-on-macos.md).
+**With the sandbox off, the default, a command can read and write whatever the operator can**, the Host home and the logins included. `sandbox: true` turns on the CLI's own sandbox for commands: [the steps, and what each can then reach](../../../docs/operations/turn-on-the-sandbox.md). On Linux; see also [Antigravity](antigravity.md#what-a-run-can-reach) and [macOS](confinement-on-macos.md).
 
 ## With the sandbox on or off
 
@@ -49,7 +49,7 @@ It may lie there or in an entry of `denyRead`. Commands can write all of it: nam
 
 ## Sockets and temporary directories
 
-A socket, as of Docker or an ssh agent, acts for the operator. `allowLocalSockets: true`, which Codex needs, opens **all** sockets and hides `/tmp` and the directory of each that a program holds as the turn starts. **Not hidden** is one made later, one bound to a relative path or with a line break in its path: put its directory in `denyRead`, never the socket.
+A socket, as of Docker or an ssh agent, acts for the operator. `allowLocalSockets: true`, which Codex needs, opens **all** sockets and hides `/tmp` and the directory of each held as the turn starts. **Not hidden** is one made later, one where commands may write, one bound to a relative path or with a line break in its path: put its directory in `denyRead`, never the socket.
 
 - A socket directly in the home, or above it, fails the Attempt. Stop git's fsmonitor daemon in the repository.
 - With `allowNestedNamespaces`, no restriction holds against a malicious command.

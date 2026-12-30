@@ -12,7 +12,7 @@ covers: [packages/git/src/index.ts]
 - The hooks of a repository on this machine that receives a push.
 - Filter drivers and credential helpers of the configuration ([outside the namespace](../../runtime/docs/confinement.md#the-process-namespace)).
 
-The push of the Host runs no `pre-push` hook, so **new Git LFS content does not reach the remote**.
+The push of the Host runs no `pre-push` hook, so **new Git LFS content does not reach the remote**. Do not give a `development` Work a change of files with the filter `lfs`.
 
 ## What is flushed to the disk
 

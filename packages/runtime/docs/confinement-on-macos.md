@@ -25,7 +25,7 @@ Each command runs in a launchd job in place of the process namespace, and can si
 
 ## The sandbox of a Check
 
-**Leave it off for a Check that uses `sandbox-exec`, `launchctl` or a pseudo-terminal**, as the tests of this repository do. A hidden path inside a `readable` one stays hidden, unlike on Linux. It does not close:
+**Leave it off for a Check that uses `sandbox-exec`, `launchctl` or a pseudo-terminal**, as the tests of this repository do. A hidden path inside a `readable` one stays hidden, unlike on Linux; one named in both is open. It does not close:
 
 - `/System`, `/Library`, `/Applications`, `/usr`, `/opt`, most of `/private` and files directly in `/`: add secret places to `hide`;
 - the `configDir` of an Account with a `tokenRef` outside the refused directories: name it in `hide` when it holds a login;

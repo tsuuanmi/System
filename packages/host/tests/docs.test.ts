@@ -118,6 +118,7 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
     ],
     ['a setting that the source has not', readme, README.replace('`limit`', '`most`'), `${readme}: the setting \`most\` is not in the source`],
     ['a section of its files', readme, README + '\n## Code\n', `${readme}: its sections are not How it works, Contract`],
+    ['a section of its links', readme, README + '\n## Connected\n', `${readme}: its sections are not How it works, Contract`],
     ['sections in another order', readme, README.replace('## Contract', '## Rows'), `${readme}: its sections are not How it works, Contract`],
     ['a section that is missing', readme, README.replace('## Contract\n', ''), `${readme}: no section Contract`],
     ['a README over its length', readme, README + 'word '.repeat(700), `${readme}: 7`],
@@ -166,6 +167,9 @@ test('`impact` asks for the one page that describes the change, until it changes
   const { write, commit, run } = site(t)
   assert.deepEqual(run(['trace', 'packages/count/src/run.ts']), { status: 0, stdout: 'packages/count/docs/run.md\n', stderr: '' })
   assert.equal(run(['trace', 'gone.ts']).status, 3)
+  write('docs/use.md', '---\nsummary: Use it\nrelated: ["[[docs/README]]"]\n---\n# Use\n')
+  assert.equal(run(['trace', 'docs/use.md']).status, 3, 'a page is no source file')
+  write('docs/use.md', '---\nsummary: Use it\n---\n# Use\n')
   assert.equal(run(['impact', 'HEAD']).status, 0)
 
   write('packages/count/src/run.ts', 'export const a = 1\n')
