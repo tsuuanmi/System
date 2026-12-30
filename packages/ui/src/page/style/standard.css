@@ -88,11 +88,8 @@
   --r3: 16px;
   --r4: 999px;
 
-  /* The dot of a Project, and how wide are a text, a line of a report or an answer, which stays below 100 letters, and a report. */
+  /* The dot of a Project. */
   --dot: 8px;
-  --measure: 40em;
-  --long: 640px;
-  --page: 940px;
 }
 
 /* A phone, also on its side, is read from further away, and Safari does not zoom in on a field of 16 px. */

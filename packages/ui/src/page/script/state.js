@@ -10,19 +10,11 @@ BROAD.addEventListener('change', () => draw())
 // What was chosen, typed and unfolded on the pages.
 const S = {
   find: '',
-  mode: 'list',
-  when: '',
   project: '',
-  status: '',
-  worker: '',
-  sort: '',
   open: {},
   more: {},
-  // What was chosen on Home, the row that opened a part of System, and that part while the dialog of a task has the address.
+  // What was chosen on Home, what stands beside its list by itself, and the address that each other page was left at.
   at: undefined,
-  row: '',
-  under: undefined,
-  // What Home put beside the list by itself, and the address that each other page was left at.
   first: '',
   left: {},
 }

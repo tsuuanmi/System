@@ -7,11 +7,6 @@ body {
   min-height: 100%;
 }
 
-/* No line of running text is longer than about 80 characters; boxes and columns are as wide as the window gives. */
-:where(p, li, h1, h2, h3, .li > div, .acc > span, .note, .card, .text) {
-  max-width: var(--measure);
-}
-
 .text {
   display: block;
 }
@@ -276,7 +271,6 @@ svg {
   margin-left: auto;
 }
 button,
-select,
 input,
 textarea {
   color: var(--ink);
@@ -293,7 +287,6 @@ button {
 button:hover {
   background: var(--on);
 }
-select,
 input,
 textarea {
   font: var(--plain) var(--field) var(--face);
@@ -323,16 +316,6 @@ textarea {
 }
 .gap.dotted {
   --in: calc(var(--dot) + var(--s4));
-}
-select {
-  appearance: none;
-  padding-right: var(--s9);
-  background-image: linear-gradient(45deg, var(--clear) 50%, var(--dim) 50%), linear-gradient(-45deg, var(--clear) 50%, var(--dim) 50%);
-  background-size: 6px 6px;
-  background-position:
-    right 18px center,
-    right 12px center;
-  background-repeat: no-repeat;
 }
 
 :focus-visible {

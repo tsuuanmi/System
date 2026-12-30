@@ -7,28 +7,6 @@
   scroll-margin-top: 16px;
 }
 
-/* A part of System. */
-.in {
-  padding: var(--s4) 0 var(--s6);
-  overflow-wrap: anywhere;
-}
-.in .box {
-  display: block;
-}
-.in details {
-  margin-top: 0;
-}
-.in > h3 {
-  margin: var(--s7) 0 var(--s2);
-}
-
-/* A pull request: its title and the state of its checks, at the right or, where there is no room, below. */
-#pulls-in .li {
-  gap: 0 var(--s6);
-  padding: var(--s3) 0;
-  line-height: 1.35;
-}
-
 /* The way back to the list of a page. */
 .back a {
   display: inline-flex;

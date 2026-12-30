@@ -214,11 +214,15 @@ export function view(answers: Answers) {
     const workers = read ? [...new Set(read.running.flatMap((attempt) => (attempt.id === stuck ? [] : (attempt.worker ?? []))))] : worker ? [worker] : []
     // The step was read after `status`, and may have ended since.
     const gone = read?.ended.has(/^the Worker (?:\S+ )?on step (\S+)$/.exec(waiting ?? '')?.[1] ?? '')
+    const url = works.get(id)?.reviews?.url
+    const pull = pulls.find((one) => one.url === url)
     return {
       id,
       title,
       project,
       workflow,
+      /** The open pull request that it reads. */
+      reads: pull && { number: pull.number, title: pull.title },
       since: admittedAt,
       step: atCheck ? 'check' : (read?.step ?? step),
       workers,

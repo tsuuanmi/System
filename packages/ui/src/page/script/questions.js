@@ -81,9 +81,9 @@ const says0 = (a) => a.question || [a.note, a.rest].filter(Boolean).join(' ') + 
   }
 
 // Its fact is how long ago it was asked.
-const askRow = (a, name, at) => {
+const askRow = (a, at) => {
   const k = askId(a)
-  return item(k, `wait="${e(k)}"`, a.project, name(asks(a)), ageOf(a), flat(says0(a)), at?.kind === 'wait' && at.key === k)
+  return item(k, `wait="${e(k)}"`, a.project, brief(asks(a)), ageOf(a), flat(says0(a)), at?.kind === 'wait' && at.key === k)
 }
 
 // How long ago it was asked, or else its notes changed; nothing for a date that is no day or is still to come.

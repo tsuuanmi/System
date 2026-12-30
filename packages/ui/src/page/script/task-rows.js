@@ -1,17 +1,5 @@
-// What a row of a task says, how one is found, and the order of the table.
+// What a row of a task says, and how one is found.
 const order = new Intl.Collator(undefined, { numeric: true }).compare
-
-// Due: now, then the days of before- and after-, then other words. A day names no year: it is the one nearest to today,
-// at most half a year away.
-const due = (w) => {
-  const m = /^(before|after)-(\d\d)-(\d\d)$/.exec(w)
-  if (!m) return !w ? '' : w === 'now' ? 'a' : 'c' + w
-  const now = clock(),
-    y = now.getFullYear(),
-    off = new Date(y, m[2] - 1, +m[3]) - now,
-    year = off > 1577e7 ? y - 1 : off < -1577e7 ? y + 1 : y
-  return `b${year}-${m[2]}-${m[3]} ${m[1] === 'before' ? 0 : 1}`
-}
 
 const to0 = (t) => `#${e(view0())}?task=${e(encodeURIComponent(t.project))}/${e(encodeURIComponent(t.id))}`
 
@@ -60,29 +48,9 @@ const factOf = (t) => {
 const mark = (s) => (s ? `<span class="st ${s[0]}">${e(s[1])}</span>` : '')
 // The sign of a task that stands in the group In progress though nothing is known to move it.
 const SIGNS = { stalled: ['failed', 'Stalled'], unknown: ['unknown', 'Not known'] },
-  sign = (t) => mark(own(SIGNS, t.column)),
+  // Of one whose pull requests are all merged nothing is stuck.
+  landed = (t) => t.column === 'stalled' && t.prs?.length > 0 && t.prs.every((p) => p.state === 'merged'),
+  sign = (t) => mark(landed(t) ? ['', 'Merged'] : own(SIGNS, t.column)),
   ends = (t) => (sign(t) ? `<span class="ends">${sign(t)}${mark(factOf(t))}</span>` : mark(factOf(t)))
 const taskRow = (t) =>
   `<a class="card"${tip(t.title)} href="${to0(t)}"${beside() && P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${dot(t.project)}<span class="t">${e(wholeName(t.title))}</span>${ends(t)}</a>`
-
-// Without a Worker, and not only one whose Worker the page does not know.
-const alone = (t) => !t.workers.length && !t.unsure
-const KEY = {
-  task: (r) => r.t.title,
-  status: (r) => r.rank,
-  project: (r) => r.t.project,
-  why: (r) => plain(r.t),
-  worker: (r) => r.t.workers.map(called).join(', '),
-  due: (r) => due(r.t.when),
-}
-
-// The order is a column, with "-" when turned round. Empty cells stay last, and equal rows keep their order.
-const sorted = (rows) => {
-  if (!S.sort) return rows
-  const key = KEY[S.sort.replace('-', '')],
-    way = S.sort.endsWith('-') ? -1 : 1
-  return rows
-    .map((r) => [key(r), r])
-    .sort(([a], [b]) => (a && b ? way * order(a, b) : !a - !b))
-    .map((x) => x[1])
-}

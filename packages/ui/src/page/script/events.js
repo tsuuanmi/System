@@ -14,8 +14,7 @@ addEventListener('click', (v) => {
   outside(a)
   if (a?.id?.startsWith('insight-')) came = a.id
   const to = a?.getAttribute('href') || ''
-  if (to.includes('?part=')) S.row = a.id
-  followed = /\?(task|part)=/.test(to) ? key(a) : undefined
+  followed = /\?task=/.test(to) ? key(a) : undefined
   const t = v.target.closest('button')
   if (!t) return
   for (const k in t.dataset)
@@ -76,7 +75,7 @@ let last = location.hash,
   // The insight that was pressed under "What is new".
   came
 
-// The task or the part of System in the address goes out of it: with the entry of the history that its link made, or `here` in its place.
+// The task in the address goes out of it: with the entry of the history that its link made, or `here` in its place.
 const leave = (here) => {
   if (!here && history.state?.task) return history.back()
   history.replaceState(null, '', `#${view0()}`)
@@ -84,7 +83,7 @@ const leave = (here) => {
 }
 
 // The page is drawn again while a dialog is open, so the browser may not find what opened it, or it is gone: then the heading has the focus.
-// Closing the dialog of a task, or on a phone that of a part of System, takes it out of the address. What was opened over a part leads back to it.
+// Closing the dialog of a task takes it out of the address.
 addEventListener(
   'close',
   (v) => {
@@ -95,10 +94,8 @@ addEventListener(
       opener = undefined
     }
     if (v.target.id !== 'dlg' || $('dlg').open) return
-    const part = shownPiece
-    shownPiece = T = undefined
+    T = undefined
     if (named0() && !beside()) leave()
-    else if (partNamed() && !wide()) part ? leave() : syncPart()
   },
   true,
 )
@@ -108,33 +105,24 @@ const again0 = (page) => {
   const to = S.left[page]
   if (!to || location.hash !== '#' + page || !wide() || !D?.at) return
   const [project, id] = named0(to) || []
-  if (
-    page === 'tasks'
-      ? !tabled() && D.tasks.some((t) => mine(t) && t.project === project && t.id === id)
-      : productAt(to) || topicOf(tree(), to)
-  )
+  if (page === 'tasks' ? D.tasks.some((t) => mine(t) && t.project === project && t.id === id) : productAt(to) || topicOf(tree(), to))
     history.replaceState(history.state, '', to)
 }
 
 addEventListener('hashchange', () => {
   settle()
   const from = last
-  // Only the task in the address changed: the page under the dialog stays as it is, and beside the list stands another. A part of
-  // System stands on the page of a wide window.
+  // Only the task in the address changed: the page under the dialog stays as it is, and beside the list stands another.
   const at = (h) => h.slice(1).split('?')[0] || 'home'
-  const over = (h) => /\?(task|part)=/.test(h)
+  const over = (h) => /\?task=/.test(h)
   if (at(from) !== at(location.hash)) {
     S.left[at(from)] = from
     again0(at(location.hash))
   }
   last = location.hash
   if (at(from) === at(last) && (over(from) || over(last))) {
-    // A task that was opened from a part of System goes back to it.
-    if (over(last) && (!over(from) || (named0() && !named0(from)))) history.replaceState({ task: true }, '')
-    if (!(from + last).includes('?part=') && !beside()) return sync()
-    // A dialog of neither address goes, as one whose text led to a part.
-    if ($('dlg').open && !named0() && !(shownPiece && partNamed())) $('dlg').close()
-    return draw()
+    if (over(last) && !over(from)) history.replaceState({ task: true }, '')
+    return beside() ? draw() : sync()
   }
   opener = undefined
   if ($('dlg').open) $('dlg').close()
@@ -184,23 +172,14 @@ addEventListener('compositionend', () => {
 // What is typed to find a task writes only what is found, never the field.
 const seek = (v) => {
   S.find = v
-  const { count, unset, found } = tasks(chosen())
+  const { count, found } = tasks(chosen())
   $('count').textContent = count
-  $('unset').innerHTML = unset
   $('found').innerHTML = found
 }
 
 addEventListener('input', (v) => {
   if (v.target.id === 'find') seek(v.target.value)
   if (v.target.id === 'label') v.target.dataset.typed = ++edits
-})
-
-addEventListener('change', (v) => {
-  const i = v.target.id
-  if (['when', 'status', 'worker'].includes(i)) {
-    S[i] = v.target.value
-    draw()
-  }
 })
 
 const old = () => !D?.at || clock() - new Date(D.at) >= 3e5

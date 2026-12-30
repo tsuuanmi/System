@@ -24,7 +24,10 @@ const plain = (t) => {
     if (!form) break
     parts[i] = parts[i].replace(...form)
   }
-  return parts.join('; ').replace(/w-[0-9a-f]{16}/g, 'a Work')
+  return parts
+    .join('; ')
+    .replace(/w-[0-9a-f]{16}/g, 'a Work')
+    .replace(/nothing further is linked$/, 'the list does not say what comes next')
 }
 
 const why = (t, says = plain(t)) =>
@@ -35,9 +38,6 @@ const why = (t, says = plain(t)) =>
       return p ? `<a href="${e(p.url)}">${e(s)}</a>` : e(s)
     })
     .join('')
-
-const reason = (t, hand = t.byHand) =>
-  `${t.column === 'unknown' ? 'Could not be checked: ' : ''}${why(t)}${hand ? ' <span class="tag">Written by hand</span>' : ''}`
 
 const ST = { headroom: 'Quota left', blind: 'Quota not known', over: 'Out of quota', resting: 'Resting', 'signed-out': 'Sign-in needed' },
   QN = { five_hour: '5-hour limit', seven_day: 'Weekly limit' },
@@ -57,8 +57,7 @@ const ST = { headroom: 'Quota left', blind: 'Quota not known', over: 'Out of quo
     ['kimi-website', 'Kimi'],
     ['muse-website', 'Muse'],
   ],
-  CI = { passed: 'CI passed', failing: 'CI failed', pending: 'CI running', none: 'No CI' },
-  SETTLED = ['succeeded', 'repaired', 'done']
+  CI = { failing: 'CI failed' }
 
 // What an operation gives, in the words that say why it was not read.
 const OPS = {
@@ -71,6 +70,3 @@ const OPS = {
 }
 
 const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1)
-
-// Where a part that was not read is said to be not known: a link to why.
-const WHY = '<a href="#home?part=unread">System says why.</a>'

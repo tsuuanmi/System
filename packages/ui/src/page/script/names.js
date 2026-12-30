@@ -24,31 +24,14 @@ const unmarked = (t) =>
 
 // A sentence ends where a capital or a digit follows, or with its paragraph. A full stop at its end is left out.
 const oneSentence = (t) => {
-    const one = t
-      .trim()
-      .split(/\n\s*\n/)[0]
-      .replace(/\s+/g, ' ')
-    return (/^.*?(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.?!](?= ["'(]?[\p{Lu}\p{N}])/u.exec(one)?.[0] ?? one).replace(/(?<!\.)\.$/, '')
-  },
-  // The first sentence whole, for two that would have the same short name.
-  lead = (t) => cap1(oneSentence(unmarked(t))) || t
-
-const NAMED = 48,
-  REF = /(?:(?:PRs?|pull requests?) #?|#)?\d+/.source,
-  MERGES = RegExp(`^May ((?=\\D)${REF}(?:(?:, and |, | and )${REF})*) be merged\\?`, 'i'),
-  COMMIT = /^(?:build|chore|ci|docs|feat|fix|perf|refactor|release|research|revert|style|test)(?:\([^()]*\))?!?: /
-
-// A name of over 48 characters ends before the first mark with three words before it, and one or two words before a colon go.
-const trimmed = (t) => {
-  let at = 0
-  for (const m of t.matchAll(/: |; | \(| – |, /g)) {
-    if (t.length - at <= NAMED) break
-    const name = t.slice(at, m.index)
-    if (name.split(' ').length > 2) return name
-    if (m[0] === ': ') at = m.index + 2
-  }
-  return t.slice(at)
+  const one = t
+    .trim()
+    .split(/\n\s*\n/)[0]
+    .replace(/\s+/g, ' ')
+  return (/^.*?(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.?!](?= ["'(]?[\p{Lu}\p{N}])/u.exec(one)?.[0] ?? one).replace(/(?<!\.)\.$/, '')
 }
+
+const COMMIT = /^(?:build|chore|ci|docs|feat|fix|perf|refactor|release|research|revert|style|test)(?:\([^()]*\))?!?: /
 
 // The whole name, which heads a thing where it is opened, without marks and a full stop at its end.
 const wholeName = (t) => {
@@ -62,24 +45,10 @@ const wholeName = (t) => {
 // The words that an opened question begins with, with a capital as its row has, also after marks. An address stays as it is.
 const headOf = (t) => anon(t).replace(/^(?!\W*https?:)[\s*_~#>"'“(\[]*\p{Ll}/u, (m) => m.toUpperCase())
 
+// What a row says of a thing: the first sentence of its name. Its two lines cut what they do not hold.
 const brief = (t) => {
   const s = unmarked(t)
-      .trim()
-      .replace(/(?:\b(?:pull request|PR) )?https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)(?![\d/]|\?\w)/gi, 'PR $1'),
-    merges = MERGES.exec(s)?.[1].match(/\d+(?=,| and |$)/g),
-    account = /^Sign in to ([^?]+) again\?/i.exec(s)?.[1]
-  return (
-    cap1(
-      short(trimmed(merges ? 'Merge PR ' + and(merges) : account ? 'Sign in to ' + account : oneSentence(s.replace(COMMIT, ''))), NAMED),
-    ) || t
-  )
-}
-
-// The names of the things of one list, by the text of each: those that would have the same keep their first sentence.
-const naming = (texts) => {
-  const all = texts.map((t) => [t, brief(t)]),
-    many = new Map()
-  for (const [, name] of all) many.set(name, (many.get(name) || 0) + 1)
-  const names = new Map(all.map(([t, name]) => [t, many.get(name) > 1 ? lead(t) : name]))
-  return (t) => names.get(t) ?? brief(t)
+    .trim()
+    .replace(/(?:\b(?:pull request|PR) )?https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)(?![\d/]|\?\w)/gi, 'PR $1')
+  return cap1(oneSentence(s.replace(COMMIT, ''))) || t
 }
