@@ -3920,7 +3920,7 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
   }
   again.forEach((remove) => remove())
 
-  // A provider that refused the text is no unused provider: the second idea goes to one that has an idea.
+  // A brainstorm of which one provider refused a text goes on with another.
   behave.worker = async (request, ref) => (ref === 'second/1' ? refuse() : { status: 'succeeded', text: `Text of ${request.step}.` })
   const refused = ['first/1', 'first/2', 'second/1'].map((ref) => registerWorker(ref, ['brainstorm.idea', 'brainstorm.synthesis']))
   const both = await finished((await work.submit({ task: { title: 'Idea', goal: 'Too long for one.' }, workflow: 'brainstorm' })).work)

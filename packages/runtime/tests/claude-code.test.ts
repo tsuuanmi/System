@@ -1716,8 +1716,8 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   const causes: [string, Record<string, unknown>, RegExp, string?][] = [
     [
       'a cause that only `errors` holds, each read by itself',
-      { mode: 'apierror', subtype: 'error_during_execution', errors: ['a diagnostic', connection] },
-      /^Claude Code is overloaded or down: a diagnostic; API Error: Unable to connect to API \(ECONNRESET\)$/,
+      { mode: 'apierror', subtype: 'error_during_execution', errors: ['Invalid model selection', connection] },
+      /^Claude Code is overloaded or down: Invalid model selection; API Error: Unable to connect to API \(ECONNRESET\)$/,
       'overloaded',
     ],
     [
@@ -1749,8 +1749,8 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     ['nothing at all', { mode: 'apierror', message: '', subtype: '' }, /^Claude Code reported an error$/],
     [
       'a limit reached before unknown words',
-      { mode: 'apierror', message: 'no more for now', rate: rejected },
-      /^Claude Code is out of quota or rate limited: no more for now$/,
+      { mode: 'apierror', message: 'bwrap: not found', rate: rejected },
+      /^Claude Code is out of quota or rate limited: bwrap: not found$/,
       'quota',
     ],
     ['a status beside it', { mode: 'apierror', message: 'no more for now', rate: rejected, apiStatus: 400 }, /^no more for now$/],
