@@ -193,11 +193,11 @@ packages/work/tests/flows.test.ts
 
 test('each page that install.sh names is there, with the heading', () => {
   const system = resolve(packages, '..')
-  const named = [
-    ...readFileSync(join(system, 'install.sh'), 'utf8').matchAll(/(?:\$GUIDE|%s|(?:blob\/main\/)?((?:docs|packages)[\w/-]*))\/([\w-]+\.md)(?:#([\w-]+))?/g),
-  ]
-  assert.ok(named.length >= 10, 'the links are found')
-  const missing = named.flatMap(([link, folder = 'docs/operations', page, heading]) => {
+  const script = readFileSync(join(system, 'install.sh'), 'utf8')
+  const guide = /^GUIDE=\S+\/blob\/main\/(\S+)$/m.exec(script)?.[1]
+  const named = [...script.matchAll(/(?:\$GUIDE|%s|((?:docs|packages)[\w/-]*))\/([\w-]+\.md)(?:#([\w-]+))?/g)]
+  assert.equal(named.length, script.match(/(?<!BUILDING)\.md\b/g)?.length, 'every page is read, but the BUILDING.md of Node')
+  const missing = named.flatMap(([link, folder = guide!, page, heading]) => {
     const path = join(system, folder, page!)
     const headings = existsSync(path) ? [...readFileSync(path, 'utf8').matchAll(/^#+ (.+)$/gm)].map(([, text]) => text!.toLowerCase().replaceAll(' ', '-')) : []
     return existsSync(path) && (!heading || headings.includes(heading)) ? [] : [link]
