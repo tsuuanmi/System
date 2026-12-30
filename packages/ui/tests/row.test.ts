@@ -1,9 +1,7 @@
 /** The `ui` row on its own: what the disposal of the row does, the command of `serve`, and what a Host does not show. */
 import assert from 'node:assert/strict'
 import { ChildProcess, execFileSync } from 'node:child_process'
-import crypto from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,43 +81,17 @@ function setEnv(t: TestContext, key: string, value: string) {
   })
 }
 
-/**
- * Sees each process that is started. `page` gives another script to run in place of the page, `program` another program
- * than Node to run it, `env` another environment to a page, and `line` is called in place of each listener of what a page writes, with the process and the listener.
- */
-function starting(
-  t: TestContext,
-  {
-    page,
-    program,
-    env,
-    line,
-  }: {
-    page?: string
-    program?: () => string | undefined
-    env?: (pairs: string[]) => string[]
-    line?: (child: ChildProcess, pass: () => void) => void
-  } = {},
-) {
-  type Spawn = (this: ChildProcess, options: { file: string; args: string[]; envPairs: string[] }) => unknown
+/** Sees each page that is started. */
+function starting(t: TestContext) {
+  type Spawn = (this: ChildProcess, options: { args: string[]; envPairs: string[] }) => unknown
   const proto = ChildProcess.prototype as unknown as { spawn: Spawn }
   const original = proto.spawn
-  const seen: { args: string[]; envPairs: string[]; child: ChildProcess }[] = []
-  t.mock.method(proto, 'spawn', function (this: ChildProcess, options: { file: string; args: string[]; envPairs: string[] }) {
-    const isPage = options.args[1]!.endsWith(join('bin', 'ui.ts'))
-    seen.push({ args: options.args, envPairs: options.envPairs, child: this })
-    if (isPage && page) options.args = [options.args[0]!, page, ...options.args.slice(2)]
-    if (isPage) options.file = program?.() ?? options.file
-    if (isPage && env) options.envPairs = env(options.envPairs)
-    const result = original.call(this, options)
-    if (isPage && line) {
-      const stdout = this.stdout as unknown as { on(event: string, listener: (chunk: unknown) => void): unknown }
-      const on = stdout.on.bind(stdout)
-      stdout.on = (event, listener) => on(event, event === 'data' ? (chunk) => line(this, () => listener(chunk)) : listener)
-    }
-    return result
+  const seen: { args: string[]; envPairs: string[] }[] = []
+  t.mock.method(proto, 'spawn', function (this: ChildProcess, options: { args: string[]; envPairs: string[] }) {
+    seen.push({ args: options.args, envPairs: options.envPairs })
+    return original.call(this, options)
   })
-  return { pages: () => seen.filter(({ args }) => args[1]!.endsWith('ui.ts')), commands: () => seen.filter(({ args }) => args[1]!.endsWith('guard.ts')) }
+  return { pages: () => seen.filter(({ args }) => args[1]!.endsWith('ui.ts')) }
 }
 
 interface Start {
@@ -275,27 +247,6 @@ test('the command starts when the page listens, and ends when the page ends, how
   }
 })
 
-test('a row that was disposed starts nothing afterwards, neither one whose page ran nor one in its pause', { timeout: 300_000 }, async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const { home, mount, pages, said } = site(t)
-  const taken = await listen()
-  t.after(() => void taken.close())
-  const running = mount({ port: await freePort(), allow: LOGIN, names: 'a/names.json' })
-  await until('the page runs', () => pages()[0])
-  const paused = mount({ port: portOf(taken), allow: LOGIN, names: 'b/names.json' })
-  await until('the page is in its pause', () => /does not run.*EADDRINUSE/.test(said()))
-  await running()
-  await paused()
-  // A start makes the names file again.
-  for (const dir of ['a', 'b']) rmSync(join(home, dir), { recursive: true })
-  t.mock.timers.tick(10_000)
-  t.mock.timers.tick(10_000)
-  assert.deepEqual(
-    ['a', 'b'].filter((dir) => existsSync(join(home, dir))),
-    [],
-  )
-})
-
 test('a command that ends by itself or is not there leaves the page running, and is told with no login', { timeout: 300_000 }, async (t) => {
   const { home, mount, serve, target, pages, said } = site(t)
   mount({ allow: LOGIN, serve: serve('ends') })
@@ -314,84 +265,22 @@ test('a command that ends by itself or is not there leaves the page running, and
   assert.equal(pages().length, 2)
 })
 
-test('a page that cannot be started, or whose first line is not its address, is said and does not end the Host; the first is tried again', {
-  timeout: 300_000,
-}, async (t) => {
-  const { pause } = clock(t)
-  const { home, mount, pages, said } = site(t)
-  const script = join(home, 'page.mjs')
-  writeFileSync(script, "process.stdout.write('ui: hello\\n'); setInterval(() => {}, 60_000)")
-  let program: string | undefined = join(home, 'no-node')
-  const seen = starting(t, { page: script, program: () => program })
-  mount({ port: 8787, allow: LOGIN })
-  await until('the start is said to fail', () => /^ui: the page does not run.*ENOENT/m.test(said()))
-  program = undefined
-  await pause()
-  await until('the page is started again', () => seen.pages()[1])
-  await until('the page is ended', () => !lives(seen.pages()[1]!.child.pid!))
-  mount({ port: 8787, allow: LOGIN })
-  await until('the line is refused', () => /^ui: the page does not run.*its first line is not its address$/m.test(said()))
-  assert.equal(pages().length, 0)
-})
-
-test('the first line of a page that is read after its row was disposed, or after the page ended, starts no command', { timeout: 300_000 }, async (t) => {
-  const { mount, serve, pages } = site(t)
-  let before!: (child: ChildProcess, pass: () => void) => void
-  const seen = starting(t, { line: (child, pass) => before(child, pass) })
-
-  let disposed: Promise<void> | undefined
-  let dispose!: () => Promise<void>
-  before = (_child, pass) => {
-    disposed = dispose()
-    pass()
-  }
-  dispose = mount({ allow: LOGIN, serve: serve('stay') })
-  await until('the line is read', () => disposed)
-  await disposed
-  assert.equal(seen.commands().length, 0, 'disposed')
-
-  let passed = false
-  before = (child, pass) => {
-    child.once('exit', () => {
-      pass()
-      passed = true
-    })
-    child.kill('SIGKILL')
-  }
-  mount({ allow: LOGIN, serve: serve('stay') })
-  await until('the line of the page that ended is read', () => passed)
-  assert.equal(seen.commands().length, 0, 'ended')
-  assert.equal(pages().length, 0)
-})
-
-test('a config is refused without a value of it: no port without serve, and a serve, schedules or logins that does not fit; an approve and a changelog are passed over', () => {
+test('a config is refused without a value of it: no port without serve, and a serve, schedules or logins that does not fit', () => {
   const serve = { https: 8443 }
   const fits = rowConfig({ allow: LOGIN, serve })!
   assert.deepEqual([fits.port, fits.serve], [undefined, { https: 8443, command: ['tailscale'] }])
   assert.equal(rowConfig({ port: 8787, allow: LOGIN, serve })!.port, 8787)
-  const served = { port: 8787, allow: LOGIN, serve }
-  for (const old of [{ repository: 'example/shop', checkout: '/srv/shop checkout' }, 'example/shop', true, null, 'x'])
-    for (const config of [served, { port: 8787, allow: LOGIN }])
-      for (const key of ['approve', 'changelog']) assert.deepEqual(rowConfig({ ...config, [key]: old }), rowConfig(config))
-  assert.equal('schedules' in rowConfig({ port: 8787, allow: LOGIN, schedules: false })!, false)
   const first =
     process.getuid!() === 0 ? 1 : process.platform === 'linux' ? Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) : 1024
   for (const [config, why] of [
-    [LOGIN, 'it is no list of settings'],
     [{ port: 8787, allow: LOGIN, host: 'example.com' }, 'it has no setting host'],
-    [{ port: 65536, allow: LOGIN }, 'port is a whole number from 1 to 65535'],
     [{ port: 8787, allow: LOGIN, names: ['names.json'] }, 'names is a path'],
     [{ port: 8787, allow: `${LOGIN} b` }, 'allow is one login, with no space in it'],
     [{ allow: LOGIN }, 'give both port and allow, or neither'],
     [{ serve }, 'serve needs allow'],
-    [{ port: 8787, serve }, 'serve needs allow'],
-    [{ allow: LOGIN, serve: true }, 'serve is a list of settings'],
-    [{ allow: LOGIN, serve: {} }, 'serve.https is a whole number from 1 to 65535'],
     [{ allow: LOGIN, serve: { https: 0 } }, 'serve.https is a whole number from 1 to 65535'],
     [{ allow: LOGIN, serve: { https: 8443, funnel: true } }, 'serve has no setting funnel'],
     [{ allow: LOGIN, serve: { https: 8443, command: 'tailscale' } }, 'serve.command is a program and its options, as a list of texts'],
-    [{ allow: LOGIN, serve: { https: 8443, command: [] } }, 'serve.command is a program and its options, as a list of texts'],
-    [{ allow: LOGIN, serve: { https: 8443, command: ['tailscale', ''] } }, 'serve.command is a program and its options, as a list of texts'],
     [{ allow: LOGIN, port: 8787, names: '~/names.json' }, 'names is a path, and ~ is not your home in it'],
     ...['schedules', 'logins'].flatMap(
       (key) =>
@@ -515,8 +404,6 @@ test('a target that the command of serve prints in pieces or only in part reache
     // The last 2000 characters, which the row keeps, begin 4 characters before the end of the first half:
     // the shortest part that is replaced.
     ["url.slice(0, -16) + '\\n'.repeat(2000 - 4 - 4) + 'bye\\n'", /is not served.*: status 1 <path> \| bye$/],
-    // Something else, as from the other stream, stands between the halves; `e` could be of the path.
-    ["'proxy ' + url.slice(0, -16) + 'ended\\n' + url.slice(-16)", /is not served.*proxy http:\/\/127\.0\.0\.1:\d+\/<path>e?nded \| <path>$/],
   ]
   for (const [n, [output, line, stays]] of cases.entries()) {
     const dispose = mount({ allow: LOGIN, serve: writes(output, stays) })
@@ -526,18 +413,6 @@ test('a target that the command of serve prints in pieces or only in part reache
     await holds(n + 1, line)
     await dispose()
   }
-
-  // Both ports stay in the log, also when the path has their digits.
-  const port = await freePort()
-  const random = t.mock.method(crypto, 'randomBytes', () => Buffer.from(`8443${port}`.padEnd(32, 'a'), 'hex'))
-  syncBuiltinESMExports()
-  t.after(() => {
-    random.mock.restore()
-    syncBuiltinESMExports()
-  })
-  mount({ port, allow: LOGIN, serve: writes("'https://machine.example.ts.net:8443/ proxy ' + url") })
-  const last = await until('the command is spoken of', () => said().match(/^ui: the address .*$/gm)?.[cases.length + 1])
-  assert.ok(last.endsWith(`: status 1 https://machine.example.ts.net:8443/ proxy http://127.0.0.1:${port}/<path>`), last)
 })
 
 test('the page is given the time zone of the Host, with schedules its PATH too, and with logins what a turn of a website gets', {

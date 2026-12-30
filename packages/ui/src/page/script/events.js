@@ -58,7 +58,6 @@ addEventListener('keydown', (v) => {
     v.preventDefault?.()
     return popOff(true)
   }
-  if (v.key === 'Enter' && v.target.id === 'label' && !v.isComposing) return save(v.target.dataset.ref)
 })
 
 addEventListener(
@@ -182,7 +181,6 @@ const seek = (v) => {
 
 addEventListener('input', (v) => {
   if (v.target.id === 'find') seek(v.target.value)
-  if (v.target.id === 'label') v.target.dataset.typed = ++edits
 })
 
 const old = () => !D?.at || clock() - new Date(D.at) >= 3e5

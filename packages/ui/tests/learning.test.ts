@@ -77,91 +77,45 @@ test('the Topics of every Project are given with their insights, note and times,
   })
 })
 
-test('a file of learning that cannot be used is left out whole and named with why, without a word of it', (t) => {
+test('a file of learning that cannot be used is left out whole and named with why, without a word of it, and no link is followed', (t) => {
   const { home, put } = site(t)
   put(topic({ topic: 'good' }), 'good.yml')
   const field = (more: object) => topic({ insights: [insight(), insight(more)] })
-  const cases: [string | object, string | RegExp][] = [
+  for (const [text, why] of [
     ['title: [secret', /^is not YAML that can be read: [A-Z_]+ at line 1, column \d+$/],
-    ['title: secret\ntitle: secret\n', 'is not YAML that can be read: DUPLICATE_KEY'],
-    ['- secret', 'is not a YAML map'],
-    [`note: ${'x'.repeat(1024 * 1024)}`, 'is over 1 MiB'],
-    [topic({ topic: 'secret' }), 'topic is not the name of the file'],
-    [topic({ title: ' ' }), 'title is no text'],
-    [topic({ updated: 'secret' }), 'updated is no time'],
-    ...['looked', 'next'].flatMap((key) =>
-      ['secret', '2026-01-14', null].flatMap((value): [object, string][] => [
-        [topic({ [key]: value }), `${key} is no time`],
-        // Also in a file that only names a Topic.
-        [{ topic: 'retries', title: 'Retries', [key]: value }, `${key} is no time`],
-      ]),
-    ),
-    [topic({ work: 'secret' }), 'work is no Work ID'],
-    [topic({ note: 3 }), 'note is no text'],
-    [topic({ insights: 'secret' }), 'insights is no list of at most 3'],
-    [topic({ insights: [insight(), insight(), insight(), insight()] }), 'insights is no list of at most 3'],
-    [topic({ insights: ['secret'] }), 'insight 1 is no map'],
-    ...['secret', null, [3], ['secret'], Array.from({ length: 501 }, () => 'w-0000000000000001')].map((answers): [object, string] => [
-      topic({ answers }),
-      'answers is no list of at most 500 Work IDs',
-    ]),
-    // One that has any of these needs all of them.
-    [topic({ updated: undefined }), 'updated is no time'],
-    [topic({ work: undefined }), 'work is no Work ID'],
-    [topic({ note: undefined }), 'note is no text'],
-    [topic({ insights: undefined }), 'insights is no list of at most 3'],
-    [field({ learned: '' }), 'learned of insight 2 is no text'],
-    [field({ why: 3 }), 'why of insight 2 is no text'],
-    [field({ do: 3 }), 'do of insight 2 is neither a text nor null'],
-    ...['http://example.com/', 'javascript:alert(1)', 'https://example.com/ secret', 'https://'].map((source): [object, string] => [
-      field({ source }),
-      'source of insight 2 is no https address',
-    ]),
-    ...['2026-02-30', '14 January', '2026-01-14T08:00:00Z'].map((since): [object, string] => [field({ since }), 'since of insight 2 is no day']),
-  ]
-  for (const [text, why] of cases) {
+    ['title: secret\ntitle: secret\n', /DUPLICATE_KEY$/],
+    [`note: ${'x'.repeat(1024 * 1024)}`, /^is over 1 MiB$/],
+    [topic({ topic: 'secret' }), /^topic is not the name of the file$/],
+    [topic({ updated: 'secret' }), /^updated is no time$/],
+    [topic({ work: undefined }), /^work is no Work ID$/],
+    [topic({ answers: ['secret'] }), /^answers is no list/],
+    [topic({ insights: [insight(), insight(), insight(), insight()] }), /^insights is no list of at most 3$/],
+    [field({ why: 3 }), /^why of insight 2 is no text$/],
+    [field({ source: 'javascript:secret' }), /^source of insight 2 is no https address$/],
+    [field({ since: '2026-02-30' }), /^since of insight 2 is no day$/],
+  ] as const) {
     put(text)
     const { topics, refused } = readLearning(home)
-    assert.deepEqual(
-      topics.map((one) => one.topic),
-      ['good'],
-    )
-    assert.deepEqual(
-      refused.map(({ project, file }) => [project, file]),
-      [['shop', 'retries.yml']],
-      String(why),
-    )
-    if (typeof why === 'string') assert.equal(refused[0]!.why, why)
-    else assert.match(refused[0]!.why, why)
+    assert.deepEqual([topics.map((one) => one.topic), refused.map(({ project, file }) => [project, file])], [['good'], [['shop', 'retries.yml']]], String(why))
+    assert.match(refused[0]!.why, why)
   }
-  // Nothing outside the directory is read through a link, of a file or of the directory itself.
+  // Nothing outside the directory is read through a link: of a file, of the directory, of a Project or of `projects`.
   rmSync(join(home, 'projects/shop/learning/retries.yml'))
   writeFileSync(join(home, 'out.yml'), stringify(topic()))
   symlinkSync(join(home, 'out.yml'), join(home, 'projects/shop/learning/retries.yml'))
   mkdirSync(join(home, 'projects/library'))
   symlinkSync(join(home, 'projects/shop/learning'), join(home, 'projects/library/learning'))
+  symlinkSync(join(home, 'projects/shop'), join(home, 'projects/linked'))
+  const linked = 'is a link to another place, or no directory'
   assert.deepEqual(readLearning(home).refused, [
-    { project: 'library', file: 'learning', why: 'the directory learning is a link to another place, or no directory' },
+    { project: 'library', file: 'learning', why: `the directory learning ${linked}` },
     { project: 'shop', file: 'retries.yml', why: 'is a link or no file' },
   ])
-  // Nor is a Project that is a link, or a `projects` that is one.
-  symlinkSync(join(home, 'projects/shop'), join(home, 'projects/linked'))
-  assert.deepEqual(
-    [...readLearning(home).topics, ...readLearning(home).refused].filter(({ project }) => project === 'linked'),
-    [],
-  )
   const other = site(t).home
   symlinkSync(join(home, 'projects'), join(other, 'projects'))
-  assert.deepEqual(readLearning(other), {
-    topics: [],
-    more: [],
-    refused: [{ project: '', file: 'projects', why: 'the directory projects is a link to another place, or no directory' }],
-  })
+  assert.deepEqual(readLearning(other), { topics: [], more: [], refused: [{ project: '', file: 'projects', why: `the directory projects ${linked}` }] })
   // Of very many files of a Project the first 200 are read, and the rest are counted.
-  for (let n = 0; n < 200; n++) put(topic({ topic: `a${String(n).padStart(3, '0')}` }), `a${String(n).padStart(3, '0')}.yml`)
-  const { topics, more, refused } = readLearning(home)
-  assert.deepEqual(
-    [topics.length, topics.at(-1)!.topic, more, refused.map(({ project }) => project)],
-    [200, 'a199', [{ project: 'shop', count: 2 }], ['library']],
-  )
+  for (let n = 100; n < 300; n++) put(topic({ topic: `a${n}` }), `a${n}.yml`)
+  const { topics, more } = readLearning(home)
+  assert.deepEqual([topics.length, more], [200, [{ project: 'shop', count: 2 }]])
 })

@@ -1,23 +1,9 @@
 /**
- * The operator's names file: the label, the email and the limit resets of Accounts, by ref. All that is written of it is
- * one label. A reason for refusing it names a place in the file and repeats nothing the file holds, because the page
+ * The operator's names file: the label, the email and the limit resets of Accounts, by ref. Nothing here
+ * writes it. A reason for refusing it names a place in the file and repeats nothing the file holds, because the page
  * shows it.
  */
-import { randomBytes } from 'node:crypto'
-import {
-  closeSync,
-  constants,
-  fchmodSync,
-  fstatSync,
-  fsyncSync,
-  lstatSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
 
 export interface Named {
   label?: string
@@ -63,96 +49,13 @@ function textOf(path: string): string {
     must(stat.size <= MOST_BYTES, 'it is over 1 MiB')
     const bytes = readFileSync(file)
     try {
-      // Read leniently, a wrong byte would be written back as U+FFFD by the next save. A BOM stays, and is not JSON.
+      // Read leniently, a wrong byte would show as U+FFFD. A BOM stays, and is not JSON.
       return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
     } catch {
       throw new Error('it is not UTF-8')
     }
   } finally {
     closeSync(file)
-  }
-}
-
-/**
- * Give the Account `ref` the label `label`, or none when it is empty; all else the file holds stays. The file is read,
- * changed and replaced without a pause, so two saves do not cross. A file that is refused, or that somebody else changed
- * meanwhile, is not written over.
- */
-export function writeLabel(path: string, ref: string, label: string): void {
-  const [target, there] = fsOf(() => {
-    const there = lstatSync(path, { throwIfNoEntry: false }) !== undefined
-    // A link stays a link: what it names is replaced.
-    return [there ? realpathSync(path) : path, there] as const
-  })
-  let text = '{}'
-  if (there) {
-    try {
-      text = textOf(target)
-      namesIn(text)
-    } catch (error) {
-      throw new Error(`the names file is refused: ${(error as Error).message}`)
-    }
-  }
-  const file = JSON.parse(text) as Record<string, Record<string, unknown>>
-  if (label === '' && !Object.hasOwn(file, ref)) return
-  const entry = { ...(Object.hasOwn(file, ref) ? file[ref] : {}) }
-  if (label === '') delete entry.label
-  else entry.label = label.trim() || label
-  file[ref] = entry
-  const next = `${JSON.stringify(file, null, 2)}\n`
-  try {
-    namesIn(next)
-  } catch (error) {
-    // The file was taken as it was, so what is refused is the new label: the number of its entry says nothing.
-    throw new Error((error as Error).message.replace(/^entry \d+: /, ''))
-  }
-  must(Buffer.byteLength(next) <= MOST_BYTES, 'the file would be over 1 MiB')
-  fsOf(() =>
-    replace(target, next, () => {
-      must(
-        there ? holds(target, text) : lstatSync(path, { throwIfNoEntry: false }) === undefined,
-        'the names file was changed by somebody else during this save: save once more',
-      )
-    }),
-  )
-}
-
-/** Whether the file can be read and has this text. */
-function holds(path: string, text: string): boolean {
-  try {
-    return textOf(path) === text
-  } catch {
-    return false
-  }
-}
-
-/** What `act` gives; a failure of the file system is said without the path, which the page does not show. */
-function fsOf<T>(act: () => T): T {
-  try {
-    return act()
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException
-    throw code === undefined ? error : new Error(`the file cannot be written (${code})`)
-  }
-}
-
-/** Put `text` in place of the file in one step, at mode 0600, unless `check`, right before that step, throws. */
-export function replace(path: string, text: string, check = () => {}): void {
-  const next = `${path}.${randomBytes(6).toString('hex')}.tmp`
-  try {
-    const file = openSync(next, 'wx', 0o600)
-    try {
-      // The umask may have taken from the mode of `open`.
-      fchmodSync(file, 0o600)
-      writeFileSync(file, text)
-      fsyncSync(file)
-    } finally {
-      closeSync(file)
-    }
-    check()
-    renameSync(next, path)
-  } finally {
-    rmSync(next, { force: true })
   }
 }
 
@@ -171,7 +74,7 @@ function namesIn(text: string): Map<string, Named> {
     // The parser's own message quotes the file.
     throw new Error('it is not JSON')
   }
-  // `JSON.parse` keeps the last of two alike keys, and a save would then drop the first.
+  // `JSON.parse` keeps the last of two alike keys, and says nothing of the first.
   must(literalsIn(text) === stringsIn(file), 'a key stands twice in it')
   must(isObject(file), 'it is not an object')
   const labels = new Set<string>()

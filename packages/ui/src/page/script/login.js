@@ -17,17 +17,18 @@ const login = async (r) => {
   const f = $('login'),
     text = f.value
   f.value = ''
-  spoken = 'lsaid'
   if (sending) return tell('The press before is still being sent. Paste the login again after its answer.')
   f.disabled = true
   const mine = turn,
-    a = await once('login ' + r, () => written('login', { token: R.logins, ref: r, login: text }, LONG)),
+    a = await once('login ' + r, () => written('login', { token: R.logins, ref: r, login: text })),
     what = 'Sign-in of ' + signName(r)
   f.disabled = false
-  // The same dialog, opened again meanwhile, tells of it beside its field too.
-  if (shownAcc === r) spoken = 'lsaid'
   if (a.why) {
-    settled0(here(mine), { k: 'login ' + r, what, said: a.unknown ? missed(a, 'Press Check again.') : named(a.why) })
+    settled0(here(mine), {
+      k: 'login ' + r,
+      what,
+      said: a.unknown ? `It is not known whether this was done: ${a.why}. Press Check again.` : named(a.why),
+    })
     return a.unknown && load(true)
   }
   R = {
@@ -41,6 +42,5 @@ const login = async (r) => {
   load()
   if (!here(mine)) return through(what)
   act.acc(r)
-  spoken = 'lsaid'
   tell(a.said)
 }

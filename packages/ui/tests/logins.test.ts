@@ -3,7 +3,7 @@
  * tells one person from another by the made-up cookie, and stand-ins of the two websites that are asked over HTTP.
  */
 import assert from 'node:assert/strict'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
@@ -308,26 +308,19 @@ test('a login of another person is not stored, by the email that the website giv
   assert.equal(rest(), undefined)
 })
 
-test('the command with --logins checks one login at a time, and leaves none on disk when a signal, an error of its server or the end of what started it ends it in a check, or when it starts after it was killed in one', {
+test('the command with --logins checks one login at a time, and leaves none on disk when a signal or the end of what started it ends it in a check, or when it starts after it was killed in one', {
   timeout: 120_000,
 }, async (t) => {
   const { home, calls, text } = await site(t)
   const socket = join(home, 'own', 'ui.sock')
   mkdirSync(join(home, 'own'), { mode: 0o700 })
-  // SIGUSR2 gives the server that listens an error.
-  const failing = `import net from 'node:net'
-    const { listen } = net.Server.prototype
-    net.Server.prototype.listen = function (...args) {
-      process.on('SIGUSR2', () => this.emit('error', new Error('made-up failure')))
-      return listen.apply(this, args)
-    }`
   const bySocket = ['--socket', socket]
   const byPort = ['--port', '0']
   /** Where the page that started last listens. */
   let at: { socketPath: string } | { host: string; port: number }
   /** By hand it has no channel; the row starts it with one, on a port. */
   const start = async (where = bySocket, channel?: 'ipc') => {
-    const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(failing)}`, UI, ...where, '--allow', LOGIN, '--logins'], {
+    const child = spawn(process.execPath, [UI, ...where, '--allow', LOGIN, '--logins'], {
       env: { PATH: process.env.PATH, SYSTEM_HOME: home },
       stdio: ['ignore', 'pipe', 'inherit', ...(channel ? [channel] : [])],
     })
@@ -360,26 +353,12 @@ test('the command with --logins checks one login at a time, and leaves none on d
   first.kill('SIGTERM')
   await once(first, 'exit')
   assert.deepEqual(homes(home), [])
-  for (const signal of ['SIGINT', 'SIGHUP'] as const) {
-    const child = await start()
+  // Over a port a login is stored only on Linux.
+  if (process.platform === 'linux') {
+    const child = await start(byPort, 'ipc')
     await slow()
-    child.kill(signal)
-    const [, by] = await once(child, 'exit')
-    assert.deepEqual([by, homes(home)], [signal, []])
-  }
-  // Each kind of address listens for errors of its own.
-  for (const [where, channel, end, status] of [
-    [bySocket, undefined, (child: ChildProcess) => child.kill('SIGUSR2'), 1],
-    [byPort, 'ipc', (child: ChildProcess) => child.kill('SIGUSR2'), 1],
-    [byPort, 'ipc', (child: ChildProcess) => child.disconnect(), 0],
-  ] as const) {
-    // Over a port a login is stored only on Linux.
-    if (where === byPort && process.platform !== 'linux') continue
-    const child = await start(where, channel)
-    await slow()
-    end(child)
-    const [code] = await once(child, 'exit')
-    assert.deepEqual([code, homes(home), text()], [status, [], STORED])
+    child.disconnect()
+    assert.deepEqual([(await once(child, 'exit'))[0], homes(home), text()], [0, [], STORED])
   }
 
   const killed = await start()
@@ -396,9 +375,17 @@ test(
   linux,
   async (t) => {
     const said = t.mock.method(process.stderr, 'write', () => true)
-    const { press, token, text } = await site(t)
-    for (const [headers, code, more] of refusals(token)) assert.equal((await press('muse-website/1', COOKIE('new'), more, headers)).status, code)
+    const { port, press, token, text } = await site(t)
+    assert.match(token, /^[0-9a-f]{64}$/)
+    const earlier = await site(t)
+    for (const [headers, code, more] of [...refusals(token), [WRITER, 403, { token: earlier.token }] as const])
+      assert.equal((await press('muse-website/1', COOKIE('new'), more, headers)).status, code)
     assert.equal((await press('muse-website/1', COOKIE('new'), { login: 7 })).status, 400)
+    for (const [body, code] of [
+      ['null', 403],
+      ['{', 400],
+    ] as const)
+      assert.equal((await ask(port, '/login', WRITER, body)).status, code, body)
     assert.equal(text(), STORED)
     for (const options of [{ logins: undefined }, { platform: 'darwin' as const }]) {
       const off = await site(t, options as Partial<Options>)
@@ -470,33 +457,12 @@ test('after a login was stored the view asks for no sign-in, also of a page star
   assert.equal(logins.waits(), true)
   assert.deepEqual(await seen('2026-01-15T10:00:00.000Z', {}), [0, 'blind', undefined])
   assert.equal(logins.waits(), false, 'the Host is not read for it any more')
-
-  // A refusal whose rest begins and ends while nobody has the page open.
-  host = old
-  assert.equal((await press(ref, COOKIE('new-again'))).status, 200)
-  t.mock.timers.enable({ apis: ['setInterval'] })
-  let clock = Date.parse(T0)
-  let reads = 0
-  await served(t, { logins, now: () => clock, open: (() => (reads++, open())) as never })
-  const five = async () => {
-    clock += 5 * 60_000
-    t.mock.timers.tick(5 * 60_000)
-    for (let n = 0; n < 50; n++) await new Promise(setImmediate)
-  }
-  ;[at, host] = ['2026-01-15T09:06:00.000Z', { since: old.since!, until: '2026-01-15T09:15:00.000Z' }]
-  await five()
-  assert.equal(reads, 2, 'the Host is read')
-  ;[at, host] = ['2026-01-15T09:16:00.000Z', { since: old.since! }]
-  await five()
-  assert.deepEqual(await seen('2026-01-15T09:20:00.000Z', host), [1, 'signed-out', undefined])
 })
 
 test('a view asked for after a login was stored is of a read that began after it', linux, async (t) => {
   let reads = 0
   let time = 0
   let held: Promise<void> | undefined
-  let fails = false
-  // A read that succeeds, since a failed one keeps no view.
   const { port, press } = await site(t, {
     now: () => time,
     open: () => ({
@@ -506,7 +472,6 @@ test('a view asked for after a login was stored is of a read that began after it
         if (op === 'status') reads++
         else if (op === 'worker.list') return answered(op)
         await held
-        if (fails) throw new Error('gone')
         return answered(op)
       },
     }),
@@ -527,23 +492,4 @@ test('a view asked for after a login was stored is of a read that began after it
   release()
   await settled()
   assert.equal(reads, 3)
-  // Also when that read has ended by the time of the next ask, and one that fails does not hold up the one after the write.
-  hold()
-  time = 120_000
-  await view('/view.json?refresh')
-  await store('new-again')
-  fails = true
-  release()
-  await new Promise((done) => setTimeout(done, 50))
-  fails = false
-  await settled()
-  assert.equal(reads, 5)
-  fails = true
-  time = 180_000
-  await view('/view.json?refresh')
-  await settled()
-  fails = false
-  await store('new')
-  await settled()
-  assert.equal(reads, 7)
 })

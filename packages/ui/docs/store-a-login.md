@@ -1,6 +1,6 @@
 ---
 summary: How to sign a website Account in again on the page, what is checked before a login is stored, and what is kept of it
-covers: [packages/ui/src/logins.ts, packages/ui/src/page/script/login.js]
+covers: [packages/ui/src/logins.ts, packages/ui/src/page/script/login.js, packages/ui/src/page/script/press.js]
 related: ["[[packages/website/docs/sign-in]]", "[[packages/ui/docs/who-can-reach-it]]"]
 ---
 # Store a login
