@@ -411,16 +411,12 @@ test('a Work that publishes and reviews its change ends without its next step, w
   await gitHost(t, false)
   await ctx.fiber.dispose()
   await start(8, [], true, 4, 'none/1', ['other'])
-  const [slowRead, slowWrite] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
   t.after(async () => {
-    slowRead.resolve()
-    slowWrite.resolve()
     await ctx.fiber.dispose()
     await start()
   })
   let important = 0
   let reads = Promise.resolve()
-  let writes = Promise.resolve()
   const reading = Promise.withResolvers<void>()
   const asked: WorkerRequest[] = []
   for (const [ref, capabilities] of [
@@ -439,7 +435,6 @@ test('a Work that publishes and reviews its change ends without its next step, w
           return { status: 'succeeded', text: verdict(important) }
         }
         if (request.step !== 'implement') return { status: 'failed', reason: 'overloaded', unavailable: 'overloaded' }
-        await writes
         return { status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report }
       },
     })
@@ -482,28 +477,6 @@ test('a Work that publishes and reviews its change ends without its next step, w
   })
   await assert.rejects(work.publish(between), refused(/was cancelled, and nothing more of it is published$/))
   assert.equal(work.show(between)!.publication!.attempts.length, 1)
-
-  // The writer's last place is kept while its change is read, in the Work and by a review Work, and no longer once both are cancelled.
-  reads = slowRead.promise
-  const read = await publishes()
-  await until(() => stepsOf(read).includes('review'))
-  const { work: beside } = await work.submit({ workflow: 'review', task: { title: 'Read it beside', reviews: read } })
-  await until(() => stepsOf(beside).length === 1)
-  writes = slowWrite.promise
-  const writing = [await publishes(), await publishes()]
-  await until(() => writing.every((id) => stepsOf(id).length === 1))
-  const last = await publishes()
-  await until(() => /^an Account: writer\/1 runs 2 of 3 Attempts, and keeps its last place/.test(work.show(last)!.waiting ?? ''))
-  for (const id of [read, beside]) assert.equal((await work.cancel(id)).status, 'running')
-  await soon(() => stepsOf(last).length === 1, 30)
-  assert.deepEqual(
-    [work.show(last)!.waiting, work.show(read)!.status, work.show(beside)!.status],
-    ['the Worker writer/1 on step implement', 'running', 'running'],
-  )
-  slowRead.resolve()
-  slowWrite.resolve()
-  for (const id of [read, beside]) assert.equal((await finished(id)).status, 'cancelled')
-  for (const id of [...writing, last]) assert.equal((await finished(id)).status, 'succeeded')
 
   // A repair that waits for the login that wrote the change, while a review Work of the same pull request runs.
   important = 1

@@ -7,7 +7,7 @@ related: ["[[packages/work/docs/pull-request-text]]"]
 
 Code: `publishCandidate` in `src/publish.ts`. A Work that succeeded is published once, where its workspace named a [`pullRequest`](../README.md#settings) at admission. Otherwise, and for a replay, the branch stays local.
 
-The Host looks for [login values](#what-refuses-it), pushes the candidate without tags or force ([a repair](repairs.md#how-it-lands) on a condition), asks the git host [how the text renders](pull-request-text.md#the-rendering-check), and opens a draft. The outcome is `opened`, `found` when it was there, or `failed`. A closed pull request, or one merged without the commit, is not replaced. More than one match, or another base, stops the try. The Host merges nothing, deletes no remote branch, and edits or closes no pull request.
+The Host looks for [login values](#what-refuses-it), pushes the candidate without tags or force ([a repair](repairs.md#how-it-lands) on a condition), and opens a draft. The outcome is `opened`, `found` when it was there, or `failed`. A closed pull request, or one merged without the commit, is not replaced. More than one match, or another base, stops the try. The Host merges nothing, deletes no remote branch, and edits or closes no pull request.
 
 `git` and `gh` run with the environment and the login of the operator, on the GitHub repository in the URL of the remote. A missing or signed-out `gh` fails the try. So does one that has not answered in 20 seconds: **what it was asked may have been done.**
 
@@ -19,7 +19,7 @@ It is refused for a [cancelled](after-a-restart.md#cancel-a-work) Work, for a re
 
 ## What refuses it
 
-Before anything is pushed, rendered or posted, the Host asks every Worker for its current login values (`secrets()`) and looks for each in:
+Before anything is pushed or posted, the Host asks every Worker for its current login values (`secrets()`) and looks for each in:
 
 - every commit that the push would send: its added lines, the names of added and renamed files, its author, committer and message;
 - the title, each requirement, and the whole body before it is cut;

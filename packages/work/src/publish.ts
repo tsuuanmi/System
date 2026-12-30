@@ -90,32 +90,6 @@ export async function repairHead(repository: string, remote: string, branch: str
 
 const notReplaced = (pr: Pick<PullRequest, 'url' | 'state'>) => `pull request ${pr.url} is ${pr.state.toLowerCase()}; it will not be replaced`
 const branchMoved = 'the pull request branch moved; a new repair is needed'
-/** What the look before a repair starts may take: the lane waits for it. */
-const LOOK_MS = 10_000
-
-/**
- * Why the commit of a repair could not be published any more, for the reason `publishCandidate` would give: its pull
- * request is not open, or its branch is no longer at the head the repair starts from. The git host and the remote are asked
- * once each, at the same time, and one that does not answer says nothing. Undefined when neither gives a reason.
- */
-export async function repairOutdated(
-  repository: string,
-  remote: string,
-  { branch, number, repository: target }: { branch: string; number: number; repository: string },
-  head: string,
-): Promise<string | undefined> {
-  const [pr, tip] = await Promise.all([
-    ghRun(['pr', 'view', String(number), '--repo', target, '--json', 'url,state'], undefined, LOOK_MS)
-      .then((answer) => prSchema.pick({ url: true, state: true }).parse(JSON.parse(answer)))
-      .catch(() => undefined),
-    remoteGit(repository, ['ls-remote', '--', remote, `refs/heads/${branch}`], { timeoutMs: LOOK_MS })
-      .then((answer) => answer.split('\t')[0])
-      .catch(() => undefined),
-  ])
-  if (pr && pr.state !== 'OPEN') return notReplaced(pr)
-  // A branch that is gone has no line. The pull request says what became of it.
-  return tip && tip !== head ? branchMoved : undefined
-}
 
 /** Fetch a commit by its ID, for a pull request whose branch may be gone. */
 const fetchCommit = (repository: string, remote: string, commit: string) =>
@@ -148,93 +122,6 @@ export async function reviewHead(
   return { head, mergeBase }
 }
 
-/** A mention of a user or team notifies them: put each one outside a code block and a code span in a code span, where it is shown and notifies nobody. A fenced block ends at a fence of its own character at least as long as the one that opened it; a code span ends at the next run of backticks of exactly its length. */
-export function inertMentions(text: string): string {
-  const inline = (chunk: string): string => {
-    const parts: { text: string; code: boolean }[] = []
-    const loose: number[] = []
-    let plain = ''
-    for (let at = 0; at < chunk.length; ) {
-      if (chunk[at] !== '`') {
-        plain += chunk[at++]
-        continue
-      }
-      const run = /^`+/.exec(chunk.slice(at))![0].length
-      let close = -1
-      for (let from = at + run, next; (next = chunk.indexOf('`', from)) !== -1; from = next + /^`+/.exec(chunk.slice(next))![0].length) {
-        if (/^`+/.exec(chunk.slice(next))![0].length === run) {
-          close = next
-          break
-        }
-      }
-      if (close === -1) {
-        plain += '`'.repeat(run)
-        loose.push(run)
-        at += run
-        continue
-      }
-      if (plain) parts.push({ text: plain, code: false })
-      plain = ''
-      parts.push({ text: chunk.slice(at, close + run), code: true })
-      at = close + run
-    }
-    if (plain) parts.push({ text: plain, code: false })
-    let width = 1
-    while (loose.includes(width)) width++
-    const tick = '`'.repeat(width)
-    return parts
-      .map((part, index) =>
-        part.code
-          ? part.text
-          : part.text.replace(/(?<![\w@/])@[A-Za-z0-9][\w-]*(?:\/[\w.-]+)?/g, (found, offset: number) => {
-              const before = offset > 0 ? part.text[offset - 1] === '`' : index > 0
-              const after = offset + found.length < part.text.length ? part.text[offset + found.length] === '`' : index < parts.length - 1
-              return `${before ? ' ' : ''}${tick}${found}${tick}${after ? ' ' : ''}`
-            }),
-      )
-      .join('')
-  }
-  const out: string[] = []
-  let pending: string[] = []
-  let fence: { char: string; length: number } | undefined
-  const flush = () => {
-    if (pending.length) out.push(inline(pending.join('\n')))
-    pending = []
-  }
-  for (const line of text.split('\n')) {
-    if (fence) {
-      out.push(line)
-      const close = /^[ \t]*(`{3,}|~{3,})[ \t]*\r?$/.exec(line)
-      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = undefined
-      continue
-    }
-    const open = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})/.exec(line)
-    if (open) {
-      flush()
-      out.push(line)
-      fence = { char: open[1]![0]!, length: open[1]!.length }
-      continue
-    }
-    pending.push(line)
-  }
-  flush()
-  return out.join('\n')
-}
-
-/** Ask the git host to render a Markdown body, as it would a comment on the repository, and answer whether the rendering holds a link that notifies a user or a team. Nothing is posted. The text goes in a JSON body on standard input, never as an argument. */
-export async function rendersMention(repository: string, body: string): Promise<boolean> {
-  return (await rendering(repository, body)).mention
-}
-
-/** What the git host's rendering of a body holds: whether it notifies a user or a team, and the address of each link it makes as a reference to an issue, a pull request or a discussion (`issue-link`). */
-async function rendering(repository: string, body: string): Promise<{ mention: boolean; addresses: string[] }> {
-  const html = await ghRun(['api', 'markdown', '--input', '-'], JSON.stringify({ mode: 'gfm', context: repository, text: body }))
-  const addresses = [...html.matchAll(/<a\b[^>]*>/g)].flatMap(([tag]) =>
-    /\bclass="[^"]*\bissue-link\b/.test(tag) ? [/\bhref="([^"]*)"/.exec(tag)?.[1]?.replaceAll('&amp;', '&')].filter((one): one is string => !!one) : [],
-  )
-  return { mention: /<[^>]*\bclass="[^"]*\b(?:user|team)-mention\b/.test(html), addresses }
-}
-
 /** A text as a pattern that finds it. */
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -262,81 +149,6 @@ const span = (text: string): string => {
   const tick = ticks(text, 1)
   const pad = text.includes('`') ? ' ' : ''
   return `${tick}${pad}${text}${pad}${tick}`
-}
-
-/**
- * Whether a Markdown text may hold a heading of its own, which would look like one of the body: a line of `#`, also in a
- * list item or a quote, or a line of `=` or `-` right under a text. A line in a fence is no heading, and neither is one
- * four spaces in unless a list item stands above it. It does not parse Markdown: where the lines alone do not say it (a
- * rule right under a list item or a quote, code indented in one), the answer is yes. It is asked of a `contained` text,
- * whose fences are all whole.
- */
-function headed(text: string): boolean {
-  let fence: string | undefined
-  let listed = false
-  let above = false
-  for (const line of text.split(/\r\n?|\n/)) {
-    if (fence) {
-      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1]
-      if (close && close[0] === fence[0] && close.length >= fence.length) fence = undefined
-      continue
-    }
-    fence = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1]
-    if (fence) {
-      above = false
-      continue
-    }
-    listed ||= /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(line)
-    const code = !listed && /^(?: {4}| {0,3}\t)/.test(line)
-    if (!code && /^(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])[ \t])*#{1,6}(?:[ \t]|$)/.test(line)) return true
-    if (!code && above && /^[ \t>]*(?:=+|-+)[ \t]*$/.test(line)) return true
-    above = (above || !code) && /[^ \t>]/.test(line)
-  }
-  return false
-}
-
-/**
- * Whether a Markdown text surely ends where it ends: it leaves no fence open, and every `<` that could begin a tag or a
- * comment stands in a whole fence or in a code span of one line. It does not parse Markdown: where the line alone does not
- * say what is code (a fence in a list item, a code span over two lines, an escaped backtick, a cell), the answer is no.
- * Only spaces and tabs may follow a closing fence or make a line blank: any other `\s` is text to the git host.
- */
-function contained(text: string): boolean {
-  const tag = /<[A-Za-z/!?]/
-  let fence: { indent: string; run: string } | undefined
-  let tagged = false
-  let unsure = false
-  for (const line of text.split(/\r\n?|\n/)) {
-    if (fence) {
-      if (/[^ \t]/.test(line) && !line.startsWith(fence.indent)) return false
-      const [, indent, run] = /^(\s*)(`{3,}|~{3,})[ \t]*$/.exec(line) ?? []
-      if (!run || run[0] !== fence.run[0] || run.length < fence.run.length) continue
-      if (indent !== fence.indent) return false
-      fence = undefined
-      continue
-    }
-    const [, indent, run] = /^((?:\s|[-*+>]|\d+[.)])*)(`{3,}(?=[^`]*$)|~{3,})/.exec(line) ?? []
-    if (run) {
-      if (!/^ {0,3}$/.test(indent!)) return false
-      fence = { indent: indent!, run }
-      continue
-    }
-    const rest = line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, '')
-    if (tag.test(line)) {
-      if (tag.test(rest) || line.includes('|')) return false
-      tagged = true
-    }
-    if (rest.includes('`') || line.includes('\\`')) unsure = true
-  }
-  return !fence && !(tagged && unsure)
-}
-
-const shownAsWritten = 'This text is shown as written, because rendered it would notify someone or refer to an issue or a pull request.'
-const fieldsShownAsWritten = 'The fields of the Task are shown as written, because rendered they would notify a user or a team.'
-
-/** The one rule for the body of a pull request: ask the git host how the usual text renders, and post the usual text unless it would notify, then the form that cannot. A comment may not refer to an issue either. */
-async function chosen(repository: string, usual: string, safe: () => string): Promise<string> {
-  return (await rendersMention(repository, usual)) ? safe() : usual
 }
 
 /** What a review says in its short part and its last line. */
@@ -388,7 +200,7 @@ export const shownFinding = (finding: string, clean: (text: string) => string): 
   finding.length > FINDING_READ ? undefined : clean(finding).replace(/\s+/g, ' ')
 
 /** The one comment on the reviews and repairs of a pull request, in their order. `head` is the newest head, absent when it is not known. */
-export function summaryBody(entries: readonly Entry[], head: string | undefined, asWritten = false): string {
+export function summaryBody(entries: readonly Entry[], head: string | undefined): string {
   const newest = entries.filter((entry) => entry.found && entry.head === head)
   const open = newest.filter(({ found }) => found!.open).length
   const unknown = newest.filter(({ found }) => !found!.numbers).length
@@ -417,7 +229,7 @@ export function summaryBody(entries: readonly Entry[], head: string | undefined,
   const earlier = entries.length - works.length
   if (earlier) works.unshift(`- ${earlier} earlier one(s) are left out here; \`system work list\` has them.`)
 
-  const parts = [SUMMARY, state, ...(asWritten ? [shownAsWritten] : []), works.join('\n')]
+  const parts = [SUMMARY, state, works.join('\n')]
   const foot =
     'The Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its `result`, and that of a repair its `task` and report: `system work show --work <Work ID>` names them, and `system artifact read --artifact <Artifact ID>` opens one.' +
     (entries.some(({ work }) => work.includes('.'))
@@ -434,7 +246,7 @@ export function summaryBody(entries: readonly Entry[], head: string | undefined,
       const whole = room > 0 && clean ? shownFinding(finding, clean) : undefined
       if (whole !== undefined) {
         const text = whole.length > FINDING_SHOWN ? `${whole.slice(0, FINDING_SHOWN).replace(/[\uD800-\uDBFF]$/, '')}…` : whole
-        line = `- \`${work}\`: ${asWritten || !contained(text) ? span(text) : inertMentions(text)}`
+        line = `- \`${work}\`: ${span(text)}`
         room -= line.length + 1
       }
       if (line !== undefined && room >= 0) shown.push(line)
@@ -454,7 +266,7 @@ export function summaryBody(entries: readonly Entry[], head: string | undefined,
 
 /** The head a pull request has now: that of its branch on the remote, since the git host can answer with an older one right after a push; once the branch is gone, the last one the git host has. Undefined when the remote does not answer. */
 export async function newestHead(repository: string, remote: string, pr: Pick<PullRequest, 'headRefName' | 'headRefOid'>): Promise<string | undefined> {
-  const answer = await remoteGit(repository, ['ls-remote', '--', remote, `refs/heads/${pr.headRefName}`], { timeoutMs: LOOK_MS }).catch(() => undefined)
+  const answer = await remoteGit(repository, ['ls-remote', '--', remote, `refs/heads/${pr.headRefName}`], { timeoutMs: 10_000 }).catch(() => undefined)
   return answer === undefined ? undefined : answer.split('\t')[0] || pr.headRefOid
 }
 
@@ -466,33 +278,29 @@ export async function newestHead(repository: string, remote: string, pr: Pick<Pu
 export async function postSummary(
   repository: string,
   number: number,
-  compose: (pr: PullRequest) => Promise<(asWritten: boolean, findings: boolean) => string>,
+  compose: (pr: PullRequest) => Promise<(findings: boolean) => string>,
   guard: (text: string, location: string) => void,
 ): Promise<{ outcome: 'opened' | 'found'; url: string; comment: string; reason?: string }> {
   const own = ({ comments }: PullRequest) => comments?.find((comment) => comment.viewerDidAuthor && comment.body.split(/\r?\n/)[0] === SUMMARY)
   let pr = await readPullRequest(repository, number, true)
-  const body = await compose(pr)
+  const bodyOf = await compose(pr)
   const location = 'the comment on the reviews and repairs'
-  let [usual, safe] = [body(false, true), body(true, true)]
+  let body = bodyOf(true)
   let refused: { reason?: string } = {}
   try {
-    guard(usual, location)
-    guard(safe, location)
+    guard(body, location)
   } catch (error) {
     refused = { reason: `${message(error)}; it was written without any finding` }
-    // Without a finding nothing in it can notify: one form is enough.
-    usual = safe = body(false, false)
-    guard(usual, location)
+    body = bodyOf(false)
+    guard(body, location)
   }
   const earlier = own(pr)
-  if (earlier && [usual, safe].some((one) => one.trim() === earlier.body.trim())) return { outcome: 'found', url: pr.url, comment: earlier.url, ...refused }
-  const shown = await rendering(repository, usual)
-  const posting = shown.mention || shown.addresses.length ? safe : usual
+  if (earlier && body.trim() === earlier.body.trim()) return { outcome: 'found', url: pr.url, comment: earlier.url, ...refused }
   if (earlier) {
     try {
       await ghRun(
         ['api', '--method', 'PATCH', `repos/${repository}/issues/comments/${/\d+$/.exec(earlier.url)?.[0]}`, '--input', '-'],
-        JSON.stringify({ body: posting }),
+        JSON.stringify({ body }),
       )
       return { outcome: 'found', url: pr.url, comment: earlier.url, ...refused }
     } catch (error) {
@@ -500,7 +308,7 @@ export async function postSummary(
       if (!/HTTP 404/.test(message(error)) || own(await readPullRequest(repository, number, true))) throw error
     }
   }
-  await withBody(posting, (file) => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
+  await withBody(body, (file) => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
   pr = await readPullRequest(repository, number, true)
   const posted = own(pr)
   if (!posted) throw new Error('the git host did not return the posted comment')
@@ -753,17 +561,16 @@ export function withoutMemory(memory?: string, anySpaces = false): (text: string
 
 /**
  * Task and evidence only: what a reader needs first at the top, the rest folded under Details, and no part with nothing in
- * it. Prompts supply the working-directory mapping, never their Memory. A Task field is rendered unless it could reach past
- * its place, may hold a heading or `fieldsFenced` asks for all of them as written; a Worker's statement is never rendered.
+ * it. Prompts supply the working-directory mapping, never their Memory. No Task field and no statement of a Worker is
+ * rendered, so none notifies anybody or reaches past its place.
  */
-export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false, memory?: string): string {
+export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], memory?: string): string {
   const statement = (text: string): string => fenced(wrapped(repositoryPaths(withoutMemory(memory)(text), prompts, admitted.repository)))
-  const asWritten = (text: string): boolean => fieldsFenced || !contained(text)
   const fields = Object.entries(admitted.workflow.task ?? {}).filter(([name]) => Object.hasOwn(task, name))
   const field = ([name, { kind }]: (typeof fields)[number]): string => {
     const value = task[name]!
     const text = kind === 'list' ? (value as string[]).map((entry) => `- ${entry}`).join('\n') : String(value)
-    return `### ${name[0]!.toUpperCase()}${name.slice(1)}\n\n${asWritten(text) || headed(text) ? fenced(text) : text}`
+    return `### ${name[0]!.toUpperCase()}${name.slice(1)}\n\n${fenced(wrapped(text))}`
   }
   const first = fields.filter(([name]) => name === 'goal')
   const others = fields.filter(([name, { kind }]) => name !== 'goal' && name !== 'title' && kind !== 'criteria')
@@ -781,10 +588,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   )
 
   // A cell is one line, and a pipe in it is escaped, also in a code span.
-  const cell = (text: string): string => {
-    const line = text.trim().replace(/\s*[\r\n]+\s*/g, ' ')
-    return (asWritten(line) ? span(line) : line).replaceAll('|', '\\|')
-  }
+  const cell = (text: string): string => span(text.trim().replace(/\s*[\r\n]+\s*/g, ' ')).replaceAll('|', '\\|')
   const status = (id: string): string => reports.flatMap((report) => report.criteria).findLast((one) => one.id === id)?.status ?? 'not reported'
   const table = [
     '| Criterion | Status the Worker reported | Requirement |',
@@ -833,7 +637,6 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   return (
     [
       `System Host: Work ${view.id}`,
-      ...(fieldsFenced ? [fieldsShownAsWritten] : []),
       ...section('What changes', [
         ...first.map(field),
         ...summaries.flatMap(({ by, text }) => ["### Worker's summary", `The Worker's own statement, not a Verdict.${said(by, summaries)}`, text]),
@@ -1052,7 +855,7 @@ export async function refuseLeftOut(repository: string, remote: string, pr: Pull
 export async function publishCandidate(
   work: WorkState,
   repository: string,
-  body: (fieldsFenced: boolean) => string,
+  body: string,
   title: string,
   guard: (text: string, location: string) => void,
   comment: () => Promise<{ comment: string; reason?: string }>,
@@ -1068,8 +871,7 @@ export async function publishCandidate(
     await inspectCandidate(work, guard)
     guard(title, 'the title')
     // The whole, though a long one is cut before it is posted: a cut could leave a part of a login value.
-    guard(body(false), "the Task or Worker's statement")
-    guard(body(true), "the Task or Worker's statement")
+    guard(body, "the Task or Worker's statement")
     if (pr && pr.state !== 'OPEN' && (into || !(await mergedWith(admitted.repository!, destination.remote, pr, view.candidate!.commit))))
       throw new Refused(notReplaced(pr))
     if (!into && pr) return { outcome: 'found', number: pr.number, url: pr.url }
@@ -1114,9 +916,7 @@ export async function publishCandidate(
     }
     const opening = `System Host: Work ${view.id}`
     const note = `This text is longer than a pull request holds: what follows is its beginning, and the whole is in the record: \`system work show --work ${view.id}\`.`
-    const cut = (fieldsFenced: boolean) => shortened(opening, body(fieldsFenced).slice(opening.length + 2), note)
-    const posting = await chosen(repository, cut(false), () => cut(true))
-    await withBody(posting, (file) =>
+    await withBody(shortened(opening, body.slice(opening.length + 2), note), (file) =>
       gh(['create', '--repo', repository, '--head', branch, '--base', destination.base, '--draft', '--title', title, '--body-file', file]),
     )
     // Read back the identity. If this answer is lost, the next try finds the same PR before creating anything.

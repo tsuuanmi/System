@@ -13,14 +13,12 @@ Part of [api](../README.md). `work.report` is computed when asked, from the Work
 | Part | What it gives |
 | --- | --- |
 | `works` | How many, by Workflow and by status |
-| `workflows`, `projects` | The Worker Attempts of each, failed ones and repairs included |
+| `workflows` | The Worker Attempts of each, failed ones and repairs included |
 | `pullRequests` | The groups by the state of their pull request; `unknown` where the git host did not tell |
-| `acceptedOutcomes`, `timeToMerge` | The merged groups, with the tokens, cost and Worker time of all their Attempts; and the time from the first admission to the merge |
-| `criteria` | Of the first Works from a commit: how many criteria the last report `declared` and called `met`. **The Workers' own statement, not a Verdict** |
+| `acceptedOutcomes` | The merged groups, with the tokens, cost and Worker time of all their Attempts |
 | `failures` | The failed Works by [class](#classes-of-failures), with their IDs |
-| `workers` | The Attempts of each Worker by how they ended |
 | `schedules`, `scheduleDuration`, `dueTimes` | [How each Schedule did](#schedules) |
-| `replays` | The [replays](../../../.agents/replay/README.md) by label. They are in no other figure |
+| `replays` | The [replays](../../../.agents/replay/README.md) by label. Their `criteria` count what the last reports `declared` and called `met`: **the Workers' own statement, not a Verdict**. They are in no other figure |
 | `weeks` | [What each Account lost of a week](#weeks) |
 
 ## Cost

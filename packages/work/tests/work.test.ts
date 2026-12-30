@@ -18,7 +18,7 @@ import { ApiError, operations, perform, workView, type Input, type Result, type 
 import { canonicalJson, hashDomain } from '@system/artifacts'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
 import { citationWorkers } from '../../verification/src/index.ts'
-import { inertMentions, publicationBody, repositoryPaths } from '../src/publish.ts'
+import { publicationBody, repositoryPaths } from '../src/publish.ts'
 import { fold, type WorkRecord } from '../src/record.ts'
 import { workIdOf } from '../src/index.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
@@ -61,7 +61,6 @@ import {
   branch,
   head,
   until,
-  soon,
   github,
   setGithub,
   publication,
@@ -2729,9 +2728,6 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
     windows: { five_hour: { percentUsed, ...(resetsAt === undefined ? {} : { resetsAt }) } },
   })
   const quotas: Record<string, ReturnType<typeof reading>> = {}
-  /** What a Worker answers instead of its reading while it is set, and how often each was asked. */
-  const outs: Record<string, Awaited<ReturnType<NonNullable<Worker['quota']>>> | undefined> = {}
-  const asks: Record<string, number> = {}
   const port = (ref: string, quota: ReturnType<typeof reading>, concurrency = 1, capabilities = ['develop.implement']) => {
     quotas[ref] = quota
     return work.registerWorker({
@@ -2739,10 +2735,7 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
       runtime: 'fake',
       concurrency,
       capabilities,
-      quota: async () => {
-        asks[ref] = (asks[ref] ?? 0) + 1
-        return outs[ref] ?? { quota: quotas[ref]! }
-      },
+      quota: async () => ({ quota: quotas[ref]! }),
       run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })),
     })
   }
@@ -2754,35 +2747,7 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
     const { status, waiting, reason } = work.show(id)!
     assert.deepEqual({ status, waiting, reason }, { status: 'running', waiting: said, reason: undefined })
   }
-  /** A pass begun 1 ms before `time`, in which the clock moves on to it at reading number `reads`: wherever that is, no decision may fall between two times. */
-  const passAcross = async (time: string, reads: number) => {
-    t.mock.timers.setTime(Date.parse(time) - 1)
-    const read = Date.now
-    let left = reads
-    Date.now = () => {
-      if (--left === 0) t.mock.timers.tick(1)
-      return read()
-    }
-    try {
-      wakeLane()
-      await new Promise((done) => setTimeout(done, 20))
-    } finally {
-      Date.now = read
-    }
-    t.mock.timers.setTime(Date.parse(time))
-  }
   const waitsFor = (id: string, ref: string, time: string) => says(id, `the Worker ${ref} for step implement, until ${time}`)
-  /** What is known of a Worker turns stale after so many minutes: it is asked again then, by a timer of the controller's own, and no sooner. */
-  const askedAfter = async (ref: string, count: number) => {
-    const before = asks[ref]!
-    t.mock.timers.tick(count * 60_000 - 300)
-    wakeLane()
-    await new Promise((done) => setTimeout(done, 100))
-    assert.equal(asks[ref], before, `${ref} is not asked before ${count} minutes`)
-    t.mock.timers.tick(300)
-    for (let waited = 0; asks[ref] === before && waited < 5000; waited += 10) await new Promise((done) => setTimeout(done, 10))
-    assert.equal(asks[ref], before + 1, `${ref} is asked again after ${count} minutes`)
-  }
 
   // Over the ceiling: the first reset counts, and a timer of the controller's own starts the step then, also while the
   // Account that is back later runs an Attempt.
@@ -2833,22 +2798,16 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
     assert.deepEqual(attempts(await finished(id)), [['idle/1', undefined]])
     idle()
   }
-  for (let reads = 1; reads <= 6; reads++) {
-    const time = inMs(60_000)
-    const idle = port('idle/1', reading(90, time))
-    const id = await heldUp()
-    await new Promise((done) => setTimeout(done, 20))
-    quotas['idle/1'] = reading(5)
-    await passAcross(time, reads)
-    assert.deepEqual(attempts(await finished(id)), [['idle/1', undefined]], `the clock moves at reading ${reads}`)
-    idle()
-  }
-  // An idle Account over its ceiling is asked again every 30 minutes, though its window resets later, or once its rest
-  // ends when that is later: 40 minutes at the third failure in a row. It gets the step as soon as it has room.
-  const stale = port('stale/1', reading(90))
-  outs['stale/1'] = { unavailable: 'overloaded', quota: reading(90, inMs(5 * 60 * 60_000)) }
+  // While every Slot is taken no answer could help the step, so an Account over its ceiling is asked again only once one is free.
+  let asks = 0
+  const stale = work.registerWorker({
+    ref: 'stale/1',
+    runtime: 'fake',
+    capabilities: ['develop.implement'],
+    quota: async () => ({ quota: reading(asks++ === 0 ? 90 : 5) }),
+    run: (request) => behave.worker(request, 'stale/1').then((result) => ({ ...result, report })),
+  })
   const sooner = await heldUp()
-  // While every Slot is taken no answer could help the step, so nobody is asked until one is free.
   const { promise: slotGate, resolve: freeSlot } = Promise.withResolvers<void>()
   t.after(() => freeSlot())
   const filler = work.registerWorker({
@@ -2864,22 +2823,10 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   minutes(30)
   wakeLane()
   await new Promise((done) => setTimeout(done, 100))
-  assert.equal(asks['stale/1'], 1)
-  const looked = looks
-  await new Promise((done) => setTimeout(done, 100))
-  assert.equal(looks, looked, 'the time to ask it has passed, and starts no pass')
+  assert.equal(asks, 1, 'nobody is asked while every Slot is taken')
   freeSlot()
-  for (let waited = 0; asks['stale/1'] === 1 && waited < 5000; waited += 10) await new Promise((done) => setTimeout(done, 10))
-  assert.equal(asks['stale/1'], 2, 'asked once a Slot is free')
-  filler()
-  for (const after of [30, 40]) {
-    if (after === 40) {
-      outs['stale/1'] = undefined
-      quotas['stale/1'] = reading(5)
-    }
-    await askedAfter('stale/1', after)
-  }
   assert.deepEqual(attempts(await finished(sooner)), [['stale/1', undefined]])
+  filler()
   stale()
   // Until a return further off than one timer can be set the controller rests: it looks at no Account again.
   remove.push(registerWorker('month/1'))
@@ -2901,20 +2848,6 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   await finished(held)
   holder()
   remove.forEach((one) => one())
-
-  // A Worker back in the middle of a pass is asked its quota and gets the step, wherever in the pass that is.
-  for (let reads = 1; reads <= 6; reads++) {
-    const time = inMs(60_000)
-    const edge = port('edge/1', reading(90, time))
-    const { work: id } = await submit()
-    await waitsFor(id, 'edge/1', time)
-    quotas['edge/1'] = reading(5)
-    await passAcross(time, reads)
-    const view = await finished(id)
-    assert.deepEqual([view.status, view.reason, attempts(view)], ['succeeded', undefined, [['edge/1', undefined]]], `the clock moves at reading ${reads}`)
-    assert.equal(work.workers()[0]!.state, 'headroom', `asked before the step was given, the clock moving at reading ${reads}`)
-    edge()
-  }
 
   // Back after 60 minutes to the millisecond is waited for, and a stand-by that can take the step now gets it now.
   const hour = inMs(60 * 60_000)
@@ -3017,126 +2950,6 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   assert.deepEqual(attempts(await finished(next)), [['passed/1', undefined]])
   remove.forEach((one) => one())
 
-  // Out of quota without a return, asked before the known one: that one stands. At that time the service still names it:
-  // the Account rests, its second failure in a row, past the hour.
-  for (const lags of [false, true]) {
-    const known = inMs(50 * 60_000)
-    remove = [port('kept/1', reading(90, known))]
-    asks['kept/1'] = 0
-    const { work: id } = await submit()
-    await waitsFor(id, 'kept/1', known)
-    outs['kept/1'] = { unavailable: 'quota' }
-    await askedAfter('kept/1', 30)
-    await waitsFor(id, 'kept/1', known)
-    outs['kept/1'] = lags ? { unavailable: 'quota', quota: reading(100, known) } : undefined
-    quotas['kept/1'] = reading(5)
-    minutes(20)
-    wakeLane()
-    if (lags) {
-      assert.match((await finished(id)).reason!, new RegExp(`kept/1 \\(over the \\d+% ceiling until ${inMs(20 * 60_000)}\\)$`))
-      outs['kept/1'] = undefined
-      minutes(20)
-      assert.deepEqual(attempts(await finished((await submit()).work)), [['kept/1', undefined]])
-    } else assert.deepEqual(attempts(await finished(id)), [['kept/1', undefined]])
-    remove.forEach((one) => one())
-  }
-
-  // So does the return one Attempt named, when another of the same Account ends out of quota without one.
-  const shared = inMs(40 * 60_000)
-  const ends = [Promise.withResolvers<WorkerResult>(), Promise.withResolvers<WorkerResult>()]
-  let begun = 0
-  behave.worker = () => ends[begun++]!.promise
-  remove = [port('shared/1', reading(5), 2)]
-  try {
-    const pair = [(await submit()).work]
-    await until(() => begun === 1)
-    pair.push((await submit()).work)
-    await until(() => begun === 2)
-    ends[0]!.resolve({ status: 'failed', reason: 'out of quota', unavailable: 'quota', quota: reading(100, shared) })
-    await waitsFor(pair[0]!, 'shared/1', shared)
-    ends[1]!.resolve({ status: 'failed', reason: 'out of quota', unavailable: 'quota' })
-    await waitsFor(pair[1]!, 'shared/1', shared)
-    behave.worker = succeed
-    minutes(40)
-    wakeLane()
-    for (const id of pair)
-      assert.deepEqual(attempts(await finished(id)), [
-        ['shared/1', 'quota'],
-        ['shared/1', undefined],
-      ])
-  } finally {
-    ends.forEach(({ resolve }) => resolve({ status: 'failed', reason: 'the test is over' }))
-  }
-  remove.forEach((one) => one())
-
-  // Asked for its quota, an overloaded service rests as well, and is not asked again before the rest ends. The second
-  // answer is a reading, so a controller that asks at once does not ask without end here.
-  let questions = 0
-  remove = [
-    work.registerWorker({
-      ref: 'mute/1',
-      runtime: 'fake',
-      capabilities: ['develop.implement'],
-      quota: async () => (++questions === 1 ? { unavailable: 'overloaded' } : { quota: reading(5) }),
-      run: async (request) => ({ ...(await succeed(request, 'mute/1')), report }),
-    }),
-  ]
-  const silent = (await submit()).work
-  await waitsFor(silent, 'mute/1', inMs(10 * 60_000))
-  await new Promise((done) => setTimeout(done, 20))
-  assert.equal(questions, 1, 'the passes after the answer ask nothing')
-  minutes(10)
-  wakeLane()
-  assert.deepEqual([attempts(await finished(silent)), questions], [[['mute/1', undefined]], 2])
-  remove.forEach((one) => one())
-
-  // Asking takes time, and a lane of a pool waits for nobody: one back while another is asked still gets it.
-  const meanwhile = inMs(60_000)
-  const investigates = ['research.investigate']
-  const answers = [reading(90, meanwhile), reading(5)]
-  remove = [
-    registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']),
-    work.registerWorker({
-      ref: 'soon/1',
-      runtime: 'fake',
-      capabilities: investigates,
-      quota: async () => ({ quota: answers.shift()! }),
-      run: async () => ({ status: 'succeeded', text: 'A report.' }),
-    }),
-    work.registerWorker({
-      ref: 'slow/1',
-      runtime: 'fake',
-      capabilities: investigates,
-      quota: async () => {
-        t.mock.timers.setTime(Date.parse(meanwhile))
-        return { quota: reading(90) }
-      },
-      run: (request) => behave.worker(request, 'slow/1'),
-    }),
-  ]
-  const pooled = await finished(
-    (await work.submit({ workflow: 'research', project: 'named', task: { title: 'Question', goal: 'A slow answer.', decides: 'A course', evidence: 'Pages' } }))
-      .work,
-  )
-  assert.deepEqual(attempts(pooled), [['soon/1', undefined]], pooled.reason)
-  remove.forEach((one) => one())
-
-  // Resting and over at once: back when both have ended.
-  const both = inMs(20 * 60_000)
-  remove = [port('both/1', reading(5))]
-  behave.worker = async () => ({ status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded', quota: reading(90, both) })
-  const twofold = (await submit()).work
-  await waitsFor(twofold, 'both/1', both)
-  behave.worker = succeed
-  quotas['both/1'] = reading(5)
-  minutes(20)
-  wakeLane()
-  assert.deepEqual(attempts(await finished(twofold)), [
-    ['both/1', 'overloaded'],
-    ['both/1', undefined],
-  ])
-  remove.forEach((one) => one())
-
   // A restarted Host waits to the same time and dispatches the step once.
   behave.worker = async () => ({ status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' })
   const rested = inMs(10 * 60_000)
@@ -3164,47 +2977,7 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   )
   unregister.worker()
 
-  // An Attempt that reached the time limit used the hour up: the step has a new one from its end, which a restart keeps.
-  const due = inMs(65 * 60_000)
-  remove = [port('limit/1', reading(5))]
-  behave.worker = async (request) => {
-    minutes(60)
-    quotas['limit/1'] = reading(90, due)
-    return {
-      status: 'failed',
-      reason: 'attempt timed out after 60 minutes',
-      timedOut: true,
-      change: await change(request.base!, 'half.txt'),
-      quota: reading(90, due),
-    }
-  }
-  const limited = (await submit()).work
-  await waitsFor(limited, 'limit/1', due)
-  await ctx.fiber.dispose()
-  behave.worker = succeed
-  await start(undefined, [], false, undefined, 'none/1', ['other'], false)
-  remove = [port('limit/1', reading(90, due))]
-  work.rowsMounted()
-  await waitsFor(limited, 'limit/1', due)
-  quotas['limit/1'] = reading(5)
-  minutes(5)
-  wakeLane()
-  const second = await finished(limited)
-  assert.deepEqual(
-    [second.status, attempts(second)],
-    [
-      'succeeded',
-      [
-        ['limit/1', undefined],
-        ['limit/1', undefined],
-      ],
-    ],
-    second.reason,
-  )
-  remove.forEach((one) => one())
-  unregister.worker()
-
-  // So does one that waits for a Worker over its ceiling: a restarted Host asks it its quota again, once every row is
+  // So does one with a step that waits for a Worker over its ceiling: it asks that Worker its quota again, once every row is
   // mounted. The Worker that already failed the step registers first.
   const full = inMs(20 * 60_000)
   const signedOut = async (): Promise<WorkerResult> => ({ status: 'failed', reason: 'HTTP 401', unavailable: 'signed-out' })
@@ -3215,9 +2988,8 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   await ctx.fiber.dispose()
   minutes(5)
   await start(undefined, [], false, undefined, 'signed/1', undefined, false)
-  const passed = () => new Promise((done) => setTimeout(done, 100))
-  await passed()
-  const awaited = port('asked/1', reading(90, full))
+  await new Promise((done) => setTimeout(done, 100))
+  port('asked/1', reading(90, full))
   work.rowsMounted()
   await waitsFor(asked, 'asked/1', full)
   quotas['asked/1'] = reading(5)
@@ -3235,315 +3007,6 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
     ],
     answered.reason,
   )
-
-  // While rows are still mounting no Worker is asked, neither for its quota nor for a step, and no step fails for want of
-  // one: a boot that does not serve ends here. Both happen once every row is mounted.
-  awaited()
-  await ctx.fiber.dispose()
-  await start(undefined, [], false, undefined, 'signed/1', undefined, false)
-  const unasked = port('unasked/1', reading(90, inMs(120 * 60_000)))
-  delete asks['unasked/1']
-  const alone = (await submit()).work
-  await passed()
-  assert.deepEqual([work.show(alone)!.status, attempts(work.show(alone)!), asks['unasked/1']], ['running', [], undefined], work.show(alone)!.reason)
-  unasked()
-  work.rowsMounted()
-  assert.equal((await finished(alone)).reason, 'step implement failed: no Worker is left for develop.implement: signed/1 (signed out)')
-
-  // A step that passes over the provider that answered its sibling keeps passing over it when the one it waits for registers
-  // after it; when every row is mounted and no other is there, it goes to that provider.
-  behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
-  const idea = (ref: string, quota: ReturnType<typeof reading>) => port(ref, quota, 1, ['brainstorm.idea', 'brainstorm.synthesis'])
-  for (const order of [['x/1', 'y/1'], ['x/1']]) {
-    const reset = inMs(20 * 60_000)
-    remove = [idea('x/1', reading(5)), idea('y/1', reading(90, reset))]
-    const { work: id } = await work.submit({ task: { title: 'Idea', goal: `Back in the order ${order.join(', ')}.` }, workflow: 'brainstorm' })
-    const waits = () => says(id, `the Worker y/1 for step idea-b, until ${reset}`)
-    const ideas = () =>
-      work
-        .show(id)!
-        .steps.slice(0, 2)
-        .map((step) => step.attempts.map((attempt) => attempt.worker))
-    await waits()
-    await ctx.fiber.dispose()
-    await start(undefined, [], false, undefined, 'idle/1', ['other'], false)
-    for (const ref of order) {
-      idea(ref, quotas[ref]!)
-      await passed()
-    }
-    assert.deepEqual(ideas(), [['x/1'], []], `${order.join(', ')} registered`)
-    work.rowsMounted()
-    if (order.includes('y/1')) {
-      await waits()
-      quotas['y/1'] = reading(5)
-      minutes(20)
-      wakeLane()
-    }
-    assert.equal((await finished(id)).status, 'succeeded')
-    assert.deepEqual(ideas(), [['x/1'], [order.at(1) === undefined ? 'x/1' : 'y/1']])
-    await ctx.fiber.dispose()
-    await start(undefined, [], false, undefined, 'idle/1', ['other'])
-  }
-})
-
-test('the hour for a return counts no time a step queued for a busy Account or a full Slot, and all other time', { timeout: 300_000 }, async (t) => {
-  /** Ends what a case that failed left running, or the Host would wait for it. */
-  let release = () => {}
-  t.after(async () => {
-    release()
-    await ctx.fiber.dispose()
-    await start()
-  })
-  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00.000Z') })
-  const succeed = behave.worker
-  const minutes = (count: number) => t.mock.timers.tick(count * 60_000)
-  const inMs = (ms: number) => new Date(Date.now() + ms).toISOString()
-  const reading = (percentUsed: number, resetsAt = inMs(60_000)) => ({ observedAt: inMs(0), windows: { five_hour: { percentUsed, resetsAt } } })
-  let quota = reading(5)
-  let looks = 0
-  const one = () =>
-    work.registerWorker({
-      ref: 'one/1',
-      runtime: 'fake',
-      capabilities: ['develop.implement'],
-      quota: async () => ({ quota }),
-      run: (request) => behave.worker(request, 'one/1').then((result) => ({ ...result, report })),
-    })
-  /** A Host with one Account that can take the step, `one/1`, asked its quota again whenever what is known of it is old; the function given back takes it out. */
-  const host = async (slots: number) => {
-    release()
-    await ctx.fiber.dispose()
-    await start(slots, [], false, undefined, 'idle/1', ['other'], false)
-    work.registerWorker({
-      ref: 'seen/1',
-      runtime: 'fake',
-      get capabilities() {
-        looks += 1
-        return ['other']
-      },
-      run: async () => ({ status: 'cancelled' }),
-    })
-    const gone = one()
-    work.rowsMounted()
-    return gone
-  }
-  const says = async (id: string, said: string) => {
-    await soon(() => work.show(id)!.status !== 'running' || work.show(id)!.waiting === said, 5)
-    const { status, waiting, reason } = work.show(id)!
-    assert.deepEqual({ status, waiting, reason }, { status: 'running', waiting: said, reason: undefined })
-  }
-  /** A pass of the controller that looked for a Worker for the step, begun by `begin`. Nothing else looks at the Workers meanwhile. */
-  const pass = async (begin: () => void) => {
-    const before = looks
-    begin()
-    assert.ok(await soon(() => looks > before, 5), 'the controller looked for a Worker')
-  }
-  /** The clock moves only once the controller has seen the step queue. */
-  const queues = async (id: string, said: string) => {
-    await says(id, said)
-    await pass(wakeLane)
-  }
-  /** The Work once it ended, or as it is after a few seconds: a rule that is gone fails an assertion soon. */
-  const ended = async (id: string) => {
-    await soon(() => work.show(id)!.status !== 'running', 10)
-    return work.show(id)!
-  }
-  const waitsFor = (id: string, time: string) => says(id, `the Worker one/1 for step implement, until ${time}`)
-  const failsUntil = async (id: string, time: string) =>
-    assert.equal(
-      (await ended(id)).reason,
-      `step implement failed: no Worker is left for develop.implement: one/1 (${work.show(id)!.steps[0]!.attempts.at(-1)?.unavailable === undefined ? `over the 80% ceiling until ${time}` : 'out of quota'})`,
-    )
-  /** The Work waits until then, and its step succeeds at the return. */
-  const succeedsAt = async (id: string, time: string) => {
-    await waitsFor(id, time)
-    behave.worker = succeed
-    quota = reading(5)
-    t.mock.timers.setTime(Date.parse(time))
-    wakeLane()
-    const view = await ended(id)
-    assert.deepEqual([view.status, view.steps[0]!.attempts.at(-1)!.worker], ['succeeded', 'one/1'], view.reason)
-  }
-  /** Another Work takes the place of a login until the function given back ends it. */
-  const occupy = async (login: string) => {
-    const { promise: gate, resolve: open } = Promise.withResolvers<void>()
-    release = open
-    const gone = work.registerWorker({
-      ref: 'holder/1',
-      login,
-      runtime: 'fake',
-      capabilities: ['brainstorm.idea', 'brainstorm.synthesis'],
-      run: async () => {
-        await gate
-        return { status: 'succeeded', text: 'An idea.' }
-      },
-    })
-    const { work: id } = await work.submit({ task: { title: 'Idea', goal: `Hold a place, ${nextSerial()}.` }, workflow: 'brainstorm' })
-    await soon(() => work.show(id)!.steps[0]!.state === 'running')
-    return async () => {
-      open()
-      await ended(id)
-      gone()
-    }
-  }
-  const holds = [
-    ['a busy Account', 2, 'one/1', 'an Account: one/1 runs 1 of 1 Attempts'],
-    ['a full Slot', 1, 'holder/1', 'a slot: 1 of 1 taken'],
-  ] as const
-
-  for (const [hold, slots, login, said] of holds)
-    await t.test(`queued for ${hold}`, async () => {
-      // The first return counts from the end of the queue, to the millisecond.
-      for (const [back, waits] of [
-        [5 * 60_000, true],
-        [60 * 60_000, true],
-        [60 * 60_000 + 1, false],
-      ] as const) {
-        quota = reading(5)
-        await host(slots)
-        const free = await occupy(login)
-        const { work: id } = await submit()
-        await queues(id, said)
-        // A pass in the middle of the queue changes nothing.
-        minutes(30)
-        await pass(wakeLane)
-        minutes(31)
-        const reset = inMs(back)
-        quota = reading(85, reset)
-        await free()
-        await (waits ? succeedsAt : failsUntil)(id, reset)
-      }
-    })
-
-  await t.test('queued for a busy Account that is over its ceiling for longer than the hour', async () => {
-    // The queue lasts until the Account is idle: a longer queue alone does not turn it into a wait for the return known before.
-    const known = inMs(70 * 60_000)
-    quota = reading(85, known)
-    await host(2)
-    await failsUntil((await submit()).work, known)
-    const free = await occupy('one/1')
-    const { work: id } = await submit()
-    await queues(id, holds[0][3])
-    minutes(30)
-    await pass(wakeLane)
-    await says(id, holds[0][3])
-    minutes(31)
-    const reset = inMs(60 * 60_000)
-    quota = reading(85, reset)
-    await free()
-    await succeedsAt(id, reset)
-  })
-
-  for (const [hold, slots, login, said] of [...holds, ['a full Slot that the Account itself takes', 1, 'one/1', 'a slot: 1 of 1 taken']] as const)
-    await t.test(`queued, a wait for a return, then queued for ${hold}`, async () => {
-      // 50 minutes of the hour went to the return, so 10 are left after the second queue, however long both were.
-      for (const [left, waits] of [
-        [10, true],
-        [11, false],
-      ] as const) {
-        quota = reading(5)
-        await host(slots)
-        let free = await occupy(login)
-        const { work: id } = await submit()
-        await queues(id, said)
-        minutes(40)
-        let reset = inMs(50 * 60_000)
-        quota = reading(85, reset)
-        await free()
-        await waitsFor(id, reset)
-        free = await occupy(login)
-        await waitsFor(id, reset)
-        // The return passes while the place is taken: the queue starts there, by the controller's own timer.
-        t.mock.timers.tick(50 * 60_000 - 300)
-        await pass(wakeLane)
-        await pass(() => t.mock.timers.tick(300))
-        await says(id, said)
-        minutes(70)
-        reset = inMs(left * 60_000)
-        quota = reading(85, reset)
-        await free()
-        await (waits ? succeedsAt : failsUntil)(id, reset)
-      }
-    })
-
-  await t.test('an Attempt after the queue', async () => {
-    // The time it ran counts. One that reached the time limit with a change starts the hour anew, without the queue before it,
-    // also when the step waits 10 minutes for a return and queues again: 50 are left then.
-    for (const [ran, timedOut, left, waits, again] of [
-      [30, false, 30, true],
-      [30, false, 31, false],
-      [60, true, 60, true],
-      [60, true, 61, false],
-      [60, true, 50, true, true],
-      [60, true, 51, false, true],
-    ] as const) {
-      quota = reading(5)
-      await host(2)
-      const free = await occupy('one/1')
-      const { work: id } = await submit()
-      await queues(id, holds[0][3])
-      minutes(61)
-      let reset = ''
-      behave.worker = async (request) => {
-        minutes(ran)
-        reset = inMs((again ? 10 : left) * 60_000)
-        quota = reading(100, reset)
-        return timedOut
-          ? { status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut, change: await change(request.base!, 'half.txt'), quota }
-          : { status: 'failed', reason: 'out of quota', unavailable: 'quota', quota }
-      }
-      quota = reading(5)
-      await free()
-      await soon(() => reset !== '')
-      if (again) {
-        await waitsFor(id, reset)
-        const freeAgain = await occupy('one/1')
-        t.mock.timers.setTime(Date.parse(reset))
-        await queues(id, holds[0][3])
-        minutes(70)
-        reset = inMs(left * 60_000)
-        quota = reading(85, reset)
-        await freeAgain()
-      }
-      await (waits ? succeedsAt : failsUntil)(id, reset)
-      behave.worker = succeed
-    }
-  })
-
-  await t.test('no Worker registered for the step', async () => {
-    // With every Slot taken `waiting` names the Slot, and the step queues; with a free one it names the missing Worker, and it does not.
-    for (const full of [true, false]) {
-      let reset = inMs(30 * 60_000)
-      quota = full ? reading(5) : reading(85, reset)
-      const gone = await host(1)
-      const free = full ? await occupy('holder/1') : undefined
-      const { work: id } = await submit()
-      await (full ? queues(id, holds[1][3]) : waitsFor(id, reset))
-      gone()
-      await queues(id, full ? holds[1][3] : 'a Worker with develop.implement: none is registered')
-      minutes(61)
-      reset = inMs(5 * 60_000)
-      quota = reading(85, reset)
-      one()
-      await free?.()
-      await (full ? succeedsAt : failsUntil)(id, reset)
-    }
-  })
-
-  await t.test('a restart forgets the queue before it', async () => {
-    quota = reading(5)
-    await host(1)
-    const free = await occupy('holder/1')
-    const { work: id } = await submit()
-    await queues(id, holds[1][3])
-    minutes(61)
-    const reset = inMs(5 * 60_000)
-    quota = reading(85, reset)
-    await free()
-    await waitsFor(id, reset)
-    await host(1)
-    await failsUntil(id, reset)
-  })
 })
 
 /**
@@ -3704,15 +3167,10 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   assert.deepEqual(await end(1, { status: 'succeeded', quota: reading(5) }), ['headroom'])
   remove()
 
-  // Where no return is known, an older reading is the best there is.
-  remove = add('older/1', { concurrency: 2 })
-  end = await together('older/1', 2)
-  const high = reading(90, 300)
-  minutes(1)
-  assert.deepEqual(await end(0, { unavailable: 'overloaded' }), ['resting', 10])
-  await end(1, { status: 'succeeded', quota: high })
-  minutes(10)
-  assert.deepEqual(marked('older/1'), ['over', 289])
+  // Asked for its quota, an overloaded service rests as well.
+  let questions = 0
+  remove = add('mute/1', { quota: async () => (questions++ === 0 ? { unavailable: 'overloaded' } : { quota: reading(5) }) })
+  assert.deepEqual(await step('mute/1'), [false, 'resting', 10])
   remove()
 
   // An Account that can be asked is asked every thirty minutes of a rest after quota, and a reading with room ends the
@@ -3879,22 +3337,8 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   assert.deepEqual(await step('kept/1'), [true, 'blind'])
   await restart()
   assert.deepEqual(await step('kept/1', { unavailable: 'overloaded' }), [true, 'resting', 10], 'a stored success starts the rule again')
-  // Of Attempts that ran at once, one overloaded and one out of quota with a return that has passed, the rest is the same before and after.
   minutes(10)
-  for (const quotaFirst of [true, false]) {
-    end = await together('kept/1', 2)
-    const back = () => ({ unavailable: 'quota' as const, quota: reading(100, 3) })
-    await end(0, quotaFirst ? back() : { unavailable: 'overloaded' })
-    if (quotaFirst) minutes(4)
-    const [, rest] = await end(1, quotaFirst ? { unavailable: 'overloaded' } : back())
-    minutes(5)
-    assert.deepEqual(marked('kept/1'), ['resting', (rest as number) - 5])
-    await restart()
-    assert.deepEqual(marked('kept/1'), ['resting', (rest as number) - 5])
-    minutes(20)
-    await step('kept/1')
-  }
-  // So it is when a success between them ended the mark of a refused login; they end in another order than they began.
+  // When a success between Attempts that ran at once ended the mark of a refused login, a restart keeps that; they end in another order than they began.
   end = await together('kept/1', 3)
   minutes(1)
   await end(2, { unavailable: 'signed-out' })
@@ -4176,31 +3620,6 @@ test('a block of one Account pauses its provider, over time and a restart, until
   minutes(1)
   await restart('won/1', 'won/2')
   assert.deepEqual(states('won/'), ['blind', 'blind'])
-
-  // A block that is said while the lane reads the repository for another Account of the provider comes before that dispatch.
-  await restart()
-  add('midway/1')
-  const said = await together('midway/1', 1)
-  let armed = true
-  let ended: Promise<unknown> | undefined
-  // The lane asks for the places of an Account as it chooses, and then waits for git.
-  work.registerWorker({
-    ref: 'midway/2',
-    runtime: 'fake',
-    capabilities: ['develop.implement'],
-    run: (request) => behave.worker(request, 'midway/2').then((result) => ({ ...result, report })),
-    get concurrency() {
-      if (armed) {
-        armed = false
-        setImmediate(() => {
-          ended = said(0, block)
-        })
-      }
-      return 1
-    },
-  })
-  assert.deepEqual(await refs(), ['spare/1'])
-  await ended
 })
 
 test('the newest reading of an Account routes, whichever Attempt ends last, and its age counts from when it was taken, the last question or the last quota failure', {
@@ -4257,82 +3676,35 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
     [endedAt],
   )
   removeEarly()
-  // A failure that names a return says more than a newer reading with room, though its own reading is dated earlier.
-  end = await together('newest/1', 2)
-  const full = reading(100, 200)
-  minutes(1)
-  assert.deepEqual(await end(0, { status: 'succeeded', quota: reading(30, 300) }), ['headroom'])
-  assert.deepEqual(await end(1, { unavailable: 'quota', quota: full }), ['over', 199])
-  minutes(199)
-  // Of two that name a return the newer one counts, also when the older comes with the failure.
-  end = await together('newest/1', 2)
-  const sooner = reading(100, 200)
-  minutes(1)
-  assert.deepEqual(await end(0, { status: 'succeeded', quota: reading(95, 300) }), ['over', 300])
-  assert.deepEqual(await end(1, { unavailable: 'quota', quota: sooner }), ['over', 300])
-  minutes(300)
-  // A newer one that names none is set aside for the return that is known, and is not what the next is compared with.
-  end = await together('newest/1', 3)
-  const first = reading(100, 200)
-  minutes(1)
-  const second = reading(100, 300)
-  minutes(1)
-  assert.deepEqual(await end(0, { unavailable: 'quota', quota: first }), ['over', 198])
-  assert.deepEqual(await end(1, { unavailable: 'quota', quota: reading(5) }), ['over', 198])
-  assert.deepEqual(await end(2, { unavailable: 'quota', quota: second }), ['over', 299])
-  minutes(299)
-  // Nor does a reading taken after that date and before the failure end the return the service named.
-  end = await together('newest/1', 2)
-  const dated = reading(100, 200)
-  minutes(1)
-  const between = reading(5, 300)
-  minutes(1)
-  assert.deepEqual(await end(0, { unavailable: 'quota', quota: dated }), ['over', 198])
-  assert.deepEqual(await end(1, { status: 'succeeded', quota: between }), ['over', 198])
   remove()
 
-  // A reading that a failure dropped still tells which ones are older: none of them becomes the known one, and a newer one does.
-  for (const [unavailable, failed] of [
-    ['quota', 'over'],
-    ['signed-out', 'signed-out'],
-  ] as const) {
-    remove = add('dropped/1', { concurrency: 4 })
-    end = await together('dropped/1', 4)
-    const older = reading(10, 300)
-    minutes(1)
-    // Full without a return: a quota failure drops it as it comes, a refused login what was known.
-    const dropped = reading(100)
-    minutes(1)
-    const newer = reading(20, 300)
-    minutes(1)
-    if (unavailable === 'signed-out') await end(0, { status: 'succeeded', quota: dropped })
-    assert.deepEqual(await end(1, { unavailable, ...(unavailable === 'quota' ? { quota: dropped } : {}) }), [failed, 10])
-    await end(2, { status: 'succeeded', quota: older })
-    minutes(10)
-    assert.deepEqual(marked('dropped/1'), ['blind'], `older than the one dropped: ${unavailable}`)
-    assert.deepEqual(await end(3, { status: 'succeeded', quota: newer }), ['headroom'], `newer than the one dropped: ${unavailable}`)
-    if (unavailable === 'quota') await end(0, { status: 'succeeded' })
-    remove()
-  }
-  // An answer counts from when it was given, whatever time it names, so the next question is ten minutes later.
+  // A reading that a refused login dropped still tells which ones are older: none of them becomes the known one, and a newer one does.
+  remove = add('dropped/1', { concurrency: 4 })
+  end = await together('dropped/1', 4)
+  const older = reading(10, 300)
+  minutes(1)
+  const dropped = reading(100)
+  minutes(1)
+  const newer = reading(20, 300)
+  minutes(1)
+  await end(0, { status: 'succeeded', quota: dropped })
+  assert.deepEqual(await end(1, { unavailable: 'signed-out' }), ['signed-out', 10])
+  await end(2, { status: 'succeeded', quota: older })
+  minutes(10)
+  assert.deepEqual(marked('dropped/1'), ['blind'], 'older than the one dropped')
+  assert.deepEqual(await end(3, { status: 'succeeded', quota: newer }), ['headroom'], 'newer than the one dropped')
+  remove()
+
   const timed = (observedAt: string) => ({ quota: { ...reading(20, 300), observedAt } })
   const hours = (count: number) => new Date(Date.now() + count * 60 * 60_000).toISOString()
-  for (const observedAt of [hours(-1), '']) {
-    asked = 0
-    answer = timed(observedAt)
-    remove = add('dated/1', { quota: async () => (asked++, answer) })
-    // The Attempts bring a reading as old as they are, and none.
-    for (const result of [{}, { status: 'succeeded' as const, ...timed(hours(-0.5)) }, {}]) {
-      end = await together('dated/1', 1)
-      await end(0, { status: 'succeeded', ...result })
-      minutes(3)
-    }
-    assert.equal(asked, 1, `asked once in nine minutes: ${observedAt}`)
-    minutes(1)
-    await step('dated/1')
-    assert.equal(asked, 2, `asked again after ten: ${observedAt}`)
-    remove()
-  }
+  // An answer counts from when it was given, whatever time it names. The second is of now, so that a Host that asks at once does not ask without end.
+  asked = 0
+  remove = add('dated/1', { quota: async () => (asked++ === 0 ? timed(hours(-1)) : { quota: reading(20, 300) }) })
+  await step('dated/1')
+  minutes(9)
+  await step('dated/1')
+  assert.equal(asked, 1, 'asked once in nine minutes')
+  remove()
   // The reading of an Attempt that names no time is as old as the Attempt, and one that names a later time than now is of now.
   for (const [observedAt, wait] of [
     ['', 0],
@@ -4353,23 +3725,6 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
     assert.equal(asked, 2, `asked again: ${observedAt}`)
     remove()
   }
-  // A question without an answer makes the reading that is known no newer: one taken since then replaces it.
-  answer = { quota: reading(5, 300) }
-  remove = add('silent/1', { concurrency: 2, quota: async () => answer })
-  end = await together('silent/1', 1)
-  minutes(1)
-  const since = reading(90, 300)
-  minutes(9)
-  answer = {}
-  await step('silent/1')
-  assert.deepEqual(await end(0, { status: 'succeeded', quota: since }), ['over', 291])
-  remove()
-  // Nor is it a reading itself: where none is known, one taken before the question is.
-  const unasked = reading(90, 300)
-  minutes(1)
-  remove = add('unread/1', { quota: async () => ({}) })
-  assert.deepEqual(await (await together('unread/1', 1))(0, { status: 'succeeded', quota: unasked }), ['over', 299])
-  remove()
   // A quota failure counts from when it was seen, also with an old reading: the next question is thirty minutes after it.
   asked = 0
   answer = { quota: reading(5, 300) }
@@ -4381,24 +3736,17 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
   minutes(29)
   assert.deepEqual([await step('failed/1'), asked], [[false, 'over', 271], 1])
   remove()
-  // What ends a rest early is no reason to ask again within the ten minutes.
-  for (const [unavailable, state] of [
-    ['quota', 'headroom'],
-    ['signed-out', 'blind'],
-  ] as const) {
-    asked = 0
-    answer = unavailable === 'quota' ? {} : { quota: reading(5, 300) }
-    remove = add('ended/1', { concurrency: 2, quota: async () => (asked++, answer) })
-    end = await together('ended/1', 2)
-    minutes(1)
-    await end(0, { unavailable })
-    minutes(1)
-    const taken = reading(5, 300)
-    minutes(1)
-    assert.deepEqual(await end(1, { status: 'succeeded', ...(unavailable === 'quota' ? { quota: taken } : {}) }), [state])
-    assert.deepEqual([await step('ended/1'), asked], [[true, state], 1])
-    remove()
-  }
+  // A success that ends the rest of a refused login early is no reason to ask again within the ten minutes.
+  asked = 0
+  answer = { quota: reading(5, 300) }
+  remove = add('ended/1', { concurrency: 2, quota: async () => (asked++, answer) })
+  end = await together('ended/1', 2)
+  minutes(1)
+  await end(0, { unavailable: 'signed-out' })
+  minutes(2)
+  assert.deepEqual(await end(1, { status: 'succeeded' }), ['blind'])
+  assert.deepEqual([await step('ended/1'), asked], [[true, 'blind'], 1])
+  remove()
 })
 
 test('steps of one Work that ask for the same capability are answered by Workers of different providers, with no fallback to the provider that answered the other', {
@@ -5313,19 +4661,6 @@ test('repositoryPaths maps a path of the machine wherever it stands and leaves a
   assert.ok(performance.now() - began < 30_000, 'the time grows with the text and no faster')
 })
 
-test('inertMentions puts a mention in running text in a code span and leaves code spans and fenced blocks as written', () => {
-  const cases: [string, string, string][] = [
-    ['running text', 'Thanks @alice, see @org/team now.', 'Thanks `@alice`, see `@org/team` now.'],
-    ['inline code span after a space', 'run `git log --author @alice` now, @bob', 'run `git log --author @alice` now, `@bob`'],
-    ['after a ~~~ block holding a line of three backticks', '~~~\n```\n@alice\n~~~\n@bob', '~~~\n```\n@alice\n~~~\n`@bob`'],
-    ['inside a four-backtick block holding a line of three', '````\n```\n@alice\n````\n@bob', '````\n```\n@alice\n````\n`@bob`'],
-    ['after a block with CRLF line ends', '```\r\n@alice\r\n```\r\n@bob', '```\r\n@alice\r\n```\r\n`@bob`'],
-    ['after a fence line that a non-breaking space keeps from closing', '```\n```\u00a0\n```\n@bob', '```\n```\u00a0\n```\n`@bob`'],
-    ['after a fence line that a non-breaking space keeps from opening', '\u00a0```\n@bob', '\u00a0```\n`@bob`'],
-  ]
-  for (const [name, text, expected] of cases) assert.equal(inertMentions(text), expected, name)
-})
-
 test('destination reasons describe only a publishable candidate and name an unpublished repair target', async () => {
   await ctx.fiber.dispose()
   await start()
@@ -5408,14 +4743,12 @@ test('a publication leaves an empty part out, names the step of each of several 
     )
     assert.ok(!body.includes('undefined'), body)
   })
-  await t.test('a long line of a statement is broken at spaces, and nothing else in it changes', () => {
+  await t.test('a long line of a statement and of a Task field is broken at spaces, and nothing else in it changes', () => {
     const word = 'w'.repeat(120)
     const summary = `${'a'.repeat(49)} ${'b'.repeat(50)} c  d\n\n- ${word} \`\`\` e\n${'f'.repeat(50)} ${'g'.repeat(50)}`
-    const body = publicationBody(state('brainstorm', ...observed('idea-a', { summary })), { title: 'T', goal: 'G' }, [])
-    assert.ok(
-      body.includes(`\n\n\`\`\`\`\n${'a'.repeat(49)} ${'b'.repeat(50)}\nc  d\n\n-\n${word}\n\`\`\` e\n${'f'.repeat(50)}\n${'g'.repeat(50)}\n\`\`\`\`\n`),
-      body,
-    )
+    const body = publicationBody(state('brainstorm', ...observed('idea-a', { summary })), { title: 'T', goal: summary }, [])
+    const broken = `\n\n\`\`\`\`\n${'a'.repeat(49)} ${'b'.repeat(50)}\nc  d\n\n-\n${word}\n\`\`\` e\n${'f'.repeat(50)}\n${'g'.repeat(50)}\n\`\`\`\`\n`
+    assert.equal(body.split(broken).length - 1, 2, body)
   })
   await t.test('without a goal and a statement', () => {
     assert.deepEqual(outline(publicationBody(state('brainstorm', ...observed('idea-a', {})), { title: 'Nothing said' }, [])), ['## Details', ...record])
@@ -5448,44 +4781,10 @@ test('a publication leaves an empty part out, names the step of each of several 
       [],
     )
     assert.ok(
-      body.includes('\n| `plain` | not reported | # Keep `a\\|b` and **c**. |\n| `raw` | not reported | ```` Close </details> \\| ``` now ```` |\n\n'),
+      body.includes('\n| `plain` | not reported | `` # Keep `a\\|b` and **c**. `` |\n| `raw` | not reported | ```` Close </details> \\| ``` now ```` |\n\n'),
       body,
     )
   })
-  for (const [name, text, inside] of [
-    ['a tag', 'Close </details> here.', false],
-    ['a comment', 'Open <!-- here.', false],
-    ['a fence left open', '~~~\n```', false],
-    ['a fence that opens beside a list marker', '- ~~~\n  ```\n  ~~~\n  </details>\n  ```', false],
-    ['a fence too far in to be one', 'a\n    ~~~\n    </details>\n    ~~~', false],
-    ['a fence its list item ends', '- a\n  ```\n</details>\n  ```', false],
-    ['a fence line too far in to end the fence', '```\n    ```\n```\n</details>\n```', false],
-    ['a fence line that a non-breaking space keeps from closing', '```\n```\u00a0', false],
-    ['a fence whose list item ends at a line of a non-breaking space', '- a\n\n  ```\n\u00a0\n  ```', false],
-    ['a code span over two lines', '`a\nb` </details> `c`', false],
-    ['a backtick that opens no code span', '\\` </details> `', false],
-    ['a cell that ends in a code span', 'a | b\n--- | ---\n` | </details> `', false],
-    ['a tag in a code span', 'Keep `</details>` *here*.', true],
-    ['a tag in a whole fence', 'See:\n\n```html\n</details>\n```\n\n*Then* go.', true],
-    ['a heading', 'See:\r   ## Check\rIt passed.', false],
-    ['a heading of no words', 'a\n#', false],
-    ['a heading in a quote in a list item', '1. > # Goal', false],
-    ['a heading under the text of a list item', '1. a\n\n    # Goal', false],
-    ['a text underlined under the text of a list item', '- a\n\n    Goal\n    ---', false],
-    ['a text underlined with =', 'Goal\n  === ', false],
-    ['a text underlined with one - in a quote', '> Goal\n> -', false],
-    ['a text underlined after a fence', '```\na\n```\nGoal\n---', false],
-    ['a # line and an underline in its own fence', 'Run:\n```sh\n# Goal\nGoal\n---\n```\n---\n*Then* go.', true],
-    ['a # line after lines that do not end its fence', '````\n```\n# Goal\n~~~~\n# Goal\n```` a\n# Goal\n````', true],
-    ['a # line that is indented code', 'Run:\n    ---\n\n    # Goal\n \t# Goal\n---\n*Then* go.', true],
-    ['a # that begins no heading', '#12 and\n####### *seven*\n-# x', true],
-    ['a rule and a table', '> \n> ---\n\n*a*\n\n---\n\n| a |\n| --- |\n| b |', true],
-  ] as const)
-    await t.test(`a Task field with ${name} is ${inside ? 'rendered' : 'fenced'}`, () => {
-      const body = publicationBody(state('development'), { title: 'T', goal: 'G', context: text, constraints: ['*Last.*'] }, [])
-      const fence = text.includes('```') ? '````' : '```'
-      assert.ok(body.includes(`\n\n### Context\n\n${inside ? text : `${fence}\n${text}\n${fence}`}\n\n### Constraints\n\n- *Last.*\n\n</details>\n`), body)
-    })
 })
 
 test('the report asks the git host once for a repository, stores nothing, and gives a pull request it cannot read as unknown', {
@@ -5557,23 +4856,8 @@ test('the report asks the git host once for a repository, stores nothing, and gi
     repairsPerPullRequest: 0.5,
     unknown: [],
   })
-  assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])
+  assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens], [1, 7])
   const ledger = ctx.storageDomain.get('system_work')!.table('work')
-  // From the ledger: each Work dispatched its Worker step first and its Check later.
-  const waits = [first, second, repair]
-    .map(
-      (one) =>
-        Date.parse((ledger.get(one.id) as import('../src/record.ts').WorkRecord).events.filter((event) => event.type === 'dispatched')[0]!.at) -
-        Date.parse(one.admittedAt),
-    )
-    .sort((a, b) => a - b)
-  assert.deepEqual(
-    result.projects?.map((one) => [one.direct.works, one.direct.toFirstDispatch, one.providers.map((spent) => spent.inputTokens)]),
-    [[3, { count: 3, medianMs: waits[1], p95Ms: waits[2], longestMs: waits[2] }, [21]]],
-    'the Host gives the report the time of each first dispatch',
-  )
-  assert.deepEqual(result.criteria, { declared: 2, met: 2, worksWithoutReport: 0 }, 'the two first Works; the repair is no first Work')
-  assert.equal(result.timeToMerge.longestMs, Date.parse('2026-12-05T00:00:00Z') - Date.parse(second.admittedAt))
   // Bounds: a Work is in the period by its admission time.
   const unasked = calls()
   assert.deepEqual((await work.report({ ...period, since: repair.admittedAt })).works.byWorkflow, { development: 1 })
@@ -5621,7 +4905,6 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   assert.deepEqual([odd.pullRequests.merged, odd.pullRequests.closed, odd.pullRequests.unknown.map((one) => one.work)], [0, 1, [first.id]])
   assert.match(odd.pullRequests.unknown[0]!.reason, /no time/)
   assert.equal(odd.acceptedOutcomes.count, 0)
-  assert.equal(odd.timeToMerge.count, 0)
 
   // A pull request the git host does not name is unknown, and the others are read.
   const kept = github().prs

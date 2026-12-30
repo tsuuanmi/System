@@ -1333,7 +1333,7 @@ exec '${realGit}' "$@"
       '</details>',
     ]
     assert.deepEqual(parts(pr.body), ordered, pr.body)
-    for (const text of [instructions.context, '| `sum-adds` | met | Sum adds a \\| b. |', 'sum.test.mjs:4', view.candidate!.commit])
+    for (const text of [instructions.context, '| `sum-adds` | met | `Sum adds a \\| b.` |', 'sum.test.mjs:4', view.candidate!.commit])
       assert.ok(pr.body.includes(text), text)
     assert.ok(!pr.body.includes('PRIVATE MEMORY') && !pr.body.includes(home) && !pr.body.includes('/attempts/'), pr.body)
     assert.match(view.steps[0]!.attempts[0]!.report!.criteria[0]!.evidence, /\/attempts\//, 'the record keeps the path')
@@ -1364,7 +1364,7 @@ exec '${realGit}' "$@"
       read.comments[0].body.includes(`**Not clean:** 1 of 2 review(s) name an important finding on the newest head \`${view.candidate!.commit}\`.`),
       read.comments[0].body,
     )
-    assert.ok(read.comments[0].body.includes(`\n- \`${reviewed.id}\`: sum.mjs:3: \`@someone\` See [path outside repository]\n`), read.comments[0].body)
+    assert.ok(read.comments[0].body.includes(`\n- \`${reviewed.id}\`: \`sum.mjs:3: @someone See [path outside repository]\`\n`), read.comments[0].body)
     assert.ok(!read.comments[0].body.includes('/home/someone') && !read.comments[0].body.includes(home), 'no path of the machine is posted')
     assert.equal(
       JSON.parse((await system(home, 'work', 'show', '--work', reviewed.id)).stdout).publication.comment,
@@ -2607,9 +2607,14 @@ fs.chmodSync = (...args) => {
     // A view may say more than the release did, never less or something else; `events` in it shows that nothing was added to the record.
     for (const old of ended) assert.partialDeepStrictEqual(await call(socketPath(home), 'work.show', { work: old.id }), old)
     const attempts = carried.steps.flatMap((step) => step.attempts)
-    const { workers } = await call(socketPath(home), 'work.report', {})
-    const { byStatus, ...figures } = workers.find(({ worker }) => worker === `${gone}/1`)!
-    assert.deepEqual([figures.attempts, byStatus], [attempts.length, { succeeded: attempts.length }], 'its Account is in the report')
+    // The period of this Work alone: the unfinished one is of the same Workflow, and goes on.
+    const end = new Date(Date.parse(carried.admittedAt) + 1).toISOString()
+    const { workflows } = await call(socketPath(home), 'work.report', { since: carried.admittedAt, until: end })
+    assert.deepEqual(
+      workflows!.map(({ workflow, attempts }) => [workflow, attempts]),
+      [['brainstorm', attempts.length]],
+      'its Attempts are in the report',
+    )
     assert.ok(
       Object.values(artifacts).some(({ kind, text }) => kind === 'worker-prompt' && text),
       'a Worker prompt of the stored release is read',
