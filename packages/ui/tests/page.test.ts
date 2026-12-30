@@ -1424,8 +1424,9 @@ test('a press on the number of a footnote brings its source in the open list int
   assert.doesNotMatch(sources, /<details|<summary/)
   assert.equal(text(sources), 'Sources 2 1 Tries [2] <i> example.com, opened 10 Jan To the text 2 A talk, see notes (example.org) To the text')
   assert.match(sources, /<button data-cite="1" aria-label="Back to the text of source 1">/)
-  // It is seen only at the source that is pointed at, or has the focus or holds it, and has its place in the order of the keys meanwhile.
-  assert.equal(declared('.whole .src li:not(:hover,:focus,:focus-within) button'), 'opacity:0')
+  // It is seen and takes a press only at the source that is pointed at, or has the focus or holds it, and has its place in the order of
+  // the keys meanwhile.
+  assert.equal(declared('.whole .src li:not(:hover,:focus,:focus-within) button'), 'opacity:0;pointer-events:none')
   assert.doesNotMatch(declared('.whole .src button'), /display:none|visibility/)
   assert.match(declared('.whole .src li'), /align-items:baseline/)
   assert.match(signs(sources), /<a href="https:\/\/www\.example\.com\/tries\?a=1">Tries \[2\] &#60;i&#62;<\/a>/)
@@ -2685,8 +2686,11 @@ test('an opened task with one change says without a press why it was made, what 
       Check 2 not begun
     `,
     )
+    // What was said stands apart from the line of figures above it.
+    assert.match(at.dialog().innerHTML, /<p class="d">Began 05:00 · Codex 1<\/p><div class="whole">/)
     at.dialog().close()
   }
+  assert.equal(declared('.steps details>.d+.whole'), 'margin-top:8px')
   // What was not said has no heading: a Worker without words, a goal without text; nor has a research, whose words are its answer.
   const bare = (summary?: string) =>
     shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) => Object.assign(one.steps[0].attempts[0], { summary }))
@@ -3858,6 +3862,13 @@ test('the frame: from 821 px on the page is as high as the window and each colum
   // An older browser drops a height in `dvh`: without the same in `vh` before it the columns would not scroll.
   for (const one of ['body', 'main']) assert.match(declared(one, wideLayout), /height:100vh;height:100dvh/)
   assert.match(declared('.lane', wideLayout), /^overflow:auto;/)
+  // The Accounts below the list of Home have a line above them and at most 45% of the window.
+  assert.match(declared('#lane-system', wideLayout), /(^|;)max-height:45vh;.*;border-top:1px solid var\(--line\)$/)
+  // With nothing that waits they stand alone, as high as the page below its heading, and the column scrolls in that.
+  assert.match(declared('.cols.home', wideLayout), /grid-template-rows:minmax\(0,1fr\) auto$/)
+  assert.equal(declared('.cols.home.idle', wideLayout), 'grid-template-rows:minmax(0,1fr)')
+  assert.equal(declared('.idle>#lane-system', wideLayout), 'max-height:none;border-top:0')
+  assert.equal(declared('.idle>.lane:not(#lane-system)', wideLayout), 'display:none')
   const at = await page(projects())
   for (const [hash, wide] of [
     ['', 3],
@@ -4105,6 +4116,13 @@ const quotaRows = (html: string) =>
     ]),
   )
 
+/** The columns of the quota: whether each is a broad one, and the headings of its sections. */
+const quotaColumns = (html: string) =>
+  html
+    .split('<div class="pv')
+    .slice(1)
+    .map((column) => [/^( two)?">/.exec(column)![1]?.trim() ?? '', ...[...column.matchAll(/<section><h3>([^<]*)<\/h3>/g)].map(([, name]) => name!)])
+
 test('a page that is seen again after 15 seconds has System read anew; a refresh is asked for until its view is there; and a page names the view that it holds, which stays without a new one and goes with one', async () => {
   const made0 = (at: string) =>
     made((answer) => {
@@ -4165,7 +4183,7 @@ test('a page that is seen again after 15 seconds has System read anew; a refresh
   assert.match(text(at.byId('view').innerHTML), /^Nothing waits for you Accounts /)
 })
 
-test('the quota has a column for each Provider, its Accounts in the order of their numbers: one that a command signs in with a line for each usual window and for one that is fuller, and each with why it does no work now', async () => {
+test('the quota has a column for the first Provider that a command signs in, one for all others of these and one for each website, the Accounts in the order of their numbers: one that a command signs in with a line for each usual window and for one that is fuller, and each with why it does no work now', async () => {
   const until = '2026-01-17T12:39:00.000Z'
   const read = (observedAt: string) => ({ quota: { observedAt, windows: usual(1, 2) } })
   const opus = (used: number) => ({ ...usual(10, 20), opus_week: win(used) })
@@ -4200,6 +4218,11 @@ test('the quota has a column for each Provider, its Accounts in the order of the
     account('codex/6', 'headroom', opus(96)),
     account('codex/7', 'blind', undefined, read('2026-01-08T08:30:00.000Z')),
     account('codex/8', 'headroom', opus(19)),
+    account('antigravity/1', 'headroom', usual(3, 4)),
+    account('example-website/1', 'headroom'),
+    // One that tells windows is one that a command signs in, whatever its Provider is called.
+    account('deepseek-website/1', 'headroom'),
+    account('deepseek-website/2', 'headroom', usual(5, 6)),
   ]
   const at = await page(made(quiet, { workers: { result: { workers } as any }, ...names({ 'claude-code/2': { label: 'Night work' } }) }))
   for (const width of [402, 1320]) {
@@ -4230,20 +4253,53 @@ test('the quota has a column for each Provider, its Accounts in the order of the
       Codex 6 5 hours 10% 11:00 Week 20% Sun 02:00 Opus week 96% Sun 02:00
       Codex 7 Read 8 Jan 5 hours ~1% 11:00 Week ~2% Sun 02:00
       Codex 8 5 hours 10% 11:00 Week 20% Sun 02:00
+      ### Antigravity
+      Antigravity 1 5 hours 3% 11:00 Week 4% Sun 02:00
+      ### DeepSeek
+      DeepSeek 1
+      DeepSeek 2 5 hours 5% 11:00 Week 6% Sun 02:00
+      ### New lab
+      New lab 1 Quota not known
       ### Kimi
       Kimi 9
       Kimi 10 Paused, back Sat 12:39
       ### Muse
       Muse 1 ! Signed out
-      ### New lab
-      New lab 1
+      ### Example website
+      Example website 1
     `,
+      `${width}`,
+    )
+    assert.deepEqual(
+      quotaColumns(at.byId('view').innerHTML),
+      [
+        ['two', 'Claude'],
+        ['two', 'Codex', 'Antigravity', 'DeepSeek', 'New lab'],
+        ['', 'Kimi'],
+        ['', 'Muse'],
+        ['', 'Example website'],
+      ],
       `${width}`,
     )
   }
   // A meter is as long as its number says, and a line without a number has none.
   for (const { html } of quotaRows(at()).values())
     for (const one of html.split('<span class="w">').slice(1)) assert.equal(/<i data-w="(\d+)">/.exec(one)?.[1], /(\d+)%/.exec(one)?.[1], one)
+  // Without Claude the next one has the first column, and without any there is none but those of the websites.
+  for (const [refs, columns] of [
+    [
+      ['antigravity/1', 'codex/1'],
+      [
+        ['two', 'Codex'],
+        ['two', 'Antigravity'],
+      ],
+    ],
+    [['muse-website/1'], [['', 'Muse']]],
+  ] as const) {
+    const few = await page(made(quiet, { workers: { result: { workers: refs.map((ref) => account(ref, 'headroom')) } as any } }))
+    assert.deepEqual(quotaColumns(few()), columns)
+  }
+  assert.equal(declared('.pv>section+section'), 'margin-top:16px')
 })
 
 /** The dots of a text of the page: the name that each says, and its colour. */
@@ -4985,6 +5041,33 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
       calm.byId('view').innerHTML,
       `# Nothing waits for you\n== What waits for you\n== What was chosen\n== Quota and release\n## Accounts\nRelease aaaaaaa\n${says}`,
     )
+  }
+  // Only a page with neither a list nor an opened question has the class that puts the Accounts at its top, and only in the wide layout.
+  for (const [what, view, idle] of [
+    ['nothing', made(quiet, noAccounts), true],
+    ['a list alone', { ...made(quiet, noAccounts), askedLeft: 1 }, false],
+    [
+      'an opened question',
+      made((answer) => {
+        quiet(answer)
+        answer.operator.asked.items = [{ project: 'shop', text: '- 2026-01-15 07:00 UTC: Raise the limit? Recommend: yes.', omitted: 0 }]
+      }, noAccounts),
+      false,
+    ],
+    [
+      'an Account to sign in',
+      made((answer) => {
+        quiet(answer)
+        answer.operator.signedOut.items = [{ account: 'codex/2' }]
+      }, noAccounts),
+      false,
+    ],
+  ] as const) {
+    const one = await page(view)
+    for (const width of [820, 821]) {
+      one.turn(false, width)
+      assert.equal(/<div class="cols home( idle)?">/.exec(one.byId('view').innerHTML)![1] !== undefined, idle && width > 820, `${what} at ${width}`)
+    }
   }
 })
 
