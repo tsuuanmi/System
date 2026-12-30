@@ -257,6 +257,10 @@ ol.steps {
 .steps details > :not(summary) {
   margin-left: var(--s6);
 }
+/* What was said stands apart from the line of the figures. */
+.steps details > .d + .whole {
+  margin-top: var(--s4);
+}
 .steps p.bad {
   margin: 0 0 var(--s4);
   font-weight: var(--plain);
