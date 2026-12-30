@@ -39,7 +39,7 @@ type Answer = { out?: string; err?: string; status: number | 'real' }
 /**
  * The `state` has the `repository`, the runs of `check` on `dev`, the `pulls` by number, the steps that `fail` with what they
  * say, the step whose answer is `lost` after its change was made, the step that does `hang`, and how many reads of a merged pull
- * request fail (`unread`). A pull request has what someone else does to it as a step arrives (`before`), once it was
+ * request (`unread`) or of any (`blind`) fail. `after` has what changes of the state itself once a step was answered. A pull request has what someone else does to it as a step arrives (`before`), once it was
  * answered (`on`) or as it fails (`failing`). A test may change all of it between two runs. `real` hands what the command
  * itself does not ask to the `gh` of the gate's own tests.
  */
@@ -98,6 +98,10 @@ export function github(dir: string, state: any) {
       'view',
       RegExp(`^pr view (\\d+) --repo ${repository} --json ((?!comments)[\\w,]+)$`),
       (number, fields) => {
+        if (state.blind > 0) {
+          state.blind--
+          fail('no view')
+        }
         if (state.pulls[number].state === 'MERGED' && state.unread) {
           state.unread--
           unread.push(Date.now())
@@ -136,6 +140,8 @@ export function github(dir: string, state: any) {
       'comment',
       RegExp(`^pr comment (\\d+) --repo ${repository} --body-file -$`),
       (number, _, body) => {
+        // The longest that GitHub takes.
+        if (body.length > 65_536) fail('GraphQL: Body is too long (maximum is 65536 characters)')
         state.pulls[number].comments.push({ body, viewerDidAuthor: true, authorAssociation: 'OWNER' })
       },
     ],
@@ -214,6 +220,7 @@ export function github(dir: string, state: any) {
     const err = step === 'ready' && !pull.isDraft ? `! Pull request ${repository}#${subject} is already "ready for review"\n` : ''
     const found = act!(subject, head, step === 'comment' ? readFileSync(`${call}.in`, 'utf8') : words)
     Object.assign(pull ?? {}, pull?.on?.[step])
+    Object.assign(state, state.after?.[step])
     if (state.lost === step) fail('the answer was lost')
     return { out: found === undefined ? '' : JSON.stringify(found), err, status: 0 }
   }

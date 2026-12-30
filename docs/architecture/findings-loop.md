@@ -15,7 +15,7 @@ Once a day one Worker reads a part of the repository for faults, and a second on
 - At most 2 such Works a day, and at most 3 not yet merged or closed. One that ends without a pull request holds no place and counts as dropped.
 - The same fault is never submitted twice, except by a Coordinator.
 - It writes no file that another open pull request or another running Work of the loop changes.
-- It marks no pull request ready, merges none and closes none. A Coordinator reads each draft, and each has an independent review, whatever its size.
+- It marks no pull request ready, merges none and closes none. A Coordinator reads each draft, and each has an independent review, whatever its size. So it puts [the label `hold`](../../packages/merge/docs/drafts-and-hold.md#the-label-hold) on each draft while the Work that opened it still runs, which the merge program waits for. The Coordinator takes it off once the draft was read and nothing else here holds it.
 - One that touches anything [never under the grant](#never-under-the-grant) waits for the Operator, also where the merge rule would not ask.
 
 ## The change

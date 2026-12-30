@@ -1,12 +1,15 @@
 /** What the Host says of the Works of a draft. */
-import { everyWork, type Input, type OperationName, type Result } from '@system/api'
+import { everyWork, operations, type Input, type OperationName, type Result } from '@system/api'
 import { call, hostHome, socketPath } from '@system/api/socket'
 
-const ask = <N extends OperationName>(name: N, params: Input<N>): Promise<Result<N>> => call(socketPath(hostHome()), name, params)
+/** An answer of another form is none: a record without its fields would read as one that holds nothing back. */
+const ask = async <N extends OperationName>(name: N, params: Input<N>): Promise<Result<N>> =>
+  operations[name].result.parse(await call(socketPath(hostHome()), name, params)) as Result<N>
 
 /**
  * Why a draft is left alone: no Work of this Host opened it, or that Work, a repair or a review of it still runs. The branch
- * that the Host makes names the Work, and its record has to name the pull request.
+ * that the Host makes names the Work, and its record has to say that it opened the pull request: one that it only found there
+ * is `found`, and a try with a `comment` opened that comment.
  */
 export async function atWork(url: string, branch: string): Promise<string | undefined> {
   const here = (address?: string) => address?.toLowerCase() === url.toLowerCase()
@@ -16,7 +19,7 @@ export async function atWork(url: string, branch: string): Promise<string | unde
   let opener: string | undefined
   for (const { id } of name ? rows.filter((row) => row.id.startsWith(name)) : []) {
     const { repairs, publication } = await ask('work.show', { work: id })
-    if (repairs === undefined && here(publication?.url)) opener = id
+    if (repairs === undefined && publication?.attempts.some((one) => one.outcome === 'opened' && !one.comment && here(one.url))) opener = id
   }
   if (!opener) return 'no Work of this Host opened it, so a Coordinator marks it ready'
   for (const { id } of rows.filter(({ status }) => status === 'running')) {

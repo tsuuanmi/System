@@ -124,11 +124,11 @@ export interface Pull {
 /**
  * The lock of the merges of one repository: an abstract Unix socket, which the kernel releases when its process ends, however
  * it ends. Only Linux has one. An abstract socket is seen within one network namespace, and any user there can take its name.
- * Nothing is given when it was not free in time.
+ * Nothing is given when it was not free in time. Every release takes this name, so that two releases never merge at once.
  */
 export async function lock(repository: string, seconds: number): Promise<Server | undefined> {
   if (process.platform !== 'linux') throw new Error(`merging needs Linux; this is ${process.platform}`)
-  const path = `\0system-merge:${createHash('sha256').update(repository.toLowerCase()).digest('hex')}`
+  const path = `\0system-approve:${createHash('sha256').update(repository.toLowerCase()).digest('hex')}`
   for (const deadline = Date.now() + seconds * 1000; ; ) {
     const server = createServer((socket) => socket.destroy())
     const held = await new Promise<boolean>((resolve, reject) => {

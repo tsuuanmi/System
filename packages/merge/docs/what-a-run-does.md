@@ -7,10 +7,10 @@ related: ["[[packages/merge/docs/drafts-and-hold]]", "[[packages/gate/docs/what-
 
 Part of [merge](../README.md), which has the steps. What holds in them:
 
-- With `--merge` it holds a lock of the repository, so two runs in one network namespace of a machine never merge at once.
-- Before it writes, it reads the pull request and `check` on `dev` again. One that changed, or that GitHub refused, is passed over for the next.
+- With `--merge` it holds a lock of the repository, so two runs in one network namespace of a machine never merge at once, also of two releases.
+- Before a join and before the comment, the ready mark and the merge, it reads `check` on `dev` and the pull request again. One that changed, or that GitHub refused, is passed over for the next.
 - After a merge or join, or one whose outcome is not known, it merges and joins nothing more.
-- It joins none while another pull request, one that the gate finds lacking or that could not be judged, has a merge commit as its head, also one made by hand, whose `check` has not run or still runs, unless that head was [tried](#a-head-that-was-tried).
+- It joins none while another pull request, one that the gate finds lacking or that could not be judged, has a merge commit as its head, also one made by hand, whose `check` has not run or still runs, unless that head was [tried](#a-head-that-was-tried) or it is a [draft that would wait](drafts-and-hold.md#drafts) all the same.
 - After the time for judging it begins no further join. One whose last reading began in time is still sent.
 - It never joins into a head branch named `main` or `dev`, because the join is a commit on it.
 
@@ -31,7 +31,7 @@ The exit status is 1 when something was not read or judged, the list was cut at 
 
 ## A head that was tried
 
-The comment is written before the merge. A later run that finds it for the present head writes nothing for that pull request and says `wait`, whatever the gate answers. A comment is also left when the label `hold` or another change stopped the merge after it. A Coordinator then merges it by hand, pushes a new head or joins `dev` into it, or deletes the comment, after which the same head is tried again.
+The comment is written before the merge. A later run that finds it for the present head writes nothing for that pull request and says `wait`, whatever the gate answers. A comment is also left when the label `hold`, a red `dev` or another change stopped the merge after it. A Coordinator then merges it by hand, pushes a new head or joins `dev` into it, or deletes the comment, after which the same head is tried again.
 
 Only a comment by the program's own account or by an owner, member or collaborator of the repository counts. An edit of its first line or of the words that name the head acts as a deletion.
 

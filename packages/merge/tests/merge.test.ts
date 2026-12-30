@@ -4,8 +4,9 @@
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test, type TestContext } from 'node:test'
@@ -62,7 +63,9 @@ const work = (number: number, more: Partial<WorkView> = {}): WorkView => ({
 })
 const address = (number: number) => `https://github.com/example/system/pull/${number}`
 /** The Work that opened a pull request, and the draft as the Host opens it. */
-const opener = (number: number, more: Partial<WorkView> = {}) => work(number, { publication: { attempts: [], number, url: address(number) }, ...more })
+const opened = { at: '2026-12-01T00:00:00.000Z', outcome: 'opened' as const, commit: 'c'.repeat(40) }
+const opener = (number: number, more: Partial<WorkView> = {}) =>
+  work(number, { publication: { attempts: [{ ...opened, number, url: address(number) }], number, url: address(number) }, ...more })
 const draft = (number: number) => ({ isDraft: true, headRefName: `feat/topic-w${String(number).padStart(8, '0')}` })
 
 /** A checkout that each site copies: a `git` for each would hold this process, which answers the calls of the others. */
@@ -108,17 +111,30 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
     rmSync(dir, { recursive: true, force: true })
   })
   mkdirSync(join(dir, 'home'))
-  // The Host, which holds the `works` of the state. With `host: false` it does not answer.
+  // The Host, which holds the `works` of the state, `page` of them at a time. It fails each request that `refuses` names, by
+  // the operation or the Work or place asked for, never answers one that `silent` names, and `garbled` has what it answers in place of a record.
   const host = serve(socketPath(join(dir, 'home')), (name, params) => {
-    if (state.host === false) throw new Error('the Host fails')
+    const { work, after = 0 } = params as { work?: string; after?: string }
+    const asked = [name, work ?? after]
+    if (asked.includes(state.refuses)) throw new Error('the Host fails')
+    if (asked.includes(state.silent)) {
+      state.asked = true
+      return new Promise(() => {})
+    }
+    if (work && work in (state.garbled ?? {})) return state.garbled[work]
+    const from = state.works.findIndex((one: WorkView) => one.id === after) + 1
+    const more = from + (state.page ?? 200) < state.works.length
+    const works = state.works.slice(from, from + (state.page ?? 200))
     return perform(
       {
         'work.list': () => ({
-          works: state.works.map(({ id, status, workflow, admittedAt }: WorkView) => ({ id, status, workflow: workflow.id, admittedAt })),
+          works: works.map(({ id, status, workflow, admittedAt }: WorkView) => ({ id, status, workflow: workflow.id, admittedAt })),
+          ...(more && { next: works.at(-1).id }),
         }),
         'work.show': ({ work }: { work: string }) => {
           // What someone else did while the Works were read.
           Object.assign(state.pulls[7] ?? {}, state.onShow)
+          Object.assign(state, state.after?.show)
           return state.works.find((one: WorkView) => one.id === work)
         },
       } as unknown as Handlers,
@@ -300,6 +316,15 @@ describe('with --merge', LINUX, () => {
     )
     const [{ body }] = here.state.pulls[7].comments
     for (const part of ['`packages/merge`', `\`${head(7)}\``, `\n\`\`\`text\n${MET.join('\n')}\n\`\`\`\n`]) assert.ok(body.includes(part), body)
+  })
+
+  test('the comment of a long answer is one that GitHub takes, and says how many reasons it leaves out', async (t) => {
+    const here = site(t, { 7: { gate: { answer: 'merge', reasons: Array(100).fill(`met: ${'x'.repeat(995)}`) } } })
+    assert.match(of((await here.act()).lines, 7), /^merged: /)
+    const { body } = here.state.pulls[7].comments[0]
+    const shown = body.match(/^met: x+$/gm).length
+    assert.ok(shown > 50, `${shown}`)
+    assert.match(body, new RegExp(`\nand ${100 - shown} more\n`))
   })
 
   test('what changed after the answer of the gate is not merged, nor joined, and the next one is taken', async (t) => {
@@ -494,15 +519,19 @@ describe('with --merge', LINUX, () => {
       // Each suite counts by its newest run, and one that failed is told before one that goes.
       [{ dev: [...run('completed', 'cancelled'), suite(2, 2)] }, /`check` on dev ended cancelled/, 0],
       [{ dev: [suite(1, 2, 'in_progress'), suite(2, 1, 'completed', 'failure')] }, /`check` on dev ended failure/, 0],
+      [{ dev: [suite(1, 1), suite(2, 2, 'in_progress')] }, /`check` on dev is in_progress/, 0],
       [{ dev: [suite(1, 1), suite(3, 1, 'completed', 'failure'), suite(4, 2)] }, /`check` on dev ended failure/, 0],
       [{ fail: { dev: 'could not reach github.com' } }, /could not reach github\.com/, 1],
     ]
     // `dev` moved while the gate ran.
     const moved = site(t, { 3: { gate: { ...stale.gate, dev: run('queued') } }, 4: stale })
+    // `dev` moved while the Works of a draft were read.
+    const later = site(t, { 7: { ...merges, ...draft(7) } }, { works: [opener(7)], after: { show: { dev: run('queued') } } })
     const green = site(t, { 7: merges }, { dev: [suite(3, 1), suite(1, 1, 'completed', 'failure'), suite(2, 2)] })
-    const [late, again] = await Promise.all([
+    const [late, again, last] = await Promise.all([
       moved.act(),
       green.act(),
+      later.act(),
       ...cases.map(async ([more, why, status]) => {
         const here = site(t, { 3: stale, 7: merges }, more)
         const got = await here.act()
@@ -515,6 +544,8 @@ describe('with --merge', LINUX, () => {
       }),
     ])
     assert.match(of(again.lines, 7), /^merged: /)
+    assert.match(of(last.lines, 7), /^wait: `check` on dev is queued/)
+    assert.deepEqual(later.writes, [])
     assert.match(of(late.lines, 4), /^wait: `check` on dev is queued/)
     assert.deepEqual(moved.writes, [])
   })
@@ -550,6 +581,16 @@ describe('with --merge', LINUX, () => {
     here.release()
     assert.equal((await first).status, 0)
     assert.deepEqual(here.writes, ['comment 7', 'merge 7'])
+  })
+
+  test('the lock has the one name that every release takes', async (t) => {
+    const here = site(t, { 7: merges })
+    const held = createServer()
+    const path = `\0system-approve:${createHash('sha256').update(here.repository).digest('hex')}`
+    await new Promise<void>((done) => held.listen({ path }, done))
+    t.after(() => held.close())
+    assert.match((await here.act({ limits: { lock: 0.5 } })).err, /the lock of the merges of this repository was not free/)
+    assert.deepEqual(here.writes, [])
   })
 
   test('a gate that hangs is ended with what it started, and the run goes on or, at a limit of its own, ends', async (t) => {
@@ -592,9 +633,10 @@ describe('drafts and the label `hold`', LINUX, () => {
     const here = site(t, { 7: { ...merges, ...draft(7), listed: { ...draft(7), ...MOVED } } }, { works })
     // The branch of a Work whose Task names none, and a draft that lacks only the join.
     const join = site(t, { 9: { ...stale, isDraft: true, headRefName: `system/${id(9)}` } }, { works: [opener(9)] })
-    const dry = await here.dry()
+    const [dry, dryJoin] = await Promise.all([here.dry(), join.dry()])
+    assert.deepEqual([...here.writes, ...join.writes], [])
     assert.match(of(dry.lines, 7), /^merge: the gate answers merge/)
-    assert.deepEqual(here.writes, [])
+    assert.match(of(dryJoin.lines, 9), /^join: /)
     const [got, { lines }] = await Promise.all([here.act(), join.act()])
     assert.match(of(got.lines, 7), /^merged: the gate answers merge/)
     assert.equal(got.status, 0, got.err)
@@ -608,14 +650,47 @@ describe('drafts and the label `hold`', LINUX, () => {
     const reviews = { work: id(7), number: 7, url: address(7), head: head(7), mergeBase: head(1) }
     const runs = (number: number) => new RegExp(`^wait: the Work ${id(number)} of it still runs; the gate answers`)
     const none = /^wait: no Work of this Host opened it, so a Coordinator marks it ready; the gate answers/
+    const unread = /^wait: .*whether its Works have ended cannot be read: /
     const cases: [string, object, RegExp, number, object?][] = [
       ['its Work', { works: [opener(7, { status: 'running' })] }, runs(7), 0],
       ['a repair', { works: [opener(7), work(1, { status: 'running', repairs: id(7) })] }, runs(1), 0],
       ['a review', { works: [opener(7), work(2, { status: 'running', reviews })] }, runs(2), 0],
-      ['no answer of the Host', { host: false }, /^wait: .*whether its Works have ended cannot be read: /, 1],
+      ['the list fails', { works: [opener(7)], refuses: 'work.list' }, unread, 1],
+      ['a later page fails', { works: [opener(7), work(1)], page: 1, refuses: id(7) }, unread, 1],
+      ['the record of its Work fails', { works: [opener(7)], refuses: id(7) }, unread, 1],
+      ['the record of a running one fails', { works: [opener(7), work(1, { status: 'running' })], refuses: id(1) }, unread, 1],
+      ['the record of a running one is none', { works: [opener(7), work(1, { status: 'running' })], garbled: { [id(1)]: {} } }, unread, 1],
+      ['a record is too long', { works: [opener(7)], garbled: { [id(7)]: opener(7, { reason: 'x'.repeat(3 * 2 ** 20) }) } }, unread, 1],
+      ['a repair on a later page', { works: [opener(7), work(2), work(1, { status: 'running', repairs: id(7) })], page: 1 }, runs(1), 0],
+      ['its Work on a later page', { works: [work(2), opener(7, { status: 'running' })], page: 1 }, runs(7), 0],
+      // The Host found it there, opened by someone else, and wrote its comment on it.
+      [
+        'its Work found it',
+        {
+          works: [
+            work(7, {
+              publication: {
+                attempts: [
+                  { ...opened, outcome: 'found', commit: undefined, number: 7, url: address(7) },
+                  { ...opened, number: 7, url: address(7), comment: `${address(7)}#1` },
+                ],
+                number: 7,
+                url: address(7),
+              },
+            }),
+          ],
+        },
+        none,
+        0,
+      ],
       ['no Work', { works: [opener(8)] }, none, 0],
       ['a branch that names no Work', { works: [opener(7)] }, none, 0, { headRefName: 'feat/topic' }],
-      ['the Work it names opened another', { works: [work(7, { publication: { attempts: [], number: 8, url: address(8) } })] }, none, 0],
+      [
+        'the Work it names opened another',
+        { works: [work(7, { publication: { attempts: [{ ...opened, number: 8, url: address(8) }], number: 8, url: address(8) } })] },
+        none,
+        0,
+      ],
       ['the Work it names repairs another', { works: [opener(7, { repairs: id(8) })] }, none, 0],
     ]
     await rows(
@@ -648,6 +723,29 @@ describe('drafts and the label `hold`', LINUX, () => {
     const got = await here.act()
     for (const number of [1, 2, 3, 4]) assert.equal(of(got.lines, number), 'wait: the label `hold` keeps it back')
     assert.deepEqual([got.status, here.gates, here.writes], [0, [9], ['join 9']])
+  })
+
+  test('the label that is added while the gate runs is the reason told, whatever the gate answers, and holds back no other', async (t) => {
+    const late = ({ gate, ...more }: { gate: object }) => ({ ...more, gate: { ...gate, after: HOLD } })
+    const here = site(t, { 1: late(asks), 2: late(lacks), 3: late(joined), 9: stale })
+    const got = await here.act()
+    for (const number of [1, 2, 3]) assert.equal(of(got.lines, number), 'wait: the label `hold` keeps it back')
+    assert.deepEqual([got.status, here.writes], [0, ['join 9']])
+  })
+
+  test('a draft that waits for its CI after a join holds back another join only when it would be merged itself', async (t) => {
+    const pulls = { 7: { ...joined, ...draft(7) }, 9: stale }
+    const [none, runs, own] = [site(t, pulls), site(t, pulls, { works: [opener(7, { status: 'running' })] }), site(t, pulls, { works: [opener(7)] })]
+    const [, , { lines }] = await Promise.all([none.act(), runs.act(), own.act()])
+    assert.deepEqual([none.writes, runs.writes, own.writes], [['join 9'], ['join 9'], []])
+    assert.match(of(lines, 9), /^wait: #7 was joined with dev and waits for its CI/)
+  })
+
+  test('a stop while the Works are read names that step', async (t) => {
+    const here = site(t, { 7: { ...merges, ...draft(7) } }, { works: [opener(7)], silent: 'work.show' })
+    const got = await here.act({ started: (child) => void until(() => here.state.asked, 'the Host is asked').then(() => child.kill('SIGTERM')) })
+    assert.match(got.lines.at(-1)!, /^stopped by SIGTERM, during the read of its Works for #7;/)
+    assert.deepEqual(here.writes, [])
   })
 
   test('the label is read again before each write: added while the gate runs, or after the comment or the mark, it stops the merge, the join and the mark', async (t) => {
@@ -708,6 +806,26 @@ describe('what becomes of a merge', LINUX, () => {
         [`${name} after the mark`, { pull: { on: { ready: change } } }, told, ['comment', 'ready', ...(state ? [] : ['undo'])], !state, state],
       ]),
     )
+  })
+
+  test('`dev` that is no longer green after the comment or the mark stops the merge, and a read that failed there leaves no draft ready', async (t) => {
+    const queued = { dev: run('queued') }
+    const red = /^wait: not merged: `check` on dev is queued$/
+    await check(t, [
+      ['dev after the comment', { state: { after: { comment: queued } } }, red, ['comment'], true],
+      ['dev after the mark', { state: { after: { ready: queued } } }, red, ['comment', 'ready', 'undo'], true],
+      ['dev of a ready one', { pull: { isDraft: false }, state: { after: { comment: queued } } }, red, ['comment'], false],
+      ['a read after the comment', { state: { after: { comment: { blind: 1 } } } }, /^wait: not merged: gh pr view failed: no view$/, ['comment'], true],
+      [
+        'a read after the mark',
+        { state: { after: { ready: { blind: 1 } } } },
+        /^wait: not merged: gh pr view failed: no view$/,
+        ['comment', 'ready', 'undo'],
+        true,
+      ],
+      ['two reads after it', { state: { after: { ready: { blind: 2 } } } }, /^wait: not merged, as far as is known: /, ['comment', 'ready', 'undo'], true],
+      ['no read after it', { state: { after: { ready: { blind: 99 } } } }, /^wait: not merged.*; it is still ready: .*no view$/, ['comment', 'ready'], false],
+    ])
   })
 
   test('a merge that GitHub clearly refused is told so and its draft is a draft again; what may still go through is not undone, and nothing more is merged', async (t) => {
@@ -791,6 +909,15 @@ describe('what becomes of a merge', LINUX, () => {
         ['comment'],
         true,
       ],
+      ['the comment of a ready one fails', { pull: { isDraft: false }, state: { fail: { comment: 'no comment' } } }, unseen, ['comment'], false],
+      [
+        'merged by someone else as the reply of the comment is lost',
+        { pull: { on: { comment: { state: 'MERGED' } } }, state: { lost: 'comment', fail: { written: 'no read' } } },
+        /^merged: it was merged already; whether the comment was written is not known, .*the answer was lost; .*no read$/,
+        ['comment'],
+        true,
+        'MERGED',
+      ],
       [
         'merged by someone else as the comment fails',
         { pull: { failing: { comment: { state: 'MERGED' } } }, state: { fail: { comment: 'no comment' } } },
@@ -808,6 +935,7 @@ describe('what becomes of a merge', LINUX, () => {
         ['never read', { unread: 9 }, /^wait: not merged, as far as is known: the merge was sent; and what became of it cannot be read: .*could not reach/, 3],
         ['its reply lost, never read', { lost: 'merge', unread: 9 }, /^wait: not merged, as far as is known: .*the answer was lost; .*could not reach/, 3],
         ['one failed read', { unread: 1 }, /^merged: /, 1],
+        ['its reply lost, one failed read', { lost: 'merge', unread: 1 }, /^merged: /, 1],
       ] as const,
       async ([, state, told, count]) => {
         const here = site(t, { 7: { ...merges, ...draft(7) } }, { works: [opener(7)], ...state })
@@ -826,6 +954,7 @@ describe('what becomes of a merge', LINUX, () => {
 describe('what the program starts', LINUX, () => {
   test('a call that never answers is ended and named, and only after a merge call is the outcome not known', async (t) => {
     const cases: [string, RegExp, string[]][] = [
+      ['dev', /^wait: the read of `check` on dev did not answer within 3 s; /, []],
       ['view', /^wait: not judged: gh pr view did not answer within 3 s$/, []],
       ['comment', /^wait: not merged: the comment was not seen to be written, .*gh pr comment did not answer within 3 s$/, ['comment 7']],
       ['ready', /^wait: not merged: gh pr ready did not answer within 3 s$/, ['comment 7', 'ready 7']],
@@ -854,6 +983,8 @@ ChildProcess.prototype.spawn = function (options) {
 }`)
     const cases: [string, RegExp, string[]][] = [
       ['config --get', /^merge: git config could not start: spawn git EMFILE$/m, []],
+      ['check-runs', /^nothing is merged or joined: the read of `check` on dev could not start: .*EMFILE$/m, []],
+      ['url,state', /wait: not judged: gh pr view could not start: .*EMFILE$/m, []],
       ['gate.mjs', /wait: not judged: the gate could not start: .*EMFILE$/m, []],
       ['pr comment', /wait: not merged: no merge was sent: gh pr comment could not start: .*EMFILE$/m, []],
       ['pr ready', /wait: not merged: gh pr ready could not start: .*EMFILE$/m, ['comment 7']],
@@ -903,7 +1034,8 @@ child.unref()`
 
   test('the whole answer of a gate is read, also when the program was held up for longer than the wait after its exit', async (t) => {
     // More than one read of a pipe takes, 64 KiB, and less than a pipe holds: the gate ends without a read.
-    const reasons = Array.from({ length: 1500 }, (_, at) => `met: ${at} ${'x'.repeat(60)}`)
+    // Only its last line says that it is no `merge`.
+    const reasons = [...Array.from({ length: 1500 }, (_, at) => `met: ${at} ${'x'.repeat(60)}`), 'ask: the operator decides']
     const here = site(t, { 7: { gate: { answer: 'merge', reasons } } })
     // The loop reads what a program said before it tells of an exit. Another program that has ended makes it tell of the
     // exit of the gate first: the gate goes on only in the read of that program, which waits until the gate has ended.
@@ -930,8 +1062,8 @@ ChildProcess.prototype.spawn = function (options) {
   return failed
 }`)
     const got = await here.act({ more })
-    assert.match(of(got.lines, 7), /^merged: /)
-    assert.ok(here.state.pulls[7].comments[0].body.includes(`\n${reasons.join('\n')}\n`))
+    assert.match(of(got.lines, 7), /^wait: not judged: the gate answers merge with reasons that do not say so$/)
+    assert.deepEqual(here.writes, [])
   })
 
   test('without a lock nothing is written: one that cannot be made, a system that has none, and a stop while it is waited for', async (t) => {

@@ -93,7 +93,8 @@ ended. It does not wait until you read the change. **The label `hold` keeps one 
 once on one with a known fault or a noted correction, or with something still to be asked: the
 [gate cannot tell](../../../packages/gate/docs/what-it-cannot-tell.md) these. That is also one that
 waits in the merge order or for a release or is parked, each member of a group until its own merge, and one of
-the [findings loop](../../../docs/architecture/findings-loop.md) until you read it. Take it off
+the [findings loop](../../../docs/architecture/findings-loop.md) until you read it. On a draft of a
+Work put it while that Work still runs: from its end on the next run can merge. Take it off
 (`--remove-label hold`) when nothing keeps the pull request back. A draft that no Work of this
 Host opened waits until you mark it ready (`gh pr ready <number>`); a ready one is merged
 whatever was pushed since. With you stay what the operator is told, the list of the trial, a

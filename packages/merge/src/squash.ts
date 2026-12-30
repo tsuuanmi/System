@@ -37,11 +37,13 @@ export interface Outcome {
 }
 
 /** Merge exactly the judged head. The caller holds the lock and has just looked at the pull request. */
-export async function squash({ repository, call, gh, view }: Reader, judged: Judged, comment: string): Promise<Outcome> {
+export async function squash({ repository, call, gh, view, red }: Reader, judged: Judged, comment: string): Promise<Outcome> {
   const { number, head } = judged
   const of = [String(number), '--repo', repository]
   /** Whether this run made the draft ready: not when `gh` found it so. */
   let marked = false
+  /** Whether the merge call was made, so that the merge may still go through. */
+  let sent = false
 
   /** Read the pull request again, with the outcome when nothing more is to be sent. */
   const look = async (): Promise<{ pull: Pull; stop?: Outcome }> => {
@@ -52,6 +54,12 @@ export async function squash({ repository, call, gh, view }: Reader, judged: Jud
     }
     const why = changed(pull, judged)
     return { pull, ...(why === undefined ? {} : { stop: { ok: false, merged: false, reason: why } }) }
+  }
+  /** Read `check` on `dev` too, before what cannot be taken back. */
+  const still = async (): Promise<{ pull: Pull; stop?: Outcome }> => {
+    const why = await red()
+    const found = await look()
+    return found.stop || why === undefined ? found : { ...found, stop: { ok: false, merged: false, reason: why } }
   }
   /** The outcome when a step before the merge failed: what the pull request is now, read once more. */
   const stopped = async (reason: string): Promise<Outcome> => {
@@ -90,7 +98,7 @@ export async function squash({ repository, call, gh, view }: Reader, judged: Jud
     // Before the merge call, so that no merge is without its record, and a later run knows the head for a tried one.
     const unwritten = await record()
     if (unwritten) return stopped(unwritten)
-    let { pull, stop } = await look()
+    let { pull, stop } = await still()
     if (stop) return stop
     if (pull.isDraft) {
       try {
@@ -102,16 +110,20 @@ export async function squash({ repository, call, gh, view }: Reader, judged: Jud
         if (!after || after.isDraft) return stopped((error as Error).message)
       }
       // Right before the merge: only the head is a condition of the call.
-      ;({ stop } = await look())
+      ;({ stop } = await still())
       if (stop) return stop
     }
 
     let failure: string | undefined
+    sent = true
     try {
       await gh('gh pr merge', ['pr', 'merge', ...of, '--squash', '--match-head-commit', head])
     } catch (error) {
       failure = (error as Error).message
-      if (error instanceof NotStarted) return stopped(failure)
+      if (error instanceof NotStarted) {
+        sent = false
+        return stopped(failure)
+      }
     }
     for (let reads = 1; ; reads++) {
       try {
@@ -140,12 +152,13 @@ export async function squash({ repository, call, gh, view }: Reader, judged: Jud
     }
   }
 
-  const outcome = await carry()
+  // Whatever fails before the merge call, the mark is taken back below.
+  const outcome = await carry().catch((error: Error) => stopped(error.message))
   // A draft that this run marked and did not merge is a draft again: the mark would hold for any later head. Nothing is sent
   // where the merge may still go through, nor to one that is closed or that someone else made a draft.
   if (!marked || outcome.merged === true) return outcome
   const and = (more: string): Outcome => ({ ...outcome, reason: `${outcome.reason}; ${more}` })
-  if (outcome.merged === 'unknown') return and('`gh pr ready` was sent and is not undone')
+  if (sent && outcome.merged === 'unknown') return and('`gh pr ready` was sent and is not undone')
   const undo = async (failure?: string): Promise<Outcome> => {
     const { pull, stop } = await look()
     if (stop?.merged) return { ...stop, reason: `${stop.reason}; ${outcome.reason}` }
