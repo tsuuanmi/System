@@ -10,6 +10,7 @@ import { git, resolve } from '@system/git'
 import type { Worker, WorkerRequest, WorkerResult } from '../src/index.ts'
 import { workflows } from '../src/workflows.ts'
 import { SUMMARY } from '../src/publish.ts'
+import { soloFrom } from './support/solo.ts'
 import {
   behave,
   change,
@@ -35,6 +36,9 @@ import {
   wakeLane,
   work,
 } from './support/work-host.ts'
+
+/** The Host, the clock and the stand-in git host are one for a process: the slowest tests have each their own. */
+const it = soloFrom(import.meta.filename, 3)
 
 /** A review with its last line, and its important findings before that. */
 const verdictOf = (important: number) =>
@@ -391,7 +395,7 @@ test('a development Work ends with a clean review, is repaired by its writer, en
   })
 })
 
-test('a Work whose Task asks for no review ends succeeded only once its draft is open, also where nobody could review, is published again like any other, and another level has the steps of a review', {
+it('a Work whose Task asks for no review ends succeeded only once its draft is open, also where nobody could review, is published again like any other, and another level has the steps of a review', {
   timeout: 300_000,
 }, async (t) => {
   await gitHost(t, false)
@@ -512,7 +516,7 @@ test('a Work whose Task asks for no review ends succeeded only once its draft is
   }
 })
 
-test('a result that did not reach the pull request is published again by the Host itself, in 3 tries, and a branch that somebody else moved or deleted is refused at once', {
+it('a result that did not reach the pull request is published again by the Host itself, in 3 tries, and a branch that somebody else moved or deleted is refused at once', {
   timeout: 300_000,
 }, async (t) => {
   const { send } = await rounds(t)
@@ -611,7 +615,7 @@ test('a result that did not reach the pull request is published again by the Hos
   assert.deepEqual([failing.status, failedTries(failing.id, 'repair-1')], ['failed', 3])
 })
 
-test('a Host stopped in the review and in the repair goes on with the same Works and posts nothing twice', {
+it('a Host stopped in the review and in the repair goes on with the same Works and posts nothing twice', {
   timeout: 300_000,
 }, async (t) => {
   const { send, restart } = await rounds(t)
@@ -631,7 +635,7 @@ test('a Host stopped in the review and in the repair goes on with the same Works
   }
 })
 
-test('a reader that gave no review is not asked again, and nobody who wrote any of the change reviews it', {
+it('a reader that gave no review is not asked again, and nobody who wrote any of the change reviews it', {
   timeout: 300_000,
 }, async (t) => {
   const { send, register, readers } = await rounds(t)
@@ -765,7 +769,7 @@ test('a pull request that is closed, merged, moved or may not be written to ends
   })
 })
 
-test('a review inside a Work goes neither to the writer, also with another login, nor to one of an earlier Work its change goes on from', {
+it('a review inside a Work goes neither to the writer, also with another login, nor to one of an earlier Work its change goes on from', {
   timeout: 300_000,
 }, async (t) => {
   const { send, register, readers, changeLogin } = await rounds(t)
@@ -800,7 +804,7 @@ test('a review inside a Work goes neither to the writer, also with another login
   assert.deepEqual(readBy(barred, 2), [])
 })
 
-test('a repair that was pushed is not pushed again when only its comment failed, also when its pull request was merged with it and its branch deleted, one merged without it fails, also by a Host started since, and one too large to look through is tried once', {
+it('a repair that was pushed is not pushed again when only its comment failed, also when its pull request was merged with it and its branch deleted, one merged without it fails, also by a Host started since, and one too large to look through is tried once', {
   timeout: 300_000,
 }, async (t) => {
   const { send, restart } = await rounds(t)
@@ -937,7 +941,7 @@ git update-ref "$ref" "$(git -c user.name=h -c user.email=h@h commit-tree -p "$n
   assert.ok(requests(review.id, 'review')[0]!.evidence!.includes('add-file: Add the file.'), 'with the Task of the Work whose pull request it is')
 })
 
-test('a change whose pull request was opened and merged, and whose branch was deleted, before the Host had the answer goes on to its review, one merged by a merge commit ends without a review of nothing, and one whose pull request is open without its branch fails', {
+it('a change whose pull request was opened and merged, and whose branch was deleted, before the Host had the answer goes on to its review, one merged by a merge commit ends without a review of nothing, and one whose pull request is open without its branch fails', {
   timeout: 300_000,
 }, async (t) => {
   const { send } = await rounds(t)

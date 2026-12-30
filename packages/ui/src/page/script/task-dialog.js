@@ -121,7 +121,7 @@ const taskHtml = (X) => {
     works = !all
       ? '<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>'
       : !total
-        ? `<p class="d">${/the Host holds no Work w-/.test(t.because) ? 'The Host no longer holds the Works this task names.' : 'No Work is linked.'}</p>`
+        ? `<p class="d">${/the Host holds no Work w-/.test(t.because) ? 'The Host no longer holds the Works this task names.' : 'No steps recorded.'}</p>`
         : `<div>${workRows(X, all.slice(0, X.want), t.title, t.prs || t.pulls)}</div>${rest(X, total)}`,
     state = landed(t) ? 'Merged' : own(Object.fromEntries(COL), t.column),
     { says, last } = standing(t),
@@ -135,11 +135,10 @@ const taskHtml = (X) => {
       own(SIGNS, t.column) && !landed(t) ? `<span class="bad">${stood}</span>` : stood,
       still.join(', ') + (last && !done ? (prs.length === 1 ? ' ' : ', the last ') + dayOf(last) : ''),
       shut && fold(`prs ${t.project} ${t.id}`, over.length + ' merged or closed', `<ul class="prs">${shut}</ul>`),
-      e(t.workers.map(called).join(', ')),
       /^(before|after)-/.test(t.when) && !done && 'Due ' + e(cap(t.when).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())),
       sums && (total > X.want ? `Last ${X.want} changes: ` : '') + sums,
     ].filter(Boolean)
-  return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2><div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${says && `<p class="d stands">${says}${t.byHand ? ' Written by hand.' : ''}</p>`}${works}`
+  return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2><div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${says && `<p class="d stands">${says}</p>`}${works}`
 }
 
 // Written again, the dialog keeps its place and the focus.

@@ -59,8 +59,8 @@ const usd = (v) =>
   tries = (c) => (c === 1 ? '1 try' : c + ' tries'),
   dots = (L) => L.filter(Boolean).join(' · ')
 
-// A line of an opened Work: a name and what came of it, then its time and its cost. A figure that a Worker did not give is a dash, and a sum
-// that lacks one ends in "+". The heading above says the day `onDay`; only another is said here.
+// A line of an opened Work: a name and what came of it, then its time and its cost. A figure that a Worker did not give is left out, and a
+// sum that lacks one ends in "+". The heading above says the day `onDay`; only another is said here.
 let onDay = '',
   rounds = {}
 // The hour of a step, with the day where that is another.
@@ -72,15 +72,16 @@ const hourOf = (t) => (dm(t) === onDay ? hm(t) : moment(t)),
     dim(
       [
         at && 'Began ' + hourOf(at),
-        [who === '–' ? 'Model –' : who, where].filter(Boolean).join(' on '),
-        given && ([given, cached, got].every((x) => x === '–') ? 'Tokens –' : `Tokens ${given} in, ${cached} cached, ${got} out`),
+        [who, where].filter(Boolean).join(' on '),
+        (given || cached || got) &&
+          'Tokens ' + [given && given + ' in', cached && cached + ' cached', got && got + ' out'].filter(Boolean).join(', '),
       ]
         .filter(Boolean)
         .join(' · '),
     ),
   summed = (L, put) => {
     const known = L.filter((v) => v !== undefined)
-    return known.length ? put(known.reduce((a, b) => a + b)) + (known.length < L.length ? '+' : '') : L.length ? '–' : ''
+    return known.length ? put(known.reduce((a, b) => a + b)) + (known.length < L.length ? '+' : '') : ''
   },
   // The time or cost of a whole step, which the dashboard counted over all its tries, also those that are not shown.
   totalOf = (s, k, lack) => [...(s[k] === undefined ? [] : [s[k]]), ...(s[lack] ? [undefined] : [])],
@@ -95,8 +96,7 @@ const hourOf = (t) => (dm(t) === onDay ? hm(t) : moment(t)),
     return !last
       ? {}
       : {
-          // A step of a Worker that recorded no model says so once it ended; a Check has none.
-          who: model(last.model) || (host || !ended.includes(last) ? '' : '–'),
+          who: model(last.model),
           where: host ? 'Host' + (last.program ? ', ' + called(last.worker) : '') : last.worker && title(last.worker),
           time: sum('ms', 'untimed', dur),
           given: tokens('inputTokens'),
@@ -242,31 +242,34 @@ const REVIEWED =
       : fold(key, `<div class="lead">${marked(two)}</div>`, textHtml(text.slice(two.length).trim()))
   }
 
-// The criteria of a change, each by its words and with what its newest report says of it; those that are not met come first, open.
+// The criteria of a change, each with what its newest report says of it; those that are not met come first, open. One is known by its
+// requirement, or by its ID where the Task was not read: a repair can give an ID of the change to another requirement.
 const evidence = (chain) => {
   const last = new Map()
   let left = 0
   for (const { w } of chain)
     for (const s of w.steps) {
       const a = judged(s)
-      for (const c of a?.criteria || []) last.set(c.id, c)
+      for (const c of a?.criteria || []) last.set(own(w.asked?.needs ?? {}, c.id) ?? c.id, c)
       left = a?.criteriaLeft || left
     }
   if (!last.size) return ''
-  const L = [...last.values()].sort((x, y) => unmet(y) - unmet(x)),
-    needs = Object.assign({}, ...chain.map(({ w }) => w.asked?.needs)),
+  const rows = [...last].sort(([, x], [, y]) => unmet(y) - unmet(x)),
+    L = rows.map(([, c]) => c),
     key = 'crit ' + chain[0].id
   return fold(
     key,
     `<h3>Evidence <span class="d">${left ? cameOf('succeeded', '', { criteria: L, criteriaLeft: left })[1] : `${L.filter((c) => c.status === 'met').length} of ${L.length} met`}</span></h3>`,
-    `<div class="proof">${L.map((c) =>
-      fold(
-        `${key} ${c.id}`,
-        `${unmet(c) ? '<span class="st bad">Not met</span>' : c.status === 'met' ? '<span class="st" role="img" aria-label="Met" title="Met">✓</span>' : '<span class="st">Check</span>'}<span class="need">${inline(anon(own(needs, c.id) ?? c.id))}</span>`,
-        textHtml(anon(c.evidence)),
-        unmet(c),
-      ),
-    ).join('')}</div>` + dim(left && `${left} more ${left === 1 ? 'criterion' : 'criteria'}`),
+    `<div class="proof">${rows
+      .map(([need, c]) =>
+        fold(
+          `${key} ${need}`,
+          `${unmet(c) ? '<span class="st bad">Not met</span>' : c.status === 'met' ? '<span class="st" role="img" aria-label="Met" title="Met">✓</span>' : '<span class="st">Check</span>'}<span class="need">${inline(anon(need))}</span>`,
+          textHtml(anon(c.evidence)),
+          unmet(c),
+        ),
+      )
+      .join('')}</div>` + dim(left && `${left} more ${left === 1 ? 'criterion' : 'criteria'}`),
     L.some(unmet),
   )
 }

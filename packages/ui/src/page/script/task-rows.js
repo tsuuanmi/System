@@ -1,7 +1,7 @@
 // What a row of a task says.
 const order = new Intl.Collator(undefined, { numeric: true }).compare
 
-const to0 = (t) => `#${e(view0())}?task=${e(encodeURIComponent(t.project))}/${e(encodeURIComponent(t.id))}`
+const to0 = (t) => `#${view0()}?task=${encodeURIComponent(t.project)}/${encodeURIComponent(t.id)}`
 
 // The step of a running Work, and that of a task of which one runs; and whether the last Work of a task failed, which without its Works
 // the reason begins with.
@@ -47,4 +47,4 @@ const SIGNS = { stalled: ['failed', 'Stalled'], unknown: ['unknown', 'Not known'
     return first || t.reads ? `<span class="ends">${first}${fact}</span>` : fact
   }
 const taskRow = (t) =>
-  `<a class="card"${tip(t.title)} href="${to0(t)}"${beside() && P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${dot(t.project)}<span data-fit="" class="t">${e(wholeName(t.title))}</span>${ends(t)}</a>`
+  `<a class="card"${tip(t.title)} href="${e(to0(t))}"${beside() && P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${rowDot(t.project)}<span data-fit="" class="t">${e(wholeName(t.title))}</span>${ends(t)}</a>`

@@ -52,20 +52,8 @@ const placer = (schedules) => {
 
 const comes = (s, q) => !s.unread && q.at && new Date(q.at) >= clock()
 
-// The times at which a Schedule asks a Question of a Topic, as far as they are to come. Without the time of any Question that of
-// the Schedule stands for its one Topic, unless the Host refuses what comes first or the Questions could not be read.
-const nextOf = (s, id) => {
-  const L = s.turn?.questions || [],
-    known = L.filter((q) => comes(s, q))
-  return known.length || L[0]?.why || s.turn?.failed || topicsOf(s).length > 1
-    ? known.filter((q) => (q.topic ?? s.name) === id).map((q) => q.at)
-    : ahead(s) && !s.unread
-      ? [s.nextAt]
-      : []
-}
-
-// The Projects by name, each with its Topics and what belongs to them: those with a question to come first, the soonest first,
-// then by their newest answer or insight. What has no Topic is the last of its Project, and what has no Project the last of all.
+// The Projects by name, each with its Topics and what belongs to them, by the time in their rows (`at`), the newest first: that of
+// the report, or without one of the newest answer. What has no Topic is the last of its Project, and what has no Project the last of all.
 const tree = () => {
   const all = new Map(),
     projects = new Map(),
@@ -89,15 +77,13 @@ const tree = () => {
   for (const r of D.results) at(...placed(r)).answers.push(r)
   for (const x of [...(D.learning?.refused || []), ...(D.learning?.more || [])]) if (x.project) of(x.project)
   for (const t of all.values()) {
-    t.next = t.schedules.flatMap((s) => nextOf(s, t.id)).sort((a, b) => new Date(a) - new Date(b))[0]
-    t.answered = Math.max(0, ...t.answers.filter((r) => r.status !== 'running').map((r) => +new Date(r.at)))
-    t.last = Math.max(t.answered, ...t.insights.map((x) => +new Date(noon(x.since))))
+    const answered = t.answers.filter((r) => r.status !== 'running').map((r) => +new Date(r.at))
+    t.at = t.note.trim() ? +new Date(t.updated) || 0 : Math.max(0, ...answered)
   }
-  const when = (t) => (t.next ? +new Date(t.next) : 8e15)
   return [...projects]
     .filter(([project]) => mine({ project }))
     .sort(([a], [b]) => !a - !b || a.localeCompare(b))
-    .map(([p, L]) => [p, L.sort((a, b) => !a.id - !b.id || when(a) - when(b) || b.last - a.last || a.title.localeCompare(b.title))])
+    .map(([p, L]) => [p, L.sort((a, b) => !a.id - !b.id || b.at - a.at || a.title.localeCompare(b.title))])
 }
 
 // The Topic of the address, "?topic=<project>/<topic>", with "&part=<part>" where a part behind its report is shown; nothing for
@@ -330,12 +316,10 @@ const isOf = (t, x) => !!t.id && x.project === t.project && x.file === t.id + '.
   // What the sign of a fault in its row says.
   faultOf = (t) => cap1([unusable(t) && 'report not read', t.schedules.some(trouble) && 'in trouble'].filter(Boolean).join(', '))
 
-// Its row, with the time of its report, or without one that of its newest answer. It says so where the Questions of a Schedule of it
+// Its row, with its time. It says so where the Questions of a Schedule of it
 // could not be read.
-const topicRow = (t, now) => {
-  const at = t.note.trim() ? t.updated : t.answered
-  return `<a class="it an one" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${tip(t.title)}${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(brief(t.title))}</span><span class="d">${t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : at ? dayOr(at) : ''}</span></span>${mark(faultOf(t) && ['failed', faultOf(t)])}</a>`
-}
+const topicRow = (t, now) =>
+  `<a class="it an one" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${tip(t.title)}${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(brief(t.title))}</span><span class="d">${t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : t.at ? dayOr(t.at) : ''}</span></span>${mark(faultOf(t) && ['failed', faultOf(t)])}</a>`
 
 // A Topic beyond the first six of its Project has its row drawn with all the others.
 const reach = (T, t) => {
@@ -463,15 +447,12 @@ const questions = (T, h) => {
   }`
 }
 
-// How many there are of each, "+" where there may be more.
-const asksSay = (T) =>
-  [
-    [asksNow(T).length, unheard(), 'now'],
-    [asksNext(T).length, unsure(), 'to come'],
-  ]
-    .filter(([c, open, when]) => c || (!open && when === 'to come'))
-    .map(([c, open, when]) => `${c}${open ? '+' : ''} ${when}`)
-    .join(', ')
+// How many are asked now, else how many are to come, "+" where there may be more.
+const asksSay = (T) => {
+  const now = asksNow(T).length,
+    next = asksNext(T).length
+  return now ? `${now}${unheard() ? '+' : ''} now` : next || !unsure() ? `${next}${unsure() ? '+' : ''} to come` : ''
+}
 
 const research = () => {
   const T = tree(),

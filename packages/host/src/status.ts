@@ -5,6 +5,7 @@
  */
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { ApiError, type Params, type Result } from '@system/api'
 import { git } from '@system/git'
 import {
@@ -348,14 +349,22 @@ const wantedOf = (pulls: Linked['pulls']) => {
   return wanted
 }
 
-/** The state of one item, as `status` gives it. The git host is asked only when the item has a pull request. */
-export async function itemState(facts: Facts, project: string, item: Item): Promise<Pick<Stated, 'state' | 'because'>> {
+/**
+ * The state of each of these items of a Project, as `todo.list` gives it. The git host is asked only for their pull
+ * requests; with `waitMs`, an answer that takes longer is not waited for, and what needs it is unknown.
+ */
+export async function itemStates(facts: Facts, project: string, items: readonly Item[], waitMs?: number): Promise<Pick<Stated, 'state' | 'because'>[]> {
   const destinations = await destinationsOf(facts.projects.filter(({ name }) => name === project))
   const repository = repositoryOf(destinations, project)
-  const linked = linkerOf(oldestFirst(facts))(item, project, repository)
-  const { lookup } = await gitHostOf(linked.pulls.length === 0 ? new Map() : destinations, wantedOf(linked.pulls))
-  const { state, because } = stateOf(item, linked, repository, lookup)
-  return { state, because }
+  const linkedTo = linkerOf(oldestFirst(facts))
+  const rows = items.map((item) => ({ item, linked: linkedTo(item, project, repository) }))
+  const asked = gitHostOf(destinations, wantedOf(rows.flatMap((row) => row.linked.pulls)), false)
+  const host = await (waitMs === undefined ? asked : Promise.race([asked, setTimeout(waitMs, undefined, { ref: false })]))
+  const lookup: Lookup = host?.lookup ?? (() => ({ unknown: 'the git host did not answer in time' }))
+  return rows.map(({ item, linked }) => {
+    const { state, because } = stateOf(item, linked, repository, lookup)
+    return { state, because }
+  })
 }
 
 type List = Status['todo']['items'][number]['list']
