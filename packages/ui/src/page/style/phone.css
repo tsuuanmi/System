@@ -126,19 +126,4 @@
     padding-bottom: calc(16px + env(safe-area-inset-bottom));
     overscroll-behavior: contain;
   }
-
-  /* The room below the content of the sheet counts for a browser as out of reach of what stays: the button reaches over it. */
-  dialog .act {
-    position: sticky;
-    bottom: calc(-16px - env(safe-area-inset-bottom));
-    z-index: 1;
-    margin-top: 0;
-    padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
-    max-width: none;
-    background: var(--bg);
-  }
-
-  dialog .act button {
-    width: 100%;
-  }
 }

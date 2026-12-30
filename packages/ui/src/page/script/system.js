@@ -1,7 +1,7 @@
 // The parts of System that Home shows, each by its address "#home?part=<key>": beside the list, or on a phone in a dialog.
 
-// A Schedule that cannot run, has troubles or whose last question failed.
-const troubled = () => plans().filter((s) => s.reason || s.troubles.length || s.last === 'failed'),
+// A Schedule that cannot run, has troubles or whose last question failed, and is not paused.
+const troubled = () => plans().filter((s) => !s.paused && trouble(s)),
   stalled = () => D.tasks.filter((t) => t.column === 'stalled')
 
 const unreadHtml = () =>
@@ -70,7 +70,6 @@ const stalledHtml = () => {
 }
 
 const schedulesHtml = () =>
-  (wide() ? '' : saidHere()) +
   troubled()
     .map(
       (s) =>

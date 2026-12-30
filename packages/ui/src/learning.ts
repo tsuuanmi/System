@@ -97,7 +97,7 @@ export function eachFile(home: string, part: string, take: (project: string, val
     }
   }
   tried('', 'projects', () => {
-    const projects = below(realpathSync(home), 'projects', false)
+    const projects = below(realpathSync(home), 'projects')
     // The directory of a Project is no link, as for its Schedules.
     for (const { name: project } of projects === undefined
       ? []
@@ -105,7 +105,7 @@ export function eachFile(home: string, part: string, take: (project: string, val
           .filter((one) => one.isDirectory())
           .sort((a, b) => (a.name < b.name ? -1 : 1))) {
       tried(project, part, () => {
-        const directory = below(join(projects!, project), part, false)
+        const directory = below(join(projects!, project), part)
         const files = ymls(directory)
         for (const file of files.slice(0, MOST_LISTED))
           tried(project, file, () => {

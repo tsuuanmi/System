@@ -9,7 +9,6 @@ const projectNames = () => {
     ...D.ended.done,
     ...D.results,
     ...plans(),
-    ...(D.settings?.aside || []),
     ...(D.learning?.topics || []),
     ...(D.operations?.products || []),
   ]

@@ -163,7 +163,7 @@ input {
   display: block;
   font-weight: 500;
 }
-.field :is(input, select, textarea) {
+.field textarea {
   display: block;
   width: 100%;
   max-width: 100%;

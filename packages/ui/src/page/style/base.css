@@ -201,13 +201,13 @@ aside a[aria-current] {
   color: var(--ink);
 }
 
-/* The page: its head, with the title, the Projects and the round buttons, and below it the columns. */
+/* The page: its head, with the title, the Projects and the round button, and below it the columns. */
 main {
   position: relative;
   width: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-areas: 'old old old' 'back back back' 'title plus now' 'pj pj pj' 'cols cols cols';
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'old old' 'back back' 'title now' 'pj pj' 'cols cols';
   align-items: center;
   align-content: start;
 }
@@ -217,9 +217,6 @@ main {
 }
 main h1 {
   grid-area: title;
-}
-#plus {
-  grid-area: plus;
 }
 #now {
   grid-area: now;

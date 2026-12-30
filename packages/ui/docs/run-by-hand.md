@@ -17,7 +17,7 @@ node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--n
 | `--allow` | The one login that is answered, or `SYSTEM_UI_ALLOW`, which other users cannot list. **Without it any user of the machine can read the page** |
 | `--names` | The [names file](names.md) |
 | `--approve` | Ignored, with one line that says so |
-| `--schedules` | [Edit the Schedules](change-schedules.md) of `SYSTEM_HOME`. Needs `--socket` and `--allow` ([why](who-can-reach-it.md#why-editing-needs-serve-or-a-socket)), and no command |
+| `--schedules` | Show the [Schedules, Questions and reports](research.md) of `SYSTEM_HOME`. Needs `--socket` and `--allow` ([why](who-can-reach-it.md#why-they-need-serve-or-a-socket)), and no command |
 | `--logins` | [Store a website login](store-a-login.md) in `SYSTEM_HOME`. Needs what `--schedules` needs |
 | `--changelog` | The repository of the [Changelog](changelog.md) |
 | `-- <command>` | Reads through this command, which speaks MCP on stdio, not the Host of `SYSTEM_HOME` (default `~/.system`) |

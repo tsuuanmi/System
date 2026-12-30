@@ -6,7 +6,7 @@ covers: [packages/ui/src/peer.ts, packages/ui/src/server.ts, packages/ui/src/rea
 
 Part of [ui](../README.md). Read this before you turn on `schedules` or `logins`. These can read the page and press on it:
 
-- **Every process of the page's user.** On the port of the row it first needs [the path](settings.md#the-path). These include the Workers of the Host while their sandbox is off, and its Checks, also a sandboxed one without [`network: false`](../../verification/README.md). **With `schedules`, code under review can then change Schedules and ask Questions.**
+- **Every process of the page's user.** On the port of the row it first needs [the path](settings.md#the-path). These include the Workers of the Host while their sandbox is off, and its Checks, also a sandboxed one without [`network: false`](../../verification/README.md). **With `schedules`, code under review can then read the Questions and reports of every Project.**
 - **`tailscaled` run as that user,** and what it passes on. In userspace networking a device of your tailnet reaches every port of 127.0.0.1 with headers of its choosing, where your tailnet's access rules let it; with `serve` it also needs the path. A SOCKS5 or HTTP proxy of such a `tailscaled` lets other users act on your tailnet as this machine: run none on a shared machine.
 - **Root,** and whoever holds a device signed in to the allowed login, or controls that account or the tailnet.
 
@@ -28,9 +28,9 @@ A request without the allowed login gets 403, and with `serve` one without the p
 
 A write needs a login to allow, the origin of the address and the token that this start of the page gives in `/view.json`.
 
-The server gives the last good view at once. It reads the Host again when asked after 4.5 minutes, when a page is opened, on the round arrow, after a change of a Schedule or a Question or a new login, and every 5 minutes [while a new login waits](store-a-login.md#until-the-host-has-used-it). Reads run one at a time, and begin at least 15 seconds apart but for those after a change.
+The server gives the last good view at once. It reads the Host again when asked after 4.5 minutes, when a page is opened, on the round arrow, after a new login, and every 5 minutes [while a new login waits](store-a-login.md#until-the-host-has-used-it). Reads run one at a time, and begin at least 15 seconds apart but for those after a new login.
 
-## Why editing needs `serve` or a socket
+## Why they need `serve` or a socket
 
 An address that outlives the page can be taken over: another user of the machine listens on the port and serves a page of the same origin, whose script lives on when the real page is back, and reads what you paste. With `serve` this is left:
 

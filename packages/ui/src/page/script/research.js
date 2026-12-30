@@ -174,20 +174,15 @@ const insightHtml = (x) =>
     .map(([k, h]) => (h ? `<p class="note say gap"><b>${k}:</b> ${h}</p>` : ''))
     .join('')}`
 
-// That a press is sent or was saved, on the page where it was made.
-const saidHere = () => (S.said && S.saidOn === view0() ? `<p class="d" role="status">${e(S.said)}</p>` : '')
-
-// The same, why the settings are not known, and what the Host says of an edit it refused.
+// Why the settings are not known, and what the Host says of an edit it refused.
 const said = () =>
   !D.settings
     ? ''
-    : saidHere() +
-      [D.settings.failed, ...D.host.problems.filter((x) => x.startsWith('an edit of the settings'))]
+    : [D.settings.failed, ...D.host.problems.filter((x) => x.startsWith('an edit of the settings'))]
         .filter(Boolean)
         .map((x) => `<p class="bad">${e(x)}</p>`)
         .join('')
 
-const scheduleProjects = () => [...plans(), ...(D.settings?.aside || [])].map((s) => s.project || '')
 const answered = (r) =>
   [
     r.project,
@@ -247,7 +242,7 @@ const asked = (t, h) => {
     asked = L.flatMap((s) => of(s, 'questions'))
   return headedBy(
     h,
-    `<div class="hq"><${h} class="hh">Questions</${h}>${L.map((s) => `<button data-sch="${e(s.name)}" aria-label="Edit ${e(s.name)}">Edit${many ? ' ' + e(s.name) : ''}</button>`).join('')}</div>`,
+    `<div class="hq"><${h} class="hh">Questions</${h}>${L.map((s) => `<button data-sch="${e(s.name)}" aria-label="Details of ${e(s.name)}">Details${many ? ' ' + e(s.name) : ''}</button>`).join('')}</div>`,
     `${L.map((s) => scheduleSays(s, many || topicsOf(s).length > 1, unasked(t))).join('')}${asked
       .sort((a, b) => new Date(comes(a.s, a) ? a.at : 8e15) - new Date(comes(b.s, b) ? b.at : 8e15))
       .map(
@@ -391,7 +386,7 @@ const research = () => {
     return `${back}<h1>${e(t.title)}</h1><div class="cols">${lane((part ? `lane-${part[0]}-` : 'lane-topic-') + t.key, t.title, `<p class="d">${whose(t.project, 'No project')}</p>${said()}${topicHtml(t, '', 'h2', part)}${untold()}`)}</div>`
   if (!t && !wide() && location.hash === NEW)
     return `${back}<h1>What is new</h1><div class="cols">${lane('lane-new', 'What is new', news('h2'))}</div>`
-  const top = `<div class="top"><h1>Research</h1>${askable().length ? `<button id="plus" class="round" data-ask="" aria-label="Ask a question" title="Ask a question">${svg('plus')}</button>` : ''}</div>`,
+  const top = `<div class="top"><h1>Research</h1></div>`,
     fresh = `<a class="it one" id="new" href="${wide() ? '#research' : NEW}"${t || !wide() ? '' : ' aria-current="true"'}><span><span class="t">What is new</span><span class="d">${insights().length || (D.learning && !unlearned() ? 0 : '')}</span></span></a>`,
     // Without the Project of a file its line stands by itself.
     list = lane(
@@ -402,8 +397,7 @@ const research = () => {
         (T.some(([p]) => !p) ? '' : leftOut((x) => !x.project)) +
         projects(T, t) +
         (T.length || untold() ? '' : none('No topic yet.')) +
-        untold() +
-        keptAside(),
+        untold(),
     )
   if (!wide()) return `${top}<div class="cols">${list}</div>`
   if (!t)

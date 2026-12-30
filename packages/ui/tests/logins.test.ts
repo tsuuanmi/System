@@ -456,3 +456,60 @@ test('after a login was stored the view asks for no sign-in, also of a page star
   await five()
   assert.deepEqual(await seen('2026-01-15T09:20:00.000Z', host), [1, 'signed-out', undefined])
 })
+
+test('a view asked for after a login was stored is of a read that began after it', linux, async (t) => {
+  let reads = 0
+  let time = 0
+  let held: Promise<void> | undefined
+  let fails = false
+  // A read that succeeds, since a failed one keeps no view.
+  const { port, press } = await site(t, {
+    now: () => time,
+    open: () => ({
+      ...nowhere(),
+      ask: async (op) => {
+        // A press asks for the Accounts by itself; a read of the view begins with the status.
+        if (op === 'status') reads++
+        else if (op === 'worker.list') return answered(op)
+        await held
+        if (fails) throw new Error('gone')
+        return answered(op)
+      },
+    }),
+  })
+  const store = async (who: string) => assert.equal((await press('muse-website/1', COOKIE(who))).status, 200)
+  let release!: () => void
+  const hold = () => (held = new Promise<void>((resolve) => (release = resolve)))
+  const view = async (path = '/view.json') => (await ask(port, path, READER)).body
+  /** Ask as the page does, until nothing is being read. */
+  const settled = async () => {
+    while ((await view()).reading) await new Promise((done) => setTimeout(done, 5))
+  }
+  hold()
+  time = 60_000
+  assert.equal((await view('/view.json?refresh')).reading, true)
+  assert.equal(reads, 2)
+  await store('new')
+  release()
+  await settled()
+  assert.equal(reads, 3)
+  // Also when that read has ended by the time of the next ask, and one that fails does not hold up the one after the write.
+  hold()
+  time = 120_000
+  await view('/view.json?refresh')
+  await store('new-again')
+  fails = true
+  release()
+  await new Promise((done) => setTimeout(done, 50))
+  fails = false
+  await settled()
+  assert.equal(reads, 5)
+  fails = true
+  time = 180_000
+  await view('/view.json?refresh')
+  await settled()
+  fails = false
+  await store('new')
+  await settled()
+  assert.equal(reads, 7)
+})

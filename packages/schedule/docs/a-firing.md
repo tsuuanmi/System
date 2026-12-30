@@ -43,6 +43,8 @@ A failed Work is submitted once more at once, with the same Task, under `schedul
 | --- | --- |
 | `at` | The stored time goes without a Firing. Position, last Work and pending request stay |
 | `project` | Nothing more is sent to the old Project, a retry included. A pending request that already admitted a Work keeps it; any other is dropped with a `reason` |
+| `paused: true` | The stored time goes without a Firing. A failed last Work is not asked again, and trouble and `reason` go. Of a pending request the Work stays when one was admitted; else the request is dropped and its Question is asked again later |
+| `paused` taken out | It waits for the next time of `at`. Position and last Work stay |
 | Removed | Its state file stays |
 | Added again under its name | It goes on where it was, and a stored time that is past fires once |
 

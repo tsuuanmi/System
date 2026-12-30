@@ -74,8 +74,9 @@ it; the smallest change; what shows it done; the event that admits it; its sourc
 5. Correct from the `closed` rows the `context` of each Question, but keep the list out of it, so answers stay independent.
 
 A Question rests after its first result with no new finding, but in a watch Topic. Ask it again when what it concerns changes or
-evidence contradicts a finding. To rest it, move its file into `schedules/<name>/retired/`; to wake it, move it back. Before the
-last active file moves, write a replacement or take the Schedule out of the settings.
+evidence contradicts a finding. To rest or wake it, give `resting` to
+[`question.change`](../../../packages/api/docs/schedules.md#change-a-question). Before the last active one rests, write a
+replacement or pause the Schedule.
 
 ## Turn results into a report
 

@@ -658,6 +658,59 @@ test('an uncertain admission resumes its saved request and key after restart; a 
   assert.ok(other.saved().pending, 'a receipt for another key is not taken')
 })
 
+test('a paused Schedule asks nothing, not even what waited, and taken up again it waits for its next time', async (t) => {
+  const paused = { ...declaration, paused: true }
+  assert.throws(() => validateSchedules({ schedules: [{ ...declaration, paused: 'yes' }] }), /^Error: Schedule nightly: paused must be true or false/)
+  const waits = async (h: Harness, sent: number, why: string) => {
+    let row = await h.begin([paused])
+    assert.deepEqual([row.status()[0]!.paused, row.status()[0]!.nextAt, row.status()[0]!.reason], [true, undefined, undefined], why)
+    await h.turn(row, '10', '12')
+    row = await h.begin([paused])
+    assert.equal(h.submitted.length, sent, `${why}: paused`)
+    row = await h.begin()
+    assert.deepEqual([h.submitted.length, row.status()[0]!.nextAt], [sent, utc('12')], `${why}: taken up`)
+    h.answer()
+    await h.turn(row, '12', '15')
+    return h.submitted.slice(sent).map(({ key, task }) => [key, task.title])
+  }
+
+  const due = harness(t)
+  await due.begin()
+  due.at('04', '12')
+  assert.deepEqual(await waits(due, 0, 'a time that passed'), [['schedule/nightly/0', 'a']])
+  const [entry] = await due.rows([paused]).history({ since: utc('02'), until: utc('11') })
+  assert.deepEqual(
+    entry!.gaps.map(({ kind, since }) => [kind, since]),
+    [['dropped', utc('03')]],
+    'the record says that the time fired nothing',
+  )
+
+  const failed = harness(t)
+  await failed.turn(await failed.begin(), '03', '06')
+  failed.works.get('w-1')!.status = 'failed'
+  assert.deepEqual(await waits(failed, 1, 'a last Work that failed'), [['schedule/nightly/1', 'c']])
+
+  // Without a receipt: the Work was admitted or it was not.
+  for (const admitted of [false, true]) {
+    const h = harness(t)
+    if (admitted) {
+      const { submit } = h.io.work
+      h.io.work.submit = async (params) => {
+        const receipt = await submit(params)
+        h.works.get(receipt.work)!.status = 'succeeded'
+        if (h.submitted.length === 1) throw new ApiError('internal', 'lost receipt')
+        return receipt
+      }
+    } else
+      h.answer(() => {
+        throw new ApiError('internal', 'lost receipt')
+      })
+    await h.turn(await h.begin(), '03', '06')
+    assert.ok(h.saved().pending)
+    assert.deepEqual(await waits(h, 1, 'a request without a receipt'), [admitted ? ['schedule/nightly/1', 'c'] : ['schedule/nightly/0', 'a']])
+  }
+})
+
 test('a Schedule moved to another Project sends nothing more to the old one, and keeps a Work it already admitted', async (t) => {
   const moved = { ...declaration, project: 'Q' }
   const uncertain = async () => {

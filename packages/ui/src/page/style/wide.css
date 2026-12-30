@@ -12,9 +12,9 @@
       height: 100vh;
       height: 100dvh;
       overflow: hidden;
-      grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) auto auto;
+      grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) auto;
       grid-template-rows: auto auto auto minmax(0, 1fr);
-      grid-template-areas: 'old old old old' 'back back back back' 'title pj plus now' 'cols cols cols cols';
+      grid-template-areas: 'old old old' 'back back back' 'title pj now' 'cols cols cols';
     }
     main h1 {
       padding: 20px 20px 16px;

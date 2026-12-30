@@ -20,7 +20,7 @@ export interface Config {
   allow: string
   /** The names file, as a full path. */
   names: string
-  /** Whether the page shows and edits the Schedules of the Host home. */
+  /** Whether the page shows the Schedules of the Host home and their Questions. */
   schedules?: true
   /** Whether the page takes a pasted login of a website Account and stores it. */
   logins?: true
@@ -63,7 +63,7 @@ export function rowConfig(raw: unknown): Config | undefined {
   if (changelog !== undefined && !(typeof changelog === 'string' && CHANGELOG_REPOSITORY.test(changelog)))
     throw refuse('changelog is a text of the form owner/name')
   if (changelog !== undefined && allow === undefined) throw refuse('changelog needs allow')
-  const writes = (['schedules', 'logins'] as const).filter((key) => {
+  const given = (['schedules', 'logins'] as const).filter((key) => {
     const { [key]: on = false } = config
     if (typeof on !== 'boolean') throw refuse(`${key} is true or false`)
     if (on && allow === undefined) throw refuse(`${key} needs allow`)
@@ -75,7 +75,7 @@ export function rowConfig(raw: unknown): Config | undefined {
   if (serve === undefined && (port === undefined || allow === undefined)) throw refuse('give both port and allow, or neither')
   if (allow === undefined) throw refuse('serve needs allow')
   return {
-    ...Object.fromEntries(writes.map((key) => [key, true as const])),
+    ...Object.fromEntries(given.map((key) => [key, true as const])),
     ...(port === undefined ? {} : { port }),
     allow,
     names: resolve(hostHome(), names),
