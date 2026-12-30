@@ -23,6 +23,7 @@ import { workflows } from '../src/workflows.ts'
 import { status } from '../../host/src/status.ts'
 import { listResearch } from '../../research/src/results.ts'
 import type { WorkerRequest, WorkerResult, Worker } from '../src/index.ts'
+import { soloFrom } from './support/solo.ts'
 import {
   profile,
   scratch,
@@ -63,6 +64,9 @@ import {
   gitHost,
   faultyGit,
 } from './support/work-host.ts'
+
+/** A Host, the clock, the PATH and the event loop are one for a process: the slowest tests have each their own. */
+const it = soloFrom(import.meta.filename, 3)
 
 test('a Work runs its Worker, then the Check on the exact candidate, and only then puts the candidate on its own branch', async () => {
   const base = (await head())!
@@ -153,7 +157,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.ok(view.project)
 })
 
-test('what the commit an Attempt starts from has of its own is not given by the Host, wherever the repository keeps it', async () => {
+it('what the commit an Attempt starts from has of its own is not given by the Host, wherever the repository keeps it', async () => {
   const dir = join(scratch, 'own')
   await git(stranger, ['worktree', 'add', '--quiet', '--detach', dir])
   /** Which texts of System the Worker of a commit with these files is told; a value that starts with `->` is a link. */
@@ -501,7 +505,7 @@ test('a Work whose own branch is already there fails with the branch and its com
   assert.deepEqual(made.integration, { state: 'done', branch: `system/${made.id}` })
 })
 
-test('Works whose repository is away for a moment at a start wait for it, say why and hold no Slot', { timeout: 300_000 }, async (t) => {
+it('Works whose repository is away for a moment at a start wait for it, say why and hold no Slot', { timeout: 300_000 }, async (t) => {
   const away = `${stranger}-away`
   t.after(async () => {
     if (existsSync(away)) renameSync(away, stranger)
@@ -528,7 +532,7 @@ test('Works whose repository is away for a moment at a start wait for it, say wh
   )
 })
 
-test('a Work whose branch cannot be written waits for up to 60 minutes and then makes it, and a branch in the way of its name ends it at once', {
+it('a Work whose branch cannot be written waits for up to 60 minutes and then makes it, and a branch in the way of its name ends it at once', {
   timeout: 300_000,
 }, async (t) => {
   const refs = join(stranger, '.git/refs/heads/system')
@@ -575,7 +579,7 @@ test('a Work whose branch cannot be written waits for up to 60 minutes and then 
   assert.match(blocked.reason!, /^the Host could not carry out the integrate move: git update-ref .*exists; cannot create/s)
 })
 
-test('a ledger write that fails for a moment costs a retry: no outcome is lost, no Work ends for it, and stderr says it once', {
+it('a ledger write that fails for a moment costs a retry: no outcome is lost, no Work ends for it, and stderr says it once', {
   timeout: 300_000,
 }, async (t) => {
   const written: string[] = []
@@ -687,7 +691,7 @@ test('a text that cannot be stored is stored again until it is, costs the Worker
   )
 })
 
-test('a stop while the ledger or the text of a Worker cannot be written leaves the event loop free, and records every outcome once it can', async () => {
+it('a stop while the ledger or the text of a Worker cannot be written leaves the event loop free, and records every outcome once it can', async () => {
   // In a process of its own, because a stop that starves the timers would also starve those of this test.
   const stopWhileBroken = (what: 'ledger' | 'text') => {
     const child = spawnSync(
@@ -748,7 +752,7 @@ test('a stop while the ledger or the text of a Worker cannot be written leaves t
   assert.deepEqual(stopWhileBroken('text'), { during: { stopped: false, few: true }, attempt: 'succeeded', text: 'finished' })
 })
 
-test('direct Works take the next Slot before Schedules, keeping age order and running Attempts', { timeout: 300_000 }, async () => {
+it('direct Works take the next Slot before Schedules, keeping age order and running Attempts', { timeout: 300_000 }, async () => {
   let release!: () => void
   const held = new Promise<void>((done) => {
     release = done
@@ -797,7 +801,7 @@ test('direct Works take the next Slot before Schedules, keeping age order and ru
   }
 })
 
-test('three slots run same-repository worktrees on pinned bases and Checks obey their configured count', { timeout: 300_000 }, async () => {
+it('three slots run same-repository worktrees on pinned bases and Checks obey their configured count', { timeout: 300_000 }, async () => {
   await ctx.fiber.dispose()
   const linked = join(scratch, 'linked')
   const unlisted = join(scratch, 'unlisted')
@@ -1400,7 +1404,7 @@ test('a change step that reached the time limit runs once more from its kept cha
   writer()
 })
 
-test('an earlier Host keeps its Attempt and resources until its port confirms stopped', { timeout: 300_000 }, async (t) => {
+it('an earlier Host keeps its Attempt and resources until its port confirms stopped', { timeout: 300_000 }, async (t) => {
   const baseline = await finished((await submit()).work)
   const stored = ctx.storageDomain.get('system_work')!.table('work')
   const admission = (stored.get(baseline.id)! as import('../src/record.ts').WorkRecord).events[0]
@@ -1653,7 +1657,7 @@ test('only a development Work without a tier gets frontier, and its key and requ
   assert.deepEqual([other.status, other.tier, seen.worker.at(-1)!.tier], ['succeeded', undefined, undefined], other.reason)
 })
 
-test('a step goes to the Account with the most headroom, then the Worker used least recently, passes over one that is out of quota, and fails when none is left', {
+it('a step goes to the Account with the most headroom, then the Worker used least recently, passes over one that is out of quota, and fails when none is left', {
   timeout: 300_000,
 }, async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-21T00:00:00.000Z') })
@@ -1946,7 +1950,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   }
 })
 
-test('a step waits for the first Worker back within 60 minutes of the time it became ready, over a restart too, and fails at once when none is', {
+it('a step waits for the first Worker back within 60 minutes of the time it became ready, over a restart too, and fails at once when none is', {
   timeout: 300_000,
 }, async (t) => {
   await ctx.fiber.dispose()
@@ -2235,7 +2239,7 @@ async function accounts(t: TestContext) {
   return { succeed, minutes, reading, spare, add, step, marked, together }
 }
 
-test('failures in a row rest an Account 10 minutes, twice as long each time up to 160, whatever the reason, and an end the service named, a reading with room or a new login ends that sooner', {
+it('failures in a row rest an Account 10 minutes, twice as long each time up to 160, whatever the reason, and an end the service named, a reading with room or a new login ends that sooner', {
   timeout: 300_000,
 }, async (t) => {
   const { succeed, minutes, reading, add, step, marked, together, ...host } = await accounts(t)
@@ -2486,7 +2490,7 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   assert.equal(work.workers().find((worker) => worker.ref === 'row/1')!.quotaCeilingPercent, 60)
 })
 
-test('a block of one Account pauses its provider, over time and a restart, until that Account holds another login, works or is out of the settings; no other failure does', {
+it('a block of one Account pauses its provider, over time and a restart, until that Account holds another login, works or is out of the settings; no other failure does', {
   timeout: 300_000,
 }, async (t) => {
   const { succeed, minutes, add, together, reading, spare } = await accounts(t)
@@ -2741,7 +2745,7 @@ test('a block of one Account pauses its provider, over time and a restart, until
   assert.deepEqual(states('won/'), ['blind', 'blind'])
 })
 
-test('the newest reading of an Account routes, whichever Attempt ends last, and its age counts from when it was taken, the last question or the last quota failure', {
+it('the newest reading of an Account routes, whichever Attempt ends last, and its age counts from when it was taken, the last question or the last quota failure', {
   timeout: 300_000,
 }, async (t) => {
   const { minutes, reading, add, step, marked, together } = await accounts(t)
@@ -2869,7 +2873,7 @@ test('both ideas of a brainstorm can come from one provider: neither waits for a
   )
 })
 
-test('a stand-by Worker takes a step only when no regular Worker is left for it', { timeout: 300_000 }, async (t) => {
+it('a stand-by Worker takes a step only when no regular Worker is left for it', { timeout: 300_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start(3)
   t.after(async () => {
@@ -3498,7 +3502,7 @@ test('a replay is never published, whatever the workspace names, and a review or
   await assert.rejects(work.submit({ workflow: 'review', task: { title: 'Review.', reviews: control.id }, replay: 'x' }), refused(/replay:.*review/))
 })
 
-test('the report asks the git host once for a repository and stores nothing', {
+it('the report asks the git host once for a repository and stores nothing', {
   timeout: 300_000,
 }, async (t) => {
   await gitHost(t)

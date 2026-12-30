@@ -27,6 +27,7 @@ Share no compile cache of the tests, `node_modules/.cache/compile`, between chec
 
 - `packages/<package>/tests/*.test.ts`. The helper that boots a Host in a temporary home is in [boot.test.ts](../packages/host/tests/boot.test.ts), the whole path of a Work in [work.test.ts](../packages/host/tests/work.test.ts). The real agents run in [real-cli.test.ts](../packages/runtime/tests/real-cli.test.ts), on request.
 - Shared stand-ins: the agent CLI `packages/runtime/tests/fixtures/fake-claude.mjs`, the MCP client `packages/mcp/tests/support/client.ts`, `gh` and `ssh` in `packages/work/tests/fixtures/`.
+- A slow test of a file whose tests share the environment, the clock or a Host runs beside the others in a process of its own: declare it with the `it` of [solo.ts](../packages/work/tests/support/solo.ts), at most four at once with the rest of the file.
 
 ## Evidence map
 
