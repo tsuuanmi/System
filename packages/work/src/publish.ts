@@ -866,6 +866,7 @@ export async function publishCandidate(
   const branch = into?.branch ?? view.integration.branch!
   let pushed: string | undefined
   let pr: PullRequest | undefined
+  let opened: Pick<PullRequest, 'number' | 'url'> | undefined
   try {
     pr = await findPullRequest(repository, branch, destination.base)
     await inspectCandidate(work, guard)
@@ -874,7 +875,12 @@ export async function publishCandidate(
     guard(body, "the Task or Worker's statement")
     if (pr && pr.state !== 'OPEN' && (into || !(await mergedWith(admitted.repository!, destination.remote, pr, view.candidate!.commit))))
       throw new Refused(notReplaced(pr))
-    if (!into && pr) return { outcome: 'found', number: pr.number, url: pr.url }
+    if (!into && pr) {
+      const { number, url } = pr
+      // A failed try of this Work that names both the commit it pushed and the pull request opened it: one that only found it pushed nothing.
+      const own = view.publication?.attempts.some((one) => one.outcome === 'failed' && one.commit !== undefined && one.number === number)
+      return { outcome: own ? 'opened' : 'found', number, url }
+    }
     if (into) {
       if (!pr || pr.number !== into.number) throw new Error('the repair has no matching open pull request')
       const current = await readPullRequest(repository, pr.number)
@@ -916,20 +922,24 @@ export async function publishCandidate(
     }
     const opening = `System Host: Work ${view.id}`
     const note = `This text is longer than a pull request holds: what follows is its beginning, and the whole is in the record: \`system work show --work ${view.id}\`.`
-    await withBody(shortened(opening, body.slice(opening.length + 2), note), (file) =>
+    const said = await withBody(shortened(opening, body.slice(opening.length + 2), note), (file) =>
       gh(['create', '--repo', repository, '--head', branch, '--base', destination.base, '--draft', '--title', title, '--body-file', file]),
     )
+    // `gh` ends with the address of what it opened: a try that fails from here on keeps it.
+    const [url, number] = /https:\/\/\S+\/pull\/(\d+)$/.exec(said) ?? []
+    if (url) opened = { number: Number(number), url }
     // Read back the identity. If this answer is lost, the next try finds the same PR before creating anything.
     pr = await findPullRequest(repository, branch, destination.base)
     if (!pr) throw new Error('the git host did not return the created pull request')
     return { outcome: 'opened', commit: pushed, number: pr.number, url: pr.url }
   } catch (error) {
+    const shown = pr ?? opened
     return {
       outcome: 'failed',
       reason: message(error),
       refused: error instanceof Refused,
       ...(pushed ? { commit: pushed } : {}),
-      ...(pr ? { number: pr.number, url: pr.url } : {}),
+      ...(shown ? { number: shown.number, url: shown.url } : {}),
     }
   }
 }
