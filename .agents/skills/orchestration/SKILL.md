@@ -53,8 +53,7 @@ does not count.
 
 ## 5. Prove the result
 
-A Worker's report and a passing Check are not acceptance. Follow
-[Prove the result](../../../docs/operations/work-and-clients.md#prove-the-result). Beyond its steps:
+Follow [Prove the result](../../../docs/operations/work-and-clients.md#prove-the-result). Beyond its steps:
 
 - What the table of cases lacks goes into the repair. Every Account that wrote a part is lost as a reviewer, so a repair waits,
   where possible, for the Account that wrote the change.
@@ -70,7 +69,9 @@ Done when each criterion has evidence you opened, each important finding is clos
 [what its lines leave out](../../../packages/gate/docs/conditions.md). Where `coordinator.md` records the operator's standing
 yes, a pull request for which it answers `merge`, and which nothing below holds back, is merged without asking: by you
 ([steps](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)) or, once the operator turned it on, by the
-[merge program](../../../packages/merge/README.md). Without that yes every merge is asked. You judge
+[merge program](../../../packages/merge/README.md). So is, by you, one that no Work owns when only its review is `missing:` and
+[an `investigate` Work stands for it](../../../packages/gate/docs/what-it-cannot-tell.md#reviews). Without that yes every merge
+is asked. You judge
 [what the gate cannot tell](../../../packages/gate/docs/what-it-cannot-tell.md).
 
 **An important finding** is closed by a repair and a new review, never by your own answer. A disputed one goes to the operator.

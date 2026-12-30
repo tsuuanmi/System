@@ -429,8 +429,7 @@ async function judge(number: number): Promise<Answer> {
     counts(later) && heads.get(later.head)! < heads.get(head)! && later.began !== undefined && ended !== undefined && later.began > ended
   const read = here.filter((review) => (review.evidence && !review.evidence.important) || !here.some((later) => closes(later, review)))
   // A review of an earlier head that found something, or whose line cannot be read, is closed by a review of this one.
-  const spared =
-    !read.length && ordinary(changes) && reviews.every(({ evidence }) => evidence && !evidence.important && !evidence.weakened && evidence.kinds === 'none')
+  const spared = ordinary(changes) && reviews.every(({ evidence }) => evidence && !evidence.important && !evidence.weakened && evidence.kinds === 'none')
   if (!read.length && !spared) {
     if (!reviews.length) missing.push('no review Work that succeeded has read this pull request')
     for (const { work, head: other } of reviews)
@@ -453,13 +452,13 @@ async function judge(number: number): Promise<Answer> {
     const kinds = evidence.kinds.split(', ').filter((kind) => kind !== 'none' && !settled(review, kind))
     if (kinds.length) ask.push(`${named(review)} names what the operator is asked about: ${kinds.join(', ')}`)
   }
-  if (said.length && !enough)
+  if (said.length && !enough && !spared)
     missing.push(
       `a review by an Account that wrote no part of the change is needed; not counted: ${said.map((review) => `${named(review)} by ${review.account}`).join(', ')}`,
     )
-  if (unheld.length) missing.push(`who wrote a part of the change is not known: this Host does not hold the Work ${unheld.join(', ')}`)
-  if (spared) met.push('no review is needed: only ordinary documents change')
+  if (unheld.length && !spared) missing.push(`who wrote a part of the change is not known: this Host does not hold the Work ${unheld.join(', ')}`)
   if (enough) met.push(`read with its fixed line by ${said.map(named).join(' and ')}`)
+  else if (spared) met.push('no review is needed: only ordinary documents change')
   return { head, met, missing, ask }
 }
 

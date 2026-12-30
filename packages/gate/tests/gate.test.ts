@@ -1054,6 +1054,20 @@ describe('the command', () => {
     here.works.clear()
     here.review({ head: other, status: 'running' })
     await answers(here, 'not-yet', /missing: .*w-0000000000000001 of an earlier head is still running/)
+
+    // A clean review that does not count, or a writer who is not known, takes nothing from a change that needs none. One that names something does.
+    here.works.clear()
+    const id = `w-${'e'.repeat(16)}`
+    const head = repaired(here, id, { 'docs/more.md': 'more\n' })
+    development(here, id, 'codex/3')
+    const own = here.review({ worker: 'codex/3', head })
+    await answers(here, 'merge', ...none)
+    here.works.delete(own)
+    here.review({ worker: 'codex/3', head, text: line(0, 1, 'none') })
+    await answers(here, 'not-yet', /missing: a review by an Account that wrote no part/, /ask: .* names 1 test/)
+    here.works.clear()
+    here.review({ head })
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000001$/)
   })
 
   const backup = 'packages/host/src/backup.ts'
@@ -1113,7 +1127,8 @@ describe('the command', () => {
     })
     const lacks = (why: string) => new RegExp(`missing: a review by an Account that wrote no part of the change is needed; not counted: ${why}$`)
     for (const writer of ['codex/2', 'codex/3']) {
-      const wrote = here.review({ worker: writer, head: code })
+      // The Account that wrote the text is asked for, not the one of a first Attempt that was lost.
+      const wrote = here.review({ worker: writer, lost: 'codex/1', head: code })
       await answers(here, 'not-yet', lacks(`the review Work ${wrote} by ${writer}`))
       here.works.delete(wrote)
     }
@@ -1121,7 +1136,7 @@ describe('the command', () => {
     // After an edit of documents, a later review by a writer closes no finding, also beside another one that counts.
     const [head, later] = [here.commit([code], { 'docs/more.md': 'more\n' }), '2026-12-02T00:00:00.000Z']
     here.push(head)
-    here.review({ worker: 'codex/1', head: code })
+    here.review({ worker: 'codex/1', lost: 'codex/3', head: code })
     here.review({ worker: 'codex/3', head, admittedAt: later })
     await answers(here, 'not-yet', new RegExp(`missing: the review Work ${found} names 1 important`))
     here.works.delete(found)
