@@ -96,11 +96,10 @@ async function page(
   shown: unknown,
   {
     storage = new Map<string, string>(),
-    label = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 405, body: {} }),
     gate = {} as { held?: Promise<unknown> },
     hash = '',
     item = async (_query: URLSearchParams): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
-    login = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
+    login = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
     standalone = false,
     whole = async (_work: string | null): Promise<{ status?: number; body: object }> => ({ status: 404, body: {} }),
   } = {},
@@ -176,7 +175,7 @@ async function page(
   const bounds: number[] = []
   /** What ends each request, the last one last. */
   const signals: (AbortSignal | undefined)[] = []
-  /** The time limits of the requests that have no answer yet: 30 seconds, and 90 for the view. */
+  /** The time limits of the requests that have no answer yet, 90 seconds. */
   const limits: (() => void)[] = []
   const intervals: { run: () => void; ms: number }[] = []
   /** What `document.querySelector` finds beside `main`. */
@@ -211,6 +210,7 @@ async function page(
         const held = [...(byId('view').innerHTML + byId('dlg').innerHTML).matchAll(new RegExp(`<${tag} data-${name}="([^"]*)"`, 'g'))].map(([, value]) => ({
           dataset: { [name!]: value! },
           style: {} as Record<string, string>,
+          setAttribute() {},
         }))
         placed.set(selector, held)
         return held
@@ -234,26 +234,20 @@ async function page(
         return { ok: status === 200, status, json: async () => JSON.parse(JSON.stringify(body)) }
       }
       if (url === 'login') {
-        const answer = await login(JSON.parse(options!.body!))
+        const answer = await login(JSON.parse(options!.body!), options)
         return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
       }
-      if (options?.method !== 'POST') {
-        views.push(url)
-        const { tag, reading, error } = shown as any
-        const then = JSON.stringify(tag && url.includes(`have=${tag}`) ? { tag, reading, error } : shown)
-        await gate.held
-        return { ok: true, json: async () => JSON.parse(then) }
-      }
-      assert.equal(url, 'label')
-      const answer = await label(JSON.parse(options.body!), options)
-      return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
+      assert.notEqual(options?.method, 'POST', url)
+      views.push(url)
+      const { tag, reading, error } = shown as any
+      const then = JSON.stringify(tag && url.includes(`have=${tag}`) ? { tag, reading, error } : shown)
+      await gate.held
+      return { ok: true, json: async () => JSON.parse(then) }
     },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) },
     setInterval: (run: () => void, ms: number) => void intervals.push({ run, ms }),
     scrollTo: () => void scrolls++,
-    setTimeout: (run: () => void, ms: number) => (
-      ms === 30_000 || ms === 90_000 ? (bounds.push(ms), limits.push(run)) : (delays.push(ms), timers.push(run)), run
-    ),
+    setTimeout: (run: () => void, ms: number) => (ms === 90_000 ? (bounds.push(ms), limits.push(run)) : (delays.push(ms), timers.push(run)), run),
     clearTimeout: (run?: () => void) => {
       for (const all of [timers, limits]) if (run && all.includes(run)) all.splice(all.indexOf(run), 1)
     },
@@ -517,10 +511,10 @@ test('a press on a question opens it whole, with what is recommended, its Projec
       { project: 'shop', text: `- 2026-01-15 07:00 UTC: ${long} Recommend: ${bad}.\n\n  It costs nothing.` },
       { project: 'library', text: '- 2026-01-15 06:00 UTC: Raise the limit? Recommend: ye', omitted: 1801 },
       { project: 'garden', text: `- The release waits. It needs a look at ${'x'.repeat(2000)}` },
-      { project: 'attic', text: 'Which of these?\n1. Delete it.\n2. Keep it.' },
+      { project: 'attic', text: '2026-01-15 05:00 UTC: Which of these?\n1. Delete it.\n2. Keep it.' },
     ),
   )
-  const [question, cut, note, options] = sheets(at) as [string, string, string, string]
+  const [question, cut, options, note] = sheets(at) as [string, string, string, string]
   // In a window that becomes wide the question stands beside the list, and no dialog over it; one of something else stays.
   assert.equal(at.dialog().open, true)
   at.turn(false)
@@ -611,7 +605,7 @@ test('a date at the front of a question is not in its row or heading, and the di
   assert.deepEqual(await of('2025-02-30: Say when.'), ['Say when', 'Say when.', 'shop, asked on 2025-02-30'])
 })
 
-test('a Project without the heading or without notes asks nothing and is no warning on Home; text before the list of the notes is asked where it holds a question, and is else said to be there', async () => {
+test('a Project without the heading or without notes asks nothing and is no warning on Home; text before the list of the notes is shown as it is written where it holds a question, and is else said to be there', async () => {
   const none = await page(
     asking(
       { project: 'shop', text: '- Nothing.' },
@@ -629,10 +623,8 @@ test('a Project without the heading or without notes asks nothing and is no warn
       }, noAccounts),
     })
   assert.match(text((await of('May the old export go?\n\n- Nothing.'))()), /^1 thing for you .*May the old export go\?/)
-  // The question is what the row and the heading begin with, however much stands before it, which is under "Why".
-  const long = await of(`The shop was rewritten. ${'It took long. '.repeat(20)}\n\nMay it go?\n\n- Nothing.`)
-  assert.match(waiting(long())[0]!.lines[0]!, /^May it go\?$/)
-  assert.match(text(sheets(long)[0]!), /^May it go\? shop Why The shop was rewritten\./)
+  const long = await of('The shop was rewritten. It took long.\n\nMay it go?\n\n- Nothing.')
+  assert.match(text(sheets(long)[0]!), /^The shop was rewritten\. shop Why It took long\. May it go\? You answer/)
   const at = await of('The shop <b>waits</b> for a word.\n\n- Nothing.')
   assert.match(text(at()), /^Not known what waits Something more may wait The notes of shop hold more than is shown /)
 })
@@ -2817,160 +2809,32 @@ test('with worker.list failed, Home says that the quota is not known, and still 
   assert.match(text(only.press({ acc: 'codex/9' })), /^Codex 9 codex\/9 Signed out Running /)
 })
 
-test('the dialog of an Account has its label to save only where the page may write; a refusal keeps what was typed', async () => {
-  assert.doesNotMatch((await page(made())).press({ acc: 'codex/1' }), /<input|data-save/)
-
-  const sent: object[] = []
-  const modes: unknown[] = []
-  const answers = [
-    { status: 422, body: { refused: 'label is over 40 characters' } },
-    { status: 200, body: { label: 'Day <work>' } },
-    { status: 200, body: {} },
-  ]
-  const gate: { held?: Promise<never> } = {}
-  const shown = { ...made(undefined, names({ 'codex/1': { label: 'Night "work"' } })), write: 'made-up' }
-  const at = await page(shown, { gate, label: async (body, options) => (sent.push(body), modes.push((options as { mode?: string }).mode), answers.shift()!) })
-  // No later read is answered: what the page shows of a save does not wait for one.
-  gate.held = new Promise<never>(() => {})
-  const dialog = at.press({ acc: 'codex/1' })
-  assert.match(dialog, /<label for="label">Label<\/label> ?<input id="label"[^>]* value="Night &#34;work&#34;"/)
-  assert.match(dialog, /<button data-save="codex\/1">Save<\/button>/)
-
-  const typed = Object.assign(at.byId('label'), { value: 'x'.repeat(41) })
-  at.byId('dlg').innerHTML += 'as typed'
-  at.press({ save: 'codex/1' })
-  await at.settle()
-  assert.equal(at.byId('said').textContent, 'Not saved: label is over 40 characters.')
-  assert.match(at.byId('dlg').innerHTML, /as typed$/)
-  assert.equal(typed.value, 'x'.repeat(41))
-  assert.deepEqual(sent, [{ token: 'made-up', ref: 'codex/1', label: 'x'.repeat(41) }])
-
-  // In another mode than the default the browser may send no Origin.
-  assert.deepEqual(modes, [undefined])
-
-  // Enter saves too, but not the Enter that ends what an input method composes.
-  typed.value = 'Day <work>'
-  at.emit('keydown', { id: 'label', dataset: { ref: 'codex/1' } }, { key: 'Enter', isComposing: true })
-  await at.settle()
-  assert.equal(sent.length, 1)
-  at.emit('keydown', { id: 'label', dataset: { ref: 'codex/1' } }, { key: 'Enter' })
-  await at.settle()
-  assert.deepEqual([at.byId('dh').textContent, at.byId('who').textContent, at.byId('said').textContent], ['Day <work>', 'codex/1', ''])
-  assert.match(text(at.byId('view').innerHTML), /Day <work> Back Fri 02:00 –/)
-
-  typed.value = ''
-  at.press({ save: 'codex/1' })
-  await at.settle()
-  assert.deepEqual([at.byId('dh').textContent, at.byId('who').hidden], ['Codex 1', false])
-  assert.doesNotMatch(text(at.byId('view').innerHTML), /Day <work>/)
-})
-
-test('what stands below the field for the label, an outcome or the state, has the room of other lines', async () => {
-  const at = await page({ ...made(noneNamed, { workers: { result: accounts() } }), write: 'made-up' })
-  assert.match(at.press({ acc: 'codex/2' }), /<p id="said" class="bad" role="alert"><\/p><\/div><p class="(?:d|bad)">/)
-  const [, room] = /margin-top:(\d+px)/.exec(declared('.gap'))!
-  for (const line of ['#fld:not(:empty)+p', '#said:not(:empty)']) assert.equal(declared(line), `margin-top:${room}`, line)
-})
-
-test('with a save under way, what is typed next stays and a second save is held off, which is sent when it is pressed after the answer', async () => {
-  const refusal = { status: 422, body: { refused: 'label is over 40 characters' } }
-  for (const second of [refusal, { status: 200, body: { label: 'Second' } }]) {
-    const sent: string[] = []
-    const answers: ((answer: { status: number; body: object }) => void)[] = []
-    const shown = { ...made(undefined, names({ 'codex/1': { label: 'Old' } })), write: 'made-up' }
-    const at = await page(shown, { label: ({ label }) => (sent.push(label), new Promise((resolve) => answers.push(resolve))) })
-    const answer = async (one: { status: number; body: object }) => {
-      const { label } = one.body as { label?: string }
-      if (label) shown.labels = { 'codex/1': label }
-      answers.shift()!(one)
-      await at.settle()
-    }
-    at.press({ acc: 'codex/1' })
-    at.byId('dlg').innerHTML += 'as typed'
-    const field = Object.assign(at.byId('label'), { id: 'label' })
-    const type = (value: string) => {
-      field.value = value
-      at.emit('input', field)
-    }
-    const save = async () => {
-      at.press({ save: 'codex/1' })
-      await at.settle()
-    }
-
-    type('First')
-    await save()
-    type('Second')
-    await save()
-    type('Third')
-    assert.deepEqual(sent, ['First'])
-    await answer({ status: 200, body: { label: 'First' } })
-    assert.deepEqual([sent, at.byId('said').textContent], [['First'], ''])
-    assert.deepEqual([field.value, at.byId('dh').textContent, at.byId('dlg').innerHTML.slice(-8)], ['Third', 'First', 'as typed'])
-    type('Second')
-    await save()
-    type('Third')
-    assert.deepEqual(sent, ['First', 'Second'])
-    await answer(second)
-    assert.equal(field.value, 'Third')
-    assert.deepEqual(
-      [at.byId('dh').textContent, at.byId('said').textContent],
-      second === refusal ? ['First', 'Not saved: label is over 40 characters.'] : ['Second', ''],
-    )
-
-    // A later success takes back a refusal, also with more typed since.
-    at.byId('said').textContent = 'Not saved: before.'
-    await save()
-    type('Typed on')
-    await answer({ status: 200, body: { label: 'Third' } })
-    assert.deepEqual([field.value, at.byId('said').textContent], ['Typed on', ''])
-
-    // A dialog that was opened again while a save is under way gets the label that was saved.
-    type('Fourth')
-    await save()
-    at.press({ close: '1' })
-    at.press({ acc: 'codex/1' })
-    Object.assign(field, { value: 'as drawn', dataset: {} })
-    await answer({ status: 200, body: { label: 'Fourth' } })
-    assert.deepEqual([field.value, at.byId('dh').textContent], ['Fourth', 'Fourth'])
-  }
-})
-
-test('after a save, a read asked before it changes nothing; after a restart of the page, the next save has the new token', async () => {
-  const shown = { ...made(undefined, names({ 'codex/1': { label: 'Old' } })), write: 'first', tag: 'abc' }
+test('a login refused since the page was started again is sent with the new token by the next press, in the mode that has an Origin', async () => {
+  const shown = { ...made(), logins: 'first' }
   const sent: string[] = []
-  const gate: { held?: Promise<unknown> } = {}
+  const modes: unknown[] = []
   const at = await page(shown, {
-    gate,
-    label: async ({ token }) => {
+    login: async ({ token }, options) => {
       sent.push(token)
-      if (token !== shown.write) return { status: 403, body: { refused: 'this page was started again' } }
-      shown.labels = { 'codex/1': 'New' }
-      return { status: 200, body: { label: 'New' } }
+      // In another mode than the default the browser may send no Origin.
+      modes.push((options as { mode?: string }).mode)
+      return token === shown.logins ? { status: 200, body: { said: 'Signed in.', at: AT } } : { status: 403, body: { refused: 'this page was started again' } }
     },
   })
-  at.press({ acc: 'codex/1' })
-  Object.assign(at.byId('label'), { value: 'New' })
-  let answer = () => {}
-  gate.held = new Promise<void>((resolve) => (answer = resolve))
-  at.press({ now: '1' })
-  Object.assign(shown, { write: 'second', tag: 'def' })
-  at.press({ save: 'codex/1' })
-  await at.settle()
-  assert.equal(at.byId('said').textContent, 'Not saved: this page was started again.')
-  answer()
-  await at.settle()
-
-  gate.held = new Promise<void>((resolve) => (answer = resolve))
-  at.press({ now: '1' })
-  gate.held = undefined
-  at.press({ save: 'codex/1' })
-  await at.settle()
-  // What the page made of its view is not the view of that tag.
-  assert.equal(at.viewed().at(-1), 'view.json')
-  answer()
-  await at.settle()
-  assert.deepEqual(sent, ['first', 'second'])
-  assert.match(text(at.byId('view').innerHTML), /New Back Fri 02:00 –/)
+  shown.logins = 'second'
+  at.press({ acc: 'gemini-website/2' })
+  for (const says of ['this page was started again', 'Signed in.']) {
+    at.press({ login: 'gemini-website/2' })
+    await at.settle()
+    assert.equal(at.byId('lsaid').textContent, says)
+  }
+  assert.deepEqual(
+    [sent, modes],
+    [
+      ['first', 'second'],
+      [undefined, undefined],
+    ],
+  )
 })
 
 test('with Hide emails on, no email is in the text of any page or dialog, also after a reload', async () => {
@@ -3008,7 +2872,7 @@ test('with Hide emails on, no email is in the text of any page or dialog, also a
       host: { result: schedules },
       ...names({
         'claude-code/1': { label: `Of ${mail('label')}`, email: mail('night'), resets: [{ name: mail('reset'), until: '2026-01-15T10:00:00.000Z' }] },
-        // Neither is found by the form of an address: the field and a label that holds one are hidden all the same.
+        // Neither is found by the form of an address: an email and a label that holds one are hidden all the same.
         'codex/1': { label: '"night desk"@example.com', email: 'at example.com' },
         'gemini-website/2': { label: 'Web', email: '"web desk"@example.com' },
       }),
@@ -3036,32 +2900,22 @@ test('with Hide emails on, no email is in the text of any page or dialog, also a
     const html = seen.join(' ')
     return `${text(html)} ${(html.match(/(?:value|aria-label)="[^"]*"/g) ?? []).join(' ')}`
   }
-  const label = async (body: { label: string }) => ({ status: 200, body: { label: body.label } })
-  const open = await page({ ...view, write: 'made-up' }, { storage, label })
+  const open = await page(view, { storage })
   assert.match(open(), /<button data-hide="1" role="switch" aria-checked="false">Hide emails<\/button>/)
   assert.match(everything(open), /night@example\.com/)
   open.press({ hide: '1' })
   assert.match(open(), /aria-checked="true">Hide emails/)
 
-  for (const at of [open, await page({ ...view, write: 'made-up' }, { storage, label })]) {
+  for (const at of [open, await page(view, { storage })]) {
     const all = everything(at)
     assert.doesNotMatch(all, /[\w.]+@example\.com|desk("|&#34;)@|at example\.com|cut@/)
     assert.match(all, /Keep pkg@1\.2\.3, actions\/checkout@v4, not hidden/)
     // The email of an Account, a label that holds one and a title all read "hidden".
     assert.match(text(at.press({ acc: 'claude-code/1' })), /^hidden claude-code\/1, hidden /)
     assert.match(text(at.press({ others: '1' })), / Web hidden /)
-    // A label that holds an email has no field: saving it as shown would write "hidden" or nothing.
-    assert.doesNotMatch(at.press({ acc: 'claude-code/1' }), /<input|data-save/)
     // A Project is also a key, by which the page finds why its task list is not known.
     assert.match(text(at('#tasks')), /hidden: TODO\.yml is not YAML/)
-    assert.match(at.press({ acc: 'gemini-website/2' }), /<input id="label"[^>]* value="Web"/)
   }
-  // So has one that was saved with the switch on.
-  open.press({ acc: 'gemini-website/2' })
-  Object.assign(open.byId('label'), { value: mail('new') })
-  open.press({ save: 'gemini-website/2' })
-  await open.settle()
-  assert.match(open.byId('fld').innerHTML, /The label holds an email/)
   // It can be turned off also while no Account is known.
   const unknown = await page(made(undefined, { workers: { failed: 'no' } }), { storage })
   assert.match(unknown(), /<button data-hide="1" role="switch" aria-checked="true">/)
@@ -3173,7 +3027,7 @@ test('a reason written by hand is marked, one from Works or pull requests is not
   assert.equal(occurrences('<a href="https://example.com/shop/pull/41">', reason!), 1)
 })
 
-test('each usage meter of an Account with a ceiling under 100 has its mark there and says it, also after a label is saved', async () => {
+test('each usage meter of an Account with a ceiling under 100 has its mark there and says it', async () => {
   const windows = { five_hour: { percentUsed: 9 }, seven_day: { percentUsed: 38 } }
   const shown: any = {
     ...made(noneNamed, {
@@ -3196,9 +3050,8 @@ test('each usage meter of an Account with a ceiling under 100 has its mark there
         } as any,
       },
     }),
-    write: 'made-up',
   }
-  const at = await page(shown, { label: async () => ((shown.labels = { 'codex/1': 'Day' }), { status: 200, body: { label: 'Day' } }) })
+  const at = await page(shown)
   const [half, none, whole] = [1, 2, 3].map((n) => at.press({ acc: `codex/${n}` })) as [string, string, string]
   assert.equal(half.split('<b data-c="50"></b>').length, 3)
   assert.equal(text(half).split('System stops at 50%').length, 3)
@@ -3207,15 +3060,6 @@ test('each usage meter of an Account with a ceiling under 100 has its mark there
   assert.deepEqual(
     at.placed('b[data-c]'),
     Array.from({ length: 2 }, () => ({ left: '50%' })),
-  )
-  Object.assign(at.byId('label'), { value: 'Day' })
-  at.press({ save: 'codex/1' })
-  await at.settle()
-  assert.match(at.byId('view').innerHTML, /<span class="nm">Day<\/span>/)
-  assert.deepEqual(
-    at.placed('b[data-c]'),
-    Array.from({ length: 2 }, () => ({ left: '50%' })),
-    'after a label was saved',
   )
 })
 
@@ -4402,7 +4246,7 @@ test('"Find a task" holds back the tasks without the words typed, on a phone and
   for (const [left, next] of [
     [field, null],
     [
-      { ...field, id: 'label' },
+      { ...field, id: 'login' },
       { ...field, id: 'dh' },
     ],
   ] as const) {
@@ -5694,7 +5538,7 @@ test('the address of Health, of Accounts, of a Project and of a part that is gon
 })
 
 test('a view that is being read again is shown with its time, which is said only then, and asked for until the new one is in, one request at a time; a view is asked for again every 5 minutes while it is seen, and when it is seen again old', async () => {
-  const shown: any = { ...made(undefined, names({ 'codex/1': { label: 'Old' } })), write: 'made-up', reading: true }
+  const shown: any = { ...made(undefined, names({ 'codex/1': { label: 'Old' } })), reading: true }
   const gate: { held?: Promise<unknown> } = {}
   const at = await page(shown, { gate })
   const sync = () => at.byId('sync').textContent
@@ -6041,9 +5885,8 @@ test('without an answer the page says of no press that it was not done, also whe
   }
   let answer = none
   const send = () => answer()
-  const at = await page({ ...made(), write: 'made-up', logins: 'made-up' }, { label: send, login: send })
-  const unknown = (why: string, then: string) => `It is not known whether this was done: ${why}. ${then}`
-  const look = 'System is read again: look at it before you press again.'
+  const at = await page({ ...made(), logins: 'made-up' }, { login: send })
+  const unknown = (why: string) => `It is not known whether this was done: ${why}. Press Check again.`
   /** All that the page says under its dialogs, the newest first: only presses whose dialog was gone. */
   const told: string[] = []
   for (const [lost, why] of [
@@ -6052,25 +5895,20 @@ test('without an answer the page says of no press that it was not done, also whe
     [async () => ({ status: 200, body: null as never }), 'the dashboard answered 200'],
   ] as [Answer, string][]) {
     answer = lost
-    for (const [open, press, where, then, what] of [
-      [{ acc: 'codex/1' }, { save: 'codex/1' }, 'said', look, 'Label of Codex 1'],
-      [{ acc: 'muse-website/1' }, { login: 'muse-website/1' }, 'lsaid', 'Press Check again.', 'Sign-in of Muse 1'],
-    ] as const) {
-      const name = `${what}: ${why}`
-      at.press(open)
-      await at.settle()
-      const before = at.views()
-      at.press(press)
-      await at.settle()
-      assert.deepEqual([at.byId(where).textContent, at.dialog().open, at.viewed().slice(before)], [unknown(why, then), true, ['view.json?refresh']], name)
-      assert.deepEqual(at.line(), told, `${name}: told in the dialog alone`)
-      // With the dialog closed before the answer it is said in the page.
-      at.press(press)
-      at.dialog().close()
-      await at.settle()
-      told.unshift(`${what} ${unknown(why, then)}`)
-      assert.deepEqual(at.line(), told, `${name}: its dialog was closed`)
-    }
+    const name = `Sign-in of Muse 1: ${why}`
+    at.press({ acc: 'muse-website/1' })
+    await at.settle()
+    const before = at.views()
+    at.press({ login: 'muse-website/1' })
+    await at.settle()
+    assert.deepEqual([at.byId('lsaid').textContent, at.dialog().open, at.viewed().slice(before)], [unknown(why), true, ['view.json?refresh']], name)
+    assert.deepEqual(at.line(), told, `${name}: told in the dialog alone`)
+    // With the dialog closed before the answer it is said in the page.
+    at.press({ login: 'muse-website/1' })
+    at.dialog().close()
+    await at.settle()
+    told.unshift(`Sign-in of Muse 1 ${unknown(why)}`)
+    assert.deepEqual(at.line(), told, `${name}: its dialog was closed`)
   }
 })
 
@@ -6081,20 +5919,20 @@ test('the outcome of a press whose dialog was closed stands in a line on every p
     [undefined, lost],
   ] as const
   const presses = [
-    [{ acc: 'codex/1' }, { save: 'codex/1' }, 'Label of Codex 1', 'Not saved: no.', 'said'],
-    [{ acc: 'muse-website/1' }, { login: 'muse-website/1' }, 'Sign-in of Muse 1', 'no', 'lsaid'],
+    [{ acc: 'gemini-website/1' }, { login: 'gemini-website/1' }, 'Sign-in of Gemini 1', 'no'],
+    [{ acc: 'muse-website/1' }, { login: 'muse-website/1' }, 'Sign-in of Muse 1', 'no'],
   ] as const
   for (const [answer, unknown] of answers)
-    for (const [open, press, what, refused, where] of presses) {
+    for (const [open, press, what, refused] of presses) {
       const says = `${what} ${unknown ?? refused}`
       const ends: ((well?: boolean) => void)[] = []
       const post = () =>
         new Promise<{ status: number; body: object }>((resolve, reject) => {
           ends.push((well) => (well ? resolve({ status: 200, body: {} }) : answer ? resolve(answer) : reject(new TypeError('lost'))))
         })
-      const workers = { result: { workers: [account('codex/1', 'ready'), account('muse-website/1', 'blind')] } as any }
-      const shown: any = { ...made(undefined, { workers }), write: 'made-up', logins: 'made-up' }
-      const at = await page(shown, { label: post, login: post })
+      const workers = { result: { workers: [account('gemini-website/1', 'blind'), account('muse-website/1', 'blind')] } as any }
+      const shown: any = { ...made(undefined, { workers }), logins: 'made-up' }
+      const at = await page(shown, { login: post })
       const holds = (lines: string[], step: string) =>
         assert.deepEqual(
           at.line().map((x) => x.replace(/(?<=did not answer\.).*/, '')),
@@ -6111,11 +5949,11 @@ test('the outcome of a press whose dialog was closed stands in a line on every p
       at.press({ close: '1' })
       at.press(open)
       await at.settle()
-      assert.match(at.byId('said').textContent, /^The press before is still being sent/, says)
+      assert.match(at.byId('lsaid').textContent, /^The press before is still being sent/, says)
       ends.shift()!()
       await at.settle()
       // The dialog opened again no longer says that the press is being sent, and says where its outcome is.
-      assert.equal(at.byId(where).textContent, 'What came of the press before is told on the page, under this dialog.', says)
+      assert.equal(at.byId('lsaid').textContent, 'What came of the press before is told on the page, under this dialog.', says)
       holds([says], 'opened again')
       at.press({ close: '1' })
       holds([says], 'Close')
@@ -6166,68 +6004,63 @@ test('the outcome of a press whose dialog was closed stands in a line on every p
 })
 
 test('a dialog opened again before the answer to a press says that it went through', async () => {
-  for (const [open, press, what, where] of [
-    [{ acc: 'codex/1' }, { save: 'codex/1' }, 'Label of Codex 1', 'said'],
-    [{ acc: 'muse-website/1' }, { login: 'muse-website/1' }, 'Sign-in of Muse 1', 'lsaid'],
-  ] as const) {
-    let release!: () => void
-    const post = () => new Promise<{ status: number; body: object }>((resolve) => (release = () => resolve({ status: 200, body: {} })))
-    const at = await page({ ...made(), write: 'made-up', logins: 'made-up' }, { label: post, login: post })
-    at.press(open)
-    at.press(press)
-    at.press({ close: '1' })
-    at.press(open)
-    release()
-    await at.settle()
-    assert.equal(at.byId(where).textContent, `This went through: ${what}`)
-    assert.deepEqual(at.line(), [], what)
-  }
+  let release!: () => void
+  const login = () => new Promise<{ status: number; body: object }>((resolve) => (release = () => resolve({ status: 200, body: {} })))
+  const at = await page({ ...made(), logins: 'made-up' }, { login })
+  at.press({ acc: 'muse-website/1' })
+  at.press({ login: 'muse-website/1' })
+  at.press({ close: '1' })
+  at.press({ acc: 'muse-website/1' })
+  release()
+  await at.settle()
+  assert.equal(at.byId('lsaid').textContent, 'This went through: Sign-in of Muse 1')
+  assert.deepEqual(at.line(), [])
 })
 
 test('an outcome in the line holds no email while emails are hidden, is put away alone, and keeps a focus on its button when another comes', async () => {
   const refuse = async () => ({ status: 422, body: { refused: 'a@example.com <b>' } })
-  const at = await page({ ...made(), write: 'made-up', logins: 'made-up' }, { label: refuse, login: refuse })
-  const send = async (ref: string, press: Record<string, string>) => {
+  const at = await page({ ...made(), logins: 'made-up' }, { login: refuse })
+  const send = async (ref: string) => {
     at.press({ acc: ref })
-    at.press(press)
+    at.press({ login: ref })
     at.dialog().close()
     await at.settle()
   }
-  await send('codex/1', { save: 'codex/1' })
-  assert.deepEqual(at.line(), ['Label of Codex 1 Not saved: a@example.com <b>.'])
+  await send('gemini-website/1')
+  assert.deepEqual(at.line(), ['Sign-in of Gemini 1 a@example.com <b>'])
   const focused: string[] = []
   Object.assign(at.byId('told'), { querySelector: (selector: string) => ({ focus: () => focused.push(selector) }) })
   at.focus({ tagName: 'BUTTON', dataset: { unsay: '1' }, closest: () => null })
-  await send('muse-website/1', { login: 'muse-website/1' })
+  await send('muse-website/1')
   assert.deepEqual([at.line().length, focused.at(-1)], [2, '[data-unsay="1"]'])
   at.press({ hide: '1' })
-  assert.doesNotMatch(at.byId('told').innerHTML, /example|<b>\./)
+  assert.doesNotMatch(at.byId('told').innerHTML, /example|<b>(?!S)/)
   assert.match(at.line()[1]!, /hidden/)
   // Each has its own button.
   at.putAway()
-  assert.match(at.line().join(), /^Label of Codex 1 Not saved: [^,]*$/)
+  assert.match(at.line().join(), /^Sign-in of Gemini 1 [^,]*$/)
 })
 
 test('until its answer a press is said to be sent and a second one is held off, and after the time limit its outcome is not known and presses work again', async () => {
   const sent: any[] = []
-  const at = await page({ ...made(), write: 'made-up' }, { label: (body) => (sent.push(body), new Promise<never>(() => {})) })
-  const [open, press] = [{ acc: 'codex/1' }, { save: 'codex/1' }]
+  const at = await page({ ...made(), logins: 'made-up' }, { login: (body) => (sent.push(body), new Promise<never>(() => {})) })
+  const [open, press] = [{ acc: 'muse-website/1' }, { login: 'muse-website/1' }]
   at.press(open)
   const dim: string[] = []
   // Every button that sends is dimmed.
   const dimmed = /SENDS =\s*'([^']*)'/.exec(SCRIPT)?.[1] ?? /SENDS='([^']*)'/.exec(SCRIPT)![1]!
-  for (const kind of ['save', 'login']) assert.ok(dimmed.includes(`[data-${kind}]`), kind)
+  assert.ok(dimmed.includes('[data-login]'))
   assert.match(SOURCE, /\[aria-disabled=true\]\{opacity:/)
   at.found.set(dimmed, [{ dataset: press, setAttribute: (...one: string[]) => dim.push(one.join('=')) }])
-  const says = () => [at.byId('said').textContent, at.byId('said').className]
+  const says = () => [at.byId('lsaid').textContent, at.byId('lsaid').className]
   at.press(press)
   assert.deepEqual([says(), dim.at(-1)], [['Sending…', 'd'], 'aria-disabled=true'])
   at.press(press)
   await at.settle()
-  assert.deepEqual([says()[0], sent.length], ['The press before is still being sent. Press again after its answer.', 1])
+  assert.deepEqual([says()[0], sent.length], ['The press before is still being sent. Paste the login again after its answer.', 1])
   // The dialog opened again says so as well.
   at.dialog().close()
-  at.byId('said').textContent = ''
+  at.byId('lsaid').textContent = ''
   at.press(open)
   assert.equal(says()[0], 'The press before is still being sent. Press again after its answer.')
   await at.overdue()
@@ -6575,7 +6408,7 @@ test('a row is named after its question or the first sentence of its note, and o
   // What follows the question is in the dialog.
   assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge PR 41?\n\n  Recommend:  yes.'), ['Merge PR 41?'])
   assert.deepEqual(await noted(`2026-01-15 07:00 UTC: Close ${address}? Recommend: yes.\n\n  - Restart  the Host\n    after it.`), ['Close PR 41?'])
-  assert.deepEqual(await noted('Merge PR 41?\n1. Now.\n2. After the backup.', { mark: '' }), ['Merge PR 41?'])
+  assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge PR 41?\n1. Now.\n2. After the backup.', { mark: '' }), ['Merge PR 41?'])
   // A question that the notes cut after it is whole; one that was cut in it says so.
   assert.deepEqual(await noted('2026-01-15 07:00 UTC: Merge PR 41? Recommend: ye', { omitted: 40 }), ['Merge PR 41?'])
   assert.deepEqual(await noted('2026-01-15 07:00 UTC: The release wai', { omitted: 40 }), ['The release wai…'])
@@ -7173,7 +7006,7 @@ test('a question that asks only to sign in an Account again is left out, also of
     made(
       (answer) => {
         quiet(answer)
-        answer.operator.asked.items = [{ project: 'shop', text: 'Sign in to Muse 1 again?\n1. Now.\n2. Never.', omitted: 0 }]
+        answer.operator.asked.items = [{ project: 'shop', text: '2026-01-15 07:00 UTC: Sign in to Muse 1 again?\n1. Now.\n2. Never.', omitted: 0 }]
       },
       { workers: { result: { workers: [account('muse-website/1', 'signed-out')] } as any } },
     ),
@@ -7270,19 +7103,6 @@ test('a sign-in has the name of its Account that the quota shows, its label or "
       }
     }
   }
-})
-
-test('the open dialog of a sign-in keeps such a name when its label is taken away', async () => {
-  const shown = made(noneNamed, {
-    workers: { result: { workers: [account('muse-website/1', 'signed-out')] } as any },
-    ...names({ 'muse-website/1': { label: 'Night work' } }),
-  })
-  const at = await page({ ...shown, write: 'made-up' }, { label: async () => ({ status: 200, body: {} }) })
-  at.press({ sign: 'muse-website/1' })
-  at.byId('label').value = ''
-  at.press({ save: 'muse-website/1' })
-  await at.settle()
-  assert.deepEqual([at.byId('dh').textContent, at.byId('who').textContent], ['Muse 1', 'muse-website/1'])
 })
 
 test('the dialog of a website Account takes a pasted login in one field, which no browser keeps and each press empties, and says what became of it', async () => {

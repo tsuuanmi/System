@@ -396,9 +396,17 @@ test(
   linux,
   async (t) => {
     const said = t.mock.method(process.stderr, 'write', () => true)
-    const { press, token, text } = await site(t)
-    for (const [headers, code, more] of refusals(token)) assert.equal((await press('muse-website/1', COOKIE('new'), more, headers)).status, code)
+    const { port, press, token, text } = await site(t)
+    assert.match(token, /^[0-9a-f]{64}$/)
+    const earlier = await site(t)
+    for (const [headers, code, more] of [...refusals(token), [WRITER, 403, { token: earlier.token }] as const])
+      assert.equal((await press('muse-website/1', COOKIE('new'), more, headers)).status, code)
     assert.equal((await press('muse-website/1', COOKIE('new'), { login: 7 })).status, 400)
+    for (const [body, code] of [
+      ['null', 403],
+      ['{', 400],
+    ] as const)
+      assert.equal((await ask(port, '/login', WRITER, body)).status, code, body)
     assert.equal(text(), STORED)
     for (const options of [{ logins: undefined }, { platform: 'darwin' as const }]) {
       const off = await site(t, options as Partial<Options>)

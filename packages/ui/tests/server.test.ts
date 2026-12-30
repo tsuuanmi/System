@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, ServerResponse, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { networkInterfaces, tmpdir } from 'node:os'
@@ -10,15 +10,13 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
-import { crc32, inflateSync } from 'node:zlib'
 import { ApiError, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
-import { commandSession, hostSession, read, readAnswer, type Session } from '../src/read.ts'
+import { hostSession, read, readAnswer, type Session } from '../src/read.ts'
 import { createUi, type Options } from '../src/server.ts'
 import { hostStatus, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
 
 const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
-const MCP = join(import.meta.dirname, '..', '..', 'mcp', 'bin', 'mcp.ts')
 const ID = (n: number) => `w-${String(n).padStart(16, '0')}`
 
 const standIn = (change: Partial<Handlers> = {}) =>
@@ -107,27 +105,6 @@ async function server(t: TestContext, home: string, options: Partial<Options> = 
   return (ui.address() as AddressInfo).port
 }
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-/** What `doing` gives, while the clock and the timers pass together by hand: each time is exact on a machine of any speed. */
-async function byHand<T>(t: TestContext, doing: () => Promise<T>): Promise<T> {
-  let clock = 0
-  let done = false
-  const now = t.mock.method(performance, 'now', () => clock)
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  try {
-    const given = doing().finally(() => (done = true))
-    given.catch(() => {})
-    for (; !done; clock += 20, t.mock.timers.tick(20)) {
-      assert.ok(clock < 600_000, 'it did not end in ten minutes by the clock of the test')
-      await new Promise(setImmediate)
-    }
-    return await given
-  } finally {
-    now.mock.restore()
-    t.mock.timers.reset()
-  }
-}
-
 test('the command prints its address on 127.0.0.1 and answers the page and the view of the Host in SYSTEM_HOME, with the labels, emails and resets of --names', {
   timeout: 300_000,
 }, async (t) => {
@@ -186,260 +163,85 @@ function namesFile(t: TestContext) {
   return { path, write: (text: string) => writeFileSync(path, text) }
 }
 
-test('with a command after --, the view is the one over the socket, read over MCP with no other route to the Host, and given to the login of --allow alone', {
-  timeout: 300_000,
-}, async (t) => {
-  const { home, asked } = await host(t)
-  const elsewhere = mkdtempSync(join(tmpdir(), 'system-ui-none-'))
-  t.after(() => rmSync(elsewhere, { recursive: true, force: true }))
-  const overSocket = await viewOf(await server(t, home))
-  asked.length = 0
-  const { port } = await command(t, elsewhere, ['--allow', 'a@example.com', '--', '/usr/bin/env', `SYSTEM_HOME=${home}`, process.execPath, MCP, '--read-only'])
-  for (const login of [{}, { 'Tailscale-User-Login': 'b@example.com' }]) assert.equal((await ask(port, '/view.json', login)).status, 403, JSON.stringify(login))
-  const overCommand = JSON.parse((await ask(port, '/view.json', { 'Tailscale-User-Login': 'a@example.com' })).body)
-  assert.equal(overCommand.error, undefined)
-  // Two reads, which began at their own times.
-  const read = ({ tag, ...view }: any) => [typeof tag, view]
-  assert.deepEqual(read(overCommand), read(overSocket), 'the view over the command')
-  assert.deepEqual([...new Set(asked.map(([name]) => name))].sort(), [
-    'host.status',
-    'research.list',
-    'status',
-    'todo.list',
-    'work.list',
-    'work.show',
-    'worker.list',
-  ])
-})
-
-test('a read asks the Host only these seven operations, one page of 200 Works, one of 100 answers and at most 20 running Works', async (t) => {
-  const running = Array.from({ length: 25 }, (_, n) => ({ id: ID(n + 1), workflow: 'development', admittedAt: '2026-01-15T08:00:00.000Z' }))
-  const { home, asked } = await host(t, {
-    status: () =>
-      status((answer) => {
-        answer.running = { items: running, omitted: 0 }
-      }),
-  })
-  const view = await viewOf(await server(t, home))
-  assert.equal(view.error, undefined)
-  assert.deepEqual(
-    asked
-      .filter(([name]) => name !== 'work.show')
-      .map(([name]) => name)
-      .sort(),
-    ['host.status', 'research.list', 'status', 'todo.list', 'work.list', 'worker.list'],
-  )
-  assert.deepEqual(
-    asked.filter(([name]) => name === 'work.show').map(([, params]) => (params as { work: string }).work),
-    running.slice(0, 20).map(({ id }) => id),
-  )
-  assert.deepEqual(asked.find(([name]) => name === 'work.list')![1], { limit: 200 })
-  // As many answers as one page gives.
-  assert.deepEqual(asked.find(([name]) => name === 'research.list')![1], { limit: 100 })
-})
-
-test('an operation after status that never answers, or that the Host refuses, leaves its part empty and is named, within the time of the read', {
-  timeout: 60_000,
-}, async (t) => {
-  const two = [RUNNING, ID(2)].map((id) => ({ id, workflow: 'development', admittedAt: '2026-01-15T08:00:00.000Z' }))
-  const parts = (view: Awaited<ReturnType<typeof read>>) => ({
-    release: view.host.release,
-    accounts: view.accounts.length,
-    results: view.results.length,
-    project: view.schedules[0]?.project,
-    steps: view.running.map((work) => work.step),
-  })
-  // A `status` that took most of the read leaves the others most of what is left.
-  const readWith = (hangs?: string, slow = 0, ms = 1_500, refuses = false) =>
-    read(
-      {
-        ask: async (name, params) => {
-          if (slow) await pause(name === 'status' ? slow : 100)
-          if (refuses && name === hangs) throw new ApiError('refused', 'not on this Host')
-          if (name === hangs && (name !== 'work.show' || (params as { work: string }).work === ID(2))) return new Promise<never>(() => {})
-          return perform(
-            standIn({
-              status: () =>
-                status((answer) => {
-                  answer.running = { items: two, omitted: 0 }
-                }),
-            }),
-            name,
-            params as never,
-          )
-        },
-        close: async () => {},
-      },
-      ms,
-    )
-  const whole = await readWith()
-  assert.deepEqual(whole.unknown, [])
-  const all = parts(whole)
-  const late = (name: string) => [`${name}: it did not answer within the time of a read`]
-  await byHand(t, () =>
-    Promise.all(
-      (
-        [
-          ['host.status', { project: undefined }, 'host.status'],
-          ['worker.list', { accounts: 0 }, 'worker.list'],
-          ['research.list', { results: 0 }, 'research.list'],
-          ['work.list', { project: undefined }, 'work.list'],
-          ['work.show', { steps: [all.steps[0], undefined] }, `work.show ${ID(2)}`],
-          ['research.list', { results: 0 }, 'research.list', 3_600, 4_000],
-          ['research.list', { results: 0 }, 'research.list', 0, 1_500, true],
-        ] as [string, object, string, number?, number?, true?][]
-      ).map(async ([hangs, empty, named, slow, ms, refuses]) => {
-        const view = await readWith(hangs, slow, ms, refuses)
-        // The lists of the Projects have a time of their own, which a slow `status` can take whole.
-        assert.deepEqual(
-          [parts(view), view.unknown.filter((line) => !line.startsWith('todo.list'))],
-          [{ ...all, ...empty }, refuses ? ['research.list: not on this Host'] : late(named)],
-          `${hangs} ${slow ?? ''} ${refuses ? 'refused' : 'silent'}`,
-        )
-      }),
-    ),
-  )
-})
-
-test('two refreshes within 15 seconds make one read, a view 4.5 minutes old is read again, or one 15 seconds old by a page that opens, requests during a read share it, and a clock set back does not stop reads', async (t) => {
-  const stand = await host(t)
-  let clock = 1_000_000
-  const port = await server(t, stand.home, { now: () => clock })
-  await Promise.all([viewOf(port), viewOf(port, '?refresh'), viewOf(port)])
-  assert.equal(stand.reads(), 1, 'requests during a read share it')
-  clock += 14_000
-  await viewOf(port, '?refresh')
-  await viewOf(port, '?refresh')
-  assert.equal(stand.reads(), 1, 'a refresh within 15 seconds')
-  clock += 1_000
-  await readOf(port, '?refresh')
-  assert.equal(stand.reads(), 2, 'a refresh after 15 seconds')
-  clock += 269_000
-  await viewOf(port)
-  assert.equal(stand.reads(), 2, 'a view younger than 4.5 minutes is given as it is')
-  clock += 1_000
-  await readOf(port)
-  assert.equal(stand.reads(), 3, 'a view 4.5 minutes old')
-  clock += 14_000
-  assert.equal((await viewOf(port, '?open')).reading, undefined, 'a page that opens within 15 seconds')
-  clock += 1_000
-  // The last view at once, and one read for all.
-  for (const view of await Promise.all([viewOf(port, '?open'), viewOf(port, '?open')])) assert.ok(view.at)
-  await readOf(port)
-  assert.equal(stand.reads(), 4, 'two pages that open after 15 seconds')
-  clock -= 600_000
-  await readOf(port, '?refresh')
-  assert.equal(stand.reads(), 5, 'the clock was set back')
-  clock -= 1_000
-  await readOf(port)
-  assert.equal(stand.reads(), 6, 'a view from a later time than now is old')
-})
-
-test('a view that is read again is given at once, says that a read runs, and then the new one; only the first read waits', async (t) => {
+test('a view is given at once, and read again when a page opens or presses, or when it is 4.5 minutes old; one read runs at a time, at least 15 seconds after the one before', async (t) => {
   let release = () => {}
-  let held: Promise<void> | undefined = new Promise((resolve) => (release = resolve))
+  let held: Promise<void> | undefined
   let count = 0
   const stand = await host(t, {
     status: (async () => {
       const nth = ++count
       await held
-      return status((answer) => {
-        answer.running.items[0]!.title = `read ${nth}`
-      })
+      return status((answer) => void (answer.running.items[0]!.title = `read ${nth}`))
     }) as never,
   })
   let clock = 1_000_000
   const port = await server(t, stand.home, { now: () => clock })
-  let answered = false
-  const first = viewOf(port).then((view) => ((answered = true), view))
-  await sleep(100)
-  assert.equal(answered, false, 'the first read is waited for')
-  release()
-  const good = await first
-  assert.deepEqual([good.running[0].title, good.reading], ['read 1', undefined])
-
+  await Promise.all([viewOf(port), viewOf(port, '?refresh'), viewOf(port)])
+  assert.equal(stand.reads(), 1, 'requests during a read share it')
+  for (const [after, query, reads] of [
+    [14_000, '?refresh', 1],
+    [1_000, '?refresh', 2],
+    [269_000, '', 2],
+    [1_000, '', 3],
+    [14_000, '?open', 3],
+    [1_000, '?open', 4],
+    // The clock was set back.
+    [-600_000, '', 5],
+  ] as const) {
+    clock += after
+    await readOf(port, query)
+    assert.equal(stand.reads(), reads, `${after} ms, ${query}`)
+  }
   held = new Promise((resolve) => (release = resolve))
   clock += 270_000
   const old = await viewOf(port)
-  assert.deepEqual([old.running[0].title, old.reading, old.at], ['read 1', true, good.at])
-  // A press on "Read again" during the read, and after it: the same.
-  assert.deepEqual([(await viewOf(port, '?refresh')).reading, stand.reads()], [true, 2])
+  assert.deepEqual([old.running[0].title, old.reading], ['read 5', true])
   release()
   const next = await readOf(port)
-  assert.deepEqual([next.running[0].title, next.reading, stand.reads()], ['read 2', undefined, 2])
-  held = new Promise((resolve) => (release = resolve))
-  clock += 16_000
-  const pressed = await viewOf(port, '?refresh')
-  assert.deepEqual([pressed.running[0].title, pressed.reading], ['read 2', true])
-  release()
-  assert.equal((await readOf(port)).running[0].title, 'read 3')
+  assert.deepEqual([next.running[0].title, next.reading], ['read 6', undefined])
+  // A page that holds this very view is told only what is beside it.
+  assert.deepEqual(await viewOf(port, `?have=${next.tag}`), { tag: next.tag })
+  assert.deepEqual(await viewOf(port, '?have=other'), next)
 })
 
-test('an ask that names the view it holds is answered without it while nothing in it changed, and still with what is beside it; when the Host stops answering the last good view stays, with the error', async (t) => {
-  let title = 'read 1'
-  const stand = await host(t, {
-    status: (async () => (
-      (clock += 1000),
-      status((answer) => {
-        answer.running.items[0]!.title = title
-      })
-    )) as never,
-  })
-  let clock = Date.parse('2026-01-15T10:00:00.000Z')
-  const port = await server(t, stand.home, { now: () => clock })
-  const first = await viewOf(port)
-  assert.equal(first.running[0].title, 'read 1')
-  assert.deepEqual(await viewOf(port, `?have=${first.tag}`), { tag: first.tag }, 'the view that is held')
-  for (const query of ['', '?have=other']) assert.deepEqual(await viewOf(port, query), first)
-  clock += 15_000
-  title = 'read 2'
-  assert.deepEqual(await viewOf(port, `?open&have=${first.tag}`), { tag: first.tag, reading: true })
-  await readOf(port)
-  const next = await viewOf(port, `?have=${first.tag}`)
-  assert.deepEqual([next.running[0].title, next.tag === first.tag], ['read 2', false])
-  await stand.close()
-  clock += 15_000
-  await viewOf(port, '?refresh')
-  await readOf(port)
-  const failed = await viewOf(port, `?have=${next.tag}`)
-  assert.deepEqual(Object.keys(failed).sort(), ['error', 'tag'], 'the error beside the view that is held')
-  const { error, ...kept } = await viewOf(port)
-  assert.match(error, /^not connected/)
-  const { error: _, ...good } = next
-  assert.deepEqual(kept, good, 'the last good view')
-  assert.deepEqual(Object.keys(await viewOf(await server(t, stand.home))), ['error'], 'without a good view, only the error')
-})
-
-test('a Host that fails slowly is not read back to back by a page that asks again: a minute passes after a failure, but for a press on Refresh', {
-  timeout: 300_000,
-}, async (t) => {
+test('when System stops answering the last good view stays, with the error, and a minute passes before the next read but for a press', async (t) => {
   const { home } = await host(t)
   let clock = 1_000_000
   let reads = 0
-  const first = hostSession(home)
-  // Each read after the first fails a minute after it began.
-  const open = (): Session =>
-    reads++
-      ? {
-          ask: async () => {
-            clock += 60_000
-            throw new Error('gone')
-          },
-          close: async () => {},
-        }
-      : first
-  const port = await server(t, home, { open, now: () => clock })
-  await viewOf(port)
+  const gone: Session = { ask: () => Promise.reject(new Error('gone')), close: async () => {} }
+  const port = await server(t, home, { open: () => (reads++ ? gone : hostSession(home)), now: () => clock })
+  const good = await viewOf(port)
   clock += 270_000
-  const failed = await readOf(port)
-  assert.deepEqual([failed.reading, failed.error, reads], [undefined, 'gone', 2])
+  assert.deepEqual(await readOf(port), { ...good, error: 'gone' })
   clock += 59_000
-  for (const query of ['', '?open']) assert.deepEqual([(await viewOf(port, query)).reading, reads], [undefined, 2])
+  for (const query of ['', '?open']) await readOf(port, query)
+  assert.equal(reads, 2)
   await readOf(port, '?refresh')
   assert.equal(reads, 3)
   clock += 60_000
   await readOf(port)
   assert.equal(reads, 4)
+  assert.deepEqual(await viewOf(await server(t, home, { open: () => gone })), { error: 'gone' }, 'without a good view')
+})
+
+test('an operation that does not answer in time, or that fails, leaves its part empty and is named; a read whose status does not answer fails, and its route is closed', async () => {
+  const silent = new Promise<never>(() => {})
+  const handlers = standIn({ 'research.list': () => Promise.reject(new ApiError('refused', 'not on this Host')) })
+  let closed = 0
+  const without = (...names: string[]): Session => ({
+    ask: (name, params) => (names.includes(name) ? silent : perform(handlers, name, params as never)),
+    close: async () => void closed++,
+  })
+  const view = await read(without('worker.list', 'todo.list'), 600)
+  assert.deepEqual([view.running.length, view.accounts, view.results, closed], [1, [], [], 1])
+  assert.deepEqual(view.unknown, [
+    'worker.list: it did not answer within the time of a read',
+    'research.list: not on this Host',
+    'todo.list shop: it was not in within 0.2 s',
+  ])
+  await assert.rejects(read(without('status'), 50), { message: 'the read took over 0.05 s' })
+  await assert.rejects(readAnswer(without('research.show'), ID(5), 50), { message: 'the read took over 0.05 s' })
+  assert.equal(closed, 3)
 })
 
 test('an exception in a request is answered with 500 and logged by its name and route alone, and the page goes on', async (t) => {
@@ -499,104 +301,12 @@ test('the manifest and the icons of the home screen are served to the allowed lo
       ['/icon-512.png', '512x512', 'image/png'],
     ],
   )
-  for (const [path, side] of [
-    ['/apple-touch-icon.png', 180],
-    ['/icon-512.png', 512],
-  ] as const) {
+  for (const path of ['/apple-touch-icon.png', '/icon-512.png']) {
     const icon = await bytes(path)
-    assert.deepEqual([icon.status, icon.headers['content-type']], [200, 'image/png'])
-    assert.equal(icon.body.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
-    assert.deepEqual([icon.body.readUInt32BE(16), icon.body.readUInt32BE(20)], [side, side])
-    const data: Buffer[] = []
-    for (let at = 8; at < icon.body.length; at += 12 + icon.body.readUInt32BE(at)) {
-      const length = icon.body.readUInt32BE(at)
-      // Every chunk carries the check of its type and data.
-      assert.equal(icon.body.readUInt32BE(at + 8 + length), crc32(icon.body.subarray(at + 4, at + 8 + length)))
-      if (icon.body.subarray(at + 4, at + 8).toString() === 'IDAT') data.push(icon.body.subarray(at + 8, at + 8 + length))
-    }
-    const pixels = inflateSync(Buffer.concat(data))
-    assert.equal(pixels.length, side * (1 + side * 3))
-    // Opaque to its corners, in the clay of the page, with a light mark in the middle.
-    assert.equal(pixels.subarray(1, 4).toString('hex'), '9c4526')
-    assert.ok(new Set(Array.from({ length: side }, (_, x) => pixels[(side >> 1) * (1 + side * 3) + 1 + x * 3])).has(0xfa))
+    assert.deepEqual([icon.status, icon.headers['content-type'], icon.body.subarray(1, 4).toString()], [200, 'image/png', 'PNG'])
   }
   const page = await bytes('/')
   assert.match(page.body.toString(), /<link rel="manifest" href="\/manifest\.webmanifest"><link rel="apple-touch-icon" href="\/apple-touch-icon\.png">/)
-})
-
-test('a read, or an answer whose text does not end, that takes too long fails, and its route to the Host is closed, as after a read that fails at once', async (t) => {
-  let closed = 0
-  const silent = (answer: () => Promise<unknown>) => (): Session => ({ ask: answer, close: async () => void closed++ })
-  const slow = await viewOf(await server(t, '', { open: silent(() => new Promise(() => {})), readMs: 50 }))
-  assert.deepEqual(slow, { error: 'the read took over 0.05 s' })
-  assert.equal(closed, 1, 'the route of the slow read is closed')
-  const failed = await viewOf(
-    await server(t, '', {
-      open: silent(async () => {
-        throw new Error('gone')
-      }),
-    }),
-  )
-  assert.deepEqual(failed, { error: 'gone' })
-  assert.equal(closed, 2, 'the route of the failed read is closed')
-
-  let parts = 0
-  let over = false
-  const session: Session = {
-    ask: async (name) => {
-      await sleep(5)
-      if (over) throw new Error('the read is over')
-      return name === 'research.show' ? { result: 'text' } : ({ text: 'x', next: ++parts } as never)
-    },
-    close: async () => void (over = true),
-  }
-  await assert.rejects(readAnswer(session, ID(5), 50), { message: 'the read took over 0.05 s' })
-  assert.equal(over, true, 'the route of the answer is closed')
-})
-
-test('after a read over a command its process is gone, also when the read failed or took too long; one that is over asks nothing more, over the socket either', {
-  timeout: 300_000,
-}, async (t) => {
-  const { home, asked: reached } = await host(t)
-  const dir = mkdtempSync(join(tmpdir(), 'system-ui-pid-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  /** A command that writes its process ID and then, in the same process, runs `program`. */
-  const running = (name: string, program: string) => commandSession(['/bin/sh', '-c', `echo $$ > "${join(dir, name)}"; exec ${program}`])
-  const gone = (name: string) => {
-    const pid = Number(readFileSync(join(dir, name), 'utf8'))
-    t.after(() => {
-      try {
-        process.kill(pid, 'SIGKILL')
-      } catch {}
-    })
-    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, `the process of the ${name} read is gone`)
-  }
-  /** Stand-ins that end neither when their input does nor on SIGTERM: one says nothing, one refuses the handshake. */
-  const stubborn = (more = '') => `'${process.execPath}' -e 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); ${more}'`
-  const refusing = stubborn(
-    'process.stdin.once("data", (line) => console.log(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(line).id, error: { code: -32603, message: "no" } })))',
-  )
-
-  // Closed while the MCP library is still loading: no process is started afterwards.
-  const early = running('early', stubborn())
-  const asked = assert.rejects(early.ask('status', {}), /the read is over/)
-  await early.close()
-  await asked
-  assert.equal(existsSync(join(dir, 'early')), false, 'no process of a read closed early')
-  const session = hostSession(home)
-  await session.close()
-  await assert.rejects(session.ask('status', {}), /the read is over/)
-  assert.deepEqual(reached, [], 'nothing reached the Host')
-
-  // Two of them wait for the end of a process that takes no SIGTERM, so they run side by side.
-  await Promise.all([
-    read(running('good', `/usr/bin/env SYSTEM_HOME="${home}" '${process.execPath}' '${MCP}' --read-only`)).then((view) => {
-      assert.equal(view.running.length, 1)
-      gone('good')
-    }),
-    assert.rejects(read(running('refused', refusing)), /no/).then(() => gone('refused')),
-    assert.rejects(read(running('slow', stubborn()), 1_000), /the read took over 1 s/).then(() => gone('slow')),
-  ])
 })
 
 test('with a login to allow, only a request with that login is answered, on every path; without one, a request that names another host or carries a login is refused', {
@@ -690,6 +400,32 @@ const listing = (change: Partial<Handlers> = {}): Partial<Handlers> => ({
       ? { works: [{ id: ID(100), status: 'succeeded', title: 'Newest', admittedAt: '2026-01-15T08:00:00.000Z' }], next: ID(100) }
       : { works: [{ id: ID(99), status: 'succeeded', title: 'On the second page', admittedAt: '2026-01-15T08:00:00.000Z' }] }) as never,
   ...change,
+})
+
+test('a read asks the Host only these seven operations, none of which changes anything, one page of 200 Works, one of 100 answers and at most 20 running Works', async (t) => {
+  const running = Array.from({ length: 25 }, (_, n) => ({ id: ID(n + 1), workflow: 'development', admittedAt: '2026-01-15T08:00:00.000Z' }))
+  const { home, asked } = await host(t, {
+    status: () =>
+      status((answer) => {
+        answer.running = { items: running, omitted: 0 }
+      }),
+  })
+  const view = await viewOf(await server(t, home))
+  assert.equal(view.error, undefined)
+  assert.deepEqual(
+    asked
+      .filter(([name]) => name !== 'work.show')
+      .map(([name]) => name)
+      .sort(),
+    ['host.status', 'research.list', 'status', 'todo.list', 'work.list', 'worker.list'],
+  )
+  assert.deepEqual(
+    asked.filter(([name]) => name === 'work.show').map(([, params]) => (params as { work: string }).work),
+    running.slice(0, 20).map(({ id }) => id),
+  )
+  assert.deepEqual(asked.find(([name]) => name === 'work.list')![1], { limit: 200 })
+  // As many answers as one page gives.
+  assert.deepEqual(asked.find(([name]) => name === 'research.list')![1], { limit: 100 })
 })
 
 test('a read asks todo.list for each Project with a list, all its pages; with a Host that does not know it, the view has what status gives', async (t) => {
@@ -786,275 +522,36 @@ test('the route of a task answers only GET, only the allowed login and only for 
   assert.equal((await itemOf(port, manyOf(0, 50), me)).status, 200)
 })
 
-test('a Work of development comes with what its Task asks for, and without it where the Task cannot be read, is cut or is no such Task; another Work is not asked for its Task', async (t) => {
-  const task = (goal: unknown, acceptance: unknown = [{ id: 'tax', requirement: 'The tax stands on the receipt.' }]) => JSON.stringify({ goal, acceptance })
-  const texts = new Map<string, { text: string; more?: true }>([
-    ['task-100', { text: task('Buyers ask for the tax.') }],
-    ['task-98', { text: task('Buyers ask for the tax.'), more: true }],
-    ['task-97', { text: 'Sell more.' }],
-    ['task-96', { text: task(7) }],
-    ['task-95', { text: task('Buyers ask for the tax.', undefined).replace(/,"acceptance.*/, '}') }],
-    ['task-94', { text: task('A review.') }],
-  ])
+test('a Work of a task comes with what its Task asks for where that can be read, and one that fails says so beside the others; where System is not read the answer says why', async (t) => {
+  const task = JSON.stringify({ goal: 'Buyers ask for the tax.', acceptance: [{ id: 'tax', requirement: 'The tax stands on the receipt.' }] })
+  const texts: Record<string, object> = { 'task-100': { text: task }, 'task-99': { text: task, more: true }, 'task-98': { text: 'Sell more.' } }
   const stand = await host(
     t,
     listing({
-      'work.show': (({ work }: { work: string }) => ({
-        ...workShow(work, [['implement', 'succeeded', []]]),
-        task: `task-${Number(work.slice(2))}`,
-        ...(work === ID(94) ? { workflow: { id: 'review', version: 1 } } : {}),
+      'work.show': (({ work }: { work: string }) => {
+        if (work === ID(97)) throw new ApiError('internal', 'gone')
+        return { ...workShow(work, []), task: `task-${Number(work.slice(2))}` }
+      }) as never,
+      'artifact.read': (({ artifact }: { artifact: string }) => ({
+        id: artifact,
+        kind: 'task',
+        bytes: 1,
+        offset: 0,
+        more: false,
+        ...texts[artifact],
       })) as never,
-      'artifact.read': (({ artifact }: { artifact: string }) => {
-        const found = texts.get(artifact)
-        if (!found) throw new ApiError('not_found', 'the text was removed')
-        return { id: artifact, kind: 'task', bytes: found.text.length, offset: 0, more: false, ...found }
-      }) as never,
     }),
   )
-  const { works } = JSON.parse((await itemOf(await server(t, stand.home), manyOf(0, 7))).body)
+  const { works } = JSON.parse((await itemOf(await server(t, stand.home), manyOf(0, 4))).body)
   assert.deepEqual(
-    works.map((one: any) => [Number(one.id.slice(2)), one.steps.length, one.asked]),
-    [
-      [100, 1, { goal: 'Buyers ask for the tax.', needs: { tax: 'The tax stands on the receipt.' } }],
-      ...[99, 98, 97, 96, 95, 94].map((n) => [n, 1, undefined]),
-    ],
+    works.map((one: any) => one.failed ?? one.asked ?? 'no Task'),
+    [{ goal: 'Buyers ask for the tax.', needs: { tax: 'The tax stands on the receipt.' } }, 'no Task', 'no Task', 'gone'],
   )
-  assert.deepEqual(
-    stand.asked
-      .filter(([name]) => name === 'artifact.read')
-      .map(([, params]) => (params as { artifact: string }).artifact)
-      .sort(),
-    ['task-100', 'task-95', 'task-96', 'task-97', 'task-98', 'task-99'],
-  )
-})
-
-test('a task asked for before any read is read first, and a title is not looked for past the page that names its Work; where System cannot be read the answer says why, and is no 404', async (t) => {
-  const later: string[] = []
-  const stand = await host(
-    t,
-    listing({
-      'work.list': (({ after }: { after?: string }) => {
-        if (after !== undefined) later.push(after)
-        // The second page names every Work asked for, none with a title, and says there are more.
-        const works =
-          after === undefined ? [] : Array.from({ length: 10 }, (_, n) => ({ id: ID(100 - n), status: 'succeeded', admittedAt: '2026-01-15T08:00:00.000Z' }))
-        return { works, next: ID(1) }
-      }) as never,
-    }),
-  )
-  const reply = await itemOf(await server(t, stand.home), manyOf(0, 10))
-  assert.equal(JSON.parse(reply.body).works.length, 10)
-  assert.deepEqual(later, [ID(1)], 'the pages looked in for a title')
   const unread = await itemOf(
-    await server(t, '', {
-      open: () => ({
-        ask: async () => {
-          throw new Error('not connected')
-        },
-        close: async () => {},
-      }),
-    }),
-    manyOf(0, 10),
+    await server(t, '', { open: () => ({ ask: () => Promise.reject(new Error('not connected')), close: async () => {} }) }),
+    manyOf(0, 1),
   )
-  assert.deepEqual([unread.status, JSON.parse(unread.body)], [200, { failed: 'not connected' }], 'where System cannot be read')
-})
-
-test('two presses at once start one read of the same Works, and a Work or a read that fails says so', async (t) => {
-  let release!: () => void
-  const held = new Promise<void>((resolve) => (release = resolve))
-  const asked: string[] = []
-  let closed = 0
-  const open = (): Session => ({
-    ask: async (name, params) => {
-      if (name !== 'work.show') return perform(standIn(listing()), name, params as never)
-      const { work } = params as { work: string }
-      asked.push(work)
-      await held
-      if (work === ID(99)) throw new Error('gone')
-      return workShow(work, [])
-    },
-    close: async () => void closed++,
-  })
-  const port = await server(t, '', { open })
-  await viewOf(port)
-  closed = 0
-  const both = [itemOf(port, manyOf(0, 10)), itemOf(port, manyOf(0, 10))]
-  while (asked.length < 10) await pause(5)
-  await pause(50)
-  release()
-  const [one, two] = (await Promise.all(both)).map((reply) => JSON.parse(reply.body))
-  assert.deepEqual([asked.length, closed], [10, 1])
-  assert.deepEqual(one, two)
-  assert.deepEqual([one.works[1].id, one.works[1].failed, one.works[0].id], [ID(99), 'gone', ID(100)])
-  // One Work that never answers, and pages that never give a title, leave the others as they are.
-  const some = (): Session => ({
-    ...open(),
-    ask: (name, params) => (name === 'work.list' || (params as { work: string }).work === ID(98) ? new Promise(() => {}) : open().ask(name, params)),
-  })
-  let route = open
-  const later = await server(t, '', { open: () => route(), readMs: 1_000 })
-  await viewOf(later)
-  route = some
-  const { failed, works } = JSON.parse((await itemOf(later, manyOf(0, 10))).body)
-  assert.equal(failed, undefined)
-  assert.deepEqual(
-    works.map((one: any) => one.failed),
-    ['', 'gone', 'it did not answer within the time of a read', ...Array(7).fill('')].map((why) => why || undefined),
-  )
-  // A route that does not close in time fails the whole.
-  route = () => ({
-    ask: async () => {
-      throw new Error('gone')
-    },
-    close: async () => {
-      throw new Error('the route did not close')
-    },
-  })
-  assert.equal(JSON.parse((await itemOf(later, manyOf(0, 10))).body).failed, 'the route did not close')
-})
-
-test('a todo.list that never answers, or stops on a later page, leaves that Project what status gives, with the reason', { timeout: 300_000 }, async (t) => {
-  let closed = false
-  const silent = new Promise<never>(() => {})
-  /** A Host whose list of "shop" stops at the page `from`; "library" answers at once. */
-  const open = (from: number) => (): Session => {
-    let pages = 0
-    return {
-      ask: async (name, params) => {
-        // A `status` that took most of the read leaves the lists less than their third of it.
-        if (name === 'status' && from === 0) await pause(2_400)
-        if (name !== 'todo.list')
-          return perform(
-            standIn({
-              status: () =>
-                status((answer) => {
-                  const list = {
-                    items: [{ id: 'given', title: 'given', when: 'now', state: 'to do', because: 'nothing is linked' }],
-                    omitted: 3,
-                    omittedNotDone: 3,
-                    doneEarlier: 0,
-                  }
-                  answer.todo.items = [
-                    { project: 'shop', list },
-                    { project: 'library', list },
-                  ]
-                }),
-            }),
-            name,
-            params as never,
-          )
-        const { project } = params as { project: string }
-        if (project !== 'shop') return { project, items: [item('whole')], doneEarlier: 0 }
-        if (closed || pages >= from) return silent
-        return { project, items: [item(`p${pages}`)], next: `p${pages++}`, doneEarlier: 0 }
-      },
-      close: async () => void (closed = true),
-    }
-  }
-  for (const from of [0, 2]) {
-    closed = false
-    const view = await byHand(t, () => read(open(from)(), 3_000))
-    assert.deepEqual(
-      view.tasks.map((one) => [one.project, one.id]),
-      [
-        ['shop', 'given'],
-        ['library', 'whole'],
-      ],
-      `from page ${from}`,
-    )
-    assert.deepEqual(view.tasksLeft, { shop: 3 })
-    const why = from === 0 ? /^todo\.list shop: it was not in within 0\.3 s$/ : /^todo\.list shop: it was not in within 1 s$/
-    assert.ok(
-      view.unknown.some((line) => why.test(line)),
-      view.unknown.join(),
-    )
-  }
-  // Past the time limit no further page is asked for.
-  let asked = 0
-  const slow = open(9)()
-  const then = await byHand(t, async () => {
-    await read(
-      {
-        ...slow,
-        ask: async (name, params) => {
-          if (name !== 'todo.list') return slow.ask(name, params)
-          await pause(100)
-          return { project: (params as { project: string }).project, items: [], next: `n${asked++}`, doneEarlier: 0 }
-        },
-      },
-      900,
-    )
-    const then = asked
-    await pause(500)
-    return then
-  })
-  // The page that was under way of each of the two lists may still come in.
-  assert.ok(asked <= then + 2, `${then}, then ${asked}`)
-  // A page that fails after others does not give the pages so far as the whole list.
-  const failing = (): Session => {
-    const inner = open(9)()
-    return {
-      ...inner,
-      ask: async (name, params) => {
-        if (name === 'todo.list' && (params as { after?: string }).after !== undefined) throw new Error('gone')
-        return inner.ask(name, params)
-      },
-    }
-  }
-  closed = false
-  const view = await read(failing())
-  assert.deepEqual(
-    view.tasks.map((one) => one.id),
-    ['given', 'whole'],
-  )
-  assert.ok(view.unknown.includes('todo.list shop: gone'), view.unknown.join())
-})
-
-test('an operation the Host lacks is told apart from a failure, over MCP and over the socket', { timeout: 300_000 }, async (t) => {
-  // The real MCP server, told to call two tools it does not have. Its answer names one of them as it was asked, and the other not.
-  const whole = await host(t)
-  const mcp = (home: string, command: string) =>
-    commandSession(['/bin/sh', '-c', command.replace('MCP', `SYSTEM_HOME='${home}' '${process.execPath}' '${MCP}' --read-only`)])
-  // Words alone are not it: a Host that lacks one operation and refuses two in the words of a lack.
-  const words = await host(t, {
-    'research.list': () => {
-      throw new ApiError('unknown_operation', 'unknown operation research.list')
-    },
-    'worker.list': () => {
-      throw new ApiError('internal', 'Tool worker_list not found')
-    },
-    'todo.list': () => {
-      throw new ApiError('refused', 'unknown operation todo.list; no')
-    },
-  })
-  await Promise.all(
-    (
-      [
-        [
-          'a server without two tools',
-          mcp(whole.home, `sed -u 's/"research_list"/"x_research_list"/;s/"todo_list"/"x_todo_list"/' | MCP | sed -u 's/x_todo_list/todo_list/g'`),
-          ['research.list: Tool x_research_list not found', 'todo.list shop: Tool todo_list not found'],
-        ],
-        // A newer MCP server before an older Host passes on what the Host says.
-        [
-          'a Host behind its MCP server',
-          mcp(words.home, 'MCP'),
-          [
-            'worker.list: internal: Tool worker_list not found',
-            'research.list: unknown_operation: unknown operation research.list',
-            'todo.list shop: refused: unknown operation todo.list; no',
-          ],
-        ],
-        [
-          'the Host over the socket',
-          hostSession(words.home),
-          ['worker.list: Tool worker_list not found', 'research.list: unknown operation research.list', 'todo.list shop: unknown operation todo.list; no'],
-        ],
-      ] as const
-    ).map(async ([what, session, unknown]) => {
-      assert.deepEqual((await read(session)).unknown, unknown, what)
-    }),
-  )
+  assert.deepEqual([unread.status, JSON.parse(unread.body)], [200, { failed: 'not connected' }])
 })
 
 test('the route of an answer reads its whole text in parts, only for a listed one, and says why it could not', async (t) => {

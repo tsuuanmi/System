@@ -639,7 +639,7 @@ StatementSync.prototype.run = function (...values) {
     settings.push({
       id: 'checks',
       config: {
-        machines: [{ name: 'other', ssh: 'checks@host', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, checks: 1 }],
+        machines: [{ name: 'other', ssh: 'checks@host', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, checks: 5 }],
       },
     })
     writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
@@ -662,18 +662,18 @@ StatementSync.prototype.run = function (...values) {
     await serve(t, home)
     const back = 'other: the command did not pass there: exit status 3'
     for (const [script, status, verdict, printed, place] of [
-      ['cat README.md', 'succeeded', 'pass', 'A repository for the tests.\n', ['other', undefined, undefined]],
-      ['echo wrong; exit 3', 'failed', 'fail', 'wrong\n', [undefined, back, 'wrong\n']],
-      ['case $SYSTEM_ATTEMPT in *.*) ;; *) echo broken; exit 3;; esac; echo fine', 'succeeded', 'pass', 'fine\n', [undefined, back, 'broken\n']],
+      ['cat README.md', 'succeeded', 'pass', 'A repository for the tests.\n', ['other', undefined, undefined, undefined]],
+      ['echo wrong; echo why >&2; exit 3', 'failed', 'fail', 'wrong\n', [undefined, back, 'wrong\n', 'why\n']],
+      ['case $SYSTEM_ATTEMPT in *.*) ;; *) echo broken; exit 3;; esac; echo fine', 'succeeded', 'pass', 'fine\n', [undefined, back, 'broken\n', '']],
     ] as const) {
       const plan = { mode: 'write', files: { 'check.sh': script } }
       const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task(`Run ${script}`, plan) })
       const view = await finished(home, work)
       assert.ok(view.check, view.reason)
       const text = async (artifact?: string) => artifact && (await call(socketPath(home), 'artifact.read', { artifact })).text
-      const { subject, stdout, machine, returned, returnedStdout } = view.check
+      const { subject, stdout, machine, returned, returnedStdout, returnedStderr } = view.check
       assert.deepEqual([view.status, view.check.verdict, subject, await text(stdout)], [status, verdict, view.candidate!.commit, printed], script)
-      assert.deepEqual([machine, returned, await text(returnedStdout)], place, script)
+      assert.deepEqual([machine, returned, await text(returnedStdout), await text(returnedStderr)], place, script)
     }
     // A failure there is not waited for to be removed.
     const left = () => readdirSync(join(other, '.system-checks', 'attempts'))

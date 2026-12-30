@@ -3,7 +3,7 @@ const show = (h) => {
   const from = key(pressed) || followed || key(document.activeElement) || 'h1'
   if (!$('dlg').open) opener = from
   followed = undefined
-  shownAcc = shownAsk = spoken = undefined
+  shownAcc = shownAsk = undefined
   turn++
   $('dlg').innerHTML = h + CLOSE
   bars()
@@ -22,7 +22,6 @@ const act = {
     air()
   },
   now: () => load(true),
-  save,
   login,
   hide: () => {
     hide = !hide

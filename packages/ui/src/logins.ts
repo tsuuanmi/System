@@ -4,13 +4,13 @@
  * each sign-in is kept in `ui/logins.json`: when it was stored, a short hash of whose it is, and the rest that the Host had
  * the Account in then. No reason says a word of the paste or of a stored login, and nothing here writes to a log.
  */
-import { lstatSync, mkdirSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { closeSync, fchmodSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { cookieOf, endLoginChecks, NoLogin, SITES, whose, type Row, type Whose } from '@system/website/login'
 import { sameEmail } from '@system/work/accounts'
 import { isMap } from 'yaml'
-import { replace } from './names.ts'
 import { parsed, read, Refused, refused } from './schedules.ts'
 import { restOf, type View } from './view.ts'
 
@@ -34,6 +34,26 @@ interface Saved {
 }
 /** The Accounts as `worker.list` gives them now. */
 export type AskHost = () => Promise<{ ref: string; state: string; until?: string }[]>
+
+/** Put `text` in place of the file in one step, at mode 0600, unless `check`, right before that step, throws. */
+function replace(path: string, text: string, check = () => {}): void {
+  const next = `${path}.${randomBytes(6).toString('hex')}.tmp`
+  try {
+    const file = openSync(next, 'wx', 0o600)
+    try {
+      // The umask may have taken from the mode of `open`.
+      fchmodSync(file, 0o600)
+      writeFileSync(file, text)
+      fsyncSync(file)
+    } finally {
+      closeSync(file)
+    }
+    check()
+    renameSync(next, path)
+  } finally {
+    rmSync(next, { force: true })
+  }
+}
 
 export function createLogins(home: string, { http, now = Date.now, step = () => {} }: { http?: typeof fetch; now?: () => number; step?: () => void } = {}) {
   const settingsFile = join(home, 'cordis.patch.yml')

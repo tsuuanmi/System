@@ -101,7 +101,7 @@ const accHtml = (r, pane) => {
   const most = fuller(a),
     old = dated(a),
     L = a.windows.filter(live).sort((x, y) => (y === most) - (x === most))
-  return `${top || `${sub(e(name))}<p class="d" id="who"${who ? '' : ' hidden'}>${e(who)}</p><div id="fld">${field(r)}</div>${a.state === 'headroom' && !a.saved ? '' : `<p class="${a.state === 'signed-out' && !a.saved ? 'bad' : 'd'}">${e(a.state === 'blind' && L.length && !a.saved ? 'Quota read at ' + till(L[0].readAt) : state(a))}</p>`}${loginHtml(r)}`}${twinHtml(r)}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : 'Gives no number'))}${L.length ? sub('Quota') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}${works}`
+  return `${top || `${sub(e(name))}${dim(who)}${a.state === 'headroom' && !a.saved ? '' : `<p class="${a.state === 'signed-out' && !a.saved ? 'bad' : 'd'}">${e(a.state === 'blind' && L.length && !a.saved ? 'Quota read at ' + till(L[0].readAt) : state(a))}</p>`}${loginHtml(r)}`}${twinHtml(r)}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : 'Gives no number'))}${L.length ? sub('Quota') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}${works}`
 }
 
 // The Accounts that no command signs in, by the place where they sign in.

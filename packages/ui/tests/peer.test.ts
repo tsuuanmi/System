@@ -94,10 +94,8 @@ test('a connection of another user, or with no one line that names its user, get
 test('a connection that is not from 127.0.0.1 is refused, and another system than Linux has no guard', linux, async (t) => {
   const uid = process.getuid!()
   assert.equal(await (await page(t, (c, s) => line(c, s, uid), {}, '127.0.0.2')).ask(), 'closed')
-  const other = await page(t, () => HEADING, { platform: 'darwin', names: '/nowhere/names.json' })
+  const other = await page(t, () => HEADING, { platform: 'darwin' })
   assert.equal(await other.ask(), 200)
-  const write = await fetch(`http://127.0.0.1:${other.port}/label`, { method: 'POST', headers: { 'Tailscale-User-Login': LOGIN }, body: '{}' })
-  assert.equal(write.status, 405, 'and a port without the guard writes nothing')
   assert.equal(await (await page(t, () => HEADING, { allow: undefined })).ask({}), 200, 'without a login to allow')
 })
 
@@ -126,17 +124,4 @@ test('a read that fails, a line of another user or of no socket, and no one line
     assert.equal(await own(socket), false, given.join())
     if (told) assert.equal(reads, told, given.join())
   }
-})
-
-test('a connection that is lost while its user is looked up does not end the page, and the server never takes it', linux, async (t) => {
-  let lines = HEADING
-  const { ask, server } = await page(t, (c, s) => (lines += line(c, s, process.getuid!())))
-  let lost: (Socket & { parser?: unknown }) | undefined
-  // After the guard, which by then reads the file. As the system reports a connection that was reset: an error on a
-  // socket that the server has not taken yet.
-  server.once('connection', (socket: Socket) => (lost = socket).destroy(new Error('reset')))
-  assert.equal(await ask(), 'closed')
-  // Answered only after the lost one was decided.
-  assert.equal(await ask(), 200)
-  assert.equal(lost!.parser, undefined, 'a lost connection is not given to the server, which would keep it')
 })

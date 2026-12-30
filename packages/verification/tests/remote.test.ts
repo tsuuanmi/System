@@ -516,9 +516,18 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
   // After a start it is not.
   first.faults()
   second.faults()
+  const ran = join(first.dir, 'failed')
+  // How often the command had run when a place of this Host was given, and when it was left.
+  const place: number[] = []
+  const hostPlace = async () => {
+    await delay(200)
+    place.push(runs(ran))
+    return () => void place.push(runs(ran))
+  }
   const failed = await runner([first.machine, { ...second.machine, name: 'second' }]).run(
-    request(trees[0]!, check('case $SYSTEM_ATTEMPT in *.*) ;; *) exit 128;; esac')),
+    request(trees[0]!, check(`echo ran >> ${ran}; case $SYSTEM_ATTEMPT in *.*) ;; *) exit 128;; esac`), { hostPlace }),
   )
+  assert.deepEqual(place, [1, 2], 'the run here waits for a place of this Host, and leaves it at its end')
   assert.deepEqual([failed.exitCode, failed.machine, failed.returned], [0, undefined, 'other: the command did not pass there: exit status 128'])
   assert.deepEqual(second.requests(), [], 'the second machine is not asked')
 })

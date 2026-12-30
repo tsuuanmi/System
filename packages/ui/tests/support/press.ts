@@ -24,14 +24,25 @@ export const ask = (port: number, path: string, headers: OutgoingHttpHeaders, bo
       .end(body)
   })
 
-/** The presses that are refused whatever they ask, from a page of this token: of another login, another site, a form, and another token. */
-export const refusals = (token: string) =>
-  [
-    [{ ...WRITER, 'Tailscale-User-Login': 'b@example.com' }, 403, {}],
-    [{ ...WRITER, Origin: 'https://other.example.ts.net' }, 403, {}],
-    [{ ...WRITER, 'content-type': 'text/plain' }, 400, {}],
-    [WRITER, 403, { token: 'x'.repeat(token.length) }],
-  ] as const
+const without = (name: keyof typeof WRITER) => Object.fromEntries(Object.entries(WRITER).filter(([key]) => key !== name))
+const from = (Origin: string) => ({ ...WRITER, Origin })
+/** The presses that are refused whatever they ask, from a page of this token: of no or another login, another site, a form, and no or another token. */
+export const refusals = (token: string): [headers: OutgoingHttpHeaders, status: number, more: object][] => [
+  [without('Tailscale-User-Login'), 403, {}],
+  [{ ...WRITER, 'Tailscale-User-Login': 'b@example.com' }, 403, {}],
+  [without('Origin'), 403, {}],
+  [from('https://other.example.ts.net'), 403, {}],
+  [from(`http://${PAGE}`), 403, {}],
+  [from('https://localhost'), 403, {}],
+  [from('null'), 403, {}],
+  // Without the name that was asked for, neither the address itself nor an Origin that names nothing is the page.
+  [{ ...without('X-Forwarded-Host'), Origin: 'https://127.0.0.1' }, 403, {}],
+  [{ ...without('X-Forwarded-Host'), Origin: 'https://undefined' }, 403, {}],
+  [{ ...WRITER, 'content-type': 'text/plain' }, 400, {}],
+  [without('content-type'), 400, {}],
+  [WRITER, 403, { token: undefined }],
+  [WRITER, 403, { token: 'x'.repeat(token.length) }],
+]
 
 /** A route to no Host. */
 export const nowhere = () => ({
