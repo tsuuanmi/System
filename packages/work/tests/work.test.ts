@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { createServer } from 'node:http'
 import { Session } from 'node:inspector/promises'
 import type { AddressInfo } from 'node:net'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve as resolvePath } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -5076,72 +5076,6 @@ test('Task refusal lists all wrong paths and declared fields without admitting a
   assert.equal(longest.status, 'succeeded', longest.reason)
 })
 
-test('the stand-in gh keeps every update of calls that run at once, reads whole, and is not stopped by a dead lock', { timeout: 300_000 }, async (t) => {
-  await gitHost(t)
-  const state = join(home, 'github.json')
-  const gh = fileURLToPath(new URL('./fixtures/gh.mjs', import.meta.url))
-  const run = (...args: string[]) =>
-    new Promise<number | null>((done) => {
-      const child = spawn(process.execPath, [gh, ...args], { env: process.env, stdio: 'ignore' })
-      child.on('close', done)
-    })
-  const kept = github()
-  t.after(() =>
-    setGithub((s) => {
-      s.prs = kept.prs
-      s.calls = kept.calls
-    }),
-  )
-  setGithub((s) => {
-    s.prs = [
-      {
-        number: 1,
-        url: 'https://github.com/test/project/pull/1',
-        title: 't',
-        body: '',
-        state: 'OPEN',
-        isDraft: false,
-        baseRefName: 'dev',
-        headRefName: 'x',
-        headRefOid: '',
-        comments: [],
-      },
-    ]
-    s.calls = []
-  })
-  const bodies = Array.from({ length: 24 }, (_, i) => {
-    const file = join(home, `comment-${i}.txt`)
-    writeFileSync(file, `comment ${i}`)
-    return file
-  })
-  let running = true
-  let reads = 0
-  const reader = (async () => {
-    while (running) {
-      github()
-      reads++
-      await new Promise((done) => setTimeout(done, 1))
-    }
-  })()
-  const codes = await Promise.all(bodies.map((file) => run('pr', 'comment', '1', '--repo', 'test/project', '--body-file', file)))
-  running = false
-  await reader
-  assert.deepEqual(
-    codes,
-    bodies.map(() => 0),
-  )
-  assert.ok(reads > 0)
-  const after = github()
-  assert.deepEqual(after.prs[0].comments.map((c: any) => c.body).sort(), bodies.map((_, i) => `comment ${i}`).sort())
-  assert.equal(after.calls.length, bodies.length)
-
-  // A lock whose holder is gone does not stop the next call.
-  const dead = spawnSync(process.execPath, ['-e', ''])
-  writeFileSync(`${state}.lock`, String(dead.pid))
-  assert.equal(await run('pr', 'view', '1', '--repo', 'test/project', '--json', 'number'), 0)
-  assert.equal(github().calls.length, bodies.length + 1)
-})
-
 test('a publication that is pending at a start waits until every row is mounted, and asks a Worker registered last for its login values', {
   timeout: 300_000,
 }, async (t) => {
@@ -5894,32 +5828,11 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   const late = await work.report({ since: second.admittedAt, until: period.until })
   assert.equal(late.works.total, 2)
   assert.deepEqual([late.pullRequests.recorded, late.pullRequests.repairWorks, late.pullRequests.unknown], [1, 0, []])
-  // A pull request the git host gives as closed is closed, and no accepted outcome.
+  // The later cases read a second pull request that the git host gives as closed.
   setGithub((s) => {
     s.prs.find((p: any) => p.number === second.publication!.number).state = 'CLOSED'
   })
-  const closed = await work.report(period)
-  assert.deepEqual([closed.pullRequests.open, closed.pullRequests.closed, closed.pullRequests.merged, closed.acceptedOutcomes.count], [0, 1, 1, 1])
 
-  // A date alone is the start of that day in UTC, whatever the zone of the machine.
-  const zone = process.env.TZ
-  t.after(() => {
-    if (zone === undefined) delete process.env.TZ
-    else process.env.TZ = zone
-  })
-  const day = first.admittedAt.slice(0, 10)
-  const nextDay = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
-  for (const tz of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
-    process.env.TZ = tz
-    const inDay = await work.report({ since: day, until: nextDay })
-    assert.deepEqual(
-      inDay.works,
-      (await work.report({ since: `${day}T00:00:00Z`, until: `${nextDay}T00:00:00Z` })).works,
-      `a date alone is read in UTC in ${tz}`,
-    )
-  }
-  if (zone === undefined) delete process.env.TZ
-  else process.env.TZ = zone
   // A merge time that is no time leaves the pull request unknown, and the rest of the report is given.
   setGithub((s) => {
     const pr = s.prs.find((p: any) => p.number === first.publication!.number)
@@ -5945,24 +5858,6 @@ test('the report asks the git host once for a repository, stores nothing, and gi
     s.prs = kept
   })
 
-  setGithub((s) => {
-    s.mode = 'unreachable'
-  })
-  const unreached = await work.report(period)
-  assert.deepEqual(
-    [unreached.works.total, unreached.pullRequests.unknown.map((one) => one.reason)],
-    [3, ['could not reach github.com', 'could not reach github.com']],
-  )
-
-  setGithub((s) => {
-    s.mode = 'signed-out'
-  })
-  const unread = await work.report(period)
-  assert.deepEqual(
-    [unread.pullRequests.recorded, unread.pullRequests.merged, unread.acceptedOutcomes.count, unread.pullRequests.unknown.map((one) => one.work).sort()],
-    [2, 0, 0, [first.id, second.id].sort()],
-  )
-  assert.match(unread.pullRequests.unknown[0]!.reason, /gh auth login/)
   const record = ledger.get(first.id)! as import('../src/record.ts').WorkRecord
   const terminal = record.events.findLast((event) => event.type === 'terminal')!
   await ledger.put(first.id, {

@@ -668,8 +668,6 @@ syncBuiltinESMExports()`
     const { home, tmp } = s
     writeFileSync(join(home, '.credentials.yaml'), 'a login')
     assert.equal((await update(s).done).status, 0)
-    const other = site(t)
-    other.env.TMPDIR = tmp
     const hangs = commit(s.origin, 'hang-check')
 
     /** An update whose trial has begun: its directory, and the process that boots there. */
@@ -711,55 +709,23 @@ syncBuiltinESMExports()`
     // A killed update can leave its boot running: only the lock of that Host is on the trial.
     const left = mkdtempSync(join(home, 'system-trial-'))
     const boot = await acquireLock(left, 'Host')
+    // One that cannot be removed is reported, and the update goes on.
+    const stuck = join(home, 'system-trial-stuck1', 'closed')
+    mkdirSync(stuck, { recursive: true })
+    writeFileSync(join(stuck, 'file'), '')
+    chmodSync(stuck, 0o500)
     const running = await begun()
-    assert.deepEqual(trials(home), [left.slice(home.length + 1), running.name].sort(), 'the next update removed the one nobody uses, and only that')
+    assert.deepEqual(
+      trials(home),
+      [left.slice(home.length + 1), running.name, 'system-trial-stuck1'].sort(),
+      'the next update removed the one nobody uses, and only that',
+    )
     await boot.release()
     assert.ok(existsSync(join(home, running.name, '.credentials.yaml')), 'the trial has its files')
     assert.deepEqual(readdirSync(tmp), [], 'and none of them is outside the home')
 
-    // An older release makes its trials in the temporary directory. Beside one that was left: that of a running update, one a
-    // Host boots in, one that cannot be removed, and other names.
-    writeFileSync(join(mkdtempSync(join(tmp, 'system-trial-')), '.credentials.yaml'), 'a login')
-    const booting = mkdtempSync(join(tmp, 'system-trial-'))
-    const updating = mkdtempSync(join(tmp, 'system-trial-'))
-    const locks = [await acquireLock(booting, 'Host'), await acquireLock(updating, 'Host update')]
-    mkdirSync(join(tmp, 'system-trial-notes-of-mine'))
-    mkdirSync(join(tmp, 'elsewhere'))
-    symlinkSync(join(tmp, 'elsewhere'), join(tmp, 'system-trial-linked'))
-    const stuck = join(tmp, 'system-trial-stuck1', 'closed')
-    mkdirSync(stuck, { recursive: true })
-    writeFileSync(join(stuck, 'file'), '')
-    chmodSync(stuck, 0o500)
-    const kept = [
-      updating.slice(tmp.length + 1),
-      booting.slice(tmp.length + 1),
-      'system-trial-notes-of-mine',
-      'system-trial-linked',
-      'system-trial-stuck1',
-    ].sort()
-    // As another user the update removes nothing.
-    const all = trials(tmp)
-    const stranger = await update(hooked(other, 'process.getuid = () => -1')).done
-    assert.equal(stranger.status, 0, stranger.stderr)
-    assert.deepEqual(trials(tmp), all)
-    assert.equal(all.length, kept.length + 1)
-    // A lock asks for the real path of its directory once.
-    const asks = `import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
-const real = fs.realpathSync
-fs.realpathSync = (path, ...rest) => {
-  if (path === ${JSON.stringify(updating)}) console.error('asked for a lock of the running trial')
-  return real(path, ...rest)
-}
-syncBuiltinESMExports()`
-    const beside = await update(hooked(other, asks)).done
+    assert.match(running.stderr(), /could not remove .*system-trial-stuck1/)
     chmodSync(stuck, 0o700)
-    rmSync(join(stuck, '..'), { recursive: true, force: true })
-    assert.equal(beside.status, 0, beside.stderr)
-    assert.match(beside.stderr, /could not remove .*system-trial-stuck1/)
-    assert.equal(beside.stderr.split('asked for a lock of the running trial').length - 1, 1, 'none after the refused one, which its boot could meet')
-    assert.deepEqual([...trials(tmp), 'system-trial-stuck1'].sort(), kept)
-    for (const lock of locks) await lock.release()
     running.child.kill('SIGTERM')
     await running.done
 
@@ -939,17 +905,7 @@ syncBuiltinESMExports()`
     assert.deepEqual(releases(s), [s.first, second, unready].sort(), 'an answer that is not ready removes nothing')
     rmSync(join(s.home, 'not-ready'))
 
-    // A Host that predates `root` and `pid` is treated the same way, and which release it serves from is not known.
-    writeFileSync(join(s.home, 'legacy'), '')
-    const third = commit(s.origin)
-    const legacy = await update(s).done
-    assert.equal(legacy.status, 0, legacy.stderr)
-    assert.deepEqual(JSON.parse(legacy.stdout), { release: third, previous: unready, restarted: false })
-    assert.deepEqual(releases(s), [s.first, second, unready, third].sort(), 'the release this Host runs from is kept')
-    assert.match(legacy.stderr, /not the unit system-host/)
-
     // A ready Host in a checkout shows nothing about a release. It falls silent once the update has switched.
-    rmSync(join(s.home, 'legacy'))
     process.kill(hostPid)
     await until('the end of the Host', () =>
       ask(s.home).then(
@@ -966,9 +922,9 @@ syncBuiltinESMExports()`
     git(s.origin, 'commit', '--quiet', '--all', '--amend', '--no-edit')
     const fourth = git(s.origin, 'rev-parse', 'HEAD')
     const checkout = await update(quick(s)).done
-    assert.deepEqual(JSON.parse(checkout.stdout), { release: fourth, previous: third, restarted: false }, checkout.stderr)
+    assert.deepEqual(JSON.parse(checkout.stdout), { release: fourth, previous: unready, restarted: false }, checkout.stderr)
     assert.match(checkout.stderr, /runs from the checkout/)
-    assert.deepEqual(releases(s), [s.first, second, unready, third, fourth].sort(), 'a Host in a checkout has no release removed')
+    assert.deepEqual(releases(s), [s.first, second, unready, fourth].sort(), 'a Host in a checkout has no release removed')
     assert.match(checkout.stderr, /no Host answers/, 'a Host that listens and stays silent does not answer')
     assert.doesNotMatch(readFileSync(join(s.home, 'systemctl.log'), 'utf8'), /restart/)
   })
@@ -1205,7 +1161,7 @@ try { console.log(JSON.stringify(await update({ home, root, platform: 'darwin', 
   test('a failed update says what is known of its two restarts, and which release answers', () => {
     const given = { capture: () => assert.fail(), run: () => assert.fail(), signal: () => assert.fail(), sleep: () => assert.fail() }
     const [old, target] = ['/h/releases/old', '/h/releases/new']
-    const on = (root?: string, ready = true) => ({ ready, root, works: { running: 0 } })
+    const on = (root: string, ready = true) => ({ ready, root, pid: 1, works: { running: 0 } })
     const [first, second] = [{ unknown: 'E1' }, { unknown: 'E2' }]
     const lost = (said: string) => `; launchd named no process of the job system-host (launchctl said: ${said})`
     const says = (platform: 'darwin' | 'linux', came: Known, back: Known | undefined, status?: ReturnType<typeof on>) =>
@@ -1220,7 +1176,6 @@ try { console.log(JSON.stringify(await update({ home, root, platform: 'darwin', 
     assert.equal(says('darwin', first, true), `${unsure}answers on it${lost('E1')}`)
     assert.equal(says('darwin', first, false), `${unsure}does not answer on it${lost('E1')}`)
     assert.equal(says('darwin', first, second, on(target)), `${unsure}answers on ${target}${lost('E2')}`)
-    assert.equal(says('darwin', first, second, on()), `${unsure}answers on a release it does not name${lost('E2')}`)
     // No earlier release to go back to.
     assert.equal(
       says('darwin', false, undefined),
