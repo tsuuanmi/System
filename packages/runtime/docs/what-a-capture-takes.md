@@ -27,13 +27,9 @@ Where a `.gitignore` cannot be read, **the files that it would ignore are captur
 - A failure that is not of one path, such as that of a required filter driver.
 - A worktree whose `.git` is not the file that `git worktree add` wrote.
 - A `config.worktree` that git cannot parse.
-- A missing file of which the index and the sparse patterns do not tell whether it was deleted or is left out, as after the index was removed or `--skip-worktree` was used by hand.
+- A file that is not there and that the index marks as left out, as after `git sparse-checkout` or `git update-index --skip-worktree`.
 - Some rare states of the index or of a file.
 
-Then [the files stay](files-that-stay.md).
-
-## A sparse checkout
-
-A file that is left out stays as the index holds it; one deleted inside the sparse checkout is recorded as deleted. With missing files it needs git 2.41 or later.
+Then [the files stay](files-that-stay.md). An Attempt on a repository whose own checkout is sparse does not start: run `git sparse-checkout disable` there.
 
 The configuration and `info/attributes` that count are those of the repository, not of the worktree's git directory.

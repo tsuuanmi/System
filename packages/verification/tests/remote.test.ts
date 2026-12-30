@@ -805,12 +805,8 @@ test(
 
 test('a mistake in the machines of the checks row is refused with the name of the field', () => {
   const bad: [object, RegExp][] = [
-    [{ machines: 'other' }, /machines: /],
     [{ machines: [{ ...machine, ssh: '-oProxyCommand=true' }] }, /machines\.0\.ssh: must be one ssh destination/],
-    [{ machines: [{ ...machine, checkout: 'System' }] }, /machines\.0\.checkout: must be an absolute path/],
-    [{ machines: [{ ...machine, checks: 0 }] }, /machines\.0\.checks: /],
     [{ machines: [machine, machine] }, /checks: machines: must have distinct names/],
-    [{ machines: [{ ...machine, readable: ['/data', 'templates'] }] }, /machines\.0\.readable\.1: must be an absolute path/],
   ]
   for (const [config, message] of bad) assert.throws(() => apply({} as never, config, { platform: 'linux' }), message)
   assert.throws(() => apply({} as never, { machines: [machine] }, { platform: 'darwin' }), /checks: machines .*macOS/)

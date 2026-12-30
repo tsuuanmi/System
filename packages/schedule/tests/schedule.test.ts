@@ -1273,106 +1273,6 @@ test('the due times are unknown with the reason, never 0, where the state, its s
     })
 })
 
-test('after a clock that ran months ahead is corrected, also while the Host is down, the next Firing comes at the next time of the calendar', async (t) => {
-  for (const restart of [false, true]) {
-    const order = restart ? 'corrected while the Host is down' : 'corrected while the Host serves'
-    const h = periodic(harness(t))
-    h.setClock('2027-03-21T01:00:00.000Z')
-    let row = await h.begin([threeHourly])
-    assert.equal(row.status()[0]!.nextAt, '2027-03-21T03:00:00.000Z')
-    h.setClock(utc('01'))
-    if (restart) row = h.rows([threeHourly])
-    await row.tick()
-    assert.equal(row.status()[0]!.nextAt, utc('03'), order)
-    assert.equal(h.submitted.length, 0, `nothing fires at the correction: ${order}`)
-    await h.turn(row, '03')
-    assert.deepEqual(
-      h.submitted.map((params) => params.key),
-      ['schedule/nightly/0'],
-      order,
-    )
-    h.works.get('w-1')!.status = 'succeeded'
-    assert.deepEqual(
-      (await row.history(day)).map(({ due, unreported, gaps }) => [due, unreported, gaps]),
-      [[1, 0, []]],
-      `the record begins at the corrected time: ${order}`,
-    )
-
-    // A small step back over the due time that fired does not bring it again.
-    h.setClock('2026-12-21T02:59:59.000Z')
-    await row.tick()
-    assert.equal(row.status()[0]!.nextAt, utc('06'), `a small step back: ${order}`)
-
-    // A release that does not know `lookup` keeps it and moves `nextAt` on: the lookup then says nothing of that time.
-    const { cadences, gaps, recordedSince, dueFrom: _, seal: __, ...rest } = h.saved()
-    const moved = { ...rest, nextAt: utc('09') }
-    const seal = createHash('sha256').update(JSON.stringify(moved)).digest('hex')
-    writeFileSync(h.state, JSON.stringify({ ...moved, cadences, gaps, recordedSince, dueFrom: utc('09'), seal }))
-    h.setClock(utc('01'))
-    row = await h.begin([threeHourly])
-    assert.equal(row.status()[0]!.nextAt, utc('09'), `a time of another release: ${order}`)
-  }
-})
-
-test('a due time that was never handled is asked however the clock was set, and one that fired can come again', async (t) => {
-  const yesterday = '2026-12-20T22:00:00.000Z'
-  // Every three hours. Each step is what the clock reads at a turn, and `asked` what it read at each Work. The lookup of
-  // the first step can fail, and the clock can be set again during it.
-  for (const { declared, steps, asked, fails = false, during, from } of [
-    // Ahead and corrected: served over the due time, or down until after the wrong time, also when that clock fired.
-    { declared: '2026-12-21T03:01:30.000Z', steps: [utc('02'), utc('03'), utc('06')], asked: [utc('03'), utc('06')] },
-    { declared: '2026-12-22T01:00:00.000Z', steps: [utc('01'), '2026-12-22T02:00:00.000Z'], asked: ['2026-12-22T02:00:00.000Z'] },
-    {
-      declared: '2026-12-22T01:00:00.000Z',
-      steps: ['2026-12-22T03:00:00.000Z', utc('02'), '2026-12-22T04:00:00.000Z'],
-      asked: ['2026-12-22T03:00:00.000Z', '2026-12-22T04:00:00.000Z'],
-    },
-    // Behind after 03 fired: until 03 comes again, or right again before 06 or after it.
-    { declared: utc('01'), steps: [utc('03'), utc('02'), utc('03'), utc('06')], asked: [utc('03'), utc('03'), utc('06')] },
-    { declared: utc('01'), steps: [utc('03'), utc('02'), utc('04'), utc('06')], asked: [utc('03'), utc('04'), utc('06')] },
-    { declared: utc('01'), steps: [utc('03'), utc('02'), utc('07'), utc('09')], asked: [utc('03'), utc('07'), utc('09')] },
-    // Behind before 03 fired, and right again after it. The calendar of a corrected clock fails over 03.
-    { declared: utc('01'), steps: [yesterday, utc('04'), utc('06')], asked: [utc('04'), utc('06')], from: utc('03'), fails: true },
-    { declared: utc('01'), steps: [yesterday, utc('04'), utc('06')], asked: [utc('04'), utc('06')], from: utc('03'), fails: true, during: utc('04') },
-    { declared: utc('01'), steps: [yesterday, utc('04'), utc('06')], asked: [utc('04'), utc('06')], during: utc('04') },
-    { declared: '2026-12-22T01:00:00.000Z', steps: [utc('01'), utc('04'), utc('06')], asked: [utc('04'), utc('06')], fails: true },
-  ] as { declared: string; steps: string[]; asked: string[]; fails?: boolean; during?: string; from?: string }[])
-    for (const restart of [false, true]) {
-      const h = periodic(harness(t))
-      h.setClock(declared)
-      let row = await h.begin([threeHourly])
-      const ask = h.io.calendar
-      if (fails || during !== undefined)
-        h.io.calendar = async (at, list) => {
-          h.io.calendar = ask
-          const answer = await ask(at, list)
-          if (during !== undefined) h.setClock(during)
-          if (fails) throw new Error('cannot run')
-          return answer
-        }
-      for (const step of steps) {
-        h.setClock(step)
-        // The wait after a failed lookup is over.
-        elapsed += 60_000
-        if (restart) row = h.rows([threeHourly])
-        await row.tick()
-        for (const work of h.works.values()) work.status = 'succeeded'
-      }
-      const order = `${declared}, ${steps.join(', ')}${fails ? ', a failed lookup' : ''}${during === undefined ? '' : `, ${during} during the lookup`}${restart ? ', with restarts' : ''}`
-      assert.deepEqual(
-        [...h.works.values()].map((work) => work.admittedAt),
-        asked,
-        order,
-      )
-      const gaps = await told(row)
-      assert.ok(
-        gaps.every(([, since], index) => index === 0 || since! >= gaps[index - 1]![2]!),
-        `no gap is written twice: ${order}`,
-      )
-      if (from !== undefined) assert.equal(gaps[0]![1], from, `the record goes on from the stored time: ${order}`)
-    }
-})
-
 test('after a change of the time zone the next Firing comes once, at the time of the new zone', async (t) => {
   const before = process.env.TZ
   t.after(() => {
@@ -1438,6 +1338,16 @@ test('after a change of the time zone the next Firing comes once, at the time of
   back.h.answer(() => back.h.at('10'))
   await back.row.tick()
   assert.deepEqual(await told(back.row), [['delayed', utc('08'), utc('10')]], 'the calendar is not blamed for a later wait')
+
+  // A release that does not know `lookup` keeps it and moves `nextAt` on: the lookup then says nothing of that time.
+  const older = await started()
+  const { cadences, gaps: kept, recordedSince, dueFrom: _, seal: __, ...rest } = older.h.saved()
+  const moved = { ...rest, nextAt: '2026-12-22T08:00:00.000Z' }
+  const seal = createHash('sha256').update(JSON.stringify(moved)).digest('hex')
+  writeFileSync(older.h.state, JSON.stringify({ ...moved, cadences, gaps: kept, recordedSince, dueFrom: moved.nextAt, seal }))
+  process.env.TZ = 'America/New_York'
+  const next = await older.h.begin([plan])
+  assert.equal(next.status()[0]!.nextAt, moved.nextAt, 'a time of another release')
 
   // The Host was down over the change and the time of the old zone: a time of the new one that passed too fires late.
   for (const [start, hours, gaps] of [

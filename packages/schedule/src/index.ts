@@ -422,10 +422,10 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     return found
   }
   /**
-   * Ask for the next time, or keep the reason why it is not known. After a change of zone, or a step of the clock back
-   * to `back`, `replaced` is the lookup before it, whose time stays stored until the calendar answers.
+   * Ask for the next time, or keep the reason why it is not known. After a change of zone `replaced` is the lookup before
+   * it, whose time stays stored until the calendar answers.
    */
-  async function calendar(entry: (typeof entries)[number], replaced?: Lookup, back?: string): Promise<void> {
+  async function calendar(entry: (typeof entries)[number], replaced?: Lookup): Promise<void> {
     const { state, plan, turns } = entry
     const cadence = state.cadences!.at(-1)!
     // Read before the calendar is asked, so that a change meanwhile is seen at the next turn.
@@ -435,8 +435,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     try {
       if (replaced) {
         // When the old zone's time has passed unasked, one of the new zone that passed too fires late in its place.
-        const late = back !== undefined || replaced.nextAt <= asked.at
-        const after = back ?? (late ? replaced.at : later(replaced.at, cadence.since))
+        const late = replaced.nextAt <= asked.at
+        const after = late ? replaced.at : later(replaced.at, cadence.since)
         nextAt = parseCalendar(await io.calendar(plan.at, { after, count: 1 }))
         if (!late && nextAt <= asked.at) {
           skipped = nextAt
@@ -454,7 +454,6 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     state.lookup = { ...asked, nextAt }
     explain(state, { calendar: undefined })
     const now = io.now()
-    if (back !== undefined && Date.parse(cadence.since) > Date.parse(back)) cadence.since = back
     if (skipped !== undefined) record(state, { kind: 'dropped', since: skipped, until: iso(now) }, now)
     if (replaced && Date.parse(nextAt) <= now) {
       // It fires late, and what passed is recorded after that, from the old zone's time when that was earlier.
@@ -624,21 +623,16 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       }
       const { lookup } = state
       if (lookup !== undefined && lookup.nextAt === state.nextAt) {
-        const now = io.now()
-        // The clock ran ahead when the time was asked for, or is behind now.
-        const back = Date.parse(lookup.at) - now >= MINUTE
-        if (back && Date.parse(state.dueFrom!) > now) state.dueFrom = iso(now)
-        if (back || lookup.zone !== machineZone()) {
+        if (lookup.zone !== machineZone()) {
           if (elapsed() < entry.calendarAfter) return
-          await calendar(entry, lookup, back ? state.dueFrom : undefined)
+          await calendar(entry, lookup)
           save(entry)
           // Without an answer the stored time does not fire.
           if (stopped || state.lookup === lookup) return
         } else if (state.reasons?.calendar !== undefined) {
-          // The stored time holds again without an answer, as when the zone was changed back or the clock is right again.
+          // The stored time holds again without an answer, as when the zone was changed back.
           explain(state, { calendar: undefined })
-          state.dueFrom = later(state.dueFrom!, lookup.nextAt)
-          if (Date.parse(lookup.nextAt) > now) settle(turns)
+          if (Date.parse(lookup.nextAt) > io.now()) settle(turns)
         }
       }
       if (state.nextAt !== undefined && Date.parse(state.nextAt) <= io.now()) {

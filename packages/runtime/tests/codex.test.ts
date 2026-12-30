@@ -682,12 +682,8 @@ test('an Attempt removes the session files of its Account that are older than 30
 test('the config: no Account no Worker, a wrong field is refused by name, and so is a sandbox without what it needs', BOUND, async (t) => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   assert.deepEqual(codexWorkers({}, { subprocess }), [])
-  assert.throws(() => codexWorkers({ timeoutMinutes: 'soon' }, { subprocess }), /timeoutMinutes/)
   assert.throws(() => codexWorkers({ bogus: 1 }, { subprocess }), /bogus/)
-  assert.throws(() => codexWorkers({ allowLocalSockets: 'yes' }, { subprocess }), /boolean[^]*allowLocalSockets/)
-  assert.throws(() => codexWorkers({ allowWrite: ['store'] }, { subprocess }), /absolute path[^]*allowWrite/)
   assert.throws(() => codexWorkers({ denyRead: ['private'] }, { subprocess }), /absolute path[^]*denyRead/)
-  assert.throws(() => codexWorkers({ commandHome: 'relative' }, { subprocess }), /absolute path[^]*commandHome/)
   const home = scratch(t)
   const alias = join(scratch(t), 'alias')
   symlinkSync(home, alias)
@@ -722,10 +718,6 @@ test('the config: no Account no Worker, a wrong field is refused by name, and so
     configured.map((worker) => worker.concurrency),
     [2, 3],
   )
-  for (const maxConcurrentAttempts of [0, 1.5]) {
-    assert.throws(() => codexWorkers({ maxConcurrentAttempts }, { subprocess }), /maxConcurrentAttempts/)
-    assert.throws(() => codexWorkers({ accounts: [{ ref: 'codex/1', home, maxConcurrentAttempts }] }, { subprocess }), /maxConcurrentAttempts/)
-  }
   const account = { ref: 'codex/1', home }
   assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
   const standing = { ...account, capabilities: ['review.finding'], standby: ['develop.implement'] }

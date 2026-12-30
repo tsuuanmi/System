@@ -244,21 +244,16 @@ interface HtmlNode {
 interface HtmlText {
   text: string
   outside: string
-  /** The address the first `meta` refresh names, '' for none, and that of the first `base` element. */
-  refresh?: string
-  base?: string
-  /** Whether a script runs that can make the text, and the first characters of the page outside `noscript`, `template` and titles. */
+  /** Whether a script runs that can make the text, and whether the page has words outside `noscript`, `template` and titles. */
   script: boolean
-  bare: string
+  words: boolean
 }
-/** The time of a refresh and the address behind it, as HTML reads them. */
-const refreshContent = /^\s*[\d.]+(?:(?=[\s;,])\s*[;,]?\s*(?:url\s*=\s*)?([^]*))?$/i
 /** Reads the nodes in the order of the page, without recursion, as they can nest deeper than the stack. `titles` are those to part from the text around them. */
 function survey(first: HtmlNode | null) {
   let body: HtmlNode | undefined
   let titles: HtmlNode[] = []
   const outside: string[] = []
-  const found: Pick<HtmlText, 'refresh' | 'base' | 'script' | 'bare'> = { script: false, bare: '' }
+  const found: Pick<HtmlText, 'script' | 'words'> = { script: false, words: false }
   // How many of these are around the node: a title in the first is no title of the page, and what is in the second does nothing.
   const around = { svg: 0, template: 0, noscript: 0 }
   const counted = (name?: string): name is keyof typeof around => name !== undefined && Object.hasOwn(around, name)
@@ -266,8 +261,7 @@ function survey(first: HtmlNode | null) {
   const enter = (node: HtmlNode): boolean => {
     const { type, name, attribs = {} } = node
     if (type === 'text') {
-      const words = found.bare.length > 300 || around.template || around.noscript ? '' : node.data!.replace(/[\s\p{Cf}]+/gu, ' ').trim()
-      if (words) found.bare += `${found.bare && ' '}${words.slice(0, 301)}`
+      if (!found.words && !around.template && !around.noscript && /[^\s\p{Cf}]/u.test(node.data!)) found.words = true
       return false
     }
     if (type === 'script') {
@@ -286,12 +280,7 @@ function survey(first: HtmlNode | null) {
       titles.push(node)
       return false
     }
-    if (name === 'base') found.base ??= attribs.href
-    if (name === 'meta') {
-      if (attribs.name?.trim().toLowerCase() === 'description') outside.push(attribs.content ?? '')
-      const refresh = attribs['http-equiv']?.toLowerCase() === 'refresh' ? refreshContent.exec(attribs.content ?? '') : null
-      if (refresh) found.refresh ??= (refresh[1] ?? '').replace(/^(["'])([^]*?)(?:\1[^]*|$)/, '$2').trim()
-    }
+    if (name === 'meta' && attribs.name?.trim().toLowerCase() === 'description') outside.push(attribs.content ?? '')
     return true
   }
   for (let node = first; node; ) {
@@ -403,8 +392,8 @@ function pageText(body: string): HtmlText {
     .replace(/[ \t]?\v[ \t\v]*/g, '\n')
     .trim()
   if (!read) return pageText(element + body)
-  const { refresh, base, script, bare, outside } = read
-  return { text, outside, refresh, base, script, bare }
+  const { script, words, outside } = read
+  return { text, outside, script, words }
 }
 /** The body with a tab for the columns and the odd line breaks of a `pre` that holds no other. One in a comment or a script is none. */
 const servedBody = (body: string) =>
@@ -825,34 +814,6 @@ function nearestPassages(text: string, passages: { plain: string; written: strin
 const needsJavaScript =
   /\b(?:enable|activate|allow|turn on|requires?|needs?) (?:JavaScript|JS)\b|\b(?:JavaScript|JS) (?:is|must be|has to be|needs to be) (?:currently )?(?:disabled|enabled|not enabled|required|turned off|turned on)\b/i
 
-/** All that a page shows that has still to load its text. No text fits it in two ways, which could take exponential time. */
-const loadingNotice = new RegExp(
-  `^(?:(?:${[
-    'loading(?: (?:the )?(?:page|content|app|application))?',
-    'please wait(?: while (?:the page is )?loading)?',
-    'wird geladen',
-    'bitte warten',
-    'chargement(?: en cours)?',
-    'veuillez patienter',
-    'cargando',
-    'caricamento(?: in corso)?',
-    'carregando',
-    'загрузка',
-    '加载中',
-    '載入中',
-    '読み込み中',
-  ].join('|')})[\\s.…,!]*)+$`,
-  'i',
-)
-
-/** Whether the first `meta` refresh of the page names an address other than the page's own that a browser would open. */
-function leadsOn({ refresh, base }: HtmlText, own: URL): boolean {
-  if (!refresh) return false
-  const target = URL.parse(refresh, URL.parse(base ?? '', own) ?? own)
-  const bare = ({ href }: URL) => href.split('#')[0]
-  return target !== null && /^https?:$/.test(target.protocol) && bare(target) !== bare(own)
-}
-
 /** A page text without the marks of its reader. */
 const unmarked = (text: string) => text.replace(/\u200b|\ud800\n|\n?\ud800$/g, '')
 
@@ -946,15 +907,11 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
               ? 'page too complex'
               : !shown || (words !== undefined && onlyTitle(body, words))
                 ? 'no page text'
-                : words !== undefined && (needsJavaScript.test(words) || (read!.script && !read!.bare))
+                : words !== undefined && (needsJavaScript.test(words) || (read!.script && !read!.words))
                   ? 'needs JavaScript'
-                  : words !== undefined && leadsOn(read!, url)
-                    ? 'leads on to another page'
-                    : words !== undefined && read!.script && loadingNotice.test(read!.bare)
-                      ? 'still loading'
-                      : redirects && url.pathname === '/' && pathname !== '/'
-                        ? `redirected to the home page ${place}`
-                        : undefined
+                  : redirects && url.pathname === '/' && pathname !== '/'
+                    ? `redirected to the home page ${place}`
+                    : undefined
         return {
           body: servedBody(body),
           text,
