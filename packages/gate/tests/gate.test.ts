@@ -16,10 +16,14 @@ import { evidenceOf } from '@system/api/evidence'
 import { serve, socketPath } from '@system/api/socket'
 import { Repository } from '@system/reports/github'
 import { commitTree, git, tipOf, treeOn } from '../../reports/tests/support/remote.ts'
+import { soloFrom } from '../../work/tests/support/solo.ts'
 import { workflows } from '../../work/src/workflows.ts'
 import { run as command } from '../src/index.ts'
 import { asks, isRead } from '../src/rule.ts'
 import { standIn } from './support/gh.ts'
+
+/** `run` changes the directory and the environment of the process: the slowest tests have each their own. */
+const it = soloFrom(import.meta.filename, 3)
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'gate.ts')
@@ -665,7 +669,7 @@ describe('what the change itself asks', () => {
 
 // One after another: a run has the directory and the environment of this process, and the setup runs `git` synchronously, which would keep the stand-ins of another test from answering in time.
 describe('the command', () => {
-  test('a pull request with all its evidence is `merge` with what was met, nothing is written, and the fetch reaches the ssh agent', {
+  it('a pull request with all its evidence is `merge` with what was met, nothing is written, and the fetch reaches the ssh agent', {
     timeout: LIMIT,
   }, async (t) => {
     const here = await site(t)
@@ -715,7 +719,7 @@ describe('the command', () => {
     }
   })
 
-  test('a `check` that ran on a merge with an older dev covers the join until dev changes a package of the change or what all packages share', {
+  it('a `check` that ran on a merge with an older dev covers the join until dev changes a package of the change or what all packages share', {
     timeout: LIMIT,
   }, async (t) => {
     const here = await site(t)
@@ -768,7 +772,7 @@ describe('the command', () => {
     )
   })
 
-  test('a head that conflicts with dev outside packages is `not-yet`, with nothing written, and a git that cannot tell is a failure', {
+  it('a head that conflicts with dev outside packages is `not-yet`, with nothing written, and a git that cannot tell is a failure', {
     timeout: LIMIT,
   }, async (t) => {
     const here = await site(t, { change: { 'README.md': 'Mine\n' } })
@@ -800,7 +804,7 @@ describe('the command', () => {
     }
   })
 
-  test('when which dev `check` tested cannot be told, the answer is `not-yet` and says so', { timeout: LIMIT }, async (t) => {
+  it('when which dev `check` tested cannot be told, the answer is `not-yet` and says so', { timeout: LIMIT }, async (t) => {
     const here = await site(t)
     here.advance({ 'other.md': 'x\n' })
     const side = here.commit([here.base], { 'side.md': 'side\n' })
@@ -905,7 +909,7 @@ describe('the command', () => {
       /ask: .*w-0000000000000005 .*fixed line/,
     ],
   ]
-  test('each kind of missing evidence is told, and any one makes the answer `not-yet`', { timeout: LIMIT }, (t) =>
+  it('each kind of missing evidence is told, and any one makes the answer `not-yet`', { timeout: LIMIT }, (t) =>
     rows(missing, async (_, setup, arrange, ...reasons) => {
       const here = await site(t, setup)
       arrange(here)
@@ -959,7 +963,7 @@ describe('the command', () => {
     assert.deepEqual([here.reading.most, here.shown.length], [8, 20])
   })
 
-  test('a change of one line of any file but an ordinary document needs one review of its head, and the operator is not asked', {
+  it('a change of one line of any file but an ordinary document needs one review of its head, and the operator is not asked', {
     timeout: LIMIT,
   }, async (t) => {
     const one = 'one\n'
@@ -986,7 +990,7 @@ describe('the command', () => {
     )
   })
 
-  test('a change of ordinary documents alone is `merge` without a review and says why, and a review that found something or still runs holds it', {
+  it('a change of ordinary documents alone is `merge` without a review and says why, and a review that found something or still runs holds it', {
     timeout: LIMIT,
   }, async (t) => {
     const here = await site(t, { change: { 'README.md': lines(500), 'docs/long.md': lines(500) }, reviews: [] })
@@ -1070,7 +1074,7 @@ describe('the command', () => {
   }
   const unread = /missing: no review Work that succeeded has read this pull request$/
 
-  test('a Task that asks for no review is `merge` without one and says so, and what a review names all the same, or the change itself, is held or asked', {
+  it('a Task that asks for no review is `merge` without one and says so, and what a review names all the same, or the change itself, is held or asked', {
     timeout: LIMIT,
   }, async (t) => {
     const here = await site(t, { reviews: [] })
@@ -1101,7 +1105,7 @@ describe('the command', () => {
     await answers(rule, 'ask', /ask: the change touches the merge rule/)
   })
 
-  test('a Task that asks for two reviews is `merge` only with two that count and name nothing important, also for ordinary documents', {
+  it('a Task that asks for two reviews is `merge` only with two that count and name nothing important, also for ordinary documents', {
     timeout: LIMIT,
   }, async (t) => {
     const here = await site(t, { reviews: [] })
@@ -1138,7 +1142,7 @@ describe('the command', () => {
     await answers(pages, 'merge', ...four)
   })
 
-  test('the level is that of the Work that opened the pull request, after a repair and a commit by hand too, and `none` is never assumed', {
+  it('the level is that of the Work that opened the pull request, after a repair and a commit by hand too, and `none` is never assumed', {
     timeout: LIMIT,
   }, async (t) => {
     const here = await site(t, { reviews: [] })
@@ -1195,7 +1199,7 @@ describe('the command', () => {
     assert.deepEqual([got.status, got.out], [1, ''], got.err)
   })
 
-  test('a Work that has the pull request in any try is held to the level of its Task, and `none` is taken only from one that opened it and succeeded', {
+  it('a Work that has the pull request in any try is held to the level of its Task, and `none` is taken only from one that opened it and succeeded', {
     timeout: LIMIT,
   }, async (t) => {
     const here = await site(t, { reviews: [] })
@@ -1260,7 +1264,7 @@ describe('the command', () => {
     await answers(here, 'ask', /ask: .* names .*: credentials, permissions$/)
   })
 
-  test('a review does not count when its Account wrote a part of the change, nor when the Host cannot say who did', { timeout: LIMIT }, async (t) => {
+  it('a review does not count when its Account wrote a part of the change, nor when the Host cannot say who did', { timeout: LIMIT }, async (t) => {
     const here = await site(t, { reviews: [] })
     const id = `w-${'e'.repeat(16)}`
     const code = repaired(here, id, { 'packages/api/src/b.ts': 'b\n' })
@@ -1299,7 +1303,7 @@ describe('the command', () => {
     await answers(here, 'not-yet', new RegExp(`missing: who wrote a part of the change is not known: this Host does not hold the Work ${id}$`))
   })
 
-  test('tests that moved, and lines that name a skip but begin with none, are `merge` with one review that names no weakened test, and any other reason still asks', {
+  it('tests that moved, and lines that name a skip but begin with none, are `merge` with one review that names no weakened test, and any other reason still asks', {
     timeout: LIMIT,
   }, async (t) => {
     const [from, to] = ['packages/api/tests/a.test.ts', 'packages/api/tests/b.test.ts']
@@ -1348,7 +1352,7 @@ describe('the command', () => {
     await answers(here, 'merge', ...four)
   })
 
-  test('a repair that runs, has still to push its commit or can still push it after a failed try holds the merge, and one that ended otherwise does not', {
+  it('a repair that runs, has still to push its commit or can still push it after a failed try holds the merge, and one that ended otherwise does not', {
     timeout: LIMIT,
   }, async (t) => {
     const here = await site(t, { reviews: [] })
@@ -1423,7 +1427,7 @@ describe('the command', () => {
     await answers(here, 'ask', /ask: .*w-0000000000000001 names .*: check$/)
   })
 
-  test('a review that a development Work had by itself counts for the commit it read, whether or not the comment names it, and the Work is waited for while it goes on', {
+  it('a review that a development Work had by itself counts for the commit it read, whether or not the comment names it, and the Work is waited for while it goes on', {
     timeout: LIMIT,
   }, async (t) => {
     const here = await site(t, { reviews: [] })
@@ -1544,7 +1548,7 @@ describe('the command', () => {
     }
   })
 
-  test("a review still counts over merges of dev that are git's own and over edits of ordinary documents, and over no other commit", {
+  it("a review still counts over merges of dev that are git's own and over edits of ordinary documents, and over no other commit", {
     timeout: LIMIT,
   }, async (t) => {
     const [guide, skill, rule] = ['AGENTS.md', '.agents/skills/test/more.md', 'packages/gate/docs/conditions.md']
