@@ -411,11 +411,11 @@ const unread = (failure: string): Pick<Case, 'says' | 'account'> => ({
 turns('a read of the side chat that failed is made again after the next pause until the deadline, unless it says that no other can help', {
   'a 503, no connection and no JSON, then the answer': {
     account: { settleSeconds: 5 },
-    says: { text: 'One idea.', unread: ['ok', '503', 'connection', 'text', 'ok'] },
+    says: { text: 'One idea.', unread: ['ok', '503', 'connection', 'text', 'auth error: hatch/token -> 503 made up', 'ok'] },
     text: 'One idea.',
-    pauses: [5, 5, 5, 5],
-    reads: 5,
-    log: /reads of the side chat that failed: 3\n/,
+    pauses: [5, 5, 5, 5, 5],
+    reads: 6,
+    log: /reads of the side chat that failed: 4\n/,
   },
   // The log keeps the last failure alone.
   '503 at every read': { ...unread('503'), reason: /history failed: .*status=503/, reads: 3, log: /^(?!.*status=503.*status=503).*status=503/s },
@@ -423,6 +423,7 @@ turns('a read of the side chat that failed is made again after the next pause un
   '401 at every read': { ...unread('401'), reason: /refused the login/, unavailable: 'signed-out', reads: 1 },
   '429 at every read': { ...unread('429'), reason: /status=429/, unavailable: 'quota', reads: 1 },
   '400 at every read': { ...unread('400'), reason: /status=400/, unavailable: undefined, reads: 1 },
+  '429 for the token at every read': { ...unread('auth error: hatch/token -> 429 made up'), reason: /token -> 429/, unavailable: 'quota', reads: 1 },
 })
 
 const half = 'The limit, by https://example.org/limits, is'
@@ -522,10 +523,13 @@ test('a refused login, no reply, a failed command and a refused request end the 
     ['auth error: auth/check -> 403 made up', { unavailable: 'signed-out', commands: ['session-start'] }],
     ['auth error: no cookies at /made-up/cookies.txt', { unavailable: 'signed-out', commands: ['session-start'] }],
     [
-      'auth error: hatch/token -> 503 <html><body>made up: connect timed out',
+      'auth error: hatch/token -> 503 <html><body>made up: connect timed out\n</body>\n</html>',
       { unavailable: 'overloaded', reason: /hatch\/token -> 503/, commands: ['session-start'] },
     ],
     ['auth error: auth/check -> 408 made up', { unavailable: 'overloaded', reason: /auth\/check -> 408/, commands: ['session-start'] }],
+    ['auth error: hatch/token -> 429 made up', { unavailable: 'quota', reason: /hatch\/token -> 429/, commands: ['session-start'] }],
+    // The token is muse-cli's own request: another status says nothing against the step.
+    ['auth error: auth/check -> 404 made up', { unavailable: 'overloaded', reason: /auth\/check -> 404/, commands: ['session-start'] }],
     [
       'noreply',
       {

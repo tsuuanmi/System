@@ -68,6 +68,7 @@ export function answer(directory, [sender, command, ...rest], env) {
     const failure = unread?.[Math.min(times, unread.length) - 1] ?? 'ok'
     if (failure === 'text') return { code: 0, stdout: 'Traceback\n', stderr: '' }
     if (failure === 'connection') return failed('gateway error: [Errno 111] Connection refused\n')
+    if (failure.startsWith('auth error: ')) return failed(`${failure}\n`, 2)
     if (failure !== 'ok') return refusal(failure)
     const later = messages.slice(0, Math.max(0, times - 2))
     const pushed = assistant(10, 'A message nobody asked for.')
