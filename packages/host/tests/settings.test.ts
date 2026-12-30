@@ -57,9 +57,9 @@ test('a settings file that is gone is told and takes nothing away for some ten s
   t.mock.timers.enable({ apis: ['setInterval'] })
   const path = file(t)
   const contents = `- id: machines
-  config: { names: [laptop] }
+  config: { names: !!js "['laptop']" }
 - id: schedule
-  config: { schedules: [{ name: watch, project: repo, workflow: research, at: daily }] }
+  config: { schedules: [{ name: watch, project: repo, workflow: research, at: !!js "'daily'" }] }
 - id: work
   config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] }
 `

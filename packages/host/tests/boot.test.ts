@@ -193,6 +193,8 @@ test('unit prints a systemd user unit that serves from this checkout with this N
     'RestartSec=60',
     // A stop signals the Host alone: it ends its Attempts itself, before a child that died could look like a failure.
     'KillMode=mixed',
+    // What starts it at the boot or login.
+    'WantedBy=default.target',
   ])
     assert.ok(lines.includes(line), `${line}\n${result.stdout}`)
   // Whatever number of crashes, systemd starts the Host again: `[Unit]` is where it reads the limit, and 0 is none.

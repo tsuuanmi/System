@@ -511,7 +511,9 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
   first.faults({ hello: 'down' })
   // The next machine is asked when nothing was started on the first.
   second.faults()
-  const result = await runner([first.machine, { ...second.machine, name: 'second' }]).run(request(trees[0]!, check('true')))
+  const both = runner([first.machine, { ...second.machine, name: 'second', checks: 2 }])
+  assert.equal(both.elsewhere, 3, 'the places of every machine')
+  const result = await both.run(request(trees[0]!, check('true')))
   assert.deepEqual([result.machine, result.returned], ['second', 'other: it could not be reached'])
   // After a start it is not.
   first.faults()

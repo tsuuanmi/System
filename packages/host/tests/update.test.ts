@@ -721,6 +721,7 @@ syncBuiltinESMExports()`
       ['a tracked file changed', second, () => writeFileSync(join(dir(second), 'version'), 'changed')],
       ['a worktree at another commit', third, () => worktree(source, third, s.first)],
       ['a worktree of another clone', second, () => worktree(clone, second, second)],
+      ['deleted by hand, its registration left in source/', third, () => rmSync(dir(third), { recursive: true })],
     ] as const) {
       make()
       const run = await update(s, '--to', id).done
@@ -729,12 +730,12 @@ syncBuiltinESMExports()`
       assert.equal(realpathSync(git(dir(id), 'rev-parse', '--path-format=absolute', '--git-common-dir')), realpathSync(join(source, '.git')), was)
     }
 
-    writeFileSync(join(dir(second), 'version'), 'changed')
-    const refused = await update(s, '--to', second).done
+    writeFileSync(join(dir(third), 'version'), 'changed')
+    const refused = await update(s, '--to', third).done
     assert.equal(refused.status, 1, `the release current names was changed: ${refused.stderr}`)
-    assert.ok(refused.stderr.includes(second), 'the reason names the release')
-    assert.equal(readFileSync(join(dir(second), 'version'), 'utf8'), 'changed', 'the directory current names is left as it is')
-    assert.equal(current(s.home), `releases/${second}`, 'current still names it')
+    assert.ok(refused.stderr.includes(third), 'the reason names the release')
+    assert.equal(readFileSync(join(dir(third), 'version'), 'utf8'), 'changed', 'the directory current names is left as it is')
+    assert.equal(current(s.home), `releases/${third}`, 'current still names it')
   })
 
   test('a Host the unit does not run is not restarted, whether or not it reports its root and pid; one that is not ready, names no root or runs from a checkout has no release removed', {

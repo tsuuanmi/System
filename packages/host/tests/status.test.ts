@@ -244,17 +244,17 @@ test('what the notes ask is shown up to the next heading, the question that has 
   }
   // A shell comment in a fenced block looks like a heading; so does the heading asked for, in a template.
   const fenced = '- Run this?\n  ```sh\n# build it\n  ```\n~~~~md\n## Next step\n~~~\n## Asked of the operator\n~~~~\n'
-  // A question waits since the time it says, else since its file changed.
+  // A question waits since the time it says, else since its file changed; a note that asks nothing comes last, however old.
   note(
     'says',
     `- ${at(3 * HOUR)
       .slice(0, 16)
       .replace('T', ' ')} UTC: ops@example.com?\n${fenced}${'x'.repeat(2000)}`,
-    0,
+    5 * HOUR,
   )
   note('changed', '- Nothing moves until you name a machine.', 4 * HOUR)
   const quiet = ['- Nothing.', '1. None at the moment.', '_Nothing is asked._', '(none)', 'No open questions.', 'N/A']
-  quiet.forEach((text, n) => note(`quiet-${n}`, text, n * 60_000))
+  quiet.forEach((text, n) => note(`quiet-${n}`, text, (6 + n) * HOUR))
   const { items } = await seen()
   assert.deepEqual(
     items.slice(0, 2).map(({ project }) => project),
