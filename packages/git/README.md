@@ -1,20 +1,13 @@
 ---
 summary: One safe git call, exact commits kept, worktrees made and removed, and a worktree captured as one commit
-related: ["[[packages/runtime/README]]", "[[packages/verification/README]]", "[[packages/work/README]]"]
 ---
 # git
 
-A library for exact Git identity, on the `git` executable. A worktree is not a Sandbox. No function here pushes, merges or publishes; a caller can do so with `git()`.
+A worktree is not a Sandbox. No function here pushes, merges or publishes; a caller can do so with `git()`.
 
 ## How it works
 
-1. `snapshot` turns a ref into its exact commit and tree.
-2. `pin` keeps a commit under `refs/system/artifacts/`, so that garbage collection cannot drop what a record names.
-3. `addWorktree` makes a [worktree](docs/worktrees.md) at a commit, where a Worker or a Check runs.
-4. `captureTree` [makes one commit](docs/worktrees.md#capture) of what is in it, and `createBranch` gives that a branch.
-5. `removeWorktree` takes the worktree away.
-
-Each runs git through `git()`, which [sets what git may do](docs/call-git.md).
+`snapshot` turns a ref into its commit and tree. `pin` keeps a commit under `refs/system/artifacts/`, safe from garbage collection. `captureTree` makes one commit of what is in a worktree, and `createBranch` gives it a branch. Each runs git through `git()`, which [sets what git may do](docs/call-git.md).
 
 ## Contract
 
@@ -24,23 +17,9 @@ Each runs git through `git()`, which [sets what git may do](docs/call-git.md).
 - The objects and refs that a call writes are flushed to the disk, except with `flush: false` and in [the cases not covered](docs/call-git.md#what-is-not-covered).
 - A capture leaves the worktree's index as it is, and runs nothing that a Worker configured in the worktree's git directory.
 - A branch is never moved. `createBranch` fails when the branch is at another commit.
-- The functions that read the registrations of worktrees [take turns](docs/worktrees.md#take-a-turn) in a repository.
 
 ## Find what you need
 
 | You want to | Read |
 | --- | --- |
 | Know which hooks can still run, or what a power cut can lose | [Call git](docs/call-git.md) |
-| Add, capture or remove a worktree, or see what a failure leaves | [Worktrees](docs/worktrees.md) |
-
-## Code
-
-| Path | Holds | Held by |
-| --- | --- | --- |
-| `src/index.ts` | Every function; each says what it does | `tests/git.test.ts` |
-
-Test it: `node --test packages/git/tests/git.test.ts`.
-
-## Connected
-
-Called by [runtime](../runtime/README.md), [verification](../verification/README.md), [work](../work/README.md), [host](../host/README.md) and [gate](../gate/README.md).

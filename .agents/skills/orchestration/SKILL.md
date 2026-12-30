@@ -10,13 +10,9 @@ repository.
 
 ## 1. Take over
 
-Read the [notes](../../../packages/mcp/skills/system/SKILL.md#first-the-projects-notes);
-[when a takeover is complete](../../../docs/operations/submit-and-follow.md#reopen-a-work).
+[When a takeover is complete](../../../docs/operations/submit-and-follow.md#reopen-a-work).
 
 ## 2. Choose who does it
-
-A change to an approved repository is a `development` Work, a case of a running system `operations`, the pull request of a
-Work `review`; [the rest](../../../packages/mcp/skills/system/SKILL.md#look-something-up).
 
 All work with a fitting Workflow goes to System, a repair too, but for work with sensitive data
 ([the limit](../../../docs/architecture/development-phase.md#what-is-on-and-off)). By hand you do only:
@@ -30,7 +26,7 @@ All work with a fitting Workflow goes to System, a repair too, but for work with
 - a fix for a defect in System that stops the kind of Work which would carry it, and what the operator agrees to after
   [repeated failure](#4-follow-it): the pull request says so.
 
-Split a Task only for a [stated reason](../../../docs/requirements/philosophy.md#whole-tasks-first). Keep no more changes in
+Split a Task only for a [stated reason](../../../docs/requirements/requirements.md#whole-tasks-first). Keep no more changes in
 flight than are being reviewed. Every change meets
 [Before a Task is submitted](../../../packages/mcp/skills/intent/SKILL.md#before-a-task-is-submitted).
 
@@ -39,22 +35,20 @@ opens one. A fix for a red `dev`, for a Host that stops or loses Works, or for a
 are a pull request that is only read and never merged, and a parked one: a draft listed as parked under `## Merge order` of
 `HANDOFF.md`, with no review or repair running. Taking it up again needs a free place.
 
-## 3. Write the Task and submit once
+## 3. Submit once
 
 As `system` says from [Write the Task](../../../packages/mcp/skills/system/SKILL.md#write-the-task) on. Name the `item`
-or the `topic` [it is for](../../../docs/operations/submit-and-follow.md#what-it-is-for). The Worker has only
-the Task, the Memory and a checkout; a website Worker no checkout.
+or the `topic` [it is for](../../../docs/operations/submit-and-follow.md#what-it-is-for).
 
 ## 4. Follow it
 
-Act by [what the record says](../../../docs/operations/submit-and-follow.md#reopen-a-work); after a failure
-[find the cause first](../../../docs/operations/after-a-failure.md). After two failures of a Task for the same cause, stop
+After a failure [find the cause first](../../../docs/operations/after-a-failure.md). After two failures of a Task for the same cause, stop
 submitting it, record the cause in `HANDOFF.md` and give the operator a recommendation; an unavailable Account or a stopped Host
 does not count.
 
 ## 5. Prove the result
 
-Follow [Prove the result](../../../docs/operations/work-and-clients.md#prove-the-result). Beyond its steps:
+Beyond the steps of [Prove the result](../../../docs/operations/work-and-clients.md#prove-the-result):
 
 - What the table of cases lacks goes into the repair. Every Account that wrote a part is lost as a reviewer, so a repair waits,
   where possible, for the Account that wrote the change.
@@ -84,7 +78,7 @@ which judges drafts too, read or not. Put it on first, on a draft while its Work
 - a correction noted in `HANDOFF.md`: nobody merges, asked or not, until the head holds it and was reviewed, or the operator
   withdraws it;
 - a place in the merge order, a group or a wait for a release, and a parked one;
-- one of the [findings loop](../../../docs/architecture/findings-loop.md), until you read it.
+- one of the [findings loop](../../../docs/architecture/authority.md#the-findings-loop), until you read it.
 
 **Ask also when the gate does not**, in doubt too:
 
@@ -112,10 +106,8 @@ unless one waits for another. Only the first joins `dev` or runs CI again. Two t
 
 Tell the operator what was merged, by the program too, with the link, and whether it touched logins, permissions, the code of
 the Check, or a skill, or moved tests. Ask once for a batch; one that goes to the Host starts with [`release`](../release/SKILL.md).
-[Record the answer](../../../docs/operations/work-and-clients.md#record-an-operators-answer).
 
 ## 7. Hand over
 
 Write the notes, so that a new session could continue from them alone, and tell the operator what
-[a handover](../../../docs/operations/submit-and-follow.md#reopen-a-work) tells. A correction needed twice goes into the repository by a pull
-request.
+[a handover](../../../docs/operations/submit-and-follow.md#reopen-a-work) tells.

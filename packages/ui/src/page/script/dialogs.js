@@ -41,7 +41,7 @@ const act = {
     draw()
   },
   more: (k) => {
-    const L = () => [...$($('dlg').open ? 'dlg' : 'view').querySelectorAll(`#${CSS.escape('col-' + k)} :is(.card,.open,.an,.acc)`)],
+    const L = () => [...$($('dlg').open ? 'dlg' : 'view').querySelectorAll(`#${CSS.escape('col-' + k)} :is(.card,.open,.an)`)],
       was = new Set(L().map(key))
     S.more[k] = true
     draw()
@@ -70,7 +70,6 @@ const act = {
     pick({ kind: 'sign', key: r })
     if (!wide()) act.acc(r)
   },
-  others: () => show(othersHtml()),
   acc: (r) => {
     show(accHtml(r))
     shownAcc = r

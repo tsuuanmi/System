@@ -1,18 +1,17 @@
 ---
 summary: What an answer of the gate rests on that its lines do not say - which review counts, what the run of check covers, what is asked
 covers: [packages/gate/src/index.ts, packages/gate/src/changes.ts, packages/gate/src/rule.ts]
-related: ["[[packages/gate/docs/what-it-cannot-tell]]", "[[packages/work/README]]"]
 ---
 # What an answer needs
 
-Part of [gate](../README.md). A line `missing:` or `ask:` names what is wrong. This page holds what the lines leave out.
+A line `missing:` or `ask:` names what is wrong. This page holds what the lines leave out.
 
 ## The review
 
 **Every change needs one review of its head**, however small or large, but one of ordinary documents alone while no review of it named anything or lacks its last line. A document (`*.md`) is ordinary unless it is a skill (`.agents/skills/`, `.claude/`, `packages/mcp/skills/`), stands in the `tests/` of a package, or gives a reason to ask. A review counts when:
 
 - it is a `review` Work that succeeded, or the review step of a `development` Work that a commit of the pull request names;
-- its text ends with the [fixed line](../../work/docs/review.md#what-a-program-reads-in-the-text);
+- its text ends with the [fixed line](../../work/workflows/review.yml), and **a finding counts only in exactly the form asked for there**;
 - its Account wrote no part of the change. A writer is the Account of every Attempt of a Work that the trailer `Attempt:` of a commit names, but not of a step right after a Check, which reads the change. While this Host does not hold such a Work, the answer is `not-yet`;
 - it read the head, or a commit from which only clean merges of `dev`, exactly as git makes them, and edits of ordinary documents lead to it. A renamed file counts by both paths.
 
@@ -22,13 +21,13 @@ What a review of any head names is asked, but for the kind `check`, which the re
 
 ## The run of `check`
 
-It covers the join while the head holds the newest `dev`, or `dev` has since changed no package that the pull request changes and nothing that all packages share. A run tests GitHub's [merge of the head into the base](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) as it was then, also when it is run again. `actions/checkout` writes that merge to the log of the job:
+It covers the join while the head holds the newest `dev`, or `dev` has since changed no package that the pull request changes and nothing that all packages share. A run tests the merge of the head into the base as it was then, also when it is run again. `actions/checkout` writes that merge to the log of the job:
 
 ```text
 <time>Z HEAD is now at <commit> Merge <head> into <base>
 ```
 
-To read `<base>` yourself, look only between the first `##[group]Run actions/checkout@<version>` and the next `##[group]Run `: code of the repository writes the later parts and could forge the line. GitHub removes old logs, and `gh` has to know the flag `--allow-escape-sequences`.
+To read `<base>` yourself, look only between the first `##[group]Run actions/checkout@<version>` and the next `##[group]Run `: code of the repository writes the later parts and could forge the line. `gh` has to know the flag `--allow-escape-sequences`.
 
 ## A repair whose push failed
 

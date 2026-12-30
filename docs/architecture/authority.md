@@ -1,52 +1,51 @@
 ---
-summary: What a Coordinator, a Worker and candidate code may not do, what holds that, and the rules for effects, releases and other machines
-related: ["[[docs/architecture/component-boundaries]]", "[[docs/architecture/development-phase]]", "[[docs/operations/recovery-and-releases]]", "[[docs/requirements/stability]]"]
+summary: What nobody but the Operator may do, who reviews and merges, and which risks are accepted
 ---
-# Authority and isolation
-
-Work may run code that a candidate supplies. It must not get the Operator's credentials, approvals or right to publish by that.
+# Authority
 
 ## What may not happen
 
-- A Coordinator or Worker grants no Approval, changes no permission of its own and publishes nothing to a protected target.
-- A worktree, a prompt, a claimed identity or a session is no barrier. Only a credential, a process or a service boundary is.
-- Candidate code is untrusted, and so are the tests and scripts it changes. It gets the workspace, tools, data and network it needs, and no access to the Host's store, the Operator's home, credentials or privileged services.
-- An environment that cannot hold a required isolation is unavailable. There is no silent fallback.
+- A Coordinator or Worker changes no permission of its own and publishes nothing to a protected target.
+- Only a credential, a process or a service boundary is a barrier, never a worktree, prompt, claimed identity or session.
+- Candidate code, its tests too, is untrusted: it gets no access to the Host's store, the Operator's home, credentials or privileged services.
+- An environment that cannot hold a required isolation is unavailable, without silent fallback.
+- A Workflow gets no credential, installs nothing, opens no network and authorizes no effect.
+- **Only the Operator grants an Approval**, [recorded](../operations/work-and-clients.md#record-an-operators-answer) for its exact destination and subject: a merge, unless a standing rule covers it, a release, a step on the installed Host, and every outside effect but the Host's drafts and comments.
+- No login is in a prompt, a result, a log or an Artifact. What is derived keeps its inputs' restrictions; nothing enforces that.
+- System works around no limit, lock or block, and records each move of a step to another Account. A new way to read a Provider is first compared with the old on the same results.
 
-In the [Development phase](development-phase.md) most of this is a rule and not yet a proven barrier. That is why only workspaces without sensitive data are approved.
+Most of this is [no barrier yet](development-phase.md).
 
-## Outside effects
+## Review and merge
 
-The Host publishes a candidate that passed, as a draft, and its own comments. It writes down the intent before it calls the other side, and reads the state there before it tries again. Every other effect needs an Approval of its exact destination and subject.
+- **A review is made on a login that wrote none of the change**, and one is enough, for the head it read and what the [gate](../../packages/gate/docs/conditions.md#the-review) lets follow. The reviewer says whether a fault is older than the change.
+- An agent's comment begins with its role and model; any other is the Operator's. A session puts its own review there.
+- **The Host never merges.** A Coordinator does, or the [merge program](../../packages/merge/README.md) where the gate answers `merge`; [a draft](../../packages/merge/docs/drafts-and-hold.md#drafts) only once its Works have ended and a review succeeded. The label `hold` keeps one from it.
+- The git host protects `dev`, for administrators too: the required check passes and every conversation is resolved.
 
-Not built: an executor for other effects, operations that approve, and a record of who authorized what, under which policy, by a person's answer or a standing grant. When they come, the Operator's own answer counts and not a model's argument; a confirmation is bound to person, request and subject, expires and is used once. No secret appears in a prompt, a transcript or a result. Clients differ in what they support, so the boundary is what the Host enforces, never the name of the client.
+## Who acts
 
-## Integration and release
-
-- Only the candidate that passed is integrated. When the integration branch moved, the [gate](../../packages/gate/docs/conditions.md#the-run-of-check) says whether the run still counts.
-- The Check's command is the Operator's setting outside the checkout, pinned at admission. What the command runs comes from the candidate: a change of tests or scripts is for the reviews and the [listed files](../../packages/gate/docs/conditions.md#what-is-asked) to catch.
-- A release is a decision of its own about one fixed commit whose Check passed. It names the release to go back to. Checks after the install are a stage of their own and no permission to run a candidate's code against production.
-- A Host takes a release only through its [update](../operations/update.md): it first boots the release on a copy of the settings, waits until no Work is unfinished, and goes back when the new one does not answer. It leaves the store as it is.
-
-Not built: tiers of checks, a versioned policy for each repository, and a Host that joins and checks again a candidate whose base moved.
+A Coordinator submits Works and merges. A Worker never pushes or submits a Work, and has none of System's MCP tools.
 
 ## Other machines
 
-Another machine carries out steps. It is no scheduler and keeps no record. It gets pinned inputs, with a repository's data read-only for each scope and step, and returns bounded outputs. Its identity is pinned, and it inherits no path, environment or profile. While it is silent, its result is unknown: the step is not given out again, and what it holds stays taken: a Check its place there, an Attempt its Slot and Account. Two exceptions:
+Another machine schedules nothing. The Operator names the machine on an Account and the repository on the machine. The Host records machine and Attempt ID before the first send, and resends only under that ID. Only that machine's answer ends the Attempt, also after a restart; while it is silent the step and what it holds stay taken. Only the first result is read. Except:
 
-| | A Check | A turn of a website Worker |
-| --- | --- | --- |
-| What may happen | It runs again on the Host's machine before the silent run has settled | The Account is free again at once when contact is lost, the turn is cancelled or the Host died, while the turn there may go on for up to the row's time limit and 15 seconds |
-| Why it is harmless | It writes nothing outside its checkout, which only the [containment](../../packages/verification/docs/containment.md#what-it-closes) enforces | It only writes a text |
-| What it can cost | A second run | One more turn at once for that login, and the quota of a lost answer |
-| Also | Only a pass is taken from there, from a machine with the Host's major and minor version of git and major version of Node | It never holds for a Worker that runs programs or changes a repository |
+- **A Check** runs again on the Host's machine. Only a pass is taken from elsewhere, with the Host's major and minor version of git and major of Node.
+- **A website turn** only writes a text: its Account is free at once, while the lost turn may last the row's time limit and 15 seconds. Accepted: a second turn, lost quota.
 
-The Host takes one result for each Attempt, so a late one is never read.
+## Website Workers
 
-Every other Attempt of a Worker has no exception:
+Only the rows of [`website`](../../packages/website/README.md) and its [check of a pasted login](../../packages/ui/docs/store-a-login.md) use a private protocol, within [its contract](../../packages/website/README.md#contract). **The Operator accepts that this may break a provider's terms and that an Account may be restricted.** An Account that another person may still open gets only Tasks with nothing private, and no kind of work depends on it alone. No program checks this.
 
-- The Operator grants: a machine named on an Account may use that login, and a repository listed on a machine may go there. System chooses among those that have both.
-- The Host writes down the machine and its own ID before the first send, and sends again only under the same Attempt ID. From then on only that machine's answer ends the Attempt, also over a restart of the Host.
-- The login goes there for each Attempt and is written to no file. The change comes back as one commit on the pinned base, or is refused.
+## The findings loop
 
-How each works: [Checks](../../packages/verification/docs/other-machines.md), [website turns](../../packages/website/docs/other-machine.md), [Attempts](../../packages/runtime/docs/other-machines.md). Each platform is proven by itself: the exact transport, isolation, denial, containment of credentials, safe interruption and cleanup, with a safe offline case that must be refused. A pass on one says nothing of another.
+Without asking, a program of the Coordinator, outside the Host, may submit a `development` Work for a fault of System's own repository and have a **draft** opened, checked, reviewed and repaired.
+
+- **Once a day** one Worker reads a part of the repository for faults, and a second runs each at the pinned commit. **One qualifies** when the second saw it happen **and** shows it in the newest code by file and line; one only read is a Coordinator's.
+- The second writes the Task: what it saw and, as first criterion, a test that fails before the change for the named cause, else the Work stops. It quotes only the Host's record and code, and names an outside source by its Work ID.
+- **At most** 2 Works a day, 3 not yet merged or closed, 3 open pull requests, 2 repairs each. A Work that ended without a pull request frees its place. No fault is submitted twice, but by a Coordinator.
+- Before the change it waits for every open pull request that shares a file, and once its own is open only for those opened earlier. It changes no file that another running Work of the loop changes.
+- It marks none ready, merges none, closes none. Each draft gets an independent review, and `hold` until its Work ended and a Coordinator read it. It names System as author. None is merged before a release candidate.
+- **Never under the grant, asked first:** logins, permissions, CI, the Check and what runs or contains it, a new dependency, a raised version, an install script, a test deleted, skipped, loosened or isolated, a release, the installed Host, its settings, `docs/architecture/`, `docs/requirements/`, the merge rule and these limits. Such a finding goes to `propose` with its reason.
+- **It stops** at a broken limit, and after two dropped in a row, one without a pull request counted, until the Operator answers; a switch ends it. After 10 pull requests it stays only with at least 7 merged, at most 1 with a wrong cause, under 5 Operator minutes a day.

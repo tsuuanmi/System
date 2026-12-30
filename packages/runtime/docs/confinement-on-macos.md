@@ -1,43 +1,32 @@
 ---
-summary: What confines a Worker on a Mac, where the login must be, and what a command can still read there
-related: ["[[packages/work/README]]", "[[packages/runtime/docs/confinement]]", "[[packages/runtime/docs/process-namespace]]", "[[docs/operations/setup]]"]
+summary: What confines Workers and Checks on a Mac, what they can still reach there, and how launchd keeps the Host
+covers: [packages/work/src/macos.ts, packages/work/bin/macos-namespace.ts, packages/host/src/awake.ts]
 ---
-# Confinement on macOS
+# On macOS
 
-Part of [runtime](../README.md). Code: `packages/work/src/macos.ts`, `packages/work/bin/macos-namespace.ts`. **Not yet run on a Mac with a real login.** Work there only on repositories you trust.
+**Not yet run on a Mac with a real login.** Work there only on repositories you trust.
 
-## A job in place of the namespace
+## What a Worker or a Check can still reach
 
-Each command runs in a launchd job of its own. The kernel puts all that a job starts in one coalition, which a process cannot leave.
+Each command runs in a launchd job in place of the process namespace, and can signal only its own children.
 
-- **A command sees every process of the machine and can read the environment of the Host user's other processes** (`ps -E`), with any login or token in it. No rule stops this.
-- A command can signal its own children, escaped ones too, and no other process. That is the Host's `sandbox-exec` profile. A CLI with its own sandbox on starts without it, and its sandbox then sets the limit.
-- When the command ends, what is left in its coalition is killed. When that cannot be proven the run ends with 125.
-- `namespaces/` in the Host home holds a record of each running job. **A record that cannot be read keeps the Slot of the Attempt**: the Host names the file on its stderr, once. So does a failure of `ps`, `perl`, `sysctl` or `launchctl`.
-- **Known limit**: what the Host starts [outside a job](process-namespace.md#what-the-host-starts-outside), such as a git filter, has no coalition. One that is Apple's own program is not found when it is left behind, and the settlement can confirm the Attempt while it still runs. What another service starts for a command does not end with it either.
+- **Every process of the machine, with the environment of the Host user's** (`ps -E`) and any token in it. So no login may be in an environment: with the sandbox on `tokenRef` is refused, and Claude Code signs in from [a file](../../../docs/operations/add-an-account.md#claude-code-for-the-sandbox-on-macos). A login in the Keychain does not count.
+- Most of the disk for a Worker, and perhaps the Keychain.
+- **The git directory, more than on Linux:** only `refs`, `HEAD`, `packed-refs`, `config`, `config.worktree`, `hooks` and `info` are denied, where they were there when the Attempt began.
+- What the Host starts outside a job, such as a git filter: one of Apple's own programs is not found when it is left behind.
 
-## Where the login is
+**A record in `namespaces/` of the Host home that cannot be read keeps the Slot of its Attempt**: the Host names the file on its stderr, once.
 
-With the sandbox on **no login may be in an environment**, because every command of the user can read it there.
+## The sandbox of a Worker
 
-- **Claude Code**: `tokenRef` is refused. The CLI signs in with `.credentials.json` in the `configDir` of the Account ([how to make it](../../../docs/operations/add-an-account.md#claude-code-for-the-sandbox-on-macos)); without it the Account is `signed-out`. A login in the Keychain does not count, because no setting hides it. The same holds for a row without Accounts.
-- **Codex**: as on Linux.
+- Keep the `commandHome` of `claude-code` outside the Host home and `denyRead`, and the `root` of `codex` out of `/tmp`.
+- Give `claude-code` a short `root`, such as `/Users/me/.sw`: the path of its temporary directory has at most 40 bytes, `/private` counted.
+- Write `mktemp "$TMPDIR/x.XXXXXX"`; without a template it is refused.
 
-## What `sandbox: true` closes
+## The Host under launchd
 
-| Refused | Claude Code | Codex |
-| --- | --- | --- |
-| Reads | The Host homes, [every login](confinement.md#the-logins-that-are-hidden) and `denyRead` | The same and `/tmp` |
-| Writes | All but the worktree, `allowWrite`, `commandHome`, the Attempt's temporary directory and parts of the repository's git directory | The same, and the whole git directory |
-| Network | All but `allowedDomains` | All |
-| Sockets | Unix sockets, and listening on a loopback port | All |
+[Load, stop and change the job](../../../docs/operations/install-on-macos.md). Its keys are those that `system unit` prints; run that without `sudo`.
 
-- **Keep the `commandHome` of `claude-code` outside** the Host home and every entry of `denyRead`.
-- **Set a short `root`**, such as `/Users/me/.sw`, for Claude Code: the path of [its temporary directory](sockets-and-temporary-directories.md#temporary-directories) has at most 40 bytes there, `/private` counted, and the default is too long. Keep the `root` of `codex` out of `/tmp`.
-- `mktemp` without a template ignores `TMPDIR` and is refused to Claude Code: write `mktemp "$TMPDIR/x.XXXXXX"`. `ps` is refused to both.
-
-## What stays open
-
-- Every process and its environment, so a token of another program, or of a Check or a row with the sandbox off.
-- Most of the disk, and perhaps the Keychain.
-- **The git directory, more than on Linux**: only `refs`, `HEAD`, `packed-refs`, `config`, `config.worktree`, `hooks` and `info` are denied, and only where they were there when the Attempt began. A command of Claude Code can write the rest.
+- launchd starts the Host again every 5 seconds, also after exit 2 (usage) and 3 (another Host): read `logs/host.err.log`.
+- `caffeinate` holds off idle sleep, but not a sleep that a person asks for or a closed lid.
+- **Do not delete a `*.lock` of the home while it is held**: the next process would lock a new one.

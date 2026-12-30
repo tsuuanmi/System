@@ -46,8 +46,7 @@ export const ALSO: Record<string, string[]> = {
     'docs/operations/',
     '.agents/skills/orchestration/SKILL.md',
     '.agents/skills/research/schedules.md',
-    'packages/api/docs/status.md',
-    'docs/requirements/philosophy.md',
+    'docs/requirements/requirements.md',
   ],
 }
 /** These read the whole repository. */

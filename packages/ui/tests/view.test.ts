@@ -175,6 +175,35 @@ test('a Project has every item of todo.list with its Works, Workers and pull req
   assert.deepEqual(all.unknown, ['task list of attic: TODO.yml is not YAML', 'todo.list library: gone', 'todo.list garden: TODO.yml is not YAML'])
 })
 
+test('a running Work that no item holds is a task with its ID, after those of the lists, also where its list could not be read; one that an item holds is not', () => {
+  const held = [listItem('runs', { works: [{ id: RUNNING, workflow: 'development', status: 'running' }] })]
+  const all = (list: object, status?: (answer: any) => void) =>
+    made({ lists: [['shop', list as never]] }, status).tasks.filter((task: any) => task.runs.includes(RUNNING))
+  const alone = {
+    unlisted: true,
+    project: 'shop',
+    id: RUNNING,
+    title: 'The export command writes CSV',
+    column: 'progress',
+    runs: [RUNNING],
+  }
+  for (const list of [{ result: { project: 'shop', items: [], doneEarlier: 0 } }, { failed: 'gone' }]) {
+    const [task, ...more] = all(
+      list,
+      (answer) => (answer.todo.items = [{ project: 'shop', list: { items: [], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }]),
+    )
+    assert.deepEqual([Object.fromEntries(Object.keys(alone).map((key) => [key, task[key]])), more], [alone, []])
+    assert.deepEqual(
+      task.works.map(({ id, status }: any) => [id, status]),
+      [[RUNNING, 'running']],
+    )
+  }
+  assert.deepEqual(
+    all({ result: { project: 'shop', items: held, doneEarlier: 0 } }).map(({ id }: any) => id),
+    ['runs'],
+  )
+})
+
 test('a running Work has its step and the Workers at work, and what it waits for only where none is; an Attempt not confirmed stopped is none', () => {
   const stuck = (id: string) => `Attempt ${id} of an earlier Host is not confirmed stopped`
   const two: Parameters<typeof workShow>[1] = [
@@ -386,8 +415,8 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
     { ...tried, criteria: undefined },
     { status: 'succeeded', worker: 'codex/1', model: 'gpt', ms: 1000, inputTokens: 10, outputTokens: 2, criteria: undefined },
   )
-  assert.deepEqual([one.total, one.steps[0].uncosted, one.steps[0].untimed], [{ ms: 1000 }, 1, undefined])
-  // The Verdict is of the Check that gave it: one that was lost after it has no time, and the total has that time once.
+  assert.deepEqual([one.steps[0].ms, one.steps[0].uncosted, one.steps[0].untimed], [1000, 1, undefined])
+  // The Verdict is of the Check that gave it: one that was lost after it has no time.
   const checks = workShow(RUNNING, [
     ['check', 'failed', [['failed', 'host']]],
     [
@@ -400,11 +429,11 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
     ],
   ])
   checks.check = { verdict: 'fail', subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 1, timedOut: false, durationMs: 600_000 }
-  const figures = () => {
-    const { steps, total } = sent(detail(checks))
-    return [total.ms, ...steps.map((step: any) => [step.ms, step.untimed])]
-  }
-  const timed = [600_000, [600_000, undefined], [undefined, 2]]
+  const figures = () => sent(detail(checks)).steps.map((step: any) => [step.ms, step.untimed])
+  const timed = [
+    [600_000, undefined],
+    [undefined, 2],
+  ]
   assert.deepEqual(figures(), timed)
   for (const one of checks.steps.flatMap(({ attempts }) => attempts))
     Object.assign(one, { startedAt: '2026-01-15T08:00:00.000Z', endedAt: '2026-01-15T08:10:00.000Z' })

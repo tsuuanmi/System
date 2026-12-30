@@ -1,25 +1,24 @@
 ---
 summary: How to serve a commit on a temporary home and repository, and what differs from the installed Host
 covers: [packages/host/src/scratch.ts]
-related: ["[[docs/operations/recovery-and-releases]]"]
 ---
 # A scratch Host
 
-Part of [host](../README.md). It serves the code it is run from beside the installed Host, which it does not touch, to try a change or [rehearse a release](../../../docs/operations/rehearse-a-release.md).
+It serves the code it is run from beside the installed Host, to try a change or [rehearse a release](../../../docs/operations/rehearse-a-release.md).
 
 ```sh
 pnpm --silent host scratch --accounts <ref>[,<ref>...] [--works <n>]
 SYSTEM_HOME=<home> pnpm --silent system status    # ask it
 ```
 
-It prints its `home`, `repository` and `attempts`, reads the installed settings and differs in this:
+It reads the installed settings and differs in this:
 
 | Part | On the scratch Host |
 | --- | --- |
 | Home, store, Attempts | New and empty, in the temporary directory |
 | Accounts | Only those of `--accounts` |
 | Logins and tokens | **The installed ones, used in place** |
-| The installed home | Hidden from the CLI Workers by [`denyRead`](../../runtime/docs/hide-paths.md). **Without the sandbox of their row, their commands can still read it** |
+| The installed home | Hidden from the CLI Workers by [`denyRead`](../../runtime/docs/confinement.md#hide-paths-with-denyread). **Without the sandbox of their row, their commands can still read it** |
 | Workspace | One new repository, whose Check is `node --test`. Nothing is published |
 | Schedules, Memory, dashboard, [other machines](other-machines.md) | None |
 | Works | At most `--works`. **Without it there is no limit** |
