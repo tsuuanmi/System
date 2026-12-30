@@ -29,7 +29,7 @@ The Host reads the file every half second and applies an edit once two reads are
 | Config of `machines`, a `submit` entry of `mcp`, and `disabled` on either row itself | At the [next request](other-machines.md), whatever `pendingRestart` says. `mcp` that was disabled when the Host started is turned on by the next restart |
 | Config of any other row, such as `work`; a row added or removed, its plugin, any other `disabled` | At the next restart |
 
-`settings.pendingRestart` of `host.status` names the rows that wait for a restart. Remove a row only when none of its Attempts runs.
+`settings.pendingRestart` of `host.status` names the rows that wait for a restart. Restart [when no Work runs](../../../docs/operations/run-the-host.md), also to remove a row.
 
 **Deleting the file takes every setting back** after some ten seconds.
 

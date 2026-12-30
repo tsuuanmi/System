@@ -12,7 +12,7 @@ Read this before you turn on `schedules` or `logins`. These can read the page an
 
 ## Who can store a login
 
-Without `logins`, whoever can write `.credentials.yaml`: the processes of the Host's user that no sandbox keeps from it, and root. **With it, also everyone above who can press**, so a device with the allowed login, and code that reaches the page but not the file. No operation of the Host and no MCP tool stores one.
+Without `logins`, whoever can write `.credentials.yaml`: the processes of the Host's user that no sandbox keeps from it, and root. **With it, also everyone above who can press**: a write needs the HTTPS origin of the address and the token of this start of the page, so a page from before a restart is loaded anew. So a device with the allowed login, and code that reaches the page but not the file. No operation of the Host and no MCP tool stores one.
 
 What such a press can do is [bounded by the check](../src/logins.ts): it shows no stored login, though it can ask the website with those of the other Accounts, and stores only one that the website takes and that is of no other known Account. **But where no `email` is declared, and for Muse, it can put in the login of a stranger**, who then reads the text of each Task that the Account gets. Declare the `email` of each ChatGPT and Gemini Account; for Muse the page only says that it is another person than before.
 

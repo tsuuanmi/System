@@ -137,7 +137,9 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
     write(path, text)
   }
   write('docs/README.md', '---\nsummary: Where to start\n---\n# Documents\n\n[Use]( use.md )\n')
-  assert.equal(run(['check']).status, 0, 'a link between spaces leads to its page')
+  write(readme, README.replace('## Contract\n', `## Contract\n${'word '.repeat(2000)}\n`))
+  write(page, RUN + 'word '.repeat(2000))
+  assert.equal(run(['check']).status, 0, 'a link between spaces leads to its page, and no number of words is a fault')
   const record = '---\nsummary: A\nid: RES-0001\nstatus: active\n---\n'
   write('docs/research/RES-0001-a.md', record)
   write('docs/research/RES-0001-b.md', record)
