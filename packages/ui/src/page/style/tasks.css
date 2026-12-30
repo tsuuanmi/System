@@ -1,19 +1,19 @@
 /* The list of Tasks: its groups, each folding at its heading, with more room between two groups than between rows. */
 .g {
-  margin: 0 0 26px;
+  margin: 0 0 var(--s8);
 }
 .g:not([open]) {
-  margin-bottom: 4px;
+  margin-bottom: var(--s2);
 }
 .gap + .g {
-  margin-top: 26px;
+  margin-top: var(--s8);
 }
 .g > summary {
-  padding: 7px 0;
+  padding: var(--s3) 0;
 }
 /* What a group means stands as far from its heading as from its first row, whose heights `phone.css` and `finger.css` change. */
 .g > summary + .d {
-  margin-top: 3px;
+  margin-top: var(--s2);
 }
 .g h2 {
   display: inline;
@@ -27,7 +27,7 @@
 #view .g .card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--s5);
 }
 .card > .t {
   flex: 1;
@@ -43,7 +43,7 @@
   flex-wrap: wrap;
   flex: none;
   justify-content: flex-end;
-  column-gap: 12px;
+  column-gap: var(--s5);
   max-width: 50%;
   height: 1.35em;
   overflow: hidden;
@@ -62,17 +62,16 @@
 /* A task that is opened: its Project above its name, why it stands there, its facts, and its Works, one below the other. */
 .who {
   display: block;
-  margin-bottom: 4px;
-  font-family: system-ui, sans-serif;
+  margin-bottom: var(--s2);
 }
 .stands {
-  margin-bottom: 18px;
+  margin-bottom: var(--s6);
 }
 .facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 28px;
-  margin: 0 0 18px;
+  gap: var(--s5) var(--s8);
+  margin: 0 0 var(--s6);
   overflow-wrap: anywhere;
 }
 .facts :is(dd, details) {
@@ -86,10 +85,10 @@
 .step > summary {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--s5);
   min-height: 42px;
-  padding: 0 12px 0 0;
-  border-radius: 10px;
+  padding: 0 var(--s5) 0 0;
+  border-radius: var(--r2);
 }
 .step > summary::after {
   content: none;
@@ -111,7 +110,7 @@
   flex: none;
   width: 9px;
   height: 9px;
-  margin-left: 4px;
+  margin-left: var(--s2);
   border: 1.5px solid var(--mid);
   border-radius: 50%;
   background: var(--bg);
@@ -136,20 +135,20 @@
   white-space: nowrap;
 }
 .held {
-  margin: 2px 0 16px 27px;
+  margin: var(--s1) 0 var(--s6) var(--s8);
 }
 /* The title of the Work, or why it failed, stands apart from its steps. */
 .held > p:first-child {
-  margin-bottom: 10px;
+  margin-bottom: var(--s4);
 }
 
 /* The table of the tries scrolls in its own frame. */
 .frame {
   overflow: auto;
-  margin: 8px 0;
+  margin: var(--s4) 0;
 }
 .frame :is(th, td) {
-  padding: 5px 16px 5px 0;
+  padding: var(--s3) var(--s6) var(--s3) 0;
   font-size: var(--small);
   white-space: nowrap;
 }
