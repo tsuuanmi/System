@@ -747,7 +747,10 @@ prints_header() { [[ $("$HOME_DIR/mcp/headers.sh") == *"Bearer $(cat "$HOME_DIR/
 # Whether a Host answers there, and no other page or server. The token goes to curl on its standard input, so no other user reads it
 # among the arguments.
 client_answers() {
-  printf 'header = "Authorization: Bearer %s"\n' "$(cat "$HOME_DIR/mcp/token")" | curl -fsS --max-time 20 --config - -H 'Content-Type: application/json' \
+  # An http address is one of this machine, which no proxy of the environment reaches.
+  set --
+  [[ $URL != http://* ]] || set -- --noproxy localhost,127.0.0.1
+  printf 'header = "Authorization: Bearer %s"\n' "$(cat "$HOME_DIR/mcp/token")" | curl -fsS "$@" --max-time 20 --config - -H 'Content-Type: application/json' \
     -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install.sh","version":"1"}}}' "$URL" | grep '"serverInfo":{"name":"system"'
 }
 
