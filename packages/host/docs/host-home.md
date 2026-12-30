@@ -87,7 +87,7 @@ It does not read `operations/<product>.yml`, the limits of a product in use ([it
 | Place | What it is |
 | --- | --- |
 | The [unit](../../../docs/operations/install.md) | Keeps the Host running |
-| `<home>-replaced/`, `<home>-backups/` | What a [restore](../../../docs/operations/restore-a-backup.md) set aside, and backups of a release that writes there |
+| `<home>-replaced/`, `<home>-backups/` | What a [restore](../../../docs/operations/restore-a-backup.md) set aside, and backups of an earlier release |
 | The [`root`](../../runtime/docs/run-an-attempt.md#the-root) of a Runtime row | The files of each Attempt: outside, so that the whole home can be denied to a Worker |
 | The repositories of the workspaces | [Branches of Works](../../git/README.md), and `refs/system/` for the commits that records name |
 | Your own logins, token files and client settings, and Tailscale's state | Used where they are, with [links to the skills](update.md#links-to-the-skills) |
