@@ -41,7 +41,7 @@ A row refuses a setting it does not know. The boot trial then names the row, and
 - **A [key](connect-with-an-ssh-key.md#revoke-a-key) of another device**, for a release without its read-only or submit mode: revoke it.
 - **A dashboard behind [your own proxy](open-the-dashboard.md#with-a-proxy-of-your-own)**, for a release without the `ui` row: turn the address off. Nothing of yours holds its port then.
 - **Works of `diff-review`**, for a release without this Workflow, which this one is too: let them end first, or their readers are asked without the diff. Here an ended one stays listed and shown as it was, and counts as no review.
-- **`found` or `until` in a [`TODO.yml`](list-of-the-work.md)**, for a release that does not know the field: stop the program that writes `found` and take the lines out, or it refuses the list. An item with `until` alone then no longer waits, and `waiting` holds until somebody removes it.
+- **`found` in a [`TODO.yml`](list-of-the-work.md)**, for a release that does not know the field: stop the program that writes it and take the lines out, or it refuses the list.
 
 ## While the older release serves
 
