@@ -10,7 +10,7 @@ Part of [schedule](../README.md). Each Schedule takes a turn every second:
 1. Write what an earlier turn could not write. If that fails, the turn ends.
 2. Send a request without a certain receipt again. No new Question is asked until it has an answer.
 3. Submit the request of a failed last Work once more.
-4. Ask the [calendar](calendar.md) when the next time is not known, or the clock or zone changed.
+4. Ask the [calendar](calendar.md) when the next time is not known, or the zone changed.
 5. At the due time ask the next Question, or skip the time while the last Work, a retry included, still runs.
 
 A new Schedule waits for its first time.

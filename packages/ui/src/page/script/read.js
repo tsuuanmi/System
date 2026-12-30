@@ -1,29 +1,3 @@
-// The Changelog is asked for only while Home is seen, which names the release that runs, and is answered at once with what is
-// known. `read` has GitHub read now where the part that shows it is open; else the dashboard reads it when its last read is five minutes old, which it is at the next ask.
-const readLog = async (read) => {
-  clearTimeout(logTimer)
-  const mine = ++logAsk,
-    here = partNamed() === 'host'
-  if (document.visibilityState !== 'visible' || view0() !== 'home') return
-  let next,
-    lost = false
-  try {
-    next = await within(LIMIT, async (signal) => {
-      const a = await fetch('changelog.json' + (read && here ? '?read' : ''), { cache: 'no-store', signal })
-      if (!a.ok && a.status !== 404) throw 0
-      return a.ok ? a.json() : null
-    })
-  } catch {
-    lost = true
-    next = Log === null ? null : { ...Log, reading: undefined, failed: 'the dashboard did not answer' }
-  }
-  if (mine !== logAsk) return
-  const moved = (next || Log || here) && JSON.stringify(next) !== JSON.stringify(Log)
-  Log = next
-  if (next) logTimer = setTimeout(() => readLog(), next.reading ? 3000 : lost ? 15000 : 301000)
-  if (moved && D?.at) draw()
-}
-
 // A request ends after its time limit, also where its answer stops halfway. What it asked for may still have been done.
 // The server takes up to a minute for a view, a text or Works, so these have longer.
 const LIMIT = 3e4,

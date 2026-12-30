@@ -6,9 +6,9 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFileSync, spawn } from 'node:child_process'
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { after, describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '@system/api'
@@ -18,7 +18,7 @@ import { Repository } from '@system/reports/github'
 import { commitTree, git, tipOf, treeOn } from '../../reports/tests/support/remote.ts'
 import { workflows } from '../../work/src/workflows.ts'
 import { run as command } from '../src/index.ts'
-import { asks, isRead, judging, recounts } from '../src/rule.ts'
+import { asks, isRead } from '../src/rule.ts'
 import { standIn } from './support/gh.ts'
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
@@ -411,81 +411,15 @@ async function rows<Row extends readonly [string, ...unknown[]]>(cases: Row[], c
   assert.ok(!failed.length, failed.join('\n\n'))
 }
 /** What the rules say of files of `base` that become those of `change`; `undefined` removes one. */
-const asksOf = (base: Record<string, string>, change: Record<string, string | undefined>, rule = asks): string[] =>
-  rule(Object.entries(change).map(([path, after]) => ({ path, added: 1, deleted: 1, ...(isRead(path) ? { before: base[path], after } : {}) })))
-/** What the rules say needs a review of the head. */
-const judgingOf = (base: Record<string, string>, change: Record<string, string | undefined>): string[] => asksOf(base, change, judging)
+const asksOf = (base: Record<string, string>, change: Record<string, string | undefined>): string[] =>
+  asks(Object.entries(change).map(([path, after]) => ({ path, added: 1, ...(isRead(path) ? { before: base[path], after } : {}) })))
 
 const CI = 'CI or what `pnpm check` runs'
-const CHECK = 'the code that runs or contains the Check'
-const LOGINS = 'logins or credentials'
-const PERMISSIONS = 'permissions'
 const RULE = 'the merge rule'
 const INSTALL = 'how packages are installed'
-const UNRUN = 'a script that neither CI nor `pnpm check` runs'
-const JUDGES = 'what judges Research or Operations, or a skill'
 /** Every listed file, by what it holds. */
 const FILES: Record<string, string[]> = {
   [CI]: ['.github/workflows/check.yml', '.nvmrc', 'biome.json', 'package.json', 'scripts/docs.py', 'scripts/new.sh', 'scripts/tests.ts', 'tsconfig.json'],
-  [UNRUN]: ['scripts/reopen-remote-control.sh'],
-  [CHECK]: [
-    'packages/git/src/index.ts',
-    'packages/verification/bin/check-machine.ts',
-    'packages/verification/package.json',
-    'packages/verification/src/checks.ts',
-    'packages/verification/src/contain.ts',
-    'packages/verification/src/protocol.ts',
-    'packages/verification/src/remote.ts',
-    'packages/verification/src/scratch.ts',
-    'packages/work/bin/macos-namespace.ts',
-    'packages/work/src/elsewhere.ts',
-    'packages/work/src/macos.ts',
-    'packages/work/src/processes.ts',
-    'packages/work/src/ssh.ts',
-    'packages/work/src/workflows.ts',
-    'packages/work/workflows/development.yml',
-  ],
-  [LOGINS]: [
-    'packages/host/src/backup.ts',
-    'packages/host/src/home.ts',
-    'packages/host/src/release.ts',
-    'packages/host/src/scratch.ts',
-    'packages/host/src/settings.ts',
-    'packages/mcp/bin/gateway.ts',
-    'packages/mcp/bin/http.ts',
-    'packages/mcp/src/gateway.ts',
-    'packages/mcp/src/http.ts',
-    'packages/mcp/src/row.ts',
-    'packages/runtime/bin/worker-machine.ts',
-    ...['antigravity', 'claude-code', 'codex', 'index', 'machine-protocol', 'remote'].map((name) => `packages/runtime/src/${name}.ts`),
-    ...['chatgpt/http', 'chatgpt/index', 'gemini/http', 'gemini/index', 'muse/index'].map((name) => `packages/website/src/providers/${name}.ts`),
-    'packages/website/bin/website-machine.ts',
-    'packages/website/src/remote.ts',
-    'packages/website/src/row.ts',
-    'packages/website/src/secrets.ts',
-    'packages/website/src/transport.ts',
-    'packages/work/src/accounts.ts',
-    'packages/work/src/publish.ts',
-  ],
-  [PERMISSIONS]: [
-    '.claude/settings.json',
-    'install.sh',
-    'packages/api/src/socket.ts',
-    'packages/host/cordis.yml',
-    'packages/host/src/machines.ts',
-    'packages/host/src/scratch.ts',
-    'packages/host/src/settings.ts',
-    'packages/host/src/todo-edit.ts',
-    'packages/host/src/unit.ts',
-    'packages/mcp/bin/gateway.ts',
-    'packages/mcp/bin/http.ts',
-    'packages/mcp/bin/mcp.ts',
-    'packages/mcp/src/gateway.ts',
-    'packages/mcp/src/http.ts',
-    'packages/mcp/src/row.ts',
-    'packages/runtime/bin/worker-machine.ts',
-    ...['antigravity', 'claude-code', 'codex', 'index', 'remote'].map((name) => `packages/runtime/src/${name}.ts`),
-  ],
   [RULE]: [
     'CLAUDE.md',
     'packages/api/src/evidence.ts',
@@ -507,84 +441,12 @@ const FILES: Record<string, string[]> = {
     'packages/work/workflows/review.yml',
   ],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
-  // Some are listed above too, or in part below, and lead to that as well.
-  [JUDGES]: [
-    ...[
-      'development/SKILL',
-      'docs/SKILL',
-      'orchestration/SKILL',
-      'release/SKILL',
-      'research/SKILL',
-      'research/schedules',
-      'test/SKILL',
-      'test/lean',
-      'test/standard',
-      'verify/SKILL',
-    ].map((name) => `.agents/skills/${name}.md`),
-    'cases/small.yml',
-    'packages/mcp/skills/intent/SKILL.md',
-    'packages/mcp/skills/system/SKILL.md',
-    'packages/schedule/bin/faults.ts',
-    'packages/schedule/bin/measure.ts',
-    'packages/schedule/cases/schedules.yml',
-    ...['checks', 'citations', 'contain', 'index', 'operations', 'page-text', 'pdf-text', 'protocol', 'remote', 'scratch'].map(
-      (name) => `packages/verification/src/${name}.ts`,
-    ),
-    ...['brainstorm', 'development', 'investigate', 'operations', 'research', 'review'].map((name) => `packages/work/workflows/${name}.yml`),
-  ],
 }
 /** Files the repository may hold and does not. */
-const ABSENT = ['.claude/settings.json', 'cases/small.yml', 'packages/gate/docs/new.md', 'packages/merge/docs/new.md', 'scripts/new.sh', ...FILES[INSTALL]!]
+const ABSENT = ['packages/gate/docs/new.md', 'packages/merge/docs/new.md', 'scripts/new.sh', ...FILES[INSTALL]!]
 /** Every listed part: what it holds, its file and its name, which is a Markdown heading, a declaration or a key of a `package.json`. */
 const PARTS: [string, string, string[]][] = [
   [CI, '.agents/project.md', ['Commands']],
-  [CHECK, 'packages/git/package.json', ['exports']],
-  [CHECK, 'packages/work/package.json', ['exports']],
-  [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance', 'runWorker', 'baseOf', 'evidenceFor', 'readingTask', 'publishStep']],
-  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'dropped', 'nextMoves', 'movesOf', 'toPublish', 'nextMove']],
-  [LOGINS, 'packages/host/bin/host.ts', ['closedHome', 'home']],
-  [LOGINS, 'packages/mcp/package.json', ['exports']],
-  [LOGINS, 'packages/runtime/package.json', ['exports']],
-  [LOGINS, 'packages/website/package.json', ['exports']],
-  [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
-  [
-    LOGINS,
-    'packages/work/src/index.ts',
-    [
-      'workers',
-      'staged',
-      'retired',
-      'loginGuard',
-      'complete',
-      'registered',
-      'redaction',
-      'reviewAsWritten',
-      'reviewText',
-      'partsOn',
-      'recordOf',
-      'fitFindings',
-      'entriesOf',
-      'comment',
-      'ownRecord',
-      'postReview',
-      'postChange',
-      'publishStep',
-      'publish',
-      'service',
-    ],
-  ],
-  [PERMISSIONS, 'docs/architecture/development-phase.md', ['What is on and off', 'The full set of Checks']],
-  [PERMISSIONS, 'packages/api/package.json', ['exports']],
-  [PERMISSIONS, 'packages/api/src/index.ts', ['readOnlyOperations', 'machineOperations', 'projectName', 'project', 'perform']],
-  [PERMISSIONS, 'packages/host/bin/host.ts', ['machines', 'served']],
-  [PERMISSIONS, 'packages/host/package.json', ['exports']],
-  [PERMISSIONS, 'packages/host/src/status.ts', ['line', 'askedOf', 'waiting']],
-  [PERMISSIONS, 'packages/host/src/todo.ts', ['readList']],
-  [PERMISSIONS, 'packages/mcp/package.json', ['exports']],
-  [PERMISSIONS, 'packages/mcp/src/index.ts', ['MODES', 'createServer']],
-  [PERMISSIONS, 'packages/runtime/package.json', ['exports']],
-  [PERMISSIONS, 'packages/work/src/index.ts', ['admit']],
-  [PERMISSIONS, 'packages/work/src/report.ts', ['withoutEmails']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
@@ -644,11 +506,6 @@ function edited(text: string, name: string): string {
     lines[lines[at]!.endsWith('{') ? lines.findIndex((line, index) => index > at && (line === `${indent}}` || line === `${indent}})`)) : at] += ' // changed'
   return lines.join('\n')
 }
-/** How a reason begins that tells of the review a change needs, before and after there is one. */
-const NEEDED = {
-  is: 'missing: a review of this head is needed, whatever the size',
-  was: 'met: a review of this head was needed, whatever the size, and the operator is told after the merge',
-}
 /** What the answer says the change touches, by kind. */
 const touched = (reasons: string[]): Record<string, string[]> =>
   Object.fromEntries(
@@ -656,7 +513,7 @@ const touched = (reasons: string[]): Record<string, string[]> =>
   )
 
 describe('what the change itself asks', () => {
-  test('each listed file and part is asked about or needs a review, by what it holds', () => {
+  test('each listed file and part is asked about, by what it holds', () => {
     const base: Record<string, string> = {}
     const change: Record<string, string> = {}
     for (const path of Object.values(FILES).flat()) {
@@ -670,45 +527,10 @@ describe('what the change itself asks', () => {
     const expected = structuredClone(FILES)
     for (const [kind, path, names] of PARTS) expected[kind]!.push(...names.map((name) => `${path} (${name})`))
     for (const paths of Object.values(expected)) paths.sort()
-    const only = (kinds: string[]) => Object.fromEntries(Object.entries(expected).filter(([kind]) => kinds.includes(kind)))
-    assert.deepEqual(touched(asksOf(base, change)), only([CI, RULE, INSTALL]))
-    assert.deepEqual(touched(judgingOf(base, change)), only([CHECK, LOGINS, PERMISSIONS, UNRUN, JUDGES]))
+    assert.deepEqual(touched(asksOf(base, change)), expected)
   })
 
-  test('each file that a source of the Check imports by a relative path is listed as the Check', () => {
-    // `workflows.ts` runs no Check: it reads the files that say which steps a Work has.
-    const reached = new Set(FILES[CHECK]!.filter((path) => path.endsWith('.ts') && path !== 'packages/work/src/workflows.ts'))
-    // A set gives what is added to it while it is read, so the imports of an import are followed too.
-    for (const path of reached) {
-      for (const [, imported] of source(path).matchAll(/\b(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) reached.add(join(dirname(path), imported!))
-    }
-    assert.deepEqual(
-      [...reached].filter((path) => !touched(judgingOf({ [path]: '' }, { [path]: '\n' }))[CHECK]?.includes(path)),
-      [],
-    )
-  })
-
-  test('each file in `src` and `bin` of the runtime is listed for a login or permissions, or the page of the lists says why not', () => {
-    const files = ['packages/runtime/src', 'packages/runtime/bin'].flatMap((directory) =>
-      readdirSync(join(ROOT, directory), { recursive: true, withFileTypes: true })
-        .filter((entry) => !entry.isDirectory())
-        .map((entry) => relative(ROOT, join(entry.parentPath, entry.name))),
-    )
-    const unlisted = files.filter((path) => {
-      const kinds = touched(judgingOf({ [path]: '' }, { [path]: '\n' }))
-      return !kinds[LOGINS] && !kinds[PERMISSIONS]
-    })
-    const reasoned = [...source('packages/gate/docs/listed-files.md').matchAll(/^- `(packages\/runtime\/(?:src|bin)\/[^`]+)`: \S/gm)].map(([, path]) => path!)
-    const without = (paths: string[], others: string[]) => paths.filter((path) => !others.includes(path))
-    assert.deepEqual(
-      without(unlisted, reasoned),
-      [],
-      'place each new file of the runtime: one that holds or passes on a login or the settings of a sandbox goes into FILES of packages/gate/src/rule.ts, the tables of packages/gate/docs/listed-files.md and FILES of this test; any other gets a line with its reason under those tables',
-    )
-    assert.deepEqual(without(reasoned, unlisted), [], 'take out of packages/gate/docs/listed-files.md the reason for a file that is listed or is not there')
-  })
-
-  test('another part of such a file, and an edited test, give no reason but that of a file listed whole beside it', () => {
+  test('another part of such a file, a file that is not listed, and an edited test are not asked', () => {
     const others: [string, string[]][] = [
       ['docs/architecture/work-and-pull-request.md', ['The Task', 'The evidence']],
       ['docs/architecture/development-phase.md', ['The condition']],
@@ -716,8 +538,8 @@ describe('what the change itself asks', () => {
       ['.agents/skills/orchestration/SKILL.md', ['1. Take over', '2. Choose who does it', '7. Hand over']],
       ['AGENTS.md', ['Documents']],
       ['packages/mcp/skills/system/SKILL.md', ['Submit once, then follow the ID']],
-      ['packages/work/src/index.ts', ['bounded', 'running', 'bind', 'titleOf']],
-      ['packages/work/src/record.ts', ['textName', 'oneProvider']],
+      ['packages/work/src/index.ts', ['bounded', 'running', 'bind', 'titleOf', 'runCheck', 'loginGuard']],
+      ['packages/work/src/record.ts', ['textName', 'oneProvider', 'checkSchema']],
       ['packages/verification/src/citations.ts', ['checkCitations']],
       ['packages/ui/src/server.ts', ['policyOf']],
       ['packages/ui/src/row.ts', ['makeNames']],
@@ -732,22 +554,19 @@ describe('what the change itself asks', () => {
     const base = Object.fromEntries(others.map(([path]) => [path, source(path)]))
     const change = Object.fromEntries(others.map(([path, names]) => [path, names.reduce((text, name) => edited(text, name), base[path]!)]))
     const kept = "test('real', { skip: !process.env.REAL }, () => { assert.ok(1) })\n"
-    const whole = ['.agents/skills/orchestration/SKILL.md', 'packages/mcp/skills/system/SKILL.md', 'packages/verification/src/citations.ts']
-    for (const rule of [asks, judging, recounts])
-      assert.deepEqual(
-        touched(
-          asksOf(
-            { ...BASE, ...base, 'packages/api/tests/kept.test.ts': kept },
-            {
-              ...change,
-              'packages/api/tests/a.test.ts': "test('a', () => { assert.equal(a, 2) })\n",
-              'packages/api/tests/kept.test.ts': `test('new', () => { assert.ok(2) })\n${kept}`,
-            },
-            rule,
-          ),
-        ),
-        rule === judging ? { [JUDGES]: whole } : {},
-      )
+    assert.deepEqual(
+      asksOf(
+        { ...BASE, ...base, 'packages/api/tests/kept.test.ts': kept },
+        {
+          ...change,
+          'scripts/reopen-remote-control.sh': 'new\n',
+          'packages/runtime/src/codex.ts': 'new\n',
+          'packages/api/tests/a.test.ts': "test('a', () => { assert.equal(a, 2) })\n",
+          'packages/api/tests/kept.test.ts': `test('new', () => { assert.ok(2) })\n${kept}`,
+        },
+      ),
+      [],
+    )
   })
 
   test('a named part that was removed or renamed', () => {
@@ -756,19 +575,20 @@ describe('what the change itself asks', () => {
     const base = { [skill]: source(skill), [code]: source(code), [guide]: source(guide) }
     const change = {
       [skill]: source(skill).replace('\n## 6. Merge\n', '\n## 6. Merging\n'),
-      [code]: source(code).replace('const runCheck =', 'const runTheCheck ='),
+      [code]: source(code).replace('const admitReview =', 'const admitTheReview ='),
       // Its heading is text of a code block, and no longer a heading.
       [guide]: source(guide).replace('\n## Boundaries\n', '\n```\n## Boundaries\n```\n'),
     }
-    assert.deepEqual(touched(asksOf(base, change)), { [RULE]: [`${skill} (6. Merge, ${gone})`, `${guide} (Boundaries, ${gone})`].sort() })
-    assert.deepEqual(touched(judgingOf(base, change)), { [CHECK]: [`${code} (runCheck, ${gone})`], [JUDGES]: [skill] })
+    assert.deepEqual(touched(asksOf(base, change)), {
+      [RULE]: [`${skill} (6. Merge, ${gone})`, `${code} (admitReview, ${gone})`, `${guide} (Boundaries, ${gone})`].sort(),
+    })
   })
 
   test('code behind or between comments counts with the declaration before it, and a whole comment does not', () => {
-    const [path, name] = ['packages/website/src/providers/gemini/protocol.ts', 'ORIGIN']
+    const [path, name] = ['packages/ui/src/beside.ts', 'GUARD']
     const text = source(path)
     /** The source with these lines after the declaration. */
-    const followed = (more: string) => text.replace(new RegExp(`^export const ${name} = .*\n`, 'm'), (found) => `${found}${more}`)
+    const followed = (more: string) => text.replace(new RegExp(`^const ${name} = .*\n`, 'm'), (found) => `${found}${more}`)
     const code = [
       `/* Keep only per-user socket paths. */ ${name}.splice(0, 1)\n`,
       "/* Sockets handled separately. */.filter(path => path !== '/run')\n",
@@ -778,7 +598,7 @@ describe('what the change itself asks', () => {
       // A line of the comment looks like the next declaration.
       `/*\ntype of the paths\n*/ ${name}.splice(0, 1)\n`,
     ]
-    for (const more of code) assert.deepEqual(touched(judgingOf({ [path]: text }, { [path]: followed(more) })), { [LOGINS]: [`${path} (${name})`] }, more)
+    for (const more of code) assert.deepEqual(touched(asksOf({ [path]: text }, { [path]: followed(more) })), { [RULE]: [`${path} (${name})`] }, more)
 
     const comments = [
       '',
@@ -787,30 +607,23 @@ describe('what the change itself asks', () => {
       '/**\n * Several lines,\n * and `code`.\n */\n',
       '/*\ntype of the paths\n/* and more\n*/\n\n// One line.\n',
     ]
-    for (const was of comments)
-      for (const is of comments) assert.deepEqual(judgingOf({ [path]: followed(was) }, { [path]: followed(is) }), [], `${was} to ${is}`)
+    for (const was of comments) for (const is of comments) assert.deepEqual(asksOf({ [path]: followed(was) }, { [path]: followed(is) }), [], `${was} to ${is}`)
   })
 
   const whole = "test('a', async context => {\n  assert.equal(1, 1)\n  assert(2)\n})\ntest('b', () => {})\ntest('c', { skip: true }, () => {})\n"
   const path = 'packages/api/tests/b.test.ts'
-  /** A test file that changes: what asks the operator, and what needs a review of the head. */
-  const both = (before: string, after: string | undefined): [string[], string[]] => [
-    asksOf({ [path]: before }, { [path]: after }),
-    asksOf({ [path]: before }, { [path]: after }, recounts),
-  ]
+  const both = (before: string, after: string | undefined): string[] => asksOf({ [path]: before }, { [path]: after })
   const asked = [`a test may be skipped or isolated: ${path}`]
-  const reviewed = [`a new line names a skip or its guard: ${path}`]
 
-  test('fewer tests or assertions need a review of the head, and a removed test file is asked', () => {
-    assert.deepEqual(both(whole, undefined), [[`a test file is removed: ${path}`], []])
-    assert.deepEqual(both(whole, whole.replace("test('b'", "// test('b'")), [[], [`fewer tests are in ${path}`]])
-    assert.deepEqual(both(whole, whole.replace('  assert(2)\n', '')), [[], [`fewer assertions are in ${path}`]])
-    for (const subtest of ["t.test('d', () => {})", "context.test('d', () => {})", "await parent.test('d', () => {})"])
-      assert.deepEqual(both(`${whole}  ${subtest}\n`, whole), [[], [`fewer tests are in ${path}`]], subtest)
-    // One under another name than `*.test.ts` that holds tests is a test file too, and one that holds none only has a lower count.
+  test('a removed test file is asked, and fewer tests or assertions in one are not', () => {
+    assert.deepEqual(both(whole, undefined), [`a test file is removed: ${path}`])
+    assert.deepEqual(both('contract()\n', undefined), [`a test file is removed: ${path}`], 'one whose tests another file declares')
+    assert.deepEqual(both(whole, "test('a', () => {})\n"), [])
+    // One under another name than `*.test.ts` is one when it held a test, in each form that `node:test` has.
     const shared = 'packages/api/tests/shared.ts'
-    assert.deepEqual(asksOf({ [shared]: whole }, { [shared]: undefined }), [`a test file is removed: ${shared}`])
-    assert.deepEqual(asksOf({ [shared]: 'assert.ok(1)\n' }, { [shared]: undefined }, recounts), [`fewer assertions are in ${shared}`])
+    for (const held of [whole, "t.test('d', () => {})\n", "context.test('d', () => {})\n", "await parent.test('d', () => {})\n"])
+      assert.deepEqual(asksOf({ [shared]: held }, { [shared]: undefined }), [`a test file is removed: ${shared}`], held)
+    for (const none of ['assert.ok(1)\n', "// test('d', () => {})\n"]) assert.deepEqual(asksOf({ [shared]: none }, { [shared]: undefined }), [], none)
   })
 
   test('a new line that begins with a call that skips or isolates is asked, whatever stands around it', () => {
@@ -823,35 +636,23 @@ describe('what the change itself asks', () => {
       "suite.only('d', () => {})",
       "test.only('d', () => {})",
     ])
-      assert.deepEqual(both(whole, `${whole}${call}\n`), [asked, []], call)
+      assert.deepEqual(both(whole, `${whole}${call}\n`), asked, call)
     const skips = "test.skip('d', () => {})\n"
-    assert.deepEqual(both(skips, skips), [[], []])
-    assert.deepEqual(both(skips, `${skips}${skips}`), [asked, []], 'a second one like the first')
-    assert.deepEqual(both(skips, skips.replace("'d'", "'e'")), [asked, []], 'an edited title')
-    assert.deepEqual(both(whole, `${whole}${skips}test('e', { skip }, () => {})\n`), [asked, reviewed], 'beside a line that only names one')
+    assert.deepEqual(both(skips, skips), [])
+    assert.deepEqual(both(skips, `${skips}${skips}`), asked, 'a second one like the first')
+    assert.deepEqual(both(skips, skips.replace("'d'", "'e'")), asked, 'an edited title')
+    assert.deepEqual(both(whole, `${whole}${skips}test('e', { skip }, () => {})\n`), asked, 'beside a line that only names one')
   })
 
-  const guarded = "const systemd = process.platform !== 'linux' && 'needs systemd'\ntest('old title', { timeout: 1, skip: systemd }, () => {})\n"
-  const named: [string, string, string, string[]?][] = [
-    ['an edited title before the same guard', guarded, guarded.replace('old title', 'new title')],
-    ['a new named guard on a new test', guarded, `${guarded}test('new', { skip: systemd }, () => {})\n`],
-    ['another condition of a named guard', guarded, guarded.replace('!==', '===')],
-    ['the option `skip: true`, on a line like one that was there', whole, `${whole}test('c', { skip: true }, () => {})\n`],
-    ['`skip` with a text', whole, `${whole}test('d', { 'skip': 'later' }, () => {})\n`],
-    ['the option `skip` on a line of its own', whole, `${whole}test('d', {\n  skip\n}, () => {})\n`],
-    ["`test['skip']`", whole, `${whole}test['skip']('d', () => {})\n`],
-    ['a skip behind other code', whole, `${whole}if (late) test.skip('d', () => {})\n`],
-    ['the words in a string', whole, `${whole}const data = "test.skip('c', { skip: true })"\n`],
-    ['a property of a value', whole, `${whole}answer.todo.items = []\n`],
-    [
-      'the words in prose, and a declaration that is no guard',
-      guarded,
-      `${guarded}const linux = 1\ntest('only the newest counts, and a todo list may skip one', () => {})\n`,
-      [],
-    ],
+  const named: [string, string][] = [
+    ['the option `skip: true`', "test('c', { skip: true }, () => {})"],
+    ['the option `skip` on a line of its own', "test('d', {\n  skip\n}, () => {})"],
+    ["`test['skip']`", "test['skip']('d', () => {})"],
+    ['a skip behind other code', "if (late) test.skip('d', () => {})"],
+    ['the words in a string', 'const data = "test.skip(\'c\', { skip: true })"'],
+    ['a property of a value', 'answer.todo.items = []'],
   ]
-  test('any other new line that names a skip or its guard needs a review of the head and is not asked, and prose gives no reason', () =>
-    rows(named, (_, before, after, review = reviewed) => assert.deepEqual(both(before, after), [[], review])))
+  test('any other new line that names a skip is not asked', () => rows(named, (_, line) => assert.deepEqual(both(whole, `${whole}${line}\n`), [])))
 
   const importer = `  packages/new:\n    dependencies:\n      yaml:\n        specifier: 'catalog:'\n        version: 2.9.1\n`
   const dependencies: [string, Record<string, string | undefined>, ...RegExp[]][] = [
@@ -902,8 +703,7 @@ describe('the command', () => {
   test('a pull request with all its evidence is `merge` with what was met, nothing is written, and the fetch reaches the ssh agent', {
     timeout: LIMIT,
   }, async (t) => {
-    // 199 lines added and 1 deleted are not large, and those of tests and documents do not count.
-    const here = await site(t, { change: { 'packages/api/src/a.ts': lines(199), 'docs/long.md': lines(500), 'packages/api/tests/b.test.ts': lines(500) } })
+    const here = await site(t)
     const [ssh, seen] = [join(here.dir, 'ssh'), join(here.dir, 'agent')]
     writeFileSync(ssh, `printf %s "$SSH_AUTH_SOCK" > '${seen}'\nexec git upload-pack '${here.remote}'\n`)
     here.local('config', 'remote.origin.url', 'git@github.com:example/system.git')
@@ -912,7 +712,14 @@ describe('the command', () => {
     const held = () => [here.local('for-each-ref'), here.local('count-objects', '-v'), git(here.remote, ['for-each-ref'])]
     // The head is not in the checkout, so the command has to fetch it.
     const before = held()
-    await answers(overSsh, 'merge', /met: .*`check`/, /met: .*newest dev/, /met: .*conversation/, /met: .*w-0000000000000001; 200 lines/)
+    await answers(
+      overSsh,
+      'merge',
+      /met: .*`check`/,
+      /met: .*newest dev/,
+      /met: .*conversation/,
+      /met: read with its fixed line by the review Work w-0000000000000001$/,
+    )
     assert.equal(readFileSync(seen, 'utf8'), '/run/agent.sock')
     assert.deepEqual(held(), before, 'no ref and no object is written to the checkout or the remote')
   })
@@ -1187,20 +994,38 @@ describe('the command', () => {
     assert.deepEqual([here.reading.most, here.shown.length], [8, 20])
   })
 
-  test('a small change that touches nothing listed is `merge` without a review and says why, and a review that found something or still runs holds it', {
+  test('a change of one line of any file but an ordinary document needs one review of its head, and the operator is not asked', {
     timeout: LIMIT,
   }, async (t) => {
-    // 19 lines added and 1 deleted. Those of tests and documents do not count.
-    const here = await site(t, {
-      change: { 'packages/api/src/a.ts': lines(19), 'docs/long.md': lines(500), 'packages/api/tests/b.test.ts': lines(500) },
-      reviews: [],
-    })
-    const none = [
-      /met: /,
-      /met: /,
-      /met: /,
-      /met: no review is needed: 20 lines outside tests and documents are at most 20, .*touches nothing the gate lists\. .*Coordinator's own reading .*loosened test.* login, .*permission .*rule .*not listed$/,
-    ]
+    const one = 'one\n'
+    await rows<[string]>(
+      [
+        ['packages/api/src/new.ts'],
+        ['packages/api/tests/new.test.ts'],
+        ['packages/api/tests/new.md'],
+        ['.agents/skills/test/lean.md'],
+        ['packages/mcp/skills/system/new.md'],
+        ['.claude/commands/new.md'],
+        ['packages/work/workflows/brainstorm.yml'],
+        ['packages/api/cases/new.yml'],
+      ],
+      async (path) => {
+        // An ordinary document beside it changes nothing.
+        const here = await site(t, { change: { [path]: one, 'docs/a.md': one }, reviews: [] })
+        await answers(here, 'not-yet', /missing: no review Work/)
+        here.review({ head: 'a'.repeat(40) })
+        await answers(here, 'not-yet', /missing: .*w-0000000000000001 read a{40}/)
+        here.review()
+        await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000002$/)
+      },
+    )
+  })
+
+  test('a change of ordinary documents alone is `merge` without a review and says why, and a review that found something or still runs holds it', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const here = await site(t, { change: { 'README.md': lines(500), 'docs/long.md': lines(500) }, reviews: [] })
+    const none = [/met: /, /met: /, /met: /, /met: no review is needed: only ordinary documents change$/]
     await answers(here, 'merge', ...none)
     // A clean review of an earlier head changes nothing. One that found something is closed only by a review of this head.
     here.review({ head: 'a'.repeat(40) })
@@ -1219,7 +1044,7 @@ describe('the command', () => {
       await answers(here, 'not-yet', open, /missing: .*w-0000000000000002 read b{40}/, ...asked)
     }
     here.review()
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000003; 20 lines/)
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000003$/)
 
     here.works.clear()
     here.review({ text: line(1, 0, 'none') })
@@ -1229,92 +1054,23 @@ describe('the command', () => {
     here.works.clear()
     here.review({ head: other, status: 'running' })
     await answers(here, 'not-yet', /missing: .*w-0000000000000001 of an earlier head is still running/)
-  })
 
-  test('a change of 21 lines, and a small one that touches what is asked, is `not-yet` without a review', { timeout: LIMIT }, async (t) => {
-    const none = /missing: no review Work/
-    await answers(await site(t, { change: { 'packages/api/src/a.ts': lines(20) }, reviews: [] }), 'not-yet', none)
-    await answers(await site(t, { change: { 'CLAUDE.md': 'Changed\n' }, reviews: [] }), 'not-yet', none, /ask: .*the merge rule: CLAUDE\.md$/)
-  })
-
-  test('a change of tests with 0 lines outside tests and documents is `merge` only with a clean review of the head, and one of documents alone, or with 1 line outside, needs none', {
-    timeout: LIMIT,
-  }, async (t) => {
-    const [loosened, added] = ['packages/api/tests/a.test.ts', 'packages/api/tests/b.json']
-    // As many tests and assertions as before, so that only a reader sees the loosened one.
-    const here = await site(t, { change: { [loosened]: "test('a', () => { assert.ok(a) })\n", [added]: '{}\n', 'docs/a.md': lines(30) }, reviews: [] })
-    const what = `: the change has 0 lines outside tests and documents, and changes tests: ${loosened}; ${added}$`
-    const lacks = new RegExp(`${NEEDED.is}${what}`)
-    await answers(here, 'not-yet', /missing: no review Work/, lacks)
-    here.review({ head: 'a'.repeat(40) })
-    await answers(here, 'not-yet', /missing: .*w-0000000000000001 read a{40}/, lacks)
-    const found = here.review({ text: line(1, 0, 'none') })
-    await answers(here, 'not-yet', new RegExp(`missing: the review Work ${found} names 1 important`))
-    here.works.delete(found)
-    here.review()
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*; 0 lines/, new RegExp(`${NEEDED.was}${what}`))
-
-    for (const [change, size] of [
-      [{ 'docs/a.md': lines(30) }, 0],
-      [{ [loosened]: '', 'packages/api/src/new.ts': lines(1) }, 1],
-    ] as const) {
-      await answers(
-        await site(t, { base: { [loosened]: '// a\n' }, change, reviews: [] }),
-        'merge',
-        /met: /,
-        /met: /,
-        /met: /,
-        new RegExp(`met: no review is needed: ${size} lines`),
-      )
-    }
-  })
-
-  test('a small change of what judges Research or Operations, or of a skill, added, removed or moved, is `merge` with one review of the head, and the operator is not asked', {
-    timeout: LIMIT,
-  }, async (t) => {
-    const [measure, brainstorm, skill] = ['packages/schedule/bin/measure.ts', 'packages/work/workflows/brainstorm.yml', '.agents/skills/test/lean.md']
-    const here = await site(t, {
-      base: { [measure]: 'old\n', [brainstorm]: 'id: brainstorm\n' },
-      change: {
-        [measure]: undefined,
-        [brainstorm]: undefined,
-        'docs/brainstorm.yml': 'id: brainstorm\n',
-        [skill]: lines(400),
-        'packages/api/cases/new.yml': 'id: new\n',
-      },
-      reviews: [{ head: 'a'.repeat(40) }],
-    })
-    const what = `the change touches what judges Research or Operations, or a skill: ${[skill, 'packages/api/cases/new.yml', measure, brainstorm].join('; ')}$`
-    await answers(here, 'not-yet', /missing: .*w-0000000000000001 read a{40}/, new RegExp(`${NEEDED.is}: ${what}`))
-    here.review()
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000002; 4 lines/, new RegExp(`${NEEDED.was}: ${what}`))
-    // One that the Work which made the head had by itself is heard as that of a `review` Work.
-    const id = 'w-00000000000000ab'
-    const { result } = here.works.get(here.review())!
+    // A clean review that does not count, or a writer who is not known, takes nothing from a change that needs none. One that names something does.
     here.works.clear()
+    const id = `w-${'e'.repeat(16)}`
     const head = repaired(here, id, { 'docs/more.md': 'more\n' })
-    const at = '2026-12-01T00:00:00.000Z'
-    const own = (outputs: string[]) =>
-      development(here, id, 'claude-code/1', {
-        steps: [
-          { id: 'implement', kind: 'worker', state: 'succeeded', attempts: [{ id: `${id}.implement.1`, status: 'succeeded', worker: 'claude-code/1' }] },
-          {
-            id: 'review',
-            kind: 'worker',
-            state: 'succeeded',
-            attempts: outputs.map((output) => ({ id: `${id}.review.1`, status: 'succeeded', worker: 'codex/1', output })),
-          },
-        ],
-        publication: { url: URL, attempts: ['implement', 'review'].map((step) => ({ at, step, outcome: 'opened' as const, commit: head })) },
-      })
-    own([])
-    await answers(here, 'not-yet', /missing: no review Work/, new RegExp(`${NEEDED.is}: ${what}`))
-    own([result!])
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*Attempt w-00000000000000ab\.review\.1/, new RegExp(`${NEEDED.was}: ${what}`))
+    development(here, id, 'codex/3')
+    const own = here.review({ worker: 'codex/3', head })
+    await answers(here, 'merge', ...none)
+    here.works.delete(own)
+    here.review({ worker: 'codex/3', head, text: line(0, 1, 'none') })
+    await answers(here, 'not-yet', /missing: a review by an Account that wrote no part/, /ask: .* names 1 test/)
+    here.works.clear()
+    here.review({ head })
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000001$/)
   })
 
   const backup = 'packages/host/src/backup.ts'
-  const works = 'packages/work/src/index.ts'
   const four = [/met: /, /met: /, /met: /, /met: read /] as const
   /** The commit of an Attempt of the Work `id`, on `parent`, as the head of the pull request. */
   const repaired = (here: Site, id: string, files: Files, parent = here.head): string => {
@@ -1338,40 +1094,23 @@ describe('the command', () => {
       ...more,
     })
 
-  test('a large change, and a small one of a listed file or part, is `merge` with one clean review of the head and not without, and `ask` when it names credentials or permissions', {
+  test('a large change of a login is `merge` with one clean review of the head and not without, and `ask` when it names credentials or permissions', {
     timeout: LIMIT,
   }, async (t) => {
-    const [script, record] = ['scripts/reopen-remote-control.sh', 'docs/architecture/development-phase.md']
-    const cases: [string, Files, Files, string | undefined][] = [
-      ['a large change', {}, { 'packages/api/src/a.ts': lines(300) }, undefined],
-      ['a script', { [script]: 'old\n' }, { [script]: 'new\n' }, `a script that neither CI nor .pnpm check. runs: ${script}`],
-      ['the Check', {}, { 'packages/git/src/new.ts': 'new\n' }, 'the code that runs or contains the Check: packages/git/src/new\\.ts'],
-      [
-        'a part of permissions',
-        { [record]: source(record) },
-        { [record]: edited(source(record), 'What is on and off') },
-        `permissions: ${record} \\(What is on and off\\)`,
-      ],
-      ['a login', { [backup]: 'old\n' }, { [backup]: 'new\n' }, `logins or credentials: ${backup}`],
-      ['a part of a login', { [works]: source(works) }, { [works]: edited(source(works), 'recordOf') }, `logins or credentials: ${works} \\(recordOf\\)`],
-    ]
-    await rows(cases, async (_, base, change, what) => {
-      const here = await site(t, { base, change, reviews: [] })
-      here.local('config', 'color.ui', 'always')
-      const needed = (verb: 'is' | 'was') => (what ? [new RegExp(`^${NEEDED[verb]}: the change touches ${what}$`)] : [])
-      await answers(here, 'not-yet', /missing: no review Work/, ...needed('is'))
-      const clean = here.review({ text: 'Read.\n\n`Merge evidence: important=0; tests-weakened=0; always-asked=none`\n' })
-      await answers(here, 'merge', ...four, ...needed('was'))
-      here.works.delete(clean)
-      here.review({ text: line(0, 0, 'credentials, permissions') })
-      await answers(here, 'ask', /ask: .* names .*: credentials, permissions$/)
-    })
+    const here = await site(t, { base: { [backup]: 'old\n' }, change: { [backup]: lines(300) }, reviews: [] })
+    here.local('config', 'color.ui', 'always')
+    await answers(here, 'not-yet', /missing: no review Work/)
+    const clean = here.review({ text: 'Read.\n\n`Merge evidence: important=0; tests-weakened=0; always-asked=none`\n' })
+    await answers(here, 'merge', ...four)
+    here.works.delete(clean)
+    here.review({ text: line(0, 0, 'credentials, permissions') })
+    await answers(here, 'ask', /ask: .* names .*: credentials, permissions$/)
   })
 
-  test('for a login the one review does not count when its Account wrote a part or its Workflow is older than version 8', { timeout: LIMIT }, async (t) => {
-    const here = await site(t, { base: { [backup]: 'old\n' }, change: { [backup]: 'new\n' }, reviews: [] })
+  test('a review does not count when its Account wrote a part of the change, nor when the Host cannot say who did', { timeout: LIMIT }, async (t) => {
+    const here = await site(t, { reviews: [] })
     const id = `w-${'e'.repeat(16)}`
-    const code = repaired(here, id, { [backup]: 'newer\n' })
+    const code = repaired(here, id, { 'packages/api/src/b.ts': 'b\n' })
     const step = (name: string, kind: 'worker' | 'check', ...workers: string[]) => ({
       id: name,
       kind,
@@ -1386,55 +1125,37 @@ describe('the command', () => {
     development(here, id, 'codex/3', {
       steps: [step('implement', 'worker', 'codex/2', 'codex/3'), step('check', 'check'), step('review', 'worker', 'codex/1')],
     })
-    const lacks = (why: string) =>
-      new RegExp(`missing: a review of this head that counts for a login is needed; not counted: ${why}: the change touches logins`)
+    const lacks = (why: string) => new RegExp(`missing: a review by an Account that wrote no part of the change is needed; not counted: ${why}$`)
     for (const writer of ['codex/2', 'codex/3']) {
-      const wrote = here.review({ worker: writer, head: code })
-      await answers(here, 'not-yet', lacks(`${writer} of the review Work ${wrote} may have written a part of the change`))
+      // The Account that wrote the text is asked for, not the one of a first Attempt that was lost.
+      const wrote = here.review({ worker: writer, lost: 'codex/1', head: code })
+      await answers(here, 'not-yet', lacks(`the review Work ${wrote} by ${writer}`))
       here.works.delete(wrote)
     }
-    const old = here.review({ worker: 'codex/1', head: code, version: 7 })
-    await answers(here, 'not-yet', lacks(`the review Work ${old} is of version 7 of its Workflow, .*`))
     const found = here.review({ worker: 'codex/1', head: code, text: line(1, 0, 'none') })
-    // After an edit of documents, a later review that does not count for a login closes no finding, also beside another one that counts.
+    // After an edit of documents, a later review by a writer closes no finding, also beside another one that counts.
     const [head, later] = [here.commit([code], { 'docs/more.md': 'more\n' }), '2026-12-02T00:00:00.000Z']
     here.push(head)
-    here.review({ worker: 'codex/1', head: code, version: 8 })
+    here.review({ worker: 'codex/1', lost: 'codex/3', head: code })
     here.review({ worker: 'codex/3', head, admittedAt: later })
-    here.review({ worker: 'codex/1', head, admittedAt: later, version: 7 })
     await answers(here, 'not-yet', new RegExp(`missing: the review Work ${found} names 1 important`))
     here.works.delete(found)
-    await answers(here, 'merge', ...four, new RegExp(NEEDED.was))
+    await answers(here, 'merge', ...four)
+    // As a Work of another Host, whose Accounts are not known here.
+    here.works.delete(id)
+    await answers(here, 'not-yet', new RegExp(`missing: who wrote a part of the change is not known: this Host does not hold the Work ${id}$`))
   })
 
-  test('tests that moved, and lines that name a skip but begin with none, are `merge` with one review that names no weakened test, at any size, and any other reason still asks', {
+  test('tests that moved, and lines that name a skip but begin with none, are `merge` with one review that names no weakened test, and any other reason still asks', {
     timeout: LIMIT,
   }, async (t) => {
     const [from, to] = ['packages/api/tests/a.test.ts', 'packages/api/tests/b.test.ts']
-    const [one, two] = ["test('one', () => { assert.ok(1) })\n", "test('two', () => { assert.ok(2) })\n"]
+    const [one, two] = ["test('one', () => { assert.ok(1) })\n", "test('two', { skip: 'later' }, () => { assert.ok(2) })\n"]
     const move = { [from]: one, [to]: two }
     const base = { [from]: one + two }
-    const counts = `fewer tests are in ${from}; fewer assertions are in ${from}`
-    // Tests alone changed, which is a second reason for that review.
-    const alone = new RegExp(`(?:${NEEDED.is}|${NEEDED.was}): the change has 0 lines `)
-    const here = await site(t, { base, change: move, reviews: [] })
-    await answers(
-      here,
-      'not-yet',
-      /missing: no review Work/,
-      new RegExp(`missing: a review of this head that names no weakened test is needed: ${counts}$`),
-      alone,
-    )
-    // Of a lower count each version of the Workflow asks where it went.
-    const clean = here.review({ version: 7 })
-    await answers(
-      here,
-      'merge',
-      ...four,
-      new RegExp(`met: a review of this head names no weakened test, and the operator is told after the merge: ${counts}$`),
-      alone,
-    )
-    here.works.delete(clean)
+    const here = await site(t, { base, change: move })
+    await answers(here, 'merge', ...four)
+    here.works.clear()
     here.review({ text: line(0, 1, 'none') })
     await answers(here, 'ask', /ask: .* names 1 test/)
 
@@ -1444,41 +1165,9 @@ describe('the command', () => {
       [{ 'CLAUDE.md': 'new\n' }, /ask: .*the merge rule: CLAUDE\.md$/],
     ]
     for (const [files, reason] of more) await answers(await site(t, { base, change: { ...move, ...files } }), 'ask', reason)
-
-    const later = 'const later = 1 > 2\n'
-    const guard = await site(t, {
-      base: { [from]: `${later}test('one', { skip: later }, () => { assert.ok(1) })\n` },
-      change: {
-        [from]: `${later}test('two', { skip: later }, () => { assert.ok(1) })\ntest('three', { skip: 'later' }, () => {})\nconst data = 'test.skip()'\nanswer.todo.items = []\n`,
-      },
-      reviews: [],
-    })
-    await answers(guard, 'not-yet', /missing: no review Work/, /missing: a review of this head .*names a skip/, alone)
-    const old = guard.review({ version: 7 })
-    await answers(
-      guard,
-      'not-yet',
-      new RegExp(
-        `missing: a review of this head by version 8 or later of its Workflow is needed, .*not counted: the review Work ${old} is of version 7.*: a new line names a skip`,
-      ),
-    )
-    guard.works.delete(old)
-    const read = guard.review()
-    await answers(guard, 'merge', ...four, /met: a review of this head .*names a skip/, alone)
-    guard.works.delete(read)
-    guard.review({ text: line(0, 1, 'none') })
-    await answers(guard, 'ask', /ask: .* names 1 test/)
-    // Nor does such an old one close a finding, beside another review that counts.
-    guard.works.clear()
-    guard.review({ text: line(1, 0, 'none') })
-    guard.review()
-    const page = guard.commit([guard.head], { 'docs/more.md': 'more\n' })
-    guard.push(page)
-    guard.review({ head: page, version: 7, admittedAt: '2026-12-02T00:00:00.000Z' })
-    await answers(guard, 'not-yet', /missing: .*w-0000000000000001 names 1 important/)
   })
 
-  test('what a review of an earlier head names is asked, and `check` needs one review of the head, whatever the size', { timeout: LIMIT }, async (t) => {
+  test('what a review of an earlier head names is asked, but for `check`, which a review of the head settles', { timeout: LIMIT }, async (t) => {
     const here = await site(t, { reviews: [] })
     const earlier = here.review({ text: line(0, 2, 'credentials, permissions, merge-rule, ci, dependency') })
     const head = here.commit([here.head], { 'packages/api/src/b.ts': 'b\n' })
@@ -1493,18 +1182,17 @@ describe('the command', () => {
 
     here.works.clear()
     const naming = here.review({ text: line(0, 0, 'check') })
-    const what = (verb: 'is' | 'was') => new RegExp(`^${NEEDED[verb]}: the review Work ${naming} \\(an earlier head\\) names check$`)
-    await answers(here, 'not-yet', new RegExp(`missing: .*${naming} read`), what('is'))
+    await answers(here, 'not-yet', new RegExp(`missing: .*${naming} read`))
     here.review({ head })
-    await answers(here, 'merge', ...four, what('was'))
+    await answers(here, 'merge', ...four)
     // What one that still runs will name is not known yet.
     const running = here.review({ status: 'running' })
     await answers(here, 'not-yet', new RegExp(`missing: the review Work ${running} of an earlier head is still running$`))
 
-    // One of the head that names it is that review.
+    // Also one that names it.
     here.works.clear()
     here.review({ head, text: line(0, 0, 'check') })
-    await answers(here, 'merge', ...four, new RegExp(`${NEEDED.was}: .* names check$`))
+    await answers(here, 'merge', ...four)
   })
 
   test('a repair that runs, has still to push its commit or can still push it after a failed try holds the merge, and one that ended otherwise does not', {
@@ -1573,6 +1261,7 @@ describe('the command', () => {
     const later = `w-${'e'.repeat(16)}`
     const next = repaired(here, later, { 'packages/api/src/a.ts': 'export const a = 4\n' }, head)
     development(here, later, 'codex/3', { ...pushing([{ at, outcome: 'found', commit: next }]), admittedAt: '2026-12-02T00:00:00.000Z' })
+    here.review({ head: next })
     await answers(here, 'not-yet', new RegExp(`missing: the repair Work ${repair} succeeded and has still to push its commit$`))
   })
 
@@ -1595,6 +1284,7 @@ describe('the command', () => {
         status,
         steps: [
           { id: 'implement', kind: 'worker', state: 'succeeded', attempts: [{ id: `${id}.implement.1`, status: 'succeeded', worker: 'claude-code/1' }] },
+          { id: 'check', kind: 'check', state: 'succeeded', attempts: [] },
           { id: 'review', kind: 'worker', state: 'succeeded', attempts: [{ id: `${id}.review.1`, status: 'succeeded', worker: 'codex/1', output: result! }] },
         ],
         publication: {
@@ -1612,24 +1302,30 @@ describe('the command', () => {
     await answers(here, 'not-yet', /missing: the review Attempt \S+ names 1 important/)
     own(head, 'succeeded', CONTRADICTED)
     await answers(here, 'not-yet', /missing: the review Attempt \S+ names 1 important/)
+    // Its Account also wrote a part. That of an Attempt of the review that was lost did not write the text.
+    own(head)
+    const [wrote, , reads] = here.works.get(id)!.steps
+    wrote!.attempts[0]!.worker = 'codex/1'
+    reads!.attempts.unshift({ id: `${id}.review.0`, status: 'lost', worker: 'codex/2' })
+    await answers(here, 'not-yet', /missing: a review by an Account that wrote no part .*; not counted: the review Attempt \S+\.review\.1 by codex\/1$/)
     own(head, 'running')
     await answers(here, 'not-yet', /missing: the review of Work w-00000000000000aa is still running, or a repair after it/)
     // It pushed its commit, and the answer that names the pull request was lost, or no try to open one is recorded yet.
     for (const publication of [{ attempts: [{ at: '2026-12-01T00:00:00.000Z', step: 'implement', outcome: 'failed' as const, commit: head }] }, undefined]) {
       development(here, id, 'claude-code/1', { status: 'running', ...(publication ? { publication } : {}) })
-      await answers(here, 'not-yet', /missing: the review of Work w-00000000000000aa is still running, or a repair after it/)
+      await answers(here, 'not-yet', /missing: the review of Work w-00000000000000aa is still running, or a repair after it/, /missing: no review Work/)
     }
     // One that runs for another pull request does not hold this one.
     own(head, 'running', CLEAN, 'opened', `${URL}9`)
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: no review is needed/)
+    await answers(here, 'not-yet', /missing: no review Work/)
     // One that ended without an address is not taken for the one that opened it.
     own(head, 'failed', line(1, 0, 'none'))
     delete here.works.get(id)!.publication!.url
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: no review is needed/)
+    await answers(here, 'not-yet', /missing: no review Work/)
     // A repair Work is waited for as a repair of what it repairs, and not a second time.
     development(here, id, 'claude-code/1', { status: 'running', repairs: 'w-00000000000000bb' })
     development(here, 'w-00000000000000bb', 'claude-code/1', { publication: { url: URL, attempts: [] } })
-    await answers(here, 'not-yet', /missing: the repair Work w-00000000000000aa is still running$/)
+    await answers(here, 'not-yet', /missing: the repair Work w-00000000000000aa is still running$/, /missing: no review Work/)
     here.works.clear()
     own('a'.repeat(40), 'succeeded', line(1, 0, 'none'))
     await answers(here, 'not-yet', /missing: the review Attempt .* read a{40}/)
@@ -1637,7 +1333,7 @@ describe('the command', () => {
     own(head, 'failed', line(1, 0, 'none'), 'failed')
     await answers(here, 'not-yet', /missing: the review Attempt \S+ names 1 important/)
     own(head, 'succeeded', line(1, 0, 'none'), 'opened', `${URL}9`)
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: no review is needed/)
+    await answers(here, 'not-yet', /missing: no review Work/)
     const texts = [line(1, 0, 'none'), CLEAN, 'It holds.\n', 'It holds too.\n'].map((text) => here.works.get(here.review({ text }))!.result!)
     here.works.clear()
     const step = (id: string, kind: 'worker' | 'check', state: 'succeeded' | 'failed', ...outputs: string[]) => ({
@@ -1662,7 +1358,7 @@ describe('the command', () => {
       ],
       publication: { url: URL, attempts: [tried('implement', earlier), tried('review', earlier), tried('repair-1', head), tried('review-1', head)] },
     })
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read with its fixed line by the review Attempt w-00000000000000aa\.review-1\.1;/)
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read with its fixed line by the review Attempt w-00000000000000aa\.review-1\.1$/)
     // One that nobody could read is no reason to need none, and was never published.
     development(here, id, 'claude-code/1', {
       status: 'failed',
@@ -1684,7 +1380,9 @@ describe('the command', () => {
     ] as const) {
       development(here, id, 'claude-code/1', {
         steps: [
+          step('check', 'check', 'succeeded'),
           timed(step('review', 'worker', 'succeeded', important), times[0], end),
+          step('check-1', 'check', 'succeeded'),
           timed(step('review-1', 'worker', 'succeeded', clean), times[2], times[3]),
         ],
         publication: { url: URL, attempts: [tried('review', head), tried('review-1', page)] },
@@ -1696,11 +1394,9 @@ describe('the command', () => {
   test("a review still counts over merges of dev that are git's own and over edits of ordinary documents, and over no other commit", {
     timeout: LIMIT,
   }, async (t) => {
-    const [phase, guide, skill, rule] = ['docs/architecture/development-phase.md', 'AGENTS.md', '.agents/skills/test/lean.md', 'packages/gate/docs/reviews.md']
-    // Too large to need no review.
+    const [guide, skill, rule] = ['AGENTS.md', '.agents/skills/test/lean.md', 'packages/gate/docs/conditions.md']
     const here = await site(t, {
-      base: { [phase]: source(phase), [guide]: source(guide), [skill]: 'old\n', 'docs/old.md': 'old\n' },
-      change: { 'packages/api/src/a.ts': 'export const a = 2\n', 'packages/api/src/b.ts': lines(20) },
+      base: { [guide]: source(guide), [skill]: 'old\n', 'docs/old.md': 'old\n' },
     })
     const one = here.advance({ 'one.md': 'one\n' })
     const first = here.commit([here.head, one], {}, here.merged(here.head, one))
@@ -1732,16 +1428,16 @@ describe('the command', () => {
       ],
       (_, sha) => answers(at(sha), 'merge', ...four),
     )
-    const [unread, asked] = [/missing: .*w-0000000000000001 read/, new RegExp(NEEDED.is)]
+    const unread = /missing: .*w-0000000000000001 read/
     await rows<[string, ReturnType<typeof at>, ...RegExp[]]>(
       [
         ['a merge with a document changed by hand', at(byHand)],
         ['a clean merge of another branch', at(aside)],
         ['a merge with a conflict solved', at(solved, { dev })],
         ['a listed document', at(then({ [rule]: 'new\n' })), /ask: .*the merge rule/],
-        ['a listed part', at(then({ [phase]: edited(source(phase), 'What is on and off') })), asked],
-        ['a skill', at(then({ [skill]: 'new\n' })), asked],
-        ['a skill moved to an ordinary page', at(then({ [skill]: undefined, 'docs/lean.md': 'old\n' })), asked],
+        ['a listed part', at(then({ [guide]: edited(source(guide), 'Boundaries') })), /ask: .*the merge rule/],
+        ['a skill', at(then({ [skill]: 'new\n' }))],
+        ['a skill moved to an ordinary page', at(then({ [skill]: undefined, 'docs/lean.md': 'old\n' }))],
         ['a source, whatever the message says', at(then({ 'packages/api/src/c.ts': 'c\n' }, 'docs: a page'))],
         ['a source beside a document', at(then({ 'packages/api/src/c.ts': 'c\n', 'more.md': 'more\n' }))],
         ['a source renamed to a document', at(then({ 'packages/api/src/a.ts': undefined, 'docs/a.md': 'export const a = 2\n' }))],
