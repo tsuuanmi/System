@@ -30,7 +30,7 @@ Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds
 ```
 
 - Without a finding the short part is `Short findings:` and `- none`. **A finding counts only in exactly this form.**
-- `important` leaves out faults older than the change. Where the short part names more, the higher number counts.
+- `important` leaves out faults older than the change, and those of a document unless it shows a secret. Where the short part names more, the higher number counts.
 - `tests-weakened` counts tests that the change deleted, skipped, loosened or isolated, a changed time limit included.
 - `always-asked` is `none`, or those of `credentials`, `permissions`, `merge-rule`, `check`, `ci` and `dependency` that the change touches, separated by a comma and a space. [The gate](../../gate/docs/conditions.md#the-review) reads them.
 
