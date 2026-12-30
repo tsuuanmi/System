@@ -1,25 +1,17 @@
 // The buttons that send. One press is sent at a time: until its answer they are dim.
-const SENDS =
-    'button:is([data-save],[data-spause],[data-ssure],[data-ssave],[data-sback],[data-qsend],[data-qrest],[data-qwake],[data-login])',
+const SENDS = 'button:is([data-save],[data-login])',
   SENDING = 'Sending…',
   STILL = 'The press before is still being sent. Press again after its answer.',
-  // `moving` is the turn of the dialog whose Questions are read again after a rest or wake.
-  waits0 = (b) => sending || (moving === turn && ('qrest' in b.dataset || 'qwake' in b.dataset)),
   dims = () => {
-    for (const b of document.querySelectorAll(SENDS)) b.setAttribute('aria-disabled', waits0(b))
+    for (const b of document.querySelectorAll(SENDS)) b.setAttribute('aria-disabled', sending)
   },
-  // Where the open dialog tells of a press: beside the field of the last one, where that has a place of its own. With none open, Research says that one is sent.
-  place = () => $('dlg').open && ((spoken && $(spoken)) || $('swhy') || $('said')),
+  // Where the open dialog tells of a press.
+  place = () => $('dlg').open && ((spoken && $(spoken)) || $('said')),
   tell = (t, bad) => {
     const w = place()
-    if (w) {
-      w.textContent = t
-      w.className = bad ? 'bad' : 'd'
-    } else if (!$('dlg').open) {
-      S.said = t
-      S.saidOn = view0()
-      draw()
-    }
+    if (!w) return
+    w.textContent = t
+    w.className = bad ? 'bad' : 'd'
   },
   // What became of presses whose dialog was gone at the answer, until it is put away or the same press (`k`, of a label its Account) goes through.
   air = () => {
@@ -35,8 +27,8 @@ const SENDS =
     o.innerHTML = aired = h
     if (/unsay/.test(f)) (o.querySelector(f) || o.querySelector('button') || $('now')).focus({ preventScroll: !h })
   },
-  // The reason stands at the field it names, or before the button, in the middle of the dialog: what stays in place covers its edges.
-  settled0 = (own, x, field) => {
+  // The reason stands in the middle of the dialog: what stays in place covers its edges.
+  settled0 = (own, x) => {
     const why = place()
     if (!own || !why) {
       kept.unshift({ ...x, id: ++presses })
@@ -44,12 +36,6 @@ const SENDS =
       return why && tell('What came of the press before is told on the page, under this dialog.', true)
     }
     tell(x.said, true)
-    if (field) {
-      const more = $(field)?.closest?.('details')
-      if (more) more.open = true
-      $('f' + field)?.append?.(why)
-      $(field)?.focus?.({ preventScroll: true })
-    } else $('qact')?.before?.(why)
     why.scrollIntoView?.({ block: 'center' })
   },
   // A dialog that is not the one of the press says that it went through.
@@ -74,10 +60,6 @@ const SENDS =
       air()
       const w = place()
       if (w) w.textContent = ''
-      if ([SENDING, STILL].includes(S.said)) {
-        S.said = ''
-        draw()
-      }
     }
   }
 

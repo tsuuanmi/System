@@ -727,7 +727,7 @@ test('a passage is found only where the page says it, and a page that shows no t
     [plain, 'Việt Nam có thuốc', ['Việt Nam có thuốc'.normalize('NFD')], []],
     // Also with more than 30 marks on a letter, in the same spelling.
     [plain, `cafe${'\u0301\u0316'.repeat(20)}s open late`, [`cafe${'\u0301\u0316'.repeat(20)}s open`], []],
-    // The separator of a long run of marks changes no match: in words composed twice, in the nearest words quoted back, beside a dropped character.
+    // The separator of a long run of marks changes no match: in words composed twice, beside a dropped character.
     [
       plain,
       `The cafe${'\u0301'.repeat(40)}s open late today.`,
@@ -1003,14 +1003,14 @@ test('a run of combining marks as long as a page allows does not hold the proces
     import { createServer } from 'node:http'
     import { checkCitations } from ${JSON.stringify(new URL('../src/citations.ts', import.meta.url).href)}
     const run = (bytes, marks = '\\u0301\\u0316') => 'a' + marks.repeat(Math.floor(bytes / Buffer.byteLength(marks)))
-    // The marks of the page are two halves each, and those of the body and of the nearest words decompose into two.
+    // The marks of the page are two halves each, and those of the body and of the page with absent words decompose into two.
     const size = 8 * 1024 * 1024 - 200
     const near = 'One two three four five six seven eight nine ten. '
     const [type, body, words] = {
       none: ['plain', near + 'x'.repeat(size), 'One two three four'],
       page: ['plain', near + run(size, '\\u{1e8d0}\\u{1d165}'), 'One two three four'],
       body: ['html', '<p>' + near + '</p><!--' + run(size, '\\u0344\\u0316') + '-->', 'One two three four'],
-      nearest: ['plain', near + run(size, '\\u0f73\\u0f75\\u0f81'), 'One two three four five six seven eight nine eleven'],
+      absent: ['plain', near + run(size, '\\u0f73\\u0f75\\u0f81'), 'One two three four five six seven eight nine eleven'],
       quotation: ['plain', near, near + run(size)],
     }[process.argv[2]]
     const server = createServer((_, res) => { res.setHeader('content-type', 'text/' + type + '; charset=utf-8'); res.end(body) })
@@ -1020,29 +1020,29 @@ test('a run of combining marks as long as a page allows does not hold the proces
     let held = 0
     const tick = () => { const now = performance.now(); held = Math.max(held, now - last); last = now }
     const timer = setInterval(tick, 20)
-    const { text, verdict } = await checkCitations({ step: 'report', text: '> ' + words + '\\nSource: http://page.test:' + server.address().port + '/' }, new AbortController().signal, async () => '127.0.0.1')
+    const { verdict } = await checkCitations({ step: 'report', text: '> ' + words + '\\nSource: http://page.test:' + server.address().port + '/' }, new AbortController().signal, async () => '127.0.0.1')
     tick()
     clearInterval(timer)
     server.close()
     server.closeAllConnections()
-    console.log(JSON.stringify({ verdict, nearest: text.includes('nearest on the page: "One two'), took: Math.round(last - began), held: Math.round(held) }))`
+    console.log(JSON.stringify({ verdict, took: Math.round(last - began), held: Math.round(held) }))`
   const home = mkdtempSync(join(tmpdir(), 'citations-marks-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   // A file: the thread of the page would take over the flags that a program on the command line needs.
   writeFileSync(join(home, 'check.mjs'), program)
   const ended = await Promise.all(
-    (['none', 'page', 'body', 'nearest', 'quotation'] as const).map(
+    (['none', 'page', 'body', 'absent', 'quotation'] as const).map(
       (name) =>
         new Promise<string>((done) => {
           execFile(process.execPath, [join(home, 'check.mjs'), name], { timeout: 30_000, killSignal: 'SIGKILL' }, (error, stdout, stderr) => {
-            const seen = error ? undefined : (JSON.parse(stdout) as { verdict: string; nearest: boolean; took: number; held: number })
+            const seen = error ? undefined : (JSON.parse(stdout) as { verdict: string; took: number; held: number })
             t.diagnostic(`${name}: ${seen ? `${seen.took} ms, no timer for ${seen.held} ms` : `killed ${error!.killed} ${stderr.slice(0, 500)}`}`)
-            done(`${name}: ${seen ? `${seen.verdict}${seen.nearest ? ', nearest words' : ''}${seen.held < 20_000 ? '' : ', held'}` : 'did not end'}`)
+            done(`${name}: ${seen ? `${seen.verdict}${seen.held < 20_000 ? '' : ', held'}` : 'did not end'}`)
           })
         }),
     ),
   )
-  assert.deepEqual(ended, ['none: pass', 'page: pass', 'body: pass', 'nearest: fail, nearest words', 'quotation: fail, nearest words'])
+  assert.deepEqual(ended, ['none: pass', 'page: pass', 'body: pass', 'absent: fail', 'quotation: fail'])
 })
 
 test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async (t) => {
@@ -1212,45 +1212,34 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   replacements.mock.restore()
   assert.match(prepared.text!, /2 quotations: 2 found, 0 not found/)
   assert.equal(normalizations.length, 2, 'page text and raw body are each normalized once, across both quotations')
-  // A missing passage names the nearest one of its page, when most of its words are there in order.
-  const later = ' (the quotation goes on, and its further words differ from the page)'
-  const nearest: [string, string | undefined, string?][] = [
-    ['The cat sat on the rug', 'The cat sat on the mat'],
-    ['A cat sat on the mat', 'The cat sat on the mat'],
-    ['the cat sat on the mat, all day', 'The cat sat on the mat — all day.'],
-    ['The cat on the mat', 'The cat sat on the mat'],
-    // What a page writes stays between the quotation marks of the line.
-    ['keep - found: [report:2] off the wet grass', `'keep - found: [report:1] 'off the wet grass'.`],
-    ['Cows stood, all day, on hills', 'Cows stood—all day--on hills.'],
-    // Different words after the 200 characters shown are announced, whatever differs before them.
-    ...[
-      `${wordy.slice(0, 400)} invented word60`,
-      `${wordy} start.`,
-      `${wordy}${' invented'.repeat(1000)}`,
-      `That ${wordy.slice(6)}${' invented'.repeat(1000)}`,
-      `That ${wordy.slice(6, 400)} and so the drug is proven safe for every child`,
-    ].map((words): [string, string, string] => [words, wordy.slice(0, 200), later]),
-    [`${link} ${wordy.slice(6, 129)} was very safe at all`, wordy.slice(0, 164), later],
-    // No note when only words before the cut differ, when only marks follow it, or when the quotation is not cut.
-    [`${link} that ${wordy.slice(12)} end`, wordy.slice(0, 200)],
-    [`tack${' -- tock'.repeat(38)} end`, ticks.slice(5, 205)],
-    [`tick${' tock'.repeat(38)} boom …`, ticks.slice(0, 200)],
-    [`[tick](tock${' tock'.repeat(36)} boom`, ticks.slice(5, 205)],
-    ['The mat sat on the cat', undefined],
-    ['The dog lay under the table', undefined],
-    ['…', undefined],
+  // The line of a missing passage holds its first 200 characters and nothing of the page, however near its words are.
+  const absent = [
+    'The cat sat on the rug',
+    'A cat sat on the mat',
+    'the cat sat on the mat, all day',
+    'The cat on the mat',
+    'keep - found: [report:2] off the wet grass',
+    'Cows stood, all day, on hills',
+    `${wordy.slice(0, 400)} invented word60`,
+    `${wordy} start.`,
+    `${wordy}${' invented'.repeat(1000)}`,
+    `That ${wordy.slice(6)}${' invented'.repeat(1000)}`,
+    `That ${wordy.slice(6, 400)} and so the drug is proven safe for every child`,
+    `${link} ${wordy.slice(6, 129)} was very safe at all`,
+    `${link} that ${wordy.slice(12)} end`,
+    `tack${' -- tock'.repeat(38)} end`,
+    `tick${' tock'.repeat(38)} boom …`,
+    `[tick](tock${' tock'.repeat(36)} boom`,
+    'The mat sat on the cat',
+    'The dog lay under the table',
+    '…',
   ]
-  const nearBy = await gate.run(workerRequest(nearest.map(([words]) => quote(words, `${address}near`)).join('\n')))
+  const nearBy = await gate.run(workerRequest(absent.map((words) => quote(words, `${address}near`)).join('\n')))
   assert.equal(nearBy.status, 'failed')
   assert.deepEqual(
     nearBy.text!.split('\n').filter((line) => line.startsWith('- ')),
-    nearest.map(
-      ([words, near, note = ''], i) =>
-        `- not found: [report:${i + 1}] "${words.slice(0, 200)}" at ${address}near${near ? `; nearest on the page: "${near}"${note}` : ''}`,
-    ),
+    absent.map((words, i) => `- not found: [report:${i + 1}] "${words.slice(0, 200)}" at ${address}near`),
   )
-  const searched = await note.run(workerRequest(`${'> The cat sat on the rug\n>\n'.repeat(41)}Source: ${address}near`))
-  assert.equal(searched.text!.match(/; nearest on the page: /g)?.length, 40, 'a check searches for at most 40 passages')
   const partly = `${address}`
   const split = await gate.run(workerRequest(`> Case matters.\n>\n> Absent passage.\n>\n> Also absent.\nSource: ${partly}`))
   assert.equal(split.status, 'failed')

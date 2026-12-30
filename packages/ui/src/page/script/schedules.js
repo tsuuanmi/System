@@ -1,7 +1,7 @@
 const trouble = (s) =>
   [s.reason, s.troubles[0] || (s.last === 'failed' && 'The last question failed')].filter(Boolean).map(told).join(' · ')
 
-// The Schedules of the Host and of its settings, without one that is kept aside. The settings name the Project.
+// The Schedules of the Host and of its settings, of which the settings name the Project.
 // What the state file tells of the next time goes with the order of the Questions, and may be newer than what the Host said.
 // While the Host does not tell its Schedules no next time is known.
 const plans = () => {
@@ -9,19 +9,19 @@ const plans = () => {
   if (!f) return D.schedules
   const by = new Map(f.entries.map((x) => [x.name, x])),
     turns = new Map((f.turns || []).map((x) => [x.name, x])),
-    off = new Set(f.aside.map((x) => x.name)),
     seen = new Set(D.schedules.map((s) => s.name))
   return [
-    ...D.schedules
-      .filter((s) => by.has(s.name) || !off.has(s.name))
-      .map((s) => {
-        const x = by.get(s.name)
-        return { ...s, entry: x, project: x?.project ?? s.project }
-      }),
+    ...D.schedules.map((s) => {
+      const x = by.get(s.name)
+      return { ...s, entry: x, project: x?.project ?? s.project }
+    }),
     ...f.entries.filter((x) => !seen.has(x.name)).map((x) => ({ name: x.name, project: x.project, entry: x, unread: true, troubles: [] })),
   ].map((s) => {
-    const turn = turns.get(s.name)
-    return { ...s, turn, nextAt: D.schedulesUnknown ? undefined : (turn?.nextAt ?? s.nextAt) }
+    const turn = turns.get(s.name),
+      paused = s.entry ? s.entry.paused : s.paused
+    // What went wrong before a pause is no trouble of one that is paused.
+    const quiet = paused && { reason: undefined, troubles: [], last: s.last === 'failed' ? undefined : s.last }
+    return { ...s, ...quiet, turn, paused, nextAt: paused || D.schedulesUnknown ? undefined : (turn?.nextAt ?? s.nextAt) }
   })
 }
 
@@ -90,66 +90,13 @@ const cadence = (at) => {
   return s && 'expression ' + s
 }
 
-const CAD = [
-  ['m15', 'Every 15 minutes'],
-  ['m30', 'Every 30 minutes'],
-  ...[1, 2, 3, 6, 12].map((v) => ['h' + v, cap1(every(v, 'hour'))]),
-  ['daily', 'Daily'],
-  ['custom', 'An expression'],
-]
-
-const picked = (c) => {
-  const k = !c ? '' : c.min ? 'm' + c.min : c.h ? 'h' + c.h : 'daily'
-  return CAD.some(([v]) => v === k) ? k : 'custom'
-}
-
-// The minutes at which it runs today are kept where the new cadence can hold them.
-const expression = (k, c, time) => {
-  const m = c?.m ?? 0,
-    v = +k.slice(1)
-  return k === 'daily'
-    ? `*-*-* ${time}:00`
-    : k[0] === 'm'
-      ? `*-*-* *:${two(m % v)}/${v}:00`
-      : v === 1
-        ? `*-*-* *:${two(m)}:00`
-        : `*-*-* ${(c?.o ?? c?.day ?? 0) % v}/${v}:${two(m)}:00`
-}
-
-const changes = () => D.settings?.token,
-  aside = (as) => (D.settings?.aside || []).filter((x) => x.as === as && mine(x))
-
-// What a press of "Take up again" or "Put back" does at once, and when it asks next, as far as the state file tells.
-const resumed = (x) => {
-  const what = x.pending
-    ? 'sends at once the request that was still pending' + (x.due && new Date(x.due) > clock() ? `, and asks next at ${till(x.due)}` : '')
-    : x.due && new Date(x.due) <= clock()
-      ? 'asks a Question at once, unless its last Work still runs'
-      : x.due
-        ? `asks next at ${till(x.due)}${x.retry ? ', and at once as well if its last Work failed' : ''}`
-        : x.retry
-          ? 'asks at once if its last Work failed'
-          : ''
-  return what && changes() ? `<br><span class="d">${x.as === 'paused' ? 'Taken up again' : 'Put back'}, it ${what}.</span>` : ''
-}
-
-const off = (x, word, button) =>
-  `<div class="li"><div>${e(x.name)}<br><span class="d">${e([word + ' ' + till(x.since), cap1(cadence(x.at)), x.project].filter(Boolean).join('. '))}${resumed(x) ? '.' : ''}</span>${resumed(x)}</div>${changes() ? `<button data-sback="${e(x.id)}" aria-label="${button} ${e(x.name)}">${button}</button>` : ''}</div>`
-
 // When a Schedule asks next, as far as it is still to come.
 const ahead = (s) => s.nextAt && new Date(s.nextAt) >= clock(),
   nextSays = (s) =>
-    s.unread && !D.schedulesUnknown
-      ? 'Not read by the Host yet'
-      : s.nextAt
-        ? (ahead(s) ? 'Next at ' : 'Was due at ') + till(s.nextAt)
-        : 'Next time not known'
-
-// The Schedules that were paused or deleted, which can be taken up again or put back.
-const keptAside = () => {
-  const rest = (k, word, button) => {
-    const L = aside(k)
-    return L.length ? fold(k, `${L.length} ${k}`, L.map((x) => off(x, word, button)).join('')) : ''
-  }
-  return rest('paused', 'Paused since', 'Take up again') + rest('deleted', 'Deleted', 'Put back')
-}
+    s.paused
+      ? 'Paused'
+      : s.unread && !D.schedulesUnknown
+        ? 'Not read by the Host yet'
+        : s.nextAt
+          ? (ahead(s) ? 'Next at ' : 'Was due at ') + till(s.nextAt)
+          : 'Next time not known'

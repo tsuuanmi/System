@@ -40,12 +40,12 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 
 | Entry | May it go |
 | --- | --- |
-| `cordis.patch.yml`, yours; the dashboard writes it [if allowed](../../ui/docs/change-schedules.md) | No: every [setting](settings.md) |
+| `cordis.patch.yml`, yours; [`schedule.change`](../../api/docs/schedules.md) writes its Schedules | No: every [setting](settings.md) |
 | `reports.yml`, yours | If you do not use [`reports`](../../reports/README.md#settings) |
 | `projects/<name>/` | No: [people's notes](#the-files-of-a-project) |
 | `ui/names.json`, yours and the dashboard's | If its [labels, emails](../../ui/docs/names.md) and free limit resets may be lost |
-| `ui/schedules-aside.yml` | If no [paused or deleted Schedule](../../ui/docs/change-schedules.md) is to return |
 | `ui/logins.json` | If [new logins](../../ui/docs/store-a-login.md#what-is-kept) may be forgotten |
+| `ui/schedules-aside.yml` | Once its Schedules you want are in `cordis.patch.yml`: nothing reads it |
 | `ui/approvals.*` | Yes: nothing reads them |
 | `.credentials.yaml`, yours and the dashboard's | No: sign in again |
 | `accounts/`, filled by [signing in](../../../docs/operations/sign-in-an-account.md#steps) | No: sign in again, and earlier sessions are lost |
@@ -74,7 +74,7 @@ Of one product or system:
 The Host writes only when a client asks: `TODO.yml` when it [changes the list](../../api/docs/work-list.md#change-the-list), keeping no copy of the earlier one, and a new Project or topic when it [adds one](../../api/docs/projects-and-topics.md#add-one), first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
 
 - `memory.md` at admission, for every Worker;
-- the Questions in `schedules/<name>/*.yml` at each Firing; the dashboard [writes them](../../ui/docs/change-schedules.md#ask-a-question) too;
+- the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;
 - `TODO.yml` and `HANDOFF.md` for [`status`](../../api/docs/status.md);
 - `project.yml`, `learning/` and the names in `schedules/` for [`project.list`](../../api/docs/projects-and-topics.md#see-them).
 

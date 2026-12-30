@@ -172,7 +172,7 @@ export const publicationAttempt = z
     commit: sha.optional(),
     number: count.optional(),
     url: z.string().optional(),
-    /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
+    /** The URL of the comment that names this review or repair, or that holds the result of a stored research. */
     comment: z.string().optional(),
     /** For a Work that goes on through its review: the step whose result this try published. With `commit`, for a review, the commit it read. */
     step: id.optional(),
@@ -186,7 +186,7 @@ export const publicationView = z
     number: count.optional(),
     url: z.string().optional(),
     repository: z.string().optional(),
-    /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
+    /** The URL of the comment that names this review or repair, or that holds the result of a stored research. */
     comment: z.string().optional(),
     /** Observed only for this response, never stored. */
     state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(),
@@ -298,6 +298,8 @@ const workflowSpent = providerSpent.omit({ provider: true }).extend({ workflow: 
 const scheduleView = z
   .object({
     name: z.string(),
+    /** It stays listed and asks nothing. */
+    paused: z.literal(true).optional(),
     nextAt: z.string().optional(),
     last: z.object({ work: id, status: workStatus, retry: z.boolean() }).strict().optional(),
     reason: z.string().optional(),
@@ -314,6 +316,19 @@ const scheduleView = z
           .strict(),
       )
       .optional(),
+  })
+  .strict()
+
+/** A Schedule as the settings declare it. */
+const declaredSchedule = z
+  .object({
+    name: z.string(),
+    project: z.string(),
+    workflow: z.string(),
+    at: z.string(),
+    tier: tier.optional(),
+    reports: z.number().optional(),
+    paused: z.boolean(),
   })
   .strict()
 
@@ -814,6 +829,72 @@ export const operations = {
       }),
     result: todoResult,
   }),
+  'schedule.list': operation({
+    summary:
+      'List the declared Schedules, as the settings of the Host have them now: the fields of each, whether it is paused, its next time as far as the Host knows it, and its Questions by file name with their title and whether each is resting. refusal says why a file is not told as a Question, and unknown why the Questions could not be read. Of very many only the first are told, and omitted counts the others of a Schedule: ask for one Project then. ' +
+      'Whether a Schedule runs without trouble is in host.status.',
+    read: true,
+    params: z.object({ project: project.optional().describe('Only the Schedules of this Project.') }).strict(),
+    result: z
+      .object({
+        schedules: z.array(
+          declaredSchedule
+            .extend({
+              nextAt: z.string().optional(),
+              questions: z.array(z.object({ file: z.string(), title: z.string().optional(), refusal: z.string().optional(), resting: z.boolean() }).strict()),
+              omitted: count.optional(),
+              unknown: z.string().optional(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  }),
+  'schedule.change': operation({
+    summary:
+      'Make, change or delete one Schedule in the settings of the Host. With workflow and at it makes a new one; without workflow it sets the fields given of the one there, or deletes it. The Host takes it over within seconds, without a restart. ' +
+      'A paused Schedule stays listed and asks nothing; taken up again it waits for the next time that at names. A delete answers with the entry that went, and leaves its Questions, its Works and its state, which a new Schedule of the same name goes on from. Comments of the settings file stay, but for those inside a deleted entry.',
+    read: false,
+    params: z
+      .object({
+        project,
+        name: id.describe('The Schedule: 1 to 40 lowercase letters or digits with single hyphens, used once in the Host.'),
+        workflow: z.string().optional().describe('Only for a new Schedule: the Workflow of its Works, such as research.'),
+        at: z.string().optional().describe('When it asks: a calendar expression of systemd in the time zone of the Host, such as daily or *-*-* 08:00:00.'),
+        tier: z
+          .enum([...tier.options, ''])
+          .optional()
+          .describe('How strong a model its Works ask for; empty for none.'),
+        reports: z.number().int().min(0).optional().describe('How many reports each research Work asks for; 0 for no number of its own.'),
+        paused: z.boolean().optional().describe('true pauses it, false takes it up again.'),
+        delete: z.literal(true).optional().describe('true deletes the Schedule; give nothing else with it.'),
+      })
+      .strict(),
+    result: z.object({ schedule: declaredSchedule, deleted: z.literal(true).optional() }).strict(),
+  }),
+  'question.change': operation({
+    summary:
+      'Write one Question of a Schedule from a Task, or let it rest or wake it. A Schedule asks its Questions in the order of their file names. A file of this name is written over, and replaced then has the text it held. A resting Question is kept in retired/ and not asked. There is no delete.',
+    read: false,
+    params: z
+      .object({
+        project,
+        schedule: id.describe('The name of the Schedule.'),
+        file: z
+          .string()
+          .max(200)
+          .regex(
+            /^[A-Za-z0-9_][A-Za-z0-9._-]*\.yml$/,
+            'a file name is letters, digits, ".", "_" and "-", begins with none of the marks but "_", and ends in .yml',
+          )
+          .describe('The file name, such as retries--which-method.yml: <topic>--<question>.yml puts it under a topic.'),
+        task: z.record(z.string(), z.unknown()).optional().describe('The Task: the fields that the Workflow of the Schedule declares.'),
+        resting: z.boolean().optional().describe('true lets the Question rest, false wakes it.'),
+      })
+      .strict()
+      .refine(({ task, resting }) => (task === undefined) !== (resting === undefined), { path: ['task'], error: 'give one of task or resting' }),
+    result: z.object({ path: z.string(), resting: z.boolean(), replaced: z.string().optional() }).strict(),
+  }),
   'work.submit': operation({
     summary:
       'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks Accounts, by default two or more and preferably of different providers, for web reports and synthesizes the checked reports; operations says whether a running system keeps the limits of a case in the repository. ' +
@@ -835,7 +916,7 @@ export const operations = {
           .min(1)
           .optional()
           .describe(
-            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. A research Task with `round` needs a workspace that names a pull request destination: the Host posts the result there. Omit with repository.',
+            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. Omit with repository.',
           ),
         topic: slug
           .max(100)
@@ -912,7 +993,7 @@ export const operations = {
   }),
   'work.publish': operation({
     summary:
-      'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review or the result of a research round as a comment on its pull request, each safely finding what is already there first.',
+      'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review as a comment on its pull request, each safely finding what is already there first.',
     read: false,
     params: z.object({ work: id.describe('The Work ID to publish.') }).strict(),
     result: workView,

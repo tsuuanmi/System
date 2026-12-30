@@ -54,7 +54,6 @@ const load = async (refresh, again, opened) => {
   if (same) says()
   else {
     prune()
-    taken()
     draw()
   }
   awaited = !!(R.reading || fresh) || (lost && awaited)
@@ -66,10 +65,6 @@ const load = async (refresh, again, opened) => {
       },
       lost ? 15000 : 3000,
     )
-  if (twice && !R.reading && !fresh) {
-    twice = false
-    setTimeout(() => load(true), 6000)
-  }
 }
 
 // A filter whose value no task has any more is dropped, so that it does not hold again when the value comes back.

@@ -20,7 +20,6 @@ Use ordinary language in prose, and the exact term for a record or role. The def
 | Research | Asking sources for a decision: `research` asks outside sources, `investigate` the project's own repository at a pinned commit. |
 | Line of research | Research on one direction that changes with its findings and the Operator's steering, until it ends in a result that can be put to use or in a stated reason to stop. |
 | Topic | A set of Questions that serve one decision or watch one thing a Project depends on. |
-| Round | The pull request a Topic's research results are posted on. |
 | Schedule | A Topic's Questions, or those of several Topics, asked in order at a declared cadence, for one Project. |
 | Firing | One turn of a Schedule. |
 | Question | One Task file of a Schedule. |

@@ -21,9 +21,6 @@ cat > .gitignore <<'EOF'
 !/cordis.patch.yml
 !/reports.yml
 !/projects/
-!/ui/
-/ui/*
-!/ui/schedules-aside.yml
 __pycache__/
 EOF
 for f in .gitignore cordis.patch.yml reports.yml projects; do
@@ -36,7 +33,7 @@ git commit -m "Track Host settings and Project files"
 )
 ```
 
-It worked when `git ls-files` there names only `.gitignore`, `cordis.patch.yml`, `reports.yml` and `projects/`. Stage `ui/schedules-aside.yml`, the Schedules paused or deleted on the dashboard, yourself.
+It worked when `git ls-files` there names only `.gitignore`, `cordis.patch.yml`, `reports.yml` and `projects/`.
 
 **In a repository with another `.gitignore`, give it these lines**: any other directory there can hold a copy of a login.
 

@@ -154,7 +154,7 @@ input {
   display: block;
   font-weight: var(--strong);
 }
-.field :is(input, select, textarea) {
+.field textarea {
   display: block;
   width: 100%;
   max-width: 100%;

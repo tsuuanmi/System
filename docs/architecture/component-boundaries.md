@@ -31,7 +31,7 @@ What a package owns in full is in the [package index](../../packages/README.md).
 | Refs, worktrees and exact capture | `git` | Load extensions or need publication credentials |
 | Declared Schedules | `schedule` | Plan, queue or keep a ledger |
 | Results of research, and what became of each | `research` | Stand for the evidence, which the Works stay |
-| The dashboard | `ui` | Ask System for a change; the page writes only Schedules, their Questions, labels of Accounts, and a website login that its website took, with a note of when and whose |
+| The dashboard | `ui` | Ask System for a change; the page writes only labels of Accounts, and a website login that its website took, with a note of when and whose |
 | Whether a pull request meets the merge rule | `gate` | Write or merge |
 | Merging what the gate allows | `merge` | Decide |
 | Research results in private repositories | `reports` | Write to a public repository, or merge |
