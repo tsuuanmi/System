@@ -42,7 +42,7 @@ export const workerStepSchema = z
       .array(z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not the name of a skill'))
       .min(1)
       .optional(),
-    /** Pinned by `research` up to version 7 for a pool member. A Work that still has such a step to do ends. */
+    /** Pinned by `research` up to version 7 for a pool member. It is read and binds no step. */
     provider: z.string().min(1).optional(),
   })
   .strict()
@@ -837,11 +837,8 @@ function movesOf(state: WorkState): Move[] {
     if (!view.candidate) return [{ kind: 'finish', status: 'failed', reason: 'there is no candidate for the Check to run on' }]
     return [{ kind: 'check', step: step.id, attempt, subject: view.candidate }]
   }
-  if (moves.length && !admitted.workflow.steps.some((step) => step.kind === 'worker' && step.provider !== undefined)) return moves
+  if (moves.length) return moves
   if (running) return [{ kind: 'wait', step: running.id }]
-  // Only one provider may take a step that is left, and no routing holds a step to one.
-  if (moves.length)
-    return [{ kind: 'finish', status: 'failed', reason: 'this Host does not go on with a research whose steps name a provider: ask the question again' }]
   const went = [...pools.went, ...oneProvider(state)].join('; ')
   if (view.integration.state === 'none') return [{ kind: 'finish', status: 'succeeded', ...(went ? { reason: went } : {}) }]
   if (view.integration.state !== 'done') {

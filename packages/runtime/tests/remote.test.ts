@@ -281,44 +281,26 @@ describe('an Account that names a machine', LINUX, () => {
     assert.equal(s.leaks(), '', 'the token is in a file after a refused start')
   })
 
-  test('goes to the first machine of its Account with a free place, passes over one that is full, away or refuses the start, and else runs here', async (t) => {
-    const one = await site(t, { entry: { name: 'one', attempts: 1 } })
-    const two = await site(t, { entry: { name: 'two', attempts: 2, repositories: [one.repo] } })
+  test('goes to the first machine of its Account, passes over one that is away, unable or refuses the start, and else runs here', async (t) => {
+    const one = await site(t, { entry: { name: 'one' } })
+    const two = await site(t, { entry: { name: 'two', repositories: [one.repo] } })
     // The order is that of the Account.
-    const machines = [two.entry, one.entry]
-    const names = ['one', 'two']
-    // Two Accounts, as the places are those of the machine.
-    const workers = [1, 2].map((number) =>
-      one.workerOf({ machines }, { ref: `claude-code/${number}`, configDir: join(one.dir, `login-${number}`), machine: names }),
-    )
-    const full = (name: string, places: number) => `the machine ${name} did not take it: all its places (${places}) are taken`
-    const release = join(one.out, 'release')
-    const waits = { mode: 'write', files: { 'new.txt': 'new\n' } }
-    const running: Promise<WorkerResult>[] = []
-    // Two at once: a place is taken from the choice on, before anything is written down. Then two that find what these wrote.
-    for (const _ of [1, 2]) {
-      const requests = await Promise.all([1, 2].map(() => one.request({ ...waits, until: release })))
-      running.push(...requests.map((request, index) => workers[index]!.run(request)))
-      await until(() => one.ran().length === running.length, 'the start of both')
-    }
-    assert.deepEqual([one.asked('hello'), two.asked('hello')], [1, 2], 'a full machine was asked')
-    writeFileSync(release, '')
-    assert.deepEqual((await Promise.all(running)).map(firstLine), [
-      '[this Attempt ran on the machine one]',
-      `[this Attempt ran on the machine two, because ${full('one', 1)}]`,
-      `[this Attempt ran on the machine two, because ${full('one', 1)}]`,
-      `[this Attempt ran on the Host's machine, because ${full('one', 1)}; ${full('two', 2)}]`,
-    ])
-
+    const worker = one.workerOf({ machines: [two.entry, one.entry] }, { machine: ['one', 'two'] })
     const next = async () => {
-      const result = await workers[0]!.run(await one.request({ mode: 'edit' }))
+      const result = await worker.run(await one.request({ mode: 'edit' }))
       assert.equal(result.status, 'succeeded', result.reason)
       return firstLine(result)
     }
-    // One that was passed over keeps no place, or the next would find it full.
-    one.faults({ start: { answer: '{"refused":"the disk is full"}' } })
-    for (const _ of [1, 2])
-      assert.equal(await next(), '[this Attempt ran on the machine two, because the machine one did not take it: it refused start: the disk is full]')
+    assert.equal(await next(), '[this Attempt ran on the machine one]')
+    const passed: [object, string][] = [
+      [{ hello: 'down' }, 'it could not be reached'],
+      [{ hello: { patch: { unable: 'no namespace' } } }, 'it cannot run an Attempt: no namespace'],
+      [{ start: { answer: '{"refused":"the disk is full"}' } }, 'it refused start: the disk is full'],
+    ]
+    for (const [planned, why] of passed) {
+      one.faults(planned)
+      assert.equal(await next(), `[this Attempt ran on the machine two, because the machine one did not take it: ${why}]`)
+    }
     one.faults({ hello: 'down' })
     two.faults({ hello: 'down' })
     assert.equal(
@@ -330,7 +312,7 @@ describe('an Account that names a machine', LINUX, () => {
     one.faults({ hello: 'hang' })
     two.faults()
     const stopper = new AbortController()
-    const cut = workers[0]!.run(await one.request({ mode: 'edit' }, { signal: stopper.signal }))
+    const cut = worker.run(await one.request({ mode: 'edit' }, { signal: stopper.signal }))
     await until(() => one.asked('hello') === 1, 'the question')
     stopper.abort()
     const { status, log } = await cut

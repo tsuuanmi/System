@@ -39,13 +39,6 @@ const BLOCKED = (() => {
 /** Whether `read` says it. A tag of a page, a word of an MCP server or a line that ends in a colon, anywhere in all that was `printed`, makes it none. */
 export const saysBlocked = (printed: string, read = printed): boolean => BLOCKED.test(read) && !/<[!/a-z]|mcp|:\s*$/im.test(printed)
 
-/** The sandbox lacked the toolchain the repository asks for (printed by the CLI's own shell, so only its words say so). */
-const TOOLCHAIN =
-  /(?:corepack\/pnpm|node \d+).*not accessible inside the sandbox|only (?:\/usr\/bin\/)?node v?10\.\d+|sandbox has only node 10\.\d+|\bbwrap\b.*(?:not found|no such file|failed)|(?:not found|no such file).*\bbwrap\b/i
-
-/** The CLI refused the model name it was given. */
-const ADAPTER = /invalid model selection/i
-
 /**
  * Codex's words for a service that is overloaded, down or cut the connection: it reports no HTTP status of its own. An
  * incomplete response (a content filter, an output limit) is about the Task.
@@ -63,21 +56,27 @@ const CLAUDE_UNCONNECTED =
 /** What Claude Code prints where the text it was given is more than the model takes. */
 const TOO_LONG = /\bprompt is too long\b/i
 
-export type VendorFailure = 'quota' | 'signed-out' | 'overloaded' | 'too-long' | 'toolchain' | 'adapter'
+/**
+ * The sandbox lacks a program that the repository needs, or the CLI refused the model name: another Account would meet the
+ * same. So a limit, a sign-out or a lost connection that a later text names does not count.
+ */
+const NOT_THE_ACCOUNT =
+  /(?:corepack\/pnpm|node \d+).*not accessible inside the sandbox|only (?:\/usr\/bin\/)?node v?10\.\d+|sandbox has only node 10\.\d+|\bbwrap\b.*(?:not found|no such file|failed)|(?:not found|no such file).*\bbwrap\b|invalid model selection/i
+
+export type VendorFailure = 'quota' | 'signed-out' | 'overloaded' | 'too-long'
 
 /** The CLIs whose failures are read here. */
 export type Cli = 'claude' | 'codex'
 
-/** The kind of failure a CLI message states, or undefined when it names none of them. `cli` is left out where its words for an overload do not count. */
-export function vendorFailure(text: string | undefined, cli?: Cli): VendorFailure | undefined {
+/** The kind of failure a CLI message states, null when it says that the Account is not at fault, or undefined when it says neither. `cli` is left out where its words for an overload do not count. */
+export function vendorFailure(text: string | undefined, cli?: Cli): VendorFailure | null | undefined {
   const message = text ?? ''
   if (QUOTA_LIMITED.test(message)) return 'quota'
   if (SIGNED_OUT.test(message)) return 'signed-out'
   if (cli === 'codex' && CODEX_OVERLOADED.test(message)) return 'overloaded'
   if (cli === 'claude' && CLAUDE_UNCONNECTED.test(message)) return 'overloaded'
   if (TOO_LONG.test(message)) return 'too-long'
-  if (TOOLCHAIN.test(message)) return 'toolchain'
-  if (ADAPTER.test(message)) return 'adapter'
+  if (NOT_THE_ACCOUNT.test(message)) return null
   return undefined
 }
 
@@ -106,7 +105,5 @@ export function vendorPhrase(kind: VendorFailure | 'blocked', cli: Cli, signIn: 
   if (kind === 'signed-out') return `${name} is signed out (${signIn})`
   if (kind === 'blocked') return `the provider of ${name} has blocked the Account`
   if (kind === 'overloaded') return `${name} is overloaded or down`
-  if (kind === 'too-long') return `the prompt is too long for ${name}`
-  if (kind === 'toolchain') return 'the sandbox lacks a toolchain the repository needs'
-  return `${name} refused the model name`
+  return `the prompt is too long for ${name}`
 }
