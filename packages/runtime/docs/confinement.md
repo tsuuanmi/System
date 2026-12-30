@@ -9,7 +9,7 @@ Part of [runtime](../README.md). The CLI's own sandbox for commands is **off by 
 
 **With the sandbox off a command can read and write whatever the operator can**, the Host home and the login files included, and reach the network. Use only approved workspaces that hold nothing sensitive.
 
-This page is about `claude-code` and `codex` on Linux. See also [Antigravity](antigravity.md#what-a-run-can-reach) and [macOS](confinement-on-macos.md).
+This page is about `claude-code` and `codex` on Linux. See also [Antigravity](antigravity.md#one-run) and [macOS](confinement-on-macos.md).
 
 ## With the sandbox on or off
 
@@ -31,7 +31,7 @@ This page is about `claude-code` and `codex` on Linux. See also [Antigravity](an
 
 ## The logins that are hidden
 
-With the sandbox on, and by `antigravity` always:
+With the sandbox on:
 
 - the login directory of every Account that a row lists;
 - the operator's `~/.claude/.credentials.json`, `~/.codex/auth.json` and `~/.gemini/antigravity-cli/antigravity-oauth-token`;

@@ -359,11 +359,15 @@ describe('a failure is told', { concurrency: 4 }, () => {
   })
 
   test('a signal ends the command and what it started', async (t) => {
-    const run = start(t, { ...good(), hang: 'activity' })
-    await until('the stand-in did not start', () => run.pids().length === 2)
-    run.child.kill('SIGTERM')
-    assert.deepEqual(await run.done, { status: 1, reply: { ok: false, reason: 'stopped by SIGTERM during the read of the releases' } })
-    await until('a process is left', () => run.pids().every(ended))
+    await Promise.all(
+      (['SIGTERM', 'SIGINT', 'SIGHUP'] as const).map(async (signal) => {
+        const run = start(t, { ...good(), hang: 'activity' })
+        await until('the stand-in did not start', () => run.pids().length === 2)
+        run.child.kill(signal)
+        assert.deepEqual(await run.done, { status: 1, reply: { ok: false, reason: `stopped by ${signal} during the read of the releases` } })
+        await until('a process is left', () => run.pids().every(ended))
+      }),
+    )
   })
 })
 
