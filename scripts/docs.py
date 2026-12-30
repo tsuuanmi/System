@@ -2,7 +2,7 @@
 """Holds the documents to docs/governance/documentation.md, which says what each rule is for.
 
   docs.py check [path...]  every rule, or only on the Markdown files under these paths
-  docs.py trace <file>     the pages that describe a source file; for a page, the pages related to it
+  docs.py trace <file>     the pages that describe a source file
   docs.py impact <base>    the pages whose source changed since <base>, and that neither changed nor were waived
 
 Exit codes: 0 success, 1 a fault, 2 a usage error, 3 `trace` of a file that no page covers.
@@ -17,9 +17,9 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
-SECTIONS = ["How it works", "Contract", "Find what you need", "Settings", "Code", "Connected"]
-REQUIRED = ["How it works", "Contract", "Code", "Connected"]
-FIELDS = {"summary", "covers", "related", "id", "status", "date"}
+SECTIONS = ["How it works", "Contract", "Find what you need", "Settings"]
+REQUIRED = ["How it works", "Contract"]
+FIELDS = {"summary", "covers", "id", "status", "date"}
 README_WORDS, PAGE_WORDS = 700, 900
 # Records keep their whole reasoning, and `gate` reads the merge rule from sections of the last one.
 ANY_LENGTH = re.compile(r"docs/research/|docs/operations/work-and-clients\.md$")
@@ -56,7 +56,7 @@ def split(path):
                 continue
             if key in fields:
                 fields.setdefault("twice:", []).append(key)
-            listed = value.startswith("[") and value.endswith("]") and not value.startswith("[[")
+            listed = value.startswith("[") and value.endswith("]")
             fields[key] = [v.strip().strip("\"'") for v in (value[1:-1].split(",") if listed else [value]) if v.strip()]
         text = text[front.end():]
     return fields, text
@@ -110,9 +110,6 @@ class Docs:
         self.markdown = [path for path in self.files if path.endswith(".md") and not (ROOT / path).is_symlink()]
         self.pages = {path: split(path) for path in self.markdown if PAGE.match(path)}
 
-    def related(self, page):
-        return [re.sub(r"^\[\[|\]\]$", "", raw).split("|")[0] + ".md" for raw in self.pages[page][0].get("related", [])]
-
     def check(self, under):
         faults = []
         chosen = lambda path: not under or any(u == "." or path == u or path.startswith(u + "/") for u in under)
@@ -159,9 +156,6 @@ class Docs:
                 yield f"{record[1]} is the ID of {other}"
         if record and (fields.get("id") != [record[1]] or not fields.get("status")):
             yield f"a record has `id: {record[1]}` and a `status`"
-        for target in self.related(page):
-            if target not in self.files:
-                yield f"`related` names no page: {target}"
         for pattern in fields.get("covers", []):
             if pattern.endswith("*"):
                 yield f"`covers` names files, not a whole directory: {pattern}"
@@ -183,9 +177,6 @@ class Docs:
             for name in REQUIRED:
                 if name not in names:
                     yield f"no section {name}"
-            for file in re.findall(r"`((?:src|bin|tests|workflows)/[^`\s]+)`", section(text, "Code")):
-                if not any(fnmatch.filter(self.files, f"{package[0]}/{file.rstrip('/')}{end}") for end in ("", "/*")):
-                    yield f"no such file: {file}"
 
     def links(self, door, page):
         return door in self.pages and any(
@@ -201,8 +192,6 @@ class Docs:
                         yield f"the setting `{name}` is not in the source"
 
     def trace(self, file):
-        if file in self.pages:
-            return sorted({*self.related(file), *(page for page in self.pages if file in self.related(page))})
         return [page for page, (fields, _) in self.pages.items() if covered(file, fields)]
 
     def impact(self, base):

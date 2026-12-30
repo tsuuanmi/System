@@ -1,7 +1,12 @@
 ---
+<<<<<<< HEAD
 summary: How to try a commit before it is released, see that the way back works, and remake the store that tests open
 covers: [packages/host/src/scratch.ts, packages/host/tests/fixtures/previous-release/make.ts, packages/host/tests/store.test.ts]
 related: ["[[packages/host/docs/scratch-host]]", "[[docs/operations/what-closes-the-way-back]]", "[[docs/operations/update]]"]
+=======
+summary: How to try a commit on a scratch Host before it is released
+covers: [packages/host/src/scratch.ts]
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Rehearse a release
 

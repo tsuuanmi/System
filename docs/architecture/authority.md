@@ -1,6 +1,9 @@
 ---
 summary: What a Coordinator, a Worker and candidate code may not do, what holds that, who may grant an Approval, and the rules for effects, releases and other machines
+<<<<<<< HEAD
 related: ["[[docs/architecture/development-phase]]", "[[docs/requirements/stability]]"]
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Authority and isolation
 

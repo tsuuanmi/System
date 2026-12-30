@@ -1,13 +1,12 @@
 ---
 summary: The format of a Workflow file, and which Workflows there are
 covers: [packages/work/src/workflows.ts, packages/work/workflows/brainstorm.yml, packages/work/workflows/operations.yml]
-related: ["[[packages/work/docs/research]]"]
 ---
 # Workflows
 
 Code: `src/workflows.ts`. A Workflow is a file `workflows/<id>.yml`.
 
-[`development`](development.md) is the default. [`review`](review.md), [the two of research](research.md) and [`operations`](#operations) have their own text; `brainstorm` gives two independent proposals, then a synthesis.
+[`development`](../workflows/development.yml) is the default. [`review`](review.md), [the two of research](research.md) and [`operations`](#operations) have their own text; `brainstorm` gives two independent proposals, then a synthesis.
 
 ## The file
 

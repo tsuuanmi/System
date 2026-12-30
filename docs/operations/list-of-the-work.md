@@ -1,7 +1,6 @@
 ---
 summary: The fields of an item in the list of the work, what ends a wait by itself, and how the list is changed
 covers: [packages/host/src/todo.ts, packages/host/src/todo-edit.ts]
-related: ["[[docs/operations/coordinator-notes]]", "[[packages/api/docs/work-list]]"]
 ---
 # Keep the list of the work
 
@@ -51,6 +50,6 @@ system todo add --project <name> --id csv-export --title "Exports open in a spre
 system todo change --project <name> --id csv-export --waiting "" --before <another id>
 ```
 
-An empty value removes a field, `--remove true` the item; `works`, `pulls` and `until` are given whole ([the operations](../../packages/api/docs/work-list.md#change-the-list)).
+An empty value removes a field, `--remove true` the item; `works`, `pulls` and `until` are given whole.
 
 **A comment touching an item moves and is deleted with it, and one inside it is lost with a changed field.** Put an empty line around a comment about several items. Edit by hand only what the call refuses.

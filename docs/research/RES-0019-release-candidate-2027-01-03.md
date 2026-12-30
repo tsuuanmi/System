@@ -3,7 +3,10 @@ id: RES-0019
 status: active
 date: 2026-12-26
 summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result of the candidate.
+<<<<<<< HEAD
 related: ["[[docs/requirements/stability]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]"]
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 
 # Release candidate of 1 January 2027

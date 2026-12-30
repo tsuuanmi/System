@@ -1,11 +1,10 @@
 ---
 summary: How another machine takes Checks of the Host, from its set-up to its end
 covers: [packages/verification/src/remote.ts, packages/verification/src/protocol.ts, packages/verification/bin/check-machine.ts]
-related: ["[[docs/operations/add-a-machine]]", "[[packages/verification/docs/containment]]"]
 ---
 # Checks on other machines
 
-Part of [verification](../README.md). A Check goes to the first machine in `machines` with a free place, else to the Host's own. The Host calls out over SSH; the machine never calls it. Both run Linux on the same processor architecture.
+A Check goes to the first machine in `machines` with a free place, else to the Host's own. The Host calls out over SSH; the machine never calls it. Both run Linux on the same processor architecture.
 
 ```yaml
 - id: checks

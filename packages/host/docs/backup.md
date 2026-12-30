@@ -1,11 +1,8 @@
 ---
 summary: What `host backup` copies and leaves out, why a run fails, and how to mend a Schedule after a restore
 covers: [packages/host/src/backup.ts]
-related: ["[[packages/host/docs/host-home]]"]
 ---
 # Backup
-
-Part of [host](../README.md).
 
 ```sh
 system backup [--to <directory>] [--keep <n>]    # from a checkout: pnpm host backup

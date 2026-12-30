@@ -1,7 +1,6 @@
 ---
 summary: How to move an installed Host to a newer or an earlier release, also with a backup, and what the update does by itself
 covers: [packages/host/src/release.ts]
-related: ["[[docs/operations/when-something-fails]]"]
 ---
 # Update and go back
 
@@ -35,7 +34,7 @@ system backup --to "$home/backups/before-update" && system update
 3. It switches `current` and restarts the Host. When the Host does not come up within five minutes, it goes back by itself.
 4. It updates the [links to the skills](connect-a-coordinator.md#the-skills) and keeps this release and the one before.
 
-**Interrupted after the switch**, it does [not go back](../../packages/host/docs/update.md), and neither does the next run.
+**Interrupted after the switch**, it does not go back, and neither does the next run.
 
 ## Go back
 

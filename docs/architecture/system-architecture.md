@@ -1,6 +1,5 @@
 ---
 summary: How the parts of System work together, what each owns, and the rules that hold for all of them
-related: ["[[packages/README]]", "[[docs/architecture/work-and-pull-request]]", "[[docs/architecture/authority]]", "[[docs/architecture/workers]]", "[[docs/architecture/development-phase]]"]
 ---
 # System architecture
 

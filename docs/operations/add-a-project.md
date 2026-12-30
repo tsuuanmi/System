@@ -71,4 +71,4 @@ This deletes nothing, and the operator approves it. In this order:
 3. Delete its entry from `workspaces`. After the last one write `workspaces: []`: an empty `workspaces:` is refused.
 4. [Try the settings](#3-try-the-settings), then [restart](#4-restart).
 
-The Host then refuses Works in its repository, reviews and research comments of this Project, unless another entry has its path or name. Its Works, Artifacts and `projects/<name>/` stay, and with that directory it [still takes research](../../packages/api/docs/projects-and-topics.md); a workspace added again under that name uses the directory again.
+The Host then refuses Works in its repository, reviews and research comments of this Project, unless another entry has its path or name. Its Works, Artifacts and `projects/<name>/` stay, and with that directory it still takes research; a workspace added again under that name uses the directory again.

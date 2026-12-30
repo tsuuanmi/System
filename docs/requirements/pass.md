@@ -1,6 +1,5 @@
 ---
 summary: What holds for a pass of any Workflow, and the words that measure tasks
-related: ["[[docs/requirements/purpose]]", "[[docs/requirements/stability]]", "[[docs/architecture/work-and-pull-request]]"]
 ---
 # What a pass is
 
@@ -19,7 +18,7 @@ Today falls short:
 - Nothing compares the environment; an earlier run or review can count for a newer head.
 - A Check that ran out of time fails, and the gate says `not-yet` for failed and missing evidence alike.
 - No program joins the conditions of Research or records its reader's answer.
-- [Small changes](../../packages/gate/docs/reviews.md#how-many) can merge without a review, and the change says what the Check runs.
+- [Small changes](../../.agents/skills/orchestration/SKILL.md#6-merge) can merge without a review, and the change says what the Check runs.
 
 ## Words of measuring
 

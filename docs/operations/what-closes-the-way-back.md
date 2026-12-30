@@ -1,6 +1,9 @@
 ---
 summary: Which records and settings an older release cannot take, and what to do before going back to one
+<<<<<<< HEAD
 related: ["[[docs/operations/update]]"]
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # What closes the way back
 
@@ -10,7 +13,20 @@ In a checkout, `git grep <name> <release> -- <file>` shows what a release knows.
 
 ## Records in the store
 
+<<<<<<< HEAD
 **The general rule**, also when the Works have ended. A release whose `record.ts` names `storedRecordSchema` keeps an unknown field of a Work record; an older one refuses the record. Every release refuses an unknown event type, an unknown value of a known field, a missing required field, and an Artifact record with an unknown field. What an older release may not ignore must be a new event type.
+=======
+Also when the Works have ended:
+
+| The store has | Closed for a release |
+| --- | --- |
+| A `development` Work of version 11 or later with a pull request destination, or a `research` Work of version 8 or later | Whose Workflow is of an older version |
+| A [cancelled Work](cancel-a-work.md) | Whose `packages/work/src/record.ts` does not name `cancel-requested` |
+| A `too-long` refusal, or a `lost` Attempt with what it kept or why nothing | From before those values |
+| A Work that [another machine submitted](connect-with-an-ssh-key.md) | Whose `record.ts` names neither `submittedFrom` nor `storedRecordSchema` |
+
+**The general rule.** A release whose `record.ts` names `storedRecordSchema` keeps an unknown field of a Work record; an older one refuses the record. Every release refuses an unknown event type, an unknown value of a known field, a missing required field, and an Artifact record with an unknown field. What an older release may not ignore must be a new event type.
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 
 **What you see.** The boot trial does not catch it. The Host exits 1, and its log says that a stored record `does not match its schema`. An update that restarted nothing does not go back by itself: run `system update --to` with the commit it printed as `previous`, then start the Host.
 
@@ -20,4 +36,21 @@ A row refuses a setting it does not know. The boot trial then names the row, and
 
 ## Works to let end first
 
+<<<<<<< HEAD
 **The Workflow [`operations`](judge-a-running-system.md)**, for a release without `packages/work/workflows/operations.yml`, which calls it `engineering`. Before the update from such a release, and before going back to one, let the Works of this Workflow end: the other release has nobody for their next step. Before either, also name both `engineering.report` and `operations.report` in the [`capabilities`](add-an-account.md#choose-which-steps-it-takes) of each Account that writes its report: a release takes the one it knows and lets the other be.
+=======
+## Other things to settle first
+
+- **An Attempt on another machine**, for a release whose `claude-code` row knows no `machines`: it begins the step again while the first still runs. One without commit `1724c641` removes the [files of a change it could not capture](after-a-failure.md#rescue-files-that-could-not-be-captured). Go back to either once `elsewhere/` in the Host home is empty.
+- **A [key](connect-with-an-ssh-key.md#revoke-a-key) of another device**, for a release without its read-only or submit mode: revoke it.
+- **A dashboard behind [your own proxy](open-the-dashboard.md#with-a-proxy-of-your-own)**, for a release without the `ui` row: turn the address off. Nothing of yours holds its port then.
+- **Works of `diff-review`**, for a release without this Workflow, which this one is too: let them end first, or their readers are asked without the diff. Here an ended one stays listed and shown as it was, and counts as no review.
+- **The Workflow [`operations`](judge-a-running-system.md)**, for a release without `packages/work/workflows/operations.yml`, which calls it `engineering`. Before the update from such a release, and before going back to one, let the Works of this Workflow end: the other release has nobody for their next step. Before either, also name both `engineering.report` and `operations.report` in the [`capabilities`](give-an-account-work.md) of each Account that writes its report: a release takes the one it knows and lets the other be.
+- **`found` or `until` in a [`TODO.yml`](list-of-the-work.md)**, for a release that does not know the field: stop the program that writes `found` and take the lines out, or it refuses the list. An item with `until` alone then no longer waits, and `waiting` holds until somebody removes it.
+
+## While the older release serves
+
+- **After `research.clean` removed texts**, a release without that operation cannot make a backup. Make each from a checkout of the newer one: `pnpm --silent host backup --to <directory>`. An older backup brings the texts back.
+- **Without commit `7f81e62`** the Worker of a repair gets neither the review nor the earlier record, and nothing says so. Write each finding into the Task.
+- **Without commit `033cd21b`** a killed update or Host can leave a copy of a login in `system-trial-*` or `system-muse-*` in the Host home. Remove it once no update and no Muse turn uses it.
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc

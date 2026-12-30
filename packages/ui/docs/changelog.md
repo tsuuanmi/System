@@ -4,7 +4,7 @@ covers: [packages/ui/src/changelog.ts, packages/ui/src/changelog-read.ts, packag
 ---
 # Changelog
 
-Part of [ui](../README.md). This command reads what the Changelog shows:
+This command reads what the Changelog shows:
 
 ```sh
 node packages/ui/bin/changelog.ts [--limit <seconds>] <owner/name>

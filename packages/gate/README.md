@@ -1,7 +1,6 @@
 ---
 summary: Says whether a pull request into dev meets the merge rule, and merges nothing
 covers: [packages/gate/bin/gate.ts]
-related: ["[[packages/merge/README]]", "[[packages/ui/README]]", "[[docs/architecture/work-and-pull-request]]"]
 ---
 # gate
 
@@ -39,26 +38,10 @@ It needs `git` 2.38 or later, a `gh` whose account may read the repository, and 
 
 | You want to | Read |
 | --- | --- |
-| Know when a repair holds a merge, or which `dev` was tested | [What an answer needs](docs/conditions.md) |
-| Know which reviews a change needs | [Reviews](docs/reviews.md) |
+| Know which `dev` was tested | [What an answer needs](docs/conditions.md) |
 | Know what a skipped test leads to, or where a new file goes | [Listed files](docs/listed-files.md) |
 | Know what to check yourself | [What it cannot tell](docs/what-it-cannot-tell.md) |
 
 ## Settings
 
 `SYSTEM_HOME`: the home of the Host it asks, default `~/.system`.
-
-## Code
-
-| Path | Holds | Held by |
-| --- | --- | --- |
-| `bin/gate.ts` | The command | `tests/gate.test.ts` |
-| `src/index.ts` | What is read, and the answer | `tests/gate.test.ts` |
-| `src/rule.ts` | What the change itself gives, with the lists; that `check` stands for every CI job | `tests/gate.test.ts`, `tests/workflow.test.ts` |
-| `src/changes.ts` | What git says two commits differ in | `tests/gate.test.ts` |
-
-Test it: `node --test packages/gate/tests/*.test.ts`.
-
-## Connected
-
-[`merge`](../merge/README.md) and the [command of `ui`](../ui/docs/merge-command.md) run it before they merge. Why: [Work and pull request](../../docs/architecture/work-and-pull-request.md).

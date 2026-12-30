@@ -1,11 +1,10 @@
 ---
 summary: Every field of the three website rows, its default, and the modes each website takes
 covers: [packages/website/src/row.ts]
-related: ["[[packages/website/docs/sign-in]]", "[[packages/website/docs/other-machine]]", "[[packages/host/README]]"]
 ---
 # Settings
 
-Part of [website](../README.md). An operator's `cordis.patch.yml` replaces the whole `config` of a row:
+An operator's `cordis.patch.yml` replaces the whole `config` of a row:
 
 ```yaml
 - id: gemini-website

@@ -1,6 +1,9 @@
 ---
 summary: Why every kind of Worker stands behind one contract, who chooses the Account, and the rules for website Workers
+<<<<<<< HEAD
 related: ["[[packages/runtime/README]]", "[[packages/website/README]]", "[[packages/work/docs/routing]]"]
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Workers and Accounts
 
@@ -17,7 +20,7 @@ System works with any kind of Worker through one contract, whatever reaches the 
 
 - A Provider that is unavailable, an adapter that no longer fits and a process that failed are recorded as different failures.
 - Moving a step to another Account is done in the open and recorded. System never works around a limit, a lock or a block, and never moves unseen.
-- When a Provider says that it blocked an Account, all its Accounts [pause](../../packages/work/docs/accounts.md#when-a-provider-blocks-an-account): the same use could get the next one blocked too.
+- When a Provider says that it blocked an Account, all its Accounts [pause](../../packages/work/docs/routing.md#who-may-take-a-step): the same use could get the next one blocked too.
 - A new way to read a Provider is compared with the old one on the same results first, for completeness and not only speed.
 
 Not built: a version of the settings in the record of an Attempt, and a program for that comparison.

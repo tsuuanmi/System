@@ -18,7 +18,7 @@ First ask `system host status`, and read the Host's log: `journalctl --user -u s
 
 ## An update
 
-Most failures leave `current` and the Host as they were. Mend [what the message names](../../packages/host/docs/update.md#when-it-fails) and run the update again.
+Most failures leave `current` and the Host as they were. Mend what the message names and run the update again.
 
 | `system update` | Cause and fix |
 | --- | --- |

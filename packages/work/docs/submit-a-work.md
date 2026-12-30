@@ -1,13 +1,14 @@
 ---
 summary: Which Project and Memory a Work gets, and what a submission from another machine needs
 covers: [packages/work/src/task.ts, packages/work/src/projects.ts]
-related: ["[[packages/work/docs/workflows]]"]
 ---
 # Submit a Work
 
 ## Project and Memory
 
 A workspace is a Project. So is, for a Work that needs no repository and is no `review`, a name with only a directory `projects/<name>/` in the Host home (`DSH_HOME`). It is looked up at each admission, so it needs no setting and no restart, and is a directory itself, not a link. A refusal of an unknown name gives those there are, at most 50.
+
+The base commit is not pinned: when no branch holds it any more, git may remove it.
 
 The Memory is `projects/<name>/memory.md`. The Host never writes one.
 

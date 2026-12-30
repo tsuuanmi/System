@@ -4,7 +4,11 @@ related: ["[[packages/website/docs/sign-in]]"]
 ---
 # Add an Account
 
+<<<<<<< HEAD
 **No login value is ever shown, typed on a command line or put in a chat.**
+=======
+An Account is one login of Workers. When it is out of quota, a step goes to the next, or waits. Follow [Sign in an Account](sign-in-an-account.md).
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 
 An Account is one login of one person, and has its number for good: a renewed login keeps its number and credential name, a new Account takes the next number never used. It is an entry under the one `accounts:` of `cordis.patch.yml`: a second patch of the row replaces the first.
 
@@ -66,7 +70,23 @@ An Account takes only the steps that its `capabilities` name, by default `develo
 
 The Host applies an edit within seconds; else `settings.reason` of `system host status` says why. `system worker list` names the state of each Worker: `headroom` and `blind`, without a reading of its quota, take steps; `over` and `resting` wait until a time; `signed-out` [needs a login](#renew-a-login); `paused` follows a [block of another Account](../../packages/work/docs/accounts.md#when-a-provider-blocks-an-account).
 
+<<<<<<< HEAD
 `quotaCeilingPercent` keeps a part for yourself ([all fields](../../packages/runtime/docs/settings.md#an-account-of-either-row)).
+=======
+| State | Means |
+| --- | --- |
+| `headroom` | It takes steps |
+| `blind` | No reading of its quota holds: not asked yet, asked without an answer that tells it, or the last one has no window that still counts. It takes steps |
+| `over`, `resting` | Over the quota ceiling, or overloaded, until a time |
+| `signed-out` | [Sign in again](#renew-a-login) |
+| `paused` | Its Provider [blocked another Account](../../packages/work/docs/routing.md#who-may-take-a-step) |
+
+`models` names the model of each tier it offers. Without `--tier` a `development` Work asks for `frontier` where an Account offers it, any other for `standard`. Until you add `capabilities`, a coding-agent Account takes only the steps of a change, and a website Account only `brainstorm.idea`, on Gemini also `brainstorm.synthesis`. [All fields](../../packages/runtime/docs/settings.md#an-account-of-either-row).
+
+## Keep a part for yourself
+
+Give the Account its own `quotaCeilingPercent`; the default is that of the `work` row. It gets no new step once a reading shows that share of any window used; a running Attempt can pass it.
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 
 ## Take one out
 

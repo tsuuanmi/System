@@ -1,11 +1,8 @@
 ---
 summary: What the mark of a research result says, and how kept texts are read again
 covers: [packages/research/src/results.ts]
-related: ["[[packages/api/README]]"]
 ---
 # Results and their marks
-
-Part of [research](../README.md).
 
 ## The mark
 

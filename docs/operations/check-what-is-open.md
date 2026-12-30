@@ -1,6 +1,5 @@
 ---
 summary: What a device's token or key may be, how to take a device away, and how to check that nothing on the Host's machine is open to others
-related: ["[[docs/operations/tailscale]]", "[[docs/operations/mcp-over-tailnet]]"]
 ---
 # Take a device away, and check what is open
 

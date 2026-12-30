@@ -4,7 +4,7 @@ covers: [packages/ui/src/approve.ts, packages/ui/bin/approve.ts]
 ---
 # The merge command
 
-Part of [ui](../README.md). `bin/approve.ts` reads the evidence of one pull request into `dev` again and merges only the head it is given. It runs on Linux, and needs a serving Host in `SYSTEM_HOME`, `git`, and `gh` signed in to an account that may merge and comment.
+`bin/approve.ts` reads the evidence of one pull request into `dev` again and merges only the head it is given. It runs on Linux, and needs a serving Host in `SYSTEM_HOME`, `git`, and `gh` signed in to an account that may merge and comment.
 
 ```sh
 node ~/.system/current/packages/ui/bin/approve.ts [--gate <file>] [--limit <seconds>] <checkout>

@@ -1,6 +1,5 @@
 ---
 summary: How to keep the settings, notes and Questions of a Host in a private Git repository without a login in it
-related: ["[[docs/operations/back-up]]"]
 ---
 # Keep the Host home under version control
 

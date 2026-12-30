@@ -1,11 +1,18 @@
 ---
-summary: Copy a website login for the Host, see which email it belongs to, and find one that two Accounts share
+summary: Copy a website login for the Host, and see which email it belongs to
 covers: [packages/website/src/secrets.ts, packages/website/src/login.ts]
+<<<<<<< HEAD
 related: ["[[docs/operations/add-an-account]]", "[[packages/website/docs/settings]]"]
 ---
 # Sign in
 
 Part of [website](../README.md). The whole order of work: [Add an Account](../../../docs/operations/add-an-account.md#steps). System never signs in, and changes no stored login by itself.
+=======
+---
+# Sign in
+
+The whole order of work: [Sign in an Account](../../../docs/operations/sign-in-an-account.md). System never signs in, and changes no stored login by itself.
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 
 ## Copy a login
 
@@ -32,39 +39,6 @@ Nothing renews a session; one can end within hours. When an Attempt is `signed-o
 - No answer within 20 seconds, or a [machine](other-machine.md) that is away, gives `unknown`.
 
 An email is a personal detail: it is only in the settings and in this answer, never in the reason or log of an Attempt, which can be published.
-
-## Two Accounts with one login
-
-Do not keep a login that another Account holds.
-
-For Muse, `muse-cli status` prints a `vm_id`, one for each person whatever cookies the login has. This program prints a short hash of it for the sent login file and each stored login you name. Equal hashes are one person: a new login must match none, a renewed one only its own number. The dashboard makes this comparison itself.
-
-```sh
-node - ~/.system/accounts/muse2-login.txt MUSE_WEBSITE_COOKIES_1 <<'EOF'
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
-const [file, ...names] = process.argv.slice(2)
-const home = process.env.SYSTEM_HOME || path.join(os.homedir(), '.system')
-const { parse } = require(require.resolve('yaml', { paths: [path.join(home, 'current/packages/host')] }))
-let refs
-try { refs = parse(fs.readFileSync(path.join(home, '.credentials.yaml'), 'utf8')).refs }
-catch { console.error('.credentials.yaml could not be read'); process.exit(1) }
-const sent = fs.readFileSync(file, 'utf8').replace(/[\r\n]+/g, '').trim().replace(/^cookie:\s*/i, '')
-for (const [name, cookie] of [['new', sent], ...names.map(name => [name, refs[name]])]) {
-  if (!cookie) { console.log(name + ': no login'); continue }
-  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'muse-check-'))
-  try {
-    fs.mkdirSync(path.join(own, '.config/muse-cli'), { recursive: true, mode: 0o700 })
-    fs.writeFileSync(path.join(own, '.config/muse-cli/cookies.txt'), cookie + '\n', { mode: 0o600 })
-    const ran = require('node:child_process').spawnSync(path.join(os.homedir(), '.local/bin/muse-cli'), ['status'],
-      { encoding: 'utf8', timeout: 60000, env: { HOME: own, PATH: process.env.PATH, LANG: 'C.UTF-8', MUSE_NO_UPDATE_CHECK: '1' } })
-    let id
-    try { id = JSON.parse(ran.stdout).vm_id } catch {}
-    console.log(name + ': ' + (id ? require('node:crypto').createHash('sha256').update(String(id)).digest('hex').slice(0, 8)
-      : (ran.stdout + ran.stderr).includes('api/session -> 401') ? 'refused (api/session -> 401)' : 'no vm_id, exit ' + ran.status))
-  } finally { fs.rmSync(own, { recursive: true, force: true }) }
-}
-EOF
-```
 
 ## What is redacted
 

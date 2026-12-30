@@ -1,18 +1,8 @@
 ---
 summary: What a run of the merge program does and prints, how to free a head it tried, and its timer
 covers: [packages/merge/src/index.ts, packages/merge/bin/merge.ts]
-related: ["[[packages/gate/docs/what-it-cannot-tell]]", "[[packages/ui/README]]"]
 ---
 # What a run does
-
-Part of [merge](../README.md), which has the steps. What holds in them:
-
-- With `--merge` it holds the lock of the [command of `ui`](../../ui/docs/merge-command.md), so neither merges while the other works.
-- Before it writes, it reads the pull request and `check` on `dev` again. One that changed, or that GitHub refused, is passed over for the next.
-- After a merge or join, or one whose outcome is not known, it merges and joins nothing more.
-- It joins none while another ready pull request, one that the gate finds lacking or that could not be judged, has a merge commit as its head, also one made by hand, whose `check` has not run or still runs, unless that head was [tried](#a-head-that-was-tried).
-- After the time for judging it begins no further join. One whose last reading began in time is still sent.
-- It never joins into a head branch named `main` or `dev`, because the join is a commit on it.
 
 ## The ready mark
 
@@ -38,10 +28,6 @@ The exit status is 1 when something was not read or judged, the list was cut at 
 The comment is written before the merge. A later run that finds it for the present head writes nothing for that pull request and says `wait`, whatever the gate answers. A Coordinator then merges it by hand, pushes a new head or joins `dev` into it, or deletes the comment, after which the same head is tried again.
 
 Only a comment by the program's own account or by an owner, member or collaborator of the repository counts. An edit of its first line or of the words that name the head acts as a deletion.
-
-## Time limits
-
-The wait for the lock and each run of the gate take at most 120 seconds, `git` 30 and a call of `gh` 60. After 8 minutes no further pull request is judged, and after 15 the run stops where it is. A gate that is killed can leave its directory `system-gate-objects-*` in the temporary directory.
 
 ## Run it from a timer
 
@@ -87,13 +73,3 @@ systemctl --user stop system-merge.service
 ```
 
 The last line of a run stopped during a merge or join names the pull request: look at it.
-
-## What it cannot tell
-
-- What [the gate cannot tell](../../gate/docs/what-it-cannot-tell.md), but for what the ready mark says.
-- Who marked a pull request ready, and at which head. One opened without the draft state is given to the program.
-- The merge order in `HANDOFF.md`, and a group that shares one CI run.
-- Whether a joined pull request will get its run of `check`. Without one it holds every other join: make it a draft or close it.
-- Which `dev` was tested, when the gate cannot tell: a Coordinator joins there.
-- Open pull requests before the newest 1000.
-- A merge made in another way or on another machine: the lock does not hold it.

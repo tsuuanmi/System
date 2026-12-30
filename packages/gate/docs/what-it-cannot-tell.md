@@ -1,11 +1,10 @@
 ---
 summary: What the gate does not see, so what a Coordinator checks before a merge
 covers: [packages/gate/src/rule.ts]
-related: ["[[packages/gate/docs/conditions]]", "[[packages/gate/docs/listed-files]]", "[[packages/merge/docs/what-a-run-does]]"]
 ---
 # What the gate cannot tell
 
-Part of [gate](../README.md). What to do about each is in [step 6 of the `orchestration` skill](../../../.agents/skills/orchestration/SKILL.md#6-merge).
+What to do about each is in [step 6 of the `orchestration` skill](../../../.agents/skills/orchestration/SKILL.md#6-merge).
 
 ## The operator and the order of work
 

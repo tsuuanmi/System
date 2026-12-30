@@ -1,11 +1,8 @@
 ---
 summary: Which files are Questions, and what an edit of the settings changes
 covers: [packages/schedule/src/index.ts, packages/api/src/questions.ts]
-related: ["[[packages/schedule/docs/after-a-restart]]", "[[packages/schedule/docs/failures]]", "[[packages/reports/README]]"]
 ---
 # A Firing
-
-Part of [schedule](../README.md).
 
 ## Questions
 

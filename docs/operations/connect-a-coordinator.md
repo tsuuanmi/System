@@ -1,6 +1,5 @@
 ---
 summary: How to give a client the tools and skills of System
-related: ["[[docs/operations/connect-codex]]", "[[packages/mcp/README]]"]
 ---
 # Connect a Coordinator
 
@@ -10,7 +9,7 @@ See also [Codex](connect-codex.md) and [other devices](mcp-over-tailnet.md).
 
 ## The skills
 
-Each update of `~/.system` [links them where the clients look](../../packages/host/docs/update.md#links-to-the-skills), and leaves what is yours there. Where a repository has a skill of its own with one of these names, the client decides which of the two a session follows.
+Each update of `~/.system` links them where the clients look, and leaves what is yours there. Where a repository has a skill of its own with one of these names, the client decides which of the two a session follows.
 
 - **You installed a client later:** `system update --to "$(basename "$(readlink ~/.system/current)")"` makes its links, without a move to another release.
 - **The Host home is another:** make each link: `mkdir -p ~/.agents/skills && ln -s <Host home>/current/packages/mcp/skills/system ~/.agents/skills/system`.

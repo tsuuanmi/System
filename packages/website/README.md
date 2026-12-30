@@ -1,7 +1,10 @@
 ---
 summary: Answers a text step through a signed-in website - Gemini, ChatGPT or Muse
 covers: [packages/website/src/errors.ts, packages/website/src/answer.ts, packages/website/src/prompt.ts, packages/website/src/transport.ts]
+<<<<<<< HEAD
 related: ["[[packages/work/README]]", "[[docs/architecture/workers]]"]
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # website
 
@@ -29,13 +32,14 @@ Gives the Host text Workers that spend the subscription or free quota of a signe
 | You want to | Read |
 | --- | --- |
 | List an Account, choose a mode, set a limit | [Settings](docs/settings.md) |
-| Copy a login, see whose it is, find one used twice | [Sign in](docs/sign-in.md) |
+| Copy a login, see whose it is | [Sign in](docs/sign-in.md) |
 | Run an Account's turns from another machine | [Turns on another machine](docs/other-machine.md) |
 | Change or repair one provider | [Gemini, ChatGPT](docs/providers.md), [Muse](docs/muse.md) |
 
 ## Settings
 
 Three rows, `<provider>-website`. Each registers no Worker until an Account is listed: [Settings](docs/settings.md).
+<<<<<<< HEAD
 
 ## Code
 
@@ -55,3 +59,5 @@ Test it: `node --test packages/website/tests/*.test.ts packages/host/tests/boot.
 ## Connected
 
 Called by [work](../work/README.md), which owns routing and records, and by the [dashboard](../ui/README.md) to check a login; the [host](../host/README.md) loads the rows. It imports no Host code. The risk to an Account: [website Workers](../../docs/architecture/workers.md#website-workers).
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc

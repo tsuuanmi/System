@@ -1,11 +1,10 @@
 ---
 summary: Run the program that lets listed devices ask the language model of a machine without a Host, and read its faults and its log
 covers: [packages/mcp/src/gateway.ts, packages/mcp/bin/gateway.ts]
-related: ["[[packages/mcp/README]]", "[[packages/mcp/docs/serve-devices]]"]
 ---
 # Ask a model
 
-Part of [mcp](../README.md). For a machine that runs a language model and no Host. A device that holds private notes asks that model about them over MCP; the question does not pass through the Host's machine.
+For a machine that runs a language model and no Host. A device that holds private notes asks that model about them over MCP; the question does not pass through the Host's machine.
 
 ## Run it
 

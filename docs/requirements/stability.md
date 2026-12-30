@@ -1,6 +1,5 @@
 ---
 summary: What evidence makes one release candidate stable
-related: ["[[docs/requirements/purpose]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]", "[[docs/research/RES-0019-release-candidate-2027-01-03]]"]
 ---
 # Stable release qualification
 

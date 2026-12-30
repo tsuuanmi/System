@@ -1,6 +1,5 @@
 ---
 summary: Merges the ready pull requests into dev that need no question, one a run, or joins dev into one
-related: ["[[packages/gate/README]]", "[[packages/ui/README]]", "[[docs/architecture/work-and-pull-request]]"]
 ---
 # merge
 
@@ -34,13 +33,3 @@ node ~/.system/current/packages/merge/bin/merge.ts [--merge] <checkout>
 | --- | --- |
 | Read its lines, or free a pull request it tried | [What a run does](docs/what-a-run-does.md) |
 | Start it, turn merging on or off, or stop it | [Run it from a timer](docs/what-a-run-does.md#run-it-from-a-timer) |
-
-## Code
-
-`bin/merge.ts` is the command, `src/index.ts` one run with its lines and time limits. `tests/merge.test.ts` holds both.
-
-Test it: `node --test packages/merge/tests/*.test.ts`.
-
-## Connected
-
-It locks, comments and merges with the code of the [command of `ui`](../ui/docs/merge-command.md). Why: [Work and pull request](../../docs/architecture/work-and-pull-request.md).

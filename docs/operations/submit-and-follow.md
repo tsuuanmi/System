@@ -1,7 +1,6 @@
 ---
 summary: How to submit a Work once, wait for it, find it after a lost answer, and reopen it
 covers: [packages/api/src/socket.ts, packages/cli/src/index.ts]
-related: ["[[packages/api/README]]", "[[packages/cli/README]]"]
 ---
 # Submit and follow a Work
 

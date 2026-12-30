@@ -1,7 +1,6 @@
 ---
 summary: How to write a Task that a Worker can meet, and which fields each Workflow takes
 covers: [packages/work/src/task.ts]
-related: ["[[docs/operations/submit-and-follow]]", "[[docs/architecture/work-and-pull-request]]"]
 ---
 # Write a Task
 
@@ -25,12 +24,12 @@ acceptance:
 - **Check in the code what the Task says about the code**, and name the file and line.
 - **Do not contradict what the [Host tells every Worker](../../packages/runtime/README.md)**: where it works and what it runs.
 - **Nothing that may not be published:** the Task is published with the pull request ([what that rules out](../architecture/work-and-pull-request.md#the-task)).
-- **`branch`** [names the purpose](../../packages/work/docs/how-a-work-moves.md#branch-names), such as `feat/csv-export`. A repair gives none.
+- **`branch`** names the purpose, such as `feat/csv-export`. A repair gives none.
 - **Quote a YAML text that holds ` #`, or write it as a block with `|`**: the rest is a comment otherwise.
 
 ## Each criterion
 
-- **The Worker can show it by itself**, with evidence a reader can open: a test, a file and line, a command and its output. One it cannot show is `blocked` and fails the Work. Only what the Check itself runs is reported as [`check`](../../packages/work/docs/run-an-attempt.md#the-report).
+- **The Worker can show it by itself**, with evidence a reader can open: a test, a file and line, a command and its output. One it cannot show is `blocked` and fails the Work. Only what the Check itself runs is reported as `check`.
 - **What only the Host or you can establish is no criterion:** the Check Verdict, a merge, a deployment, a run against the real git host or a real agent CLI.
 - **One thing each.**
 - **Behaviour names its entry point, the action and the observed result.** The entry point is a command, an MCP tool or a Host operation, not an internal function.

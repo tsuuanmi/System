@@ -1,6 +1,5 @@
 ---
 summary: One safe git call, exact commits kept, worktrees made and removed, and a worktree captured as one commit
-related: ["[[packages/runtime/README]]", "[[packages/verification/README]]", "[[packages/work/README]]"]
 ---
 # git
 
@@ -31,15 +30,3 @@ Each runs git through `git()`, which [sets what git may do](docs/call-git.md).
 | You want to | Read |
 | --- | --- |
 | Know which hooks can still run, or what a power cut can lose | [Call git](docs/call-git.md) |
-
-## Code
-
-| Path | Holds | Held by |
-| --- | --- | --- |
-| `src/index.ts` | Every function; each says what it does | `tests/git.test.ts` |
-
-Test it: `node --test packages/git/tests/git.test.ts`. It needs git 2.41 or later.
-
-## Connected
-
-Called by [runtime](../runtime/README.md), [verification](../verification/README.md), [work](../work/README.md), [host](../host/README.md) and [gate](../gate/README.md).

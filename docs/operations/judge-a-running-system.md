@@ -1,7 +1,6 @@
 ---
 summary: How to find out whether a running system keeps the limits written for it, also under injected faults
 covers: [packages/work/workflows/operations.yml]
-related: ["[[packages/verification/docs/operations]]", "[[docs/operations/submit-and-follow]]"]
 ---
 # Judge a running system
 

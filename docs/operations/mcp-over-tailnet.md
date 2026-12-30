@@ -1,6 +1,10 @@
 ---
+<<<<<<< HEAD
 summary: Give a device of your tailnet System's MCP tools, renew or take back its token, and what to do when it does not get through
 related: ["[[docs/operations/check-what-is-open]]"]
+=======
+summary: Give a device of your tailnet System's MCP tools
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Use System's MCP tools from a device of your tailnet
 
@@ -109,5 +113,5 @@ Decide again each month. **Coordinator:** change `until`. For a new token the **
 ## What a token may and may not do
 
 - **Both modes** read `status`, Works with their Tasks, logs and results, research, Projects with their topics, and work lists. What is read goes to the provider of the client.
-- **`submit`** also submits Works, but none of the Workflow `operations` ([why](../../packages/host/docs/other-machines.md)), adds and changes items of a work list, and adds [Projects for research and topics](../../packages/api/docs/projects-and-topics.md#add-one). **Its Work can [publish without a question](connect-with-an-ssh-key.md#before-a-key-that-submits).**
+- **`submit`** also submits Works, but none of the Workflow `operations` ([why](../../packages/host/docs/other-machines.md)), adds and changes items of a work list, and adds Projects for research and topics. **Its Work can [publish without a question](connect-with-an-ssh-key.md#before-a-key-that-submits).**
 - **Neither** publishes a Work again, cancels one, lists the Accounts, changes settings, merges or releases.

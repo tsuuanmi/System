@@ -1,11 +1,10 @@
 ---
 summary: How to set up reviews by the Antigravity CLI, which Account and root it takes, and what a run can reach
 covers: [packages/runtime/src/antigravity.ts]
-related: ["[[packages/work/README]]", "[[packages/runtime/docs/confinement]]", "[[packages/runtime/docs/failures]]"]
 ---
 # Antigravity
 
-Part of [runtime](../README.md). The row registers one Worker, for the step `review.finding` alone, through the CLI `agy` on the operator's own login. System does not send, copy or change that login: it reads the file only to keep its value out of what it stores and publishes. A Host has the row only when [its own settings](../../host/README.md) add it.
+The row registers one Worker, for the step `review.finding` alone, through the CLI `agy` on the operator's own login. System does not send, copy or change that login: it reads the file only to keep its value out of what it stores and publishes. A Host has the row only when [its own settings](../../host/README.md) add it.
 
 ## Set it up
 
@@ -64,6 +63,6 @@ Open:
 - **The operator's own hooks and MCP servers of the CLI**, in `~/.gemini/config`, start in a review too, outside the sandbox.
 - **The conversations** that the CLI keeps in the operator's home. System does not remove them, so what a review read stays there.
 - **Reads of `/etc`, `/run` and `/var`**, so of a repository or secret there, and of what others leave readable in `/var/tmp`.
-- **Perhaps the machine's sockets** in `/run`, a [way out of the sandbox](sockets-and-temporary-directories.md), and the operator's personal skills. Not tried.
+- **Perhaps the machine's sockets** in `/run`, a [way out of the sandbox](confinement.md#sockets-and-temporary-directories), and the operator's personal skills. Not tried.
 - **Perhaps the operator's own allow rules**, beside those of the run. Not tried.
 - A web search that the model asks of the service, and a subagent that it starts in the same session.

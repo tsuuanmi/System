@@ -1,6 +1,5 @@
 ---
 summary: How to begin the notes of a project and point each client to them
-related: ["[[docs/operations/coordinator-notes]]", "[[docs/operations/connect-a-coordinator]]"]
 ---
 # Begin a project's notes
 
