@@ -379,6 +379,9 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   for (const sent of [
     [assistant(['Let me search.'], finished), assistant(['The reply'], finished), add('tool'), { v: 'hidden tool text' }, { type: 'title_generation' }],
     [assistant(['The reply'], complete)],
+    // Its metadata can come later, and a message sent again under its ID is the same message.
+    [add('assistant'), { v: 'The reply' }, { p: '/message/metadata', o: 'append', v: complete.metadata }],
+    [assistant(['The reply'], finished), textless('thoughts', { id: 'm_1' }), textless('thoughts', { id: 'm_1', ...finished })],
     // A streamed string belongs to the message before it, and one without text parts has no text of the answer.
     [assistant(['The reply'], finished), textless('thoughts'), { v: 'Let me think.' }, finish],
     // A message that names no status is ended by [DONE], whatever was left open before it.
@@ -526,10 +529,14 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     [{ turn: (res: ServerResponse) => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"detail":"refused"}') }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(429).end('too many requests') }, 'quota'],
     // An empty or cut reply says nothing of the login; a page does.
+    [{ session: (res: ServerResponse) => res.end() }, 'overloaded'],
     [{ requirements: (res: ServerResponse) => res.end('{"token":') }, 'overloaded'],
     [{ requirements: (res: ServerResponse) => res.end('<html>') }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(413).end() }, 'too-long'],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"message_length_exceeds_limit"}}') }, 'too-long'],
+    [{ turn: (res: ServerResponse) => res.writeHead(403).end('Your message is too long') }, 'signed-out'],
+    // Deeper than any call stack.
+    [{ turn: frames(`${'{"error":'.repeat(100_000)}"x"${'}'.repeat(100_000)}`, '[DONE]') }, 'overloaded'],
     // The word "usage" alone names no limit.
     [reported('This content may violate our usage policies.'), 'overloaded'],
     [reported({ detail: { code: 'usage_limit_reached' } }), 'quota'],

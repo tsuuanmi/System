@@ -683,6 +683,8 @@ test('the config: no Account no Worker, what an Account sets is its own, and a s
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   assert.deepEqual(codexWorkers({}, { subprocess }), [])
   assert.throws(() => codexWorkers({ denyRead: ['private'] }, { subprocess }), /absolute path[^]*denyRead/)
+  assert.throws(() => codexWorkers({ allowWrite: ['store'] }, { subprocess }), /absolute path[^]*allowWrite/)
+  assert.throws(() => codexWorkers({ commandHome: 'relative' }, { subprocess }), /absolute path[^]*commandHome/)
   const home = scratch(t)
   const alias = join(scratch(t), 'alias')
   symlinkSync(home, alias)

@@ -455,6 +455,9 @@ test('sign-out, challenges and usage limits make the Account unavailable without
     ['429', 429, 'limit', 'quota'],
     ['challenge', 200, '<html>A person must sign in</html>', 'signed-out'],
     ['UNAUTHENTICATED', 200, JSON.stringify([{ errors: [{ extensions: { code: 'UNAUTHENTICATED' } }] }]), 'signed-out'],
+    ...['1061', '7', '16', '401', '403', 'PERMISSION_DENIED'].map(
+      (code) => [`code ${code}`, 200, JSON.stringify([{ errors: [{ extensions: { code } }] }]), 'signed-out'] as const,
+    ),
     ['RESOURCE_EXHAUSTED', 200, JSON.stringify([{ error: { status: 'RESOURCE_EXHAUSTED' } }]), 'quota'],
     ['bard limit', 200, JSON.stringify([{ data: { generate: { error: { details: [{ metadata: { bard_error_code: 1037 } }] } } } }]), 'quota'],
   ] as const)

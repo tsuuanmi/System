@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -260,6 +260,16 @@ if (process.argv[2] === 'run') {
     const sleeping = () => Number(spawnSync('pgrep', ['-fxc', nap], { encoding: 'utf8' }).stdout)
     await until(() => sleeping() === 2, 'the start of the Check')
     assert.equal((await other.ask({ request: 'status', attempt: long.attempt })).state, 'running')
+    const unheard = { NODE_OPTIONS: '--import=data:text/javascript,process.kill=()=>true' }
+    assert.match((await other.ask({ request: 'stop', attempt: long.attempt }, unheard)).refused, /^processes of Attempt .* remain$/)
+    assert.equal(sleeping(), 2)
+    // What is registered cannot be removed, as when a second stop at the same time ends the git of the first.
+    const registrations = join(other.kept, 'repositories', 'repo.git', 'worktrees')
+    const registered = join(registrations, readdirSync(registrations)[0]!)
+    chmodSync(registered, 0o500)
+    const { refused } = await other.ask({ request: 'stop', attempt: long.attempt })
+    chmodSync(registered, 0o700)
+    assert.match(refused, /is still registered/)
     assert.deepEqual(await other.ask({ request: 'stop', attempt: long.attempt }), { state: 'stopped' })
     assert.equal(sleeping(), 0)
     await other.assertClean('after a stop in the middle')
@@ -471,9 +481,14 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
   const cases: [string, Faults, RegExp, true?][] = [
     ['away', { hello: 'down' }, /^other: it could not be reached$/],
     ['another protocol', { hello: { patch: { protocol: 3 } } }, /speaks protocol 3, and this Host 4$/],
+    ['another platform', { hello: { patch: { platform: 'plan9-mips' } } }, /is plan9-mips, and this Host linux-/],
+    ['another git', { hello: { patch: { git: 'git version 1.9.5' } } }, /has git 1\.9\.5, and this Host \d+\.\d+/],
+    ['another Node', { hello: { patch: { node: 'v1.2.3' } } }, /has Node v1\.2\.3, and this Host v\d+\./],
     ['no Check there', { hello: { patch: { unable: 'no namespace' } } }, /cannot run a Check: no namespace$/],
     ['a lost Check', { status: { answer: '{"state":"gone"}' } }, /it lost the Check$/],
     ['another commit', { fetch: { patch: { result: { commit: 'f'.repeat(40) } } } }, /result is of another Check$/],
+    ['another name', { fetch: { patch: { result: { name: 'lint' } } } }, /result is of another Check$/],
+    ['another command', { fetch: { patch: { result: { run: 'true' } } } }, /result is of another Check$/],
     ['timed out with status 0', { fetch: { patch: { result: { timedOut: true } } } }, /did not pass there: it timed out after 60 s, exit status 0$/, true],
     ['past its limit', { status: { answer: '{"state":"running"}' } }, /still running there long after its limit$/],
   ]
@@ -608,6 +623,11 @@ test(
     other.faults()
     assert.equal(await runner([other.machine]).settle!(start.attempt), true)
     await other.assertClean('after a settlement', 'at once')
+    let given: unknown[] = []
+    const local: Checker = { run: () => assert.fail('no Check'), settle: async (...asked) => ((given = asked), false) }
+    assert.equal(await withMachines(local, {}).settle!('an Attempt', '/a repository'), false, "the Attempt is not settled while the Host's own runner says so")
+    assert.deepEqual(given, ['an Attempt', '/a repository'], "the Host's own runner removes the registration of the checkout there")
+
     // The machine goes down in the middle of a Check whose limit is ten minutes, and no Host asks for it again.
     const old = { ...start, attempt: `${start.attempt}.old` }
     await other.ask(old)
@@ -623,26 +643,44 @@ test(
   },
 )
 
-test('a git that hangs while the commit is bundled is ended at the limit, and the Check runs here', LINUX, async (t) => {
-  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  const other = elsewhere(t)
-  const hanging = mkdtempSync(join(bin, 'hanging-'))
-  writeFileSync(join(hanging, 'git'), `#!/bin/sh\nPATH="\${PATH#*:}"\ncase " $* " in *' bundle create '*) exec sleep 60;; esac\nexec git "$@"\n`, {
-    mode: 0o755,
-  })
-  const before = process.env.PATH
-  t.after(() => {
-    process.env.PATH = before
-  })
-  process.env.PATH = `${hanging}:${before}`
-  const { stdout, returned } = await runner([other.machine], { bundleMs: 1_000 }).run(request(trees[0]!, check(where(join(other.dir, 'ran')))))
-  assert.deepEqual([stdout, returned], ['here\n', 'other: the commit was not bundled within 1 s'])
-  assert.deepEqual([...new Set(other.requests())], ['hello'], 'nothing was started there')
-})
+test(
+  'a stop while the commit is bundled, and a git that hangs there past the limit, end git with what it started and leave no temporary directory',
+  LINUX,
+  async (t) => {
+    const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+    const other = elsewhere(t)
+    const hanging = mkdtempSync(join(bin, 'hanging-'))
+    const begun = join(hanging, 'begun')
+    const nap = `sleep 60.${randomInt(1e8, 1e9)}`
+    const shim = `#!/bin/sh\nPATH="\${PATH#*:}"\ncase " $* " in *' bundle create '*) ${nap} & touch '${begun}'; wait;; esac\nexec git "$@"\n`
+    writeFileSync(join(hanging, 'git'), shim, { mode: 0o755 })
+    const saved = { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR }
+    t.after(() => {
+      for (const [key, value] of Object.entries(saved)) value === undefined ? delete process.env[key] : (process.env[key] = value)
+    })
+    Object.assign(process.env, { PATH: `${hanging}:${saved.PATH}`, TMPDIR: mkdtempSync(join(hanging, 'tmp-')) })
+    const left = () => [
+      readdirSync(process.env.TMPDIR!).filter((name) => name.startsWith('system-bundle-')),
+      spawnSync('pgrep', ['-fx', nap], { encoding: 'utf8' }).stdout,
+    ]
+    const controller = new AbortController()
+    const pending = assert.rejects(runner([other.machine]).run(request(trees[0]!, check('true'), { signal: controller.signal })), { message: 'the stop' })
+    await until(() => existsSync(begun), 'the bundle')
+    controller.abort(new Error('the stop'))
+    await pending
+    assert.deepEqual(left(), [[], ''], 'after a stop')
 
-test('the checks row refuses a machine whose ssh destination is an option, and any machine on macOS', () => {
+    const { stdout, returned } = await runner([other.machine], { bundleMs: 1_000 }).run(request(trees[0]!, check(where(join(other.dir, 'ran')))))
+    assert.deepEqual([stdout, returned], ['here\n', 'other: the commit was not bundled within 1 s'])
+    assert.deepEqual(left(), [[], ''], 'after the limit')
+    assert.deepEqual([...new Set(other.requests())], ['hello'], 'nothing was started there')
+  },
+)
+
+test('the checks row refuses a machine whose ssh destination is an option, one with an unknown field, and any machine on macOS', () => {
   const refused = (more: object, message: RegExp, platform: NodeJS.Platform) =>
     assert.throws(() => apply({} as never, { machines: [{ ...machine, ...more }] }, { platform }), message)
   refused({ ssh: '-oProxyCommand=true' }, /machines\.0\.ssh: must be one ssh destination/, 'linux')
+  refused({ port: 22 }, /machines\.0: Unrecognized key: "port"/, 'linux')
   refused({}, /checks: machines .*macOS/, 'darwin')
 })

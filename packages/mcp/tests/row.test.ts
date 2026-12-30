@@ -196,10 +196,11 @@ test('the row without devices starts nothing, and a config that does not fit is 
   for (const config of [undefined, {}, { serve }, { serve, devices: [] }, { serve, devices: null }]) assert.equal(rowConfig(config), undefined)
   assert.deepEqual(rowConfig({ serve, devices: [laptop] }), { serve: { https: 8444, command: ['tailscale'] }, devices: [laptop] })
   for (const [config, why] of [
+    [{ serve, devices: [laptop], port: 1 }, 'it has a setting that is not serve or devices'],
     [{ serve: { ...serve, [`token:${laptop.token}`]: null }, devices: [] }, 'serve has a setting that is not https or command'],
     // A colon with no space after it makes the hash part of a key.
     [{ serve, devices: [{ ...laptop, [`token:${laptop.token}`]: null }] }, 'devices[0] has a setting that is not name, mode, token, until or works'],
-    [{ serve, devices: [{ ...laptop, mode: undefined }] }, 'devices[0].mode is read-only or submit'],
+    ...['all', undefined].map((mode) => [{ serve, devices: [{ ...laptop, mode }] }, 'devices[0].mode is read-only or submit'] as const),
     [{ serve, devices: [{ ...laptop, token: TOKENS.laptop }] }, 'devices[0].token is sha256: and 64 hex digits in lower case'],
     [{ serve, devices: [{ ...laptop, until: undefined }] }, 'devices[0].until is a day, as 2027-01-26'],
     [{ serve, devices: [{ ...laptop, until: '2027-02-30' }] }, 'devices[0].until is a day, as 2027-01-26'],

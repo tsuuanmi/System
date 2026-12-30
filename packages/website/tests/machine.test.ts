@@ -501,10 +501,13 @@ test('the email of an Account is asked from the machine of its turns', BOUND, as
   assert.deepEqual([await ask(), site.asked.length], [{}, 2], 'a machine that is away leaves it unknown')
 })
 
-test('a row refuses a machine with a missing field and names it, and the Muse row refuses a machine', () => {
+test('a row refuses a machine with a missing or unknown field and names it, and the Muse row refuses a machine', () => {
   const machine = { name: 'studio', ssh: 'system-studio', checkout: '/System', node: '/node' }
   const deps = { credentials: { resolve: async () => undefined } }
-  for (const { workers, account } of Object.values(websites))
-    assert.throws(() => workers({ accounts: [{ ...account, machine: { ...machine, node: undefined } }] }, deps), /accounts\[0\]\.machine\.node/)
+  for (const { workers, account } of Object.values(websites)) {
+    const refuses = (more: object, field: RegExp) => assert.throws(() => workers({ accounts: [{ ...account, machine: { ...machine, ...more } }] }, deps), field)
+    refuses({ node: undefined }, /accounts\[0\]\.machine\.node/)
+    refuses({ port: 22 }, /"port"[^]*accounts\[0\]\.machine/)
+  }
   assert.throws(() => museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'COOKIES', machine }] }, deps), /"machine"/)
 })

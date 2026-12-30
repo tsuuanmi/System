@@ -670,6 +670,22 @@ test('a worktree whose registration a prune of another git took away while git m
   assert.equal(await hasWorktree(repo, work), true)
 })
 
+test('a removal does not wait for ever for one that hangs', { timeout: 300_000 }, async (t) => {
+  const { repo, base } = await repository(t)
+  const work = await worktree(t, repo, base)
+  let end = () => {}
+  const hung = await new Promise<{ ended: Promise<void> }>((hangs) => {
+    const ended = inTurn(repo, {}, () => new Promise<void>((done) => ((end = done), hangs({ ended }))))
+  })
+  t.after(() => (end(), hung.ended))
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let removed = false
+  void removeWorktree(repo, work).then(() => (removed = true))
+  for (const until = Date.now() + 30_000; !removed && Date.now() < until; await new Promise((wake) => setImmediate(wake))) t.mock.timers.tick(1_000)
+  assert.ok(removed, 'the removal went on')
+  assert.equal(await hasWorktree(repo, work), false)
+})
+
 /** For each git process that a trace2 event file holds, its command, and how often it flushed the disk and wrote a file out without that. */
 function traced(file: string): [command: string, flushes: number, writeouts: number][] {
   const processes = new Map<string, [string, number, number]>()

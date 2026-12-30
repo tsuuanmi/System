@@ -336,19 +336,31 @@ test('settings that do not fit end the program with exit code 2, and an address 
   // The kinds of fault, each on the program: whatever is refused ends it in one way.
   const kinds: [unknown, string][] = [
     [`{"invented": ${TOKENS.laptop}`, 'the file is not JSON'],
+    [{ ...good, invented: 1 }, 'it has a setting that is not listen, model or devices'],
     [listen('0.0.0.0'), everybody],
     [{ ...good, model: 'http://192.0.2.1:1' }, loopback],
     [{ ...good, devices: [laptop, { ...device('tablet'), name: 'laptop' }] }, 'two devices have one name'],
     [{ ...good, devices: [laptop, { ...laptop, name: 'tablet' }] }, 'two devices have one token'],
   ]
-  await Promise.all(
-    kinds.map(async ([settings, why]) => {
+  const usage = 'usage: node packages/mcp/bin/gateway.ts <settings file>'
+  await Promise.all([
+    ...kinds.map(async ([settings, why]) => {
       const { child, wrote, closed } = start(t, settings)
       // One that starts all the same is ended, and has no exit code.
       child.stderr.on('data', () => wrote.err.includes('listens on port') && child.kill('SIGKILL'))
       assert.deepEqual([await closed, wrote], [2, { out: '', err: `gateway: ${why}\n` }], why)
     }),
-  )
+    ...(
+      [
+        [[], usage],
+        [['/nonexistent/invented'], 'the file cannot be read'],
+      ] as const
+    ).map(async ([args, why]) => {
+      const child = spawn(process.execPath, [PROGRAM, ...args], { stdio: ['ignore', 'ignore', 'pipe'] })
+      const [text, [code]] = await Promise.all([child.stderr.setEncoding('utf8').toArray(), once(child, 'close')])
+      assert.deepEqual([code, text.join('')], [2, `gateway: ${why}\n`])
+    }),
+  ])
 
   for (const model of ['http://127.0.0.2:8080', 'http://[::1]:8080/']) assert.equal(settingsOf({ ...good, model }).model, model)
   const cases: [unknown, string][] = [

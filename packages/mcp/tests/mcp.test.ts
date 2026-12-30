@@ -1,4 +1,4 @@
-/** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home; and the text of the skills beside it. */
+/** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home. */
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'

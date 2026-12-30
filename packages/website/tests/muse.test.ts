@@ -117,10 +117,14 @@ function setup(t: TestContext, mode: string, says: Says = {}, account: { waitSec
 
 /**
  * Answers the calls of muse-cli in this process, for a test of what a turn makes of the answers, and replaces the clocks,
- * time limits included: only a pause moves the time, and it passes at once. The first call takes `slow` seconds. With `onPause` a pause never passes, and that is called once it
- * has begun. Returns the pauses asked for, in seconds.
+ * time limits included: only a pause moves the time, and it passes at once. The first pause also sets the wall clock on by
+ * `jump` seconds, and the first call takes `slow` seconds. With `onPause` a pause never passes, and that is called once it
+ * has begun; `onCall` is called with each command before its answer. Returns the pauses asked for, in seconds.
  */
-function inProcess(t: TestContext, { slow = 0, onPause }: { slow?: number; onPause?: () => void } = {}): number[] {
+function inProcess(
+  t: TestContext,
+  { jump = 0, slow = 0, onPause, onCall }: { jump?: number; slow?: number; onPause?: () => void; onCall?: (command: string) => void } = {},
+): number[] {
   const pauses: number[] = []
   const limits: { at: number; end: AbortController }[] = []
   let now = 1_000
@@ -141,6 +145,8 @@ function inProcess(t: TestContext, { slow = 0, onPause }: { slow?: number; onPau
     pauses.push(ms / 1000)
     if (onPause) return setImmediate(onPause)
     pass(ms)
+    wall += jump * 1000
+    jump = 0
     return setImmediate(done)
   }) as unknown as typeof setTimeout)
   t.mock.method(timers, 'setTimeout', (async (ms: number, _value: unknown, { signal }: { signal: AbortSignal }) => {
@@ -157,6 +163,7 @@ function inProcess(t: TestContext, { slow = 0, onPause }: { slow?: number; onPau
     const [command, ...rest] = argv.slice(script + 1)
     const end = (text?: string) =>
       setImmediate(() => {
+        onCall?.(command!)
         if (signal.aborted) return done(new Error('aborted'), '', '')
         const { code, stdout, stderr, hangs } = answer(dirname(argv[script]!), ['', command!, ...(text === undefined ? [] : [text]), ...rest], env)
         assert.ok(!hangs, 'a call that hangs is one of a real process')
@@ -235,7 +242,8 @@ interface Case {
   timeoutMinutes?: number
   /** What the request has beside its defaults. */
   asks?: Partial<WorkerRequest>
-  /** How many seconds the first call takes. */
+  /** How many seconds the wall clock jumps at the first pause, and how many the first call takes. */
+  jump?: number
   slow?: number
   text?: string
   reason?: string | RegExp
@@ -250,10 +258,10 @@ interface Case {
 /** One test with one case for each turn. None starts once the test was cancelled: it would run, and replace the clock, beside the next test. */
 const turns = (title: string, cases: Record<string, Case>) =>
   test(title, { timeout: 300_000 }, async (t) => {
-    for (const [name, { says, account, timeoutMinutes, asks, slow, text, reason, pauses, reads, log, ...rest }] of Object.entries(cases))
+    for (const [name, { says, account, timeoutMinutes, asks, jump, slow, text, reason, pauses, reads, log, ...rest }] of Object.entries(cases))
       if (!t.signal.aborted)
         await t.test(name, async (t) => {
-          const asked = inProcess(t, { slow })
+          const asked = inProcess(t, { jump, slow })
           const { worker, calls } = setup(t, 'says', says, account, timeoutMinutes)
           const result = await worker.run(request(asks))
           if (reason === undefined) assert.deepEqual([result.status, result.text], ['succeeded', text], result.reason)
@@ -326,7 +334,8 @@ const unread = (failure: string): Pick<Case, 'says' | 'account'> => ({
 turns(
   'a reply is taken at the first read after its end, a failed read is made again until the deadline unless no other can help, and only a completed one is an answer',
   {
-    'a second reply is written for longer than settleSeconds': {
+    'a second reply is written for longer than settleSeconds, while the wall clock jumps by an hour': {
+      jump: 3600,
       account: { settleSeconds: 10, waitSeconds: 900 },
       says: { text: 'Synthesizing the reports on https://example.org…', later: [...Array(3).fill({ writing: 'One' }), 'One idea.'] },
       text: 'One idea.',
@@ -582,6 +591,15 @@ test('cancelling the Attempt stops muse-cli and still deletes the side chat', { 
     ['session-start', 'send', 'session-delete'],
     'the cancel ended the send',
   )
+})
+
+test('a cancel while the side chat is deleted keeps a complete answer, so the text is not sent again', { timeout: 300_000 }, async (t) => {
+  const controller = new AbortController()
+  inProcess(t, { onCall: (command) => command === 'session-delete' && controller.abort() })
+  const { worker } = setup(t, 'ok')
+  const result = await worker.run(request({ signal: controller.signal }))
+  assert.equal(controller.signal.aborted, true)
+  assert.deepEqual([result.status, result.text], ['succeeded', 'One idea from Muse; cookie [redacted] stays out.'], result.reason)
 })
 
 test('settle ends what carries the mark of an Attempt whose Host was killed, then removes its private home, and no other', { timeout: 300_000 }, async (t) => {

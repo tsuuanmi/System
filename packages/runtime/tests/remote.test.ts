@@ -776,11 +776,12 @@ describe('an Account that names a machine', LINUX, () => {
   })
 })
 
-test('an Account that names an unlisted machine, a machine without repositories, and one on macOS are refused with the name of the field', () => {
+test('an Account that names an unlisted machine, a machine without repositories or with an unknown field, and one on macOS are refused with the name of the field', () => {
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   const entry = { name: 'other', ssh: 'workers@nowhere', checkout, node: process.execPath, repositories: ['/repo'] }
   const refused = (config: object, message: RegExp, platform = 'linux') => assert.throws(() => claudeCodeWorkers(config, { platform } as Deps), message)
   refused({ accounts: [{ ...account, machine: ['other', 'another'] }], machines: [entry] }, /names the machine another, .*\s+→ at accounts\[0\]\.machine/)
   refused({ machines: [{ ...entry, repositories: [] }] }, /at machines\[0\]\.repositories/)
+  refused({ machines: [{ ...entry, sandbox: true }] }, /sandbox/)
   refused({ machines: [entry] }, /macOS\s+→ at machines/, 'darwin')
 })
