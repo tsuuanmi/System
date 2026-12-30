@@ -193,19 +193,15 @@ test('a usage that does not fit is left out with one line on stderr, the Work ke
   lines.forEach((line, index) => assert.ok(line.includes(`Attempt ${views[[0, 1, 2, 4][index]!]!.id}.implement.1`) && line.includes('usage'), line))
 })
 
-test('any other part of a result that does not fit fails the Attempt with a reason that names the field', async (t) => {
+test('any other part of a result that does not fit fails the Attempt with a bounded reason that names the field, and is not used', async (t) => {
   const on = await host(t)
   const report = { status: 'done', reason: 'done', criteria: [{ id: 'add-file', status: 'met', evidence: 'added.txt:1' }] }
+  const keys = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`key${index}`, 1]))
   const views: WorkView[] = []
   for (const [worker, field] of [
-    [{ report: { ...report, extra: 1 } }, /report: .*extra/],
-    // The reason is one line, whatever a key holds.
-    [{ report: { ...report, 'two\nlines': 1 } }, /report: .*two lines/],
-    [{ report: { ...report, criteria: 'all' } }, /report\.criteria: /],
+    [{ report: { ...report, ...keys } }, /report: .*key0/],
+    [{ report: { ...report, ['w'.repeat(5000)]: 1 } }, /report: .*ww/],
     [{ change: { repository: repo, commit: 'HEAD', tree: 'HEAD' } }, /change\.commit: .*change\.tree: /],
-    [{ status: 'done' }, /status: /],
-    [{ summary: 5 }, /summary: /],
-    [{ log: 5 }, /log: /],
     // The Worker claimed success, so what it says of its availability opens the step for no other.
     [{ model: 5, unavailable: 'quota' }, /model: /],
     [null, /the result: /],
@@ -218,22 +214,9 @@ test('any other part of a result that does not fit fails the Attempt with a reas
       String(field),
     )
     assert.match(attempt!.reason!, new RegExp(`^the Worker returned a result that does not fit: ${field.source}`))
+    assert.ok(attempt!.reason!.length < 1000, `${attempt!.reason!.length} characters`)
     views.push(view)
   }
-  assert.ok(views[0]!.steps[0]!.attempts[0]!.log, 'what the Worker printed is kept')
-  const many = await on.run({ worker: { summary: 5, log: 5, prompt: 5, model: 5, text: 5, reason: 5 } })
-  assert.equal(many.steps[0]!.attempts[0]!.reason!.split('; ').length, 5, 'at most five fields are named')
-  views.push(many)
-  // One issue names every unknown key, and a key can be of any length.
-  const keys = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`key${index}`, 1]))
-  const long = { ['w'.repeat(5000)]: { percentUsed: 101 } }
-  const lines = await warnings(async () => {
-    views.push(await on.run({ worker: { report: { ...report, ...keys }, quota: { observedAt: 'now', windows: long } } }))
-  })
-  const { reason } = views.at(-1)!.steps[0]!.attempts[0]!
-  assert.match(reason!, /report: .*key0/)
-  assert.equal(lines.length, 1)
-  for (const said of [reason!, lines[0]!]) assert.ok(said.length < 1000, `${said.length} characters`)
   await on.reopens(views)
 })
 

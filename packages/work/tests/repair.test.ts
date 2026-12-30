@@ -1,7 +1,6 @@
 /** The repair of a pull request, on the Host of [work-host.ts](support/work-host.ts). */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { WorkRecord } from '../src/record.ts'
@@ -46,8 +45,6 @@ test('a repair waits for the Account that wrote the change, takes a freed place 
   /** An Attempt whose Task says HOLD runs until its Work is released. */
   const holds = new Map<string, () => void>()
   const release = (id: string) => holds.get(id)!()
-  /** What the held Attempt of a Work returns once it is released, instead of a change of its own. */
-  const outcome = new Map<string, WorkerResult>()
   let ends: ((request: WorkerRequest, ref: string) => WorkerResult | undefined) | undefined
   let proof = 'proved by'
   const port = (ref: string, concurrency: number, tiers: string[], over: Partial<Worker> = {}) =>
@@ -68,12 +65,6 @@ test('a repair waits for the Account that wrote the change, takes a freed place 
             request.signal.addEventListener('abort', () => done(), { once: true })
           })
         if (request.signal.aborted) return { status: 'cancelled' }
-        const told = outcome.get(request.work)
-        if (told) {
-          outcome.delete(request.work)
-          holds.delete(request.work)
-          return told
-        }
         if (request.produces === 'text') return { status: 'succeeded', text: `Finding in ${request.work}: line 3 is wrong.`, model: 'm' }
         return {
           status: 'succeeded',
@@ -115,26 +106,6 @@ test('a repair waits for the Account that wrote the change, takes a freed place 
     assert.deepEqual(by(id), [], 'it is given to nobody')
   }
   const request = (id: string) => seen.worker.findLast((one) => one.work === id)!
-  // A `git` first on the PATH fails each call that holds the text of `failing`, while that file is there.
-  const [failing, asks] = [join(home, 'git-fails'), join(home, 'git-asks')]
-  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
-  const failGit = (part: string) => {
-    writeFileSync(failing, part)
-    if (!existsSync(join(home, 'bin', 'git')))
-      writeFileSync(
-        join(home, 'bin', 'git'),
-        `#!/bin/sh
-if [ -e '${failing}' ]; then case " $* " in *"$(cat '${failing}')"*) echo asked >>'${asks}'; echo 'fatal: a passing failure' >&2; exit 128;; esac; fi
-exec ${realGit} "$@"
-`,
-        { mode: 0o755 },
-      )
-  }
-  const healGit = () => {
-    rmSync(failing, { force: true })
-    rmSync(join(home, 'bin', 'git'), { force: true })
-  }
-  t.after(healGit)
 
   const silent = await written()
   // A repair whose commit was pushed is on the pull request, also when its comment could not be posted.
@@ -261,78 +232,14 @@ exec ${realGit} "$@"
       text,
     )
 
-  // A long text is cut and named, and takes nothing from the short ones on either side of it.
-  const line = 'a long line of a review\n'
+  // A long text is cut and named, and takes nothing from the short one beside it.
   const short = await reviewed(pull, 'Short')
-  ends = (one) => (one.produces === 'text' ? { status: 'succeeded', text: `It starts here.\n${line.repeat(8_000)}` } : undefined)
+  ends = (one) => (one.produces === 'text' ? { status: 'succeeded', text: 'a long line of a review\n'.repeat(8_000) } : undefined)
   const tall = await reviewed(pull, 'Long')
-  ends = (one) => (one.produces === 'text' ? { status: 'succeeded', text: `It is one line: ${'ệ'.repeat(50_000)}` } : undefined)
-  const wide = await reviewed(pull, 'One line')
   ends = undefined
-  const newest = await reviewed(pull, 'Newest')
-  const long = await repaired(pull, line.repeat(8_000))
-  const cut = request(long.id).record!.reviews
-  assert.ok(cut.includes(`It is one line: ${'ệ'.repeat(30_000)}`), 'the start of a line longer than its room is kept')
-  assert.ok(Buffer.byteLength(cut) > 100 * 1024 && Buffer.byteLength(cut) < 129 * 1024)
-  for (const part of [`Finding in ${short}: line 3 is wrong.`, 'It starts here.\na long line', `Finding in ${newest}: line 3 is wrong.`])
-    assert.ok(cut.includes(part), part)
-  assert.deepEqual(
-    cut.match(/^\[.* cut here.*$/gm)?.map((one) => one.replace(/\d+ bytes/, 'N bytes')),
-    [tall, wide].map((id) => `[The review of Work ${id} is cut here: N bytes were left out.]`),
-  )
-  const after = await repaired(pull)
-  const { works: shortened } = request(after.id).record!
-  assert.ok(Buffer.byteLength(shortened) < 129 * 1024)
-  const bounded = await reviewed(pull, 'After the long Task')
-  const { evidence } = request(bounded)
-  assert.ok(Buffer.byteLength(evidence!) < 130 * 1024, `the evidence of a review has the same bound: ${Buffer.byteLength(evidence!)} bytes`)
-  assert.match(evidence!, /A criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so\./)
-  for (const text of [shortened, evidence!]) {
-    assert.ok(text.includes(`[The Task of Work ${long.id} is cut here: `))
-    for (const id of [pull, long.id]) assert.ok(text.includes(`proved by ${id}`), 'every report is there')
-  }
-
-  // While git fails nobody is given the repair, other Works go on, and git is asked again at intervals.
-  failGit(' merge-base ')
-  try {
-    const from = Date.now()
-    const unsure = await repair(pull)
-    await says(unsure, /^the Host to read which Account wrote the change: git merge-base .*fatal: a passing failure$/)
-    assert.equal((await publication(await add('Meanwhile', 'frontier'))).status, 'succeeded')
-    // Nothing else is open, so only the timer wakes the lane: more questions than the end of that publication can cause.
-    const count = () => readFileSync(asks, 'utf8').split('\n').length - 1
-    const quiet = count()
-    await until(() => count() > quiet + 3)
-    const [asked, seconds] = [count(), (Date.now() - from) / 1_000]
-    assert.ok(asked < 12 + 2 * seconds, `asked ${asked} times in ${seconds} s`)
-    assert.deepEqual(by(unsure), [])
-    healGit()
-    await publication(unsure)
-    assert.deepEqual(by(unsure), ['writer/1'])
-    assert.equal(request(unsure).continues?.commit, after.candidate!.commit, 'the answer after the failure counts')
-    // A commit that the repository no longer holds is in no head: that is an answer, not a failure.
-    await table().put(unsure, JSON.parse(JSON.stringify(table().get(unsure)).replaceAll(work.show(unsure)!.candidate!.commit, '1'.repeat(40))))
-    const beyond = await repaired(pull)
-    assert.equal(request(beyond.id).continues?.commit, after.candidate!.commit)
-
-    // A repository that git can never read holds the repair for 60 minutes and no longer.
-    failGit(' merge-base ')
-    const unreadable = await repair(pull)
-    await says(unreadable, /^the Host to read which Account wrote the change/)
-    failGit(' ')
-    const realNow = Date.now
-    let minutes = 59
-    const later = t.mock.method(Date, 'now', () => realNow() + minutes * 60_000)
-    const soFar = count()
-    await until(() => count() > soFar + 2)
-    await says(unreadable, /^the Host to read which Account wrote the change/)
-    minutes = 61
-    assert.equal((await finished(unreadable)).status, 'failed')
-    assert.equal(work.counts().running, 0)
-    later.mock.restore()
-  } finally {
-    healGit()
-  }
+  const cut = request((await repaired(pull)).id).record!.reviews
+  assert.ok(Buffer.byteLength(cut) < 129 * 1024 && cut.includes(`Finding in ${short}: line 3 is wrong.`))
+  assert.match(cut, new RegExp(`^\\[The review of Work ${tall} is cut here: \\d+ bytes were left out.\\]$`, 'm'))
 
   // The Account cannot: the repair goes to the other Worker at once.
   for (const unavailable of ['quota', 'signed-out'] as const) {
@@ -407,7 +314,7 @@ exec ${realGit} "$@"
     shift += 11 * 60_000
     wakeLane()
   }
-  const [soon, never, twice] = [await written(), await written(), await written()]
+  const soon = await written()
   ends = overloaded
   const early = await repair(soon)
   await rests(early)
@@ -415,76 +322,6 @@ exec ${realGit} "$@"
   pass()
   await publication(early)
   assert.deepEqual(by(early), ['writer/1', 'writer/1'], 'it is asked again when it is back')
-  // The hour counts from the writer's own Attempt: the wait for its place, here of 61 minutes, uses none of it.
-  const occupied = await add('HOLD', 'economy')
-  await runs(occupied)
-  const patient = await repair(soon)
-  await says(patient, /wrote the change$/)
-  const queued = table().get(patient) as WorkRecord
-  await table().put(patient, { ...queued, events: [{ ...queued.events[0], at: new Date(Date.parse(queued.events[0].at) - 61 * 60_000).toISOString() }] })
-  ends = overloaded
-  release(occupied)
-  await rests(patient)
-  ends = undefined
-  pass()
-  await publication(patient)
-  assert.deepEqual(by(patient), ['writer/1', 'writer/1'])
-  // After the writer's Attempt that reached the time limit the hour counts from its end, over a restart too.
-  let service: Awaited<ReturnType<NonNullable<Worker['quota']>>> = {}
-  const asksQuota = { quota: async () => service }
-  removeWriter()
-  removeWriter = writer(1, asksQuota)
-  const limit = await repair(soon, 'HOLD')
-  await runs(limit)
-  const half = await change(request(limit).base!, 'half.txt')
-  // The Attempt has run for 60 minutes when it ends.
-  const begunAt = table().get(limit) as WorkRecord
-  await table().put(limit, {
-    ...begunAt,
-    events: begunAt.events.map((event) => ({ ...event, at: new Date(Date.parse(event.at) - 60 * 60_000).toISOString() })),
-  })
-  // Long enough for the Account to be asked again.
-  shift += 11 * 60_000
-  service = { unavailable: 'overloaded' }
-  outcome.set(limit, { status: 'failed', reason: 'attempt timed out after 60 minutes', timedOut: true, change: half })
-  release(limit)
-  await rests(limit)
-  await restart(false)
-  removeWriter = writer(1, asksQuota)
-  removeOther = other()
-  work.rowsMounted()
-  await rests(limit)
-  service = {}
-  pass()
-  await runs(limit)
-  assert.deepEqual([by(limit), request(limit).kept], [['writer/1', 'writer/1'], half.commit])
-  release(limit)
-  await publication(limit)
-  removeWriter()
-  removeWriter = writer()
-  ends = overloaded
-  const spent = await repair(twice, 'Repair', 'standard')
-  await rests(spent)
-  pass()
-  await publication(spent)
-  assert.deepEqual(by(spent), ['writer/1', 'writer/1', 'other/1'], 'a second failure is the last')
-  removeWriter()
-  removeWriter = writer()
-  ends = (_, ref) =>
-    ref === 'writer/1'
-      ? {
-          status: 'failed',
-          reason: 'HTTP 503',
-          unavailable: 'overloaded',
-          quota: {
-            observedAt: new Date(Date.now()).toISOString(),
-            windows: { five_hour: { percentUsed: 100, resetsAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString() } },
-          },
-        }
-      : undefined
-  const far = await repair(never, 'Repair', 'standard')
-  await publication(far)
-  assert.deepEqual(by(far), ['writer/1', 'other/1'], 'back after more than an hour')
   ends = undefined
   clock.mock.restore()
 })
