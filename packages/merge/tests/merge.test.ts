@@ -9,19 +9,26 @@ import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test, type TestContext } from 'node:test'
-import { perform, type Handlers } from '../../api/src/index.ts'
+import { perform, type Handlers, type WorkView } from '../../api/src/index.ts'
 import { serve, socketPath } from '../../api/src/socket.ts'
 import { commitTree, git, treeOn } from '../../reports/tests/support/remote.ts'
+import { LIMITS } from '../src/index.ts'
 import { GIT, github } from './support/github.ts'
 
 const SUPPORT = join(import.meta.dirname, 'support')
 const ENTRY = join(SUPPORT, 'entry.ts')
 const BIN = join(import.meta.dirname, '..', 'bin', 'merge.ts')
-const APPROVE = join(import.meta.dirname, '..', '..', 'ui', 'bin', 'approve.ts')
 /** The lock of the merges is an abstract Unix socket. */
 const LINUX = { concurrency: 4, skip: process.platform !== 'linux' && 'merging needs Linux' }
 
 const run = (status: string, conclusion: string | null = null) => [{ id: 1, name: 'check', status, conclusion, check_suite: { id: 1 } }]
+const suite = (id: number, suite: number, status = 'completed', conclusion: string | null = status === 'completed' ? 'success' : null) => ({
+  id,
+  name: 'check',
+  status,
+  conclusion,
+  check_suite: { id: suite },
+})
 const GREEN = run('completed', 'success')
 const MET = ['met: the head holds the newest dev', 'met: no conversation is open']
 const OUTDATED = `missing: the run of \`check\` tested the join with dev ${'d'.repeat(40)}, which is out of date: since then dev, now ${'e'.repeat(40)}, changed packages/api`
@@ -36,6 +43,27 @@ const lacks = { gate: { answer: 'not-yet', reasons: ['missing: no review Work ha
 const MOVED = { headRefOid: 'b'.repeat(40) }
 /** Its head is a join with `dev`, on which `check` still runs. */
 const joined = { gate: { answer: 'not-yet', reasons: ['missing: the check `check` is in_progress'] }, parents: [{}, {}], checks: run('in_progress') }
+
+const HOLD = { labels: [{ name: 'hold' }] }
+const id = (number: number) => `w-${String(number).padStart(8, '0')}00000000`
+/** A Work as the Host shows it, ended unless `more` says otherwise. */
+const work = (number: number, more: Partial<WorkView> = {}): WorkView => ({
+  id: id(number),
+  status: 'succeeded',
+  workflow: { id: 'development', version: 7 },
+  task: 'a-task',
+  steps: [],
+  integration: { state: 'none' },
+  acceptance: 'unverified',
+  events: 1,
+  admittedAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T00:00:00.000Z',
+  ...more,
+})
+const address = (number: number) => `https://github.com/example/system/pull/${number}`
+/** The Work that opened a pull request, and the draft as the Host opens it. */
+const opener = (number: number, more: Partial<WorkView> = {}) => work(number, { publication: { attempts: [], number, url: address(number) }, ...more })
+const draft = (number: number) => ({ isDraft: true, headRefName: `feat/topic-w${String(number).padStart(8, '0')}` })
 
 /** A checkout that each site copies: a `git` for each would hold this process, which answers the calls of the others. */
 const EMPTY = mkdtempSync(join(tmpdir(), 'system-merge-empty-'))
@@ -54,9 +82,10 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
     {
       number: Number(number),
       title: 'A change',
-      url: `https://github.com/example/system/pull/${number}`,
+      url: address(Number(number)),
       state: 'OPEN',
       isDraft: false,
+      labels: [],
       isCrossRepository: false,
       baseRefName: 'dev',
       headRefName: 'topic',
@@ -67,7 +96,7 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
       ...change,
     },
   ])
-  const state = structuredClone({ repository, dev: GREEN, pulls: Object.fromEntries(all), ...more }) as any
+  const state = structuredClone({ repository, dev: GREEN, works: [], pulls: Object.fromEntries(all), ...more }) as any
   const { env, close, ...hub } = github(dir, state)
   const cache = process.env.NODE_COMPILE_CACHE
   t.after(() => {
@@ -78,12 +107,42 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
       } catch {}
     rmSync(dir, { recursive: true, force: true })
   })
-  const start = (
+  mkdirSync(join(dir, 'home'))
+  // The Host, which holds the `works` of the state. With `host: false` it does not answer.
+  const host = serve(socketPath(join(dir, 'home')), (name, params) => {
+    if (state.host === false) throw new Error('the Host fails')
+    return perform(
+      {
+        'work.list': () => ({
+          works: state.works.map(({ id, status, workflow, admittedAt }: WorkView) => ({ id, status, workflow: workflow.id, admittedAt })),
+        }),
+        'work.show': ({ work }: { work: string }) => {
+          // What someone else did while the Works were read.
+          Object.assign(state.pulls[7] ?? {}, state.onShow)
+          return state.works.find((one: WorkView) => one.id === work)
+        },
+      } as unknown as Handlers,
+      name,
+      params,
+    )
+  })
+  t.after(async () => (await host).close())
+  const start = async (
     args: string[],
-    { entry = ENTRY, limits = {}, input = '', started }: { entry?: string; limits?: object; input?: string; started?: (child: ChildProcess) => void } = {},
-  ) =>
-    new Promise<{ status: number | null; lines: string[]; err: string }>((resolve, reject) => {
-      const child = spawn(process.execPath, [entry, ...args], {
+    {
+      entry = ENTRY,
+      limits = {},
+      more = {},
+      files,
+      started,
+    }: { entry?: string; limits?: object; more?: object; files?: number; started?: (child: ChildProcess) => void } = {},
+  ) => {
+    await host
+    return new Promise<{ status: number | null; lines: string[]; err: string }>((resolve, reject) => {
+      const command = [process.execPath, entry, ...args]
+      // `files` is the most file descriptors the command may have.
+      const [program = '', ...rest] = files ? ['/bin/sh', '-c', `ulimit -n ${files} && exec "$0" "$@"`, ...command] : command
+      const child = spawn(program, rest, {
         cwd: dir,
         timeout: 60_000,
         env: {
@@ -91,6 +150,7 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
           SYSTEM_HOME: join(dir, 'home'),
           GH_STATE: join(dir, 'gate.json'),
           ...env,
+          ...more,
           LIMITS: JSON.stringify(limits),
           ...(cache && { NODE_COMPILE_CACHE: cache }),
         },
@@ -102,11 +162,12 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
       child.stderr.on('data', (chunk) => {
         err += chunk
       })
-      child.stdin.end(input)
+      child.stdin.end()
       started?.(child)
       child.on('error', reject)
       child.on('close', (status) => resolve({ status, lines: out.split('\n').slice(0, -1), err }))
     })
+  }
   return {
     dir,
     repository,
@@ -132,6 +193,16 @@ const ended = (pid: number) => {
     return true
   }
 }
+/** Every row, a few at a time. Each one that fails is named, by its first value. */
+async function rows<Row extends readonly [string, ...unknown[]]>(cases: readonly Row[], check: (row: Row) => Promise<void>): Promise<void> {
+  const failed: string[] = []
+  const left = [...cases]
+  const next = async (): Promise<void> => {
+    for (let row = left.shift(); row; row = left.shift()) await check(row).catch((error) => failed.push(`${row![0]}: ${error.message}`))
+  }
+  await Promise.all(Array.from({ length: 6 }, next))
+  assert.ok(!failed.length, failed.join('\n\n'))
+}
 async function until(holds: () => boolean, what: string) {
   for (let tries = 0; !holds(); tries++) {
     assert.ok(tries < 1200, what)
@@ -140,12 +211,11 @@ async function until(holds: () => boolean, what: string) {
 }
 
 describe('without --merge', { concurrency: 4 }, () => {
-  test('one line for each ready pull request says what would be done and why, one counts the drafts, and nothing is written', async (t) => {
-    const here = site(t, { 3: stale, 4: asks, 5: lacks, 6: { ...merges, isDraft: true }, 7: merges, 8: merges })
+  test('one line for each open pull request says what would be done and why, and nothing is written', async (t) => {
+    const here = site(t, { 3: stale, 4: asks, 5: lacks, 6: { ...merges, isDraft: true, ...HOLD }, 7: merges, 8: merges })
     const joins = site(t, { 3: stale, 9: stale })
     const [got, { lines }] = await Promise.all([here.dry(), joins.dry()])
     assert.equal(got.status, 0, got.err)
-    assert.ok(got.lines.includes('1 draft, not touched'), got.lines.join('\n'))
     assert.ok(got.lines.includes(`#7 ${head(7)} merge: the gate answers merge: ${MET.join('; ')}`), got.lines.join('\n'))
     assert.match(of(got.lines, 3), /^wait: #7 goes first.*out of date/)
     assert.match(of(got.lines, 4), /^ask: .*the operator decides$/)
@@ -184,19 +254,14 @@ describe('without --merge', { concurrency: 4 }, () => {
     )
     here.state.pulls[7].headRefOid = own
     here.state.real = true
-    mkdirSync(join(here.dir, 'home'))
-    const host = await serve(socketPath(join(here.dir, 'home')), (name, params) =>
-      perform({ 'work.list': () => ({ works: [] }) } as Partial<Handlers> as Handlers, name, params),
-    )
-    t.after(() => host.close())
     const got = await here.dry({ entry: BIN })
     assert.match(of(got.lines, 7), new RegExp(`^join: the gate answers not-yet: missing: .*${tested}`))
     assert.equal(got.status, 0)
   })
 
   test('a line holds nothing a terminal acts on and has an end, and a list that may not be whole is told', async (t) => {
-    const drafts = Object.fromEntries(Array.from({ length: 999 }, (_, at) => [at + 2, { isDraft: true }]))
-    const got = await site(t, { ...drafts, 1: { gate: { answer: 'ask', reasons: [`ask: \u001b[31m${'x'.repeat(5000)}`] } } }).dry()
+    const others = Object.fromEntries(Array.from({ length: 999 }, (_, at) => [at + 2, { isCrossRepository: true }]))
+    const got = await site(t, { ...others, 1: { gate: { answer: 'ask', reasons: [`ask: \u001b[31m${'x'.repeat(5000)}`] } } }).dry()
     assert.match(of(got.lines, 1), /^ask: the gate answers ask: ask: \uFFFD\[31mx+$/)
     assert.ok(got.lines.every((line) => line.length <= 1000))
     assert.ok(
@@ -259,19 +324,19 @@ describe('with --merge', LINUX, () => {
   })
 
   test('a pull request that is a draft again after the comment is not merged, and one that someone else merged then is told so', async (t) => {
-    const here = site(t, { 6: { ...merges, onComment: { isDraft: true } }, 7: { ...merges, onComment: { state: 'MERGED' } } })
-    const elsewhere = site(t, { 7: { ...merges, onComment: { state: 'MERGED', headRefOid: 'b'.repeat(40) } }, 8: merges })
+    const here = site(t, { 6: { ...merges, on: { comment: { isDraft: true } } }, 7: { ...merges, on: { comment: { state: 'MERGED' } } } })
+    const elsewhere = site(t, { 7: { ...merges, on: { comment: { state: 'MERGED', headRefOid: 'b'.repeat(40) } } }, 8: merges })
     const [got, { lines }] = await Promise.all([here.act(), elsewhere.act()])
     assert.match(of(got.lines, 6), /^wait: not merged: the pull request is a draft again/)
-    assert.match(of(got.lines, 7), /^merged: it was merged already; only the comment was sent/)
+    assert.match(of(got.lines, 7), /^merged: it was merged already$/)
     assert.deepEqual([got.status, here.writes], [1, ['comment 6', 'comment 7']])
     assert.match(of(lines, 7), /^wait: merged, but not as judged: it was merged already, at the head b{40}/)
     assert.match(of(lines, 8), /^wait: #7 was merged/)
   })
 
-  test('nothing is written for a draft, for `ask`, for another base, for another repository, or for an answer that is none', async (t) => {
+  test('nothing is written for `ask`, for another base, for another repository, or for an answer that is none', async (t) => {
     const here = site(t, {
-      1: { ...merges, isDraft: true },
+      1: { gate: { ...merges.gate, status: 3 } },
       2: asks,
       3: { ...merges, baseRefName: 'main' },
       4: { ...merges, isCrossRepository: true },
@@ -280,13 +345,14 @@ describe('with --merge', LINUX, () => {
       7: { gate: { answer: 'merge', reasons: ['ask: the operator decides'] } },
       8: { gate: { answer: 'merge', reasons: [] } },
       9: merges,
+      10: { gate: { ...merges.gate, number: 11 } },
     })
     const got = await here.act()
     assert.match(of(got.lines, 2), /^ask: /)
     assert.match(of(got.lines, 3), /^ask: it goes into main, not dev$/)
     assert.match(of(got.lines, 4), /^ask: it comes from another repository/)
     assert.match(of(got.lines, 5), /^wait: not judged: .*no Host answers/)
-    for (const number of [6, 7, 8]) assert.match(of(got.lines, number), /^wait: not judged: the gate /)
+    for (const number of [1, 6, 7, 8, 10]) assert.match(of(got.lines, number), /^wait: not judged: the gate /)
     // The run went on, and says that not all was read.
     assert.match(of(got.lines, 9), /^merged: /)
     assert.deepEqual([got.status, here.writes], [1, ['comment 9', 'merge 9']])
@@ -365,6 +431,18 @@ describe('with --merge', LINUX, () => {
       (await here.act({ started: (child) => void until(() => here.pids.length === 1, 'gh runs').then(() => child.kill('SIGTERM')) })).lines.at(-1)!
     const merging = site(t, { 6: lacks, 7: merges, 8: merges }, { hang: 'merge' })
     const [merge, join] = await Promise.all([merging, site(t, { 6: lacks, 7: stale, 8: lacks }, { hang: 'join' })].map(stopped))
+    const others = await Promise.all(
+      (['SIGINT', 'SIGHUP'] as const).map(async (signal) => {
+        const here = site(t, { 7: merges }, { hang: 'comment' })
+        const got = await here.act({ started: (child) => void until(() => here.pids.length === 1, 'gh runs').then(() => child.kill(signal)) })
+        await until(() => here.pids.every(ended), 'what it started is ended')
+        return [got.status, got.lines.at(-1)!.split(';')[0]]
+      }),
+    )
+    assert.deepEqual(others, [
+      [1, 'stopped by SIGINT, during gh pr comment for #7'],
+      [1, 'stopped by SIGHUP, during gh pr comment for #7'],
+    ])
     assert.match(merge!, /^stopped by SIGTERM, during gh pr merge for #7;/)
     assert.match(join!, /^stopped by SIGTERM, during the join for #7;/)
     merging.state.hang = undefined
@@ -413,12 +491,18 @@ describe('with --merge', LINUX, () => {
       [{ dev: run('completed', 'failure') }, /`check` on dev ended failure/, 0],
       [{ dev: run('in_progress') }, /`check` on dev is in_progress/, 0],
       [{ dev: [] }, /`check` has not run on the newest dev/, 0],
+      // Each suite counts by its newest run, and one that failed is told before one that goes.
+      [{ dev: [...run('completed', 'cancelled'), suite(2, 2)] }, /`check` on dev ended cancelled/, 0],
+      [{ dev: [suite(1, 2, 'in_progress'), suite(2, 1, 'completed', 'failure')] }, /`check` on dev ended failure/, 0],
+      [{ dev: [suite(1, 1), suite(3, 1, 'completed', 'failure'), suite(4, 2)] }, /`check` on dev ended failure/, 0],
       [{ fail: { dev: 'could not reach github.com' } }, /could not reach github\.com/, 1],
     ]
     // `dev` moved while the gate ran.
     const moved = site(t, { 3: { gate: { ...stale.gate, dev: run('queued') } }, 4: stale })
-    const [late] = await Promise.all([
+    const green = site(t, { 7: merges }, { dev: [suite(3, 1), suite(1, 1, 'completed', 'failure'), suite(2, 2)] })
+    const [late, again] = await Promise.all([
       moved.act(),
+      green.act(),
       ...cases.map(async ([more, why, status]) => {
         const here = site(t, { 3: stale, 7: merges }, more)
         const got = await here.act()
@@ -430,6 +514,7 @@ describe('with --merge', LINUX, () => {
         assert.deepEqual([got.status, here.writes], [status, []], String(why))
       }),
     ])
+    assert.match(of(again.lines, 7), /^merged: /)
     assert.match(of(late.lines, 4), /^wait: `check` on dev is queued/)
     assert.deepEqual(moved.writes, [])
   })
@@ -451,17 +536,19 @@ describe('with --merge', LINUX, () => {
     assert.deepEqual(here.writes, ['comment 7', 'merge 7'])
   })
 
-  test('beside `approve.ts`, a run waits for the lock no longer than its limit and writes nothing', async (t) => {
+  test('a run from another checkout, whose origin writes the name in other cases, waits for the lock no longer than its limit and writes nothing', async (t) => {
     const here = site(t, { 7: { gate: { ...merges.gate, hold: true } }, 8: merges })
-    const request = { do: 'merge', number: 7, head: head(7), answer: 'merge', reasons: MET }
-    const approving = here.start(['--gate', join(SUPPORT, 'gate.mjs'), here.checkout], { entry: APPROVE, input: JSON.stringify(request) })
-    await until(() => here.gates.length === 1, 'approve.ts holds the lock')
-    const got = await here.act({ limits: { lock: 0.5 } })
+    const other = join(here.dir, 'another checkout')
+    cpSync(EMPTY, other, { recursive: true })
+    appendFileSync(join(other, '.git', 'config'), `[remote "origin"]\n\turl = https://github.com/${here.repository.toUpperCase()}.git\n`)
+    const first = here.act()
+    await until(() => here.gates.length === 1, 'the first run holds the lock')
+    const got = await here.start(['--merge', other], { limits: { lock: 0.5 } })
     assert.equal(got.status, 1)
     assert.match(got.err, /the lock of the merges of this repository was not free after 0\.5 s, and nothing was written/)
     assert.deepEqual([here.gates, here.writes], [[7], []])
     here.release()
-    assert.equal((await approving).status, 0)
+    assert.equal((await first).status, 0)
     assert.deepEqual(here.writes, ['comment 7', 'merge 7'])
   })
 
@@ -488,5 +575,389 @@ describe('with --merge', LINUX, () => {
     const pids = [...next.pids, ...whole.pids, ...told.pids]
     assert.equal(pids.length, 6)
     await until(() => pids.every(ended), `still running: ${pids}`)
+  })
+})
+
+describe('drafts and the label `hold`', LINUX, () => {
+  test('a draft whose Works have ended is merged at the head the gate judged, and marked ready just before that', async (t) => {
+    const works = [
+      opener(7),
+      work(1, { repairs: id(7), status: 'failed' }),
+      work(2, { reviews: { work: id(7), number: 7, url: address(7), head: head(7), mergeBase: head(1) } }),
+      // Of another pull request.
+      opener(8, { status: 'running' }),
+      work(3, { repairs: id(8), status: 'running' }),
+      work(4, { status: 'running' }),
+    ]
+    const here = site(t, { 7: { ...merges, ...draft(7), listed: { ...draft(7), ...MOVED } } }, { works })
+    // The branch of a Work whose Task names none, and a draft that lacks only the join.
+    const join = site(t, { 9: { ...stale, isDraft: true, headRefName: `system/${id(9)}` } }, { works: [opener(9)] })
+    const dry = await here.dry()
+    assert.match(of(dry.lines, 7), /^merge: the gate answers merge/)
+    assert.deepEqual(here.writes, [])
+    const [got, { lines }] = await Promise.all([here.act(), join.act()])
+    assert.match(of(got.lines, 7), /^merged: the gate answers merge/)
+    assert.equal(got.status, 0, got.err)
+    // The stand-in refuses a merge at another head, or of a draft.
+    assert.deepEqual([here.writes, here.state.pulls[7].state], [['comment 7', 'ready 7', 'merge 7'], 'MERGED'])
+    assert.match(of(lines, 9), /^joined: /)
+    assert.deepEqual(join.writes, ['join 9'])
+  })
+
+  test('a draft waits, unmerged and not joined, while its Work, a repair or a review of it runs, when that cannot be read, and when no Work of the Host opened it', async (t) => {
+    const reviews = { work: id(7), number: 7, url: address(7), head: head(7), mergeBase: head(1) }
+    const runs = (number: number) => new RegExp(`^wait: the Work ${id(number)} of it still runs; the gate answers`)
+    const none = /^wait: no Work of this Host opened it, so a Coordinator marks it ready; the gate answers/
+    const cases: [string, object, RegExp, number, object?][] = [
+      ['its Work', { works: [opener(7, { status: 'running' })] }, runs(7), 0],
+      ['a repair', { works: [opener(7), work(1, { status: 'running', repairs: id(7) })] }, runs(1), 0],
+      ['a review', { works: [opener(7), work(2, { status: 'running', reviews })] }, runs(2), 0],
+      ['no answer of the Host', { host: false }, /^wait: .*whether its Works have ended cannot be read: /, 1],
+      ['no Work', { works: [opener(8)] }, none, 0],
+      ['a branch that names no Work', { works: [opener(7)] }, none, 0, { headRefName: 'feat/topic' }],
+      ['the Work it names opened another', { works: [work(7, { publication: { attempts: [], number: 8, url: address(8) } })] }, none, 0],
+      ['the Work it names repairs another', { works: [opener(7, { repairs: id(8) })] }, none, 0],
+    ]
+    await rows(
+      cases.flatMap((one) => [merges, stale].map((gate) => [`${one[0]}, ${gate.gate.answer}`, one, gate] as const)),
+      async ([, [, state, why, status, pull], gate]) => {
+        const here = site(t, { 7: { ...gate, ...draft(7), ...pull } }, state)
+        for (const got of [await here.dry(), await here.act()]) {
+          assert.match(of(got.lines, 7), why)
+          assert.equal(got.status, status)
+        }
+        assert.deepEqual([here.writes, here.state.pulls[7].isDraft], [[], true])
+      },
+    )
+  })
+
+  test('a draft for which the gate answers `ask` is not written to', async (t) => {
+    const here = site(t, { 7: { ...asks, ...draft(7) } }, { works: [opener(7)] })
+    const got = await here.act()
+    assert.match(of(got.lines, 7), /^ask: the gate answers ask: ask: the operator decides$/)
+    assert.deepEqual([got.status, here.writes, here.state.pulls[7].isDraft], [0, [], true])
+  })
+
+  test('one with the label `hold` is one line with that reason, and is not judged, merged, joined or marked, nor does it hold back another', async (t) => {
+    const works = [opener(1), opener(2)]
+    const here = site(
+      t,
+      { 1: { ...merges, ...draft(1), ...HOLD }, 2: { ...stale, ...draft(2), ...HOLD }, 3: { ...merges, ...HOLD }, 4: { ...joined, ...HOLD }, 9: stale },
+      { works },
+    )
+    const got = await here.act()
+    for (const number of [1, 2, 3, 4]) assert.equal(of(got.lines, number), 'wait: the label `hold` keeps it back')
+    assert.deepEqual([got.status, here.gates, here.writes], [0, [9], ['join 9']])
+  })
+
+  test('the label is read again before each write: added while the gate runs, or after the comment or the mark, it stops the merge, the join and the mark', async (t) => {
+    const late = (gate: object) => ({ gate: { ...gate, after: HOLD } })
+    const cases: [string, object, string[], object?][] = [
+      ['a merge, as the gate runs', late(merges.gate), []],
+      ['a join, as the gate runs', late(stale.gate), []],
+      ['a mark, as the gate runs', { ...late(merges.gate), ...draft(7) }, []],
+      ['a join, as the Works are read', { ...stale, ...draft(7) }, [], { onShow: HOLD }],
+      ['a merge, after the comment', { ...merges, on: { comment: HOLD } }, ['comment 7']],
+      ['a mark, after the comment', { ...merges, ...draft(7), on: { comment: HOLD } }, ['comment 7']],
+      // What the program marked is a draft again.
+      ['a merge, after the mark', { ...merges, ...draft(7), on: { ready: HOLD } }, ['comment 7', 'ready 7', 'undo 7']],
+    ]
+    await rows(cases, async ([, pull, writes, state]) => {
+      const here = site(t, { 7: pull }, { works: [opener(7)], ...state })
+      const { isDraft } = here.state.pulls[7]
+      const got = await here.act()
+      assert.match(of(got.lines, 7), /^wait: .*the label `hold` keeps it back/)
+      assert.deepEqual([here.writes, here.state.pulls[7].state, here.state.pulls[7].isDraft], [writes, 'OPEN', isDraft])
+    })
+  })
+})
+
+/** A preload for the command alone or, where it says so, for what it starts too. */
+const preload = (script: string) => ({ NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(script)}` })
+
+describe('what becomes of a merge', LINUX, () => {
+  const OTHER = 'b'.repeat(40)
+  const all = ['comment', 'ready', 'merge']
+  /** A draft whose Work has ended: what is told of it, what was written, and whether it is a draft afterwards. */
+  type Case = [string, { pull?: object; state?: object }, RegExp, string[], boolean, string?]
+  const check = (t: TestContext, cases: Case[]) =>
+    rows(cases, async ([, { pull, state }, told, writes, isDraft, is = 'OPEN']) => {
+      const here = site(t, { 7: { ...merges, ...draft(7), ...pull }, 8: merges }, { works: [opener(7)], ...state })
+      const got = await here.act()
+      assert.match(of(got.lines, 7), told)
+      const own = here.writes.filter((one) => one.endsWith(' 7')).map((one) => one.replace(' 7', ''))
+      assert.deepEqual([own, here.state.pulls[7].state, here.state.pulls[7].isDraft], [writes, is, isDraft], got.lines.join('\n'))
+      // Nothing more is merged after a merge, or where one may still go through.
+      const last = /^merged|as far as is known/.test(of(got.lines, 7)) || told.source.includes('but not as judged')
+      if (last) assert.ok(!here.writes.includes('merge 8'), got.lines.join('\n'))
+      assert.equal(got.status, /^merged/.test(of(got.lines, 7)) ? 0 : 1)
+    })
+
+  test('what changed after the comment or the mark stops the merge, and what the program marked is a draft again, unless it is closed', async (t) => {
+    const changes: [string, object, RegExp, string?][] = [
+      ['base', { baseRefName: 'main' }, /^wait: not merged: the pull request goes into main, not dev$/],
+      ['head', { headRefOid: OTHER }, /^wait: not merged: the head is now b{40}$/],
+      ['closed', { state: 'CLOSED' }, /^wait: not merged: the pull request is closed/, 'CLOSED'],
+      ['merged', { state: 'MERGED' }, /^merged: it was merged already$/, 'MERGED'],
+      ['merged into another base', { state: 'MERGED', baseRefName: 'main' }, /^wait: merged, but not as judged: it was merged already, into main$/, 'MERGED'],
+    ]
+    await check(
+      t,
+      changes.flatMap(([name, change, told, state]): Case[] => [
+        [`${name} after the comment`, { pull: { on: { comment: change } } }, told, ['comment'], true, state],
+        [`${name} after the mark`, { pull: { on: { ready: change } } }, told, ['comment', 'ready', ...(state ? [] : ['undo'])], !state, state],
+      ]),
+    )
+  })
+
+  test('a merge that GitHub clearly refused is told so and its draft is a draft again; what may still go through is not undone, and nothing more is merged', async (t) => {
+    const fails = (error: string, change?: object) => ({ state: { fail: { merge: error } }, ...(change && { pull: { failing: { merge: change } } }) })
+    const [refused, unknown] = [
+      /^wait: not merged: /,
+      /^wait: not merged, as far as is known: .*may still be merged; `gh pr ready` was sent and is not undone$/,
+    ]
+    await check(t, [
+      ['502', fails('HTTP 502: 502 Bad Gateway'), unknown, all, false],
+      ['merges nothing', { state: { queued: true } }, unknown, all, false],
+      ['base modified', fails('GraphQL: Base branch was modified. Review and try the merge again.'), refused, [...all, 'undo'], true],
+      ['conflict', fails('X Pull request #7 is not mergeable: the merge commit cannot be cleanly created.'), refused, [...all, 'undo'], true],
+      ['policy', fails('X Pull request #7 is not mergeable: the base branch policy prohibits the merge.'), refused, [...all, 'undo'], true],
+      // One that is closed, or that someone else made a draft, needs no undo.
+      ['a draft', fails('GraphQL: Pull Request is still a draft', { isDraft: true }), refused, all, true],
+      ['closed', fails('HTTP 502: 502 Bad Gateway', { state: 'CLOSED' }), refused, all, false, 'CLOSED'],
+      ['the head moves', { pull: { before: { merge: { headRefOid: OTHER } } } }, /^wait: not merged: .*the head is now b{40}$/, [...all, 'undo'], true],
+      [
+        'merged at another head',
+        { pull: { before: { merge: { state: 'MERGED', headRefOid: OTHER } } } },
+        /^wait: merged, but not as judged: .*the head is now b{40}$/,
+        all,
+        false,
+        'MERGED',
+      ],
+      [
+        'merged into another base',
+        { pull: { before: { merge: { baseRefName: 'main' } } } },
+        /^wait: merged, but not as judged: it was merged into main, not dev$/,
+        all,
+        false,
+        'MERGED',
+      ],
+    ])
+  })
+
+  test('one that is ready, or that someone else marks ready meanwhile, stays ready when its merge is refused', async (t) => {
+    const refused = { headRefOid: OTHER }
+    await check(t, [
+      ['ready', { pull: { isDraft: false, before: { merge: refused } } }, /^wait: not merged: /, ['comment', 'merge'], false],
+      ['marked meanwhile', { pull: { before: { ready: { isDraft: false }, merge: refused } } }, /^wait: not merged: /, all, false],
+    ])
+  })
+
+  test('a draft that cannot be made one again is told as still ready, unless only the reply was lost or someone else merged', async (t) => {
+    const before = { merge: { headRefOid: OTHER } }
+    const writes = [...all, 'undo']
+    await check(t, [
+      ['fails', { pull: { before }, state: { fail: { undo: 'no undo' } } }, /^wait: not merged: .*; it is still ready: .*no undo$/, writes, false],
+      ['only the reply is lost', { pull: { before }, state: { lost: 'undo' } }, /^wait: not merged: .*the head is now b{40}$/, writes, true],
+      [
+        'merged by someone else',
+        { pull: { before, failing: { undo: { state: 'MERGED' } } }, state: { fail: { undo: 'no undo' } } },
+        /^wait: merged, but not as judged: it was merged already, at the head b{40}, not /,
+        writes,
+        false,
+        'MERGED',
+      ],
+    ])
+  })
+
+  test('a lost reply is read from GitHub and nothing is sent twice; a mark or a comment that failed stops the merge, with that said', async (t) => {
+    const unseen = /^wait: not merged: the comment was not seen to be written, so no merge was sent: gh pr comment failed: no comment$/
+    const older = { comments: [{ body: 'Another comment.', viewerDidAuthor: true, authorAssociation: 'OWNER' }] }
+    await check(t, [
+      ...['comment', 'ready', 'merge'].map((lost): Case => [`${lost} lost`, { state: { lost } }, /^merged: /, all, false, 'MERGED']),
+      [
+        'ready lost, then refused',
+        { pull: { before: { merge: { headRefOid: OTHER } } }, state: { lost: 'ready' } },
+        /^wait: not merged: /,
+        [...all, 'undo'],
+        true,
+      ],
+      ['ready fails', { state: { fail: { ready: 'no mark' } } }, /^wait: not merged: gh pr ready failed: no mark$/, ['comment', 'ready'], true],
+      ['the comment fails', { pull: older, state: { fail: { comment: 'no comment' } } }, unseen, ['comment'], true],
+      [
+        'not known whether it was written',
+        { state: { lost: 'comment', fail: { written: 'no read' } } },
+        /^wait: not merged: whether the comment was written is not known, so no merge was sent: .*the answer was lost; .*no read$/,
+        ['comment'],
+        true,
+      ],
+      [
+        'merged by someone else as the comment fails',
+        { pull: { failing: { comment: { state: 'MERGED' } } }, state: { fail: { comment: 'no comment' } } },
+        /^merged: it was merged already; the comment was not seen to be written, so no merge was sent: .*no comment$/,
+        ['comment'],
+        true,
+        'MERGED',
+      ],
+    ])
+  })
+
+  test('after a merge call the pull request is read three times with a pause between: the first good read tells, and without one it is not known', async (t) => {
+    await rows(
+      [
+        ['never read', { unread: 9 }, /^wait: not merged, as far as is known: the merge was sent; and what became of it cannot be read: .*could not reach/, 3],
+        ['its reply lost, never read', { lost: 'merge', unread: 9 }, /^wait: not merged, as far as is known: .*the answer was lost; .*could not reach/, 3],
+        ['one failed read', { unread: 1 }, /^merged: /, 1],
+      ] as const,
+      async ([, state, told, count]) => {
+        const here = site(t, { 7: { ...merges, ...draft(7) } }, { works: [opener(7)], ...state })
+        assert.match(of((await here.act()).lines, 7), told)
+        assert.deepEqual(here.writes, ['comment 7', 'ready 7', 'merge 7'])
+        assert.equal(here.unread.length, count)
+        assert.ok(
+          here.unread.slice(1).every((read, at) => read - here.unread[at]! >= 900),
+          `${here.unread}`,
+        )
+      },
+    )
+  })
+})
+
+describe('what the program starts', LINUX, () => {
+  test('a call that never answers is ended and named, and only after a merge call is the outcome not known', async (t) => {
+    const cases: [string, RegExp, string[]][] = [
+      ['view', /^wait: not judged: gh pr view did not answer within 3 s$/, []],
+      ['comment', /^wait: not merged: the comment was not seen to be written, .*gh pr comment did not answer within 3 s$/, ['comment 7']],
+      ['ready', /^wait: not merged: gh pr ready did not answer within 3 s$/, ['comment 7', 'ready 7']],
+      ['merge', /^wait: not merged, as far as is known: gh pr merge did not answer within 3 s; /, ['comment 7', 'ready 7', 'merge 7']],
+    ]
+    await rows(cases, async ([hang, told, writes]) => {
+      const here = site(t, { 7: { ...merges, ...draft(7) } }, { works: [opener(7)], hang })
+      const got = await here.act({ limits: { gh: 3 } })
+      assert.match(of(got.lines, 7), told)
+      assert.deepEqual([got.status, here.writes], [1, writes])
+      await until(() => here.pids.every(ended), `still running: ${here.pids}`)
+    })
+  })
+
+  test('a program that cannot start, for want of file descriptors, is told so, and nothing after it is sent', async (t) => {
+    /** Takes every descriptor for the one start of the program whose arguments hold `words`. */
+    const starves = (words: string) =>
+      preload(`import { ChildProcess } from 'node:child_process'
+import { closeSync, openSync } from 'node:fs'
+const spawn = ChildProcess.prototype.spawn
+ChildProcess.prototype.spawn = function (options) {
+  if (!options.args.join(' ').includes(${JSON.stringify(words)})) return spawn.call(this, options)
+  const held = []
+  try { for (;;) held.push(openSync('/dev/null')) } catch {}
+  try { return spawn.call(this, options) } finally { held.forEach((file) => closeSync(file)) }
+}`)
+    const cases: [string, RegExp, string[]][] = [
+      ['config --get', /^merge: git config could not start: spawn git EMFILE$/m, []],
+      ['gate.mjs', /wait: not judged: the gate could not start: .*EMFILE$/m, []],
+      ['pr comment', /wait: not merged: no merge was sent: gh pr comment could not start: .*EMFILE$/m, []],
+      ['pr ready', /wait: not merged: gh pr ready could not start: .*EMFILE$/m, ['comment 7']],
+      ['pr merge', /wait: not merged: gh pr merge could not start: .*EMFILE$/m, ['comment 7', 'ready 7', 'undo 7']],
+    ]
+    await rows(cases, async ([words, told, writes]) => {
+      const here = site(t, { 7: { ...merges, ...draft(7) } }, { works: [opener(7)] })
+      const got = await here.act({ files: 256, more: starves(words) })
+      assert.match([...got.lines, got.err].join('\n'), told)
+      assert.deepEqual([got.status, here.writes, here.state.pulls[7].isDraft], [1, writes, true])
+    })
+    // Someone else marks it ready as the mark could not start: that mark is not the program's to undo.
+    const other = site(t, { 7: { ...merges, ...draft(7), before: { merge: { headRefOid: 'b'.repeat(40) } } } }, { works: [opener(7)] })
+    const pull = other.state.pulls[7]
+    let reads = 0
+    Object.defineProperty(pull, 'isDraft', { get: () => !pull.comments.length || ++reads === 1 })
+    const got = await other.act({ files: 256, more: starves('pr ready') })
+    assert.match(of(got.lines, 7), /^wait: not merged: gh pr merge failed: /)
+    // An undo could not start either: only the line would tell of it.
+    assert.doesNotMatch(of(got.lines, 7), /still ready/)
+    assert.deepEqual(other.writes, ['comment 7', 'merge 7'])
+  })
+
+  test('what a gate leaves is ended with it, or when it left the group holds nothing up, and one that floods is no answer', async (t) => {
+    const leaves = (detached: boolean) => `import { spawn } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
+const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: 'inherit', detached: ${detached} })
+appendFileSync(process.env.CALLS + '/left', String(child.pid))
+child.unref()`
+    await rows(
+      [
+        ['leaves', leaves(false), /^merge: /],
+        ['escapes', leaves(true), /^merge: /],
+        ['floods', "process.stdout.write('x'.repeat(5 * 1024 * 1024))", /^wait: not judged: the gate said more than 4 MiB$/],
+      ] as const,
+      async ([name, script, told]) => {
+        const here = site(t, { 7: merges })
+        writeFileSync(join(here.dir, 'calls', 'gate.mjs'), script)
+        assert.match(of((await here.dry()).lines, 7), told)
+        if (name === 'floods') return
+        const pid = Number(readFileSync(join(here.dir, 'calls', 'left'), 'utf8'))
+        if (name === 'leaves') await until(() => ended(pid), `still running: ${pid}`)
+        else process.kill(pid, 'SIGKILL')
+      },
+    )
+  })
+
+  test('the whole answer of a gate is read, also when the program was held up for longer than the wait after its exit', async (t) => {
+    // More than one read of a pipe takes, 64 KiB, and less than a pipe holds: the gate ends without a read.
+    const reasons = Array.from({ length: 1500 }, (_, at) => `met: ${at} ${'x'.repeat(60)}`)
+    const here = site(t, { 7: { gate: { answer: 'merge', reasons } } })
+    // The loop reads what a program said before it tells of an exit. Another program that has ended makes it tell of the
+    // exit of the gate first: the gate goes on only in the read of that program, which waits until the gate has ended.
+    // The stand-in `gh` needs the test's process, which is not held.
+    const more = preload(`import { ChildProcess, spawn as start } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+const ended = (what, pid) => {
+  for (const from = performance.now(); !readFileSync('/proc/' + pid + '/stat', 'utf8').includes(') Z '); pause(10))
+    if (performance.now() - from > 30000) throw new Error(what + ' did not end in 30 s')
+}
+const spawn = ChildProcess.prototype.spawn
+ChildProcess.prototype.spawn = function (options) {
+  if (!options.args.join(' ').includes('gate.mjs')) return spawn.call(this, options)
+  const other = start('/bin/echo', ['x'])
+  ended('the other program', other.pid)
+  const failed = spawn.call(this, options)
+  this.kill('SIGSTOP')
+  other.stdout.once('data', () => {
+    this.kill('SIGCONT')
+    ended('the gate', this.pid)
+  })
+  this.once('exit', () => process.nextTick(pause, 1500))
+  return failed
+}`)
+    const got = await here.act({ more })
+    assert.match(of(got.lines, 7), /^merged: /)
+    assert.ok(here.state.pulls[7].comments[0].body.includes(`\n${reasons.join('\n')}\n`))
+  })
+
+  test('without a lock nothing is written: one that cannot be made, a system that has none, and a stop while it is waited for', async (t) => {
+    const spent = `import { Server } from 'node:net'
+Server.prototype.listen = function () { process.nextTick(() => this.emit('error', Object.assign(new Error('listen EMFILE'), { code: 'EMFILE' }))); return this }`
+    const [first, second] = [site(t, { 7: merges }), site(t, { 7: merges })]
+    const [none, mac] = await Promise.all([
+      first.act({ entry: BIN, more: preload(spent) }),
+      second.act({ entry: BIN, more: preload("Object.defineProperty(process, 'platform', { value: 'darwin' })") }),
+    ])
+    assert.match(none.err, /^merge: listen EMFILE$/m)
+    assert.match(mac.err, /^merge: merging needs Linux; this is darwin$/m)
+    const here = site(t, { 7: { gate: { ...merges.gate, hold: true } } })
+    const holder = here.act()
+    await until(() => here.gates.length === 1, 'the first run holds the lock')
+    const waiter = await here.act({ started: (child) => void until(() => here.waits().length > 0, 'the second run waits').then(() => child.kill('SIGTERM')) })
+    assert.match(waiter.lines.at(-1)!, /^stopped by SIGTERM, during the wait for the lock of the merges;/)
+    here.release()
+    await holder
+    assert.deepEqual([none.status, mac.status, waiter.status, first.writes, second.writes, here.writes], [1, 1, 1, [], [], ['comment 7', 'merge 7']])
+  })
+
+  test('the time limits are those the page says', () => {
+    const page = readFileSync(join(import.meta.dirname, '..', 'docs', 'what-a-run-does.md'), 'utf8').replace(/\s+/g, ' ')
+    const [, gate, git, gh] = /each run of the gate take at most (\d+) seconds, `git` (\d+) and a call of `gh` (\d+)\./.exec(page)!.map(Number)
+    const [, pass, total] = /After (\d+) minutes no further pull request is judged, and after (\d+) the run stops/.exec(page)!.map(Number)
+    assert.deepEqual(LIMITS, { git, gh, gate, lock: gate, pass: pass! * 60, total: total! * 60 })
   })
 })

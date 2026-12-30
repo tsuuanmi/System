@@ -86,19 +86,22 @@ it on, by the [merge program](../../../packages/merge/README.md), whatever its s
 when it changes a skill or another document that steers people or Workers. Tell
 the operator afterwards, with the link, also of what the program merged.
 
-**The ready mark gives a pull request to the program**, which merges it when its gate
-answers `merge`, whatever was pushed since. Mark it (`gh pr ready <number>`) only when you
-read the change, no noted correction holds it and nothing is still to be asked that the
-[gate cannot tell](../../../packages/gate/docs/what-it-cannot-tell.md). Make it a draft
-again (`gh pr ready --undo <number>`) before a repair and to take it back. Keep as a draft
-one that waits in the merge order or for a release, and each member of a group until its
-own merge. With you stay what the operator is told, the list of the trial, a fault to write
-down as work of its own, and a red `dev`.
+**The program judges every open pull request, a draft too**, and merges one when its gate
+answers `merge` and, for a draft, the Work that opened it and each repair and review of it have
+ended. It does not wait until you read the change. **The label `hold` keeps one back**
+(`gh pr edit <number> --add-label hold`). Put it on *before* you keep a pull request back, and at
+once on one with a known fault or a noted correction, or with something still to be asked: the
+[gate cannot tell](../../../packages/gate/docs/what-it-cannot-tell.md) these. That is also one that
+waits in the merge order or for a release or is parked, each member of a group until its own merge, and one of
+the [findings loop](../../../docs/architecture/findings-loop.md) until you read it. Take it off
+(`--remove-label hold`) when nothing keeps the pull request back. A draft that no Work of this
+Host opened waits until you mark it ready (`gh pr ready <number>`); a ready one is merged
+whatever was pushed since. With you stay what the operator is told, the list of the trial, a
+fault to write down as work of its own, and a red `dev`.
 
 When you merge by hand, mark the draft ready first: GitHub refuses to merge a draft. Delete the
 branch only after `gh pr view <number> --json state` says `MERGED`: without its branch an open
-pull request is closed. When GitHub refused the merge, make the pull request a draft again, so
-that the program does not join `dev` into a member of a group.
+pull request is closed. When GitHub refused the merge, make the pull request a draft again.
 
 The conditions are:
 
@@ -152,7 +155,7 @@ The conditions are:
     A finding of an earlier review is still closed as below. The trial is the first 20 such pull requests:
     list them in the project's notes. After the 20th, or once the reading of a
     release as a whole finds two or more faults of behaviour from them, they are reviewed again until the operator decides:
-    the gate does not know that, so mark none ready before its review.
+    the gate does not know that, so put `hold` on each until its review.
 
   For a second review another provider is preferred when one is free, and nobody waits
   for it. A review of an earlier
@@ -210,7 +213,7 @@ merge nothing but its repair or revert, and release nothing. When it is red beca
 two pull requests that were each green do not work together, even once, tell the
 operator and write in the project's `coordinator.md` that from then on CI tests the
 join with the newest `dev` before every merge. The program reads no notes: from then on
-mark one pull request at a time ready, once CI tested that join.
+put `hold` on every pull request, and take it off one at a time, once CI tested that join.
 
 Always asked, whatever the size:
 

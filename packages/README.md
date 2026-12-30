@@ -43,7 +43,7 @@ A package imports only itself and the names in code in the last column. A name a
 | A client with a row that runs it beside the Host | `mcp` | `api`; of `ui` only what keeps such a process, `ui/beside` |
 | A client that also edits the Schedules and stores a login | `ui` | `api`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of `work` only what checks a Task, `work/task` and `work/workflows`, and `work/accounts`, which compares two emails; of `website` only the check of a pasted login, `website/login` |
 | A client that reads a change | `gate` | `api`, `git` and the GitHub reader, `reports/github` |
-| A client that merges what the gate allows | `merge` | the merge command of the dashboard, `ui/approve` |
+| A client that merges what the gate allows | `merge` | `api` |
 
 The table covers `src` and `bin`, not tests. A type-only import is allowed from any package. A relative import that leaves its package counts as one of the package it reaches.
 

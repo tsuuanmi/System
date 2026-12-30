@@ -38,8 +38,10 @@ type Answer = { out?: string; err?: string; status: number | 'real' }
 
 /**
  * The `state` has the `repository`, the runs of `check` on `dev`, the `pulls` by number, the steps that `fail` with what they
- * say, and the step that does `hang`. A test may change it between two runs. `real` hands what the command itself does not
- * ask to the `gh` of the gate's own tests.
+ * say, the step whose answer is `lost` after its change was made, the step that does `hang`, and how many reads of a merged pull
+ * request fail (`unread`). A pull request has what someone else does to it as a step arrives (`before`), once it was
+ * answered (`on`) or as it fails (`failing`). A test may change all of it between two runs. `real` hands what the command
+ * itself does not ask to the `gh` of the gate's own tests.
  */
 export function github(dir: string, state: any) {
   const [bin, calls] = [join(dir, 'bin'), join(dir, 'calls')]
@@ -51,6 +53,7 @@ export function github(dir: string, state: any) {
   const gates: number[] = []
   const writes: string[] = []
   const pids: number[] = []
+  const unread: number[] = []
   let release = () => {}
   const released = new Promise<void>((done) => {
     release = done
@@ -72,29 +75,36 @@ export function github(dir: string, state: any) {
     Object.assign(pull, gate.after)
     if (gate.dev) state.dev = gate.dev
     if (gate.fails) return { err: `gate: ${gate.fails}\n`, status: 1 }
-    const status = ({ merge: 0, 'not-yet': 3, ask: 4 } as Record<string, number>)[gate.answer] ?? 0
-    return { out: `${[gate.answer, `pull request #${number} at ${headRefOid}`, ...gate.reasons].join('\n')}\n`, status }
+    const status = gate.status ?? ({ merge: 0, 'not-yet': 3, ask: 4 } as Record<string, number>)[gate.answer] ?? 0
+    return { out: `${[gate.answer, `pull request #${gate.number ?? number} at ${headRefOid}`, ...gate.reasons].join('\n')}\n`, status }
   }
 
   const { repository } = state
   const at = (oid: string): any => Object.values<any>(state.pulls).find((one) => one.headRefOid === oid) ?? fail('no such commit (HTTP 404)')
-  // The comments are not among the fields that `list` and `view` ask for.
-  const view = (pull: any) => ({ ...pull, comments: undefined })
+  // The fields that `list` and `view` ask for, and no other.
+  const view = (pull: any, fields: string) => Object.fromEntries(fields.split(',').map((name) => [name, pull[name]]))
   /** The calls the command makes. Any other is refused, and counts as a write. */
   const steps: [string, RegExp, (subject: string, head: string, more: string) => unknown][] = [
     [
       'list',
-      RegExp(`^pr list --repo ${repository} --state open --limit 1000 --json number,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository$`),
-      () =>
+      RegExp(`^pr list --repo ${repository} --state open --limit 1000 --json ([\\w,]+)$`),
+      (fields) =>
         Object.values<any>(state.pulls)
           .filter((one) => one.state === 'OPEN')
-          .map((one) => view({ ...one, ...one.listed }))
+          .map((one) => view({ ...one, ...one.listed }, fields))
           .reverse(),
     ],
     [
       'view',
-      RegExp(`^pr view (\\d+) --repo ${repository} --json number,title,url,state,isDraft,baseRefName,headRefOid,mergeCommit$`),
-      (number) => view(state.pulls[number]),
+      RegExp(`^pr view (\\d+) --repo ${repository} --json ((?!comments)[\\w,]+)$`),
+      (number, fields) => {
+        if (state.pulls[number].state === 'MERGED' && state.unread) {
+          state.unread--
+          unread.push(Date.now())
+          fail('could not reach github.com')
+        }
+        return view(state.pulls[number], fields)
+      },
     ],
     // What the `--jq` of the call gives.
     [
@@ -127,7 +137,26 @@ export function github(dir: string, state: any) {
       RegExp(`^pr comment (\\d+) --repo ${repository} --body-file -$`),
       (number, _, body) => {
         state.pulls[number].comments.push({ body, viewerDidAuthor: true, authorAssociation: 'OWNER' })
-        Object.assign(state.pulls[number], state.pulls[number].onComment)
+      },
+    ],
+    [
+      'written',
+      RegExp(`^api --method GET repos/${repository}/issues/(\\d+)/comments\\?per_page=100&since=[0-9TZ:.-]+$`),
+      (number) => state.pulls[number].comments.map(({ body }: any) => ({ body })),
+    ],
+    [
+      'ready',
+      RegExp(`^pr ready (\\d+) --repo ${repository}$`),
+      (number) => {
+        state.pulls[number].isDraft = false
+      },
+    ],
+    [
+      'undo',
+      RegExp(`^pr ready (\\d+) --repo ${repository} --undo$`),
+      (number) => {
+        if (state.pulls[number].state !== 'OPEN') fail(`Pull request #${number} is closed`)
+        state.pulls[number].isDraft = true
       },
     ],
     [
@@ -135,8 +164,10 @@ export function github(dir: string, state: any) {
       RegExp(`^pr merge (\\d+) --repo ${repository} --squash --match-head-commit ([0-9a-f]{40})$`),
       (number, head) => {
         const pull = state.pulls[number]
+        if (pull.state !== 'OPEN') fail('Pull request is not mergeable: it is closed')
         if (pull.isDraft) fail('Pull request is still a draft')
         if (pull.headRefOid !== head) fail('Head branch was modified. Review and try the merge again.')
+        if (state.queued) return
         pull.state = 'MERGED'
         // The merge starts a new check.
         state.dev = []
@@ -168,14 +199,23 @@ export function github(dir: string, state: any) {
     }
     if (prompt !== '1') fail('gh would ask a question')
     const [, subject = '', head = '', words = ''] = form!.exec(line)!
-    if (['comment', 'merge', 'join'].includes(step)) writes.push(`${step} ${subject}`)
+    if (['comment', 'ready', 'undo', 'merge', 'join'].includes(step)) writes.push(`${step} ${subject}`)
     if (state.hang === step) {
       pids.push(pid)
       await never
     }
-    if (state.fail?.[step]) fail(state.fail[step])
+    const pull = state.pulls[subject]
+    Object.assign(pull ?? {}, pull?.before?.[step])
+    if (state.fail?.[step]) {
+      Object.assign(pull ?? {}, pull?.failing?.[step])
+      fail(state.fail[step])
+    }
+    // As `gh` does of one that is no draft: it succeeds, changes nothing and says so.
+    const err = step === 'ready' && !pull.isDraft ? `! Pull request ${repository}#${subject} is already "ready for review"\n` : ''
     const found = act!(subject, head, step === 'comment' ? readFileSync(`${call}.in`, 'utf8') : words)
-    return { out: found === undefined ? '' : JSON.stringify(found), status: 0 }
+    Object.assign(pull ?? {}, pull?.on?.[step])
+    if (state.lost === step) fail('the answer was lost')
+    return { out: found === undefined ? '' : JSON.stringify(found), err, status: 0 }
   }
   // Open for both ends, so that it does not end between two calls.
   const heard = new Socket({ fd: openSync(join(calls, 'new'), constants.O_RDWR | constants.O_NONBLOCK), readable: true, writable: false })
@@ -202,6 +242,8 @@ export function github(dir: string, state: any) {
     gates,
     writes,
     pids,
+    /** When each read of a merged pull request failed. */
+    unread,
     /** Lets a gate that is held answer. */
     release,
     /** One entry for each time a run of the command found the lock taken. */

@@ -17,7 +17,7 @@ A **part** is a section of a document with those under it, a declaration of a so
 | How packages are installed | `.npmrc`, `.pnpmfile.{cjs,mjs,js}`, in any directory | |
 | The merge rule | `CLAUDE.md`; `src/`, `bin/`, `docs/`, `package.json` and `README.md` of `gate` and `merge`; `reports/src/github.ts`; `api/src/evidence.ts`; `work/workflows/review.yml` | `.agents/project.md`: Rules. `orchestration` skill: steps 5 and 6. `release` skill: steps 1 to 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/architecture/work-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, Prove the result, From a Work to `dev`, Ask for a review. `mcp/skills/system/SKILL.md`: Prove the result, When to ask the operator |
 | What keeps a reviewer independent | | `work/src/{index,record}.ts`: what finds who wrote a change and bars their logins from its review |
-| Who may merge through [`ui`](../../ui/docs/merge-command.md), and what guards the [port and the address](../../ui/docs/who-can-reach-it.md) of its page | `ui/src/{approve,peer}.ts`, `ui/bin/{approve,guard}.ts` | `ui/src/beside.ts`: the guard. `exports` of `ui` |
+| What guards the [port and the address](../../ui/docs/who-can-reach-it.md) of the page of `ui` | `ui/src/peer.ts`, `ui/bin/guard.ts` | `ui/src/beside.ts`: the guard. `exports` of `ui` |
 
 ## Two reviews
 
