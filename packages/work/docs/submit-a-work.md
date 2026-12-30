@@ -7,11 +7,11 @@ related: ["[[packages/work/docs/workflows]]"]
 
 Code: `admit` in `src/index.ts`. What `work.submit` takes:
 
-- `development`, the default, needs `repository`, an approved workspace, and `ref`, by default `HEAD`: the base of the change. `investigate` and `engineering` only read that commit.
+- `development`, the default, needs `repository`, an approved workspace, and `ref`, by default `HEAD`: the base of the change. `investigate` and `operations` only read that commit.
 - `review` needs `reviews`, the Work whose pull request is read.
 - `research` needs `project`, unless it is a replay, and takes a `topic`. For `brainstorm`, `project` is optional.
 
-Only `development`, `investigate` and `engineering` take `repository` and `ref`. A Worker for each step must be registered, and for a change the Check runner too.
+Only `development`, `investigate` and `operations` take `repository` and `ref`. A Worker for each step must be registered, and for a change the Check runner too.
 
 The Task is an object with [the fields that the Workflow declares](../../../docs/operations/write-a-task.md#the-fields-of-each-workflow). `workflow`, `repository`, `ref`, `project`, `tier`, `key`, `replay`, `reports` and `topic` are parameters beside it.
 

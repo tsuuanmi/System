@@ -33,7 +33,7 @@ A row refuses a setting it does not know. The boot trial then names the row, and
 - `sandbox: true` together with `machines` on `checks`, for a release without commit `e2edf62`: take out one of the two.
 - A list in `accounts[].machine` of `claude-code`, for a release whose `packages/runtime/src/remote.ts` does not name `attempts`: write one name, and take `attempts` out of each entry of `machines`.
 - `reports: 1` on a Schedule, for a release whose `packages/work/workflows/research.yml` has a `version` below 13. One below 8 refuses any number.
-- `faultsRepeatable` in an [engineering case](../../packages/verification/docs/engineering.md), for a release without commit `60ef75d`: it measures nothing. Submit at a commit whose case lacks the field.
+- `faultsRepeatable` in an [operations case](../../packages/verification/docs/operations.md), for a release without commit `60ef75d`: it measures nothing. Submit at a commit whose case lacks the field.
 
 ## Other things to settle first
 
@@ -41,6 +41,7 @@ A row refuses a setting it does not know. The boot trial then names the row, and
 - **A [key](connect-with-an-ssh-key.md#revoke-a-key) of another device**, for a release without its read-only or submit mode: revoke it.
 - **A dashboard behind [your own proxy](open-the-dashboard.md#with-a-proxy-of-your-own)**, for a release without the `ui` row: turn the address off. Nothing of yours holds its port then.
 - **Works of `diff-review`**, for a release without this Workflow, which this one is too: let them end first, or their readers are asked without the diff. Here an ended one stays listed and shown as it was, and counts as no review.
+- **The Workflow [`operations`](judge-a-running-system.md)**, for a release without `packages/work/workflows/operations.yml`, which calls it `engineering`. Before the update from such a release, and before going back to one, let the Works of this Workflow end: the other release has nobody for their next step. Before either, also name both `engineering.report` and `operations.report` in the [`capabilities`](give-an-account-work.md) of each Account that writes its report: a release takes the one it knows and lets the other be.
 - **`found` or `until` in a [`TODO.yml`](list-of-the-work.md)**, for a release that does not know the field: stop the program that writes `found` and take the lines out, or it refuses the list. An item with `until` alone then no longer waits, and `waiting` holds until somebody removes it.
 
 ## While the older release serves

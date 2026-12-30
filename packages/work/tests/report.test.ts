@@ -618,7 +618,7 @@ test('each Project gets its direct and Schedule Works, their wait for the first 
     status: WorkView['status'],
     dispatched: number | undefined,
     steps: Step[],
-    over: { key?: string; replay?: string } = {},
+    over: { key?: string; replay?: string; workflow?: WorkView['workflow'] } = {},
   ) => ({
     ...view(id, { status, steps, ...(project === undefined ? {} : { project }) }),
     ...(dispatched === undefined ? {} : { dispatchedAt: minutes(dispatched) }),
@@ -642,15 +642,12 @@ test('each Project gets its direct and Schedule Works, their wait for the first 
     of('s2', 'beta', 'failed', 3, [worker({ worker: 'codex/1' }, 'failed')], { key: 'schedule/daily/0/retry' }),
     // Its Check runs: it does not wait, though no Attempt of a Worker runs.
     of('b3', 'alpha', 'running', 9, [worker(), check('running', { status: 'running' })]),
-    of('b1', 'alpha', 'succeeded', 5, [worker({ worker: 'codex/1', usage: usage(2) })]),
-    of(
-      'b2',
-      'alpha',
-      'succeeded',
-      7,
-      [worker({ worker: 'citations/note', usage: usage(9) }), worker({ worker: 'engineering/measure', usage: usage(9) })],
-      scheduled(1),
-    ),
+    of('b1', 'alpha', 'succeeded', 5, [worker({ worker: 'operations/measure', usage: usage(9) }), worker({ worker: 'codex/1', usage: usage(2) })]),
+    // A stored Work of `engineering`, which is no Workflow of this release.
+    of('b2', 'alpha', 'succeeded', 7, [worker({ worker: 'citations/note', usage: usage(9) }), worker({ worker: 'engineering/measure', usage: usage(9) })], {
+      ...scheduled(1),
+      workflow: { id: 'engineering', version: 2 },
+    }),
     of('n1', undefined, 'succeeded', 2, [worker({ worker: 'codex/1', usage: usage(3) })]),
     of('r1', 'beta', 'running', 90, [live], { replay: 'trial' }),
   ]

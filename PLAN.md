@@ -12,7 +12,7 @@ Steps keep their numbers. One that is not listed is finished.
 | 14. A record of Operator acts | [Operator acts](GLOSSARY.md) are counted by the Coordinator at each release until a record holds them |
 | 16. One set of skills for every Worker | Each Worker, whatever its Account or adapter, starts with the same skills and working rules |
 | 18. Qualify the remaining Workers | Each candidate adapter shows one end-to-end run with approved access before it takes normal Work, and meets the [conditions for a deferred part](packages/README.md#before-a-deferred-part-is-added). Website Workers by [what was seen of them](docs/research/RES-0018-free-research-websites.md) |
-| 19. The [`engineering`](packages/work/docs/workflows.md#engineering) Workflow | Built. A Work on the first real case, the Schedules of a Host, gives every limit a result from the running Host and from injected faults |
+| 19. The [`operations`](packages/work/docs/workflows.md#operations) Workflow | Built. A Work on the first real case, the Schedules of a Host, gives every limit a result from the running Host and from injected faults |
 | 20. The first release candidate | Its [scope record](docs/research/RES-0019-release-candidate-2027-01-03.md) has every open field filled when the window starts, and its results afterwards. The operator accepts or refuses a result that names the exact commit |
 
 ## Checkpoints

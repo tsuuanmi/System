@@ -47,7 +47,7 @@ const LOGINS = 'logins or credentials'
 const PERMISSIONS = 'permissions'
 const RULE = 'the merge rule'
 const UNRUN = 'a script that neither CI nor `pnpm check` runs'
-const JUDGES = 'what judges Research or Engineering, or a skill'
+const JUDGES = 'what judges Research or Operations, or a skill'
 
 /** What needs reviews by two Accounts. The operator is asked about each other kind but `JUDGES`, which needs one review. */
 const REREAD = new Set([CHECK, LOGINS, PERMISSIONS, UNRUN])

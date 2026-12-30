@@ -33,4 +33,4 @@ Both rows are read at each request that [names a machine](../../api/docs/call-an
 
 ## What a machine may not submit
 
-A Workflow with a program step that gets a checkout, such as `engineering`: that step runs commands of the repository outside every sandbox. Submit it on the Host's own machine.
+A Workflow with a program step that gets a checkout, such as `operations`: that step runs commands of the repository outside every sandbox. Submit it on the Host's own machine.
