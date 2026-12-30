@@ -13,9 +13,7 @@ System keeps long-running work independent of the chat, device or Worker that st
 
 | Question | Document |
 | --- | --- |
-| What should delegation feel like? | [Vision](docs/requirements/vision.md) |
 | What must System deliver? | [Purpose](docs/requirements/purpose.md) |
 | How do the parts work together? | [Architecture](docs/architecture/system-architecture.md) |
-| What is still open? | [Plan](PLAN.md) |
 
 [Documentation](docs/README.md) · [Packages](packages/README.md) · [Glossary](GLOSSARY.md) · [Contributor guide](AGENTS.md)

@@ -1,7 +1,7 @@
 ---
 summary: Which rows a Host mounts, what each is for, and what it does without settings
 covers: [packages/host/cordis.yml]
-related: ["[[docs/architecture/component-boundaries]]"]
+related: ["[[packages/README]]"]
 ---
 # The Profile
 

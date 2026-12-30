@@ -59,4 +59,4 @@ Use ordinary language in prose, and the exact term for a record or role. The def
 | Development phase | The period in which one Check gates integration and some controls are off ([what is on and off](docs/architecture/development-phase.md)). |
 | Capability | What an executor can do. Distinct from permission to do it, and from evidence that it can meet a Task's criteria. |
 
-Which package holds what: [Component boundaries](docs/architecture/component-boundaries.md).
+Which package holds what: [Packages](packages/README.md).

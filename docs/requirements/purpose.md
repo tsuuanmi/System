@@ -1,6 +1,6 @@
 ---
 summary: What System must deliver, for which kinds of work, what it leaves out and how success is measured
-related: ["[[docs/requirements/vision]]", "[[docs/requirements/philosophy]]", "[[docs/requirements/stability]]", "[[docs/architecture/system-architecture]]"]
+related: ["[[docs/requirements/philosophy]]", "[[docs/requirements/stability]]", "[[docs/architecture/system-architecture]]"]
 ---
 # Purpose
 

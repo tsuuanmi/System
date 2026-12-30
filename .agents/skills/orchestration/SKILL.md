@@ -129,7 +129,7 @@ The conditions are:
     When two count, the review of the exact head is by either of them or another such
     Account, and may read only the repair.
   - A change of code that runs or contains the Check, of a file or part of logins
-    or permissions that the [gate lists](../../../packages/gate/docs/listed-files.md), or of a script it
+    or permissions that the [gate lists](../../../packages/gate/src/rule.ts), or of a script it
     lists as run by neither CI nor `pnpm check` needs clean reviews of the exact head by two
     such Accounts, whatever its size. One pair serves all of these. For a login neither line
     may name `credentials`, and a line of a `review` before version 8 does not count. For
@@ -142,7 +142,7 @@ The conditions are:
     the review counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and
     one before version 8, which does not say it, does not count for such a line.
   - What judges Research or Engineering, or a skill, as the
-    [gate lists](../../../packages/gate/docs/listed-files.md) them, needs one clean
+    [gate lists](../../../packages/gate/src/rule.ts) them, needs one clean
     review of the exact head, whatever the size. The operator is not asked for this reason.
   - A change of a test file with 0 lines needs one clean review of the exact head.
   - At most 20 lines need no review, as a trial, when the change touches nothing of the

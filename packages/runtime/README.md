@@ -75,4 +75,4 @@ SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts # costs
 
 ## Connected
 
-Called by [work](../work/README.md). Captures are made by [git](../git/README.md). [What it is built on](../../docs/architecture/built-on.md). [Why the sandbox is off by default](../../docs/architecture/development-phase.md#what-is-on-and-off).
+Called by [work](../work/README.md). Captures are made by [git](../git/README.md). [What it is built on](../README.md). [Why the sandbox is off by default](../../docs/architecture/development-phase.md#what-is-on-and-off).

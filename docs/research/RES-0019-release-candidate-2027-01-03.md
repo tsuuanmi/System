@@ -3,7 +3,7 @@ id: RES-0019
 status: active
 date: 2026-12-26
 summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result of the candidate.
-related: ["[[docs/requirements/stability]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]", "[[docs/architecture/component-boundaries]]", "[[docs/operations/recovery-and-releases]]"]
+related: ["[[docs/requirements/stability]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]", "[[docs/operations/recovery-and-releases]]"]
 ---
 
 # Release candidate of 1 January 2027
@@ -29,7 +29,7 @@ This record is the scope that gate 1 asks for, decided by the operator. The meth
 | Use cases | Development, Research from sources, and Engineering for one system alone: the unattended Schedules of the Host, by the case `packages/schedule/cases/schedules.yml`. Each with the evidence that [the requirement](../requirements/stability.md) asks for it, which also says that an Engineering result holds only for the system it names. Not Research by analysis. |
 | Allowed Workflows | `development`, `research` and `engineering` [serve these use cases](../requirements/purpose.md#target-outcomes). Whether others, such as `review` or `investigate`, belong to the claim: not recorded. |
 | Supported environment | One operator and one Host on Linux; [a Host on macOS is not supported yet](../operations/add-a-machine.md#on-a-mac). The versions of the distribution, kernel, Node, git, bubblewrap and systemd: not recorded. |
-| Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../requirements/stability.md#the-sandbox)). |
+| Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../architecture/development-phase.md#the-condition)). |
 | Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. What a repair repeats, and whether it starts the window again: [the requirement](../requirements/stability.md#two-levels). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, from 1 to 8 January 2027, for the stable level, which this record does not claim. The Engineering task has [a window of its own](#the-engineering-task), which begins no later than the 48 hours and ends before those 7 days do. |
 | Sample size | 10 real tasks, [listed before the window starts](#the-ten-tasks). |
 | Risks | [Below](#known-risks). That the operator agreed to them: not recorded. |
@@ -94,7 +94,7 @@ Workflow on the case `packages/schedule/cases/schedules.yml`.
   candidate. When a repair makes a new commit inside the window, what the run still counts for is
   decided [as the requirement says](../requirements/stability.md#two-levels).
 - **Accepted:** when the case holds, with every limit measured and met
-  ([what a pass is](../requirements/pass.md#operations)). The limits are those the case has at the
+  ([what a pass is](../requirements/pass.md)). The limits are those the case has at the
   commit of the candidate, where the Work reads them; they are in `dev` already, and none is loosened
   for this run.
 - **What the requirement adds:** an Engineering result is measured
