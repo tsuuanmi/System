@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import { call, socketPath } from '@system/api/socket'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
@@ -644,104 +644,72 @@ test('an uncertain admission resumes its saved request and key after restart; a 
   await other.turn(row, '03', '06')
   assert.match(row.status()[0]!.reason!, /receipt is for schedule\/nightly\/9, expected schedule\/nightly\/0/)
   assert.ok(other.saved().pending, 'a receipt for another key is not taken')
+})
 
-  // A Firing written down with a `round`, which the Workflow does not take.
-  const older = harness(t)
-  row = await older.begin()
-  older.answer(() => {
-    throw new ApiError('internal', 'lost receipt')
+test('a saved request whose Task holds a round is dropped at the next start and named once, and the next Firing has the next number', async (t) => {
+  const zone = process.env.TZ
+  process.env.TZ = 'UTC'
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
   })
-  await older.turn(row, '03', '06')
-  const state = older.saved()
-  state.pending.request.task.round = '7'
-  writeFileSync(older.state, JSON.stringify(state))
-  writeFileSync(join(older.questions, 'a.yml'), 'title: a\nround: 7\n')
-  older.answer(({ task }) => {
-    if ('round' in task) throw new ApiError('refused', 'round: not a field of this Workflow')
-  })
-  row = await older.begin()
-  assert.match(row.status()[0]!.reason!, /^round: not a field/)
-  assert.equal(older.saved().pending, undefined, 'a refused request is not kept')
-  await older.turn(row, '06', '09')
-  assert.deepEqual(
-    older.submitted.map(({ task }) => [task.title, task.round]),
-    [
-      ['a', undefined],
-      ['a', '7'],
-      ['c', undefined],
-    ],
-    'it is sent once, and the next Question fires',
-  )
-
-  // The same after the Host stopped between the admission and its receipt: the key keeps its first request.
-  const kept = harness(t)
-  const admit = kept.io.work.submit
-  const requests = new Map<string, string>()
-  let lost = true
-  kept.io.work.submit = async (params) => {
-    const request = JSON.stringify(params)
-    if ((requests.get(params.key!) ?? request) !== request) throw new ApiError('refused', 'the key already admitted a Work for a different request')
-    requests.set(params.key!, request)
-    const receipt = await admit(params)
-    if (lost) throw new ApiError('internal', 'lost receipt')
-    return receipt
+  const said = t.mock.method(process.stderr, 'write', () => true)
+  /** Two starts of the Host on the state that is on disk. */
+  const dropped = async (h: Harness, firing: number) => {
+    const sent = h.submitted.length
+    said.mock.resetCalls()
+    await h.begin()
+    const row = await h.begin()
+    assert.deepEqual([h.submitted.length - sent, h.saved().next, h.saved().pending], [0, firing + 1, undefined])
+    assert.deepEqual(
+      said.mock.calls.map((one) => one.arguments[0]),
+      [`schedule: Firing ${firing} of nightly is dropped: its Task holds round, which no Task takes\n`],
+    )
+    return row
   }
-  row = await kept.begin()
-  await kept.turn(row, '03', '06')
-  lost = false
-  const stopped = kept.saved()
-  stopped.pending.request.task.round = '7'
-  writeFileSync(kept.state, JSON.stringify(stopped))
-  row = await kept.begin()
-  const [work] = kept.works.keys()
-  const { last } = row.status()[0]!
-  assert.deepEqual(last, { work: workIdOf('schedule/nightly/0'), status: 'running', retry: false }, 'the Work of a refused Firing is its Work')
-  await kept.turn(row, '06', '09')
-  assert.equal(kept.submitted.length, 1, 'it is waited for while it runs')
-  await kept.end(row, work!, 'succeeded')
-  await kept.turn(row, '09', '12')
-  assert.deepEqual(
-    kept.submitted.map(({ key, task }) => [key, task.title]),
-    [
-      ['schedule/nightly/0', 'a'],
-      ['schedule/nightly/1', 'c'],
-    ],
-    'the next Firing has the next number',
-  )
-  // So does a retry, which is followed and not counted as failed.
-  lost = true
-  await kept.end(row, [...kept.works.keys()].at(-1)!, 'failed')
-  const halted = kept.saved()
-  assert.equal(halted.pending.retry, true)
-  halted.pending.request.task.round = '7'
-  writeFileSync(kept.state, JSON.stringify(halted))
-  row = await kept.begin()
-  const { last: retried, trouble } = row.status()[0]!
-  assert.deepEqual([retried, trouble], [{ work: workIdOf('schedule/nightly/1/retry'), status: 'running', retry: true }, undefined])
 
-  // After a restore the number can be that of a Work which another request made: the Question was never asked, and stays the next.
-  const restored = harness(t)
-  row = await restored.begin()
-  const id = workIdOf('schedule/nightly/0')
-  restored.works.set(id, { ...kept.works.get(work!)!, id })
-  restored.answer(() => {
-    throw new ApiError('refused', 'already admitted for a different request')
-  })
-  for (const [now, following] of [
-    ['03', '06'],
-    ['06', '09'],
-  ] as const) {
-    await restored.turn(row, now, following)
-    const { next, lastQuestion, pending: left } = restored.saved()
-    assert.deepEqual([next, lastQuestion, left, row.status()[0]!.reason], [0, undefined, undefined, 'already admitted for a different request'], now)
+  // The file of release 32, stopped before the answer to a Firing.
+  const saved = {
+    next: 0,
+    cadences: [{ at: '*-*-* 0/3:00:00', since: '2026-12-21T00:00:00.000Z' }],
+    dueFrom: '2026-12-21T03:00:00.000Z',
+    seal: '735d11683e89f2a0e1250f7d0bd02941979ae81426bf8a434d2843ce1402c011',
+    nextAt: '2026-12-21T03:00:00.000Z',
+    at: '*-*-* 0/3:00:00',
+    lookup: { at: '2026-12-21T00:00:00.000Z', zone: 'UTC', nextAt: '2026-12-21T03:00:00.000Z' },
+    pending: {
+      firing: 0,
+      retry: false,
+      due: '2026-12-21T03:00:00.000Z',
+      file: 'a.yml',
+      request: { workflow: 'research', project: 'P', tier: 'standard', task: { title: 'a', goal: 'ask a', round: '66' } },
+    },
   }
-  restored.answer()
-  await restored.turn(row, '09', '12')
+  const stopped = harness(t)
+  mkdirSync(dirname(stopped.state))
+  writeFileSync(stopped.state, `${JSON.stringify(saved, null, 2)}\n`)
+  stopped.at('03', '06')
+  await stopped.turn(await dropped(stopped, 0), '06', '09')
   assert.deepEqual(
-    restored.submitted.map(({ key, task }) => [key, task.title]),
-    Array(3).fill(['schedule/nightly/0', 'a']),
-    'it is asked until the Host takes it',
+    stopped.submitted.map(({ key, task }) => [key, task]),
+    [['schedule/nightly/1', { title: 'a', goal: 'ask a' }]],
   )
+
+  // A Firing, and a retry, that got no certain answer.
+  for (const retry of [false, true]) {
+    const h = harness(t)
+    const row = await h.begin()
+    if (retry) await h.turn(row, '03', '06')
+    h.answer(({ task }) => {
+      // The Task is the one that is written.
+      task.round = '66'
+      throw new ApiError('internal', 'lost receipt')
+    })
+    if (retry) await h.end(row, 'w-1', 'failed')
+    else await h.turn(row, '03', '06')
+    assert.deepEqual([h.saved().pending.retry, h.saved().pending.request.task.round], [retry, '66'])
+    await dropped(h, 0)
+  }
 })
 
 test('a Schedule moved to another Project sends nothing more to the old one, and keeps a Work it already admitted', async (t) => {

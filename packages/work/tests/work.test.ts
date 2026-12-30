@@ -6339,7 +6339,7 @@ test('an unfinished research of version 7 asks no Worker more and ends with its 
     ended.steps.find((step) => step.id === 'pages-b.report')!.attempts.map((one) => one.status),
     ['lost'],
   )
-  assert.deepEqual([done.status, done.reason], ['succeeded', 'the pool reports went on with 2 of 3 reports, 1 missing: pages-c'])
+  assert.deepEqual([done.status, done.reason], ['succeeded', 'the pool reports went on without pages-c'])
   // It names a destination. This refusal comes after that of a try which its end had made.
   await assert.rejects(work.publish(done.id), refused(/^no finished candidate/))
   assert.deepEqual(work.show(done.id)!.publication!.attempts, [])

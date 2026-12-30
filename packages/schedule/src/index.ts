@@ -356,6 +356,14 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         }
       }
     }
+    const dropped = state.pending?.request.task?.round === undefined ? undefined : state.pending
+    if (dropped) {
+      // It may have made a Work, so its number is used and its due time is not asked again.
+      if (unanswered(state)) delete state.nextAt
+      state.next = dropped.firing + 1
+      delete state.pending
+      process.stderr.write(`schedule: Firing ${dropped.firing} of ${plan.name} is dropped: its Task holds round, which no Task takes\n`)
+    }
     const open = state.cadences?.at(-1)
     const adopted = !open || open.until !== undefined || open.at !== plan.at
     if (adopted) closeCadence(state, now, io.work)
@@ -373,7 +381,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       state,
       unreadable,
       persisted,
-      adopted,
+      adopted: adopted || dropped !== undefined,
       created: now,
       turns,
       /** Why the state on disk is not the one here. */
@@ -530,8 +538,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       },
     }
   }
-  /** Send the pending request; `again` when it was on disk before this turn, so that it may have made a Work already. */
-  async function submit(entry: (typeof entries)[number], again = false): Promise<void> {
+  async function submit(entry: (typeof entries)[number]): Promise<void> {
     const { plan, state } = entry
     const pending = state.pending!
     const key = `schedule/${plan.name}/${pending.firing}${pending.retry ? '/retry' : ''}`
@@ -548,24 +555,19 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         throw new ApiError('refused', `the Project is now ${plan.project}, so the request for ${pending.request.project} is dropped: it was never admitted`)
       }
     } catch (error) {
-      const refusal = error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')
-      // Admitted before without a receipt, and refused now: the Firing keeps its Work. At the first try a Work under the key
-      // is of another request, as after a restore, and this Question was not asked.
-      if (!refusal || !again || !io.work.show(work)) {
-        if (own) delete state.nextAt
-        if (refusal) {
-          delete state.pending
-          if (pending.retry) outcome(entry)
-          else refused(entry, pending.due, error)
-        } else {
-          entry.admissionAfter = elapsed() + MINUTE
-          const { due } = pending
-          if (due !== undefined && !state.gaps?.some((gap) => gap.kind === 'uncertain' && gap.since === due)) {
-            record(state, { kind: 'uncertain', since: due, until: due, detail: message(error).slice(0, 300) }, io.now())
-          }
+      if (own) delete state.nextAt
+      if (error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')) {
+        delete state.pending
+        if (pending.retry) outcome(entry)
+        else refused(entry, pending.due, error)
+      } else {
+        entry.admissionAfter = elapsed() + MINUTE
+        const { due } = pending
+        if (due !== undefined && !state.gaps?.some((gap) => gap.kind === 'uncertain' && gap.since === due)) {
+          record(state, { kind: 'uncertain', since: due, until: due, detail: message(error).slice(0, 300) }, io.now())
         }
-        throw error
       }
+      throw error
     }
     if (own) delete state.nextAt
     if (!pending.retry) {
@@ -596,7 +598,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const { plan, state, turns } = entry
     if (entry.unreadable) return
     if (io.now() - turns.ended >= MINUTE) turns.idle.push({ from: turns.ended, until: io.now() })
-    // The start of a cadence, and what an earlier turn could not write, are on disk before anything is submitted.
+    // The start of a cadence, a dropped request, and what an earlier turn could not write, are on disk before anything is submitted.
     if (entry.adopted || entry.unwritten !== undefined) {
       save(entry)
       entry.adopted = false
@@ -608,7 +610,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         const { pending } = state
         const due = pending.due ?? (unanswered(state) ? state.nextAt : undefined)
         if (!pending.retry && due !== undefined && missed(due)) pending.missedAt = due
-        await submit(entry, true)
+        await submit(entry)
       }
       if (stopped) return
       outcome(entry)
