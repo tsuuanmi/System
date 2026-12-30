@@ -82,7 +82,7 @@ export function view(answers: Answers) {
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
   // A missing file or heading says that nothing is asked there; every other cause may hide a question.
-  const unreadNotes = status.operator.asked.items.filter((one) => one.unknown !== undefined && !/there is no HANDOFF\.md$|has no heading "/.test(one.unknown))
+  const unreadNotes = status.operator.asked.items.filter((one) => one.unknown !== undefined && !/there is no handoff\.md$|has no heading "/.test(one.unknown))
   for (const one of unreadNotes) unknown.push(`notes of ${one.project}: ${one.unknown}`)
   if (status.operator.asked.unknown !== undefined) unknown.push(`notes: ${status.operator.asked.unknown}`)
   const pulls = status.pullRequests.items.flatMap((one) => (one.open?.items ?? []).map((pull) => ({ repository: one.repository, ...pull })))

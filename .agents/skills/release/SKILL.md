@@ -19,7 +19,7 @@ Before the first merge, put the whole batch to the operator as one question:
 A yes covers the merges, `main` and `system update` for exactly that batch, and going back when the release fails. Ask again
 when a pull request joins, a head moves or a trial gives a result the question did not foresee.
 [Record the answer](../../../docs/operations/work-and-clients.md#record-an-operators-answer) on each pull request and in
-`HANDOFF.md`, with each head commit and, once merged, the release commit. Without a yes to the release, merge what was approved
+`handoff.md`, with each head commit and, once merged, the release commit. Without a yes to the release, merge what was approved
 and stop at step 2.
 
 ## 2. Merge into `dev`
@@ -55,13 +55,13 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
 ## 4. Move `main`, update the Host
 
 1. `git push origin <release commit>:refs/heads/main`, never the head of `dev`. Do not force a refused push: it is a finding.
-2. Note in `HANDOFF.md` the release that serves now: the one to go back to.
+2. Note in `handoff.md` the release that serves now: the one to go back to.
 3. Until step 9, submit nothing and stop what submits:
    - the timer, where there is one: `systemctl --user stop system-reports.timer system-reports.service`;
    - the Schedules, when one is due before step 8 is done or shows no `nextAt` in `system host status`: set them aside as
      [steps 2 and 10 of a move](../../../docs/operations/move-the-host.md) do. One whose time passes fires once when back.
 4. At `works.running` 0, `system backup --to <Host home>/backups/before-update`, where no daily backup removes it: it can be the
-   only way back. Note the `path` it prints in `HANDOFF.md`. **When it fails, do not update**: go to step 9.
+   only way back. Note the `path` it prints in `handoff.md`. **When it fails, do not update**: go to step 9.
 5. Directly after it, `system update --to <commit>`.
 6. Wait for `ready: true` in `system host status`, also after an update that went back. When no Host answers within some
    minutes, [go back](#6-go-back). After an update that stayed, when
@@ -81,7 +81,7 @@ Done when:
 - `system host status` has `ready: true`, a `root` that ends in the release commit and the Schedules it had before;
 - a Work admitted after the update `succeeded`;
 - the dashboard, if any, opens on a device it is used from (else ask the operator): its port on the machine of the Host does not show that;
-- `HANDOFF.md` names the release and what stays unproven;
+- `handoff.md` names the release and what stays unproven;
 - the store the Check opens is [remade](../../../docs/operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) from this release by a pull
   request;
 - the operator was told what runs, what it changes for them and how far back they can go.

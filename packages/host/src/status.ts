@@ -3,7 +3,7 @@
  * home and a few questions to the git host for each repository. It stores nothing and asks no Account.
  * `todo.list` is answered here too, so that it and `status` derive the state of an item with the same code.
  */
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { ApiError, type Params, type Result } from '@system/api'
@@ -591,13 +591,20 @@ function waitsSince(text: string, changedAt: string): number {
 
 /** What the notes of a Project say was asked of the operator, and since when it waits: `docs/operations/coordinator-notes.md` gives the heading its place. */
 function askedOf(home: string, project: string, most: number): { note: Status['operator']['asked']['items'][number]; since?: number } {
-  const file = join(home, 'projects', project, 'HANDOFF.md')
+  const directory = join(home, 'projects', project)
+  const file = join(directory, 'handoff.md')
   try {
+    // The listing says which name is there: on a file system that ignores case, a path does not.
+    const names = readdirSync(directory)
+    if (!names.includes('handoff.md')) {
+      const why = names.includes('HANDOFF.md') ? 'HANDOFF.md is not read; rename it to handoff.md' : 'there is no handoff.md'
+      return { note: { project, unknown: `the notes do not tell: ${why}` } }
+    }
     const changedAt = statSync(file).mtime.toISOString()
     const lines = readFileSync(file, 'utf8').split(/\r?\n/)
     const headings = headingsOf(lines)
     const heading = headings.findIndex((n) => /^## Asked of the operator\s*$/.test(lines[n]!))
-    if (heading === -1) return { note: { project, changedAt, unknown: 'the notes do not tell: HANDOFF.md has no heading "## Asked of the operator"' } }
+    if (heading === -1) return { note: { project, changedAt, unknown: 'the notes do not tell: handoff.md has no heading "## Asked of the operator"' } }
     const whole = withoutEmails(lines.slice(headings[heading]! + 1, headings[heading + 1]).join('\n')).trim()
     const text = within(whole, most)
     return {
@@ -606,11 +613,11 @@ function askedOf(home: string, project: string, most: number): { note: Status['o
     }
   } catch (error) {
     const code = codeOf(error)
-    return { note: { project, unknown: `the notes do not tell: ${code === 'ENOENT' ? 'there is no HANDOFF.md' : `HANDOFF.md could not be read (${code})`}` } }
+    return { note: { project, unknown: `the notes do not tell: ${code === 'ENOENT' ? 'there is no handoff.md' : `handoff.md could not be read (${code})`}` } }
   }
 }
 
-/** The approved Projects, and every other directory that holds a `HANDOFF.md`: a repository that is not approved has notes too. */
+/** The approved Projects, and every other directory that holds a `handoff.md`, or one under its old name: a repository that is not approved has notes too. */
 function notedIn(home: string, projects: Facts['projects']): { names: string[]; unknown?: string } {
   const directory = join(home, 'projects')
   let unknown: string | undefined
@@ -623,7 +630,7 @@ function notedIn(home: string, projects: Facts['projects']): { names: string[]; 
   /** False for a file, and for a directory without the notes; a directory that cannot be read may have them. */
   const kept = names.filter((name) => {
     try {
-      return lstatSync(join(directory, name, 'HANDOFF.md')) !== undefined
+      return readdirSync(join(directory, name)).some((file) => file === 'handoff.md' || file === 'HANDOFF.md')
     } catch (error) {
       return !['ENOENT', 'ENOTDIR'].includes(codeOf(error))
     }

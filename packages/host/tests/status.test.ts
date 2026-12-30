@@ -1,7 +1,7 @@
 /** What `status` makes of more than a test can carry through a Host: the Works are records folded as the Host folds them. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -223,8 +223,8 @@ test('what the notes ask is shown up to the next heading, the question that has 
 
   const note = (name: string, text: string, changed: number) => {
     mkdirSync(join(projects, name), { recursive: true })
-    writeFileSync(join(projects, name, 'HANDOFF.md'), `# Handoff\n\n## Asked of the operator\n${text}\n\n## Next step\nNOT ASKED\n`)
-    utimesSync(join(projects, name, 'HANDOFF.md'), new Date(now - changed), new Date(now - changed))
+    writeFileSync(join(projects, name, 'handoff.md'), `# Handoff\n\n## Asked of the operator\n${text}\n\n## Next step\nNOT ASKED\n`)
+    utimesSync(join(projects, name, 'handoff.md'), new Date(now - changed), new Date(now - changed))
   }
   // A shell comment in a fenced block looks like a heading; so does the heading asked for, in a template.
   const fenced = '- Run this?\n  ```sh\n# build it\n  ```\n~~~~md\n## Next step\n~~~\n## Asked of the operator\n~~~~\n'
@@ -258,12 +258,24 @@ test('what the notes ask is shown up to the next heading, the question that has 
   t.after(() => existsSync(join(projects, 'closed')) && chmodSync(join(projects, 'closed'), 0o700))
   assert.deepEqual(
     (await seen()).items.map(({ project, unknown }) => [project, unknown]),
-    [['closed', 'the notes do not tell: HANDOFF.md could not be read (EACCES)']],
+    [['closed', 'the notes do not tell: handoff.md could not be read (EACCES)']],
   )
   chmodSync(join(projects, 'closed'), 0o700)
   rmSync(projects, { recursive: true })
   writeFileSync(projects, '')
   assert.deepEqual(await seen(), { items: [], omitted: 0, unknown: 'the notes do not tell: projects in the Host home could not be listed (ENOTDIR)' })
+})
+
+test('notes under the old name are not read or renamed: the answer is unknown, with that name and the new one', async (t) => {
+  const sources = sourcesOf(t, [])
+  const directory = join(sources.home, 'projects', 'old')
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(join(directory, 'HANDOFF.md'), '# Handoff\n\n## Asked of the operator\n- NOT READ\n')
+  assert.deepEqual((await answerOf(sources)).operator.asked, {
+    items: [{ project: 'old', unknown: 'the notes do not tell: HANDOFF.md is not read; rename it to handoff.md' }],
+    omitted: 0,
+  })
+  assert.deepEqual(readdirSync(directory), ['HANDOFF.md'])
 })
 
 /** Sources whose Project `repo` publishes to test/project; `prs` are what the git host has. */
