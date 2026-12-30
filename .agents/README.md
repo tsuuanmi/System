@@ -19,7 +19,7 @@ Put a rule where it holds for everyone it is meant for:
 - `AGENTS.md` and `.agents/skills` reach who has a checkout, no website Worker. A Worker follows the skills whose description
   fits its Task;
 - `shared/AGENTS.md` and the skills `test` and `verify` reach
-  [Workers in every approved repository](../packages/work/docs/run-an-attempt.md#what-the-worker-is-given) that has none of its
+  [Workers in every approved repository](../packages/work/src/shared.ts) that has none of its
   own, and sessions by [links](../docs/operations/connect-a-coordinator.md); a website Worker reads only the first. So it holds
   only what is true in every project and safe to publish, and names nothing of System.
 

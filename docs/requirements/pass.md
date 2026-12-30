@@ -44,11 +44,11 @@ The subject is the candidate commit of a Work, then the head of its pull request
 
 | Condition | Today |
 | --- | --- |
-| The Check passed on the exact candidate | Program: [no branch without it](../../packages/work/docs/how-a-work-moves.md) |
+| The Check passed on the exact candidate | Program: [no branch without it](../../packages/work/README.md#contract) |
 | CI is green on the head and covers the join with `dev`; no conflict, no open conversation | Program: [gate](../../packages/gate/docs/conditions.md) |
 | The reviews the merge rule asks for are by Accounts that wrote none of the change and name no important finding | Reader, then the gate, with [known limits](../../packages/gate/docs/what-it-cannot-tell.md) |
 | The head holds each noted correction of the Operator | Reader; the gate cannot tell |
-| Each criterion's evidence holds, with its rows of the table of cases: 0 criteria do not hold or cannot be told | Reader: [review](../../packages/work/docs/review.md); the count is not built |
+| Each criterion's evidence holds, with its rows of the table of cases: 0 criteria do not hold or cannot be told | Reader: [review](../../packages/work/workflows/review.yml); the count is not built |
 | **Documents:** who follows them does right: no failing command, no sentence against the code, no wrong rule | Reader |
 | **Documents:** the documentation check reports no fault | Program: [`docs.py check`](../governance/documentation.md#check-a-change) |
 | **Tests:** each new test fails on the code before and passes on the code after | Reader, from the writer's table; for old behaviour, on [broken code](../../.agents/skills/test/SKILL.md#1-baseline) |

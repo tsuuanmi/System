@@ -1,21 +1,11 @@
 ---
-summary: How a result reaches the git host, what refuses it, and how to try again
+summary: What `git` and `gh` run as, and what refuses a publication
 covers: [packages/work/src/publish.ts]
 related: ["[[packages/work/docs/pull-request-text]]"]
 ---
 # Publish
 
-Code: `publishCandidate` in `src/publish.ts`. A Work that succeeded is published once, where its workspace named a [`pullRequest`](../README.md#settings) at admission. Otherwise, and for a replay, the branch stays local.
-
-The Host looks for [login values](#what-refuses-it), pushes the candidate without tags or force ([a repair](repairs.md#how-it-lands) on a condition), asks the git host [how the text renders](pull-request-text.md#the-rendering-check), and opens a draft. The outcome is `opened`, `found` when it was there, or `failed`. A closed pull request, or one merged without the commit, is not replaced. More than one match, or another base, stops the try. The Host merges nothing, deletes no remote branch, and edits or closes no pull request.
-
 `git` and `gh` run with the environment and the login of the operator, on the GitHub repository in the URL of the remote. A missing or signed-out `gh` fails the try. So does one that has not answered in 20 seconds: **what it was asked may have been done.**
-
-## Try again
-
-`work.publish`, or `system work publish --work <id>`, makes one more try. A Work that ended gets no timed retry, so a recorded failure needs this command. A try that a killed Host left without an outcome is made again by the next Host.
-
-It is refused for a [cancelled](after-a-restart.md#cancel-a-work) Work, for a replay, and until every row of the Host is mounted.
 
 ## What refuses it
 

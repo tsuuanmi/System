@@ -1,15 +1,13 @@
 ---
 summary: What each git call sets, which hooks still run, and what a power cut can lose
 covers: [packages/git/src/index.ts]
-related: ["[[packages/git/docs/worktrees]]", "[[packages/runtime/README]]"]
+related: ["[[packages/runtime/README]]"]
 ---
 # Call git
 
-Part of [git](../README.md). `git()` runs git in one directory, in an environment made of `PATH`, `HOME` and settings of its own, as the author `System`.
+Part of [git](../README.md).
 
 ## Hooks and signing
-
-Every call turns off the hooks of the hooks directory (`core.hooksPath`), the hooks that a configuration names (`hook.<event>.enabled`) and signing. It also sets `core.safecrlf=false`: a capture takes a file whose line ends would not come back as they are, with those that git gives it.
 
 **What still runs:**
 

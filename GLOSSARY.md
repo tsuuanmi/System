@@ -9,7 +9,7 @@ Use ordinary language in prose, and the exact term for a record or role. The def
 | Accepted outcome | A Work whose pull request was merged into the integration branch. Without a pull request, acceptance stays unknown until someone records that the result was used. |
 | Task | The unit of work: the request a Work carries, pinned when it is submitted. It states a goal and its Acceptance criteria, in the form its Workflow asks for. |
 | Acceptance criterion | One requirement of a Task, under an ID that stays the same. A Worker reports each as met, unmet, blocked or left to the Check, with its evidence. That is a statement, not a Verdict. |
-| Repair | A change that continues from the result on a pull request, to fix what a review or a run found: a step of the same Work, or a Task that names an earlier one ([who takes it](packages/work/docs/repairs.md)). |
+| Repair | A change that continues from the result on a pull request, to fix what a review or a run found: a step of the same Work, or a Task that names an earlier one ([repairs](packages/work/docs/repairs.md)). |
 | Finding | One thing a review, a run or research saw that would change something: what was seen, where, and what it would change. It is a statement, not a Verdict. An important one on a pull request is answered by a Repair and a new review, or by the Operator. One about System waits for the evidence that [admits a change](docs/requirements/philosophy.md#add-on-evidence). |
 | Replay | A recorded Task run again on its base commit, as a Work that is never published. It carries a label, and the report counts it apart by that label. |
 | Workflow | A versioned configuration of steps, dependencies and checks. It says what a Task for it must hold. |
@@ -43,7 +43,7 @@ Use ordinary language in prose, and the exact term for a record or role. The def
 | Runtime | The tool that executes an Attempt, such as a coding agent's command line. |
 | Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It goes stale. |
 | Provider | Who answers a Worker's steps: the part of the Worker's ref before the slash. |
-| Lane | One of the parallel members of a Workflow's pool, such as one report of a `research` ([lanes](packages/work/docs/workflows.md#lanes)). |
+| Lane | One of the parallel members of a Workflow's pool, such as one report of a `research` ([lanes](packages/work/docs/workflows.md#the-file)). |
 | Headroom | What the fullest window of an Account's Quota reading leaves below the Account's ceiling ([routing](packages/work/docs/routing.md)). |
 | Slot | Room on a Host for one Attempt of a Worker to run. A Check takes none. |
 | Machine | A computer that supplies execution resources to Workers. |

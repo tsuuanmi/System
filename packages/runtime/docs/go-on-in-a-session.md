@@ -4,7 +4,7 @@ related: ["[[packages/work/README]]", "[[packages/runtime/docs/what-a-worker-is-
 ---
 # Go on in a session
 
-Part of [runtime](../README.md). Code: `goOnOrStart` in the source of each row. A repair that [goes back to the login that wrote the change](../../work/docs/repairs.md) goes on in its session, so the Worker has what it read and decided before.
+Part of [runtime](../README.md). Code: `goOnOrStart` in the source of each row. A repair that [goes back to the login that wrote the change](../../work/src/index.ts) goes on in its session, so the Worker has what it read and decided before.
 
 The session is forked: the earlier one stays as it was. The sandbox and the settings are those of any Attempt.
 

@@ -23,7 +23,7 @@ Source: https://example.org/page
 
 ## The three Workers
 
-Which step runs them is in [work](../../work/docs/research.md).
+Which step runs them is in [work](../../work/workflows/research.yml).
 
 - `citations.note` returns the text with the result behind it, and succeeds also with `fail`.
 - `citations.gate` does the same, but a `fail` fails the step. No Workflow file names it: it serves stored Works that pinned it.

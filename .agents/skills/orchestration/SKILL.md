@@ -162,7 +162,7 @@ The conditions are:
   Work owns, which can have no `review` Work, an `investigate` Work that read that exact
   head counts as a review when the Account that carried it wrote no part of the change.
   The Host does not bar the writers from it, so look up that Account. Its Task asks for
-  the [fixed line](../../../packages/work/docs/review.md), the Coordinator posts its
+  the [fixed line](../../../packages/work/workflows/review.yml), the Coordinator posts its
   text on the pull request, and all else here about reviews holds for it;
 - no `review` Work of it still runs, whatever head it reads, and the `development` Work that opened it has ended;
 - no repair Work of it runs or has still to push its commit. One whose push failed has still to

@@ -5,7 +5,7 @@ related: ["[[packages/work/README]]", "[[packages/schedule/README]]"]
 ---
 # The report
 
-Part of [api](../README.md). `work.report` is computed when asked, from the Work records, the git host and the kept [quota readings](../../work/docs/accounts.md#when-it-is-asked). It is not stored.
+Part of [api](../README.md). `work.report` is computed when asked, from the Work records, the git host and the kept [quota readings](../../work/src/readings.ts). It is not stored.
 
 - **Period.** A Work is in it when it was admitted at or after `since` and before `until`.
 - **Group.** A pull request, the Work that opened it and each repair that names that Work, whenever admitted. A group is in the period by the Work that opened it.

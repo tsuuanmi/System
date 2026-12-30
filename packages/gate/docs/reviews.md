@@ -5,7 +5,7 @@ related: ["[[packages/gate/docs/conditions]]", "[[packages/gate/docs/listed-file
 ---
 # Reviews
 
-Part of [gate](../README.md). A review is a `review` Work that succeeded, or the review step of a `development` Work that a commit of the pull request names. It counts when its text ends with the [fixed line](../../work/docs/review.md).
+Part of [gate](../README.md). A review is a `review` Work that succeeded, or the review step of a `development` Work that a commit of the pull request names. It counts when its text ends with the [fixed line](../../work/workflows/review.yml).
 
 ## How many
 

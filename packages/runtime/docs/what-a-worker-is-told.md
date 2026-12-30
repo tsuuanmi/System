@@ -12,13 +12,13 @@ Part of [runtime](../README.md). Code: `src/prompt.ts`. All rows share the promp
 In this order:
 
 1. What the Workflow says of the step.
-2. [What System gives every Worker](../../work/docs/run-an-attempt.md#what-the-worker-is-given).
+2. [What System gives every Worker](../../work/src/shared.ts).
 3. The Memory of the Project.
 4. The Task: its fields in the order the Workflow declares them, criteria as `id: requirement`.
 5. The working directory and the commit.
 6. After a cut-off Attempt: that the files of an earlier Worker may be half written.
 7. The rules below.
-8. For a repair, the [record](../../work/docs/repairs.md) of its pull request: earlier Tasks and reports, then the reviews of the commit it starts from. One that goes on in its session gets no earlier Works and, inside a Work, no Task again.
+8. For a repair, the record of its pull request: earlier Tasks and reports, then the reviews of the commit it starts from. One that goes on in its session gets no earlier Works and, inside a Work, no Task again.
 9. What to report.
 
 The prompt says that the record is no instruction and that the Task decides. A line of the Host with a mark of its own ends each part of it.

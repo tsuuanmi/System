@@ -42,7 +42,7 @@ A Host with only one able Account refuses the Work without `--reports 1`. A Work
 
 ## Read the answer
 
-Open `result` of `work_show` with `artifact_read`, or a `research` result with `research_show`. Its [opening](../../packages/work/docs/research.md#the-opening-of-a-result) answers what `decides` names. Its `Findings` are proposals that no program judges.
+Open `result` of `work_show` with `artifact_read`, or a `research` result with `research_show`. Its [opening](../../packages/api/docs/research-results.md) answers what `decides` names. Its `Findings` are proposals that no program judges.
 
 - `research` holds only passages that were found on their pages. That does not show that the claim follows: [read the check](read-a-citation-check.md).
 - `investigate` cites files with passages that nothing checks: open them.
