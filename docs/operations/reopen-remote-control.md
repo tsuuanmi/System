@@ -18,8 +18,8 @@ One project at a time, yours last:
    pgrep -u "$USER" -af 'claude remote-control'
    readlink /proc/<pid>/cwd
    ```
-   It reads `…claude remote-control` after the PID and runs in the project's directory. Leave other lines. None: go to 4.
-2. Note its options, quotes included, then end each such server: `kill -INT <pid>`
+   It runs in the project's directory. Right after the PID stands `claude` or its path: a `bash -c` line is no server. None: go to 4.
+2. Note its options (`tr '\0' '\n' < /proc/<pid>/cmdline`), then end each such server: `kill -INT <pid>`
 3. Repeat step 1 until none is there.
 4. Start it, repeating the options after `remote-control`. Without its `--settings` it may [run commands unasked](begin-project-notes.md#a-thread-of-a-claude-project). Double each `#` in the directory.
    ```sh
