@@ -18,7 +18,7 @@ import { macos } from '../../../work/src/macos.ts'
 import { macosHere } from '../../../work/tests/support/macos.ts'
 import { runAttempt, type Machine } from '../../src/index.ts'
 
-export { until } from '../../../host/tests/support/process.ts'
+export { until } from '../../../host/tests/support/wait.ts'
 
 /**
  * What the ID of each Attempt here starts with, of this run alone: the end of an Attempt ends every process of the user that

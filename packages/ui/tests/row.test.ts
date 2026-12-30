@@ -6,7 +6,7 @@ import { createServer, type AddressInfo, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { lives } from '../../host/tests/support/process.ts'
+import { lives } from '../../host/tests/support/wait.ts'
 import { apply, rowConfig, type Dashboard } from '../src/row.ts'
 
 const STAND_IN = join(import.meta.dirname, 'support', 'tailscale.ts')

@@ -31,7 +31,7 @@ import { test, type TestContext } from 'node:test'
 import { launcherText } from '../src/release.ts'
 import { plistText } from '../src/unit.ts'
 import { commit, git } from './fixtures/origin.ts'
-import { lives } from './support/process.ts'
+import { lives } from './support/wait.ts'
 
 const root = resolve(import.meta.dirname, '..', '..', '..')
 const script = readFileSync(join(root, 'install.sh'), 'utf8')

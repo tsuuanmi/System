@@ -1,31 +1,12 @@
-/** For the tests that start processes: a Host in a temporary home, a wait for a condition, and whether a process lives. */
-import assert from 'node:assert/strict'
+/** For the tests that start a Host in a temporary home. */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { until } from './wait.ts'
 
 export const launcher = resolve(import.meta.dirname, '..', '..', 'bin', 'host.ts')
-
-/** Waits until `holds` gives a value; `what` says what did not happen in that time. The limit is the backstop against a hang. */
-export async function until<T>(holds: () => T | Promise<T>, what: string | (() => unknown), limit = 120_000): Promise<NonNullable<T>> {
-  for (const end = Date.now() + limit; ; await sleep(50)) {
-    const value = await holds()
-    if (value) return value
-    if (Date.now() > end) assert.fail(`not within ${limit} ms: ${typeof what === 'string' ? what : await what()}`)
-  }
-}
-
-/** Whether a process runs. One that ended and was not yet waited for is gone too. */
-export const lives = (pid: number) => {
-  try {
-    return process.platform === 'linux' ? !/^\d+ \(.*\) [ZX]/s.test(readFileSync(`/proc/${pid}/stat`, 'utf8')) : process.kill(pid, 0)
-  } catch {
-    return false
-  }
-}
 
 /** The homes go after all tests: a test's clean-ups run in the order they were asked for, and its Host can end after one that removes. */
 const homes: string[] = []

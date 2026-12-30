@@ -30,7 +30,7 @@ import { inRelease, launcherText, ready, unitLauncher, type UpdateInput } from '
 import { serviceFor } from '../src/service.ts'
 import { unitText } from '../src/unit.ts'
 import { commit, git } from './fixtures/origin.ts'
-import { lives } from './support/process.ts'
+import { lives } from './support/wait.ts'
 
 const fixtures = resolve(import.meta.dirname, 'fixtures')
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')

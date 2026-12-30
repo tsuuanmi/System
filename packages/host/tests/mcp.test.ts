@@ -8,7 +8,8 @@ import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { call, socketPath } from '@system/api/socket'
-import { lives, serveHost, until } from './support/process.ts'
+import { serveHost } from './support/process.ts'
+import { lives, until } from './support/wait.ts'
 
 const STAND_IN = resolve(import.meta.dirname, '..', '..', 'ui', 'tests', 'support', 'tailscale.ts')
 const TOKENS = { phone: 'invented-token-of-the-phone', laptop: 'invented-token-of-the-laptop' }

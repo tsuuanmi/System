@@ -5,7 +5,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { call, socketPath } from '@system/api/socket'
-import { launcher, lives, serveHost, temporaryHome, until, type Serving } from './support/process.ts'
+import { launcher, serveHost, temporaryHome, type Serving } from './support/process.ts'
+import { lives, until } from './support/wait.ts'
 
 const macos = resolve(import.meta.dirname, 'fixtures', 'macos.ts')
 

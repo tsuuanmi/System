@@ -36,7 +36,8 @@ import { workflows } from '@system/work/workflows'
 import { acquireLock, defaultPlatform } from '../src/lock.ts'
 import { limitWorks, prepareScratch } from '../src/scratch.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
-import { serveHost, until, type Serving } from './support/process.ts'
+import { serveHost, type Serving } from './support/process.ts'
+import { until } from './support/wait.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 const commandLine = resolve(import.meta.dirname, '..', '..', 'cli', 'bin', 'system.ts')

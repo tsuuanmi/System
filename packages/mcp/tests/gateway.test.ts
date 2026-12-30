@@ -9,7 +9,7 @@ import { connect, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { until } from '../../host/tests/support/process.ts'
+import { until } from '../../host/tests/support/wait.ts'
 import { settingsOf } from '../src/gateway.ts'
 import { INITIALIZE, post, type Form } from './support/client.ts'
 
