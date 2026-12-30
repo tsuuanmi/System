@@ -15,21 +15,19 @@ No test comes first for prose, comments, a rename or move that existing tests ho
 - Run the tests of each module you change and of its callers. Report one already red by name and keep it out of your change.
 - Where the code has no tests, first write one that records what it does now.
 
-## 2. List the cases, pick a slice and its seam
+## 2. Think of the cases, pick a slice and its seam
 
-Before the first test, write a table of the cases, and keep it up to date. The finished table is part of your report: each row stands in the evidence of the requirement it proves, or of the nearest one.
+Before the first test, think of the cases:
 
-| Rule or step | Case | Test that holds it | What turned it red: the missing code, or a break of the code |
-|---|---|---|---|
+- each rule and step that the change adds or repairs, and the existing behaviour at risk;
+- for each such step, what is seen when: it fails or is cancelled halfway; its input is not of the form; there is more than the answer can hold, also as many small items; something else changes the same thing at the same time, arrives out of order or was left by an earlier run;
+- each limit, each number and each "only", "every" and "never" of the task.
 
-- Each rule and step that the change adds or repairs has rows, and so has the existing behaviour at risk.
-- Each such step has four more, for what is seen when: it fails or is cancelled halfway; its input is not of the form; there is more than the answer can hold, also as many small items; something else changes the same thing at the same time, arrives out of order or was left by an earlier run.
-- Each limit, each number and each "only", "every" and "never" of the task has a row.
-- A case that cannot happen, or that no test can hold, has the reason in place of the test.
+Your report says which test holds each behaviour and what turned it red: the missing code, or a break of the code. Put it in the evidence of the requirement it proves, or of the nearest one. For a case that cannot happen, or that no test can hold, say why there.
 
 One behaviour, one test, its code, then the next. The test sits at the narrowest public boundary that shows the behaviour. **Extend** a test that drives that seam; else **add one** to its file.
 
-At the end break the code of each row once: a wrong constant or branch, an empty return, a missing side effect, no check for malformed or unauthorized input, an off-by-one. What no test catches is a missing assertion of that row's test.
+At the end break the code of each behaviour once: a wrong constant or branch, an empty return, a missing side effect, no check for malformed or unauthorized input, an off-by-one. What no test catches is a missing assertion of that behaviour's test.
 
 An existing test that pins behaviour you changed on purpose is updated or deleted with a line `<path>: <reason>` in your result. Never edit one that pins an invariant you were told to keep, nor weaken one to reach green.
 
@@ -53,4 +51,4 @@ The guards of a boundary, such as a sandbox or a permission, stay even where the
 - An automation is tested as a dry run, a real run, a second run that changes nothing more, and an interrupted run resumed. A step whose side effect is unknown after a failure stops and reports; it is never retried blindly.
 - **A flaky test** is a defect: wait for a condition, pin the clock and the seed, isolate the state. A skip, a sleep or a retry until green hides it. When no cause is found, delete it, write why, and keep a deterministic test of the behaviour.
 
-Done when every row has its test or its reason, and the affected tests, typecheck and lint pass on the final tree.
+Done when every case has its test or its reason, and the affected tests, typecheck and lint pass on the final tree.
