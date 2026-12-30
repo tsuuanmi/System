@@ -1,6 +1,5 @@
 /* The report of a Topic. Its text is that of an answer. */
 .whole.report {
-  margin: 0 auto;
   overflow-wrap: anywhere;
 }
 .whole.report > .when {
@@ -25,18 +24,15 @@
 /* A table is as wide as its columns need, and scrolls in its frame. */
 .whole.report .tb {
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
 }
 .whole :is(th, td) {
   min-width: 120px;
-  padding: var(--s4) var(--s6);
+  padding: var(--s4) var(--s6) var(--s4) 0;
   white-space: normal;
   overflow-wrap: normal;
 }
 .whole th {
   font-weight: var(--strong);
-  background: var(--side);
 }
 .whole tbody td {
   border-top: 1px solid var(--line);
@@ -73,7 +69,7 @@
 /* The contents where they have no column of their own. */
 .whole.report > .toc details {
   margin: 0 0 var(--s8);
-  border: 1px solid var(--line);
+  background: var(--side);
   border-radius: var(--r3);
   overflow: hidden;
 }
@@ -89,7 +85,6 @@
 .whole.report > .toc button {
   min-height: 44px;
   padding: var(--s3) var(--s6);
-  border-top: 1px solid var(--line);
   border-radius: 0;
 }
 .whole.report > .toc .deep {
@@ -106,8 +101,7 @@
   gap: var(--s2);
   align-items: start;
   margin: 0;
-  padding: var(--s4) var(--s3);
-  border-top: 1px solid var(--line);
+  padding: var(--s3) 0;
   scroll-margin-top: 120px;
 }
 .whole .src li:focus {
@@ -129,59 +123,6 @@
 }
 .whole .src button:hover {
   background: var(--on);
-}
-
-/* A line of a question, an answer or an insight has about 100 characters at most. */
-.behind .t {
-  max-width: var(--long);
-}
-
-/* Where the pane has the room, a heading stands beside its text, in a report and in what the middle shows in its place. */
-@container report (min-width: 860px) {
-  .whole.report {
-    max-width: var(--page);
-  }
-  .whole.report > section,
-  .behind > section {
-    display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 13fr);
-    column-gap: clamp(var(--s9), 4cqi, var(--s10));
-    align-items: start;
-    padding-top: var(--s8);
-    border-top: 1px solid var(--line);
-  }
-  /* A day or "Answers" is a word or two, so its column is narrow. The rows have room of their own, so the first line of each side
-     is the same. */
-  .behind > section {
-    grid-template-columns: 9rem minmax(0, 1fr);
-    align-items: baseline;
-    margin-top: var(--s5);
-    padding-top: var(--s5);
-  }
-  .behind > section > :is(.hh, .hq) {
-    margin: 0;
-  }
-  /* A long name of a Schedule breaks in its button, and does not lie over the questions. */
-  .behind > section > .hq button {
-    max-width: 100%;
-    overflow-wrap: anywhere;
-  }
-  .behind > section > .hh:only-child {
-    grid-column: 1 / -1;
-  }
-  .whole.report > section > :not(:first-child) {
-    margin-top: 0;
-  }
-  .whole.report .over {
-    display: none;
-  }
-  .whole.report > section > .s3 {
-    position: sticky;
-    top: 24px;
-  }
-  .whole.report > section > .s2:only-child {
-    grid-column: 1 / -1;
-  }
 }
 
 /* The source of a mark, beside it. */

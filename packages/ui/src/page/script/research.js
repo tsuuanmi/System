@@ -117,14 +117,11 @@ const topicOf = (T, hash = location.hash) => {
     } catch {}
 }
 
-// `dotted` is where the rows have the dot of a Project in the line of their words.
-const moreOf = (k, c, dotted) =>
-  c > 0 ? `<p class="gap${dotted ? ' dotted' : ''}"><button data-more="${e(k)}">Show ${c} more</button></p>` : ''
+const moreOf = (k, c) => (c > 0 ? `<p class="gap"><button data-more="${e(k)}">Show ${c} more</button></p>` : '')
 
-// A heading of level `h` with what it heads, which the style puts beside it where the pane has the room.
+// A heading of level `h` with what it heads.
 const headedBy = (h, name, html) => {
-  const head = name.startsWith('<') ? name : `<${h} class="hh">${name}</${h}>`
-  return `<section>${head}${html && `<div>${html}</div>`}</section>`
+  return `<section><${h} class="hh">${name}</${h}>${html && `<div>${html}</div>`}</section>`
 }
 
 // These insights, the newest first, under a heading for each day.
@@ -240,7 +237,7 @@ const asked = (t, h) => {
     asked = L.flatMap((s) => of(s, 'questions'))
   return headedBy(
     h,
-    `<div class="hq"><${h} class="hh">Questions</${h}>${L.map((s) => `<button data-sch="${e(s.name)}" aria-label="Details of ${e(s.name)}">Details${many ? ' ' + e(s.name) : ''}</button>`).join('')}</div>`,
+    'Questions',
     `${L.map((s) => scheduleSays(s, many || topicsOf(s).length > 1, unasked(t))).join('')}${asked
       .sort((a, b) => new Date(comes(a.s, a) ? a.at : 8e15) - new Date(comes(b.s, b) ? b.at : 8e15))
       .map(
@@ -307,7 +304,7 @@ const isAsked = (t) => unasked(t) || [t.schedules, t.answers, t.insights, t.name
 const behind = (t, now) =>
   `<div class="beh" role="group" aria-label="Behind the report">${BEHIND.map(([k, name, count, open]) => {
     const c = count(t)
-    return `<a href="${e(topicTo(t, k))}"${k === now ? ' aria-current="true"' : ''}>${name}<span class="d">${open(t) ? (c ? c + '+' : 'not known') : c}</span></a>`
+    return `<a href="${e(topicTo(t, k))}"${k === now ? ' aria-current="true"' : ''}>${name}<span class="d">${open(t) ? (c ? c + '+' : '') : c}</span></a>`
   }).join('')}</div>`
 
 // What the middle shows of a Topic, `title` its heading there: its report, a part behind it, or without a report all the parts.
@@ -329,9 +326,9 @@ const isOf = (t, x) => !!t.id && x.project === t.project && x.file === t.id + '.
 
 // Its row, with the time of its report, or without one that of its newest answer. It says so where the Questions of a Schedule of it
 // could not be read.
-const topicRow = (t, now, name) => {
+const topicRow = (t, now) => {
   const at = t.note.trim() ? t.updated : t.answered
-  return `<a class="it an one" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${tip(t.title)}${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(name(t.title))}</span><span class="d">${t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : at ? dayOr(at) : ''}</span></span>${mark(faultOf(t) && ['failed', faultOf(t)])}</a>`
+  return `<a class="it an one" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${tip(t.title)}${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(brief(t.title))}</span><span class="d">${t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : at ? dayOr(at) : ''}</span></span>${mark(faultOf(t) && ['failed', faultOf(t)])}</a>`
 }
 
 // A Topic beyond the first six of its Project has its row drawn with all the others.
@@ -343,12 +340,11 @@ const reach = (T, t) => {
 // files of its learning that are not used and that no row stands for.
 const projects = (T, now) => {
   reach(T, now)
-  const name = naming(T.flatMap(([, L]) => L.map((t) => t.title)))
   return T.map(([p, L]) => {
     const k = 'topics ' + p,
       shown = L.filter((t, i) => S.more[k] || i < 6 || faultOf(t))
     return `<section class="proj"><h2>${whose(p, 'No project')}</h2><section id="col-${e(k)}">${shown
-      .map((t) => topicRow(t, now, name))
+      .map((t) => topicRow(t, now))
       .join('')}</section>${moreOf(k, L.length - shown.length)}${leftOut((x) => x.project === p && !L.some((t) => isOf(t, x)))}</section>`
   }).join('')
 }
@@ -372,8 +368,8 @@ const unreadOf = (t) =>
 
 // What is not known of the questions and of the answers, which may be of any Topic.
 const untold = () =>
-  (D.schedulesUnknown ? `<p class="d gap">The schedules are not known. ${WHY}</p>` : '') +
-  (D.unknown.some((x) => x.startsWith('research.list: ')) ? `<p class="d gap">The answers are not known. ${WHY}</p>` : '') +
+  (D.schedulesUnknown ? '<p class="d gap">The schedules are not known.</p>' : '') +
+  (D.unknown.some((x) => x.startsWith('research.list: ')) ? '<p class="d gap">The answers are not known.</p>' : '') +
   (D.resultsMore ? '<p class="d gap">Older answers of research are not read.</p>' : '')
 
 const research = () => {

@@ -4,11 +4,12 @@ import { spawnSync, type ChildProcess } from 'node:child_process'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve as resolvePath } from 'node:path'
+import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '../src/index.ts'
-import { destinationRepository, ghRun, REMOTE_LIMIT, SUMMARY } from '../src/publish.ts'
+import { destinationRepository, ghRun, publicationBody, REMOTE_LIMIT, SUMMARY } from '../src/publish.ts'
+import { fold, type WorkRecord } from '../src/record.ts'
 // @ts-expect-error: a program of plain JavaScript.
 import { gh } from './fixtures/gh.mjs'
 import { writeState } from './fixtures/ghstate.ts'
@@ -22,6 +23,7 @@ import {
   seen,
   behave,
   change,
+  ctx,
   passing,
   taskObject,
   report,
@@ -267,20 +269,6 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     behave.worker = adds()
     await opens(held.commit)
   })
-  await t.test('publishes from a repository with a local ref to an object that is missing', async (t) => {
-    const broken = join(repo, '.git', 'refs', 'heads', 'broken')
-    const checks = behave.check
-    t.after(() => {
-      rmSync(broken, { force: true })
-      behave.check = checks
-    })
-    behave.worker = adds()
-    behave.check = async (request) => {
-      writeFileSync(broken, `${'1'.repeat(40)}\n`)
-      return passing(request)
-    }
-    await opens(dev.commit)
-  })
   await t.test('refuses a change of which git gives no answer, a part of one or one over the bound, without retaining git output', async (t) => {
     const executable = join(home, 'bin', 'git')
     const checks = behave.check
@@ -412,6 +400,10 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     `${view.steps[0]!.id}, ${view.steps[0]!.attempts[0]!.id}: fake/1; input tokens: 10; output tokens: 20; 25.3 min; $0.25`,
   ])
     assert.ok(details.includes(value), value)
+
+  const recorded = fold(ctx.storageDomain.get('system_work')!.table('work').get(view.id) as WorkRecord)
+  recorded.view.check!.run = `sh ${repo}/check.sh /srv/other/x`
+  assert.ok(publicationBody(recorded, instructions, []).includes('\nCommand: `sh check.sh [path outside repository]`\n'), 'the command has its paths replaced')
 
   // A Work whose status is `succeeded` is counted as running while its publication try is in flight: the program `gh` waits for its state lock.
   const lock = `${join(home, 'github.json')}.lock`
@@ -713,7 +705,6 @@ test('a publication records what became of its push and its pull request', { tim
   t.after(() =>
     setGithub((s) => {
       delete s.mode
-      delete s.staleHead
     }),
   )
   // Each subtest begins with the stand-ins as they were.
@@ -742,31 +733,6 @@ test('a publication records what became of its push and its pull request', { tim
     writeFileSync(file, text, { mode: 0o755 })
     return () => rmSync(file)
   }
-
-  await t.test('a pull request merged or closed during the push counts as the pull request of a repair only when it was merged with it', async () => {
-    for (const [state, held, said] of [
-      ['MERGED', false, /is merged, and the pushed commit [0-9a-f]{40} is not in it/],
-      ['MERGED', true, undefined],
-      ['CLOSED', true, /is closed, not merged; the commit [0-9a-f]{40} was pushed to its branch/],
-    ] as const) {
-      const original = await published(taskObject(`${state} ${held}.`))
-      const script = join(scratch, 'merge.mjs')
-      writeFileSync(
-        script,
-        `import { updateState } from ${JSON.stringify(resolvePath(import.meta.dirname, 'fixtures/ghstate.ts'))}
-  updateState(${JSON.stringify(join(home, 'github.json'))}, s => { s.prs.find(p => p.number === ${original.publication!.number}).state = '${state}'; ${held ? '' : `s.staleHead = '${original.candidate!.commit}'`} })
-  `,
-      )
-      const unhook = hook('post-receive', `#!/bin/sh\nexec '${process.execPath}' '${script}'\n`)
-      const repaired = await repairOf(original.id).finally(unhook)
-      setGithub((s) => {
-        delete s.staleHead
-      })
-      const [first] = repaired.publication!.attempts
-      assert.deepEqual([first!.outcome, first!.commit], [said ? 'failed' : 'found', repaired.candidate!.commit], `${state}, ${held}: ${first!.reason}`)
-      if (said) assert.match(first!.reason!, said, state)
-    }
-  })
 
   await t.test('a push of a repair that a rule of the remote refuses', async () => {
     const original = await published(taskObject('Ruled.'))

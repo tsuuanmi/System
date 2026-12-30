@@ -1,18 +1,16 @@
-// The part of the page that a link or an address names comes into view, with the focus. Of a heading beside its text,
-// or a mark in it, its section does: the heading stays in view while the section scrolls.
+// The part of the page that a link or an address names comes into view, with the focus.
 const bring = () => {
   const s = $(want)
   if (!s) return
   want = undefined
-  const beside = s.closest?.('.report > section > :is(.s2, .s3)')
-  ;(beside?.parentElement ?? s).scrollIntoView?.()
+  s.scrollIntoView?.()
   s.focus?.({ preventScroll: true })
 }
 
 // A text of a row that its two lines do not hold loses its last words, so that it never ends inside one.
 const bars = () => {
   for (const s of document.querySelectorAll('span[data-fit]'))
-    while (s.scrollHeight > s.clientHeight + 1 && /\s/.test(s.textContent)) s.textContent = s.textContent.replace(/[\s,;:]+\S*$/, '') + '…'
+    while (s.scrollHeight > s.clientHeight + 1 && /\s/.test(s.textContent)) s.textContent = s.textContent.replace(/[\s,;:…]+\S*$/, '') + '…'
   for (const i of document.querySelectorAll('i[data-w]')) i.style.width = i.dataset.w + '%'
   for (const i of document.querySelectorAll('b[data-c]')) i.style.left = i.dataset.c + '%'
 }
@@ -26,7 +24,7 @@ const key = (x) => {
     const k = x.parentElement.dataset.note
     if (k) return `[data-note="${CSS.escape(k)}"]>summary`
   }
-  for (const k of ['project', 'sort', 'clear', 'usual', 'more', 'older', 'acc', 'sch', 'sback', 'work', 'hide', 'close', 'unsay', 'qsend'])
+  for (const k of ['project', 'more', 'older', 'acc', 'hide', 'close', 'unsay'])
     if (k in x.dataset) return `[data-${k}="${CSS.escape(x.dataset[k])}"]`
 }
 
@@ -47,7 +45,6 @@ const lapse = () => {
 // What scrolls inside the page: its columns. Each stays where it was when the page is drawn again.
 const rolls = () => lanes.map($).filter(Boolean)
 
-// A row of what is to check that a read took away leaves the focus to the heading.
 const draw = () => {
   if (composing && composing === document.activeElement) {
     if (!held) setTimeout(lapse, 500)
@@ -74,12 +71,6 @@ const draw = () => {
   }
   if (!own(V, r)) r = 'home'
   projectsNow = projectNames()
-  // A part of System that is not there, or no more, leaves the address.
-  if (partNamed() && !partIs(partNamed())) leave(true)
-  if (!named0()) S.under = partNamed()
-  // What stands beside the list of Home has no dialog over it there.
-  const now = wide() && r === 'home' && $('dlg').open && atNow()
-  if (now && now.key === { part: shownPiece, wait: shownAsk, run: T?.work }[now.kind]) $('dlg').close()
   $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
   // A Topic or a product that is a page of its own on a phone names its Project itself.
   $('pj').innerHTML = !wide() && (r === 'research' ? topicOf(tree()) : r === 'operations' && productAt()) ? '' : projectBar()
@@ -98,19 +89,16 @@ const draw = () => {
   bars()
   dims()
   air()
-  const back =
-    (f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : head ? 'pj' : 'view')).querySelector(f)) ||
-    (/^#look-/.test(f) && $('view').querySelector('h1'))
+  // The question stands beside the list of Home, with no dialog over it there.
+  if (wide() && shownAsk && $('dlg').open) $('dlg').close()
+  const back = f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : head ? 'pj' : 'view')).querySelector(f)
   if (back) {
     if (back.tagName === 'H1') back.tabIndex = -1
     back.focus({ preventScroll: true })
     if (caret) back.setSelectionRange?.(...caret)
   }
   sync()
-  syncPart()
   if (want) bring()
-  // The steps of the Work in the pane are read once.
-  if (wide() && r === 'home' && W && !W.begun && atNow()?.key === W.work) readWorks(W)
   spot()
   repop()
 }

@@ -26,14 +26,6 @@
   margin-top: var(--s9);
 }
 
-/* The words are as long as their dialog or column, and a line stays below 100 characters. */
-.whole :is(p, li, h2, h3, h4, h5, h6) {
-  max-width: none;
-}
-.whole :is(p, ul, ol, pre, blockquote) {
-  max-width: var(--long);
-}
-
 .whole :is(ul, ol) {
   padding-left: var(--s8);
 }

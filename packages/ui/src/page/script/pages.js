@@ -8,7 +8,7 @@ const V = {
   operations,
 }
 
-// These addresses name what stands on a page, and become the address of that page: System with its parts and the Accounts are on Home,
+// These addresses name what stands on a page, and become the address of that page: those of Health, of System and of the Accounts are on Home,
 // and a Project is chosen for every page, on Tasks.
 const settle = () => {
   const [v, rest = ''] = location.hash.slice(1).split(/(?=\?)/),

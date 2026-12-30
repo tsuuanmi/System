@@ -9,6 +9,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
+import { isDeepStrictEqual } from 'node:util'
 import type { Worker as Thread } from 'node:worker_threads'
 import { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
@@ -106,6 +107,52 @@ Source: https://source.test/end!`),
     readQuotations('> One.\n> \n> Two.\n>\n> Three.\n> more').map((q) => q.passages),
     [['One.', 'Two.', 'Three. more']],
   )
+})
+
+test('a long quotation, address or fence is read, and a long passage looked up, in time in line with its length', { timeout: 120_000 }, async (t) => {
+  const long = (sign: string) => sign.repeat(40_000)
+  const address = 'https://source.test/p'
+  const cases: [name: string, report: string, expected: ReturnType<typeof readQuotations>][] = [
+    ['brackets that nothing closes', `> ${long('[')}`, [{ passages: [long('[')] }]],
+    ['brackets before a link without an end', `> ${long('[')}](${long('x')}`, [{ passages: [`${long('[')}](${long('x')}`] }]],
+    [
+      'brackets before a link',
+      `> ${long('[')}a](b(c)) [d] [e](f)`,
+      [{ passages: [`${long('[')}a](b(c)) [d] [e](f)`], plainPassages: [`${long('[').slice(1)}a [d] e`] }],
+    ],
+    ['closing marks within an address', `> a\nSource: ${address}${long('.')}x`, [{ passages: ['a'], address: `${address}${long('.')}x` }]],
+    ['brackets and closing marks behind an address', `> a\nSource: ${address}(1)${long(').')}`, [{ passages: ['a'], address: `${address}(1)` }]],
+    // A line separator, which is no line break of the report: such a line opens no fence.
+    ['a line that opens no fence', `${long('~')}\u2028\n> a\n${long('~')}`, [{ passages: ['a'] }]],
+  ]
+  const slow: string[] = []
+  for (const [name, report, expected] of cases) {
+    const began = performance.now()
+    const read = readQuotations(report)
+    const took = performance.now() - began
+    // It takes a few milliseconds; in time that grows with the square of the length, a second or more.
+    if (took > 300) slow.push(`${name}: ${Math.round(took)} ms`)
+    assert.ok(isDeepStrictEqual(read, expected), name)
+  }
+  // A passage that differs from a page of one letter only in its middle.
+  const server = createServer((_, res) => {
+    res.setHeader('content-type', 'text/plain')
+    res.end('a'.repeat(2 * 1024 * 1024))
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const text = `> ${long('a')}b${long('a')}\nSource: http://page.test:${(server.address() as AddressInfo).port}/`
+  const began = performance.now()
+  const { verdict } = await checkCitations({ step: 'report', text }, new AbortController().signal, async () => '127.0.0.1')
+  const took = performance.now() - began
+  t.diagnostic(`the passage: ${Math.round(took)} ms`)
+  assert.equal(verdict, 'fail')
+  // With the passage read again at each letter of the page, ten seconds or more.
+  if (took > 3_000) slow.push(`a passage that is not on the page: ${Math.round(took)} ms`)
+  assert.deepEqual(slow, [])
 })
 
 test('only public IPv4 and IPv6 addresses are eligible for a connection', async (t) => {
@@ -747,6 +794,8 @@ test('a passage is found only where the page says it, and a page that shows no t
       [],
     ],
     [plain, 'effec\u00adtive in\u2060 Per\u200csian', ['effective in Persian', 'effective\u00ad in Per\u200csian'], []],
+    // A passage that begins where the page already read as its beginning turns out not to be it.
+    [plain, `${'no '.repeat(12)}yes`, [`${'no '.repeat(9)}yes`], [`${'no '.repeat(13)}yes`]],
     // A closing mark where the page has another one, a line break or its end.
     [
       plain,

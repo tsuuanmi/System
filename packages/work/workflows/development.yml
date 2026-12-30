@@ -1,7 +1,7 @@
 # A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result. Where the
 # Host opens a pull request for it, another Account reads that, and what it finds important goes back to the writer.
 id: development
-version: 13
+version: 14
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -17,7 +17,7 @@ steps:
     instructions: |
       Before you change anything, read the skills of the repository whose description fits your Task (in `.agents/skills`, `.claude/skills` or wherever it keeps them), and follow them. Where a skill says otherwise, everything else you were told wins; a repository without skills needs nothing.
       Write the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.
-      In the `evidence` of each criterion, give its rows of the finished table of cases, one line a row: the rule or step, the case, the test that holds it, and the missing code or the break of the code that turned that test red, or why no test holds it; a row of no criterion goes to the nearest one. What a skill asks the report to hold goes there too. In `reason`, say in a few sentences what changed and what the reader should know.
+      In the `evidence` of each criterion, name the test of each behaviour and what turned it red, or why no test holds it. What a skill asks the report to hold goes there too. In `reason`, say in a few sentences what changed and what the reader should know.
       For documents, run the documentation checks too.
       What you report and the files you change can be published: say nothing of the Memory in them, not in other words either, no real person's email address, no name or address of a real machine, and no name of another project of the operator. What you saw in your own run you may report.
     # Their text is given to a Worker whose repository has no skill of that name.
@@ -29,4 +29,4 @@ steps:
   - id: review
     kind: review
     repairs: 2
-    say: A review of your change names at least one important finding. Check each finding below against the code, close every important one, test first, and each minor one that is small, and where a finding is wrong change nothing for it and show why in your report. When you change nothing at all, the Work ends as failed with your report kept, and whoever submitted it decides.
+    say: A review of your change names at least one important finding. Check each finding below against the code, close every important one, test first, and each minor one that is small and not about a document, and where a finding is wrong change nothing for it and show why in your report. When you change nothing at all, the Work ends as failed with your report kept, and whoever submitted it decides.

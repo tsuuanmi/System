@@ -31,7 +31,7 @@
   display: block;
 }
 
-/* The parts of a Topic, with the buttons of its Schedules beside "Questions". */
+/* The headings of the parts of a Topic. */
 .hh {
   margin: var(--s7) 0 var(--s2);
 }
@@ -39,19 +39,6 @@ h4.hh {
   font-size: var(--small);
   font-weight: var(--plain);
   color: var(--dim);
-}
-.hq {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s4);
-  align-items: center;
-  margin-top: var(--s6);
-}
-/* The heading keeps its word whole: buttons that leave less than that go to the next line. */
-.hq .hh {
-  flex: 1 1 auto;
-  max-width: none;
-  margin: 0;
 }
 .qq {
   flex-wrap: nowrap;
@@ -63,16 +50,17 @@ h4.hh {
   flex: 1;
 }
 
-/* What the middle shows in place of a report, in the box of one. */
-.behind {
-  max-width: var(--page);
-  margin: 0 auto;
+/* What the middle shows in place of a report: parts under headings of their own. */
+.behind > section > .hh {
+  margin: var(--s8) 0 var(--s4);
+  font-size: var(--body);
+  font-weight: var(--strong);
+  color: var(--ink);
 }
 .behind > h2:first-child {
   margin: 0 0 var(--s5);
 }
 #mid {
-  max-width: none;
   scroll-margin-top: 100px;
 }
 .rep {
@@ -86,9 +74,9 @@ h4.hh {
   color: var(--ink);
 }
 
-/* What is new: a sentence, with its Topic below it. */
+/* What is new: a sentence, with its Topic at its right. */
 .nw {
-  padding: var(--s5);
+  padding-block: var(--s4);
   line-height: 1.55;
 }
 

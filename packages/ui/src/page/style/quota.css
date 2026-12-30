@@ -6,12 +6,7 @@
   gap: var(--s5);
 }
 .nm {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nm .d {
-  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .q .meter {
   grid-area: auto;
@@ -21,9 +16,6 @@
 }
 .q .meter i {
   background: var(--mid);
-}
-.q .meter.bad i {
-  background: var(--clay);
 }
 .q .st {
   text-align: end;

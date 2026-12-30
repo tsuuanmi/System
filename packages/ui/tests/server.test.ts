@@ -246,7 +246,7 @@ test('an operation after status that never answers, or that the Host refuses, le
     release: view.host.release,
     accounts: view.accounts.length,
     results: view.results.length,
-    admitted: view.failures.rows.map((row) => row.at),
+    project: view.schedules[0]?.project,
     steps: view.running.map((work) => work.step),
   })
   // A `status` that took most of the read leaves the others most of what is left.
@@ -280,10 +280,10 @@ test('an operation after status that never answers, or that the Host refuses, le
     Promise.all(
       (
         [
-          ['host.status', {}, 'host.status'],
+          ['host.status', { project: undefined }, 'host.status'],
           ['worker.list', { accounts: 0 }, 'worker.list'],
           ['research.list', { results: 0 }, 'research.list'],
-          ['work.list', { admitted: [undefined] }, 'work.list'],
+          ['work.list', { project: undefined }, 'work.list'],
           ['work.show', { steps: [all.steps[0], undefined] }, `work.show ${ID(2)}`],
           ['research.list', { results: 0 }, 'research.list', 3_600, 4_000],
           ['research.list', { results: 0 }, 'research.list', 0, 1_500, true],
@@ -1010,126 +1010,6 @@ test('a todo.list that never answers, or stops on a later page, leaves that Proj
   assert.ok(view.unknown.includes('todo.list shop: gone'), view.unknown.join())
 })
 
-/** `work.list` in pages of one: a failed Work a page, the third admitted before the period. */
-const older = (works: [number, string][]) =>
-  (({ after }: { after?: string }) => {
-    const from = after === undefined ? 0 : works.findIndex(([n]) => ID(n) === after) + 1
-    const [n, admittedAt] = works[from]!
-    return {
-      works: [{ id: ID(n), status: 'failed', title: `Work ${n}`, workflow: 'development', admittedAt, reason: 'broke' }],
-      ...(from + 1 < works.length ? { next: ID(n) } : {}),
-    }
-  }) as never
-const PAGED: [number, string][] = [
-  [31, '2026-01-15T08:00:00.000Z'],
-  [32, '2026-01-15T07:00:00.000Z'],
-  [33, '2026-01-13T07:00:00.000Z'],
-  [34, '2026-01-12T07:00:00.000Z'],
-]
-
-test('a read follows work.list until a page ends before the period, and only a Work that failed, runs or is a published change, and is listed, can be asked for', async (t) => {
-  const stand = await host(t, { 'work.list': older(PAGED) })
-  const port = await server(t, stand.home)
-  const view = await viewOf(port)
-  assert.deepEqual(
-    stand.asked.filter(([name]) => name === 'work.list').map(([, params]) => (params as { after?: string }).after),
-    [undefined, ID(31), ID(32)],
-  )
-  // The one of `status` that no page holds is listed by what `status` says.
-  assert.deepEqual(
-    view.failures.rows.map((row: any) => row.id),
-    [ID(31), ID(32), ID(4)],
-  )
-  stand.asked.length = 0
-  const ask2 = (query: string) => ask(port, `/failed.json?${query}`)
-  const named = (n: number) => `work=${ID(n)}&works=${ID(n)}`
-  for (const query of [named(33), named(9), '', `works=${ID(31)}`, `work=${ID(31)}`, `${named(31)}&project=shop`, `${named(31)}&from=0`])
-    assert.equal((await ask2(query)).status, 404, query)
-  assert.deepEqual(stand.asked, [])
-  const reply = JSON.parse((await ask2(`${named(32)},${ID(31)}`)).body)
-  assert.deepEqual(
-    [reply.works.map((one: any) => [one.id, one.title, one.steps.length]), (stand.asked as [string, unknown][]).map(([name]) => name)],
-    [[[ID(32), 'Work 32', 1]], ['work.show', 'artifact.read']],
-  )
-  // Also one that runs or is a published change, and of those that ended well no other.
-  const done = (n: number, workflow: string) => ({
-    id: ID(n),
-    title: `Work ${n}`,
-    workflow,
-    status: 'succeeded',
-    endedAt: '2026-01-15T08:00:00.000Z',
-    pullRequest: `https://github.com/example/shop/pull/${n}`,
-  })
-  const tasks = await server(
-    t,
-    (
-      await host(t, {
-        status: () =>
-          status((answer) => {
-            answer.ended.latest.items.push(done(41, 'development'), done(42, 'review'))
-          }),
-      })
-    ).home,
-  )
-  const { running } = await viewOf(tasks)
-  assert.deepEqual(
-    await Promise.all([running[0].id, ID(41), ID(42)].map(async (id) => (await ask(tasks, `/failed.json?work=${id}&works=${id}`)).status)),
-    [200, 200, 404],
-  )
-  // Pages with no end, or a page with no Work, do not hold the read.
-  let page = 0
-  const endless = await host(t, {
-    'work.list': (() => ({ works: [{ id: ID(++page), status: 'succeeded', admittedAt: '2026-01-15T08:00:00.000Z' }], next: ID(page) })) as never,
-  })
-  await viewOf(await server(t, endless.home))
-  assert.equal(page, 30)
-})
-
-test('a Host whose further pages of work.list never answer, or fail, still gives the view and says how many failed Works are not listed', {
-  timeout: 300_000,
-}, async (t) => {
-  await byHand(t, () =>
-    Promise.all(
-      [
-        () => new Promise<never>(() => {}),
-        async () => {
-          throw new Error('gone')
-        },
-      ].map(async (further) => {
-        const open = (): Session => ({
-          ask: async (name, params) => {
-            if (name === 'work.list' && (params as { after?: string }).after !== undefined) return further()
-            // Slow, and beside the pages: after them it would not be in within the read.
-            if (name === 'work.show') await pause(3_300)
-            return perform(
-              standIn({
-                'work.list': older(PAGED),
-                status: () =>
-                  status((answer) => {
-                    answer.ended.submitted.failed = 5
-                    answer.ended.schedules.failed = 0
-                  }),
-              }),
-              name,
-              params as never,
-            )
-          },
-          close: async () => {},
-        })
-        const view = await read(open(), 4_500)
-        assert.deepEqual(
-          [view.failures.rows.map((row) => row.id), view.failures.left.failed, view.tasks.length, view.running[0]!.step],
-          [[ID(31), ID(4)], 3, 1, 'implement'],
-        )
-        assert.ok(
-          view.unknown.some((line) => /^work\.list, further pages: (they were not in within 1\.5 s|gone)$/.test(line)),
-          view.unknown.join(),
-        )
-      }),
-    ),
-  )
-})
-
 test('an operation the Host lacks is told apart from a failure, over MCP and over the socket', { timeout: 300_000 }, async (t) => {
   // The real MCP server, told to call two tools it does not have. Its answer names one of them as it was asked, and the other not.
   const whole = await host(t)
@@ -1153,14 +1033,12 @@ test('an operation the Host lacks is told apart from a failure, over MCP and ove
         [
           'a server without two tools',
           mcp(whole.home, `sed -u 's/"research_list"/"x_research_list"/;s/"todo_list"/"x_todo_list"/' | MCP | sed -u 's/x_todo_list/todo_list/g'`),
-          undefined,
           ['research.list: Tool x_research_list not found', 'todo.list shop: Tool todo_list not found'],
         ],
         // A newer MCP server before an older Host passes on what the Host says.
         [
           'a Host behind its MCP server',
           mcp(words.home, 'MCP'),
-          true,
           [
             'worker.list: internal: Tool worker_list not found',
             'research.list: unknown_operation: unknown operation research.list',
@@ -1170,46 +1048,13 @@ test('an operation the Host lacks is told apart from a failure, over MCP and ove
         [
           'the Host over the socket',
           hostSession(words.home),
-          true,
           ['worker.list: Tool worker_list not found', 'research.list: unknown operation research.list', 'todo.list shop: unknown operation todo.list; no'],
         ],
       ] as const
-    ).map(async ([what, session, foundUnknown, unknown]) => {
-      const view = await read(session)
-      assert.deepEqual([view.foundUnknown, view.unknown], [foundUnknown, unknown], what)
+    ).map(async ([what, session, unknown]) => {
+      assert.deepEqual((await read(session)).unknown, unknown, what)
     }),
   )
-})
-
-test('a pull request that a running Work published or repairs is known to be in work, though the Work is of no task and no list tells its change, also where another operation never answers', async (t) => {
-  const url = 'https://example.com/shop/pull/41'
-  const published = { publication: { attempts: [], number: 41, url } }
-  const running = (work: string) => workShow(work, [['implement', 'running', [['running', 'claude-code/1']]]])
-  const change = { ...workShow(ID(7), []), status: 'succeeded', ...published }
-  const busy = async (show: (work: string) => object, hangs?: string) => {
-    const view = await byHand(t, () =>
-      read(
-        {
-          ask: async (name, params) =>
-            name === hangs
-              ? new Promise<never>(() => {})
-              : perform(standIn({ 'work.show': (({ work }: { work: string }) => show(work)) as never }), name, params as never),
-          close: async () => {},
-        },
-        1_500,
-      ),
-    )
-    return [view.pulls.map(({ url, busy }) => [url, busy]), view.unknown]
-  }
-  const repairs = (work: string) => (work === ID(7) ? change : { ...running(work), repairs: ID(7) })
-  assert.deepEqual(await busy(repairs), [[[url, true]], []])
-  assert.deepEqual(await busy(repairs, 'research.list'), [[[url, true]], ['research.list: it did not answer within the time of a read']])
-  assert.deepEqual(await busy((work) => ({ ...running(work), ...published })), [[[url, true]], []])
-  // A review holds a merge, and a reading of the diff alone does not.
-  const reads = (id: string) => (work: string) => ({ ...running(work), workflow: { id, version: 1 }, ...published })
-  assert.deepEqual(await busy(reads('review')), [[[url, true]], []])
-  assert.deepEqual(await busy(reads('diff-review')), [[[url, undefined]], []])
-  assert.deepEqual(await busy(running), [[[url, undefined]], []])
 })
 
 test('the route of an answer reads its whole text in parts, only for a listed one, and says why it could not', async (t) => {

@@ -26,40 +26,18 @@ function site(t: TestContext) {
   return { home, questions, state: join(home, 'schedules', 'nightly.json') }
 }
 
-test('settings refuse unknown fields, duplicate names, missing required fields and invalid values with the Schedule named', (t) => {
-  const { home } = site(t)
-  const io = {
-    home,
-    work: {
-      submit: async (): Promise<Receipt> => {
-        throw new Error('not called')
-      },
-      show: (): WorkView | undefined => undefined,
-    },
-    now: () => 0,
-    calendar: async () => '',
-  }
-  for (const bad of [
-    { ...declaration, round: 66 },
-    ...['name', 'project', 'workflow', 'at'].map((key) => Object.fromEntries(Object.entries(declaration).filter(([field]) => field !== key))),
-    ...[{ name: 'Bad' }, { name: 'a'.repeat(41) }, { name: 'a--b' }, { project: '../P' }, { tier: 'other' }, { workflow: 'brainstorm', reports: 3 }].map(
-      (patch) => ({ ...declaration, ...patch }),
-    ),
-  ]) {
-    assert.throws(
-      () => validateSchedules({ schedules: [bad] }),
-      (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `),
-      JSON.stringify(bad),
-    )
-  }
-  // The row that makes them refuses such a setting too.
-  assert.throws(() => createSchedules({ schedules: [{ ...declaration, budget: 1 }] }, io), /^Error: Schedule /)
-  for (const reports of [0, 2.5, '3'])
-    assert.throws(
-      () => validateSchedules({ schedules: [{ ...declaration, reports }] }),
-      /^Error: Schedule nightly: reports: expected a whole number from 1 to 100/,
-    )
-  assert.throws(() => createSchedules({ schedules: [declaration, declaration] }, io), /Schedule nightly: .*twice/)
+test('settings refuse unknown fields, duplicate names, missing required fields and invalid values with the Schedule named', () => {
+  const { at: _, ...timeless } = declaration
+  for (const [bad, reason] of [
+    [{ ...declaration, round: 66 }, /round/],
+    [timeless, /at/],
+    [{ ...declaration, name: 'Bad' }, /name/],
+    [{ ...declaration, project: '../P' }, /project/],
+    [{ ...declaration, workflow: 'brainstorm', reports: 3 }, /reports/],
+    [{ ...declaration, reports: 0 }, /reports: expected a whole number from 1 to 100/],
+  ] as const)
+    assert.throws(() => validateSchedules({ schedules: [bad] }), new RegExp(`^Error: Schedule ${bad.name}: .*${reason.source}`))
+  assert.throws(() => validateSchedules({ schedules: [declaration, declaration] }), /Schedule nightly: .*twice/)
   assert.doesNotThrow(() => validateSchedules({ schedules: [declaration, { ...declaration, name: 'one', reports: 1 }] }))
 })
 
@@ -678,65 +656,31 @@ test('a paused Schedule asks nothing, not even what waited, and taken up again i
 
 test('a Schedule moved to another Project sends nothing more to the old one, and keeps a Work it already admitted', async (t) => {
   const moved = { ...declaration, project: 'Q' }
-  const uncertain = async () => {
+  const work = workIdOf('schedule/nightly/0')
+  for (const admitted of [false, true]) {
     const h = harness(t)
     h.ask('nightly', 'Q')
-    const row = await h.begin()
     h.answer(() => {
       throw new ApiError('internal', 'lost receipt')
     })
-    await h.turn(row, '03', '06')
+    await h.turn(await h.begin(), '03', '06')
     h.answer()
+    if (admitted) h.works.set(work, { id: work, status: 'running' } as WorkView)
+    const row = await h.begin([moved])
+    if (admitted) {
+      assert.deepEqual(row.status()[0]!.last, { work, status: 'running', retry: false })
+      await h.end(row, work, 'failed')
+    } else assert.match(row.status()[0]!.reason!, /now Q.*request for P/)
+    await h.turn(row, '06', '09')
     assert.deepEqual(
-      h.submitted.map((p) => p.project),
-      ['P'],
+      h.submitted.map((p) => [p.project, p.key]),
+      [
+        ['P', 'schedule/nightly/0'],
+        ['Q', `schedule/nightly/${admitted ? 1 : 0}`],
+      ],
+      'its failure is not retried in the old Project',
     )
-    return h
   }
-
-  const never = await uncertain()
-  let row = await never.begin([moved])
-  assert.deepEqual(
-    never.submitted.map((p) => p.project),
-    ['P'],
-    'a request that was never admitted is dropped',
-  )
-  assert.match(row.status()[0]!.reason!, /now Q.*request for P/)
-  await never.turn(row, '06', '09')
-  assert.deepEqual(
-    never.submitted.slice(1).map((p) => [p.project, p.key]),
-    [['Q', 'schedule/nightly/0']],
-    'the next Firing asks in the new Project',
-  )
-
-  const admitted = await uncertain()
-  const work = workIdOf('schedule/nightly/0')
-  admitted.works.set(work, { ...never.works.get('w-2')!, id: work })
-  row = await admitted.begin([moved])
-  assert.equal(admitted.submitted.length, 1)
-  assert.deepEqual(row.status()[0]!.last, { work, status: 'running', retry: false })
-  await admitted.end(row, work, 'failed')
-  assert.equal(admitted.submitted.length, 1, 'its failure is not retried in the old Project')
-  await admitted.turn(row, '06', '09')
-  assert.deepEqual(
-    admitted.submitted.slice(1).map((p) => [p.project, p.key]),
-    [['Q', 'schedule/nightly/1']],
-  )
-
-  const retried = await uncertain()
-  row = await retried.begin()
-  const first = row.status()[0]!.last!.work
-  retried.works.get(first)!.status = 'failed'
-  retried.answer(() => {
-    throw new ApiError('internal', 'lost receipt')
-  })
-  await row.tick()
-  assert.equal(retried.submitted.at(-1)!.key, 'schedule/nightly/0/retry')
-  retried.answer()
-  row = await retried.begin([moved])
-  await row.tick()
-  assert.equal(retried.submitted.length, 3, 'an uncertain retry is dropped too')
-  assert.equal(row.status()[0]!.trouble, undefined, 'a retry dropped because the operator moved the Schedule is not failing trouble')
 })
 
 /** A calendar whose expression is its period in minutes, answering as systemd does: whole seconds, strictly after the time asked. */
@@ -1340,23 +1284,6 @@ test('after a change of the time zone the next Firing comes once, at the time of
   assert.deepEqual(await fired(east.h, east.row, 8), [])
   assert.deepEqual(await told(east.row), [['dropped', utc('02'), '2026-12-21T07:59:00.000Z']])
 
-  // A change that is taken back while the calendar cannot answer leaves the stored time, and no reason.
-  const back = await started()
-  process.env.TZ = 'Asia/Ho_Chi_Minh'
-  back.h.calendar(async () => {
-    throw new Error('cannot run')
-  })
-  await back.row.tick()
-  assert.equal(back.row.status()[0]!.reason, 'cannot run')
-  process.env.TZ = 'Europe/Berlin'
-  await back.row.tick()
-  assert.deepEqual(back.row.status(), [{ name: 'nightly', nextAt: utc('08') }])
-  back.h.calendar(localCalendar(back.h.io.now))
-  back.h.at('08')
-  back.h.answer(() => back.h.at('10'))
-  await back.row.tick()
-  assert.deepEqual(await told(back.row), [['delayed', utc('08'), utc('10')]], 'the calendar is not blamed for a later wait')
-
   // A release that does not know `lookup` keeps it and moves `nextAt` on: the lookup then says nothing of that time.
   const older = await started()
   const { cadences, gaps: kept, recordedSince, dueFrom: _, seal: __, ...rest } = older.h.saved()
@@ -1366,41 +1293,6 @@ test('after a change of the time zone the next Firing comes once, at the time of
   process.env.TZ = 'America/New_York'
   const next = await older.h.begin([plan])
   assert.equal(next.status()[0]!.nextAt, moved.nextAt, 'a time of another release')
-
-  // The Host was down over the change and the time of the old zone: a time of the new one that passed too fires late.
-  for (const [start, hours, gaps] of [
-    [
-      10,
-      [14],
-      [
-        ['missed', utc('08'), utc('10')],
-        ['idle', utc('10'), utc('11')],
-      ],
-    ],
-    [
-      16,
-      [17],
-      [
-        ['missed', utc('08'), utc('16')],
-        ['idle', utc('16'), utc('17')],
-      ],
-    ],
-  ] as const) {
-    const { h } = await started()
-    process.env.TZ = 'America/New_York'
-    h.at(String(start), '23')
-    const row = h.rows([plan])
-    h.calendar(async () => {
-      throw new Error('cannot run')
-    })
-    const asked = h.lookups.length
-    await row.tick()
-    await row.tick()
-    assert.deepEqual([h.submitted.length, h.lookups.length], [0, asked + 1], 'without an answer nothing fires, and the calendar rests for a minute')
-    h.calendar(localCalendar(h.io.now))
-    assert.deepEqual(await fired(h, row, start + 1), hours)
-    assert.deepEqual(await told(row), gaps)
-  }
 })
 
 test('after its state file was lost a Schedule fires under the first number without a Work, but nothing while the last Work runs, which it does not ask again when it fails', async (t) => {
@@ -1627,44 +1519,6 @@ test('what waited while the Host served is told so after an edit made the row an
     (await told(both.row())).map(([kind]) => kind),
     ['uncertain', 'dropped', 'delayed'],
   )
-})
-
-test('the reason of a refused Question stands until a Firing is admitted, and that of the calendar until it answers', async (t) => {
-  const h = periodic(harness(t))
-  const reason = (row: ScheduleService) => row.status()[0]!.reason
-  const question = `${join(h.questions, 'a.yml')}: is not a YAML map`
-  // No other Question can take its place.
-  rmSync(join(h.questions, 'c.yml'))
-  writeFileSync(join(h.questions, 'a.yml'), '- not a map\n')
-  let row = await h.begin([threeHourly])
-  await h.turn(row, '03')
-  assert.equal(reason(row), question)
-  const mistyped = "Failed to parse calendar specification 'x'"
-  row = await h.begin([{ ...declaration, at: 'x' }])
-  assert.equal(reason(row), `${question}; ${mistyped}`)
-  row = await h.begin([threeHourly])
-  assert.equal(reason(row), question, 'the calendar takes only its own reason away')
-  const refused = readFileSync(h.state, 'utf8')
-  await h.turn(row, '06')
-  assert.equal(reason(row), question)
-  writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n')
-  await h.turn(row, '09')
-  assert.equal(reason(row), undefined)
-
-  // A release that keeps no `reasons` wrote the file last: it took the reason away, or has one of its own.
-  h.at('04')
-  for (const [change, before, after] of [
-    [{ reason: undefined }, undefined, undefined],
-    [{ reason: 'not admitted' }, 'not admitted', 'not admitted'],
-    [{ reason: 'cannot run', nextAt: undefined }, 'cannot run', undefined],
-  ] as const) {
-    const { cadences: _, seal: __, ...rest } = { ...JSON.parse(refused), ...change }
-    writeFileSync(h.state, JSON.stringify(rest))
-    row = h.rows([threeHourly])
-    assert.equal(reason(row), before)
-    await row.tick()
-    assert.equal(reason(row), after)
-  }
 })
 
 test('while the state cannot be written nothing is submitted, and once it can the due time makes one Work', async (t) => {

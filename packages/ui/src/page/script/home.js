@@ -10,15 +10,36 @@ const hidden = () =>
   late()
 
 const waits = () => {
-  const c = D.asked.filter((a) => mine(a) && !twins(a).length).length + out().length
-  return c
-    ? `${c}${hidden() ? '+' : ''} ${c === 1 && !hidden() ? 'thing' : 'things'} for you`
-    : hidden()
-      ? 'Not known what waits'
-      : failing()
-        ? CI.failing
-        : 'All quiet'
+  const c = questionsNow().length + out().length
+  return c ? `${n(c, 'thing')} for you` : hidden() ? 'Not known what waits' : 'Nothing waits for you'
 }
+
+// A view this old tells how System was, not how it is. `agedAs` is what the page last drew.
+let agedAs = false
+const late = () => clock() - new Date(D.at) > 6e5
+
+// What is wrong with the Host, and what was not read, where that may hide something that waits.
+const wrong = () => {
+  const L = [
+    ...D.unknown.map(line0),
+    D.namesFailed && `The names could not be read: ${D.namesFailed}`,
+    D.askedLeft && `The notes of ${n(D.askedLeft, 'more Project')} are not shown`,
+    D.askedMore?.length && `The notes of ${D.askedMore.join(', ')} hold more than is shown`,
+    D.signedOutLeft && `${n(D.signedOutLeft, 'more sign-in')} not shown`,
+  ].filter(Boolean)
+  return (
+    (D.host.ready ? '' : bad('The Host is not ready.')) +
+    D.host.problems.map((x) => bad(cap1(times(x)))).join('') +
+    (hidden() && L.length ? fold('unread', 'Something more may wait', L.map(dim).join('')) : '')
+  )
+}
+
+// A line of what was not read begins with the operation that failed: it is named as the page names it.
+const line0 = (x) =>
+  x.replace(
+    /^(host\.status|worker\.list|research\.list|work\.list|work\.show|todo\.list)(?: ([^:,]+))?/,
+    (_, op, of) => cap1(OPS[op]) + (of ? ` (${D.running.find((r) => r.id === of)?.title || of})` : ''),
+  )
 
 // That an Account is signed out, and since when that is known.
 const signedOutAt = (r) => D.signedOut.find((x) => x.account === r)?.since ?? D.accounts.find((a) => a.ref === r)?.signedOutSince
@@ -70,22 +91,15 @@ const twinHtml = (r) =>
 // The questions that wait, in the order of the notes; the Accounts to sign in come after them.
 const questionsNow = () => D.asked.filter((a) => mine(a) && !twins(a).length)
 
-// What stands in the pane: the part of System that the address names, else what was chosen, else the first that waits, which stays
-// while it is in the list, whatever a read brings before it. A chosen Work that ended stays until another is chosen, so that what
-// became of it is seen. `S.at` has the key of a question as it was read, and so has `S.first`.
+// What stands in the pane: what was chosen, else the first that waits, which stays while it is in the list, whatever a read brings
+// before it. `S.at` has the key of a question as it was read, and so has `S.first`.
 const atNow = () => {
-  const k = named0() ? S.under : partNamed(),
-    at = S.at
-  if (k && partIs(k)) return { kind: 'part', key: k }
+  const at = S.at
   if (at?.kind === 'wait') {
     const a = D.asked[R.asked.findIndex((a) => askId(a, R.asked) === at.key)]
     if (a && mine(a) && !twins(a).length) return { ...at, key: askId(a), a }
   }
   if (at?.kind === 'sign' && out().includes(at.key)) return at
-  if (at?.kind === 'run') {
-    const w = rowOf(at.key) || veiled(W?.row)
-    if (w && mine(w)) return at
-  }
   const L = [...questionsNow().map((a) => ({ kind: 'wait', key: askId(a), a })), ...out().map((key) => ({ kind: 'sign', key }))],
     id = (x) => `${x.kind} ${x.a ? askId(R.asked[D.asked.indexOf(x.a)], R.asked) : x.key}`,
     now = L.find((x) => id(x) === S.first) || L[0]
@@ -93,84 +107,32 @@ const atNow = () => {
   return now
 }
 
-// In the wide layout a choice takes the place of the part of System that the address names.
 const pick = (at) => {
   S.at = at
-  if (!wide()) return
-  if (partNamed()) leave(true)
-  draw()
+  if (wide()) draw()
 }
 
 // Whose it is, its whole name, as HTML, and when it began: what stands above the text of the pane.
 const paneHead = (who, name, when) =>
   `${who ? `<p class="who d">${who}</p>` : ''}<h2>${name}</h2>${when ? `<p class="d">${e(when)}</p>` : ''}`
 
-const paneHtml = (at) =>
-  !at
-    ? ''
-    : at.kind === 'part'
-      ? partHtml(at.key)
-      : at.kind === 'wait'
-        ? askPane(at.a)
-        : at.kind === 'sign'
-          ? accHtml(at.key, true)
-          : workHtml(W, true)
-
-// A line that opens a part of System: a link, with one fact at its right.
-const partRow = ([id, k, name, value], bad, now) =>
-  `<a class="it" id="${id}" href="#home?part=${k}"${now === id ? ' aria-current="true"' : ''}><span class="t">${name}</span>${value === '' ? '' : ` <span class="st${bad}">${e(value)}</span>`}</a>`
-
-const group = (id, name, h) => (h ? `<section id="${id}"><h2>${name}</h2>${h}</section>` : '')
+const paneHtml = (at) => (!at ? '' : at.kind === 'wait' ? askPane(at.a) : accHtml(at.key, true))
 
 const home = () => {
   const at = wide() ? atNow() : undefined,
-    asked = questionsNow(),
-    name = naming(asked.map(asks)),
-    runs = runningNow(),
-    title0 = (r) => r.title || r.id,
-    runName = naming(runs.map(title0)),
-    check = looks().map(([id, ...x]) => ['look-' + id, ...x]),
-    lines = [
-      ['at-pulls', 'pulls', 'Pull requests', failing() || openPulls()],
-      ['at-works', 'failed', `Done in ${period()}`, D.ended.succeeded],
-      ['at-host', 'host', 'Release', D.host.release],
-    ],
-    // Of the rows that open one part, the one that was pressed is marked, and else the first.
-    same = [...check, ...lines].filter(([, k]) => at?.kind === 'part' && at.key === k).map(([id]) => id),
-    now = same.includes(S.row) ? S.row : same[0],
-    waiting =
-      asked.map((a) => askRow(a, name, at)).join('') +
+    list =
+      wrong() +
+      questionsNow()
+        .map((a) => askRow(a, at))
+        .join('') +
       out()
         .map((r) => signRow(r, at))
         .join(''),
-    working =
-      runs
-        .map((r) =>
-          item(
-            'run-' + r.id,
-            `run="${e(r.id)}"`,
-            r.project,
-            runName(title0(r)),
-            lasts(clock() - new Date(r.since)),
-            title0(r),
-            at?.kind === 'run' && at.key === r.id,
-          ),
-        )
-        .join('') + left()
-  if (at?.kind === 'run' && W?.work !== at.key) W = reader({ work: at.key })
-  // Where the title says that it is not known what waits, no line says that nothing does.
-  const list =
-      group('waits', 'For you', waiting || (hidden() ? '' : none('Nothing waits for you.'))) +
-      group('runs', 'Running', working || (D.error || late() ? '' : none('Nothing runs.'))) +
-      group('check', 'To check', check.map((x) => partRow(x, ' bad', now)).join('')),
     system =
-      `<section id="quota" tabindex="-1">${quota()}</section>` +
-      group('system', 'System', lines.map((x) => partRow(x, x[1] === 'pulls' && failing() ? ' bad' : '', now)).join('')) +
-      (D.accounts.length || hide
-        ? `<p class="end2"><button data-hide="1" role="switch" aria-checked="${hide}">Hide emails</button></p>`
-        : ''),
-    top = `<h1>${waits()}</h1><div class="cols home">${lane('lane-list', 'What waits and what runs', list)}`,
-    last = () => lane('lane-system', 'Quota and System', system)
+      `<section id="quota" tabindex="-1">${quota()}</section><p class="d end2">Release ${e(D.host.release)}</p>` +
+      (D.accounts.length || hide ? `<p><button data-hide="1" role="switch" aria-checked="${hide}">Hide emails</button></p>` : ''),
+    top = `<h1>${waits()}</h1><div class="cols home">${lane('lane-list', 'What waits for you', list)}`,
+    last = () => lane('lane-system', 'Quota and release', system)
   if (!wide()) return `${top}${last()}</div>`
   // In a window without room for three columns the last two are one, which scrolls by itself.
   const k = at ? `${at.kind}-${at.key}` : 'none'

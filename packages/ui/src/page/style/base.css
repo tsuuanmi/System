@@ -7,15 +7,6 @@ body {
   min-height: 100%;
 }
 
-/* No line of running text is longer than about 80 characters; boxes and columns are as wide as the window gives. */
-:where(p, li, h1, h2, h3, .li > div, .acc > span, .note, .card, .text) {
-  max-width: var(--measure);
-}
-
-.text {
-  display: block;
-}
-
 .box {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
@@ -149,7 +140,7 @@ main h1 {
   align-self: stretch;
 }
 
-/* What is positioned in a column, as the words for a screen reader are, belongs to the column and does not stretch the page. */
+/* What is positioned in a column belongs to the column and does not stretch the page. */
 .lane {
   position: relative;
 }
@@ -276,7 +267,6 @@ svg {
   margin-left: auto;
 }
 button,
-select,
 input,
 textarea {
   color: var(--ink);
@@ -293,7 +283,6 @@ button {
 button:hover {
   background: var(--on);
 }
-select,
 input,
 textarea {
   font: var(--plain) var(--field) var(--face);
@@ -304,8 +293,7 @@ textarea {
 /* Quiet until the pointer is on it. */
 .round,
 [data-more],
-[data-older],
-#mode {
+[data-older] {
   border-color: var(--clear);
   background: none;
 }
@@ -320,19 +308,6 @@ textarea {
 }
 .card + .gap {
   --in: calc(var(--dot) + var(--s5));
-}
-.gap.dotted {
-  --in: calc(var(--dot) + var(--s4));
-}
-select {
-  appearance: none;
-  padding-right: var(--s9);
-  background-image: linear-gradient(45deg, var(--clear) 50%, var(--dim) 50%), linear-gradient(-45deg, var(--clear) 50%, var(--dim) 50%);
-  background-size: 6px 6px;
-  background-position:
-    right 18px center,
-    right 12px center;
-  background-repeat: no-repeat;
 }
 
 :focus-visible {

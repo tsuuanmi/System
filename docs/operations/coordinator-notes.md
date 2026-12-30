@@ -26,7 +26,7 @@ Coordinators of any client share the files in `projects/<name>/` of the Host hom
 - <YYYY-MM-DD HH:MM> UTC: <question?> Recommend: <answer>.
 ```
 
-The question is one short sentence that ends with `?` and names what is decided, such as "Keep two search engines?": a row of the dashboard has only its [short name](../../packages/ui/src/page/script/names.js). What is needed to decide without the notes goes below, after an empty line and indented. Whoever gets the answer [records it](work-and-clients.md#record-an-operators-answer) and removes the line in the same turn. When none is left, write `- Nothing.`
+The question is one short sentence that ends with `?` and names what is decided, such as "Keep two search engines?": a row of the dashboard has [at most two lines](../../packages/ui/src/page/script/names.js) of it. What is needed to decide without the notes goes below, after an empty line and indented. Whoever gets the answer [records it](work-and-clients.md#record-an-operators-answer) and removes the line in the same turn. When none is left, write `- Nothing.`
 
 ## Which directory
 

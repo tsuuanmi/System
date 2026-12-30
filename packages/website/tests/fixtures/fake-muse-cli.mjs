@@ -9,12 +9,12 @@
 // 401/403 (the gateway refuses the login), 408/409/429 (a gateway timeout, conflict or Account limit),
 // echo (the send fails with a long last line that holds the login),
 // upgrade-429 (the gateway refuses the WebSocket connection with that HTTP status, as muse-cli words it),
-// `remove` there says how a delete behaves: refused (409 each time), gateway (503 each time) or hangs.
+// `remove` there says how a delete behaves: gateway (503 each time).
 // says: the first reply is `text` of behave.json, and the texts of its list `later` come as later messages, one at each read of the history from the third;
 // { "writing": text } in that list is the next message at that read, still being written; its `status`, if it has one, is given.
 // `status` there is that of the first reply in the history, when it is not completed.
 // `unread` there is a list with one entry for each read of the history from the first, the last for all that follow: 503 (the
-// gateway answers so), connection (none is made), text (no JSON is printed), 401, 429 and 400 (as above), or ok.
+// gateway answers so), connection (none is made), text (no JSON is printed), 401 and 429 (as above), or ok.
 // `locked` there makes a directory in the home that its owner may not write, with a file in it.
 import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -59,16 +59,14 @@ export function answer(directory, [sender, command, ...rest], env) {
   if (command === 'session-start') return printed({ session_id: 'side-7', title: 'System' })
   if (command === 'session-delete') {
     if (remove === 'gateway') return failed('gateway error: 503\n')
-    if (remove === 'refused' || (mode === 'busy' && times === 1))
-      return refusal(409, { code: 'conflict', message: 'session has an active message and cannot be deleted' })
-    return { ...printed({ ok: true }), hangs: remove === 'hangs' }
+    if (mode === 'busy' && times === 1) return refusal(409, { code: 'conflict', message: 'session has an active message and cannot be deleted' })
+    return printed({ ok: true })
   }
   const reply = mode === 'says' ? text : `One idea from Muse; cookie ${cookie?.text.trim()} stays out.`
   if (command === 'history') {
     const failure = unread?.[Math.min(times, unread.length) - 1] ?? 'ok'
     if (failure === 'text') return { code: 0, stdout: 'Traceback\n', stderr: '' }
     if (failure === 'connection') return failed('gateway error: [Errno 111] Connection refused\n')
-    if (failure.startsWith('auth error: ')) return failed(`${failure}\n`, 2)
     if (failure !== 'ok') return refusal(failure)
     const later = messages.slice(0, Math.max(0, times - 2))
     const pushed = assistant(10, 'A message nobody asked for.')

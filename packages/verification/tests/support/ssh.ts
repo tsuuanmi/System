@@ -12,9 +12,9 @@ import { createInterface } from 'node:readline'
 
 /**
  * `down`: the request does not arrive. `lost`: it does, and its answer does not come back. `hang`: neither, and the call does not
- * end. `long`: so many bytes come, and the call does not end.
+ * end.
  */
-type Fault = 'down' | 'lost' | 'hang' | { long: number } | { answer: string } | { patch: object }
+type Fault = 'down' | 'lost' | 'hang' | { answer: string } | { patch: object }
 /** For each request a fault of every call, or a list, one for each call in turn. */
 export type Faults = Record<string, Fault | readonly Fault[]>
 /** What a call prints and its exit status. With `held` it does not end after that. */
@@ -65,7 +65,6 @@ export class Machine {
     this.calls.push(request)
     if (fault === 'down') return { status: 255, error: 'connection refused\n' }
     if (fault === 'hang') return { status: 255, held: true }
-    if (typeof fault === 'object' && 'long' in fault) return { status: 0, answer: 'x'.repeat(fault.long), held: true }
     if (typeof fault === 'object' && 'answer' in fault) return { status: 0, answer: fault.answer }
     const said = await this.ask(program, args, input, path)
     if (fault === 'lost') return { status: 255, error: 'connection reset\n' }

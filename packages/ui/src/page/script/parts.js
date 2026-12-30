@@ -43,14 +43,6 @@ const pr = (p) => (link(p.url) ? `<a href="${e(p.url)}">PR ${e(p.number)}</a>` :
   none = (t) => `<p class="empty d">${t}</p>`,
   more = (c, w) => (c ? `<p class="d gap">${c} more ${w} not shown.</p>` : '')
 
-// In the table each word of a Worker is apart, so that its column breaks between words only.
-const words = (t) =>
-    t
-      .split(' ')
-      .map((w) => `<span class="word">${e(w)}</span>`)
-      .join(' '),
-  tags = (L, x, say = e) => (L.length ? L.map((w) => `<span class="tag">${say(called(w))}</span>`).join('') : x)
-
 // A column of the page. In the wide layout it scrolls by itself, so the keyboard stops at it; `draw` keeps its place by its ID.
 let lanes = []
 const lane = (id, name, h, more = '') => {
@@ -64,6 +56,3 @@ const dim = (t) => (t ? `<p class="d">${e(t)}</p>` : ''),
 
 const fold = (k, name, h, open) =>
   `<details data-note="${e(k)}"${(S.open[k] ??= open || undefined) ? ' open' : ''}><summary>${name}</summary>${h}</details>`
-
-// When what a dialog shows was read; it may stay open while a new view comes.
-const readAt = (more = '') => `<p class="d gap">Read at ${till(D.at)}${more}.</p>`

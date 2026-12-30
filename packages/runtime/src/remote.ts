@@ -11,7 +11,7 @@ import { git, GitError, type GitTree, pin, resolve } from '@system/git'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { there } from '@system/work/elsewhere'
 import { absolute, bundle, BYTES_PER_MS, callMachine, pauses, Refused, repositoryName, Silence, type SshMachine, sshMachineSchema } from '@system/work/ssh'
-import { closeSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -33,8 +33,6 @@ const settings = {
 export const workerMachineSchema = sshMachineSchema.extend({
   /** Paths on the Host's machine of the repositories whose Attempts may go there. */
   repositories: z.array(absolute).min(1),
-  /** How many Attempts it carries at once, of all Accounts together. Absent: as many as the Accounts have. */
-  attempts: z.number().int().positive().optional(),
   ...settings,
 })
 type WorkerMachine = z.infer<typeof workerMachineSchema>
@@ -145,28 +143,6 @@ function note(attempt: string, { name, ssh, checkout, node, id }: Kept): void {
 const noted = (attempt: string): Kept => keptSchema.parse(JSON.parse(readFileSync(fileOf(attempt), 'utf8')))
 const forget = (attempt: string) => rmSync(fileOf(attempt), { force: true })
 
-/** The Attempts for which a machine was chosen and not written down yet. Of all rows of this Host: a change of the settings makes the Workers anew. */
-const chosen = new Map<string, SshMachine>()
-/**
- * Whether all places of `machine` are taken. A place is held by the file of an Attempt, which outlasts the Host. The entry can
- * have had another name or address when the file was written, so either one counts; a file that cannot be read can be of any machine.
- */
-function full(machine: WorkerMachine): boolean {
-  if (machine.attempts === undefined) return false
-  const held = new Map<string, SshMachine | undefined>(chosen)
-  const directory = dirname(fileOf(''))
-  for (const file of there(directory) ? readdirSync(directory) : []) {
-    if (!file.endsWith('.json')) continue
-    const attempt = file.slice(0, -'.json'.length)
-    try {
-      held.set(attempt, noted(attempt))
-    } catch {
-      held.set(attempt, undefined)
-    }
-  }
-  return [...held.values()].filter((at) => !at || at.name === machine.name || at.ssh === machine.ssh).length >= machine.attempts
-}
-
 /** The first tracked `.gitattributes` of `commit` that gives the filter `lfs`. No file has to match it yet: an Attempt can write one. */
 async function namesLfs(repository: string, commit: string, signal: AbortSignal): Promise<string | undefined> {
   const given = '^[[:space:]]*[^#[:space:]].*[[:space:]]filter=lfs([[:space:]]|$)'
@@ -227,7 +203,7 @@ const told = (line: string, result: WorkerResult): WorkerResult => ({ ...result,
 
 /**
  * The Worker `here` of an Account, whose Attempts go to the first machine that the Account names, lists their repository and
- * has a free place. A Worker without a machine settles through this too: an Attempt may have gone before the setting was taken out.
+ * takes them. A Worker without a machine settles through this too: an Attempt may have gone before the setting was taken out.
  */
 export function withMachine(here: Worker, row: Row, account?: Account, given: Partial<typeof CLOCKS> = {}): Worker {
   const clocks = { ...CLOCKS, ...given }
@@ -375,15 +351,10 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     let at: Kept
     let start: Question<'start'>
     try {
-      if (full(machine)) return `all its places (${machine.attempts}) are taken`
-      // Nothing is awaited since the look, so no other Attempt took the place.
-      chosen.set(attempt, machine)
       ;({ to: at, start } = await prepared(machine, request, token))
     } catch (error) {
       forget(attempt)
       return message(error)
-    } finally {
-      chosen.delete(attempt)
     }
     /** A failure of the machine and not of the Task: another Worker, or this one after a rest, goes on from the files. What the Attempt itself says is not cut: it can name files that stay. */
     const lost = (reason: string, left: WorkerResult): WorkerResult => ({

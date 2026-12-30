@@ -13,7 +13,6 @@ const measure = (more: object = {}) => ({ id: 'merged', title: 'Tasks done', uni
 const product = (more: object = {}) => ({
   product: 'example',
   title: 'Example',
-  stage: 'operations',
   updated: '2026-01-14T14:25:41.956Z',
   measures: [measure()],
   ...more,
@@ -64,7 +63,7 @@ test('the products of every Project are given with their measures, stops and wha
       later: { a: 1 },
     }),
   )
-  put('product: tax\ntitle: Tax\nstage: research\nupdated: "2026-01-14T14:25:41Z"\nmeasures: []\n', 'tax.yml', 'library')
+  put('product: tax\ntitle: Tax\nupdated: "2026-01-14T14:25:41Z"\nmeasures: []\n', 'tax.yml', 'library')
   put('[', '.example.yml.tmp')
   const { products, refused, more } = readOperations(home)
   assert.deepEqual([refused, more, products.length], [[], [], 2])
@@ -72,7 +71,6 @@ test('the products of every Project are given with their measures, stops and wha
     project: 'library',
     product: 'tax',
     title: 'Tax',
-    stage: 'research',
     updated: '2026-01-14T14:25:41Z',
     measures: [],
     stops: [],
@@ -82,7 +80,6 @@ test('the products of every Project are given with their measures, stops and wha
     project: 'shop',
     product: 'example',
     title: 'Example',
-    stage: 'operations',
     updated: '2026-01-14T14:25:41.956Z',
     next: '2026-01-15T06:00:00Z',
     failed: '2026-01-14T18:00:00Z',
@@ -112,7 +109,6 @@ test('a file of a product that cannot be used is left out whole and named with w
     ['- secret', 'is not a YAML map'],
     ...[undefined, 'secret'].map((product0): [object, string] => [product({ product: product0 }), 'product is not the name of the file']),
     ...[undefined, ' ', 3].map((title): [object, string] => [product({ title }), 'title is no text']),
-    ...[undefined, 'secret'].map((stage): [object, string] => [product({ stage }), 'stage is not research, development or operations']),
     ...[undefined, 'secret', '2026-01-14'].map((updated): [object, string] => [product({ updated }), 'updated is no time']),
     ...[null, '', 'secret', '2026-01-14', 3].flatMap((one): [object, string][] => [
       [product({ next: one }), 'next is no time'],
@@ -131,7 +127,7 @@ test('a file of a product that cannot be used is left out whole and named with w
     ...[undefined, 'secret'].map((value): [object, string] => [second({ value }), 'value of measure 2 is neither a number nor null']),
     // YAML can hold a number that is not finite.
     [
-      'product: example\ntitle: A\nstage: research\nupdated: "2026-01-14T14:25:41Z"\nmeasures: [{ id: a, title: A, unit: "", max: 1, value: .inf }]',
+      'product: example\ntitle: A\nupdated: "2026-01-14T14:25:41Z"\nmeasures: [{ id: a, title: A, unit: "", max: 1, value: .inf }]',
       'value of measure 1 is neither a number nor null',
     ],
     // What may be left out is left out, and not empty or null.
@@ -166,7 +162,7 @@ test('a file of a product that cannot be used is left out whole and named with w
       [{ title: 'secret', value: -0.01 }],
       list(21, { title: 'secret', value: 1 }),
     ].map((one): [object, string] => [product({ perWriting: one }), perWriting]),
-    ['product: example\ntitle: A\nstage: research\nupdated: "2026-01-14T14:25:41Z"\nmeasures: []\nperWriting: [{ title: secret, value: .inf }]', perWriting],
+    ['product: example\ntitle: A\nupdated: "2026-01-14T14:25:41Z"\nmeasures: []\nperWriting: [{ title: secret, value: .inf }]', perWriting],
   ]
   for (const [text, why] of cases) {
     put(text)

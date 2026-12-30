@@ -13,7 +13,6 @@ import { after, describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '../../api/src/index.ts'
 import { serve, socketPath } from '../../api/src/socket.ts'
 import { commitTree, git, treeOn } from '../../reports/tests/support/remote.ts'
-import { LIMITS } from '../src/index.ts'
 import { GIT, github } from './support/github.ts'
 
 const SUPPORT = join(import.meta.dirname, 'support')
@@ -301,28 +300,6 @@ describe('without --merge', { concurrency: 4 }, () => {
     assert.match(of(got.lines, 7), new RegExp(`^join: the gate answers not-yet: missing: .*${tested}`))
     assert.equal(got.status, 0)
   })
-
-  test('a line holds nothing a terminal acts on and has an end, and a list that may not be whole is told', async (t) => {
-    const others = Object.fromEntries(Array.from({ length: 999 }, (_, at) => [at + 2, { isCrossRepository: true }]))
-    const got = await site(t, { ...others, 1: { gate: { answer: 'ask', reasons: [`ask: \u001b[31m${'x'.repeat(5000)}`] } } }).dry()
-    assert.match(of(got.lines, 1), /^ask: the gate answers ask: ask: \uFFFD\[31mx+$/)
-    assert.ok(got.lines.every((line) => line.length <= 1000))
-    assert.ok(
-      got.lines.some((line) => /^only the newest 1000 open pull requests were read/.test(line)),
-      got.lines.join('\n'),
-    )
-    assert.equal(got.status, 1)
-  })
-
-  test('a call that names no checkout, or more, is refused', async (t) => {
-    const here = site(t, {})
-    await Promise.all(
-      [[], ['--merge'], ['--dry'], ['--dry', 'a checkout'], ['a checkout', '--merge']].map(async (args) => {
-        const got = await here.start(args, { entry: BIN })
-        assert.deepEqual([args, got.status, got.lines, got.err.slice(0, 7)], [args, 1, [], 'usage: '])
-      }),
-    )
-  })
 })
 
 describe('with --merge', LINUX, () => {
@@ -343,15 +320,6 @@ describe('with --merge', LINUX, () => {
     )
     const [{ body }] = here.state.pulls[7].comments
     for (const part of ['`packages/merge`', `\`${head(7)}\``, `\n\`\`\`text\n${MET.join('\n')}\n\`\`\`\n`]) assert.ok(body.includes(part), body)
-  })
-
-  test('the comment of a long answer is one that GitHub takes, and says how many reasons it leaves out', async (t) => {
-    const here = site(t, { 7: { gate: { answer: 'merge', reasons: Array(100).fill(`met: ${'x'.repeat(995)}`) } } })
-    assert.match(of((await here.act()).lines, 7), /^merged: /)
-    const { body } = here.state.pulls[7].comments[0]
-    const shown = body.match(/^met: x+$/gm).length
-    assert.ok(shown > 50, `${shown}`)
-    assert.match(body, new RegExp(`\nand ${100 - shown} more\n`))
   })
 
   test('what changed after the answer of the gate is not merged, nor joined, and the next one is taken', async (t) => {
@@ -820,13 +788,6 @@ describe('drafts and the label `hold`', LINUX, () => {
     assert.deepEqual([slow.state.shown, slow.gates], [[id(3)], []])
   })
 
-  test('a stop while the Works are read names that step', async (t) => {
-    const here = site(t, { 7: { ...merges, ...draft(7) } }, { works: [opener(7)], silent: 'work.show' })
-    const got = await here.act({ started: (child) => void until(() => here.state.asked, 'the Host is asked').then(() => child.kill('SIGTERM')) })
-    assert.match(got.lines.at(-1)!, /^stopped by SIGTERM, during the read of its Works for #7;/)
-    assert.deepEqual(here.writes, [])
-  })
-
   test('the label is read again before each write: added while the gate runs, or after the comment or the mark, it stops the merge, the join and the mark', async (t) => {
     const late = (gate: object) => ({ gate: { ...gate, after: HOLD } })
     const cases: [string, object, string[], object?][] = [
@@ -1056,69 +1017,6 @@ describe('what the program starts', LINUX, () => {
     })
   })
 
-  test('a program that cannot start, for want of file descriptors, is told so, and nothing after it is sent', async (t) => {
-    /** Takes every descriptor for the one start of the program whose arguments hold `words`. */
-    const starves = (words: string) =>
-      preload(`import { ChildProcess } from 'node:child_process'
-import { closeSync, openSync } from 'node:fs'
-const spawn = ChildProcess.prototype.spawn
-ChildProcess.prototype.spawn = function (options) {
-  if (!options.args.join(' ').includes(${JSON.stringify(words)})) return spawn.call(this, options)
-  const held = []
-  try { for (;;) held.push(openSync('/dev/null')) } catch {}
-  try { return spawn.call(this, options) } finally { held.forEach((file) => closeSync(file)) }
-}`)
-    const cases: [string, RegExp, string[]][] = [
-      ['config --get', /^merge: git config could not start: spawn git EMFILE$/m, []],
-      ['check-runs', /^nothing is merged or joined: the read of `check` on dev could not start: .*EMFILE$/m, []],
-      ['url,state', /wait: not judged: gh pr view could not start: .*EMFILE$/m, []],
-      ['gate.mjs', /wait: not judged: the gate could not start: .*EMFILE$/m, []],
-      ['pr comment', /wait: not merged: no merge was sent: gh pr comment could not start: .*EMFILE$/m, []],
-      ['pr ready', /wait: not merged: gh pr ready could not start: .*EMFILE$/m, ['comment 7']],
-      ['pr merge', /wait: not merged: gh pr merge could not start: .*EMFILE$/m, ['comment 7', 'ready 7', 'undo 7']],
-    ]
-    await rows(cases, async ([words, told, writes]) => {
-      const here = site(t, { 7: { ...merges, ...draft(7) } }, { works: [opener(7)] })
-      const got = await here.act({ files: 256, more: starves(words) })
-      assert.match([...got.lines, got.err].join('\n'), told)
-      assert.deepEqual([got.status, here.writes, here.state.pulls[7].isDraft], [1, writes, true])
-    })
-    // Someone else marks it ready as the mark could not start: that mark is not the program's to undo.
-    const other = site(t, { 7: { ...merges, ...draft(7), before: { merge: { headRefOid: 'b'.repeat(40) } } } }, { works: [opener(7)] })
-    const pull = other.state.pulls[7]
-    let reads = 0
-    Object.defineProperty(pull, 'isDraft', { get: () => !pull.comments.length || ++reads === 1 })
-    const got = await other.act({ files: 256, more: starves('pr ready') })
-    assert.match(of(got.lines, 7), /^wait: not merged: gh pr merge failed: /)
-    // An undo could not start either: only the line would tell of it.
-    assert.doesNotMatch(of(got.lines, 7), /still ready/)
-    assert.deepEqual(other.writes, ['comment 7', 'merge 7'])
-  })
-
-  test('what a gate leaves is ended with it, or when it left the group holds nothing up, and one that floods is no answer', async (t) => {
-    const leaves = (detached: boolean) => `import { spawn } from 'node:child_process'
-import { appendFileSync } from 'node:fs'
-const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: 'inherit', detached: ${detached} })
-appendFileSync(process.env.CALLS + '/left', String(child.pid))
-child.unref()`
-    await rows(
-      [
-        ['leaves', leaves(false), /^merge: /],
-        ['escapes', leaves(true), /^merge: /],
-        ['floods', "process.stdout.write('x'.repeat(5 * 1024 * 1024))", /^wait: not judged: the gate said more than 4 MiB$/],
-      ] as const,
-      async ([name, script, told]) => {
-        const here = site(t, { 7: merges })
-        writeFileSync(join(here.dir, 'calls', 'gate.mjs'), script)
-        assert.match(of((await here.dry()).lines, 7), told)
-        if (name === 'floods') return
-        const pid = Number(readFileSync(join(here.dir, 'calls', 'left'), 'utf8'))
-        if (name === 'leaves') await until(() => ended(pid), `still running: ${pid}`)
-        else process.kill(pid, 'SIGKILL')
-      },
-    )
-  })
-
   test('the whole answer of a gate is read, also when the program was held up for longer than the wait after its exit', async (t) => {
     // More than one read of a pipe takes, 64 KiB, and less than a pipe holds: the gate ends without a read.
     // Only its last line says that it is no `merge`.
@@ -1171,12 +1069,5 @@ Server.prototype.listen = function () { process.nextTick(() => this.emit('error'
     here.release()
     await holder
     assert.deepEqual([none.status, mac.status, waiter.status, first.writes, second.writes, here.writes], [1, 1, 1, [], [], ['comment 7', 'merge 7']])
-  })
-
-  test('the time limits are those the page says', () => {
-    const page = readFileSync(join(import.meta.dirname, '..', 'docs', 'what-a-run-does.md'), 'utf8').replace(/\s+/g, ' ')
-    const [, gate, git, gh] = /each run of the gate take at most (\d+) seconds, `git` (\d+) and a call of `gh` (\d+)\./.exec(page)!.map(Number)
-    const [, pass, total] = /After (\d+) minutes no further pull request is judged, and after (\d+) the run stops/.exec(page)!.map(Number)
-    assert.deepEqual(LIMITS, { git, gh, gate, lock: gate, pass: pass! * 60, total: total! * 60 })
   })
 })

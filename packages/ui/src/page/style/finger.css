@@ -5,7 +5,6 @@
   .q,
   .acc,
   .card,
-  select,
   input,
   aside a,
   :is(#view, #dlg) summary {
@@ -20,17 +19,6 @@
     align-items: center;
     min-height: 44px;
     min-width: 44px;
-  }
-
-  /* The number of a pull request, in the line of its title: a line that is cut has the room for it too. */
-  #pulls-in .li > div:first-child > a[href] {
-    display: inline;
-    min-width: 0;
-    padding-block: var(--tap);
-  }
-  #pulls-in .li > div:first-child {
-    padding-block: var(--tap);
-    margin-block: calc(-1 * var(--tap));
   }
 
   /* A pull request among the facts of a task, on the line of the others. */
@@ -56,13 +44,5 @@
 
   .work details summary {
     padding: var(--s5) 0;
-  }
-}
-
-/* The dialog of a Schedule under a finger. */
-@media (pointer: coarse), (max-width: 500px) {
-  #qlist summary,
-  #qlist ~ .end2 button {
-    min-height: 44px;
   }
 }

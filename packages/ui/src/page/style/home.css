@@ -13,9 +13,6 @@ section[id] {
 .who {
   margin-bottom: var(--s4);
 }
-.home .pane > * {
-  max-width: 760px;
-}
 .home .pane > :is(.note, div) {
   margin-bottom: var(--s7);
 }

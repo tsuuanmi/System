@@ -16,7 +16,6 @@ A limit on the page links to the task `broken-limit-<id>` where the work list of
 | --- | --- |
 | `product` | The name of the file without `.yml` |
 | `title` | The name that is shown |
-| `stage` | `research`, `development` or `operations` |
 | `updated` | When its numbers were measured, an ISO time |
 | `next` | May be left out: when the next measurement is due, an ISO time |
 | `failed` | Only where the latest measurement failed: when, an ISO time. The rest stays that of the last good one, which has no `failed` |
