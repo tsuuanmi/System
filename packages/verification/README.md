@@ -34,7 +34,7 @@ Quotations and cases are steps of a [Workflow](../work/README.md), run by the Wo
 | Let another machine take Checks | [Checks on other machines](docs/other-machines.md) |
 | Write or check quotations | [Citations](docs/citations.md) |
 | See why a page was not opened | [Open a page](docs/open-a-page.md) |
-| Write an engineering case | [Engineering cases](docs/engineering.md) |
+| Write an operations case | [Operations cases](docs/operations.md) |
 
 ## Settings
 
@@ -59,7 +59,7 @@ Row `checks`. Every field is optional; a mistake in one stops the row from mount
 | `src/contain.ts` | The rules of the containment | `tests/contain.test.ts` |
 | `src/remote.ts`, `src/protocol.ts`, `bin/check-machine.ts` | Checks on other machines | `tests/remote.test.ts` |
 | `src/index.ts`, `src/citations.ts`, `src/page-text.ts`, `src/pdf-text.ts` | The row `verifiers`, quotations, and the text of a page | `tests/citations.test.ts` |
-| `src/engineering.ts` | Cases, their commands and the table of limits | `tests/engineering.test.ts` |
+| `src/operations.ts` | Cases, their commands and the table of limits | `tests/operations.test.ts` |
 
 Test it: `node --test packages/verification/tests/*.test.ts`.
 

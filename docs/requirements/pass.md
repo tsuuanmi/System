@@ -66,7 +66,7 @@ The subject is a case at a commit over a window.
 
 | Condition | Today |
 | --- | --- |
-| Every limit was measured and met, and no command failed. Works of Schedules: [their limits](../../packages/schedule/docs/measure.md) | Program: [table of the case](../../packages/verification/docs/engineering.md) |
+| Every limit was measured and met, and no command failed. Works of Schedules: [their limits](../../packages/schedule/docs/measure.md) | Program: [table of the case](../../packages/verification/docs/operations.md) |
 | The case's commands were found sound before the run | Reader: [merge the case first](../operations/judge-a-running-system.md) |
 | The case and its files did not change since the window began; the release that ran is the commit judged; the window is over and long enough, with enough samples; each injected fault that took effect is listed | Not built |
 

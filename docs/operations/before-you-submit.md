@@ -7,7 +7,7 @@ related: ["[[docs/operations/write-a-task]]", "[[docs/operations/setup]]"]
 1. **The Host is on this machine.** A session elsewhere needs [a token for its device](mcp-over-tailnet.md) or [an SSH key](connect-with-an-ssh-key.md#before-a-key-that-submits). When the tools are missing, try `system host status`. When a call says `not connected`, ask again for a minute or longer, then tell the operator and stop.
 2. **The repository is approved**, where the Workflow needs it.
 
-   - `development`, `investigate` and `engineering` need a repository the operator listed on the Host.
+   - `development`, `investigate` and `operations` need a repository the operator listed on the Host.
    - `review` needs a Work that opened a pull request.
    - The others need none. `research` needs a [Project](../../packages/api/docs/projects-and-topics.md), which can be one without a repository.
 

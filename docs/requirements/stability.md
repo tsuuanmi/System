@@ -9,7 +9,7 @@ related: ["[[docs/requirements/purpose]]", "[[docs/requirements/pass]]", "[[docs
 | Use | Required evidence |
 | --- | --- |
 | Development | A real bugfix, feature or maintenance change, with a regression check where one is feasible, the checks on the exact candidate and the joined result, and an authorized delivery |
-| Engineering | One named running system. Its limits are written and merged before the run, then measured on the pinned version over the agreed window; injected faults show how it recovers. A limit that was not measured is not met. The result holds only for the system it names |
+| Operations | One named running system. Its limits are written and merged before the run, then measured on the pinned version over the agreed window; injected faults show how it recovers. A limit that was not measured is not met. The result holds only for the system it names |
 | Research from sources | A report with checked citations, and a review that says what the evidence establishes and what not |
 | Research by analysis | Versioned code, result and finding; the approved Host reproduces the result from the pinned inputs, which stay in their approved place |
 

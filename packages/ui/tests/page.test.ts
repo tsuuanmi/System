@@ -4618,6 +4618,30 @@ test('a Work folds out its steps with Worker, duration, outcome, criteria, Check
     text((await opensTask(stored, 'succeeded')).dialog().innerHTML),
     /Check of a report .* Checking the claims Done Check of the citations Done .*, attest w-0{15}6/,
   )
+  // And Works of `engineering`, which read as those of `operations`.
+  for (const [id, version] of [
+    ['operations', 3],
+    ['engineering', 2],
+  ] as const) {
+    const judged = shownWork(
+      7,
+      [
+        ...['measure', 'faults'].map((step): [string, string, [string, string][]] => [step, 'succeeded', [['succeeded', `${id}/${step}`]]]),
+        ['report', 'succeeded', [['succeeded', 'codex/1']]],
+        ['verdict', 'succeeded', [['succeeded', `${id}/verdict`]]],
+      ],
+      (work) => {
+        work.workflow = { id, version }
+        work.steps[2].attempts[0].usage = { costUsd: 2 }
+      },
+    )
+    const dialog = (await opensTask(judged, 'succeeded')).dialog().innerHTML
+    assert.match(text(dialog), new RegExp(`Measurement .* Measuring Done Trying faults Done Report Done Judging the limits Done .*, ${id} w-0{15}7`))
+    // The programs are the Host's: no Account, and no cost of theirs is missing.
+    const hosts = triesOf(dialog).filter((cells) => cells.some((cell) => cell.startsWith('Host, ')))
+    assert.equal(hosts.length, 3, `${id}: ${text(dialog)}`)
+    assert.equal(judged.steps.filter(({ uncosted }) => uncosted).length, 0, id)
+  }
   const hidden = await page(view, { storage: new Map([['hide-emails', '1']]), item: async () => ({ status: 200, body: { works } }) })
   hidden.go(linkOf(hidden('#tasks'), 'a'))
   await hidden.settle()

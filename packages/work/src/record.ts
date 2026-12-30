@@ -606,8 +606,11 @@ export function fold(stored: WorkRecord): WorkState {
 type Pool = NonNullable<Workflow['pools']>[number]
 /** Who answers a Worker's steps: the part of its ref before the slash. */
 export const providerOf = (ref: string): string => ref.split('/')[0]!
-/** Whether a Worker is a program of the Host, which answers for no provider and has no Account: those of `packages/verification`. */
-export const isProgram = (ref: string): boolean => ['citations', 'engineering'].includes(providerOf(ref))
+/**
+ * Whether a Worker is a program of the Host, which answers for no provider and has no Account: those of `packages/verification`.
+ * `engineering` is none of this release: it is here for the Works of that Workflow that a Host has stored.
+ */
+export const isProgram = (ref: string): boolean => ['citations', 'operations', 'engineering'].includes(providerOf(ref))
 
 /** Every lane of a Workflow's pools, with its pool. */
 export const lanesOf = (workflow: Workflow): { pool: Pool; member: Pool['members'][number] }[] =>

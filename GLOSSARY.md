@@ -30,7 +30,7 @@ Use ordinary language in prose, and the exact term for a record or role. The def
 | Preflight | Feedback from a check run during an Attempt. It does not replace evidence on the integration candidate. |
 | Gate | Policy that prevents a protected transition until its required evidence or Approval exists. |
 | Guardrail | A bound on behaviour, such as a protective check or an enforced permission. |
-| Case | A file of a repository that names one running system, its limits and the commands that measure it and inject faults. The `engineering` Workflow judges it. |
+| Case | A file of a repository that names one running system, its limits and the commands that measure it and inject faults. The `operations` Workflow judges it. |
 | Verifier | A component that evaluates an Artifact against stated criteria, such as a report's citations. It is not a Check. |
 | Verdict | The recorded result of a Check or a Verifier for the exact subject, criteria and version. A result without one is unverified, not passed. |
 | Approval | An Operator's recorded decision on a pending action, bound to the exact subject it covers. |

@@ -24,7 +24,7 @@ const choosing = `Choose the Workflow by the kind of work:
 - development: a change to a repository the operator approved.
 - investigate: a question that the files of an approved repository answer.
 - research: a question for sources on the web.
-- engineering: whether a running system keeps the limits of a case in an approved repository.
+- operations: whether a running system keeps the limits of a case in an approved repository.
 - brainstorm: ideas, or a choice between candidates.
 - review: a second reading of the open pull request of an earlier Work.`
 const taskShape = `Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, Workflow, repository, ref, Project, and the topic and the number of reports of a research (topic, reports) are submission parameters, not Task fields.`

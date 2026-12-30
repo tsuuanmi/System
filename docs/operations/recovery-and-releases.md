@@ -25,10 +25,10 @@ The step then opens again **once**:
 
 - a change or a text for another Worker that offers it, a change from the latest kept one or else from the Work's base;
 - a review or repair inside a `development` Work for any Worker;
-- a [citation step](../../packages/verification/docs/citations.md) or a [program step of an Engineering Work](judge-a-running-system.md) for the same one;
+- a [citation step](../../packages/verification/docs/citations.md) or a [program step of an Operations Work](judge-a-running-system.md) for the same one;
 - a Check on the same candidate.
 
-It fails at the second such stop, when no Worker can take it, when an engineering case does not let its `faults` run again, or when it reached [its time limit](../../packages/work/docs/run-an-attempt.md#the-time-limit) twice. That ends the Work `failed`, unless the step is of a pool that goes on without it. **Then** read its reason, and submit the Task again with another key.
+It fails at the second such stop, when no Worker can take it, when an operations case does not let its `faults` run again, or when it reached [its time limit](../../packages/work/docs/run-an-attempt.md#the-time-limit) twice. That ends the Work `failed`, unless the step is of a pool that goes on without it. **Then** read its reason, and submit the Task again with another key.
 
 ## Release or rollback
 

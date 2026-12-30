@@ -1,7 +1,7 @@
 # Whether a running system keeps the limits written for it in a case, a file <directories>/cases/<id>.yml or cases/<id>.yml
 # of the repository at the pinned commit. Programs measure, inject the faults and give the verdict on each limit; one Worker explains.
-id: engineering
-version: 2
+id: operations
+version: 3
 task:
   title: { kind: line, required: true }
   case: { kind: line, required: true }
@@ -11,19 +11,19 @@ task:
 steps:
   - id: measure
     kind: worker
-    capability: engineering.measure
+    capability: operations.measure
     produces: text
     repository: read
   # It reads the measurement only to come after it: faults on the same machine would disturb what is measured.
   - id: faults
     kind: worker
-    capability: engineering.faults
+    capability: operations.faults
     produces: text
     repository: read
     reads: [measure]
   - id: report
     kind: worker
-    capability: engineering.report
+    capability: operations.report
     produces: text
     repository: read
     reads: [measure, faults]
@@ -38,7 +38,7 @@ steps:
       Do not run the commands of the case. Change nothing that lasts: what you change in your checkout is thrown away. Do not push, comment or open anything.
   - id: verdict
     kind: worker
-    capability: engineering.verdict
+    capability: operations.verdict
     produces: text
     repository: read
     reads: [report, measure, faults]

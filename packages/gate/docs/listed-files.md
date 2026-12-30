@@ -30,7 +30,7 @@ A **part** is a section of a document with those under it, a declaration of a so
 
 ## One review
 
-What judges Research or Engineering, or a skill: `verification/src/`, `work/workflows/`, `schedule/bin/`, `mcp/skills/`, `.agents/skills/`, and every case, a file `cases/<id>.yml` in any directory.
+What judges Research or Operations, or a skill: `verification/src/`, `work/workflows/`, `schedule/bin/`, `mcp/skills/`, `.agents/skills/`, and every case, a file `cases/<id>.yml` in any directory.
 
 ## Place a new file
 
