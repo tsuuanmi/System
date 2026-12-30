@@ -53,6 +53,8 @@ export function answer(directory, [sender, command, ...rest], env) {
     .split('\n')
     .filter((line) => line.includes(`"${command}"`)).length
   if (mode === 'auth') return failed('auth error: hatch_sess refused\n', 2)
+  // A whole line as muse-cli prints it for a token it did not get.
+  if (mode.startsWith('auth error: ')) return failed(`${mode}\n`, 2)
   if (['401', '403'].includes(mode)) return refusal(mode, { code: 'unauthorized' })
   if (command === 'session-start') return printed({ session_id: 'side-7', title: 'System' })
   if (command === 'session-delete') {

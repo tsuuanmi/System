@@ -26,6 +26,8 @@ const cookie = fs.readFileSync(file, 'utf8').trim(), mode = (one) => (fs.statSyn
 fs.appendFileSync(path.join(__dirname, 'calls'), JSON.stringify({ argv: process.argv.slice(2), env: process.env, home, modes: [mode(home), mode(file)] }) + '\\n')
 const who = /session-of-([\\w-]+)/.exec(cookie)?.[1]
 if (who === 'refused') { console.error('GET api/session -> 401 for ' + cookie); process.exit(2) }
+if (who === 'denied') { console.error('auth error: auth/check -> 403 for ' + cookie); process.exit(2) }
+if (who === 'unserved') { console.error('auth error: hatch/token -> 503 <html><body>connect timed out for ' + cookie); process.exit(2) }
 if (who === 'broken') { console.error('no route for ' + cookie); process.exit(1) }
 if (who === 'slow') setTimeout(() => {}, 120_000)
 else console.log(JSON.stringify({ vm_id: 'vm-of-' + who.replace(/-again$/, '') }))
@@ -129,6 +131,8 @@ test(
     for (const [login, why, code = 422] of [
       [COOKIE('refused'), /^muse\.ai refused this login\./],
       [COOKIE('broken'), /^muse\.ai did not answer the check\./],
+      [COOKIE('denied'), /^muse\.ai refused this login\./],
+      [COOKIE('unserved'), /^muse\.ai did not answer the check\./],
       ['hello', /^That text holds no cookie\.$/],
       ['', /^That text holds no cookie\.$/],
       [`a=${'x'.repeat(300_000)}`, /^That text is too long: /, 400],

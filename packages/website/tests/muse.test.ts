@@ -518,6 +518,14 @@ test('a refused login, no reply, a failed command and a refused request end the 
     ['auth', { unavailable: 'signed-out', commands: ['session-start'] }],
     ['401', { unavailable: 'signed-out', commands: ['session-start'] }],
     ['403', { unavailable: 'signed-out', commands: ['session-start'] }],
+    ['auth error: api/session -> 401 (made up)', { unavailable: 'signed-out', commands: ['session-start'] }],
+    ['auth error: auth/check -> 403 made up', { unavailable: 'signed-out', commands: ['session-start'] }],
+    ['auth error: no cookies at /made-up/cookies.txt', { unavailable: 'signed-out', commands: ['session-start'] }],
+    [
+      'auth error: hatch/token -> 503 <html><body>made up: connect timed out',
+      { unavailable: 'overloaded', reason: /hatch\/token -> 503/, commands: ['session-start'] },
+    ],
+    ['auth error: auth/check -> 408 made up', { unavailable: 'overloaded', reason: /auth\/check -> 408/, commands: ['session-start'] }],
     [
       'noreply',
       {
