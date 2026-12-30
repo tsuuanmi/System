@@ -101,7 +101,8 @@ const home = () => {
       out()
         .map((r) => signRow(r, at))
         .join(''),
-    top = `<h1>${waits()}</h1><div class="cols home">${lane('lane-list', 'What waits for you', list)}`,
+    // With nothing in the list nothing is opened beside it either: in the wide layout the Accounts stand at the top then.
+    top = `<h1>${waits()}</h1><div class="cols home${wide() && !list ? ' idle' : ''}">${lane('lane-list', 'What waits for you', list)}`,
     last = () => lane('lane-system', 'Quota and release', quota())
   if (!wide()) return `${top}${last()}</div>`
   const k = at ? `${at.kind}-${at.key}` : 'none'

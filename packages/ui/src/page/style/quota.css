@@ -1,4 +1,4 @@
-/* The Accounts by their Provider, each a column under its name. One of a website is a name alone, so its column is narrow. */
+/* The Accounts by their Provider, each under its name. One of a website is a name alone, so its column is narrow. */
 .qh {
   display: flex;
   align-items: baseline;
@@ -19,6 +19,9 @@
 }
 .pv.two {
   flex: 3 1 330px;
+}
+.pv > section + section {
+  margin-top: var(--s6);
 }
 .pv h3 {
   margin: 0 0 var(--s2);
