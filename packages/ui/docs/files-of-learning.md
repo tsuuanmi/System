@@ -13,11 +13,13 @@ Part of [ui](../README.md). `<Host home>/projects/<project>/learning/<topic>.yml
 | `title` | The title of the Topic |
 | `answers` | May be left out: the IDs of the Works whose answers belong to the Topic, at most 500 |
 | `updated` | When it was written, an ISO time |
+| `looked` | May be left out: when new results were last looked at, an ISO time, also where the report stayed as it was |
+| `next` | May be left out: when they are looked at next, an ISO time |
 | `work` | The ID of the Work that wrote it |
 | `insights` | 0 to 3 of: `learned`, `why`, `do` (what to do, or `null`), `source` (an `https` address) and `since` (a day, `2026-01-14`) |
 | `note` | Markdown: headings, lists, quotations, bold, tables, links and footnotes: [the forms](#the-forms-of-a-note) |
 
-A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole, and Research says why. At most 200 files of a Project are read. A file that only names a Topic has `topic` and `title`, and may have `answers`: the other four are then all left out.
+A file over 1 MiB, one that is a link, does not parse or has a wrong field is left out whole, and Research says why. At most 200 files of a Project are read. A file that only names a Topic has `topic` and `title`, and may have `answers`, `looked` and `next`: the other four are then all left out.
 
 ## The forms of a note
 

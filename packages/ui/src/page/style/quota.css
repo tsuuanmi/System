@@ -3,7 +3,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 84px 3em;
   align-items: center;
-  gap: 12px;
+  gap: var(--s5);
 }
 .nm {
   overflow: hidden;
@@ -33,5 +33,5 @@
 /* Below the field for the label: what became of a save, and the state of the Account. */
 #said:not(:empty),
 #fld:not(:empty) + p {
-  margin-top: 10px;
+  margin-top: var(--s4);
 }

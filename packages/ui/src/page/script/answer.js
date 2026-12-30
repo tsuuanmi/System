@@ -337,16 +337,16 @@ const quotedHtml = (sources) => {
     all = (L) => ['not opened', 'not checked'].find((x) => L.every((y) => y.state === x)),
     passage = ({ quote, state, beside }, _, L) =>
       `<blockquote>${state === 'found' || all(L) ? '' : `<b class="bad">${cap1(state)}</b> `}${shown(quote)}</blockquote>${[...new Set(beside)].map((x) => `<p class="d">${shown(x)}</p>`).join('')}`
-  return `<details id="quoted" class="src"${faults.length ? ' open' : ''}><summary>Sources <span class="d">${L.length}</span> ${
+  return `<section id="quoted" class="src"><h3>Sources <span class="d">${L.length}</span></h3>${
     faults.length
-      ? `<span class="bad">of ${n(states.length, 'passage')}: ${faults.map((x) => x.join(' ')).join(', ')}</span>`
-      : `<span class="d">${states.length === 1 ? 'the one quoted passage' : `all ${states.length} quoted passages`} found</span>`
-  }</summary><p class="d">Found says that the words are on the page, not that the claim follows from them.</p><ol>${L.map(
+      ? `<p class="bad">of ${n(states.length, 'passage')}: ${faults.map((x) => x.join(' ')).join(', ')}</p>`
+      : `<p class="d">${states.length === 1 ? 'the one quoted passage' : `all ${states.length} quoted passages`} found</p>`
+  }<p class="d">Found says that the words are on the page, not that the claim follows from them.</p><ol>${L.map(
     ({ k, to, reason, states }) =>
       `<li id="quoted-${k}" tabindex="-1"><span class="d">${k}</span><div>${
         /^https?:\/\//i.test(to) ? `<a href="${e(to)}"><b>${e(siteOf(to))}</b>${e(to.replace(/^https?:\/\/[^\\/?#]*/i, ''))}</a>` : e(to)
       }${bad((reason || all(states)) && cap1(all(states) || 'not opened') + (reason ? ': ' + reason : ''))}${states.map(passage).join('')}</div>${cites.has(k) ? `<button data-unquote="${k}" aria-label="Back to the text of source ${k}">To the text</button>` : ''}</li>`,
-  ).join('')}</ol></details>`
+  ).join('')}</ol></section>`
 }
 
 // The text of an answer and its passages by source, without the block of the citation check at its end. A Host that gives no

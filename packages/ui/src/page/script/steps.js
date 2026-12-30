@@ -3,7 +3,7 @@
 let T, P, W
 // `attest` and `engineering` are no Workflows of this release: their labels are for the Works of them that a Host has stored.
 const KIND = {
-    development: 'Change',
+    development: 'Development',
     review: 'Review',
     'diff-review': 'Reading of the diff',
     research: 'Research',
