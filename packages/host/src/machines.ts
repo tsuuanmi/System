@@ -48,7 +48,8 @@ const runsUncontained = (workflow: string) =>
 export interface Answers {
   handlers: Handlers
   work: Pick<WorkService, 'submit' | 'facts'>
-  tasks: Tasks
+  /** It throws when the row is disabled. */
+  tasks(): Tasks
   /** The Host home. */
   home: string
   /** The configs of the two rows in the settings file as it is now, each undefined when its row is disabled. It throws when they cannot be told. */

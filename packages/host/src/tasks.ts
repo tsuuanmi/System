@@ -17,7 +17,10 @@ export const inject = ['storageDomain']
 type Fields = { [K in Exclude<keyof typeof todoFields, 'id'>]?: z.infer<(typeof todoFields)[K]> | undefined }
 export type Item = Fields & { id: string; title: string; when: string }
 
-/** The operations hold a field to its form; a record is not held to the form of today, so that a later one still opens the store. */
+/**
+ * The operations hold a field to its form; a record is not, so that values of another form still open the store. A field
+ * that is not known here does not: to pass over a part of a change would give a wrong list.
+ */
 const text = z.string().optional()
 const changeSchema = z
   .object({

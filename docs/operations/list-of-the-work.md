@@ -20,7 +20,7 @@ The work list of a Project holds what is to be done, in order of priority. It is
 - `found`: the day System found the fault in itself, written by a program.
 - `note`: free text, which `status` does not show.
 
-Only the first three are required. A request with another field, a value that does not fit or an `id` that the list has is refused, and changes nothing. An [older release](what-closes-the-way-back.md#records-in-the-store) does not show the list.
+Only the first three are required. A request with another field or a value that does not fit is refused and changes nothing, as is an addition with an `id` that the list has. An [older release](what-closes-the-way-back.md#records-in-the-store) does not show the list.
 
 ## The state
 

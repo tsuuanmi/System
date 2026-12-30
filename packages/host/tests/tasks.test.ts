@@ -91,10 +91,11 @@ test('every change of an item is kept with its time and its sender, also after i
   const said = async () => [await history(), await idsOf(home), await history({ id: 'kept' })]
 
   const began = new Date().toISOString()
-  await ask('todo.add', { id: 'kept', title: 'Stays', when: 'soon' })
+  await ask('todo.add', { id: 'kept', title: 'Stays', when: 'soon' }, MACHINE)
   const added = await ask('todo.add', { id: 'till', title: 'Mend the till', when: 'now', note: 'Ask ann@example.com', waiting: '', more: false })
   assert.deepEqual(added, { item: { id: 'till', title: 'Mend the till', when: 'now', note: 'Ask [email]', state: 'to do', because: 'nothing is linked' } })
   for (const project of ['garden', 'bare']) assert.deepEqual(await idsOf(home, project), [], `${project} has an empty list`)
+  await ask('todo.add', { project: 'bare', id: 'one', title: 'T', when: 'now' })
   await ask('todo.change', { id: 'till', waiting: 'Which till?', works: ['w-0123456789abcdef'], before: 'kept' }, MACHINE)
   await ask('todo.change', { id: 'till', waiting: '', works: [], more: true, done: '2026-12-24', note: '' })
   const removed = (await ask('todo.change', { id: 'till', remove: true })) as Result<'todo.change'>
@@ -113,6 +114,7 @@ test('every change of an item is kept with its time and its sender, also after i
   const times = [began, ...changes.map(({ at }) => String(at)), new Date().toISOString()]
   assert.deepEqual(times, times.toSorted(), 'each has the time at which it was made')
   assert.deepEqual(await idsOf(home), ['kept'])
+  assert.equal((await history({ id: 'kept' })).changes[0]!.machine, MACHINE, 'an addition has its sender too')
   assert.deepEqual(await history({ limit: 3 }), { project: 'shop', id: 'till', changes: changes.slice(0, 3), next: 3 })
   assert.deepEqual(await history({ after: 3 }), { project: 'shop', id: 'till', changes: changes.slice(3) })
   assert.deepEqual(JSON.parse(ran(home, process.execPath, [cli, 'todo', 'history', '--project', 'shop', '--id', 'till'])), await history())
@@ -181,6 +183,10 @@ test('an item stands where before, after or its when put it, also when many come
     assert.equal((await idsOf(home, `p-${n}`)).join(' '), order, what)
   }
   assert.deepEqual(await idsOf(home), [], 'the list of one Project has nothing of another')
+  // Every item of this one was removed.
+  const emptied = `p-${rows.findIndex(([, , order]) => order === '')}`
+  rmSync(join(home, 'projects', emptied), { recursive: true })
+  assert.deepEqual(await idsOf(home, emptied), [], 'a Project that had an item is answered also without its directory')
 
   // At once: each finds what the ones before it left.
   await begin('shop')
@@ -242,34 +248,61 @@ test('an item stands where before, after or its when put it, also when many come
   assert.deepEqual([pages.length > 1, kept.map(({ set }) => set!.note!.slice(0, 1))], [true, ['n', '1', '2', '3', '4', '5']])
   assert.ok(kept[0]!.set!.note!.endsWith('…'), 'a text that is cut says so')
 
-  // Killed in the middle: what was answered is there, and no item is half.
-  const sent = Array.from({ length: 400 }, (_, n) => `k-${n}`)
+  // Killed in the middle: what was answered is there, and no change is half. Each item is added, moved with a field, and removed.
+  const steps = Array.from({ length: 130 }, (_, n) => `k-${n}`).flatMap((id): { id: string; ask: object; kept: object }[] => [
+    { id, ask: item(id, 'killed', { note: id }), kept: { set: { title: 'T', when: 'killed', note: id }, after: 'c' } },
+    { id, ask: { id, doing: id, after: 'a' }, kept: { set: { doing: id }, after: 'a' } },
+    { id, ask: { id, remove: true }, kept: { removed: true } },
+  ])
   let stopped: Promise<void> | undefined
   const answered = await atOnce(
     home,
-    sent.map((id) => writing('shop', item(id, 'killed', { note: id }))),
+    steps.map(({ ask }) => writing('shop', ask)),
     (n) => {
       if (n >= 30) stopped ??= stop(host, 'SIGKILL')
     },
   )
   await stopped
   await serve(t, home)
-  const left = (await call(socketPath(home), 'todo.list', { project: 'shop', limit: 200, after: 'c' })).items!.map(({ id }) => id)
-  t.diagnostic(`${answered.length} of ${sent.length} were answered before the kill; the first page of what is there has ${left.length}`)
-  assert.ok(left.length >= Math.min(answered.length, 200))
-  assert.deepEqual(left, sent.slice(0, left.length), 'in the order in which they came')
-  for (const id of left.slice(-20)) {
-    const { changes } = await call(socketPath(home), 'todo.history', { project: 'shop', id })
-    assert.deepEqual(
-      changes.map(({ set }) => set),
-      [{ title: 'T', when: 'killed', note: id }],
-    )
+  const left: object[] = []
+  for (const id of new Set(steps.map((one) => one.id))) {
+    const told = await call(socketPath(home), 'todo.history', { project: 'shop', id }).catch((error: unknown) => {
+      assert.ok(refusal('not_found', /never had an item/)(error))
+    })
+    if (!told) break
+    left.push(...told.changes.map(({ at: _at, ...change }) => ({ id, kept: change })))
   }
+  t.diagnostic(`${answered.length} of ${steps.length} were answered before the kill, and ${left.length} are kept`)
+  assert.ok(left.length >= answered.length)
+  assert.deepEqual(
+    left,
+    steps.slice(0, left.length).map(({ id, kept }) => ({ id, kept })),
+    'each whole, in the order in which they came',
+  )
+})
+
+test('a Host without the row tasks refuses what needs a list and lets a Work for a topic go on to admission, of its own client and of another machine', {
+  timeout: 120_000,
+}, async (t) => {
+  const home = homeOf(t, ['shop'])
+  const patch = join(home, 'cordis.patch.yml')
+  writeFileSync(patch, JSON.stringify([...JSON.parse(readFileSync(patch, 'utf8')), { id: 'tasks', disabled: true }]))
+  await serve(t, home)
+  const without = refusal('refused', /the row tasks is not mounted/)
+  for (const machine of [undefined, MACHINE]) {
+    const ask = (name: string, params: object) => request(socketPath(home), name, { project: 'shop', ...params }, undefined, machine)
+    await assert.rejects(
+      ask('work.submit', { workflow: 'brainstorm', topic: 'soil', task: { title: 'T', goal: 'G' } }),
+      refusal('refused', /^no Worker with brainstorm/),
+    )
+    await assert.rejects(ask('todo.add', { id: 'x', title: 'T', when: 'now' }), without)
+  }
+  await assert.rejects(call(socketPath(home), 'status', {}), without)
 })
 
 test('an item that another client adds while a Work is submitted for it is the item of that Work, and is not taken away with it', async () => {
   const tasks = memoryTasks()
-  const take = placeOf(tasks, { workflow: 'development', task: { title: 'T' }, item: 'x' })('shop', undefined)
+  const take = placeOf(() => tasks, { workflow: 'development', task: { title: 'T' }, item: 'x' })('shop', undefined)
   // Its write is under way, so the submission does not find it yet.
   const [, taken] = await Promise.all([tasks.add({ project: 'shop', id: 'x', title: 'Theirs', when: 'now' }), take()])
   assert.deepEqual(taken, { item: 'x' })

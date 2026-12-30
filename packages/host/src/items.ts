@@ -11,8 +11,8 @@ import type { Item, Tasks } from './tasks.ts'
 
 const refused = (why: string) => new ApiError('refused', why)
 
-/** The writes of the list as this Host's own clients ask for them, or as `machine` does. */
-export function listWrites(home: string, work: Pick<WorkService, 'facts'>, tasks: Tasks, machine?: string): Pick<Handlers, 'todo.add' | 'todo.change'> {
+/** The writes of the list as this Host's own clients ask for them, or as `machine` does. `tasks` throws where there is no list. */
+export function listWrites(home: string, work: Pick<WorkService, 'facts'>, tasks: () => Tasks, machine?: string): Pick<Handlers, 'todo.add' | 'todo.change'> {
   /** Another device reads the answer, so no text of the item shows an email. The store keeps them. */
   const stated = async (project: string, item: Item) => {
     const whole = { ...item, ...(await itemState(work.facts(), project, item)) }
@@ -20,12 +20,12 @@ export function listWrites(home: string, work: Pick<WorkService, 'facts'>, tasks
   }
   return {
     'todo.add': async (params) => {
-      requireProject(home, work.facts(), tasks, params.project)
-      return { item: await stated(params.project, await tasks.add(params, machine)) }
+      requireProject(home, work.facts(), tasks(), params.project)
+      return { item: await stated(params.project, await tasks().add(params, machine)) }
     },
     'todo.change': async (params) => {
-      requireProject(home, work.facts(), tasks, params.project)
-      const { item, ...changed } = await tasks.change(params, machine)
+      requireProject(home, work.facts(), tasks(), params.project)
+      const { item, ...changed } = await tasks().change(params, machine)
       return { ...changed, item: await stated(params.project, item) }
     },
   }
@@ -46,9 +46,9 @@ function neither(project: string, items: readonly Item[]): ApiError {
   )
 }
 
-/** What admission asks of this request, or the refusal of what no Project could make right. `machine` is the other machine that sent it. */
+/** What admission asks of this request, or the refusal of what no Project could make right. `machine` is the other machine that sent it. `tasks` is asked for only where a list is needed. */
 export function placeOf(
-  tasks: Pick<Tasks, 'lists' | 'add' | 'change'>,
+  tasks: () => Pick<Tasks, 'lists' | 'add' | 'change'>,
   { workflow, task, item, topic, replay }: Params<'work.submit'>,
   machine?: string,
 ): Client['place'] {
@@ -61,7 +61,7 @@ export function placeOf(
     throw refused(`topic: the Workflow ${workflow} takes none; give item with the id of an item of the work list in its place. Only ${topical} take a topic`)
   if (topic !== undefined && item !== undefined)
     throw refused('item: give one of the two and not both: item with the id of an item of the work list, or topic with the slug of a topic')
-  const itemsOf = (project: string) => tasks.lists().get(project) ?? []
+  const itemsOf = (project: string) => tasks().lists().get(project) ?? []
   const has = (project: string, item: string) => itemsOf(project).some(({ id }) => id === item)
 
   return (project, inherited) => {
@@ -81,7 +81,7 @@ export function placeOf(
     return async () => {
       if (has(project, item)) return { item }
       try {
-        await tasks.add({ project, id: item, title: String(task.title).trim(), when: 'now' }, machine)
+        await tasks().add({ project, id: item, title: String(task.title).trim(), when: 'now' }, machine)
       } catch (error) {
         // Another client added it since it was looked for.
         if (error instanceof ApiError && has(project, item)) return { item }
@@ -89,7 +89,7 @@ export function placeOf(
           `item: ${item} could not be added to the work list of the Project ${project}: ${line((error as Error).message)}; mend that on the machine of the Host, such as a disk that is full, then send this request again, or give item with the id of an item that is in the list`,
         )
       }
-      return { item, undo: async () => void (await tasks.change({ project, id: item, remove: true }, machine)) }
+      return { item, undo: async () => void (await tasks().change({ project, id: item, remove: true }, machine)) }
     }
   }
 }

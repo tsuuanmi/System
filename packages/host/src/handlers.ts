@@ -13,15 +13,20 @@ import { addProject, addTopic, listProjects } from './projects.ts'
 import { status, todoList } from './status.ts'
 import type {} from './tasks.ts'
 
-/** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */
-export function handlers(ctx: Context, root: string, settings: () => NonNullable<Result<'host.status'>['settings']>): Handlers {
-  const { work, artifacts } = ctx
-  const loader = () => ctx.get('loader') as LoaderView | undefined
-  const mounted = <N extends 'research' | 'schedule' | 'tasks'>(row: N) => {
+/** The service of a row that the settings may disable, or the refusal that says so. */
+export const mountedOf =
+  (ctx: Context) =>
+  <N extends 'research' | 'schedule' | 'tasks'>(row: N) => {
     const service = ctx.get(row)
     if (!service) throw new ApiError('refused', `the row ${row} is not mounted; see host.status`)
     return service
   }
+
+/** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */
+export function handlers(ctx: Context, root: string, settings: () => NonNullable<Result<'host.status'>['settings']>): Handlers {
+  const { work, artifacts } = ctx
+  const loader = () => ctx.get('loader') as LoaderView | undefined
+  const mounted = mountedOf(ctx)
   const research = () => mounted('research')
   const tasks = () => mounted('tasks')
   return {
@@ -53,12 +58,12 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'topic.add': (params) => addTopic(hostHome(), work.facts().projects, params),
     'todo.list': (params) => todoList({ home: hostHome(), root, work, tasks: tasks() }, params),
     'todo.history': (params) => tasks().history(params),
-    'todo.add': (params) => listWrites(hostHome(), work, tasks())['todo.add'](params),
-    'todo.change': (params) => listWrites(hostHome(), work, tasks())['todo.change'](params),
+    'todo.add': (params) => listWrites(hostHome(), work, tasks)['todo.add'](params),
+    'todo.change': (params) => listWrites(hostHome(), work, tasks)['todo.change'](params),
     'schedule.list': (params) => mounted('schedule').operations['schedule.list'](params),
     'schedule.change': (params) => mounted('schedule').operations['schedule.change'](params),
     'question.change': (params) => mounted('schedule').operations['question.change'](params),
-    'work.submit': (params) => work.submit(params, { place: placeOf(tasks(), params) }),
+    'work.submit': (params) => work.submit(params, { place: placeOf(tasks, params) }),
     'work.cancel': ({ work: id }) => work.cancel(id),
     'work.publish': ({ work: id }) => work.publish(id),
     'work.show': async ({ work: id }) => {

@@ -4,7 +4,7 @@
  */
 import type { Input, OperationName, Result } from '@system/api'
 import { request, socketPath } from '@system/api/socket'
-import { ApiError } from '@system/api'
+import { ApiError, projectName } from '@system/api'
 import { readNames } from './names.ts'
 import { view, type Answer, type View } from './view.ts'
 import { cut } from './text.ts'
@@ -124,7 +124,8 @@ async function answers(session: Session, namesFile: string | undefined, ms: numb
   if ('failed' in status) throw new Error(status.failed)
   const answer = timely(session, ms - (performance.now() - began))
   // The lists have a third of the read, and end before it does also after a slow `status`.
-  const listed = status.result.todo.items.map(({ project }) => project)
+  // A Project under a name that the operations do not take can have no item.
+  const listed = status.result.todo.items.map(({ project }) => project).filter((project) => projectName.safeParse(project).success)
   const listing = listsOf(answer, listed, Math.max(0, Math.min(ms / 3, ms * 0.9 - (performance.now() - began))))
   const showing = Promise.all(
     status.result.running.items.slice(0, SHOWN).map(async ({ id }): Promise<[string, Answer<'work.show'>]> => [id, await answer('work.show', { work: id })]),
