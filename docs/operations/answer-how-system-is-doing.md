@@ -9,7 +9,7 @@ covers: [packages/work/src/report.ts]
 
 Answer in the operator's language and time zone, in at most about 120 words: what waits for them, whether the Host is well, what runs, what failed and why, what comes next. Name what you could not read.
 
-**Reading for an answer submits, changes and merges nothing**, except a line just shown to be wrong, when you own it or it is on the first page. What `todo.unlisted` names goes into the `works` or `pulls` of an item, by [`todo_change` or `todo_add`](list-of-the-work.md#change-the-list).
+**Reading for an answer submits, changes and merges nothing**, except a line just shown to be wrong, when you own it or it is on the first page. What `todo.unlisted` names, Works of no item and no topic, goes into the `works` or `pulls` of an item, by [`todo_change` or `todo_add`](list-of-the-work.md#change-the-list).
 
 ## Read `status`
 

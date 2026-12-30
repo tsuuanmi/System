@@ -1258,6 +1258,10 @@ StatementSync.prototype.run = function (...values) {
     assert.deepEqual(await worksOf('bare'), { first: [begun] })
     assert.deepEqual(readdirSync(join(home, 'projects', 'bare')), [], 'a list makes no file')
     assert.match(await refusal({ workflow: 'brainstorm', project: 'garden', task: prose }), /has no item that is not done.*topic with the slug/)
+    // A refusal that names items stays short, however long their ids are.
+    await call(socketPath(home), 'todo.add', { project: 'garden', id: 'l'.repeat(60_000), title: 'Long', when: 'now' })
+    const short = await refusal({ workflow: 'brainstorm', project: 'garden', task: prose })
+    assert.ok(short.length < 2_000 && /not done are lll.*topic with the slug/.test(short), `${short.length} characters`)
 
     const client = await connect(t, home)
     for (const [more, why] of [

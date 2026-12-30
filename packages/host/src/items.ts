@@ -38,7 +38,7 @@ const topical = `${TOPICAL.slice(0, -1).join(', ')} and ${TOPICAL.at(-1)}`
 const NAMED = 20
 
 function neither(project: string, items: readonly Item[]): ApiError {
-  const open = items.filter(({ done }) => done === undefined).map(({ id }) => id)
+  const open = items.filter(({ done }) => done === undefined).map(({ id }) => line(id))
   const more = open.length > NAMED ? ` and ${open.length - NAMED} more` : ''
   const there = open.length === 0 ? 'it has no item that is not done' : `not done are ${open.slice(0, NAMED).join(', ')}${more}`
   return refused(

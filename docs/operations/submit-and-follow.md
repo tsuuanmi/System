@@ -15,7 +15,7 @@ covers: [packages/api/src/socket.ts, packages/cli/src/index.ts]
 The Host refuses a request that does not say it, from this machine or another. Give one of the two:
 
 - `item`: the id of an item in the [work list](list-of-the-work.md) of the Work's Project, which then moves by itself. **A new id adds the item**, with the title of the Task and `when: now`, also as the first of its list. The receipt then has `itemAdded: true`: if you meant an item that was there, you mistyped it.
-- `topic`, only for `research`, `investigate` and `brainstorm`: the [topic](add-a-project.md) whose results it finds, reads or sorts.
+- `topic`, only for `research`, `investigate` and `brainstorm`: the [topic](ask-for-research.md#ask) whose results it finds, reads or sorts.
 
 | The request | Takes |
 | --- | --- |
