@@ -24,7 +24,7 @@ export interface ReportInput {
   pullRequests: Map<string, PullRequestState>
 }
 
-/** A Work that opened a pull request: it recorded a number and is neither a repair, a review nor a research Work that posted to a round (it has a destination and no base: no candidate). */
+/** A Work that opened a pull request: it recorded a number and is neither a repair, a review nor a stored research Work that posted its result on one (it has a destination and no base: no candidate). */
 export const opensPullRequest = (view: WorkView) =>
   view.publication?.number !== undefined &&
   view.repairs === undefined &&

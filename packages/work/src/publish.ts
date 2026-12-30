@@ -10,7 +10,7 @@ import { git, GitError, resolve, snapshot, type GitOptions, type GitTree } from 
 import { partsOf } from '@system/api/evidence'
 import type { WorkView } from '@system/api'
 import type { Worker } from './ports.ts'
-import { oneProvider, type WorkState } from './record.ts'
+import type { WorkState } from './record.ts'
 import { shownStatus, type Criterion, type Task } from './task.ts'
 
 const run = promisify(execFile)
@@ -122,88 +122,6 @@ export async function reviewHead(
   return { head, mergeBase }
 }
 
-/** A mention of a user or team notifies them: put each one outside a code block and a code span in a code span, where it is shown and notifies nobody. A fenced block ends at a fence of its own character at least as long as the one that opened it; a code span ends at the next run of backticks of exactly its length. */
-export function inertMentions(text: string, mention = /(?<![\w@/])@[A-Za-z0-9][\w-]*(?:\/[\w.-]+)?/g): string {
-  const inline = (chunk: string): string => {
-    const parts: { text: string; code: boolean }[] = []
-    const loose: number[] = []
-    let plain = ''
-    for (let at = 0; at < chunk.length; ) {
-      if (chunk[at] !== '`') {
-        plain += chunk[at++]
-        continue
-      }
-      const run = /^`+/.exec(chunk.slice(at))![0].length
-      let close = -1
-      for (let from = at + run, next; (next = chunk.indexOf('`', from)) !== -1; from = next + /^`+/.exec(chunk.slice(next))![0].length) {
-        if (/^`+/.exec(chunk.slice(next))![0].length === run) {
-          close = next
-          break
-        }
-      }
-      if (close === -1) {
-        plain += '`'.repeat(run)
-        loose.push(run)
-        at += run
-        continue
-      }
-      if (plain) parts.push({ text: plain, code: false })
-      plain = ''
-      parts.push({ text: chunk.slice(at, close + run), code: true })
-      at = close + run
-    }
-    if (plain) parts.push({ text: plain, code: false })
-    let width = 1
-    while (loose.includes(width)) width++
-    const tick = '`'.repeat(width)
-    return parts
-      .map((part, index) =>
-        part.code
-          ? part.text
-          : part.text.replace(mention, (found, offset: number) => {
-              const before = offset > 0 ? part.text[offset - 1] === '`' : index > 0
-              const after = offset + found.length < part.text.length ? part.text[offset + found.length] === '`' : index < parts.length - 1
-              return `${before ? ' ' : ''}${tick}${found}${tick}${after ? ' ' : ''}`
-            }),
-      )
-      .join('')
-  }
-  const out: string[] = []
-  let pending: string[] = []
-  let fence: { char: string; length: number } | undefined
-  const flush = () => {
-    if (pending.length) out.push(inline(pending.join('\n')))
-    pending = []
-  }
-  for (const line of text.split('\n')) {
-    if (fence) {
-      out.push(line)
-      const close = /^[ \t]*(`{3,}|~{3,})[ \t]*\r?$/.exec(line)
-      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = undefined
-      continue
-    }
-    const open = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})/.exec(line)
-    if (open) {
-      flush()
-      out.push(line)
-      fence = { char: open[1]![0]!, length: open[1]!.length }
-      continue
-    }
-    pending.push(line)
-  }
-  flush()
-  return out.join('\n')
-}
-
-/** Ask the git host to render a Markdown body, as it would a comment on the repository. Nothing is posted, and the text goes in a JSON body on standard input, never as an argument. The answer is whether it notifies a user or a team, and the address of each link it makes as a reference to an issue, a pull request or a discussion (`issue-link`). */
-async function rendering(repository: string, body: string): Promise<{ mention: boolean; addresses: string[] }> {
-  const html = await ghRun(['api', 'markdown', '--input', '-'], JSON.stringify({ mode: 'gfm', context: repository, text: body }))
-  const addresses = [...html.matchAll(/<a\b[^>]*>/g)].flatMap(([tag]) =>
-    /\bclass="[^"]*\bissue-link\b/.test(tag) ? [/\bhref="([^"]*)"/.exec(tag)?.[1]?.replaceAll('&amp;', '&')].filter((one): one is string => !!one) : [],
-  )
-  return { mention: /<[^>]*\bclass="[^"]*\b(?:user|team)-mention\b/.test(html), addresses }
-}
-
 /** A text as a pattern that finds it. */
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -231,52 +149,6 @@ const span = (text: string): string => {
   const tick = ticks(text, 1)
   const pad = text.includes('`') ? ' ' : ''
   return `${tick}${pad}${text}${pad}${tick}`
-}
-
-const shownAsWritten = 'This text is shown as written, because rendered it would notify someone or refer to an issue or a pull request.'
-/** A round's comment refers to no issue, pull request or discussion and notifies nobody: the usual text if its rendering does neither, else each address it links written in a code span, else the text as written, also where the code spans make another form longer than the git host takes. */
-async function roundPosting(repository: string, line: string, body: string, usual: string, safe: string): Promise<string> {
-  if (usual.length > HOST_LIMIT) return safe
-  const first = await rendering(repository, usual)
-  if (!first.mention && !first.addresses.length) return usual
-  const addresses = [...new Set(first.addresses)].filter((address) => body.includes(address)).sort((a, b) => b.length - a.length)
-  const coded = `${line}\n\n${inertMentions(inertMentions(body), new RegExp(addresses.map(escaped).join('|'), 'g'))}\n`
-  if (addresses.length && coded.length <= HOST_LIMIT) {
-    const second = await rendering(repository, coded)
-    if (!second.mention && !second.addresses.length) return coded
-  }
-  return safe
-}
-
-/** Post the result of a research round as one comment, unless the pull request already holds it from the login of `gh`: the answer of an earlier post may have been lost. */
-export async function postRound(
-  repository: string,
-  number: number,
-  line: string,
-  text: string,
-  guard: (text: string, location: string) => void,
-): Promise<Omit<Outcome, 'at'>> {
-  let pr: PullRequest | undefined
-  try {
-    const found = (current: PullRequest) => current.comments?.find((comment) => comment.viewerDidAuthor && comment.body.split('\n')[0] === line)
-    pr = await readPullRequest(repository, number, true)
-    const earlier = found(pr)
-    if (earlier) return { outcome: 'found', number, url: pr.url, comment: earlier.url }
-    if (pr.state !== 'OPEN') throw new Error(`the round's pull request is not open: it is ${pr.state.toLowerCase()}`)
-    const body = text.trim()
-    const usual = `${line}\n\n${inertMentions(body)}\n`
-    const safe = `${line}\n\n${shownAsWritten}\n\n${fenced(body)}\n`
-    guard(usual, 'the research result')
-    guard(safe, 'the research result')
-    const posting = await roundPosting(repository, line, body, usual, safe)
-    await withBody(posting, (file) => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
-    pr = await readPullRequest(repository, number, true)
-    const posted = found(pr)
-    if (!posted) throw new Error('the git host did not return the posted comment')
-    return { outcome: 'opened', number, url: pr.url, comment: posted.url }
-  } catch (error) {
-    return { outcome: 'failed', reason: message(error), number, ...(pr ? { url: pr.url } : {}) }
-  }
 }
 
 /** What a review says in its short part and its last line. */
@@ -1062,9 +934,7 @@ export async function publishCandidate(
   }
 }
 
-/** The longest body or comment the git host takes, in characters. */
-const HOST_LIMIT = 65_536
-/** The longest one the Host makes: a fence and the inert mentions of a comment add to it. */
+/** The longest body the Host posts, in characters: the git host takes 65,536. */
 const POST_LIMIT = 60_000
 
 /** A text under its head. One that is too long to post is cut at the end of a line, with the note before it. */
@@ -1072,27 +942,4 @@ function shortened(head: string, text: string, note: string): string {
   if (head.length + 2 + text.length <= POST_LIMIT) return `${head}\n\n${text}`
   const kept = text.slice(0, Math.max(POST_LIMIT - head.length - note.length - 4, 0))
   return `${head}\n\n${note}\n\n${kept.slice(0, Math.max(kept.lastIndexOf('\n'), 0))}`
-}
-
-/** The comment of a research Work on its round's pull request: the first line that finds it again, then a note when all reports are by one provider, the Artifact IDs that lead back to the store, then the result as stored, with the lines of the Memory and then the machine's paths replaced: a line that holds a path is found only as it was written. */
-export function roundComment(state: WorkState, title: string, result: { id: string; text: string }, memory?: string): { line: string; text: string } {
-  const { view } = state
-  const clean = (text: string) => machinePaths(withoutMemory(memory)(text))
-  const line = `System Host: research Work ${view.id} (research version ${view.workflow.version})`
-  const outputs = view.steps.flatMap((step) => {
-    const attempt = step.attempts.findLast((one) => one.status === 'succeeded' && one.output !== undefined)
-    return attempt
-      ? [
-          `- ${step.id} (${[attempt.worker ?? 'unknown Worker', attempt.model].filter(Boolean).join(', ')}): \`${attempt.output}\`${step.writer === undefined || step.writer === attempt.worker ? '' : `, for the report by ${step.writer}`}`,
-        ]
-      : []
-  })
-  const head = [
-    `**${clean(title)}**`,
-    ...oneProvider(state).map((note) => `**Note:** ${note}.`),
-    ['', `- Task: \`${view.task}\``, ...outputs, `- Result: \`${result.id}\``].join('\n').trimStart(),
-    `Open them on the Host that ran the Work: \`system work show --work ${view.id}\` and \`system artifact read --artifact <Artifact ID>\`.`,
-  ].join('\n\n')
-  const note = `The result is longer than a comment holds: what follows is its beginning, and the whole is in the result Artifact ${result.id}.`
-  return { line, text: shortened(`${line}\n\n${head}`, clean(result.text).trim(), note).slice(line.length + 2) }
 }

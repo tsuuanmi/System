@@ -244,21 +244,16 @@ interface HtmlNode {
 interface HtmlText {
   text: string
   outside: string
-  /** The address the first `meta` refresh names, '' for none, and that of the first `base` element. */
-  refresh?: string
-  base?: string
-  /** Whether a script runs that can make the text, and the first characters of the page outside `noscript`, `template` and titles. */
+  /** Whether a script runs that can make the text, and whether the page has words outside `noscript`, `template` and titles. */
   script: boolean
-  bare: string
+  words: boolean
 }
-/** The time of a refresh and the address behind it, as HTML reads them. */
-const refreshContent = /^\s*[\d.]+(?:(?=[\s;,])\s*[;,]?\s*(?:url\s*=\s*)?([^]*))?$/i
 /** Reads the nodes in the order of the page, without recursion, as they can nest deeper than the stack. `titles` are those to part from the text around them. */
 function survey(first: HtmlNode | null) {
   let body: HtmlNode | undefined
   let titles: HtmlNode[] = []
   const outside: string[] = []
-  const found: Pick<HtmlText, 'refresh' | 'base' | 'script' | 'bare'> = { script: false, bare: '' }
+  const found: Pick<HtmlText, 'script' | 'words'> = { script: false, words: false }
   // How many of these are around the node: a title in the first is no title of the page, and what is in the second does nothing.
   const around = { svg: 0, template: 0, noscript: 0 }
   const counted = (name?: string): name is keyof typeof around => name !== undefined && Object.hasOwn(around, name)
@@ -266,8 +261,7 @@ function survey(first: HtmlNode | null) {
   const enter = (node: HtmlNode): boolean => {
     const { type, name, attribs = {} } = node
     if (type === 'text') {
-      const words = found.bare.length > 300 || around.template || around.noscript ? '' : node.data!.replace(/[\s\p{Cf}]+/gu, ' ').trim()
-      if (words) found.bare += `${found.bare && ' '}${words.slice(0, 301)}`
+      if (!found.words && !around.template && !around.noscript && /[^\s\p{Cf}]/u.test(node.data!)) found.words = true
       return false
     }
     if (type === 'script') {
@@ -286,12 +280,7 @@ function survey(first: HtmlNode | null) {
       titles.push(node)
       return false
     }
-    if (name === 'base') found.base ??= attribs.href
-    if (name === 'meta') {
-      if (attribs.name?.trim().toLowerCase() === 'description') outside.push(attribs.content ?? '')
-      const refresh = attribs['http-equiv']?.toLowerCase() === 'refresh' ? refreshContent.exec(attribs.content ?? '') : null
-      if (refresh) found.refresh ??= (refresh[1] ?? '').replace(/^(["'])([^]*?)(?:\1[^]*|$)/, '$2').trim()
-    }
+    if (name === 'meta' && attribs.name?.trim().toLowerCase() === 'description') outside.push(attribs.content ?? '')
     return true
   }
   for (let node = first; node; ) {
@@ -403,8 +392,8 @@ function pageText(body: string): HtmlText {
     .replace(/[ \t]?\v[ \t\v]*/g, '\n')
     .trim()
   if (!read) return pageText(element + body)
-  const { refresh, base, script, bare, outside } = read
-  return { text, outside, refresh, base, script, bare }
+  const { script, words, outside } = read
+  return { text, outside, script, words }
 }
 /** The body with a tab for the columns and the odd line breaks of a `pre` that holds no other. One in a comment or a script is none. */
 const servedBody = (body: string) =>
@@ -711,147 +700,11 @@ function severalWords(text: string): boolean {
   return false
 }
 
-/** Where a word ends: after a space or a dash, which stays with the word before it. */
-const wordEnd = /(?<=\s)|(?<=[‒-―]|--)(?![\s‒-―-])/
-const wordKey = (word: string) => word.replace(/[^\p{L}\p{M}\p{N}]+/gu, '').toLowerCase()
 const excerpt = (words: string) => words.replace(/\s+/g, ' ').trim().slice(0, 200)
-
-/**
- * For each passage, the words of the page nearest to it, in quotation marks, or '' when no place has at least 70% of
- * its words in order. When the line cuts the passage as `written`, and its words from the cut on are not those of the
- * page, a note says so. Marks and case do not count. The bound: the page is split once, each passage walks its words a
- * fixed number of times at a constant cost a word, and only 3n page words around the best window are aligned with the
- * first n <= 200 words of the passage.
- */
-function nearestPassages(text: string, passages: { plain: string; written: string }[]): string[] {
-  const ids = new Map<string, number>()
-  const wanted = passages.map(({ plain }) =>
-    plain
-      .split(wordEnd)
-      .map(wordKey)
-      .filter(Boolean)
-      .map((key) => {
-        if (!ids.has(key)) ids.set(key, ids.size + 1)
-        return ids.get(key)!
-      }),
-  )
-  const words = text.split(wordEnd)
-  // 0 is a word of no passage, -1 only marks.
-  const page = new Int32Array(words.length)
-  for (let i = 0; i < words.length; i++) {
-    const key = wordKey(words[i]!)
-    page[i] = key ? (ids.get(key) ?? 0) : -1
-  }
-  return wanted.map((whole, p) => {
-    const passage = whole.slice(0, 200)
-    const n = passage.length
-    // The window of n page words that shares most words with the passage, in any order.
-    const left = new Int32Array(ids.size + 1)
-    for (const id of passage) left[id]!++
-    let shared = 0
-    let most = 0
-    let from = 0
-    for (let i = 0; i < page.length; i++) {
-      const id = page[i]!
-      if (id > 0 && left[id]!-- > 0) shared++
-      const gone = i < n ? 0 : page[i - n]!
-      if (gone > 0 && ++left[gone]! > 0) shared--
-      if (shared > most) {
-        most = shared
-        from = i - n + 1
-      }
-    }
-    if (!most) return ''
-    // The most words in order around it. A cell is the count, then where the passage would
-    // start on the page, so the larger cell has more words, or as many from a later start. 0 is no word yet.
-    const unit = 10_000
-    const base = Math.max(0, from - n)
-    const row = new Array<number>(n + 1).fill(0)
-    let best = 0
-    let start = 0
-    let end = 0
-    for (let j = 0; j < 3 * n && base + j < page.length; j++) {
-      let diagonal = 0
-      for (let i = 1; i <= n; i++) {
-        const above = row[i]!
-        let cell = Math.max(above, row[i - 1]!)
-        if (page[base + j] === passage[i - 1]) {
-          const matched = unit + (diagonal || j - i + 1 + n)
-          cell = Math.max(cell, matched)
-          const count = Math.floor(matched / unit)
-          if (count > best) {
-            best = count
-            start = base + (matched % unit) - n
-            end = base + j + n - i + 1
-          }
-        }
-        row[i] = cell
-        diagonal = above
-      }
-    }
-    if (best * 10 < 7 * n) return ''
-    // Without a quotation mark, a control or a format character, the words cannot end or disguise the quoted part of their line.
-    const near = excerpt(
-      words
-        .slice(Math.max(0, start), end)
-        .map((word) => word.slice(0, 200))
-        .join('')
-        .replace(/"/g, "'")
-        .replace(/\p{Cf}/gu, '')
-        .replace(/\p{Cc}/gu, ' '),
-    )
-    const { written } = passages[p]!
-    if (written.replace(/\s+/g, ' ').length <= 200) return `"${near}"`
-    // The words of the passage shown in full, without the link addresses, of which the last can be cut.
-    let shown = 0
-    for (const word of excerpt(written)
-      .replace(/\]\((?:[^()]|\([^()]*\)?)*(?:\)|$)/g, '')
-      .split(wordEnd))
-      if (whole[shown] && ids.get(wordKey(word)) === whole[shown]) shown++
-    // From the place's end, the page is walked back to the cut and on to the end of the passage.
-    const same = (k: number, at: number, step: 1 | -1) => {
-      for (; k >= shown && k < whole.length; k += step, at += step) {
-        while (page[at] === -1) at += step
-        if (page[at] !== whole[k]) return false
-      }
-      return true
-    }
-    const goesOn = same(n - 1, end - 1, -1) && same(n, end, 1)
-    return `"${near}"${goesOn ? '' : ' (the quotation goes on, and its further words differ from the page)'}`
-  })
-}
 
 /** What a page of at most 300 characters says when a script has to make its text. */
 const needsJavaScript =
   /\b(?:enable|activate|allow|turn on|requires?|needs?) (?:JavaScript|JS)\b|\b(?:JavaScript|JS) (?:is|must be|has to be|needs to be) (?:currently )?(?:disabled|enabled|not enabled|required|turned off|turned on)\b/i
-
-/** All that a page shows that has still to load its text. No text fits it in two ways, which could take exponential time. */
-const loadingNotice = new RegExp(
-  `^(?:(?:${[
-    'loading(?: (?:the )?(?:page|content|app|application))?',
-    'please wait(?: while (?:the page is )?loading)?',
-    'wird geladen',
-    'bitte warten',
-    'chargement(?: en cours)?',
-    'veuillez patienter',
-    'cargando',
-    'caricamento(?: in corso)?',
-    'carregando',
-    'загрузка',
-    '加载中',
-    '載入中',
-    '読み込み中',
-  ].join('|')})[\\s.…,!]*)+$`,
-  'i',
-)
-
-/** Whether the first `meta` refresh of the page names an address other than the page's own that a browser would open. */
-function leadsOn({ refresh, base }: HtmlText, own: URL): boolean {
-  if (!refresh) return false
-  const target = URL.parse(refresh, URL.parse(base ?? '', own) ?? own)
-  const bare = ({ href }: URL) => href.split('#')[0]
-  return target !== null && /^https?:$/.test(target.protocol) && bare(target) !== bare(own)
-}
 
 /** A page text without the marks of its reader. */
 const unmarked = (text: string) => text.replace(/\u200b|\ud800\n|\n?\ud800$/g, '')
@@ -946,15 +799,11 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
               ? 'page too complex'
               : !shown || (words !== undefined && onlyTitle(body, words))
                 ? 'no page text'
-                : words !== undefined && (needsJavaScript.test(words) || (read!.script && !read!.bare))
+                : words !== undefined && (needsJavaScript.test(words) || (read!.script && !read!.words))
                   ? 'needs JavaScript'
-                  : words !== undefined && leadsOn(read!, url)
-                    ? 'leads on to another page'
-                    : words !== undefined && read!.script && loadingNotice.test(read!.bare)
-                      ? 'still loading'
-                      : redirects && url.pathname === '/' && pathname !== '/'
-                        ? `redirected to the home page ${place}`
-                        : undefined
+                  : redirects && url.pathname === '/' && pathname !== '/'
+                    ? `redirected to the home page ${place}`
+                    : undefined
         return {
           body: servedBody(body),
           text,
@@ -992,9 +841,8 @@ export async function checkCitations(
   attemptId?: string,
 ) {
   const quotations = readQuotations(input.text)
-  // Of a page, the passages it does not hold, each with the nearest words there, or undefined when the search met its bound; its text is not kept.
+  // Of a page, the passages it does not hold, each with whether the search came to its end; its text is not kept.
   const pages = new Map<string, { reason: string } | ReturnType<typeof compare>>()
-  let searches = 40
   const search = { left: searchLimit }
   const compare = (address: string, page: Exclude<Page, { reason: string }>) => {
     const all = page.outside ? `${page.text}\n${border}\n${page.outside}` : page.text
@@ -1005,13 +853,12 @@ export async function checkCitations(
     const closedIn = body.flat === text.flat ? [text, body] : [text]
     // The strings of a JSON page: as a page text, and as they are.
     const decoded = page.strings === undefined ? undefined : [normalize(plainText(page.strings)), normalize(page.strings)]
-    const absent = new Map<Quotation, Map<number, string | undefined>>()
-    const searched: { quotation: Quotation; i: number }[] = []
+    const absent = new Map<Quotation, Map<number, boolean>>()
     // What is missing in all of the page as served is looked for in its strings, so that this takes no bound from a passage of this page that is there.
     for (const strings of decoded ? [undefined, decoded] : [undefined])
       for (const quotation of quotations.slice(0, 40))
         if (quotation.address === address) {
-          const missed = absent.get(quotation) ?? new Map<number, string | undefined>()
+          const missed = absent.get(quotation) ?? new Map<number, boolean>()
           absent.set(quotation, missed)
           quotation.passages.forEach((_, i) => {
             if (strings && !missed.has(i)) return
@@ -1028,21 +875,9 @@ export async function checkCitations(
             if (forms.some(stands)) return
             const loose = forms.flatMap(loosened)
             if (loose.some(stands) || [...forms, ...loose].flatMap(unclosed).some((form) => holds(shown, form, undefined, ends))) return
-            missed.set(i, bounded ? undefined : '')
-            if (strings === decoded && !bounded && searches > 0 && page.partial === undefined) {
-              searches--
-              searched.push({ quotation, i })
-            }
+            missed.set(i, !bounded)
           })
         }
-    if (searched.length)
-      nearestPassages(
-        composed(all.replaceAll(`${border}\n`, '')),
-        searched.map(({ quotation, i }) => ({
-          plain: composed((quotation.plainPassages ?? quotation.passages)[i]!),
-          written: composed(quotation.passages[i]!),
-        })),
-      ).forEach((words, k) => absent.get(searched[k]!.quotation)!.set(searched[k]!.i, words))
     return { absent, partial: page.partial, movedTo: page.movedTo }
   }
   const counts = { found: 0, notFound: 0, notOpened: 0, withoutSource: 0 }
@@ -1081,18 +916,17 @@ export async function checkCitations(
       details.push(`- not opened: ${address} (${page.reason})`)
     } else {
       const absences = page.absent.get(quotation)!
-      const unproven = page.partial ?? ([...absences.values()].includes(undefined) ? 'search limit' : undefined)
-      const proven = page.partial === undefined && [...absences.values()].some((nearest) => nearest !== undefined)
+      const unproven = page.partial ?? ([...absences.values()].includes(false) ? 'search limit' : undefined)
+      const proven = page.partial === undefined && [...absences.values()].includes(true)
       for (const [i, passage] of passages.entries()) {
         const label = `[${input.step}:${start + i}]`
-        const nearest = absences.get(i)
         if (!absences.has(i)) details.push(`- found: ${label} "${excerpt(passage).slice(0, 80)}"`)
-        else if (page.partial !== undefined || nearest === undefined) miss(quotation, i)
+        else if (page.partial !== undefined || !absences.get(i)) miss(quotation, i)
         else {
           miss(quotation, i)
           const absent = `${label} "${excerpt(passage)}" at ${address}${page.movedTo === undefined ? '' : ` (redirected to ${page.movedTo})`}`
           first ??= absent
-          details.push(`- not found: ${absent}${nearest && `; nearest on the page: ${nearest}`}`)
+          details.push(`- not found: ${absent}`)
         }
       }
       if (absences.size && unproven !== undefined) details.push(`- not opened: ${address} (${unproven})`)

@@ -55,53 +55,7 @@ async function call(args, env, input) {
   process.on('exit', release)
   try {
     const state = readState(file)
-    if (args[0] === 'api' && args[1] === 'markdown') {
-      if (state.mode === 'exit-before-read') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
-      const given = JSON.parse(input())
-      state.calls.push({ args, input: given })
-      writeState(file, state)
-      if (state.mode === 'fail-render') fail('rendering failed')
-      const users = state.users ?? []
-      const teams = state.teams ?? []
-      const lines = String(given.text).split('\n')
-      let open
-      const html = lines
-        .map((line) => {
-          const fence = /^\s*(`{3,}|~{3,})/.exec(line)
-          if (open) {
-            if (fence && fence[1][0] === open[0] && fence[1].length >= open.length && /^\s*(`+|~+)\s*$/.test(line)) open = undefined
-            return ''
-          }
-          if (fence) {
-            open = fence[1]
-            return ''
-          }
-          return line
-            .split(/(`+)([^`]|[^`].*?[^`])\1(?!`)/)
-            .map((part, i) =>
-              i % 3 === 0
-                ? part
-                    .replace(
-                      /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull|discussions)\/\d+\S*|(?<![\w@/])[\w.-]+\/[\w.-]+#\d+/g,
-                      (found) =>
-                        `<a class="issue-link js-issue-link" href="${(found.startsWith('https:') ? found : found.replace('#', '/issues/').replace(/^/, 'https://github.com/')).replaceAll('&', '&amp;')}">${found}</a>`,
-                    )
-                    .replace(/(?<![\w@/])(?:@|&#64;)([A-Za-z0-9][\w-]*)/g, (found, name) =>
-                      users.includes(name) ? `<a class="user-mention notranslate" href="https://github.com/${name}">@${name}</a>` : found,
-                    )
-                    .replace(/(?<![\w@/])@([\w-]+)\/([\w-]+)/g, (found, org, team) =>
-                      teams.includes(`${org}/${team}`)
-                        ? `<a class="team-mention js-team-mention notranslate" href="https://github.com/orgs/${org}/teams/${team}">${found}</a>`
-                        : found,
-                    )
-                : '',
-            )
-            .join('')
-        })
-        .join('\n')
-      out += `<p>${html}</p>\n`
-      done()
-    }
+    if (state.mode === 'exit-before-read') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
     // An edit of a comment, as the REST API takes it: a comment that is gone is not found, and one of another login is refused.
     const edited = args[0] === 'api' && flag('--method') === 'PATCH' && /^repos\/test\/project\/issues\/comments\/(\d+)$/.exec(args[3])?.[1]
     if (edited) {

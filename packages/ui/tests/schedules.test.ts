@@ -548,20 +548,19 @@ test('a view asked for after a write is of a read that began after it', linux, a
   assert.equal(reads, 7)
 })
 
-test('--schedules and --logins need a login to allow and a socket, and read no Host through a command', async () => {
+test('--schedules and --logins need a login to allow and a socket, and read no Host through a command; --changelog is no option', async () => {
+  const needs = ['--schedules', '--logins'].flatMap(
+    (option) =>
+      [
+        [[option], new RegExp(`${option} needs --allow`)],
+        [[option, '--allow', LOGIN, '--', 'true'], new RegExp(`${option} .*command`)],
+        [[option, '--allow', LOGIN], new RegExp(`${option} needs --socket`)],
+      ] as const,
+  )
   await Promise.all(
-    ['--schedules', '--logins']
-      .flatMap(
-        (option) =>
-          [
-            [[option], new RegExp(`${option} needs --allow`)],
-            [[option, '--allow', LOGIN, '--', 'true'], new RegExp(`${option} .*command`)],
-            [[option, '--allow', LOGIN], new RegExp(`${option} needs --socket`)],
-          ] as const,
-      )
-      .map(async ([args, why]) => {
-        const env = { PATH: process.env.PATH, SYSTEM_HOME: mkdtempSync(join(tmpdir(), 'system-ui-s-')) }
-        await assert.rejects(promisify(execFile)(process.execPath, [UI, '--port', '0', ...args], { env, timeout: 120_000 }), { code: 2, stderr: why })
-      }),
+    [...needs, [['--changelog', 'example/shop', '--allow', ''], /Unknown option '--changelog'/] as const].map(async ([args, why]) => {
+      const env = { PATH: process.env.PATH, SYSTEM_HOME: mkdtempSync(join(tmpdir(), 'system-ui-s-')) }
+      await assert.rejects(promisify(execFile)(process.execPath, [UI, '--port', '0', ...args], { env, timeout: 120_000 }), { code: 2, stderr: why })
+    }),
   )
 })

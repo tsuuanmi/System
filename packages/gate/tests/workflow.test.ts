@@ -188,7 +188,7 @@ const naming = (files: Record<string, string>): Record<string, string[]> =>
     }),
   )
 
-test('nothing that CI or `pnpm check` runs names a script that two reviews settle, but the test of that script', () => {
+test('nothing that CI or `pnpm check` runs names a script that a review settles, but the test of that script', () => {
   // What is installed is not entered: another test can hold a directory there that nobody can read.
   const under = (directory: string): string[] =>
     readdirSync(join(ROOT, directory), { withFileTypes: true })

@@ -57,6 +57,18 @@ test('a waiting Work ends at once and starts no Worker, whoever waits for it is 
   const { work: id } = await submit({ task, key: 'again/1' })
   await until(() => /a slot: 1 of 1/.test(work.show(id)!.waiting ?? ''))
   const waiting = work.wait(id, 20)
+  // One call is over after 20 seconds, whatever limit it was given.
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let answered: string | undefined
+  void work.wait(holds.work, 3600).then(({ status }) => (answered = status))
+  const turn = () => new Promise((done) => setImmediate(done))
+  t.mock.timers.tick(19_999)
+  await turn()
+  assert.equal(answered, undefined)
+  t.mock.timers.tick(1)
+  await turn()
+  assert.equal(answered, 'running')
+  t.mock.timers.reset()
   failWrites(t, { 'cancel-requested': 1 })
   assert.deepEqual(await work.cancel(id), { id, status: 'cancelled', reason: REASON }, 'the answer says the end')
   assert.deepEqual(await waiting, { id, status: 'cancelled', reason: REASON })

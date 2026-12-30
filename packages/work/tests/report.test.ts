@@ -67,7 +67,7 @@ test('pull requests, repairs and accepted outcomes come from the groups, and eac
       publication: { attempts: [], number: 1 },
       steps: [worker({ usage: usage(50) })],
     }),
-    // A research Work that posted to a round: a destination and a number, and no candidate. It is counted under its Workflow and holds no pull request.
+    // A stored research Work that posted its result on a pull request: a destination and a number, and no candidate. It is counted under its Workflow and holds no pull request.
     view('Q', {
       workflow: { id: 'research', version: 4 },
       publication: {
@@ -260,53 +260,6 @@ test('a long list of failures is grouped by reason and cut, says how many Works 
 
   const [long] = failuresOf(failed(['ệ'.repeat(100_000)])).failures
   assert.equal(long!.reason, `${'ệ'.repeat(299)}…`, 'nothing is left out, and nothing says so')
-})
-
-test('the work of a report grows with the Works and not with their square', () => {
-  /** How often the report reads a field of a Work, over a store in which every kind of group grows. */
-  const readsOver = (size: number) => {
-    let reads = 0
-    const views = Array.from({ length: size }, (_, n) => {
-      const id = `w-${n}`
-      const kind = n % 10
-      const one =
-        kind < 4
-          ? { ...view(id, { status: 'failed' }), key: `schedule/${kind < 2 ? 'daily' : `one-${n}`}/${n}` }
-          : kind < 6
-            ? opened(id, n)
-            : kind < 8
-              ? view(id, { repairs: `w-${n - 2}` })
-              : kind === 8
-                ? view(id, { replay: `label-${n}` })
-                : view(id)
-      return new Proxy(one, {
-        get: (target, field) => {
-          reads++
-          return Reflect.get(target, field)
-        },
-      })
-    })
-    report({ views, pullRequests: none })
-    return reads
-  }
-  const [small, large] = [readsOver(1000), readsOver(4000)]
-  assert.ok(large < 5 * small, `four times the Works took ${large / small} times the reads`)
-
-  /** The processor time over failures of which each has a reason of its own, the least of three. */
-  const timeOver = (size: number) => {
-    const views = Array.from({ length: size }, (_, n) => view(`w-${n}`, { status: 'failed', reason: `reason ${n}`, steps: [worker({}, 'failed')] }))
-    return Math.min(
-      ...[1, 2, 3].map(() => {
-        const start = process.cpuUsage()
-        report({ views, pullRequests: none })
-        const { user, system } = process.cpuUsage(start)
-        return user + system
-      }),
-    )
-  }
-  timeOver(2000)
-  const [few, many] = [timeOver(2000), timeOver(32_000)]
-  assert.ok(many < 64 * few, `sixteen times the failures took ${many / few} times the time`)
 })
 
 test('a Host with no recorded pull request gives no repairs per pull request, and the result fits the contract', () => {

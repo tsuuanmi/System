@@ -1,52 +1,42 @@
 ---
-summary: What the gate reads, and each reason for the answer not-yet or ask
-covers: [packages/gate/src/index.ts, packages/gate/src/changes.ts]
-related: ["[[packages/gate/docs/reviews]]", "[[packages/gate/docs/listed-files]]", "[[packages/gate/docs/what-it-cannot-tell]]"]
+summary: What an answer of the gate rests on that its lines do not say - which review counts, what the run of check covers, what is asked
+covers: [packages/gate/src/index.ts, packages/gate/src/changes.ts, packages/gate/src/rule.ts]
+related: ["[[packages/gate/docs/what-it-cannot-tell]]", "[[packages/work/README]]"]
 ---
 # What an answer needs
 
-Part of [gate](../README.md). The answer is `not-yet` while anything is missing, else `ask` when anything is asked, else `merge`.
+Part of [gate](../README.md). A line `missing:` or `ask:` names what is wrong. This page holds what the lines leave out.
 
-## `not-yet`
+## The review
 
-Unless all of these hold:
+**Every change needs one review of its head**, however small or large, but one of ordinary documents alone while no review of it named anything or lacks its last line. A document (`*.md`) is ordinary unless it is a skill (`.agents/skills/`, `.claude/`, `packages/mcp/skills/`), stands in the `tests/` of a package, or gives a reason to ask. A review counts when:
 
-- The pull request is open, and no review thread is.
-- The check `check`, every other check that ran on the head and every commit status succeeded. Only `check` may not be skipped. Of several runs of one name the newest counts.
-- The run of `check` covers the join with `dev`: the head holds the newest `dev`, or since [the tested commit](#the-commit-of-dev-that-check-tested) `dev` changed no package that the pull request changes too, nor what all packages share: the root `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig.json`, `biome.json`, `.nvmrc`, `scripts/` and `.github/`.
-- Git merges the head into the newest `dev` without a conflict.
-- No `review` Work of any head of it still runs.
-- No `development` Work that a commit of the pull request names still goes on [through its own review and repairs](../../work/docs/development.md).
-- No [repair Work](#a-repair-that-holds-the-merge) of it still runs or has still to push its commit.
-- [The reviews](reviews.md) that the change needs are there, and none of the head names an important finding.
+- it is a `review` Work that succeeded, or the review step of a `development` Work that a commit of the pull request names;
+- its text ends with the [fixed line](../../work/docs/review.md#what-a-program-reads-in-the-text);
+- its Account wrote no part of the change. A writer is the Account of every Attempt of a Work that the trailer `Attempt:` of a commit names, but not of a step right after a Check, which reads the change. While this Host does not hold such a Work, the answer is `not-yet`;
+- it read the head, or a commit from which only clean merges of `dev`, exactly as git makes them, and edits of ordinary documents lead to it. A renamed file counts by both paths.
 
-### A repair that holds the merge
+**An important finding, or a missing last line, holds the merge until a later review that counts.** Over clean merges of `dev` and edits of ordinary documents the earlier review still counts, and so does its finding: a review closes it only when it read a later edit of documents and was asked for after the earlier one ended. Any other commit makes a new head, which needs a review of its own: the finding is then no longer named, so give it to that review in its `context`.
 
-It holds while it runs, then until a try to push its commit has ended. When every try failed, it holds while the head is the commit the repair started from. One that failed, was cancelled or ended without a commit holds nothing.
+What a review of any head names is asked, but for the kind `check`, which the review settles. In a line from before version 6 of the Workflow, `check` can mean CI and is asked.
 
-No timer repeats a failed push: run `system work publish --work <id>`. When the refusal lasts, submit a new repair, or merge by hand without that commit.
+## The run of `check`
 
-## The commit of `dev` that `check` tested
-
-A run tests GitHub's [merge of the head into the base](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) as it was then, also when a finished run is run again. `actions/checkout` writes that merge to the log of the job:
+It covers the join while the head holds the newest `dev`, or `dev` has since changed no package that the pull request changes and nothing that all packages share. A run tests GitHub's [merge of the head into the base](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) as it was then, also when it is run again. `actions/checkout` writes that merge to the log of the job:
 
 ```text
 <time>Z HEAD is now at <commit> Merge <head> into <base>
 ```
 
-To read `<base>` yourself, look only between the first `##[group]Run actions/checkout@<version>` and the next `##[group]Run `: code of the repository writes the later parts and could forge the line.
+To read `<base>` yourself, look only between the first `##[group]Run actions/checkout@<version>` and the next `##[group]Run `: code of the repository writes the later parts and could forge the line. GitHub removes old logs, and `gh` has to know the flag `--allow-escape-sequences`.
 
-When the head does not hold the newest `dev` and the log gives no such commit, the answer is `not-yet`. GitHub removes old logs, and `gh` has to know the flag `--allow-escape-sequences`.
+## A repair whose push failed
 
-## `ask`
+It holds the merge while the head is the commit it started from. No timer repeats the push: run the command that the line names. When the refusal lasts, submit a new repair, or merge by hand without that commit.
 
-When nothing is missing and any of these holds:
+## What is asked
 
-- The pull request goes into another branch than `dev`.
-- A file or part [listed as asked](listed-files.md#asked) changed or was moved away.
-- `pnpm-workspace.yaml` changed, but for an entry that only left the catalog.
-- `pnpm-lock.yaml` holds a new package or content, moves a dependency to another version, or changed another key, such as `overrides`.
-- A package's `scripts` changed.
-- A `*.test.ts` file was removed, or another file under `packages/*/tests/` that held a test, or a new line [begins with a call that skips or isolates](listed-files.md#skipped-and-isolated-tests).
-- [What a review names](reviews.md#what-a-review-names) is for the operator.
-- A file is binary, or a package file named above cannot be read.
+The files are `FILES` and the parts `PARTS` in `src/rule.ts`. A part is a section of a document with those under it, a declaration of a source, or a key of a `package.json`. It counts when its text changes, or when it is added, removed or renamed; the comment above a declaration does not.
+
+- **A script** is asked about. One joins `SCRIPTS` there only while no workflow, `package.json`, other script or source names it, and no test file with a rule of its own imports it.
+- **A skipped test** is asked about when a new line begins with the call, as in `test.skip(`. Any other line that names a skip is for the review to count.

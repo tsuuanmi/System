@@ -248,7 +248,7 @@ test('an edit applies live beside rows that are patched in a group with `group: 
   assert.deepEqual([await told(), applied], [{ pendingRestart: [] }, ['schedule']])
 })
 
-test('an edit of rows without an id is not applied live, and each of them is checked', async (t) => {
+test('an edit of rows without an id is not applied live, and each of them is checked; a number is no id that waits for the restart', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const path = file(t)
   // The last one is in a group that only a later patch makes one.
@@ -267,6 +267,19 @@ test('an edit of rows without an id is not applied live, and each of them is che
   const refused = reason?.split('; ').filter((one) => one.includes('settings refused')) ?? []
   assert.equal(refused.length, 3, reason)
   for (const one of refused) assert.match(one, /^a row without an id settings refused: .*notASetting/)
+
+  // The contract of `host.status` takes only texts as the ids of rows.
+  const numbered = file(t)
+  writeFileSync(numbered, '[]\n')
+  const later = follow(t, numbered)
+  writeFileSync(
+    numbered,
+    `- insert:
+  - { id: 5, name: '@system/website/muse', disabled: true }
+  - { id: named, name: '@system/website/muse', disabled: true }
+`,
+  )
+  assert.deepEqual((await later.told()).pendingRestart, ['named'])
 })
 
 test('an edit that enables a row with an Account of another row is told, whichever of the two waits for the restart, and one that moves the Account or disables the row is not', async (t) => {

@@ -8,20 +8,14 @@ import { call, hostHome, socketPath } from '@system/api/socket'
 import { evidenceOf, type Evidence } from '@system/api/evidence'
 import { git, GitError, toplevel } from '@system/git'
 import { Repository } from '@system/reports/github'
-import { changedFiles, changesOf, type Run } from './changes.ts'
-import { asks, guards, judging, logins, outdating, recounts, rereads, size, TWICE } from './rule.ts'
+import { changesOf, type Run } from './changes.ts'
+import { asks, ordinary, outdating } from './rule.ts'
 
 /** The exit status of each answer. A failure, which gives none, is 1. */
 const STATUS = { merge: 0, 'not-yet': 3, ask: 4 } as const
 const BASE = 'dev'
-/** More lines than this, outside tests and documents, need reviews of two Accounts. */
-const LARGE = 200
-/** At most this many need no review, when nothing listed is touched. */
-const SMALL = 20
 /** The first version of the Workflow `review` whose line tells CI from `check`. */
 const APART = 6
-/** The first version whose instructions say when a change of a login is named and which lines that name a skip are counted, so that a line without them says there is none. */
-const TELLS = 8
 /** The Workflow whose Task can repair the change of an earlier Work. */
 const REPAIRS = 'development'
 /** How many Works are asked for at once. The Host may read GitHub for each. */
@@ -118,6 +112,9 @@ interface Review {
   running: boolean
   account?: string
   evidence?: Evidence
+  /** When it was asked for, and with that what it was given to read; and when it ended. */
+  began?: string
+  ended?: string
 }
 
 async function textOf(artifact: string): Promise<string> {
@@ -159,7 +156,10 @@ async function reviewsOf(url: string, rows: Row[]): Promise<Review[]> {
     found.push(review)
     if (review.running) continue
     if (work.result === undefined) throw new Error(`the review Work ${id} has no result`)
-    review.account = work.steps.flatMap((step) => step.attempts).findLast((attempt) => attempt.status === 'succeeded')?.worker
+    const last = work.steps.flatMap((step) => step.attempts).findLast((attempt) => attempt.status === 'succeeded')
+    review.account = last?.worker
+    review.began = work.admittedAt
+    review.ended = last?.endedAt
     review.evidence = evidenceOf(await textOf(work.result))
   }
   return found
@@ -178,8 +178,8 @@ async function insideOf(url: string, messages: string, rows: Row[]): Promise<Rev
     // Until its record has the address, a Work that still runs is taken for the one that opened the pull request; `repairsOf` tells of a repair Work.
     const unaddressed = status === 'running' && publication?.url === undefined && repairs === undefined
     if (!unaddressed && (!tries.length || publication!.url?.toLowerCase() !== url.toLowerCase())) continue
-    // A Work that reviews its own change pins the step of version 8 of the Workflow `review` or of a later one.
-    const review = { reviewed: id, version: TELLS }
+    // A Work that reviews its own change pins a step whose line tells CI from `check`.
+    const review = { reviewed: id, version: APART }
     if (status === 'running') found.push({ ...review, work: `of Work ${id}`, head: '', running: true })
     for (const { id: step, attempts } of steps) {
       // Also one that failed for want of its last line. Only the Attempt of a review has an output.
@@ -194,7 +194,9 @@ async function insideOf(url: string, messages: string, rows: Row[]): Promise<Rev
         head: commit,
         running: false,
         evidence: evidenceOf(await textOf(attempt.output)),
-        ...(attempt.worker === undefined ? {} : { account: attempt.worker }),
+        account: attempt.worker,
+        began: attempt.startedAt,
+        ended: attempt.endedAt,
       })
     }
   }
@@ -204,17 +206,19 @@ async function insideOf(url: string, messages: string, rows: Row[]): Promise<Rev
 /**
  * The Accounts that may have written a part of these commits: those of every Attempt of the Works that made them, but for a
  * step right after a Check, which reads the change. The Host gives no change both of an Attempt that left nothing and of
- * one whose record names none, and the second is a writer.
+ * one whose record names none, and the second is a writer. `unheld` are the Works that this Host does not have.
  */
-async function writersOf(messages: string): Promise<string[]> {
-  const ids = new Set([...messages.matchAll(/^Attempt: (w-[0-9a-f]+)\.\S+$/gm)].map(([, work]) => work!))
-  const works = await Promise.all([...ids].map((work) => askHost('work.show', { work })))
-  return works.flatMap(({ steps }) =>
+async function writersOf(messages: string, rows: Row[]): Promise<{ writers: string[]; unheld: string[] }> {
+  const ids = [...new Set([...messages.matchAll(/^Attempt: (w-[0-9a-f]+)\.\S+$/gm)].map(([, work]) => work!))]
+  const held = new Set(rows.map(({ id }) => id))
+  const works = await shown(ids.filter((id) => held.has(id)))
+  const writers = works.flatMap(({ steps }) =>
     steps
       .filter((_, at) => steps[at - 1]?.kind !== 'check')
       .flatMap((step) => step.attempts)
       .flatMap(({ worker }) => worker ?? []),
   )
+  return { writers, unheld: ids.filter((id) => !held.has(id)) }
 }
 
 /**
@@ -293,8 +297,8 @@ async function fetched<T>(checkout: string, commits: string[], read: (git: (...a
 }
 
 /**
- * Whether the run of `check` still covers the join of the head with `dev`, by the rule of step 6 of the `orchestration`
- * skill. A head that holds `dev` is the join. Otherwise what `dev` changed after the commit the run tested decides.
+ * Whether the run of `check` still covers the join of the head with `dev`. A head that holds `dev` is the join. Otherwise
+ * what `dev` changed after the commit the run tested decides.
  */
 async function joinOf(
   repository: Repository,
@@ -329,31 +333,28 @@ async function joinOf(
 }
 
 /**
- * The commits a review may have read: the head, and behind it each commit from which only merges of `dev` lead to the head,
- * each with exactly the tree git's own merge of its two parents gives.
+ * The commits a review may have read, each with the number of edits of documents after it: the head, and behind it each
+ * commit from which only two kinds of commit lead to the head: a merge of `dev` with exactly the tree git's own merge of
+ * its two parents gives, and an edit of ordinary documents alone.
  */
-async function sameWork(run: Run, head: string, dev: string): Promise<string[]> {
-  const found = [head]
-  for (let commit = head; ; ) {
-    const [, first, second, ...more] = (await run('rev-list', '--parents', '-n', '1', commit)).trim().split(' ')
-    if (!first || !second || more.length || (await yes(run('merge-base', '--is-ancestor', second, dev))) === undefined) return found
-    const { tree, conflict } = await mergeOf(run, first, second)
-    if (conflict || tree !== (await run('rev-parse', `${commit}^{tree}`)).trim()) return found
-    found.push(first)
+async function sameWork(run: Run, head: string, dev: string): Promise<Map<string, number>> {
+  const found = new Map([[head, 0]])
+  const own = new Map((await run('rev-list', '--parents', `${dev}..${head}`)).split('\n').map((line) => [line.slice(0, 40), line.split(' ').slice(1)]))
+  for (let [commit, edits] = [head, 0]; ; ) {
+    // A commit that `dev` holds is not of the pull request, and ends the walk.
+    const [first, second, ...more] = own.get(commit) ?? []
+    if (!first || more.length) return found
+    if (!second) {
+      if (!ordinary(await changesOf(run, first, commit))) return found
+      edits++
+    } else {
+      if ((await yes(run('merge-base', '--is-ancestor', second, dev))) === undefined) return found
+      const { tree, conflict } = await mergeOf(run, first, second)
+      if (conflict || tree !== (await run('rev-parse', `${commit}^{tree}`)).trim()) return found
+    }
+    found.set(first, edits)
     commit = first
   }
-}
-
-/**
- * The lines outside tests and documents that came after an earlier commit of the pull request: what the head has beside
- * git's own merge of that commit and the `dev` the head holds. A conflict solved by hand counts. `Infinity` when one of
- * the files is binary on either side, so that git counts no lines. `undefined` for a commit that is not at hand, as one
- * that was pushed over.
- */
-async function sinceOf(run: Run, earlier: string, head: string, dev: string): Promise<number | undefined> {
-  if ((await yes(run('cat-file', '-e', earlier))) === undefined) return undefined
-  const { tree } = await mergeOf(run, earlier, (await run('merge-base', dev, head)).trim())
-  return size((await changedFiles(run, tree, head)).map((change) => ({ ...change, added: change.added ?? Infinity })))
 }
 
 interface Answer {
@@ -376,21 +377,15 @@ async function judge(number: number): Promise<Answer> {
 
   const { red, check } = await checked(repository, head)
   const rows = await everyWork((params) => askHost('work.list', params))
-  const { found, join, heads, changes, conflicts, messages, since } = await fetched(checkout, [head, dev], async (run) => {
+  const { found, join, heads, changes, conflicts, messages } = await fetched(checkout, [head, dev], async (run) => {
     const messages = await run('log', '--format=%B', `${dev}..${head}`)
     const found = [...(await reviewsOf(pull.html_url, rows)), ...(await insideOf(pull.html_url, messages, rows))]
     const changes = await changesOf(run, (await run('merge-base', dev, head)).trim(), head)
     const heads = await sameWork(run, head, dev)
-    /** How much came after each earlier head that was reviewed. Only a large change asks. */
-    const since = new Map<string, number | undefined>()
-    if (size(changes) > LARGE)
-      for (const { head: earlier, evidence } of found)
-        if (evidence && !heads.includes(earlier) && !since.has(earlier)) since.set(earlier, await sinceOf(run, earlier, head, dev))
     return {
       found,
       changes,
       heads,
-      since,
       messages,
       conflicts: (await mergeOf(run, dev, head)).conflict,
       join: await joinOf(
@@ -407,11 +402,6 @@ async function judge(number: number): Promise<Answer> {
   const met: string[] = []
   const missing: string[] = []
   const ask = asks(changes)
-  const twice = rereads(changes)
-  const login = logins(changes)
-  const recount = recounts(changes)
-  const guard = guards(changes)
-  const judges = judging(changes)
   const need = (failures: string[], success: string) => void (failures.length ? missing.push(...failures) : met.push(success))
   if (pull.state !== 'open') missing.push('the pull request is closed')
   if (pull.base.ref !== BASE) ask.push(`the pull request goes into ${pull.base.ref}, not ${BASE}`)
@@ -423,93 +413,52 @@ async function judge(number: number): Promise<Answer> {
 
   missing.push(...(await repairsOf(pull.html_url, head, rows, new Set([...found.map(({ reviewed }) => reviewed), ...worksIn(messages)]))))
 
-  const lines = size(changes)
-  const small = lines <= SMALL && !ask.length && !twice.length && !recount.length && !judges.length
   for (const { work, head: other, running } of found) {
     // What one of an earlier head will name is heard too, so it is waited for.
-    if (running && other) missing.push(`the review ${work} of ${heads.includes(other) ? 'this' : 'an earlier'} head is still running`)
+    if (running && other) missing.push(`the review ${work} of ${heads.has(other) ? 'this' : 'an earlier'} head is still running`)
     else if (running) missing.push(`the review ${work} is still running, or a repair after it`)
   }
   const reviews = found.filter((review) => !review.running)
-  const read = reviews.filter((review) => heads.includes(review.head))
+  const here = reviews.filter((review) => heads.has(review.head))
+  // A review counts only when its Account wrote no part of the change.
+  const { writers, unheld } = here.some(({ evidence }) => evidence) ? await writersOf(messages, rows) : { writers: [], unheld: [] }
+  const wrote = ({ account }: Review) => account !== undefined && writers.includes(account)
+  const counts = (review: Review) => review.evidence !== undefined && !wrote(review)
+  // One that found something important, or cannot be read, is closed by a review that counts, read a later edit of documents and was asked for after it ended.
+  const closes = (later: Review, { head, ended }: Review) =>
+    counts(later) && heads.get(later.head)! < heads.get(head)! && later.began !== undefined && ended !== undefined && later.began > ended
+  const read = here.filter((review) => (review.evidence && !review.evidence.important) || !here.some((later) => closes(later, review)))
   // A review of an earlier head that found something, or whose line cannot be read, is closed by a review of this one.
-  const spared = !read.length && small && reviews.every(({ evidence }) => evidence && !evidence.important && !evidence.weakened && evidence.kinds === 'none')
+  const spared = ordinary(changes) && reviews.every(({ evidence }) => evidence && !evidence.important && !evidence.weakened && evidence.kinds === 'none')
   if (!read.length && !spared) {
     if (!reviews.length) missing.push('no review Work that succeeded has read this pull request')
-    for (const { work, head: other } of reviews) missing.push(`the review ${work} read ${other}, and the commits after it are not all clean merges of ${BASE}`)
+    for (const { work, head: other } of reviews)
+      missing.push(`the review ${work} read ${other}, and the commits after it are not all clean merges of ${BASE} or edits of ordinary documents`)
   }
   const said = read.filter((review) => review.evidence)
   /** A review as a reason names it. What it names is heard whatever head it read; only its important findings end with that head. */
   const named = (review: Review) => `the review ${review.work}${read.includes(review) ? '' : ' (an earlier head)'}`
+  // The line of an earlier version can mean CI with it, which is asked.
+  const settled = ({ version }: Review, kind: string) => kind === 'check' && version >= APART
+  const enough = said.some(counts)
   for (const review of reviews) {
-    const kinds = review.evidence?.kinds.split(', ').filter((kind) => review.version >= APART && TWICE.includes(kind)) ?? []
-    if (kinds.length) twice.push(`${named(review)} names ${kinds.join(', ')}`)
-  }
-  const accountsOf = (some: Review[]) => [...new Set(some.flatMap((review) => (review.evidence && review.account ? [review.account] : [])))]
-  const here = accountsOf(said)
-  const wroteIt = ({ account, work }: Review) => `${account} of the review ${work} may have written a part of the change`
-  const large = lines > LARGE
-  // The Host gives this head to no login that wrote it. One that read an earlier head can have written a part since.
-  const earlier = large && here.length < 2 ? reviews.filter((review) => review.evidence && !read.includes(review)) : []
-  const fits = earlier.filter((review) => (since.get(review.head) ?? Infinity) <= LARGE)
-  // Who wrote the change decides only whether a review of a login counts, and one of an earlier head by an Account that has none of this one.
-  const writers = (login.length && here.length) || accountsOf(fits).some((account) => !here.includes(account)) ? await writersOf(messages) : []
-  const wrote = fits.filter(({ account }) => account && writers.includes(account))
-  const counted = [...said, ...fits.filter((review) => !wrote.includes(review))]
-  const whole = accountsOf(counted)
-  const uncounted = earlier
-    .filter((review) => !counted.includes(review))
-    .map((review) => {
-      if (wrote.includes(review)) return wroteIt(review)
-      const more = since.get(review.head)
-      const read = `the head that the review ${review.work} read`
-      return more === undefined ? `${read} is not at hand` : `${more === Infinity ? 'a binary file' : `${more} lines`} came after ${read}`
-    })
-  // Of a login a review counts only when its Account wrote no part and its Workflow says when to name one.
-  const unfit = !login.length
-    ? []
-    : said.flatMap((review) => {
-        if (review.account && writers.includes(review.account)) return [{ review, why: wroteIt(review) }]
-        return review.version < TELLS
-          ? [{ review, why: `the review ${review.work} is of version ${review.version} of its Workflow, which does not say when to name credentials` }]
-          : []
-      })
-  const pair = accountsOf(said.filter((review) => !unfit.some((one) => one.review === review)))
-  const uncounting = guard.length && !said.some(({ version }) => version >= TELLS) ? said : []
-  const enough = said.length > 0 && !uncounting.length && (!large || whole.length >= 2) && (!twice.length || pair.length >= 2)
-  for (const review of reviews) {
-    const { version, evidence } = review
+    const { evidence } = review
     if (!evidence) {
       if (read.includes(review)) (enough ? ask : missing).push(`${named(review)} does not end with the fixed line, so what it found is not known`)
       continue
     }
     if (evidence.important && read.includes(review)) missing.push(`${named(review)} names ${evidence.important} important finding(s)`)
     if (evidence.weakened) ask.push(`${named(review)} names ${evidence.weakened} test(s) deleted, skipped, loosened or isolated`)
-    const kinds = evidence.kinds.split(', ').filter((kind) => kind !== 'none' && (version < APART || !TWICE.includes(kind)))
+    const kinds = evidence.kinds.split(', ').filter((kind) => kind !== 'none' && !settled(review, kind))
     if (kinds.length) ask.push(`${named(review)} names what the operator is asked about: ${kinds.join(', ')}`)
   }
-  if (large && whole.length < 2)
+  if (said.length && !enough && !spared)
     missing.push(
-      `${lines} lines outside tests and documents are more than ${LARGE}: reviews by two Accounts are needed, and there is ${whole.join(', ') || 'none'}${uncounted.length ? `; not counted: ${uncounted.join(', ')}` : ''}`,
+      `a review by an Account that wrote no part of the change is needed; not counted: ${said.map((review) => `${named(review)} by ${review.account}`).join(', ')}`,
     )
-  if (twice.length && pair.length < 2)
-    missing.push(
-      `reviews of this head by two Accounts are needed, and there is ${pair.join(', ') || 'none'}${unfit.length ? `; not counted: ${unfit.map(({ why }) => why).join(', ')}` : ''}: ${twice.join('; ')}`,
-    )
-  if (recount.length && !said.length) missing.push(`a review of this head that names no weakened test is needed: ${recount.join('; ')}`)
-  if (judges.length && !said.length) missing.push(`a review of this head is needed, whatever the size: ${judges.join('; ')}`)
-  if (uncounting.length)
-    missing.push(
-      `a review of this head by version ${TELLS} or later of its Workflow is needed, which says what to count of a line that names a skip; not counted: ${uncounting.map(({ work, version }) => `the review ${work} is of version ${version}`).join(', ')}: ${guard.join('; ')}`,
-    )
-  if (spared)
-    met.push(
-      `no review is needed: ${lines} lines outside tests and documents are at most ${SMALL}, and the change touches nothing the gate lists. The Coordinator's own reading must cover the rest: a loosened test, and a login, a permission or a rule in a file that is not listed`,
-    )
-  if (enough) met.push(`read with its fixed line by ${counted.map(named).join(' and ')}; ${lines} lines outside tests and documents`)
-  if (twice.length) met.push(`two Accounts read this head, and the operator is told after the merge: ${twice.join('; ')}`)
-  if (recount.length) met.push(`a review of this head names no weakened test, and the operator is told after the merge: ${recount.join('; ')}`)
-  if (judges.length) met.push(`a review of this head was needed, whatever the size: ${judges.join('; ')}`)
+  if (unheld.length && !spared) missing.push(`who wrote a part of the change is not known: this Host does not hold the Work ${unheld.join(', ')}`)
+  if (enough) met.push(`read with its fixed line by ${said.map(named).join(' and ')}`)
+  else if (spared) met.push('no review is needed: only ordinary documents change')
   return { head, met, missing, ask }
 }
 

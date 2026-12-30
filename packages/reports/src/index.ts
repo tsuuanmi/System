@@ -195,18 +195,9 @@ export async function run(): Promise<number> {
         if (holder !== undefined) throw new Error(`its answers would overwrite those of ${holder} ${file} in ${entry.repository}, ${entry.directory}/${topic}`)
         found.push({ topic, question, title, file })
         if ([...unsure.values()].some((work) => work.project === entry.project)) continue
-        // A Schedule writes its Round into the Task, which leaves the Question the same.
+        // The Task of a stored Work can hold a `round`, which leaves the Question the same.
         const present = JSON.parse(JSON.stringify(task)) as Task
-        if (
-          works.some(
-            (work) =>
-              work.project === entry.project &&
-              isDeepStrictEqual(
-                'round' in present ? work.task : { ...work.task, round: undefined },
-                'round' in present ? present : { ...present, round: undefined },
-              ),
-          )
-        ) {
+        if (works.some((work) => work.project === entry.project && isDeepStrictEqual({ ...work.task, round: undefined }, { ...present, round: undefined }))) {
           const newest = works
             .filter((work) => work.project === entry.project && work.task.title === title)
             .reduce((a, b) => (Date.parse(b.at) > Date.parse(a.at) ? b : a))

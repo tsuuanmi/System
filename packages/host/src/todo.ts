@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { awaitedOf, todoFields, waitsForItself, type Result } from '@system/api'
+import { todoFields, type Result } from '@system/api'
 import type { Facts, PullRequestState } from '@system/work'
 import { parse, type YAMLParseError } from 'yaml'
 import { z } from 'zod'
@@ -19,7 +19,6 @@ const listSchema = z
       items.forEach((item, n) => {
         const { id } = item
         if (seen.has(id)) ctx.addIssue({ code: 'custom', path: [n, 'id'], message: `${id} is the id of an earlier item` })
-        if (waitsForItself.holds(item)) ctx.addIssue({ code: 'custom', path: [n, 'until'], message: waitsForItself.error })
         seen.add(id)
       })
     }),
@@ -71,7 +70,7 @@ export const nameOf = ({ repository, number }: Pull) => `${repository}#${number}
 /** A Work whose result is still being published runs, as `host.status` counts it. */
 export const runs = ({ view, publishing }: Work) => view.status === 'running' || publishing
 
-/** The pull request a Work published, or repairs. A review and a research round post a comment on one that is not theirs. */
+/** The pull request a Work published, or repairs. A review, and a stored research Work that posted its result, has a comment on one that is not its own. */
 function pullOf({ view: { repository, publication }, events: [first] }: Work): Pull[] {
   if (first?.type === 'admitted' && first.repair) return [{ repository: first.repair.repository, number: first.repair.number }]
   if (repository === undefined || publication?.repository === undefined || publication.number === undefined) return []
@@ -153,11 +152,8 @@ export function stopOf({ view: { id, status, publication }, events, publishing }
     : undefined
 }
 
-/**
- * The state of an item: the first that fits, in the order `docs/operations/coordinator-notes.md` gives them. `missing` says
- * what of `until` has not come; without it the wait that `until` stands for is over, and so is its text.
- */
-export function stateOf(item: Item, { works, pulls }: Linked, repository: string, lookup: Lookup, missing?: string): Stated {
+/** The state of an item: the first that fits, in the order `docs/operations/list-of-the-work.md` gives them. */
+export function stateOf(item: Item, { works, pulls }: Linked, repository: string, lookup: Lookup): Stated {
   const seen = pulls.map((pull) => ({ repository: pull.repository, name: pull.repository === repository ? `#${pull.number}` : nameOf(pull), ...lookup(pull) }))
   const known = seen.flatMap((one) => ('unknown' in one ? [] : [one]))
   const unknown = seen.flatMap((one) => ('unknown' in one ? [one.unknown] : []))
@@ -176,11 +172,7 @@ export function stateOf(item: Item, { works, pulls }: Linked, repository: string
 
   const held = item.done === undefined && (stopped || item.doing !== undefined) ? { held: true as const } : {}
   const goesOn = [...say(running, 'runs', 'run'), ...say(of('open'), 'is open', 'are open')]
-  const text = item.until?.length && missing === undefined ? undefined : item.waiting
-  const wait = [text, missing].filter((one) => one !== undefined)
-  const waiting = (): Stated => ({ state: 'waiting', ...(missing === undefined ? { byHand: 'waiting' } : {}), because: because(...wait), waits: wait.at(-1)! })
-  // What it waits for is a fact too, so its merged pull requests do not make it done.
-  if (missing !== undefined && running.length === 0) return waiting()
+  const text = item.waiting
 
   const noPull = last?.view.status === 'succeeded' && !stopped && pullOf(last).length === 0
   /** The last Work changes no repository and ended well: when it ended. */
@@ -225,15 +217,15 @@ export function stateOf(item: Item, { works, pulls }: Linked, repository: string
       return { state: 'done', because: because(`${last!.view.id} succeeded on ${answeredAt.slice(0, 10)} and changes no repository`), doneAt: answeredAt }
   }
   // A running Work is a fact, the words are somebody's. An open pull request may wait for the operator.
-  if (text !== undefined && running.length === 0) return waiting()
+  if (text !== undefined && running.length === 0) return { state: 'waiting', byHand: 'waiting', because: because(text), waits: text }
 
   const mergedOnes = say(of('merged'), 'is merged', 'are merged')
   /** Nothing but `doing` would make it in progress. */
   const byHand = goesOn.length === 0 && (!noPull || answered) && !(item.more && mergedOnes.length > 0)
   if (goesOn.length > 0 && item.done !== undefined) goesOn.push(`the list says done on ${item.done}`)
   if (item.doing !== undefined) goesOn.push(item.doing)
-  if (wait.length > 0) goesOn.push(`the list says it waits for: ${wait[0]}`, ...wait.slice(1))
-  const waits = wait.length > 0 ? goesOn.at(-1) : undefined
+  const waits = text === undefined ? undefined : `the list says it waits for: ${text}`
+  if (waits !== undefined) goesOn.push(waits)
   if (goesOn.length > 0)
     return { state: 'in progress', ...(byHand ? { byHand: 'doing' as const } : {}), because: because(...goesOn), ...(waits === undefined ? {} : { waits }) }
   const nothingFurther = unknown.length > 0 ? [unknown[0]!] : stopped ? [] : ['nothing further is linked']
@@ -242,110 +234,4 @@ export function stateOf(item: Item, { works, pulls }: Linked, repository: string
   if (unknown.length > 0) return { state: 'unknown', because: because(unknown[0]!), ...held }
 
   return { state: 'to do', because: because(...mergedOnes, ...say(of('closed'), 'is closed', 'are closed')) || 'nothing is linked' }
-}
-
-/** What ends the wait of an item. `done` in the list ends it already. */
-const awaitedBy = ({ done, until = [] }: Item) => (done === undefined ? [...new Set(until)].map((entry) => awaitedOf(entry)!) : [])
-
-/** These items of a list and every item they wait for, also through others, each once. */
-export function withAwaited(items: readonly Item[], some: readonly Item[]): Item[] {
-  const byId = new Map(items.map((item) => [item.id, item]))
-  const reached = new Set(some)
-  // The set grows while it is read.
-  for (const item of reached)
-    for (const one of awaitedBy(item)) {
-      const next = 'item' in one ? byId.get(one.item) : undefined
-      if (next) reached.add(next)
-    }
-  return [...reached]
-}
-
-/** An item of a list with what belongs to it. */
-export interface Row {
-  item: Item
-  linked: Linked
-}
-/** The pull requests whose state the state of an item needs. */
-export const pullsOf = ({ item, linked }: Row, repository: string): Pull[] => [
-  ...linked.pulls,
-  ...awaitedBy(item).flatMap((one) => ('pull' in one ? [{ repository, number: one.pull }] : [])),
-]
-
-/**
- * The state of each of these items of one list, by its ID. They hold every item that one of them waits for, as
- * `withAwaited` gives them. `works` are all Works; a day begins in the time zone of this process.
- */
-export function statesOf(rows: readonly Row[], works: readonly Work[], repository: string, lookup: Lookup): Map<string, Stated> {
-  const namedBy = new Map(rows.map(({ item }) => [item.id, new Set(item.until)]))
-  const workOf = new Map(works.map((work) => [work.view.id, work]))
-  const now = new Date()
-  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
-  const stated = new Map<string, Stated>()
-  let circle: ReadonlySet<string> = new Set()
-  /** The items that wait for something that can never come. */
-  const hopeless = new Set<string>()
-
-  /** Why an entry has not come; `never` when it cannot any more. */
-  const lacks = (id: string, one: ReturnType<typeof awaitedBy>[number]): { why: string; never?: true } | undefined => {
-    if ('day' in one) return one.day <= today ? undefined : { why: `${one.day} has not begun` }
-    if ('pull' in one) {
-      const answer = lookup({ repository, number: one.pull })
-      if ('unknown' in answer) return { why: `#${one.pull} is unknown: ${answer.unknown}` }
-      if (answer.state === 'merged') return undefined
-      return answer.state === 'open' ? { why: `#${one.pull} is open` } : { why: `#${one.pull} is closed without a merge`, never: true }
-    }
-    if ('work' in one) {
-      const work = workOf.get(one.work)
-      if (work === undefined) return { why: `the Host holds no Work ${one.work}`, never: true }
-      if (runs(work)) return { why: `${one.work} runs` }
-      const { status } = work.view
-      return status === 'succeeded' ? undefined : { why: `${one.work} ${status === 'failed' ? 'failed' : 'was cancelled'}`, never: true }
-    }
-    const others = namedBy.get(one.item)
-    if (others === undefined) return { why: `the list has no item ${one.item}`, never: true }
-    if (circle.has(one.item))
-      return {
-        why: others.has(id)
-          ? `the item ${one.item} and this one wait for each other`
-          : `the item ${one.item} can never be done: it waits in or for a circle of items that wait for each other`,
-        never: true,
-      }
-    if (hopeless.has(one.item)) return { why: `the item ${one.item} can never be done: it waits for what can never come`, never: true }
-    const { state } = stated.get(one.item)!
-    return state === 'done' ? undefined : { why: `the item ${one.item} is not done (${state})` }
-  }
-  const settle = ({ item, linked }: Row) => {
-    const lacking = awaitedBy(item).flatMap((one) => lacks(item.id, one) ?? [])
-    if (lacking.some(({ never }) => never)) hopeless.add(item.id)
-    // What needs somebody first: only three are named.
-    const said = lacking.toSorted((a, b) => Number(b.never ?? false) - Number(a.never ?? false)).map(({ why }) => why)
-    const missing = said.length === 0 ? undefined : `${said.slice(0, 3).join('; ')}${said.length > 3 ? ` and ${said.length - 3} more` : ''}`
-    stated.set(item.id, stateOf(item, linked, repository, lookup, missing))
-  }
-
-  /** How many items each one still waits for, and which wait for it: an item comes after all it waits for, without a call inside a call for a long chain. */
-  const left = new Map<string, number>()
-  const waiters = new Map<string, Row[]>()
-  for (const row of rows) {
-    const others = awaitedBy(row.item).flatMap((one) => ('item' in one && namedBy.has(one.item) ? [one.item] : []))
-    left.set(row.item.id, others.length)
-    for (const id of others) {
-      const list = waiters.get(id)
-      if (list) list.push(row)
-      else waiters.set(id, [row])
-    }
-  }
-  const ready = rows.filter(({ item }) => left.get(item.id) === 0)
-  for (const row of ready) {
-    settle(row)
-    for (const waiter of waiters.get(row.item.id) ?? []) {
-      const more = left.get(waiter.item.id)! - 1
-      left.set(waiter.item.id, more)
-      if (more === 0) ready.push(waiter)
-    }
-  }
-  const stuck = rows.filter(({ item }) => !stated.has(item.id))
-  circle = new Set(stuck.map(({ item }) => item.id))
-  stuck.forEach(settle)
-  return stated
 }

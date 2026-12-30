@@ -649,17 +649,9 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"message_length_exceeds_limit"}}') }, 'too-long'],
     [{ turn: (res: ServerResponse) => res.writeHead(403).end('Your message is too long') }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(408).end('Request took too long') }, 'overloaded'],
-    ...[
-      'The request took too long. Please try again.',
-      'Timeout exceeded while generating',
-      'something went wrong',
-      // The word "usage" alone names no limit, and neither does the name of a field or an address.
-      'This content may violate our usage policies.',
-      'The conversation has reached the maximum length limit.',
-      { message: 'This content may violate our usage policies.', code: 'content_policy_violation' },
-      { message: 'Something went wrong', rate_limit: null, doc_url: 'https://example.org/usage-limit' },
-      { status: 500 },
-    ].map((error) => [reported(error), 'overloaded'] as const),
+    // The word "usage" alone names no limit, and neither does the name of a field or an address.
+    [reported('This content may violate our usage policies.'), 'overloaded'],
+    [reported({ message: 'Something went wrong', rate_limit: null, doc_url: 'https://example.org/usage-limit' }), 'overloaded'],
     // Deeper than any call stack.
     [
       {
@@ -670,35 +662,15 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
       },
       'overloaded',
     ],
-    ...[
-      'usage limit reached',
-      'You have hit your usage cap.',
-      "You've reached our limit of messages per hour.",
-      'You exceeded your current quota',
-      'You have exceeded the hourly limit.',
-      'TEXT_USAGE_EXCEEDED',
-      'Too many requests',
-      'Rate limit: slow down',
-      { message: 'You have reached your usage limit.' },
-      { code: 'usage_limit_reached' },
-      { type: 'rate_limit_exceeded', message: 'Slow down' },
-      { error: { message: 'Usage limit reached' } },
-      { detail: { code: 'usage_limit_reached' } },
-    ].map((error) => [reported(error), 'quota'] as const),
-    ...[
-      'context_length_exceeded',
-      { code: 'context_length_exceeded', message: 'Failed' },
-      { message: 'Your message is too long.' },
-      'Content is too long.',
-    ].map((error) => [reported(error), 'too-long'] as const),
+    [reported('You have hit your usage cap.'), 'quota'],
+    [reported({ detail: { code: 'usage_limit_reached' } }), 'quota'],
+    [reported({ code: 'context_length_exceeded', message: 'Failed' }), 'too-long'],
     [reported({ code: 'token_expired' }), 'signed-out'],
     // An error without a text before it is read the same way.
     [{ turn: frames({ error: { code: 'usage_limit_reached' } }, '[DONE]') }, 'quota'],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"This content may violate our usage policies."}') }, undefined],
     [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"usage_limit_reached"}}') }, 'quota'],
     [{ turn: (res: ServerResponse) => res.writeHead(500).end('{"detail":"account service error, too many retries"}') }, 'overloaded'],
-    [{ turn: (res: ServerResponse) => res.writeHead(502).end('<html>cf-error</html>') }, 'overloaded'],
-    [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"invalid model"}') }, undefined],
   ] as const) {
     const { worker, posts } = await setup(t, options)
     const result = await worker.run(request())

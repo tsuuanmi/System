@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const STYLE = [
+  'page/style/standard.css',
   'page/style/base.css',
   'page/style/parts.css',
   'page/style/dialogs.css',
@@ -48,7 +49,6 @@ const SCRIPT = [
   'page/script/home.js',
   'page/script/operations.js',
   'page/script/quota.js',
-  'page/script/changelog.js',
   'page/script/faults.js',
   'page/script/system.js',
   'page/script/pages.js',

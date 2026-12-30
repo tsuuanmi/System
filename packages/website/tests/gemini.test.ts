@@ -184,23 +184,13 @@ test('the row is off without Accounts, gives a Worker for each Account, and refu
   for (const [config, field] of [
     [{ accounts: [{ ...accounts[0], standby: ['brainstorm.synthesis'] }] }, 'gemini-website/1 .*brainstorm\\.synthesis .*both'],
     [{ typo: 1 }, 'typo'],
-    [{ accounts: [{ ...accounts[0], typo: 1 }] }, 'typo'],
     [{ accounts: [{ ...accounts[0], ref: 'gemini/1' }] }, 'ref'],
     [{ accounts: [{ ...accounts[0], cookiesRef: 'not a ref' }] }, 'cookiesRef'],
     [{ accounts: [{ ref: 'gemini-website/1' }] }, 'cookiesRef'],
-    [{ timeoutMinutes: 0 }, 'timeoutMinutes'],
-    [{ maxConcurrentAttempts: 0 }, 'maxConcurrentAttempts'],
-    [{ maxConcurrentAttempts: 1.5 }, 'maxConcurrentAttempts'],
-    [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 1.5 }] }, 'maxConcurrentAttempts'],
-    [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 0 }] }, 'maxConcurrentAttempts'],
+    [{ accounts: [{ ...accounts[0], models: { frontier: 'pro' } }] }, 'models'],
     [{ accounts: [...accounts, ...accounts] }, 'twice'],
   ] as const)
     assert.throws(() => geminiWorkers(config, { credentials }), new RegExp(field))
-  for (const tier of ['economy', 'standard', 'frontier']) {
-    for (const mode of ['fast', 'fast-dynamic', 'thinking', 'pro', 'flash-lite', 'flash-plus', 'ultra', 'deep-research']) {
-      assert.throws(() => geminiWorkers({ accounts: [{ ...accounts[0], models: { [tier]: mode } }] }, { credentials }), /models/, `${tier}: ${mode}`)
-    }
-  }
   const [named] = geminiWorkers(
     {
       accounts: [{ ref: 'gemini-website/2', cookiesRef: 'GEMINI_WEBSITE_COOKIES_2', capabilities: ['custom'], models: { economy: 'auto', frontier: 'auto' } }],

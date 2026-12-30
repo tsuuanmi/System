@@ -19,12 +19,6 @@ This holds for the words of a Worker, a review, the command of a Check and the t
 - Another absolute path becomes `[path outside repository]`; `tests/work.test.ts` holds where one is seen. **Some stay as written**: one right after a letter, a digit or a mark such as `.`, `~`, `-`, `)`, `]`, `}`, `<` or `>`, so `file:///srv/x` and `2>/srv/x`, and a glob such as `**/dir/**`.
 - A whole line of the Memory, of 20 characters or more, becomes `[line of the Memory]`. **A paraphrase is not caught**.
 
-In a [research comment](research.md#a-round) only the rules on the home, the temporary directory and the Memory hold.
-
-## The rendering check
-
-Before it posts a [research comment](research.md#a-round), the Host asks the git host how the text renders. If that would notify somebody, or link an issue, a pull request or a discussion, the markup is shown and not rendered. When the request fails nothing is posted: `work.publish` tries again.
-
 ## The comment on reviews and repairs
 
 A pull request has one, made anew when a review is published or a repair was pushed. It holds each review and repair, the important findings on the newest head, each in a code span, and its state. The states:

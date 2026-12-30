@@ -1,6 +1,6 @@
 /* A Project that is not measured has its dot and its name where a row of a product has them. */
 #unmeasured .li {
-  gap: 12px;
+  gap: var(--s5);
 }
 #unmeasured .dot {
   margin: 0;
@@ -9,12 +9,12 @@
 /* The three stages of a product, on one line. */
 .stages {
   display: flex;
-  gap: 4px;
-  margin: 12px -12px 18px;
+  gap: var(--s2);
+  margin: var(--s5) calc(-1 * var(--s5)) var(--s6);
 }
 .stages a {
-  padding: 6px 12px;
-  border-radius: 999px;
+  padding: var(--s3) var(--s5);
+  border-radius: var(--r4);
   text-decoration: none;
   font-size: var(--small);
   color: var(--dim);
@@ -30,7 +30,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 12px;
+  gap: var(--s1) var(--s5);
   color: var(--ink);
 }
 .limits summary:hover {
@@ -53,7 +53,7 @@
   rotate: 90deg;
 }
 .limits details > p {
-  margin-bottom: 8px;
+  margin-bottom: var(--s4);
 }
 
 /* Beside the list, where the product has the room, its limits take two thirds, and where its tasks stopped and what they cost
@@ -65,11 +65,11 @@
   .halves {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    column-gap: 48px;
+    column-gap: var(--s10);
     align-items: start;
   }
   /* The first heading is in line with the title of the first limit. */
   .stops .hh:first-child {
-    margin-top: 8px;
+    margin-top: var(--s4);
   }
 }

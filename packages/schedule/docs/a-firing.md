@@ -10,14 +10,14 @@ Part of [schedule](../README.md). Each Schedule takes a turn every second:
 1. Write what an earlier turn could not write. If that fails, the turn ends.
 2. Send a request without a certain receipt again. No new Question is asked until it has an answer.
 3. Submit the request of a failed last Work once more.
-4. Ask the [calendar](calendar.md) when the next time is not known, or the clock or zone changed.
+4. Ask the [calendar](calendar.md) when the next time is not known, or the zone changed.
 5. At the due time ask the next Question, or skip the time while the last Work, a retry included, still runs.
 
 A new Schedule waits for its first time.
 
 ## Questions
 
-They are in `<Host home>/projects/<project>/schedules/<name>/`. **An entry is a Question when its name ends in `.yml` and it is a file, or a link to one, that holds a YAML map with a `title` that is text and not blank.** Any other `.yml` entry is refused; an entry without that ending is ignored. A file that holds `round` is refused when the Schedule has its own. Admission checks the rest of the Task.
+They are in `<Host home>/projects/<project>/schedules/<name>/`. **An entry is a Question when its name ends in `.yml` and it is a file, or a link to one, that holds a YAML map with a `title` that is text and not blank.** Any other `.yml` entry is refused; an entry without that ending is ignored. Admission checks the rest of the Task.
 
 Each Firing reads all files afresh and asks the first by filename after the last admitted one, starting again after the last. It passes over a refused entry; the `reason` names its path and fault. When no Question is left, nothing is admitted.
 

@@ -68,11 +68,9 @@ import {
 import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows } from './workflows.ts'
 import {
   destinationRepository,
-  roundComment,
   findPullRequest,
   findingsOf,
   newestHead,
-  postRound,
   postSummary,
   readPullRequest,
   publishCandidate,
@@ -265,6 +263,9 @@ interface Rest {
 }
 /** How long after a step became ready it may still wait for a Worker that is known to be back. */
 const RETURN_MS = 60 * 60_000
+/** Whether a Work that succeeds has something to put on a pull request. A stored research can name a destination and no repository: nothing of it is published. */
+const publishesAtEnd = ({ admitted }: WorkState): boolean =>
+  admitted.review !== undefined || (admitted.destination !== undefined && admitted.repository !== undefined)
 const UNFINISHED = 'no finished candidate that passed its Check is available to publish'
 /** The longest delay a Node timer keeps; it fires at once for a longer one. */
 const TIMER_MAX_MS = 2 ** 31 - 1
@@ -525,7 +526,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
    * read from the Work's own Attempts. A running or succeeded Attempt takes its provider: steps that run at once
    * pass over each other's. Empty when every provider that offers all the step asks for is taken or `refused` its text.
-   * The step of a pool member that is a provider passes over every other provider. A lane's first step follows `lanePasses`.
+   * A lane's first step follows `lanePasses`.
    */
   const takenFrom = (
     work: WorkState,
@@ -535,13 +536,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   ): ReadonlyMap<string, string> => {
     // A repair goes to who wrote the change, and any Account that wrote none of it may read each round.
     if (work.rounds) return new Map()
-    if (move.provider !== undefined)
-      return new Map(
-        workers
-          .map((worker) => providerOf(worker.ref))
-          .filter((provider) => provider !== move.provider)
-          .map((provider) => [provider, move.step]),
-      )
     const others = otherLanes(work, move.step)
     if (others) return lanePasses(work, move, others, refused, at)
     const taken = new Map<string, string>()
@@ -1529,7 +1523,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if (move.kind === 'finish') {
             // What a publication that goes on did is recorded before the end.
             if (move.status === 'cancelled' && publishing.has(id)) continue
-            const publishes = move.status === 'succeeded' && !work.rounds && (work.admitted.destination || work.admitted.review)
+            const publishes = move.status === 'succeeded' && !work.rounds && publishesAtEnd(work)
             // The count has no gap: the record is in memory before `append` resolves, `publish` puts its try in `publishing`
             // before its first `await`, and a status request is answered from an I/O callback, which cannot run between microtasks.
             await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
@@ -1651,8 +1645,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
               if (lanes.has(login(member))) return `${member.ref} (asked by ${lanes.get(login(member))})`
               if (read.includes(login(member))) return `${member.ref} (gave no review that ends with its fixed line)`
               if (!capable(move.capabilities, barred).includes(member)) return `${member.ref} (wrote the change under review)`
-              if (move.provider !== undefined && providerOf(member.ref) !== move.provider)
-                return `${member.ref} (not of ${move.provider}, whose pool member this step is)`
               const said = step.attempts.findLast((attempt) => attempt.worker === member.ref)
               if (said?.unavailable === 'too-long') return `${member.ref} (${said.reason})`
               const why = passed.get(providerOf(member.ref))
@@ -2219,15 +2211,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           )
         }
       }
-      if (params.task.round !== undefined && params.replay === undefined) {
-        if (params.project === undefined)
-          throw new ApiError(
-            'refused',
-            `round: a round is asked for with a project, a workspace of this Host whose pull request destination names the round's repository`,
-          )
-        if (!approved?.pullRequest) throw new ApiError('refused', `round: the Project ${params.project} names no pull request destination`)
-        destination = approved.pullRequest
-      }
     } else {
       if (params.project !== undefined && params.repository !== undefined) throw new ApiError('refused', 'project cannot be given together with repository')
       if (params.repository === undefined)
@@ -2725,24 +2708,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
       })
     }
-    if (admitted.destination && admitted.repository === undefined) {
-      if (view.status !== 'succeeded' || view.result === undefined)
-        return Promise.reject(new ApiError('refused', 'only a research Work that succeeded is posted'))
-      return attemptPublication(id, async () => {
-        const task = await artifacts.readText(view.task)
-        const text = await artifacts.readText(view.result!)
-        if (!task || !text) throw new Error('the Task or the result is missing from the Artifact store')
-        const structured = JSON.parse(task.text) as Task
-        const number = Number(structured.round)
-        const workspace = config.workspaces.find((one) => projectName(one) === admitted.project)
-        if (!workspace) throw new Error(`the Project ${admitted.project} is no longer a workspace of this Host`)
-        const target = view.publication?.repository ?? (await destinationRepository(workspace.path, admitted.destination!))
-        const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
-        const { line, text: posted } = roundComment(work, String(structured.title), { id: view.result!, text: text.text }, memory)
-        const result = await postRound(target, number, line, posted, await loginGuard())
-        return { ...result, repository: target }
-      })
-    }
     if (admitted.repository === undefined && admitted.replay !== undefined) return Promise.reject(new ApiError('refused', 'a replay is never published'))
     if (
       view.status !== 'succeeded' ||
@@ -2815,8 +2780,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       complete = true
       for (const [, record] of table.entries()) {
         const work = stateOf(record)
-        const publishes = work.admitted.destination || (work.admitted.review && !readsDiff(work.admitted))
-        if (work.view.status === 'succeeded' && publishes && !work.view.publication?.attempts.length)
+        if (work.view.status === 'succeeded' && publishesAtEnd(work) && !readsDiff(work.admitted) && !work.view.publication?.attempts.length)
           void publish(work.view.id).catch((error) => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
       }
       kick()

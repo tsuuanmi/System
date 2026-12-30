@@ -172,7 +172,7 @@ export const publicationAttempt = z
     commit: sha.optional(),
     number: count.optional(),
     url: z.string().optional(),
-    /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
+    /** The URL of the comment that names this review or repair, or that holds the result of a stored research. */
     comment: z.string().optional(),
     /** For a Work that goes on through its review: the step whose result this try published. With `commit`, for a review, the commit it read. */
     step: id.optional(),
@@ -186,7 +186,7 @@ export const publicationView = z
     number: count.optional(),
     url: z.string().optional(),
     repository: z.string().optional(),
-    /** The URL of the comment that names this review or repair, or that holds the result of a research round. */
+    /** The URL of the comment that names this review or repair, or that holds the result of a stored research. */
     comment: z.string().optional(),
     /** Observed only for this response, never stored. */
     state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(),
@@ -325,23 +325,7 @@ export const machineName = slug.max(40)
 
 const line = z.string().trim().min(1)
 const oneLine = line.regex(/^[^\r\n]+$/, 'not on one line')
-const WORK_ID = /^w-[0-9a-f]{16}$/
-const workId = z.string().regex(WORK_ID, 'not a Work ID')
-/** What an entry of `until` names; undefined for one of no such form. One with the form of a day or of a Work ID is never the id of an item. */
-export function awaitedOf(entry: string): { day: string } | { pull: number } | { work: string } | { item: string } | undefined {
-  if (/^\d{4}-\d\d-\d\d$/.test(entry)) return z.iso.date().safeParse(entry).success ? { day: entry } : undefined
-  if (WORK_ID.test(entry)) return { work: entry }
-  if (SLUG.test(entry)) return { item: entry }
-  const pull = Number(/^#([1-9]\d*)$/.exec(entry)?.[1])
-  // A larger number makes the git host refuse the whole question it stands in.
-  return pull < 2 ** 31 ? { pull } : undefined
-}
-/** Refused where an item is read and where one is given: it would never come. */
-export const waitsForItself = {
-  holds: ({ id, until }: { id: string; until?: string[] | undefined }) => until?.includes(id) === true && 'item' in (awaitedOf(id) ?? {}),
-  error: 'an item does not wait for itself',
-}
-const notForItself = (item: Parameters<typeof waitsForItself.holds>[0]) => !waitsForItself.holds(item)
+const workId = z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')
 /** The fields of an item in the `TODO.yml` of a Project; `docs/operations/coordinator-notes.md` says what each holds. */
 export const todoFields = {
   id: slug,
@@ -350,11 +334,6 @@ export const todoFields = {
   works: z.array(workId).optional(),
   pulls: z.array(z.int32().positive()).optional(),
   waiting: line.optional(),
-  until: z
-    .array(
-      z.string().refine((entry) => awaitedOf(entry) !== undefined, 'not a day such as 2027-01-08, a pull request such as #688, a Work ID or the id of an item'),
-    )
-    .optional(),
   doing: line.optional(),
   more: z.boolean().optional(),
   done: z.iso.date().optional(),
@@ -370,14 +349,7 @@ const todoParams = {
   pulls: todoFields.pulls.describe(
     'The whole list of numbers of pull requests that no Work of the item made; empty for none. On the command line, with commas between them.',
   ),
-  waiting: z
-    .string()
-    .trim()
-    .optional()
-    .describe('The question or the cause it waits for; it holds until it is removed, unless until says what ends it. Empty for none.'),
-  until: todoFields.until.describe(
-    'The whole list of what ends the wait by itself, once all of it has come: a day (2027-01-08) when it begins on the Host, a pull request of the repository the Project publishes to (#688) when it is merged, a Work ID when that Work succeeded, the id of another item of the list when that is done. Until then the item is waiting, with or without the text of waiting; afterwards that text counts no more. Not a place in the list, which before and after give. Empty for none. On the command line, with commas between them.',
-  ),
+  waiting: z.string().trim().optional().describe('The question or the cause it waits for; it holds until it is removed. Empty for none.'),
   doing: z.string().trim().optional().describe('Work by hand that the Host cannot see, and since when; empty for none.'),
   more: todoFields.more.describe('true when something follows, so that neither a merge nor finished research finishes the item; false for not.'),
   found: z
@@ -734,7 +706,7 @@ export const operations = {
     summary:
       'List the work of one Project, its TODO.yml, whole and in the order of the file: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews) and its pull requests with their state. work.show then gives the steps of a Work. ' +
       'A page covers 50 items of the file unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page (foundEarlier those of them with found), so a page can hold fewer items than limit, or none, and still have next. ' +
-      'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests of the page, and of what its items wait for, in each repository, for at most 10 seconds each; nothing is stored.',
+      'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests of the page in each repository, for at most 10 seconds each; nothing is stored.',
     read: true,
     params: z
       .object({
@@ -804,8 +776,7 @@ export const operations = {
         ...place(''),
       })
       .strict()
-      .refine(onePlace, twoPlaces)
-      .refine(notForItself, { path: ['until'], error: waitsForItself.error }),
+      .refine(onePlace, twoPlaces),
     result: todoResult,
   }),
   'todo.change': operation({
@@ -829,7 +800,6 @@ export const operations = {
       })
       .strict()
       .refine(onePlace, twoPlaces)
-      .refine(notForItself, { path: ['until'], error: waitsForItself.error })
       .refine(({ project: _project, id: _id, remove, ...rest }) => !remove || Object.values(rest).every((value) => value === undefined), {
         path: ['remove'],
         error: 'an item that is removed takes no other field and no place',
@@ -857,7 +827,7 @@ export const operations = {
           .min(1)
           .optional()
           .describe(
-            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. A research Task with `round` needs a workspace that names a pull request destination: the Host posts the result there. Omit with repository.',
+            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. Omit with repository.',
           ),
         topic: slug
           .max(100)
@@ -934,7 +904,7 @@ export const operations = {
   }),
   'work.publish': operation({
     summary:
-      'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review or the result of a research round as a comment on its pull request, each safely finding what is already there first.',
+      'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review as a comment on its pull request, each safely finding what is already there first.',
     read: false,
     params: z.object({ work: id.describe('The Work ID to publish.') }).strict(),
     result: workView,

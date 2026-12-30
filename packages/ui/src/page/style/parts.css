@@ -1,16 +1,16 @@
 .row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--s4);
   align-items: center;
 }
 
 .li {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: var(--s4) var(--s6);
   align-items: center;
-  padding: 7px 0;
+  padding: var(--s3) 0;
   overflow-wrap: anywhere;
 }
 .li > div:first-child {
@@ -19,20 +19,20 @@
 
 .empty {
   color: var(--dim);
-  padding: 8px 0;
+  padding: var(--s4) 0;
 }
 .sum {
-  margin: 4px 0 0;
+  margin: var(--s2) 0 0;
   padding: 0;
   list-style: none;
   overflow-wrap: anywhere;
 }
 .sum li {
-  padding: 3px 0;
+  padding: var(--s2) 0;
 }
 .li .d a {
   display: inline-block;
-  padding: 4px 0;
+  padding: var(--s2) 0;
 }
 .note {
   white-space: pre-wrap;
@@ -42,10 +42,10 @@
 .tag {
   display: inline-block;
   background: var(--on);
-  border-radius: 6px;
-  padding: 1px 7px;
+  border-radius: var(--r1);
+  padding: 1px var(--s3);
   font-size: var(--small);
-  margin: 3px 4px 0 0;
+  margin: var(--s2) var(--s2) 0 0;
   overflow-wrap: anywhere;
 }
 
@@ -56,12 +56,12 @@ table {
 th {
   text-align: start;
   color: var(--dim);
-  font-weight: 400;
+  font-weight: var(--plain);
   font-size: var(--small);
 }
 th,
 td {
-  padding: 9px 12px 9px 0;
+  padding: var(--s4) var(--s5) var(--s4) 0;
   vertical-align: top;
 }
 tbody tr:hover {
@@ -99,15 +99,15 @@ th button {
 }
 
 details {
-  margin-top: 24px;
+  margin-top: var(--s8);
 }
 .li details {
-  margin-top: 2px;
+  margin-top: var(--s1);
 }
 summary {
   cursor: pointer;
   list-style: none;
-  padding: 7px 0;
+  padding: var(--s3) 0;
   color: var(--dim);
   overflow-wrap: anywhere;
 }
@@ -119,19 +119,19 @@ summary:hover {
 }
 summary::after {
   content: '›';
-  margin-left: 8px;
+  margin-left: var(--s4);
 }
 [open] > summary::after {
   content: none;
 }
 /* The ring of a fold stands beside its words as that of a row does, and what it holds begins apart from its line. */
 :is(#view, #dlg) summary {
-  margin-inline: -12px;
-  padding-inline: 12px;
-  border-radius: 10px;
+  margin-inline: calc(-1 * var(--s5));
+  padding-inline: var(--s5);
+  border-radius: var(--r2);
 }
 :is(#view, #dlg) [open] > summary {
-  margin-bottom: 10px;
+  margin-bottom: var(--s4);
 }
 /* Rows have room of their own. */
 #view .g > summary {
@@ -139,15 +139,6 @@ summary::after {
 }
 
 input {
-  font:
-    400 var(--field) system-ui,
-    sans-serif;
-  color: var(--ink);
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  min-height: 36px;
-  padding: 6px 12px;
   flex: 1;
 }
 [role='switch'][aria-checked='true'] {
@@ -156,12 +147,12 @@ input {
 }
 
 .field {
-  margin: 12px 0 0;
+  margin: var(--s5) 0 0;
   max-width: none;
 }
 .field label {
   display: block;
-  font-weight: 500;
+  font-weight: var(--strong);
 }
 .field :is(input, select, textarea) {
   display: block;
@@ -169,14 +160,6 @@ input {
   max-width: 100%;
 }
 textarea {
-  font:
-    400 var(--field) system-ui,
-    sans-serif;
-  color: var(--ink);
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  padding: 7px 12px;
   resize: vertical;
 }
 textarea:disabled {
@@ -191,12 +174,12 @@ textarea:disabled {
 .q,
 .acc,
 .card {
-  width: calc(100% + 24px);
+  width: calc(100% + 2 * var(--s5));
   min-height: 38px;
-  margin: 0 -12px;
-  padding: 5px 12px;
+  margin: 0 calc(-1 * var(--s5));
+  padding: var(--s3) var(--s5);
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--r2);
   background: none;
   text-align: start;
   text-decoration: none;
@@ -214,13 +197,13 @@ textarea:disabled {
   overflow-wrap: anywhere;
 }
 .bar {
-  margin: 14px 0;
+  margin: var(--s5) 0;
 }
 .gap {
-  margin-top: 10px;
+  margin-top: var(--s4);
 }
 .end2 {
-  margin-top: 20px;
+  margin-top: var(--s7);
 }
 .wrap {
   overflow-wrap: anywhere;
@@ -229,20 +212,20 @@ textarea:disabled {
 .use {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px 16px;
+  gap: var(--s3) var(--s6);
   align-items: center;
-  margin-top: 12px;
+  margin-top: var(--s5);
 }
 .meter {
   display: block;
+  position: relative;
+  grid-column: 1 / -1;
+  grid-row: 2;
   height: 10px;
   background: var(--on);
   border: 1px solid var(--mid);
-  border-radius: 5px;
+  border-radius: var(--r1);
   overflow: hidden;
-}
-.meter {
-  position: relative;
 }
 .meter i {
   display: block;
@@ -257,10 +240,6 @@ textarea:disabled {
   margin-left: -1px;
   background: var(--ink);
 }
-.meter {
-  grid-column: 1 / -1;
-  grid-row: 2;
-}
 .up {
   grid-column: 2;
   grid-row: 1;
@@ -273,7 +252,7 @@ textarea:disabled {
 }
 .stack .task {
   display: inline-block;
-  padding: 2px 0;
+  padding: var(--s1) 0;
 }
 .work {
   margin-top: 0;
@@ -283,18 +262,18 @@ textarea:disabled {
 }
 .work ol,
 .work ul {
-  margin: 4px 0;
-  padding-left: 18px;
+  margin: var(--s2) 0;
+  padding-left: var(--s6);
 }
 .work li {
-  margin: 6px 0;
+  margin: var(--s3) 0;
   overflow-wrap: anywhere;
 }
 .work details {
-  margin-top: 2px;
+  margin-top: var(--s1);
 }
 .work details summary {
-  padding: 4px 0;
+  padding: var(--s2) 0;
 }
 /* A step of a Work and a try of it: a name with the arrow, what came of it and its time on one line, and why it failed below them. */
 .work .steps {
@@ -313,12 +292,12 @@ textarea:disabled {
   flex-wrap: wrap;
   align-items: baseline;
   align-content: center;
-  gap: 0 14px;
-  padding: 5px 0;
+  gap: 0 var(--s5);
+  padding: var(--s3) 0;
 }
 .steps :is(.line, summary) > b {
   flex: 1;
-  font-weight: 400;
+  font-weight: var(--plain);
 }
 .steps .st {
   flex: 0 1 auto;
@@ -328,14 +307,14 @@ textarea:disabled {
   flex-basis: 100%;
 }
 .steps > li > details > :not(summary) {
-  margin-left: 14px;
+  margin-left: var(--s5);
 }
 .steps > li > details > summary::after {
   content: none;
 }
 .steps > li > details > summary > b::after {
   content: '›';
-  margin-left: 8px;
+  margin-left: var(--s4);
 }
 .steps > li > [open] > summary > b::after {
   content: none;
@@ -345,7 +324,7 @@ textarea:disabled {
   width: 100%;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--r2);
   background: none;
   text-align: start;
   overflow-wrap: anywhere;

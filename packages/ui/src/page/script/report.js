@@ -136,16 +136,25 @@ const contents = () =>
     .join('')
 
 const sourcesHtml = () =>
-  `<details id="sources" class="src" data-note="${e('sources ' + paper.key)}"${S.open['sources ' + paper.key] ? ' open' : ''}><summary>Sources <span class="d">${paper.sources.length}</span></summary><ol>${paper.sources
+  `<section id="sources" class="src"><h${paper.base + 1} class="s2">Sources <span class="d">${paper.sources.length}</span></h${paper.base + 1}><ol>${paper.sources
     .map(
       (x) =>
         `<li id="source-${x.k}" tabindex="-1"><span class="d">${x.k}</span><div>${x.to ? `<a href="${e(x.to)}">${x.title}</a><span class="d">${x.says}</span>` : x.text}</div>${x.seen ? `<button data-cite="${x.k}" aria-label="Back to the text of source ${x.k}">To the text</button>` : ''}</li>`,
     )
-    .join('')}</ol></details>`
+    .join('')}</ol></section>`
+
+// When the report was written, when new results were last looked at where that was later, and when they are next where that is to come.
+const whenHtml = (t) =>
+  `<p class="d when">${dots([
+    'Updated ' + moment(t.updated),
+    new Date(t.looked) > new Date(t.updated) && 'Checked ' + moment(t.looked),
+    new Date(t.nextLook) > clock() && 'Next check ' + moment(t.nextLook),
+    paper.minutes + ' min to read',
+  ])}</p>`
 
 // `broad` where the contents and what stands behind the report have a column of their own.
 const reportHtml = (t, title, broad) =>
-  `<article class="whole report">${title}<p class="d when">${[t.last && 'Updated ' + dm(t.last), paper.minutes + ' min to read'].filter(Boolean).join(', ')}</p>${t.schedules
+  `<article class="whole report">${title}${whenHtml(t)}${t.schedules
     .map((s) => bad(trouble(s) && (t.schedules.length > 1 ? `${s.name}: ` : '') + trouble(s)))
     .join(
       '',
