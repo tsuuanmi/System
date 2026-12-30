@@ -10615,7 +10615,7 @@ test('on a phone a press on a question, a sign-in, a running Work, a row to chec
   }
 })
 
-test('the page has four pages, each at its address; #system and #health open Home, so does the old #changelog, which stays, an address of a part that part, also at the start, and going back leaves it', async () => {
+test('the page has four pages, each at its address; #system and #health open Home, #changelog stays and shows Home, an address of a part that part, also at the start, and going back leaves it', async () => {
   const shown = busy()
   /** Where the page is: its address, its page in the rail, and the part that is seen. */
   const where = (at: Awaited<ReturnType<typeof page>>) => {

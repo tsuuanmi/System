@@ -321,23 +321,24 @@ test('the command with --logins checks one login at a time, and leaves none on d
       process.on('SIGUSR2', () => this.emit('error', new Error('made-up failure')))
       return listen.apply(this, args)
     }`
-  const start = async () => {
-    const child = spawn(
-      process.execPath,
-      ['--import', `data:text/javascript,${encodeURIComponent(failing)}`, UI, '--socket', socket, '--allow', LOGIN, '--logins'],
-      {
-        env: { PATH: process.env.PATH, SYSTEM_HOME: home },
-        // The channel is that of a process that started it, as the row is.
-        stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
-      },
-    )
+  const bySocket = ['--socket', socket]
+  const byPort = ['--port', '0']
+  /** Where the page that started last listens. */
+  let at: { socketPath: string } | { host: string; port: number }
+  /** By hand it has no channel; the row starts it with one, on a port. */
+  const start = async (where = bySocket, channel?: 'ipc') => {
+    const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(failing)}`, UI, ...where, '--allow', LOGIN, '--logins'], {
+      env: { PATH: process.env.PATH, SYSTEM_HOME: home },
+      stdio: ['ignore', 'pipe', 'inherit', ...(channel ? [channel] : [])],
+    })
     t.after(() => void child.kill('SIGKILL'))
-    await once(child.stdout!, 'data')
+    const [line] = await once(child.stdout!, 'data')
+    at = where === bySocket ? { socketPath: socket } : { host: '127.0.0.1', port: Number(/:(\d+)\/\n/.exec(String(line))![1]) }
     return child
   }
   const over = (path: string, body?: object) =>
     new Promise<{ status: number; body: any }>((done, failed) => {
-      request({ socketPath: socket, path, method: body ? 'POST' : 'GET', headers: WRITER, agent: false }, (answer) => {
+      request({ ...at, path, method: body ? 'POST' : 'GET', headers: WRITER, agent: false }, (answer) => {
         let got = ''
         answer.on('data', (chunk) => (got += chunk)).on('end', () => done({ status: answer.statusCode!, body: JSON.parse(got) }))
       })
@@ -366,11 +367,13 @@ test('the command with --logins checks one login at a time, and leaves none on d
     const [, by] = await once(child, 'exit')
     assert.deepEqual([by, homes(home)], [signal, []])
   }
-  for (const [end, status] of [
-    [(child: ChildProcess) => child.kill('SIGUSR2'), 1],
-    [(child: ChildProcess) => child.disconnect(), 0],
+  // Each kind of address listens for errors of its own.
+  for (const [where, channel, end, status] of [
+    [bySocket, undefined, (child: ChildProcess) => child.kill('SIGUSR2'), 1],
+    [byPort, 'ipc', (child: ChildProcess) => child.kill('SIGUSR2'), 1],
+    [byPort, 'ipc', (child: ChildProcess) => child.disconnect(), 0],
   ] as const) {
-    const child = await start()
+    const child = await start(where, channel)
     await slow()
     end(child)
     const [code] = await once(child, 'exit')
