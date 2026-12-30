@@ -121,14 +121,6 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
     ['a section of its links', readme, README + '\n## Connected\n', `${readme}: its sections are not How it works, Contract`],
     ['sections in another order', readme, README.replace('## Contract', '## Rows'), `${readme}: its sections are not How it works, Contract`],
     ['a section that is missing', readme, README.replace('## Contract\n', ''), `${readme}: no section Contract`],
-    ['a README over its length', readme, README + 'word '.repeat(700), `${readme}: 7`],
-    ['a page over its length', page, RUN + 'word '.repeat(900), `${page}: 9`],
-    [
-      'the page of the merge over its length',
-      'docs/operations/work-and-clients.md',
-      `---\nsummary: Merge\n---\n${'word '.repeat(901)}`,
-      'docs/operations/work-and-clients.md: 901 words, at most 900',
-    ],
   ]
   const kept: Record<string, string> = { 'AGENTS.md': '# Agents\n', 'docs/use.md': '---\nsummary: Use it\n---\n# Use\n', [readme]: README, [page]: RUN }
   for (const [what, path, text, fault] of faults) {
@@ -151,10 +143,6 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
   write('docs/research/RES-0001-b.md', record)
   assert.match(run(['check']).stderr, /^docs\/research\/RES-0001-b\.md: RES-0001 is the ID of docs\/research\/RES-0001-a\.md$/m)
   assert.match(run(['check', 'docs/research/RES-0001-a.md']).stderr, /RES-0001 is the ID of/, 'also of the first, asked for alone')
-  rmSync(join(root, 'docs/research'), { recursive: true })
-  // A record keeps its length, and a check of some paths reads only those.
-  write('docs/research/README.md', `---\nsummary: Records\n---\n${'word '.repeat(2000)}`)
-  assert.doesNotMatch(run(['check']).stderr, /research\/README\.md: \d+ words/)
   rmSync(join(root, 'docs/research'), { recursive: true })
   write('AGENTS.md', '# Agents\n\n[Count](packages/count/count(1).txt) [again](packages/count/count\\(1\\).txt)\n')
   write('packages/count/count(1).txt', '1\n')

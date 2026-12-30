@@ -23,11 +23,11 @@ One fact has one home; elsewhere there is a link. Where a document and the code 
 
 ## The format
 
-`python3 scripts/docs.py check` holds it and names each fault: the sections of a package's README and their order, the fields of a page, its length and its links. A page answers one question, its `summary`, and is named for the task; `settings.md` means the same in every package. `covers` names the source files it describes.
+`python3 scripts/docs.py check` holds it and names each fault: the sections of a package's README and their order, the fields of a page and its links. A page answers one question, its `summary`, and is named for the task; `settings.md` means the same in every package. `covers` names the source files it describes.
 
 ## Write short
 
-- The answer first, then what it depends on. One idea a sentence, at most 120 words a paragraph.
+- The answer first, then what it depends on. One idea a sentence, short paragraphs. No number of words is a limit.
 - A table for a choice, numbered steps for an order, a [Mermaid](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams) diagram for a flow.
 - Describe System as it is: no history, no dates, no plan told as a feature.
 - Say a limit or a danger where the reader meets it, and what to do.

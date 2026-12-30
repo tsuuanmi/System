@@ -20,9 +20,6 @@ ROOT = Path(__file__).resolve().parent.parent
 SECTIONS = ["How it works", "Contract", "Find what you need", "Settings"]
 REQUIRED = ["How it works", "Contract"]
 FIELDS = {"summary", "covers", "id", "status", "date"}
-README_WORDS, PAGE_WORDS = 700, 900
-# Records keep their whole reasoning.
-ANY_LENGTH = re.compile(r"docs/research/")
 PAGE = re.compile(r"docs/.+\.md$|packages/README\.md$|packages/[^/]+/(README|docs/.+)\.md$")
 SOURCE = re.compile(r"packages/[^/]+/(src|bin|workflows)/")
 # A bare target holds what is escaped, and parentheses in pairs, here to a depth of 32, as GitHub's own reader does.
@@ -161,9 +158,6 @@ class Docs:
                 yield f"`covers` names files, not a whole directory: {pattern}"
             elif not fnmatch.filter(self.files, pattern):
                 yield f"`covers` names no file: {pattern}"
-        words, most = len(text.split()), README_WORDS if front else PAGE_WORDS
-        if words > most and not ANY_LENGTH.match(page):
-            yield f"{words} words, at most {most}"
         door = f"{package[0]}/README.md" if package else os.path.dirname(page) + "/README.md"
         doors = [door] if package else sorted({door, "docs/README.md"} - {page})
         if page != (door if package else "docs/README.md") and page != "packages/README.md" and not any(self.links(d, page) for d in doors):
