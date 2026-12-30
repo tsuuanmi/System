@@ -32,12 +32,16 @@ import { after, afterEach, before, beforeEach, test, type TestContext } from 'no
 import { setTimeout as delay } from 'node:timers/promises'
 import { addWorktree, git } from '@system/git'
 import type { Check, Checker, CheckRequest, CheckResult } from '@system/work'
+import { soloFrom } from '../../work/tests/support/solo.ts'
 import { apply, checkRunner, type ChecksConfig } from '../src/checks.ts'
 import { toolchainRoots } from '../src/contain.ts'
 import { settleScratch } from '../src/scratch.ts'
 import { macos } from '../../work/src/macos.ts'
 import { macosHere } from '../../work/tests/support/macos.ts'
 import { allows, bootTree, hangingFilter, makeRepo, makeRepoIn, type Tree } from './support/index.ts'
+
+/** The environment, the builtins of Node and the directory whose scratch directories are counted are one for a process: the slowest tests have each their own. */
+const it = soloFrom(import.meta.filename, 3)
 
 const tmp = mkdtempSync(join('/var/tmp', 'system-verification-tmp-'))
 process.env.TMPDIR = tmp
@@ -241,7 +245,7 @@ test("a Check runs on every file of the exact commit, not on the repository's wo
   await assertCleaned(repository, 'after another commit than the subject was checked out')
 })
 
-test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', async (t) => {
+it('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // Longer than a timer of Node lasts: the settings refuse it, and a stored Work may have it.
   const long = await plain().run(request(trees[0]!, check('sleep 0.5', 2_200_000)))
@@ -288,7 +292,7 @@ test('where `gnutimeout` is on the PATH it holds the Check to its limit, and not
   })
 })
 
-test("an abort during the run stops the command, rejects and cleans up; with the sandbox off the command may clean up first, and the operator's home holds nothing of the run at any time", async (t) => {
+it("an abort during the run stops the command, rejects and cleans up; with the sandbox off the command may clean up first, and the operator's home holds nothing of the run at any time", async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const home = (process.env.HOME = mkdtempSync(join(tmp, 'operator-home-')))
   // A systemd scope sends the command the TERM itself; without one it gets the interrupt of the runner.
@@ -319,7 +323,7 @@ test("an abort during the run stops the command, rejects and cleans up; with the
   assert.ok(existsSync(cleaned), 'the command was told to stop, and had time')
 })
 
-test('settling one Attempt is not done while its processes stay, then ends its Check and removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
+it('settling one Attempt is not done while its processes stay, then ends its Check and removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
   const controller = new AbortController()
   const runs: Promise<unknown>[] = []
   // Whatever fails here, both have ended and removed their scratch directories before the next test counts those.
@@ -411,7 +415,7 @@ test('a Check keeps its result whatever the `chmod` at its end does: a file that
   await assertCleaned(repository, 'after a `chmod` that could not be started')
 })
 
-test('an abort during a checkout that hangs in a filter, or the limit of the checkout, ends the run and leaves no process, no scratch directory and no registration', async (t) => {
+it('an abort during a checkout that hangs in a filter, or the limit of the checkout, ends the run and leaves no process, no scratch directory and no registration', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const { hang, command } = hangingFilter(t, RUN)
   t.after(() => void endedAll(hang))
@@ -433,7 +437,7 @@ test('an abort during a checkout that hangs in a filter, or the limit of the che
   await assertCleaned(repository, 'after the limit')
 })
 
-test('settlement follows no link in the place of the scratch directory, runs git in the repository it is given and in none a file there names, and does not wait for one that never answers', async (t) => {
+it('settlement follows no link in the place of the scratch directory, runs git in the repository it is given and in none a file there names, and does not wait for one that never answers', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const { repository: other } = await makeRepo(t, { 'a.txt': 'one\n' })
   const target = directory(t, join(tmp, 'target-'))
@@ -583,7 +587,7 @@ function macRunner(deps: { killAfterMs: number; graceMs?: number }, spawned: (at
 /** Followed by a command: the Check's own process becomes it, in a group of its own, and takes neither INT nor TERM. */
 const leaveGroup = `exec perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{TERM} = "IGNORE"; exec @ARGV'`
 
-test('macOS: a Check past its limit is interrupted, then killed after the grace, and keeps its output, also when its wrapper dies first', async (t) => {
+it('macOS: a Check past its limit is interrupted, then killed after the grace, and keeps its output, also when its wrapper dies first', async (t) => {
   asOnMac(t)
   /** `held` says that something holds the output until the grace has passed; `outside`, what becomes of a process outside the group. */
   interface Case {
@@ -637,7 +641,7 @@ test('macOS: a Check past its limit is interrupted, then killed after the grace,
   })
 })
 
-test('macOS: a Check that ends by itself reports its status, also 124 and 137 and after a signal to its own group that it ignores, and nothing of the script outlives it', async (t) => {
+it('macOS: a Check that ends by itself reports its status, also 124 and 137 and after a signal to its own group that it ignores, and nothing of the script outlives it', async (t) => {
   asOnMac(t)
   // The command that signals its group outlasts what is left to it after an abort, 0.8 s with this grace.
   const signalled = (signal: string) => `trap '' ${signal}; kill -${signal} 0; sleep 2; echo after; exit 0`
@@ -743,7 +747,7 @@ test('a Check starts at once where the state of `timeout` cannot be read, and on
   assert.deepEqual([ended.timedOut, ended.exitCode === 0, running(hang)], [true, false, 0])
 })
 
-test('macOS: an abort ends a Check that ignores the interrupt before its group is killed, also while its output is waited for', async (t) => {
+it('macOS: an abort ends a Check that ignores the interrupt before its group is killed, also while its output is waited for', async (t) => {
   asOnMac(t)
   const interrupted = join(tmp, 'interrupted')
   type Case = [string, (sleeps: string) => string, number, (sleeps: string, mac: ReturnType<typeof macRunner>) => boolean]
@@ -775,7 +779,7 @@ test('macOS: an abort ends a Check that ignores the interrupt before its group i
   })
 })
 
-test('macOS: an abort while a Check is starting ends every process of it', async (t) => {
+it('macOS: an abort while a Check is starting ends every process of it', async (t) => {
   // A repository each, so that runs side by side do not meet in git.
   const lanes = await Promise.all(Array.from({ length: 8 }, () => makeRepo(t, { 'a.txt': 'one\n' })))
   const aborts = new Map<string, () => void>()
@@ -836,7 +840,7 @@ exec '${tools.sandboxExec}' "$@"`,
   }
 }
 
-test("macOS: a contained Check runs in its job under a profile that hides the operator's home, the Host home, every login and `hide`, and leaves it its own directories", async (t) => {
+it("macOS: a contained Check runs in its job under a profile that hides the operator's home, the Host home, every login and `hide`, and leaves it its own directories", async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const dir = secretDir(t)
   const hostHome = realpathSync(mkdtempSync(join(tmp, 'host-home-')))

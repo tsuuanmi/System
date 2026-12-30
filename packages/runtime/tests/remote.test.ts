@@ -171,6 +171,66 @@ describe('an Account that names a machine', LINUX, () => {
   const ref = (repo: string, name: string) => spawnSync('git', ['rev-parse', '--verify', '--quiet', name], { cwd: repo, encoding: 'utf8' }).stdout.trim()
   const firstLine = (result: WorkerResult) => result.log?.split('\n')[0]
 
+  // The longest goes first, so that it does not run alone at the end.
+  test('refuses a change that is not the one commit on the base that the answer names, moves no ref for what its bundle names, asks a bounded number of times for a result that is refused, and leaves there what it did not take', async (t) => {
+    const s = await site(t)
+    const clone = join(scratch(t), 'clone')
+    git(s.repo, 'clone', '--quiet', s.repo, clone)
+    for (const text of ['one', 'two']) {
+      writeFileSync(join(clone, 'README.md'), text)
+      git(clone, '-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '--quiet', '-am', text)
+    }
+    const [commit, tree] = git(clone, 'rev-parse', 'HEAD', 'HEAD^{tree}').trim().split('\n') as [string, string]
+    git(clone, 'bundle', 'create', '--quiet', join(clone, 'two'), 'HEAD', 'HEAD~2..HEAD')
+    const bundle = readFileSync(join(clone, 'two'), 'base64')
+    git(clone, 'branch', 'one', 'HEAD~1')
+    git(clone, 'bundle', 'create', '--quiet', join(clone, 'one'), 'one', '^HEAD~2')
+    const one = git(clone, 'rev-parse', 'one').trim()
+    git(clone, 'bundle', 'create', '--quiet', '--version=3', join(clone, 'filtered'), '--filter=blob:none', 'refs/heads/one', '^HEAD~2')
+    const filtered = {
+      result: { status: 'succeeded', change: { commit: one, tree: git(clone, 'rev-parse', 'one^{tree}').trim() } },
+      bundle: readFileSync(join(clone, 'filtered'), 'base64'),
+    }
+    /** The bundle of `one` with other lines for its refs. */
+    const headed = (...names: string[]) =>
+      Buffer.from(
+        readFileSync(join(clone, 'one'), 'latin1').replace(`${one} refs/heads/one\n`, names.map((name) => `${one} ${name}\n`).join('')),
+        'latin1',
+      ).toString('base64')
+    git(s.repo, 'branch', 'stands')
+    const branches = () => git(s.repo, 'for-each-ref', 'refs/heads')
+    const stood = branches()
+    const named = (sha: string) => ({ status: 'succeeded', change: { commit: sha, tree } })
+    const refused = (sha: string, why: string) => `the change ${sha} from the machine other is refused: ${why}`
+    const cases: [object, string | ((base: string) => string), number][] = [
+      [{ patch: { bundle, result: { change: { commit, tree } } } }, (base) => refused(commit, `it is not one commit on the base ${base}`), 1],
+      [{ answer: JSON.stringify({ result: named(commit) }) }, refused(commit, 'it was not sent'), 1],
+      [{ answer: JSON.stringify({ result: named('b'.repeat(40)), bundle }) }, refused('b'.repeat(40), 'its bundle holds another commit'), 1],
+      [{ answer: JSON.stringify({ result: named(one), bundle: readFileSync(join(clone, 'one'), 'base64') }) }, refused(one, `its tree is not ${tree}`), 1],
+      [{ answer: JSON.stringify(filtered) }, refused(one, 'its bundle has a filter, so content can be missing'), 1],
+      // The commit arrives, whatever the names are.
+      [
+        { answer: JSON.stringify({ result: named(one), bundle: headed('+refs/heads/x:refs/heads/stands', 'refs/heads/x') }) },
+        refused(one, `its tree is not ${tree}`),
+        1,
+      ],
+      [{ answer: JSON.stringify({ result: named(one), bundle: headed('--dry-run') }) }, refused(one, `its tree is not ${tree}`), 1],
+      [NOT_NOW, `the result of the machine other could not be taken: it refused fetch: ${JSON.parse(NOT_NOW.answer).refused}`, 6],
+    ]
+    for (const [fetch, why, times] of cases) {
+      s.faults({ fetch })
+      const request = await s.request({ mode: 'edit' })
+      const result = await s.worker.run(request)
+      assert.deepEqual([result.status, result.change, result.reason], ['failed', undefined, typeof why === 'string' ? why : why(request.base.commit)])
+      assert.deepEqual(
+        [s.asked('fetch'), s.asked('remove'), existsSync(file(request.attempt)), existsSync(join(s.kept, 'attempts', request.attempt, 'result.json'))],
+        [times, 0, false, true],
+        result.reason,
+      )
+      assert.deepEqual([ref(s.repo, `refs/system/attempts/${request.attempt}`), ref(s.repo, `refs/system/artifacts/${commit}`), branches()], ['', '', stood])
+    }
+  })
+
   test('runs a step of a listed repository there, with the settings of the machine and no path of the Host, and pins its change here before anything is removed there', async (t) => {
     const hostPath = join(scratch(t), 'only-on-the-host')
     const s = await site(t, {
@@ -559,65 +619,6 @@ describe('an Account that names a machine', LINUX, () => {
       assert.deepEqual([result.status, result.change !== undefined], ['failed', exit === 0], result.reason)
       assert.ok(result.reason!.includes(reason), result.reason)
       assert.deepEqual([s.asked('remove'), s.left()], [1, []])
-    }
-  })
-
-  test('refuses a change that is not the one commit on the base that the answer names, moves no ref for what its bundle names, asks a bounded number of times for a result that is refused, and leaves there what it did not take', async (t) => {
-    const s = await site(t)
-    const clone = join(scratch(t), 'clone')
-    git(s.repo, 'clone', '--quiet', s.repo, clone)
-    for (const text of ['one', 'two']) {
-      writeFileSync(join(clone, 'README.md'), text)
-      git(clone, '-c', 'user.name=T', '-c', 'user.email=t@localhost', 'commit', '--quiet', '-am', text)
-    }
-    const [commit, tree] = git(clone, 'rev-parse', 'HEAD', 'HEAD^{tree}').trim().split('\n') as [string, string]
-    git(clone, 'bundle', 'create', '--quiet', join(clone, 'two'), 'HEAD', 'HEAD~2..HEAD')
-    const bundle = readFileSync(join(clone, 'two'), 'base64')
-    git(clone, 'branch', 'one', 'HEAD~1')
-    git(clone, 'bundle', 'create', '--quiet', join(clone, 'one'), 'one', '^HEAD~2')
-    const one = git(clone, 'rev-parse', 'one').trim()
-    git(clone, 'bundle', 'create', '--quiet', '--version=3', join(clone, 'filtered'), '--filter=blob:none', 'refs/heads/one', '^HEAD~2')
-    const filtered = {
-      result: { status: 'succeeded', change: { commit: one, tree: git(clone, 'rev-parse', 'one^{tree}').trim() } },
-      bundle: readFileSync(join(clone, 'filtered'), 'base64'),
-    }
-    /** The bundle of `one` with other lines for its refs. */
-    const headed = (...names: string[]) =>
-      Buffer.from(
-        readFileSync(join(clone, 'one'), 'latin1').replace(`${one} refs/heads/one\n`, names.map((name) => `${one} ${name}\n`).join('')),
-        'latin1',
-      ).toString('base64')
-    git(s.repo, 'branch', 'stands')
-    const branches = () => git(s.repo, 'for-each-ref', 'refs/heads')
-    const stood = branches()
-    const named = (sha: string) => ({ status: 'succeeded', change: { commit: sha, tree } })
-    const refused = (sha: string, why: string) => `the change ${sha} from the machine other is refused: ${why}`
-    const cases: [object, string | ((base: string) => string), number][] = [
-      [{ patch: { bundle, result: { change: { commit, tree } } } }, (base) => refused(commit, `it is not one commit on the base ${base}`), 1],
-      [{ answer: JSON.stringify({ result: named(commit) }) }, refused(commit, 'it was not sent'), 1],
-      [{ answer: JSON.stringify({ result: named('b'.repeat(40)), bundle }) }, refused('b'.repeat(40), 'its bundle holds another commit'), 1],
-      [{ answer: JSON.stringify({ result: named(one), bundle: readFileSync(join(clone, 'one'), 'base64') }) }, refused(one, `its tree is not ${tree}`), 1],
-      [{ answer: JSON.stringify(filtered) }, refused(one, 'its bundle has a filter, so content can be missing'), 1],
-      // The commit arrives, whatever the names are.
-      [
-        { answer: JSON.stringify({ result: named(one), bundle: headed('+refs/heads/x:refs/heads/stands', 'refs/heads/x') }) },
-        refused(one, `its tree is not ${tree}`),
-        1,
-      ],
-      [{ answer: JSON.stringify({ result: named(one), bundle: headed('--dry-run') }) }, refused(one, `its tree is not ${tree}`), 1],
-      [NOT_NOW, `the result of the machine other could not be taken: it refused fetch: ${JSON.parse(NOT_NOW.answer).refused}`, 6],
-    ]
-    for (const [fetch, why, times] of cases) {
-      s.faults({ fetch })
-      const request = await s.request({ mode: 'edit' })
-      const result = await s.worker.run(request)
-      assert.deepEqual([result.status, result.change, result.reason], ['failed', undefined, typeof why === 'string' ? why : why(request.base.commit)])
-      assert.deepEqual(
-        [s.asked('fetch'), s.asked('remove'), existsSync(file(request.attempt)), existsSync(join(s.kept, 'attempts', request.attempt, 'result.json'))],
-        [times, 0, false, true],
-        result.reason,
-      )
-      assert.deepEqual([ref(s.repo, `refs/system/attempts/${request.attempt}`), ref(s.repo, `refs/system/artifacts/${commit}`), branches()], ['', '', stood])
     }
   })
 })
