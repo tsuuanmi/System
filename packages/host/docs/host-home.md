@@ -11,7 +11,6 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 ~/.system/
 ├── cordis.patch.yml         settings of the Host
 ├── reports.yml              settings of the reports command
-├── remote-control.txt       directories whose Remote Control servers a script reopens
 ├── projects/<name>/         notes, Memory, work list and Questions of a Project
 ├── ui/                      dashboard files
 ├── .credentials.yaml        tokens and website logins
@@ -67,7 +66,6 @@ A name that ends in `.new` or `.tmp` is left by a killed write, and may go once 
 
 Of one product or system:
 
-- `remote-control.txt`, yours: if you do not [reopen Remote Control](../../../docs/operations/reopen-remote-control.md#once-on-each-machine).
 - `system-muse-*/`, [with a login](../../website/docs/muse.md#the-private-home): while no turn or check runs.
 - On macOS `*.lock`: while none of the [commands that lock](run-the-host.md#locks) runs. `logs/`: the files, not the directory. `system-*.plist`: once [installed](../../../docs/operations/install-on-macos.md).
 

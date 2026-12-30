@@ -100,5 +100,5 @@ When the new release fails or misbehaves: [Go back](go-back.md).
 ## 7. Reopen Remote Control
 
 When Claude Code was updated, a thread does not wake or another version is wanted,
-[reopen the `claude remote-control` servers](../../../docs/operations/reopen-remote-control.md), from "Before": it interrupts
-what runs in every listed project.
+[reopen the `claude remote-control` servers](../../../docs/operations/reopen-remote-control.md): it interrupts what runs in
+every project.

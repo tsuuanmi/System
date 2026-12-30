@@ -133,10 +133,9 @@ The conditions are:
     most 200 lines came after that head, without the merges of `dev` that git makes alone.
     When two count, the review of the exact head is by either of them or another such
     Account, and may read only the repair.
-  - A change of code that runs or contains the Check, of a file or part of logins
-    or permissions that the [gate lists](../../../packages/gate/docs/listed-files.md), or of a script it
-    lists as run by neither CI nor `pnpm check` needs clean reviews of the exact head by two
-    such Accounts, whatever its size. One pair serves all of these. For a login neither line
+  - A change of code that runs or contains the Check, or of a file or part of logins
+    or permissions that the [gate lists](../../../packages/gate/docs/listed-files.md), needs clean
+    reviews of the exact head by two such Accounts, whatever its size. One pair serves all of these. For a login neither line
     may name `credentials`, and a line of a `review` before version 8 does not count. For
     permissions neither line may name `permissions`.
   - A test file with fewer tests or assertions, as when they moved to another file, needs
@@ -224,8 +223,7 @@ Always asked, whatever the size:
 - permissions, the sandbox of a Worker included, when a review names them or they are in a
   file or part the gate does not list;
 - this rule wherever it is written, and what keeps a reviewer independent;
-- CI, every file of `scripts/` but those the gate lists as run by neither CI nor
-  `pnpm check`, and what says which commands `pnpm check` runs;
+- CI, every file of `scripts/`, and what says which commands `pnpm check` runs;
 - a new dependency, a raised version, an install script allowed to run, or a change of `.npmrc` or
   `.pnpmfile.*`;
 - a test deleted, skipped, loosened, a changed time limit included, or isolated so that

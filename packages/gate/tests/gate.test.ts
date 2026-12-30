@@ -417,14 +417,12 @@ const LOGINS = 'logins or credentials'
 const PERMISSIONS = 'permissions'
 const RULE = 'the merge rule'
 const INSTALL = 'how packages are installed'
-const UNRUN = 'a script that neither CI nor `pnpm check` runs'
 const JUDGES = 'what judges Research or Operations, or a skill'
 /** The kinds that need reviews by two Accounts. The operator is asked about each other one but `JUDGES`, which needs one review. */
-const TWICE = [CHECK, LOGINS, PERMISSIONS, UNRUN]
+const TWICE = [CHECK, LOGINS, PERMISSIONS]
 /** Every listed file, by what it holds. */
 const FILES: Record<string, string[]> = {
   [CI]: ['.github/workflows/check.yml', '.nvmrc', 'biome.json', 'package.json', 'scripts/docs.py', 'scripts/new.sh', 'scripts/tests.ts', 'tsconfig.json'],
-  [UNRUN]: ['scripts/reopen-remote-control.sh'],
   [CHECK]: [
     'packages/git/src/index.ts',
     'packages/verification/bin/check-machine.ts',
@@ -1436,29 +1434,14 @@ describe('the command', () => {
     await answers(here, 'merge', ...four, /met: two Accounts/)
   })
 
-  test('a listed script needs two reviews of the head, the same two as a login and permissions beside it, and another script is `ask`', {
-    timeout: LIMIT,
-  }, async (t) => {
-    const script = 'scripts/reopen-remote-control.sh'
-    const here = await site(t, { base: { [script]: 'old\n' }, change: { [script]: 'new\n' } })
-    await answers(
-      here,
-      'not-yet',
-      /missing: reviews of this head by two Accounts are needed, and there is codex\/1: the change touches a script that neither CI nor `pnpm check` runs: scripts\/reopen-remote-control\.sh$/,
-    )
-    here.review({ worker: 'codex/2' })
-    await answers(here, 'merge', ...four, /met: two Accounts .*scripts\/reopen-remote-control\.sh$/)
-
-    const two = { reviews: [{ worker: 'codex/1' }, { worker: 'codex/2' }] }
-    const mixed = await site(t, { change: { [script]: 'new\n', [backup]: 'new\n', 'packages/host/cordis.yml': 'new\n' }, ...two })
-    await answers(mixed, 'merge', ...four, /met: two Accounts (?=.*a script )(?=.*logins or credentials: )(?=.*permissions: )/)
+  test('a script of `scripts/` that is changed, added or removed is `ask`, also beside what two reviews settle', { timeout: LIMIT }, async (t) => {
     const gone = 'scripts/analysis-check.py'
-    const others = await site(t, {
+    const here = await site(t, {
       base: { [gone]: 'old\n' },
-      change: { 'scripts/docs.py': 'new\n', 'scripts/new.sh': 'new\n', [gone]: undefined, [script]: 'new\n' },
-      ...two,
+      change: { 'scripts/docs.py': 'new\n', 'scripts/new.sh': 'new\n', [gone]: undefined, [backup]: 'new\n' },
+      reviews: [{ worker: 'codex/1' }, { worker: 'codex/2' }],
     })
-    await answers(others, 'ask', /ask: .*CI or what `pnpm check` runs: scripts\/analysis-check\.py; scripts\/docs\.py; scripts\/new\.sh$/)
+    await answers(here, 'ask', /ask: .*CI or what `pnpm check` runs: scripts\/analysis-check\.py; scripts\/docs\.py; scripts\/new\.sh$/)
   })
 
   test('a change of one line of a file that is listed whole needs two reviews, whichever declaration it is in', { timeout: LIMIT }, async (t) => {

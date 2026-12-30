@@ -46,22 +46,14 @@ const CHECK = 'the code that runs or contains the Check'
 const LOGINS = 'logins or credentials'
 const PERMISSIONS = 'permissions'
 const RULE = 'the merge rule'
-const UNRUN = 'a script that neither CI nor `pnpm check` runs'
 const JUDGES = 'what judges Research or Operations, or a skill'
 
 /** What needs reviews by two Accounts. The operator is asked about each other kind but `JUDGES`, which needs one review. */
-const REREAD = new Set([CHECK, LOGINS, PERMISSIONS, UNRUN])
-
-/**
- * The scripts that neither CI nor `pnpm check` runs, but a test that runs one as the thing it tests; `workflow.test.ts` holds
- * the list to that. `scripts/tests.ts` is none of them: a test file with a rule of its own imports it, so its code runs beside that rule.
- */
-export const SCRIPTS = ['scripts/reopen-remote-control.sh']
+const REREAD = new Set([CHECK, LOGINS, PERMISSIONS])
 
 /** The files that count whenever they change, by what they hold. */
-const FILES: [string, { test(path: string): boolean }][] = [
-  [UNRUN, { test: (path) => SCRIPTS.includes(path) }],
-  [CI, { test: (path) => !SCRIPTS.includes(path) && /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|\.nvmrc$)/.test(path) }],
+const FILES: [string, RegExp][] = [
+  [CI, /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|\.nvmrc$)/],
   [
     CHECK,
     /^(?:packages\/verification\/(?:src\/(?:checks|contain|protocol|remote|scratch)\.ts|bin\/check-machine\.ts|package\.json)$|packages\/work\/(?:src\/(?:elsewhere|macos|processes|ssh|workflows)\.ts|bin\/macos-namespace\.ts|workflows\/development\.yml)$|packages\/git\/src\/)/,
