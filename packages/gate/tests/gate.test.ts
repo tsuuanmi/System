@@ -1437,7 +1437,7 @@ describe('the command', () => {
   test('a script of `scripts/` that is changed, added or removed is `ask`, also beside what two reviews settle', { timeout: LIMIT }, async (t) => {
     const gone = 'scripts/analysis-check.py'
     const here = await site(t, {
-      base: { [gone]: 'old\n' },
+      base: { [gone]: 'old\n', 'scripts/docs.py': 'old\n' },
       change: { 'scripts/docs.py': 'new\n', 'scripts/new.sh': 'new\n', [gone]: undefined, [backup]: 'new\n' },
       reviews: [{ worker: 'codex/1' }, { worker: 'codex/2' }],
     })
