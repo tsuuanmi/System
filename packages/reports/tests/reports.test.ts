@@ -269,8 +269,8 @@ describe('reports', { concurrency: true }, () => {
   test('a Question never asked is submitted once with its Project, and again when it changes; one that cannot be asked is named', async (t) => {
     const s = await site(t)
     s.ask('beans--water.yml', question('How much water?'))
-    s.ask('beans--soil.yml', question('Which soil?'))
-    // A stored Work asked this one, with a `round` in its Task.
+    s.ask('beans--soil.yml', { ...question('Which soil?'), round: '7' })
+    // A stored Work asked this one, with the `round` in its Task too.
     const soil = s.work({ ...question('Which soil?'), round: '7' }, '2026-12-01T00:00:00.000Z')
     await s.clean()
     assert.deepEqual(

@@ -644,6 +644,34 @@ test('an uncertain admission resumes its saved request and key after restart; a 
   await other.turn(row, '03', '06')
   assert.match(row.status()[0]!.reason!, /receipt is for schedule\/nightly\/9, expected schedule\/nightly\/0/)
   assert.ok(other.saved().pending, 'a receipt for another key is not taken')
+
+  // A Firing written down with a `round`, which the Workflow does not take.
+  const older = harness(t)
+  row = await older.begin()
+  older.answer(() => {
+    throw new ApiError('internal', 'lost receipt')
+  })
+  await older.turn(row, '03', '06')
+  const state = older.saved()
+  state.pending.request.task.round = '7'
+  writeFileSync(older.state, JSON.stringify(state))
+  writeFileSync(join(older.questions, 'a.yml'), 'title: a\nround: 7\n')
+  older.answer(({ task }) => {
+    if ('round' in task) throw new ApiError('refused', 'round: not a field of this Workflow')
+  })
+  row = await older.begin()
+  assert.match(row.status()[0]!.reason!, /^round: not a field/)
+  assert.equal(older.saved().pending, undefined, 'a refused request is not kept')
+  await older.turn(row, '06', '09')
+  assert.deepEqual(
+    older.submitted.map(({ task }) => [task.title, task.round]),
+    [
+      ['a', undefined],
+      ['a', '7'],
+      ['c', undefined],
+    ],
+    'it is sent once, and the next Question fires',
+  )
 })
 
 test('a Schedule moved to another Project sends nothing more to the old one, and keeps a Work it already admitted', async (t) => {

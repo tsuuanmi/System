@@ -2279,8 +2279,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (params.project === undefined) throw new ApiError('refused', 'topic: a topic belongs to a Project; name it with project')
     }
     const errors = taskErrors(params.task, declared.task)
-    // A Work admitted when its Workflow took other fields is still found by its request, or refuses another one, below.
-    if (errors.length && (params.key === undefined || !state(workIdOf(params.key))))
+    if (errors.length)
       throw new ApiError(
         'refused',
         `Task does not fit ${workflow.id}: ${errors.join('; ')}. Declared fields: ${Object.entries(declared.task)

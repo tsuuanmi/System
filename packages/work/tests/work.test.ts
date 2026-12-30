@@ -6305,6 +6305,7 @@ test('an unfinished research of version 7 asks no Worker more and ends with its 
   await workTable().put('w-0000000000000073', { id: 'w-0000000000000073', events: [...half, lost] } as never)
   await workTable().put('w-0000000000000074', { id: 'w-0000000000000074', events: [...whole, dropped] } as never)
   await ctx.fiber.dispose()
+  const said = t.mock.method(process.stderr, 'write')
   await start(3)
   t.after(async () => {
     await ctx.fiber.dispose()
@@ -6339,26 +6340,14 @@ test('an unfinished research of version 7 asks no Worker more and ends with its 
     ['lost'],
   )
   assert.deepEqual([done.status, done.reason], ['succeeded', 'the pool reports went on with 2 of 3 reports, 1 missing: pages-c'])
-})
-
-test('a request whose Task held a round finds the Work it was admitted as, a retry too, and admits none', async () => {
-  const about = { project: 'named', task: olderTask, workflow: 'research' }
-  const before = work.counts().total
-  for (const key of ['schedule/older/0', 'schedule/older/0/retry']) {
-    const id = workIdOf(key)
-    const [admitted, ...events] = await olderEvents(
-      id,
-      13,
-      olderResearch(13).steps.map((step) => step.id),
-    )
-    const request = hashDomain('system.work.request/v1', about)
-    await workTable().put(id, { id, events: [{ ...admitted, key, request }, ...events, { type: 'terminal', at: olderAt, status: 'succeeded' }] } as never)
-    const receipt = await work.submit({ ...about, workflow: 'research', key })
-    assert.deepEqual([receipt.work, receipt.duplicate, receipt.status], [id, true, 'succeeded'])
-    await assert.rejects(work.submit({ ...about, workflow: 'research', key, task: { ...olderTask, goal: 'Other' } }), refused(/already admitted Work/))
-  }
-  await assert.rejects(work.submit({ ...about, workflow: 'research', key: 'schedule/older/1' }), refused(/round: not a field of this Workflow/))
-  assert.equal(work.counts().total, before + 2)
+  // It names a destination. This refusal comes after that of a try which its end had made.
+  await assert.rejects(work.publish(done.id), refused(/^no finished candidate/))
+  assert.deepEqual(work.show(done.id)!.publication!.attempts, [])
+  assert.deepEqual(
+    said.mock.calls.map((one) => String(one.arguments[0])).filter((line) => line.includes(done.id)),
+    [],
+    'its end tries to publish nothing',
+  )
 })
 
 test('research asks by default one report for each provider at once, each from another provider, before synthesizing checked texts', async (t) => {

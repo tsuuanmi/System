@@ -444,6 +444,7 @@ test('the answer counts the Questions that stand before the new one in the turn,
   const { home, dir, put, press } = await site(t)
   for (const name of ['b.yml', 'd.yml', 'z.yml']) put(name)
   put('broken.yml', '[')
+  put('c-older.yml', `${admitted('older')}round: 3\n`)
   assert.equal((await press(chosen({ title: 'm one' }))).body.before, 2, 'from the first, when none was asked')
   mkdirSync(join(home, 'schedules'))
   writeFileSync(join(home, 'schedules', 'weekly.json'), JSON.stringify({ next: 3, lastQuestion: 'd.yml' }))
@@ -600,6 +601,8 @@ test(
       { name: 'weekly', questions: ['a.yml', 'b.yml', 'd.yml'].map((title) => ({ title, topic: 'weekly' })), refused: ['c.yml'], resting: 2 },
     )
     assert.deepEqual(sorting, { name: 'sorting', questions: [{ title: 'only', topic: 'sorting' }], refused: [], resting: 0 })
+    // The Host passes over it, so those after it keep their times.
+    put('a-older.yml', `${admitted('older')}round: 3\n`)
     const asked = calls
     state('weekly', { lastQuestion: 'b.yml', at: 'weekly', nextAt: hour(10) })
     state('sorting', { lastQuestion: 'only.yml', at: 'weekly', nextAt: hour(10) })
@@ -661,7 +664,7 @@ test(
     put('b.yml')
     for (let n = 0; n < 200; n++) put(`f${String(n).padStart(3, '0')}.yml`)
     const many = (await turns())[0]
-    assert.deepEqual([many.questions.length + many.refused.length, many.more], [200, 5])
+    assert.deepEqual([many.questions.length + many.refused.length, many.more], [200, 6])
     assert.deepEqual([many.questions[0], many.questions.filter((x: { at?: string }) => x.at).length], [{ title: 'f000.yml', topic: 'weekly', at: hour(10) }, 1])
     // The topic is the part of a file name before `--`, by the rule of `@system/reports`; else the name of the Schedule. A file that is not asked has one too.
     rmSync(dir(), { recursive: true })
