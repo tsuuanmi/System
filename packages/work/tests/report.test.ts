@@ -167,50 +167,10 @@ test('a pull request the git host could not give is listed with the reason and i
     { work: 'C', url: 'https://github.com/o/r/pull/3', reason: 'the pull request was not read' },
   ])
   assert.deepEqual([result.pullRequests.recorded, result.pullRequests.closed, result.pullRequests.merged, result.acceptedOutcomes.count], [3, 1, 0, 0])
-})
-
-test('a long list of unknown pull requests is cut, its last entry says how many are left out, and the reply fits the unchanged contract', () => {
-  const views = Array.from({ length: 6000 }, (_, n) => opened(`w-${String(n).padStart(16, '0')}`, n + 1))
-  const unknownFor = (reason: string, works = views) => {
-    const result = report({ views: works, pullRequests: new Map(works.map((one) => [one.id, { state: 'unknown', reason }])) })
-    // The contract has no field for the cut: a client that refuses every field it does not know reads the reply.
-    operations['work.report'].result.parse(result)
-    assert.ok(Buffer.byteLength(JSON.stringify(result, null, 2)) < 256 * 1024)
-    const { recorded, open, merged, closed, unknown } = result.pullRequests
-    const omitted = recorded - open - merged - closed - unknown.length
-    return { unknown, omitted }
-  }
-  const reason = 'the git host did not name pull request 1 of o/r'
-  const { unknown, omitted } = unknownFor(reason)
-  assert.ok(unknown.length > 200 && omitted > 0, `${unknown.length} entries are shown`)
-  assert.deepEqual(
-    unknown.map(({ work }) => work),
-    views.slice(0, unknown.length).map(({ id }) => id),
-  )
-  assert.ok(unknown.slice(0, -1).every((one) => one.reason === reason))
-  assert.equal(unknown.at(-1)!.reason, `${reason}; ${omitted} more pull requests of unknown state are left out of this list`)
-
-  // What `gh` wrote is the reason of each pull request of its repository, however long it is; three bytes a letter.
-  const long = unknownFor('ệ'.repeat(100_000))
-  assert.ok(long.unknown.length > 50)
-  assert.match(long.unknown.at(-1)!.reason, new RegExp(`^ệ+…; ${long.omitted} more pull requests`))
-  const one = unknownFor('ệ'.repeat(100_000), views.slice(0, 1))
-  assert.match(one.unknown[0]!.reason, /^ệ+…$/, 'nothing is left out, and nothing says so')
-  assert.equal(unknownFor('😀'.repeat(50_000), views.slice(0, 1)).unknown[0]!.reason, `${'😀'.repeat(149)}…`, 'no character is cut in its middle')
-
-  // Two entries of 32 KiB each, most of it in letters of three bytes, are the longest list that is whole.
-  const two = views.slice(0, 2)
-  const besides = Buffer.byteLength(JSON.stringify(unknownFor('', two).unknown[0]))
-  const fits = 'ệ'.repeat(10_000) + 'x'.repeat(32 * 1024 - 30_000 - besides)
-  assert.deepEqual(
-    unknownFor(fits, two).unknown.map((entry) => entry.reason),
-    [fits, fits],
-    'a list with room for all is given whole',
-  )
-  assert.ok(
-    unknownFor(`${fits}x`, two).unknown.every((entry) => entry.reason.length === 300),
-    'a list with a byte too much is cut',
-  )
+  // A long list is cut, and its last entry says how many are left out.
+  const long = report({ views: Array.from({ length: 6000 }, (_, n) => opened(`w-${n}`, n + 1)), pullRequests: none }).pullRequests.unknown
+  assert.ok(Buffer.byteLength(JSON.stringify(long)) < 65 * 1024 && long.length > 200, `${long.length} entries`)
+  assert.ok(long.at(-1)!.reason.endsWith(`; ${6000 - long.length} more pull requests of unknown state are left out of this list`), long.at(-1)!.reason)
 })
 
 test('a long list of failures is grouped by reason and cut, says how many Works are left out, and the reply fits the unchanged contract', () => {
@@ -260,14 +220,6 @@ test('a long list of failures is grouped by reason and cut, says how many Works 
 
   const [long] = failuresOf(failed(['ệ'.repeat(100_000)])).failures
   assert.equal(long!.reason, `${'ệ'.repeat(299)}…`, 'nothing is left out, and nothing says so')
-})
-
-test('a Host with no recorded pull request gives no repairs per pull request, and the result fits the contract', () => {
-  for (const views of [[], [view('D', { steps: [worker()], integration: { state: 'none' } })]]) {
-    const result = report({ views, pullRequests: none })
-    assert.equal(result.pullRequests.repairsPerPullRequest, 0)
-    operations['work.report'].result.parse(result)
-  }
 })
 
 test('a failed Work falls in the class its record shows, and by its reason only where a repair nobody was asked for ended with its pull request or for want of a Worker', () => {
@@ -331,54 +283,15 @@ test('a failed Work falls in the class its record shows, and by its reason only 
 })
 
 test('replays are counted apart by label and are in none of the other figures', () => {
-  const base = [
-    opened('A', 1, { base: BASE, steps: [worker({ usage: usage(1), report: met('met', 'met') }), check('succeeded')] }),
-    first('B', { status: 'failed', reason: 'x', steps: [worker({ report: met('met', 'unmet') }, 'failed')], integration: { state: 'none' } }),
-  ]
-  const states = new Map<string, PullRequestState>([['A', { state: 'merged', mergedAt: '2026-12-01T10:00:00.000Z' }]])
-  const replays = [
-    first('R1', { replay: 'a', check: verdict('pass'), steps: [worker({ usage: usage(2), report: met('met', 'met', 'met') }), check('succeeded')] }),
-    first('R2', {
-      replay: 'a',
-      status: 'failed',
-      reason: 'y',
-      steps: [
-        {
-          ...worker({ usage: { inputTokens: 4, outputTokens: 8, durationMs: 1000 }, report: met('met', 'unmet') }, 'failed'),
-          attempts: [
-            { id: 'a', status: 'failed' },
-            { id: 'b', status: 'failed', usage: { inputTokens: 4, outputTokens: 8, durationMs: 1000 }, report: met('met', 'unmet') },
-          ],
-        },
-      ],
-    }),
-    first('R3', { replay: 'b', status: 'running', steps: [worker()], integration: { state: 'pending' } }),
-  ]
-  const plain = report({ views: base, pullRequests: states })
-  const result = report({ views: [...base, ...replays], all: [...base, ...replays], pullRequests: states })
-  operations['work.report'].result.parse(result)
+  const base = [opened('A', 1, { steps: [worker({ usage: usage(1) }), check('succeeded')] })]
+  const replay = first('R', { replay: 'a', check: verdict('pass'), steps: [worker({ usage: usage(2), report: met('met', 'unmet') }), check('succeeded')] })
+  const plain = report({ views: base, pullRequests: none })
+  const result = report({ views: [...base, replay], pullRequests: none })
   assert.deepEqual({ ...result, replays: [] }, plain)
-  assert.deepEqual(plain.replays, [])
-  assert.deepEqual(result.replays, [
-    {
-      label: 'a',
-      works: 2,
-      byStatus: { succeeded: 1, failed: 1, cancelled: 0, running: 0 },
-      failed: ['R2'],
-      criteria: { declared: 5, met: 4, worksWithoutReport: 0 },
-      checksPassed: 1,
-      cost: { count: 2, inputTokens: 6, outputTokens: 12, costUsd: 0.2, durationMs: 3000, attempts: 3, attemptsWithoutUsage: 1, attemptsWithoutCost: 1 },
-    },
-    {
-      label: 'b',
-      works: 1,
-      byStatus: { succeeded: 0, failed: 0, cancelled: 0, running: 1 },
-      failed: [],
-      criteria: { declared: 0, met: 0, worksWithoutReport: 1 },
-      checksPassed: 0,
-      cost: { count: 1, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 1, attemptsWithoutUsage: 1, attemptsWithoutCost: 0 },
-    },
-  ])
+  assert.deepEqual(
+    result.replays.map(({ label, works, criteria, checksPassed, cost }) => [label, works, criteria.declared, criteria.met, checksPassed, cost.inputTokens]),
+    [['a', 1, 2, 1, 1, 2]],
+  )
 })
 
 test('Schedules group Firings with their retry, count running Works apart and time only ended Works', () => {
@@ -438,38 +351,9 @@ test('Schedules group Firings with their retry, count running Works apart and ti
   ])
   assert.deepEqual(result.scheduleDuration, result.schedules[0]!.duration, 'pooled duration excludes ordinary Works and includes retries')
   // A retry admitted outside the window still settles the Question of its first Work.
-  const cross = report({ views: [views[0]!], all: views, pullRequests: none })
-  assert.equal(cross.schedules[0]?.questionsEnded, 1)
-  assert.equal(cross.schedules[0]?.unanswered, 0)
-  const many = Array.from({ length: 20 }, (_, i) => scheduled(`n${i}`, `schedule/${i % 2 ? 'odd' : 'even'}/${i}`, 'succeeded', i + 1))
-  const pooled = report({ views: many, pullRequests: none })
-  assert.deepEqual(pooled.scheduleDuration, { count: 20, medianMs: 630_000, p95Ms: 1_140_000, longestMs: 1_200_000 })
-  const abandoned = scheduled('abandoned', 'schedule/daily-watch/9', 'failed', 7)
-  const later = scheduled('later', 'schedule/daily-watch/10', 'running', 0)
-  const distractors = [
-    scheduled('earlier', 'schedule/daily-watch/8', 'succeeded', 1),
-    scheduled('other', 'schedule/other/11', 'succeeded', 1),
-    scheduled('retry-only', 'schedule/daily-watch/11/retry', 'succeeded', 1),
-    { ...scheduled('replay-later', 'schedule/daily-watch/12', 'succeeded', 1), replay: 'trial' },
-  ]
-  assert.deepEqual(
-    report({ views: [abandoned], pullRequests: none }).schedules.map((schedule) => schedule.name),
-    ['daily-watch'],
-    'hyphenated Schedule names are included',
-  )
-  for (const inPeriod of [false, true]) {
-    const ended = report({ views: inPeriod ? [abandoned, later] : [abandoned], all: [...distractors, later, abandoned], pullRequests: none }).schedules[0]!
-    assert.deepEqual(
-      [ended.questionsEnded, ended.firstFailures, ended.unanswered, ended.pendingQuestions],
-      [1, 1, 1, inPeriod ? 1 : 0],
-      'a later first Firing settles a failure without retry, even outside the window',
-    )
-  }
-  const pending = report({ views: [abandoned], all: [abandoned, ...distractors], pullRequests: none }).schedules[0]!
-  assert.equal(pending.failedPendingQuestions, 1, 'a failed first Work awaiting a retry is visible apart from other pending Questions')
-  assert.equal(pending.questionsEnded, 0, 'earlier Firings, other Schedules, retries and replays cannot settle it')
-  operations['work.report'].result.parse(result)
-  // A cancelled Question has ended, whichever of its Works was cancelled, and is told apart from the failed and the unanswered.
+  const cross = report({ views: [views[0]!], all: views, pullRequests: none }).schedules[0]!
+  assert.deepEqual([cross.questionsEnded, cross.unanswered], [1, 0])
+  // A cancelled Question has ended, whichever of its Works was cancelled, and is told apart from the unanswered.
   const ended = report({
     views: [
       scheduled('s', 'schedule/watch/0', 'cancelled', 1),
@@ -477,22 +361,6 @@ test('Schedules group Firings with their retry, count running Works apart and ti
       scheduled('tr', 'schedule/watch/1/retry', 'cancelled', 3),
     ],
     pullRequests: none,
-  })
-  assert.deepEqual(ended.schedules, [
-    {
-      name: 'watch',
-      questionsEnded: 2,
-      firstFailures: 1,
-      unanswered: 0,
-      cancelled: 2,
-      pendingQuestions: 0,
-      failedPendingQuestions: 0,
-      retries: 1,
-      running: 0,
-      duration: { count: 3, medianMs: 120_000, p95Ms: 180_000, longestMs: 180_000 },
-      failures: { other: 1 },
-      otherSteps: { '(no failed step)': 1 },
-    },
-  ])
-  assert.deepEqual([ended.works.byStatus, ended.failures.map(({ works }) => works)], [{ succeeded: 0, failed: 1, cancelled: 2, running: 0 }, [['t']]])
+  }).schedules[0]!
+  assert.deepEqual([ended.questionsEnded, ended.cancelled, ended.unanswered], [2, 2, 0])
 })

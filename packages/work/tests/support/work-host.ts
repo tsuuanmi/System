@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { after, before, beforeEach, type TestContext } from 'node:test'
@@ -150,12 +150,6 @@ after(async () => {
   await ctx.fiber.dispose()
   rmSync(scratch, { recursive: true, force: true })
 })
-
-/** Takes a Host a test booted itself for the one the helpers ask. */
-export function adopt(booted: Context): void {
-  ctx = booted
-  work = booted.get('work')!
-}
 
 /** Has the controller look again without waiting for a timer: a Worker that offers nothing asked for comes and goes. */
 export const wakeLane = () => registerWorker('passing/1', ['other'])()
@@ -329,19 +323,17 @@ export const outline = (body: string): string[] =>
 export const folded = (summary: string, ...headings: string[]) => ['<details>', `<summary>${summary}</summary>`, ...headings, '</details>']
 
 /**
- * A `git` first on the PATH notes each call on `repository` that names a ref under `refs/heads/system`, or what `names` says, and fails it
- * while the file `fault` is there, or one time when the file `once` is.
+ * A `git` first on the PATH fails a call on `repository` that holds what `names` says, one time when the file `once` is there.
  */
-export function faultyGit(t: TestContext, repository: string, names = 'refs/heads/system') {
+export function faultyGit(t: TestContext, repository: string, names: string) {
   const bin = mkdtempSync(join(scratch, 'faulty-git-'))
-  const [calls, fault, once] = [join(bin, 'calls'), join(bin, 'fault'), join(bin, 'once')]
+  const once = join(bin, 'once')
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
   writeFileSync(
     join(bin, 'git'),
     `#!/bin/sh
 case "$2 $*" in '${repository} '*'${names}'*)
-  echo "$*" >>'${calls}'
-  if [ -e '${fault}' ] || rm '${once}' 2>/dev/null; then echo 'fatal: the fault of this test' >&2; exit 128; fi;;
+  if rm '${once}' 2>/dev/null; then echo 'fatal: the fault of this test' >&2; exit 128; fi;;
 esac
 exec ${realGit} "$@"
 `,
@@ -352,10 +344,5 @@ exec ${realGit} "$@"
   t.after(() => {
     process.env.PATH = path
   })
-  return {
-    fail: () => writeFileSync(fault, ''),
-    failOnce: () => writeFileSync(once, ''),
-    mend: () => rmSync(fault),
-    calls: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0),
-  }
+  return { failOnce: () => writeFileSync(once, '') }
 }

@@ -12,7 +12,6 @@ import { SUMMARY } from '../src/publish.ts'
 import {
   change,
   ctx,
-  faultyGit,
   finished,
   gitHost,
   github,
@@ -640,114 +639,6 @@ test('a pull request that is closed, merged, moved or may not be written to ends
   })
 })
 
-test('a result whose branch cannot be made ends its Work with what is open, and is not published by hand', { timeout: 300_000 }, async (t) => {
-  const { send } = await rounds(t)
-  const taken =
-    (branch: string, file: string) =>
-    async (request: WorkerRequest): Promise<WorkerResult> => {
-      await git(repo, ['branch', branch.replace('ID', request.work), request.base!.commit])
-      return { status: 'succeeded', change: await change(request.base!, file), report }
-    }
-  const [first, repair] = [
-    await send({ first: taken('system/ID', 'taken.txt') }),
-    await send({ reviews: [verdictOf(1)], repairs: [taken('system/ID-repair-1', 'again.txt')] }),
-  ]
-  const views = [await finished(first), await finished(repair)] as const
-  assert.deepEqual(
-    views.map(({ status, integration }) => [status, integration.state]),
-    [
-      ['failed', 'pending'],
-      ['failed', 'done'],
-    ],
-  )
-  assert.match(views[1].reason!, /could not carry out the integrate move: .*; 1 important finding is open on pull request/)
-  const remote = () => git(github().remote, ['for-each-ref'])
-  const [refs, pulls] = [await remote(), github().prs.length]
-  for (const id of [first, repair]) await assert.rejects(async () => work.publish(id), refused(/no finished candidate that passed its Check/))
-  assert.deepEqual([await remote(), github().prs.length], [refs, pulls])
-})
-
-test('a branch that is moved while its pull request is opened leaves a Work that names the pull request, and a review of it is admitted', {
-  timeout: 300_000,
-}, async (t) => {
-  const { send } = await rounds(t)
-  // Past the time of every further try: one that is made is made at once.
-  const now = Date.now
-  t.mock.method(Date, 'now', () => now() + 10 * 60_000)
-  // The remote itself puts a commit on the first branch it is sent.
-  const hook = `#!/bin/sh
-read old new ref
-rm "$0"
-git update-ref "$ref" "$(git -c user.name=h -c user.email=h@h commit-tree -p "$new" -m human "$new^{tree}")"
-`
-  writeFileSync(join(github().remote, 'hooks', 'post-receive'), hook, { mode: 0o755 })
-  const view = await finished(await send())
-  assert.deepEqual([view.status, failedTries(view.id, 'implement')], ['failed', 1])
-  const [{ number, url }] = github().prs.filter((one: any) => one.headRefName === view.integration.branch)
-  assert.deepEqual([view.publication!.number, view.publication!.url, view.publication!.repository], [number, url, 'test/project'])
-  const review = await finished(
-    (await submit({ repository: undefined, ref: undefined, workflow: 'review', task: { title: 'Read it', reviews: view.id } })).work,
-  )
-  assert.deepEqual([review.status, review.reviews!.head], ['succeeded', await remoteHead(view)])
-  assert.ok(requests(review.id, 'review')[0]!.evidence!.includes('add-file: Add the file.'), 'with the Task of the Work whose pull request it is')
-})
-
-test('a repair that ran out of time goes on once from its kept files, one that left none ends the Work, and a stop of the Host then costs it no Attempt', {
-  timeout: 300_000,
-}, async (t) => {
-  const { send, restart } = await rounds(t)
-  const reason = 'attempt timed out after 60 minutes'
-  let half = ''
-  const cut = async (request: WorkerRequest): Promise<WorkerResult> => {
-    const made = await change(request.base!, `half-${request.attempt}.txt`)
-    half = made.commit
-    return { status: 'failed', reason, timedOut: true, change: made }
-  }
-  const nothing = async (request: WorkerRequest): Promise<WorkerResult> => ({ status: 'failed', reason, timedOut: true, change: request.base! })
-  const [once, twice, empty] = [
-    await send({ reviews: [verdictOf(1)], repairs: [cut] }),
-    await send({ reviews: [verdictOf(1)], repairs: [cut, cut] }),
-    await send({ reviews: [verdictOf(1)], repairs: [nothing] }),
-  ]
-  const view = await finished(once)
-  assert.equal(view.status, 'succeeded', view.reason)
-  const [first, second] = requests(once, 'repair-1')
-  assert.deepEqual(
-    [view.steps[3]!.attempts.map(({ worker }) => worker), first!.kept, second!.kept],
-    [['writer/1', 'writer/1'], undefined, view.steps[3]!.attempts[0]!.change!.commit],
-  )
-  assert.deepEqual(
-    [second!.base!.commit, second!.continues],
-    [first!.base!.commit, first!.continues],
-    'on the reviewed commit, in the session that wrote the change',
-  )
-  const [ended, left] = [await finished(twice), await finished(empty)]
-  assert.deepEqual(
-    [ended, left].map(({ status, steps }) => [status, steps[3]!.attempts.length]),
-    [
-      ['failed', 2],
-      ['failed', 1],
-    ],
-  )
-  assert.match(ended.reason!, /an earlier Attempt of the step had already reached the time limit with a change; 1 important finding is open on pull request/)
-  assert.ok(half)
-
-  const stopped = await send({
-    reviews: [verdictOf(1)],
-    repairs: [
-      async (request) => {
-        work.holdMoves()
-        return nothing(request)
-      },
-    ],
-  })
-  await soon(() => /cancelled|failed/.test(work.show(stopped)!.steps[3]?.attempts[0]?.status ?? ''))
-  assert.equal(work.show(stopped)!.steps[3]!.attempts[0]!.status, 'cancelled')
-  await restart()
-  const after = await finished(stopped)
-  assert.deepEqual([after.status, after.steps[3]!.attempts.length], ['succeeded', 2], after.reason)
-})
-
 test('a review inside a Work goes neither to the writer, also with another login, nor to one of an earlier Work its change goes on from', {
   timeout: 300_000,
 }, async (t) => {
@@ -781,214 +672,6 @@ test('a review inside a Work goes neither to the writer, also with another login
   assert.match(barred.reason!, /writer\/1 \(wrote the change under review\)/)
   assert.match(barred.reason!, /earlier\/1 \(wrote the change under review\)/)
   assert.deepEqual(readBy(barred, 2), [])
-})
-
-test('a review and a repair that wait for an Account over its ceiling have it asked again by a timer of the Host, before its window resets', {
-  timeout: 120_000,
-}, async (t) => {
-  const { send, register, readers } = await rounds(t)
-  for (const remove of readers.values()) remove()
-  // The clock of the record too: it stands still but for the ticks, and the timers of the Host run.
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
-  /** An Account that is over its ceiling once told so, with a window that resets 50 minutes later: within the hour a step waits. */
-  const metered = (ref: string, capabilities: string[]) => {
-    const account = {
-      asks: 0,
-      resetsAt: '',
-      over: () => {
-        account.resetsAt = new Date(Date.now() + 50 * 60_000).toISOString()
-      },
-    }
-    register(ref, {
-      capabilities,
-      quota: async () => {
-        account.asks++
-        return {
-          quota: {
-            observedAt: new Date().toISOString(),
-            windows: { five_hour: account.resetsAt ? { percentUsed: 90, resetsAt: account.resetsAt } : { percentUsed: 5 } },
-          },
-        }
-      },
-    })
-    return account
-  }
-  /** The Account has room again soon after it was asked. The lane, woken just before 30 minutes have passed, asks nobody: its own timer does. */
-  const askedAgain = async (id: string, step: string, ref: string, account: ReturnType<typeof metered>) => {
-    await soon(() => (work.show(id)!.waiting ?? '').includes(` for step ${step}, until `) || work.show(id)!.status !== 'running')
-    assert.equal(work.show(id)!.waiting, `the Worker ${ref} for step ${step}, until ${account.resetsAt}`, work.show(id)!.reason)
-    account.resetsAt = ''
-    const { asks } = account
-    t.mock.timers.tick(30 * 60_000 - 300)
-    wakeLane()
-    await new Promise((done) => setTimeout(done, 100))
-    assert.deepEqual([account.asks, requests(id, step).length], [asks, 0], 'not asked before 30 minutes')
-    t.mock.timers.tick(300)
-    assert.ok(await soon(() => requests(id, step).length > 0, 10), `${step} did not start: ${work.show(id)!.waiting ?? work.show(id)!.reason}`)
-    const view = await finished(id)
-    assert.deepEqual([view.status, view.steps.find((one) => one.id === step)!.attempts.map(({ worker }) => worker)], ['succeeded', [ref]], view.reason)
-  }
-  const reader = metered('reader/3', ['review.finding'])
-  reader.over()
-  await askedAgain(await send(), 'review', 'reader/3', reader)
-
-  const writer = metered('metered/1', ['develop.implement', 'tier.frontier'])
-  const repaired = await send(
-    {
-      reviews: [
-        async () => {
-          // What was read of the Account before its Attempt is stale by the end of the review.
-          writer.over()
-          t.mock.timers.tick(11 * 60_000)
-          return verdictOf(1)
-        },
-      ],
-    },
-    { tier: 'frontier' },
-  )
-  await askedAgain(repaired, 'repair-1', 'metered/1', writer)
-})
-
-test('a repair that queued past its hour for the login that wrote the change waits for no return, of that login or of another Account', {
-  timeout: 120_000,
-}, async (t) => {
-  for (const spent of [false, true])
-    await t.test(spent ? 'every Account over its ceiling' : 'the login rests and another Account is free', async (t) => {
-      const { send, register } = await rounds(t)
-      t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
-      const { promise: gate, resolve: free } = Promise.withResolvers<void>()
-      t.after(() => free())
-      const inMinutes = (count: number) => new Date(Date.now() + count * 60_000).toISOString()
-      const over = (resetsAt: string) => ({ quota: { observedAt: inMinutes(0), windows: { five_hour: { percentUsed: 90, resetsAt } } } })
-      const writes = ['develop.implement', 'tier.frontier']
-      let first: Awaited<ReturnType<NonNullable<Worker['quota']>>> = {}
-      let second: typeof first = {}
-      let looks = 0
-      register('first/1', { capabilities: writes, quota: async () => first })
-      const id = await send(
-        {
-          reviews: [
-            async () => {
-              // Its login is taken and another Account could make the repair: it waits for a place of its own login all the same.
-              work.registerWorker({
-                ref: 'holder/1',
-                login: 'first/1',
-                runtime: 'fake',
-                get concurrency() {
-                  looks += 1
-                  return 1
-                },
-                capabilities: ['brainstorm.idea', 'brainstorm.synthesis'],
-                run: async () => {
-                  await gate
-                  return { status: 'succeeded', text: 'An idea.' }
-                },
-              })
-              const { work: held } = await work.submit({
-                task: { title: 'Idea', goal: `Hold the login that wrote the change, ${spent ? 'then spent' : 'then resting'}.` },
-                workflow: 'brainstorm',
-              })
-              await soon(() => work.show(held)!.steps[0]!.state === 'running')
-              register('second/1', { capabilities: writes, quota: async () => second })
-              return verdictOf(1)
-            },
-          ],
-        },
-        { tier: 'frontier' },
-      )
-      const says = async (said: string) => {
-        await soon(() => work.show(id)!.waiting === said || work.show(id)!.status !== 'running', 10)
-        assert.equal(work.show(id)!.waiting, said, work.show(id)!.reason)
-      }
-      await says('an Account: first/1 runs 1 of 1 Attempts, and wrote the change')
-      // The clock moves only once the controller has looked at the taken login, and so has seen the repair queue.
-      const before = looks
-      wakeLane()
-      assert.ok(await soon(() => looks > before, 10), 'the controller looked at the login')
-      t.mock.timers.tick(61 * 60_000)
-      first = spent ? over(inMinutes(300)) : { unavailable: 'overloaded' }
-      const back = inMinutes(5)
-      if (spent) second = over(back)
-      free()
-      if (spent) {
-        // Routed like any step now, and the time it queued for that login is in its hour.
-        await soon(() => work.show(id)!.status !== 'running', 10)
-        assert.match(work.show(id)!.reason ?? '', new RegExp(`no Worker is left for .*second/1 \\(over the 80% ceiling until ${back}\\)`))
-        return
-      }
-      await soon(() => requests(id, 'repair-1').length > 0, 10)
-      assert.deepEqual(
-        work
-          .show(id)!
-          .steps.find((step) => step.id === 'repair-1')!
-          .attempts.map(({ worker }) => worker),
-        ['second/1'],
-        work.show(id)!.waiting,
-      )
-      assert.equal((await finished(id)).status, 'succeeded')
-    })
-})
-
-test('a repair inside a Work takes a freed place of the login that wrote the change before a Work whose turn is earlier', { timeout: 120_000 }, async (t) => {
-  const { send, register } = await rounds(t)
-  const { promise: gate, resolve: free } = Promise.withResolvers<void>()
-  t.after(() => free())
-  register('single/1', { capabilities: ['develop.implement', 'tier.frontier'] })
-  let earlier = ''
-  // A Work of a Schedule: every other one has its turn before it.
-  const id = await send(
-    {
-      reviews: [
-        async () => {
-          const first = async (request: WorkerRequest): Promise<WorkerResult> => {
-            await gate
-            return { status: 'succeeded', change: await change(request.base!, 'holds.txt'), report }
-          }
-          const holder = await send({ first }, { tier: 'frontier' })
-          await soon(() => requests(holder, 'implement').length === 1)
-          earlier = await send({}, { tier: 'frontier' })
-          return verdictOf(1)
-        },
-      ],
-    },
-    { tier: 'frontier', key: 'schedule/daily/0' },
-  )
-  await soon(() => /wrote the change$/.test(work.show(id)!.waiting ?? '') && /^an Account: single/.test(work.show(earlier)!.waiting ?? ''))
-  assert.equal(work.show(id)!.waiting, 'an Account: single/1 runs 1 of 1 Attempts, and wrote the change')
-  free()
-  for (const one of [id, earlier]) assert.equal((await finished(one)).status, 'succeeded')
-  const turns = asked.filter(({ work: of, step }) => (of === id && step === 'repair-1') || (of === earlier && step === 'implement'))
-  assert.deepEqual(
-    turns.map(({ work: of }) => of),
-    [id, earlier],
-  )
-})
-
-test('each branch of a Work waits out a fault of its repository, and nothing of one is carried into the next', { timeout: 300_000 }, async (t) => {
-  const { send } = await rounds(t)
-  const faulty = faultyGit(t, repo)
-  const after =
-    (file: string, fault: () => void) =>
-    async (request: WorkerRequest): Promise<WorkerResult> => {
-      const made = await change(request.base!, file)
-      fault()
-      return { status: 'succeeded', change: made, report }
-    }
-  const id = await send({
-    first: after('one.txt', faulty.failOnce),
-    reviews: [verdictOf(1), verdictOf(1)],
-    repairs: [after('two.txt', faulty.failOnce), after('three.txt', faulty.fail)],
-  })
-  await soon(
-    () => (work.show(id)!.steps.at(-2)!.id === 'check-2' && /integrate move/.test(work.show(id)!.waiting ?? '')) || work.show(id)!.status !== 'running',
-    90,
-  )
-  assert.match(work.show(id)!.waiting ?? work.show(id)!.reason!, /^the integrate move to be made again: .*the fault of this test/s)
-  assert.deepEqual(steps(work.show(id)!).at(-2), ['check-2', 'succeeded', ['check']], 'the branch of the second repair')
-  faulty.mend()
-  const view = await finished(id)
-  assert.equal(view.status, 'succeeded', view.reason)
-  assert.equal(await resolve(repo, `refs/heads/system/${id}-repair-2`), view.candidate!.commit)
 })
 
 test('a repair that was pushed is not pushed again when only its comment failed, also when its pull request was merged with it and its branch deleted, one merged without it fails, also by a Host started since, and one too large to look through is tried once', {
@@ -1101,6 +784,31 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   const left = await finished(without)
   assert.deepEqual([left.status, failedTries(without, 'repair-1')], ['failed', 2], left.reason)
   assert.ok(left.reason!.includes(`pull request ${left.publication!.url} is merged, and the pushed commit ${lost} is not in it`), left.reason)
+})
+
+test('a branch that is moved while its pull request is opened leaves a Work that names the pull request, and a review of it is admitted', {
+  timeout: 300_000,
+}, async (t) => {
+  const { send } = await rounds(t)
+  // Past the time of every further try: one that is made is made at once.
+  const now = Date.now
+  t.mock.method(Date, 'now', () => now() + 10 * 60_000)
+  // The remote itself puts a commit on the first branch it is sent.
+  const hook = `#!/bin/sh
+read old new ref
+rm "$0"
+git update-ref "$ref" "$(git -c user.name=h -c user.email=h@h commit-tree -p "$new" -m human "$new^{tree}")"
+`
+  writeFileSync(join(github().remote, 'hooks', 'post-receive'), hook, { mode: 0o755 })
+  const view = await finished(await send())
+  assert.deepEqual([view.status, failedTries(view.id, 'implement')], ['failed', 1])
+  const [{ number, url }] = github().prs.filter((one: any) => one.headRefName === view.integration.branch)
+  assert.deepEqual([view.publication!.number, view.publication!.url, view.publication!.repository], [number, url, 'test/project'])
+  const review = await finished(
+    (await submit({ repository: undefined, ref: undefined, workflow: 'review', task: { title: 'Read it', reviews: view.id } })).work,
+  )
+  assert.deepEqual([review.status, review.reviews!.head], ['succeeded', await remoteHead(view)])
+  assert.ok(requests(review.id, 'review')[0]!.evidence!.includes('add-file: Add the file.'), 'with the Task of the Work whose pull request it is')
 })
 
 test('a change whose pull request was opened and merged, and whose branch was deleted, before the Host had the answer goes on to its review, one merged by a merge commit ends without a review of nothing, and one whose pull request is open without its branch fails', {

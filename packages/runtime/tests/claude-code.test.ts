@@ -530,6 +530,11 @@ test(
       ['a marketplace', settings({ extraKnownMarketplaces: { one: { source: { source: 'directory', path: './one' } } } }), /with extraKnownMarketplaces,/],
       ['a link for the skills', () => (file('kept/one/SKILL.md'), link('skills', 'kept')), /\.claude\/skills of the worktree cannot be read, .*it is a link/],
       [
+        'a link for the directory of a plugin',
+        () => (file('kept/other.json'), link('skills/one/.claude-plugin', '../../kept')),
+        /\.claude\/skills\/one\/\.claude-plugin of the worktree cannot be read, .*it is a link/,
+      ],
+      [
         'a skill that is a link to a pipe',
         () => link('skills/one', pipe),
         /\.claude\/skills\/one of the worktree cannot be read, .*it is no regular file or directory/,
