@@ -94,7 +94,7 @@ Workflow on the case `packages/schedule/cases/schedules.yml`.
   candidate. When a repair makes a new commit inside the window, what the run still counts for is
   decided [as the requirement says](../requirements/stability.md#two-levels).
 - **Accepted:** when the case holds, with every limit measured and met
-  ([what a pass is](../requirements/pass.md#engineering)). The limits are those the case has at the
+  ([what a pass is](../requirements/pass.md#operations)). The limits are those the case has at the
   commit of the candidate, where the Work reads them; they are in `dev` already, and none is loosened
   for this run.
 - **What the requirement adds:** an Engineering result is measured
