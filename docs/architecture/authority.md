@@ -32,7 +32,7 @@ A Coordinator submits Works and merges. A Worker never pushes or submits a Work,
 Another machine schedules nothing. While it is silent the step is not given out again and its place stays taken; a late result is not read. The Operator names the machine on an Account and the repository on the machine. An Attempt is sent again only under its own ID, and only that machine's answer ends it. Two exceptions:
 
 - **A Check** runs again on the Host's machine. Only a pass is taken from elsewhere, with the Host's major and minor version of git and major of Node.
-- **A website turn** only writes a text: its Account is free at once, while the lost turn may last the row's time limit and 15 seconds. Accepted: a second turn at once for that login, and a lost answer's quota.
+- **A website turn** only writes a text: its Account is free at once, while the lost turn may last the row's time limit and 15 seconds. Accepted: a second turn meanwhile and a lost quota.
 
 ## Website Workers
 
@@ -40,12 +40,12 @@ Only the rows of [`website`](../../packages/website/README.md) and its [check of
 
 ## The findings loop
 
-Without asking, a program outside the Host may submit a `development` Work for a fault of System's own repository and have a **draft** opened, checked, reviewed and repaired.
+Without asking, a program of the Coordinator, outside the Host, may submit a `development` Work for a fault of System's own repository and have a **draft** opened, checked, reviewed and repaired.
 
 - **Once a day** one Worker reads a part of the repository for faults, and a second runs each at the pinned commit. **One qualifies** when the second saw it happen **and** shows it in the newest code by file and line; one only read is a Coordinator's.
 - The second writes the Task: what it saw and, as first criterion, a test that fails before the change for the named cause, else the Work stops. It quotes only the Host's record and code, and names an outside source by its Work ID.
 - **At most** 2 Works a day, 3 not yet merged or closed, 3 open pull requests, 2 repairs each. A Work that ended without a pull request frees its place. No fault is submitted twice, but by a Coordinator.
 - Before the change it waits for every open pull request that shares a file, and once its own is open only for those opened earlier. It changes no file that another running Work of the loop changes.
 - It marks none ready, merges none, closes none. Each draft gets an independent review, and `hold` until its Work ended and a Coordinator read it. It names System as author. None is merged before a release candidate.
-- **Never under the grant, asked first:** logins, permissions, CI, the Check and what runs or contains it, a new dependency, a raised version, an install script, a test deleted, skipped, loosened or isolated, a release, the installed Host, its settings, `docs/architecture/`, `docs/requirements/`, the merge rule and these limits. Such a finding goes to `propose`.
-- **It stops** at a broken limit, and after two dropped in a row, one without a pull request counted, until the Operator answers; one switch turns it off. After 10 pull requests it stays only with at least 7 merged, at most 1 with a wrong cause, under 5 Operator minutes a day.
+- **Never under the grant, asked first:** logins, permissions, CI, the Check and what runs or contains it, a new dependency, a raised version, an install script, a test deleted, skipped, loosened or isolated, a release, the installed Host, its settings, `docs/architecture/`, `docs/requirements/`, the merge rule and these limits. Such a finding goes to `propose` with its reason.
+- **It stops** at a broken limit, and after two dropped in a row, one without a pull request counted, until the Operator answers; a switch ends it. After 10 pull requests it stays only with at least 7 merged, at most 1 with a wrong cause, under 5 Operator minutes a day.

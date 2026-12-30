@@ -9,7 +9,7 @@ covers: [packages/website/src/secrets.ts, packages/website/src/login.ts]
 ## Steps
 
 1. The operator gets the login: [a website](#copy-a-website-login), [Claude Code](#a-claude-code-account) or [Codex](#a-codex-account).
-2. A website login goes [on the dashboard](../../packages/ui/docs/store-a-login.md) where that is on. Else the operator sends the value from their computer, here for Muse Account 2 (`wl-paste` on Linux). For another Host home, change `~/.system` in every command. In one under Git, `git check-ignore accounts/x`, run there, must first print the path.
+2. A website login goes [on the dashboard](../../packages/ui/docs/store-a-login.md) where that is on, a new Account once listed (step 5). Else the operator sends the value from their computer, here for Muse Account 2 (`wl-paste` on Linux). For another Host home, change `~/.system` in every command. In one under Git, `git check-ignore accounts/x`, run there, must first print the path.
 
    ```sh
    N=2; ssh <host> "mkdir -p -m 700 ~/.system/accounts; rm -f ~/.system/accounts/muse$N-login.txt"
@@ -21,7 +21,7 @@ covers: [packages/website/src/secrets.ts, packages/website/src/login.ts]
 4. [Store it](#store-a-sent-login), or not. **Then delete the file at once**: `rm ~/.system/accounts/muse2-login.txt`.
 5. List a new Account, and [look](#look).
 
-**Stop and tell the operator** when the count is `0`, another Account holds the login, a step lacks something, a login is refused or an Account stays `signed-out`. When a value was pasted into the chat or printed, do not repeat it: ask them to end that session and sign in again.
+**Stop and tell the operator** when the count is `0`, another Account holds the login, a step lacks something, a login is refused or an Account stays `signed-out`. A value pasted into the chat or printed is not repeated: ask them to end that session, then sign in again.
 
 ### Copy a website login
 
@@ -57,7 +57,7 @@ EOF
 
 ## Choose which steps it takes
 
-Those in its `capabilities`, by default `develop.implement` for a coding agent, `brainstorm.idea` for a website, on Gemini also `brainstorm.synthesis`. Name all: `capabilities: [develop.implement, review.finding]`. The others are `research.investigate`, `research.synthesis`, `investigate.report` and `operations.report`.
+Its `capabilities`: by default `develop.implement` for a coding agent, `brainstorm.idea` for a website, on Gemini also `brainstorm.synthesis`. Name all: `capabilities: [develop.implement, review.finding]`. The others are `research.investigate`, `research.synthesis`, `investigate.report` and `operations.report`.
 
 `review.finding` goes on two Accounts, or one that never writes: without it a `development` Work with `pullRequest` is refused.
 
@@ -66,17 +66,17 @@ Those in its `capabilities`, by default `develop.implement` for a coding agent, 
 `settings.reason` of `system host status` names a refused edit.
 
 - `system worker list`: `headroom` and `blind`, without a reading of its quota, take steps; `over` and `resting` wait until a time; `signed-out` needs a login; `paused` follows a [block of another Account](../../packages/work/docs/routing.md#who-may-take-a-step).
-- `system account list` asks each website whose login it is, without a turn, and warns of two Accounts with one login and of another email than the declared one. Muse is not asked. The emails stay out of anything public.
+- `system account list` asks each website whose login it is, without a turn, and warns of two Accounts with one login and of another email than the declared one. Muse is not asked. Publish no email.
 
 ## Renew a login, or take one out
 
-Store the new value under the same name, or sign in into the same directory. The next step uses it, but for [another mark than `signed-out`](../../packages/host/docs/settings.md#marks-of-an-account).
+Store the new value under the same name, or sign in into the same directory. The next step uses it, except under [another mark than `signed-out`](../../packages/host/docs/settings.md#marks-of-an-account).
 
 **An Attempt that ran when its Host was killed is settled only while its Account is listed**: when `unconfirmed` in `system host status` names one, put the Account back. For one on your own login, the row must list none, or `claude-code/1`.
 
 ## A Claude Code Account
 
-The operator runs `claude setup-token`, **never a Coordinator: its output is recorded.** The token lasts one year.
+The operator runs `claude setup-token`, **never a Coordinator: its output is recorded.** It lasts one year.
 
 ```yaml
 - id: claude-code
@@ -112,7 +112,7 @@ CODEX_HOME="$home/accounts/codex/1" codex login --device-auth
 
 ## A Muse Account
 
-**Use an Account with no connected apps**: [Muse](../../packages/website/docs/muse.md) acts on them. As the Host's user, `uv tool install muse-cli` ([0.3.35](https://github.com/nikships/muse-cli) or later). List its full path:
+**Use an Account with no connected apps**: [Muse](../../packages/website/docs/muse.md) acts on them. Install as the Host's user: `uv tool install muse-cli` ([0.3.35](https://github.com/nikships/muse-cli) or later). List its full path:
 
 ```yaml
 - id: muse-website

@@ -8,4 +8,6 @@ It needs the setting `logins`, or `--logins` by hand, and is for the Accounts of
 
 1. Open the Account. On a computer, press "Paste a new login" beside its row of Home first. For an Account that works, unfold "Sign in again".
 2. [Copy the login](../../../docs/operations/add-an-account.md#copy-a-website-login), paste it and press Check. Each press empties the field.
-3. Read the line under it. "Signed in. The next Work uses it." needs no restart.
+3. Read the line under it. "Signed in. The next Work uses it." needs no restart. A refusal says why, and stores nothing.
+
+**An Account whose stored login gets no answer, with neither an `email` in the settings nor an earlier check, cannot be compared**: that the new login is not its own is then for you to know.

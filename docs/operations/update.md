@@ -27,7 +27,7 @@ The update boots the new release once on a copy of your settings, waits until no
 
 ## What closes the way back
 
-An update converts no store: go back no further than a release that reads what the store holds. This list is for release `b1704367` and later; `git grep <name> <release>` shows what one knows.
+An update converts no store: go back no further than a release that reads what the store holds. This list is for release `b1704367` and later. **For an older one first do what `git show b1704367:docs/operations/what-closes-the-way-back.md` says.**
 
 - **Records.** A release whose `record.ts` names `storedRecordSchema` keeps an unknown field of a Work record; an older one refuses the record. Every release refuses an unknown event type, an unknown value of a known field, a missing required field, and an Artifact record with an unknown field, also when the Works have ended. The boot trial does not catch it: the Host exits 1 and logs `does not match its schema`. An update that restarted nothing does not go back.
 - **Settings.** A row refuses a setting or value it does not know. **Add one that only the newer release knows after the update, and take it out before going back**: added before, it also breaks the automatic way back.
