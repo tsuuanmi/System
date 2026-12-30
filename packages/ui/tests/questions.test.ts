@@ -301,9 +301,9 @@ test('an added Question is a new file after the others, that holds the brief and
     ['at-once.yml'],
   )
   rmSync(join(dir(), 'at-once.yml'))
-  // Also of a new Schedule whose directory holds it, in a file with a `round`, which the Host passes over.
+  // Also of a new Schedule whose directory holds it.
   mkdirSync(dir('retries'), { recursive: true })
-  writeFileSync(join(dir('retries'), 'older.yml'), `${admitted('Held')}round: 3\n`)
+  writeFileSync(join(dir('retries'), 'older.yml'), admitted('Held'))
   assert.equal((await press(fresh({ title: 'Held' }))).body.refused, sameTitle('retries'))
   assert.deepEqual(readdirSync(dir('retries')), ['older.yml'])
   assert.equal(settingsText(), SETTINGS)
@@ -444,7 +444,6 @@ test('the answer counts the Questions that stand before the new one in the turn,
   const { home, dir, put, press } = await site(t)
   for (const name of ['b.yml', 'd.yml', 'z.yml']) put(name)
   put('broken.yml', '[')
-  put('c-older.yml', `${admitted('older')}round: 3\n`)
   assert.equal((await press(chosen({ title: 'm one' }))).body.before, 2, 'from the first, when none was asked')
   mkdirSync(join(home, 'schedules'))
   writeFileSync(join(home, 'schedules', 'weekly.json'), JSON.stringify({ next: 3, lastQuestion: 'd.yml' }))
@@ -556,10 +555,6 @@ test('the list gives the Questions in the order they are asked, what is none wit
     host.filter((file) => file !== 'e.yml' && file !== 'j.yml'),
   )
 
-  // The Host passes over one that holds a `round`.
-  put('a.yml', 'title: a\nround: 3\n', 'sorting')
-  assert.deepEqual((await list('sorting')).questions, [{ file: 'a.yml', why: 'holds round, which no Task takes: remove the line' }])
-  rmSync(join(dir('sorting'), 'a.yml'))
   for (let n = 0; n < 1000; n++) put(`q${String(n).padStart(4, '0')}.yml`, undefined, 'sorting')
   const { questions, more } = await list('sorting')
   assert.deepEqual([questions.length, more, questions.at(-1).file], [200, 800, 'q0199.yml'], 'very many files do not hold up the list')
@@ -601,8 +596,6 @@ test(
       { name: 'weekly', questions: ['a.yml', 'b.yml', 'd.yml'].map((title) => ({ title, topic: 'weekly' })), refused: ['c.yml'], resting: 2 },
     )
     assert.deepEqual(sorting, { name: 'sorting', questions: [{ title: 'only', topic: 'sorting' }], refused: [], resting: 0 })
-    // The Host passes over it, so those after it keep their times.
-    put('a-older.yml', `${admitted('older')}round: 3\n`)
     const asked = calls
     state('weekly', { lastQuestion: 'b.yml', at: 'weekly', nextAt: hour(10) })
     state('sorting', { lastQuestion: 'only.yml', at: 'weekly', nextAt: hour(10) })
@@ -664,7 +657,7 @@ test(
     put('b.yml')
     for (let n = 0; n < 200; n++) put(`f${String(n).padStart(3, '0')}.yml`)
     const many = (await turns())[0]
-    assert.deepEqual([many.questions.length + many.refused.length, many.more], [200, 6])
+    assert.deepEqual([many.questions.length + many.refused.length, many.more], [200, 5])
     assert.deepEqual([many.questions[0], many.questions.filter((x: { at?: string }) => x.at).length], [{ title: 'f000.yml', topic: 'weekly', at: hour(10) }, 1])
     // The topic is the part of a file name before `--`, by the rule of `@system/reports`; else the name of the Schedule. A file that is not asked has one too.
     rmSync(dir(), { recursive: true })
@@ -1005,15 +998,14 @@ test('a Question rests only beside one that the Host would admit for the Workflo
   put('short.yml', 'title: only a title\n')
   put('lines.yml', `title: |\n  two\n  lines\ngoal: g\ndecides: d\nevidence: e\n`)
   put('more.yml', `${admitted('more')}other: x\n`)
-  put('older.yml', `${admitted('older')}round: 3\n`)
   const rest = () => press({ do: 'rest', name: 'weekly', file: 'a.yml' })
   assert.match((await rest()).body.refused, /the last Question of a Schedule cannot rest/)
   put('b.yml')
   assert.equal((await rest()).status, 200)
-  // A Task of `brainstorm` has other fields than one of `research`. The Host passes over a round of the Schedule.
+  // A Task of `brainstorm` has other fields than one of `research`.
   const other = await site(
     t,
-    SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', 'workflow: brainstorm\n        at: weekly\n        round: 7\n'),
+    SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', 'workflow: brainstorm\n        at: weekly\n'),
   )
   other.put('a.yml')
   other.put('b.yml')

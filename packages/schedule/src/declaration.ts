@@ -12,7 +12,7 @@ export interface Declaration {
 }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** The Schedules of the row's config, none when it is empty; it throws for one that does not fit. A `round` is passed over. */
+/** The Schedules of the row's config, none when it is empty; it throws for one that does not fit. */
 export function validateSchedules(config: unknown): Declaration[] {
   const raw = config ?? { schedules: [] }
   if (!isMap(raw) || Object.keys(raw).some((key) => key !== 'schedules') || !Array.isArray(raw.schedules))
@@ -24,7 +24,7 @@ export function validateSchedules(config: unknown): Declaration[] {
       throw new Error(`Schedule ${label}: ${reason}`)
     }
     if (!isMap(value)) return refuse('expected a map')
-    for (const key of Object.keys(value)) if (!['name', 'project', 'workflow', 'at', 'tier', 'round', 'reports'].includes(key)) refuse(`unknown field ${key}`)
+    for (const key of Object.keys(value)) if (!['name', 'project', 'workflow', 'at', 'tier', 'reports'].includes(key)) refuse(`unknown field ${key}`)
     for (const key of ['name', 'project', 'workflow', 'at'])
       if (typeof value[key] !== 'string' || !value[key].trim()) refuse(`${key} is required, a non-empty string`)
     if (typeof value.name !== 'string' || value.name.length > 40 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(value.name))
@@ -36,7 +36,6 @@ export function validateSchedules(config: unknown): Declaration[] {
     if (wrong !== undefined) refuse(wrong)
     if (names.has(value.name as string)) refuse('name is used twice')
     names.add(value.name as string)
-    const { round: _, ...plan } = value
-    return plan as unknown as Declaration
+    return value as unknown as Declaration
   })
 }

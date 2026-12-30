@@ -9,7 +9,7 @@ Part of [schedule](../README.md). All a Schedule knows is in `<Host home>/schedu
 ## What the next start does
 
 - A stored time that has passed fires once, however many were missed.
-- A pending request is sent again under its key and finds the Work it may have made. One whose Task holds `round` is dropped instead: the log says so once, and the next Firing has the next number.
+- A pending request is sent again under its key and finds the Work it may have made.
 - A Work that failed while the Host was down gets its one retry.
 
 ## A refused state file

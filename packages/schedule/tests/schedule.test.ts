@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import { call, socketPath } from '@system/api/socket'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
@@ -40,7 +40,7 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
     calendar: async () => '',
   }
   for (const bad of [
-    { ...declaration, budget: 1 },
+    { ...declaration, round: 66 },
     ...['name', 'project', 'workflow', 'at'].map((key) => Object.fromEntries(Object.entries(declaration).filter(([field]) => field !== key))),
     ...[{ name: 'Bad' }, { name: 'a'.repeat(41) }, { name: 'a--b' }, { project: '../P' }, { tier: 'other' }, { workflow: 'brainstorm', reports: 3 }].map(
       (patch) => ({ ...declaration, ...patch }),
@@ -64,8 +64,6 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
     )
   assert.throws(() => createSchedules({ schedules: [declaration, declaration] }, io), /Schedule nightly: .*twice/)
   assert.doesNotThrow(() => validateSchedules({ schedules: [declaration, { ...declaration, name: 'one', reports: 1 }] }))
-  for (const round of [66, 'none'])
-    assert.deepEqual(validateSchedules({ schedules: [{ ...declaration, round }] }), [declaration], 'a round is passed over, whatever it holds')
 })
 
 // Parsing the UTC line avoids interpreting the machine's local abbreviation.
@@ -222,8 +220,7 @@ function harness(t: TestContext) {
 
 test('a Schedule waits, fires in filename order, skips running Work, wraps, rereads Questions and catches up once after restart', async (t) => {
   const h = harness(t)
-  // The settings name a `round`, and no Task that is asked holds one.
-  let row = await h.begin([{ ...declaration, round: 66 }])
+  let row = await h.begin()
   assert.deepEqual(row.status(), [{ name: 'nightly', nextAt: utc('03') }])
   assert.equal(h.submitted.length, 0, 'a new Schedule waits for its first time')
   await h.turn(row, '03', '06')
@@ -276,23 +273,6 @@ test('a Schedule waits, fires in filename order, skips running Work, wraps, rere
   }
   h.works.clear()
   assert.deepEqual(row.status()[0]!.last, { work: 'w-4', status: 'failed', retry: false }, 'a Work the Host no longer holds is not running')
-})
-
-test('a Question that holds a round is passed over and named, and has its turn once the line is gone', async (t) => {
-  const h = harness(t)
-  const path = join(h.questions, 'a.yml')
-  writeFileSync(path, 'title: a\nround: 7\n')
-  const row = await h.begin()
-  const asked = async (now: string, following: string) => {
-    await h.turn(row, now, following)
-    for (const work of h.works.values()) work.status = 'succeeded'
-    return [h.submitted.at(-1)?.key, h.submitted.at(-1)?.task.title, h.saved().lastQuestion, row.status()[0]!.reason]
-  }
-  const reason = `${path}: holds round, which no Task takes: remove the line`
-  assert.deepEqual(await asked('03', '06'), ['schedule/nightly/0', 'c', 'c.yml', reason])
-  assert.deepEqual(await asked('06', '09'), ['schedule/nightly/1', 'c', 'c.yml', reason], 'it holds up no other')
-  writeFileSync(path, 'title: a\n')
-  assert.deepEqual(await asked('09', '12'), ['schedule/nightly/2', 'a', 'a.yml', undefined])
 })
 
 test('a refused entry is named with its reason while the other Questions are asked, until a Firing finds it repaired', async (t) => {
@@ -644,72 +624,6 @@ test('an uncertain admission resumes its saved request and key after restart; a 
   await other.turn(row, '03', '06')
   assert.match(row.status()[0]!.reason!, /receipt is for schedule\/nightly\/9, expected schedule\/nightly\/0/)
   assert.ok(other.saved().pending, 'a receipt for another key is not taken')
-})
-
-test('a saved request whose Task holds a round is dropped at the next start and named once, and the next Firing has the next number', async (t) => {
-  const zone = process.env.TZ
-  process.env.TZ = 'UTC'
-  t.after(() => {
-    if (zone === undefined) delete process.env.TZ
-    else process.env.TZ = zone
-  })
-  const said = t.mock.method(process.stderr, 'write', () => true)
-  /** Two starts of the Host on the state that is on disk. */
-  const dropped = async (h: Harness, firing: number) => {
-    const sent = h.submitted.length
-    said.mock.resetCalls()
-    await h.begin()
-    const row = await h.begin()
-    assert.deepEqual([h.submitted.length - sent, h.saved().next, h.saved().pending], [0, firing + 1, undefined])
-    assert.deepEqual(
-      said.mock.calls.map((one) => one.arguments[0]),
-      [`schedule: Firing ${firing} of nightly is dropped: its Task holds round, which no Task takes\n`],
-    )
-    return row
-  }
-
-  // The file of release 32, stopped before the answer to a Firing.
-  const saved = {
-    next: 0,
-    cadences: [{ at: '*-*-* 0/3:00:00', since: '2026-12-21T00:00:00.000Z' }],
-    dueFrom: '2026-12-21T03:00:00.000Z',
-    seal: '735d11683e89f2a0e1250f7d0bd02941979ae81426bf8a434d2843ce1402c011',
-    nextAt: '2026-12-21T03:00:00.000Z',
-    at: '*-*-* 0/3:00:00',
-    lookup: { at: '2026-12-21T00:00:00.000Z', zone: 'UTC', nextAt: '2026-12-21T03:00:00.000Z' },
-    pending: {
-      firing: 0,
-      retry: false,
-      due: '2026-12-21T03:00:00.000Z',
-      file: 'a.yml',
-      request: { workflow: 'research', project: 'P', tier: 'standard', task: { title: 'a', goal: 'ask a', round: '66' } },
-    },
-  }
-  const stopped = harness(t)
-  mkdirSync(dirname(stopped.state))
-  writeFileSync(stopped.state, `${JSON.stringify(saved, null, 2)}\n`)
-  stopped.at('03', '06')
-  await stopped.turn(await dropped(stopped, 0), '06', '09')
-  assert.deepEqual(
-    stopped.submitted.map(({ key, task }) => [key, task]),
-    [['schedule/nightly/1', { title: 'a', goal: 'ask a' }]],
-  )
-
-  // A Firing, and a retry, that got no certain answer.
-  for (const retry of [false, true]) {
-    const h = harness(t)
-    const row = await h.begin()
-    if (retry) await h.turn(row, '03', '06')
-    h.answer(({ task }) => {
-      // The Task is the one that is written.
-      task.round = '66'
-      throw new ApiError('internal', 'lost receipt')
-    })
-    if (retry) await h.end(row, 'w-1', 'failed')
-    else await h.turn(row, '03', '06')
-    assert.deepEqual([h.saved().pending.retry, h.saved().pending.request.task.round], [retry, '66'])
-    await dropped(h, 0)
-  }
 })
 
 test('a Schedule moved to another Project sends nothing more to the old one, and keeps a Work it already admitted', async (t) => {

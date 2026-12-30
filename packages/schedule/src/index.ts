@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { LineCounter, parseDocument, visit, type Document, type YAMLError } from 'yaml'
 import { ApiError, type Params, type Result } from '@system/api'
-import { HOLDS_ROUND, questionEntries } from '@system/api/questions'
+import { questionEntries } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import { workIdOf, type WorkService } from '@system/work'
 import { machineCalendar, machineZone, parseTimes, type Calendar } from './calendar.ts'
@@ -356,14 +356,6 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         }
       }
     }
-    const dropped = state.pending?.request.task?.round === undefined ? undefined : state.pending
-    if (dropped) {
-      // It may have made a Work, so its number is used and its due time is not asked again.
-      if (unanswered(state)) delete state.nextAt
-      state.next = dropped.firing + 1
-      delete state.pending
-      process.stderr.write(`schedule: Firing ${dropped.firing} of ${plan.name} is dropped: its Task holds round, which no Task takes\n`)
-    }
     const open = state.cadences?.at(-1)
     const adopted = !open || open.until !== undefined || open.at !== plan.at
     if (adopted) closeCadence(state, now, io.work)
@@ -381,7 +373,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       state,
       unreadable,
       persisted,
-      adopted: adopted || dropped !== undefined,
+      adopted,
       created: now,
       turns,
       /** Why the state on disk is not the one here. */
@@ -514,10 +506,9 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const refusals: string[] = []
     let refusedCount = 0
     for await (const entry of questionEntries(directory, parseQuestion)) {
-      const refusal = entry.refusal ?? ('round' in entry.task ? HOLDS_ROUND : undefined)
-      if (refusal !== undefined) {
-        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${refusal}`)
-      } else if (entry.refusal === undefined) {
+      if (entry.refusal !== undefined) {
+        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${entry.refusal}`)
+      } else {
         first ??= entry
         if (state.lastQuestion === undefined || entry.file > state.lastQuestion) next ??= entry
       }
@@ -598,7 +589,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const { plan, state, turns } = entry
     if (entry.unreadable) return
     if (io.now() - turns.ended >= MINUTE) turns.idle.push({ from: turns.ended, until: io.now() })
-    // The start of a cadence, a dropped request, and what an earlier turn could not write, are on disk before anything is submitted.
+    // The start of a cadence, and what an earlier turn could not write, are on disk before anything is submitted.
     if (entry.adopted || entry.unwritten !== undefined) {
       save(entry)
       entry.adopted = false
@@ -921,8 +912,6 @@ declare module '@deepseek-ai/cordis' {
 
 /** One Host runs in a process, and the row is applied again at each edit of its config. */
 const host: Serving = { turns: new Map() }
-/** The Schedules whose `round` was named on stderr. */
-const roundTold = new Set<unknown>()
 
 export function apply(ctx: Context, config: unknown): void {
   const service = createSchedules(config, {
@@ -932,11 +921,6 @@ export function apply(ctx: Context, config: unknown): void {
     calendar: machineCalendar(process.platform, Date.now),
     host,
   })
-  for (const one of (config as { schedules: Record<string, unknown>[] } | undefined)?.schedules ?? []) {
-    if (!('round' in one) || roundTold.has(one.name)) continue
-    roundTold.add(one.name)
-    process.stderr.write(`schedule: the field round of ${one.name} is passed over: remove it from the settings\n`)
-  }
   ctx.provide('schedule', service)
   ctx.effect(() => () => service.stop(), 'Schedules')
 }
