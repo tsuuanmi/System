@@ -1,5 +1,5 @@
 ---
-summary: Every field of the five website rows, its default, and the modes each website takes
+summary: Every field of the three website rows, its default, and the modes each website takes
 covers: [packages/website/src/row.ts]
 related: ["[[packages/website/docs/sign-in]]", "[[packages/website/docs/other-machine]]", "[[packages/host/README]]"]
 ---
@@ -29,8 +29,7 @@ Part of [website](../README.md). An operator's `cordis.patch.yml` replaces the w
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `ref` | required | `<row id>/<number>`, from 1. Never give a number to a different Account |
-| `cookiesRef` | required | Gemini, ChatGPT, Muse: name of the credential with the complete Cookie header |
-| `tokenRef` | required | DeepSeek, Kimi: name of the credential with the token |
+| `cookiesRef` | required | Name of the credential with the complete Cookie header |
 | `userAgent` | required | ChatGPT only: the User-Agent of the browser that gave the cookies. Another one fails as `signed-out` |
 | `email` | none | The email you sign this Account in with, which [`account list`](sign-in.md#see-whose-login-it-is) compares |
 | `capabilities` | `brainstorm.idea`; Gemini also `brainstorm.synthesis` | Steps the Account takes |
@@ -48,10 +47,7 @@ Part of [website](../README.md). An operator's `cordis.patch.yml` replaces the w
 | --- | --- | --- |
 | `gemini-website`, `muse-website` | `auto` | `auto` |
 | `chatgpt-website` | `auto` (the website chooses), or the slug of a Chat model with an optional `:min`, `:standard`, `:extended`, `:xhigh`, `:max` or `:ultra` | `auto` |
-| `deepseek-website` | `chat`, `think` (DeepThink), `search`, `think-search` (both) | `chat` |
-| `kimi-website` | The ID of a Chat model with an optional `:none`, `:low`, `:high` or `:max` | `k28-instant` |
 
-- A ChatGPT slug that ends in `-wm` is refused: such a turn spends the Account's Codex quota.
-- A Kimi ID that contains `agent` is refused: it spends the Account's monthly credits.
+A ChatGPT slug that ends in `-wm` is refused: such a turn spends the Account's Codex quota.
 
 An Account can list the steps of [research](../../../docs/operations/ask-for-research.md). That does not prove that the website searches well or that its quotations can be checked.

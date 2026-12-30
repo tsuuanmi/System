@@ -14,7 +14,6 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { processes } from '../../work/tests/support/worker-contract.ts'
 import { museWorkers } from '../src/providers/muse/index.ts'
-import { envelope } from '../src/providers/kimi/protocol.ts'
 import { ANSWER_BYTES, PARTING_MS } from '../src/remote.ts'
 import { json, websites } from './support/websites.ts'
 
@@ -134,7 +133,7 @@ async function visit(
     /** The calls of ssh, and the processes of the program. */
     calls: () => lines(log),
     programs: () => lines(seen),
-    /** The program has read the ID of the chat of its turn (`fixtures/elsewhere.mjs`). */
+    /** The program has read the start of the answer (`fixtures/elsewhere.mjs`). */
     hasRead: () => existsSync(`${seen}.read`),
   }
 }
@@ -147,7 +146,7 @@ const sent = ({ headers: { 'x-goog-ext-525001261-bin': _, 'content-length': __, 
   body: body.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, 'an ID').replace(/"create_time":[0-9.]+/g, '"create_time":0'),
 })
 /** A result without what differs between any two runs. */
-const same = ({ usage: _, quota, ...result }: WorkerResult) => ({ ...result, ...(quota ? { quota: { ...quota, observedAt: 'then' } } : {}) })
+const same = ({ usage: _, ...result }: WorkerResult) => result
 
 describe('each row', { concurrency: 4 }, () => {
   for (const row of Object.keys(websites)) {
@@ -171,11 +170,11 @@ describe('each row', { concurrency: 4 }, () => {
     })
 
     test(`${row}: a turn that fails on another machine fails as it does in the Host`, BOUND, async (t) => {
-      const { quota, hangs } = websites[row]!
+      const { hangs } = websites[row]!
       const status = (code: number) => (res: ServerResponse) => res.writeHead(code).end()
       const ends: [string, WorkerResult['unavailable'], (res: ServerResponse) => unknown][] = [
         ['signed out', 'signed-out', status(401)],
-        ['a usage limit', 'quota', quota ?? status(429)],
+        ['a usage limit', 'quota', status(429)],
         ['a server fault', 'overloaded', status(500)],
         ['a text too long', 'too-long', status(413)],
         ['a connection that failed', 'overloaded', (res) => res.destroy()],
@@ -195,7 +194,6 @@ describe('each row', { concurrency: 4 }, () => {
         end = how
         const here = await site.here().run(request())
         assert.deepEqual([here.status, here.unavailable], ['failed', unavailable], `${what}: ${here.reason}`)
-        if (row === 'deepseek-website' && unavailable === 'quota') assert.ok(here.quota, 'the refusal gives a reading')
         assert.deepEqual(same(await site.there().run(request())), same(here), what)
       }
     })
@@ -239,8 +237,6 @@ test('a machine that is away, or speaks another protocol, fails the Attempt as o
   assert.deepEqual([site.asked, site.calls().map((call) => call.request)], [[], ['hello', 'hello']])
 })
 
-/** The deletion of the chat hangs too, so a turn that waits for it without a limit is seen. */
-const stuck = (path: string, res: ServerResponse) => (path.endsWith('/DeleteChat') ? undefined : websites['kimi-website']!.before(path, res))
 const lost = { status: 'failed', unavailable: 'overloaded', reason: 'the machine studio: it did not answer turn; the request was not repeated' }
 const stops: [string, (worker: Worker, step: WorkerRequest, cancel: AbortController, unnamed: Worker) => unknown, object][] = [
   [
@@ -280,11 +276,12 @@ function unread(t: TestContext, env: Record<string, string>) {
 
 describe('the end of a turn', { concurrency: 5 }, () => {
   test('the program ends within 15 s of the limit of its turn when nobody reads its long answer', BOUND, async (t) => {
-    const { credential, hangs } = websites['kimi-website']!
+    const { credential, hangs } = websites['chatgpt-website']!
     // Far more than a pipe holds, so the last write never finishes.
-    const site = await visit(t, 'kimi-website', (res) => {
+    const site = await visit(t, 'chatgpt-website', (res) => {
       hangs(res)
-      res.write(envelope({ op: 'append', mask: 'block.text.content', block: { id: '10', text: { content: 'A'.repeat(4 * 1024 * 1024) } } }))
+      const message = { author: { role: 'assistant' }, content: { content_type: 'text', parts: ['A'.repeat(4 * 1024 * 1024)] } }
+      res.write(`data: ${JSON.stringify({ message, conversation_id: 'c_standin' })}\n\n`)
     })
     const child = unread(t, site.env)
     // Longer than the program waits for a request, so one that keeps that time for the turn is seen.
@@ -293,22 +290,22 @@ describe('the end of a turn', { concurrency: 5 }, () => {
     child.stdin.end(
       JSON.stringify({
         request: 'turn',
-        row: 'kimi-website',
-        account: {},
+        row: 'chatgpt-website',
+        account: { userAgent: 'contract-agent' },
         credential,
         limitMs,
-        mode: 'k28-instant',
+        mode: 'auto',
         text: 'Name one idea.',
         asksReport: false,
       }),
     )
     await until(() => child.exitCode !== null, 'the end of the program', limitMs + PARTING_MS + SPARE_MS)
     assert.ok(performance.now() - started >= limitMs + PARTING_MS)
-    assert.deepEqual([child.exitCode, site.turns().length, site.asked.at(-1)!.path.split('/').at(-1)], [1, 1, 'DeleteChat'])
+    assert.deepEqual([child.exitCode, site.turns().length, site.asked.at(-1)!.path], [1, 1, '/stopped'])
   })
 
   test('the program ends within 30 s when its stdin is never closed', BOUND, async (t) => {
-    const site = await visit(t, 'kimi-website')
+    const site = await visit(t, 'chatgpt-website')
     const child = unread(t, site.env)
     child.stdin.write('{"request":')
     await until(() => child.exitCode !== null, 'the end of the program', 30_000 + SPARE_MS)
@@ -317,26 +314,28 @@ describe('the end of a turn', { concurrency: 5 }, () => {
 
   for (const [how, stop, expected] of stops)
     test(`a turn on another machine ends there within the stated time once ${how}, and is not sent again`, BOUND, async (t) => {
-      const site = await visit(t, 'kimi-website', websites['kimi-website']!.hangs, stuck)
+      const site = await visit(t, 'chatgpt-website', websites['chatgpt-website']!.hangs)
+      // A turn there that does not heed its end, so a program that waits for it without a limit is seen.
+      site.plan({}, { DEAF: '1' })
       const cancel = new AbortController()
       const step = request({ signal: cancel.signal })
       const worker = site.there()
       const running = worker.run(step)
       await until(() => site.turns().length === 1, 'the turn')
-      await until(site.hasRead, 'the reading of the chat to delete')
+      await until(site.hasRead, 'the reading of the answer')
       const { pid } = site.programs().at(-1)
       const stopped = performance.now()
       await stop(worker, step, cancel, site.here())
       const { status, unavailable, reason } = await running
       assert.deepEqual({ status, unavailable, reason }, expected)
-      assert.ok(alive(pid), 'the program deletes the chat it made')
+      assert.ok(alive(pid), 'the program waits for its turn')
       await until(() => site.turns()[0]!.ended && !alive(pid), 'the end of the turn there', ENDS_MS - (performance.now() - stopped))
-      assert.deepEqual([site.turns().length, site.asked.at(-1)!.path.split('/').at(-1)], [1, 'DeleteChat'])
+      assert.deepEqual([site.turns().length, site.asked.at(-1)!.path], [1, '/stopped'])
     })
 })
 
 test('the time limit of the row ends a turn on another machine with the result it has in the Host', BOUND, async (t) => {
-  const site = await visit(t, 'kimi-website', websites['kimi-website']!.hangs)
+  const site = await visit(t, 'chatgpt-website', websites['chatgpt-website']!.hangs)
   const config = { timeoutMinutes: 0.2 }
   const [here, there] = await Promise.all([site.here(config).run(request()), site.there(config).run(request())])
   assert.deepEqual([here.status, here.unavailable, here.reason], ['failed', 'overloaded', 'the website request timed out; the request was not repeated'])
@@ -353,9 +352,9 @@ test('the time limit of the row ends a turn on another machine with the result i
 })
 
 test('the login and what the turn learned stay out of every command line, environment, line on stderr and field of the result', BOUND, async (t) => {
-  const { credential, succeeds } = websites['kimi-website']!
-  const learned = 'contract-kimi-access-token-0123456789'
-  const site = await visit(t, 'kimi-website', (res) => succeeds(res, `It says ${credential} and ${learned}.`))
+  const { credential, succeeds } = websites['chatgpt-website']!
+  const learned = 'contract-access-token-0123456789'
+  const site = await visit(t, 'chatgpt-website', (res) => succeeds(res, `It says ${credential} and ${learned}.`))
   const clean = (value: unknown, what: string) => {
     for (const secret of [credential, learned]) assert.ok(!JSON.stringify(value).includes(secret), what)
   }

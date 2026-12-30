@@ -32,7 +32,7 @@ export interface Turn<Account> {
   /** The Attempt's ID, the mark of any process the turn starts. */
   attempt: string
   http: typeof fetch
-  /** The Account's credential: a Cookie header or a token, as the row names it. */
+  /** The Account's credential: a Cookie header. */
   credential: string
   account: Account
   mode: string
@@ -48,10 +48,10 @@ export interface Turn<Account> {
 
 export interface RowSpec<Shape extends z.ZodRawShape> {
   name: string
-  /** The website's name in a recorded summary, such as `DeepSeek conversation <id>`. */
+  /** The website's name in a recorded summary, such as `Gemini conversation <id>`. */
   provider: string
   /** The Account field naming its credential. */
-  credential: 'cookiesRef' | 'tokenRef'
+  credential: 'cookiesRef'
   mode: z.ZodType<string>
   defaultMode: string
   defaultCapabilities: string[]
@@ -89,7 +89,6 @@ interface Config {
 }
 
 export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
-  const credentialKind = spec.credential === 'cookiesRef' ? 'Cookie' : 'token'
   const accountSchema = z
     .object({
       ref: z.string().regex(new RegExp(`^${spec.name}/[1-9][0-9]*$`), `an Account is named ${spec.name}/<number>`),
@@ -172,13 +171,13 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
             if (!value)
               return {
                 status: 'failed',
-                reason: `the Account has no website ${credentialKind} credential; a person must sign in again`,
+                reason: 'the Account has no website Cookie credential; a person must sign in again',
                 unavailable: 'signed-out',
               }
             if (NOT_IN_A_HEADER.test(value))
               return {
                 status: 'failed',
-                reason: `the Account's stored ${credentialKind} credential holds a character that no request can carry; a person must sign in again`,
+                reason: "the Account's stored Cookie credential holds a character that no request can carry; a person must sign in again",
                 unavailable: 'signed-out',
               }
             credential = value
@@ -221,7 +220,6 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
               reason: redact(error.message).slice(0, 1_000),
               ...(error.unavailable ? { unavailable: error.unavailable } : {}),
               ...(error.blocked ? { blocked: true } : {}),
-              ...(error.quota ? { quota: error.quota } : {}),
             }
           } finally {
             running--

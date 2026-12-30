@@ -48,10 +48,6 @@
   name: '@system/website/gemini'
 - id: chatgpt-website
   name: '@system/website/chatgpt'
-- id: deepseek-website
-  name: '@system/website/deepseek'
-- id: kimi-website
-  name: '@system/website/kimi'
 - id: muse-website
   name: '@system/website/muse'
 - id: checks

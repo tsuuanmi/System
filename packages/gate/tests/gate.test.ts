@@ -455,9 +455,7 @@ const FILES: Record<string, string[]> = {
     'packages/mcp/src/row.ts',
     'packages/runtime/bin/worker-machine.ts',
     ...['antigravity', 'claude-code', 'codex', 'index', 'machine-protocol', 'remote'].map((name) => `packages/runtime/src/${name}.ts`),
-    ...['chatgpt/http', 'chatgpt/index', 'deepseek/index', 'gemini/http', 'gemini/index', 'kimi/index', 'muse/index'].map(
-      (name) => `packages/website/src/providers/${name}.ts`,
-    ),
+    ...['chatgpt/http', 'chatgpt/index', 'gemini/http', 'gemini/index', 'muse/index'].map((name) => `packages/website/src/providers/${name}.ts`),
     'packages/website/bin/website-machine.ts',
     'packages/website/src/remote.ts',
     'packages/website/src/row.ts',
@@ -723,7 +721,7 @@ describe('what the change itself asks', () => {
       ['packages/mcp/src/index.ts', ['submitInstructions', 'answered']],
       ['packages/git/package.json', ['version']],
       ['packages/website/src/providers/gemini/protocol.ts', ['DEFAULT_BL', 'summarize']],
-      ['packages/website/src/providers/kimi/protocol.ts', ['answerText']],
+      ['packages/website/src/providers/chatgpt/protocol.ts', ['lastText']],
     ]
     const base = Object.fromEntries(others.map(([path]) => [path, source(path)]))
     const change = Object.fromEntries(others.map(([path, names]) => [path, names.reduce((text, name) => edited(text, name), base[path]!)]))

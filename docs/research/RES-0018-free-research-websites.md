@@ -19,7 +19,7 @@ That the Operator accepts the risk is no evidence of a provider's permission.
 
 ## What live turns showed
 
-Single turns between 2026-12-20 and 2026-12-22, not continuous qualification.
+Single turns between 2026-12-20 and 2026-12-22, not continuous qualification. System has no row for DeepSeek or Kimi.
 
 | Website | Seen |
 | --- | --- |
@@ -31,7 +31,7 @@ Single turns between 2026-12-20 and 2026-12-22, not continuous qualification.
 
 **The ChatGPT condition.** If the site starts to enforce Turnstile or `so`, the candidate route is a browser that holds the session and supplies tokens. It costs a browser for each Account and reads a screen that redesigns change, so it needs the Operator's decision first.
 
-DeepSeek was also tried behind a gateway that fronts many websites, with the prompts of five reports: 13 of 32 quotations were found on their page, against 14 of 37 by its own row in the same mode and 79 of 105 in the row's mode `think-search`. The gateway was dropped. Five questions are a small sample.
+DeepSeek was also tried behind a gateway that fronts many websites. System had a row of its own for DeepSeek at the time of the trial. With the prompts of five reports, 13 of 32 quotations of the gateway were found on their page, against 14 of 37 by that row in the same mode and 79 of 105 in its mode `think-search`. The gateway was dropped. Five questions are a small sample.
 
 ## Websites not used
 

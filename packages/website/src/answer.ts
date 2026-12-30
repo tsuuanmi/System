@@ -25,16 +25,5 @@ export const hasQuotation = (text: string): boolean => /^\s*>/m.test(text)
 export const asksReport = ({ inputs, stepInstructions = '' }: WorkerRequest): boolean =>
   inputs?.length ? /\bby its label\b/.test(stepInstructions) : /\bSource:/.test(stepInstructions)
 
-/** The text blocks of an answer as one text, with an empty line between two that have a block of another kind, `undefined`, between them. */
-export function joinTexts(blocks: Iterable<string | undefined>): string {
-  let text = ''
-  let apart = false
-  for (const block of blocks) {
-    if (block) text += (apart && text ? '\n\n' : '') + block
-    if (block !== '') apart = block === undefined
-  }
-  return text
-}
-
 /** A text on one line, for a reason. */
 export const oneLine = (text: string): string => text.trim().replace(/\s+/g, ' ')

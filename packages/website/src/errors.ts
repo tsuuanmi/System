@@ -1,16 +1,11 @@
-import type { WorkerResult } from '@system/work'
-
 /** A website turn that failed for a reason the Worker can state, and why another Worker may take the step, if one may. */
 export class WebsiteError extends Error {
   unavailable?: 'signed-out' | 'quota' | 'overloaded' | 'too-long'
-  /** The Quota reading the website's refusal gave. */
-  quota?: NonNullable<WorkerResult['quota']>
   /** With `signed-out`: the website says that it blocked the account. */
   blocked?: boolean
-  constructor(reason: string, unavailable?: 'signed-out' | 'quota' | 'overloaded' | 'too-long', quota?: WorkerResult['quota']) {
+  constructor(reason: string, unavailable?: 'signed-out' | 'quota' | 'overloaded' | 'too-long') {
     super(reason)
     this.unavailable = unavailable
-    this.quota = quota
   }
 }
 
@@ -44,12 +39,5 @@ export async function refuse(response: Response, error: WebsiteError): Promise<n
   throw error
 }
 
-/** Throws for a response that says the Account cannot be used, by its status or a Cloudflare challenge, or that the text is too large, 413. */
-export async function guardAccount(response: Response): Promise<void> {
-  const { status, headers } = response
-  const refused = refusedAccount(status) ?? (status === 413 ? tooLong() : headers.get('cf-mitigated') ? signedOut() : undefined)
-  if (refused) await refuse(response, refused)
-}
-
 /** A server fault (HTTP 5xx) or a request timeout (408) says the service is overloaded or down, not that the Task or the Account is wrong. */
-export const serverFault = (status: number): 'overloaded' | undefined => (status === 408 || (status >= 500 && status < 600) ? 'overloaded' : undefined)
+const serverFault = (status: number): 'overloaded' | undefined => (status === 408 || (status >= 500 && status < 600) ? 'overloaded' : undefined)

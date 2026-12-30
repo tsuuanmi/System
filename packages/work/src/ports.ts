@@ -116,7 +116,7 @@ export interface Left {
 
 /**
  * The cases of `tests/support/worker-contract.ts` hold the following rules, which the types cannot state, for the Claude
- * Code and Codex Workers and the five website Workers, on stand-ins of their commands and websites:
+ * Code and Codex Workers and the three website Workers, on stand-ins of their commands and websites:
  * - `run` resolves to a result, also when the command or website fails, refuses or is not there. It is then `failed`,
  *   and for a refusal for want of quota `unavailable` is `quota`.
  * - Every `failed` result has a `reason` that is not blank, and every result fits the schemas named on `WorkerResult`.
