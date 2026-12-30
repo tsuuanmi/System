@@ -364,6 +364,8 @@ test('settings that do not fit end the program with exit code 2, and an address 
 
   for (const model of ['http://127.0.0.2:8080', 'http://[::1]:8080/']) assert.equal(settingsOf({ ...good, model }).model, model)
   const cases: [unknown, string][] = [
+    [{ ...good, listen: { ...good.listen, invented: 1 } }, 'listen has a setting that is not address or port'],
+    [{ ...good, listen: { ...good.listen, port: 65536 } }, 'listen.port is a whole number from 0 to 65535'],
     ...['0', 'localhost', '::', '::ffff:0.0.0.0', '::%lo'].map((address): [unknown, string] => [listen(address), everybody]),
     ...['http://localhost:1', 'http://127.0.0.1.invented.example:1', 'http://invented@127.0.0.1:1', 'http://127.0.0.1:1/invented'].map(
       (model): [unknown, string] => [{ ...good, model }, loopback],

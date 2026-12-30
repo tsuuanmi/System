@@ -197,6 +197,7 @@ test('the row without devices starts nothing, and a config that does not fit is 
   assert.deepEqual(rowConfig({ serve, devices: [laptop] }), { serve: { https: 8444, command: ['tailscale'] }, devices: [laptop] })
   for (const [config, why] of [
     [{ serve, devices: [laptop], port: 1 }, 'it has a setting that is not serve or devices'],
+    [{ devices: [laptop] }, 'devices needs serve'],
     [{ serve: { ...serve, [`token:${laptop.token}`]: null }, devices: [] }, 'serve has a setting that is not https or command'],
     // A colon with no space after it makes the hash part of a key.
     [{ serve, devices: [{ ...laptop, [`token:${laptop.token}`]: null }] }, 'devices[0] has a setting that is not name, mode, token, until or works'],

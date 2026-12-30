@@ -677,10 +677,12 @@ test(
   },
 )
 
-test('the checks row refuses a machine whose ssh destination is an option, one with an unknown field, and any machine on macOS', () => {
+test('the checks row refuses a machine whose ssh destination is an option, one with an unknown field or a relative path to open, two of one name, and any machine on macOS', () => {
   const refused = (more: object, message: RegExp, platform: NodeJS.Platform) =>
     assert.throws(() => apply({} as never, { machines: [{ ...machine, ...more }] }, { platform }), message)
   refused({ ssh: '-oProxyCommand=true' }, /machines\.0\.ssh: must be one ssh destination/, 'linux')
   refused({ port: 22 }, /machines\.0: Unrecognized key: "port"/, 'linux')
+  refused({ readable: ['/data', 'templates'] }, /machines\.0\.readable\.1: must be an absolute path/, 'linux')
+  assert.throws(() => apply({} as never, { machines: [machine, machine] }, { platform: 'linux' }), /checks: machines: must have distinct names/)
   refused({}, /checks: machines .*macOS/, 'darwin')
 })

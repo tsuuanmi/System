@@ -497,11 +497,15 @@ test('a link that takes the place of the scratch directory while it is removed k
   assert.deepEqual([reported.length, reported[0]?.includes(link)], [1, true], 'the link is reported')
 })
 
-test('a command that moves its scratch directory and puts a link there keeps its result, and nothing behind the link is changed; Attempt IDs too long for a file name have a directory each', async (t) => {
+test('a command that deletes its scratch directory, or moves it and puts a link there, keeps its result and leaves no registration, and nothing behind the link is changed; Attempt IDs too long for a file name have a directory each', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  // Git records the real path of a checkout, and cannot find it by another one once the directory is gone.
+  const alias = join(tmp, 'alias')
+  symlinkSync(tmp, alias)
+  process.env.TMPDIR = alias
   const moved = join(tmp, 'moved')
-  const link = join(tmp, `system-check-a-${RUN}.6`)
-  t.after(() => [link, moved].forEach((path) => rmSync(path, { recursive: true, force: true })))
+  const link = join(alias, `system-check-a-${RUN}.6`)
+  t.after(() => [link, moved, alias].forEach((path) => rmSync(path, { recursive: true, force: true })))
   const reported = reports(t)
   /** The name of the scratch directory of a Check that passed, by what its command saw. */
   const run = async (attempt: string, command: string) => {
@@ -511,6 +515,10 @@ test('a command that moves its scratch directory and puts a link there keeps its
   }
   const long = `a-${RUN}.`.padEnd(299, 'x')
   assert.notEqual(await run(`${long}1`, 'true'), await run(`${long}2`, 'true'))
+
+  await run(`a-${RUN}.5`, 'rm -rf "$s"')
+  await assertCleaned(repository, 'after a command that deleted its scratch directory')
+  assert.equal(reported.join(''), '', 'nothing was left')
 
   await run(`a-${RUN}.6`, `chmod 400 "$s/work/a.txt" && mv "$s" ${moved} && ln -s ${moved} "$s"`)
   await assertCleaned(repository, 'after a link took the place', [basename(link)])
