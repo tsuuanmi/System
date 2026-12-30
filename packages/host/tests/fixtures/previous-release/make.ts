@@ -24,7 +24,6 @@
  * names the home or the user of whoever runs this is refused.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, hostname, tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -271,20 +270,20 @@ try {
   await serve([works])
   const views = { ended: ended.map(show), running: show(work) }
   const index = new DatabaseSync(join(copy, 'state.sqlite'), { readOnly: true })
-  const ids = index.prepare('SELECT key FROM u_system_artifacts_artifacts ORDER BY key').all().map((row) => String(row.key))
+  const records = index.prepare('SELECT value FROM u_system_artifacts_artifacts ORDER BY key').all().map((row) => JSON.parse(String(row.value)) as { id: string; kind: string; content: string })
   index.close()
-  if (ids.length !== stored) throw new Error(`the store indexes ${ids.length} Artifacts and the backup copied ${stored}`)
-  const read = (id: string) => { const { kind, text } = system('artifact', 'read', '--artifact', id) as { kind: string; text: string }; return [id, { kind, text }] as const }
-  const artifacts = ids.map(read)
-  const [, ...prompts] = artifacts.filter((entry) => entry[1].kind === 'worker-prompt')
-  const dropped = new Set(prompts.map(([id]) => id))
-  // An Artifact read as text is all of it: its hash names the file that holds it.
-  for (const [, { text }] of prompts) {
-    const hex = createHash('sha256').update(text).digest('hex')
-    rmSync(join(copy, 'attachments/v1/files', hex.slice(0, 2), hex), { recursive: true })
+  if (records.length !== stored) throw new Error(`the store indexes ${records.length} Artifacts and the backup copied ${stored}`)
+  const read = ({ id }: { id: string }) => { const { kind, text } = system('artifact', 'read', '--artifact', id); return [id, { kind, text }] }
+  const [, ...dropped] = records.filter(({ kind }) => kind === 'worker-prompt')
+  const kept = records.filter((one) => !dropped.includes(one))
+  // The record has the digest of the whole text, which names its file; `artifact read` can answer with a part. An Artifact of another kind can have the same text.
+  const used = new Set(kept.map(({ content }) => content))
+  for (const { content } of dropped) {
+    const hex = content.slice('sha256:'.length)
+    if (!used.has(content)) rmSync(join(copy, 'attachments/v1/files', hex.slice(0, 2), hex), { recursive: true })
   }
   rmSync(join(copy, 'attachments/v1/file-objects'), { recursive: true })
-  const expected = { release: commit, ...views, key, pullRequests: githubState().prs, artifacts: Object.fromEntries(artifacts.filter(([id]) => !dropped.has(id))) }
+  const expected = { release: commit, ...views, key, pullRequests: githubState().prs, artifacts: Object.fromEntries(kept.map(read)) }
   writeFileSync(join(copy, 'expected.json'), `${JSON.stringify(expected, null, 1)}\n`)
   const made = ['state.sqlite', 'attachments', 'expected.json']
   // A user or a machine called `system` is named as the product is, which every store holds.
