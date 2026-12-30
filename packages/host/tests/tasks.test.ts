@@ -312,3 +312,15 @@ test('an item that another client adds while a Work is submitted for it is the i
   const [, taken] = await Promise.all([tasks.add({ project: 'shop', id: 'x', title: 'Theirs', when: 'now' }), take()])
   assert.deepEqual(taken, { item: 'x' })
 })
+
+test('a workspace whose name the operations of the list refuse gets no item, and the refusal says how to name it', () => {
+  const tasks = memoryTasks()
+  const task = { title: 'T' }
+  for (const item of ['x', undefined])
+    assert.throws(
+      () => placeOf(() => tasks, { workflow: 'development', task, item })('my shop', undefined),
+      refusal('refused', /^item: my shop is no name of a work list.*set `name` of its workspace in the settings/),
+    )
+  assert.equal(tasks.lists().size, 0)
+  assert.equal(placeOf(() => tasks, { workflow: 'investigate', task, topic: 'soil' })('my shop', undefined)(), undefined)
+})

@@ -3,7 +3,7 @@
  * its Project or a topic. Each request of a client to submit a Work is held to it here, of this machine and of another
  * one; a Schedule asks the work service itself and is not.
  */
-import { ApiError, type Handlers, type Params } from '@system/api'
+import { ApiError, projectName, type Handlers, type Params } from '@system/api'
 import type { Client, WorkService } from '@system/work'
 import { withoutEmails } from '@system/work/report'
 import { itemState, line, requireProject } from './status.ts'
@@ -67,8 +67,13 @@ export function placeOf(
   return (project, inherited) => {
     // Taken out of the list since, an item is not put back.
     if (inherits) return () => (inherited !== undefined && project !== undefined && has(project, inherited) ? { item: inherited } : undefined)
+    if (item === undefined && (topic ?? replay) !== undefined) return () => undefined
+    // A workspace without a `name` in the settings has the last part of its path, which no operation of the list may take.
+    if (project !== undefined && !projectName.safeParse(project).success)
+      throw refused(
+        `item: ${line(project)} is no name of a work list, which has letters, digits, ".", "_" and "-" and no dot at its start; set \`name\` of its workspace in the settings of the Host, then send this request again`,
+      )
     if (item === undefined) {
-      if (topic !== undefined || replay !== undefined) return () => undefined
       if (project !== undefined) throw neither(project, itemsOf(project))
       throw refused(
         'topic: say what the Work is for: give topic with the slug of a topic, or project with the name of a Project and item with the id of an item of its work list',
