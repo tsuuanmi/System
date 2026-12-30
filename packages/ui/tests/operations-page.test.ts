@@ -385,6 +385,9 @@ test('in one column the list stands first and a product at its own address, with
   assert.match(text(html), /^Operations Other shop /)
   phone.go('#operations')
   assert.equal(phone.focused.at(-1), 'product-shop/other')
+  // One that has the name of its Project says it once.
+  const same = await open(files(product({ title: 'Shop' })), { width: 402, hash: '#operations?product=shop/example' })
+  assert.match(text(same.html()), /^Operations Shop Measured /)
   const wide = await open(shown)
   const chosen = () => /id="product-([^"]*)"[^>]* aria-current="true"/.exec(wide.html())?.[1]
   assert.equal(chosen(), 'shop/example')

@@ -134,7 +134,7 @@ const operations = () => {
     { files, projects } = unmeasured(),
     any = D.operations?.products.length || files
   if (p && !wide())
-    return `<p class="back"><a href="#operations">${svg('back')}Operations</a></p><h1>${e(p.title)}</h1><div class="cols">${lane('lane-product-' + p.key, p.title, `<p class="d">${whose(p.project)}</p>${productHtml(p, 'h2')}`)}</div>`
+    return `<p class="back"><a href="#operations">${svg('back')}Operations</a></p><h1>${e(p.title)}</h1><div class="cols">${lane('lane-product-' + p.key, p.title, `${p.title.toLowerCase() === p.project.toLowerCase() ? '' : `<p class="d">${whose(p.project)}</p>`}${productHtml(p, 'h2')}`)}</div>`
   const list = !D.operations
     ? none('What is measured is not known: this page does not read it.')
     : !any

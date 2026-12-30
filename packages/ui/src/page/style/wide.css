@@ -181,7 +181,7 @@
       margin-left: auto;
     }
 
-    /* An insight in the pane is read whole, with its Topic and day below it. */
+    /* An insight in the pane is read whole, with its Topic below it. */
     #view .full:not(.new) > span:first-of-type:not(.t) {
       display: block;
     }
@@ -223,8 +223,10 @@
       white-space: nowrap;
     }
 
+    /* The name has 53 parts of 100 of what the others leave to it and to "Why", the wider of the two; from 1100 px on 60. The table
+       is as wide as the window without 126 px. */
     .stack th:nth-child(1) {
-      width: 24%;
+      width: calc(42.4vw - 53.5px - 7.8rem);
     }
     .stack th:nth-child(2) {
       width: 6.5rem;
@@ -237,6 +239,17 @@
     }
     .stack th:nth-child(6) {
       width: 8.25rem;
+    }
+    @media (min-width: 1100px) {
+      .stack th:nth-child(1) {
+        width: calc(60vw - 75.5px - 18.75rem);
+      }
+      .stack th:nth-child(3) {
+        width: 8rem;
+      }
+      .stack th:nth-child(5) {
+        width: 8.5rem;
+      }
     }
 
     #view .stack :is(.text, .task) {
