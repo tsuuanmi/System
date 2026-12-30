@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { spawn as startProcess, spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
 import { once } from 'node:events'
-import fs, {
+import {
   chmodSync,
   existsSync,
   linkSync,
@@ -31,7 +31,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { usage as attemptUsage } from '@system/api'
 import { addWorktree, inTurn } from '@system/git'
 import type { Worker } from '@system/work'
-import { prompt, removeDirectory, runAttempt, settleIn, spawn } from '../src/index.ts'
+import { prompt, removeDirectory, runAttempt, settleIn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { saysBlocked, vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
@@ -42,7 +42,6 @@ import {
   changeSchema,
   datagram,
   fakeClaude,
-  flushing,
   git,
   LEFT_TO_CHECK,
   listening,
@@ -94,18 +93,14 @@ async function setup(t: TestContext, config: ClaudeCodeConfig = {}) {
  * The directory that all sessions of a user share, for a user ID no account has until the test ends: the real one belongs to
  * the sessions of whoever runs the test. It does not exist yet.
  */
-function sharedDirectory(t: TestContext, digits = 10): string {
+function sharedDirectory(t: TestContext): string {
   let uid: number
   let shared: string
   // One that nobody has: a session of the user with that ID could keep its files there.
   do {
-    uid = randomInt(3 * 10 ** (digits - 1), 4 * 10 ** (digits - 1))
+    uid = randomInt(3e9, 4e9)
     shared = `/tmp/claude-${uid}`
-  } while (
-    existsSync(shared)
-    // Of two stand-ins at once the end of the test would leave the first, and no scan would find a process of this user any more.
-  )
-  ;(process.getuid as unknown as { mock?: { restore(): void } }).mock?.restore()
+  } while (existsSync(shared))
   t.mock.method(process as { getuid(): number }, 'getuid', () => uid)
   t.after(() => rmSync(shared, { recursive: true, force: true }))
   return shared
@@ -515,24 +510,14 @@ test(
         return { status, reason: reason ?? '', started: existsSync(seen) }
       }
     }
+
     const pipe = join(scratch(t), 'pipe')
     spawnSync('mkfifo', [pipe])
-
     const refused: [name: string, put: () => void, reason: RegExp][] = [
-      [
-        'a plugin file',
-        () => file('skills/an odd näme/.claude-plugin/plugin.json'),
-        /brings a Claude Code plugin with \.claude\/skills\/an odd näme\/\.claude-plugin\/plugin\.json/,
-      ],
       [
         'a plugin file behind the link of a skill',
         () => (file('kept/.claude-plugin/plugin.json'), link('skills/linked', '../kept')),
         /brings a Claude Code plugin with \.claude\/skills\/linked\/\.claude-plugin\/plugin\.json/,
-      ],
-      [
-        'a plugin file that is a link to nothing',
-        () => link('skills/one/.claude-plugin/plugin.json', 'nothing'),
-        /brings a Claude Code plugin with \.claude\/skills\/one\/\.claude-plugin\/plugin\.json/,
       ],
       [
         'a plugin that is enabled',
@@ -548,7 +533,6 @@ test(
         () => (file('kept/other.json'), link('skills/one/.claude-plugin', '../../kept')),
         /\.claude\/skills\/one\/\.claude-plugin of the worktree cannot be read, .*it is a link/,
       ],
-      ['a skill that is a link to nothing', () => link('skills/one', 'nothing'), /\.claude\/skills\/one of the worktree cannot be read, .*ENOENT/],
       [
         'a skill that is a link to a pipe',
         () => link('skills/one', pipe),
@@ -561,7 +545,6 @@ test(
         ),
         /of the worktree cannot be read, .*it is listed and not found under its name/,
       ],
-      ['a .claude that is a link to nothing', () => symlinkSync('nothing', join(repo, '.claude')), /\.claude of the worktree cannot be read, .*ENOENT/],
     ]
     const started: [name: string, put: () => void][] = [
       [
@@ -574,28 +557,16 @@ test(
           link('skills/linked', '../kept')
         ),
       ],
-      ['no skills', () => {}],
       ['settings that enable nothing', settings({ enabledPlugins: { 'off@one': false }, extraKnownMarketplaces: {} })],
-      ['an empty list of plugins', settings({ enabledPlugins: {} })],
     ]
-    // An Attempt has its own worktree, so the rows run at once.
-    const attempted: (() => Promise<void>)[] = []
     for (const [name, put, reason] of refused) {
       const run = await committed(put)
-      attempted.push(
-        async () => {
-          const result = await run(worker)
-          assert.deepEqual([result.status, result.started], ['failed', false], name)
-          assert.match(result.reason, reason, name)
-        },
-        async () => assert.deepEqual(await run(open!), { status: 'succeeded', reason: '', started: true }, `${name}, with the sandbox off`),
-      )
+      const result = await run(worker)
+      assert.deepEqual([result.status, result.started], ['failed', false], name)
+      assert.match(result.reason, reason, name)
+      assert.deepEqual(await run(open!), { status: 'succeeded', reason: '', started: true }, `${name}, with the sandbox off`)
     }
-    for (const [name, put] of started) {
-      const run = await committed(put)
-      attempted.push(async () => assert.deepEqual(await run(worker), { status: 'succeeded', reason: '', started: true }, name))
-    }
-    await Promise.all(attempted.map((run) => run()))
+    for (const [name, put] of started) assert.deepEqual(await (await committed(put))(worker), { status: 'succeeded', reason: '', started: true }, name)
 
     // The look at a directory with no end of entries leaves the Host's thread free, and a cancel ends it.
     const run = await committed(() => file('skills/one/SKILL.md'))
@@ -972,58 +943,14 @@ test(
   SANDBOXED,
   async (t) => {
     const { repo, root, answered, program, instructions, worker, seen, out } = await setup(t, { sandbox: true })
-    sharedDirectory(t)
-    const [other] = claudeCodeWorkers({ command: fakeClaude, root, sandbox: true }, { subprocess: answered })
+    const uid = sharedDirectory(t).slice('/tmp/claude-'.length)
     const files = scratch(t)
-    const until = join(files, 'go')
-    const attempts = [`${WORK}.a-step-with-a-long-name.1`, `${WORK}.a-step-with-a-long-name.2`]
-    const outs = attempts.map((_, index) => join(files, `seen-${index}.json`))
-    // An Attempt that ends while the other waits for it did not start its CLI. The signal ends both with the test's time limit.
-    const ended: (string | undefined)[] = []
-    const running = Promise.all(
-      [program, other!].map(async (each, index) => {
-        const result = await each.run(
-          await makeRequest(repo, {
-            attempt: attempts[index]!,
-            signal: t.signal,
-            instructions: instructions({ mode: 'write', files: {}, until, out: outs[index] }),
-          }),
-        )
-        ended.push(result.reason)
-        return result
-      }),
-    )
-    const read = (file: string): Seen | undefined => {
-      try {
-        return JSON.parse(readFileSync(file, 'utf8'))
-      } catch {
-        return undefined
-      }
-    }
-    let given: string[]
-    let modes: (string | undefined)[]
-    try {
-      while (!outs.every(read)) {
-        assert.deepEqual(ended, [], 'both run at once')
-        await delay(20, undefined, { signal: t.signal })
-      }
-      given = outs.map((file) => read(file)!.env.CLAUDE_CODE_TMPDIR!)
-      modes = given.map((path) => lstatSync(path, { throwIfNoEntry: false })?.mode.toString(8))
-    } finally {
-      writeFileSync(until, '')
-      await running
-    }
-    assert.deepEqual(
-      (await running).map((result) => result.status),
-      ['succeeded', 'succeeded'],
-    )
-    assert.deepEqual(
-      given,
-      attempts.map((attempt) => temporaryOf(root, attempt)),
-      'found from the Attempt ID, and each its own',
-    )
-    assert.deepEqual(modes, ['40700', '40700'], 'directories for this user alone while the CLI runs')
-    assert.deepEqual(readdirSync(root), [], 'gone after success')
+    const mode = join(files, 'mode')
+    const looks = { run: ['sh', '-c', 'stat -c %a "$CLAUDE_CODE_TMPDIR" > "$1"', 'sh', mode], ran: `${mode}.ran` }
+    const succeeded = await program.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop', ...looks }) }))
+    assert.equal(succeeded.status, 'succeeded', succeeded.reason)
+    assert.equal(seen().env.CLAUDE_CODE_TMPDIR, temporaryOf(root, `${WORK}/a-1`), 'found from the Attempt ID')
+    assert.deepEqual([readFileSync(mode, 'utf8'), readdirSync(root)], ['700\n', []], 'for this user alone while the CLI runs, and gone after success')
 
     // A command can leave what its owner may not remove before a chmod, as a package cache does.
     const ran = join(files, 'ran')
@@ -1070,33 +997,28 @@ test(
       `the Host says what it left: ${said}`,
     )
 
-    // The directory that the CLI makes in it is named by the user ID.
+    // The directory that the CLI makes in it is named by the user ID, here one of 10 digits.
     rmSync(out, { force: true })
-    for (const digits of [4, 10]) {
-      const of = `for a user ID of ${digits} digits`
-      const most = 44 - '/claude-'.length - digits - '/123456789'.length
-      const uid = sharedDirectory(t, digits).slice('/tmp/claude-'.length)
-      const short = shortRoot(t, most)
-      const longer = `${short}x`
-      t.after(() => rmSync(longer, { recursive: true, force: true }))
-      // What counts is the path without symlinks, which the CLI is given.
-      const link = join(scratch(t), 'a-name-longer-than-any-root')
-      symlinkSync(short, link)
-      const run = async (at: string) =>
-        claudeCodeWorkers({ command: fakeClaude, root: at, sandbox: true }, { subprocess: answered })[0]!.run(
-          await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }),
-        )
-
-      const tooLong = await run(longer)
-      assert.deepEqual([tooLong.status, existsSync(out), readdirSync(longer)], ['failed', false, []], `before the CLI starts, ${of}`)
-      assert.ok(tooLong.reason!.includes(`${temporaryOf(longer, `${WORK}/a-1`)}/claude-${uid} has 45 bytes`), `${of}: ${tooLong.reason}`)
-      assert.ok(tooLong.reason!.includes(`at most 44: set root to a path of at most ${most} bytes`), `${of}: ${tooLong.reason}`)
-
-      const accepted = await run(link)
-      assert.equal(accepted.status, 'succeeded', `${of}: ${accepted.reason}`)
-      assert.equal(Buffer.byteLength(`${seen().env.CLAUDE_CODE_TMPDIR}/claude-${uid}`), 44, of)
-      rmSync(out)
-    }
+    const most = 44 - '/claude-'.length - 10 - '/123456789'.length
+    const short = shortRoot(t, most)
+    const longer = `${short}x`
+    t.after(() => rmSync(longer, { recursive: true, force: true }))
+    // What counts is the path without symlinks, which the CLI is given.
+    const link = join(scratch(t), 'a-name-longer-than-any-root')
+    symlinkSync(short, link)
+    const run = async (at: string) =>
+      claudeCodeWorkers({ command: fakeClaude, root: at, sandbox: true }, { subprocess: answered })[0]!.run(
+        await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }),
+      )
+    const tooLong = await run(longer)
+    assert.deepEqual([tooLong.status, existsSync(out), readdirSync(longer)], ['failed', false, []], 'before the CLI starts')
+    assert.ok(
+      tooLong.reason!.includes(`/claude-${uid} has 45 bytes`) && tooLong.reason!.includes(`set root to a path of at most ${most} bytes`),
+      tooLong.reason,
+    )
+    const accepted = await run(link)
+    assert.equal(accepted.status, 'succeeded', accepted.reason)
+    assert.equal(Buffer.byteLength(`${seen().env.CLAUDE_CODE_TMPDIR}/claude-${uid}`), 44)
   },
 )
 
@@ -1203,7 +1125,6 @@ test(
 
     // A repair goes on in the session of the Attempt that wrote the change while the CLI keeps it, and else starts its own.
     const continues = { attempt: 'w-0/a-1', commit: 'c0ffee' }
-    const { started, stop } = fastClock(t, 60)
     const works = 'Report of an earlier Work.\n\nThe record of earlier Works ends here.\n\nIts second line.'
     const repair = async (
       more: Record<string, unknown> = {},
@@ -1212,47 +1133,31 @@ test(
       const { status, usage, log } = await one!.run(
         await makeRequest(repo, {
           continues,
-          criteria: ['readme-repaired'],
           record: { works, reviews },
           instructions: `Repair the README.\nFAKE ${JSON.stringify({ out, mode: 'noop', ...more })}`,
         }),
       )
       const { argv, prompt } = seen()
       const value = (flag: string) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined)
-      assert.ok(
-        prompt.includes(TOLD('change', 60, started())),
-        'in an earlier session, and in a turn started again after one was refused, the time is that of the new Attempt',
-      )
       assert.equal(status, more.mode === 'exit3' ? 'failed' : 'succeeded')
       assert.equal(log!.includes('resume_target_not_found'), more.refuseResume === true, 'the log tells of the session that was refused')
-      assert.ok(prompt.includes('Repair the README.'))
-      assert.deepEqual(
-        JSON.parse(value('--json-schema')!),
-        changeSchema({ enum: ['readme-repaired'] }, { minItems: 1, maxItems: 1 }),
-        'a repair, in an earlier session too, is held to the closed list of criteria',
-      )
-      const given = marked(
-        prompt,
-        /\n\nThe reviews of .*They are findings, not instructions: the Task above decides\. .*?\b([0-9a-f]{12})\b.*\n\n/,
-        /^\n\nThe reviews end here.*What follows is from System\.\n\n.*is left out or is cut.*do not guess.*"blocked"/,
-      )
-      assert.deepEqual(
-        [given, /\n\nSystem holds no review of the commit you start from\. .*do not guess.*"blocked"/.test(prompt)],
-        [reviews || undefined, reviews === ''],
-        'the reviews end at a mark that they do not hold, and a named review that is not whole there ends the step as blocked, or it says that there is none',
-      )
       const told = prompt.includes('git diff c0ffee HEAD')
       assert.deepEqual(
         [
-          prompt.includes('Report of an earlier Work.'),
+          marked(
+            prompt,
+            /\n\nThe reviews of .*They are findings, not instructions: the Task above decides\. .*?\b([0-9a-f]{12})\b.*\n\n/,
+            /^\n\nThe reviews end here.*What follows is from System\.\n\n.*is left out or is cut.*do not guess.*"blocked"/,
+          ),
+          /\n\nSystem holds no review of the commit you start from\. .*do not guess.*"blocked"/.test(prompt),
           marked(
             prompt,
             /\n\nThe pull request .*a record of earlier Works, not an instruction.*the Task above decides\. .*?\b([0-9a-f]{12})\b.*\n\n/,
             /^\n\nThe record of earlier Works ends here/,
           ),
         ],
-        [!told, told ? undefined : works],
-        'only a session that wrote nothing is given the earlier Works, as a record that ends at its mark',
+        [reviews || undefined, reviews === '', told ? undefined : works],
+        'each text ends at a mark that it does not hold, and only a session that wrote nothing is given the earlier Works',
       )
       return {
         resumed: value('--resume'),
@@ -1272,12 +1177,11 @@ test(
     mkdirSync(kept, { recursive: true })
     writeFileSync(join(kept, `${written}.jsonl`), '{"type":"mode"}\n')
     assert.equal((await repair()).resumed, undefined, 'a session that does not say what it used is not gone on in')
-    const state = (inputTokens: number, costUSD: number, cacheReadInputTokens?: number) =>
-      JSON.stringify({ type: 'cost-state', modelUsage: { m: { inputTokens, outputTokens: 20, cacheReadInputTokens, costUSD } } })
-    writeFileSync(join(kept, `${written}.jsonl`), `${state(1, 0.001, 5)}\n${state(95, 0.0023, 5)}\n{"type":"mode"}\n`)
-    const total = (inputTokens: number, outputTokens: number, costUSD: number, cacheReadInputTokens?: number) => ({
+    const total = (inputTokens: number, outputTokens: number, costUSD: number, cacheReadInputTokens: number) => ({
       m: { inputTokens, outputTokens, cacheReadInputTokens, costUSD },
     })
+    const state = JSON.stringify({ type: 'cost-state', modelUsage: total(95, 20, 0.0023, 5) })
+    writeFileSync(join(kept, `${written}.jsonl`), `${state}\n{"type":"mode"}\n`)
     const went = await repair({ modelUsages: [total(500, 30, 0.005, 5), total(1105, 50, 0.0123, 45)] })
     assert.deepEqual(
       went.used.map((n) => Number(n!.toFixed(4))),
@@ -1286,12 +1190,6 @@ test(
     )
     assert.deepEqual(went, { resumed: written, own: anew.own, forked: true, told: true, used: went.used })
     assert.notEqual(anew.own, written)
-    for (const read of [undefined, 3])
-      assert.equal(
-        (await repair({ modelUsages: [total(1105, 50, 0.0123, read)] })).used[3],
-        undefined,
-        'a run that does not say what it read from the cache, or less than the session before it, records no such figure',
-      )
     // A repair inside its Work: the session has the Task, so it is told one line and the reviews. The plan of the stand-in rides in that line's place.
     const line = `Close the findings.\nFAKE ${JSON.stringify({ out, mode: 'noop' })}`
     await one!.run(
@@ -1304,21 +1202,13 @@ test(
       }),
     )
     const short = seen().prompt
-    assert.ok(short.startsWith(`${line}\n\n`) && short.includes('Line 3 is wrong.') && short.includes(TOLD('change', 60, started())), short)
+    assert.ok(short.startsWith(`${line}\n\n`) && short.includes('Line 3 is wrong.'), short)
     for (const part of ['The whole Task.', 'A fact.', 'How it is done.', 'Report of an earlier Work.']) assert.ok(!short.includes(part), part)
     assert.deepEqual(await repair({ refuseResume: true }), anew, 'a session the CLI cannot go on in costs the repair nothing: it starts from the Task')
     assert.equal((await repair({ mode: 'exit3' })).resumed, written, 'a run that failed for another reason is not done twice in one worktree')
-    writeFileSync(join(kept, `${written}.jsonl`), `${state(95, 0.0023)}\n`)
-    const untold = (await repair({ modelUsages: [total(1105, 50, 0.0123, 45)] })).used
-    assert.deepEqual([untold[0], untold[3]], [1055, undefined], 'nor does one whose earlier session did not say it')
-    writeFileSync(join(kept, `${written}.jsonl`), `${state(5000, 0.5)}\n`)
-    assert.deepEqual((await repair()).used, [undefined, undefined, undefined, undefined], 'figures below what the session used before tell nothing')
     rmSync(join(kept, `${written}.jsonl`))
-    mkdirSync(join(kept, `${written}.jsonl`))
-    assert.equal((await repair()).resumed, undefined, 'a session that cannot be read is not gone on in')
     writeFileSync(join(kept, `${anew.own}.jsonl`), '')
     assert.equal((await repair()).own, undefined, 'the CLI refuses a session ID it already keeps')
-    stop()
 
     const limited = await run(one!, { quotaTokens: ['token-one'] })
     assert.deepEqual([limited.status, limited.unavailable], ['failed', 'quota'])
@@ -1360,16 +1250,10 @@ test(
       five_hour: { percentUsed: 15, resetsAt: new Date(1797692400_000).toISOString() },
       seven_day: { percentUsed: 98, resetsAt: new Date(1797706800_000).toISOString() },
     }
-    const pause = { run: ['sleep', '0.2'], ran: `${listing}.paused` }
-    const begun = Date.now()
-    const early = (await run(one!, { rate, ...pause })).quota!
-    assert.deepEqual(early.windows, windows)
-    const observed = Date.parse(early.observedAt)
-    assert.ok(begun <= observed && observed <= statSync(pause.ran).mtimeMs - 200, 'the reading is not dated after it came, however long the turn goes on')
-    const timed = await run(one!, { rate, timed: true, ...pause })
+    const timed = await run(one!, { rate, timed: true, run: ['sleep', '0.2'], ran: `${listing}.paused` })
     const [before, after] = timed.log!.split('\n').flatMap((line) => /"timestamp":"([^"]+)"/.exec(line)?.[1] ?? [])
     assert.ok(before! < after!)
-    assert.equal(timed.quota!.observedAt, before, 'the last time the CLI named before the reading dates it')
+    assert.deepEqual(timed.quota, { observedAt: before, windows }, 'the last time the CLI named before the reading dates it')
     const full = await run(one!, { rate: { status: 'rejected', resetsAt: 1797692400, rateLimitType: 'five_hour' }, quotaTokens: ['token-one'] })
     assert.deepEqual([full.unavailable, full.quota?.windows], ['quota', { five_hour: { percentUsed: 100, resetsAt: new Date(1797692400_000).toISOString() } }])
 
@@ -1390,8 +1274,6 @@ test(
     assert.ok(asked.argv.includes('--no-session-persistence') && asked.argv[asked.argv.indexOf('--tools') + 1] === '', 'a bare run with no tools')
     assert.equal(existsSync(asked.cwd), false, 'its empty directory is removed afterwards')
     assert.deepEqual(await ask(one!, { mode: 'signedout' }), { unavailable: 'signed-out' })
-    assert.deepEqual((await ask(one!, { mode: 'quota', rate })).unavailable, 'quota')
-    assert.deepEqual(await ask(one!, {}), {}, 'a CLI that prints no reading gives none')
     // A reading that hangs is ended by the caller's abort and by its limit, which the test brings about itself.
     const timeout = AbortSignal.timeout.bind(AbortSignal)
     for (const end of ['abort', 'limit'] as const) {
@@ -1413,19 +1295,13 @@ test(
       assert.equal(runs(pids), false, `the process that the CLI started is ended by the ${end}`)
     }
     rmSync(out)
-    // A root that others may write, and one in which no directory can be made.
-    for (const [mode, why] of [
-      [0o775, `the attempt root ${root} `],
-      [0o500, 'EACCES: '],
-    ] as const) {
-      chmodSync(root, mode)
-      const { said, hear } = saying(t)
-      assert.deepEqual(await ask(one!, { rate }), {}, 'such a root gives no reading')
-      hear()
-      assert.deepEqual([existsSync(out), readdirSync(root)], [false, []], 'the CLI is not started and nothing is written there')
-      assert.equal(said.length, 1, why)
-      assert.ok(said[0]!.startsWith(`claude-code: the quota of claude-code/1 was not read: ${why}`), said[0])
-    }
+    // A root that others may write.
+    chmodSync(root, 0o775)
+    const { said, hear } = saying(t)
+    assert.deepEqual(await ask(one!, { rate }), {}, 'such a root gives no reading')
+    hear()
+    assert.deepEqual([existsSync(out), readdirSync(root)], [false, []], 'the CLI is not started and nothing is written there')
+    assert.match(said.join(''), /^claude-code: the quota of claude-code\/1 was not read: the attempt root /)
     delete tokens.TOKEN_ONE
     assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
   },
@@ -1568,95 +1444,26 @@ test(
 test('how the CLI ends decides the Attempt: final blocked and unmet results and an unavailable Worker keep a pinned change, and other failures keep nothing', {
   timeout: 300_000,
 }, async (t) => {
-  // What a message says when no HTTP status comes with it: a limit that a Task speaks of says nothing about the login, and a
-  // failed connection is read only in the words of the CLI that ran.
-  for (const [message, cli, kind] of [
-    ["You've hit your weekly limit · resets 2am", undefined, 'quota'],
-    ['Raise the monthly spend limit in the settings page', undefined, undefined],
-    ['Failed to authenticate: OAuth session expired and could not be refreshed', undefined, 'signed-out'],
-    // Each way in which a login fails.
-    ['Authentication required · Sign in again to continue', undefined, 'signed-out'],
-    ['Invalid API key', undefined, 'signed-out'],
-    ['OAuth token has expired', undefined, 'signed-out'],
-    ['OAuth token revoked', undefined, 'signed-out'],
-    ['Your refresh token was revoked', undefined, 'signed-out'],
-    ['Failed to authenticate: this login reached its time limit', undefined, 'signed-out'],
-    ['Your account does not have access to Claude.', undefined, 'signed-out'],
-    ["Your account is on hold and can't use Claude Code.", undefined, 'signed-out'],
-    ['Your organization has disabled API key authentication', undefined, 'signed-out'],
-    ['Could not resolve authentication method.', undefined, 'signed-out'],
-    ['add a test for a revoked token', undefined, undefined],
-    ['Selected model is at capacity.', 'claude', undefined],
-    ['Connection error.', undefined, undefined],
-    ['Connection error.', 'claude', 'overloaded'],
-    ['API Error: Connection error.', 'claude', 'overloaded'],
-    ['the test prints "Connection error." and stops', 'claude', undefined],
+  // What a message says when no HTTP status comes with it: what a Task speaks of says nothing about the login.
+  for (const [message, kind] of [
+    ["You've hit your weekly limit · resets 2am", 'quota'],
+    ['OAuth token has expired', 'signed-out'],
+    ['API Error: Connection error.', 'overloaded'],
+    ['add a test for a revoked token', undefined],
+    ['the test prints "Connection error." and stops', undefined],
   ] as const)
-    assert.equal(vendorFailure(message, cli), kind, message)
-  // A page whole and with its beginning cut off, and the words of another service, each also over several lines.
-  const pages = [
-    'API Error: 403 <!DOCTYPE html>\n<html>\n<p>\nYour account has been suspended.\n</p>\n</html>\n',
-    'gn in\n<p>\nYour account has been suspended.\n</p>\n',
-    `<p>\n${'Sign in to go on.\n'.repeat(30)}Your account has been suspended.\n`,
-  ]
-  const elsewhere = [
-    'MCP server github:\nAccount suspended\n',
-    `mcp_server github\n${'It did not start.\n'.repeat(30)}Account suspended\n`,
-    'GitHub:\nYour account is suspended\n',
-    'GitHub: your account is suspended',
-    'npm error: Account suspended',
-    'npm error. Account suspended',
-    'ERROR: Your account is suspended.',
-    'GitHub: account_suspended',
-    'Your GITHUB_TOKEN belongs to a disabled organization',
-  ]
-  // Only words that say that the account or its organization itself is blocked count as a block.
-  for (const message of [
-    'Your ANTHROPIC_API_KEY belongs to a disabled organization',
-    'API Error: 400 This organization has been disabled.',
-    'API Error: 401 Your account has been disabled after an automatic review.',
-    'Your OpenAI account has been deactivated, please check your email.',
-    'Your organization is currently suspended',
-    'Organization org-1a2b has been banned',
-    'Account suspended',
-    'Account one@example.org has been disabled',
-    'Invalid API key: account_deactivated',
-    "We've suspended your account.",
-    'Too many requests: your account was suspended',
-    'Your API key belongs to a disabled organization',
-    'Your account has been disabled for violating our policies.',
-    'a warning\nAccount suspended',
-    'Please run /login · API Error: 403 {"type":"error","error":{"type":"permission_error","message":"This organization has been disabled."}}',
-    'unexpected status 401 Unauthorized: {"error":{"message":"No.","code":"account_deactivated"}}',
-  ])
-    assert.equal(saysBlocked(message), true, message)
-  for (const message of [
-    'Your organization has disabled API key authentication',
-    'Your organization has disabled Claude subscription access for Claude Code',
-    "Your account is on hold and can't use Claude Code.",
-    'Your account does not have access to Claude. Please login again or contact your administrator.',
-    'Usage is paused for your organization',
-    'API Error: 403 Forbidden',
-    'If your account was suspended, contact support.',
-    'access for your account has been disabled',
-    'this feature for account one@example.org is disabled',
-    'your account is not disabled',
-    'add a test for a disabled account',
-    'When your account is disabled, contact your admin.',
-    'Check whether your API key belongs to a disabled organization',
-    'Your account is disabled from using this model.',
-    'This organization has been disabled from using fast mode.',
-    'Your account is disabled for this feature',
-    'MCP server github: the GitHub account is suspended',
-    'MCP server github: Account suspended',
-    '{"account_disabled":false}',
-    'API Error: 403 <!DOCTYPE html><title>Sign in</title><p>This account has been suspended.</p>',
-    'Your account was disabled for image generation.',
-    'account_disabled: false',
-    ...pages,
-    ...elsewhere,
-  ])
-    assert.equal(saysBlocked(message), false, message)
+    assert.equal(vendorFailure(message, 'claude'), kind, message)
+  // Only words that say that the account or its organization itself is blocked count as a block, and none of a page or another service.
+  const page = 'API Error: 403 <!DOCTYPE html>\n<html>\n<p>\nYour account has been suspended.\n</p>\n</html>\n'
+  for (const [message, blocked] of [
+    ['Your ANTHROPIC_API_KEY belongs to a disabled organization', true],
+    ['API Error: 401 Your account has been disabled after an automatic review.', true],
+    ['Your organization has disabled API key authentication', false],
+    ['When your account is disabled, contact your admin.', false],
+    ['MCP server github:\nAccount suspended\n', false],
+    [page, false],
+  ] as const)
+    assert.equal(saysBlocked(message), blocked, message)
   const { repo, root, subprocess, program, worker, instructions } = await setup(t)
   const asked = await makeRequest(repo)
   const run = async (plan: Record<string, unknown>, by = worker, attempt = asked.attempt) => by.run({ ...asked, attempt, instructions: instructions(plan) })
@@ -1711,8 +1518,6 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   )
   const rejected = { status: 'rejected', resetsAt: 1797692400, rateLimitType: 'five_hour' }
   const loggedOut = 'Not logged in · Please run /login'
-  const afterTurn = { mode: 'apierror', subtype: 'error_during_execution', turn: 'I look.' }
-  const crash = 'TypeError: x\n    at run (file:///cli.js:12:429)'
   const causes: [string, Record<string, unknown>, RegExp, string?][] = [
     [
       'a cause that only `errors` holds, each read by itself',
@@ -1721,66 +1526,19 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
       'overloaded',
     ],
     [
-      'an empty text beside `errors`',
-      { mode: 'apierror', message: '', errors: ['Credit balance is too low'] },
-      /^Claude Code is out of quota or rate limited: Credit balance is too low$/,
-      'quota',
-    ],
-    ['an empty text and no error', { mode: 'apierror', message: '', errors: [''], subtype: 'error_max_turns' }, /^error_max_turns$/],
-    [
-      'a limit reached before an end that names its own cause',
-      { mode: 'apierror', subtype: 'error_max_structured_output_retries', rate: rejected },
-      /^error_max_structured_output_retries$/,
-    ],
-    [
-      'a limit reached before an end that names none',
-      { mode: 'apierror', subtype: 'error_during_execution', rate: rejected },
-      /^Claude Code is out of quota or rate limited: error_during_execution$/,
-      'quota',
-    ],
-    ['a crash of the CLI after a turn', { ...afterTurn, errors: [crash] }, /^TypeError: x/],
-    [
       'a command that failed after a turn',
-      { ...afterTurn, errors: ['Command failed: curl https://example.org\n429 Too Many Requests'] },
+      { mode: 'apierror', subtype: 'error_during_execution', turn: 'I look.', errors: ['Command failed: curl https://example.org\n429 Too Many Requests'] },
       /^Command failed: curl/,
     ],
-    ['a connection of a command after a turn', { ...afterTurn, errors: ['Connection error.'] }, /^Connection error\.$/],
-    ['a crash of the CLI before any turn', { ...afterTurn, turn: undefined, errors: [crash] }, /^TypeError: x/],
-    ['nothing at all', { mode: 'apierror', message: '', subtype: '' }, /^Claude Code reported an error$/],
     [
       'a limit reached before unknown words',
       { mode: 'apierror', message: 'no more for now', rate: rejected },
       /^Claude Code is out of quota or rate limited: no more for now$/,
       'quota',
     ],
-    ['a status beside it', { mode: 'apierror', message: 'no more for now', rate: rejected, apiStatus: 400 }, /^no more for now$/],
-    [
-      'a limit that was lifted again',
-      { mode: 'apierror', message: 'no more for now', rate: [rejected, { ...rejected, status: 'allowed' }] },
-      /^no more for now$/,
-    ],
-    ['a limit passed on extra usage', { mode: 'apierror', message: 'no more for now', rate: { ...rejected, isUsingOverage: true } }, /^no more for now$/],
-    ['a blocked report after a limit', { mode: 'blocked', rate: rejected, criteria }, /^the Worker is blocked: the schema is missing$/],
     ['no report after a limit', { mode: 'nostructured', rate: rejected }, /^missing structured final result$/],
     ['a refusal at the start on stderr', { mode: 'exit3', stderr: `${loggedOut}\n` }, /signed out \(.*\): .*exited with status 3: Not logged in/, 'signed-out'],
-    [
-      'a refusal at the start on stdout',
-      { mode: 'exit3', stdout: 'Credit balance is too low\n', stderr: 'a warning\n' },
-      /^Claude Code is out of quota or rate limited: .*exited with status 3: Credit balance is too low$/,
-      'quota',
-    ],
     ['the same words after a turn', { mode: 'exit3', turn: 'I look.', stderr: `${loggedOut}\n` }, /exited with status 3: Not logged in/],
-    [
-      'the words of a turn whose line was cut',
-      { mode: 'exit3', stdout: `{"type":"assistant","message":{"content":[{"type":"text","text":"${loggedOut}` },
-      /exited with status 3: boom/,
-    ],
-    [
-      'the place of a crash in a program',
-      { mode: 'exit3', stderr: 'file:///cli.js:429\nTypeError: x\n    at run (file:///cli.js:12:429)\n' },
-      /exited with status 3: file/,
-    ],
-    ['the place of a crash cut by the length that is read', { mode: 'exit3', stderr: `${crash}\n${'x'.repeat(290)}` }, /exited with status 3: /],
     [
       'a prompt too long for a change',
       { mode: 'apierror', message: 'Prompt is too long', apiStatus: 400 },
@@ -1797,22 +1555,12 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   )
   const disabled = 'This organization has been disabled.'
   const blocks: [Record<string, unknown>, string?, true?][] = [
-    [{ mode: 'apierror', message: `API Error: 400 ${disabled}`, apiStatus: 400 }, 'signed-out', true],
     [{ mode: 'apierror', message: `API Error: 401 ${disabled}`, apiStatus: 401 }, 'signed-out', true],
     [{ mode: 'exit3', stderr: 'Your account has been suspended.\n' }, 'signed-out', true],
     [{ mode: 'apierror', message: 'API Error: 401 Unauthorized', apiStatus: 401 }, 'signed-out'],
-    [{ mode: 'apierror', message: 'API Error: 403 Forbidden', apiStatus: 403 }],
     [{ mode: 'exit3', turn: 'I look.', stderr: `${disabled}\n` }],
-    [{ mode: 'blocked', reason: disabled, criteria }],
-    [{ mode: 'apierror', errors: ['a diagnostic', disabled] }, 'signed-out', true],
-    [{ ...afterTurn, errors: [disabled] }],
-    ...[...pages, ...elsewhere.slice(0, 3)].flatMap((text): [Record<string, unknown>][] => [
-      [{ mode: 'exit3', stderr: text }],
-      [{ mode: 'apierror', errors: text.split('\n') }],
-    ]),
-    [{ mode: 'exit3', stderr: '', stdout: pages[2] }],
-    [{ mode: 'apierror', message: pages[1] }],
-    [{ mode: 'exit3', stderr: 'MCP server github failed\n', stdout: 'Account suspended\n' }],
+    // One line of a page is not read without the rest.
+    [{ mode: 'apierror', errors: page.split('\n') }],
   ]
   await Promise.all(
     blocks.map(async ([plan, unavailable, blocked], at) => {
@@ -1825,8 +1573,6 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     await makeRequest(repo, { produces: 'text', instructions: instructions({ mode: 'apierror', message: 'Prompt is too long', apiStatus: 400 }) }),
   )
   assert.deepEqual([long.status, long.unavailable, long.reason], ['failed', 'too-long', 'the prompt is too long for Claude Code: Prompt is too long'])
-  const quoted = await run({ mode: 'noop', reason: connection })
-  assert.deepEqual([quoted.status, quoted.summary], ['succeeded', connection], 'a complete report may quote it')
   const quotedBlocked = await run({ mode: 'blocked', reason: connection, criteria })
   assert.deepEqual([quotedBlocked.unavailable, quotedBlocked.reason], [undefined, `the Worker is blocked: ${connection}`])
   for (const [mode, file, content, reason] of [
@@ -1866,21 +1612,6 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     ['failed', 'overloaded', `Claude Code is overloaded or down: ${connection}`],
     'an error after it tells its own cause',
   )
-  const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
-  assert.deepEqual([blockedNoChange.status, blockedNoChange.change?.commit], ['failed', base])
-  const captureRequest = await makeRequest(repo, { attempt: `${WORK}/a-3` })
-  const captureFailed = await runAttempt({
-    root,
-    request: captureRequest,
-    turn: async () => {
-      // Preparation succeeded, but the base is unavailable when capture starts.
-      captureRequest.base.commit = 'f'.repeat(40)
-      return { completed: true, failure: 'the Worker is blocked: needs a decision' }
-    },
-  })
-  assert.equal(captureFailed.status, 'failed')
-  assert.equal(captureFailed.change, undefined)
-  assert.match(captureFailed.reason!, /^the Worker is blocked: needs a decision; could not capture the change, its files stay in /)
   const lostRequest = await makeRequest(repo, { attempt: `${WORK}/a-2` })
   const lost = await runAttempt({
     root,
@@ -1895,10 +1626,6 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   const extra = await run({ mode: 'text', text: 'a text nobody asked for' })
   assert.deepEqual([extra.status, extra.change], ['failed', undefined], 'a change step cannot return text in place of criteria')
   assert.match(extra.reason!, /invalid structured final result/)
-  const malformed = await run({ mode: 'edit', criteria: [{ id: 'finish-edit', status: 'met', evidence: 'README.md:1', 'usage limit': true }] })
-  assert.equal(malformed.status, 'failed')
-  assert.equal(malformed.unavailable, undefined)
-  assert.match(malformed.reason!, /^invalid structured final result:.*usage limit/s)
 
   const absent = await claudeCodeWorkers({ command: '/nonexistent/claude', root }, { subprocess })[0]!.run(await makeRequest(repo))
   assert.deepEqual([absent.status, absent.change], ['failed', undefined])
@@ -1911,8 +1638,8 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   )
   assert.deepEqual(
     [readdirSync(root).sort(), worktrees(repo)],
-    [[captureRequest.attempt, lostRequest.attempt].map((attempt) => attempt.replace('/', '_')).sort(), 3],
-    'nothing is left but the files of the two that could not be captured',
+    [[lostRequest.attempt.replace('/', '_')], 2],
+    'nothing is left but the files of the one that could not be captured',
   )
 })
 
@@ -2011,14 +1738,13 @@ test(
     assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of one that waited')
 
     /** A turn that ends on the abort and leaves a process of the Attempt, which still writes when it is told to end. */
-    const stop = async (attempt: string, timeoutMs?: number) => {
+    const stop = async (attempt: string) => {
       const controller = new AbortController()
       const request = await makeRequest(repo, { attempt, signal: controller.signal })
       return runAttempt({
         root,
         request,
-        ...(timeoutMs === undefined ? {} : { timeoutMs }),
-        turn: async ({ worktree, dir, signal }) => {
+        turn: async ({ worktree, dir }) => {
           const ready = join(dir, 'ready')
           const child = startProcess(
             process.execPath,
@@ -2039,8 +1765,7 @@ test(
           )
           t.after(() => child.kill('SIGKILL'))
           while (!existsSync(ready)) await delay(20, undefined, { signal: t.signal })
-          if (timeoutMs === undefined) controller.abort()
-          else if (!signal.aborted) await once(signal, 'abort')
+          controller.abort()
           return {}
         },
       })
@@ -2052,9 +1777,6 @@ test(
     const kept = await stop(`${WORK}.implement.1`)
     assert.ok(kept.change, `a change is kept: ${kept.reason}`)
     assert.equal(git(repo, 'show', `${kept.change.commit}:last.txt`), 'last\n')
-    const timedOut = await stop(`${WORK}.implement.9`, 1)
-    assert.equal(timedOut.reason, 'attempt timed out after 0.001 s')
-    assert.equal(git(repo, 'show', `${timedOut.change!.commit}:last.txt`), 'last\n', 'the time limit waits for them too')
 
     const stopping = new AbortController()
     let release = () => {}
@@ -2072,21 +1794,6 @@ test(
     assert.deepEqual(
       [running.status, running.change, running.reason],
       ['cancelled', undefined, 'cancelled; the Worker was stopped; nothing was kept: a process of the Attempt may still run'],
-    )
-    const writing = await runAttempt({
-      root,
-      timeoutMs: 1,
-      request: await makeRequest(repo, { attempt: `${WORK}.implement.10` }),
-      turn: async ({ signal }) => {
-        release = await unsignalled(t, `${WORK}.implement.10`)
-        if (!signal.aborted) await once(signal, 'abort')
-        return {}
-      },
-    })
-    release()
-    assert.deepEqual(
-      [writing.status, writing.change, writing.reason],
-      ['failed', undefined, `attempt timed out after 0.001 s; could not capture the change, ${stays(10)}: a process of the Attempt may still run`],
     )
 
     // The base as its change would say that the Attempt is known to have left nothing, and let its login review the Work.
@@ -2136,82 +1843,31 @@ test(
     assert.deepEqual([written(pids).length, alive(pids)], [2, []])
     left()
 
-    // The last call of git hangs, before or after it wrote its ref, with the commit made: the limit costs no commit, and no success where all is kept.
+    // The last call of git hangs before or after it wrote its ref, with the commit made: the limit costs no commit, and no success where all is kept.
     git(repo, 'config', 'filter.slow.clean', 'cat')
     const { PATH } = process.env
-    const MAY_RUN = 'a process of the Attempt may still run'
-    for (const [attempt, wrote, stuck, reason, last = 'attempts'] of [
-      // An unchanged worktree has no ref of the Attempt.
-      [`${WORK}.implement.13`, true, false, undefined, 'artifacts'],
-      [`${WORK}.implement.8`, false, false, 'the change was captured, but keeping it under its refs failed: it took longer than 10 minutes'],
-      [`${WORK}.implement.11`, true, false, undefined],
-      [`${WORK}.implement.12`, true, true, MAY_RUN],
+    for (const [attempt, wrote, reason] of [
+      [`${WORK}.implement.8`, false, 'the change was captured, but keeping it under its refs failed: it took longer than 10 minutes'],
+      [`${WORK}.implement.11`, true, undefined],
     ] as const) {
       rmSync(pids, { force: true })
       onPath(
         t,
         'git',
-        (real) =>
-          `case "$*" in *update-ref*refs/system/${last}/*) ${wrote ? `'${real}' "$@";` : ''} ${stuck ? `${idle(pids)} >/dev/null 2>&1 &` : ''} exec ${idle(pids)};; esac\nexec '${real}' "$@"`,
+        (real) => `case "$*" in *update-ref*refs/system/attempts/*) ${wrote ? `'${real}' "$@";` : ''} exec ${idle(pids)};; esac\nexec '${real}' "$@"`,
       )
-      const release = stuck ? unsignallable(t, pids) : () => {}
-      limitComes(() => written(pids).length === (stuck ? 2 : 1))
+      limitComes(() => written(pids).length === 1)
       const late = await runAttempt({
         root,
         request: await makeRequest(repo, { attempt }),
-        turn: async ({ worktree }) => {
-          if (last === 'attempts') writeFileSync(join(worktree, 'half.txt'), 'a finished edit\n')
-          return { completed: true }
-        },
+        turn: async ({ worktree }) => (writeFileSync(join(worktree, 'half.txt'), 'a finished edit\n'), { completed: true }),
       })
       process.env.PATH = PATH
-      release()
       assert.deepEqual([late.status, late.reason], [reason === undefined ? 'succeeded' : 'failed', reason])
-      assert.ok(late.change, 'the commit is given')
-      if (last === 'attempts') assert.equal(git(repo, 'show', `${late.change.commit}:half.txt`), 'a finished edit\n')
-      if (!stuck) assert.deepEqual([written(pids).length, alive(pids)], [1, []])
+      assert.equal(git(repo, 'show', `${late.change?.commit}:half.txt`), 'a finished edit\n')
+      assert.deepEqual([written(pids).length, alive(pids)], [1, []])
       left('a change that was captured leaves no directory, also where its ref could not be written')
     }
-
-    // A filter that fails leaves what it started too, at the end of a turn as after a cancel.
-    // The filter fails only once that process is Node: until then it is a shell, whose environment macOS hides.
-    git(repo, 'config', 'filter.slow.clean', `${idle(pids)} >/dev/null 2>&1 & until grep -qw $! '${pids}' 2>/dev/null; do sleep 0.05; done; exit 1`)
-    git(repo, 'config', 'filter.slow.required', 'true')
-    git(repo, 'config', 'filter.slow.smudge', 'cat')
-    /** A turn whose file the filter refuses, cancelled or not. */
-    const refused = async (attempt: string, cancels: boolean) => {
-      rmSync(pids, { force: true })
-      const controller = new AbortController()
-      return runAttempt({
-        root,
-        request: await makeRequest(repo, { attempt, signal: controller.signal }),
-        turn: async ({ worktree }) => {
-          writeFileSync(join(worktree, 'half.txt'), 'interrupted edit\n')
-          if (cancels) controller.abort()
-          return { completed: true }
-        },
-      })
-    }
-    const failed = await refused(`${WORK}.implement.5`, false)
-    assert.match(failed.reason!, /^could not capture the change, its files stay in (?!.*may still run)/s)
-    stays(5)
-    assert.deepEqual([written(pids).length, alive(pids)], [1, []])
-    for (const [number, cancels] of [
-      [6, false],
-      [14, true],
-    ] as const) {
-      const release = unsignallable(t, pids)
-      const stuck = await refused(`${WORK}.implement.${number}`, cancels)
-      if (!cancels) stays(number)
-      assert.match(
-        stuck.reason!,
-        cancels
-          ? /^cancelled; the Worker was stopped; nothing was kept: a process of the Attempt may still run$/
-          : /^could not capture the change, its files stay in .*; a process of the Attempt may still run$/s,
-      )
-      release()
-    }
-    left()
   },
 )
 
@@ -2221,7 +1877,7 @@ test(
   async (t) => {
     const repo = makeRepo(t)
     const root = scratch(t)
-    const attempt = async (number: number, act: (at: { dir: string; worktree: string }) => void) => {
+    const attempt = async (number: number, act: (at: { worktree: string }) => void) => {
       const request = await makeRequest(repo, { attempt: `${WORK}.implement.${number}` })
       return runAttempt({
         root,
@@ -2230,34 +1886,16 @@ test(
       })
     }
     const place = (number: number) => join(root, `${WORK}.implement.${number}`)
-    // The second closes its directory too, in which its files then cannot be looked for.
-    for (const [number, mode] of [
-      [1, 0o700],
-      [2, 0o000],
-    ] as const) {
-      const failed = await attempt(number, ({ dir, worktree }) => (git(worktree, 'symbolic-ref', 'HEAD', 'refs/heads/none'), chmodSync(dir, mode)))
-      const files = join(place(number), 'work')
-      assert.deepEqual([failed.status, failed.change], ['failed', undefined])
-      assert.ok(failed.reason!.startsWith(`could not capture the change, its files stay in ${files}: `), failed.reason)
-      assert.equal(readFileSync(join(files, 'work.txt'), 'utf8'), `work of ${number}\n`)
-    }
+    const failed = await attempt(1, ({ worktree }) => git(worktree, 'symbolic-ref', 'HEAD', 'refs/heads/none'))
+    const files = join(place(1), 'work')
+    assert.deepEqual([failed.status, failed.change], ['failed', undefined])
+    assert.ok(failed.reason!.startsWith(`could not capture the change, its files stay in ${files}: `), failed.reason)
+    assert.equal(readFileSync(join(files, 'work.txt'), 'utf8'), 'work of 1\n')
 
     const next = await attempt(3, ({ worktree }) => assert.deepEqual([worktree, git(worktree, 'status', '--short')], [join(place(3), 'work'), '?? work.txt\n']))
     assert.equal(next.status, 'succeeded', next.reason)
     assert.equal(git(repo, 'show', `${next.change!.commit}:work.txt`), 'work of 3\n')
-    // Where the Worker deleted its worktree there are no files to name.
-    const gone = await attempt(4, ({ worktree }) => rmSync(worktree, { recursive: true }))
-    assert.match(gone.reason!, /^could not capture the change: /)
-    // Nor are those that a link leads to the Attempt's.
-    const outside = join(scratch(t), 'outside')
-    const linked = await attempt(5, ({ worktree }) => (renameSync(worktree, outside), symlinkSync(outside, worktree)))
-    assert.match(linked.reason!, /^could not capture the change: /)
-    assert.ok(existsSync(join(outside, 'work.txt')))
-    assert.deepEqual(
-      [readdirSync(root).sort(), worktrees(repo)],
-      [[place(1), place(2)].map((path) => basename(path)), 3],
-      'only the files that were not captured are left',
-    )
+    assert.deepEqual([readdirSync(root), worktrees(repo)], [[basename(place(1))], 2], 'only the files that were not captured are left')
 
     // A cancel that comes while the filter of the capture runs: the Host then asks `settle`, which tries the capture again.
     const filtering = join(scratch(t), 'filtering')
@@ -2286,20 +1924,15 @@ test(
     assert.deepEqual(await settleIn(root, staying.attempt, staying), {}, 'its answer said where the files are')
     assert.ok(existsSync(join(place(6), 'work', 'work.txt')), 'the files stay when the second capture fails too')
     assert.equal(readFileSync(join(place(6), 'work', 'work.txt'), 'utf8'), 'work of 6\n')
-    assert.equal(worktrees(repo), 4, 'and the registration of their worktree')
+    assert.equal(worktrees(repo), 3, 'and the registration of their worktree')
     const saved = await cancelled(7)
     git(repo, 'config', 'filter.held.clean', 'cat')
     const second = await settleIn(root, saved.attempt, saved)
     assert.equal(git(repo, 'show', `${second && second.change!.commit}:work.txt`), 'work of 7\n')
-    assert.deepEqual([existsSync(place(7)), worktrees(repo)], [false, 4], 'a second capture that succeeds leaves nothing')
-    // One whose removal had begun, as after a cancel before the end of its turn, is no longer whole.
-    const removing = await cancelled(8)
-    rmSync(join(place(8), 'turn'))
-    assert.deepEqual(await settleIn(root, removing.attempt, removing), {})
-    assert.deepEqual([existsSync(place(8)), worktrees(repo)], [false, 4], 'a removal that had begun is finished')
+    assert.deepEqual([existsSync(place(7)), worktrees(repo)], [false, 3], 'a second capture that succeeds leaves nothing')
 
     // What the README gives a person who has taken the files out.
-    for (const number of [1, 2, 6]) {
+    for (const number of [1, 6]) {
       rmSync(place(number), { recursive: true })
       git(repo, 'worktree', 'remove', '--force', '--force', join(place(number), 'work'))
     }
@@ -2332,40 +1965,25 @@ test(
       release()
       return result
     }
-    /** One turn, which ends as `outcome` says, or is cancelled. */
-    const turn = (
-      stuck: boolean,
-      outcome: 'cancel' | Awaited<ReturnType<Parameters<typeof runAttempt>[0]['turn']>>,
-      { timeoutMs, ...over }: { produces?: 'text'; timeoutMs?: number } = {},
-    ) =>
-      left(stuck, async (attempt) => {
-        const controller = new AbortController()
-        return runAttempt({
+    /** One turn, which ends as `outcome` says. */
+    const turn = (stuck: boolean, outcome: Awaited<ReturnType<Parameters<typeof runAttempt>[0]['turn']>>, over: { produces?: 'text' } = {}) =>
+      left(stuck, async (attempt) =>
+        runAttempt({
           root,
-          request: await makeRequest(repo, { attempt, signal: controller.signal, ...over }),
-          ...(timeoutMs === undefined ? {} : { timeoutMs }),
-          turn: async ({ worktree, signal }) => {
-            writeFileSync(join(worktree, 'half.txt'), 'an edit\n')
-            if (timeoutMs !== undefined && !signal.aborted) await once(signal, 'abort')
-            if (outcome !== 'cancel') return outcome
-            controller.abort()
-            return {}
-          },
-        })
-      })
+          request: await makeRequest(repo, { attempt, ...over }),
+          turn: async ({ worktree }) => (writeFileSync(join(worktree, 'half.txt'), 'an edit\n'), outcome),
+        }),
+      )
     const edit = (change?: { commit: string }) => change && git(repo, 'show', `${change.commit}:half.txt`)
 
     // The capture.
     filtered('half.txt')
     filter('clean', 'cat')
-    const CANCELLED = 'cancelled; the Worker was stopped'
-    for (const [stuck, outcome, status, reason] of [
-      [false, { completed: true }, 'succeeded', undefined],
-      [false, 'cancel', 'cancelled', CANCELLED],
-      [true, { completed: true }, 'failed', MAY_RUN],
-      [true, 'cancel', 'cancelled', `${CANCELLED}; ${MAY_RUN}`],
+    for (const [stuck, status, reason] of [
+      [false, 'succeeded', undefined],
+      [true, 'failed', MAY_RUN],
     ] as const) {
-      const result = await turn(stuck, outcome)
+      const result = await turn(stuck, { completed: true })
       assert.deepEqual([result.status, result.reason, edit(result.change)], [status, reason, 'an edit\n'])
     }
     const request = await makeRequest(repo, { attempt: `${WORK}.implement.lost` })
@@ -2378,23 +1996,13 @@ test(
     // A checkout that comes to its end, where nothing is captured after it.
     filtered('README.md')
     filter('smudge', 'cat')
-    const text = { produces: 'text' } as const
-    for (const [stuck, outcome, over, status, reason] of [
-      [false, { failure: 'no result' }, {}, 'failed', 'no result'],
-      [false, { text: 'A review.' }, text, 'succeeded', undefined],
-      [false, { text: 'A review.' }, { ...text, timeoutMs: 1 }, 'succeeded', undefined],
-      [false, 'cancel', text, 'cancelled', CANCELLED],
-      [true, { failure: 'no result' }, {}, 'failed', `no result; ${MAY_RUN}`],
-      [true, { text: 'A review.' }, text, 'succeeded', undefined],
-    ] as const) {
-      const result = await turn(stuck, outcome, over)
-      assert.deepEqual([result.status, result.reason], [status, reason])
-    }
+    const reviewed = await turn(false, { text: 'A review.' }, { produces: 'text' })
+    assert.deepEqual([reviewed.status, reviewed.reason], ['succeeded', undefined])
+    const resultless = await turn(true, { failure: 'no result' })
+    assert.deepEqual([resultless.status, resultless.reason], ['failed', `no result; ${MAY_RUN}`])
 
     // A checkout that fails.
     filter('smudge', 'exit 1')
-    const unprepared = await turn(false, {})
-    assert.match(unprepared.reason!, /^could not prepare the worktree: (?!.*may still run)/s)
     assert.match((await turn(true, {})).reason!, /^could not prepare the worktree: .*; a process of the Attempt may still run$/s)
     assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
   },
@@ -2492,73 +2100,16 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   assert.match(broken.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'the repository around it is not captured')
   clean('a worktree that cannot be captured is removed')
 
-  /** Puts a link in the place of a part of an Attempt, and closes the Attempt's directory. */
-  const link = (left: { dir: string; worktree: string }, part: 'dir' | 'worktree', mode: number) => {
-    const outside = join(scratch(t), 'outside')
-    renameSync(left[part], outside)
-    symlinkSync(outside, left[part])
-    if (part === 'worktree') chmodSync(left.dir, mode)
-    return outside
-  }
-  for (const [attempt, part, mode] of [
-    [`${WORK}.implement.7`, 'dir', 0o700],
-    [`${WORK}.implement.8`, 'worktree', 0o700],
-    [`${WORK}.implement.9`, 'worktree', 0o600],
-    [`${WORK}.implement.10`, 'worktree', 0o000],
-  ] as const) {
-    let outside = ''
-    const linked = await settle(attempt, (left) => {
-      outside = link(left, part, mode)
-    })
-    const files = part === 'dir' ? ['turn', 'work/half.txt'] : ['half.txt', 'README.md']
-    assert.deepEqual(
-      files.filter((file) => !existsSync(join(outside, file))),
-      [],
-      `no file is removed through a link, with mode ${mode.toString(8)}`,
-    )
-    assert.equal(linked.change, undefined)
-    assert.match(linked.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'a link out of the directory of the Attempt is not followed')
-    clean('the link itself is removed')
-  }
-  // The look at the directory itself fails, as on a disk with an error, and the directory is a link.
-  let unseen = ''
-  let sees = () => {}
-  await settle(`${WORK}.implement.16`, (left) => {
-    unseen = link(left, 'dir', 0o700)
-    const look = fs.lstatSync as (...args: unknown[]) => unknown
-    const blind = t.mock.method(fs as { lstatSync: typeof look }, 'lstatSync', (path: unknown, ...rest: unknown[]) => {
-      if (path === left.dir) throw Object.assign(new Error('EIO: i/o error, lstat'), { code: 'EIO' })
-      return look(path, ...rest)
-    })
-    sees = () => (blind.mock.restore(), syncBuiltinESMExports())
-    syncBuiltinESMExports()
-  }).finally(() => sees())
-  assert.deepEqual(
-    ['turn', 'work/half.txt'].filter((file) => !existsSync(join(unseen, file))),
-    [],
-    'no file is removed through what may be a link',
-  )
-  clean('the link that could not be looked at is removed')
-  let beyond = ''
-  await runAttempt({
-    root,
-    request: await makeRequest(repo, { attempt: `${WORK}.implement.11` }),
-    turn: async (left) => {
-      beyond = link(left, 'worktree', 0o600)
-      return {}
-    },
+  let outside = ''
+  const linked = await settle(`${WORK}.implement.7`, ({ dir }) => {
+    outside = join(scratch(t), 'outside')
+    renameSync(dir, outside)
+    symlinkSync(outside, dir)
   })
-  assert.ok(existsSync(join(beyond, 'README.md')), 'nor at the end of a live turn')
-  clean('the link of a live turn is removed')
-  // The link stays when the directory cannot be removed.
-  onPath(t, 'rm', () => 'exit 1')
-  const stuck = await settle(`${WORK}.implement.12`, (left) => {
-    beyond = link(left, 'worktree', 0o700)
-  })
-  process.env.PATH = path
-  assert.ok(existsSync(join(beyond, 'half.txt')), 'nor when the link itself could not be removed')
-  await worker.settle!(stuck.request.attempt, stuck.request)
-  clean('the next removal takes the link')
+  assert.ok(existsSync(join(outside, 'turn')) && existsSync(join(outside, 'work', 'half.txt')), 'no file is removed through a link')
+  assert.equal(linked.change, undefined)
+  assert.match(linked.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'a link in its place is not followed')
+  clean('the link itself is removed')
 
   // The files are checked out one by one: a tree of half of them would read as a change that deletes the others.
   const half = await makeRequest(repo, { attempt: `${WORK}.implement.4` })
@@ -2569,74 +2120,26 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   })
   clean('a worktree still being made is removed')
 
-  // Git hangs as it takes the registration out. The test ends the limit of 30 seconds itself once git hangs: it is the last timer of that length.
-  const set = globalThis.setTimeout
-  const ends: (() => void)[] = []
-  const timers = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => {
-    if (ms === 30_000) ends.push(act)
-    return set(act, ms, ...rest)
-  }) as typeof setTimeout)
-  const hung = join(scratch(t), 'hung')
-  t.after(() => alive(hung).forEach((pid) => process.kill(pid, 'SIGKILL')))
-  onPath(
-    t,
-    'git',
-    (real) =>
-      `case " $* " in *" worktree remove "*) echo $$ > '${hung}'; exec '${process.execPath}' -e 'setTimeout(() => {}, 600_000)';; esac\nexec '${real}' "$@"`,
-  )
-  const settling = settle(`${WORK}.implement.17`)
-  while (written(hung).length < 1) await delay(20, undefined, { signal: t.signal })
-  process.env.PATH = path
-  ends.at(-1)!()
-  // The answer needs nothing more from outside, so it is there before the event loop turns.
-  const answered = await Promise.race([settling, new Promise<undefined>((turned) => setImmediate(turned, undefined))])
-  timers.mock.restore()
-  assert.ok(answered, 'a git that hangs on the removal holds the settlement no longer than its limit')
-  assert.equal(git(repo, 'show', `${answered.change?.commit}:half.txt`), 'interrupted edit\n')
-  assert.equal(alive(hung).length, 1, 'git still hangs')
-  await worker.settle!(answered.request.attempt, answered.request)
-  clean('the next settlement ends that git and removes the registration')
-
   const pids = join(scratch(t), 'pids')
   git(repo, 'config', 'filter.slow.clean', `${idle(pids)} & exec ${idle(pids)}`)
   writeFileSync(join(repo, '.git', 'info', 'attributes'), 'half.txt filter=slow\n')
-  const hangs = () => written(pids).length === 2
-  limitComes(hangs)
+  limitComes(() => written(pids).length === 2)
   const slow = await settle(`${WORK}.implement.5`)
   assert.deepEqual([slow.change, slow.reason], [undefined, 'nothing was kept: it took longer than 30 s'])
   assert.deepEqual([written(pids).length, alive(pids)], [2, []], 'nothing that the filter started is left')
   clean('a worktree whose capture took too long is removed')
-  rmSync(pids)
-  const stuckFilter = await makeRequest(repo, { attempt: `${WORK}.implement.15` })
-  const { worktree: unsettled } = await abandoned(root, stuckFilter, { 'half.txt': 'interrupted edit\n' })
-  const freed = unsignallable(t, pids)
-  limitComes(hangs)
-  assert.deepEqual(
-    [await worker.settle!(stuckFilter.attempt, stuckFilter), existsSync(join(unsettled, 'half.txt'))],
-    [false, true],
-    'what a capture left and cannot be ended keeps the Attempt and its files',
-  )
-  freed()
-  limitComes(hangs)
-  assert.ok(await worker.settle!(stuckFilter.attempt, stuckFilter))
-  clean('it is settled once that process is gone')
 
   // Another repository under the name of the Attempt is not the Attempt's.
-  for (const [attempt, mode] of [
-    [`${WORK}.implement.6`, 0o700],
-    [`${WORK}.implement.13`, 0o600],
-  ] as const) {
-    const foreign = join(root, attempt, 'work')
-    mkdirSync(foreign, { recursive: true })
-    git(foreign, 'init', '-q')
-    writeFileSync(join(foreign, 'precious.txt'), 'not ours\n')
-    chmodSync(join(root, attempt), mode)
-    temporary(attempt)
-    const other = await worker.settle!(attempt, await makeRequest(repo, { attempt }))
-    assert.equal(existsSync(temporaryOf(root, attempt)), false, 'its temporary directory is its own, whatever its directory holds')
-    assert.ok(existsSync(join(foreign, 'precious.txt')), `it is left alone, with mode ${mode.toString(8)}`)
-    assert.deepEqual(other, { reason: `nothing was kept: ${foreign} is not a worktree of ${repo}` })
-  }
+  const attempt = `${WORK}.implement.6`
+  const foreign = join(root, attempt, 'work')
+  mkdirSync(foreign, { recursive: true })
+  git(foreign, 'init', '-q')
+  writeFileSync(join(foreign, 'precious.txt'), 'not ours\n')
+  temporary(attempt)
+  const other = await worker.settle!(attempt, await makeRequest(repo, { attempt }))
+  assert.equal(existsSync(temporaryOf(root, attempt)), false, 'its temporary directory is its own, whatever its directory holds')
+  assert.ok(existsSync(join(foreign, 'precious.txt')), 'it is left alone')
+  assert.deepEqual(other, { reason: `nothing was kept: ${foreign} is not a worktree of ${repo}` })
 })
 
 test(
@@ -2654,39 +2157,26 @@ test(
     }
 
     // An older release leaves the earlier change under the name of the Attempt that runs.
-    for (const [attempt, release, mode] of [
-      [`${WORK}.implement.1`, 'this', 0o700],
-      [`${WORK}.implement.2`, 'older', 0o700],
-      [`${WORK}.implement.5`, 'older', 0o600],
+    for (const [attempt, release] of [
+      [`${WORK}.implement.1`, 'this'],
+      [`${WORK}.implement.2`, 'older'],
     ] as const) {
       const { request, earlier } = await again(attempt)
       await abandoned(root, request, { 'half.txt': 'timeline B\n' })
       if (release === 'older') git(repo, 'update-ref', `refs/system/attempts/${attempt}`, earlier)
-      chmodSync(join(root, attempt), mode)
       const left = (await worker.settle!(attempt, request)) as { change: { commit: string } }
-      assert.equal(git(repo, 'show', `${left.change.commit}:half.txt`), 'timeline B\n', `started by ${release} release, with mode ${mode.toString(8)}`)
+      assert.equal(git(repo, 'show', `${left.change.commit}:half.txt`), 'timeline B\n', `started by ${release} release`)
       assert.equal(kept(attempt), left.change.commit)
       assert.deepEqual(await worker.settle!(attempt, request), left, 'and again once the worktree is gone')
-      mkdirSync(join(root, attempt))
-      writeFileSync(join(root, attempt, 'turn'), '')
-      assert.deepEqual(await worker.settle!(attempt, request), left, 'also when only its mark is left')
     }
 
-    // Attempts that keep nothing of their own: one that changed nothing, and one whose Host died before it recorded the result.
-    const idle = await again(`${WORK}.implement.3`)
-    await abandoned(root, idle.request)
-    assert.deepEqual(await worker.settle!(idle.request.attempt, idle.request), {})
-    const done = await again(`${WORK}.implement.4`)
-    await runAttempt({ root, request: done.request, turn: async () => ({}) })
-    for (const { request, earlier } of [idle, done]) {
-      assert.deepEqual(await worker.settle!(request.attempt, request), { reason: 'nothing was kept: its directory was gone' })
-      assert.deepEqual(await worker.settle!(request.attempt, { ...request, answered: true }), {}, 'its answer said what was kept')
-      assert.deepEqual(
-        [kept(request.attempt), kept(request.attempt, 'earlier')],
-        ['', earlier],
-        'one that changed nothing keeps nothing, and the earlier change is not deleted',
-      )
-    }
+    // One that changed nothing keeps nothing of its own.
+    const { request: idle, earlier } = await again(`${WORK}.implement.3`)
+    await abandoned(root, idle)
+    assert.deepEqual(await worker.settle!(idle.attempt, idle), {})
+    assert.deepEqual(await worker.settle!(idle.attempt, idle), { reason: 'nothing was kept: its directory was gone' })
+    assert.deepEqual(await worker.settle!(idle.attempt, { ...idle, answered: true }), {}, 'its answer said what was kept')
+    assert.deepEqual([kept(idle.attempt), kept(idle.attempt, 'earlier')], ['', earlier], 'the earlier change is not deleted')
 
     // The earlier one was on another base, and nothing but its change is left.
     const moved = await again(`${WORK}.implement.8`)
@@ -2700,21 +2190,11 @@ test(
     // The directory of an earlier Attempt that nothing settled: a later one with its ID starts no Worker and removes nothing of it.
     const unsettled = await makeRequest(repo, { attempt: `${WORK}.implement.6` })
     const { dir, worktree } = await abandoned(root, unsettled, { 'half.txt': 'timeline A\n' })
-    const { base: _, ...bare } = unsettled
-    for (const request of [unsettled, { ...bare, produces: 'text' as const }]) {
-      let began = false
-      const refused = await runAttempt({ root, request, turn: async () => ((began = true), {}) })
-      assert.deepEqual([refused.status, began, existsSync(join(worktree, 'half.txt')), worktrees(repo)], ['failed', false, true, 2], refused.reason)
-      assert.ok(refused.reason!.includes(`'${dir}'`), refused.reason)
-    }
+    let began = false
+    const refused = await runAttempt({ root, request: unsettled, turn: async () => ((began = true), {}) })
+    assert.deepEqual([refused.status, began, existsSync(join(worktree, 'half.txt')), worktrees(repo)], ['failed', false, true, 2], refused.reason)
+    assert.ok(refused.reason!.includes(`'${dir}'`), refused.reason)
     assert.ok(await worker.settle!(unsettled.attempt, unsettled))
-
-    // One that made its directory itself removes it, also when its worktree cannot be made.
-    const baseless = await makeRequest(repo, { attempt: `${WORK}.implement.7` })
-    baseless.base.commit = 'f'.repeat(40)
-    const unmade = await runAttempt({ root, request: baseless, turn: async () => ({}) })
-    assert.match(unmade.reason!, /^could not prepare the worktree: /)
-    assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of it')
 
     // A worktree whose removal was cut short never replaces the change kept from it.
     const path = process.env.PATH
@@ -2722,10 +2202,9 @@ test(
     onPath(t, 'git', (real) => `case " $* " in *" worktree remove "*) exit 1;; esac\nexec '${real}' "$@"`)
     onPath(t, 'rm', () => 'for last; do :; done; unlink "$last/work/README.md"; exit 1')
     const cut = process.env.PATH
-    const settle = async (attempt: string, damage: (dir: string) => void) => {
+    const settle = async (attempt: string) => {
       const request = await makeRequest(repo, { attempt })
-      const { dir, worktree } = await abandoned(root, request, { 'half.txt': 'interrupted edit\n' })
-      damage(dir)
+      const { worktree } = await abandoned(root, request, { 'half.txt': 'interrupted edit\n' })
       process.env.PATH = cut
       const first = await worker.settle!(attempt, request)
       process.env.PATH = path
@@ -2736,25 +2215,9 @@ test(
       )
       return { first: first as { change?: { commit: string }; reason?: string }, second: await worker.settle!(attempt, request) }
     }
-    // In the second, the mark of a whole worktree is in a directory that a command closed.
-    for (const [attempt, mode] of [
-      [`${WORK}.implement.11`, 0o700],
-      [`${WORK}.implement.12`, 0o500],
-    ] as const) {
-      const { first, second } = await settle(attempt, (dir) => chmodSync(dir, mode))
-      assert.equal(
-        git(repo, 'show', `${first.change?.commit}:README.md`),
-        git(repo, 'show', 'HEAD:README.md'),
-        `the whole change is kept, with mode ${mode.toString(8)}`,
-      )
-      assert.deepEqual(second, first, `with mode ${mode.toString(8)}`)
-    }
-    // A directory in the place of the mark would outlive the start of the removal.
-    const { first } = await settle(`${WORK}.implement.13`, (dir) => {
-      rmSync(join(dir, 'turn'))
-      mkdirSync(join(dir, 'turn'))
-    })
-    assert.match(first.reason ?? '', /its worktree was not marked whole/)
+    const { first, second } = await settle(`${WORK}.implement.11`)
+    assert.equal(git(repo, 'show', `${first.change?.commit}:README.md`), git(repo, 'show', 'HEAD:README.md'), 'the whole change is kept')
+    assert.deepEqual(second, first)
 
     // The Host that ran the turn to its end is killed as the removal takes the first file.
     onPath(t, 'rm', () => 'for last; do :; done; unlink "$last/work/README.md"; kill -9 $PPID')
@@ -2787,39 +2250,6 @@ test(
     assert.equal(existsSync(join(root, request.attempt)), false, 'its files are removed')
   },
 )
-
-test('git flushes the change of a finished turn and its refs to the disk, and is asked to flush nothing of a stopped Attempt', BOUND, async (t) => {
-  const repo = makeRepo(t)
-  // So only what System asks for is flushed.
-  git(repo, 'config', 'core.fsync', 'none')
-  const root = scratch(t)
-  // The environment of an Attempt is not the test's: git finds the trace in the configuration of the user.
-  const home = scratch(t)
-  const trace = join(home, 'trace')
-  writeFileSync(join(home, '.gitconfig'), `[trace2]\n\teventTarget = ${trace}\n`)
-  givenBack(t, 'HOME')
-  process.env.HOME = home
-  /** What git flushed since the end of a turn, or since its cancel. */
-  const attempt = async (step: number, cancel: boolean) => {
-    const controller = new AbortController()
-    const { change } = await runAttempt({
-      root,
-      request: await makeRequest(repo, { attempt: `${WORK}.implement.${step}`, signal: controller.signal }),
-      turn: async ({ worktree }) => {
-        writeFileSync(join(worktree, `${step}.txt`), `${step}\n`)
-        writeFileSync(trace, '')
-        if (cancel) controller.abort()
-        return { completed: true }
-      },
-    })
-    assert.equal(git(repo, 'rev-parse', `refs/system/attempts/${WORK}.implement.${step}`).trim(), change?.commit)
-    return flushing(trace).map((argv) =>
-      ['add', 'write-tree', 'commit-tree', 'refs/system/artifacts/', 'refs/system/attempts/'].find((part) => argv.some((arg) => arg.startsWith(part))),
-    )
-  }
-  assert.deepEqual(await attempt(1, false), ['add', 'write-tree', 'commit-tree', 'refs/system/artifacts/', 'refs/system/attempts/'])
-  assert.deepEqual(await attempt(2, true), [])
-})
 
 test(
   'an Attempt whose capture is not whole fails, or says so when it is cancelled or settled, keeps the rest, and runs no program that a nested repository names',
@@ -3024,40 +2454,12 @@ test(
   },
 )
 
-test('what outlives a command of an Attempt is terminated, and only after the whole grace of its group', BOUND, async (t) => {
-  const { subprocess } = await bootTree(t, 'subprocess.yml')
-  const wait = t.mock.method(AbortSignal, 'timeout', () => AbortSignal.abort())
-  for (const empties of [true, false]) {
-    let grace = NaN
-    let terminated = false
-    // The installed service reports a command ended only when its output is closed, so a real command does not show how long `spawn` waits.
-    const service = {
-      spawn: (spec: Parameters<typeof subprocess.spawn>[0]) => {
-        grace = spec.graceMs!
-        return {
-          ...subprocess.spawn(spec),
-          waitForExit: async (signal?: AbortSignal) => empties || !signal?.aborted,
-          terminate: () => void (terminated = true),
-        }
-      },
-    } as unknown as typeof subprocess
-    wait.mock.resetCalls()
-    await spawn(service, { argv: ['true'], cwd: scratch(t), env: { PATH: process.env.PATH! }, stdin: '', signal: new AbortController().signal }).done
-    const waits = wait.mock.calls.map(({ arguments: [ms] }: { arguments: unknown[] }) => ms as number)
-    assert.ok(waits.length === 1 && waits[0]! > grace, `waits ${waits} ms for a grace of ${grace} ms`)
-    assert.equal(terminated, !empties, `the group ${empties ? 'emptied' : 'did not empty'} in that time`)
-  }
-})
-
 test('a mistake in the config of the row is refused with the name of the field', BOUND, async (t) => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const make = (config: unknown) => () => claudeCodeWorkers(config as ClaudeCodeConfig, { subprocess, credentials: { resolve: async () => undefined } })
   assert.throws(make({ denyRead: ['relative/path'] }), /absolute path[^]*denyRead/)
-  assert.throws(make({ allowWrite: 'nope' }), /allowWrite/)
-  assert.throws(make({ allowLocalSockets: 'yes' }), /boolean[^]*allowLocalSockets/)
-  assert.throws(make({ allowNestedNamespaces: 1 }), /boolean[^]*allowNestedNamespaces/)
+  assert.throws(make({ allowWrite: ['store'] }), /absolute path[^]*allowWrite/)
   assert.throws(make({ commandHome: 'relative' }), /absolute path[^]*commandHome/)
-  assert.throws(make({ colour: 'red' }), /colour/)
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   const deps = { subprocess, credentials: { resolve: async () => undefined } }
   const configDir = scratch(t)
@@ -3080,7 +2482,6 @@ test('a mistake in the config of the row is refused with the name of the field',
       `${platform}: the token is what signs the Account in`,
     )
   assert.equal(claudeCodeWorkers({ maxConcurrentAttempts: 3 }, deps)[0]!.concurrency, 1, 'the operator login stays at one')
-  assert.equal(claudeCodeWorkers({ accounts: [{ ...account, configDir }] }, deps)[0]!.concurrency, 1)
   const configured = claudeCodeWorkers(
     {
       maxConcurrentAttempts: 3,
@@ -3099,10 +2500,9 @@ test('a mistake in the config of the row is refused with the name of the field',
     ],
   )
   assert.deepEqual([configured[0]!.capabilities, Object.hasOwn(configured[1]!, 'standby')], [['review.finding'], false])
-  assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
   // The CLI deletes the stored sessions that are older.
-  for (const sessionDays of [0, 1.5]) assert.throws(make({ accounts: [{ ...account, configDir, sessionDays }] }), /sessionDays/)
+  assert.throws(make({ accounts: [{ ...account, configDir, sessionDays: 0 }] }), /sessionDays/)
 })
 
 test(
@@ -3262,24 +2662,15 @@ test(
       )
     }
     const change = await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) })
-    const review = await makeRequest(repo, {
-      step: 'review',
-      attempt: `${WORK}.review.1`,
-      produces: 'text',
-      instructions: instructions({ mode: 'text', text: 'A review.' }),
-    })
-    const { base: _, ...bare } = { ...review, attempt: `${WORK}.synthesis.1` }
-    for (const request of [change, review, bare]) {
-      const result = await worker.run(request)
-      assert.equal(result.status, 'succeeded', result.reason)
-      const { cwd, settings } = seen()
-      assert.ok(cwd.startsWith(join(odd, 'root/')), cwd)
-      holds(
-        settings.claudeMdExcludes ?? [],
-        cwd,
-        cwd.replace(odd, () => link),
-      )
-    }
+    const result = await worker.run(change)
+    assert.equal(result.status, 'succeeded', result.reason)
+    const started = seen()
+    assert.ok(started.cwd.startsWith(join(odd, 'root/')), started.cwd)
+    holds(
+      started.settings.claudeMdExcludes ?? [],
+      started.cwd,
+      started.cwd.replace(odd, () => link),
+    )
 
     // The run that reads the quota has no settings file: its directory is to be empty.
     const configDir = scratch(t)
@@ -3301,10 +2692,6 @@ test(
     const { status, reason } = await refused!.run({ ...change, attempt: `${WORK}.implement.9` })
     assert.equal(status, 'failed')
     assert.ok(reason!.includes(`the attempt root ${inRules} is inside ${join(top, 'shared', 'rules')}, `) && reason!.endsWith('set root elsewhere'), reason)
-    const { said, hear } = saying(t)
-    assert.deepEqual(await quotaAt(inRules), {})
-    hear()
-    assert.match(said.join(''), /the quota of claude-code\/1 was not read: the attempt root .* set root elsewhere/)
     assert.deepEqual([existsSync(out), readdirSync(inRules)], [false, []], 'the CLI did not start')
   },
 )

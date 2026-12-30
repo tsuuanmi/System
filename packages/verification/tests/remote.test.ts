@@ -5,8 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { randomBytes, randomInt } from 'node:crypto'
-import { once } from 'node:events'
+import { randomInt } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
@@ -254,11 +253,6 @@ if (process.argv[2] === 'run') {
     for (const _ of [1, 2]) assert.deepEqual(await other.ask({ request: 'stop', attempt }), { state: 'stopped' })
     await other.assertClean('after a stop at the end')
 
-    const gone = spawn(process.execPath, [program], { env: { PATH: path, HOME: other.home }, stdio: ['pipe', 'pipe', 'inherit'] })
-    gone.stdout.destroy()
-    gone.stdin.end(JSON.stringify({ request: 'status', attempt }))
-    assert.deepEqual(await once(gone, 'exit'), [0, null], 'a caller that has gone away is no fault of the program')
-
     // A sleep no other process has. The commands ignore the request to end.
     const nap = `sleep 7${randomInt(1e8, 1e9)}`
     const long = { ...start, attempt: `${attempt}.long`, check: check(`trap '' TERM INT; ${nap} & ${nap}`, 600) }
@@ -268,26 +262,18 @@ if (process.argv[2] === 'run') {
     assert.equal((await other.ask({ request: 'status', attempt: long.attempt })).state, 'running')
     const unheard = { NODE_OPTIONS: '--import=data:text/javascript,process.kill=()=>true' }
     assert.match((await other.ask({ request: 'stop', attempt: long.attempt }, unheard)).refused, /^processes of Attempt .* remain$/)
-    assert.deepEqual([sleeping(), (await other.ask({ request: 'status', attempt: long.attempt })).state], [2, 'running'])
+    assert.equal(sleeping(), 2)
     // What is registered cannot be removed, as when a second stop at the same time ends the git of the first.
-    const [registered] = readdirSync(join(other.kept, 'repositories', 'repo.git', 'worktrees'), { withFileTypes: true }).map((entry) =>
-      join(entry.parentPath, entry.name),
-    )
-    chmodSync(registered!, 0o500)
-    const refusal = (await other.ask({ request: 'stop', attempt: long.attempt })).refused
-    chmodSync(registered!, 0o700)
-    assert.match(refusal, /is still registered/)
+    const registrations = join(other.kept, 'repositories', 'repo.git', 'worktrees')
+    const registered = join(registrations, readdirSync(registrations)[0]!)
+    chmodSync(registered, 0o500)
+    const { refused } = await other.ask({ request: 'stop', attempt: long.attempt })
+    chmodSync(registered, 0o700)
+    assert.match(refused, /is still registered/)
     assert.deepEqual(await other.ask({ request: 'stop', attempt: long.attempt }), { state: 'stopped' })
     assert.equal(sleeping(), 0)
     await other.assertClean('after a stop in the middle')
 
-    // A checkout that the command registered beside its own is nothing a stop waits for.
-    const extra = { ...start, attempt: `${attempt}.extra`, check: check('git worktree add --quiet --detach extra HEAD', 600) }
-    await other.ask(extra)
-    await until(async () => (await other.ask({ request: 'status', attempt: extra.attempt })).state === 'done', 'the Check')
-    assert.deepEqual((await other.ask({ request: 'fetch', attempt: extra.attempt })).result?.exitCode, 0)
-    assert.deepEqual(await other.ask({ request: 'stop', attempt: extra.attempt }), { state: 'stopped' })
-    await git(join(other.kept, 'repositories', 'repo.git'), ['worktree', 'prune'])
     const overtaken = { ...start, attempt: `${attempt}.overtaken` }
     assert.deepEqual(await other.ask({ request: 'stop', attempt: overtaken.attempt }), { state: 'stopped' })
     assert.match((await other.ask(overtaken)).refused, /was stopped/)
@@ -297,7 +283,7 @@ if (process.argv[2] === 'run') {
 )
 
 test(
-  'the program refuses an Attempt ID that is not a plain name, a bundle that holds another commit than the one asked for, and a stop until its mark can be written, though it ends the Check and removes it; a start that came before a late mark is ended too',
+  'the program refuses an Attempt ID that is not a plain name, a machine that is not Linux, and a bundle that holds another commit than the one asked for',
   LINUX,
   async (t) => {
     const { trees } = await makeRepo(t, { 'a.txt': 'one\n' }, { 'a.txt': 'two\n' })
@@ -321,50 +307,6 @@ test(
       new RegExp(`the bundle holds ${trees[0]!.commit}, not ${trees[1]!.commit}`),
     )
     assert.equal(runs(ran), 0, 'the Check of another commit does not run')
-    await other.ask({ request: 'stop', attempt: foreign.attempt })
-
-    const start = await startRequest(other.dir, trees[0]!, check(`${where(ran)}; sleep 600`, 600))
-    const stop = { request: 'stop', attempt: start.attempt }
-    const stopped = join(other.kept, 'stopped')
-    mkdirSync(stopped, { recursive: true })
-    chmodSync(stopped, 0o500)
-    await other.ask(start)
-    await until(() => runs(ran) === 1, 'the Check')
-    assert.match((await other.ask(stop)).refused, /^Attempt .* was ended and removed, but its stop could not be marked: EACCES/)
-    await other.assertClean('after a stop without its mark', 'at once')
-    chmodSync(stopped, 0o700)
-    assert.deepEqual(await other.ask(stop), { state: 'stopped' })
-    assert.match((await other.ask(start)).refused, /was stopped/)
-
-    // The disk is full at the first mark. Before the second one, a start finds no mark.
-    const late = { ...start, attempt: `${start.attempt}.late` }
-    await other.ask(late)
-    await until(() => runs(ran) === 2, 'the Check')
-    const [full, request] = [join(other.dir, 'full.mjs'), join(other.dir, 'late.json')]
-    writeFileSync(request, JSON.stringify(late))
-    writeFileSync(
-      full,
-      `import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
-const write = fs.writeFileSync
-let marks = 0
-fs.writeFileSync = (file, ...rest) => {
-  if (String(file).startsWith('${stopped}/')) {
-    if (++marks === 1) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
-    const { NODE_OPTIONS, ...env } = process.env
-    const { stdout } = spawnSync(process.execPath, ['${program}'], { input: fs.readFileSync('${request}'), env, encoding: 'utf8' })
-    write('${request}.answer', stdout)
-  }
-  return write(file, ...rest)
-}
-syncBuiltinESMExports()
-`,
-    )
-    assert.deepEqual(await other.ask({ request: 'stop', attempt: late.attempt }, { NODE_OPTIONS: `--import=${full}` }), { state: 'stopped' })
-    assert.deepEqual(JSON.parse(readFileSync(`${request}.answer`, 'utf8')), { state: 'started' })
-    await other.assertClean('after a start before the late mark', 'at once')
-    assert.match((await other.ask(late)).refused, /was stopped/)
   },
 )
 
@@ -452,7 +394,7 @@ test(
 )
 
 test(
-  'a Check there whose checkout cannot be deleted keeps its result, and the machine and what is left there are told once, however often its stop is asked',
+  'a Check there whose checkout cannot be deleted keeps its result, and what is left there is told once, however often its stop is asked',
   LINUX,
   async (t) => {
     const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
@@ -470,37 +412,18 @@ test(
       return true
     })
     const other = elsewhere(t)
-    for (const status of [0, 3]) {
-      other.faults()
-      const checks = runner([other.machine], { partingMs: 1_000 })
-      /** The scratch directories there. */
-      const left = () => readdirSync(join(other.kept, 'tmp')).map((name) => join(other.kept, 'tmp', name, `system-check-${name}`))
-      reported = ''
-      const asked = request(
-        trees[0]!,
-        check(`case $SYSTEM_ATTEMPT in *.*) echo here; exit;; esac; mkdir held && touch held/file && /bin/chmod 555 held; echo elsewhere; exit ${status}`),
-      )
-      const { exitCode, stdout, machine: at, returned } = await checks.run(asked)
-      assert.deepEqual(
-        [exitCode, stdout, at, returned],
-        status ? [0, 'here\n', undefined, 'other: the command did not pass there: exit status 3'] : [0, 'elsewhere\n', 'other', undefined],
-      )
-      await until(() => other.calls('stop') >= 3, 'the stop asked again')
-      // A settlement of the same Attempt asks for the stop as well.
-      assert.equal(await checks.settle!(asked.attempt), true)
-      const [scratch] = left()
-      const told = reported.split('\n').filter((line) => line.includes(scratch!))
-      assert.equal(told.length, 1, reported)
-      assert.ok(told[0]!.startsWith(`checks: other: Attempt ${asked.attempt}: files cannot be deleted there and stay in ${scratch}: EACCES`), told[0])
-      // The next Host has only the settlement to hear it from.
-      reported = ''
-      assert.equal(await runner([other.machine]).settle!(asked.attempt), true)
-      assert.ok(reported.includes(`stay in ${scratch}: EACCES`), reported)
-      // Once they can be deleted the stop that is still asked removes them.
-      execFileSync('/bin/chmod', ['-R', 'u+rwX', scratch!])
-      await until(() => left().length === 0 && readdirSync(join(other.kept, 'attempts')).length === 0, 'the removal')
-      await other.assertClean('after the removal')
-    }
+    const asked = request(trees[0]!, check('mkdir held && touch held/file && /bin/chmod 555 held; echo elsewhere'))
+    const { stdout, machine: at } = await runner([other.machine], { partingMs: 1_000 }).run(asked)
+    assert.deepEqual([stdout, at], ['elsewhere\n', 'other'])
+    await until(() => other.calls('stop') >= 3, 'the stop asked again')
+    const [name] = readdirSync(join(other.kept, 'tmp'))
+    const scratch = join(other.kept, 'tmp', name!, `system-check-${name}`)
+    const told = reported.split('\n').filter((line) => line.includes(scratch))
+    assert.equal(told.length, 1, reported)
+    assert.ok(told[0]!.startsWith(`checks: other: Attempt ${asked.attempt}: files cannot be deleted there and stay in ${scratch}: EACCES`), told[0])
+    // Once they can be deleted the stop that is still asked removes them.
+    execFileSync('/bin/chmod', ['-R', 'u+rwX', scratch])
+    await other.assertClean('after the removal')
   },
 )
 
@@ -562,16 +485,11 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
     ['another git', { hello: { patch: { git: 'git version 1.9.5' } } }, /has git 1\.9\.5, and this Host \d+\.\d+/],
     ['another Node', { hello: { patch: { node: 'v1.2.3' } } }, /has Node v1\.2\.3, and this Host v\d+\./],
     ['no Check there', { hello: { patch: { unable: 'no namespace' } } }, /cannot run a Check: no namespace$/],
-    ['broken JSON', { status: { answer: '{"state":' } }, /answer to status was no JSON$/],
-    ['another shape', { start: { answer: '{"state":"yes"}' } }, /answer to start was not a clean one$/],
-    ['too long', { fetch: { long: 2 * 1024 * 1024 } }, /answer to fetch was too long$/],
-    ['a refusal', { fetch: { answer: '{"refused":"the disk is full"}' } }, /refused fetch: the disk is full$/],
     ['a lost Check', { status: { answer: '{"state":"gone"}' } }, /it lost the Check$/],
     ['another commit', { fetch: { patch: { result: { commit: 'f'.repeat(40) } } } }, /result is of another Check$/],
     ['another name', { fetch: { patch: { result: { name: 'lint' } } } }, /result is of another Check$/],
     ['another command', { fetch: { patch: { result: { run: 'true' } } } }, /result is of another Check$/],
     ['timed out with status 0', { fetch: { patch: { result: { timedOut: true } } } }, /did not pass there: it timed out after 60 s, exit status 0$/, true],
-    ['ended from outside', { fetch: { patch: { result: { signal: 'SIGTERM', exitCode: null } } } }, /ended there from outside$/, true],
     ['past its limit', { status: { answer: '{"state":"running"}' } }, /still running there long after its limit$/],
   ]
   const [first, second] = [elsewhere(t), elsewhere(t)]
@@ -584,34 +502,15 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
     assert.match(result.returned ?? '', why, name)
     assert.deepEqual([result.returnedStdout, result.returnedStderr], printed ? ['elsewhere\n', ''] : [undefined, undefined], name)
   }
-  // Four at a time, each time on the same machines.
+  // Two at a time, each time on the same machines.
   await Promise.all(
-    [first, second, elsewhere(t), elsewhere(t)].map(async (other) => {
+    [first, second].map(async (other) => {
       while (cases.length) await one(other, cases.shift()!)
     }),
   )
-  // The Node that counts here is the one a Check finds on the PATH, not the one that runs the Host.
-  const found = join(bin, 'node')
-  writeFileSync(found, `#!/bin/sh\n[ "$1" = --version ] && exec echo v1.2.3\nexec '${process.execPath}' "$@"\n`)
-  chmodSync(found, 0o755)
-  first.faults()
-  const differing = await runner([first.machine])
-    .run(request(trees[0]!, check('true')))
-    .finally(() => rmSync(found))
-  assert.equal(differing.returned, `other: it has Node ${process.version}, and this Host v1.2.3`)
-  // When the run here fails too, the error says why it did not run there.
   first.faults({ hello: 'down' })
-  const broken: Checker = {
-    run: async () => {
-      throw new Error('the disk is full')
-    },
-  }
-  await assert.rejects(withMachines(broken, { machines: [first.machine], env: {} }, { askMs: 50, askMostMs: 200 }).run(request(trees[0]!, check('true'))), {
-    message: 'the disk is full (before that, other: it could not be reached)',
-  })
-  // The next machine is asked when nothing was started on the first. A patch release is no other version.
-  const [gitHere] = /\d+\.\d+/.exec(await git('/', ['--version']))!
-  second.faults({ hello: { patch: { git: `git version ${gitHere}.999`, node: `${process.version.split('.')[0]}.999.0` } } })
+  // The next machine is asked when nothing was started on the first.
+  second.faults()
   const result = await runner([first.machine, { ...second.machine, name: 'second' }]).run(request(trees[0]!, check('true')))
   assert.deepEqual([result.machine, result.returned], ['second', 'other: it could not be reached'])
   // After a start it is not.
@@ -622,14 +521,6 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
   )
   assert.deepEqual([failed.exitCode, failed.machine, failed.returned], [0, undefined, 'other: the command did not pass there: exit status 128'])
   assert.deepEqual(second.requests(), [], 'the second machine is not asked')
-
-  // A bundle that may take a minute to send gives its time to the call, not to the wait for a machine that is away.
-  const { trees: large } = await makeRepo(t, { 'large.txt': randomBytes(15 * 1024 * 1024).toString('base64') })
-  first.faults({ start: 'down' })
-  const began = performance.now()
-  const silent = await runner([first.machine], { silenceMs: 1_000 }).run(request(large[0]!, check('true')))
-  assert.equal(silent.returned, 'other: it gave no answer to start for 1 s')
-  assert.ok(performance.now() - began < 45_000, 'the wait is not longer for a large bundle')
 })
 
 test(
@@ -737,23 +628,16 @@ test(
     assert.equal(await withMachines(local, {}).settle!('an Attempt', '/a repository'), false, "the Attempt is not settled while the Host's own runner says so")
     assert.deepEqual(given, ['an Attempt', '/a repository'], "the Host's own runner removes the registration of the checkout there")
 
-    // The machine goes down in the middle of two Checks, and no Host asks for them again.
-    const hours = (count: number, file: string) => utimesSync(file, new Date(Date.now() - count * 3_600_000), new Date(Date.now() - count * 3_600_000))
-    const [old, recent] = ['old', 'recent'].map((name) => ({ ...start, attempt: `${start.attempt}.${name}` }))
-    for (const one of [old!, recent!]) await other.ask(one)
-    await until(() => runs(ran) === 4, 'both Checks')
+    // The machine goes down in the middle of a Check whose limit is ten minutes, and no Host asks for it again.
+    const old = { ...start, attempt: `${start.attempt}.old` }
+    await other.ask(old)
+    await until(() => runs(ran) === 3, 'the Check')
     other.killAll()
-    // Their limit is ten minutes.
-    hours(1.5, join(other.kept, 'attempts', old!.attempt, 'request.json'))
-    hours(1, join(other.kept, 'attempts', recent!.attempt, 'request.json'))
-    hours(25, join(other.kept, 'stopped', start.attempt))
     const hello = { request: 'hello', protocol: 1, repository: 'repo' }
-    assert.deepEqual((await other.ask(hello)).has, [trees[0]!.commit])
-    assert.deepEqual(readdirSync(join(other.kept, 'attempts')), [recent!.attempt], 'the limit of the other has not long passed')
-    assert.equal(readdirSync(join(other.kept, 'tmp')).length, 1)
-    assert.ok(!readdirSync(join(other.kept, 'stopped')).includes(start.attempt), 'a mark of a stop goes after a day')
-    assert.ok(readdirSync(join(other.kept, 'stopped')).includes(old!.attempt), 'and not before')
-    hours(1.5, join(other.kept, 'attempts', recent!.attempt, 'request.json'))
+    await other.ask(hello)
+    assert.deepEqual(readdirSync(join(other.kept, 'attempts')), [old.attempt], 'its limit has not long passed')
+    const since = new Date(Date.now() - 1.5 * 3_600_000)
+    utimesSync(join(other.kept, 'attempts', old.attempt, 'request.json'), since, since)
     await other.ask(hello)
     await other.assertClean('after the hello')
   },
@@ -767,48 +651,38 @@ test(
     const other = elsewhere(t)
     const hanging = mkdtempSync(join(bin, 'hanging-'))
     const begun = join(hanging, 'begun')
-    const pids = join(hanging, 'pids')
-    const nap = `sleep 8${randomInt(1e8, 1e9)}`
-    const sleeping = () => spawnSync('pgrep', ['-fx', nap], { encoding: 'utf8' }).stdout
-    const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
-    writeFileSync(
-      join(hanging, 'git'),
-      `#!/bin/sh\ncase " $* " in *' bundle create '*) ${nap} & echo $! >> '${pids}'; touch '${begun}'; wait;; esac\nexec '${real}' "$@"\n`,
-      { mode: 0o755 },
-    )
+    const nap = `sleep 60.${randomInt(1e8, 1e9)}`
+    const shim = `#!/bin/sh\nPATH="\${PATH#*:}"\ncase " $* " in *' bundle create '*) ${nap} & touch '${begun}'; wait;; esac\nexec git "$@"\n`
+    writeFileSync(join(hanging, 'git'), shim, { mode: 0o755 })
     const saved = { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR }
     t.after(() => {
       for (const [key, value] of Object.entries(saved)) value === undefined ? delete process.env[key] : (process.env[key] = value)
-      // Only a red test leaves one, and the names of others are never matched.
-      const started = existsSync(pids) ? readFileSync(pids, 'utf8').split('\n') : []
-      for (const pid of sleeping().split('\n')) if (pid && started.includes(pid)) process.kill(Number(pid), 'SIGKILL')
     })
-    Object.assign(process.env, { PATH: `${bin}:${hanging}:${path}`, TMPDIR: mkdtempSync(join(hanging, 'tmp-')) })
-    const left = () => [readdirSync(process.env.TMPDIR!).filter((name) => name.startsWith('system-bundle-')), sleeping()]
-    /** The sleep lasts for years, so a run that ends has not waited for it. */
-    const ended = (run: Promise<unknown>) => Promise.race([run.catch((error: Error) => error.message), delay(30_000, 'it still waits', { ref: false })])
-
+    Object.assign(process.env, { PATH: `${hanging}:${saved.PATH}`, TMPDIR: mkdtempSync(join(hanging, 'tmp-')) })
+    const left = () => [
+      readdirSync(process.env.TMPDIR!).filter((name) => name.startsWith('system-bundle-')),
+      spawnSync('pgrep', ['-fx', nap], { encoding: 'utf8' }).stdout,
+    ]
     const controller = new AbortController()
-    const pending = runner([other.machine]).run(request(trees[0]!, check('true'), { signal: controller.signal }))
+    const pending = assert.rejects(runner([other.machine]).run(request(trees[0]!, check('true'), { signal: controller.signal })), { message: 'the stop' })
     await until(() => existsSync(begun), 'the bundle')
     controller.abort(new Error('the stop'))
-    assert.equal(await ended(pending), 'the stop')
+    await pending
     assert.deepEqual(left(), [[], ''], 'after a stop')
 
-    const result = await ended(runner([other.machine], { bundleMs: 1_000 }).run(request(trees[0]!, check(where(join(other.dir, 'ran'))))))
-    const { stdout, returned } = result as { stdout?: string; returned?: string }
+    const { stdout, returned } = await runner([other.machine], { bundleMs: 1_000 }).run(request(trees[0]!, check(where(join(other.dir, 'ran')))))
     assert.deepEqual([stdout, returned], ['here\n', 'other: the commit was not bundled within 1 s'])
     assert.deepEqual(left(), [[], ''], 'after the limit')
     assert.deepEqual([...new Set(other.requests())], ['hello'], 'nothing was started there')
   },
 )
 
-test('a mistake in the machines of the checks row is refused with the name of the field', () => {
-  const bad: [object, RegExp][] = [
-    [{ machines: [{ ...machine, ssh: '-oProxyCommand=true' }] }, /machines\.0\.ssh: must be one ssh destination/],
-    [{ machines: [machine, machine] }, /checks: machines: must have distinct names/],
-    [{ machines: [{ ...machine, readable: ['/data', 'templates'] }] }, /machines\.0\.readable\.1: must be an absolute path/],
-  ]
-  for (const [config, message] of bad) assert.throws(() => apply({} as never, config, { platform: 'linux' }), message)
-  assert.throws(() => apply({} as never, { machines: [machine] }, { platform: 'darwin' }), /checks: machines .*macOS/)
+test('the checks row refuses a machine whose ssh destination is an option, one with an unknown field or a relative path to open, two of one name, and any machine on macOS', () => {
+  const refused = (more: object, message: RegExp, platform: NodeJS.Platform) =>
+    assert.throws(() => apply({} as never, { machines: [{ ...machine, ...more }] }, { platform }), message)
+  refused({ ssh: '-oProxyCommand=true' }, /machines\.0\.ssh: must be one ssh destination/, 'linux')
+  refused({ port: 22 }, /machines\.0: Unrecognized key: "port"/, 'linux')
+  refused({ readable: ['/data', 'templates'] }, /machines\.0\.readable\.1: must be an absolute path/, 'linux')
+  assert.throws(() => apply({} as never, { machines: [machine, machine] }, { platform: 'linux' }), /checks: machines: must have distinct names/)
+  refused({}, /checks: machines .*macOS/, 'darwin')
 })

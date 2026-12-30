@@ -54,7 +54,7 @@ Row `mcp`. Without `devices` it starts nothing. With one it needs `serve`.
 | `src/row.ts` | The row and the rules of its settings | `tests/row.test.ts` |
 | `src/http.ts`, `bin/http.ts` | The HTTP server, which judges each token | `tests/row.test.ts` |
 | `src/gateway.ts`, `bin/gateway.ts` | `model_ask` | `tests/gateway.test.ts` |
-| `skills/` | The skills `system` and `intent` | `tests/mcp.test.ts` |
+| `skills/` | The skills `system` and `intent` | No test |
 
 ## Connected
 

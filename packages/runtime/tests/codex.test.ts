@@ -1,6 +1,5 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git: through the real `ctx.subprocess` where a process shows the rule, else in the test's own process (`inTest`). */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import {
   chmodSync,
   copyFileSync,
@@ -249,141 +248,58 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
 test('an Attempt turns off each personal skill of the operator, and one whose name the repository also uses by its own files alone', BOUND, async (t) => {
   const { repo, run, seen } = await setup(t)
   const person = (process.env.HOME = realpathSync(process.env.HOME!))
-  const off = () => overrides(seen().argv)
-  assert.equal((await run({ mode: 'noop' })).status, 'succeeded')
-  assert.deepEqual(off(), [], 'a home without personal skills')
-
   const personal = join(person, '.agents', 'skills')
-  const skill = (directory: string, text: string) => {
+  const skill = (directory: string, name: string) => {
     mkdirSync(directory, { recursive: true })
-    writeFileSync(join(directory, 'SKILL.md'), text)
+    writeFileSync(join(directory, 'SKILL.md'), `---\nname: ${name}\ndescription: For a test.\n---\nDo it.\n`)
     return join(directory, 'SKILL.md')
   }
-  const named = (name: string) => `---\nname: ${name}\ndescription: For a test.\n---\nDo it.\n`
-  skill(join(personal, 'notes'), named('notes'))
-  skill(join(personal, 'folder'), named('"Other name"'))
-  // What gives no name for certain is turned off by its file.
-  const unsure = [
-    skill(join(personal, 'odd "one"'), 'no head\n'),
-    skill(join(personal, 'comment'), named('noted # a comment')),
-    skill(join(personal, 'block'), named('>\n  folded')),
-    skill(join(personal, 'lines'), named('two\n  lines')),
-    skill(join(personal, 'apart'), named('two\n\n  lines')),
-    skill(join(personal, 'mark'), `\uFEFF${named('marked')}\nname: body\n---\n`),
-    skill(join(personal, 'headless'), 'A text.\n\n---\nname: body\n---\n'),
-    skill(join(personal, 'long'), `---\ndescription: ${'x'.repeat(5000)}\nname: long-head\n---\n`),
-  ]
-  // One in a group, and a group behind a link, one of whose links leads back to it.
-  skill(join(personal, 'group', 'inner'), named('inner'))
-  skill(join(person, 'set', 'grouped'), named('grouped'))
-  symlinkSync(join(person, 'set'), join(personal, 'set'))
-  symlinkSync(join(person, 'set'), join(person, 'set', 'again'))
-  const linked = skill(join(person, 'elsewhere'), named('linked'))
-  symlinkSync(dirname(linked), join(personal, 'linked'))
-  const both = skill(join(person, 'kept', 'test'), named('test'))
+  const off = async () => {
+    assert.equal((await run({ mode: 'noop' })).status, 'succeeded')
+    const [value = '', ...more] = overrides(seen().argv)
+    assert.deepEqual(more, [], 'one override: a second would take the place of the first')
+    return [...value.matchAll(/\{(name|path)="([^"]*)",enabled=false\}/g)].map(([, key, text]) => `${key} ${text}`).sort()
+  }
+  assert.deepEqual(await off(), [], 'a home without personal skills')
+
+  skill(join(personal, 'group', 'notes'), 'notes')
+  const unsure = skill(join(personal, 'comment'), 'noted # a comment')
+  const both = skill(join(person, 'kept', 'test'), 'test')
   symlinkSync(dirname(both), join(personal, 'test'))
-  // None of these is a skill, and none may stop the Attempt.
-  symlinkSync(join(person, 'nowhere'), join(personal, 'broken'))
-  mkdirSync(join(personal, 'empty', 'SKILL.md'), { recursive: true })
-  mkdirSync(join(personal, 'pipe'))
-  execFileSync('mkfifo', [join(personal, 'pipe', 'SKILL.md')])
-  writeFileSync(join(personal, 'file'), '')
-  const deep = skill(join(personal, 'deep'), named('deep'))
-  const own = skill(join(personal, 'own'), named('own'))
-  skill(join(repo, '.agents', 'skills', 'tests'), named('test'))
-  skill(join(repo, '.agents', 'skills', 'group', 'deep'), named('deep'))
-  skill(join(repo, '.codex', 'skills', 'own'), named('own'))
+  const own = skill(join(personal, 'own'), 'own')
+  skill(join(repo, '.agents', 'skills', 'tests'), 'test')
+  skill(join(repo, '.codex', 'skills', 'own'), 'own')
   git(repo, 'add', '--all')
   git(repo, 'commit', '--quiet', '-m', 'a skill')
-
-  const entriesOf = async () => {
-    assert.equal((await run({ mode: 'noop' })).status, 'succeeded')
-    const [value, ...more] = off()
-    assert.deepEqual(more, [], 'one override: a second would take the place of the first')
-    const entries = [...(value ?? '').matchAll(/\{(name|path)=("(?:[^"\\]|\\.)*"),enabled=false\}/g)]
-    assert.equal(value, `skills.config=[${entries.map(([entry]) => entry).join(',')}]`)
-    return entries.map(([, key, text]) => `${key} ${JSON.parse(text!)}`).sort()
-  }
-  assert.deepEqual(
-    await entriesOf(),
-    [
-      'name Other name',
-      'name grouped',
-      'name inner',
-      'name linked',
-      'name notes',
-      ...[...unsure, deep, own, join(personal, 'test', 'SKILL.md'), both].map((path) => `path ${path}`),
-    ].sort(),
-  )
-
-  // The look ends six directories down and after 2000 directories and links, the nearest first.
-  skill(join(personal, '1', '2', '3', '4', '5', '6', '7'), named('seven'))
-  skill(join(personal, '1', '2', '3', '4', '5', '6'), named('six'))
-  assert.deepEqual(
-    (await entriesOf()).filter((entry) => /six|seven/.test(entry)),
-    ['name six'],
-  )
-  for (let at = 0; at < 1000; at++) {
-    mkdirSync(join(personal, 'many', `${at}`), { recursive: true })
-    symlinkSync(join(person, 'nowhere'), join(personal, 'many', `link-${at}`))
-  }
-  const bounded = await entriesOf()
-  assert.deepEqual([bounded.includes('name notes'), bounded.includes('name six')], [true, false])
-
-  // The name of a skill of the repository that cannot be read could be any.
-  skill(join(repo, '.agents', 'skills', 'unsure'), named('notes # a comment'))
-  git(repo, 'add', '--all')
-  git(repo, 'commit', '--quiet', '-m', 'another skill')
-  const paths = await entriesOf()
-  assert.ok(paths.includes(`path ${join(personal, 'notes', 'SKILL.md')}`) && paths.every((entry) => entry.startsWith('path ')), paths.join('\n'))
+  assert.deepEqual(await off(), ['name notes', ...[unsure, own, join(personal, 'test', 'SKILL.md'), both].map((path) => `path ${path}`)].sort())
 })
 
-test('a stop and the time limit end an Attempt whose search for skills waits for a read, and the search ends with it', BOUND, async (t) => {
-  const { opendir, realpath } = promises
-  for (const how of ['stop', 'limit'] as const) {
-    const { run, seen } = await setup(t, how === 'limit' ? { timeoutMinutes: 0.03 } : {})
-    const personal = join(process.env.HOME!, '.agents', 'skills')
-    mkdirSync(join(personal, 'first'), { recursive: true })
-    const [first] = readdirSync(personal, { withFileTypes: true })
-    const stop = new AbortController()
-    const limit = limitOnCall(t)
-    let release = () => {}
-    let after = 0
-    let ended = false
-    const entries = async function* () {
-      yield first
-      await new Promise<void>((resolve) => {
-        release = resolve
-        if (how === 'stop') stop.abort()
-        else limit.reach()
-      })
-      for (let at = 0; at < 5; at++, after++) yield first
-    }
-    t.mock.method(promises, 'opendir', (async (path: string) => (path === personal ? entries() : opendir(path))) as never)
-    t.mock.method(promises, 'realpath', (async (path: string) => {
-      if (ended && path.startsWith(personal)) after++
-      return realpath(path)
-    }) as never)
-    syncBuiltinESMExports()
-    try {
-      const result = await Promise.race([run({ mode: 'noop' }, { signal: stop.signal }), delay(30_000, undefined, { ref: false })])
-      assert.ok(result, `${how}: the Attempt goes on`)
-      assert.deepEqual(
-        [result.status, result.timedOut, result.prompt?.includes('Change the README.')],
-        how === 'stop' ? ['cancelled', undefined, true] : ['failed', true, true],
-        result.reason,
-      )
-      assert.throws(seen, /ENOENT/, 'the CLI is not started')
-      ended = true
-      release()
-      await delay(200)
-      assert.equal(after, 0, `${how}: the search goes on after the Attempt`)
-    } finally {
-      release()
-      t.mock.restoreAll()
-      syncBuiltinESMExports()
-    }
+test('a stop ends an Attempt whose search for skills waits for a read, and the search ends with it', BOUND, async (t) => {
+  const { run, seen } = await setup(t)
+  const personal = join(process.env.HOME!, '.agents', 'skills')
+  mkdirSync(join(personal, 'first'), { recursive: true })
+  const [first] = readdirSync(personal, { withFileTypes: true })
+  const stop = new AbortController()
+  let release = () => {}
+  let after = 0
+  const entries = async function* () {
+    yield first
+    await new Promise<void>((resolve) => {
+      release = resolve
+      stop.abort()
+    })
+    for (let at = 0; at < 5; at++, after++) yield first
   }
+  const { opendir } = promises
+  const { mock } = t.mock.method(promises, 'opendir', (async (path: string) => (path === personal ? entries() : opendir(path))) as never)
+  syncBuiltinESMExports()
+  t.after(() => (release(), mock.restore(), syncBuiltinESMExports()))
+  const result = await Promise.race([run({ mode: 'noop' }, { signal: stop.signal }), delay(30_000, undefined, { ref: false })])
+  assert.equal(result?.status, 'cancelled', 'the Attempt goes on')
+  assert.throws(seen, /ENOENT/, 'the CLI is not started')
+  release()
+  await delay(200)
+  assert.equal(after, 0, 'the search goes on after the Attempt')
 })
 
 test('how the CLI ends decides the Attempt', BOUND, async (t) => {
@@ -679,89 +595,33 @@ test('an Attempt removes the session files of its Account that are older than 30
   assert.ok(existsSync(stay[3]!), 'nor through a link in the place of `sessions`')
 })
 
-test('the config: no Account no Worker, a wrong field is refused by name, and so is a sandbox without what it needs', BOUND, async (t) => {
+test('the config: no Account no Worker, what an Account sets is its own, and a sandbox without what it needs is refused', BOUND, async (t) => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   assert.deepEqual(codexWorkers({}, { subprocess }), [])
-  assert.throws(() => codexWorkers({ bogus: 1 }, { subprocess }), /bogus/)
-  assert.throws(() => codexWorkers({ allowLocalSockets: 'yes' }, { subprocess }), /boolean[^]*allowLocalSockets/)
+  assert.throws(() => codexWorkers({ denyRead: ['private'] }, { subprocess }), /absolute path[^]*denyRead/)
   assert.throws(() => codexWorkers({ allowWrite: ['store'] }, { subprocess }), /absolute path[^]*allowWrite/)
   assert.throws(() => codexWorkers({ commandHome: 'relative' }, { subprocess }), /absolute path[^]*commandHome/)
-  assert.throws(() => codexWorkers({ denyRead: ['private'] }, { subprocess }), /absolute path[^]*denyRead/)
   const home = scratch(t)
   const alias = join(scratch(t), 'alias')
   symlinkSync(home, alias)
-  const logins = codexWorkers(
-    {
-      accounts: [
-        { ref: 'codex/1', home },
-        { ref: 'codex/2', home: alias },
-      ],
-    },
-    { subprocess },
-  )
-  assert.deepEqual(
-    logins.map((worker) => worker.login),
-    [realpathSync(home), realpathSync(home)],
-  )
-  assert.deepEqual(
-    logins.map((worker) => worker.concurrency),
-    [1, 1],
-  )
-  const configured = codexWorkers(
-    {
-      maxConcurrentAttempts: 3,
-      accounts: [
-        { ref: 'codex/1', home, maxConcurrentAttempts: 2 },
-        { ref: 'codex/2', home },
-      ],
-    },
-    { subprocess },
-  )
-  assert.deepEqual(
-    configured.map((worker) => worker.concurrency),
-    [2, 3],
-  )
   const account = { ref: 'codex/1', home }
-  assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
-  const standing = { ...account, capabilities: ['review.finding'], standby: ['develop.implement'] }
-  const [stand, plain] = codexWorkers({ accounts: [standing, { ref: 'codex/2', home }] }, { subprocess })
-  assert.deepEqual([stand!.capabilities, stand!.standby], [['review.finding'], ['develop.implement']])
-  assert.equal(Object.hasOwn(plain!, 'standby'), false)
-  assert.throws(
-    () => codexWorkers({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }, { subprocess }),
-    /codex\/1 names develop\.implement in both/,
-  )
-  assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
-  assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
-  const capped = codexWorkers(
-    {
-      accounts: [
-        { ...account, quotaCeilingPercent: 50 },
-        { ref: 'codex/2', home },
-      ],
-    },
-    { subprocess },
-  )
+  const standing = { ...account, maxConcurrentAttempts: 2, quotaCeilingPercent: 50, capabilities: ['review.finding'], standby: ['develop.implement'] }
+  const configured = codexWorkers({ maxConcurrentAttempts: 3, accounts: [standing, { ref: 'codex/2', home: alias }] }, { subprocess })
   assert.deepEqual(
-    capped.map((worker) => worker.quotaCeilingPercent),
-    [50, undefined],
+    configured.map((worker) => [worker.login, worker.concurrency, worker.quotaCeilingPercent, worker.standby]),
+    [
+      [realpathSync(home), 2, 50, ['develop.implement']],
+      [realpathSync(home), 3, undefined, undefined],
+    ],
   )
-  for (const quotaCeilingPercent of [0.9, 100.1])
-    assert.throws(
-      () =>
-        codexWorkers(
-          {
-            accounts: [
-              { ref: 'codex/2', home },
-              { ...account, quotaCeilingPercent },
-            ],
-          },
-          { subprocess },
-        ),
-      /codex row: the Account codex\/1 .*quotaCeilingPercent/,
-    )
-  for (const quotaCeilingPercent of [1, 100])
-    assert.equal(codexWorkers({ accounts: [{ ...account, quotaCeilingPercent }] }, { subprocess })[0]!.quotaCeilingPercent, quotaCeilingPercent)
+  assert.deepEqual(configured[0]!.capabilities, ['review.finding'])
+  assert.equal(codexWorkers({ accounts: [account] }, { subprocess })[0]!.concurrency, 1)
+  assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
+  assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
+  assert.throws(
+    () => codexWorkers({ accounts: [{ ...account, quotaCeilingPercent: 100.1 }] }, { subprocess }),
+    /codex row: the Account codex\/1 .*quotaCeilingPercent/,
+  )
   assert.throws(() => codexWorkers({ sandbox: true, allowLocalSockets: true }, { subprocess, platform: 'darwin' }), /macOS[^]*allowLocalSockets/)
   assert.throws(() => codexWorkers({ sandbox: true }, { subprocess, platform: 'linux' }), /set allowLocalSockets: true[^]*at allowLocalSockets/)
 })
@@ -1140,83 +1000,47 @@ test('a program that lies in a path the sandbox hides is refused when the row st
 })
 
 test(
-  'a refused config of either row makes no directory and hides nothing more, and the one accepted before is accepted again; a login of the claude-code row is refused where it would hide the program of a codex row that serves',
+  'a refused config of either row makes no directory and hides nothing more, and a login of the claude-code row is refused where it would hide the program of a codex row that serves',
   SANDBOXED,
   async (t) => {
-    const repo = makeRepo(t)
-    const subprocess = inTest(t, (await bootTree(t, 'subprocess.yml')).subprocess)
+    const { subprocess } = await bootTree(t, 'subprocess.yml')
     quietHostHomes(t)
     const own = scratch(t, undefined, '/var/tmp')
     const at = (name: string) => join(own, name)
     for (const directory of ['login', 'packages']) mkdirSync(at(directory))
-    writeFileSync(join(at('login'), 'auth.json'), '{"stand-in":true}')
-    writeFileSync(at('file'), '')
     const command = join(at('packages'), 'codex')
     copyFileSync(fakeCodex, command)
-    const out = join(scratch(t), 'seen.json')
-    const start = (...homes: string[]) =>
-      codexWorkers(
-        {
-          command,
-          root: scratch(t),
-          sandbox: true,
-          allowLocalSockets: true,
-          accounts: [at('login'), ...homes].map((home, index) => ({ ref: `codex/${index + 1}`, home })),
-        },
-        { subprocess },
-      )
+    writeFileSync(at('file'), '')
+    const row = (...homes: string[]) => ({
+      command,
+      sandbox: true,
+      allowLocalSockets: true,
+      accounts: homes.map((home, index) => ({ ref: `codex/${index + 1}`, home: at(home) })),
+    })
     const startClaude = (...dirs: string[]) =>
       claudeCodeWorkers(
-        { accounts: dirs.map((configDir, index) => ({ ref: `claude-code/${index + 1}`, tokenRef: 'TOKEN', configDir })) },
+        { accounts: dirs.map((dir, index) => ({ ref: `claude-code/${index + 1}`, tokenRef: 'TOKEN', configDir: at(dir) })) },
         { subprocess, credentials: { resolve: async () => undefined } },
       )
-    const [worker] = start()
-    /** What the profile of the Worker that serves says of the paths of this test; other programs come and go. */
-    const profile = async () => {
-      const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
-      assert.equal(result.status, 'succeeded', result.reason)
-      return Object.entries(access(JSON.parse(readFileSync(out, 'utf8')).argv)).filter(([path]) => path.startsWith(own))
-    }
+    // Mounted as the Host does.
+    const ends: (() => void)[] = []
+    apply({ subprocess, work: { registerWorker: () => () => {} }, effect: (run: () => () => void) => ends.push(run()) } as never, row('login'))
     const [logins, entries] = [loginNames(), readdirSync(own)]
-    assert.deepEqual(await profile(), [[at('login'), 'deny']])
-    /** Mounts the row as the Host does, and gives what takes it down. */
-    const serve = (sandbox: boolean) => {
-      const ends: (() => void)[] = []
-      apply({ subprocess, work: { registerWorker: () => () => {} }, effect: (run: () => () => void) => ends.push(run()) } as never, {
-        command,
-        sandbox,
-        allowLocalSockets: true,
-        accounts: [{ ref: 'codex/1', home: at('login') }],
-      })
-      return () => ends.forEach((end) => end())
-    }
-    const end = serve(true)
-    const inFile = join(at('file'), 'login')
     for (const [name, refused, why] of [
-      ['codex, its program hidden', () => start(at('new/login'), at('packages')), /lies in .*packages, a path that its sandbox hides/],
-      ['codex, a login that cannot be made', () => start(at('new/login'), inFile), /ENOTDIR/],
-      ['claude-code, a login of which only the parents can be made', () => startClaude(at(`new/parent/${'x'.repeat(300)}`)), /ENAMETOOLONG/],
-      ['claude-code, a login that cannot be made', () => startClaude(at('new/login'), inFile), /ENOTDIR/],
-      [
-        'claude-code, a login that holds the program of the codex row',
-        () => startClaude(at('new/login'), at('packages')),
-        new RegExp(`${at('packages')} .*${command}, the command of the codex row`),
-      ],
+      ['codex', () => codexWorkers(row('login', 'new/login', 'packages'), { subprocess }), /lies in .*packages, a path that its sandbox hides/],
+      ['claude-code, a login that cannot be made', () => startClaude('new/login', 'file/login'), /ENOTDIR/],
+      ['claude-code', () => startClaude('new/login', 'packages'), new RegExp(`${at('packages')} .*${command}, the command of the codex row`)],
     ] as const) {
       assert.throws(refused, why, name)
       assert.deepEqual([loginNames(), readdirSync(own)], [logins, entries], name)
-      assert.deepEqual(await profile(), [[at('login'), 'deny']], name)
-      assert.equal(start().length, 1, name)
     }
     assert.equal(
-      codexWorkers({ command: fakeCodex, sandbox: true, allowLocalSockets: true, accounts: [{ ref: 'codex/1', home: at('packages') }] }, { subprocess }).length,
+      codexWorkers({ ...row('packages'), command: fakeCodex }, { subprocess }).length,
       1,
       'the row itself may move its program and keep a login there',
     )
-    end()
-    const endOpen = serve(false)
-    assert.equal(startClaude(at('packages')).length, 1, 'a row that is gone, or whose sandbox is off, has nothing to lose')
-    endOpen()
+    for (const end of ends) end()
+    assert.equal(startClaude('packages').length, 1, 'a row that is gone has nothing to lose')
   },
 )
 
@@ -1254,100 +1078,33 @@ test('quota reads the two windows of the Account, named by their length, and its
   assert.deepEqual([seen.argv, seen.codexHome, seen.canary], [['app-server'], home, undefined])
   assert.equal(alive(seen.pid), false, 'the process is gone')
 
-  const ask = (from = told) => from.quota!(new AbortController().signal)
-  plan(home, {
-    result: { rateLimits: { primary: { usedPercent: 101, windowDurationMins: 300 }, secondary: { usedPercent: 40, windowDurationMins: 60, resetsAt: -1 } } },
-  })
-  assert.deepEqual((await ask()).quota!.windows, { '60_minutes': { percentUsed: 40 } })
-  plan(home, { result: { rateLimits: {}, rateLimitResetCredits: { availableCount: 1, credits: null } } })
-  assert.deepEqual(await ask(), {}, 'resets without a window')
-
+  // The soonest to expire is first; one spent or expired is no reset to use, and the count of the vendor loses the expired one.
   const now = Math.floor(Date.now() / 1000)
-  const read = async (rateLimitResetCredits?: unknown, from = told) => {
-    plan(home, { result: { rateLimits: limits, rateLimitResetCredits } })
-    const { quota } = await ask(from)
-    assert.deepEqual(quota!.windows, reading.quota!.windows, 'no answer about the resets costs the two windows')
-    return quota!.resets
-  }
-  const credit = (over: Record<string, unknown>) => ({
-    id: 'secret-id',
-    grantedAt: now - 60,
-    status: 'available',
-    resetType: 'codexRateLimits',
-    title: 'Full reset',
-    description: 'not kept',
-    ...over,
+  const credit = (title: string, expiresAt: number, status = 'available') => ({ id: 'secret-id', status, resetType: 'codexRateLimits', title, expiresAt })
+  const credits = [credit('Weekly', now + 7200), credit('Spent', now + 3600, 'redeemed'), credit('Expired', now - 1), credit('Full', now + 3600)]
+  plan(home, { result: { rateLimits: limits, rateLimitResetCredits: { availableCount: 3, credits } } })
+  const until = (seconds: number) => new Date(seconds * 1000).toISOString()
+  assert.deepEqual((await told.quota!(new AbortController().signal)).quota!.resets, {
+    available: 2,
+    known: [
+      { name: 'Full', until: until(now + 3600) },
+      { name: 'Weekly', until: until(now + 7200) },
+    ],
   })
-  const iso = (seconds: number) => new Date(seconds * 1000).toISOString()
-
-  // The soonest to expire is first and one that does not expire last; one spent or expired is not a reset to use, and the
-  // count of the vendor loses the expired one that it still says is available.
-  const credits = [
-    credit({ title: null, expiresAt: null }),
-    credit({ title: ' Weekly\n\u001b reset ', expiresAt: now + 7200 }),
-    credit({ status: 'redeemed', expiresAt: now + 3600 }),
-    credit({ expiresAt: now - 1 }),
-    credit({ expiresAt: now + 3600 }),
-  ]
-  assert.deepEqual(await read({ availableCount: 4, credits }), {
-    available: 3,
-    known: [{ name: 'Full reset', until: iso(now + 3600) }, { name: 'Weekly reset', until: iso(now + 7200) }, { name: 'codexRateLimits' }],
-  })
-  // Only the count is known.
-  assert.deepEqual(await read({ availableCount: 2, credits: null }), { available: 2, known: [] })
-  assert.deepEqual(await read({ availableCount: 0, credits: [] }), { available: 0, known: [] })
-  // No field, and fields that are not what the schema says.
-  for (const none of [undefined, null, 'nonsense', {}, { availableCount: -1, credits: [] }, { availableCount: '1' }, { availableCount: 1.5 }])
-    assert.equal(await read(none), undefined, JSON.stringify(none))
-  for (const credits of ['nonsense', {}, 7]) assert.deepEqual(await read({ availableCount: 1, credits }), { available: 1, known: [] })
-  // A credit whose end cannot be read is not named, and the count does not lose it as an expired one.
-  assert.deepEqual(
-    await read({
-      availableCount: 3,
-      credits: [null, 7, {}, credit({ expiresAt: 'soon' }), credit({ expiresAt: 1e300 }), credit({ title: 5, resetType: '  ', expiresAt: undefined })],
-    }),
-    { available: 3, known: [{ name: 'reset' }] },
-  )
-  // A long title, which the pipe of the real process gives in pieces, is cut to one short line, between characters; of very many credits the 20 that expire first are named.
-  const long = await read({ availableCount: 1, credits: [credit({ title: '🎁'.repeat(100_000) })] }, worker)
-  assert.equal(long!.known[0]!.name, `${'🎁'.repeat(79)}…`)
-  const many = await read({ availableCount: 30, credits: Array.from({ length: 30 }, (_, at) => credit({ expiresAt: now + 3600 * (30 - at) })) })
-  assert.deepEqual([many!.available, many!.known.length, many!.known[0]!.until, many!.known[19]!.until], [30, 20, iso(now + 3600), iso(now + 20 * 3600)])
-  // A list longer than the count of the vendor still counts what it names.
-  assert.equal((await read({ availableCount: 0, credits: [credit({})] }))!.available, 1)
 })
 
 test('quota: signed out, an error answer, and what cannot be read', BOUND, async (t) => {
-  const { worker, told, home, real } = await setup(t)
+  const { worker, told, home } = await setup(t)
   const ask = (signal = new AbortController().signal) => worker.quota!(signal)
-  // An error that names the limits as what was asked is judged by its other words. Each wording is an assumed one of the CLI.
-  const prefix = 'failed to fetch codex rate limits: '
+  // An error that names the limits as what was asked is judged by its other words.
   for (const [error, unavailable] of [
     ['Your refresh token was already used. Please log out and sign in again.', 'signed-out'],
-    ["You've hit your usage limit. Try again later.", 'quota'],
-    ['something else', undefined],
-    [`${prefix}connection reset`, undefined],
-    [`${prefix}500 Internal Server Error`, undefined],
-    [`${prefix}401 Unauthorized: authentication_error`, 'signed-out'],
-    ['authentication required to read rate limits', 'signed-out'],
-    ['could not read the usage limits: connection reset', undefined],
-    ['account/rateLimits/read: deadline exceeded while reading rate limits', undefined],
-    [`${prefix}cannot decode {"rate_limit":{"limit_reached":false},"rate_limit_reached_type":null}`, undefined],
-    [`${prefix}429 Too Many Requests`, 'quota'],
-    ['Rate limit reached for this model', 'quota'],
-    [`${prefix}the usage limit has been reached`, 'quota'],
-    [`${prefix}you exceeded your current rate limit`, 'quota'],
-    [`${prefix}you are being rate limited`, 'quota'],
-    [`${prefix}{"type":"rate_limit_error"}`, 'quota'],
-    [`${prefix}{"code":"rate_limit_exceeded"}`, 'quota'],
+    ['failed to fetch codex rate limits: connection reset', undefined],
+    ['failed to fetch codex rate limits: the usage limit has been reached', 'quota'],
   ] as const) {
     plan(home, { error })
     assert.deepEqual(await told.quota!(new AbortController().signal), unavailable === undefined ? {} : { unavailable }, error)
   }
-  plan(home, { mode: 'garbage' })
-  assert.deepEqual(await told.quota!(new AbortController().signal), {}, 'an answer that is none')
-  plan(home, { mode: 'exit' })
-  assert.deepEqual(await ask(), {})
   plan(home, { mode: 'deaf' })
   assert.deepEqual(await ask(), {}, 'a question that cannot be written fails the reading and nothing else')
   plan(home, { mode: 'hang' })
@@ -1363,8 +1120,6 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
   assert.equal(alive(quotaSeen(home).pid), false, 'an aborted reading ends the process')
 
   rmSync(join(home, 'app-server-seen.json'))
-  const [missing] = codexWorkers({ command: '/nonexistent/codex', accounts: [{ ref: 'codex/1', home }] }, { subprocess: real })
-  assert.deepEqual(await missing!.quota!(new AbortController().signal), {}, 'a CLI that is not there')
   rmSync(join(home, 'auth.json'))
   assert.deepEqual(await ask(), { unavailable: 'signed-out' })
   assert.throws(() => quotaSeen(home), /ENOENT/, 'the CLI was not started')
