@@ -12,10 +12,14 @@ import { join, resolve } from 'node:path'
 import { after, before, describe, test, type TestContext } from 'node:test'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { lives, until } from '../../host/tests/support/wait.ts'
+import { soloFrom } from '../../work/tests/support/solo.ts'
 import { processes } from '../../work/tests/support/worker-contract.ts'
 import { museWorkers } from '../src/providers/muse/index.ts'
 import { ANSWER_BYTES, PARTING_MS } from '../src/remote.ts'
 import { json, websites } from './support/websites.ts'
+
+/** One test keeps the processor busy, one takes stderr, and others hold a turn to its time: each has a process of its own. */
+const it = soloFrom(import.meta.filename, 4)
 
 const checkout = resolve(import.meta.dirname, '..', '..', '..')
 const program = join(import.meta.dirname, '..', 'bin', 'website-machine.ts')
@@ -137,9 +141,23 @@ const sent = ({ headers: { 'x-goog-ext-525001261-bin': _, 'content-length': __, 
 /** A result without what differs between any two runs. */
 const same = ({ usage: _, ...result }: WorkerResult) => result
 
+/** What the Host stores of a log over 256 KiB (packages/work/src/log.ts): its first 64 KiB, a line with the count left out, and its end. */
+const [LOG_BYTES, LOG_HEAD_BYTES] = [256 * 1024, 64 * 1024]
+
+it('a turn on another machine whose stream is longer than the limit on an answer ends as its stream does', BOUND, async (t) => {
+  const message = { author: { role: 'assistant' }, content: { content_type: 'text', parts: ['A proposal.'] }, status: 'finished_successfully' }
+  const site = await visit(t, 'chatgpt-website', (res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    res.write(`data: ${JSON.stringify({ type: 'pad', pad: 'x'.repeat(1000) })}\n\n`.repeat(Math.ceil(ANSWER_BYTES / 1000)))
+    res.end(`data: ${JSON.stringify({ message })}\n\ndata: [DONE]\n\n`)
+  })
+  const there = await site.there().run(request())
+  assert.deepEqual([there.status, there.text, there.log?.length], ['succeeded', 'A proposal.', LOG_BYTES], there.reason)
+})
+
 describe('each row', { concurrency: 4 }, () => {
   for (const row of Object.keys(websites)) {
-    test(`${row}: a turn on another machine gives the result of a turn in the Host`, BOUND, async (t) => {
+    it(`${row}: a turn on another machine gives the result of a turn in the Host`, BOUND, async (t) => {
       const site = await visit(t, row)
       const step = request({ instructions: 'Nêu một ý tưởng — 「名前」 🙂, "quoted".' })
       const here = await site.here().run(step)
@@ -158,7 +176,7 @@ describe('each row', { concurrency: 4 }, () => {
       )
     })
 
-    test(`${row}: a turn that fails on another machine fails as it does in the Host`, BOUND, async (t) => {
+    it(`${row}: a turn that fails on another machine fails as it does in the Host`, BOUND, async (t) => {
       const { hangs } = websites[row]!
       const status = (code: number) => (res: ServerResponse) => res.writeHead(code).end()
       const ends: [string, WorkerResult['unavailable'], (res: ServerResponse) => unknown][] = [
@@ -189,7 +207,7 @@ describe('each row', { concurrency: 4 }, () => {
   }
 })
 
-test('where a step asks for a report, a short text without a quotation ends on another machine as it does in the Host', BOUND, async (t) => {
+it('where a step asks for a report, a short text without a quotation ends on another machine as it does in the Host', BOUND, async (t) => {
   const message = (text: string) => ({
     message: { author: { role: 'assistant' }, content: { content_type: 'text', parts: [text] }, status: 'finished_successfully' },
     conversation_id: 'c_standin',
@@ -264,7 +282,7 @@ function unread(t: TestContext, env: Record<string, string>) {
 }
 
 describe('the end of a turn', { concurrency: 5 }, () => {
-  test('the program ends within 15 s of the limit of its turn when nobody reads its long answer', BOUND, async (t) => {
+  it('the program ends within 15 s of the limit of its turn when nobody reads its long answer', BOUND, async (t) => {
     const { credential, hangs } = websites['chatgpt-website']!
     // Far more than a pipe holds, so the last write never finishes.
     const site = await visit(t, 'chatgpt-website', (res) => {
@@ -293,7 +311,7 @@ describe('the end of a turn', { concurrency: 5 }, () => {
     assert.deepEqual([child.exitCode, site.turns().length, site.asked.at(-1)!.path], [1, 1, '/stopped'])
   })
 
-  test('the program ends within 30 s when its stdin is never closed', BOUND, async (t) => {
+  it('the program ends within 30 s when its stdin is never closed', BOUND, async (t) => {
     const site = await visit(t, 'chatgpt-website')
     const child = unread(t, site.env)
     child.stdin.write('{"request":')
@@ -302,7 +320,7 @@ describe('the end of a turn', { concurrency: 5 }, () => {
   })
 
   for (const [how, stop, expected] of stops)
-    test(`a turn on another machine ends there within the stated time once ${how}, and is not sent again`, BOUND, async (t) => {
+    it(`a turn on another machine ends there within the stated time once ${how}, and is not sent again`, BOUND, async (t) => {
       const site = await visit(t, 'chatgpt-website', websites['chatgpt-website']!.hangs)
       // A turn there that does not heed its end, so a program that waits for it without a limit is seen.
       site.plan({}, { DEAF: '1' })
@@ -323,7 +341,7 @@ describe('the end of a turn', { concurrency: 5 }, () => {
     })
 })
 
-test('the time limit of the row ends a turn on another machine with the result it has in the Host', BOUND, async (t) => {
+it('the time limit of the row ends a turn on another machine with the result it has in the Host', BOUND, async (t) => {
   const site = await visit(t, 'chatgpt-website', websites['chatgpt-website']!.hangs)
   const config = { timeoutMinutes: 0.2 }
   const [here, there] = await Promise.all([site.here(config).run(request()), site.there(config).run(request())])
@@ -340,7 +358,7 @@ test('the time limit of the row ends a turn on another machine with the result i
   await until(() => !lives(site.programs().at(-1).pid), 'the end of the program', ENDS_MS)
 })
 
-test('the login and what the turn learned stay out of every command line, environment, line on stderr and field of the result', BOUND, async (t) => {
+it('the login and what the turn learned stay out of every command line, environment, line on stderr and field of the result', BOUND, async (t) => {
   const { credential, succeeds } = websites['chatgpt-website']!
   const learned = 'contract-access-token-0123456789'
   const site = await visit(t, 'chatgpt-website', (res) => succeeds(res, `It says ${credential} and ${learned}.`))
@@ -411,21 +429,7 @@ test('the login and what the turn learned stay out of every command line, enviro
   }
 })
 
-/** What the Host stores of a log over 256 KiB (packages/work/src/log.ts): its first 64 KiB, a line with the count left out, and its end. */
-const [LOG_BYTES, LOG_HEAD_BYTES] = [256 * 1024, 64 * 1024]
-
-test('a turn on another machine whose stream is longer than the limit on an answer ends as its stream does', BOUND, async (t) => {
-  const message = { author: { role: 'assistant' }, content: { content_type: 'text', parts: ['A proposal.'] }, status: 'finished_successfully' }
-  const site = await visit(t, 'chatgpt-website', (res) => {
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-    res.write(`data: ${JSON.stringify({ type: 'pad', pad: 'x'.repeat(1000) })}\n\n`.repeat(Math.ceil(ANSWER_BYTES / 1000)))
-    res.end(`data: ${JSON.stringify({ message })}\n\ndata: [DONE]\n\n`)
-  })
-  const there = await site.there().run(request())
-  assert.deepEqual([there.status, there.text, there.log?.length], ['succeeded', 'A proposal.', LOG_BYTES], there.reason)
-})
-
-test(
+it(
   'no part of a login value, of a token of the stream or of one the turn learned is left where the log of a turn on another machine is cut',
   BOUND,
   async (t) => {
@@ -468,14 +472,14 @@ test(
   },
 )
 
-test('an answer longer than the limit fails saying so', BOUND, async (t) => {
+it('an answer longer than the limit fails saying so', BOUND, async (t) => {
   const site = await visit(t, 'chatgpt-website')
   site.plan({ turn: { pad: ANSWER_BYTES + 1 } })
   const { unavailable, reason } = await site.there().run(request())
   assert.deepEqual([unavailable, reason], ['overloaded', 'the machine studio: its answer to turn was too long; the request was not repeated'])
 })
 
-test('the email of an Account is asked from the machine of its turns', BOUND, async (t) => {
+it('the email of an Account is asked from the machine of its turns', BOUND, async (t) => {
   let session: object = { accessToken: 'contract-access-token-0123456789', user: { email: 'one@example.org' } }
   const site = await visit(t, 'chatgpt-website', undefined, (_, res) => json(res, session))
   const ask = () => site.there().account!.ask!(new AbortController().signal)

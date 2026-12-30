@@ -31,6 +31,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { usage as attemptUsage } from '@system/api'
 import { addWorktree, inTurn } from '@system/git'
 import type { Worker } from '@system/work'
+import { soloFrom } from '../../work/tests/support/solo.ts'
 import { prompt, removeDirectory, runAttempt, settleIn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { saysBlocked, vendorFailure } from '../src/vendor-text.ts'
@@ -56,6 +57,9 @@ import {
   TEXT_SCHEMA,
   WORK,
 } from './support/index.ts'
+
+/** The environment, `process` and the builtins of Node are one for a process, and tests change them: the slowest have each their own. */
+const it = soloFrom(import.meta.filename, 3)
 
 const BOUND = { timeout: 300_000 }
 /** What these tests look for in the settings of the sandbox is Linux's; "on macOS" below asks for the other. */
@@ -294,7 +298,7 @@ test(
   },
 )
 
-test('the CLI is given the Task on stdin, none of the Host environment, and settings that confine it to the worktree', SANDBOXED, async (t) => {
+it('the CLI is given the Task on stdin, none of the Host environment, and settings that confine it to the worktree', SANDBOXED, async (t) => {
   const home = scratch(t, 'host-home-')
   givenBack(t, 'DSH_HOME', 'SYSTEM_TEST_CANARY', 'ANTHROPIC_API_KEY')
   const store = join(scratch(t), 'pnpm-store')
@@ -486,7 +490,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   }
 })
 
-test(
+it(
   'with the sandbox on, a repository that brings or enables a plugin fails the Attempt before the CLI starts, and with it off the same one starts',
   SANDBOXED,
   async (t) => {
@@ -813,7 +817,7 @@ test(
   },
 )
 
-test(
+it(
   'a directory its owner may not write costs a good turn nothing: it is removed and no link out of it followed, and an Attempt directory that stays is named',
   BOUND,
   async (t) => {
@@ -938,7 +942,7 @@ test('a closed directory that becomes a link while its tree is removed leaves th
   assert.deepEqual([swapped.sort(), existsSync(tree)], [['chmod', 'open'], false])
 })
 
-test(
+it(
   "with the sandbox on, the CLI is given a private temporary directory of the Attempt that is gone when the turn ends however it ends, costs the turn nothing when it cannot be removed, and leaves the CLI's own directory a path of 44 bytes at most",
   SANDBOXED,
   async (t) => {
@@ -1031,7 +1035,7 @@ const marked = (prompt: string, heading: RegExp, end: RegExp): string | undefine
   return line > 0 && end.test(rest.slice(text.length)) ? text : undefined
 }
 
-test(
+it(
   "an Account signs the CLI in with its own token and config directory, keeps both from the Worker's commands, and runs the model of the tier",
   BOUND,
   async (t) => {
@@ -1307,7 +1311,7 @@ test(
   },
 )
 
-test(
+it(
   'on macOS with the sandbox on, the CLI runs in its job without sandbox-exec, signed in by the file in its directory: no login is in an environment, and every login is denied to its commands',
   BOUND,
   async (t) => {
@@ -1441,7 +1445,7 @@ test(
   },
 )
 
-test('how the CLI ends decides the Attempt: final blocked and unmet results and an unavailable Worker keep a pinned change, and other failures keep nothing', {
+it('how the CLI ends decides the Attempt: final blocked and unmet results and an unavailable Worker keep a pinned change, and other failures keep nothing', {
   timeout: 300_000,
 }, async (t) => {
   // What a message says when no HTTP status comes with it: what a Task speaks of says nothing about the login.
@@ -1654,7 +1658,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   )
 })
 
-test(
+it(
   'an Attempt goes on from the files cut-off ones left and is one commit on the base with every part, or starts from the base when they are gone',
   BOUND,
   async (t) => {
@@ -1717,7 +1721,7 @@ test(
   },
 )
 
-test(
+it(
   'a cancelled Attempt is captured only once no process of it is left, deletes its files before it waits for the removals of others, and a capture that takes too long is given up, after a cancel and at the end of a turn',
   BOUND,
   async (t) => {
@@ -1951,7 +1955,7 @@ test(
   },
 )
 
-test(
+it(
   'what a git filter left in the background is ended before `run` or `settle` answers, and costs the result nothing unless it cannot be ended',
   BOUND,
   async (t) => {
@@ -2019,7 +2023,7 @@ test(
   },
 )
 
-test('settling an Attempt of a killed Host keeps its change and removes what it left, and nothing it finds keeps the Attempt', BOUND, async (t) => {
+it('settling an Attempt of a killed Host keeps its change and removes what it left, and nothing it finds keeps the Attempt', BOUND, async (t) => {
   unprovenOnMac(t)
   const { repo, root, worker } = await setup(t)
   /** What a sandboxed Attempt has beside its directory, with a directory that a command closed. */
@@ -2153,7 +2157,7 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   assert.deepEqual(other, { reason: `nothing was kept: ${foreign} is not a worktree of ${repo}` })
 })
 
-test(
+it(
   'an Attempt is given the files of its own worktree, never those kept for an earlier Attempt with the same ID or what a removal cut short left',
   BOUND,
   async (t) => {
@@ -2262,7 +2266,7 @@ test(
   },
 )
 
-test(
+it(
   'an Attempt whose capture is not whole fails, or says so when it is cancelled or settled, keeps the rest, and runs no program that a nested repository names',
   BOUND,
   async (t) => {

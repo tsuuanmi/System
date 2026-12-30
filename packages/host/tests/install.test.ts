@@ -28,10 +28,14 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { soloFrom } from '../../work/tests/support/solo.ts'
 import { launcherText } from '../src/release.ts'
 import { plistText } from '../src/unit.ts'
 import { commit, git } from './fixtures/origin.ts'
 import { lives } from './support/wait.ts'
+
+/** A test waits for whole programs in calls that block the process: the slowest have each their own. */
+const it = soloFrom(import.meta.filename, 3)
 
 const root = resolve(import.meta.dirname, '..', '..', '..')
 const script = readFileSync(join(root, 'install.sh'), 'utf8')
@@ -280,7 +284,7 @@ const installs = (m: Machine) =>
     .split('\n')
     .map((line) => JSON.parse(line))
 
-test('one command installs a serving Host; run again it downloads, updates and restarts nothing, and leaves a stopped Host stopped', {
+it('one command installs a serving Host; run again it downloads, updates and restarts nothing, and leaves a stopped Host stopped', {
   timeout: 300_000,
   skip: linux,
 }, async (t) => {
@@ -385,7 +389,7 @@ While systemctl --user is-active system-host prints active or activating, system
 const files = (m: Machine) => tree(m.dir).filter((line) => !line.startsWith(join(m.dir, 'calls.log')))
 const checked = /^(curl|sudo)|enable|start|bootstrap/m
 
-test('a run that was cut short is finished by the next without a second update, and --check says what is missing and changes nothing', {
+it('a run that was cut short is finished by the next without a second update, and --check says what is missing and changes nothing', {
   timeout: 300_000,
 }, async (t) => {
   // A home whose path a shell and a unit file both have to quote.
@@ -536,7 +540,7 @@ const listFor = (program: string) => plistText({ node: '/usr/bin/node', launcher
 const jobFor = (path: string, program: string) =>
   `system/system-host = {\n\tactive count = 1\n\tpath = ${path}\n\tstate = running\n\n\targuments = {\n\t\t/usr/bin/node\n\t\t${program}\n\t\tserve\n\t}\n}\n`
 
-test('a machine, an option, a store without an install and the service of another Host are refused, and nothing is changed or started', {
+it('a machine, an option, a store without an install and the service of another Host are refused, and nothing is changed or started', {
   timeout: 300_000,
 }, async (t) => {
   type Case = [reason: RegExp, arrange?: ((m: Machine) => unknown) | undefined, args?: string[], mac?: boolean]
@@ -634,7 +638,7 @@ test('the Node is that of the processor, on a Mac also under Rosetta, and one wh
 /** The commands that allow user namespaces to bubblewrap where AppArmor restricts them. */
 const profile = `  printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/system-bwrap >/dev/null\n  sudo apparmor_parser -r /etc/apparmor.d/system-bwrap\n`
 
-test('the sudo commands are printed, and run only on a terminal after y', { timeout: 300_000, skip: linux }, async (t) => {
+it('the sudo commands are printed, and run only on a terminal after y', { timeout: 300_000, skip: linux }, async (t) => {
   // A bubblewrap that fails where AppArmor restricts user namespaces, in the place of /usr/bin/bwrap.
   const m = machine(t)
   m.standIn('bwrap', 'exit 1')
@@ -923,7 +927,7 @@ test('for a worker the operator makes an account that the key of the Host opens,
   assert.match((await run()).stderr, /that this script did not make/)
 })
 
-test('in its account a worker gets Node and the System of the commit asked for, which answers as a Host would ask', {
+it('in its account a worker gets Node and the System of the commit asked for, which answers as a Host would ask', {
   timeout: 300_000,
   skip: linux,
 }, async (t) => {
@@ -1064,7 +1068,7 @@ const listOf = (m: Machine) =>
 const loads = /^sudo|^launchctl bootstrap/m
 const absentCalled = new RegExp(`^(${absent.join('|')}) `, 'm')
 
-test('on macOS one command installs a Host that launchd keeps; run again it downloads, updates and loads nothing, and leaves a stopped Host stopped', {
+it('on macOS one command installs a Host that launchd keeps; run again it downloads, updates and loads nothing, and leaves a stopped Host stopped', {
   timeout: 300_000,
 }, async (t) => {
   const m = machine(t, { node: false, mac: true })
@@ -1138,7 +1142,7 @@ test('on macOS one command installs a Host that launchd keeps; run again it down
   assert.ok(lives(Number(readFileSync(join(m.home, 'host.pid'), 'utf8'))))
 })
 
-test('on macOS an install that may not become root stops with the commands for an administrator, and is finished by a second run', {
+it('on macOS an install that may not become root stops with the commands for an administrator, and is finished by a second run', {
   timeout: 300_000,
 }, async (t) => {
   // A path that a shell and a property list both have to quote.
@@ -1182,7 +1186,7 @@ test('on macOS an install that may not become root stops with the commands for a
   assert.equal(existsSync(join(m.home, 'system-host.plist')), false)
 })
 
-test('on macOS launchd loads the list that was shown, and none that was refused, names no account or names root', { timeout: 300_000 }, async (t) => {
+it('on macOS launchd loads the list that was shown, and none that was refused, names no account or names root', { timeout: 300_000 }, async (t) => {
   const m = machine(t, { mac: true })
   const line = rootCommands((await install(m)).stderr)[0]!
   const file = join(m.home, 'system-host.plist')
