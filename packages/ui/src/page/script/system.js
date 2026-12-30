@@ -4,7 +4,7 @@ const troubled = () => plans().filter(trouble),
   stalled = () => D.tasks.filter((t) => t.column === 'stalled')
 
 const unreadHtml = () =>
-  `<p class="d">${looks().length > 1 ? 'More may need a look' : 'It is not known whether System is well'}.</p>${newer(Object.keys(OPS))}${D.unknown.map((x) => `<p class="bad">${e(line0(x))}</p>`).join('')}${gaps()
+  `<p class="d">${looks().length > 1 ? 'More may need a look' : 'It is not known whether System is well'}.</p>${D.unknown.map((x) => `<p class="bad">${e(line0(x))}</p>`).join('')}${gaps()
     .map((x) => `<p class="bad">Not read: ${e(x)}.</p>`)
     .join('')}${D.namesFailed ? `<p class="bad">The names could not be read: ${e(D.namesFailed)}.</p>` : ''}`
 

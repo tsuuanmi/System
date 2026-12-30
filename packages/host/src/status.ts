@@ -21,7 +21,7 @@ import {
 import { groupFailures, withoutEmails } from '@system/work/report'
 import type { Readiness } from './index.ts'
 import { inRelease } from './release.ts'
-import { linkerOf, nameOf, readList, runs, stateOf, stopOf, type Item, type Linked, type Lookup, type Stated } from './todo.ts'
+import { linkerOf, nameOf, pullOf, readList, runs, stateOf, stopOf, type Item, type Linked, type Lookup, type Pull, type Stated } from './todo.ts'
 
 type Status = Result<'status'>
 type Work = Facts['works'][number]
@@ -510,6 +510,7 @@ export async function todoList(
   const stated = rows.map((one) => ({ ...one, stated: stateOf(one.item, one.linked, repository, host.lookup) }))
   const shown = stated.filter((one) => earlier || !isEarlier(one.stated, now))
   const foundEarlier = stated.filter((one) => one.item.found !== undefined && !shown.includes(one)).length
+  const numbered = ({ repository: its, number }: Pull) => ({ ...(named || its !== repository ? { repository: its } : {}), number })
   return {
     project,
     items: shown.map(({ item, linked: { works, pulls }, stated }) => ({
@@ -521,19 +522,20 @@ export async function todoList(
       ...(stated.doneAt === undefined ? {} : { doneAt: stated.doneAt }),
       works: works.toReversed().map((one) => {
         const { id, workflow, status, repairs, reviews } = one.view
+        const [pull] = pullOf(one)
         return {
           id,
           workflow: workflow.id,
           status: runs(one) ? ('running' as const) : status,
           ...(repairs === undefined ? {} : { repairs }),
           ...(reviews === undefined ? {} : { reviews: reviews.work }),
+          ...(pull === undefined ? {} : { pull: numbered(pull) }),
         }
       }),
       pulls: pulls.map((pull) => {
         const answer = host.lookup(pull)
         return {
-          ...(named || pull.repository !== repository ? { repository: pull.repository } : {}),
-          number: pull.number,
+          ...numbered(pull),
           ...('unknown' in answer ? { unknown: line(answer.unknown) } : { state: answer.state }),
         }
       }),

@@ -835,8 +835,8 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
   const { works, pulls } = await repaired()
   assert.deepEqual(works, [
     { id: id(2), workflow: 'brainstorm', status: 'running', reviews: id(3) },
-    { id: id(3), workflow: 'development', status: 'running', repairs: id(4) },
-    { id: id(4), workflow: 'development', status: 'succeeded' },
+    { id: id(3), workflow: 'development', status: 'running', repairs: id(4), pull: { repository: 'test/project', number: 7 } },
+    { id: id(4), workflow: 'development', status: 'succeeded', pull: { repository: 'test/project', number: 7 } },
   ])
   assert.deepEqual(pulls, [{ repository: 'test/project', number: 7, state: 'open' }])
   assert.deepEqual(answer.todo.unlisted, {

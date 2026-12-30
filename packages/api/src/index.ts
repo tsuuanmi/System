@@ -750,8 +750,19 @@ export const operations = {
                 found: todoFields.found,
                 /** When a done item was done: the time of its last merge or of the end of its last Work, or the day in the list; packages/api/README.md says which. */
                 doneAt: z.string().optional(),
-                /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read. A result that is still being published is `running`, as in `status`. */
-                works: z.array(z.object({ id, workflow: z.string(), status: workStatus, repairs: id.optional(), reviews: id.optional() }).strict()),
+                /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read, `pull` the one of `pulls` that it published or repairs. A result that is still being published is `running`, as in `status`. */
+                works: z.array(
+                  z
+                    .object({
+                      id,
+                      workflow: z.string(),
+                      status: workStatus,
+                      repairs: id.optional(),
+                      reviews: id.optional(),
+                      pull: z.object({ repository: z.string().optional(), number: count }).strict().optional(),
+                    })
+                    .strict(),
+                ),
                 /** `state`, or `unknown` with why it could not be read. Without `repository` the Project publishes to none that is known. */
                 pulls: z.array(
                   z

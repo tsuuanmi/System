@@ -60,7 +60,7 @@ const ST = { headroom: 'Quota left', blind: 'Quota not known', over: 'Out of quo
   CI = { passed: 'CI passed', failing: 'CI failed', pending: 'CI running', none: 'No CI' },
   SETTLED = ['succeeded', 'repaired', 'done']
 
-// What an operation gives that an older Host lacks, in the words of the sentence that says so.
+// What an operation gives, in the words that say why it was not read.
 const OPS = {
   'host.status': 'schedules',
   'worker.list': 'Accounts',
@@ -68,17 +68,9 @@ const OPS = {
   'work.list': 'lists of Works',
   'work.show': 'steps of a Work',
   'todo.list': 'whole task lists',
-  'research.show': 'whole answers',
 }
 
-const lacks = (o) => D.missing?.includes(o),
-  newer = (ops) => {
-    const w = ops.filter(lacks).map((o) => OPS[o])
-    if (!w.length) return ''
-    const all = w.length > 1 ? w.slice(0, -1).join(', ') + ' and ' + w.at(-1) : w[0]
-    return `<p class="d">${e(cap1(all))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`
-  },
-  cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1)
+const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1)
 
 // Where a part that was not read is said to be not known: a link to why.
 const WHY = '<a href="#home?part=unread">System says why.</a>'

@@ -30,10 +30,6 @@
 .sum li {
   padding: var(--s2) 0;
 }
-.li .d a {
-  display: inline-block;
-  padding: var(--s2) 0;
-}
 .note {
   white-space: pre-wrap;
   line-height: 1.6;
@@ -133,7 +129,6 @@ summary::after {
 :is(#view, #dlg) [open] > summary {
   margin-bottom: var(--s4);
 }
-/* Rows have room of their own. */
 #view .g > summary {
   margin-bottom: 0;
 }
@@ -275,49 +270,166 @@ textarea:disabled {
 .work details summary {
   padding: var(--s2) 0;
 }
-/* A step of a Work and a try of it: a name with the arrow, what came of it and its time on one line, and why it failed below them. */
-.work .steps {
+/* The steps of a Work: a ring each, from the first to the last, with what came of it, its figures and what was said. */
+.steps {
   list-style: none;
+  margin: 0;
   padding: 0;
 }
-.work .steps > li {
+.steps > li {
+  position: relative;
   max-width: none;
+  margin: 0;
+  padding: 0 0 var(--s6) var(--s8);
+}
+.steps > li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--mid);
+  border-radius: var(--r4);
+}
+.steps > li:not(:last-child)::after,
+.steps:not(:last-child) > li::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 19px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--line);
+}
+.steps > .failed::before {
+  background: var(--clay);
+  border-color: var(--clay);
+}
+.steps > .runs::before {
+  background: var(--blue);
+  border-color: var(--blue);
+}
+/* The figures of each step stand in the same columns, below one line of heads; in a narrow place below the name, the tokens with a word. */
+.went {
+  container: went / inline-size;
+}
+.went .line {
+  display: grid;
+  grid-template-columns: 5.4rem 5.8rem minmax(0, 1fr) auto;
+  gap: var(--s1) var(--s4);
+  align-items: baseline;
+}
+.went .line > :first-child {
+  grid-column: 1 / -1;
+}
+.went .line > .f {
+  min-width: 0;
+  color: var(--dim);
+  font-size: var(--small);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.went .f:empty,
+.went .heads {
+  display: none;
+}
+.went .f:nth-child(2) {
+  grid-area: 2 / 1;
+}
+.went .f:nth-child(3) {
+  grid-area: 2 / 2;
+}
+.went .f:nth-child(4) {
+  grid-area: 2 / 3;
+}
+.went .f:nth-child(8) {
+  grid-area: 2 / 4;
+  text-align: end;
+}
+.went .f:nth-child(5) {
+  grid-area: 3 / 1;
+}
+.went .f:nth-child(6) {
+  grid-area: 3 / 2;
+}
+.went .f:nth-child(7) {
+  grid-area: 3 / 3 / auto / span 2;
+}
+.went .f:nth-child(5)::after {
+  content: ' in';
+}
+.went .f:nth-child(6)::after {
+  content: ' cached';
+}
+.went .f:nth-child(7)::after {
+  content: ' out';
+}
+.steps .st {
+  font-size: var(--small);
+  white-space: normal;
+}
+/* What a container holds has no first line for its neighbour, so the heading beside it stands at the top. */
+.behind > section:has(.went) {
+  align-items: start;
+}
+.steps .line + .whole {
+  margin-top: var(--s1);
+}
+/* How a Work ended, or why its steps are not there, stands below them. */
+.steps + :is(p, .bad, .d) {
+  margin: 0 0 var(--s6) var(--s8);
+}
+.steps + .steps > .all {
+  padding-top: var(--s4);
+}
+.steps > .all::before {
+  content: none;
+}
+.steps > .all {
+  padding-bottom: var(--s5);
+}
+.steps > .all::after {
+  content: none;
+}
+@container went (min-width: 600px) {
+  .went .line {
+    grid-template-columns: minmax(0, 1fr) 5.2rem 5.5rem 3.2rem 4.4rem 4.4rem 4.4rem 3rem;
+  }
+  .went .line > :first-child {
+    grid-column: auto;
+  }
+  .went .line > .f:nth-child(n) {
+    display: block;
+    grid-area: auto;
+  }
+  .went .line > .f:nth-child(n + 4) {
+    text-align: end;
+  }
+  .went .f:nth-child(n)::after {
+    content: none;
+  }
+  .went .line .d {
+    display: block;
+    white-space: nowrap;
+  }
+  .went .heads {
+    display: grid;
+    padding: 0 0 var(--s4) var(--s8);
+  }
+}
+.steps .whole li + li {
+  margin-top: var(--s2);
+}
+.steps details {
   margin: 0;
 }
 .steps summary {
-  color: var(--ink);
+  padding: var(--s2) 0;
+  font-size: var(--small);
 }
-.steps :is(.line, li > details > summary) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  align-content: center;
-  gap: 0 var(--s5);
-  padding: var(--s3) 0;
-}
-.steps :is(.line, summary) > b {
-  flex: 1;
+.steps p.bad {
   font-weight: var(--plain);
-}
-.steps .st {
-  flex: 0 1 auto;
-  white-space: normal;
-}
-.steps .bad:last-child {
-  flex-basis: 100%;
-}
-.steps > li > details > :not(summary) {
-  margin-left: var(--s5);
-}
-.steps > li > details > summary::after {
-  content: none;
-}
-.steps > li > details > summary > b::after {
-  content: '›';
-  margin-left: var(--s4);
-}
-.steps > li > [open] > summary > b::after {
-  content: none;
 }
 
 .open {

@@ -97,7 +97,7 @@ const accHtml = (r, pane) => {
     who = ids(a || { ref: r }, name),
     top = pane && paneHead('', e(`Sign in ${name}`), gone(r)) + dim(who) + loginLink(r)
   if (!a)
-    return `${top || `${sub(e(name))}${dim(who)}<p class="bad">${gone(r)}</p>${loginHtml(r)}`}${twinHtml(r)}${D.accountsUnknown || lacks('worker.list') ? `<p class="d gap">The Accounts are not known. ${WHY}</p>` : ''}${works}${readAt()}`
+    return `${top || `${sub(e(name))}${dim(who)}<p class="bad">${gone(r)}</p>${loginHtml(r)}`}${twinHtml(r)}${D.accountsUnknown ? `<p class="d gap">The Accounts are not known. ${WHY}</p>` : ''}${works}${readAt()}`
   const most = fuller(a),
     old = dated(a),
     L = a.windows.filter(live).sort((x, y) => (y === most) - (x === most))

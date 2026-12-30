@@ -15,7 +15,7 @@ Part of [api](../README.md). The list is the [`TODO.yml`](../../../docs/operatio
 | --- | --- |
 | `byHand` | `waiting`, `doing` or `done` when the state rests on that field alone, not where its Works and pull requests give it |
 | `found`, `doneAt` | When System found the fault in itself; when the item [was done](#when-it-was-done) |
-| `works` | All its Works, newest first, with what each `repairs` or `reviews` |
+| `works` | All its Works, newest first, with what each `repairs` or `reviews`, and as `pull` which of `pulls` it published or repairs |
 | `pulls` | All its pull requests, with `state`, or `unknown` and why |
 
 - Items done more than 7 days ago are left out unless `earlier` is `true`; `doneEarlier` counts them. So a page can be empty and still have `next`.

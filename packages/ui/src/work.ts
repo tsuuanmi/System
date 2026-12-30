@@ -40,12 +40,18 @@ function sumsOf({ kind, attempts }: Result<'work.show'>['steps'][number], timeOf
   return { ms: sum(ran), untimed: lacking(ran), costUsd: sum(costs), uncosted: lacking(costs) }
 }
 
+/** What the Task of a change asks for: its goal, and each criterion by its ID. */
+export interface Asked {
+  goal: string
+  needs: Record<string, string>
+}
+
 /**
  * One Work of a task, as its dialog shows it, with its long texts cut. A time that `work.show` does not give is absent.
  * A running Attempt that is in `unconfirmed`, or that the Work waits for as not confirmed stopped, does not read as
  * running.
  */
-export function detail(work: Result<'work.show'>, title?: string, unconfirmed: string[] = []) {
+export function detail(work: Result<'work.show'>, title?: string, unconfirmed: string[] = [], asked?: Asked) {
   const { id, status, workflow, publication, check } = work
   const stopping = new Set([...unconfirmed, UNSTOPPED.exec(work.waiting ?? '')?.[1]])
   const tried = publication?.attempts ?? []
@@ -64,6 +70,7 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
     status,
     workflow: workflow.id,
     title: short(title, 300),
+    asked,
     repairs: work.repairs,
     reviews: work.reviews?.work,
     admittedAt: work.admittedAt,
@@ -88,7 +95,7 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
       ...sums,
       earlier: Math.max(0, step.attempts.length - ATTEMPTS) || undefined,
       attempts: step.attempts.slice(-ATTEMPTS).map((attempt) => {
-        const { id, status, worker, model, reason, unavailable, usage, report, startedAt, endedAt } = attempt
+        const { id, status, worker, model, reason, unavailable, usage, report, summary, startedAt, endedAt } = attempt
         return {
           status: status === 'running' && stopping.has(id) ? 'not confirmed stopped' : status,
           worker,
@@ -96,6 +103,7 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
           model,
           unavailable,
           reason: short(reason),
+          said: short(summary, 4000),
           startedAt,
           endedAt,
           ms: timeOf(attempt),
@@ -103,7 +111,7 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
           inputTokens: usage?.inputTokens,
           cacheReadTokens: usage?.cacheReadTokens,
           outputTokens: usage?.outputTokens,
-          criteria: report?.criteria.slice(0, CRITERIA).map((one) => ({ id: cut(one.id, 100), status: one.status, evidence: cut(one.evidence, 1500) })),
+          criteria: report?.criteria.slice(0, CRITERIA).map((one) => ({ id: cut(one.id, 100), status: one.status, evidence: cut(one.evidence, 4000) })),
           criteriaLeft: Math.max(0, (report?.criteria.length ?? 0) - CRITERIA) || undefined,
         }
       }),

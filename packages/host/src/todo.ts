@@ -71,7 +71,7 @@ export const nameOf = ({ repository, number }: Pull) => `${repository}#${number}
 export const runs = ({ view, publishing }: Work) => view.status === 'running' || publishing
 
 /** The pull request a Work published, or repairs. A review, and a stored research Work that posted its result, has a comment on one that is not its own. */
-function pullOf({ view: { repository, publication }, events: [first] }: Work): Pull[] {
+export function pullOf({ view: { repository, publication }, events: [first] }: Work): Pull[] {
   if (first?.type === 'admitted' && first.repair) return [{ repository: first.repair.repository, number: first.repair.number }]
   if (repository === undefined || publication?.repository === undefined || publication.number === undefined) return []
   return [{ repository: publication.repository, number: publication.number }]
