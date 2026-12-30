@@ -320,7 +320,9 @@ function gapMessage({ kind, since, until, count, work, detail }: Gap): string {
 /** Time and the machine's calendar command can be controlled without replacing the row's rules. */
 export function createSchedules(raw: unknown, io: Io): ScheduleService {
   const host: Serving = io.host ?? { turns: new Map() }
-  const entries = validateSchedules(raw).map((plan) => {
+  // A paused one is as one that is not declared: its cadence ends, and its state file stays.
+  const declared = validateSchedules(raw).filter(({ paused }) => !paused)
+  const entries = declared.map((plan) => {
     const path = join(io.home, 'schedules', `${plan.name}.json`)
     let state: State = { next: 0 }
     let persisted: string | undefined

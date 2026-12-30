@@ -38,10 +38,10 @@ A package imports only itself and the names in code in the last column. A name a
 | 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement; `api`, `git`, `artifacts` |
 | 2. Results of research | `research` | `work` for the records; `api`, `git`, `artifacts` |
 | 2. Declared submission | `schedule` | `work` for admission and status; `api`, `git`, `artifacts` |
-| 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the other rows in the Profile, and loads a row's module to check a changed config, that of `mcp` also to read which devices may submit |
+| 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the other rows in the Profile, and loads a row's module to check a changed config, that of `mcp` also to read which devices may submit; of the Schedules their operations, `schedule/operations`, which answer also while the row is refused |
 | Clients, outside the Host | `cli`, `reports` | `api` |
 | A client with a row that runs it beside the Host | `mcp` | `api`; of `ui` only what keeps such a process, `ui/beside` |
-| A client that also edits the Schedules and stores a login | `ui` | `api`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of `work` only what checks a Task, `work/task` and `work/workflows`, and `work/accounts`, which compares two emails; of `website` only the check of a pasted login, `website/login` |
+| A client that also edits the Schedules and stores a login | `ui` | `api`; of the Schedules the check of an entry, `schedule/declaration`, and the reads and edits of their files, `schedule/settings-file` and `schedule/question-files`; of `work` only what checks a Task, `work/task` and `work/workflows`, and `work/accounts`, which compares two emails; of `website` only the check of a pasted login, `website/login` |
 | A client that reads a change | `gate` | `api`, `git` and the GitHub reader, `reports/github` |
 | A client that merges what the gate allows | `merge` | the merge command of the dashboard, `ui/approve` |
 

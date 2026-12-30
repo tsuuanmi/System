@@ -6,7 +6,10 @@
   "exports": {
     ".": "./src/index.ts",
     "./calendar": "./src/calendar.ts",
-    "./declaration": "./src/declaration.ts"
+    "./declaration": "./src/declaration.ts",
+    "./operations": "./src/operations.ts",
+    "./question-files": "./src/question-files.ts",
+    "./settings-file": "./src/settings-file.ts"
   },
   "dependencies": {
     "@system/api": "workspace:*",

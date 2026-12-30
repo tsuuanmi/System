@@ -11,7 +11,7 @@ import { cookieOf, endLoginChecks, NoLogin, SITES, whose, type Row, type Whose }
 import { sameEmail } from '@system/work/accounts'
 import { isMap } from 'yaml'
 import { replace } from './names.ts'
-import { parsed, read, Refused, refused } from './schedules.ts'
+import { parsed, read, Refused, refused } from '@system/schedule/settings-file'
 import { restOf, type View } from './view.ts'
 
 /** How long one check may take, with the questions to the other Accounts. The page waits a little longer. */

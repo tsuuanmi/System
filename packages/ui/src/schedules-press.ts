@@ -1,6 +1,7 @@
 /** One press on a Schedule or its Questions: the status and the answer. The request was already checked to come from this page. */
 import type { Questions } from './questions.ts'
-import { Refused, type Schedules } from './schedules.ts'
+import { Refused } from '@system/schedule/settings-file'
+import type { Schedules } from './schedules.ts'
 
 type Written = { body: Record<string, unknown> } | [number, { refused: string }]
 

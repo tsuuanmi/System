@@ -51,6 +51,7 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
       { round: 1.5 },
       { round: '66' },
       { tier: 'other' },
+      { paused: 'yes' },
       { workflow: 'brainstorm', reports: 3 },
     ].map((patch) => ({ ...declaration, ...patch })),
   ]) {

@@ -5,8 +5,9 @@
  */
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { below, isMap, keyTwice, MOST_LISTED, ymls } from './questions.ts'
-import { codeOf, parsed, read, refused, Refused } from './schedules.ts'
+import { below, isMap, keyTwice, ymls } from '@system/schedule/question-files'
+import { codeOf, parsed, read, refused, Refused } from '@system/schedule/settings-file'
+import { MOST_LISTED } from './questions.ts'
 
 const MOST_INSIGHTS = 3
 const MOST_ANSWERS = 500

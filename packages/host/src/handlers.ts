@@ -7,6 +7,7 @@ import type {} from '@system/work'
 import { withoutEmails } from '@system/work/report'
 import type {} from '@system/research'
 import type {} from '@system/schedule'
+import { scheduleOperations } from '@system/schedule/operations'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
 import { acquireLock, LockHeld } from './lock.ts'
 import { addProject, addTopic, listProjects } from './projects.ts'
@@ -30,6 +31,7 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
       item: Object.fromEntries(Object.entries(whole).map(([key, value]) => [key, typeof value === 'string' ? withoutEmails(value) : value])) as typeof whole,
     }
   }
+  const schedules = scheduleOperations({ home: hostHome(), workspaces: () => work.facts().projects.map(({ name }) => name) })
   return {
     status: ({ hours }) =>
       status(
@@ -59,6 +61,9 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'todo.list': (params) => todoList({ home: hostHome(), root, work }, params),
     'todo.add': (params) => stated(params.project, addItem(hostHome(), params)),
     'todo.change': (params) => stated(params.project, changeItem(hostHome(), params)),
+    'schedule.list': (params) => schedules.list(params),
+    'schedule.change': (params) => schedules.change(params),
+    'question.change': (params) => schedules.question(params),
     'work.submit': (params) => work.submit(params),
     'work.cancel': ({ work: id }) => work.cancel(id),
     'work.publish': ({ work: id }) => work.publish(id),

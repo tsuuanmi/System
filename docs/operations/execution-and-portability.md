@@ -44,6 +44,18 @@ The running Host applies the edit within seconds. It worked when `system host st
 
 With `schedules: true` and `serve` of the row `ui`, the operator can also [change Schedules on the dashboard](../../packages/ui/docs/change-schedules.md).
 
+### Change it by operations
+
+On the Host's machine, `schedule.list`, `schedule.change` and `question.change` show, make, change, pause and delete a Schedule and its Questions, through MCP or the command line. The settings file needs the row `schedule` with its list first, `schedules: []` when it is empty. A new Schedule is one of `research`. Make it paused, add its Questions, then take it up:
+
+```sh
+system schedule change --project example --name dependencies --at daily --paused true
+system question change --project example --schedule dependencies --file updates--runtime.yml --task question.yml
+system schedule change --project example --name dependencies --paused false
+```
+
+A paused Schedule keeps its entry, with `paused: true`, and asks nothing. The answer of a delete holds what was deleted.
+
 ### What a Firing does
 
 - It asks the first name after the last admitted Question, starting again after the last. One whose Work failed is asked once more at once.

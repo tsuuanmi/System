@@ -47,6 +47,9 @@ function handlers(seen: unknown[] = []): Handlers {
     'todo.change': () => {
       throw new ApiError('refused', 'not asked here')
     },
+    'schedule.list': () => ({ schedules: [] }),
+    'schedule.change': ({ project, name }) => ({ project, name }),
+    'question.change': ({ project, schedule, file }) => ({ project, schedule, file, resting: false }),
     'work.submit': (params) => {
       seen.push(params)
       return { work: 'work:1', status: 'running', base, key: params.key ?? 'derived', duplicate: false }
@@ -594,6 +597,9 @@ test('every operation has a summary and object parameters, so a tool and a comma
     'todo.list',
     'todo.add',
     'todo.change',
+    'schedule.list',
+    'schedule.change',
+    'question.change',
     'work.submit',
     'work.show',
     'work.wait',

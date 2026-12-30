@@ -475,6 +475,19 @@ const todoResult = z
 
 const sandboxState = z.enum(['on', 'off', 'unknown'])
 
+/** A Schedule as the settings declare it. */
+const scheduleFields = {
+  project: z.string(),
+  name: z.string(),
+  workflow: z.string(),
+  at: z.string(),
+  tier: tier.optional(),
+  round: count.optional(),
+  reports: count.optional(),
+  paused: z.boolean(),
+}
+const scheduleName = slug.max(40)
+
 export const operations = {
   status: operation({
     summary:
@@ -843,6 +856,81 @@ export const operations = {
         error: 'an item that is removed takes no other field and no place',
       }),
     result: todoResult,
+  }),
+  'schedule.list': operation({
+    summary:
+      'List the Schedules that the settings of this Host declare, of one Project or of all: the fields of each, whether it is paused, nextAt where the Host knows its next time, and its Questions in the order of their file names, in which they are asked, with the title of each; those that rest follow. ' +
+      'Of a file that is no Question unknown says why. It gives at most 500 Questions in all, and omitted counts the rest. host.status says how the Schedules run.',
+    read: true,
+    params: z.object({ project: projectName.optional().describe('Only the Schedules of this Project.') }).strict(),
+    result: z
+      .object({
+        schedules: z.array(
+          z
+            .object({
+              ...scheduleFields,
+              nextAt: z.string().optional(),
+              questions: cutList(z.object({ file: z.string(), title: z.string().optional(), unknown: z.string().optional(), resting: z.boolean() }).strict()),
+              /** Why the Questions could not be listed. */
+              unknown: z.string().optional(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  }),
+  'schedule.change': operation({
+    summary:
+      'Make a Schedule, change it, pause it, take it up again or delete it, in the settings of the Host, which takes the change up within seconds. With at, a name that is not there becomes a new Schedule of the Workflow research; it needs the approval of the operator, and Questions, which question.change makes. ' +
+      'A paused Schedule stays in the settings and asks nothing. Taken up again, or made again under its name, a Schedule goes on where it was, and asks at once when a time it had stored has passed. ' +
+      'A deleted one leaves its Questions and its state file, and the answer holds its lines of the settings. Everything else in the settings file stays as it is.',
+    read: false,
+    params: z
+      .object({
+        project,
+        name: scheduleName.describe('The name of the Schedule, a lower-case slug that no other Schedule of the Host has. It never changes.'),
+        at: z.string().optional().describe("When it asks: a calendar expression of systemd in the time zone of the Host, such as daily or '*-*-* 0/3:00:00'."),
+        reports: z.number().int().min(1).optional().describe('How many reports each of its Works asks for.'),
+        tier: tier.optional().describe('The tier of its Works. Give one only where the Accounts map it: otherwise each Question is refused when it is asked.'),
+        paused: z.boolean().optional().describe('true pauses it, false takes it up again.'),
+        delete: z.literal(true).optional().describe('true deletes it; give nothing else with it.'),
+      })
+      .strict()
+      .refine(({ project: _project, name: _name, ...fields }) => Object.values(fields).some((value) => value !== undefined), {
+        error: 'there is nothing to change: give at, reports, tier, paused or delete',
+      })
+      .refine(({ project: _project, name: _name, delete: remove, ...rest }) => !remove || Object.values(rest).every((value) => value === undefined), {
+        path: ['delete'],
+        error: 'a Schedule that is deleted takes no other field',
+      }),
+    /** `schedule` as it now is, or `deleted`, the lines it had. */
+    result: z
+      .object({ project: z.string(), name: z.string(), schedule: z.object(scheduleFields).strict().optional(), deleted: z.string().optional() })
+      .strict(),
+  }),
+  'question.change': operation({
+    summary:
+      'Make or replace a Question of a Schedule, let it rest, wake it, or delete it. A Question is a file of the Schedule that holds a Task of its Workflow, and the Questions are asked in the order of their file names. ' +
+      'The Task is checked as at admission, and refused when another Question of the Project has its title. One that rests is kept and not asked; the last one of a Schedule that is not paused cannot rest. The answer of a delete holds the text of the file.',
+    read: false,
+    params: z
+      .object({
+        project,
+        schedule: scheduleName.describe('The name of the Schedule, as schedule.list gives it.'),
+        file: z
+          .string()
+          .max(200)
+          .regex(/^[^/\\\p{Cc}]+\.yml$/u, 'not the name of a file that ends in .yml, without a directory')
+          .describe('The name of its file, which ends in .yml: <topic>--<question>.yml gives the topic of its results.'),
+        task: z.record(z.string(), z.unknown()).optional().describe('The Task fields declared by the Workflow. They replace the whole file, comments too.'),
+        resting: z.boolean().optional().describe('true lets it rest, false wakes it.'),
+        delete: z.literal(true).optional().describe('true deletes it.'),
+      })
+      .strict()
+      .refine(({ task, resting, delete: remove }) => [task, resting, remove].filter((value) => value !== undefined).length === 1, {
+        error: 'give one of task, resting and delete',
+      }),
+    result: z.object({ project: z.string(), schedule: z.string(), file: z.string(), resting: z.boolean(), deleted: z.string().optional() }).strict(),
   }),
   'work.submit': operation({
     summary:

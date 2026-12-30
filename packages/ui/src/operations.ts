@@ -4,8 +4,8 @@
  * taken whole or left out whole, and why it is left out never repeats a word of it.
  */
 import { eachFile, isDay, isText, isTime, straight, type Unread } from './learning.ts'
-import { isMap } from './questions.ts'
-import { refused } from './schedules.ts'
+import { isMap } from '@system/schedule/question-files'
+import { refused } from '@system/schedule/settings-file'
 
 const MOST_MEASURES = 50
 const MOST_STOPS = 20

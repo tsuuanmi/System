@@ -1,6 +1,6 @@
 ---
 summary: Fires the Schedules of the Host's settings, each asking its next Question as a Work at a due time
-covers: [packages/schedule/src/declaration.ts]
+covers: [packages/schedule/src/declaration.ts, packages/schedule/src/operations.ts, packages/schedule/src/question-files.ts, packages/schedule/src/settings-file.ts]
 related: ["[[packages/work/README]]", "[[docs/operations/execution-and-portability]]", "[[docs/architecture/system-architecture]]"]
 ---
 # schedule
@@ -48,6 +48,7 @@ Row `schedule`, field `schedules`: a list, `[]` by default. Each entry:
 | `tier` | none | `economy`, `standard` or `frontier` |
 | `round` | none | A positive whole number, written into each Task |
 | `reports` | none | How many reports each Work asks for: [limits](../work/docs/research.md) |
+| `paused` | `false` | `true` keeps the entry and asks nothing. Release 31 and older refuse this key: take it out before going back |
 
 An edit in `cordis.patch.yml` applies [live](../host/docs/settings.md#what-applies-when) and interrupts no running Work. One faulty entry refuses the whole row. The active Schedules then go on, and `host.status.settings.reason` names the fault until the file is fixed.
 
@@ -57,6 +58,7 @@ An edit in `cordis.patch.yml` applies [live](../host/docs/settings.md#what-appli
 | --- | --- | --- |
 | `src/declaration.ts` | The check of the config | `tests/schedule.test.ts` |
 | `src/index.ts` | The row and `ctx.schedule`: turns, Firings, state files, trouble and the record | `tests/schedule.test.ts` |
+| `src/operations.ts`, `src/settings-file.ts`, `src/question-files.ts` | The operations, and the edits of both kinds of file, which the dashboard uses too | `packages/host/tests/schedule-operations.test.ts` |
 | `src/calendar.ts` | The next times, and the machine's zone | `tests/calendar.test.ts` |
 | `bin/measure.ts` | The measurements of `cases/schedules.yml` | `tests/measure.test.ts` |
 | `bin/faults.ts` | The faults of the case | `tests/faults.test.ts` |
