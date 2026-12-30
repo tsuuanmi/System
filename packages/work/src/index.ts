@@ -155,12 +155,12 @@ export interface Client {
    * What the Work is for. Asked once the request has no Work yet and its Project is known, with the item of the Work that
    * it repairs or reviews; it throws the refusal. What it gives is called just before the Work is recorded.
    */
-  place(project: string | undefined, inherited: string | undefined): () => Taken | undefined
+  place(project: string | undefined, inherited: string | undefined): () => Taken | undefined | Promise<Taken>
 }
 /** The item of the work list that a Work is recorded with. `undo` is there when the item was added for it, and takes it away again. */
 export interface Taken {
   item: string
-  undo?: () => void
+  undo?: () => Promise<void>
 }
 
 export interface WorkService extends Registry {
@@ -2353,7 +2353,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: 'review-evidence', text: evidence, work: id })
       const recordArtifact = record === undefined ? undefined : await artifacts.putText({ kind: 'repair-record', text: canonicalJson(record), work: id })
       // Last, so that a refusal before it leaves no new item in the list.
-      const taken = take?.()
+      const taken = await take?.()
       // Not through the lane, which may be waiting for a Worker's quota: nothing else writes a record that is not there yet.
       try {
         await add({
@@ -2382,7 +2382,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         })
       } catch (error) {
         try {
-          taken?.undo?.()
+          await taken?.undo?.()
         } catch (left) {
           process.stderr.write(`work: the item ${taken!.item}, added for a Work that could not be recorded, stays in the work list: ${message(left)}\n`)
         }

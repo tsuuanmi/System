@@ -10,7 +10,7 @@ Part of [api](../README.md). `system help <operation>` and the MCP tools say wha
 ## That change nothing
 
 - How it stands: [`status`](status.md), `host.status` (rows, Schedules, refused settings), [`worker.list`](../../work/docs/routing.md), and `account.list`, which shows [the login of each website Account](../../website/docs/sign-in.md#see-whose-login-it-is), emails included.
-- The work: [`todo.list`](work-list.md#read-the-whole-list), `work.list`, `work.show`, [`work.wait`](../../../docs/operations/submit-and-follow.md#wait-for-the-end), [`work.report`](report.md) and `artifact.read`, which gives a text in parts.
+- The work: [`todo.list`](work-list.md#read-the-whole-list), [`todo.history`](work-list.md#see-what-changed), `work.list`, `work.show`, [`work.wait`](../../../docs/operations/submit-and-follow.md#wait-for-the-end), [`work.report`](report.md) and `artifact.read`, which gives a text in parts.
 - Schedules: [`schedule.list`](schedules.md), with the Questions of each.
 - Projects: [`project.list`](projects-and-topics.md#see-them), with their topics.
 - Research: [`research.list` and `research.show`](research-results.md), and `research.cleanable` (what `research.clean` would remove now).

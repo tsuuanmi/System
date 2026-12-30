@@ -41,6 +41,7 @@ function handlers(seen: unknown[] = []): Handlers {
     'todo.list': () => {
       throw new ApiError('refused', 'not asked here')
     },
+    'todo.history': ({ project, id }) => ({ project, id, changes: [] }),
     'todo.add': () => {
       throw new ApiError('refused', 'not asked here')
     },
@@ -571,6 +572,7 @@ test('every operation has a summary and object parameters, so a tool and a comma
     'project.add',
     'topic.add',
     'todo.list',
+    'todo.history',
     'todo.add',
     'todo.change',
     'schedule.list',

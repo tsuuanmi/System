@@ -10,7 +10,8 @@ import type { Facts } from '@system/work'
 import { topicResults } from '../../research/src/results.ts'
 import { fold, recordSchema } from '../../work/src/record.ts'
 import { addProject, addTopic, listProjects } from '../src/projects.ts'
-import { addItem } from '../src/todo-edit.ts'
+import { listWrites } from '../src/items.ts'
+import { memoryTasks } from './fixtures/tasks.ts'
 
 type Work = Facts['works'][number]
 let made = 0
@@ -69,7 +70,7 @@ test('project.list gives each workspace and each notes directory once, by name, 
     'projects/garden/learning/water.yml': `topic: water\ntitle: Watering, ann@example.com\n${report}`,
     'projects/garden/schedules/weekly/water--how-much.yml': 'title: How much?\n',
     'projects/garden/schedules/weekly/retired/light--hours.yml': 'title: How long?\n',
-    'projects/repo/TODO.yml': 'items: []\n',
+    'projects/repo/HANDOFF.md': '',
     'projects/a-file': '',
     'outside.yml': 'topic: ../../../outside\ntitle: Outside\n',
   })
@@ -125,7 +126,7 @@ test('what project.list cannot read or parse is said to be not known, beside all
 
 test('project.list gives a bounded page and says what it left out: every Project once over the pages, 20 topics of each and up to 200 of one that is named', async (t) => {
   const names = Array.from({ length: 25 }, (_, n) => `p-${String(n).padStart(2, '0')}`)
-  const home = homeOf(t, Object.fromEntries(names.map((name) => [`projects/${name}/TODO.yml`, 'items: []\n'])))
+  const home = homeOf(t, Object.fromEntries(names.map((name) => [`projects/${name}/HANDOFF.md`, ''])))
   const works = Array.from({ length: 230 }, (_, n) => work('p-00', `schedule/t-${n}/1`, '2026-06-01'))
   const first = await list(home, { works })
   const second = await list(home, { works }, { after: first.next })
@@ -149,7 +150,9 @@ test('project.add and topic.add make what project.list and todo.add know at once
   const home = homeOf(t, { 'projects/garden/schedules/weekly/water--how.yml': 'title: How?\n' })
   assert.deepEqual(project(home, 'shop', ' Plants: "all" # of ann@example.com '), { project: 'shop', description: 'Plants: "all" # of [email]' })
   assert.match(readFileSync(join(home, 'projects', 'shop', 'project.yml'), 'utf8'), /ann@example\.com/, 'the file keeps what was given')
-  addItem(home, operations['todo.add'].params.parse({ project: 'shop', id: 'one', title: 'T', when: 'now' }))
+  assert.deepEqual(readdirSync(join(home, 'projects', 'shop')), ['project.yml'], 'the list of a Project is no file')
+  const writes = listWrites(home, { facts: () => ({ works: [], accounts: [], projects: [] }) }, memoryTasks())
+  assert.equal((await writes['todo.add'](operations['todo.add'].params.parse({ project: 'shop', id: 'one', title: 'T', when: 'now' }))).item.id, 'one')
   // A topic that only a Question names has no file yet, and a workspace may have no notes yet.
   assert.deepEqual(topic(home, 'garden', 'water', 'Water: ann@example.com # 1'), { project: 'garden', topic: 'water', title: 'Water: [email] # 1' })
   topic(home, 'repo', '123', 'null', workspaces('repo'))
@@ -169,7 +172,7 @@ test('project.add and topic.add refuse what is there in any form or letter case,
   const home = homeOf(t, {
     'projects/garden/learning/water.yml': '[ kept',
     'projects/taken': 'a file',
-    'projects/half/TODO.yml': 'items: []\n',
+    'projects/half/HANDOFF.md': '',
     'outside/kept': '',
   })
   const learning = join(home, 'projects', 'garden', 'learning')

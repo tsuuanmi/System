@@ -231,6 +231,7 @@ const path = socketPath(home)
 const machines = {
   handlers: operations,
   work: ctx.work,
+  tasks: ctx.tasks,
   home,
   config: () => (scratch ? { machines: undefined, mcp: undefined } : configNow(ctx, PROFILE, join(home, 'cordis.patch.yml'), 'machines', 'mcp')),
 }

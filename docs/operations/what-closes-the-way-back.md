@@ -19,7 +19,9 @@ Also when the Works have ended:
 | A `too-long` refusal, or a `lost` Attempt with [what it kept or why nothing](../../packages/work/docs/how-a-work-moves.md#what-runs-at-once) | From before those values |
 | A Work that [another machine submitted](connect-with-an-ssh-key.md) | Whose `record.ts` names neither `submittedFrom` nor `storedRecordSchema` |
 
-A Work with an `item` closes nothing: a release that does not know the field passes over it and links the Work by its key alone.
+A Work with an `item` closes nothing: a release that does not know the field passes over it.
+
+The [work list](list-of-the-work.md) closes nothing either, but a release without `packages/host/src/tasks.ts` does not show it.
 
 **The general rule.** A release whose `record.ts` names `storedRecordSchema` keeps an unknown field of a Work record; an older one refuses the record. Every release refuses an unknown event type, an unknown value of a known field, a missing required field, and an Artifact record with an unknown field. What an older release may not ignore must be a new event type.
 
@@ -44,7 +46,6 @@ A row refuses a setting it does not know. The boot trial then names the row, and
 - **A dashboard behind [your own proxy](open-the-dashboard.md#with-a-proxy-of-your-own)**, for a release without the `ui` row: turn the address off. Nothing of yours holds its port then.
 - **Works of `diff-review`**, for a release without this Workflow, which this one is too: let them end first, or their readers are asked without the diff. Here an ended one stays listed and shown as it was, and counts as no review.
 - **The Workflow [`operations`](judge-a-running-system.md)**, for a release without `packages/work/workflows/operations.yml`, which calls it `engineering`. Before the update from such a release, and before going back to one, let the Works of this Workflow end: the other release has nobody for their next step. Before either, also name both `engineering.report` and `operations.report` in the [`capabilities`](give-an-account-work.md) of each Account that writes its report: a release takes the one it knows and lets the other be.
-- **`found` in a [`TODO.yml`](list-of-the-work.md)**, for a release that does not know the field: stop the program that writes it and take the lines out, or it refuses the list.
 
 ## While the older release serves
 

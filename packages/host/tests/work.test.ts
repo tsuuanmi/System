@@ -1010,16 +1010,19 @@ StatementSync.prototype.run = function (...values) {
       const { work } = (await request(socketPath(home), 'work.submit', params)) as Result<'work.submit'>
       return (await call(socketPath(home), 'work.show', { work })).item
     }
-    const list = join(home, 'projects', 'repo', 'TODO.yml')
-    const whole = readFileSync(list, 'utf8')
-    writeFileSync(list, 'items: broken')
-    await assert.rejects(itemOf({ workflow: 'review', task: { title: 'Again', reviews: view.id } }), /^ApiError: item: .*mend projects\/repo\/TODO\.yml/)
-    writeFileSync(list, whole)
     // Taken out of the list, the item is given to no further Work.
     await call(socketPath(home), 'todo.change', { project: 'repo', id: 'tests', remove: true })
     assert.equal(await itemOf({ workflow: 'review', task: { title: 'Again', reviews: view.id } }), undefined)
-    // As a release left the record that knew no item.
+    // Added again, it has its Works again.
     await call(socketPath(home), 'todo.add', { project: 'repo', id: 'tests', title: 'T', when: 'now' })
+    /** Which of the three Works that were admitted for it the item has. */
+    const has = async () => {
+      const [item] = (await call(socketPath(home), 'todo.list', { project: 'repo' })).items
+      const ids = item!.works.map(({ id }) => id)
+      return [view.id, review.work, repair.work].map((id) => ids.includes(id))
+    }
+    assert.deepEqual(await has(), [true, true, true])
+    // As a release left the record that knew no item: no key links it, and `works` does.
     second.kill('SIGTERM')
     await exited(second)
     const old = storedRecord(home, view.id)
@@ -1027,64 +1030,11 @@ StatementSync.prototype.run = function (...values) {
     delete old.events[0]!.item
     storeRecord(home, view.id, old)
     await serve(t, home)
+    assert.deepEqual(await has(), [false, true, true])
+    await call(socketPath(home), 'todo.change', { project: 'repo', id: 'tests', works: [view.id] })
+    assert.deepEqual(await has(), [true, true, true])
     assert.equal(await itemOf({ workflow: 'review', task: { title: 'Once more', reviews: view.id } }), undefined)
     assert.equal(await itemOf({ repository: repo, task: { ...task('Repair again.', adds), repairs: view.id } }), undefined)
-  })
-
-  test('work list calls at once and an edit by hand lose nothing, and what does not fit is refused with the file unchanged', {
-    timeout: 300_000,
-  }, async (t) => {
-    const { dir, home } = site(t)
-    const notes = join(home, 'projects', 'repo')
-    const file = join(notes, 'TODO.yml')
-    mkdirSync(notes, { recursive: true })
-    writeFileSync(file, 'items: []\n')
-    chmodSync(file, 0o640)
-    await serve(t, home)
-    await call(socketPath(home), 'todo.add', { project: 'repo', id: 'three', title: 'Three', when: 'later' })
-    writeFileSync(file, `${readFileSync(file, 'utf8')}  - { id: by-hand, title: Mine, when: soon } # mine\n`)
-    await Promise.all(
-      Array.from({ length: 20 }, (_, n) => call(socketPath(home), 'todo.add', { project: 'repo', id: `at-once-${n}`, title: 'T', when: 'soon' })),
-    )
-    const text = readFileSync(file, 'utf8')
-    assert.deepEqual(
-      [...text.matchAll(/\bid: ([a-z0-9-]+)/g)].map(([, id]) => id).sort(),
-      ['three', 'by-hand', ...Array.from({ length: 20 }, (_, n) => `at-once-${n}`)].sort(),
-    )
-    assert.ok(text.includes('  - { id: by-hand, title: Mine, when: soon } # mine\n'))
-    assert.equal(statSync(file).mode & 0o777, 0o640)
-    assert.deepEqual(readdirSync(notes), ['TODO.yml'], 'no other file is left')
-
-    const outside = join(dir, 'outside')
-    for (const path of [outside, join(home, 'projects', 'none'), join(home, 'projects', 'link'), join(home, 'projects', 'broken')]) mkdirSync(path)
-    for (const path of [outside, join(home, 'projects', 'broken')]) writeFileSync(join(path, 'TODO.yml'), 'items: [{ id: a }]\n')
-    symlinkSync(join(outside, 'TODO.yml'), join(home, 'projects', 'link', 'TODO.yml'))
-    symlinkSync(outside, join(home, 'projects', 'linked'))
-    const before = tree(join(home, 'projects'))
-    const item = { id: 'x', title: 'T', when: 'now' }
-    for (const [operation, params, code, why] of [
-      ['todo.add', { ...item, project: 'unknown' }, 'not_found', /^project: .*unknown/],
-      ['todo.add', { ...item, project: 'none' }, 'not_found', /none\/TODO\.yml does not exist/],
-      ['todo.add', { ...item, project: 'broken' }, 'refused', /broken\/TODO\.yml: items\[0\]\.title: /],
-      ['todo.add', { ...item, project: '../../outside' }, 'invalid_params', /at project/],
-      ['todo.add', { ...item, project: '..' }, 'invalid_params', /at project/],
-      ['todo.add', { ...item, project: 'link' }, 'refused', /^project: .*symbolic link/],
-      ['todo.add', { ...item, project: 'linked' }, 'refused', /^project: .*symbolic link/],
-      ['todo.add', { ...item, id: 'three' }, 'refused', /^id: three is already/],
-      ['todo.add', { ...item, after: 'nowhere' }, 'not_found', /^after: .*nowhere/],
-      ['todo.add', { ...item, state: 'done' }, 'invalid_params', /"state"/],
-      ['todo.change', { id: 'nowhere', title: 'T' }, 'not_found', /^id: .*nowhere/],
-    ] as const) {
-      await assert.rejects(request(socketPath(home), operation, { project: 'repo', ...params }), (error: unknown) => {
-        assert.ok(error instanceof ApiError)
-        assert.deepEqual([error.code, why.test(error.message)], [code, true], `${JSON.stringify(params)}: ${error.message}`)
-        return true
-      })
-    }
-    assert.deepEqual(tree(join(home, 'projects')), before)
-    chmodSync(join(home, 'projects', 'broken', 'TODO.yml'), 0)
-    await assert.rejects(request(socketPath(home), 'todo.add', { ...item, project: 'broken' }), /TODO\.yml could not be read \(EACCES\)/)
-    assert.equal(readFileSync(join(outside, 'TODO.yml'), 'utf8'), 'items: [{ id: a }]\n')
   })
 
   test('a machine the settings name submits Works for items of the work list through `mcp --submit`, up to its limit; the Host records which machine, publishes it nowhere, and refuses it other operations and the Workflow whose commands run outside every sandbox', {
@@ -1092,8 +1042,6 @@ StatementSync.prototype.run = function (...values) {
   }, async (t) => {
     const machine = 'laptop-7q'
     const { dir, home, repo } = site(t, [], 1, true)
-    mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
-    writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: total, title: Have a sum, when: now }\n')
     const path = join(home, 'cordis.patch.yml')
     writeFileSync(path, JSON.stringify([...JSON.parse(readFileSync(path, 'utf8')), { id: 'machines', config: { names: [machine], works: 1 } }]))
     await serve(t, home)
@@ -1162,38 +1110,39 @@ StatementSync.prototype.run = function (...values) {
     writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: one\n  TOKEN_2: two\n', { mode: 0o600 })
     const settings = join(home, 'cordis.patch.yml')
     writeFileSync(settings, JSON.stringify([...JSON.parse(readFileSync(settings, 'utf8')), { id: 'machines', config: { names: [machine], works: 50 } }]))
-    const listOf = (project: string) => join(home, 'projects', project, 'TODO.yml')
-    const read = (project = 'repo') => readFileSync(listOf(project), 'utf8')
-    const write = (text: string, project = 'repo') => {
-      mkdirSync(join(home, 'projects', project), { recursive: true })
-      writeFileSync(listOf(project), text)
-    }
-    // No line end at the end, and one more open item than a refusal names.
+    // One more open item than a refusal names.
     const open = Array.from({ length: 21 }, (_, n) => `open-${n + 1}`)
-    const list = `# Ours\nitems:\n  - { id: over, title: Over, when: now, done: 2026-12-01 }\n${open.map((id) => `  - { id: ${id}, title: T, when: now }`).join('\n')}`
-    write(list)
-    write('items: []\n', 'garden')
-    mkdirSync(join(home, 'projects', 'bare'))
+    for (const project of ['garden', 'bare']) mkdirSync(join(home, 'projects', project), { recursive: true })
     writeFileSync(join(home, 'projects', 'garden', 'memory.md'), 'PRIVATE MEMORY')
 
-    // The ledger refuses the record of one Task, once the list was written.
+    // The store refuses the record of a Work, and notes that the item was written before; or it refuses that of an item.
     const marker = join(dir, 'ledger-refuses')
     await serve(t, home, ['serve'], undefined, [
       '--import',
-      `data:text/javascript,${encodeURIComponent(`import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+      `data:text/javascript,${encodeURIComponent(`import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { StatementSync } from 'node:sqlite'
 const { run } = StatementSync.prototype
+let last = ''
 StatementSync.prototype.run = function (...values) {
-  const events = String(values[1]).startsWith('{') && JSON.parse(values[1]).events
-  if (events?.length === 1 && events[0].type === 'admitted' && existsSync('${marker}')) {
-    const more = readFileSync('${marker}')
-    writeFileSync('${marker}', readFileSync('${listOf('repo')}'))
-    appendFileSync('${listOf('repo')}', more)
+  const record = String(values[1]).startsWith('{') ? JSON.parse(values[1]) : {}
+  const refuses = existsSync('${marker}') && readFileSync('${marker}', 'utf8')
+  if (record.changes && refuses === 'items') throw new Error('the disk is full')
+  if (record.changes) last = values[1]
+  if (record.events?.length === 1 && record.events[0].type === 'admitted' && refuses === 'works') {
+    writeFileSync('${marker}', last)
     throw new Error('the disk is full')
   }
   return run.apply(this, values)
 }`)}`,
     ])
+    const todo = (operation: 'add' | 'change', params: object, project = 'repo') => request(socketPath(home), `todo.${operation}`, { project, ...params })
+    /** The items of a list and the changes of one of them. */
+    const read = async (project = 'repo') => (await call(socketPath(home), 'todo.list', { project, earlier: true })).items.map(({ id }) => id)
+    const history = async (id: string) => (await call(socketPath(home), 'todo.history', { project: 'repo', id })).changes
+    await todo('add', { id: 'over', title: 'Over', when: 'now' })
+    await todo('change', { id: 'over', done: '2026-12-01' })
+    for (const id of open) await todo('add', { id, title: 'T', when: 'now' })
+    const list = await read()
     const submit = (params: object, from?: string) => request(socketPath(home), 'work.submit', params, undefined, from) as Promise<Result<'work.submit'>>
     const refusal = async (params: object, from?: string) => {
       const error = await submit(params, from).then(
@@ -1241,7 +1190,7 @@ StatementSync.prototype.run = function (...values) {
       }
     assert.match(await refusal({ workflow: 'research', task: question, topic: 'soil' }), /^topic: .*name it with project/)
     assert.equal((await call(socketPath(home), 'status', {})).todo.unlisted.works.items.length, 0, 'a Work with a topic is of no item')
-    assert.deepEqual([read(), read('garden')], [list, 'items: []\n'])
+    assert.deepEqual([await read(), await read('garden')], [list, []])
     assert.equal((await submit({ workflow: 'brainstorm', task: prose, replay: 'again' })).duplicate, false, 'a replay needs neither')
 
     // An item of the list, whatever the key says.
@@ -1254,37 +1203,48 @@ StatementSync.prototype.run = function (...values) {
     assert.equal(itemAdded, undefined)
     assert.equal(JSON.parse((await system(home, 'work', 'show', '--work', work)).stdout).item, 'open-2')
     const worksOf = async (project = 'repo') =>
-      Object.fromEntries((await call(socketPath(home), 'todo.list', { project })).items!.map(({ id, works }) => [id, works.map((one) => one.id)]))
+      Object.fromEntries((await call(socketPath(home), 'todo.list', { project })).items.map(({ id, works }) => [id, works.map((one) => one.id)]))
     const linked = await worksOf()
     assert.deepEqual([linked['open-2'], linked['open-3']], [[work], []])
-    assert.equal(read(), list)
+    assert.deepEqual(await read(), list)
 
     // What is refused leaves the list as it was, at whatever point.
     const fresh = { ...change('  A new: thing #1 '), item: 'fresh' }
     assert.match(await refusal({ ...fresh, tier: 'economy' }), /no Worker with .*tier\.economy/)
     assert.match(await refusal({ ...fresh, key: numbered('open-3/1') }), /already admitted Work/)
-    assert.equal(read(), list)
-    writeFileSync(marker, '')
-    await assert.rejects(submit(fresh))
-    assert.match(readFileSync(marker, 'utf8'), /id: fresh/, 'the item is in the list before the Work is recorded')
+    assert.deepEqual(await read(), list)
+    writeFileSync(marker, 'works')
+    await assert.rejects(submit(fresh, machine))
+    const { id, changes } = JSON.parse(readFileSync(marker, 'utf8'))
+    assert.deepEqual([id, changes[0].set.title], ['fresh', 'A new: thing #1'], 'the item is in the list before the Work is recorded')
     rmSync(marker)
-    assert.equal(read(), list, 'and goes when the Work could not be')
-    // Somebody else writes the list between the two.
-    const theirs = '  - { id: theirs, title: T, when: now }\n'
-    writeFileSync(marker, theirs)
-    await assert.rejects(submit(fresh))
+    assert.deepEqual(await read(), list, 'and goes when the Work could not be')
+    assert.deepEqual(
+      (await history('fresh')).map((one) => [one.machine, one.removed]),
+      [
+        [machine, undefined],
+        [machine, true],
+      ],
+      'both are kept',
+    )
+    // What cannot be written says what to mend and what to give.
+    writeFileSync(marker, 'items')
+    const full = await refusal(fresh)
+    assert.match(
+      full,
+      /^item: fresh could not be added to the work list of the Project repo: .*disk is full; mend .*send this request again.*or give item with the id/,
+    )
     rmSync(marker)
-    assert.equal(read(), `${list}\n${theirs}`, 'only the item of the refused Work goes')
-    write(list)
+    assert.deepEqual(await read(), list)
 
     const first = await submit(fresh)
     assert.equal(first.itemAdded, true)
-    const written = read()
+    const written = await read()
     const again = await submit(fresh)
-    assert.deepEqual([again.work, again.duplicate, again.itemAdded, read()], [first.work, true, undefined, written])
+    assert.deepEqual([again.work, again.duplicate, again.itemAdded, await read()], [first.work, true, undefined, written])
     // The item is no part of the request, so one sent as to a release without the field finds its Work.
     for (const item of [undefined, 'open-1']) assert.equal((await submit({ ...fresh, item })).work, first.work)
-    const items = (await call(socketPath(home), 'todo.list', { project: 'repo' })).items!
+    const items = (await call(socketPath(home), 'todo.list', { project: 'repo' })).items
     assert.deepEqual(
       items.filter(({ id }) => id === 'fresh').map(({ title, when }) => [title, when]),
       [['A new: thing #1', 'now']],
@@ -1293,45 +1253,13 @@ StatementSync.prototype.run = function (...values) {
     assert.deepEqual(both.map((one) => one.itemAdded).toSorted(), [true, undefined])
     assert.deepEqual((await worksOf()).pair!.toSorted(), both.map((one) => one.work).toSorted())
 
-    // Without a list, without its directory and from another machine.
-    const garden = (project: string) => ({ workflow: 'brainstorm', project, task: prose, item: 'first' })
-    const begun = [[garden('bare'), 'bare', machine] as const, [{ ...change('Begin'), item: 'first' }, 'repo', undefined] as const]
-    rmSync(join(home, 'projects', 'repo'), { recursive: true })
-    writeFileSync(marker, '')
-    await assert.rejects(submit(begun[1]![0]))
-    rmSync(marker)
-    assert.equal(existsSync(join(home, 'projects', 'repo')), false, 'a refused one makes no directory')
-    for (const [params, project, from] of begun) {
-      assert.match(await refusal({ ...params, item: undefined }, from), /has no item that is not done/)
-      const receipt = await submit(params, from)
-      assert.equal(receipt.itemAdded, true)
-      assert.deepEqual(await worksOf(project), { first: [receipt.work] })
-      // The form that the other writes of the list keep.
-      await call(socketPath(home), 'todo.add', { project, id: 'second', title: 'S', when: 'now' })
-    }
-
-    // A list that cannot be read, or that leads elsewhere.
-    const broken = 'items:\n  - { id: Not A Slug, title: T, when: now }\n'
-    write(broken)
-    const unreadable = await refusal({ ...change('Broken'), item: 'first' })
-    assert.match(unreadable, /^item: .*Project repo cannot be read.*items\[0\]\.id: not a slug.*mend projects\/repo\/TODO\.yml/)
-    assert.equal(read(), broken)
-    symlinkSync(join(dir, 'nowhere.yml'), join(home, 'projects', 'garden', 'linked.yml'))
-    rmSync(listOf('garden'))
-    renameSync(join(home, 'projects', 'garden', 'linked.yml'), listOf('garden'))
-    await refusal(garden('garden'))
-    assert.equal(existsSync(join(dir, 'nowhere.yml')), false, 'no file outside the notes is made')
-
-    // The directory of a Project that is a link.
-    rmSync(join(home, 'projects', 'repo'), { recursive: true })
-    mkdirSync(join(dir, 'outside'))
-    symlinkSync(join(dir, 'outside'), join(home, 'projects', 'repo'))
-    assert.match(await refusal({ ...change('Outside'), item: 'first' }), /^item: first could not be added .*projects\/repo in the Host home is a link/)
-    assert.deepEqual(readdirSync(join(dir, 'outside')), [])
-    rmSync(join(home, 'projects', 'repo'))
+    // The first item of a list, also from another machine.
+    const { work: begun } = await submit({ workflow: 'brainstorm', project: 'bare', task: prose, item: 'first' }, machine)
+    assert.deepEqual(await worksOf('bare'), { first: [begun] })
+    assert.deepEqual(readdirSync(join(home, 'projects', 'bare')), [], 'a list makes no file')
+    assert.match(await refusal({ workflow: 'brainstorm', project: 'garden', task: prose }), /has no item that is not done.*topic with the slug/)
 
     const client = await connect(t, home)
-    write(list)
     for (const [more, why] of [
       [{}, /^refused: item: /],
       [{ item: 'open-1', topic: 'soil' }, /^refused: topic: /],
@@ -1349,8 +1277,6 @@ StatementSync.prototype.run = function (...values) {
     const machine = 'laptop-8r'
     const token = 'invented-token-of-the-laptop'
     const { dir, home, repo } = site(t)
-    mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
-    writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: device, title: Have a sum, when: now }\n')
     const path = join(home, 'cordis.patch.yml')
     const boot = JSON.parse(readFileSync(path, 'utf8'))
     const record = join(dir, 'starts')

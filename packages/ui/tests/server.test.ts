@@ -455,7 +455,7 @@ test('a read asks todo.list for each Project with a list, all its pages; with a 
   assert.deepEqual([left.tasks, left.tasksLeft], [[], { shop: 2 }])
   // A Host whose pages never end does not hold the read for ever.
   let page = 0
-  const endless = await host(t, listing({ 'todo.list': (() => ({ project: 'shop', items: [], next: `n${++page}` })) as never }))
+  const endless = await host(t, listing({ 'todo.list': (() => ({ project: 'shop', items: [], doneEarlier: 0, next: `n${++page}` })) as never }))
   const stopped = await viewOf(await server(t, endless.home))
   assert.deepEqual([page, stopped.tasksLeft, stopped.unknown.includes('todo.list shop: it has over 100 pages')], [100, { shop: 2 }, true])
 })

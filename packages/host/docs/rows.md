@@ -15,6 +15,7 @@ Part of [host](../README.md). A row of `cordis.yml` arrives and goes with the pa
 | `sandbox` | DSH's local Sandbox. **Disabled** |
 | `credentials` | The tokens of the Accounts, by name |
 | [`work`](../../work/README.md) | The Work Controller and its ledger. No workspace by default |
+| [`tasks`](../../api/docs/work-list.md) | The work list of each Project |
 | [`research`](../../research/README.md) | Research results. Removes raw text only once the operator allows it |
 | [`claude-code`](../../runtime/README.md) | Its Workers. Without a listed Account they run on your own login |
 | [`codex`](../../runtime/README.md) | A Worker for each listed Account, never your own login |

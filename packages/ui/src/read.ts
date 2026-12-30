@@ -83,14 +83,14 @@ export function readAnswer(
 
 /** Every item of the list of a Project: the pages of `todo.list` joined. A page that fails fails the whole. */
 async function whole(answer: ReturnType<typeof asker>, project: string, over: () => boolean): Promise<Answer<'todo.list'>> {
-  const items: NonNullable<Extract<Answer<'todo.list'>, { result: unknown }>['result']['items']> = []
+  const items: Extract<Answer<'todo.list'>, { result: unknown }>['result']['items'] = []
   let after: string | undefined
   let doneEarlier = 0
   for (let page = 0; page < PAGES && !over(); page++) {
     const next = await answer('todo.list', { project, limit: 200, after })
-    if ('failed' in next || !next.result.items) return next
+    if ('failed' in next) return next
     items.push(...next.result.items)
-    doneEarlier += next.result.doneEarlier ?? 0
+    doneEarlier += next.result.doneEarlier
     after = next.result.next
     if (after === undefined) return { result: { project, items, doneEarlier } }
   }
@@ -124,7 +124,7 @@ async function answers(session: Session, namesFile: string | undefined, ms: numb
   if ('failed' in status) throw new Error(status.failed)
   const answer = timely(session, ms - (performance.now() - began))
   // The lists have a third of the read, and end before it does also after a slow `status`.
-  const listed = status.result.todo.items.filter((one) => one.list).map((one) => one.project)
+  const listed = status.result.todo.items.map(({ project }) => project)
   const listing = listsOf(answer, listed, Math.max(0, Math.min(ms / 3, ms * 0.9 - (performance.now() - began))))
   const showing = Promise.all(
     status.result.running.items.slice(0, SHOWN).map(async ({ id }): Promise<[string, Answer<'work.show'>]> => [id, await answer('work.show', { work: id })]),

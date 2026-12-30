@@ -15,7 +15,7 @@ related: ["[[packages/api/README]]", "[[packages/cli/README]]"]
 
 The Host refuses a request that does not say it, from this machine or another. Give one of the two:
 
-- `item`: the id of an item in the [`TODO.yml`](list-of-the-work.md) of the Work's Project, which then moves by itself. **A new id adds the item**, with the title of the Task and `when: now`, also where there is no list yet. The receipt then has `itemAdded: true`: if you meant an item that was there, you mistyped it.
+- `item`: the id of an item in the [work list](list-of-the-work.md) of the Work's Project, which then moves by itself. **A new id adds the item**, with the title of the Task and `when: now`, also as the first of its list. The receipt then has `itemAdded: true`: if you meant an item that was there, you mistyped it.
 - `topic`, only for `research`, `investigate` and `brainstorm`: the [topic](../../packages/api/docs/projects-and-topics.md) whose results it finds, reads or sorts.
 
 | The request | Takes |
@@ -26,7 +26,7 @@ The Host refuses a request that does not say it, from this machine or another. G
 
 ## Which key
 
-A `key` of your own makes a late answer safe, such as `<item id>/<n>` with the next number not yet used. It links a Work to an item only where the record names none, and in an [older release](what-closes-the-way-back.md#records-in-the-store).
+A `key` of your own makes a late answer safe, such as `<item id>/<n>` with the next number not yet used. It links the Work to no item: `item` does.
 
 ## Which project
 

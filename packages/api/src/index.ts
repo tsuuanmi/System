@@ -345,7 +345,7 @@ export const machineName = slug.max(40)
 const line = z.string().trim().min(1)
 const oneLine = line.regex(/^[^\r\n]+$/, 'not on one line')
 const workId = z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')
-/** The fields of an item in the `TODO.yml` of a Project; `docs/operations/coordinator-notes.md` says what each holds. */
+/** The fields of an item of the work list of a Project; `docs/operations/list-of-the-work.md` says what each holds. */
 export const todoFields = {
   id: slug,
   title: line,
@@ -448,9 +448,7 @@ const cleaning = z
   .strict()
 const todoResult = z
   .object({
-    /** The file that was changed. */
-    path: z.string(),
-    /** The item as the file has it, or had it, with the state that `status` derives. */
+    /** The item as the list has it, or had it, with the state that `status` derives. */
     item: z.object({ ...todoFields, state: todoState, because: z.string() }).strict(),
     removed: z.literal(true).optional(),
   })
@@ -461,10 +459,10 @@ const sandboxState = z.enum(['on', 'off', 'unknown'])
 export const operations = {
   status: operation({
     summary:
-      'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work each Project lists in its TODO.yml as to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item. ' +
+      'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work list of each Project, its items to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item. ' +
       'The items of a list that wait or are in progress stand first, with those that are unknown and else wait or, without done, have doing set or a last Work that failed or was not published, then those to do, then the other unknown ones, then at most 5 done, the last done first. No other unknown item is shown while one of the earlier ones of any list is left out. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
       'A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. ' +
-      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names what belongs to no item: the running Works, then those that failed or were not published in the last 7 days, unless the last repair of the same change ended well, and the open pull requests. ' +
+      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names what belongs to no item: of the Works that have no topic and that no Schedule submitted, those that run, then those that failed or were not published in the last 7 days, unless the last repair of the same change ended well, and the open pull requests. ' +
       'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked once for the open pull requests of each repository and, at the same time, once for every 100 pull requests that the items have in it, for at most 10 seconds each; nothing is stored and no Account is asked.',
     read: true,
     params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
@@ -594,12 +592,12 @@ export const operations = {
             ).extend({ unknown: z.string().optional() }),
           })
           .strict(),
-        /** The work each Project lists in its `TODO.yml`: the `list`, `none` without the file, or `unknown` with what is wrong with it. `unknown` beside `items` says why the directories of notes could not be listed. */
+        /** The work list of each Project, those with an item first. `unknown` says why the directories of the Projects could not be listed. */
         todo: cutList(
           z
             .object({
               project: z.string(),
-              /** What waits or is in progress first, with what is unknown and else waits, then what is to do, then what else is unknown, each in the order of the file, then what is done, the last done first. `omittedNotDone` of the `omitted` items are not done. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
+              /** What waits or is in progress first, with what is unknown and else waits, then what is to do, then what else is unknown, each in the order of the list, then what is done, the last done first. `omittedNotDone` of the `omitted` items are not done. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
               list: cutList(
                 z
                   .object({
@@ -611,16 +609,12 @@ export const operations = {
                     released: z.enum(['yes', 'no', 'unknown']).optional(),
                   })
                   .strict(),
-              )
-                .extend({ omittedNotDone: count, doneEarlier: count })
-                .optional(),
-              none: z.literal(true).optional(),
-              unknown: z.string().optional(),
+              ).extend({ omittedNotDone: count, doneEarlier: count }),
             })
             .strict(),
         ).extend({
           unknown: z.string().optional(),
-          /** Works a Coordinator submitted and open pull requests, as `owner/name#number`, that belong to no item. The Works that run, oldest first, then those that failed or were not published in the last 7 days, the last one first, without those of a change whose last repair ended well. `unknown` names the repositories whose open pull requests were not read. */
+          /** Works without a topic that no Schedule submitted, and open pull requests, as `owner/name#number`, that belong to no item. The Works that run, oldest first, then those that failed or were not published in the last 7 days, the last one first, without those of a change whose last repair ended well. `unknown` names the repositories whose open pull requests were not read. */
           unlisted: z
             .object({ works: cutList(id), pullRequests: cutList(z.string()).extend({ atLeast: z.literal(true).optional() }), unknown: z.string().optional() })
             .strict(),
@@ -723,8 +717,8 @@ export const operations = {
   }),
   'todo.list': operation({
     summary:
-      'List the work of one Project, its TODO.yml, whole and in the order of the file: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews) and its pull requests with their state. work.show then gives the steps of a Work. ' +
-      'A page covers 50 items of the file unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page (foundEarlier those of them with found), so a page can hold fewer items than limit, or none, and still have next. ' +
+      'List the work of one Project, whole and in its order of priority, also the empty list of a Project without an item: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews) and its pull requests with their state. work.show then gives the steps of a Work, and todo.history the changes of an item. ' +
+      'A page covers 50 items of the list unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page (foundEarlier those of them with found), so a page can hold fewer items than limit, or none, and still have next. ' +
       'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests of the page in each repository, for at most 10 seconds each; nothing is stored.',
     read: true,
     params: z
@@ -735,71 +729,115 @@ export const operations = {
         earlier: z.boolean().default(false).describe('true also gives the items done more than 7 days ago.'),
       })
       .strict(),
-    /** `none` without a TODO.yml, `unknown` with what is wrong with it; in both there are no `items`. */
     result: z
       .object({
         project: z.string(),
-        items: z
-          .array(
-            z
-              .object({
-                id,
-                title: z.string(),
-                when: z.string(),
-                state: todoState,
-                because: z.string(),
-                released: z.enum(['yes', 'no', 'unknown']).optional(),
-                byHand: z.enum(['waiting', 'doing', 'done']).optional(),
-                /** The day System found it by itself, as the list has it. */
-                found: todoFields.found,
-                /** When a done item was done: the time of its last merge or of the end of its last Work, or the day in the list; packages/api/README.md says which. */
-                doneAt: z.string().optional(),
-                /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read, `pull` the one of `pulls` that it published or repairs. A result that is still being published is `running`, as in `status`. */
-                works: z.array(
-                  z
-                    .object({
-                      id,
-                      workflow: z.string(),
-                      status: workStatus,
-                      repairs: id.optional(),
-                      reviews: id.optional(),
-                      pull: z.object({ repository: z.string().optional(), number: count }).strict().optional(),
-                    })
-                    .strict(),
-                ),
-                /** `state`, or `unknown` with why it could not be read. Without `repository` the Project publishes to none that is known. */
-                pulls: z.array(
-                  z
-                    .object({
-                      repository: z.string().optional(),
-                      number: count,
-                      state: z.enum(['open', 'closed', 'merged']).optional(),
-                      unknown: z.string().optional(),
-                    })
-                    .strict(),
-                ),
-              })
-              .strict(),
-          )
-          .optional(),
+        items: z.array(
+          z
+            .object({
+              id,
+              title: z.string(),
+              when: z.string(),
+              state: todoState,
+              because: z.string(),
+              released: z.enum(['yes', 'no', 'unknown']).optional(),
+              byHand: z.enum(['waiting', 'doing', 'done']).optional(),
+              /** The day System found it by itself, as the list has it. */
+              found: todoFields.found,
+              /** When a done item was done: the time of its last merge or of the end of its last Work, or the day in the list; packages/api/README.md says which. */
+              doneAt: z.string().optional(),
+              /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read, `pull` the one of `pulls` that it published or repairs. A result that is still being published is `running`, as in `status`. */
+              works: z.array(
+                z
+                  .object({
+                    id,
+                    workflow: z.string(),
+                    status: workStatus,
+                    repairs: id.optional(),
+                    reviews: id.optional(),
+                    pull: z.object({ repository: z.string().optional(), number: count }).strict().optional(),
+                  })
+                  .strict(),
+              ),
+              /** `state`, or `unknown` with why it could not be read. Without `repository` the Project publishes to none that is known. */
+              pulls: z.array(
+                z
+                  .object({
+                    repository: z.string().optional(),
+                    number: count,
+                    state: z.enum(['open', 'closed', 'merged']).optional(),
+                    unknown: z.string().optional(),
+                  })
+                  .strict(),
+              ),
+            })
+            .strict(),
+        ),
         next: id.optional(),
-        doneEarlier: count.optional(),
+        doneEarlier: count,
         /** How many of `doneEarlier` have `found`; absent for none. */
         foundEarlier: count.optional(),
-        none: z.literal(true).optional(),
-        unknown: z.string().optional(),
+      })
+      .strict(),
+  }),
+  'todo.history': operation({
+    summary:
+      'Give every change of one item of the work list of a Project, the oldest first, also of an item that was removed: when it was made (at), the other machine that sent it, if one did (machine), the fields it set, where an empty value took the field away (set), where it put the item (after which other item, or first), and removed when it took the item out. An id that was added again goes on with its history. ' +
+      'A page gives 50 changes unless limit says otherwise, and fewer when they are long; when there are more, the answer has next: pass it as after for the ones that follow. Emails are taken out, and a text over 100 KiB is cut and then ends with an ellipsis.',
+    read: true,
+    params: z
+      .object({
+        project,
+        id: todoFields.id.describe('The id of the item, which may be one that was removed.'),
+        after: count.default(0).describe('The next of the answer before: give the changes that follow it.'),
+        limit: z.number().int().min(1).max(200).default(50).describe('The most changes of one page.'),
+      })
+      .strict(),
+    result: z
+      .object({
+        project: z.string(),
+        id,
+        changes: z.array(
+          z
+            .object({
+              at: z.string(),
+              machine: z.string().optional(),
+              set: z
+                .object({
+                  title: z.string(),
+                  when: z.string(),
+                  works: z.array(z.string()),
+                  pulls: z.array(z.number()),
+                  waiting: z.string(),
+                  doing: z.string(),
+                  more: z.boolean(),
+                  done: z.string(),
+                  found: z.string(),
+                  note: z.string(),
+                })
+                .partial()
+                .strict()
+                .optional(),
+              /** Where the change put the item: directly after this other one, or before all. Neither when it did not move it. */
+              after: id.optional(),
+              first: z.literal(true).optional(),
+              removed: z.literal(true).optional(),
+            })
+            .strict(),
+        ),
+        next: count.optional(),
       })
       .strict(),
   }),
   'todo.add': operation({
     summary:
-      'Add one item to the work list of a Project, its TODO.yml, in the order of priority: before or after another item, or by default after the last item with the same when, else at the end. ' +
-      'It answers with the item, the state that follows from its Works and pull requests, and the path of the file. A state is never given: to have a Work move the item, submit it with this id as item. This submits no Work and commits nothing.',
+      'Add one item to the work list of a Project, in the order of priority: before or after another item, or by default after the last item with the same when, else at the end. ' +
+      'It answers with the item and the state that follows from its Works and pull requests. A state is never given: to have a Work move the item, submit it with this id as item. This submits no Work and commits nothing.',
     read: false,
     params: z
       .object({
         project,
-        id: todoFields.id.describe('A lower-case slug, new in the list. It never changes.'),
+        id: todoFields.id.describe('A lower-case slug, new in the list; one that was removed can be added again. It never changes.'),
         title: todoFields.title.describe('What the work is, on one line.'),
         when: todoFields.when.describe('A slug of your choice, such as now or before-12-30.'),
         ...todoParams,
@@ -811,8 +849,8 @@ export const operations = {
   }),
   'todo.change': operation({
     summary:
-      'Change one item of the work list of a Project, its TODO.yml: set the fields given, with an empty value to remove an optional one; move it with before or after; or delete it with remove. A comment directly above an item, or directly under it and farther in, goes with it; everything else in the file stays as it is. ' +
-      'It answers with the item, the state that follows from its Works and pull requests, and the path of the file. A state is never given: set done only where nothing else closes the item. This stops no Work and commits nothing.',
+      'Change one item of the work list of a Project: set the fields given, with an empty value to remove an optional one; move it with before or after; or take it out with remove. todo.history keeps each change, also of an item that was removed; what changes nothing is not kept. ' +
+      'It answers with the item and the state that follows from its Works and pull requests. A state is never given: set done only where nothing else closes the item. This stops no Work and commits nothing.',
     read: false,
     params: z
       .object({
@@ -826,7 +864,7 @@ export const operations = {
           .optional()
           .describe('The date, such as 2026-12-23, only where nothing else closes the item; empty for none.'),
         ...place(' This moves it.'),
-        remove: z.boolean().optional().describe('true deletes the item; give nothing else with it.'),
+        remove: z.boolean().optional().describe('true takes the item out of the list; give nothing else with it.'),
       })
       .strict()
       .refine(onePlace, twoPlaces)
@@ -929,7 +967,7 @@ export const operations = {
         item: todoFields.id
           .optional()
           .describe(
-            'The id of the item in the work list of the Project (its TODO.yml) that the Work is for; todo.list shows those there are. A new id adds the item, with the title of the Task, and the receipt then has itemAdded: true. Give item or topic, not both. A review and a repair take neither: they get the item of the Work they name. A replay needs neither. A brainstorm without a project takes only a topic, and another machine always names a project. It is not part of the request that a key stands for.',
+            'The id of the item in the work list of the Project that the Work is for; todo.list shows those there are. A new id adds the item, with the title of the Task, and the receipt then has itemAdded: true. Give item or topic, not both. A review and a repair take neither: they get the item of the Work they name. A replay needs neither. A brainstorm without a project takes only a topic, and another machine always names a project. It is not part of the request that a key stands for.',
           ),
         topic: slug
           .max(100)

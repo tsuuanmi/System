@@ -428,7 +428,6 @@ test('a waiting reason, an asked note, a title and a Project name are shown as t
               doneEarlier: 0,
             },
           },
-          { project, unknown: 'TODO.yml is not YAML' },
         ]
         answer.operator.asked.items = [
           { project, text: `${bad('intro')}\n- ${bad('note')}\n- 2026-01-15 07:00 UTC: Keep "all"?\n\n  Look. ${bad('folded')}`, omitted: 0 },
@@ -2853,12 +2852,11 @@ test('with Hide emails on, no email is in the text of any page or dialog, also a
           project: mail('project'),
           list: {
             items: [{ id: 'a', title: mail('task'), when: 'now', state: 'to do', because: `mailto:${mail('because')}` }],
-            omitted: 0,
-            omittedNotDone: 0,
+            omitted: 3,
+            omittedNotDone: 3,
             doneEarlier: 0,
           },
         },
-        { project: mail('other'), unknown: 'TODO.yml is not YAML' },
       ]
       answer.operator.asked.items = [{ project: mail('project'), text: `- write ${mail('note')} of PR 41`, omitted: 0 }]
       // System cuts a long text, also inside an address.
@@ -2913,8 +2911,8 @@ test('with Hide emails on, no email is in the text of any page or dialog, also a
     // The email of an Account, a label that holds one and a title all read "hidden".
     assert.match(text(at.press({ acc: 'claude-code/1' })), /^hidden claude-code\/1, hidden /)
     assert.match(text(at.press({ others: '1' })), / Web hidden /)
-    // A Project is also a key, by which the page finds why its task list is not known.
-    assert.match(text(at('#tasks')), /hidden: TODO\.yml is not YAML/)
+    // A Project is also a key, by which the page finds how many of its tasks are left out.
+    assert.match(text(at('#tasks')), /3 more/)
   }
   // It can be turned off also while no Account is known.
   const unknown = await page(made(undefined, { workers: { failed: 'no' } }), { storage })
@@ -7813,10 +7811,7 @@ const busy = (change: (answer: any) => void = () => {}, more: Partial<Answers> =
         },
       ]
       answer.operator.signedOut.items = [{ account: 'codex/2', since: '2026-01-15T03:00:00.000Z' }]
-      answer.todo.items = [
-        { project: 'shop', list: listed([item('a', { state: 'in progress', because: 'nothing further is linked' })]) },
-        { project: 'garden', unknown: 'TODO.yml is not YAML' },
-      ]
+      answer.todo.items = [{ project: 'shop', list: listed([item('a', { state: 'in progress', because: 'nothing further is linked' })]) }]
       answer.pullRequests.items[0].open.items = [pullOf(41), pullOf(42)]
       change(answer)
     },

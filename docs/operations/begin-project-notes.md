@@ -79,4 +79,5 @@ Repository: <its `origin` URL without any login, else its path>
 
 - `coordinator.md`: the sections `## The operator's decisions`, each dated, in their words, `## Preferences` and `## Machine and method`.
 - `memory.md`: one fact a line.
-- `TODO.yml`: `items:` with [these fields](list-of-the-work.md), or `items: []`.
+
+What is to be done goes into the [list of the work](list-of-the-work.md#change-the-list), item by item with `todo_add`; it needs no file.

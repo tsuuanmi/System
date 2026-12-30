@@ -10,7 +10,8 @@ import { rowConfig, today } from '@system/mcp/row'
 import type { WorkService } from '@system/work'
 import { shapeOf, workflows } from '@system/work/workflows'
 import { z } from 'zod'
-import { placeOf } from './items.ts'
+import { listWrites, placeOf } from './items.ts'
+import type { Tasks } from './tasks.ts'
 
 export const name = 'machines'
 
@@ -46,7 +47,8 @@ const runsUncontained = (workflow: string) =>
 
 export interface Answers {
   handlers: Handlers
-  work: Pick<WorkService, 'submit'>
+  work: Pick<WorkService, 'submit' | 'facts'>
+  tasks: Tasks
   /** The Host home. */
   home: string
   /** The configs of the two rows in the settings file as it is now, each undefined when its row is disabled. It throws when they cannot be told. */
@@ -66,7 +68,7 @@ function limitOf(machine: string, { machines, mcp }: ReturnType<Answers['config'
 }
 
 /** The handlers that answer this one request of a machine, or the refusal of it. */
-export function handlersFor(machine: string, operation: string, { handlers, work, home, config }: Answers): Handlers {
+export function handlersFor(machine: string, operation: string, { handlers, work, tasks, home, config }: Answers): Handlers {
   let works: number | undefined
   try {
     works = limitOf(machine, config())
@@ -79,12 +81,13 @@ export function handlersFor(machine: string, operation: string, { handlers, work
     throw refused(`a session on another machine may not ask for ${operation}; it may ask for ${machineOperations.join(', ')}`)
   return {
     ...handlers,
+    ...listWrites(home, work, tasks, machine),
     'work.submit': (params) => {
       if (runsUncontained(params.workflow))
         throw refused(
           `workflow: ${params.workflow} runs commands of the repository outside every sandbox, with the operator's access to files and network, so no other machine may ask for it; submit it on the Host's own machine`,
         )
-      return work.submit(params, { machine: { name: machine, works }, place: placeOf(home, params) })
+      return work.submit(params, { machine: { name: machine, works }, place: placeOf(tasks, params, machine) })
     },
   }
 }

@@ -1,6 +1,6 @@
 ---
 summary: Boots the Profile into one Host per home, serves its clients, and installs, updates and backs up that Host
-covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/host/src/todo.ts, packages/host/src/todo-edit.ts, packages/host/src/items.ts, packages/host/src/status.ts]
+covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/host/src/todo.ts, packages/host/src/items.ts, packages/host/src/status.ts]
 related: ["[[packages/api/README]]", "[[packages/work/README]]"]
 ---
 # host
@@ -43,7 +43,7 @@ Boots the rows of the Profile into one process, the Host, and answers its client
 
 ## Settings
 
-Its own row is [`machines`](docs/other-machines.md).
+Its own rows are [`machines`](docs/other-machines.md) and `tasks`, which takes no setting.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -55,8 +55,9 @@ Its own row is [`machines`](docs/other-machines.md).
 | --- | --- |
 | `cordis.yml`, `bin/host.ts` | The Profile, and the launcher with its commands |
 | `src/index.ts`, `src/handlers.ts` | The readiness report, and the operations |
-| `src/status.ts`, `src/todo.ts`, `src/todo-edit.ts` | [`status`](../api/docs/status.md), and a Project's work list |
-| `src/items.ts` | [What the Work of a client is for](../work/docs/submit-a-work.md#the-item-or-the-topic) |
+| `src/status.ts`, `src/todo.ts` | [`status`](../api/docs/status.md), and the state of an item |
+| `src/tasks.ts`, `src/rank.ts` | The row `tasks`: [the work list](../api/docs/work-list.md) in the store, and its order |
+| `src/items.ts` | The writes of the list, and [what the Work of a client is for](../work/docs/submit-a-work.md#the-item-or-the-topic) |
 | `src/home.ts`, `src/lock.ts` | The home and its locks |
 | `src/projects.ts` | [Projects and topics](../api/docs/projects-and-topics.md) |
 | `src/settings.ts`, `src/machines.ts` | Edits while the Host serves, and the row `machines` |
@@ -64,7 +65,7 @@ Its own row is [`machines`](docs/other-machines.md).
 | `src/unit.ts`, `src/awake.ts` | The unit, and keeping awake |
 | `src/backup.ts`, `src/scratch.ts` | The backup and the scratch Host |
 
-A source file is held by the test of its name in `tests/`. Otherwise `tests/boot.test.ts` holds the Profile, the home and the unit, `tests/readiness.test.ts` the report, `tests/status.test.ts` the work list, `tests/update.test.ts` the update, and `tests/work.test.ts`, which takes minutes, the rest.
+A source file is held by the test of its name in `tests/`. Otherwise `tests/boot.test.ts` holds the Profile, the home and the unit, `tests/readiness.test.ts` the report, `tests/status.test.ts` the states of the items, `tests/update.test.ts` the update, and `tests/work.test.ts`, which takes minutes, the rest.
 
 ## Connected
 

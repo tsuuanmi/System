@@ -12,7 +12,8 @@ Coordinators of any client share the files in `projects/<name>/` of the Host hom
 - **`HANDOFF.md`**: the work in progress, on about one page: branches, pull requests, Works in flight, questions and answers of the operator, the next step, and under `## Merge order` the [order of ready pull requests](../../.agents/skills/orchestration/SKILL.md#6-merge). Write it after each submitted Work, merge, release and answer, and before you stop. Older entries go to `HANDOFF-history.md`, but no answer that still holds.
 - **`coordinator.md`**: what stays true for whoever coordinates: the operator's standing decisions and preferences, the machine, the method. Write a fact in the turn it proves durable or stops being true.
 - **`memory.md`**: the Memory, lasting facts that every Worker needs, and no others. The Host [gives it to every Worker](add-a-project.md#give-it-its-memory).
-- **`TODO.yml`**: the [list of the work](list-of-the-work.md), in order of priority.
+
+**What is to be done is no file here**: it is in the [list of the work](list-of-the-work.md), which the Host keeps.
 
 **A fact about the repository is no note**: it goes into the repository by a pull request. A decision lives here, not only in one client's private memory. Commit the notes where the Host home is [under version control](keep-the-host-home-in-git.md).
 

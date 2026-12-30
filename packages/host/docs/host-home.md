@@ -11,7 +11,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 ~/.system/
 ├── cordis.patch.yml         settings of the Host
 ├── reports.yml              settings of the reports command
-├── projects/<name>/         notes, Memory, work list and Questions of a Project
+├── projects/<name>/         notes, Memory and Questions of a Project
 ├── ui/                      dashboard files
 ├── .credentials.yaml        tokens and website logins
 ├── accounts/                a login directory per Account
@@ -49,7 +49,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 | `ui/approvals.*` | Yes: nothing reads them |
 | `.credentials.yaml`, yours and the dashboard's | No: sign in again |
 | `accounts/`, filled by [signing in](../../../docs/operations/sign-in-an-account.md#steps) | No: sign in again, and earlier sessions are lost |
-| `state.sqlite`, `-wal`, `-shm` | No: every record |
+| `state.sqlite`, `-wal`, `-shm` | No: every record, and the [work lists](../../api/docs/work-list.md) with their changes |
 | `attachments/` | No: texts, logs and evidence. [Cleaning](../../research/docs/cleaning.md) removes what may go |
 | `schedules/<name>.json` | Only that of a removed Schedule ([when lost](../../schedule/docs/after-a-restart.md#when-the-state-file-is-lost)) |
 | `backups/` | Each backup you would not restore |
@@ -71,14 +71,14 @@ Of one product or system:
 
 ## The files of a Project
 
-The Host writes only when a client asks: `TODO.yml` when it [changes the list](../../api/docs/work-list.md#change-the-list) or [submits a Work for a new item](../../work/docs/submit-a-work.md#the-item-or-the-topic), keeping no copy of the earlier one, and a new Project or topic when it [adds one](../../api/docs/projects-and-topics.md#add-one), first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
+The Host writes only when a client asks: a new Project or topic when it [adds one](../../api/docs/projects-and-topics.md#add-one), first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
 
 - `memory.md` at admission, for every Worker;
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;
-- `TODO.yml` and `HANDOFF.md` for [`status`](../../api/docs/status.md);
+- `HANDOFF.md` for [`status`](../../api/docs/status.md);
 - `project.yml`, `learning/` and the names in `schedules/` for [`project.list`](../../api/docs/projects-and-topics.md#see-them).
 
-It does not read `operations/<product>.yml`, the limits of a product in use ([its form](../../ui/docs/operations-page.md#the-files-of-a-product)): a program outside the Host writes it, for the dashboard. The [other notes](../../../docs/operations/coordinator-notes.md) it leaves alone.
+It does not read `operations/<product>.yml`, the limits of a product in use ([its form](../../ui/docs/operations-page.md#the-files-of-a-product)): a program outside the Host writes it, for the dashboard. The [other notes](../../../docs/operations/coordinator-notes.md) it leaves alone, a `TODO.yml` too: the work list is in the store.
 
 ## Outside the Host home
 

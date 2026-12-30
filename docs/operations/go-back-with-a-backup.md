@@ -6,13 +6,13 @@ related: ["[[docs/operations/restore-a-backup]]"]
 
 Only when the older release, `<commit>` below, does not come up because [it cannot read the store](what-closes-the-way-back.md#records-in-the-store).
 
-**You give up every Work that came after the backup**, which must be one that the older release made or reads. Submit nothing until the last step is done. Set `SYSTEM_HOME` first when the Host home is not `~/.system`.
+**You give up every Work and every change of a work list that came after the backup**, which must be one that the older release made or reads. Submit nothing until the last step is done. Set `SYSTEM_HOME` first when the Host home is not `~/.system`.
 
 1. **Stop** what submits, as in [step 1 of a move](move-the-host.md#empty-and-stop-the-old-host), then the Host and the backup timer, as in [step 1 of a restore](restore-a-backup.md#1-stop-the-host).
 2. **Switch the release**: `system update --to <commit>`.
 3. **Restore** with the block in [step 2 of a restore](restore-a-backup.md#2-move-aside-and-copy). For the backup made before an update, `<time>` is `before-update/<time>`. The logins stay in the home.
 4. **Put back what came after the backup**, from the directory that the block made in `<Host home>-replaced`, `<set aside>` below:
-   - The notes, the work list and the Questions:
+   - The notes and the Questions:
 
      ```sh
      home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd) &&

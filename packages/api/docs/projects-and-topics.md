@@ -33,7 +33,7 @@ A directory whose name fits no Project is left out and counted in the `unknown` 
 
 | Operation | What it makes in `projects/<project>/` |
 | --- | --- |
-| `project.add` | The directory, with `project.yml` for the description and a `TODO.yml` without items |
+| `project.add` | The directory, with `project.yml` for the description. Its [work list](work-list.md) is empty |
 | `topic.add` | `learning/<topic>.yml`, with `topic` and `title` |
 
 - Both hold from the next call, without a restart.

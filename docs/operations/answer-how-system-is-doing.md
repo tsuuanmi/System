@@ -6,7 +6,7 @@ related: ["[[docs/operations/coordinator-notes]]", "[[packages/api/README]]"]
 # Answer how System is doing
 
 1. Call `status` (`system status`).
-2. Read the first page of the project's [`HANDOFF.md`](coordinator-notes.md#the-notes), its `## Asked of the operator` and `TODO.yml`.
+2. Read the first page of the project's [`HANDOFF.md`](coordinator-notes.md#the-notes), and its `## Asked of the operator`.
 
 Answer in the operator's language and time zone, in at most about 120 words: what waits for them, whether the Host is well, what runs, what failed and why, what comes next. Name what you could not read. The live state wins over a note.
 

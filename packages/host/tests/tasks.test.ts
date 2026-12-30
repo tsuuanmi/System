@@ -1,0 +1,276 @@
+/** The work list in the store, through a real Host: every change is kept, in what order the items stand, and what a restart, a kill and a backup leave. */
+import assert from 'node:assert/strict'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
+import { test, type TestContext } from 'node:test'
+import { ApiError, type Result } from '@system/api'
+import { call, request, socketPath } from '@system/api/socket'
+import { placeOf } from '../src/items.ts'
+import { memoryTasks } from './fixtures/tasks.ts'
+
+const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
+const cli = resolve(import.meta.dirname, '../../cli/bin/system.ts')
+const restoring = resolve(import.meta.dirname, '../../../docs/operations/restore-a-backup.md')
+const MACHINE = 'laptop-3k'
+
+const environment = (home: string) => {
+  const { DSH_HOME: _dsh, ...rest } = process.env
+  return { ...rest, SYSTEM_HOME: home }
+}
+/** A home with a directory for each Project, alone in a directory of this test. */
+function homeOf(t: TestContext, projects: string[]): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-tasks-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = join(dir, 'home')
+  mkdirSync(home, { mode: 0o700 })
+  for (const project of projects) mkdirSync(join(home, 'projects', project), { recursive: true })
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([{ id: 'machines', config: { names: [MACHINE] } }]))
+  return home
+}
+async function serve(t: TestContext, home: string): Promise<ChildProcess> {
+  const child = spawn(process.execPath, [launcher, 'serve'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  t.after(() => void child.kill('SIGKILL'))
+  let said = ''
+  child.stderr!.setEncoding('utf8').on('data', (text) => (said += text))
+  await new Promise<void>((listening, failed) => {
+    child.stdout!.once('data', () => listening())
+    child.once('exit', (code) => failed(new Error(`the Host ended with ${code}: ${said}`)))
+  })
+  return child
+}
+async function stop(child: ChildProcess, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
+  const ended = once(child, 'exit')
+  child.kill(signal)
+  await ended
+}
+function ran(home: string, command: string, args: string[]): string {
+  const run = spawnSync(command, args, { env: environment(home), encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL' })
+  assert.equal(run.status, 0, run.stderr)
+  return run.stdout
+}
+/** Send these in one write, so that the Host has them all at once and in this order; `answered` gets the place of each that is carried out. */
+async function atOnce(home: string, requests: [name: string, params: object][], answered: (n: number) => void = () => {}): Promise<number[]> {
+  const socket = connect(socketPath(home))
+  socket.on('error', () => {})
+  const done: number[] = []
+  socket.write(requests.map(([method, params], id) => `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`).join(''))
+  let replies = 0
+  for await (const line of createInterface({ input: socket })) {
+    const { id, result } = JSON.parse(line)
+    if (result) {
+      done.push(id)
+      answered(id)
+    }
+    if (++replies === requests.length) break
+  }
+  socket.destroy()
+  return done
+}
+/** The IDs of a list in their order. */
+const idsOf = async (home: string, project = 'shop') => (await call(socketPath(home), 'todo.list', { project, limit: 200 })).items!.map(({ id }) => id)
+const refusal = (code: string, why: RegExp) => (error: unknown) => {
+  assert.ok(error instanceof ApiError, String(error))
+  assert.deepEqual([error.code, why.test(error.message)], [code, true], error.message)
+  return true
+}
+
+test('every change of an item is kept with its time and its sender, also after it was removed, over a restart and in a backup that is restored; a TODO.yml is not touched', {
+  timeout: 300_000,
+}, async (t) => {
+  const home = homeOf(t, ['shop', 'garden', 'bare'])
+  const files = { shop: 'items: "broken', garden: 'items:\n  - { id: old, title: From the file, when: now }\n' }
+  for (const [project, text] of Object.entries(files)) writeFileSync(join(home, 'projects', project, 'TODO.yml'), text)
+  let host = await serve(t, home)
+  const ask = (name: string, params: object, machine?: string) => request(socketPath(home), name, { project: 'shop', ...params }, undefined, machine)
+  const history = async (params: object = {}) => (await ask('todo.history', { id: 'till', ...params })) as { changes: Record<string, unknown>[]; next?: number }
+  const said = async () => [await history(), await idsOf(home), await history({ id: 'kept' })]
+
+  const began = new Date().toISOString()
+  await ask('todo.add', { id: 'kept', title: 'Stays', when: 'soon' })
+  const added = await ask('todo.add', { id: 'till', title: 'Mend the till', when: 'now', note: 'Ask ann@example.com', waiting: '', more: false })
+  assert.deepEqual(added, { item: { id: 'till', title: 'Mend the till', when: 'now', note: 'Ask [email]', state: 'to do', because: 'nothing is linked' } })
+  for (const project of ['garden', 'bare']) assert.deepEqual(await idsOf(home, project), [], `${project} has an empty list`)
+  await ask('todo.change', { id: 'till', waiting: 'Which till?', works: ['w-0123456789abcdef'], before: 'kept' }, MACHINE)
+  await ask('todo.change', { id: 'till', waiting: '', works: [], more: true, done: '2026-12-24', note: '' })
+  const removed = (await ask('todo.change', { id: 'till', remove: true })) as Result<'todo.change'>
+  assert.deepEqual([removed.removed, removed.item.title, removed.item.done], [true, 'Mend the till', '2026-12-24'], 'a removed item is given as it was')
+
+  const { changes } = await history()
+  assert.deepEqual(
+    changes.map(({ at: _at, ...change }) => change),
+    [
+      { set: { title: 'Mend the till', when: 'now', note: 'Ask [email]' }, after: 'kept' },
+      { machine: MACHINE, set: { waiting: 'Which till?', works: ['w-0123456789abcdef'] }, first: true },
+      { set: { waiting: '', works: [], more: true, done: '2026-12-24', note: '' } },
+      { removed: true },
+    ],
+  )
+  const times = [began, ...changes.map(({ at }) => String(at)), new Date().toISOString()]
+  assert.deepEqual(times, times.toSorted(), 'each has the time at which it was made')
+  assert.deepEqual(await idsOf(home), ['kept'])
+  assert.deepEqual(await history({ limit: 3 }), { project: 'shop', id: 'till', changes: changes.slice(0, 3), next: 3 })
+  assert.deepEqual(await history({ after: 3 }), { project: 'shop', id: 'till', changes: changes.slice(3) })
+  assert.deepEqual(JSON.parse(ran(home, process.execPath, [cli, 'todo', 'history', '--project', 'shop', '--id', 'till'])), await history())
+  assert.deepEqual(await ask('todo.history', { id: 'till' }, MACHINE), await history(), 'another machine may read it')
+  await assert.rejects(history({ id: 'nobody' }), refusal('not_found', /^id: .*nobody/))
+  // A removal sent again after a lost answer.
+  const before = await said()
+  await assert.rejects(ask('todo.change', { id: 'till', remove: true }), refusal('not_found', /^id: .*till.*removed at/))
+
+  await stop(host)
+  host = await serve(t, home)
+  assert.deepEqual(await said(), before, 'a restart changes no answer')
+
+  const { path } = JSON.parse(ran(home, process.execPath, [launcher, 'backup']))
+  await ask('todo.add', { id: 'till', title: 'Mend it again', when: 'soon' })
+  await ask('todo.change', { id: 'kept', remove: true })
+  assert.deepEqual([(await history()).changes.length, await idsOf(home)], [5, ['till']], 'an id that was removed goes on with its history')
+  await stop(host)
+  // The block that the page on restoring gives to paste.
+  const block = /^```sh\n(\(\n {2}home=[\s\S]*?)^```/m.exec(readFileSync(restoring, 'utf8'))![1]!
+  ran(home, 'sh', ['-c', block.replaceAll('<time>', String(path).split('/').at(-1)!)])
+  await serve(t, home)
+  assert.deepEqual(await said(), before, 'the list is as at the time of the backup')
+  for (const [project, text] of Object.entries(files)) {
+    assert.equal(readFileSync(join(home, 'projects', project, 'TODO.yml'), 'utf8'), text)
+    assert.deepEqual(readdirSync(join(home, 'projects', project)), ['TODO.yml'])
+  }
+  assert.deepEqual(readdirSync(join(home, 'projects', 'bare')), [], 'a list makes no file')
+})
+
+test('an item stands where before, after or its when put it, also when many come at once; what does not fit or is sent again changes nothing, and a kill leaves each item whole', {
+  timeout: 300_000,
+}, async (t) => {
+  const start = ['a now', 'b now', 'c soon', 'd later']
+  const item = (id: string, when = 'now', more: object = {}) => ({ id, title: 'T', when, ...more })
+  const rows: [what: string, calls: object[], order: string][] = [
+    ['after the last with the same when', [item('x')], 'a b x c d'],
+    ['at the end without one', [item('x', 'never')], 'a b c d x'],
+    ['before the first', [item('x', 'now', { before: 'a' })], 'x a b c d'],
+    ['before one between', [item('x', 'later', { before: 'c' })], 'a b x c d'],
+    ['after one between', [item('x', 'later', { after: 'a' })], 'a x b c d'],
+    ['after the last', [item('x', 'now', { after: 'd' })], 'a b c d x'],
+    ['two at one place', [item('x', 'now', { after: 'a' }), item('y', 'now', { after: 'a' })], 'a y x b c d'],
+    ['a move down', [{ id: 'a', after: 'c' }], 'b c a d'],
+    ['a move up', [{ id: 'd', before: 'b' }], 'a d b c'],
+    ['a move to the start', [{ id: 'd', before: 'a' }], 'd a b c'],
+    ['a move to the end', [{ id: 'a', after: 'd' }], 'b c d a'],
+    ['a move to where it stands', [{ id: 'b', after: 'a' }], 'a b c d'],
+    ['another when does not move', [{ id: 'a', when: 'later' }], 'a b c d'],
+    ['a new one goes after the last with the when', [{ id: 'a', when: 'later' }, item('x', 'later')], 'a b c d x'],
+    ['one that is gone leaves the others', [{ id: 'b', remove: true }], 'a c d'],
+    ['one that was removed is placed anew', [{ id: 'a', remove: true }, item('a', 'later')], 'b c d a'],
+    ['the list may become empty', [...'abcd'].map((id) => ({ id, remove: true })), ''],
+    ['and begin again', [...[...'abcd'].map((id) => ({ id, remove: true })), item('x')], 'x'],
+  ]
+  const home = homeOf(t, [...rows.map((_, n) => `p-${n}`), 'shop', 'full'])
+  const host = await serve(t, home)
+  const writing = (project: string, fields: object): [string, object] => ['title' in fields ? 'todo.add' : 'todo.change', { project, ...fields }]
+  const send = (project: string, fields: object) => request(socketPath(home), ...writing(project, fields))
+  const begin = async (project: string) => {
+    for (const one of start) await send(project, item(...(one.split(' ') as [string, string])))
+  }
+  for (const [n, [what, calls, order]] of rows.entries()) {
+    await begin(`p-${n}`)
+    for (const one of calls) await send(`p-${n}`, one)
+    assert.equal((await idsOf(home, `p-${n}`)).join(' '), order, what)
+  }
+  assert.deepEqual(await idsOf(home), [], 'the list of one Project has nothing of another')
+
+  // At once: each finds what the ones before it left.
+  await begin('shop')
+  const many = Array.from({ length: 40 }, (_, n) => `n-${n}`)
+  const burst = [...many.map((id) => item(id, 'now', { after: 'a' })), { id: 'd', before: 'a' }, { id: 'b', doing: 'By hand' }, item('last'), item('last')]
+  assert.equal(
+    (
+      await atOnce(
+        home,
+        burst.map((one) => writing('shop', one)),
+      )
+    ).length,
+    burst.length - 1,
+    'one of two with the same id is refused',
+  )
+  assert.deepEqual(await idsOf(home), ['d', 'a', ...many.toReversed(), 'b', 'last', 'c'])
+
+  const all = async () => {
+    const ids = await idsOf(home)
+    const histories = []
+    for (const id of ids) histories.push(await request(socketPath(home), 'todo.history', { project: 'shop', id }))
+    return [ids, histories]
+  }
+  const before = await all()
+  // What was carried out and is sent again.
+  await send('shop', { id: 'd', before: 'a' })
+  await send('shop', { id: 'b', doing: 'By hand', waiting: '', works: [], more: false })
+  for (const [fields, code, why] of [
+    [item('n-39', 'now', { after: 'a' }), 'refused', /^id: n-39 is already an item/],
+    [item('x', 'now', { before: 'nowhere' }), 'not_found', /^before: .*no other item nowhere/],
+    [item('x', 'now', { after: 'nowhere' }), 'not_found', /^after: .*no other item nowhere/],
+    [item('x', 'now', { after: 'a', before: 'b' }), 'invalid_params', /not both/],
+    [item('Not A Slug'), 'invalid_params', /not a slug/],
+    [item('x', 'Not A Slug'), 'invalid_params', /not a slug/],
+    [item('x', 'now', { found: '2026-02-30' }), 'invalid_params', /at found/],
+    [item('x', 'now', { works: ['w-1'] }), 'invalid_params', /not a Work ID/],
+    [item('x', 'now', { pulls: [0] }), 'invalid_params', /at pulls/],
+    [item('x', 'now', { state: 'done' }), 'invalid_params', /"state"/],
+    [{ ...item('x'), title: ' ' }, 'invalid_params', /at title/],
+    [{ id: 'a', done: 'yesterday' }, 'invalid_params', /at done/],
+    [{ id: 'a', works: ['w-1'] }, 'invalid_params', /not a Work ID/],
+    [{ id: 'a', doing: 'X', before: 'nowhere' }, 'not_found', /^before: .*no other item nowhere/],
+    [{ id: 'a', after: 'a' }, 'not_found', /^after: .*no other item a/],
+    [{ id: 'a', remove: true, doing: 'X' }, 'invalid_params', /takes no other field/],
+    [{ id: 'nowhere', doing: 'X' }, 'not_found', /^id: .*no item nowhere/],
+  ] as const)
+    await assert.rejects(send('shop', fields), refusal(code, why), JSON.stringify(fields))
+  for (const project of ['unknown', '..', '../shop'])
+    await assert.rejects(send(project, item('x')), refusal(project === 'unknown' ? 'not_found' : 'invalid_params', /project/))
+  assert.deepEqual(await all(), before)
+
+  // More than one answer can carry.
+  await send('full', item('x', 'now', { note: 'n'.repeat(900_000) }))
+  for (const n of [1, 2, 3, 4, 5]) await send('full', { id: 'x', note: String(n).repeat(60_000), waiting: String(n).repeat(60_000) })
+  const pages: Result<'todo.history'>[] = []
+  do pages.push(await call(socketPath(home), 'todo.history', { project: 'full', id: 'x', after: pages.at(-1)?.next ?? 0 }))
+  while (pages.at(-1)!.next !== undefined)
+  const kept = pages.flatMap(({ changes }) => changes)
+  assert.deepEqual([pages.length > 1, kept.map(({ set }) => set!.note!.slice(0, 1))], [true, ['n', '1', '2', '3', '4', '5']])
+  assert.ok(kept[0]!.set!.note!.endsWith('…'), 'a text that is cut says so')
+
+  // Killed in the middle: what was answered is there, and no item is half.
+  const sent = Array.from({ length: 400 }, (_, n) => `k-${n}`)
+  let stopped: Promise<void> | undefined
+  const answered = await atOnce(
+    home,
+    sent.map((id) => writing('shop', item(id, 'killed', { note: id }))),
+    (n) => {
+      if (n >= 30) stopped ??= stop(host, 'SIGKILL')
+    },
+  )
+  await stopped
+  await serve(t, home)
+  const left = (await call(socketPath(home), 'todo.list', { project: 'shop', limit: 200, after: 'c' })).items!.map(({ id }) => id)
+  t.diagnostic(`${answered.length} of ${sent.length} were answered before the kill; the first page of what is there has ${left.length}`)
+  assert.ok(left.length >= Math.min(answered.length, 200))
+  assert.deepEqual(left, sent.slice(0, left.length), 'in the order in which they came')
+  for (const id of left.slice(-20)) {
+    const { changes } = await call(socketPath(home), 'todo.history', { project: 'shop', id })
+    assert.deepEqual(
+      changes.map(({ set }) => set),
+      [{ title: 'T', when: 'killed', note: id }],
+    )
+  }
+})
+
+test('an item that another client adds while a Work is submitted for it is the item of that Work, and is not taken away with it', async () => {
+  const tasks = memoryTasks()
+  const take = placeOf(tasks, { workflow: 'development', task: { title: 'T' }, item: 'x' })('shop', undefined)
+  // Its write is under way, so the submission does not find it yet.
+  const [, taken] = await Promise.all([tasks.add({ project: 'shop', id: 'x', title: 'Theirs', when: 'now' }), take()])
+  assert.deepEqual(taken, { item: 'x' })
+})

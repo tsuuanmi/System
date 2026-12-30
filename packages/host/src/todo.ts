@@ -1,66 +1,13 @@
 /**
- * The work a Project lists in `projects/<name>/TODO.yml`, and the state of each item: it follows from the Works and the
- * pull requests of the item and from what the list says. This only reads the file; `todo-edit.ts` changes it.
+ * The state of an item of a work list: it follows from the Works and the pull requests of the item and from what the
+ * list says. `tasks.ts` holds the list.
  */
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { todoFields, type Result } from '@system/api'
+import type { Result } from '@system/api'
 import type { Facts, PullRequestState } from '@system/work'
-import { parse, type YAMLParseError } from 'yaml'
-import { z } from 'zod'
+import type { Item } from './tasks.ts'
 
 type Work = Facts['works'][number]
-export type State = NonNullable<Result<'status'>['todo']['items'][number]['list']>['items'][number]['state']
-
-const listSchema = z
-  .object({
-    items: z.array(z.object(todoFields).strict()).superRefine((items, ctx) => {
-      const seen = new Set<string>()
-      items.forEach((item, n) => {
-        const { id } = item
-        if (seen.has(id)) ctx.addIssue({ code: 'custom', path: [n, 'id'], message: `${id} is the id of an earlier item` })
-        seen.add(id)
-      })
-    }),
-  })
-  .strict()
-export type Item = z.infer<typeof listSchema>['items'][number]
-
-const pathOf = (path: readonly PropertyKey[]) =>
-  path
-    .map((part) => (typeof part === 'number' ? `[${part}]` : `.${String(part)}`))
-    .join('')
-    .replace(/^\./, '')
-
-/** The list of a Project; without the file, `none`. */
-export function readList(home: string, project: string): { items: Item[] } | { none: true } | { unknown: string } {
-  let whole: string
-  try {
-    whole = readFileSync(join(home, 'projects', project, 'TODO.yml'), 'utf8')
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code ?? 'unknown error'
-    return code === 'ENOENT' ? { none: true } : { unknown: `TODO.yml could not be read (${code})` }
-  }
-  return parseList(whole)
-}
-
-/** The list a text holds, or what is wrong with it. */
-export function parseList(whole: string): { items: Item[] } | { unknown: string } {
-  let value: unknown
-  try {
-    value = parse(whole)
-  } catch (error) {
-    // The parser's own message quotes the broken line.
-    const { name, code = name, linePos } = error as YAMLParseError
-    return { unknown: `TODO.yml is not YAML: ${code}${linePos ? ` at line ${linePos[0].line}, column ${linePos[0].col}` : ''}` }
-  }
-  const read = listSchema.safeParse(value)
-  if (read.success) return read.data
-  // A field that is not known is not quoted: it may be a part of a text that was not put in quotes.
-  const wrong = (issue: z.core.$ZodIssue) =>
-    issue.code === 'unrecognized_keys' ? `a field other than ${Object.keys(issue.path.length ? todoFields : listSchema.shape).join(', ')}` : issue.message
-  return { unknown: `TODO.yml: ${read.error.issues.map((issue) => `${issue.path.length ? `${pathOf(issue.path)}: ` : ''}${wrong(issue)}`).join('; ')}` }
-}
+export type State = Result<'todo.list'>['items'][number]['state']
 
 export interface Pull {
   repository: string
@@ -90,9 +37,9 @@ export interface Linked {
  * numbers of `pulls` count. A Work whose record names an item is of that one alone.
  */
 export function linkerOf(works: readonly Work[]): (item: Item, project: string, repository: string) => Linked {
-  /** The places in `works`, in order, of the Works that are, repair or review the Work of an ID, and of those with an item in their record or, without one, with its key. */
+  /** The places in `works`, in order, of the Works that are, repair or review the Work of an ID, and of those with an item in their record. */
   const naming = new Map<string, number[]>()
-  const keyed = new Map<string, number[]>()
+  const recorded = new Map<string, number[]>()
   /** The Works whose record names an item, by ID. */
   const placed = new Set<string>()
   const add = (places: Map<string, number[]>, name: string, place: number) => {
@@ -101,18 +48,16 @@ export function linkerOf(works: readonly Work[]): (item: Item, project: string, 
     else places.set(name, [place])
   }
   const keyOf = (project: string, item: string) => JSON.stringify([project, item])
-  works.forEach(({ view: { id, repairs, reviews, project, item: own }, events: [first] }, place) => {
+  works.forEach(({ view: { id, repairs, reviews, project, item: own } }, place) => {
     if (own !== undefined) {
       placed.add(id)
-      if (project !== undefined) add(keyed, keyOf(project, own), place)
+      if (project !== undefined) add(recorded, keyOf(project, own), place)
       return
     }
     for (const name of new Set([id, repairs, reviews?.work])) if (name !== undefined) add(naming, name, place)
-    const item = project !== undefined && first?.type === 'admitted' ? /^(.*)\/\d+$/s.exec(first.key)?.[1] : undefined
-    if (item !== undefined) add(keyed, keyOf(project!, item), place)
   })
   return (item, project, repository) => {
-    const own = new Set(keyed.get(keyOf(project, item.id)))
+    const own = new Set(recorded.get(keyOf(project, item.id)))
     const reach = (name: string, after: number) => {
       for (const place of naming.get(name) ?? []) if (place > after) own.add(place)
     }

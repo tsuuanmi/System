@@ -71,6 +71,8 @@ function known(projects: Projects, notes: Dirent[]): string[] {
   const directories = notes.filter((one) => (one.isDirectory() || one.isSymbolicLink()) && projectName.safeParse(one.name).success)
   return [...new Set([...projects, ...directories].map(({ name }) => name))].sort()
 }
+/** The name of each Project that `project.list` gives. */
+export const projectNames = (home: string, projects: Projects) => known(projects, notesIn(home))
 const absent = (project: string, names: string[]) =>
   new ApiError(
     'not_found',
@@ -215,7 +217,7 @@ export async function listProjects(
 }
 
 /** Write a new file and have the disk keep it. It fails where the name is taken. */
-export function create(path: string, text: string): void {
+function create(path: string, text: string): void {
   const fd = openSync(path, 'wx', 0o600)
   try {
     writeFileSync(fd, text)
@@ -226,7 +228,7 @@ export function create(path: string, text: string): void {
 }
 
 /** Do the steps of a write, and take `begun` away: what an earlier Host left of it before them, and what a failure leaves after them. */
-export function writing(what: string, begun: string, run: () => void): void {
+function writing(what: string, begun: string, run: () => void): void {
   const clear = () => rmSync(begun, { recursive: true, force: true })
   try {
     clear()
@@ -252,7 +254,6 @@ export function addProject(home: string, projects: Projects, { project, descript
   writing(`project: ${project}`, stage, () => {
     mkdirSync(stage, { mode: 0o700 })
     create(join(stage, PROJECT_FILE), stringify({ description }, { lineWidth: 0 }))
-    create(join(stage, 'TODO.yml'), 'items: []\n')
     mkdirSync(join(root, 'projects'), { mode: 0o700, recursive: true })
     renameSync(stage, join(root, 'projects', project))
   })

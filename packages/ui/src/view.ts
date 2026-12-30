@@ -26,7 +26,7 @@ export interface Answers {
   names?: Names
 }
 
-type ListItem = NonNullable<Result<'todo.list'>['items']>[number]
+type ListItem = Result<'todo.list'>['items'][number]
 
 /** What a reason begins with when the last Work of its item stopped short of its result. */
 const STOPPED = /^(?:its last Work w-[0-9a-f]{16} (?:failed|was cancelled)|the result of its last Work w-[0-9a-f]{16} was not published)$/
@@ -81,7 +81,6 @@ export function view(answers: Answers) {
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
-  for (const one of status.todo.items) if (one.unknown !== undefined) unknown.push(`task list of ${one.project}: ${one.unknown}`)
   // A missing file or heading says that nothing is asked there; every other cause may hide a question.
   const unreadNotes = status.operator.asked.items.filter((one) => one.unknown !== undefined && !/there is no HANDOFF\.md$|has no heading "/.test(one.unknown))
   for (const one of unreadNotes) unknown.push(`notes of ${one.project}: ${one.unknown}`)
@@ -229,14 +228,13 @@ export function view(answers: Answers) {
   const lists = new Map(
     (answers.lists ?? []).flatMap(([project, answer]) => {
       const list = got(`todo.list ${project}`, answer)
-      if (list && !list.items) unknown.push(`todo.list ${project}: ${list.unknown ?? 'it has no list'}`)
-      return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0 }] as const] : []
+      return list ? [[project, { items: list.items, doneEarlier: list.doneEarlier }] as const] : []
     }),
   )
   const left = status.running.omitted > 0
 
   const tasks = status.todo.items.flatMap(({ project, list }) => {
-    const items = lists.get(project)?.items ?? list?.items ?? []
+    const items = lists.get(project)?.items ?? list.items
     /** The repositories that a reason of the Project names before a number: not the Project's own. Once for a Project. */
     const foreign = new Set(items.flatMap(({ because }) => because.match(/(?<![\w./#-])[\w.-]+\/[\w.-]+(?=#\d)/g) ?? []))
     return items.map((item) => {
@@ -340,18 +338,17 @@ export function view(answers: Answers) {
     running,
     runningLeft: status.running.omitted,
     tasks,
-    tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list?.omitted && !lists.has(project) ? [[project, list.omitted]] : []))),
+    tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list.omitted && !lists.has(project) ? [[project, list.omitted]] : []))),
     doneEarlier: Object.fromEntries(
       status.todo.items.flatMap(({ project, list }) => {
-        const count = (lists.get(project) ?? list)?.doneEarlier
+        const count = (lists.get(project) ?? list).doneEarlier
         return count ? [[project, count]] : []
       }),
     ),
     /** The Projects whose tasks are all here, so that a task that is not among them is in none. */
-    tasksWhole: status.todo.items.flatMap((one) => (lists.has(one.project) || one.none || (one.list && !one.list.omitted) ? [one.project] : [])),
+    tasksWhole: status.todo.items.flatMap((one) => (lists.has(one.project) || !one.list.omitted ? [one.project] : [])),
     /** Where `work.list` has more than the page that was read, what to ask it for after. */
     worksNext: answers.works && 'result' in answers.works ? answers.works.result.next : undefined,
-    tasksUnknown: Object.fromEntries(status.todo.items.flatMap((one) => (one.unknown === undefined ? [] : [[one.project, one.unknown]]))),
     accounts: accounts.map(({ ref, state, until, quota, quotaCeilingPercent: ceiling }) => ({
       ref,
       // `status` keeps the time until a sign-in succeeds, so such an Account waits for the operator.
