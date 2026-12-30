@@ -14,8 +14,6 @@ import { parseList, type Item } from './todo.ts'
 export interface Edited {
   path: string
   item: Item
-  /** The items of the list after the change. */
-  items: Item[]
   removed?: true
 }
 type Place = { before?: string | undefined; after?: string | undefined }
@@ -145,7 +143,7 @@ const idOf = (map: YAMLMap) => map.get('id')
 /** One field on lines of its own, the first without the spaces before it. `short` keeps a text of several lines on one. */
 function field(key: string, value: unknown, indent: number, eol: string, short = false): string {
   const text = Array.isArray(value)
-    ? `${key}: [${value.map((one) => stringify(one).trimEnd()).join(', ')}]`
+    ? `${key}: [${value.join(', ')}]`
     : stringify(
         { [key]: value },
         {
@@ -244,11 +242,7 @@ const given = (fields: object) =>
 const itemOf = (fields: ReturnType<typeof given>) => Object.fromEntries(fields.filter(([, value]) => value !== undefined)) as Item
 
 /** Read the list, make the text and the items of the new one, and write it when the text says exactly those items. */
-function edit(
-  home: string,
-  project: string,
-  change: (text: string, items: Item[], path: string) => { text: string; items: Item[] },
-): Pick<Edited, 'path' | 'items'> {
+function edit(home: string, project: string, change: (text: string, items: Item[], path: string) => { text: string; items: Item[] }): Pick<Edited, 'path'> {
   const path = pathOf(home, project)
   const before = read(path)
   if (!isUtf8(before.bytes)) throw refused(`${path} is not UTF-8`)
@@ -262,12 +256,12 @@ function edit(
     if (error instanceof ApiError && error.code === 'refused') throw refused(error.message.includes(path) ? error.message : `${path}: ${error.message}`)
     throw error
   }
-  if (isDeepStrictEqual(after.items, list.items)) return { path, items: list.items }
+  if (isDeepStrictEqual(after.items, list.items)) return { path }
   const written = parseList(after.text)
   if (!('items' in written) || !isDeepStrictEqual(written.items, after.items))
     throw refused(`${path} is written in a way that this change would break, such as with an anchor that another item uses; change it by hand`)
   write(path, after.text, before)
-  return { path, items: after.items }
+  return { path }
 }
 
 export function addItem(home: string, { project, before, after, ...fields }: Params<'todo.add'>): Edited {

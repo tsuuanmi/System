@@ -68,8 +68,7 @@ if (command === 'check') {
     }
     return {
       ready: !existsSync(join(home, 'not-ready')),
-      root,
-      pid: process.pid,
+      ...(existsSync(join(home, 'legacy')) ? {} : { root, pid: process.pid }),
       rows: [],
       slots: 1,
       unconfirmed: [],

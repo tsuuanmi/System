@@ -799,28 +799,85 @@ StatementSync.prototype.run = function (...values) {
     writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
   }
 
-  test('a pass on another machine is the Verdict of a Work', {
+  test('a pass on another machine is the Verdict of a Work; a Check that fails or times out there gets its Verdict from a run on the machine of the Host, and the record says why and leads to the end of what the command printed there', {
     timeout: 300_000,
     skip: process.platform !== 'linux' && 'Checks on other machines need Linux',
   }, async (t) => {
+    const there = (run: string) => `case $SYSTEM_ATTEMPT in *.*) ;; *) ${run};; esac; echo fine`
+    const scripts = {
+      passing: 'cat README.md; echo warned >&2',
+      failing: 'echo wrong; exit 3',
+      late: 'echo begun; sleep 600',
+      'failing there': there('seq 9999; echo broken; echo because >&2; exit 128'),
+      'late there': there('echo begun; sleep 600'),
+    }
     const { dir, home, repo } = site(t)
     checkWith(home, 'sh check.sh', 15)
-    elsewhere(dir, home, 5)
+    const other = elsewhere(dir, home, 5)
     await serve(t, home)
-    const ran = join(dir, 'ran')
-    const script = `echo ran >> '${ran}'; cat README.md; echo warned >&2`
-    const { work } = await call(socketPath(home), 'work.submit', {
-      repository: repo,
-      task: task('Be passing.', { mode: 'write', files: { 'check.sh': script } }),
-    })
-    const view = await finished(home, work)
-    assert.ok(view.check, view.reason)
-    const { subject, verdict, stdout, machine, returned } = view.check
-    assert.deepEqual(
-      [view.status, verdict, subject, machine, returned, (await call(socketPath(home), 'artifact.read', { artifact: stdout! })).text],
-      ['succeeded', 'pass', view.candidate!.commit, 'other', undefined, 'A repository for the tests.\n'],
+    const ran = (name: string) => join(dir, `ran ${name}`)
+    const works = await Promise.all(
+      Object.entries(scripts).map(
+        async ([name, script]) =>
+          [
+            name,
+            (
+              await call(socketPath(home), 'work.submit', {
+                repository: repo,
+                task: task(`Be ${name}.`, { mode: 'write', files: { 'check.sh': `echo ran >> '${ran(name)}'; ${script}` } }),
+              })
+            ).work,
+          ] as const,
+      ),
     )
-    assert.equal(readFileSync(ran, 'utf8'), 'ran\n', 'it ran there alone')
+    const seen = await Promise.all(
+      works.map(async ([name, work]) => {
+        const view = await finished(home, work)
+        assert.ok(view.check, view.reason)
+        assert.equal(view.check.subject, view.candidate!.commit)
+        const { verdict, exitCode, timedOut, stdout, stderr, machine, returned, returnedStdout, returnedStderr } = view.check
+        const text = async (artifact?: string) => (artifact === undefined ? '' : (await call(socketPath(home), 'artifact.read', { artifact })).text)
+        const printed = await Promise.all(
+          [returnedStdout, returnedStderr].map(async (artifact) => {
+            const kept = artifact && (await text(artifact))
+            assert.ok((kept ?? '').length <= 16 * 1024, 'the output from there is bounded')
+            return kept?.trimEnd().split('\n').at(-1)
+          }),
+        )
+        return {
+          verdict: [name, view.status, verdict, exitCode, timedOut, await text(stdout), await text(stderr)],
+          place: [name, machine, returned, readFileSync(ran(name), 'utf8').trim().split('\n').length, ...printed],
+        }
+      }),
+    )
+    // A failure there is not waited for to be removed.
+    const left = () => readdirSync(join(other.home, '.system-checks', 'attempts'))
+    await until(
+      () => left().length === 0,
+      () => `nothing of the Attempts is left there: ${left()}`,
+      60_000,
+    )
+    assert.deepEqual(
+      seen.map((one) => one.verdict),
+      [
+        ['passing', 'succeeded', 'pass', 0, false, 'A repository for the tests.\n', 'warned\n'],
+        ['failing', 'failed', 'fail', 3, false, 'wrong\n', ''],
+        ['late', 'failed', 'fail', 124, true, 'begun\n', ''],
+        ['failing there', 'succeeded', 'pass', 0, false, 'fine\n', ''],
+        ['late there', 'succeeded', 'pass', 0, false, 'fine\n', ''],
+      ],
+    )
+    const late = 'other: the command did not pass there: it timed out after 15 s, exit status 124'
+    assert.deepEqual(
+      seen.map((one) => one.place),
+      [
+        ['passing', 'other', undefined, 1, undefined, undefined],
+        ['failing', undefined, 'other: the command did not pass there: exit status 3', 2, 'wrong', ''],
+        ['late', undefined, late, 2, 'begun', ''],
+        ['failing there', undefined, 'other: the command did not pass there: exit status 128', 2, 'broken', 'because'],
+        ['late there', undefined, late, 2, 'begun', ''],
+      ],
+    )
   })
 
   test('Checks that all come back from a lost machine at once run on the machine of the Host within its own limit, and no Work fails', {
@@ -1530,13 +1587,8 @@ exec '${realGit}' "$@"
       ['todo.add', { ...item, state: 'done' }, 'invalid_params', /"state"/],
       ['todo.add', { ...item, found: 'today' }, 'invalid_params', /at found/],
       ['todo.change', { id: 'three', found: '2026-02-30' }, 'invalid_params', /at found/],
-      ...(['todo.add', 'todo.change'] as const).flatMap((operation) =>
-        ['#0', '#99999999999', '2027-02-30', 'Not a slug', ''].map(
-          (entry) => [operation, { ...item, id: 'three', until: ['one', entry] }, 'invalid_params', /at until\[1\]/] as const,
-        ),
-      ),
-      ['todo.add', { ...item, until: ['x'] }, 'invalid_params', /does not wait for itself[^]*at until/],
-      ['todo.change', { id: 'three', until: ['#1', 'three'] }, 'invalid_params', /at until/],
+      ['todo.add', { ...item, until: ['#1'] }, 'invalid_params', /"until"/],
+      ['todo.change', { id: 'three', until: ['#1'] }, 'invalid_params', /"until"/],
       ['todo.change', { id: 'nowhere', title: 'T' }, 'not_found', /^id: .*nowhere/],
       ['todo.change', { id: 'three', before: 'three' }, 'not_found', /^before: /],
       ['todo.change', { id: 'three', title: '' }, 'invalid_params', /at title/],

@@ -24,7 +24,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { ApiError } from '@system/api'
@@ -88,8 +88,10 @@ esac
 
 interface Status {
   ready: boolean
-  root: string
-  pid: number
+  /** Absent from a Host that predates it. */
+  root?: string
+  /** Absent from a Host that predates it. */
+  pid?: number
   works: { running: number }
 }
 
@@ -273,10 +275,10 @@ async function holds(source: string, release: string, commit: string): Promise<b
   }
 }
 
-/** The lock of the Host that boots in the directory of a trial; undefined when another process holds it or the directory is gone. */
-async function hold(dir: string) {
+/** The lock `name` of the directory of a trial; undefined when another process holds it or the directory is gone. */
+async function hold(dir: string, name: 'Host' | 'Host update') {
   try {
-    return await acquireLock(dir, 'Host')
+    return await acquireLock(dir, name)
   } catch (error) {
     if (error instanceof LockHeld || !existsSync(dir)) return undefined
     throw error
@@ -284,23 +286,31 @@ async function hold(dir: string) {
 }
 
 /**
- * Remove the trials that killed updates of this home left in it. One in use is locked only by the Host that boots in it: no
- * other update of the home runs beside this one.
+ * Remove the trials that killed updates of this user left: those of this home in it, those of an older release, whichever
+ * home they are of, in the temporary directory. One in use there is locked by the update that made it, or only by the Host
+ * that boots in it. In the home that Host alone locks it: no other update of the home runs beside this one.
  */
 async function removeOldTrials(home: string): Promise<void> {
-  for (const dir of readdirSync(home)
-    .filter((name) => TRIAL_NAME.test(name))
-    .map((name) => join(home, name))) {
-    let lock
+  for (const dir of [home, tmpdir()].flatMap((parent) =>
+    readdirSync(parent)
+      .filter((name) => TRIAL_NAME.test(name))
+      .map((name) => join(parent, name)),
+  )) {
+    const locks = []
     try {
       const stat = lstatSync(dir)
       if (!stat.isDirectory() || stat.uid !== process.getuid?.()) continue
-      lock = await hold(dir)
-      if (lock) rmSync(dir, { recursive: true, force: true })
+      for (const name of ['Host update', 'Host'] as const) {
+        const lock = await hold(dir, name)
+        // The boot of a trial in use takes `Host` itself: it is not asked for once `Host update` was refused.
+        if (!lock) break
+        locks.push(lock)
+      }
+      if (locks.length === 2) rmSync(dir, { recursive: true, force: true })
     } catch (error) {
       say(`could not remove ${dir}, which an earlier update left: ${(error as Error).message}`)
     } finally {
-      await lock?.release()
+      for (const lock of locks) await lock.release()
     }
   }
 }
@@ -404,7 +414,7 @@ export function notUp({ service, commit, to, came, back, status }: NotUp): strin
   const on = to === undefined ? 'nothing' : basename(to)
   const unanswered = [back, came].find((known) => typeof known === 'object')
   const lost = unanswered && service.lost?.(unanswered.unknown)
-  const root = status?.root
+  const root = status?.root ?? 'a release it does not name'
   const answers =
     back === true ? 'answers on it' : status ? `answers${status.ready ? '' : ', not ready,'} on ${root === to ? 'it' : root}` : 'does not answer on it'
   const now = `current names ${on} and the Host ${answers}`
@@ -536,7 +546,7 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
   const realRelease = realpathSync(release)
   let status = await askHost(home, 3000)
   // The release the Host runs is the one to go back to; with no Host in a release, it is what `current` named.
-  const ran = status && inRelease(home, status.root) ? basename(status.root) : undefined
+  const ran = status?.root !== undefined && inRelease(home, status.root) ? basename(status.root) : undefined
   const before = named === null ? null : basename(named)
   // `previous` is never the target: when the Host runs the target, it is what `current` named if that is another release.
   const previous = ran !== undefined && ran !== commit ? ran : before !== commit ? before : null
@@ -544,8 +554,10 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
   const served = ran !== undefined && status?.ready === true
   let restarted = false
   const notUnit = (host: Status) =>
-    say(`the Host of this home (pid ${host.pid}) is not ${service.name}, so the update restarts nothing; it is restarted by whoever started it`)
-  if (status && !inRelease(home, status.root)) {
+    say(
+      `the Host of this home (${host.pid === undefined ? 'pid unknown' : `pid ${host.pid}`}) is not ${service.name}, so the update restarts nothing; it is restarted by whoever started it`,
+    )
+  if (status && status.root !== undefined && !inRelease(home, status.root)) {
     say(`the Host of this home runs from the checkout ${status.root}; it moves to the install when ${service.installed}`)
   } else if (status && !(status.ready && status.root === realRelease)) {
     if (!(await runsHost(service, status))) {
