@@ -44,6 +44,10 @@ test('a package imports at run time only what the table of layers allows it', (t
   const table = layers()
   const present = readdirSync(packages).filter((name) => existsSync(join(packages, name, 'package.json')))
   assert.deepEqual(table.map(([name]) => name).sort(), present.sort(), 'the table of layers in packages/README.md names each package once')
+  const whole = table.flatMap(([name, allowed]) =>
+    allowed.filter((one) => allowed.some((other) => other.startsWith(`${one}/`))).map((one) => `${name} may import all of ${one}`),
+  )
+  assert.deepEqual(whole, [], 'a row that names an entry of a package names that package in code too, which allows all of it')
 
   const api = new API()
   t.after(() => api.close())

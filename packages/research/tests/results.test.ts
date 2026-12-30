@@ -244,7 +244,11 @@ test('research.show gives each field of a result, and each passage with its sour
   for (const [text, findings, why] of [
     ['1. Do A.\n2. Do B.\n\nAlso remove C.', ['Do A.', 'Do B.', 'Also remove C.'], 'a paragraph below a list is one of its own'],
     ['### Do A\n\nIt is cheap.\n\n- Do B.', ['Do A It is cheap.', 'Do B.'], 'a heading leads what is below it'],
-    ['- Do A:\n\n~~~\n# a\n\n- b\n~~~\n\nDo B.', ['Do A: ~~~ # a - b ~~~', 'Do B.'], 'a code fence holds no heading, item or paragraph of its own'],
+    [
+      '- Do A:\n\n~~~\n# a\n\n- b\n> c\nSource: https://example.org/\n~~~\n\nDo B.',
+      ['Do A: ~~~ # a - b > c Source: https://example.org/ ~~~', 'Do B.'],
+      'a code fence holds no heading, item or paragraph of its own, also one with a quotation that the citation check reads',
+    ],
   ] as const)
     assert.deepEqual(section(text), findings, why)
   await assert.rejects(showResearch(works, artifacts, store, 'w-3'), /refused|not research/)
@@ -581,29 +585,17 @@ test('a passage has in the result the state that the citation check gave it, wha
     { quote: 'It helps children.', source, state: 'not found' },
     { quote: 'It helps', source, state: 'found' },
   ])
-  // A fence that holds a quotation with its address is no code, and a fence around the whole text is none.
-  for (const [written, count] of [
-    [
-      `Use it.\n\n~~~\n> a\n~~~\n\n~~~\n> b\n\n- > c\nwords\n\nSource: ${source}\n~~~\n\n~~~\n> d\n\nIt ends.\nSource: ${source}\n> e\n\n\nSource: ${source}\n~~~\n\n> It helps adults.\nSource: ${source}`,
-      2,
-    ],
-    [`\n\`\`\`markdown\nUse it.\n\n> b\n\n~~~\n> c\n~~~\n\n> It helps adults.\nSource: ${source}\n\`\`\`\n`, 2],
-    [`~~~\n> a\n~~~\n\n~~~\n> b\nSource: none\n~~~\n\n> It helps adults.\nSource: ${source}`, 1],
-    [`> It helps adults.\nSource: ${source}\n\n~~~\n> a\n~~~`, 1],
+  // Each read as the check reads it: a fence with a sourced quotation, a `Source:` line too far below, and a line that opens no fence.
+  const adults = { quote: 'It helps adults.', source, state: 'found' }
+  for (const [written, first] of [
+    [`~~~\n> It helps children.\nSource: ${source}\n~~~`, { quote: 'It helps children.', source, state: 'not found' }],
+    [`> It helps children.\n\n\nSource: ${source}`, { quote: 'It helps children.', state: 'unchecked' }],
+    ['~~~ a\u2028b\n> It helps children.\n~~~', { quote: 'It helps children.', state: 'unchecked' }],
   ] as const) {
-    const { text } = await checkCitations({ step: 'report', text: written }, new AbortController().signal, async () => '127.0.0.1')
-    assert.match(text, new RegExp(`^${count} quotations: 1 found`, 'm'))
-    const { citations } = readResult(text, false)
-    assert.deepEqual([citations.length, citations.at(-1)], [count, { quote: 'It helps adults.', source, state: 'found' }], text)
+    const report = `Use it.\n\n${written}\n\n> It helps adults.\nSource: ${source}`
+    const { text } = await checkCitations({ step: 'report', text: report }, new AbortController().signal, async () => '127.0.0.1')
+    assert.deepEqual(readResult(text, false).citations, [first, adults], text)
   }
-  // Fences in fences: a mark longer than 20 counts as 20 in both, so that not each one is a walk over the text.
-  const marks = Array.from({ length: 1_400 }, (_, i) => '`'.repeat(i + 3))
-  const nested = await checkCitations({ step: 'report', text: [...marks.toReversed(), '> a', ...marks].join('\n') }, new AbortController().signal)
-  assert.match(nested.text, /^0 quotations:/m)
-  const before = process.cpuUsage()
-  assert.deepEqual(readResult(nested.text, false).citations, [])
-  const { user, system } = process.cpuUsage(before)
-  assert.ok(user + system < 1_000_000, `1,400 fences in one another took ${user + system} microseconds`)
   // A block of a version below 6 numbers what a code fence holds too.
   const older = `${text}\n\n---\nCitation check (citations, version 5) of step report, sha256 ab: fail\n- found: [report:2] "It helps adults."\n- not found: [report:4] "It helps children." at ${source}\n- found: [report:5] "It helps"\n`
   assert.deepEqual(readResult(older, false).citations, [
