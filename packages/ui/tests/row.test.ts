@@ -277,16 +277,25 @@ test('the command starts when the page listens, and ends when the page ends, how
   }
 })
 
-test('a row that was disposed starts nothing afterwards', { timeout: 300_000 }, async (t) => {
+test('a row that was disposed starts nothing afterwards, neither one whose page ran nor one in its pause', { timeout: 300_000 }, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const { home, mount, pages } = site(t)
-  const dispose = mount({ port: await freePort(), allow: LOGIN, names: 'a/names.json' })
+  const { home, mount, pages, said } = site(t)
+  const taken = await listen()
+  t.after(() => void taken.close())
+  const running = mount({ port: await freePort(), allow: LOGIN, names: 'a/names.json' })
   await until('the page runs', () => pages()[0])
-  await dispose()
+  const paused = mount({ port: portOf(taken), allow: LOGIN, names: 'b/names.json' })
+  await until('the page is in its pause', () => /does not run.*EADDRINUSE/.test(said()))
+  await running()
+  await paused()
   // A start makes the names file again.
-  rmSync(join(home, 'a'), { recursive: true })
+  for (const dir of ['a', 'b']) rmSync(join(home, dir), { recursive: true })
   t.mock.timers.tick(10_000)
-  assert.equal(existsSync(join(home, 'a')), false)
+  t.mock.timers.tick(10_000)
+  assert.deepEqual(
+    ['a', 'b'].filter((dir) => existsSync(join(home, dir))),
+    [],
+  )
 })
 
 test('a command that ends by itself or is not there leaves the page running, and is told with no login', { timeout: 300_000 }, async (t) => {
@@ -302,6 +311,8 @@ test('a command that ends by itself or is not there leaves the page running, and
   const gone = join(home, 'no', 'tailscale')
   mount({ allow: LOGIN, serve: { https: 8443, command: [gone] } })
   await until('the program is said to be missing', () => said().includes(`there is no program ${gone}`))
+  // Its page answers, and only under the path of the command that could not start.
+  assert.equal((await fetch(`http://127.0.0.1:${pages()[1]!.port}/`)).status, 403)
   assert.equal(pages().length, 2)
 })
 

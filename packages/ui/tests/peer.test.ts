@@ -101,25 +101,30 @@ test('a connection that is not from 127.0.0.1 is refused, and another system tha
   assert.equal(await (await page(t, () => HEADING, { allow: undefined })).ask({}), 200, 'without a login to allow')
 })
 
-test('a read that fails, or that names another user or no socket, answers no one, and nothing is looked for again', linux, async () => {
+test('a read that fails, a line of another user or of no socket, and no one line in any read answer no one', linux, async () => {
   const socket = { remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket
-  for (const [given, fails] of [
-    [line(1, 80, 7), true],
-    [line(1, 80, 8), false],
-    [line(1, 80, 7, 0), false],
-  ] as const) {
+  const [mine, another] = [line(1, 80, 7), line(1, 80, 8)]
+  // What the reads give, the last one from then on, and how many there are, where the answer is told before the last look.
+  for (const [given, told, fails] of [
+    [[mine], 1, true],
+    [[another, mine], 1],
+    [[line(1, 80, 7, 0), mine], 1],
+    [['', another, mine], 2],
+    [['']],
+    [[mine + mine]],
+  ] as [string[], number?, boolean?][]) {
     let reads = 0
-    // A later read would give a line of the own user.
     const own = ownConnections(
       'unused',
       7,
       () =>
         (async function* () {
-          yield reads++ > 0 ? line(1, 80, 7) : given
+          yield given[Math.min(reads++, given.length - 1)]!
           if (fails && reads === 1) throw new Error('the read fails')
         })() as never,
     )
-    assert.deepEqual([await own(socket), reads], [false, 1], given)
+    assert.equal(await own(socket), false, given.join())
+    if (told) assert.equal(reads, told, given.join())
   }
 })
 
