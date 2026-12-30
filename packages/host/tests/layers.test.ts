@@ -191,6 +191,20 @@ packages/work/tests/flows.test.ts
   assert.match(unknown.stderr, /nowhere\.ts/)
 })
 
+test('each address of a page that install.sh prints leads to a page and heading of this repository', () => {
+  const system = resolve(packages, '..')
+  const script = readFileSync(join(system, 'install.sh'), 'utf8')
+  const guide = /^GUIDE=(\S+)$/m.exec(script)![1]!
+  const words = script.replaceAll(/\$GUIDE|%s(?=\/)/g, guide).match(/[^\s"'()]*\.md[^\s"'();,]*/g)!
+  const missing = words.filter((word) => {
+    const [page, heading] = word.replace(/[.:]$/, '').replace(/\\n$/, '').replace('https://github.com/tsuuanmi/System/blob/main/', '').split('#')
+    const text = existsSync(join(system, page!)) ? readFileSync(join(system, page!), 'utf8') : undefined
+    const headings = text?.match(/^#+ .+$/gm)?.map((line) => line.replace(/^#+ /, '').toLowerCase().replaceAll(' ', '-'))
+    return !headings || (heading !== undefined && !headings.includes(heading))
+  })
+  assert.deepEqual(missing, ['BUILDING.md.'], 'only the page of Node is not ours')
+})
+
 test('the tests of `pnpm check` are those that the documents can reach when only documents differ from origin/dev, and every test otherwise', (t) => {
   const system = resolve(packages, '..')
   const { scripts } = JSON.parse(readFileSync(join(system, 'package.json'), 'utf8')) as { scripts: Record<string, string> }

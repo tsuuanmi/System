@@ -2,7 +2,7 @@
 
 Recorded `development` Tasks, run again as a [Replay](../../GLOSSARY.md) to compare Workers when their instructions or model change.
 
-Each has its base commit, its difficulty, and whether its first Work needed a repair. Three runs a side are a pilot: a claim that one side is better needs a sample size calculated from their variation.
+Each has its base commit, its difficulty, and whether its first Work needed a repair. Ten matched Tasks with three runs a side are a pilot: a claim that one side is better needs a sample size calculated from their variation.
 
 - [`keep-a-blocked-change`](keep-a-blocked-change.yml): `301131ed4a89654bea32b20953240eb0be0899d9`, hard, not known
 - [`write-a-task`](write-a-task.yml): `ed4a9ed190883a37e7c5f5873559334e406a9f33`, easy, not known
