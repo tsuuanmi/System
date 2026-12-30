@@ -14,7 +14,7 @@ node ~/.system/current/packages/merge/bin/merge.ts [--merge] <checkout>
 
 `<checkout>` is a clone of the repository. The command needs what [the gate needs](../gate/README.md#how-it-works). With `--merge` it also needs Linux, for the lock, and a `gh` whose account may comment, merge and push to the branches.
 
-1. It asks the [gate](../gate/README.md) about each open pull request, a draft or not, the lowest number first.
+1. It asks the [gate](../gate/README.md) about each open pull request, a draft or not, the lowest number first, and last the drafts that [would wait for their Works](docs/drafts-and-hold.md#drafts).
 2. It squash-merges the first that may be merged, and marks a draft ready just before.
 3. When nothing was merged, it joins the newest `dev` into the first that needs only that.
 4. It prints one line for each.

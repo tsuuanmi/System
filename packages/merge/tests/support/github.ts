@@ -74,6 +74,7 @@ export function github(dir: string, state: any) {
     // What someone else did while the gate ran.
     Object.assign(pull, gate.after)
     if (gate.dev) state.dev = gate.dev
+    if (gate.works) state.works = gate.works
     if (gate.fails) return { err: `gate: ${gate.fails}\n`, status: 1 }
     const status = gate.status ?? ({ merge: 0, 'not-yet': 3, ask: 4 } as Record<string, number>)[gate.answer] ?? 0
     return { out: `${[gate.answer, `pull request #${gate.number ?? number} at ${headRefOid}`, ...gate.reasons].join('\n')}\n`, status }
@@ -154,8 +155,17 @@ export function github(dir: string, state: any) {
       'ready',
       RegExp(`^pr ready (\\d+) --repo ${repository}$`),
       (number) => {
+        if (state.pulls[number].isDraft) state.pulls[number].marks++
         state.pulls[number].isDraft = false
       },
+    ],
+    // One ID a line, as the `--jq` of the call gives them.
+    [
+      'marks',
+      RegExp(
+        `^api --paginate repos/${repository}/issues/(\\d+)/events\\?per_page=100 --jq \\.\\[\\] \\| select\\(\\.event == "ready_for_review"\\) \\| \\.id$`,
+      ),
+      (number) => Array.from({ length: state.pulls[number].marks }, (_, at) => `${at + 1}\n`).join(''),
     ],
     [
       'undo',
@@ -222,7 +232,7 @@ export function github(dir: string, state: any) {
     Object.assign(pull ?? {}, pull?.on?.[step])
     Object.assign(state, state.after?.[step])
     if (state.lost === step) fail('the answer was lost')
-    return { out: found === undefined ? '' : JSON.stringify(found), err, status: 0 }
+    return { out: typeof found === 'string' ? found : found === undefined ? '' : JSON.stringify(found), err, status: 0 }
   }
   // Open for both ends, so that it does not end between two calls.
   const heard = new Socket({ fd: openSync(join(calls, 'new'), constants.O_RDWR | constants.O_NONBLOCK), readable: true, writable: false })

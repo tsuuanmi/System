@@ -13,7 +13,7 @@ The Host opens pull requests as drafts. When the gate answers `merge` for one, o
 
 **A draft that no Work of this Host opened waits** until a Coordinator marks it ready. One that is marked ready is not held to its Works, **also what is pushed later**.
 
-After the comment it marks the draft ready, and merges. When it did not merge, the draft is a draft again, unless someone else had marked it, made it a draft or closed it. A mark that someone set anew in those seconds is taken back too: mark it again. It stays ready when the merge may still go through, the undo failed, or the run was stopped in between: make it a draft again.
+After the comment it marks the draft ready, and merges. When it did not merge, the draft is a draft again, unless someone else had marked it, made it a draft or closed it. A mark that someone set anew in those seconds stays; when the marks cannot be read, it is taken back too: mark it again. It stays ready when the merge may still go through, the undo failed, or the run was stopped in between: make it a draft again.
 
 ## The label `hold`
 

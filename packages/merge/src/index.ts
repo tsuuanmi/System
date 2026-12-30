@@ -97,19 +97,30 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
     whole = false
     say(`only the newest ${MOST} open pull requests were read`)
   }
-  open.sort((a, b) => a.number - b.number)
 
   /** Why nothing more may be merged or joined in this run. */
   let stop = await github.red().catch(failed)
   if (stop) say(`nothing is merged or joined: ${stop}`)
 
   /** Why a draft is left alone for its Works. */
-  const works = ({ url, branch }: Candidate): Promise<string | undefined> => {
+  const works = ({ url, branch }: Pick<Candidate, 'url' | 'branch'>): Promise<string | undefined> => {
     progress.step = 'the read of its Works'
     return atWork(url, branch).catch((error: Error) => {
       throw new Error(`whether its Works have ended cannot be read: ${error.message}`)
     })
   }
+
+  // Those that would wait for their Works go last, so that they do not use up the time of the others.
+  const last = new Set<number>()
+  try {
+    for (const { number, url, isDraft, headRefName: branch } of open) {
+      progress.at = number
+      if (isDraft && (await works({ url, branch }))) last.add(number)
+    }
+  } catch {
+    // The order alone is lost: the Works are read again before anything is written, and that read says why it failed.
+  }
+  open.sort((a, b) => Number(last.has(a.number)) - Number(last.has(b.number)) || a.number - b.number)
 
   /** Why one that was judged may not be written to after all. The reads of the Works take a while, so they go first, and the label is read last. */
   const against = async (judged: Candidate): Promise<string | undefined> => {

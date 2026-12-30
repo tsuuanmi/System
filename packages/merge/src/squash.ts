@@ -71,6 +71,16 @@ export async function squash({ repository, call, gh, view, red }: Reader, judged
     }
   }
 
+  /** How often anyone marked it ready, to compare with another count, or `unread`. */
+  const marks = (unread: number): Promise<number> => {
+    const asked = ['api', '--paginate', `repos/${repository}/issues/${number}/events?per_page=100`, '--jq', '.[] | select(.event == "ready_for_review") | .id']
+    return gh('the read of the ready marks', asked).then(
+      (ids) => ids.split('\n').length,
+      () => unread,
+    )
+  }
+  let before = 0
+
   /** Write the comment, or say why it is not seen to be written. */
   const record = async (): Promise<string | undefined> => {
     const written = Date.now()
@@ -98,6 +108,7 @@ export async function squash({ repository, call, gh, view, red }: Reader, judged
     // Before the merge call, so that no merge is without its record, and a later run knows the head for a tried one.
     const unwritten = await record()
     if (unwritten) return stopped(unwritten)
+    if (judged.draft) before = await marks(Infinity)
     let { pull, stop } = await still()
     if (stop) return stop
     if (pull.isDraft) {
@@ -165,6 +176,7 @@ export async function squash({ repository, call, gh, view, red }: Reader, judged
     if (pull.state !== 'OPEN') return and('`gh pr ready` was sent and is not undone')
     if (pull.isDraft) return outcome
     if (failure) return and(`it is still ready: ${failure}`)
+    if ((await marks(0)) > before + 1) return and('someone marked it ready anew, so it stays ready')
     await gh('gh pr ready --undo', ['pr', 'ready', ...of, '--undo'])
     return outcome
   }

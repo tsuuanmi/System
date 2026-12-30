@@ -96,6 +96,8 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
       parents: [{}],
       checks: GREEN,
       comments: [],
+      // How often it was marked ready.
+      marks: 0,
       ...change,
     },
   ])
@@ -132,9 +134,11 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
           ...(more && { next: works.at(-1).id }),
         }),
         'work.show': ({ work }: { work: string }) => {
-          // What someone else did while the Works were read.
-          Object.assign(state.pulls[7] ?? {}, state.onShow)
-          Object.assign(state, state.after?.show)
+          // What someone else did while the Works were read, after the gate answered.
+          if (hub.gates.length) {
+            Object.assign(state.pulls[7] ?? {}, state.onShow)
+            Object.assign(state, state.after?.show)
+          }
           return state.works.find((one: WorkView) => one.id === work)
         },
       } as unknown as Handlers,
@@ -629,6 +633,7 @@ describe('drafts and the label `hold`', LINUX, () => {
       opener(8, { status: 'running' }),
       work(3, { repairs: id(8), status: 'running' }),
       work(4, { status: 'running' }),
+      work(5, { status: 'running', reviews: { work: id(8), number: 8, url: address(8), head: head(8), mergeBase: head(1) } }),
     ]
     const here = site(t, { 7: { ...merges, ...draft(7), listed: { ...draft(7), ...MOVED } } }, { works })
     // The branch of a Work whose Task names none, and a draft that lacks only the join.
@@ -655,6 +660,12 @@ describe('drafts and the label `hold`', LINUX, () => {
       ['its Work', { works: [opener(7, { status: 'running' })] }, runs(7), 0],
       ['a repair', { works: [opener(7), work(1, { status: 'running', repairs: id(7) })] }, runs(1), 0],
       ['a review', { works: [opener(7), work(2, { status: 'running', reviews })] }, runs(2), 0],
+      [
+        'a review of a repair',
+        { works: [opener(7), work(1, { repairs: id(7) }), work(2, { status: 'running', reviews: { ...reviews, work: id(1) } })] },
+        runs(2),
+        0,
+      ],
       ['the list fails', { works: [opener(7)], refuses: 'work.list' }, unread, 1],
       ['a later page fails', { works: [opener(7), work(1)], page: 1, refuses: id(7) }, unread, 1],
       ['the record of its Work fails', { works: [opener(7)], refuses: id(7) }, unread, 1],
@@ -739,6 +750,20 @@ describe('drafts and the label `hold`', LINUX, () => {
     const [, , { lines }] = await Promise.all([none.act(), runs.act(), own.act()])
     assert.deepEqual([none.writes, runs.writes, own.writes], [['join 9'], ['join 9'], []])
     assert.match(of(lines, 9), /^wait: #7 was joined with dev and waits for its CI/)
+  })
+
+  test('one that no running Work holds is judged before the drafts that would wait for theirs, and what the Works are after the gate decides', async (t) => {
+    const starts = [opener(7), opener(8, { status: 'running' })]
+    const here = site(
+      t,
+      { 6: { ...merges, ...draft(6) }, 7: { ...merges, ...draft(7) }, 8: { gate: { ...merges.gate, works: starts }, ...draft(8) }, 9: lacks },
+      { works: [opener(7, { status: 'running' }), opener(8)] },
+    )
+    const got = await here.act()
+    assert.deepEqual(here.gates, [8, 9, 6, 7])
+    assert.match(of(got.lines, 8), /^wait: the Work w-0000000800000000 of it still runs/)
+    assert.match(of(got.lines, 7), /^merged: /)
+    assert.deepEqual([got.status, here.writes], [0, ['comment 7', 'ready 7', 'merge 7']])
   })
 
   test('a stop while the Works are read names that step', async (t) => {
@@ -863,11 +888,18 @@ describe('what becomes of a merge', LINUX, () => {
     ])
   })
 
-  test('one that is ready, or that someone else marks ready meanwhile, stays ready when its merge is refused', async (t) => {
+  test('one that is ready, or that someone else marks ready meanwhile or anew, stays ready when its merge is refused', async (t) => {
     const refused = { headRefOid: OTHER }
+    const unread = { fail: { marks: 'no events' } }
+    const anew = { pull: { marks: 1, before: { merge: { ...refused, marks: 3 } } } }
     await check(t, [
       ['ready', { pull: { isDraft: false, before: { merge: refused } } }, /^wait: not merged: /, ['comment', 'merge'], false],
       ['marked meanwhile', { pull: { before: { ready: { isDraft: false }, merge: refused } } }, /^wait: not merged: /, all, false],
+      ['marked anew', anew, /^wait: not merged: .*; someone marked it ready anew, so it stays ready$/, all, false],
+      // Without that read the mark is the program's own, as is one after an earlier mark.
+      ['anew, first count unread', { ...anew, state: { ...unread, after: { ready: { fail: {} } } } }, /^wait: not merged: .*b{40}$/, [...all, 'undo'], true],
+      ['anew, second count unread', { ...anew, state: { after: { ready: unread } } }, /^wait: not merged: .*b{40}$/, [...all, 'undo'], true],
+      ['marked once before', { pull: { marks: 1, before: { merge: refused } } }, /^wait: not merged: .*the head is now b{40}$/, [...all, 'undo'], true],
     ])
   })
 

@@ -24,7 +24,8 @@ export async function atWork(url: string, branch: string): Promise<string | unde
   if (!opener) return 'no Work of this Host opened it, so a Coordinator marks it ready'
   for (const { id } of rows.filter(({ status }) => status === 'running')) {
     const { repairs, reviews } = await ask('work.show', { work: id })
-    if ([id, repairs, reviews?.work].includes(opener)) return `the Work ${id} of it still runs`
+    // A review names the Work that was read, which may be a repair, so the address tells it.
+    if ([id, repairs].includes(opener) || here(reviews?.url)) return `the Work ${id} of it still runs`
   }
   return undefined
 }
