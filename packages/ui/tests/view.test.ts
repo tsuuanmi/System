@@ -122,6 +122,32 @@ test('a task has the Workers of the running Works its because names, and its pul
   const items = [listItem('asks', { state: 'waiting', because: `Which, before ${RUNNING} ends?`, works: [] })]
   const [asks] = made({ lists: [['shop', { result: { project: 'shop', items } as never }]] }).tasks
   assert.deepEqual([asks.id, asks.workers], ['asks', []])
+  // With `status` alone, no Work of a waiting item runs, and what the list says it waits for is none of an item's own.
+  const alone = made(
+    {
+      lists: [['shop', { failed: 'no' }]],
+      shown: [
+        [RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['running', 'claude-code/1']]]]) }],
+        [SECOND, { result: workShow(SECOND, [['implement', 'running', [['running', 'codex/1']]]]) }],
+      ],
+    },
+    (answer) => {
+      answer.running.items.push({ ...answer.running.items[0], id: SECOND })
+      answer.todo.items[0].list.items = [
+        { id: 'waits', title: 'T', when: 'now', state: 'waiting', because: `${RUNNING} runs` },
+        { id: 'both', title: 'T', when: 'now', state: 'in progress', because: `${SECOND} runs; the list says it waits for: ${RUNNING} runs` },
+        { id: 'unread', title: 'T', when: 'now', state: 'unknown', because: `#99 is not there; else waiting: ${RUNNING} runs` },
+      ]
+    },
+  ).tasks
+  assert.deepEqual(
+    alone.map(({ id, workers }: any) => [id, workers]),
+    [
+      ['waits', []],
+      ['both', ['codex/1']],
+      ['unread', []],
+    ],
+  )
 })
 
 test('a number alone is a link only when status lists one repository and left none out, and a cut number or item#41 names no pull request', () => {

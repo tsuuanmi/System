@@ -1440,8 +1440,16 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
   // Each field is set where it stands, added after the others, or removed; what is beside it stays.
   change({ id: 'literal', waiting: 'One?\nTwo?' })
   assert.ok(read().includes('    waiting: "One?\\nTwo?" # asked twice\n'))
-  change({ id: 'literal', waiting: '', doing: 'By hand', works: ['w-0000000000000002'], pulls: [3], more: true, title: 'Dài '.repeat(60) })
-  const changed = `  # about literal\n  -\n    id: literal\n    title: ${'Dài '.repeat(60).trim()}\n    when: later\n    works: [w-0000000000000002] # by hand\n    note: |\n      # no comment\n\n        kept\n    pulls: [3]\n    doing: By hand\n    more: true\n`
+  change({
+    id: 'literal',
+    waiting: '',
+    doing: 'By hand',
+    works: ['w-0000000000000002', 'w-0000000000000003'],
+    pulls: [3],
+    more: true,
+    title: 'Dài '.repeat(60),
+  })
+  const changed = `  # about literal\n  -\n    id: literal\n    title: ${'Dài '.repeat(60).trim()}\n    when: later\n    works: [w-0000000000000002, w-0000000000000003] # by hand\n    note: |\n      # no comment\n\n        kept\n    pulls: [3]\n    doing: By hand\n    more: true\n`
   assert.equal(read(), head + folded + section + quoted + changed + end)
   change({ id: 'folded', when: 'soon', note: '' })
   const shorter = folded.replace('when: now ', 'when: soon ').replace(/ {4}note: .*\n/, '')

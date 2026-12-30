@@ -34,6 +34,9 @@ const STOPPED = /^(?:its last Work w-[0-9a-f]{16} (?:failed|was cancelled)|the r
 /** A further part of such a reason that tells of nothing that goes on. */
 const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged)$/
 
+/** Before what the list says an item waits for, where a reason has it behind other parts: somebody's words, which name nothing of the item's own. */
+const WAITS = /; (?:the list says it waits for|else waiting): /
+
 /** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
 const SPOKEN =
   /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
@@ -271,10 +274,14 @@ export function view(answers: Answers) {
       const { id, title, when, state, because } = item
       // Only `todo.list` gives these; an item of `status` has none.
       const { works: made, pulls: own, byHand, found, doneAt } = item as Partial<ListItem>
-      const named = because.match(/w-[0-9a-f]{16}/g) ?? []
+      const words = because.split(WAITS)[0]!
+      const named = words.match(/w-[0-9a-f]{16}/g) ?? []
+      // No Work of a waiting item runs, so one that its words name is another's.
       const busy = made
         ? made.filter((work) => work.status === 'running').map((work) => work.id)
-        : named.filter((work) => runningBy.has(work) || (left && /\bruns?\b/.test(because)))
+        : state === 'waiting'
+          ? []
+          : named.filter((work) => runningBy.has(work) || (left && /\bruns?\b/.test(words)))
       // A Work that was not read one by one, or that `status` left out, may have a Worker the page does not know.
       const unsure = busy.some((work) => {
         const one = runningBy.get(work)
@@ -315,7 +322,7 @@ export function view(answers: Answers) {
                   : ('progress' as const),
         workers: [
           ...new Set(
-            [...(made ? [] : named), ...busy].flatMap(
+            [...(made || state === 'waiting' ? [] : named), ...busy].flatMap(
               (work) => runningBy.get(work)?.workers ?? shown.get(work)?.running.flatMap(({ worker }) => worker ?? []) ?? [],
             ),
           ),
@@ -324,7 +331,7 @@ export function view(answers: Answers) {
         pulls: pullsIn(because, own, own && foreign),
         prs: own?.map(prOf),
         /** With `status` alone: the Works and pull requests that its reason names as its own, as they stand there. */
-        holds: made ? undefined : [...named, ...pullsIn(because).map(({ ref }) => ref)],
+        holds: made ? undefined : [...named, ...pullsIn(words).map(({ ref }) => ref)],
         works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
       }
     })

@@ -8056,9 +8056,18 @@ test('a published change is held by the task whose own pull request it is, or wh
   for (const [because, state] of [
     ['#4 is open', 'in progress'],
     ['Say when #4 is to be merged', 'waiting'],
-    ['#9 is open; the list says it waits for: #4 is open', 'in progress'],
+    ['#4 is open; the list says it waits for: #9 is open', 'in progress'],
   ] as const)
     assert.equal((await alone(because, state)).rows, '', because)
+  // What the list says an item waits for, behind what goes on or what could not be read, is not its own.
+  for (const [because, state] of [
+    ['#9 is open; the list says it waits for: #4 is open', 'in progress'],
+    ['#9 is unknown: no network; else waiting: #4 is open', 'unknown'],
+  ] as const) {
+    const { rows, html } = await alone(because, state)
+    assert.match(rows, shows, because)
+    assert.match(html, /<a href="https:\/\/github\.com\/example\/shop\/pull\/4">#4<\/a>|PR 4/, because)
+  }
 })
 
 test('the most common reasons read as words, only those that came twice, and a long one is cut at a word', async () => {
