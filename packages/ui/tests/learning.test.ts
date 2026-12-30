@@ -83,12 +83,12 @@ test('a file of learning that cannot be used is left out whole and named with wh
   const field = (more: object) => topic({ insights: [insight(), insight(more)] })
   for (const [text, why] of [
     ['title: [secret', /^is not YAML that can be read: [A-Z_]+ at line 1, column \d+$/],
-    ['title: secret\ntitle: secret\n', /DUPLICATE_KEY$/],
+    ['title: secret\ntitle: secret\n', /^is not YAML that can be read: DUPLICATE_KEY$/],
     [`note: ${'x'.repeat(1024 * 1024)}`, /^is over 1 MiB$/],
     [topic({ topic: 'secret' }), /^topic is not the name of the file$/],
     [topic({ updated: 'secret' }), /^updated is no time$/],
     [topic({ work: undefined }), /^work is no Work ID$/],
-    [topic({ answers: ['secret'] }), /^answers is no list/],
+    [topic({ answers: ['secret'] }), /^answers is no list of at most 500 Work IDs$/],
     [topic({ insights: [insight(), insight(), insight(), insight()] }), /^insights is no list of at most 3$/],
     [field({ why: 3 }), /^why of insight 2 is no text$/],
     [field({ source: 'javascript:secret' }), /^source of insight 2 is no https address$/],

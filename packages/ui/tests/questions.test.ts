@@ -70,6 +70,7 @@ test('a turn has the files that are a Question in their order, what is none with
   symlinkSync('b.yml', join(dir(), 'i.yml'))
   writeFileSync(join(home, 'secret.yml'), 'title: a@example.com\n')
   symlinkSync(join(home, 'secret.yml'), join(dir(), 'j.yml'))
+  put('k.yml', 'title: one\ntitle: two\n')
   put('retired/r.yml', 'title: rests\n')
   const [got] = await turns()
   assert.doesNotMatch(JSON.stringify(got), /example\.com/)
@@ -92,6 +93,7 @@ test('a turn has the files that are a Question in their order, what is none with
       ['d.yml', 'is not YAML that can be read: BAD_INDENT'],
       ['g.yml', 'is not a file'],
       ['h.yml', 'could not be read (ENOENT)'],
+      ['k.yml', 'is not YAML that can be read: DUPLICATE_KEY'],
     ],
   )
   assert.equal(got.resting, 1)

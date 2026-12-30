@@ -402,6 +402,32 @@ const listing = (change: Partial<Handlers> = {}): Partial<Handlers> => ({
   ...change,
 })
 
+test('a read asks the Host only these seven operations, none of which changes anything, one page of 200 Works, one of 100 answers and at most 20 running Works', async (t) => {
+  const running = Array.from({ length: 25 }, (_, n) => ({ id: ID(n + 1), workflow: 'development', admittedAt: '2026-01-15T08:00:00.000Z' }))
+  const { home, asked } = await host(t, {
+    status: () =>
+      status((answer) => {
+        answer.running = { items: running, omitted: 0 }
+      }),
+  })
+  const view = await viewOf(await server(t, home))
+  assert.equal(view.error, undefined)
+  assert.deepEqual(
+    asked
+      .filter(([name]) => name !== 'work.show')
+      .map(([name]) => name)
+      .sort(),
+    ['host.status', 'research.list', 'status', 'todo.list', 'work.list', 'worker.list'],
+  )
+  assert.deepEqual(
+    asked.filter(([name]) => name === 'work.show').map(([, params]) => (params as { work: string }).work),
+    running.slice(0, 20).map(({ id }) => id),
+  )
+  assert.deepEqual(asked.find(([name]) => name === 'work.list')![1], { limit: 200 })
+  // As many answers as one page gives.
+  assert.deepEqual(asked.find(([name]) => name === 'research.list')![1], { limit: 100 })
+})
+
 test('a read asks todo.list for each Project with a list, all its pages; with a Host that does not know it, the view has what status gives', async (t) => {
   const stand = await host(t, listing())
   const view = await viewOf(await server(t, stand.home))
@@ -427,6 +453,11 @@ test('a read asks todo.list for each Project with a list, all its pages; with a 
   )
   const left = await viewOf(await server(t, older.home))
   assert.deepEqual([left.tasks, left.tasksLeft], [[], { shop: 2 }])
+  // A Host whose pages never end does not hold the read for ever.
+  let page = 0
+  const endless = await host(t, listing({ 'todo.list': (() => ({ project: 'shop', items: [], next: `n${++page}` })) as never }))
+  const stopped = await viewOf(await server(t, endless.home))
+  assert.deepEqual([page, stopped.tasksLeft, stopped.unknown.includes('todo.list shop: it has over 100 pages')], [100, { shop: 2 }, true])
 })
 
 /** The Works of "many", the newest first, from the `from`th on. */

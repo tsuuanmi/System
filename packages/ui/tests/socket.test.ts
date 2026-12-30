@@ -195,8 +195,11 @@ test('an edit of the names file by hand shows with no read of System, and a file
   const names = join(closed(t), 'names.json')
   const options: Options = { open: () => hostSession(home), allow: LOGIN, names }
   const path = await onSocket(t, options)
-  const view = async (of = path) => JSON.parse((await over(of, '/view.json', READER)).body)
+  const view = async (of = path, headers: object = READER) => JSON.parse((await over(of, '/view.json', headers as never)).body)
   assert.equal((await view()).namesFailed, 'there is no such file')
+  // Also on a page without a login to allow, which can write nothing.
+  const open = await onSocket(t, { ...options, allow: undefined })
+  assert.deepEqual((await view(open, { Host: 'localhost' })).labels, {})
   writeFileSync(names, '{"codex/1": {"label": "Night work", "email": "night@example.com", "resets": [{"until": "2026-12-25T14:59:00+07:00"}]}}')
   const edited = await view()
   const { email, resets } = edited.accounts.find(({ ref }: { ref: string }) => ref === 'codex/1')
@@ -204,7 +207,8 @@ test('an edit of the names file by hand shows with no read of System, and a file
     [edited.labels, email, resets, edited.namesFailed],
     [{ 'codex/1': 'Night work' }, 'night@example.com', [{ until: '2026-12-25T07:59:00.000Z' }], undefined],
   )
-  assert.equal(reads(), 1)
+  assert.deepEqual((await view(open, { Host: 'localhost' })).labels, { 'codex/1': 'Night work' })
+  assert.equal(reads(), 2, 'one for each page')
 
   writeFileSync(names, '{"codex/1": {"email": secret@example.com}}')
   const refused = await view(await onSocket(t, options))

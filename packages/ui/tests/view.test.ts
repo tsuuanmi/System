@@ -286,6 +286,17 @@ test('an item in the one-line form is a question with its time and recommendatio
     [`- ${day} (asked again): May it go?`, [{ at, question: 'May it go?' }]],
     [`${day}: Which?\n\n1. Delete it.\n2) Keep it.\n- Say when.`, [{ at, question: 'Which?', options: '1. Delete it.\n2) Keep it.' }, note('Say when.')]],
     [`- ${day}: Which? Recommend: 1.\n  1. Delete it.\n  2. Keep it.`, [{ at, question: 'Which?', recommend: '1.', rest: '1. Delete it.\n  2. Keep it.' }]],
+    // A numbered entry with its own time is a question, and no option of the one before.
+    [
+      `${day}: Which?\n1. Delete it.\n2. ${day}: Raise it?`,
+      [
+        { at, question: 'Which?', options: '1. Delete it.' },
+        { at, question: 'Raise it?' },
+      ],
+    ],
+    // Only an empty line or an indented list begins the detail: any other line below belongs to the one above.
+    [`- ${day}: May it go? Recommend: yes.\n  It is old.`, [{ at, question: 'May it go?', recommend: 'yes. It is old.' }]],
+    [`- ${day}: May it go?\n  It is old.`, [{ at, note: 'May it go?', rest: 'It is old.' }]],
     ['- 2026-01-12: Raise it?', [{ said: '2026-01-12', question: 'Raise it?', changedAt: AT }]],
     ['- 2026-02-30 07:30 UTC: Is this a day?', [{ said: '2026-02-30 07:30 UTC', question: 'Is this a day?', changedAt: AT }]],
     // The newest first, and then those without a date.
@@ -311,6 +322,8 @@ test('an item in the one-line form is a question with its time and recommendatio
       9,
     ],
     [`- ${day}: Raise it? Recommend: yes.\n\n  It is ol`, [{ at, question: 'Raise it?', recommend: 'yes.', rest: 'It is ol…', cut: true }], 9],
+    [`${day}: Which?\n1. Delete it.\n2. Keep`, [{ at, question: 'Which?', options: '1. Delete it.\n2. Keep…', cut: true }], 9],
+    [`${day}: Which?\n1. Delete it.\n2. `, [{ at, question: 'Which?', options: '1. Delete it.', cut: true }], 9],
     ['- Say when.\n- ', [{ ...note('Say when.'), cut: true }], 9],
     ['- ', [{ ...note('…'), cut: true }], 9],
     ['Nothing.', [{ ...note('Nothing. …'), cut: true }], 9],
