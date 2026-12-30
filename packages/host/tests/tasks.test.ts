@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -10,8 +10,10 @@ import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Result } from '@system/api'
 import { call, request, socketPath } from '@system/api/socket'
-import { placeOf } from '../src/items.ts'
-import { memoryTasks } from './fixtures/tasks.ts'
+import { fold, recordSchema } from '../../work/src/record.ts'
+import { writeState } from '../../work/tests/fixtures/ghstate.ts'
+import { placeOf, submitFor } from '../src/items.ts'
+import { listed, memoryTasks } from './fixtures/tasks.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 const cli = resolve(import.meta.dirname, '../../cli/bin/system.ts')
@@ -323,4 +325,82 @@ test('a workspace whose name the operations of the list refuse gets no item, and
     )
   assert.equal(tasks.lists().size, 0)
   assert.equal(placeOf(() => tasks, { workflow: 'investigate', task, topic: 'soil' })('my shop', undefined)(), undefined)
+})
+
+test('the refusal of a submission that names neither names only the items that are not done, as todo.list states them, and does not wait long for the git host', {
+  timeout: 120_000,
+}, async (t) => {
+  const home = homeOf(t, ['shop'])
+  const repository = join(home, 'repository')
+  ran(home, 'git', ['init', '--quiet', repository])
+  ran(home, 'git', ['-C', repository, 'remote', 'add', 'origin', 'https://github.com/test/project.git'])
+  mkdirSync(join(home, 'bin'))
+  symlinkSync(resolve(import.meta.dirname, '../../work/tests/fixtures/gh.mjs'), join(home, 'bin', 'gh'))
+  const github = join(home, 'github.json')
+  const prs = [
+    { number: 1, state: 'MERGED', mergedAt: '2026-12-01T00:00:00Z' },
+    { number: 2, state: 'OPEN' },
+  ]
+  writeState(github, { calls: [], prs })
+  const path = process.env.PATH
+  t.after(() => {
+    process.env.PATH = path
+    delete process.env.FAKE_GH_STATE
+  })
+  process.env.PATH = `${join(home, 'bin')}:${path}`
+  process.env.FAKE_GH_STATE = github
+
+  const record = recordSchema.parse({
+    id: 'w-0000000000000001',
+    events: [
+      {
+        type: 'admitted',
+        at: '2026-12-01T00:00:00Z',
+        key: 'k',
+        request: 'r',
+        task: 't',
+        workflow: { id: 'research', version: 1, steps: [{ id: 'idea', kind: 'worker', capability: 'x', produces: 'text' }] },
+        project: 'shop',
+        item: 'researched',
+      },
+      { type: 'terminal', at: '2026-12-02T00:00:00Z', status: 'succeeded' },
+    ],
+  })
+  const works = [{ view: fold(record).view, events: record.events, publishing: false, title: async () => 'T' }]
+  const projects = [{ name: 'shop', path: repository, pullRequest: { remote: 'origin', base: 'dev' } }]
+  let read = 0
+  const work: Parameters<typeof submitFor>[0] = {
+    facts: () => (read++, { works, accounts: [], projects }),
+    submit: async (_params, client) => {
+      await client!.place('shop', undefined)()
+      return { work: 'w-0000000000000002', status: 'running', key: 'k', duplicate: false }
+    },
+  }
+  const tasks = memoryTasks()
+  const submit = (item?: string) => submitFor(work, () => tasks, { workflow: 'development', task: { title: 'T' }, item } as Parameters<typeof submitFor>[2])
+  const refused = async (there: string) => assert.rejects(submit(), refusal('refused', new RegExp(`of the Project shop \\(${there}; a new id adds`)))
+
+  await listed(
+    tasks,
+    'shop',
+    `items:
+  - { id: merged, title: T, when: now, pulls: [1] }
+  - { id: researched, title: T, when: now }
+  - { id: said, title: T, when: now, done: '2026-12-01' }
+  - { id: reopened, title: T, when: now, done: '2026-12-01', pulls: [2] }
+  - { id: fresh, title: T, when: now }`,
+  )
+  await refused('not done are reopened, fresh')
+
+  await submit('fresh')
+  assert.equal(read, 1, 'a submission that names an item reads nothing of the Works')
+
+  for (const id of ['reopened', 'fresh']) await tasks.change({ project: 'shop', id, remove: true })
+  await refused('it has no item that is not done')
+
+  // A git host that does not answer: what needs it is named, and what does not stays out.
+  writeState(github, { calls: [], prs, mode: 'hang' })
+  const began = Date.now()
+  await refused('not done are merged')
+  assert.ok(Date.now() - began < 8_000, `${Date.now() - began} ms`)
 })
