@@ -877,11 +877,6 @@ test('a passage is found only where the page says it, and a page that shows no t
   ]
   const filler = ' Readers of research articles meet it.'.repeat(8)
   const app = '<script src="/app.js"></script>'
-  const refreshing = (content: string) => `<meta http-equiv="refresh" content="${content}">`
-  const refresh = (content: string, words = 'Redirecting... Click here if you are not redirected.') =>
-    `<html><head>${refreshing(content)}</head><body>${words}</body></html>`
-  const leads = 'leads on to another page'
-  const loads = 'still loading'
   // The path, the status, the body, and why the page proves nothing absent.
   const unread: [string, number, string, string | undefined][] = [
     ['/accepted', 202, '', 'HTTP 202'],
@@ -901,47 +896,10 @@ test('a passage is found only where the page says it, and a page that shows no t
     ['/?from=home', 302, '/', undefined],
     ['/moved', 302, '/other?token=1', undefined],
     ['/title-places', 200, `<title>${'45% '.repeat(700_000)}</title><body>Words.</body>`, 'search limit'],
-    // A refresh leads on when the first one that counts names another address that a browser would open.
-    ['/refresh', 200, refresh('0; url=/target?token=1'), leads],
-    ['/refresh-query', 200, refresh('0; url=?b=1'), leads],
-    ['/refresh-forms', 200, `<META HTTP-EQUIV=Refresh CONTENT=" 0.5 , URL = '/target' "><p>Moved.</p>`, leads],
-    ['/refresh-bare', 200, refresh('0 https://other.test/'), leads],
-    ['/refresh-base', 200, `<base href="/a/">${refresh('0; url=refresh-base')}`, leads],
-    ['/refresh-noscript', 200, `<noscript>${refreshing('0; url=/target')}</noscript>Moved.`, leads],
-    ['/refresh-long', 200, `${refresh('0; url=/target')}<!--${'x'.repeat(64 * 1024)}-->`, leads],
-    ['/no-refresh', 200, '<body>Redirecting... Click here if you are not redirected.</body>', undefined],
-    ['/refresh-time', 200, refresh('30'), undefined],
-    ['/refresh-own?a=1', 200, refresh('30; url=/refresh-own?a=1#top'), undefined],
-    ['/refresh-quoted', 200, refresh("30; url='/refresh-quoted' "), undefined],
-    ['/refresh-empty', 200, `<base href="/a/">${refresh('30; url=')}`, undefined],
-    ['/refresh-first', 200, `${refreshing('30')}${refresh('0; url=/target')}`, undefined],
-    ['/refresh-script', 200, refresh('0; url=javascript:go()'), undefined],
-    ['/refresh-broken', 200, refresh('0; url=http://['), undefined],
-    ['/refresh-no-time', 200, refresh('soon; url=/target'), undefined],
-    ['/refresh-other-meta', 200, '<meta name="refresh" content="0; url=/target"><p>Moved.</p>', undefined],
-    ['/refresh-hidden', 200, `<!-- ${refreshing('0; url=/target')} --><template>${refreshing('0; url=/target')}</template><p>Moved.</p>`, undefined],
-    ['/refresh-words', 200, refresh('0; url=/target', `Moved.${filler}`), undefined],
-    // A script has still to make the text when all there is besides is a loading notice, or what `noscript` says.
-    ...[
-      'Loading',
-      'Loading...',
-      'Loading the page…',
-      'LOADING, please wait.',
-      'Please wait while loading',
-      'Wird geladen…',
-      'Bitte warten',
-      'Chargement en cours...',
-      'Veuillez patienter',
-      'Cargando...',
-      'Caricamento in corso',
-      'Carregando…',
-      'Загрузка...',
-      '加载中…',
-      '載入中',
-      '読み込み中...',
-    ].map((words, i) => [`/loading/${i}`, 200, `<body><div>${words}</div>${app}</body>`, loads] as [string, number, string, string]),
-    ['/loading-title', 200, `<title>The app</title><script type="module">start()</script><p>Loading...</p>`, loads],
-    ['/loading-template', 200, `<head><template><p>Item row</p></template></head><body>Loading...<template>Item row</template>${app}</body>`, loads],
+    // A page that still loads or leads on is read as it is served.
+    ['/refresh', 200, '<meta http-equiv="refresh" content="0; url=/target">Redirecting...', undefined],
+    ['/loading', 200, `<body><div>Loading...</div>${app}</body>`, undefined],
+    // A script has still to make the text when all there is besides is what `noscript` says.
     [
       '/noscript-template',
       200,
@@ -950,7 +908,6 @@ test('a passage is found only where the page says it, and a page that shows no t
     ],
     ['/template-only', 200, `<body><template>Item row</template>${app}</body>`, 'needs JavaScript'],
     ['/template-words', 200, `<body><template>Item row</template>It helps.${app}</body>`, undefined],
-    ['/loading-noscript', 200, `<body>Loading...<noscript>Bitte Skripte einschalten.</noscript>${app}</body>`, loads],
     [
       '/noscript',
       200,
@@ -958,19 +915,8 @@ test('a passage is found only where the page says it, and a page that shows no t
       'needs JavaScript',
     ],
     ['/noscript-title', 200, `<title>Die App</title>${app}<noscript>Bitte Skripte einschalten.</noscript>`, 'needs JavaScript'],
-    ['/loading-static', 200, '<body><div>Loading...</div></body>', undefined],
-    [
-      '/loading-data',
-      200,
-      '<body>Loading...<script type="application/ld+json">{}</script><!-- <script></script> --><noscript><script src="/a.js"></script></noscript></body>',
-      undefined,
-    ],
-    ['/loading-words', 200, `<body>Loading docks open on Sundays.${app}</body>`, undefined],
-    ['/loading-more', 200, `<body><p>Loading...</p><p>It helps.</p>${app}</body>`, undefined],
     ['/noscript-static', 200, '<body><noscript>Bitte Skripte einschalten.</noscript></body>', undefined],
     ['/noscript-words', 200, `<body><noscript>Bitte Skripte einschalten.</noscript>It helps.${app}</body>`, undefined],
-    ['/loading-blank', 200, `<body>Loading...${'<p> </p>'.repeat(400)}It helps.${app}</body>`, undefined],
-    ['/loading-no-element', 200, `${app}Loading...`, loads],
     ['/noscript-long', 200, `<body><noscript>Bitte.${filler}</noscript>${app}</body>`, undefined],
   ]
   const server = createServer((req, res) => {

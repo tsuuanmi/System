@@ -315,10 +315,10 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       const desired = byId(rows)
       for (const id of desired.keys()) if (id?.startsWith?.('\0')) refused.push(`${UNNAMED}: give it one, by which pendingRestart and a patch can name it`)
       for (const id of replaced(profile, own))
-        refused.push(`${called(id)}: config replaces the config that an earlier patch of this file gives the row: only the last one counts`)
+        refused.push(message(`${called(id)}: config replaces the config that an earlier patch of this file gives the row: only the last one counts`))
       // The Loader's own rule for the options it refuses.
       for (const row of everyRow(rows))
-        for (const issue of validateOptions(row, EntryTree.sep)) refused.push(`${called(row.id)}: ${message(issue.message)}, and a start refuses the row`)
+        for (const issue of validateOptions(row, EntryTree.sep)) refused.push(message(`${called(row.id)}: ${issue.message}, and a start refuses the row`))
       const pendingRestart: string[] = []
       for (const id of new Set([...initial.keys(), ...desired.keys()])) {
         const before = initial.get(id)

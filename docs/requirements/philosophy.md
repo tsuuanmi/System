@@ -35,7 +35,7 @@ The number of agents is not a goal.
 
 ## Review sets the pace
 
-A Worker writes a change in minutes; reading and proving it takes longer. So the number of Works in flight follows what can be reviewed properly, and effort goes first to a surer and cheaper review. A Worker on another Account than the writer's reads the change. The [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) says which findings hold a merge. A change at a boundary with the outside is accepted on a real run ([evidence map](../../.agents/project.md#evidence-map)).
+A Worker writes a change in minutes; reading and proving it takes longer. So the number of Works in flight follows what can be reviewed properly, and effort goes first to a surer and cheaper review. A Worker on another Account than the writer's reads the change. The [merge rule](../../packages/gate/docs/conditions.md#the-review) says which findings hold a merge. A change at a boundary with the outside is accepted on a real run ([evidence map](../../.agents/project.md#evidence-map)).
 
 ## The order of the steps
 

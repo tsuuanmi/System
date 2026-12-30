@@ -9,7 +9,7 @@
 
 /* A part of System. */
 .in {
-  padding: 8px 0 18px;
+  padding: var(--s4) 0 var(--s6);
   overflow-wrap: anywhere;
 }
 .in .box {
@@ -19,13 +19,13 @@
   margin-top: 0;
 }
 .in > h3 {
-  margin: 22px 0 4px;
+  margin: var(--s7) 0 var(--s2);
 }
 
 /* A pull request: its title and the state of its checks, at the right or, where there is no room, below. */
 #pulls-in .li {
-  gap: 0 16px;
-  padding: 5px 0;
+  gap: 0 var(--s6);
+  padding: var(--s3) 0;
   line-height: 1.35;
 }
 
@@ -33,23 +33,11 @@
 .back a {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s4);
   color: var(--dim);
   text-decoration: none;
 }
 .back svg {
   width: 16px;
   height: 16px;
-}
-
-/* The Changelog: a row is one link, with its number and time at the right. A sentence stands whole, a title has two lines. */
-.it.new .t:not(:last-child) {
-  -webkit-line-clamp: 2;
-}
-.new > span:first-child {
-  overflow-wrap: anywhere;
-}
-.new .st span {
-  display: block;
-  text-align: end;
 }

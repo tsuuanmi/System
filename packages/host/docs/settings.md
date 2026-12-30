@@ -36,7 +36,7 @@ The Host reads the file every half second and applies an edit once two reads are
 
 ## When an edit is refused
 
-A row that refuses its edit goes on with the config it has, and the other rows still apply. A file that does not parse changes nothing. `settings.reason` names each fault but [those a start passes over in silence](#what-a-start-passes-over). **It can repeat a key or a value of the file**, and every client reads it, a read-only one included.
+A row that refuses its edit goes on with the config it has, and the other rows still apply. A file that does not parse changes nothing. `settings.reason` names each fault but the ones [below](#what-a-start-passes-over) that it does not tell. **It can repeat a key or a value of the file**, and every client reads it, a read-only one included.
 
 - Checked at once, also when it waits for a restart: the config of `schedule`, `machines`, `ui`, `mcp`, `work` and the Worker rows.
 - The check of `claude-code` and `codex` makes the login directory of each Account that the row lists, also when the edit is taken back.

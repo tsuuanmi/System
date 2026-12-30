@@ -437,9 +437,9 @@ importers:
 
   packages/merge:
     dependencies:
-      '@system/ui':
+      '@system/api':
         specifier: workspace:*
-        version: link:../ui
+        version: link:../api
 
   packages/reports:
     dependencies:

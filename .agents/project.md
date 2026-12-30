@@ -14,7 +14,7 @@ From the root.
 | Format, lint | `pnpm format` writes the format of every source; `pnpm lint` fails on another format or a finding. Both are [Biome](https://biomejs.dev), set in [`biome.json`](../biome.json) |
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
 | Affected tests | `tests=$(node scripts/tests.ts) && echo "$tests" \| xargs -r node --test`; it also takes changed files. It [can miss a file](../scripts/tests.ts) |
-| Full checks | `pnpm check`: the documentation check, the lint, the typecheck, then the tests ([fewer for documents alone](../docs/architecture/development-phase.md#tests-of-documents)); `pnpm test` runs every test. They need `python3`, `bwrap`, git 2.41 or later and a user that is not root |
+| Full checks | `pnpm check`: the documentation check, the lint, the typecheck, then the tests ([fewer for documents alone](../docs/architecture/development-phase.md#tests-of-documents)); `pnpm test` runs every test. They need `python3`, `bwrap`, git 2.38 or later and a user that is not root |
 | Docs checks | `python3 scripts/docs.py check` and `python3 scripts/docs.py impact origin/dev`; CI runs both |
 | Stack upgrades | By a Task: `pnpm outdated -r`, then the catalog of `pnpm-workspace.yaml`; [for DSH](../docs/architecture/dsh-and-cordis.md#raise-a-version) |
 | Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check`; without `SYSTEM_HOME` it is the operator's Host home |

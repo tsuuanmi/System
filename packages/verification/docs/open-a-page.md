@@ -37,8 +37,7 @@ A PDF is read by `pdftotext`, contained by bubblewrap: no network, no home, noth
 Words that are on such a page are found. Words that are not count as not opened:
 
 - `HTTP 202`, `no page text`: the page holds no text yet;
-- `needs JavaScript` and `still loading`: it shows its text only in a browser;
-- `leads on to another page`: it sends the browser to another address, which is not followed;
+- `needs JavaScript`: it shows its text only in a browser;
 - `redirected to the home page <address>`: it is not the page that was asked for;
 - `words not in the text of the PDF`, and `page too complex` for JSON: it may have been read only in part.
 

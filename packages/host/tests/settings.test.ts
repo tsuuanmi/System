@@ -156,7 +156,7 @@ test('a Schedule may name a Project that only the running `work` row approves, a
   assert.deepEqual(await follow(t, path).told(), { pendingRestart: [] })
 })
 
-test('an edit of rows without an id is not applied live, and each of them is checked', async (t) => {
+test('an edit of rows without an id is not applied live, and each of them is checked; a number is no id that waits for the restart', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const path = file(t)
   // The last one is in a group that only a later patch makes one. It is checked, and not told as one without an id.
@@ -180,6 +180,19 @@ test('an edit of rows without an id is not applied live, and each of them is che
   assert.equal(refused.length, 3, reason)
   assert.equal(reason!.split('a row without an id: give it one').length - 1, 3, reason)
   for (const one of refused) assert.match(one, /^a row without an id settings refused: .*notASetting/)
+
+  // The contract of `host.status` takes only texts as the ids of rows.
+  const numbered = file(t)
+  writeFileSync(numbered, '[]\n')
+  const later = follow(t, numbered)
+  writeFileSync(
+    numbered,
+    `- insert:
+  - { id: 5, name: '@system/website/muse', disabled: true }
+  - { id: named, name: '@system/website/muse', disabled: true }
+`,
+  )
+  assert.deepEqual((await later.told()).pendingRestart, ['named'])
 })
 
 test('an edit that enables a row with an Account of another row is told, whichever of the two waits for the restart, and one that moves the Account or disables the row is not', async (t) => {
