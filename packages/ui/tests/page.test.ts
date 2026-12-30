@@ -10221,8 +10221,11 @@ const MACHINE =
   'accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext'
 /** One of them as a word of its own: with a hyphen before or after it, it is another. */
 const COLOUR = RegExp(`(?<![\\w-])(${`${NAMED} ${MACHINE}`.replaceAll(' ', '|')})(?![\\w-])`, 'i')
-/** What a declaration states by itself of what the standard has: a colour, a face, a size or a weight of text, or a room in px. */
+/** The variables that another style file sets, each a room at the side. Every other one is of the standard alone. */
+const LOCAL = ['--x', '--in']
+/** Whether a declaration states by itself what the standard has: a variable, a colour, a face, a size or a weight of text, or a room in px. */
 const states = (written: string, value: string) => {
+  if (written.startsWith('--') && !LOCAL.includes(written)) return true
   // A browser reads the name of a property in any case.
   const name = written.toLowerCase()
   const own = value.replace(/var\(--[\w-]+\)/g, '').replace(/!important/i, '')
@@ -10253,6 +10256,12 @@ const declarations = (file: string, source: string): [string, string][] => {
   ]
 }
 
+/** What a file states of what only the standard has, each with the file. */
+const stated = (file: string, source: string) =>
+  declarations(file, source)
+    .filter(([name, value]) => states(name, value))
+    .map(([name, value]) => `${file} ${name}: ${value}`)
+
 /** A line of a script that touches a style: the word as an attribute, a property, an element or a name in a call, and `cssText`. */
 const TOUCHES = /\.style\b|(?<![\w-])style\s*[=:]|<style\b|["'`]style["'`]|[{,]\s*style\s*[,}]|cssText/i
 /**
@@ -10274,9 +10283,6 @@ test('only the standard states a colour, a face, a size or a weight of text, or 
       .filter((file) => /\.(css|js)$/.test(file) && file !== 'standard.css')
       .flatMap((file) => {
         const source = readFileSync(join(folder, kind, file), 'utf8')
-        const stated = declarations(file, source)
-          .filter(([name, value]) => states(name, value))
-          .map(([name, value]) => `${kind}/${file} ${name}: ${value}`)
         const touched = (kind === 'script' ? source.split('\n') : []).flatMap((line, at) => {
           if (!TOUCHES.test(line)) return []
           const listed = unmet.indexOf(`${file} ${line.trim()}`)
@@ -10284,11 +10290,14 @@ test('only the standard states a colour, a face, a size or a weight of text, or 
           unmet.splice(listed, 1)
           return []
         })
-        return [...stated, ...touched]
+        return [...stated(`${kind}/${file}`, source), ...touched]
       }),
   )
   assert.deepEqual(found, [], 'a value outside the standard, or a style that a script touches and SET_BY_SCRIPT does not list')
   assert.deepEqual(unmet, [], 'listed in SET_BY_SCRIPT and in no script')
+  // A variable would carry a size, a weight or a face past the rule, under a name of the standard or a new one.
+  for (const set of ['--body: 1.125rem', '--heavy: 800', '--f: Verdana'])
+    assert.deepEqual(stated('style/report.css', `.whole.report { ${set}; }`), [`style/report.css ${set}`])
 })
 
 test('between the number and the title of an open pull request stands one space, whatever its digits', async () => {

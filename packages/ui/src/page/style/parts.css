@@ -174,7 +174,7 @@ textarea:disabled {
 .q,
 .acc,
 .card {
-  width: calc(100% + 24px);
+  width: calc(100% + 2 * var(--s5));
   min-height: 38px;
   margin: 0 calc(-1 * var(--s5));
   padding: var(--s3) var(--s5);
