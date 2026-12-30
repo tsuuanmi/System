@@ -79,7 +79,7 @@ const quotaRow = (a) => {
     // A line that says when its window begins again says when the Account comes back.
     back = until && !shown.some((w) => live(w) && w.resetsAt && again(w.resetsAt) === again(until)) && 'back ' + again(until),
     why = [
-      stops ?? (until && two && 'paused'),
+      stops ?? (until && 'paused'),
       back,
       a.saved && state(a),
       two && !stops && !until && !a.windows.some(live) && 'quota not known',

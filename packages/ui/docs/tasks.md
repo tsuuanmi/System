@@ -9,7 +9,7 @@ Part of [ui](../README.md).
 
 **Done** counts the tasks that a list says were done in the last 7 days, not the Works that ended.
 
-**Running** comes first: the tasks of which a Work runs, and each running Work that no item of a list holds, as a task of its own with its Work ID in the address. One of these that reads an open pull request has the title and number of that. It is gone from the page when its Work ends. A task that a question to you names stays in **Waits for you**.
+**Running** comes first: the tasks of which a Work runs, and each running Work that no item of a list holds, as a task of its own with its Work ID in the address. One of these that reads an open pull request has the title and number of that. It is gone from the page when its Work ends or an item of a list holds it. A task of a list whose open pull request a question to you names stays in **Waits for you**.
 
 A task whose pull requests are all merged and to which nothing further is linked says "Merged"; where its last Work failed, was cancelled or was not published it says "Stalled".
 

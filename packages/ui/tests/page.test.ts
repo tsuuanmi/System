@@ -3409,6 +3409,11 @@ test('the group Running comes first, with each task of which a Work runs and eac
     at.emit('input', { id: 'find', value: typed })
     assert.deepEqual(held(at.byId('found').innerHTML), [['Running 1', row]])
   }
+  // One of no list has no place where it waits for an answer, so it says the same once it is open.
+  const opened = await page(lists(items, { shown: steps, works }, running))
+  opened.go(`#tasks?task=shop/${ref(3)}`)
+  await opened.settle()
+  assert.equal(standing(opened.dialog().innerHTML).facts[0], 'In progress')
   // With the list of `status` alone the reason of a task names its Work, which then is no row of its own.
   const older = await page(
     made(
@@ -3573,6 +3578,22 @@ test('a running Work that no item of a list holds is a task under Running, whose
     assert.match(given[2], wanted[2])
     // Its ID stands in its address alone.
     assert.doesNotMatch(given[2], /w-0/)
+  }
+  // One of no Project opens too.
+  const [, asked, opened] = await open([], (answer) => delete answer.running.items[0].project)
+  assert.deepEqual(asked, [`project=&item=${ref(1)}&works=${ref(1)}`])
+  assert.match(opened, /^The export command writes CSV In progress .*Writing running Codex 1$/)
+  // Once it ended, or an item of the list holds it, it is no task of its own, and says so where it is open.
+  for (const next of [lists([], {}, noneRuns), lists([item('export', { state: 'in progress', works: [oneWork(1, 'running')] })])]) {
+    const shown = lists([])
+    const at = await page(shown, { item: async () => ({ status: 200, body: { works: [] } }) })
+    at.go(`#tasks?task=shop/${ref(1)}`)
+    await at.settle()
+    assert.match(text(at.dialog().innerHTML), /^shop The export command writes CSV /)
+    Object.assign(shown, next)
+    at.press({ now: '1' })
+    await at.settle()
+    assert.match(text(at.dialog().innerHTML), /^Task This task is not in the list\.$/)
   }
 })
 
@@ -3879,6 +3900,7 @@ test('a step is one line, which opens to the whole of what its Worker said; unde
     ['Review of pull request #7\n\nOne fault.', 'Review of pull request #7 One fault.', 'One fault.'],
     ['Two faults:\n\n- One.\n- Two.', 'Two faults: One. Two.', 'Two faults: One. Two.'],
     ['Muse conversation ab12-cd34', 'Muse conversation ab12-cd34', undefined],
+    ['Review of pull request #7 at 1a2b3c4d', 'Review of pull request #7 at 1a2b3c4d', undefined],
     ['Review of pull request #7 at 1a2b3c4d.', 'Review of pull request #7 at 1a2b3c4d.', undefined],
   ] as const)
     assert.deepEqual(await opens(said), [whole, changed], said)
@@ -5592,6 +5614,26 @@ test('Questions has every question that is asked now with the hour it began, the
         /Which others come is not known\. often: The questions are not shown: EACCES\./,
       ],
       ['more of one', await says((one) => (one.settings.turns[0].more = 3)), 'Questions 2 now, 4+ to come', /often: 3 more questions not read\./],
+      [
+        'those after the first',
+        await says((one) => delete one.settings.turns[0].questions[1].at),
+        'Questions 2 now, 3+ to come',
+        /Which others come is not known\. often: when 1 more question comes is not known\.$/,
+      ],
+      [
+        'when any of one comes',
+        await says((one) => one.settings.turns[0].questions.forEach((q: any) => delete q.at)),
+        'Questions 2 now, 2+ to come',
+        /Which others come is not known\. often: Next at 10:00$/,
+      ],
+      [
+        // Nothing comes of it, and that is known.
+        'one that is paused',
+        await says((one) => ((one.settings.entries[0].paused = true), one.settings.turns[0].questions.forEach((q: any) => delete q.at))),
+        'Questions 2 now, 2 to come',
+        /11:00|Which rate\?/,
+        /not known|often/,
+      ],
       ['one that is not known', await says((one) => one.settings.turns.shift()), 'Questions 2 now, 2+ to come', /often: Its questions are not known\./],
       [
         'the settings',
@@ -5604,7 +5646,7 @@ test('Questions has every question that is asked now with the hour it began, the
         'the Schedules',
         await says((one) => ((one.schedules = []), (one.schedulesUnknown = true))),
         'Questions 2 now',
-        /Which questions come is not known\. /,
+        /Which questions come is not known\. often: Next time not known morning: Next time not known/,
         /No question is to come/,
       ],
       ['older answers', await says((one) => (one.results = []), { next: ref(30) }), 'Questions 4 to come', /Being asked now Not known\./, /None at/],
@@ -5998,6 +6040,8 @@ test('the style holds the rules that no browser of these tests can see: for a ph
   // Lists stand in as many columns as fit; one on a phone.
   assert.match(declared('.qs'), /^display:flex;flex-wrap:wrap;/)
   assert.match(declared('.nm'), /(?:^|;)overflow-wrap:anywhere(?:;|$)/)
+  // The name of an Account keeps its room beside its windows, however narrow its column is.
+  assert.match(declared('.q.two'), /(?:^|;)grid-template-columns:7\.5em minmax\(0,1fr\)(?:;|$)/)
   assert.deepEqual([declared('.pv'), declared('.pv.two', wide), declared('.pv.two', phone)], ['flex:1 1 110px', 'flex:3 1 330px', 'flex-basis:100%'])
   // Nothing limits the width of a text or a report: what has a widest size is the fact at the right of a row, a field and a dialog.
   assert.doesNotMatch(SOURCE, /--(?:measure|long|page)\b/)
@@ -6920,6 +6964,8 @@ test('an Account that a command signs in has a line for each of its two usual wi
     ],
     [account('claude-code/3', 'resting', usual(10, 100), { until: win(1).resetsAt }), 'Claude 3 Paused', '5 hours 10% 11:00', 'Week 100% Sun 02:00'],
     [account('claude-code/6', 'over'), 'Claude 6 Out of quota'],
+    // Kept in reserve: out of use with quota left, and no ceiling and no time given.
+    [account('claude-code/7', 'over', usual(10, 20)), 'Claude 7 At its ceiling', '5 hours 10% 11:00', 'Week 20% Sun 02:00'],
     [account('codex/2', 'signed-out', usual(1, 2)), 'Codex 2 Signed out', '5 hours 1% 11:00', 'Week 2% Sun 02:00'],
   ]
   const shown: Answers['shown'] = [[RUNNING, { result: workShow(RUNNING, [['implement', 'running', [['running', 'claude-code/1']]]]) }]]
@@ -6957,7 +7003,11 @@ test('an Account that a command signs in has a line for each of its two usual wi
 
 test('the Accounts stand by Provider, each a column under its name with its Accounts in the order of their numbers: Claude, Codex, the websites, then one that the page does not know; a press on any opens it', async () => {
   const refs = ['new-lab/1', 'muse-website/1', 'codex/10', 'kimi-website/10', 'claude-code/2', 'codex/9', 'kimi-website/9', 'claude-code/1']
-  const workers = refs.map((ref) => account(ref, ref.startsWith('muse') ? 'signed-out' : 'headroom', /website|lab/.test(ref) ? undefined : usual(9, 38)))
+  const workers = refs.map((ref) =>
+    ref === 'kimi-website/10'
+      ? account(ref, 'resting', undefined, { until: '2026-01-17T12:39:00.000Z' })
+      : account(ref, ref.startsWith('muse') ? 'signed-out' : 'headroom', /website|lab/.test(ref) ? undefined : usual(9, 38)),
+  )
   const at = await page(made(quiet, { workers: { result: { workers } as any } }))
   for (const phone of [false, true]) {
     at.turn(phone)
@@ -6977,6 +7027,8 @@ test('the Accounts stand by Provider, each a column under its name with its Acco
     const rows = quotaRows(html)
     assert.equal(rows.get('kimi-website/9')!.html, '<span class="nm"><span class="t">Kimi 9</span></span>')
     assert.equal(rows.get('muse-website/1')!.html, '<span class="nm"><span class="t">Muse 1</span><span class="bad">Signed out</span></span>')
+    // Where only a time stops one, it says so and when it is back, since no line of a window does.
+    assert.equal(rows.get('kimi-website/10')!.text, 'Kimi 10 Paused, back Sat 12:39')
     assert.equal(occurrences('class="bad"', html), 1)
     for (const ref of refs) assert.ok(text(at.press({ acc: ref })).includes(ref), ref)
     at.dialog().close()
@@ -7345,6 +7397,7 @@ test('the dialog of a website Account takes a pasted login in one field, which n
   assert.deepEqual([at.byId('lsaid').textContent, at.byId('lsaid').className], ['Signed in. The next Work uses it.', 'd'])
   const after = at.dialog().innerHTML
   assert.match(text(after), /New sign-in saved at 09:00/)
+  assert.match(quotaRows(at()).get(muse)!.text, /^Muse 1 New sign-in saved at 09:00$/)
   assert.match(block(after), /<details/)
   assert.doesNotMatch(at() + after, /Sign-in needed|Sign in Muse|made-up-secret/)
   assert.match(text(at.dialog().innerHTML), /New sign-in saved at 09:00/)
@@ -8313,6 +8366,8 @@ test('the chosen task and the open topic stand there again after another page of
   byBar(at, 'Research')
   at.go('#research')
   assert.deepEqual(await away('Research'), ['#research', 'What is'])
+  at.go('#research?questions')
+  assert.deepEqual(await away('Research'), ['#research?questions', 'Questions Being'])
   at.go(topic)
   byBar(at, 'Home')
   at.press({ project: 'shop' })

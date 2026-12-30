@@ -19,16 +19,17 @@ const stillOpen = (t) =>
         return { ...p, seen, repository: seen?.repository ?? /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\//.exec(p.url || '')?.[1] ?? '' }
       })
       .filter((p) => p.state === 'open' || (!p.state && p.seen)),
-  // Whether something asked of the operator in the same Project names one of them.
+  // Whether something asked of the operator in the same Project names one of them. A running Work of no item is one that runs, whatever it reads.
   waitsFor = (t) => {
+    if (t.unlisted) return false
     const asked = D.asked.filter((a) => a.project === t.project).flatMap((a) => a.linked || [])
     return (
       asked.length > 0 &&
       stillOpen(t).some((p) => asked.some((x) => x.number === p.number && x.repository.toLowerCase() === p.repository.toLowerCase()))
     )
   },
-  // A running Work of no item is one that runs, whatever it reads; and one that has a sign is in progress.
-  groupOf = (t) => (!t.unlisted && waitsFor(t) ? 'waits' : stepOf(t) ? 'running' : own(SIGNS, t.column) ? 'progress' : t.column),
+  // One that has a sign is in progress.
+  groupOf = (t) => (waitsFor(t) ? 'waits' : stepOf(t) ? 'running' : own(SIGNS, t.column) ? 'progress' : t.column),
   // These tasks in the order of their states, so that those with a sign come after those that move.
   byState = (L) => COL.flatMap(([k]) => L.filter((t) => t.column === k)),
   // The groups that have one of these tasks, each with its tasks.
