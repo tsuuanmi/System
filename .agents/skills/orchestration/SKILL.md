@@ -154,7 +154,7 @@ The conditions are:
   does: run `system work publish --work <id>`. When the refusal lasts, submit a new repair, or
   merge by hand, which leaves that commit out;
 - no review that counts for the head names an important finding. A repair and a new
-  review of its head close one, never the Coordinator's own answer; a disputed one goes to the
+  review of its head, asked for after the finding, close one, never the Coordinator's own answer; a disputed one goes to the
   operator. A fault that the review lists as older than the change and not made worse
   by it does not hold the pull request: write it down as work of its own. When reviews
   that count differ on that, it is an important finding;

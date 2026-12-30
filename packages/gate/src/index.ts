@@ -116,6 +116,9 @@ interface Review {
   running: boolean
   account?: string
   evidence?: Evidence
+  /** When it was asked for, and with that what it was given to read; and when it ended. */
+  began?: string
+  ended?: string
 }
 
 async function textOf(artifact: string): Promise<string> {
@@ -157,7 +160,10 @@ async function reviewsOf(url: string, rows: Row[]): Promise<Review[]> {
     found.push(review)
     if (review.running) continue
     if (work.result === undefined) throw new Error(`the review Work ${id} has no result`)
-    review.account = work.steps.flatMap((step) => step.attempts).findLast((attempt) => attempt.status === 'succeeded')?.worker
+    const last = work.steps.flatMap((step) => step.attempts).findLast((attempt) => attempt.status === 'succeeded')
+    review.account = last?.worker
+    review.began = work.admittedAt
+    review.ended = last?.endedAt
     review.evidence = evidenceOf(await textOf(work.result))
   }
   return found
@@ -192,7 +198,9 @@ async function insideOf(url: string, messages: string, rows: Row[]): Promise<Rev
         head: commit,
         running: false,
         evidence: evidenceOf(await textOf(attempt.output)),
-        ...(attempt.worker === undefined ? {} : { account: attempt.worker }),
+        account: attempt.worker,
+        began: attempt.startedAt,
+        ended: attempt.endedAt,
       })
     }
   }
@@ -419,10 +427,19 @@ async function judge(number: number): Promise<Answer> {
     else if (running) missing.push(`the review ${work} is still running, or a repair after it`)
   }
   const reviews = found.filter((review) => !review.running)
-  const editsAfter = (review: Review) => heads.get(review.head) ?? Infinity
-  // One that found something important or cannot be read is closed when a review read the documents edited after it.
-  const latest = Math.min(...reviews.filter(({ evidence }) => evidence).map(editsAfter))
-  const read = reviews.filter((review) => heads.has(review.head) && ((review.evidence && !review.evidence.important) || editsAfter(review) <= latest))
+  const here = reviews.filter((review) => heads.has(review.head))
+  // Of a login a review counts only when its Account wrote no part and its Workflow says when to name one.
+  const writers = login.length && here.some(({ evidence }) => evidence) ? await writersOf(messages) : []
+  const unfit = ({ account, version, work }: Review): string | undefined => {
+    if (!login.length) return undefined
+    if (account && writers.includes(account)) return `${account} of the review ${work} may have written a part of the change`
+    return version < TELLS ? `the review ${work} is of version ${version} of its Workflow, which does not say when to name credentials` : undefined
+  }
+  const counts = (review: Review) => review.evidence !== undefined && !unfit(review) && (!guard.length || review.version >= TELLS)
+  // One that found something important, or cannot be read, is closed by a review that counts, read a later edit of documents and was asked for after it ended.
+  const closes = (later: Review, { head, ended }: Review) =>
+    counts(later) && heads.get(later.head)! < heads.get(head)! && later.began !== undefined && ended !== undefined && later.began > ended
+  const read = here.filter((review) => (review.evidence && !review.evidence.important) || !here.some((later) => closes(later, review)))
   // A review of an earlier head that found something, or whose line cannot be read, is closed by a review of this one.
   const spared = !read.length && small && reviews.every(({ evidence }) => evidence && !evidence.important && !evidence.weakened && evidence.kinds === 'none')
   if (!read.length && !spared) {
@@ -438,17 +455,9 @@ async function judge(number: number): Promise<Answer> {
   // The line of an earlier version can mean CI with it, which is asked.
   const settled = ({ version }: Review, kind: string) => kind === 'check' && version >= APART
   for (const review of reviews) if (review.evidence?.kinds.split(', ').some((kind) => settled(review, kind))) judges.push(`${named(review)} names check`)
-  // Of a login a review counts only when its Account wrote no part and its Workflow says when to name one.
-  const writers = login.length && said.length ? await writersOf(messages) : []
-  const unfit = !login.length
-    ? []
-    : said.flatMap(({ account, version, work }) => {
-        if (account && writers.includes(account)) return [`${account} of the review ${work} may have written a part of the change`]
-        return version < TELLS ? [`the review ${work} is of version ${version} of its Workflow, which does not say when to name credentials`] : []
-      })
-  const barred = said.length > 0 && unfit.length === said.length
   const uncounting = guard.length && !said.some(({ version }) => version >= TELLS) ? said : []
-  const enough = said.length > 0 && !uncounting.length && !barred
+  const barred = said.every(unfit) ? said : []
+  const enough = said.some(counts)
   for (const review of reviews) {
     const { evidence } = review
     if (!evidence) {
@@ -460,7 +469,7 @@ async function judge(number: number): Promise<Answer> {
     const kinds = evidence.kinds.split(', ').filter((kind) => kind !== 'none' && !settled(review, kind))
     if (kinds.length) ask.push(`${named(review)} names what the operator is asked about: ${kinds.join(', ')}`)
   }
-  if (barred) missing.push(`a review of this head that counts for a login is needed; not counted: ${unfit.join(', ')}: ${login.join('; ')}`)
+  if (barred.length) missing.push(`a review of this head that counts for a login is needed; not counted: ${barred.map(unfit).join(', ')}: ${login.join('; ')}`)
   if (recount.length && !said.length) missing.push(`a review of this head that names no weakened test is needed: ${recount.join('; ')}`)
   if (judges.length && !said.length) missing.push(`a review of this head is needed, whatever the size: ${judges.join('; ')}`)
   if (uncounting.length)
@@ -473,7 +482,7 @@ async function judge(number: number): Promise<Answer> {
     )
   if (enough) met.push(`read with its fixed line by ${said.map(named).join(' and ')}; ${lines} lines outside tests and documents`)
   if (recount.length) met.push(`a review of this head names no weakened test, and the operator is told after the merge: ${recount.join('; ')}`)
-  if (judges.length) met.push(`a review of this head was needed, whatever the size: ${judges.join('; ')}`)
+  if (judges.length) met.push(`a review of this head was needed, whatever the size, and the operator is told after the merge: ${judges.join('; ')}`)
   return { head, met, missing, ask }
 }
 

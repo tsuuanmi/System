@@ -29,7 +29,7 @@ A review of an earlier commit counts as one of the head when every later commit 
 - a merge of `dev` exactly as git makes it alone, without a conflict;
 - an edit of nothing but documents (`*.md`) that gives no reason to ask or for a review, by [file or part](listed-files.md). A renamed file counts by both paths.
 
-What it found important, or a missing last line, holds until a review with that line read a head with a later edit of documents.
+What it found important, or a missing last line, holds until a review that counts read a head with a later edit of documents. That review must have been asked for after the earlier one ended, so that it can be given the finding.
 
 ### Who wrote the change
 

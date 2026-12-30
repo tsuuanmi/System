@@ -126,6 +126,7 @@ interface Review {
   url?: string
   status?: WorkView['status']
   admittedAt?: string
+  endedAt?: string
   named?: false
 }
 type Files = Record<string, string | Buffer | undefined>
@@ -213,6 +214,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     url = URL,
     status = 'succeeded',
     admittedAt = '2026-12-01T00:00:00.000Z',
+    endedAt = admittedAt,
     named,
     version = workflows.review!.version,
   }: Review = {}): string => {
@@ -235,7 +237,10 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
           id: 'review',
           kind: 'worker',
           state: 'succeeded',
-          attempts: [...(lost ? [{ id: `${id}.review.0`, status: 'lost' as const, worker: lost }] : []), { id: `${id}.review.1`, status: 'succeeded', worker }],
+          attempts: [
+            ...(lost ? [{ id: `${id}.review.0`, status: 'lost' as const, worker: lost }] : []),
+            { id: `${id}.review.1`, status: 'succeeded', worker, endedAt },
+          ],
         },
       ],
       ...(status === 'succeeded' ? { result: `result-${id}` } : {}),
@@ -639,6 +644,11 @@ function edited(text: string, name: string): string {
   } else
     lines[lines[at]!.endsWith('{') ? lines.findIndex((line, index) => index > at && (line === `${indent}}` || line === `${indent}})`)) : at] += ' // changed'
   return lines.join('\n')
+}
+/** How a reason begins that tells of the review a change needs, before and after there is one. */
+const NEEDED = {
+  is: 'missing: a review of this head is needed, whatever the size',
+  was: 'met: a review of this head was needed, whatever the size, and the operator is told after the merge',
 }
 /** What the answer says the change touches, by kind. */
 const touched = (reasons: string[]): Record<string, string[]> =>
@@ -1234,8 +1244,8 @@ describe('the command', () => {
     const [loosened, added] = ['packages/api/tests/a.test.ts', 'packages/api/tests/b.json']
     // As many tests and assertions as before, so that only a reader sees the loosened one.
     const here = await site(t, { change: { [loosened]: "test('a', () => { assert.ok(a) })\n", [added]: '{}\n', 'docs/a.md': lines(30) }, reviews: [] })
-    const what = `whatever the size: the change has 0 lines outside tests and documents, and changes tests: ${loosened}; ${added}$`
-    const lacks = new RegExp(`missing: a review of this head is needed, ${what}`)
+    const what = `: the change has 0 lines outside tests and documents, and changes tests: ${loosened}; ${added}$`
+    const lacks = new RegExp(`${NEEDED.is}${what}`)
     await answers(here, 'not-yet', /missing: no review Work/, lacks)
     here.review({ head: 'a'.repeat(40) })
     await answers(here, 'not-yet', /missing: .*w-0000000000000001 read a{40}/, lacks)
@@ -1243,7 +1253,7 @@ describe('the command', () => {
     await answers(here, 'not-yet', new RegExp(`missing: the review Work ${found} names 1 important`))
     here.works.delete(found)
     here.review()
-    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*; 0 lines/, new RegExp(`met: a review of this head was needed, ${what}`))
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*; 0 lines/, new RegExp(`${NEEDED.was}${what}`))
 
     for (const [change, size] of [
       [{ 'docs/a.md': lines(30) }, 0],
@@ -1276,22 +1286,9 @@ describe('the command', () => {
       reviews: [{ head: 'a'.repeat(40) }],
     })
     const what = `the change touches what judges Research or Operations, or a skill: ${[skill, 'packages/api/cases/new.yml', measure, brainstorm].join('; ')}$`
-    await answers(
-      here,
-      'not-yet',
-      /missing: .*w-0000000000000001 read a{40}/,
-      new RegExp(`missing: a review of this head is needed, whatever the size: ${what}`),
-    )
+    await answers(here, 'not-yet', /missing: .*w-0000000000000001 read a{40}/, new RegExp(`${NEEDED.is}: ${what}`))
     here.review()
-    await answers(
-      here,
-      'merge',
-      /met: /,
-      /met: /,
-      /met: /,
-      /met: read .*w-0000000000000002; 4 lines/,
-      new RegExp(`met: a review of this head was needed, whatever the size: ${what}`),
-    )
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000002; 4 lines/, new RegExp(`${NEEDED.was}: ${what}`))
     // One that the Work which made the head had by itself is heard as that of a `review` Work.
     const id = 'w-00000000000000ab'
     const { result } = here.works.get(here.review())!
@@ -1312,17 +1309,9 @@ describe('the command', () => {
         publication: { url: URL, attempts: ['implement', 'review'].map((step) => ({ at, step, outcome: 'opened' as const, commit: head })) },
       })
     own([])
-    await answers(here, 'not-yet', /missing: no review Work/, new RegExp(`missing: a review of this head is needed, whatever the size: ${what}`))
+    await answers(here, 'not-yet', /missing: no review Work/, new RegExp(`${NEEDED.is}: ${what}`))
     own([result!])
-    await answers(
-      here,
-      'merge',
-      /met: /,
-      /met: /,
-      /met: /,
-      /met: read .*Attempt w-00000000000000ab\.review\.1/,
-      new RegExp(`met: a review of this head was needed, whatever the size: ${what}`),
-    )
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*Attempt w-00000000000000ab\.review\.1/, new RegExp(`${NEEDED.was}: ${what}`))
   })
 
   const backup = 'packages/host/src/backup.ts'
@@ -1370,7 +1359,7 @@ describe('the command', () => {
     await rows(cases, async (_, base, change, what) => {
       const here = await site(t, { base, change, reviews: [] })
       here.local('config', 'color.ui', 'always')
-      const needed = (verb: string) => (what ? [new RegExp(`: a review of this head ${verb} needed, whatever the size: the change touches ${what}$`)] : [])
+      const needed = (verb: 'is' | 'was') => (what ? [new RegExp(`^${NEEDED[verb]}: the change touches ${what}$`)] : [])
       await answers(here, 'not-yet', /missing: no review Work/, ...needed('is'))
       const clean = here.review({ text: 'Read.\n\n`Merge evidence: important=0; tests-weakened=0; always-asked=none`\n' })
       await answers(here, 'merge', ...four, ...needed('was'))
@@ -1408,15 +1397,15 @@ describe('the command', () => {
     const old = here.review({ worker: 'codex/1', head: code, version: 7 })
     await answers(here, 'not-yet', lacks(`the review Work ${old} is of version 7 of its Workflow, .*`))
     const found = here.review({ worker: 'codex/1', head: code, text: line(1, 0, 'none') })
-    // A writer's review of the documents edited since closes the finding, and leaves no review that counts.
-    const head = here.commit([code], { 'docs/more.md': 'more\n' })
+    // After an edit of documents, a later review that does not count for a login closes no finding, also beside another one that counts.
+    const [head, later] = [here.commit([code], { 'docs/more.md': 'more\n' }), '2026-12-02T00:00:00.000Z']
     here.push(head)
-    here.review({ worker: 'codex/3', head })
-    here.works.delete(old)
-    await answers(here, 'not-yet', lacks('codex/3 of .*'))
+    here.review({ worker: 'codex/1', head: code, version: 8 })
+    here.review({ worker: 'codex/3', head, admittedAt: later })
+    here.review({ worker: 'codex/1', head, admittedAt: later, version: 7 })
+    await answers(here, 'not-yet', new RegExp(`missing: the review Work ${found} names 1 important`))
     here.works.delete(found)
-    here.review({ worker: 'codex/1', head: code })
-    await answers(here, 'merge', ...four, /met: a review of this head was needed/)
+    await answers(here, 'merge', ...four, new RegExp(NEEDED.was))
   })
 
   test('tests that moved, and lines that name a skip but begin with none, are `merge` with one review that names no weakened test, at any size, and any other reason still asks', {
@@ -1428,7 +1417,7 @@ describe('the command', () => {
     const base = { [from]: one + two }
     const counts = `fewer tests are in ${from}; fewer assertions are in ${from}`
     // Tests alone changed, which is a second reason for that review.
-    const alone = /: a review of this head (?:is|was) needed, whatever the size: the change has 0 lines /
+    const alone = new RegExp(`(?:${NEEDED.is}|${NEEDED.was}): the change has 0 lines `)
     const here = await site(t, { base, change: move, reviews: [] })
     await answers(
       here,
@@ -1480,6 +1469,14 @@ describe('the command', () => {
     guard.works.delete(read)
     guard.review({ text: line(0, 1, 'none') })
     await answers(guard, 'ask', /ask: .* names 1 test/)
+    // Nor does such an old one close a finding, beside another review that counts.
+    guard.works.clear()
+    guard.review({ text: line(1, 0, 'none') })
+    guard.review()
+    const page = guard.commit([guard.head], { 'docs/more.md': 'more\n' })
+    guard.push(page)
+    guard.review({ head: page, version: 7, admittedAt: '2026-12-02T00:00:00.000Z' })
+    await answers(guard, 'not-yet', /missing: .*w-0000000000000001 names 1 important/)
   })
 
   test('what a review of an earlier head names is asked, and `check` needs one review of the head, whatever the size', { timeout: LIMIT }, async (t) => {
@@ -1497,8 +1494,7 @@ describe('the command', () => {
 
     here.works.clear()
     const naming = here.review({ text: line(0, 0, 'check') })
-    const what = (verb: string) =>
-      new RegExp(`: a review of this head ${verb} needed, whatever the size: the review Work ${naming} \\(an earlier head\\) names check$`)
+    const what = (verb: 'is' | 'was') => new RegExp(`^${NEEDED[verb]}: the review Work ${naming} \\(an earlier head\\) names check$`)
     await answers(here, 'not-yet', new RegExp(`missing: .*${naming} read`), what('is'))
     here.review({ head })
     await answers(here, 'merge', ...four, what('was'))
@@ -1509,7 +1505,7 @@ describe('the command', () => {
     // One of the head that names it is that review.
     here.works.clear()
     here.review({ head, text: line(0, 0, 'check') })
-    await answers(here, 'merge', ...four, /met: a review of this head was needed, .* names check$/)
+    await answers(here, 'merge', ...four, new RegExp(`${NEEDED.was}: .* names check$`))
   })
 
   test('a repair that runs, has still to push its commit or can still push it after a failed try holds the merge, and one that ended otherwise does not', {
@@ -1676,6 +1672,26 @@ describe('the command', () => {
       publication: { url: URL, attempts: [tried('implement', head)] },
     })
     await answers(here, 'not-yet', /missing: the review Attempt w-00000000000000aa\.review\.2 does not end with the fixed line/)
+    // Its repair changed only documents, and the review after it closes the finding, but not one that ended later.
+    const page = repaired(here, id, { 'docs/more.md': 'more\n' }, head)
+    const timed = (one: ReturnType<typeof step>, startedAt: string, endedAt: string) => ({
+      ...one,
+      attempts: one.attempts.map((attempt) => ({ ...attempt, startedAt, endedAt })),
+    })
+    const times = ['2026-12-01T01:00:00.000Z', '2026-12-01T02:00:00.000Z', '2026-12-01T03:00:00.000Z', '2026-12-01T04:00:00.000Z'] as const
+    for (const [answer, end, ...reasons] of [
+      ['merge', times[1], ...four],
+      ['not-yet', times[3], /missing: the review Attempt w-00000000000000aa\.review\.1 names 1 important/],
+    ] as const) {
+      development(here, id, 'claude-code/1', {
+        steps: [
+          timed(step('review', 'worker', 'succeeded', important), times[0], end),
+          timed(step('review-1', 'worker', 'succeeded', clean), times[2], times[3]),
+        ],
+        publication: { url: URL, attempts: [tried('review', head), tried('review-1', page)] },
+      })
+      await answers(here, answer, ...reasons)
+    }
   })
 
   test("a review still counts over merges of dev that are git's own and over edits of ordinary documents, and over no other commit", {
@@ -1717,7 +1733,7 @@ describe('the command', () => {
       ],
       (_, sha) => answers(at(sha), 'merge', ...four),
     )
-    const [unread, asked] = [/missing: .*w-0000000000000001 read/, /missing: a review of this head is needed, whatever the size/]
+    const [unread, asked] = [/missing: .*w-0000000000000001 read/, new RegExp(NEEDED.is)]
     await rows<[string, ReturnType<typeof at>, ...RegExp[]]>(
       [
         ['a merge with a document changed by hand', at(byHand)],
@@ -1737,24 +1753,28 @@ describe('the command', () => {
       (_, other, ...more) => answers(other, 'not-yet', unread, ...more),
     )
 
-    // A finding outlives an edit of documents, until a review reads the edited head. A merge gives such a review nothing new to read.
+    // A finding outlives an edit of documents, until a review of the edited head that was asked for after it. A merge gives such a review nothing new to read.
+    const [ended, after] = ['2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.001Z']
     for (const [text, reason] of [
       [line(1, 0, 'none'), /missing: .*w-0000000000000001 names 1 important/],
-      ['No line.\n', /missing: .*w-0000000000000001 .*fixed line/],
+      ['No line.\n', /: .*w-0000000000000001 .*fixed line/],
     ] as const) {
       here.works.clear()
-      here.review({ text })
+      here.review({ text, endedAt: ended })
       await answers(at(page), 'not-yet', reason)
-      here.review({ head: page, text: 'No line.\n' })
-      await answers(at(page), 'not-yet', reason, /(?:missing|ask): .*w-0000000000000002 .*fixed line/)
-      here.review({ head: page })
-      await answers(at(page), 'ask', /ask: .*w-0000000000000002 .*fixed line/)
-      here.works.delete('w-0000000000000002')
+      const unread = here.review({ head: page, admittedAt: after, text: 'No line.\n' })
+      await answers(at(page), 'not-yet', reason, new RegExp(`: .*${unread} .*fixed line`))
+      here.works.delete(unread)
+      // One asked for before the finding was known cannot have read it, whenever it ended.
+      const early = here.review({ head: page, admittedAt: ended, endedAt: after })
+      await answers(at(page), text === 'No line.\n' ? 'ask' : 'not-yet', reason)
+      here.works.delete(early)
+      here.review({ head: page, admittedAt: after })
       await answers(at(page), 'merge', ...four)
     }
     here.works.clear()
     here.review({ text: line(1, 0, 'none') })
-    here.review({ head: second })
+    here.review({ head: second, admittedAt: after })
     await answers(at(second), 'not-yet', /missing: .*w-0000000000000001 names 1 important/)
   })
 
