@@ -2,9 +2,8 @@ const CLOSE = '<p class="end2"><button class="round" data-close="1" aria-label="
 const show = (h) => {
   const from = key(pressed) || followed || key(document.activeElement) || 'h1'
   if (!$('dlg').open) opener = from
-  else if (shownPiece) inPiece = from
   followed = undefined
-  shownAcc = shownAsk = shownPiece = spoken = undefined
+  shownAcc = shownAsk = spoken = undefined
   turn++
   $('dlg').innerHTML = h + CLOSE
   bars()
@@ -16,9 +15,6 @@ const show = (h) => {
   dims()
   t.focus()
 }
-
-// The first filter, or in the list, which has none, the field.
-const first = () => ($('view').querySelector('.bar select') || $('find'))?.focus({ preventScroll: true })
 
 const act = {
   unsay: (i) => {
@@ -45,19 +41,6 @@ const act = {
     }
     draw()
   },
-  mode: (v) => {
-    S.mode = v
-    draw()
-  },
-  sort: (v) => {
-    S.sort = S.sort === v ? v + '-' : v
-    draw()
-  },
-  usual: () => {
-    S.sort = ''
-    draw()
-    first()
-  },
   more: (k) => {
     const L = () => [...$($('dlg').open ? 'dlg' : 'view').querySelectorAll(`#${CSS.escape('col-' + k)} :is(.card,.open,.an,.acc)`)],
       was = new Set(L().map(key))
@@ -70,15 +53,10 @@ const act = {
   // Of the open dialog, else of what stands beside the list: nothing behind an open dialog can be pressed. "again" reads what
   // is shown once more, and so does a press after that read failed.
   older: (v) => {
-    const X = $('dlg').open ? T : beside() ? P : W
+    const X = $('dlg').open ? T : P
     if (X.busy) return
     if (v !== 'again' && !X.failed) X.want += 10
     readWorks(X, v === 'again' || (X.failed && X.again))
-  },
-  clear: () => {
-    S.find = S.status = S.worker = S.when = S.project = ''
-    draw()
-    first()
   },
   close: () => $('dlg').close(),
   wait: (k) => {
@@ -87,30 +65,16 @@ const act = {
     pick({ kind: 'wait', key: askId(R.asked[D.asked.indexOf(a)], R.asked) })
     if (wide()) return
     show(askHtml(a))
-    shownAsk = k
+    shownAsk = true
   },
   sign: (r) => {
     pick({ kind: 'sign', key: r })
     if (!wide()) act.acc(r)
   },
-  run: (v) => {
-    W = reader({ work: v })
-    pick({ kind: 'run', key: v })
-    if (!wide()) act.work(v)
-  },
   others: () => show(othersHtml()),
   acc: (r) => {
     show(accHtml(r))
     shownAcc = r
-  },
-  sch: (k) => {
-    const s = plans().find((x) => x.name === k),
-      x = s.entry
-    show(
-      `<h2>${e(s.title || s.name)}</h2><p class="d">${s.title && s.title !== s.name ? e(s.name) + '. ' : ''}${x ? `${e(cap1(cadence(x.at)))}. <span id="srest">${restSays(s.turn?.resting)}</span>` : ''}${nextSays(s)}${s.reason ? ': ' + e(told(s.reason)) : ''}</p>${[...s.troubles, ...(s.last === 'failed' ? ['The last question failed'] : [])].map((x) => `<p class="bad">${e(told(x))}</p>`).join('')}${worksOf(s)}${readAt()}${x ? '<h2>Questions</h2><div id="qlist"><p class="d">Reading the Questions…</p></div><p id="qread" class="d gap"></p>' : ''}`,
-    )
-    if (!x) return
-    questions(x.name, till(D.at))
   },
   insight: (k) => show(insightHtml(insights().find((x) => x.key === k))),
   // A press in the contents leads to its heading, also from a part behind the report.
@@ -148,11 +112,5 @@ const act = {
   reanswer: (id) => {
     $('dh').focus()
     whole(id)
-  },
-  work: (v) => {
-    T = reader({ work: v })
-    S.open[`work ${v}`] = true
-    paint(true)
-    readWorks(T)
   },
 }

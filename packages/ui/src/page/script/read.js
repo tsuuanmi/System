@@ -17,7 +17,7 @@ const LIMIT = 3e4,
   }
 
 // Only the answer to the latest request is drawn. A window that is seen asks again soon while the server reads. Such an answer
-// with nothing new draws nothing, so that an open list of a filter stays open.
+// with nothing new draws nothing.
 const load = async (refresh, again, opened) => {
   clearTimeout(timer)
   timer = undefined
@@ -67,13 +67,7 @@ const load = async (refresh, again, opened) => {
     )
 }
 
-// A filter whose value no task has any more is dropped, so that it does not hold again when the value comes back.
+// A Project that is gone is not chosen any more.
 const prune = () => {
-  if (!D.at) return
-  if (!D.unknown.length && !projectNames().includes(S.project)) S.project = ''
-  if (D.listsUnknown) return
-  const T = D.tasks
-  if (!T.some((t) => stateGroup(t) === S.status)) S.status = ''
-  if (!(S.worker === '-' ? T.some(alone) : T.some((t) => t.workers.includes(S.worker)))) S.worker = ''
-  if (!T.some((t) => t.when === S.when)) S.when = ''
+  if (D.at && !D.unknown.length && !projectNames().includes(S.project)) S.project = ''
 }

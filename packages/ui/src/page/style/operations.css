@@ -1,28 +1,6 @@
-/* A Project that is not measured has its dot and its name where a row of a product has them. */
-#unmeasured .li {
-  gap: var(--s5);
-}
-#unmeasured .dot {
-  margin: 0;
-}
-
-/* The three stages of a product, on one line. */
-.stages {
-  display: flex;
-  gap: var(--s2);
-  margin: var(--s5) calc(-1 * var(--s5)) var(--s6);
-}
-.stages a {
-  padding: var(--s3) var(--s5);
-  border-radius: var(--r4);
-  text-decoration: none;
-  font-size: var(--small);
-  color: var(--dim);
-}
-.stages a:hover,
-.stages [aria-current] {
-  background: var(--on);
-  color: var(--ink);
+/* What was measured when stands apart from the limits. */
+[id^='lane-product-'] > h2 ~ p {
+  margin-bottom: var(--s6);
 }
 
 /* A limit: its title, its value and what it may be, which stand below the title where one line has no room for them. */

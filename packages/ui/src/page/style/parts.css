@@ -35,15 +35,6 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.tag {
-  display: inline-block;
-  background: var(--on);
-  border-radius: var(--r1);
-  padding: 1px var(--s3);
-  font-size: var(--small);
-  margin: var(--s2) var(--s2) 0 0;
-  overflow-wrap: anywhere;
-}
 
 table {
   width: 100%;
@@ -63,35 +54,8 @@ td {
 tbody tr:hover {
   background: var(--on);
 }
-.stack td:nth-child(1),
-.stack td:nth-child(3) {
-  overflow-wrap: anywhere;
-}
-th,
-.stack td:nth-child(2) {
+th {
   white-space: nowrap;
-}
-.stack .word {
-  display: inline-block;
-  width: max-content;
-  max-width: 24em;
-  overflow-wrap: break-word;
-}
-th button {
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-}
-[aria-sort='ascending'] button::after {
-  content: ' ↑';
-}
-[aria-sort='descending'] button::after {
-  content: ' ↓';
-}
-.bar select {
-  max-width: 100%;
 }
 
 details {
@@ -143,7 +107,6 @@ input {
 
 .field {
   margin: var(--s5) 0 0;
-  max-width: none;
 }
 .field label {
   display: block;
@@ -200,9 +163,6 @@ textarea:disabled {
 .end2 {
   margin-top: var(--s7);
 }
-.wrap {
-  overflow-wrap: anywhere;
-}
 
 .use {
   display: grid;
@@ -245,10 +205,6 @@ textarea:disabled {
 .task {
   overflow-wrap: anywhere;
 }
-.stack .task {
-  display: inline-block;
-  padding: var(--s1) 0;
-}
 .work {
   margin-top: 0;
 }
@@ -278,7 +234,6 @@ textarea:disabled {
 }
 .steps > li {
   position: relative;
-  max-width: none;
   margin: 0;
   padding: 0 0 var(--s6) var(--s8);
 }
@@ -316,12 +271,21 @@ textarea:disabled {
 }
 .went .line {
   display: grid;
-  grid-template-columns: 5.4rem 5.8rem minmax(0, 1fr) auto;
+  grid-template-columns: 5.4rem 6.4rem minmax(0, 1fr) auto;
   gap: var(--s1) var(--s4);
   align-items: baseline;
 }
 .went .line > :first-child {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--s4);
+  align-items: baseline;
   grid-column: 1 / -1;
+}
+.went .line .d {
+  margin-left: auto;
+  font-size: var(--small);
+  white-space: nowrap;
 }
 .went .line > .f {
   min-width: 0;
@@ -369,32 +333,55 @@ textarea:disabled {
   font-size: var(--small);
   white-space: normal;
 }
-/* What a container holds has no first line for its neighbour, so the heading beside it stands at the top. */
-.behind > section:has(.went) {
-  align-items: start;
+/* The line of a step and the sentence below it open to the rest, which begins with that sentence. */
+.behind summary:has(> .lead, > .line) {
+  padding-block: 0;
+  color: inherit;
 }
-.steps .line + .whole {
-  margin-top: var(--s1);
+.behind summary:has(> .lead, > .line)::after {
+  content: none;
+}
+summary > .line .sn::after {
+  content: ' ›';
+  color: var(--dim);
+}
+[open] > summary > .line .sn::after {
+  content: ' ⌄';
+}
+.lead {
+  line-height: 1.6;
+}
+.behind > section > div > details {
+  margin: 0;
+}
+details:not([open]) > summary > .lead > :last-child::after {
+  content: ' ›';
+  color: var(--dim);
+}
+.sn {
+  font-size: var(--body);
+  white-space: nowrap;
+}
+.steps .first {
+  color: var(--dim);
+  font-size: var(--small);
+}
+[open] > summary > .first {
+  display: none;
+}
+.on {
+  margin-left: var(--s5);
+  font-size: var(--small);
+  font-weight: var(--plain);
+  color: var(--dim);
 }
 /* How a Work ended, or why its steps are not there, stands below them. */
 .steps + :is(p, .bad, .d) {
   margin: 0 0 var(--s6) var(--s8);
 }
-.steps + .steps > .all {
-  padding-top: var(--s4);
-}
-.steps > .all::before {
-  content: none;
-}
-.steps > .all {
-  padding-bottom: var(--s5);
-}
-.steps > .all::after {
-  content: none;
-}
 @container went (min-width: 600px) {
   .went .line {
-    grid-template-columns: minmax(0, 1fr) 5.2rem 5.5rem 3.2rem 4.4rem 4.4rem 4.4rem 3rem;
+    grid-template-columns: minmax(0, 1fr) 4.8rem 5.3rem 3.2rem 4rem 3.4rem 4.4rem 2.8rem;
   }
   .went .line > :first-child {
     grid-column: auto;
@@ -408,10 +395,6 @@ textarea:disabled {
   }
   .went .f:nth-child(n)::after {
     content: none;
-  }
-  .went .line .d {
-    display: block;
-    white-space: nowrap;
   }
   .went .heads {
     display: grid;
@@ -440,4 +423,27 @@ textarea:disabled {
   background: none;
   text-align: start;
   overflow-wrap: anywhere;
+}
+
+/* The criteria of a change: whether each is met and its first line; pressed, all of it and what shows it. */
+.proof summary {
+  display: grid;
+  grid-template-columns: var(--word) minmax(0, 1fr);
+  align-items: baseline;
+  color: var(--ink);
+}
+.proof summary::after {
+  content: none;
+}
+.proof details {
+  margin: 0;
+}
+.proof details:not([open]) .need {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.proof details > :not(summary) {
+  margin: 0 0 var(--s5) var(--word);
+  color: var(--dim);
 }

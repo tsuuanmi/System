@@ -99,10 +99,9 @@
 
   #find {
     flex: 1 0 100%;
-    max-width: none;
   }
 
-  .bar :is(input, select, button) {
+  .bar :is(input, button) {
     min-height: 44px;
   }
 

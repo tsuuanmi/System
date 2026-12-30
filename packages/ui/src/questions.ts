@@ -11,11 +11,10 @@ import { workflows } from '@system/work/workflows'
 import { isScalar, visit } from 'yaml'
 import { codeOf, MOST_FILE, parsed, read, refused, Refused, shown, type Schedules } from './schedules.ts'
 
-/** The most files of one directory the page is given; the rest are counted. */
+/** The most files of one Schedule the page is given; the rest are counted. */
 export const MOST_LISTED = 200
 /** `unread`: a file the page does not read and the Host asks. */
 type Read = { title: string; task: Record<string, unknown> } | { why: string; unread?: true }
-export type Listed = { file: string } & ({ title: string } | { why: string })
 type Asked = { topic: string } & ({ title: string; why?: string } | { file: string; why: string })
 /**
  * The turn of a Schedule in use: its Questions from the one after the last asked, round to that one, each with its next
@@ -32,13 +31,6 @@ export type Turn = { name: string } & (
       resting: number
     }
 )
-interface Listing {
-  questions: Listed[]
-  resting: Listed[]
-  more?: number
-  restingMore?: number
-}
-
 export const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The names that end in `.yml`, in the order the Host asks them; none without a directory. */
@@ -138,17 +130,6 @@ export function createQuestions(schedules: Schedules) {
     return path === undefined ? { within: '', directory: undefined } : { within: path, directory: below(path, entry.name as string, path) }
   }
 
-  /** The files of a directory, at most `MOST_LISTED` of them, and how many more there are. */
-  async function listed(within: string, directory: string | undefined): Promise<[Listed[], number]> {
-    const files = ymls(directory)
-    const found: Listed[] = []
-    for (const file of files.slice(0, MOST_LISTED)) {
-      const one = await question(within, join(directory!, file))
-      found.push({ file, ...('title' in one ? { title: shown(one.title)! } : { why: one.why }) })
-    }
-    return [found, files.length - found.length]
-  }
-
   /** What the state file of a Schedule says; nothing where there is none or it cannot be read. */
   function stateOf(name: string): Record<string, unknown> {
     try {
@@ -226,18 +207,7 @@ export function createQuestions(schedules: Schedules) {
     }
   }
 
-  async function list(name: unknown): Promise<Listing> {
-    const entry = schedules.entries().find((one) => one.name === name)
-    if (!entry) throw refused('the settings have no Schedule of this name')
-    const { within, directory } = folder(entry)
-    const [questions, more] = await listed(within, directory)
-    const [resting, restingMore] = await listed(within, directory && below(directory, 'retired'))
-    return { questions, resting, ...(more ? { more } : {}), ...(restingMore ? { restingMore } : {}) }
-  }
-
   return {
-    list,
-
     /** The turn of each Schedule of the settings; none where these cannot be read, which the view of the Schedules says. */
     async turns(): Promise<Turn[]> {
       let entries: Record<string, unknown>[] = []

@@ -21,8 +21,6 @@ export interface Session {
 const SHOWN = 20
 /** The most pages one list is followed for. */
 const PAGES = 100
-/** The most pages of `work.list` a read follows back to the start of the period: 6,000 Works. */
-const BACK = 30
 /** The most answers of research that one page of `research.list` gives. */
 const RESULTS = 100
 /** A read that takes longer fails. */
@@ -122,40 +120,6 @@ function timely(session: Session, ms: number): ReturnType<typeof asker> {
   return (name, params) => Promise.race([answer(name, params), late])
 }
 
-/**
- * The first page of `work.list` joined with the further ones, until one ends before `since`. A further page that fails,
- * or is not in within `ms` with those before it, ends them: the Works so far are given, with why.
- */
-async function back(
-  answer: ReturnType<typeof asker>,
-  first: Answer<'work.list'>,
-  since: string,
-  ms: number,
-): Promise<{ works: Answer<'work.list'>; short?: string }> {
-  if ('failed' in first) return { works: first }
-  const works = [...first.result.works]
-  let { next } = first.result
-  let last = first.result.works.at(-1)
-  let short: string | undefined
-  let timer: NodeJS.Timeout | undefined
-  const late = new Promise<Answer<'work.list'>>(
-    (resolve) => (timer = setTimeout(() => resolve({ failed: `they were not in within ${Math.round(ms) / 1000} s` }), ms)),
-  )
-  // A page with no Work says nothing of how far back it is, and ends them too.
-  for (let page = 1; page < BACK && next !== undefined && last && last.admittedAt >= since; page++) {
-    const more = await Promise.race([answer('work.list', { after: next, limit: 200 }), late])
-    if ('failed' in more) {
-      short = more.failed
-      break
-    }
-    works.push(...more.result.works)
-    ;({ next } = more.result)
-    last = more.result.works.at(-1)
-  }
-  clearTimeout(timer)
-  return { works: { result: { works, ...(next === undefined ? {} : { next }) } }, ...(short === undefined ? {} : { short }) }
-}
-
 /** The whole text of an answer of research with the passages it quotes, or, where it has none, why. */
 export function readAnswer(
   session: Session,
@@ -222,33 +186,22 @@ async function answers(session: Session, namesFile: string | undefined, ms: numb
   // Nothing else is asked of a Host that cannot be read.
   if ('failed' in status) throw new Error(status.failed)
   const answer = timely(session, ms - (performance.now() - began))
-  /** How long the lists, and the further pages of `work.list`, have from now. */
-  const spare = () => Math.max(0, Math.min(ms / 3, ms * 0.9 - (performance.now() - began)))
   // The lists have a third of the read, and end before it does also after a slow `status`.
   const listed = status.result.todo.items.filter((one) => one.list).map((one) => one.project)
-  const listing = listsOf(answer, listed, spare())
-  const paging = answer('work.list', { limit: 200 }).then((first) => back(answer, first, status.result.ended.since, spare()))
-  // Beside the pages, which may take all they have. The change that a running Work repairs has the pull request: it is asked
-  // for as soon as that Work is told, and waits for no other answer.
-  const shows = new Map<string, Answer<'work.show'> | undefined>()
-  const show = async (work: string): Promise<void> => {
-    if (shows.has(work)) return
-    shows.set(work, undefined)
-    const one = await answer('work.show', { work })
-    shows.set(work, one)
-    if ('result' in one && one.result.repairs) await show(one.result.repairs)
-  }
-  const showing = Promise.all(status.result.running.items.slice(0, SHOWN).map(({ id }) => show(id))).then(() => [...shows] as [string, Answer<'work.show'>][])
-  const [host, workers, research, { works, short }, shown] = await Promise.all([
+  const listing = listsOf(answer, listed, Math.max(0, Math.min(ms / 3, ms * 0.9 - (performance.now() - began))))
+  const showing = Promise.all(
+    status.result.running.items.slice(0, SHOWN).map(async ({ id }): Promise<[string, Answer<'work.show'>]> => [id, await answer('work.show', { work: id })]),
+  )
+  const [host, workers, research, works, shown] = await Promise.all([
     answer('host.status', {}),
     answer('worker.list', {}),
     answer('research.list', { limit: RESULTS }),
-    paging,
+    answer('work.list', { limit: 200 }),
     showing,
   ])
   const lists = await listing
   const names = namesFile === undefined ? undefined : await readNames(namesFile)
-  return view({ status, host, workers, research, works, shown, lists, ...(short === undefined ? {} : { worksShort: short }), ...(names ? { names } : {}) })
+  return view({ status, host, workers, research, works, shown, lists, ...(names ? { names } : {}) })
 }
 
 /** What `reading` gives, within `ms`; the route is closed afterwards, also when it fails. */
