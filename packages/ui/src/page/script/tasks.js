@@ -4,7 +4,7 @@
 const GROUPS = [
   ['waits', 'Waits for you', true],
   ['progress', 'In progress', true],
-  ['waiting', 'Waiting', false, 'Starts by itself or by you once the thing named is there.'],
+  ['waiting', 'Waiting', false, 'Starts by hand once the thing named is there.'],
   ['todo', 'To do', true],
   ['later', 'Later', false, 'Put aside on purpose, not planned yet.'],
   ['done', 'Done', false],
