@@ -3,7 +3,7 @@
  * tells one person from another by the made-up cookie, and stand-ins of the two websites that are asked over HTTP.
  */
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
@@ -308,19 +308,31 @@ test('a login of another person is not stored, by the email that the website giv
   assert.equal(rest(), undefined)
 })
 
-test('the command with --logins checks one login at a time, and leaves none on disk when it is ended in a check, or when it starts after it was killed in one', {
+test('the command with --logins checks one login at a time, and leaves none on disk when a signal, an error of its server or the end of what started it ends it in a check, or when it starts after it was killed in one', {
   timeout: 120_000,
 }, async (t) => {
   const { home, calls, text } = await site(t)
   const socket = join(home, 'own', 'ui.sock')
   mkdirSync(join(home, 'own'), { mode: 0o700 })
+  // SIGUSR2 gives the server that listens an error.
+  const failing = `import net from 'node:net'
+    const { listen } = net.Server.prototype
+    net.Server.prototype.listen = function (...args) {
+      process.on('SIGUSR2', () => this.emit('error', new Error('made-up failure')))
+      return listen.apply(this, args)
+    }`
   const start = async () => {
-    const child = spawn(process.execPath, [UI, '--socket', socket, '--allow', LOGIN, '--logins'], {
-      env: { PATH: process.env.PATH, SYSTEM_HOME: home },
-      stdio: ['ignore', 'pipe', 'inherit'],
-    })
+    const child = spawn(
+      process.execPath,
+      ['--import', `data:text/javascript,${encodeURIComponent(failing)}`, UI, '--socket', socket, '--allow', LOGIN, '--logins'],
+      {
+        env: { PATH: process.env.PATH, SYSTEM_HOME: home },
+        // The channel is that of a process that started it, as the row is.
+        stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
+      },
+    )
     t.after(() => void child.kill('SIGKILL'))
-    await once(child.stdout, 'data')
+    await once(child.stdout!, 'data')
     return child
   }
   const over = (path: string, body?: object) =>
@@ -353,6 +365,16 @@ test('the command with --logins checks one login at a time, and leaves none on d
     child.kill(signal)
     const [, by] = await once(child, 'exit')
     assert.deepEqual([by, homes(home)], [signal, []])
+  }
+  for (const [end, status] of [
+    [(child: ChildProcess) => child.kill('SIGUSR2'), 1],
+    [(child: ChildProcess) => child.disconnect(), 0],
+  ] as const) {
+    const child = await start()
+    await slow()
+    end(child)
+    const [code] = await once(child, 'exit')
+    assert.deepEqual([code, homes(home), text()], [status, [], STORED])
   }
 
   const killed = await start()

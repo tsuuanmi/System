@@ -10615,7 +10615,7 @@ test('on a phone a press on a question, a sign-in, a running Work, a row to chec
   }
 })
 
-test('the page has four pages, each at its address; #system and #health open Home, an address of a part that part, also at the start, and going back leaves it', async () => {
+test('the page has four pages, each at its address; #system and #health open Home, so does the old #changelog, which stays, an address of a part that part, also at the start, and going back leaves it', async () => {
   const shown = busy()
   /** Where the page is: its address, its page in the rail, and the part that is seen. */
   const where = (at: Awaited<ReturnType<typeof page>>) => {
@@ -10628,6 +10628,7 @@ test('the page has four pages, each at its address; #system and #health open Hom
       ['#system', '#home', undefined],
       ['#health', '#home', undefined],
       ['#accounts', '#home', undefined],
+      ['#changelog', '#changelog', undefined],
       ['#home?part=pulls', '#home?part=pulls', 'pulls'],
       ['#system?part=failed', '#home?part=failed', 'failed'],
     ] as const) {
@@ -10674,7 +10675,7 @@ test('the page has four pages, each at its address; #system and #health open Hom
   }
 })
 
-test('each part of System is reached from a row of Home with the whole of it', async () => {
+test('each part of System is reached from a row of Home with the whole of it, and Home, that of the Host and Refresh ask for the view alone', async () => {
   const at = await page(busy())
   at.turn(false, 1320)
   const seen = [...at.byId('view').innerHTML.matchAll(/<a class="it" id="([^"]*)" href="#home\?part=(\w+)"/g)].map(([, id, part]) => [id!, part!])
@@ -10693,6 +10694,13 @@ test('each part of System is reached from a row of Home with the whole of it', a
     assert.match(paneOf(at.byId('view').innerHTML), new RegExp(`<section class="in" id="${part}-in">.{20}`, 's'), id)
     assert.deepEqual(marked(at), [id])
   }
+  // The last is that of the Host, which is open for Refresh.
+  at.press({ now: '1' })
+  await at.settle()
+  assert.deepEqual(
+    at.viewed().filter((url) => !url.startsWith('view.json')),
+    [],
+  )
 })
 
 test('a running Work is on Home and not on Tasks, and no row of Home says what another says', async () => {

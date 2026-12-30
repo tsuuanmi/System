@@ -653,16 +653,17 @@ test('the page is given the time zone of the Host, with schedules its PATH too, 
     [
       [{ serve: serve('stay'), schedules: true }, ['PATH', 'TZ']],
       [{ serve: serve('stay'), logins: true }, ['HOME', 'LANG', 'MUSE_INVENTED', 'PATH', 'SSH_AUTH_SOCK', 'TZ']],
-      // The address alone gives the page no more than one without it has.
+      // The address alone gives the page no more than one without it has, and a setting that is passed over nothing.
       [{ serve: serve('stay') }, ['TZ']],
+      [{ serve: serve('stay'), changelog: 'example/shop' }, ['TZ']],
       [{}, ['TZ']],
     ] as const
   ).entries()) {
     mount({ port: await freePort(), allow: LOGIN, ...config })
-    await until('the page runs', () => pages()[n])
+    // Read at its start, so that a page that refuses an argument fails here.
+    const { args, envPairs } = await until('the page is started', () => seen.pages()[n])
     const what = Object.keys(config).join()
-    const { args, envPairs } = seen.pages()[n]!
-    for (const key of ['schedules', 'logins']) assert.equal(args.includes(`--${key}`), key in config, what)
+    for (const key of ['schedules', 'logins', 'changelog']) assert.equal(args.includes(`--${key}`), key !== 'changelog' && key in config, what)
     assert.deepEqual(
       envPairs
         .map((pair) => pair.split('=')[0]!)
@@ -671,6 +672,7 @@ test('the page is given the time zone of the Host, with schedules its PATH too, 
       keys,
       what,
     )
+    await until('the page runs', () => pages()[n])
     if ('serve' in config) await target(n)
   }
 })

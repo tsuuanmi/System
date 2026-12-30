@@ -20,5 +20,5 @@ const settle = () => {
       S.project = decodeURIComponent(p)
       to = 'tasks'
     } catch {}
-  if (to) history.replaceState(history.state, '', `#${to}${to.includes('?') ? '' : rest}`)
+  if (to) history.replaceState(history.state, '', `#${to}${rest}`)
 }

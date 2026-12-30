@@ -318,7 +318,6 @@ export function createUi(options: Options): Server {
         .catch((error: unknown) => ({ failed: error instanceof Refused ? error.message : 'the Questions could not be read' }))
       return json([200, listed])
     }
-    // It answers with what is known. `?read` is of a page that was opened, or of Refresh.
     const route = path === '/item.json' ? view.item : path === '/failed.json' ? view.failed : path === '/answer.json' ? view.answer : undefined
     if (route) {
       const answer = await route(query)
