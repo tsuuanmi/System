@@ -28,6 +28,10 @@ The comment is written before the merge. A later run that finds it for the prese
 
 Only a comment by the program's own account or by an owner, member or collaborator of the repository counts. An edit of its first line or of the words that name the head acts as a deletion.
 
+## Time limits
+
+The wait for the lock and each run of the gate take at most 120 seconds, `git` 30 and a call of `gh` 60. After 8 minutes no further pull request is judged, and after 15 the run stops where it is.
+
 ## Run it from a timer
 
 The Host does not install these units of systemd. Write them by hand, with a `PATH` that finds `node`, `gh` and `git`:
