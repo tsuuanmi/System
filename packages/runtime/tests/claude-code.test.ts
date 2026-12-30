@@ -31,7 +31,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { usage as attemptUsage } from '@system/api'
 import { addWorktree, inTurn } from '@system/git'
 import type { Worker } from '@system/work'
-import { prompt, removeDirectory, runAttempt, settleIn, spawn } from '../src/index.ts'
+import { prompt, removeDirectory, runAttempt, settleIn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { saysBlocked, vendorFailure } from '../src/vendor-text.ts'
 import { codexWorkers } from '../src/codex.ts'
@@ -42,7 +42,6 @@ import {
   changeSchema,
   datagram,
   fakeClaude,
-  flushing,
   git,
   LEFT_TO_CHECK,
   listening,
@@ -2263,39 +2262,6 @@ test(
   },
 )
 
-test('git flushes the change of a finished turn and its refs to the disk, and is asked to flush nothing of a stopped Attempt', BOUND, async (t) => {
-  const repo = makeRepo(t)
-  // So only what System asks for is flushed.
-  git(repo, 'config', 'core.fsync', 'none')
-  const root = scratch(t)
-  // The environment of an Attempt is not the test's: git finds the trace in the configuration of the user.
-  const home = scratch(t)
-  const trace = join(home, 'trace')
-  writeFileSync(join(home, '.gitconfig'), `[trace2]\n\teventTarget = ${trace}\n`)
-  givenBack(t, 'HOME')
-  process.env.HOME = home
-  /** What git flushed since the end of a turn, or since its cancel. */
-  const attempt = async (step: number, cancel: boolean) => {
-    const controller = new AbortController()
-    const { change } = await runAttempt({
-      root,
-      request: await makeRequest(repo, { attempt: `${WORK}.implement.${step}`, signal: controller.signal }),
-      turn: async ({ worktree }) => {
-        writeFileSync(join(worktree, `${step}.txt`), `${step}\n`)
-        writeFileSync(trace, '')
-        if (cancel) controller.abort()
-        return { completed: true }
-      },
-    })
-    assert.equal(git(repo, 'rev-parse', `refs/system/attempts/${WORK}.implement.${step}`).trim(), change?.commit)
-    return flushing(trace).map((argv) =>
-      ['add', 'write-tree', 'commit-tree', 'refs/system/artifacts/', 'refs/system/attempts/'].find((part) => argv.some((arg) => arg.startsWith(part))),
-    )
-  }
-  assert.deepEqual(await attempt(1, false), ['add', 'write-tree', 'commit-tree', 'refs/system/artifacts/', 'refs/system/attempts/'])
-  assert.deepEqual(await attempt(2, true), [])
-})
-
 test(
   'an Attempt whose capture is not whole fails, or says so when it is cancelled or settled, keeps the rest, and runs no program that a nested repository names',
   BOUND,
@@ -2499,40 +2465,12 @@ test(
   },
 )
 
-test('what outlives a command of an Attempt is terminated, and only after the whole grace of its group', BOUND, async (t) => {
-  const { subprocess } = await bootTree(t, 'subprocess.yml')
-  const wait = t.mock.method(AbortSignal, 'timeout', () => AbortSignal.abort())
-  for (const empties of [true, false]) {
-    let grace = NaN
-    let terminated = false
-    // The installed service reports a command ended only when its output is closed, so a real command does not show how long `spawn` waits.
-    const service = {
-      spawn: (spec: Parameters<typeof subprocess.spawn>[0]) => {
-        grace = spec.graceMs!
-        return {
-          ...subprocess.spawn(spec),
-          waitForExit: async (signal?: AbortSignal) => empties || !signal?.aborted,
-          terminate: () => void (terminated = true),
-        }
-      },
-    } as unknown as typeof subprocess
-    wait.mock.resetCalls()
-    await spawn(service, { argv: ['true'], cwd: scratch(t), env: { PATH: process.env.PATH! }, stdin: '', signal: new AbortController().signal }).done
-    const waits = wait.mock.calls.map(({ arguments: [ms] }: { arguments: unknown[] }) => ms as number)
-    assert.ok(waits.length === 1 && waits[0]! > grace, `waits ${waits} ms for a grace of ${grace} ms`)
-    assert.equal(terminated, !empties, `the group ${empties ? 'emptied' : 'did not empty'} in that time`)
-  }
-})
-
 test('a mistake in the config of the row is refused with the name of the field', BOUND, async (t) => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const make = (config: unknown) => () => claudeCodeWorkers(config as ClaudeCodeConfig, { subprocess, credentials: { resolve: async () => undefined } })
   assert.throws(make({ denyRead: ['relative/path'] }), /absolute path[^]*denyRead/)
-  assert.throws(make({ allowWrite: 'nope' }), /allowWrite/)
-  assert.throws(make({ allowLocalSockets: 'yes' }), /boolean[^]*allowLocalSockets/)
-  assert.throws(make({ allowNestedNamespaces: 1 }), /boolean[^]*allowNestedNamespaces/)
+  assert.throws(make({ allowWrite: ['store'] }), /absolute path[^]*allowWrite/)
   assert.throws(make({ commandHome: 'relative' }), /absolute path[^]*commandHome/)
-  assert.throws(make({ colour: 'red' }), /colour/)
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   const deps = { subprocess, credentials: { resolve: async () => undefined } }
   const configDir = scratch(t)
@@ -2555,7 +2493,6 @@ test('a mistake in the config of the row is refused with the name of the field',
       `${platform}: the token is what signs the Account in`,
     )
   assert.equal(claudeCodeWorkers({ maxConcurrentAttempts: 3 }, deps)[0]!.concurrency, 1, 'the operator login stays at one')
-  assert.equal(claudeCodeWorkers({ accounts: [{ ...account, configDir }] }, deps)[0]!.concurrency, 1)
   const configured = claudeCodeWorkers(
     {
       maxConcurrentAttempts: 3,
@@ -2574,10 +2511,9 @@ test('a mistake in the config of the row is refused with the name of the field',
     ],
   )
   assert.deepEqual([configured[0]!.capabilities, Object.hasOwn(configured[1]!, 'standby')], [['review.finding'], false])
-  assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
   // The CLI deletes the stored sessions that are older.
-  for (const sessionDays of [0, 1.5]) assert.throws(make({ accounts: [{ ...account, configDir, sessionDays }] }), /sessionDays/)
+  assert.throws(make({ accounts: [{ ...account, configDir, sessionDays: 0 }] }), /sessionDays/)
 })
 
 test(

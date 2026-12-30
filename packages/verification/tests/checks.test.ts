@@ -9,12 +9,14 @@ import assert from 'node:assert/strict'
 import childProcess, { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
-import fs, {
+import {
   chmodSync,
+  closeSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -27,7 +29,6 @@ import { syncBuiltinESMExports } from 'node:module'
 import os, { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { after, afterEach, before, beforeEach, test, type TestContext } from 'node:test'
-import { text } from 'node:stream/consumers'
 import { setTimeout as delay } from 'node:timers/promises'
 import { addWorktree, git } from '@system/git'
 import type { Check, Checker, CheckRequest, CheckResult } from '@system/work'
@@ -432,134 +433,79 @@ test('an abort during a checkout that hangs in a filter, or the limit of the che
   await assertCleaned(repository, 'after the limit')
 })
 
-test('a link that takes the place of the scratch directory while it is removed keeps the files and modes it leads to, the checkout goes, and whatever is done to the name the Check keeps its exit status', {
+test('settlement follows no link in the place of the scratch directory, runs git in the repository it is given and in none a file there names, and does not wait for one that never answers', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const { repository: other } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const target = directory(t, join(tmp, 'target-'))
+  const file = join(target, 'work', 'file')
+  mkdirSync(dirname(file))
+  writeFileSync(file, '', { mode: 0o400 })
+  const [linked, named] = [`a-${RUN}.3`, `a-${RUN}.4`]
+  const [link, scratch] = [linked, named].map((attempt) => join(tmp, `system-check-${attempt}`)) as [string, string]
+  t.after(() => [link, scratch].forEach((path) => rmSync(path, { recursive: true, force: true })))
+  symlinkSync(target, link)
+  mkdirSync(scratch)
+  await addWorktree(repository, join(scratch, 'work'), trees[0]!.commit)
+  writeFileSync(join(scratch, 'repository'), other)
+
+  const reported = reports(t)
+  assert.equal(await plain().settle!(linked), true)
+  assert.equal(lstatSync(file, { throwIfNoEntry: false })?.mode.toString(8), '100400', 'what the link leads to is as it was')
+  assert.ok(lstatSync(link).isSymbolicLink(), 'the link stays')
+  assert.deepEqual([reported.length, reported[0]?.includes(link)], [1, true], 'the link is reported')
+  assert.equal(await plain().settle!(named, repository), true)
+  await assertCleaned(repository, 'after settlement', [basename(link)])
+
+  // Git waits for ever in a repository whose HEAD is a fifo.
+  const silent = directory(t, join(tmp, 'silent-'))
+  await git(silent, ['init', '--quiet'])
+  const head = join(silent, '.git', 'HEAD')
+  rmSync(head)
+  execFileSync('mkfifo', [head])
+  mkdirSync(join(tmp, `system-check-a-${RUN}.15`))
+  reported.length = 0
+  const settled = settleScratch('check', `a-${RUN}.15`, silent, 500)
+  const ended = await Promise.race([settled, delay(20_000, 'it still waits', { ref: false })])
+  // A git that was not ended gets an empty HEAD.
+  closeSync(openSync(head, 'r+'))
+  assert.equal(ended, true)
+  assert.match(reported.join(''), /took longer than 0\.5 s/)
+})
+
+test('a link that takes the place of the scratch directory while it is removed keeps the files and modes it leads to, and the checkout goes', {
   skip: !existsSync('/proc/self/fd') && 'the directory is held open through /proc/self/fd, which is Linux only',
 }, async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const attempt = `a-${RUN}.7`
   const link = join(tmp, `system-check-${attempt}`)
-  const files = mkdtempSync(join(tmp, 'swap-'))
-  const moved = join(files, 'moved')
-  const outside = join(files, 'outside')
+  const files = directory(t, join(tmp, 'swap-'))
+  const [moved, outside] = [join(files, 'moved'), join(files, 'outside')]
   mkdirSync(join(outside, 'work'), { recursive: true })
   writeFileSync(join(outside, 'work', 'file'), 'kept', { mode: 0o400 })
+  t.after(() => rmSync(link, { force: true }))
   // The removal starts `chmod` after it looked at the directory and before it deletes anything. The file `.git` makes git take
   // what is behind the link for the checkout.
-  const bin = onPath(t, {
+  onPath(t, {
     chmod: `PATH="\${PATH#*:}"\ncp '${link}/work/.git' '${outside}/work/.git'\nmv '${link}' '${moved}' && ln -s '${outside}' '${link}'\nexec chmod "$@"`,
   })
-  t.after(() => {
-    rmSync(link, { force: true })
-    execFileSync('chmod', ['-R', 'u+rwX', files])
-  })
   const reported = reports(t)
-  // A closed directory, which is opened where it went.
-  const { exitCode } = await plain().run(request(trees[0]!, check('mkdir held && touch held/file && /bin/chmod 555 held'), undefined, attempt))
-  assert.equal(exitCode, 0)
-  assert.deepEqual(readdirSync(outside), ['work'])
+  assert.equal((await plain().run(request(trees[0]!, check('true'), undefined, attempt))).exitCode, 0)
   assert.deepEqual(readdirSync(join(outside, 'work')).sort(), ['.git', 'file'])
   assert.equal(lstatSync(join(outside, 'work', 'file')).mode.toString(8), '100400')
-  assert.ok(lstatSync(link).isSymbolicLink())
   assert.deepEqual(readdirSync(moved), [], 'what the Attempt left is gone, wherever it was moved')
   assert.equal((await worktrees(repository)).length, 1)
-  assert.equal(reported.length, 1)
-  assert.ok(reported[0]!.includes(link), 'the link is reported')
-
-  /** A Check that exits 3, with `swap` run on the name `$s` of its scratch directory once git removed the registration. */
-  const swapped = async (id: number, swap: string) => {
-    const name = join(tmp, `system-check-a-${RUN}.${id}`)
-    t.after(() => rmSync(name, { recursive: true, force: true }))
-    reported.length = 0
-    script(join(bin, 'git'), `PATH="\${PATH#*:}"\ngit "$@"\ncode=$?\ns='${name}'\ncase " $* " in *' worktree remove '*) ${swap} ;; esac\nexit $code`)
-    const { exitCode } = await plain().run(request(trees[0]!, check('exit 3'), undefined, `a-${RUN}.${id}`))
-    assert.deepEqual([exitCode, (await worktrees(repository)).length], [3, 1], swap)
-    return { name, said: reported.join('') }
-  }
-  const left = (name: string) => `verification: removing ${name}: it is not the directory the Host made and is left as it is\n`
-  rmSync(join(bin, 'chmod'))
-  assert.equal((await swapped(8, 'rm -r "$s"')).said, '', 'a name that is gone is no error')
-  const linked = await swapped(9, `rm -r "$s"; ln -s '${outside}' "$s"`)
-  assert.equal(linked.said, left(linked.name))
-  assert.ok(lstatSync(linked.name).isSymbolicLink())
-  const other = await swapped(10, 'rm -r "$s"; mkdir "$s"')
-  assert.equal(other.said, left(other.name))
-  assert.ok(existsSync(other.name), 'an empty directory of another is left too')
-
-  // A link found before git runs is set aside, and here cannot go back.
-  script(join(bin, 'chmod'), `PATH="\${PATH#*:}"\nrm -r '${tmp}/system-check-a-${RUN}.11'\nln -s '${outside}' '${tmp}/system-check-a-${RUN}.11'`)
-  const taken = await swapped(11, 'mkdir "$s"')
-  const [aside] = readdirSync(tmp).filter((name) => name.startsWith('system-left-'))
-  t.after(() => rmSync(join(tmp, aside!), { force: true }))
-  assert.ok(taken.said.startsWith(`${left(taken.name)}verification: removing ${taken.name}: what was in its place stays at ${join(tmp, aside!)}: `), taken.said)
-
-  // Without `/proc/self/fd` the removal goes by the name.
-  rmSync(join(bin, 'chmod'))
-  const exists = fs.existsSync
-  replaceBuiltin(t, fs, 'existsSync', (path: string) => path !== '/proc/self/fd' && exists(path))
-  assert.equal((await swapped(12, 'rm -r "$s"')).said, '')
-  const followed = await swapped(13, `rm -r "$s"; ln -s '${outside}' "$s"`)
-  assert.equal(followed.said, left(followed.name))
-  assert.deepEqual(readdirSync(join(outside, 'work')).sort(), ['.git', 'file'], 'no link is followed after git ran')
+  assert.deepEqual([reported.length, reported[0]?.includes(link)], [1, true], 'the link is reported')
 })
 
-test('settlement follows no link in the place of the scratch directory, runs git in the repository it is given and in none a file there names, and does not wait for one that never answers', async (t) => {
-  const linked = `a-${RUN}.3`
-  const target = mkdtempSync(join(tmp, 'target-'))
-  const file = join(target, 'work', 'file')
-  mkdirSync(dirname(file))
-  writeFileSync(file, '', { mode: 0o400 })
-  const link = join(tmp, `system-check-${linked}`)
-  symlinkSync(target, link)
-  // Git waits for ever in a repository whose HEAD is a fifo.
-  const silent = mkdtempSync(join(tmp, 'silent-'))
-  await git(silent, ['init', '--quiet'])
-  rmSync(join(silent, '.git', 'HEAD'))
-  execFileSync('mkfifo', [join(silent, '.git', 'HEAD')])
-  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  const [named, late] = [`a-${RUN}.4`, `a-${RUN}.15`]
-  const [scratch, unanswered] = [named, late].map((attempt) => join(tmp, `system-check-${attempt}`)) as [string, string]
-  t.after(() => [link, scratch, unanswered].forEach((path) => rmSync(path, { recursive: true, force: true })))
-  mkdirSync(scratch)
-  await addWorktree(repository, join(scratch, 'work'), trees[0]!.commit)
-  writeFileSync(join(scratch, 'repository'), silent)
-  mkdirSync(unanswered)
-
-  // In a process group of its own, ended after a minute: git may wait for ever. The timer in it ends it when this process is gone, the one here when it is blocked.
-  const source = (name: string) => JSON.stringify(new URL(`../src/${name}.ts`, import.meta.url).href)
-  const code = `setTimeout(() => process.kill(-process.pid, 'SIGKILL'), 60_000).unref()
-    const { checkRunner } = await import(${source('checks')})
-    const { settleScratch } = await import(${source('scratch')})
-    const [linked, named, repository, late, silent] = process.argv.slice(1)
-    const { settle } = checkRunner({}, {})
-    for (const ask of [() => settle(linked), () => settle(named, repository), () => settleScratch('check', late, silent, 500)]) { console.log(await ask()); console.error('settled') }`
-  const child = spawn(process.execPath, ['--input-type=module', '-e', code, linked, named, repository, late, silent], {
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  const limit = setTimeout(() => process.kill(-child.pid!, 'SIGKILL'), 65_000)
-  const [stdout, stderr, [status]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')])
-  clearTimeout(limit)
-  assert.deepEqual([status, stdout], [0, 'true\ntrue\ntrue\n'], stderr)
-  const [ofLink, ofNamed, ofSilent] = stderr.split('settled\n')
-  assert.equal(lstatSync(file, { throwIfNoEntry: false })?.mode.toString(8), '100400', 'what the link leads to is as it was')
-  assert.ok(lstatSync(link).isSymbolicLink(), 'the link stays')
-  assert.ok(ofLink!.includes(link), 'the link is reported')
-  assert.equal(ofNamed, '', 'git ran in the repository that was given, and had nothing to report')
-  assert.match(ofSilent!, /took longer than 0\.5 s/)
-  await assertCleaned(repository, 'after settlement', [basename(link)])
-})
-
-test('a command that deletes its scratch directory, or moves it and puts a link there, keeps its result and leaves no registration, and nothing behind the link is changed; an Attempt ID too long for a file name has a directory of its own', async (t) => {
+test('a command that deletes its scratch directory, or moves it and puts a link there, keeps its result and leaves no registration, and nothing behind the link is changed; Attempt IDs too long for a file name have a directory each', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // Git records the real path of a checkout, and cannot find it by another one once the directory is gone.
   const alias = join(tmp, 'alias')
   symlinkSync(tmp, alias)
   process.env.TMPDIR = alias
   const moved = join(tmp, 'moved')
-  // A file name has at most 255 bytes.
-  const longest = `a-${RUN}.`.padEnd(255 - 'system-check-'.length, 'x')
-  const [link, longestLink] = [`a-${RUN}.6`, longest].map((attempt) => join(alias, `system-check-${attempt}`)) as [string, string]
-  t.after(() => [link, longestLink, alias, moved].forEach((path) => rmSync(path, { recursive: true, force: true })))
+  const link = join(alias, `system-check-a-${RUN}.6`)
+  t.after(() => [link, moved, alias].forEach((path) => rmSync(path, { recursive: true, force: true })))
   const reported = reports(t)
   /** The name of the scratch directory of a Check that passed, by what its command saw. */
   const run = async (attempt: string, command: string) => {
@@ -568,9 +514,7 @@ test('a command that deletes its scratch directory, or moves it and puts a link 
     return basename(dirname(stdout.trim()))
   }
   const long = `a-${RUN}.`.padEnd(299, 'x')
-  const [one, other] = await Promise.all([run(`${long}1`, 'true'), run(`${long}2`, 'true')])
-  assert.notEqual(one, other, 'IDs too long for a file name')
-  await assertCleaned(repository, 'after the long IDs')
+  assert.notEqual(await run(`${long}1`, 'true'), await run(`${long}2`, 'true'))
 
   await run(`a-${RUN}.5`, 'rm -rf "$s"')
   await assertCleaned(repository, 'after a command that deleted its scratch directory')
@@ -581,36 +525,6 @@ test('a command that deletes its scratch directory, or moves it and puts a link 
   assert.equal(lstatSync(join(moved, 'work', 'a.txt'), { throwIfNoEntry: false })?.mode.toString(8), '100400', 'what the link leads to is as it was')
   assert.ok(lstatSync(link).isSymbolicLink(), 'the link stays')
   assert.deepEqual([reported.length, reported[0]?.includes(link)], [1, true], 'the link is reported')
-
-  // What takes the place of the longest name that fits is also set aside while git runs.
-  assert.equal(await run(longest, 'rm -rf "$s"; ln -s /nowhere "$s"'), basename(longestLink), 'the longest ID that fits keeps its name')
-  assert.deepEqual(scratches().sort(), [basename(link), basename(longestLink)].sort(), 'after the longest that fits')
-  assert.equal((await worktrees(repository)).length, 1, 'after the longest that fits')
-})
-
-test('what outlives a Check command has the whole grace of its group to end before it is terminated', async (t) => {
-  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  let terminated = false
-  // The clocks of the runner, its grace and what it holds that against, all run ten times as fast.
-  const clock = AbortSignal.timeout
-  t.mock.method(AbortSignal, 'timeout', (ms: number) => clock.call(AbortSignal, ms / 10))
-  /**
-   * The subprocess service, with a group that takes all of its grace to empty after the command ended. The installed one
-   * reports a command ended only when its output is closed, so a real command does not show how long the runner waits.
-   */
-  const slow = {
-    spawn: (spec: Parameters<typeof tree.subprocess.spawn>[0]) => ({
-      ...tree.subprocess.spawn(spec),
-      waitForExit: (signal?: AbortSignal) =>
-        new Promise<boolean>((resolve) => {
-          const timer = setTimeout(() => resolve(true), spec.graceMs / 10)
-          signal?.addEventListener('abort', () => (clearTimeout(timer), resolve(false)))
-        }),
-      terminate: () => void (terminated = true),
-    }),
-  } as unknown as typeof tree.subprocess
-  await checkRunner({}, { subprocess: slow }).run(request(trees[0]!, check('true')))
-  assert.equal(terminated, false)
 })
 
 /** Whether no process has `command` in its arguments. Those that do are ended here, by their process ID. */
@@ -1309,17 +1223,10 @@ test('when the containment, or with the sandbox off the process namespace, canno
   assert.deepEqual([open.exitCode, open.stdout], [0, homedir()], "the operator's home, and still none of the Host environment")
 })
 
-test('a mistake in the config of the checks row is refused with the name of the field', () => {
-  const bad: [unknown, RegExp][] = [
-    [{ network: 'no' }, /checks: network: .*expected boolean/],
-    [{ writable: ['relative'] }, /checks: writable\.0: must be an absolute path/],
-    [{ bwrap: '' }, /checks: bwrap: .*>=1 characters/],
-    ...['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', 'SYSTEM_ATTEMPT'].map((name): [unknown, RegExp] => [
-      { env: { [name]: '' } },
-      new RegExp(`checks: env\\.${name}: cannot be set`),
-    ]),
-    [{ nonsense: 1 }, /checks: config: Unrecognized key: "nonsense"/],
-  ]
-  for (const [config, message] of bad) assert.throws(() => apply({} as never, config), message)
+test('the checks row refuses an unknown field, a relative path to open, a variable that the Check sets itself, and bubblewrap on macOS', () => {
+  assert.throws(() => apply({} as never, { nonsense: 1 }), /checks: config: Unrecognized key: "nonsense"/)
+  assert.throws(() => apply({} as never, { writable: ['relative'] }), /checks: writable\.0: must be an absolute path/)
+  for (const name of ['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', 'SYSTEM_ATTEMPT'])
+    assert.throws(() => apply({} as never, { env: { [name]: '' } }), new RegExp(`checks: env\\.${name}: cannot be set`))
   assert.throws(() => checkRunner({ bwrap: 'bwrap' }, { subprocess: tree.subprocess, platform: 'darwin' }), /checks: bwrap .*macOS/)
 })

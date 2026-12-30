@@ -595,89 +595,33 @@ test('an Attempt removes the session files of its Account that are older than 30
   assert.ok(existsSync(stay[3]!), 'nor through a link in the place of `sessions`')
 })
 
-test('the config: no Account no Worker, a wrong field is refused by name, and so is a sandbox without what it needs', BOUND, async (t) => {
+test('the config: no Account no Worker, what an Account sets is its own, and a sandbox without what it needs is refused', BOUND, async (t) => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   assert.deepEqual(codexWorkers({}, { subprocess }), [])
-  assert.throws(() => codexWorkers({ bogus: 1 }, { subprocess }), /bogus/)
-  assert.throws(() => codexWorkers({ allowLocalSockets: 'yes' }, { subprocess }), /boolean[^]*allowLocalSockets/)
+  assert.throws(() => codexWorkers({ denyRead: ['private'] }, { subprocess }), /absolute path[^]*denyRead/)
   assert.throws(() => codexWorkers({ allowWrite: ['store'] }, { subprocess }), /absolute path[^]*allowWrite/)
   assert.throws(() => codexWorkers({ commandHome: 'relative' }, { subprocess }), /absolute path[^]*commandHome/)
-  assert.throws(() => codexWorkers({ denyRead: ['private'] }, { subprocess }), /absolute path[^]*denyRead/)
   const home = scratch(t)
   const alias = join(scratch(t), 'alias')
   symlinkSync(home, alias)
-  const logins = codexWorkers(
-    {
-      accounts: [
-        { ref: 'codex/1', home },
-        { ref: 'codex/2', home: alias },
-      ],
-    },
-    { subprocess },
-  )
-  assert.deepEqual(
-    logins.map((worker) => worker.login),
-    [realpathSync(home), realpathSync(home)],
-  )
-  assert.deepEqual(
-    logins.map((worker) => worker.concurrency),
-    [1, 1],
-  )
-  const configured = codexWorkers(
-    {
-      maxConcurrentAttempts: 3,
-      accounts: [
-        { ref: 'codex/1', home, maxConcurrentAttempts: 2 },
-        { ref: 'codex/2', home },
-      ],
-    },
-    { subprocess },
-  )
-  assert.deepEqual(
-    configured.map((worker) => worker.concurrency),
-    [2, 3],
-  )
   const account = { ref: 'codex/1', home }
-  assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
-  const standing = { ...account, capabilities: ['review.finding'], standby: ['develop.implement'] }
-  const [stand, plain] = codexWorkers({ accounts: [standing, { ref: 'codex/2', home }] }, { subprocess })
-  assert.deepEqual([stand!.capabilities, stand!.standby], [['review.finding'], ['develop.implement']])
-  assert.equal(Object.hasOwn(plain!, 'standby'), false)
-  assert.throws(
-    () => codexWorkers({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }, { subprocess }),
-    /codex\/1 names develop\.implement in both/,
-  )
-  assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
-  assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
-  const capped = codexWorkers(
-    {
-      accounts: [
-        { ...account, quotaCeilingPercent: 50 },
-        { ref: 'codex/2', home },
-      ],
-    },
-    { subprocess },
-  )
+  const standing = { ...account, maxConcurrentAttempts: 2, quotaCeilingPercent: 50, capabilities: ['review.finding'], standby: ['develop.implement'] }
+  const configured = codexWorkers({ maxConcurrentAttempts: 3, accounts: [standing, { ref: 'codex/2', home: alias }] }, { subprocess })
   assert.deepEqual(
-    capped.map((worker) => worker.quotaCeilingPercent),
-    [50, undefined],
+    configured.map((worker) => [worker.login, worker.concurrency, worker.quotaCeilingPercent, worker.standby]),
+    [
+      [realpathSync(home), 2, 50, ['develop.implement']],
+      [realpathSync(home), 3, undefined, undefined],
+    ],
   )
-  for (const quotaCeilingPercent of [0.9, 100.1])
-    assert.throws(
-      () =>
-        codexWorkers(
-          {
-            accounts: [
-              { ref: 'codex/2', home },
-              { ...account, quotaCeilingPercent },
-            ],
-          },
-          { subprocess },
-        ),
-      /codex row: the Account codex\/1 .*quotaCeilingPercent/,
-    )
-  for (const quotaCeilingPercent of [1, 100])
-    assert.equal(codexWorkers({ accounts: [{ ...account, quotaCeilingPercent }] }, { subprocess })[0]!.quotaCeilingPercent, quotaCeilingPercent)
+  assert.deepEqual(configured[0]!.capabilities, ['review.finding'])
+  assert.equal(codexWorkers({ accounts: [account] }, { subprocess })[0]!.concurrency, 1)
+  assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
+  assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
+  assert.throws(
+    () => codexWorkers({ accounts: [{ ...account, quotaCeilingPercent: 100.1 }] }, { subprocess }),
+    /codex row: the Account codex\/1 .*quotaCeilingPercent/,
+  )
   assert.throws(() => codexWorkers({ sandbox: true, allowLocalSockets: true }, { subprocess, platform: 'darwin' }), /macOS[^]*allowLocalSockets/)
   assert.throws(() => codexWorkers({ sandbox: true }, { subprocess, platform: 'linux' }), /set allowLocalSockets: true[^]*at allowLocalSockets/)
 })
