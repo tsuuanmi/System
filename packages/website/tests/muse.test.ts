@@ -528,8 +528,7 @@ test('a refused login, no reply, a failed command and a refused request end the 
     ],
     ['auth error: auth/check -> 408 made up', { unavailable: 'overloaded', reason: /auth\/check -> 408/, commands: ['session-start'] }],
     ['auth error: hatch/token -> 429 made up', { unavailable: 'quota', reason: /hatch\/token -> 429/, commands: ['session-start'] }],
-    // The token is muse-cli's own request: another status says nothing against the step.
-    ['auth error: auth/check -> 404 made up', { unavailable: 'overloaded', reason: /auth\/check -> 404/, commands: ['session-start'] }],
+    ['auth error: auth/check -> 404 made up', { reason: /auth\/check -> 404/, commands: ['session-start'] }],
     [
       'noreply',
       {

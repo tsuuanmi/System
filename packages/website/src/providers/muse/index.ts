@@ -54,8 +54,8 @@ const LOGIN_REFUSED = /^auth error(?!: \S+ -> (?!40[13]\b)\d)|gateway status=40[
 const LIMITED = /(?:gateway status=|^auth error: \S+ -> )429\b/im
 /** How `status` says it, which asks another address than a turn. */
 const SESSION_REFUSED = /\bapi\/session -> 401\b/
-/** After login and 429 failures are classified, other gateway 4xx refuse the request except timeouts and conflicts. */
-const REQUEST_REFUSED = /^usage:|gateway status=4(?!08|09)\d\d/im
+/** After login and 429 failures are classified, other 4xx, of the gateway or for the token, refuse the request except timeouts and conflicts. */
+const REQUEST_REFUSED = /^usage:|(?:gateway status=|^auth error: \S+ -> )4(?!08|09)\d\d/im
 
 /** Ends the processes of an Attempt, then removes the private homes that a killed Host left of it. */
 async function settle(attempt: string): Promise<boolean> {
