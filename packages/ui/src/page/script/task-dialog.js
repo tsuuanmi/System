@@ -59,7 +59,7 @@ const workRows = (X, all, said, prs = []) => {
         ].filter(Boolean),
         [time = '', cost = ''] = sumOf(chain.map((c) => c.w || {})),
         at = lastOf(chain)
-      return `<details class="work step${kind && ' ' + kind}" data-note="work ${e(id)}"${(S.open['work ' + id] ??= (on && !i) || undefined) ? ' open' : ''}><summary><i class="k"></i><span class="n">${e(named ? wholeName(bare(x.title)) : x.kind)}</span>${mark([kind, says.join(', ')])}<span class="f">${time}</span><span class="f">${cost}</span><span class="f at">${at ? moment(at) : ''}</span></summary><div class="held">${chainHtml(X, chain, [])}</div></details>`
+      return `<details class="work step" data-note="work ${e(id)}"${(S.open['work ' + id] ??= (on && !i) || undefined) ? ' open' : ''}><summary><span class="n">${e(named ? wholeName(bare(x.title)) : x.kind)}</span>${mark([kind, says.join(', ')])}<span class="f">${time}</span><span class="f">${cost}</span><span class="f at">${at ? moment(at) : ''}</span></summary><div class="held">${chainHtml(X, chain, [])}</div></details>`
     })
     .join('')
 }
@@ -71,9 +71,6 @@ const rest = (X, total) =>
   (!X.busy && (X.failed || total > X.want)
     ? `<p class="gap"><button data-older="1">${X.failed ? 'Read again' : `Show older (${total - X.want} more)`}</button></p>`
     : '')
-
-const worksAt = (X) =>
-  [...X.full.values()].some((w) => w.total?.costUsd !== undefined) ? '<p class="d gap">Costs are at API prices, not what is paid.</p>' : ''
 
 // What the facts of a task say too: that Works of it run, or that pull requests of it are open or merged, the last on a day.
 const RAN = RegExp('^' + IDS + ' runs?$'),

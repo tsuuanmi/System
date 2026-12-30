@@ -1,36 +1,13 @@
-/* An Account: its name, a thin meter and the percent of its fullest window. */
-.q {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 84px 3em;
-  align-items: center;
-  gap: var(--s5);
-}
-.nm {
-  overflow-wrap: anywhere;
-}
-.q .meter {
-  grid-area: auto;
-  height: 4px;
-  border: 0;
-  background: var(--line);
-}
-.q .meter i {
-  background: var(--mid);
-}
-.q .st {
-  text-align: end;
-  font-variant-numeric: tabular-nums;
-}
-
+/* The Accounts by their Provider, each a column under its name. One of a website is a name alone, so its column is narrow. */
 .qh {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--s6);
   margin-bottom: var(--s4);
 }
 .qh h2 {
-  margin: 0;
   flex: 1;
+  margin: 0;
 }
 .qs {
   display: flex;
@@ -39,7 +16,6 @@
 }
 .pv {
   flex: 1 1 110px;
-  min-width: 0;
 }
 .pv.two {
   flex: 3 1 330px;
@@ -47,20 +23,26 @@
 .pv h3 {
   margin: 0 0 var(--s2);
   font-size: var(--body);
+  font-weight: var(--strong);
+  color: var(--ink);
 }
+
+/* An Account: its name with why it does no work now at its right, or below it where its windows stand beside both. */
 .q {
   display: block;
+  min-height: 26px;
   padding-block: var(--s2);
 }
-.q .nm {
+.nm {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--s4);
   align-items: baseline;
   justify-content: space-between;
+  overflow-wrap: anywhere;
 }
-.q .nm > :last-child:not(.t) {
-  font-size: var(--small);
+.q .bad {
+  font-weight: var(--plain);
 }
 .q.two {
   display: grid;
@@ -69,13 +51,12 @@
   gap: var(--s5);
   padding-block: var(--s3);
 }
-.q.two .nm {
-  display: block;
+.two > .nm {
+  flex-direction: column;
 }
-.q.two .nm > span {
-  display: block;
-}
-.q .w {
+
+/* A window: its name, a thin meter, the percent and when it begins again. */
+.w {
   display: grid;
   grid-template-columns: 4em minmax(0, 1fr) 3em 5.6em;
   align-items: center;
@@ -83,22 +64,20 @@
   font-size: var(--small);
   line-height: 1.6;
 }
-.q .w > :last-child {
+.w .meter {
+  grid-area: auto;
+  height: 4px;
+  border: 0;
+  background: var(--line);
+}
+.w .meter i {
+  background: var(--mid);
+}
+.w .st {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.w > :last-child {
   text-align: end;
   white-space: nowrap;
-}
-.qh > .d {
-  font-size: var(--small);
-}
-.q .bad {
-  font-weight: var(--plain);
-}
-.pv h3 {
-  color: var(--ink);
-  font-weight: var(--strong);
-}
-@media not all and (pointer: coarse) {
-  #view .pv .q {
-    min-height: 26px;
-  }
 }

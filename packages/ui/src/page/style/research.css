@@ -53,6 +53,9 @@ h4.hh {
 /* What the middle shows in place of a report: parts under headings of their own. */
 .behind > section > .hh {
   margin: var(--s8) 0 var(--s4);
+}
+.behind > section > .hh,
+.behind > details > summary > h3 {
   font-size: var(--body);
   font-weight: var(--strong);
   color: var(--ink);
@@ -114,27 +117,17 @@ h4.hh {
   margin-left: auto;
 }
 
-.ask {
+/* A question of any Topic: its hour, and beside that its title with its Topic. */
+.ask > span {
+  display: grid;
+  grid-template-columns: minmax(3em, auto) minmax(0, 1fr);
+  column-gap: var(--s5);
   align-items: baseline;
 }
 .ask .hr {
   flex: none;
-  width: 3em;
+  min-width: 3em;
 }
-.it.ask > span:first-of-type {
-  flex: none;
-}
-.it.ask > span:last-of-type {
-  flex: 1;
-  display: flex;
-  gap: var(--s5);
-  align-items: baseline;
-}
-.it.ask > span:last-of-type .t {
-  flex: 1;
-}
-@media (max-width: 820px) {
-  .it.ask > span:last-of-type {
-    display: block;
-  }
+.ask .t + .d {
+  grid-column: 2;
 }

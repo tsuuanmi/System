@@ -59,22 +59,21 @@ const usd = (v) =>
   tries = (c) => (c === 1 ? '1 try' : c + ' tries'),
   dots = (L) => L.filter(Boolean).join(' · ')
 
-// A line of an opened Work: a name, what came of it and when it began, then its figures, each in the column of its head. A figure that a
-// Worker did not give is a dash, and a sum that lacks one ends in "+". The heading above says the day `onDay`; only another is said here.
+// A line of an opened Work: a name and what came of it, then its time and its cost. A figure that a Worker did not give is a dash, and a sum
+// that lacks one ends in "+". The heading above says the day `onDay`; only another is said here.
 let onDay = '',
   rounds = {}
-const FIGURES = ['Model', 'Account', 'Time', 'Tokens in', 'Cached', 'Tokens out', 'Cost'],
-  // The hour of a step, with the day where that is another.
-  hourOf = (t) => (dm(t) === onDay ? hm(t) : moment(t)),
-  oneLine = (name, [kind, says], at, figures) =>
-    `<div class="line"><span><span class="sn">${e(name)}</span>${says ? ` <span class="st${kind && ' ' + kind}">${e(says)}</span>` : ''}</span><span class="f">${e(figures[2] ?? '')}</span><span class="f">${e(figures[6] ?? '')}</span></div>`,
-  // Who did a step and when, and what it read and wrote: below its line once that is open.
-  usedOf = (at, [who, where, , given, cached, got]) =>
+// The hour of a step, with the day where that is another.
+const hourOf = (t) => (dm(t) === onDay ? hm(t) : moment(t)),
+  oneLine = (name, [kind, says], { time, cost }) =>
+    `<div class="line"><span><span class="sn">${e(name)}</span>${says ? ` <span class="st${kind && ' ' + kind}">${e(says)}</span>` : ''}</span><span class="f">${e(time)}</span><span class="f">${e(cost)}</span></div>`,
+  // When a step or a try began, who did it, and what it read and wrote: below its line once that is open.
+  usedOf = (at, { who, where, given, cached, got }) =>
     dim(
       [
-        at && hourOf(at),
-        who && who !== '–' ? who + (where ? ' on ' + where : '') : where,
-        given && given !== '–' && `${given} tokens in${cached && cached !== '–' ? ` (${cached} cached)` : ''}, ${got} out`,
+        at && 'Began ' + hourOf(at),
+        [who === '–' ? 'Model –' : who, where].filter(Boolean).join(' on '),
+        given && ([given, cached, got].every((x) => x === '–') ? 'Tokens –' : `Tokens ${given} in, ${cached} cached, ${got} out`),
       ]
         .filter(Boolean)
         .join(' · '),
@@ -94,17 +93,17 @@ const FIGURES = ['Model', 'Account', 'Time', 'Tokens in', 'Cached', 'Tokens out'
       tokens = (k) => (host ? '' : summed([...ended.map((x) => x[k]), ...(!a && s.earlier && ended.length ? [undefined] : [])], count)),
       sum = (k, lack, put) => summed(a ? ended.map((x) => x[k]) : totalOf(s, k, lack), put)
     return !last
-      ? []
-      : [
+      ? {}
+      : {
           // A step of a Worker that recorded no model says so once it ended; a Check has none.
-          model(last.model) || (host || !ended.includes(last) ? '' : '–'),
-          host ? 'Host' + (last.program ? ', ' + called(last.worker) : '') : last.worker && title(last.worker),
-          sum('ms', 'untimed', dur),
-          tokens('inputTokens'),
-          tokens('cacheReadTokens'),
-          tokens('outputTokens'),
-          host ? '' : sum('costUsd', 'uncosted', usd),
-        ]
+          who: model(last.model) || (host || !ended.includes(last) ? '' : '–'),
+          where: host ? 'Host' + (last.program ? ', ' + called(last.worker) : '') : last.worker && title(last.worker),
+          time: sum('ms', 'untimed', dur),
+          given: tokens('inputTokens'),
+          cached: tokens('cacheReadTokens'),
+          got: tokens('outputTokens'),
+          cost: host ? '' : sum('costUsd', 'uncosted', usd),
+        }
   },
   // The time and cost of these Works together, once a step of one has ended.
   sumOf = (works) => {
@@ -214,7 +213,7 @@ const textHtml = (text) => {
 }
 
 // What a Worker said without a heading above it or the words before it that only name what was read; its first paragraph, with the list
-// that this ends in; and its first sentence. The name ends at a colon, a full stop or its paragraph: in a sentence that goes on it stays.
+// that this ends in. The name ends at a colon, a full stop or its paragraph: in a sentence that goes on it stays.
 const REVIEWED =
     /^(?:(?:an?|the|my|independent|adversarial|careful|full|final|second|third|code|security) )*(?:(?:re-)?review(?:ed)?|reading)(?: of)?(?: the)? (?:(?:pull request|PR) #?|#)\d+(?: at (?:commit |(?:its )?head ?)?(?:`?[0-9a-f]{7,40}`?)?)?(?:[:.](?=\s|$)|(?=\s*$|[^\S\n]*\n[^\S\n]*\n))\s*|^\w+ conversation \w+(?:-\w+)*\.?$/i,
   letters = (t) => t.replace(/\s/g, '').length,
@@ -241,8 +240,7 @@ const REVIEWED =
     return !two || letters(text) - letters(two) < 60
       ? textHtml(text)
       : fold(key, `<div class="lead">${marked(two)}</div>`, textHtml(text.slice(two.length).trim()))
-  },
-  firstOf = (said) => oneSentence(heard0(said).split(/:?\n\s*(?:[-*]|\d+[.)])\s/)[0])
+  }
 
 // The criteria of a change, each by its words and with what its newest report says of it; those that are not met come first, open.
 const evidence = (chain) => {
@@ -260,11 +258,11 @@ const evidence = (chain) => {
     key = 'crit ' + chain[0].id
   return fold(
     key,
-    `<b>Evidence</b> <span class="d">${left ? cameOf('succeeded', '', { criteria: L, criteriaLeft: left })[1] : `${L.filter((c) => c.status === 'met').length} of ${L.length} met`}</span>`,
+    `<h3>Evidence <span class="d">${left ? cameOf('succeeded', '', { criteria: L, criteriaLeft: left })[1] : `${L.filter((c) => c.status === 'met').length} of ${L.length} met`}</span></h3>`,
     `<div class="proof">${L.map((c) =>
       fold(
         `${key} ${c.id}`,
-        `<span class="st${unmet(c) ? ' bad' : ''}">${own({ met: '✓', check: '✓' }, c.status) ?? 'Not met'}</span><span class="need">${inline(anon(own(needs, c.id) ?? c.id))}</span>`,
+        `${unmet(c) ? '<span class="st bad">Not met</span>' : c.status === 'met' ? '<span class="st" role="img" aria-label="Met" title="Met">✓</span>' : '<span class="st">Check</span>'}<span class="need">${inline(anon(own(needs, c.id) ?? c.id))}</span>`,
         textHtml(anon(c.evidence)),
         unmet(c),
       ),
@@ -295,63 +293,58 @@ const roundOf = (w, s) => {
   rounds[kind] = (rounds[kind] || 0) + 1
   return cap(kind) + (rounds[kind] > 1 ? ' ' + rounds[kind] : '')
 }
-// A step in its line, below it the first sentence of what was said; both open to the rest. `heard` is said above it.
-const stepRow = (w, s, heard) => {
+// A step in its line, which opens to the rest: when it began, by whom, its tokens, its tries and what its Worker said, whole. Why it failed
+// stands below it without a press.
+const stepRow = (w, s) => {
   const L = s.attempts,
     last = L.at(-1),
     broke = s.state === 'failed' || (s.state === 'pending' && last),
     why = (broke && ((s === brokeAt(w) && endedBy(w)) || cap1(because(s.reason || last?.reason || '')) || (last && wasOff(last)))) || '',
-    [kind, says] = stepCame(s),
     said = (s.state === 'succeeded' && last?.said) || '',
-    began = s.state !== 'running' && L[0]?.startedAt,
-    first = heard ? '' : firstOf(said),
     one = s.tries < 2 && (!last || s.state === 'running' || last.status === s.state),
+    // The line of one that runs says since when.
+    began = !(one && s.state === 'running') && L[0]?.startedAt,
     // What stands above it already is not said again.
     note = (t) => dim(t && !why.startsWith(t.replace(/\.$/, '')) && !(why.endsWith('…') && t.startsWith(why.slice(0, -1))) && t),
     triesHtml = L.map((a, i) => {
       const lost = a.status === 'lost',
         [kind, came] = cameOf(a.status, lost && a.endedAt ? 'lost, found at ' + hourOf(a.endedAt) : word(a.status, s.kind === 'check'), a),
-        say = a === last ? note : dim
+        say = a === last ? note : dim,
+        figures = figuresOf(s, a)
       return (
-        (one
-          ? ''
-          : oneLine(`Try ${(s.earlier || 0) + i + 1}`, [kind, cap1(came)], a.startedAt, figuresOf(s, a)) +
-            usedOf(a.startedAt, figuresOf(s, a))) +
+        (one ? '' : oneLine(`Try ${(s.earlier || 0) + i + 1}`, [kind, cap1(came)], figures) + usedOf(a.startedAt, figures)) +
         say(wasOff(a)) +
         say(a.reason && cap1(because(a.reason)))
       )
     }).join(''),
+    figures = figuresOf(s),
     inside =
-      (s.tries < 2 ? usedOf(began, figuresOf(s)) : '') +
+      (one || s.tries > 1 ? usedOf(began, figures) : '') +
       (s.reason !== last?.reason ? note(s.reason && cap1(because(s.reason))) : '') +
       dim(s.earlier && s.earlier + ' earlier Attempts not shown.') +
       triesHtml +
-      (said.trim() && !heard ? textHtml(unnamed(said)) : heard && said ? textHtml(unnamed(said)) : ''),
-    row = oneLine(roundOf(w, s), [kind, says], began, figuresOf(s)) + ''
-  return `<li${kind && ` class="${kind}"`}>${inside ? fold(`step ${w.id} ${s.id}`, row, inside) : row}${why && `<p class="bad">${inline(why)}</p>`}</li>`
+      (said.trim() && textHtml(said.trim())),
+    row = oneLine(roundOf(w, s), stepCame(s), figures)
+  return `<li>${inside ? fold(`step ${w.id} ${s.id}`, row, inside) : row}${why && `<p class="bad">${inline(why)}</p>`}</li>`
 }
 
 // The steps of a Work. One that never began is left out once the Work has ended.
-const stepRows = (w, x, heard) =>
+const stepRows = (w, x) =>
   w.steps
     .filter((s) => x.status === 'running' || s.state !== 'pending' || s.attempts.length)
-    .map((s) => stepRow(x, s, heard && s.id === 'implement'))
+    .map((s) => stepRow(x, s))
     .join('')
 
-// The pull request of a change, but not one of `prs`, which stand above it, and the comment there, as the last line of its steps; and
-// why the last result was not published.
-const published = (chain, prs) => {
+// What stands below the steps of a change: its pull request, but not one of `prs`, which stand above it, and why the last result was not
+// published.
+const unsaid = (chain, prs) => {
   const of = (is) => chain.map(({ w }) => w).findLast(is),
-    last = of((w) => w.published || w.notPublished),
     number = of((w) => w.pr)?.pr,
-    comment = of((w) => w.published?.comment)?.published.comment,
-    links = [
-      number && !pullOf(chain, prs)?.told && out0(of((w) => w.pr === number && w.published?.url)?.published.url, `PR ${e(number)}`),
-      comment && out0(comment, 'comment'),
-    ].filter(Boolean)
+    last = of((w) => w.published || w.notPublished)
   return (
-    (links.length ? `<li><div><span class="sn">Pull request</span> ${links.join(', ')}</div></li>` : '') +
-    (last?.notPublished ? `<li>${bad('Not published: ' + times(last.notPublished))}</li>` : '')
+    (number && !pullOf(chain, prs)?.told
+      ? `<p>${out0(of((w) => w.pr === number && w.published)?.published.url, `PR ${e(number)}`)}</p>`
+      : '') + bad(last?.notPublished && 'Not published: ' + times(last.notPublished))
   )
 }
 
@@ -412,10 +405,10 @@ const chainHtml = (X, chain, prs) => {
       opening(first.w?.steps?.find((s) => s.id === 'implement' && s.state === 'succeeded')?.attempts.at(-1)?.said),
     day = began ? dm(began) : '',
     works = ((onDay = day), chain).map(
-      ({ info, w, x }) => (w?.steps ? `<ol class="steps">${stepRows(w, x, changed && w === first.w)}</ol>` : '') + stateOf(X, info, w, x),
+      ({ info, w, x }) => (w?.steps ? `<ol class="steps">${stepRows(w, x)}</ol>` : '') + stateOf(X, info, w, x),
     )
   return `<div class="behind">${about('Why', goal && lead('why ' + first.id, goal))}${about('What changed', changed && lead('what ' + first.id, changed))}${about(
     `How it went${day && `<span class="on">${day}</span>`}`,
-    `<div class="went">${works.join('')}</div>`,
+    works.join('') + unsaid(read, prs),
   )}${evidence(read)}</div>`
 }

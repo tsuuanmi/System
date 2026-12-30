@@ -54,6 +54,11 @@ const SIGNS = { stalled: ['failed', 'Stalled'], unknown: ['unknown', 'Not known'
     t.prs?.length > 0 &&
     t.prs.every((p) => p.state === 'merged'),
   sign = (t) => mark(landed(t) ? ['', 'Merged'] : own(SIGNS, t.column)),
-  ends = (t) => (sign(t) ? `<span class="ends">${sign(t)}${mark(factOf(t))}</span>` : mark(factOf(t)))
+  // A running Work of no item says beside its step which pull request it reads.
+  ends = (t) => {
+    const first = sign(t),
+      fact = mark(factOf(t)) + (t.reads ? mark(['', 'PR ' + t.reads]) : '')
+    return first || t.reads ? `<span class="ends">${first}${fact}</span>` : fact
+  }
 const taskRow = (t) =>
   `<a class="card"${tip(t.title)} href="${to0(t)}"${beside() && P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${dot(t.project)}<span data-fit="" class="t">${e(wholeName(t.title))}</span>${ends(t)}</a>`

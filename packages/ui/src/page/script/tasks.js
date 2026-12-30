@@ -27,8 +27,8 @@ const stillOpen = (t) =>
       stillOpen(t).some((p) => asked.some((x) => x.number === p.number && x.repository.toLowerCase() === p.repository.toLowerCase()))
     )
   },
-  // One that has a sign is in progress.
-  groupOf = (t) => (waitsFor(t) ? 'waits' : stepOf(t) ? 'running' : own(SIGNS, t.column) ? 'progress' : t.column),
+  // A running Work of no item is one that runs, whatever it reads; and one that has a sign is in progress.
+  groupOf = (t) => (!t.unlisted && waitsFor(t) ? 'waits' : stepOf(t) ? 'running' : own(SIGNS, t.column) ? 'progress' : t.column),
   // These tasks in the order of their states, so that those with a sign come after those that move.
   byState = (L) => COL.flatMap(([k]) => L.filter((t) => t.column === k)),
   // The groups that have one of these tasks, each with its tasks.
@@ -70,12 +70,6 @@ const groupOfRows = ({ k, name, open, says }, count, rows, end = '') => {
     .join('')}${moreOf(k, S.more[k] ? 0 : rows.length - MOST)}${end}</details>`
 }
 
-// A running Work that no task holds, and its step. One that reads a pull request is named after that.
-const looseRow = (w) => {
-  const name = w.reads?.title || w.title || w.id
-  return `<div class="card" id="run-${e(w.id)}" tabindex="-1"${tip(name)}>${dot(w.project)}<span data-fit="" class="t">${e(brief(name))}</span><span class="ends">${mark(['runs', stepAt(w)])}${mark(w.reads && ['', 'PR ' + w.reads.number])}</span></div>`
-}
-
 // The list, and the parts of it that change while a task is looked for.
 const tasks = (p) => {
   const typed = sought(),
@@ -93,18 +87,16 @@ const tasks = (p) => {
       more(cut, 'tasks') +
       (D.listsLeft ? dim(`The task lists of ${n(D.listsLeft, 'more Project')} are not shown.`) : '') +
       (D.listsUnknown ? bad('The task lists are not known.') : ''),
-    apart = typed.length ? [] : loose(),
     groups = inGroups(L)
   // Where every running Work that is known is of another Project, those that were left out are still said.
-  if (!typed.length && (apart.length || D.runningLeft) && groups[0]?.k !== 'running')
-    groups.unshift({ k: 'running', name: 'Running', open: true, tasks: [] })
+  if (!typed.length && D.runningLeft && groups[0]?.k !== 'running') groups.unshift({ k: 'running', name: 'Running', open: true, tasks: [] })
   const found =
     (groups
       .map((g) =>
         groupOfRows(
           g,
-          g.tasks.length + (g.k === 'running' ? apart.length : 0),
-          [...g.tasks.map(taskRow), ...(g.k === 'running' ? apart.map(looseRow) : [])],
+          g.tasks.length,
+          g.tasks.map(taskRow),
           g.k === 'running'
             ? left()
             : g.k === 'done' && early

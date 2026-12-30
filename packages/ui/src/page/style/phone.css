@@ -27,7 +27,6 @@
   /* What a finger presses, and rows with room for it. */
   .it,
   .q,
-  .acc,
   .card,
   #pj button,
   #view summary {
@@ -99,6 +98,11 @@
 
   #find {
     flex: 1 0 100%;
+  }
+
+  /* Claude and Codex stand one below the other, the websites side by side. */
+  .pv.two {
+    flex-basis: 100%;
   }
 
   .bar :is(input, button) {

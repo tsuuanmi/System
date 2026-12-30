@@ -83,50 +83,19 @@
   padding-block: 0;
 }
 
-/* A change is a ring, its name and its facts on one line. The line from ring to ring is their order. */
-.step {
-  position: relative;
-}
+/* A change among others: its name and its facts on one line. */
 .step > summary {
   display: flex;
   align-items: center;
   gap: var(--s5);
   min-height: 42px;
-  padding: var(--s3) var(--s5) var(--s3) 0;
-  border-radius: var(--r2);
+  padding-block: var(--s3);
 }
 .step > summary::after {
   content: none;
 }
 .step > summary:hover {
   background: var(--on);
-}
-.step:not(:last-child)::before {
-  content: '';
-  position: absolute;
-  left: 8px;
-  top: 27px;
-  bottom: -15px;
-  width: 1px;
-  background: var(--line);
-}
-.k {
-  position: relative;
-  flex: none;
-  width: 9px;
-  height: 9px;
-  margin-left: var(--s2);
-  border: 1.5px solid var(--mid);
-  border-radius: 50%;
-  background: var(--bg);
-}
-.step.failed > summary > .k {
-  background: var(--clay);
-  border-color: var(--clay);
-}
-.step.runs > summary > .k {
-  background: var(--blue);
-  border-color: var(--blue);
 }
 .step .n {
   flex: 1;
@@ -143,7 +112,7 @@
   min-width: 92px;
 }
 .held {
-  margin: var(--s1) 0 var(--s6) var(--s8);
+  margin: var(--s1) 0 var(--s8) var(--s6);
 }
 /* In a narrow window the name has the whole line, and its facts stand below. */
 @media (max-width: 500px) {
@@ -153,13 +122,10 @@
     row-gap: 0;
   }
   .step .n {
-    flex-basis: calc(100% - var(--s9));
+    flex-basis: 100%;
   }
   .step .n ~ span {
     min-width: 0;
-  }
-  .step .n + span {
-    margin-left: var(--s8);
   }
 }
 /* A table that a Worker wrote scrolls in its own frame. */
@@ -173,100 +139,4 @@
   font-size: var(--small);
   white-space: normal;
   vertical-align: top;
-}
-
-.steps > li {
-  padding: 0;
-}
-.steps > li::before,
-.steps > li:not(:last-child)::after,
-.steps:not(:last-child) > li::after {
-  content: none;
-}
-.went .line,
-.went .line:where(.x) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 4.5rem 3.6rem;
-  gap: var(--s5);
-}
-.went .line > .f:nth-child(n) {
-  grid-area: auto;
-  display: block;
-  text-align: end;
-}
-.went .line > .f:nth-child(n)::after {
-  content: none;
-}
-.went .line > :first-child {
-  grid-column: auto;
-}
-.steps summary {
-  margin-inline: calc(-1 * var(--s4));
-  padding: var(--s3) var(--s4) !important;
-  border-radius: var(--r1);
-}
-.steps summary:hover {
-  background: var(--on);
-}
-.steps details > :not(summary) {
-  margin-left: var(--s6);
-}
-.steps details[open] {
-  padding-bottom: var(--s5);
-}
-.steps li > .line {
-  padding: var(--s3) 0;
-}
-.steps p.bad {
-  margin: 0 0 var(--s4);
-}
-.behind > details > summary {
-  font-size: var(--body);
-}
-.behind > details > summary b {
-  color: var(--ink);
-  font-weight: var(--strong);
-  margin-right: var(--s4);
-}
-
-.behind {
-  --word: 1.6rem;
-}
-.proof .st {
-  font-size: var(--small);
-}
-.proof summary:has(.bad) {
-  grid-template-columns: 4rem minmax(0, 1fr);
-}
-.steps summary {
-  margin-inline: calc(-1 * var(--s5));
-  padding-inline: var(--s5) !important;
-}
-.behind > details {
-  margin-top: var(--s8);
-}
-.behind > details > summary {
-  margin-bottom: var(--s2);
-}
-#view .behind > details,
-.behind > details {
-  margin-top: var(--s8);
-}
-.step > summary > .k,
-.step::before {
-  display: none;
-}
-#view .step > summary {
-  margin-inline: calc(-1 * var(--s5));
-  padding-inline: var(--s5);
-}
-.held {
-  margin: var(--s1) 0 var(--s8) var(--s6);
-}
-.held .steps {
-  margin: 0;
-  padding: 0;
-}
-.held .went .steps {
-  margin-left: 0;
 }

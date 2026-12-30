@@ -57,9 +57,6 @@
     .lane {
       overflow: auto;
       padding: var(--s7) var(--s7) var(--s9);
-    }
-    .lane,
-    .beside {
       scrollbar-width: thin;
       scrollbar-color: var(--mid) var(--clear);
     }

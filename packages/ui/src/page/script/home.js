@@ -128,7 +128,9 @@ const home = () => {
       out()
         .map((r) => signRow(r, at))
         .join(''),
-    system = `<section id="quota" tabindex="-1">${quota()}</section>`,
+    system =
+      `<section id="quota" tabindex="-1">${quota()}</section>` +
+      (D.accounts.length || hide ? `<p><button data-hide="1" role="switch" aria-checked="${hide}">Hide emails</button></p>` : ''),
     top = `<h1>${waits()}</h1><div class="cols home">${lane('lane-list', 'What waits for you', list)}`,
     last = () => lane('lane-system', 'Quota and release', system)
   if (!wide()) return `${top}${last()}</div>`

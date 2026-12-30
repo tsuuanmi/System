@@ -207,15 +207,11 @@ export function view(answers: Answers) {
     const workers = read ? [...new Set(read.running.flatMap((attempt) => (attempt.id === stuck ? [] : (attempt.worker ?? []))))] : worker ? [worker] : []
     // The step was read after `status`, and may have ended since.
     const gone = read?.ended.has(/^the Worker (?:\S+ )?on step (\S+)$/.exec(waiting ?? '')?.[1] ?? '')
-    const url = works.get(id)?.reviews?.url
-    const pull = pulls.find((one) => one.url === url)
     return {
       id,
       title,
       project,
       workflow,
-      /** The open pull request that it reads. */
-      reads: pull && { number: pull.number, title: pull.title },
       since: admittedAt,
       step: atCheck ? 'check' : (read?.step ?? step),
       workers,
@@ -300,6 +296,34 @@ export function view(answers: Answers) {
     })
   })
 
+  const held = new Set(tasks.flatMap(({ runs }) => runs))
+  /** The running Works that no item of a list holds, the newest first, each as a task of its own. One that reads an open pull request has the title of that. */
+  const unlisted = running
+    .filter(({ id }) => !held.has(id))
+    .sort((a, b) => b.since.localeCompare(a.since))
+    .map(({ id, title, project, workflow, since, workers }): (typeof tasks)[number] & { unlisted: true; reads: number | undefined } => {
+      const url = works.get(id)?.reviews?.url
+      const pull = pulls.find((one) => one.url === url)
+      return {
+        unlisted: true,
+        project: project ?? '',
+        id,
+        title: pull?.title ?? title ?? id,
+        /** The number of the pull request that it reads. */
+        reads: pull?.number,
+        when: 'now',
+        because: `${id} runs`,
+        doneAt: undefined,
+        byHand: undefined,
+        column: 'progress',
+        workers,
+        runs: [id],
+        pulls: [],
+        prs: pull && [{ number: pull.number, state: 'open', unknown: undefined, url: pull.url }],
+        works: [{ id, workflow, status: 'running', title, at: since, pull: undefined }],
+      }
+    })
+
   const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
   const { asked } = status.operator
   const askedOf = asked.items.map(askedIn)
@@ -339,7 +363,7 @@ export function view(answers: Answers) {
     signedOutLeft: status.operator.signedOut.omitted,
     running,
     runningLeft: status.running.omitted,
-    tasks,
+    tasks: [...tasks, ...unlisted],
     tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list?.omitted && !lists.has(project) ? [[project, list.omitted]] : []))),
     doneEarlier: Object.fromEntries(
       status.todo.items.flatMap(({ project, list }) => {
