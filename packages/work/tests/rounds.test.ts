@@ -274,7 +274,7 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     const written = view.steps[0]!.attempts[0]!
     const first = (await resolve(repo, `${view.candidate!.commit}^`))!
     assert.deepEqual([repair!.continues?.attempt, repair!.continues?.commit, repair!.base!.commit], [written.id, first, first])
-    assert.match(repair!.continues!.say!, /^[^\n]*important finding[^\n]*$/)
+    assert.match(repair!.continues!.say!, /^[^\n]*important finding[^\n]*minor one[^\n]*not about a document[^\n]*$/)
     assert.ok(
       repair!.record!.reviews.includes('**Important 1: line 3 is wrong**') &&
         repair!.record!.reviews.startsWith(`Review Attempt ${view.steps[2]!.attempts[0]!.id} by reader/`),
