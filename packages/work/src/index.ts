@@ -28,7 +28,7 @@ import {
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, GitError, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
-import { fitFigures, mustFit } from './fit.ts'
+import { fitFigures, mustFit, usableCheck } from './fit.ts'
 import { laterEvent } from './record.ts'
 import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
@@ -892,10 +892,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return stale.length > 0
   }
 
-  /** Store what an Attempt printed. Text that cannot be stored is not worth losing the Attempt's outcome for; what is no text fails it. */
+  /** Store what an Attempt printed. Text that cannot be stored is not worth losing the Attempt's outcome for. */
   const keep = async (kind: string, text: string | undefined, work: string, attempt: string): Promise<string | undefined> => {
     if (text === undefined) return undefined
-    if (typeof text !== 'string') throw new TypeError(`the ${kind} is no text`)
     try {
       return (await artifacts.putText({ kind, text, work, attempt })).id
     } catch (error) {
@@ -1128,6 +1127,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     let result
     try {
       result = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal, hostPlace: hostPlaces.take })
+      usableCheck(result)
     } catch (error) {
       return failed(`the Check could not be run: ${message(error)}`)
     }

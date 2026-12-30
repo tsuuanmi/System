@@ -82,6 +82,8 @@ async function host(t: TestContext) {
   await start()
   /** A stop waits for every Attempt without end, so a Host whose Attempt stayed running is left to the end of the process. */
   let stuck = false
+  /** What `worker.list` said of the Worker of the last `run`, before it was taken out. */
+  let state: string | undefined
   t.after(() => (stuck ? undefined : ctx.fiber.dispose()))
   const submit = (over: object = {}) =>
     work.submit({
@@ -124,7 +126,10 @@ async function host(t: TestContext) {
         const { work: id } = await submit(over)
         for (let waited = 0; waited < 10_000; waited += 10) {
           const view = work.show(id)!
-          if (view.status !== 'running') return view
+          if (view.status !== 'running') {
+            state = this.list().find(({ ref }) => ref === 'fake/1')!.state
+            return view
+          }
           await new Promise((done) => setTimeout(done, 10))
         }
         stuck = true
@@ -133,6 +138,7 @@ async function host(t: TestContext) {
         for (const out of takeOut) out()
       }
     },
+    state: () => state,
     register: (worker: Worker) => work.registerWorker(worker),
     /** Stop the row and start it again: every Work reads as it did. */
     async reopens(views: WorkView[]) {
@@ -199,6 +205,7 @@ test('any other part of a result that does not fit fails the Attempt with a boun
   const report = { status: 'done', reason: 'done', criteria: [{ id: 'add-file', status: 'met', evidence: 'added.txt:1' }] }
   const keys = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`key${index}`, 1]))
   const refused = 'the outcome of the Attempt could not be recorded: the ledger refuses what does not fit its schema: '
+  const unusable = 'the Worker could not be run: what it returned does not fit: '
   const views: WorkView[] = []
   for (const [worker, reason] of [
     [{ status: 'done' }, `${refused}status: `],
@@ -209,11 +216,14 @@ test('any other part of a result that does not fit fails the Attempt with a boun
     [{ status: 'failed', reason: 'it broke', change: { repository: repo, commit: 'HEAD', tree: 'HEAD' } }, `${refused}change\\.commit: .*change\\.tree: `],
     // The Worker claimed success, so what it says of its availability opens the step for no other.
     [{ model: 5, unavailable: 'quota' }, `${refused}model: `],
-    [{ status: 'failed', reason: 'it broke', unavailable: 'asleep' }, `${refused}unavailable: `],
+    [{ status: 'failed', reason: 'it broke', unavailable: 'asleep' }, `${unusable}unavailable: `],
+    [{ status: 'failed', reason: 'it broke', unavailable: 'signed-out', blocked: 'no' }, `${unusable}blocked: `],
+    [{ timedOut: 'no' }, `${unusable}timedOut: `],
+    [{ text: 5 }, `${unusable}text: `],
     [{ summary: 5 }, `${refused}summary: `],
-    [{ log: 5 }, 'the Attempt could not be run: '],
-    [{ prompt: 5 }, 'the Attempt could not be run: the worker-prompt is no text'],
-    [null, 'the Worker could not be run: '],
+    [{ log: 5 }, `${unusable}log: `],
+    [{ prompt: 5 }, `${unusable}prompt: `],
+    [null, `${unusable}the value: `],
   ] as const) {
     const view = await on.run({ worker })
     const [attempt] = view.steps[0]!.attempts
@@ -224,6 +234,7 @@ test('any other part of a result that does not fit fails the Attempt with a boun
     )
     assert.match(attempt!.reason!, new RegExp(`^${reason}`))
     assert.ok(attempt!.reason!.length < 1000, `${attempt!.reason!.length} characters`)
+    assert.equal(on.state(), 'blind', `the Account rests for nothing that was refused: ${reason}`)
     views.push(view)
   }
   const prose = await on.run({
@@ -231,7 +242,7 @@ test('any other part of a result that does not fit fails the Attempt with a boun
     over: { workflow: 'brainstorm', repository: undefined, ref: undefined, task: { title: 'T', goal: 'G' } },
   })
   assert.equal(prose.status, 'failed')
-  assert.match(prose.steps[0]!.attempts[0]!.reason!, /^the Worker could not be run: .*text/)
+  assert.match(prose.steps[0]!.attempts[0]!.reason!, new RegExp(`^${unusable}text: `))
   const good = await on.run()
   assert.equal(good.status, 'succeeded', good.reason)
   await on.reopens([...views, prose, good])
@@ -275,9 +286,10 @@ test('a Quota reading that does not fit, of an Attempt or of the Worker, is left
 
   assert.deepEqual((await listed({ quota: reading(10) })).quota, reading(10))
   assert.deepEqual((await listed({}, { quota: async () => ({ quota: reading(20) }) })).quota, reading(20))
+  assert.equal((await listed({}, { quota: async () => ({ unavailable: 'asleep' }) })).quota, undefined, 'and the list can still be read')
   assert.deepEqual(
     views.map(({ status }) => status),
-    ['succeeded', 'succeeded', 'succeeded', 'succeeded'],
+    ['succeeded', 'succeeded', 'succeeded', 'succeeded', 'succeeded'],
   )
 })
 
@@ -285,16 +297,23 @@ test('a Check result that does not fit is no Verdict: the reason names the field
   const on = await host(t)
   const views: WorkView[] = []
   const refused = 'the outcome of the Attempt could not be recorded: the ledger refuses what does not fit its schema: '
+  const unusable = 'the Check could not be run: what it returned does not fit: '
   for (const [check, reason] of [
     [{ exitCode: 0.5 }, `${refused}exitCode: `],
     // JSON writes it as `null`, which an exit code may be.
     [{ exitCode: Number.NaN }, `${refused}exitCode: `],
     [{ signal: undefined }, `${refused}signal: `],
     [{ timedOut: 'no' }, `${refused}timedOut: `],
-    [{ durationMs: Number.NaN }, `${refused}durationMs: `],
+    [{ durationMs: Number.NaN }, `${unusable}durationMs: `],
+    [{ durationMs: null }, `${unusable}durationMs: `],
+    [{ durationMs: '5' }, `${unusable}durationMs: `],
     [{ durationMs: 1e300 }, `${refused}durationMs: `],
-    [{ stdout: 5 }, 'the Attempt could not be run: the check-stdout is no text'],
-    [null, 'the Attempt could not be run: '],
+    [{ stdout: 5 }, `${unusable}stdout: `],
+    [{ stdout: undefined }, `${unusable}stdout: `],
+    [{ stderr: undefined }, `${unusable}stderr: `],
+    [{ returnedStdout: 5 }, `${unusable}returnedStdout: `],
+    [{ returnedStderr: 5 }, `${unusable}returnedStderr: `],
+    [null, `${unusable}the value: `],
   ] as const) {
     const view = await on.run({ check })
     assert.deepEqual([view.status, view.check, view.steps[1]!.state, view.integration.state], ['failed', undefined, 'failed', 'pending'], reason)

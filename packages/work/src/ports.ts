@@ -63,7 +63,7 @@ export interface WorkerRequest {
   signal: AbortSignal
 }
 
-/** `report`, `usage`, `quota`, `unavailable` and `change` each fit their schema in `@system/api`, whatever the status. */
+/** `report`, `usage`, `quota`, `unavailable` and `change` each fit their schema in `@system/api`, whatever the status. A plain object: a getter of a class is not copied with it. */
 export interface WorkerResult {
   status: 'succeeded' | 'failed' | 'cancelled'
   /** The validated final result of a change step, including a blocked one. Required when a change step succeeds. */
