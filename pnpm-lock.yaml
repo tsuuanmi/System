@@ -464,6 +464,9 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
+      '@system/verification':
+        specifier: workspace:*
+        version: link:../verification
       '@system/work':
         specifier: workspace:*
         version: link:../work
