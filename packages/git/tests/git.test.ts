@@ -351,10 +351,12 @@ test('a repository that shows only some of its files is refused until that ends,
   await git(work, ['update-index', '--skip-worktree', 'tracked.txt'])
   writeFileSync(file, 'edited\n')
   assert.equal(await captured(), 'M\ttracked.txt', 'a marked file that is there is taken')
+  const hides = /hides \S+ \(git sparse-checkout\)/
+  rmSync(file)
+  await assert.rejects(captured(), hides, 'a marked file that is gone, without a sparse checkout')
   await git(work, ['reset', '--hard', '--quiet'])
 
   await git(work, ['sparse-checkout', 'set', '--no-cone', '/none/'])
-  const hides = /hides \S+ \(git sparse-checkout\)/
   await assert.rejects(captured(), hides)
   // Neither leaves a mark in the index of what is hidden.
   await git(work, ['read-tree', 'HEAD'])

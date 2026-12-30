@@ -1574,6 +1574,17 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     ["You've hit your weekly limit · resets 2am", undefined, 'quota'],
     ['Raise the monthly spend limit in the settings page', undefined, undefined],
     ['Failed to authenticate: OAuth session expired and could not be refreshed', undefined, 'signed-out'],
+    // Each way in which a login fails.
+    ['Authentication required · Sign in again to continue', undefined, 'signed-out'],
+    ['Invalid API key', undefined, 'signed-out'],
+    ['OAuth token has expired', undefined, 'signed-out'],
+    ['OAuth token revoked', undefined, 'signed-out'],
+    ['Your refresh token was revoked', undefined, 'signed-out'],
+    ['Failed to authenticate: this login reached its time limit', undefined, 'signed-out'],
+    ['Your account does not have access to Claude.', undefined, 'signed-out'],
+    ["Your account is on hold and can't use Claude Code.", undefined, 'signed-out'],
+    ['Your organization has disabled API key authentication', undefined, 'signed-out'],
+    ['Could not resolve authentication method.', undefined, 'signed-out'],
     ['add a test for a revoked token', undefined, undefined],
     ['Selected model is at capacity.', 'claude', undefined],
     ['Connection error.', undefined, undefined],
@@ -3089,6 +3100,8 @@ test('a mistake in the config of the row is refused with the name of the field',
   )
   assert.deepEqual([configured[0]!.capabilities, Object.hasOwn(configured[1]!, 'standby')], [['review.finding'], false])
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
+  // The CLI deletes the stored sessions that are older.
+  for (const sessionDays of [0, 1.5]) assert.throws(make({ accounts: [{ ...account, configDir, sessionDays }] }), /sessionDays/)
 })
 
 test(
