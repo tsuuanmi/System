@@ -1,6 +1,6 @@
 ---
 summary: How to write a quotation, read the result of its check, and see why words were not found
-covers: [packages/verification/src/citations.ts, packages/verification/src/index.ts]
+covers: [packages/verification/src/citations.ts, packages/verification/src/quotations.ts, packages/verification/src/index.ts]
 related: ["[[packages/verification/docs/open-a-page]]", "[[packages/work/README]]"]
 ---
 # Citations

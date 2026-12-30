@@ -36,7 +36,7 @@ A package imports only itself and the names in code in the last column. A name a
 | 0. Contracts and libraries | `api`, `git`, `artifacts` | Nothing of System |
 | 1. The authority | `work` | `api`, `git`, `artifacts` |
 | 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement; `api`, `git`, `artifacts` |
-| 2. Results of research | `research` | `work` for the records; `api`, `git`, `artifacts` |
+| 2. Results of research | `research` | `work` for the records; `api`, `git`, `artifacts`; of `verification` only the reader of quotations, `verification/quotations` |
 | 2. Declared submission | `schedule` | `work` for admission and status; `api`, `git`, `artifacts` |
 | 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the other rows in the Profile, and loads a row's module to check a changed config, that of `mcp` also to read which devices may submit |
 | Clients, outside the Host | `cli`, `reports` | `api` |
