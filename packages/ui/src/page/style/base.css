@@ -56,7 +56,6 @@ b {
   font-weight: var(--strong);
 }
 
-/* A heading of a group is a few small dim words. */
 h2,
 h3 {
   font-size: var(--small);
@@ -75,9 +74,6 @@ h3,
 h4,
 h5 {
   overflow-wrap: anywhere;
-}
-.li h3 {
-  display: inline;
 }
 p {
   margin: 0;
@@ -340,10 +336,6 @@ select {
     right 18px center,
     right 12px center;
   background-repeat: no-repeat;
-}
-button:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 
 :focus-visible {

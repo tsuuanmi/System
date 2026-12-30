@@ -132,7 +132,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     listed: (view: View, params: URLSearchParams) => { id: string; title?: string | undefined }[] | undefined,
   ) => {
     const params = new URLSearchParams(query)
-    const named = new Set(params.get('works')?.split(','))
+    const named = new Set(params.get('works')?.split(',').filter(Boolean))
     if ([...params.keys()].some((key) => !['works', ...keys].includes(key)) || !named.size || named.size > WORKS) return
     if (!good) await view()
     // Without a view it is not known whether the task is listed.

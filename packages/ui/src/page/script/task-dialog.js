@@ -22,7 +22,7 @@ const chains = (X, L) => {
 }
 
 // The pull request of a change, as its Works name it, and its state, where the task tells it.
-const pullOf = (chain, prs = []) => {
+const pullOf = (chain, prs) => {
   const number = chain.findLast((c) => c.w?.pr)?.w.pr
   return number && { number, state: prs.find((p) => p.number === number)?.state }
 }
@@ -35,9 +35,15 @@ const lastOf = (chain) =>
     .sort()
     .at(-1)
 
-// One change alone stands open. Of more each is a row that opens: those that still go on above, the first of them open.
-const workRows = (X, all, said, prs) => {
-  if (all.length === 1) return chainHtml(X, all[0], !X.work)
+// One change alone stands open. Of more each is a row that opens: those that still go on above, the first of them open. `said` is the
+// title above them and `prs` are the pull requests there.
+const workRows = (X, all, said, prs = []) => {
+  if (all.length === 1)
+    return chainHtml(
+      X,
+      all[0],
+      prs.map((p) => p.number),
+    )
   const rows = all.map((chain) => {
       const pull = pullOf(chain, prs)
       return { chain, pull, on: pull?.state === 'open' || chain.some((c) => c.x.status === 'running') }
@@ -45,17 +51,17 @@ const workRows = (X, all, said, prs) => {
     L = [...rows.filter((r) => r.on), ...rows.filter((r) => !r.on)]
   return L.map(({ chain, pull, on }, i) => {
     const { id, x } = chain[0],
-      { status } = chain.at(-1).x,
+      { status } = (chain.find((c) => c.x.status === 'running') ?? chain.at(-1)).x,
       over = ['merged', 'closed'].includes(pull?.state),
       kind = (!over && own({ running: 'runs', failed: 'failed' }, status)) || '',
       named = x.title && wholeName(x.title) !== wholeName(said),
       says = [
-        pull ? [`PR ${pull.number}`, pull.state].filter(Boolean).join(' ') : named && x.workflow !== 'development' && x.kind,
+        pull ? [`PR ${pull.number}`, pull.state].filter(Boolean).join(' ') : named && x.kind,
         !over && (kind || (status !== 'succeeded' && (own(ENDED, status) || status || '').toLowerCase())),
       ].filter(Boolean),
       [time = '', cost = ''] = sumOf(chain.map((c) => c.w || {})),
       at = lastOf(chain)
-    return `<details class="work step${kind && ' ' + kind}" data-note="work ${e(id)}"${(S.open['work ' + id] ??= (on && !i) || undefined) ? ' open' : ''}><summary><i class="k"></i><span class="n">${e(named ? wholeName(bare(x.title)) : x.kind)}</span>${mark([kind, says.join(', ')])}<span class="f">${time}</span><span class="f">${cost}</span><span class="f at">${at ? moment(at) : ''}</span></summary><div class="held">${chainHtml(X, chain)}</div></details>`
+    return `<details class="work step${kind && ' ' + kind}" data-note="work ${e(id)}"${(S.open['work ' + id] ??= (on && !i) || undefined) ? ' open' : ''}><summary><i class="k"></i><span class="n">${e(named ? wholeName(bare(x.title)) : x.kind)}</span>${mark([kind, says.join(', ')])}<span class="f">${time}</span><span class="f">${cost}</span><span class="f at">${at ? moment(at) : ''}</span></summary><div class="held">${chainHtml(X, chain, [])}</div></details>`
   }).join('')
 }
 
@@ -145,7 +151,7 @@ const standing = (t) => {
 }
 
 // When a task was done: a list that was written by hand has the day alone.
-const doneOn = (t) => (!t.doneAt ? '' : ' ' + (t.doneAt.length > 10 ? moment(t.doneAt) : dm(t.doneAt)))
+const doneOn = (t) => (!t.doneAt ? '' : ' ' + (t.doneAt.length > 10 ? moment : dayOf)(t.doneAt))
 
 // A task, in its dialog and beside the list: its Project and whole name, why it stands there, its facts, and its Works in order.
 const taskHtml = (X) => {
@@ -167,16 +173,17 @@ const taskHtml = (X) => {
       ? '<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>'
       : !total
         ? `<p class="d">${/the Host holds no Work w-/.test(t.because) ? 'The Host no longer holds the Works this task names.' : 'No Work yet.'}</p>`
-        : `<div>${workRows(X, all.slice(0, X.want), t.title, t.prs)}</div>${rest(X, total)}`,
+        : `<div>${workRows(X, all.slice(0, X.want), t.title, t.prs || t.pulls)}</div>${rest(X, total)}`,
     state = own(Object.fromEntries(COL), t.column),
     { says, last } = standing(t),
     done = t.column === 'done',
+    stood = (waitsFor(t) ? `${GROUPS[0][1]}, ${state.toLowerCase()}` : state) + (done ? doneOn(t) : ''),
     sums = sumOf((all || []).slice(0, X.want).flatMap((chain) => chain.map((c) => c.w || {})))
       .filter(Boolean)
       .join(', '),
     facts = [
-      `<span class="${{ stalled: 'bad', unknown: 'bad' }[t.column] ?? ''}">${waitsFor(t) ? `${GROUPS[0][1]}, ${state.toLowerCase()}` : state}${done ? doneOn(t) : ''}</span>`,
-      (still.join(', ') || '') + (last && !done ? (prs.length === 1 ? ' ' : ', the last ') + dm(last) : ''),
+      own(SIGNS, t.column) ? `<span class="bad">${stood}</span>` : stood,
+      still.join(', ') + (last && !done ? (prs.length === 1 ? ' ' : ', the last ') + dayOf(last) : ''),
       shut && fold(`prs ${t.project} ${t.id}`, over.length + ' merged or closed', `<ul class="prs">${shut}</ul>`),
       e(t.workers.map(called).join(', ')),
       !done && t.when && 'Due ' + e(cap(t.when).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())),
@@ -217,6 +224,7 @@ const repaint = (X) => {
 
 // The Works of the changes that are shown are read, those not read yet or all of them `again`, in as few asks as the dashboard takes.
 const readWorks = async (mine, again) => {
+  mine.begun = true
   const of = mine.work ? rowOf(mine.work) || mine.row : D.tasks.find((t) => t.project === mine.project && t.id === mine.id),
     ids = chains(mine, of?.works || [])
       .slice(0, mine.want)
@@ -225,6 +233,7 @@ const readWorks = async (mine, again) => {
   if (mine.busy || !ids.length) return
   mine.busy = true
   mine.failed = ''
+  if (again) mine.at = undefined
   repaint(mine)
   const began = clock(),
     path = mine.work
@@ -254,10 +263,7 @@ const readWorks = async (mine, again) => {
 // The dialog follows the address, but where the task of the address stands beside the list.
 const sync = () => {
   const k = beside() ? undefined : named0()
-  if (beside() && P && !P.begun) {
-    P.begun = true
-    readWorks(P)
-  }
+  if (beside() && P && !P.begun) readWorks(P)
   if (T?.work) {
     if (!k && $('dlg').open) return paint()
     T = undefined

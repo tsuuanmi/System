@@ -46,7 +46,7 @@ const RUNS = RegExp('(?:^|; )' + IDS + ' runs?(?=$|;|…)'),
 
 // The one fact of a row, the first that holds, with its kind: of one that is done its day. A `when` in other words than a day is none.
 const factOf = (t) => {
-  if (t.column === 'done') return t.doneAt && ['', dm(t.doneAt)]
+  if (t.column === 'done') return t.doneAt && ['', dayOf(t.doneAt)]
   const open = stillOpen(t),
     step = stepOf(t)
   if (open.some((p) => p.seen?.checks === 'failing')) return ['failed', CI.failing]

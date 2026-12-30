@@ -97,7 +97,6 @@
     min-height: 44px;
   }
 
-  /* The field has a line of its own. */
   #find {
     flex: 1 0 100%;
     max-width: none;

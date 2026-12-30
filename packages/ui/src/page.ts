@@ -12,7 +12,6 @@ const STYLE = [
   'page/style/base.css',
   'page/style/parts.css',
   'page/style/dialogs.css',
-  'page/style/narrow.css',
   'page/style/tasks.css',
   'page/style/home.css',
   'page/style/rows.css',

@@ -74,6 +74,7 @@ const act = {
   // is shown once more.
   older: (v) => {
     const X = $('dlg').open ? T : beside() ? P : W
+    if (X.busy) return
     if (v !== 'again' && !X.failed) X.want += 10
     readWorks(X, v === 'again')
   },

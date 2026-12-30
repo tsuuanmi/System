@@ -30,10 +30,6 @@
 .sum li {
   padding: var(--s2) 0;
 }
-.li .d a {
-  display: inline-block;
-  padding: var(--s2) 0;
-}
 .note {
   white-space: pre-wrap;
   line-height: 1.6;
@@ -133,7 +129,6 @@ summary::after {
 :is(#view, #dlg) [open] > summary {
   margin-bottom: var(--s4);
 }
-/* Rows have room of their own. */
 #view .g > summary {
   margin-bottom: 0;
 }
@@ -275,7 +270,7 @@ textarea:disabled {
 .work details summary {
   padding: var(--s2) 0;
 }
-/* The steps of a Work: a ring each, from the first to the last, with what came of it at the right and what was said below. */
+/* The steps of a Work: a ring each, from the first to the last, with what came of it, its figures and what was said. */
 .steps {
   list-style: none;
   margin: 0;
@@ -422,9 +417,6 @@ textarea:disabled {
     display: grid;
     padding: 0 0 var(--s4) var(--s8);
   }
-}
-.steps .whole {
-  max-width: var(--long);
 }
 .steps .whole li + li {
   margin-top: var(--s2);

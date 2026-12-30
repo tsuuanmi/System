@@ -185,15 +185,13 @@ async function whole(answer: ReturnType<typeof asker>, project: string, over: ()
   const items: NonNullable<Extract<Answer<'todo.list'>, { result: unknown }>['result']['items']> = []
   let after: string | undefined
   let doneEarlier = 0
-  let foundEarlier = 0
   for (let page = 0; page < PAGES && !over(); page++) {
     const next = await answer('todo.list', { project, limit: 200, after })
     if ('failed' in next || !next.result.items) return next
     items.push(...next.result.items)
     doneEarlier += next.result.doneEarlier ?? 0
-    foundEarlier += next.result.foundEarlier ?? 0
     after = next.result.next
-    if (after === undefined) return { result: { project, items, doneEarlier, foundEarlier } }
+    if (after === undefined) return { result: { project, items, doneEarlier } }
   }
   return { failed: `it has over ${PAGES} pages` }
 }

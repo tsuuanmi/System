@@ -138,7 +138,7 @@ const tasks = (p) => {
     gone +
     others +
     changed(p, typed)
-  return { count, unset, found, whole: `${newer(['todo.list'])}${bad}${bar}<div id="found">${found}</div>` }
+  return { count, unset, found, whole: `${bad}${bar}<div id="found">${found}</div>` }
 }
 
 const HEADS = [

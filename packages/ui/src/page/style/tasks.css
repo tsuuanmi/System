@@ -83,7 +83,7 @@
   padding-block: 0;
 }
 
-/* A Work is a ring, its kind and its facts on one line. The line from ring to ring is their order. */
+/* A change is a ring, its name and its facts on one line. The line from ring to ring is their order. */
 .step {
   position: relative;
 }
@@ -162,11 +162,6 @@
     margin-left: var(--s8);
   }
 }
-/* The title of the Work, or why it failed, stands apart from its steps. */
-.held > p:first-child {
-  margin-bottom: var(--s4);
-}
-
 /* A table that a Worker wrote scrolls in its own frame. */
 .frame {
   overflow: auto;

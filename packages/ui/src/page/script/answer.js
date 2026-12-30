@@ -385,10 +385,8 @@ const whole = async (id) => {
   const { text, citations } = (got = plain(got))
   got = veiled(got)
   put(
-    got.missing
-      ? `${known}<p class="d">${e(cap1(OPS['research.show']))} need a newer release of System than this Host runs (${e(D.host.release)}).</p>`
-      : got.failed
-        ? `${known}${bad(`The whole answer could not be read: ${got.failed}.`)}<p><button data-reanswer="${e(id)}">Try again</button></p>`
-        : bad(got.reason && because(got.reason)) + (text?.trim() ? answerHtml(text, citations, safe) : dim('It has no text.')),
+    got.failed
+      ? `${known}${bad(`The whole answer could not be read: ${got.failed}.`)}<p><button data-reanswer="${e(id)}">Try again</button></p>`
+      : bad(got.reason && because(got.reason)) + (text?.trim() ? answerHtml(text, citations, safe) : dim('It has no text.')),
   )
 }
