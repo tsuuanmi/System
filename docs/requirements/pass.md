@@ -4,7 +4,7 @@ related: ["[[docs/requirements/purpose]]", "[[docs/requirements/stability]]", "[
 ---
 # What a pass is
 
-**It changes no merge rule**: what a merge needs is in the [orchestration skill](../../.agents/skills/orchestration/SKILL.md#6-merge), what a program reads of it in the [gate](../../packages/gate/docs/conditions.md). The status `succeeded` says that a Work's steps ran, and is never a pass.
+**It changes no merge rule**: what a merge needs is in the [gate](../../packages/gate/docs/conditions.md), what a Coordinator judges beyond it in the [orchestration skill](../../.agents/skills/orchestration/SKILL.md#6-merge). The status `succeeded` says that a Work's steps ran, and is never a pass.
 
 ## Rules for every Workflow
 
@@ -19,7 +19,7 @@ Today falls short:
 - Nothing compares the environment; an earlier run or review can count for a newer head.
 - A Check that ran out of time fails, and the gate says `not-yet` for failed and missing evidence alike.
 - No program joins the conditions of Research or records its reader's answer.
-- [Small changes](../../packages/gate/docs/reviews.md#which-change-needs-one) can merge without a review, and the change says what the Check runs.
+- [Ordinary documents](../../packages/gate/docs/conditions.md#the-review) can merge without a review, and the change says what the Check runs.
 
 **Program**: a program checks it today. **Reader**: somebody other than the writer is asked. **Not built**: nobody but the writer is, and it holds nothing back until the Operator agrees.
 
@@ -53,7 +53,7 @@ The subject is the candidate commit of a Work, then the head of its pull request
 | **Documents:** the documentation check reports no fault | Program: [`docs.py check`](../governance/documentation.md#check-a-change) |
 | **Tests:** each new test fails on the code before and passes on the code after | Reader, from the writer's table; for old behaviour, on [broken code](../../.agents/skills/test/SKILL.md#1-baseline) |
 | **Tests:** none both passed and failed on one commit | Not built |
-| **Review:** it read the exact head and ends with the line a program reads | Program: the [gate](../../packages/gate/docs/reviews.md), for the head given and the line; not the reading |
+| **Review:** it read the exact head and ends with the line a program reads | Program: the [gate](../../packages/gate/docs/conditions.md#the-review), for the head given and the line; not the reading |
 | **Review:** a refuted finding is counted | Not built |
 
 **It allows** a merge into `dev` where nothing asks the Operator. **It never allows** a release: the Operator accepts a stable one after 7 days in a row of real use without an open blocker ([rule](stability.md#two-levels)).
