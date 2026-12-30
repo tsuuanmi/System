@@ -13,7 +13,7 @@ runs and what was learned. Design for that glance: calm, few words, nothing to d
 A Coordinator that may read the dashboard opens the page with its real data, at the sizes of [step 4](#4-look-then-take-away).
 A Worker, and whoever may not, draws it with made-up data that has the long title, the empty part and the forty rows. **A picture
 of real data is private,** also one from step 4: it goes to the operator alone, never into a commit, a pull request or a published
-page. Then read [what it shows](../../../packages/ui/docs/what-it-shows.md) and
+page. Then read [what Home shows](../../../packages/ui/src/page/script/home.js) and
 [which file holds what](../../../packages/ui/docs/change-the-page.md).
 
 ## 2. Plan before code
@@ -38,10 +38,10 @@ picks. A fault repaired within a layout needs no choice.
   One thing on a page may be loud: what waits for the reader.
 - **Rank comes from grey, not from size:** add no size to [the scale](../../../packages/ui/docs/change-the-page.md#the-frame-and-the-scale).
 - **A row** is one name and one fact, such as a time, with a sign or the dot of its Project before them. The page makes the name from the title
-  ([the rule](../../../packages/ui/docs/rows-and-projects.md#short-names)), and the whole title stands where the row opens.
+  ([the rule](../../../packages/ui/src/page/script/names.js)), and the whole title stands where the row opens.
   Take the row, the fold and the dot from the scripts of the page before you write one.
 - **Few signs:** one in a row at most, for its state, beside the small pale dot of its Project, which is
-  [the same on every page](../../../packages/ui/docs/rows-and-projects.md#projects). The state is a word too, at the right. A
+  [the same on every page](../../../packages/ui/src/page/script/projects.js). The state is a word too, at the right. A
   heading of a group has small dim words with their number, and a finished step only its empty ring: what failed or runs has a colour.
   A sign means one thing everywhere, and a screen reader and a resting pointer get its word.
 - **The rest opens in layers:** the row, then on a press its details, beside the list or in a dialog (from below on a phone), then a
