@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { LineCounter, parseDocument, visit, type Document, type YAMLError } from 'yaml'
 import { ApiError, type Params, type Result } from '@system/api'
-import { questionEntries } from '@system/api/questions'
+import { HOLDS_ROUND, questionEntries } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import { workIdOf, type WorkService } from '@system/work'
 import { machineCalendar, machineZone, parseTimes, type Calendar } from './calendar.ts'
@@ -506,7 +506,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const refusals: string[] = []
     let refusedCount = 0
     for await (const entry of questionEntries(directory, parseQuestion)) {
-      const refusal = entry.refusal ?? (plan.round !== undefined && 'round' in entry.task ? "holds round beside the Schedule's round" : undefined)
+      const refusal = entry.refusal ?? ('round' in entry.task ? HOLDS_ROUND : undefined)
       if (refusal !== undefined) {
         if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${refusal}`)
       } else if (entry.refusal === undefined) {
@@ -526,7 +526,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         project: plan.project,
         ...(plan.tier === undefined ? {} : { tier: plan.tier }),
         ...(plan.reports === undefined ? {} : { reports: plan.reports }),
-        task: { ...task, ...(plan.round === undefined ? {} : { round: String(plan.round) }) },
+        task,
       },
     }
   }
@@ -547,19 +547,23 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         throw new ApiError('refused', `the Project is now ${plan.project}, so the request for ${pending.request.project} is dropped: it was never admitted`)
       }
     } catch (error) {
-      if (own) delete state.nextAt
-      if (error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')) {
-        delete state.pending
-        if (pending.retry) outcome(entry)
-        else refused(entry, pending.due, error)
-      } else {
-        entry.admissionAfter = elapsed() + MINUTE
-        const { due } = pending
-        if (due !== undefined && !state.gaps?.some((gap) => gap.kind === 'uncertain' && gap.since === due)) {
-          record(state, { kind: 'uncertain', since: due, until: due, detail: message(error).slice(0, 300) }, io.now())
+      const refusal = error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')
+      // Admitted before the Host stopped, and refused now: the key is used, so the Firing keeps its Work.
+      if (!refusal || !io.work.show(work)) {
+        if (own) delete state.nextAt
+        if (refusal) {
+          delete state.pending
+          if (pending.retry) outcome(entry)
+          else refused(entry, pending.due, error)
+        } else {
+          entry.admissionAfter = elapsed() + MINUTE
+          const { due } = pending
+          if (due !== undefined && !state.gaps?.some((gap) => gap.kind === 'uncertain' && gap.since === due)) {
+            record(state, { kind: 'uncertain', since: due, until: due, detail: message(error).slice(0, 300) }, io.now())
+          }
         }
+        throw error
       }
-      throw error
     }
     if (own) delete state.nextAt
     if (!pending.retry) {
@@ -913,6 +917,8 @@ declare module '@deepseek-ai/cordis' {
 
 /** One Host runs in a process, and the row is applied again at each edit of its config. */
 const host: Serving = { turns: new Map() }
+/** The Schedules whose `round` was named on stderr. */
+const roundTold = new Set<unknown>()
 
 export function apply(ctx: Context, config: unknown): void {
   const service = createSchedules(config, {
@@ -922,6 +928,11 @@ export function apply(ctx: Context, config: unknown): void {
     calendar: machineCalendar(process.platform, Date.now),
     host,
   })
+  for (const one of (config as { schedules: Record<string, unknown>[] } | undefined)?.schedules ?? []) {
+    if (!('round' in one) || roundTold.has(one.name)) continue
+    roundTold.add(one.name)
+    process.stderr.write(`schedule: the field round of ${one.name} is passed over: remove it from the settings\n`)
+  }
   ctx.provide('schedule', service)
   ctx.effect(() => () => service.stop(), 'Schedules')
 }

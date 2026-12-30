@@ -269,8 +269,8 @@ describe('reports', { concurrency: true }, () => {
   test('a Question never asked is submitted once with its Project, and again when it changes; one that cannot be asked is named', async (t) => {
     const s = await site(t)
     s.ask('beans--water.yml', question('How much water?'))
-    s.ask('beans--soil.yml', question('Which soil?'))
-    // The Schedule already asked this one, with its Round in the Task.
+    s.ask('beans--soil.yml', { ...question('Which soil?'), round: '7' })
+    // A stored Work asked this one, with the `round` in its Task too.
     const soil = s.work({ ...question('Which soil?'), round: '7' }, '2026-12-01T00:00:00.000Z')
     await s.clean()
     assert.deepEqual(
@@ -282,7 +282,7 @@ describe('reports', { concurrency: true }, () => {
     s.work({ title: 'A review' }, '2026-12-01T00:00:00.000Z', 'Fine.', { workflow: { id: 'review', version: 1 } })
     s.work(question('How much water?'), '2026-12-01T00:00:00.000Z', 'Another Project.', { project: 'kitchen' })
     s.shown.length = 0
-    // The Work that asked the Round's Question is now on a later page, and is still found: it is not asked again.
+    // The Work with the `round` is now on a later page, and is still found: it is not asked again.
     assert.equal((await s.run()).status, 0)
     assert.equal(s.submitted.length, 1)
     assert.deepEqual(s.shown.toSorted(), own)

@@ -17,7 +17,7 @@ A new Schedule waits for its first time.
 
 ## Questions
 
-They are in `<Host home>/projects/<project>/schedules/<name>/`. **An entry is a Question when its name ends in `.yml` and it is a file, or a link to one, that holds a YAML map with a `title` that is text and not blank.** Any other `.yml` entry is refused; an entry without that ending is ignored. A file that holds `round` is refused when the Schedule has its own. Admission checks the rest of the Task.
+They are in `<Host home>/projects/<project>/schedules/<name>/`. **An entry is a Question when its name ends in `.yml` and it is a file, or a link to one, that holds a YAML map with a `title` that is text and not blank.** Any other `.yml` entry is refused; an entry without that ending is ignored. A Question that holds `round` is refused too, until the line is removed. Admission checks the rest of the Task.
 
 Each Firing reads all files afresh and asks the first by filename after the last admitted one, starting again after the last. It passes over a refused entry; the `reason` names its path and fault. When no Question is left, nothing is admitted.
 
@@ -29,6 +29,7 @@ It is written to the state file, then submitted under the key `schedule/<name>/<
 | --- | --- |
 | A receipt | The Work is the last one, and the position moves on |
 | A refusal | The request is dropped and **the position stays**: the next Firing asks the same Question |
+| A refusal, but the first request of the Firing already made a Work | As with a receipt: that Work is the last one |
 | None that is certain | The same request is sent again under the same key, so it finds the Work it may have made |
 
 After an uncertain receipt or a failed calendar lookup the next try waits a minute.

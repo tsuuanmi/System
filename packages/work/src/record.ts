@@ -42,7 +42,7 @@ export const workerStepSchema = z
       .array(z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not the name of a skill'))
       .min(1)
       .optional(),
-    /** A pool member pinned by `research` up to version 7: only a Worker of this provider takes the step. */
+    /** Pinned by `research` up to version 7 for a pool member. A Work that still has such a step to do ends. */
     provider: z.string().min(1).optional(),
   })
   .strict()
@@ -639,7 +639,6 @@ export type Move =
       kind: 'worker'
       step: string
       capabilities: string[]
-      provider?: string
       instructions?: string
       skills?: string[]
       produces?: 'text'
@@ -659,7 +658,7 @@ export type Move =
  * For each pool whose reports, two or more, are all by one provider, the sentence that names it. A report counts when
  * every step of its lane succeeded: those are the ones a later step reads.
  */
-export function oneProvider({ admitted, view }: WorkState): string[] {
+function oneProvider({ admitted, view }: WorkState): string[] {
   return (admitted.workflow.pools ?? []).flatMap((pool) => {
     const lanes = pool.members.map((member) => view.steps.filter((step) => member.steps.includes(step.id)))
     const writers = lanes
@@ -691,11 +690,7 @@ function dropped(workflow: Workflow, view: WorkView): { steps: Set<string>; went
     if (out.length === 0) continue
     for (const member of out) member.steps.forEach((step) => steps.add(step))
     const names = out.map((member) => member.lane ?? member.provider).join(', ')
-    went.push(
-      out[0]!.lane === undefined
-        ? `the pool ${pool.id} went on without ${names}`
-        : `the pool ${pool.id} went on with ${left.length} of ${pool.members.length} reports, ${out.length} missing: ${names}`,
-    )
+    went.push(`the pool ${pool.id} went on with ${left.length} of ${pool.members.length} reports, ${out.length} missing: ${names}`)
   }
   return { steps, went, short }
 }
@@ -818,7 +813,6 @@ function movesOf(state: WorkState): Move[] {
         kind: 'worker',
         step: step.id,
         capabilities: [definition.capability, ...(asked === undefined ? [] : [`tier.${asked}`])],
-        ...(definition.provider === undefined ? {} : { provider: definition.provider }),
         ...(definition.instructions === undefined ? {} : { instructions: definition.instructions }),
         ...(definition.skills === undefined ? {} : { skills: definition.skills }),
         ...(definition.produces !== 'text'
@@ -842,6 +836,13 @@ function movesOf(state: WorkState): Move[] {
     if (!view.candidate) return [{ kind: 'finish', status: 'failed', reason: 'there is no candidate for the Check to run on' }]
     return [{ kind: 'check', step: step.id, attempt, subject: view.candidate }]
   }
+  // Only one provider may take such a step, and no routing holds a step to one.
+  if (moves.length && admitted.workflow.steps.some((step) => step.kind === 'worker' && step.provider !== undefined))
+    return [
+      running
+        ? { kind: 'wait', step: running.id }
+        : { kind: 'finish', status: 'failed', reason: 'this Host does not go on with a research whose steps name a provider: ask the question again' },
+    ]
   if (moves.length) return moves
   if (running) return [{ kind: 'wait', step: running.id }]
   const went = [...pools.went, ...oneProvider(state)].join('; ')

@@ -8,12 +8,11 @@ export interface Declaration {
   workflow: Params<'work.submit'>['workflow']
   at: string
   tier?: Params<'work.submit'>['tier']
-  round?: number
   reports?: number
 }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** The Schedules of the row's config, none when it is empty; it throws for one that does not fit. */
+/** The Schedules of the row's config, none when it is empty; it throws for one that does not fit. A `round` is passed over. */
 export function validateSchedules(config: unknown): Declaration[] {
   const raw = config ?? { schedules: [] }
   if (!isMap(raw) || Object.keys(raw).some((key) => key !== 'schedules') || !Array.isArray(raw.schedules))
@@ -33,12 +32,11 @@ export function validateSchedules(config: unknown): Declaration[] {
     if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(value.project as string)) refuse('project must be a Project name')
     if (!operations['work.submit'].params.shape.workflow.safeParse(value.workflow).success) refuse('workflow must name a Workflow')
     if (!operations['work.submit'].params.shape.tier.safeParse(value.tier).success) refuse('tier must be economy, standard or frontier')
-    if (value.round !== undefined && (typeof value.round !== 'number' || !Number.isSafeInteger(value.round) || value.round < 1))
-      refuse('round must be a positive whole number')
     const wrong = value.reports === undefined ? undefined : reportsRefusal(value.workflow as string, value.reports)
     if (wrong !== undefined) refuse(wrong)
     if (names.has(value.name as string)) refuse('name is used twice')
     names.add(value.name as string)
-    return value as unknown as Declaration
+    const { round: _, ...plan } = value
+    return plan as unknown as Declaration
   })
 }

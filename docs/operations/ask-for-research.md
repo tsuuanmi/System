@@ -1,5 +1,5 @@
 ---
-summary: How to ask a question of the web or of a repository, and collect the results on a pull request
+summary: How to ask a question of the web or of a repository, and read the answer
 covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml]
 related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/README]]"]
 ---
@@ -52,16 +52,6 @@ Open `result` of `work_show` with `artifact_read`, or a `research` result with `
 - Record the Work ID, the question and the conclusion in the project's notes or documents.
 - Mark a `research` result with `research_change` within two days: `repository` when its conclusions went into a repository, `findings` when they went into a Topic's [findings list](../../.agents/skills/research/schedules.md#keep-the-findings-list). `note` links what came of it; a later mark replaces the note.
 - **Never call `research_clean` with `delete`** unless the operator asked for it.
-
-## Follow a round
-
-A Round is one pull request that collects the research on one Topic. The workspace needs a `pullRequest` destination.
-
-1. Open any pull request to the workspace's base.
-2. Give its number as `round`, with `project`, in the [Schedule](execution-and-portability.md#declare-it) or the Task.
-3. Read the comment the Host posts when a Work succeeds. `system artifact read --artifact <id>` opens what it names.
-
-**The comment is public where the pull request is.** No comment came: if the pull request was closed, reopen it and run `system work publish --work <id>`.
 
 ## Results in a repository of your own
 

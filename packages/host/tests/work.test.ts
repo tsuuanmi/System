@@ -2703,7 +2703,7 @@ ${claim}`,
     assert.deepEqual(await seen(), { account: 'claude-code/1', state: 'blind', used: {}, operator: [] })
   })
 
-  test('settings apply Schedule cadence live without restarting the Host or its Work', {
+  test('settings apply Schedule cadence live without restarting the Host or its Work, and a round in them is passed over and named once', {
     timeout: 300_000,
     skip: process.platform === 'darwin' && 'needs Linux: it stands in for systemd-analyze, which macOS does not ask',
   }, async (t) => {
@@ -2719,7 +2719,7 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     )
     const path = join(home, 'cordis.patch.yml')
     const patches = JSON.parse(readFileSync(path, 'utf8'))
-    const plan = { name: 'nightly', project: 'repo', workflow: 'brainstorm', at: 'daily' }
+    const plan = { name: 'nightly', project: 'repo', workflow: 'brainstorm', at: 'daily', round: 12 }
     const save = (plans: object[]) => writeFileSync(path, JSON.stringify([...patches, { id: 'schedule', config: { schedules: plans } }]))
     save([plan])
     const child = await serve(t, home)
@@ -2775,6 +2775,10 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     assert.equal(view.status, 'succeeded', view.reason)
     assert.equal(view.steps[0]!.attempts.length, 1, 'the Work finishes in its original Attempt')
     assert.equal((await status()).works.total, 1, 'no duplicate Work was submitted')
+    assert.deepEqual(
+      child.said().match(/^schedule: .*round.*$/gm),
+      ['nightly', 'newcomer'].map((name) => `schedule: the field round of ${name} is passed over: remove it from the settings`),
+    )
   })
 
   test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason, names each row that an edit enables with a config that does not fit, a work row that the restart would refuse and none that a start would not load, and stops on SIGTERM', {

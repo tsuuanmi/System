@@ -46,8 +46,9 @@ Row `schedule`, field `schedules`: a list, `[]` by default. Each entry:
 | `workflow` | required | The Workflow of each Work |
 | `at` | required | The [calendar expression](docs/calendar.md), in the machine's time zone |
 | `tier` | none | `economy`, `standard` or `frontier` |
-| `round` | none | A positive whole number, written into each Task |
 | `reports` | none | How many reports each Work asks for: [limits](../work/docs/research.md) |
+
+A `round` in an entry does nothing: the row passes over it, and says so on stderr once for each Schedule until the Host stops.
 
 An edit in `cordis.patch.yml` applies [live](../host/docs/settings.md#what-applies-when) and interrupts no running Work. One faulty entry refuses the whole row. The active Schedules then go on, and `host.status.settings.reason` names the fault until the file is fixed.
 
