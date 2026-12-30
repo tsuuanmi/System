@@ -29,6 +29,6 @@ The Memory is `projects/<name>/memory.md`. The Host never writes one.
 
 ## From another machine
 
-A session on [another machine](../../host/docs/other-machines.md) is held to more: it must have fewer unfinished Works than its limit, and a Work without a Project and some Workflows are refused.
+A session on [another machine](../../host/docs/other-machines.md) is held to more: it must have fewer unfinished Works than its limit, and a Work without a Project, some Workflows and a `key` that begins with `schedule/` or `reports/` are refused: Schedules and the command `reports` make those.
 
 The record names the machine as `submittedFrom`; no published text does. A release that does not know the field [refuses the record](../../../docs/operations/update.md).
