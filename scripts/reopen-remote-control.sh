@@ -13,15 +13,17 @@ servers() { # the servers of this user that work in directory $1
   done
 }
 
+[[ $OSTYPE == linux* ]] || fail "this script reads /proc and runs on Linux alone: nothing was stopped"
 [ $# -gt 0 ] || { mapfile -t listed < <(grep -v '^[[:space:]]*$' "$LIST" 2>/dev/null); set -- "${listed[@]}"; }
 [ $# -gt 0 ] || fail "no project: name directories, or write them into $LIST"
 [ -x "$BIN" ] || fail "$BIN cannot be run: nothing was stopped"
+for named; do [[ $named == /* && -d $named ]] || fail "$named: not an absolute path of a directory"; done
 for named; do
-  [[ $named == /* && -d $named ]] || fail "$named: not an absolute path of a directory"
   dir=$(readlink -f -- "$named")
   old=$(servers "$dir")
   [[ $old != *$'\n'* ]] || fail "$dir: more than one server works there, processes ${old//$'\n'/ }"
   if [ -n "$old" ]; then
+    [[ $(tr '\0' ' ' < "/proc/$old/cmdline") != *" --no-create-session-in-dir "* ]] || fail "$dir: the server $old runs with --no-create-session-in-dir, and a stop would archive its sessions"
     kill -INT "$old"
     for ((i = 0; i < WAIT; i++)); do [ -z "$(servers "$dir")" ] && break; sleep 1; done
     [ -z "$(servers "$dir")" ] || fail "$dir: the server did not stop within $WAIT seconds"
@@ -31,6 +33,8 @@ for named; do
   else tmux new-session -d -s claude-rc -c "$at" "$run"; fi || fail "$dir: no tmux window could be opened"
   for ((i = 0; i < WAIT; i++)); do sleep 1; new=$(servers "$dir"); [ -n "$new" ] && break; done
   sleep 3 # a server that cannot start ends soon
-  [[ -n $new && $(servers "$dir") == "$new" ]] || fail "$dir: no new server runs there, see the tmux session claude-rc"
+  after=$(servers "$dir")
+  [[ $after != *$'\n'* ]] || fail "$dir: more than one new server runs there, see the tmux session claude-rc"
+  [[ -n $new && $after == "$new" ]] || fail "$dir: no new server runs there, see the tmux session claude-rc"
   echo "$dir: reopened"
 done

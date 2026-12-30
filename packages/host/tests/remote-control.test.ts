@@ -26,9 +26,9 @@ import { setTimeout as wait } from 'node:timers/promises'
 const script = resolve(import.meta.dirname, '..', '..', '..', 'scripts', 'reopen-remote-control.sh')
 const linux = { timeout: 120_000, skip: process.platform !== 'linux' && 'the script reads /proc: Linux only' }
 
-/** An old server has `OLD` set and ends on SIGINT, but in a directory with `.deaf`. A new one ends at once with `.down`, soon after with `.dies`. */
+/** An old server has `OLD` set and ends on SIGINT, but in a directory with `.deaf`. A new one ends at once with `.down`, soon after with `.dies`; with `.twice` it is two. */
 const server = `
-[ -n "$OLD" ] || { [ ! -e .down ] || exit 1; echo $$ >> "$PIDS"; [ ! -e .dies ] || { /bin/sleep 2; exit 1; }; }
+[ -n "$OLD" ] || { [ ! -e .down ] || exit 1; echo $$ >> "$PIDS"; [ ! -e .dies ] || { /bin/sleep 2; exit 1; }; [ ! -e .twice ] || { ( export OLD=1; exec -a claude "$BASH" remote-control ) & echo $! >> "$PIDS"; }; }
 trap 'exit 0' INT
 [ ! -e .deaf ] || trap '' INT
 : > ".up.$$"
@@ -39,6 +39,7 @@ while :; do /bin/sleep 0.05; done
 const tmux = `#!/bin/bash
 echo "$*" >> "$TMPDIR/tmux.log"
 [ "$1" != has-session ] || { [ -e "$TMPDIR/session" ]; exit; }
+[ ! -e "$TMPDIR/broken" ] || exit 1
 : > "$TMPDIR/session"
 # tmux reads \`#{…}\` of -c as a format, here an empty one, and \`##\` as one \`#\`.
 while [ $# -gt 1 ]; do
@@ -83,7 +84,7 @@ function machine(t: TestContext) {
     }
     rmSync(dir, { recursive: true, force: true })
   })
-  const project = (name: string, mark?: '.deaf' | '.down' | '.dies') => {
+  const project = (name: string, mark?: '.deaf' | '.down' | '.dies' | '.twice') => {
     const path = join(dir, name)
     mkdirSync(path, { recursive: true })
     for (const file of ['remote-control', 'other']) writeFileSync(join(path, file), server)
@@ -98,10 +99,10 @@ function machine(t: TestContext) {
     return child.pid!
   }
   const list = (...lines: string[]) => writeFileSync(join(home, 'remote-control.txt'), lines.map((line) => `${line}\n`).join(''))
-  const run = (args: string[] = [], seconds = 30) => {
+  const run = (args: string[] = [], seconds = 30, extra: Record<string, string> = {}) => {
     const { status, stdout } = spawnSync('/bin/bash', [script, ...args], {
       cwd: dir,
-      env: { ...env, REOPEN_WAIT: String(seconds) },
+      env: { ...env, REOPEN_WAIT: String(seconds), ...extra },
       encoding: 'utf8',
       timeout: 90_000,
     })
@@ -162,7 +163,7 @@ describe('reopen-remote-control.sh', { concurrency: true }, () => {
     assert.equal(m.calls(), '')
   })
 
-  test('a server that does not start, or ends soon, ends the run before the next project', linux, async (t) => {
+  test('a new server that does not start, ends soon or is two ends the run before the next project', linux, async (t) => {
     const m = machine(t)
     const later = m.project('later')
     const pid = await m.old(later)
@@ -170,17 +171,41 @@ describe('reopen-remote-control.sh', { concurrency: true }, () => {
       const broken = m.project(mark.slice(1), mark)
       assert.deepEqual(m.run([broken, later], 3), { status: 1, lines: [`ERROR: ${broken}: no new server runs there, see the tmux session claude-rc`] })
     }
+    const twice = m.project('twice', '.twice')
+    assert.deepEqual(m.run([twice, later], 3).lines, [`ERROR: ${twice}: more than one new server runs there, see the tmux session claude-rc`])
     assert.equal(alive(pid), true)
   })
 
-  test('without a project, a directory or a claude to start, nothing is stopped', linux, async (t) => {
+  test('a window that tmux cannot open ends the run before the next project', linux, async (t) => {
+    const m = machine(t)
+    const one = m.project('one')
+    const later = m.project('later')
+    const pids = [await m.old(one), await m.old(later)]
+    writeFileSync(join(m.dir, 'broken'), '')
+    assert.deepEqual(m.run([one, later]), { status: 1, lines: [`ERROR: ${one}: no tmux window could be opened`] })
+    assert.deepEqual(pids.map(alive), [false, true])
+  })
+
+  test('a server that would archive its sessions is left running', linux, async (t) => {
+    const m = machine(t)
+    const one = m.project('one')
+    const pid = await m.old(one, ['remote-control', '--no-create-session-in-dir'])
+    assert.deepEqual(m.run([one]).lines, [`ERROR: ${one}: the server ${pid} runs with --no-create-session-in-dir, and a stop would archive its sessions`])
+    assert.equal(alive(pid), true)
+    assert.equal(m.calls(), '')
+  })
+
+  test('without Linux, a project, every directory or a claude to start, nothing is stopped', linux, async (t) => {
     const m = machine(t)
     const one = m.project('one')
     const pid = await m.old(one)
     assert.match(m.run().lines.join('\n'), /^ERROR: no project: .*remote-control\.txt$/)
-    for (const path of ['one', join(m.dir, 'gone')]) assert.deepEqual(m.run([path, one]).lines, [`ERROR: ${path}: not an absolute path of a directory`])
+    // A bad path is refused before an earlier project is touched.
+    for (const path of ['one', join(m.dir, 'gone')]) assert.deepEqual(m.run([one, path]).lines, [`ERROR: ${path}: not an absolute path of a directory`])
+    assert.deepEqual(m.run([one], 30, { OSTYPE: 'darwin24' }).lines, ['ERROR: this script reads /proc and runs on Linux alone: nothing was stopped'])
     rmSync(m.claude)
     assert.deepEqual(m.run([one]).lines, [`ERROR: ${m.claude} cannot be run: nothing was stopped`])
     assert.equal(alive(pid), true)
+    assert.equal(m.calls(), '')
   })
 })

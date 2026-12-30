@@ -5,31 +5,33 @@ related: ["[[docs/operations/begin-project-notes]]"]
 ---
 # Reopen Remote Control
 
-For use after an update of Claude Code, or when a thread of a Claude Project does not wake.
+For a Claude Code update, or a thread that does not wake.
 
 ## Three rules
 
-- **`~/.local/bin/claude` stays the link** the installer made, never a wrapper script.
-- **Never start a server with `--no-create-session-in-dir`**: by the vendor's documentation, it then archives its sessions when it stops. The script does not check for it: end such a server by hand.
+- **`~/.local/bin/claude` stays the installer's link**, never a wrapper script.
+- **Never start a server with `--no-create-session-in-dir`**: by the vendor's documentation, it then archives its sessions when it stops.
 - **Sessions come back only within about four hours of a stop**, by [documentation](https://code.claude.com/docs/en/remote-control).
 
 ## Once, on each machine
 
-With Linux, `tmux`, `pgrep` and a System checkout, write `remote-control.txt` in the Host home: one absolute path of a project on a line, the one you work through last.
+With Linux, `tmux`, `pgrep` and System's checkout, write `remote-control.txt` in the Host home: one absolute project path on a line, the one you work through last.
 
 ## Before
 
-Have each project's threads save their work: **a stop interrupts what runs.**
+Have threads save their work: **a stop interrupts what runs, and the new server lacks the old one's options and environment.** So a server started [to ask before acting](begin-project-notes.md#a-thread-of-a-claude-project) would no longer ask: keep it off the list.
 
 ## Run
 
-In your terminal, not these servers' sessions:
+Not from these servers' sessions:
 
 ```sh
 bash <checkout>/scripts/reopen-remote-control.sh
 ```
 
-Directories given as arguments replace the list. For each, it stops the server, if one runs, and starts plain `claude remote-control` in the tmux session `claude-rc`. At an `ERROR` it goes no further: end by hand extra or stuck servers, and start a missing one within the four hours. The script has run only against stand-ins.
+Directory arguments replace the list. Each server is stopped and plain `claude remote-control` started in tmux session `claude-rc`. `reopened` only means it runs: check its window for questions.
+
+At an `ERROR` it goes no further: end extra, stuck or `--no-create-session-in-dir` servers by hand, and start missing ones within four hours. After a cut-off run, run again; all restart. Only tested against stand-ins.
 
 ## Another version
 
@@ -37,4 +39,4 @@ Directories given as arguments replace the list. For each, it stops the server, 
 ln -sfn ~/.local/share/claude/versions/<version> ~/.local/bin/claude
 ```
 
-Then run the script. A new project's thread [runs commands without asking](begin-project-notes.md#a-thread-of-a-claude-project).
+Then run it.
