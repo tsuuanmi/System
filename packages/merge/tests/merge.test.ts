@@ -286,7 +286,7 @@ describe('without --merge', { concurrency: 4 }, () => {
       JSON.stringify({
         repository: here.repository,
         remote,
-        pull: { number: 7, state: 'open', html_url: here.state.pulls[7].url, head: { sha: own }, base: { ref: 'dev' } },
+        pull: { number: 7, state: 'open', html_url: here.state.pulls[7].url, head: { sha: own, ref: 'topic' }, base: { ref: 'dev' } },
         checks: GREEN,
         statuses: [],
         threads: [],
@@ -640,6 +640,25 @@ describe('drafts and the label `hold`', LINUX, () => {
     assert.deepEqual([here.writes, here.state.pulls[7].state], [['comment 7', 'ready 7', 'merge 7'], 'MERGED'])
     assert.match(of(lines, 9), /^joined: /)
     assert.deepEqual(join.writes, ['join 9'])
+  })
+
+  test('a draft whose Work asked for no review is merged once that Work succeeded, and one of a Work from before a Task could ask so is not', async (t) => {
+    const none = (version: number, more: Partial<WorkView> = {}) =>
+      opener(7, { workflow: { id: 'development', version }, steps: steps('implement', 'check'), ...more })
+    await rows<[string, WorkView[], string[]]>(
+      [
+        ['it succeeded', [none(15)], ['comment 7', 'ready 7', 'merge 7']],
+        ['a later version', [none(16)], ['comment 7', 'ready 7', 'merge 7']],
+        ['from before', [none(14)], []],
+        ['it failed', [none(15, { status: 'failed' })], []],
+        ['a repair runs', [none(15), work(1, { status: 'running', repairs: id(7) })], []],
+      ],
+      async ([, works, writes]) => {
+        const here = site(t, { 7: { ...merges, ...draft(7) } }, { works })
+        await here.act()
+        assert.deepEqual(here.writes, writes)
+      },
+    )
   })
 
   test('a draft waits, unmerged and not joined, while its Work, a repair or a review of it runs, when that cannot be read, when no Work of the Host opened it, and until a review of it succeeded', async (t) => {

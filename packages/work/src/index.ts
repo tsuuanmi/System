@@ -2322,7 +2322,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             },
             params.reports,
           )
-          return destination && !repair ? withRounds(declared, own) : own
+          return destination && !repair && params.task.review !== 'none' ? withRounds(declared, own) : own
         } catch (error) {
           throw new ApiError('refused', message(error))
         }

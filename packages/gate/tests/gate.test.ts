@@ -184,7 +184,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
   const github = {
     repository: 'example/system',
     remote,
-    pull: { number: 7, created_at: OPENED, state: 'open', html_url: URL, head: { sha: head }, base: { ref: 'dev' } },
+    pull: { number: 7, created_at: OPENED, state: 'open', html_url: URL, head: { sha: head, ref: 'topic' }, base: { ref: 'dev' } },
     checks: [ran(2, 'check'), ran(1, 'docs')],
     statuses: [] as { context: string; state: string }[],
     threads: [{ isResolved: true, path: 'README.md' }],
@@ -353,6 +353,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     push,
     review,
     works,
+    artifacts,
     shown,
     reading,
     commit,
@@ -1058,6 +1059,142 @@ describe('the command', () => {
       ...more,
     })
 
+  const opener = `w-${'a'.repeat(16)}`
+  /** The pull request as the Work `opener` opened it: its branch names the Work, whose Task is this text. Gives the commit of the Work. */
+  const openedBy = (here: Site, task: string | object, outcome: 'opened' | 'found' = 'opened', files: Files = { 'packages/api/src/b.ts': 'b\n' }): string => {
+    here.github.pull.head.ref = `feat/topic-w${'a'.repeat(8)}`
+    here.artifacts.set(`task-${opener}`, typeof task === 'string' ? task : JSON.stringify({ title: 'A title long enough for two parts of the text', ...task }))
+    const publication = { number: 7, url: URL, attempts: [{ at: '2026-12-01T00:00:00.000Z', outcome, number: 7, url: URL }] }
+    development(here, opener, 'claude-code/1', { publication })
+    return repaired(here, opener, files)
+  }
+  const unread = /missing: no review Work that succeeded has read this pull request$/
+
+  test('a Task that asks for no review is `merge` without one and says so, and what a review names all the same, or the change itself, is held or asked', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const here = await site(t, { reviews: [] })
+    const none = [/met: /, /met: /, /met: /, new RegExp(`met: no review is needed: the Task of Work ${opener} asks for none$`)]
+    const head = openedBy(here, { review: 'none' })
+    await answers(here, 'merge', ...none)
+    const again = '2026-12-02T00:00:00.000Z'
+    for (const [found, ...reasons] of [
+      [{ text: line(1, 0, 'none') }, /missing: .* names 1 important/],
+      [{ text: 'No line.\n' }, /missing: .*fixed line/],
+      [{ status: 'running' }, /missing: .*still running/],
+      // A commit after the finding does not close it: a review does.
+      [{ text: line(1, 0, 'none'), head: 'b'.repeat(40) }, /missing: .* read b{40}/],
+    ] as [Review, ...RegExp[]][]) {
+      const id = here.review({ head, ...found })
+      await answers(here, 'not-yet', ...reasons)
+      here.works.delete(id)
+    }
+    const old = here.review({ text: line(1, 0, 'none'), head: 'b'.repeat(40) })
+    here.review({ head, admittedAt: again })
+    await answers(here, 'merge', ...four)
+    here.works.delete(old)
+    const weak = await site(t, { reviews: [] })
+    weak.review({ head: openedBy(weak, { review: 'none' }), text: line(0, 1, 'none') })
+    await answers(weak, 'ask', /ask: .* names 1 test/)
+    const rule = await site(t, { reviews: [] })
+    openedBy(rule, { review: 'none' }, 'opened', { 'packages/gate/src/new.ts': 'new\n' })
+    await answers(rule, 'ask', /ask: the change touches the merge rule/)
+  })
+
+  test('a Task that asks for two reviews is `merge` only with two that count and name nothing important, also for ordinary documents', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const here = await site(t, { reviews: [] })
+    const code = openedBy(here, { review: 'two' })
+    const second = new RegExp(`missing: the Task of Work ${opener} asks for two reviews, and the second is missing`)
+    await answers(here, 'not-yet', unread)
+    const first = here.review({ head: code })
+    await answers(here, 'not-yet', new RegExp(`${second.source}$`))
+    // The Account that wrote the change gives no second one, nor does a review without its last line or one of another head.
+    const wrote = here.review({ head: code, worker: 'claude-code/1' })
+    await answers(here, 'not-yet', new RegExp(`${second.source}; not counted: the review Work ${wrote} by claude-code/1$`))
+    here.works.delete(wrote)
+    const unlined = here.review({ head: code, text: 'No line.\n' })
+    await answers(here, 'not-yet', /missing: .*fixed line/, second)
+    here.works.delete(unlined)
+    const other = here.review({ head: 'b'.repeat(40) })
+    await answers(here, 'not-yet', second)
+    here.works.delete(other)
+    const found = here.review({ head: code, text: line(1, 0, 'none') })
+    await answers(here, 'not-yet', /missing: .* names 1 important/)
+    here.works.delete(found)
+    // The second read a later edit of documents, and the first still counts over it.
+    const page = here.commit([code], { 'docs/more.md': 'more\n' })
+    here.push(page)
+    const last = here.review({ head: page })
+    await answers(here, 'merge', /met: /, /met: /, /met: /, new RegExp(`met: read .*${first} and the review Work ${last}$`))
+
+    const pages = await site(t, { change: { 'docs/a.md': 'a\n' }, reviews: [] })
+    const read = openedBy(pages, { review: 'two' }, 'opened', { 'docs/b.md': 'b\n' })
+    await answers(pages, 'not-yet', unread)
+    pages.review({ head: read })
+    await answers(pages, 'not-yet', second)
+    pages.review({ head: read })
+    await answers(pages, 'merge', ...four)
+  })
+
+  test('the level is that of the Work that opened the pull request, after a repair and a commit by hand too, and `none` is never assumed', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const here = await site(t, { reviews: [] })
+    const repair = `w-${'c'.repeat(16)}`
+    const level = async (task: string | object, answer: 'merge' | 'not-yet', ...reasons: RegExp[]) => {
+      openedBy(here, task)
+      // The Task of the repair says nothing of it: no program reads one there.
+      here.artifacts.set(`task-${repair}`, JSON.stringify({ review: 'none' }))
+      development(here, repair, 'claude-code/1', { repairs: opener })
+      const repairing = repaired(here, repair, { 'packages/api/src/c.ts': 'c\n' }, here.github.pull.head.sha)
+      const hand = here.commit([repairing], { 'packages/api/src/d.ts': 'd\n' })
+      here.push(hand)
+      await answers(here, answer, ...reasons)
+      return hand
+    }
+    await level({ review: 'none' }, 'merge', /met: /, /met: /, /met: /, /met: .* asks for none$/)
+    const hand = await level({ review: 'two' }, 'not-yet', unread)
+    const one = here.review({ head: hand })
+    await answers(here, 'not-yet', /missing: .* asks for two reviews/)
+    here.works.delete(one)
+    // No field, as before there was one; a Task that is no object or no JSON; a level that is none.
+    for (const task of [{}, 'Add a file.', 'null', '["none"]', { review: 'None' }]) await level(task, 'not-yet', unread)
+
+    openedBy(here, { review: 'none' })
+    const held = here.works.get(opener)!
+    const pull = (url: string) => ({ publication: { url, attempts: [{ at: held.admittedAt, outcome: 'opened' as const, url }] } })
+    const others: (WorkView | undefined)[] = [
+      // This Host does not hold it, though the text of a Task is there.
+      undefined,
+      // It opened another, it repairs one, and what it opened here is a comment.
+      { ...held, ...pull(`${URL}9`) },
+      { ...held, repairs: repair },
+      { ...held, publication: { ...held.publication!, attempts: [{ ...held.publication!.attempts[0]!, comment: `${URL}#1` }] } },
+    ]
+    for (const other of others) {
+      here.works.delete(opener)
+      if (other) here.works.set(opener, other)
+      await answers(here, 'not-yet', unread)
+    }
+    here.works.set(opener, held)
+    // Somebody else may have opened one that the Host found, so its `none` does not hold, and its `two` does.
+    openedBy(here, { review: 'none' }, 'found')
+    await answers(here, 'not-yet', unread)
+    here.review({ head: openedBy(here, { review: 'two' }, 'found') })
+    await answers(here, 'not-yet', /missing: .* asks for two reviews/)
+    // A branch that names no Work.
+    openedBy(here, { review: 'none' })
+    here.github.pull.head.ref = 'feat/topic'
+    await answers(here, 'not-yet', /missing: .* read /)
+    // A text that the Host cannot give is a failed read, which gives no answer.
+    openedBy(here, { review: 'none' })
+    here.artifacts.delete(`task-${opener}`)
+    const got = await here.run()
+    assert.deepEqual([got.status, got.out], [1, ''], got.err)
+  })
+
   test('a large change of a login is `merge` with one clean review of the head and not without, and `ask` when it names credentials or permissions', {
     timeout: LIMIT,
   }, async (t) => {
@@ -1377,7 +1514,7 @@ describe('the command', () => {
     /** Runs with the pull request at `sha`. A ref holds it, so that it can be fetched. */
     const at = (sha: string, more: { dev?: string } = {}) => {
       git(here.remote, ['update-ref', `refs/heads/at-${sha}`, sha])
-      return here.apart({ pull: { ...here.github.pull, head: { sha } }, ...more })
+      return here.apart({ pull: { ...here.github.pull, head: { ...here.github.pull.head, sha } }, ...more })
     }
     const then = (files: Files, message?: string, on = second) => here.commit([on], files, undefined, message)
     const [page, early] = [second, first].map((on) => then({ 'docs/new.md': 'new\n' }, undefined, on)) as [string, string]

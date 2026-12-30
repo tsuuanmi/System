@@ -20,6 +20,7 @@ import {
   read,
   refused,
   registerLogin,
+  registerWorker,
   repo,
   report,
   setGithub,
@@ -384,6 +385,32 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     assert.match((await read(view.steps[2]!.attempts[1]!.output))!, /No line\.$/, 'what it says can be read')
     assert.deepEqual([pr(view).state, pr(view).comments], ['OPEN', []])
   })
+})
+
+test('a Work whose Task asks for no review ends succeeded with its Check and its draft, also where nobody could review, and any other level has the steps of a review', {
+  timeout: 300_000,
+}, async (t) => {
+  await gitHost(t, false)
+  const asks = (review?: string) => submit({ task: { ...taskObject(`Ask for ${review} review.`), ...(review === undefined ? {} : { review }) } })
+  for (const level of [undefined, 'one', 'two']) await assert.rejects(asks(level), refused(/^no Worker with review\.finding is ready/), level)
+  const view = await publication((await asks('none')).work)
+  assert.deepEqual([view.status, view.check?.verdict], ['succeeded', 'pass'], view.reason)
+  assert.deepEqual(
+    view.steps.map(({ id }) => id),
+    ['implement', 'check'],
+  )
+  assert.deepEqual([view.publication!.attempts.map(({ outcome }) => outcome), pr(view).isDraft], [['opened'], true])
+
+  t.after(registerWorker('reader/1', ['review.finding']))
+  for (const level of [undefined, 'one', 'two']) {
+    const { work: id } = await asks(level)
+    assert.deepEqual(
+      work.show(id)!.steps.map((step) => step.id),
+      ['implement', 'check', 'review'],
+      level,
+    )
+    await finished(id)
+  }
 })
 
 test('a result that did not reach the pull request is published again by the Host itself, in 3 tries, and a branch that somebody else moved or deleted is refused at once', {

@@ -87,7 +87,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 14 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 15 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -3176,6 +3176,10 @@ test('a submission that does not fit is refused with the reason, and nothing is 
     [develop({ branch: 'feat/two--parts' }), misfit],
     [develop({ branch: `feat/${'a'.repeat(51)}` }), misfit],
     [develop({ repairs: 'w-unknown', branch: 'fix/repair' }), /branch:.*repairs/],
+    [develop({ review: 'three' }), /review: expected none, one or two/],
+    [develop({ review: 2 }), /review: expected none, one or two/],
+    [develop({ repairs: 'w-unknown', review: 'none' }), /review: cannot be given with repairs; .*opened the pull request/],
+    [{ workflow: 'brainstorm', task: { ...idea, review: 'none' } }, /review: not a field/],
     [{ workflow: 'brainstorm', task: { ...idea, branch: 'docs/prose' } }, /branch: not a field/],
     [{ workflow: 'brainstorm', task: idea, reports: 3 }, /^reports: the Workflow brainstorm has no pool/],
     [research({ reports: 0 }), /^reports: expected a whole number from 1 to 100/],

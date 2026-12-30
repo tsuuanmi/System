@@ -78,6 +78,10 @@ export function taskErrors(value: Record<string, unknown>, declaration: TaskDecl
     }
     if (Object.hasOwn(value, 'repairs')) wrong('branch', 'cannot be given with repairs; the branch belongs to the original Work')
   }
+  if (Object.hasOwn(declaration, 'review') && Object.hasOwn(value, 'review')) {
+    if (!['none', 'one', 'two'].includes(value.review as string)) wrong('review', 'expected none, one or two, how many reviews the change gets')
+    if (Object.hasOwn(value, 'repairs')) wrong('review', 'cannot be given with repairs; the level belongs to the Work that opened the pull request')
+  }
   return errors
 }
 

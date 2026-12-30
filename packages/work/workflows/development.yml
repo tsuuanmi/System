@@ -1,7 +1,8 @@
 # A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result. Where the
-# Host opens a pull request for it, another Account reads that, and what it finds important goes back to the writer.
+# Host opens a pull request for it, another Account reads that, unless `review` is `none`, and what it finds important goes
+# back to the writer.
 id: development
-version: 14
+version: 15
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -9,6 +10,7 @@ task:
   constraints: { kind: list }
   repairs: { kind: line }
   branch: { kind: line }
+  review: { kind: line }
   acceptance: { kind: criteria, required: true }
 steps:
   - id: implement

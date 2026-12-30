@@ -21,7 +21,7 @@ At once, with date, time and zone and the operator's own words, of which a comme
 ## Prove the result
 
 1. **Read the diff** of `candidate` against each criterion, and open the evidence. For a text, open the sources that carry the decision: no check judges whether they support the claim.
-2. **Read the review.** Ask for one only for a head without one that [counts](../../packages/gate/docs/conditions.md#the-review), as after a repair or a commit by hand.
+2. **Read the review.** Ask for one only for a head without [those it needs](../../packages/gate/docs/conditions.md#the-review), as after a repair or a commit by hand.
 3. **Leave the whole Check to the Host and CI**; without CI, run it on the join.
 4. **Repair the Work that owns the pull request**, once for the findings of all reviews of the head: a `development` Task with `repairs: <original work id>` and the same `repository`, without `ref` or `branch`. Without a pull request, submit a new Task with this `ref`: the branch; if the Check failed, `candidate.commit`; if only the Attempt kept a change, its `change.commit`; else the original `base.commit`.
 
@@ -29,7 +29,7 @@ A fault older than the change and not made worse by it is work of its own; when 
 
 ## From a Work to `dev`
 
-The Host opens a draft of the candidate that passed, has it reviewed, and sends important findings back to the writer, at most twice. A Work with one left ends `failed` and keeps its branch and pull request. A paraphrase of the Memory is not caught.
+The Host opens a draft of the candidate that passed, has it reviewed unless the Task says `none`, and sends important findings back to the writer, at most twice. A Work with one left ends `failed` and keeps its branch and pull request. A paraphrase of the Memory is not caught.
 
 1. **If publishing failed**, fix [the cause](../../packages/work/docs/publish.md#what-refuses-it) and run `system work publish --work <id>`. A change published so gets no review by itself.
 2. **Post your own review**, signed so, with what ran for real and each test deleted, skipped, loosened or isolated.
@@ -60,7 +60,7 @@ Two to four ready pull requests, those of a merge order first and in its order:
 1. In a scratch worktree at the remote head, merge the newest `dev`. Never rebase or force-push.
 2. Resolve what both sides only added, moved or renamed. A choice about behaviour goes to a repair Work first, naming both changes.
 3. Run the typecheck and the [affected tests](../../.agents/project.md#commands) of what both sides changed. `git grep` each name that either side added, renamed or removed.
-4. Push. The new head needs its own review, whose `context` names each side's added rule.
+4. Push. The `context` of its next review names each side's added rule.
 
 ## Ask for a review
 

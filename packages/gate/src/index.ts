@@ -5,7 +5,7 @@ import { join, resolve as absolute } from 'node:path'
 import { z } from 'zod'
 import { everyWork, type Input, type OperationName, type Result } from '@system/api'
 import { call, hostHome, socketPath } from '@system/api/socket'
-import { evidenceOf, type Evidence } from '@system/api/evidence'
+import { evidenceOf, workNamed, type Evidence } from '@system/api/evidence'
 import { git, GitError, toplevel } from '@system/git'
 import { Repository } from '@system/reports/github'
 import { changesOf, type Run } from './changes.ts'
@@ -22,7 +22,12 @@ const REPAIRS = 'development'
 const AT_ONCE = 8
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
-const pullRequest = z.object({ state: z.enum(['open', 'closed']), html_url: z.string(), head: z.object({ sha }), base: z.object({ ref: z.string() }) })
+const pullRequest = z.object({
+  state: z.enum(['open', 'closed']),
+  html_url: z.string(),
+  head: z.object({ sha, ref: z.string() }),
+  base: z.object({ ref: z.string() }),
+})
 const checkRuns = z.object({ check_runs: z.array(z.object({ id: z.number().int(), name: z.string(), status: z.string(), conclusion: z.string().nullable() })) })
 const statuses = z.object({ statuses: z.array(z.object({ context: z.string(), state: z.string() })) })
 const threads = z.object({
@@ -125,6 +130,32 @@ async function textOf(artifact: string): Promise<string> {
     offset = part.next
   }
   return text
+}
+
+/** Of the Task of a `development` Work, how many reviews its change gets. */
+const asking = z.object({ review: z.enum(['none', 'one', 'two']) })
+
+/**
+ * How many reviews the Task of the Work that opened the pull request asks for, and that Work. The branch names it, whatever
+ * commits follow. It is one where this Host holds no such Work, and where the Task does not say. A pull request that the Work
+ * only found may be somebody else's, so its `none` does not hold.
+ */
+async function levelOf(url: string, branch: string, rows: Row[]): Promise<{ level: 'none' | 'one' | 'two'; opener?: string }> {
+  const name = workNamed(branch)
+  for (const { id, task, repairs, publication } of await shown(name ? rows.flatMap(({ id }) => (id.startsWith(name) ? [id] : [])) : [])) {
+    const made = (publication?.attempts ?? []).filter((one) => !one.comment && one.url?.toLowerCase() === url.toLowerCase()).map(({ outcome }) => outcome)
+    if (repairs !== undefined || !(made.includes('opened') || made.includes('found'))) continue
+    let said: unknown
+    const text = await textOf(task)
+    try {
+      said = JSON.parse(text)
+    } catch {
+      // A Work of an early release has one text for its Task.
+    }
+    const level = asking.safeParse(said).data?.review ?? 'one'
+    return { level: level === 'none' && !made.includes('opened') ? 'one' : level, opener: id }
+  }
+  return { level: 'one' }
 }
 
 /** The Works that the commits of a pull request name. */
@@ -377,6 +408,7 @@ async function judge(number: number): Promise<Answer> {
 
   const { red, check } = await checked(repository, head)
   const rows = await everyWork((params) => askHost('work.list', params))
+  const { level, opener } = await levelOf(pull.html_url, pull.head.ref, rows)
   const { found, join, heads, changes, conflicts, messages } = await fetched(checkout, [head, dev], async (run) => {
     const messages = await run('log', '--format=%B', `${dev}..${head}`)
     const found = [...(await reviewsOf(pull.html_url, rows)), ...(await insideOf(pull.html_url, messages, rows))]
@@ -429,7 +461,9 @@ async function judge(number: number): Promise<Answer> {
     counts(later) && heads.get(later.head)! < heads.get(head)! && later.began !== undefined && ended !== undefined && later.began > ended
   const read = here.filter((review) => (review.evidence && !review.evidence.important) || !here.some((later) => closes(later, review)))
   // A review of an earlier head that found something, or whose line cannot be read, is closed by a review of this one.
-  const spared = ordinary(changes) && reviews.every(({ evidence }) => evidence && !evidence.important && !evidence.weakened && evidence.kinds === 'none')
+  const spared =
+    (level === 'none' || (level === 'one' && ordinary(changes))) &&
+    reviews.every(({ evidence }) => evidence && !evidence.important && !evidence.weakened && evidence.kinds === 'none')
   if (!read.length && !spared) {
     if (!reviews.length) missing.push('no review Work that succeeded has read this pull request')
     for (const { work, head: other } of reviews)
@@ -440,7 +474,8 @@ async function judge(number: number): Promise<Answer> {
   const named = (review: Review) => `the review ${review.work}${read.includes(review) ? '' : ' (an earlier head)'}`
   // The line of an earlier version can mean CI with it, which is asked.
   const settled = ({ version }: Review, kind: string) => kind === 'check' && version >= APART
-  const enough = said.some(counts)
+  const counted = said.filter(counts)
+  const enough = counted.length >= (level === 'two' ? 2 : 1)
   for (const review of reviews) {
     const { evidence } = review
     if (!evidence) {
@@ -452,13 +487,16 @@ async function judge(number: number): Promise<Answer> {
     const kinds = evidence.kinds.split(', ').filter((kind) => kind !== 'none' && !settled(review, kind))
     if (kinds.length) ask.push(`${named(review)} names what the operator is asked about: ${kinds.join(', ')}`)
   }
-  if (said.length && !enough && !spared)
-    missing.push(
-      `a review by an Account that wrote no part of the change is needed; not counted: ${said.map((review) => `${named(review)} by ${review.account}`).join(', ')}`,
-    )
+  if (said.length && !enough && !spared) {
+    const uncounted = said.filter((review) => !counts(review)).map((review) => `${named(review)} by ${review.account}`)
+    const lacks = counted.length
+      ? `the Task of Work ${opener} asks for two reviews, and the second is missing`
+      : 'a review by an Account that wrote no part of the change is needed'
+    missing.push(`${lacks}${uncounted.length ? `; not counted: ${uncounted.join(', ')}` : ''}`)
+  }
   if (unheld.length && !spared) missing.push(`who wrote a part of the change is not known: this Host does not hold the Work ${unheld.join(', ')}`)
   if (enough) met.push(`read with its fixed line by ${said.map(named).join(' and ')}`)
-  else if (spared) met.push('no review is needed: only ordinary documents change')
+  else if (spared) met.push(`no review is needed: ${level === 'none' ? `the Task of Work ${opener} asks for none` : 'only ordinary documents change'}`)
   return { head, met, missing, ask }
 }
 

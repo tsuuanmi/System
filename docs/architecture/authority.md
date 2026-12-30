@@ -18,9 +18,9 @@ Most of this is [no barrier yet](development-phase.md).
 
 ## Review and merge
 
-- **A review is made on a login that wrote none of the change**, and one is enough, for the head it read and what the [gate](../../packages/gate/docs/conditions.md#the-review) lets follow. The reviewer says whether a fault is older than the change.
+- **A review is made on a login that wrote none of the change**, and holds for the head it read and what the [gate](../../packages/gate/docs/conditions.md#the-review) lets follow. The reviewer says whether a fault is older than the change.
 - An agent's comment begins with its role and model; any other is the Operator's. A session puts its own review there.
-- **The Host never merges.** A Coordinator does, or the [merge program](../../packages/merge/README.md) where the gate answers `merge`; [a draft](../../packages/merge/docs/drafts-and-hold.md#drafts) only once its Works have ended and a review succeeded. The label `hold` keeps one from it.
+- **The Host never merges.** A Coordinator does, or the [merge program](../../packages/merge/README.md) where the gate answers `merge`; [a draft](../../packages/merge/docs/drafts-and-hold.md#drafts) only once its Works have ended. The label `hold` keeps one from it.
 - The git host protects `dev`, for administrators too: the required check passes and every conversation is resolved.
 
 ## Who acts

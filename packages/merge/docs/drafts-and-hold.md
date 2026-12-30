@@ -8,7 +8,7 @@ covers: [packages/merge/src/squash.ts, packages/merge/src/works.ts]
 
 The Host opens pull requests as drafts. When the gate answers `merge` for one, or only the join is missing, the program asks the Host for its Works. It waits while the Work that opened it, a repair or a review of it runs, and when the Host does not answer. It finds that Work by the name of the branch, and the record has to say that it opened this pull request. One that the Host only found there, also its own after a lost answer of the git host, counts as opened by no Work.
 
-**A draft that no Work of this Host opened, or of which no review succeeded, waits** until a Coordinator marks it ready. A review succeeded when the Work that opened the draft did, with the review in it, or a `review` Work of the pull request did, whatever head it read. One that is marked ready is not held to its Works, **also what is pushed later**.
+**A draft that no Work of this Host opened, or of which no review succeeded, waits** until a Coordinator marks it ready. A review succeeded when the Work that opened the draft did, with the review in it or none asked for, or a `review` Work of the pull request did, whatever head it read. One that is marked ready is not held to its Works, **also what is pushed later**.
 
 When a merge did not go through, the draft is made a draft again. It stays ready when the merge may still go through, the undo failed, or the run was stopped in between: make it a draft again yourself.
 

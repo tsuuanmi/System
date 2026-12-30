@@ -1,4 +1,10 @@
-/** What a program reads of a review: its fixed last line, and the short part above it. The one reader of both. */
+/** What a program reads of a review: its fixed last line, and the short part above it. The one reader of both. And which Work a branch names. */
+
+/** How the ID of the Work begins whose branch this is, as the Host names one; undefined for any other branch. */
+export function workNamed(branch: string): string | undefined {
+  const [, whole, digits] = /^system\/(w-[0-9a-f]+)$|-w([0-9a-f]{8})$/.exec(branch) ?? []
+  return whole ?? (digits && `w-${digits}`)
+}
 
 const KIND = '(?:credentials|permissions|merge-rule|check|ci|dependency)'
 const LINE = new RegExp(`^(\`?)Merge evidence: important=(\\d{1,9}); tests-weakened=(\\d{1,9}); always-asked=(none|${KIND}(?:, ${KIND})*)\\1$`)
