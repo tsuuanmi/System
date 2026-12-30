@@ -135,8 +135,7 @@ addEventListener('hashchange', () => {
     if (!(from + last).includes('?part=') && !beside()) return sync()
     // A dialog of neither address goes, as one whose text led to a part.
     if ($('dlg').open && !named0() && !(shownPiece && partNamed())) $('dlg').close()
-    draw()
-    return readLog(true)
+    return draw()
   }
   opener = undefined
   if ($('dlg').open) $('dlg').close()
@@ -165,7 +164,6 @@ addEventListener('hashchange', () => {
   }
   const part = want
   draw()
-  readLog(true)
   if (part || $('dlg').open) return
   scrollTo(0, 0)
   const h = $('view').querySelector('h1')
@@ -233,7 +231,6 @@ const old = () => !D?.at || clock() - new Date(D.at) >= 3e5
 
 draw()
 load(false, false, true)
-readLog(true)
 setInterval(() => {
   if (document.visibilityState === 'visible') load()
 }, 3e5)
@@ -243,7 +240,6 @@ addEventListener('visibilitychange', () => {
     away = +clock()
     return
   }
-  readLog()
   const long = clock() - away > 15000
   away = undefined
   if (long || old()) load(false, false, true)

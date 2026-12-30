@@ -37,12 +37,6 @@ acceptance:
 - **A document:** the criterion names the code or test that holds each new statement.
 - **Four more cases each get a criterion with what the reader sees**, shown by a run: the action fails or is cancelled halfway; the input is malformed; there is more than the answer can hold; something else changes the same thing meanwhile, arrives out of order or was left by an earlier run. When one cannot happen, say why in the Task.
 
-## A line for the operator
-
-When the operator will see or can do something new, or a fault they met is repaired, the last line of `goal` is `Changelog: <sentence>`, such as `Changelog: You can hide email addresses on the dashboard.` It has at most 80 characters, and no file, package or concept that needs the [glossary](../../GLOSSARY.md). Any other change has no such line. In a Task file, write that `goal` as a block with `|`.
-
-It reaches the [changelog](../../packages/ui/docs/changelog.md) by the text of the pull request, which a repair does not change: add there by hand a line that only the repair brings.
-
 ## A repair
 
 The Task names the review and what to do about it. The Worker gets [the reviews and the record](../../packages/work/docs/repairs.md) of the earlier Works; what was found another way stands in the Task, with how it was seen.

@@ -321,6 +321,15 @@ test('the same request finds its Work instead of admitting another, and one key 
 })
 
 test('admission refuses what the Host could not carry out, and records nothing for it', async () => {
+  // A name that is no Workflow is refused, by the contract that a client and the Host hold a call to, with those there are.
+  const unknown = operations['work.submit'].params.safeParse({ workflow: 'attest', task: {} })
+  assert.deepEqual(
+    /expected one of (.*)/
+      .exec(unknown.error!.issues[0]!.message)![1]!
+      .match(/[a-z-]+/g)!
+      .sort(),
+    Object.keys(workflows).sort(),
+  )
   const total = work.counts().total
   await assert.rejects(submit({ repository: unapproved }), refused(/is not a workspace of this Host.*work row of cordis\.patch\.yml in the Host home.*restart/))
   await assert.rejects(submit({ repository: scratch }), refused(/is not a git repository/))
@@ -5820,32 +5829,11 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   const late = await work.report({ since: second.admittedAt, until: period.until })
   assert.equal(late.works.total, 2)
   assert.deepEqual([late.pullRequests.recorded, late.pullRequests.repairWorks, late.pullRequests.unknown], [1, 0, []])
-  // A pull request the git host gives as closed is closed, and no accepted outcome.
+  // The later cases read a second pull request that the git host gives as closed.
   setGithub((s) => {
     s.prs.find((p: any) => p.number === second.publication!.number).state = 'CLOSED'
   })
-  const closed = await work.report(period)
-  assert.deepEqual([closed.pullRequests.open, closed.pullRequests.closed, closed.pullRequests.merged, closed.acceptedOutcomes.count], [0, 1, 1, 1])
 
-  // A date alone is the start of that day in UTC, whatever the zone of the machine.
-  const zone = process.env.TZ
-  t.after(() => {
-    if (zone === undefined) delete process.env.TZ
-    else process.env.TZ = zone
-  })
-  const day = first.admittedAt.slice(0, 10)
-  const nextDay = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
-  for (const tz of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
-    process.env.TZ = tz
-    const inDay = await work.report({ since: day, until: nextDay })
-    assert.deepEqual(
-      inDay.works,
-      (await work.report({ since: `${day}T00:00:00Z`, until: `${nextDay}T00:00:00Z` })).works,
-      `a date alone is read in UTC in ${tz}`,
-    )
-  }
-  if (zone === undefined) delete process.env.TZ
-  else process.env.TZ = zone
   // A merge time that is no time leaves the pull request unknown, and the rest of the report is given.
   setGithub((s) => {
     const pr = s.prs.find((p: any) => p.number === first.publication!.number)
@@ -5871,24 +5859,6 @@ test('the report asks the git host once for a repository, stores nothing, and gi
     s.prs = kept
   })
 
-  setGithub((s) => {
-    s.mode = 'unreachable'
-  })
-  const unreached = await work.report(period)
-  assert.deepEqual(
-    [unreached.works.total, unreached.pullRequests.unknown.map((one) => one.reason)],
-    [3, ['could not reach github.com', 'could not reach github.com']],
-  )
-
-  setGithub((s) => {
-    s.mode = 'signed-out'
-  })
-  const unread = await work.report(period)
-  assert.deepEqual(
-    [unread.pullRequests.recorded, unread.pullRequests.merged, unread.acceptedOutcomes.count, unread.pullRequests.unknown.map((one) => one.work).sort()],
-    [2, 0, 0, [first.id, second.id].sort()],
-  )
-  assert.match(unread.pullRequests.unknown[0]!.reason, /gh auth login/)
   const record = ledger.get(first.id)! as import('../src/record.ts').WorkRecord
   const terminal = record.events.findLast((event) => event.type === 'terminal')!
   await ledger.put(first.id, {

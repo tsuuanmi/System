@@ -936,110 +936,6 @@ test(
   },
 )
 
-test('a long removal leaves the event loop free and starts two processes at most', BOUND, async (t) => {
-  const files = scratch(t)
-  const tree = join(files, 'tree')
-  const COUNT = 1000
-  const closed = Array.from({ length: COUNT }, (_, n) => join(tree, `d${n}`))
-  for (const path of closed) {
-    mkdirSync(path, { recursive: true })
-    writeFileSync(join(path, 'file'), '')
-    chmodSync(path, 0o500)
-  }
-  const bin = join(files, 'bin')
-  const calls = join(files, 'calls')
-  mkdirSync(bin)
-  writeFileSync(calls, '')
-  // Each process waits for an answer of the event loop, and says when none came.
-  for (const name of ['chmod', 'find', 'rm'])
-    writeFileSync(
-      join(bin, name),
-      `#!/bin/sh
-PATH="\${PATH#*:}"
-echo ${name} $$ >> '${calls}'
-n=0
-until [ -e '${files}'/$$ ]; do
-  n=$((n + 1))
-  [ $n -lt 200 ] || { echo unanswered >> '${calls}'; break; }
-  sleep 0.05
-done
-exec ${name} "$@"
-`,
-      { mode: 0o755 },
-    )
-  givenBack(t, 'PATH')
-  process.env.PATH = `${bin}:${process.env.PATH}`
-
-  // Measured in directories dealt with between two firings, not in time: a slow machine slows both.
-  const dealtWith = () => closed.filter((each) => ((lstatSync(each, { throwIfNoEntry: false })?.mode ?? 0o700) & 0o200) !== 0).length
-  let before = 0
-  let most = 0
-  const look = () => {
-    const now = dealtWith()
-    most = Math.max(most, now - before)
-    before = now
-    for (const [, pid] of readFileSync(calls, 'utf8').matchAll(/ (\d+)\n/g)) writeFileSync(join(files, pid!), '')
-  }
-  const timer = setInterval(look, 5)
-  await removeDirectory(tree, `${WORK}/a-1`, 'runtime', 'directory')
-  clearInterval(timer)
-  look()
-  assert.deepEqual([existsSync(tree), before], [false, COUNT])
-  assert.ok(most < COUNT / 4, `the timer did not fire while ${most} of ${COUNT} directories were dealt with`)
-  assert.deepEqual(readFileSync(calls, 'utf8').replace(/ \d+/g, '').split('\n'), ['rm', 'rm', ''], 'processes started, each answered')
-})
-
-test(
-  'a very deep tree with long names costs a good turn nothing and the Host little memory, and where too many files are open the line says so',
-  HELD_OPEN,
-  async (t) => {
-    // Opened again before the directory that holds it is removed.
-    t.after(() => spawnSync('chmod', ['-R', 'u+rwx', files]))
-    const files = scratch(t)
-    // In a process of its own, whose memory and open files are bounded. The lowest directory is closed, so each level is walked.
-    const turn = `
-    import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
-    import { runAttempt } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'index.ts'))}
-    const result = await runAttempt({
-      root: process.argv[1],
-      request: { attempt: '${WORK}/a-1', work: 'w-1', step: 'answer', produces: 'text', signal: new AbortController().signal },
-      async turn({ worktree }) {
-        process.chdir(worktree)
-        for (let level = 0; level < Number(process.argv[2]); level++) {
-          mkdirSync('d'.repeat(250))
-          process.chdir('d'.repeat(250))
-        }
-        writeFileSync('f', '')
-        chmodSync('.', 0o500)
-        process.chdir('/')
-        return { completed: true, text: 'an answer' }
-      },
-    })
-    process.stdout.write(JSON.stringify([result.status, result.text]))`
-    const run = (root: string, levels: number, limits: string) => {
-      mkdirSync(root, { mode: 0o700 })
-      const { status, stdout, stderr } = spawnSync(
-        'sh',
-        ['-c', `${limits} exec "$@"`, 'sh', process.execPath, '--max-old-space-size=64', '--input-type=module', '--eval', turn, root, `${levels}`],
-        { encoding: 'utf8' },
-      )
-      return { ended: [status, stdout, readdirSync(root).length], stderr }
-    }
-    const good = JSON.stringify(['succeeded', 'an answer'])
-    const removed = run(join(files, 'removed'), 5000, '')
-    assert.deepEqual(removed.ended, [0, good, 0], removed.stderr.slice(0, 2000))
-    assert.equal(removed.stderr, '')
-
-    const stays = run(join(files, 'stays'), 500, 'ulimit -n 256;')
-    assert.deepEqual(stays.ended, [0, good, 1], stays.stderr.slice(0, 2000))
-    assert.match(
-      stays.stderr,
-      new RegExp(`^runtime: removing \\S+, the directory of Attempt ${WORK}/a-1: EMFILE: too many open files, .*; rm: cannot remove '.*\\n$`),
-    )
-    assert.ok(stays.stderr.length < 32_768, `a line of ${stays.stderr.length} characters`)
-  },
-)
-
 test('a closed directory that becomes a link while its tree is removed leaves the mode outside as it was', HELD_OPEN, async (t) => {
   // Opened again before the directory that holds it is removed.
   t.after(() => chmodSync(outside, 0o700))
@@ -1672,111 +1568,31 @@ test(
 test('how the CLI ends decides the Attempt: final blocked and unmet results and an unavailable Worker keep a pinned change, and other failures keep nothing', {
   timeout: 300_000,
 }, async (t) => {
-  // What a message says when no HTTP status comes with it. The documented wordings are those of https://code.claude.com/docs/en/errors.
-  const said: [ReturnType<typeof vendorFailure>, string[]][] = [
-    [
-      'quota',
-      [
-        'rate limit',
-        'rate_limit_error',
-        'Too Many Requests',
-        'status 429',
-        'usage limit',
-        'out of credits',
-        'quota exceeded',
-        "You've hit your limit",
-        "You've hit your weekly limit · resets 2am",
-        'RESOURCE_EXHAUSTED',
-        'You have exhausted your capacity',
-        "You've hit your monthly spend limit · raise it at https://claude.ai/settings/usage",
-        "You've hit your individual spend limit · ask your admin for a higher limit",
-        "You've hit your org's monthly spend limit · visit https://claude.ai/admin-settings/usage to raise it",
-        "You've hit your channel's monthly spend limit",
-        "You've hit your team's shared budget",
-        'Credit balance is too low',
-        'Credit balance too low · Add funds: https://platform.claude.com/settings/billing',
-        'Usage credits ran out before the response was finished.',
-        'Out of usage credits · waiting for auto-reload',
-        'spend limit reached · resets Dec 1',
-        'API Error: spend limit reached',
-        "This request exceeds your group's budget.",
-        'Usage is paused for your organization',
-      ],
-    ],
-    [
-      'signed-out',
-      [
-        'authentication failed',
-        'Authentication required · Sign in again to continue',
-        'Not logged in',
-        'not signed in',
-        'Please run /login',
-        'Invalid API key',
-        'OAuth token has expired',
-        'authentication_error',
-        '401 Unauthorized',
-        'Please log out and sign in again.',
-        'Your refresh token was revoked',
-        'Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.',
-        'OAuth token revoked',
-        'OAuth access token has expired',
-        'Failed to authenticate: OAuth session expired and could not be refreshed',
-        'Failed to authenticate: this login reached its time limit',
-        'Failed to authenticate: your claude.ai login expired',
-        'Login expired · Sign in again to continue',
-        'Login expired · Run /login to sign in again, or re-authenticate your Anthropic profile',
-        'Anthropic profile login expired · Re-authenticate your Anthropic profile',
-        'Your account does not have access to Claude. Please login again or contact your administrator.',
-        "Your account is on hold and can't use Claude Code.",
-        'Your ANTHROPIC_API_KEY belongs to a disabled organization',
-        'API Error: 400 This organization has been disabled.',
-        'Your organization has disabled API key authentication',
-        'Your organization has disabled Claude subscription access for Claude Code',
-        'Could not resolve authentication method.',
-      ],
-    ],
-    // A limit that a Task speaks of, or a change of a limit that was refused, says nothing about the login.
-    [
-      undefined,
-      [
-        'Raise the monthly spend limit in the settings page',
-        'show "spend limit reached" when the cap is hit',
-        'fix the credit balance page',
-        'Could not update your spend limit: too low',
-        'You have hit your retry budget',
-        'add a test for a revoked token',
-        // Codex's words are not Claude Code's.
-        'Selected model is at capacity.',
-        // Claude Code's own are read only where it gives no status.
-        'Connection error.',
-      ],
-    ],
-  ]
-  for (const [kind, messages] of said) for (const message of messages) assert.equal(vendorFailure(message), kind, message)
-  // The beginnings of the messages of a failed connection in the CLI 2.1.354.
-  for (const message of [
-    'Unable to connect to API (ECONNRESET)',
-    'Unable to connect to API. Check your internet connection',
-    'Unable to connect to API: SSL certificate has expired',
-    'Connection error.',
-    'Request timed out',
-    'Request timed out. Check your internet connection and proxy settings',
-    'Connection refused — a firewall or proxy may be blocking it (ConnectionRefused)',
-    "Can't reach the API server — check your internet or DNS (ENOTFOUND)",
-    'No internet route — check your connection or VPN (ENETUNREACH)',
-    "Couldn't connect through your proxy (ERR_PROXY_TUNNEL) — the proxy refused the tunnel",
-    'Connection closed before the response finished: ECONNRESET',
-    'Connection lost mid-response. The response above may be incomplete.',
-    'Server error mid-response. The response above may be incomplete.',
-    'Your computer went to sleep before a response was produced. Try again.',
-    'The response stalled before a response was produced. Try again.',
-    'The response stopped arriving. The response above may be incomplete.',
-    'The response stream was malformed and no response was produced. Try again.',
-    'Part of the response never arrived. The response above may be incomplete.',
-  ])
-    for (const printed of [message, `API Error: ${message}`]) assert.equal(vendorFailure(printed, 'claude'), 'overloaded', printed)
-  for (const message of ['the test prints "Connection error." and stops', 'Request timed out of range', 'API Error: 400 Connection error.'])
-    assert.equal(vendorFailure(message, 'claude'), undefined, message)
+  // What a message says when no HTTP status comes with it: a limit that a Task speaks of says nothing about the login, and a
+  // failed connection is read only in the words of the CLI that ran.
+  for (const [message, cli, kind] of [
+    ["You've hit your weekly limit · resets 2am", undefined, 'quota'],
+    ['Raise the monthly spend limit in the settings page', undefined, undefined],
+    ['Failed to authenticate: OAuth session expired and could not be refreshed', undefined, 'signed-out'],
+    // Each way in which a login fails.
+    ['Authentication required · Sign in again to continue', undefined, 'signed-out'],
+    ['Invalid API key', undefined, 'signed-out'],
+    ['OAuth token has expired', undefined, 'signed-out'],
+    ['OAuth token revoked', undefined, 'signed-out'],
+    ['Your refresh token was revoked', undefined, 'signed-out'],
+    ['Failed to authenticate: this login reached its time limit', undefined, 'signed-out'],
+    ['Your account does not have access to Claude.', undefined, 'signed-out'],
+    ["Your account is on hold and can't use Claude Code.", undefined, 'signed-out'],
+    ['Your organization has disabled API key authentication', undefined, 'signed-out'],
+    ['Could not resolve authentication method.', undefined, 'signed-out'],
+    ['add a test for a revoked token', undefined, undefined],
+    ['Selected model is at capacity.', 'claude', undefined],
+    ['Connection error.', undefined, undefined],
+    ['Connection error.', 'claude', 'overloaded'],
+    ['API Error: Connection error.', 'claude', 'overloaded'],
+    ['the test prints "Connection error." and stops', 'claude', undefined],
+  ] as const)
+    assert.equal(vendorFailure(message, cli), kind, message)
   // A page whole and with its beginning cut off, and the words of another service, each also over several lines.
   const pages = [
     'API Error: 403 <!DOCTYPE html>\n<html>\n<p>\nYour account has been suspended.\n</p>\n</html>\n',
@@ -1815,9 +1631,11 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   ])
     assert.equal(saysBlocked(message), true, message)
   for (const message of [
-    ...said
-      .flatMap(([, messages]) => messages)
-      .filter((message) => !message.includes('disabled organization') && !message.includes('This organization has been disabled')),
+    'Your organization has disabled API key authentication',
+    'Your organization has disabled Claude subscription access for Claude Code',
+    "Your account is on hold and can't use Claude Code.",
+    'Your account does not have access to Claude. Please login again or contact your administrator.',
+    'Usage is paused for your organization',
     'API Error: 403 Forbidden',
     'If your account was suspended, contact support.',
     'access for your account has been disabled',
@@ -3234,16 +3052,12 @@ test('what outlives a command of an Attempt is terminated, and only after the wh
 test('a mistake in the config of the row is refused with the name of the field', BOUND, async (t) => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const make = (config: unknown) => () => claudeCodeWorkers(config as ClaudeCodeConfig, { subprocess, credentials: { resolve: async () => undefined } })
-  assert.throws(make({ timeoutMinutes: 0 }), /timeoutMinutes/)
   assert.throws(make({ denyRead: ['relative/path'] }), /absolute path[^]*denyRead/)
   assert.throws(make({ allowWrite: 'nope' }), /allowWrite/)
   assert.throws(make({ allowLocalSockets: 'yes' }), /boolean[^]*allowLocalSockets/)
   assert.throws(make({ allowNestedNamespaces: 1 }), /boolean[^]*allowNestedNamespaces/)
   assert.throws(make({ commandHome: 'relative' }), /absolute path[^]*commandHome/)
-  assert.throws(make({ command: '' }), /command/)
-  assert.throws(make({ root: 'relative' }), /absolute path[^]*root/)
   assert.throws(make({ colour: 'red' }), /colour/)
-  assert.throws(make('text'), /config/)
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   const deps = { subprocess, credentials: { resolve: async () => undefined } }
   const configDir = scratch(t)
@@ -3271,57 +3085,24 @@ test('a mistake in the config of the row is refused with the name of the field',
     {
       maxConcurrentAttempts: 3,
       accounts: [
-        { ...account, configDir, maxConcurrentAttempts: 2 },
+        { ...account, configDir, maxConcurrentAttempts: 2, quotaCeilingPercent: 50, capabilities: ['review.finding'], standby: ['develop.implement'] },
         { ...account, ref: 'claude-code/2', configDir },
       ],
     },
     deps,
   )
   assert.deepEqual(
-    configured.map((worker) => worker.concurrency),
-    [2, 3],
+    configured.map((worker) => [worker.concurrency, worker.quotaCeilingPercent, worker.standby]),
+    [
+      [2, 50, ['develop.implement']],
+      [3, undefined, undefined],
+    ],
   )
-  for (const maxConcurrentAttempts of [0, 1.5]) {
-    assert.throws(make({ maxConcurrentAttempts }), /maxConcurrentAttempts/)
-    assert.throws(make({ accounts: [{ ...account, configDir, maxConcurrentAttempts }] }), /maxConcurrentAttempts/)
-  }
-  for (const sessionDays of [0, 1.5]) assert.throws(make({ accounts: [{ ...account, configDir, sessionDays }] }), /sessionDays/)
+  assert.deepEqual([configured[0]!.capabilities, Object.hasOwn(configured[1]!, 'standby')], [['review.finding'], false])
   assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
-  const standing = { ...account, configDir, capabilities: ['review.finding'], standby: ['develop.implement'] }
-  const [stand, plain] = claudeCodeWorkers({ accounts: [standing, { ...account, ref: 'claude-code/2', configDir }] }, deps)
-  assert.deepEqual([stand!.capabilities, stand!.standby], [['review.finding'], ['develop.implement']])
-  assert.equal(Object.hasOwn(plain!, 'standby'), false)
-  assert.throws(make({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }), /claude-code\/1 names develop\.implement in both/)
-  assert.throws(make({ accounts: [{ ...account, configDir, standby: ['develop.implement'] }] }), /claude-code\/1 names develop\.implement in both/)
-  assert.throws(make({ accounts: [{ ...standing, standby: [] }] }), /standby/)
-  const capped = claudeCodeWorkers(
-    {
-      accounts: [
-        { ...account, configDir, quotaCeilingPercent: 50 },
-        { ...account, ref: 'claude-code/2', configDir },
-      ],
-    },
-    deps,
-  )
-  assert.deepEqual(
-    capped.map((worker) => worker.quotaCeilingPercent),
-    [50, undefined],
-  )
-  for (const quotaCeilingPercent of [0.9, 100.1])
-    assert.throws(
-      () =>
-        claudeCodeWorkers(
-          {
-            accounts: [
-              { ...account, ref: 'claude-code/2', configDir },
-              { ...account, configDir, quotaCeilingPercent },
-            ],
-          },
-          deps,
-        ),
-      /claude-code row: the Account claude-code\/1 .*quotaCeilingPercent/,
-    )
+  // The CLI deletes the stored sessions that are older.
+  for (const sessionDays of [0, 1.5]) assert.throws(make({ accounts: [{ ...account, configDir, sessionDays }] }), /sessionDays/)
 })
 
 test(

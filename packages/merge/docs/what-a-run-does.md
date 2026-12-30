@@ -68,7 +68,7 @@ journalctl --user -u system-merge
 
 ### Turn merging on and off
 
-**Only the operator turns `--merge` on**, and only on a release whose [gate lists this program](../../gate/docs/listed-files.md#asked): an older gate lets a change of tests only through without a review.
+**Only the operator turns `--merge` on**, and only on a release whose [gate asks about a change of this program](../../gate/docs/conditions.md#what-is-asked).
 
 - **On:** add `--merge` before the checkout in `ExecStart`, then `systemctl --user daemon-reload`.
 - **Off:** take it out again and reload. A run that still goes ends as it began.

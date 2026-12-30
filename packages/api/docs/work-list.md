@@ -13,7 +13,7 @@ Part of [api](../README.md). The list is the [`TODO.yml`](../../../docs/operatio
 
 | Field | What it says |
 | --- | --- |
-| `byHand` | `waiting`, `doing` or `done` when the state rests on that field alone, not where `until` or its Works and pull requests give it |
+| `byHand` | `waiting`, `doing` or `done` when the state rests on that field alone, not where its Works and pull requests give it |
 | `found`, `doneAt` | When System found the fault in itself; when the item [was done](#when-it-was-done) |
 | `works` | All its Works, newest first, with what each `repairs` or `reviews` |
 | `pulls` | All its pull requests, with `state`, or `unknown` and why |
@@ -36,11 +36,10 @@ Part of [api](../README.md). The list is the [`TODO.yml`](../../../docs/operatio
 | | `todo.add` | `todo.change` |
 | --- | --- | --- |
 | Required | `project`, `id`, `title`, `when` | `project`, `id` |
-| Optional | `works`, `pulls`, `waiting`, `until`, `doing`, `more`, `found`, `note` | the same, `title`, `when` and `done` |
+| Optional | `works`, `pulls`, `waiting`, `doing`, `more`, `found`, `note` | the same, `title`, `when` and `done` |
 | `before` or `after` another item's `id` | Its place. Without one, after the last item with the same `when`, else at the end | Moves it |
 | `remove: true` | | **Deletes the item**; no other field goes with it |
 
-- **`works`, `pulls` and `until` replace the whole list.** An empty value (an empty text or list, `false` for `more`) removes an optional field. The `id` never changes, and a `state` is no field.
-- `until` is [what ends the wait](../../../docs/operations/list-of-the-work.md#a-wait-that-ends-by-itself), not a place in the list. An entry of another form, a day that does not exist and an entry that means the item itself are refused; a Work or an item that is not there is not.
+- **`works` and `pulls` replace the whole list.** An empty value (an empty text or list, `false` for `more`) removes an optional field. The `id` never changes, and a `state` is no field.
 - The answer has the `path` of the file and the `item`, a removed one as it was. A symbolic link on the way to the file is refused.
 - Sent again after a lost answer, [nothing is done twice](failures.md#send-it-again).

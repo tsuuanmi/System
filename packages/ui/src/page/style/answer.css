@@ -1,54 +1,64 @@
-/* The whole text of an answer. */
-.whole :is(ul, ol, pre, blockquote, hr, h3, h4, h5, h6) {
+/* The whole text of an answer or of a report: one size, with its headings told by weight and grey. */
+.whole {
+  line-height: 1.6;
+}
+:where(.whole) :is(ul, ol, pre, blockquote, hr, h2, h3, h4, h5, h6) {
   margin: 0;
 }
-.whole > :not(:first-child) {
-  margin-top: 12px;
+:where(.whole, .whole section, .whole section > div, .top0) > :not(:first-child) {
+  margin-top: var(--s5);
 }
-.whole :is(h3, h4, h5, h6) {
-  font-size: 1rem;
-  font-weight: 600;
+.whole :is(h2, h3, h4, h5, h6) {
+  font-size: var(--body);
+  font-weight: var(--strong);
   color: var(--ink);
-  line-height: 1.35;
 }
-.whole > :is(h3, h4, h5, h6):not(:first-child) {
-  margin-top: 22px;
+.whole :is(h2, h3, h4, h5, h6):not(:first-child) {
+  margin-top: var(--s7);
 }
-.whole h3 {
-  font-size: 1.125rem;
+.whole :is(.s3, .s4, h4, h5, h6):not(.s2) {
+  color: var(--dim);
+}
+.whole :is(.s4, h5, h6):not(.s2, .s3) {
+  font-weight: var(--plain);
+}
+.whole > :is(section, .beh):not(:first-child) {
+  margin-top: var(--s9);
+}
+
+/* The words are as long as their dialog or column, and a line stays below 100 characters. */
+.whole :is(p, li, h2, h3, h4, h5, h6) {
+  max-width: none;
+}
+.whole :is(p, ul, ol, pre, blockquote) {
+  max-width: var(--long);
 }
 
 .whole :is(ul, ol) {
-  padding-left: 1.5em;
+  padding-left: var(--s8);
 }
 .whole li + li,
 .whole li > :is(p, ul, ol, pre, blockquote) {
-  margin-top: 6px;
+  margin-top: var(--s3);
+}
+.whole li::marker {
+  color: var(--dim);
 }
 .whole pre {
   white-space: pre-wrap;
 }
 .whole :is(pre, code) {
-  font:
-    var(--small) / 1.5 ui-monospace,
-    monospace;
+  font: var(--small) / 1.5 var(--code);
 }
 
 .whole blockquote {
-  padding-left: 12px;
+  padding-left: var(--s5);
   border-left: 2px solid var(--line);
 }
 .whole hr {
   width: 100%;
   border: 0;
   border-top: 1px solid var(--line);
-}
-.whole table {
-  table-layout: fixed;
-}
-.whole :is(th, td) {
-  border-bottom: 1px solid var(--line);
-  white-space: normal;
 }
 .whole sup {
   line-height: 0;
