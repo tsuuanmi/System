@@ -46,8 +46,8 @@ Part of [runtime](../README.md). The row registers one Worker, for the step [`re
 ## One run
 
 - **The CLI starts in an empty directory, and its settings refuse** commands, reading, writing, URLs and MCP tools. It takes no paid credits.
-- **The prompt goes to the vendor**: the instructions of the step, the Task, and the texts and evidence that the step reads. The Memory of the Project is not sent.
-- **The answer is the text**, in no structured result. An empty one fails, and so does a turn in which the model tried a tool: the reason names the action.
+- **The prompt goes to the vendor**: the instructions of the step, the Task, and the texts and evidence that the step reads. The row does not send the Memory of the Project, but a report that repeats a part of it is sent as it is.
+- **The answer is the text**, in no structured result. An empty one fails, and so does a turn with a refused action, which the reason names.
 - A prompt of more than 190,000 bytes is refused as `too-long`, a step that makes a change or reads a repository with a reason.
 - **An overload, and a login that expired or was revoked, look like any other failure.** A quota reading spends no turn.
 

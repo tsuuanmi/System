@@ -11,7 +11,7 @@ Runs an agent CLI for one Attempt of a Worker, in a worktree at the pinned base 
 1. `work` gives a Worker a request. Each row has one Worker for each Account.
 2. The Runtime makes a worktree, or an empty directory for a text step that reads no repository.
 3. It writes the settings of this run and starts the CLI in a [process namespace](docs/process-namespace.md), the prompt on stdin.
-4. The CLI ends with a structured result, or is stopped.
+4. The CLI ends with its answer, or is stopped.
 5. The files of a change step are captured as one commit. A text is returned.
 6. What still runs of the Attempt is ended, and its directory goes.
 7. The result is `succeeded`, `failed` or `cancelled`, with a reason. `unavailable` in it lets `work` ask another Worker.
