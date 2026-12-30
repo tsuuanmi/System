@@ -63,8 +63,9 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
    - the timer, where there is one: `systemctl --user stop system-reports.timer system-reports.service`;
    - the Schedules, when one is due before step 8 is done or shows no `nextAt` in `system host status`: set them aside as
      [steps 2 and 10 of a move](../../../docs/operations/move-the-host.md) do. One whose time passes fires once when back.
-4. At `works.running` 0, `system backup --to <Host home>-backups/before-update`, where no daily backup removes it: it can be the
-   only way back. Note the `path` it prints in `HANDOFF.md`. When it fails because an attachment is missing, on a release
+4. At `works.running` 0, `system backup --to <Host home>/backups/before-update`, where no daily backup removes it: it can be the
+   only way back. A release that refuses this as inside the Host home gets `<Host home>-backups/before-update`. Note the
+   `path` it prints in `HANDOFF.md`. When it fails because an attachment is missing, on a release
    without `research.clean` after a cleaning, make it with `pnpm --silent host backup` and the same `--to`,
    [from a checkout of the newer release](../../../docs/operations/what-closes-the-way-back.md). When it fails otherwise, do not
    update: go to step 9.

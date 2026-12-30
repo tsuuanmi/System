@@ -4,7 +4,7 @@
  * asks what the store has under its key; then the store, with SQLite's online backup; then the attachments, so every file a
  * record names is in the copy, but those of Artifacts whose bytes a cleaning removed. The copy is made under a
  * temporary name and renamed once its records and attachments were read back. Logins are never copied, no symlink below
- * a copied entry is followed, and nothing is written to the Host home.
+ * a copied entry is followed, and nothing is written to the Host home but the copy, in its `backups/`, which no copy holds.
  */
 import { createHash } from 'node:crypto'
 import {
@@ -49,6 +49,8 @@ const ENTRIES = [ATTACHMENTS, 'cordis.patch.yml', 'projects', 'reports.yml', SCH
 /** Where the attachment store stages a file before it publishes it: no record names one. */
 const STAGING = join(ATTACHMENTS, 'v1', 'tmp')
 const STORE = 'state.sqlite'
+/** Where a backup goes by default, and the one directory of the Host home in which or below which it may. */
+const BACKUPS = 'backups'
 /** A complete backup is a directory named by its UTC time that holds this file, written by this command. */
 const MANIFEST = 'backup.json'
 const MADE_BY = 'system backup'
@@ -354,7 +356,7 @@ function orSay(path: string, removal: () => void, say: (line: string) => void): 
 export async function backupHome({
   home,
   root,
-  to = `${home}-backups`,
+  to = join(home, BACKUPS),
   keep,
   say,
 }: {
@@ -368,7 +370,11 @@ export async function backupHome({
   const source = realpathSync(home)
   const destination = resolve(to)
   const target = realPath(destination)
-  if (within(source, target)) throw new BackupFailed(`${destination} is inside the Host home, and a backup writes nothing there`)
+  const backups = join(source, BACKUPS)
+  const choice = `name ${backups}/, a directory below it or one outside the Host home with --to`
+  if (within(source, target) && !within(backups, target)) throw new BackupFailed(`${destination} is inside the Host home: ${choice}`)
+  for (let at = destination; !existsSync(at); at = dirname(at))
+    if (reach(() => lstatSync(at)) !== undefined) throw new BackupFailed(`${at} is a link that leads nowhere: ${choice}`)
   if (within(target, source)) throw new BackupFailed(`${destination} contains the Host home: name a directory beside it`)
   const remove = (path: string) => orSay(path, () => rmSync(path, { recursive: true, force: true }), say)
   const locks = [await acquireLock(source, 'Host backup')]
@@ -390,7 +396,7 @@ export async function backupHome({
     try {
       // On a disk without modes every account could read the copy.
       if (statSync(partial).mode & 0o077) throw new BackupFailed(unfit(destination))
-      const excluded = [realpathSync(destination)]
+      const excluded = [realpathSync(destination), realPath(backups)]
       const logins: Logins = { paths: new Set(), files: new Map(), births: new Set() }
       const look = () => {
         // Either may be a link, which can lead elsewhere the next time.

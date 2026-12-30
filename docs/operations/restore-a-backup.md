@@ -32,13 +32,14 @@ On a new machine, first [install the Host](install.md), with the repositories at
 
 ## 2. Move aside and copy
 
-**Never leave an old `state.sqlite-wal` or `state.sqlite-shm` beside a restored store.** Run this whole block with the name of the backup's directory for `<time>`. It sets the old files aside, then copies the backup:
+**Never leave an old `state.sqlite-wal` or `state.sqlite-shm` beside a restored store.** Run this whole block with the name of the backup's directory for `<time>`, or its path below `backups/`, such as `before-update/<time>`. It sets the old files aside, then copies the backup:
 
 ```sh
 (
   home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd) || exit 1
-  backup=$home-backups/'<time>'
-  [ -f "$backup/backup.json" ] && [ -f "$backup/state.sqlite" ] || { echo "no backup in $backup; nothing was moved" >&2; exit 1; }
+  backup=$home/backups/'<time>'
+  [ -f "$backup/backup.json" ] && [ -f "$backup/state.sqlite" ] || backup=$home-backups/'<time>'
+  [ -f "$backup/backup.json" ] && [ -f "$backup/state.sqlite" ] || { echo "no backup in $home/backups or $backup; nothing was moved" >&2; exit 1; }
   old=$home-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
   cd "$home" && mkdir -p -m 700 "$home-replaced" && mkdir -m 700 "$old" &&
   for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects reports.yml schedules; do
@@ -51,7 +52,7 @@ On a new machine, first [install the Host](install.md), with the repositories at
 )
 ```
 
-- **It looks in `<Host home>-backups/` alone.** First copy one from elsewhere there, whole (`mkdir -p -m 700`, then `cp -a`).
+- **It looks in `<Host home>/backups/`, then in `<Host home>-backups/`**, where some releases put theirs, and changes neither. First copy one from elsewhere into `<Host home>/backups/`, whole (`mkdir -p -m 700`, then `cp -a`).
 - **When it was interrupted**, run it again before the Host is started. What it set aside is then in two directories.
 - **When the backup has no `reports.yml`**, copy yours back from what was set aside.
 

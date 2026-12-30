@@ -4,7 +4,7 @@
  * library starts Cordis, mounts the Loader on the file and waits for the rows. `check` reports the rows and exits;
  * `serve` keeps the Host running and answers clients on a socket in the Host home. `unit`, `update` and `backup` boot
  * nothing in this process: `unit` prints the systemd unit (on macOS the launchd property list) that runs `serve`, `update` installs a release into the Host
- * home and switches the Host to it, and `backup` copies what the Host knows out of the home. `scratch` serves like
+ * home and switches the Host to it, and `backup` copies what the Host knows into a new directory. `scratch` serves like
  * `serve`, on a temporary home and repository it removes when it stops.
  */
 import { realpathSync, writeFileSync } from 'node:fs'
@@ -36,7 +36,7 @@ const USAGE = `usage: host check    boot the Profile, print the state of every r
                      install a release (origin/main, or <rev>) in the Host home and switch the Host to it
        host backup [--to <directory>] [--keep <n>]
                      copy the store, attachments and settings, never a login, into a new directory of <directory>
-                     (<home>-backups), open the copy, and keep the newest <n> (7)
+                     (<home>/backups), open the copy, and keep the newest <n> (7)
        host scratch --accounts <ref>[,<ref>...] [--works <n>]
                      serve this code on a temporary home and repository, with only these Accounts of the Host home and
                      at most <n> Works, and remove both when stopped

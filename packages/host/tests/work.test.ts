@@ -3162,11 +3162,12 @@ syncBuiltinESMExports()`
     symlinkSync(join(home, 'attachments', 'v1', 'tmp', 'schedules'), join(home, 'schedules'))
     symlinkSync(join(home, 'schedules', 'watch.json'), join(home, 'projects', 'repo', 'scheduled-watch'))
     writeFileSync(join(home, 'schedules', 'watch.json'), '{"next":3}\n')
+    symlinkSync(join(home, 'backups'), join(home, 'projects', 'repo', 'older'))
     // The store is a link: SQLite keeps the write-ahead log beside the file it leads to.
     mkdirSync(join(dir, 'disk'))
     symlinkSync(join(dir, 'disk', 'state.sqlite'), join(home, 'state.sqlite'))
 
-    // With no Host on the home, a backup writes nothing to it but, on macOS, its lock file.
+    // With no Host on the home, a backup writes nothing to it but its copy in `backups/` and, on macOS, its lock file.
     const host = await serve(t, home)
     assert.equal(
       (await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum first.', adds) })).work)).status,
@@ -3175,10 +3176,11 @@ syncBuiltinESMExports()`
     host.kill('SIGTERM')
     await exited(host)
     const stopped = [tree(home), readdirSync(home).sort()]
-    const cold = await backup(home, '--to', join(dir, 'cold'))
+    const backups = join(home, 'backups')
+    const cold = await backup(home, '--to', join(backups, 'daily'))
     assert.equal(cold.status, 0, cold.stderr)
-    const unlocked = tree(home).filter((entry) => !backupLockFiles.includes(entry.split(' ')[0]!))
-    assert.deepEqual([unlocked, readdirSync(home).sort()], [stopped[0], [...stopped[1]!, ...backupLockFiles].sort()])
+    const besides = tree(home).filter((entry) => !entry.startsWith('backups/') && !backupLockFiles.includes(entry.split(' ')[0]!))
+    assert.deepEqual([besides, readdirSync(home).sort()], [stopped[0], [...stopped[1]!, 'backups', ...backupLockFiles].sort()])
 
     await serve(t, home)
     const before = tree(home).filter((entry) => !entry.startsWith('state.sqlite'))
@@ -3186,11 +3188,11 @@ syncBuiltinESMExports()`
     const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum second.', adds) })
     const stdout = await running.goOn()
     const report = JSON.parse(stdout) as { path: string; works: number; artifacts: number; bytes: number; notIncluded: string; leftOut: string[] }
-    assert.equal(join(report.path, '..'), `${home}-backups`, 'the default destination is beside the home')
+    assert.equal(join(report.path, '..'), backups, 'the default destination is in the home')
     assert.match(report.path, /\/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z$/)
     assert.ok(report.works >= 1 && report.artifacts > 0 && report.bytes > 0, stdout)
     assert.match(report.notIncluded, /\.credentials\.yaml.*accounts\/.*sign in/)
-    for (const made of [`${home}-backups`, report.path, join(report.path, 'attachments')]) assert.equal(statSync(made).mode & 0o777, 0o700, made)
+    for (const made of [backups, join(backups, 'daily'), report.path, join(report.path, 'attachments')]) assert.equal(statSync(made).mode & 0o777, 0o700, made)
     const done = await finished(home, receipt.work)
     // The second Work adds to the home; what was there before is as it was, with no new hard link to it.
     const after = tree(home)
@@ -3208,7 +3210,7 @@ syncBuiltinESMExports()`
 
     const copied = tree(report.path)
     assert.deepEqual(
-      copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself|system-|cookies/.test(entry)),
+      copied.filter((entry) => /backup.*\/|daily|older|credentials|accounts|auth\.json|token|login|outside|itself|system-|cookies/.test(entry)),
       [],
     )
     const files = copied.map((entry) => join(report.path, entry.split(' ')[0]!)).filter((path) => lstatSync(path).isFile())
@@ -3221,7 +3223,7 @@ syncBuiltinESMExports()`
     assert.equal(realpathSync(scheduled), join(realpathSync(report.path), 'schedules', 'watch.json'))
     assert.deepEqual(
       report.leftOut,
-      ['itself', 'login', 'logins', 'outside', 'same-login', 'same-token', 'system-muse-0123-AbC123', 'system-trial-AbC123', 'token'].map(
+      ['itself', 'login', 'logins', 'older', 'outside', 'same-login', 'same-token', 'system-muse-0123-AbC123', 'system-trial-AbC123', 'token'].map(
         (name) => `projects/repo/${name}`,
       ),
     )
@@ -3238,8 +3240,8 @@ syncBuiltinESMExports()`
     // Restored by the documented steps: the content of one backup, copied into an empty home.
     const restored = join(dir, 'restored')
     mkdirSync(restored, { mode: 0o700 })
-    cpSync(join(dir, 'cold', readdirSync(join(dir, 'cold'))[0]!), restored, { recursive: true })
-    const second = JSON.parse(cold.stdout) as { works: number; artifacts: number }
+    const second = JSON.parse(cold.stdout) as { path: string; works: number; artifacts: number }
+    cpSync(second.path, restored, { recursive: true })
     await serve(t, restored)
     const listed = await everyWork((params) => call(socketPath(restored), 'work.list', params))
     assert.deepEqual([listed.length, second.works], [1, 1])
@@ -3487,8 +3489,24 @@ fs.chmodSync = (...args) => {
     // The block of the page on a restore: on this home, whose path is relative, has a space and ends in a slash, and then on
     // the default home, without the variable.
     const restorePage = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/restore-a-backup.md'), 'utf8')
-    const block = /```sh\n([^`]*\n\s*backup=\$home-backups\/[^`]*)```/.exec(restorePage)![1]!
+    const block = /```sh\n([^`]*nothing was moved[^`]*)```/.exec(restorePage)![1]!
     const usual = join(user, '.system')
+    // One backup in each place, told apart by a file; one that is in both, and one that is whole in the earlier place alone.
+    const time = report.path.slice(join(home, 'backups/').length)
+    const places = [
+      [`backups/before-update/${time}`, 'below'],
+      ['-backups/earlier', 'earlier'],
+      ['-backups/before-update/earlier', 'earlier, below'],
+      [`-backups/${time}`, 'not this one'],
+      ['-backups/half', 'whole'],
+    ] as const
+    for (const [place, text] of places) {
+      const copy = place.startsWith('-') ? `${home}${place}` : join(home, place)
+      cpSync(report.path, copy, { recursive: true, verbatimSymlinks: true })
+      writeFileSync(join(copy, 'reports.yml'), text)
+    }
+    mkdirSync(join(home, 'backups', 'half'))
+    cpSync(join(report.path, 'backup.json'), join(home, 'backups', 'half', 'backup.json'))
     for (const [at, variables] of [
       [home, { SYSTEM_HOME: 'a home/', CDPATH: '.' }],
       [usual, { SYSTEM_HOME: undefined }],
@@ -3498,15 +3516,29 @@ fs.chmodSync = (...args) => {
         execute('sh', ['-c', `cd "$HOME" &&\n${block.replaceAll('<time>', time)}`], { ...process.env, HOME: user, ...variables })
       writeFileSync(join(at, 'reports.yml'), 'later')
       const before = tree(at)
+      const kept = () => [tree(join(at, 'backups')), tree(`${at}-backups`)]
+      const copies = kept()
       const none = await restore('none')
       assert.equal(none.status, 1, none.stderr)
       assert.match(none.stderr, /nothing was moved/)
       assert.deepEqual([tree(at), existsSync(`${at}-replaced`)], [before, false], 'without the backup nothing is moved')
-      const restored = await restore(report.path.slice(`${home}-backups/`.length))
-      assert.equal(restored.status, 0, restored.stderr)
-      assert.equal(readFileSync(join(at, 'reports.yml'), 'utf8'), '[]\n')
-      const [replaced] = readdirSync(`${at}-replaced`)
-      assert.equal(readFileSync(join(`${at}-replaced`, replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
+      for (const [name, text] of [
+        [time, '[]\n'],
+        [`before-update/${time}`, 'below'],
+        ['earlier', 'earlier'],
+        ['before-update/earlier', 'earlier, below'],
+        ['half', 'whole'],
+      ] as const) {
+        writeFileSync(join(at, 'reports.yml'), 'later')
+        const restored = await restore(name)
+        assert.equal(restored.status, 0, restored.stderr)
+        assert.equal(readFileSync(join(at, 'reports.yml'), 'utf8'), text, name)
+        const [replaced] = readdirSync(`${at}-replaced`)
+        assert.equal(readFileSync(join(`${at}-replaced`, replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
+        assert.deepEqual(kept(), copies, 'both places are as they were')
+        // The directory is named by the second.
+        rmSync(`${at}-replaced`, { recursive: true })
+      }
     }
 
     // The block that copies the store beside a serving Host, for a user whose files others may read.
@@ -3783,8 +3815,40 @@ syncBuiltinESMExports()`)}`,
     chmodSync(join(to, second, attachment(text)), 0o600)
     writeFileSync(join(to, second, attachment(text)), 'rot')
     const third = await run(2)
-    const inside = await backup(home, '--to', join(home, 'copies'))
-    assert.deepEqual([inside.status, existsSync(join(home, 'copies'))], [1, false], inside.stderr)
+    // In the home a backup goes into `backups/` alone, whatever link leads elsewhere.
+    mkdirSync(join(home, 'backups'), { mode: 0o700 })
+    symlinkSync('../projects', join(home, 'backups', 'aside'))
+    symlinkSync(join(home, 'projects'), join(dir, 'into'))
+    symlinkSync(join(home, 'projects', 'gone'), join(dir, 'nowhere'))
+    const lived = tree(home)
+    for (const refused of [
+      home,
+      ...['projects/x', 'accounts/x', 'attachments/x', 'backups-2', 'backups/../x', 'backups/aside', 'backups/aside/x'].map((name) => `${home}/${name}`),
+      ...['into/x', 'nowhere', 'nowhere/x'].map((name) => join(dir, name)),
+    ]) {
+      const inside = await backup(home, '--to', refused)
+      assert.deepEqual([inside.status, inside.stdout, tree(home)], [1, '', lived], `${refused}: ${inside.stderr}`)
+      assert.match(inside.stderr, /^host backup: .*\/backups\/.*\n$/, refused)
+    }
+    // Each destination there is pruned alone, and holds no backup of another: also not through an entry that leads to them.
+    const made = async (...args: string[]) => {
+      const run = await backup(home, ...args)
+      assert.equal(run.status, 0, run.stderr)
+      return JSON.parse(run.stdout) as { path: string; leftOut: string[] }
+    }
+    const daily = ['--to', join(home, 'backups', 'daily'), '--keep', '1']
+    const { path: day } = await made(...daily)
+    await made('--keep', '1')
+    const { path: newestHere } = await made('--keep', '1')
+    const directories = () => readdirSync(join(home, 'backups')).filter((name) => !backupLockFiles.includes(name))
+    assert.deepEqual([directories().sort(), existsSync(day)], [[newestHere.slice(join(home, 'backups/').length), 'aside', 'daily'], true])
+    rmSync(join(home, 'schedules'))
+    symlinkSync('backups', join(home, 'schedules'))
+    const { path: led, leftOut } = await made(...daily)
+    assert.deepEqual([leftOut, existsSync(join(led, 'schedules')), existsSync(day), existsSync(newestHere)], [['schedules'], false, false, true])
+    rmSync(join(home, 'schedules'))
+    symlinkSync('missing-schedule-state', join(home, 'schedules'))
+    rmSync(join(home, 'backups'), { recursive: true })
     assert.deepEqual(
       readdirSync(to).sort(),
       [operatorDirectory, ...others, second, third, ...backupLockFiles],
