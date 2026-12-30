@@ -1,19 +1,17 @@
 /** The `ui` row on its own: what the disposal of the row does, the command of `serve`, and what a Host does not show. */
 import assert from 'node:assert/strict'
-import { ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process'
+import { ChildProcess, execFileSync, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { createServer, type AddressInfo, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { apply, rowConfig, type Dashboard } from '../src/row.ts'
-import { standIn, type How } from './support/changelog-command.ts'
 
 const STAND_IN = join(import.meta.dirname, 'support', 'tailscale.ts')
 const LOGIN = 'a@example.com'
-const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
 // Kept from before a test puts its own timers in place.
 const timer = setTimeout
 const sleep = (ms: number) => new Promise((done) => timer(done, ms))
@@ -465,16 +463,15 @@ test('a reason that changes each time, such as one with an ID, is said once in f
   await until('the changed reason is said after five minutes', () => count(told) === 2)
 })
 
-test('a config is refused without a value of it: no port without serve, and a serve, schedules or logins that does not fit; an approve is passed over', () => {
+test('a config is refused without a value of it: no port without serve, and a serve, schedules or logins that does not fit; an approve and a changelog are passed over', () => {
   const serve = { https: 8443 }
   const fits = rowConfig({ allow: LOGIN, serve })!
   assert.deepEqual([fits.port, fits.serve], [undefined, { https: 8443, command: ['tailscale'] }])
   assert.equal(rowConfig({ port: 8787, allow: LOGIN, serve })!.port, 8787)
-  // The Changelog only reads, so it needs no serve.
-  assert.deepEqual([rowConfig({ port: 8787, allow: LOGIN, changelog: 'example/shop' })!.changelog, 'changelog' in fits], ['example/shop', false])
   const served = { port: 8787, allow: LOGIN, serve }
-  for (const approve of [{ repository: 'example/shop', checkout: '/srv/shop checkout' }, true, null, 'x'])
-    for (const config of [served, { port: 8787, allow: LOGIN }]) assert.deepEqual(rowConfig({ ...config, approve }), rowConfig(config))
+  for (const old of [{ repository: 'example/shop', checkout: '/srv/shop checkout' }, 'example/shop', true, null, 'x'])
+    for (const config of [served, { port: 8787, allow: LOGIN }])
+      for (const key of ['approve', 'changelog']) assert.deepEqual(rowConfig({ ...config, [key]: old }), rowConfig(config))
   assert.equal('schedules' in rowConfig({ port: 8787, allow: LOGIN, schedules: false })!, false)
   const first =
     process.getuid!() === 0 ? 1 : process.platform === 'linux' ? Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) : 1024
@@ -494,10 +491,6 @@ test('a config is refused without a value of it: no port without serve, and a se
     [{ allow: LOGIN, serve: { https: 8443, command: 'tailscale' } }, 'serve.command is a program and its options, as a list of texts'],
     [{ allow: LOGIN, serve: { https: 8443, command: [] } }, 'serve.command is a program and its options, as a list of texts'],
     [{ allow: LOGIN, serve: { https: 8443, command: ['tailscale', ''] } }, 'serve.command is a program and its options, as a list of texts'],
-    ...[true, '', 'shop', 'example/..', 'https://github.com/example/shop', '--approve=/x'].map(
-      (changelog) => [{ port: 8787, allow: LOGIN, changelog }, 'changelog is a text of the form owner/name'] as const,
-    ),
-    [{ changelog: 'example/shop' }, 'changelog needs allow'],
     [{ allow: LOGIN, port: 8787, names: '~/names.json' }, 'names is a path, and ~ is not your home in it'],
     ...['schedules', 'logins'].flatMap(
       (key) =>
@@ -521,12 +514,22 @@ const PAGE = {
   'content-type': 'application/json',
 }
 
-test('a row with serve runs a page that answers only under the path of its target; an approve in its settings is said once to be ignored, reaches no page, and nothing merges', {
+test('a row with serve runs a page that answers only under the path of its target; an approve or a changelog in its settings is said once to be ignored, reaches no page, and nothing merges', {
   timeout: 300_000,
 }, async (t) => {
   const { home, mount, serve, pages, target, said, count } = site(t)
   const seen = starting(t)
-  mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), approve: { repository: 'example/shop', checkout: join(home, 'checkout') } })
+  // The settings as release 32 had them.
+  mount({
+    port: await freePort(),
+    allow: LOGIN,
+    names: 'names.json',
+    serve: serve('stay'),
+    approve: { repository: 'example/shop', checkout: join(home, 'checkout') },
+    changelog: 'example/shop',
+    schedules: true,
+    logins: true,
+  })
   const under = await target(0)
   const bare = `http://127.0.0.1:${pages()[0]!.port}`
   const secret = new URL(under).pathname.slice(1)
@@ -558,6 +561,7 @@ test('a row with serve runs a page that answers only under the path of its targe
   )
   assert.deepEqual(answers[0], answers[1])
   assert.equal(answers[0]![0], 405)
+  assert.equal((await fetch(`${under}/changelog.json`, { headers: PAGE })).status, 404)
 
   // A page that is started again says nothing of it.
   process.kill(pages()[0]!.pid, 'SIGKILL')
@@ -567,7 +571,8 @@ test('a row with serve runs a page that answers only under the path of its targe
     1,
     said(),
   )
-  for (const { args, envPairs } of seen.pages()) assert.ok(![...args, ...envPairs].some((one) => /approve/i.test(one)), args.join(' '))
+  assert.equal(count(/^ui: the setting changelog is ignored: the dashboard has no Changelog$/), 1, said())
+  for (const { args, envPairs } of seen.pages()) assert.ok(![...args, ...envPairs].some((one) => /approve|changelog/i.test(one)), args.join(' '))
   assert.ok(!said().includes(secret), 'the log does not tell the path')
 })
 
@@ -634,118 +639,7 @@ test('a target that the command of serve prints in pieces or only in part reache
   assert.ok(last.endsWith(`: status 1 https://machine.example.ts.net:8443/ proxy http://127.0.0.1:${port}/<path>`), last)
 })
 
-/** What the stand-in for `bin/changelog.ts` does, with nothing left of the case before. */
-function hangs(file: string, how: How) {
-  writeFileSync(file, JSON.stringify({ hang: true, ...how }))
-  rmSync(`${file}.pids`, { force: true })
-}
-
-/** Asks the page at `at` for the Changelog, whose command hangs; the IDs of the command and of its process. */
-async function hanging(t: TestContext, at: string, file: string) {
-  assert.equal((await fetch(`${at}/changelog.json?read`, { headers: PAGE })).status, 200)
-  const written = () => (existsSync(`${file}.pids`) ? readFileSync(`${file}.pids`, 'utf8').split('\n').slice(0, -1).map(Number) : [])
-  const pids = await until('the command and its process run', () => (written().length === 2 ? written() : undefined))
-  t.after(() => pids.filter(lives).forEach((one) => process.kill(one, 'SIGKILL')))
-  return pids
-}
-
-test('no process of the command of the changelog is left, however the page ends or the process that started it, and the row ends in about 4 s', {
-  timeout: 300_000,
-}, async (t) => {
-  const { home, mount, serve, pages, target } = site(t)
-  // SIGUSR2 makes the page end by itself, on an error that nothing catches.
-  const file = join(home, 'how.json')
-  const node = `NODE_OPTIONS=--import=${standIn(file, "process.on('SIGUSR2', () => { throw new Error('made-up failure') })")}`
-  starting(t, { env: (pairs) => [...pairs, node] })
-  /** What the row signals to a process group. */
-  const signalled: [group: number, signal: unknown][] = []
-  /** A group that stays listed, as with a process that nobody collects. */
-  let listed: number | undefined
-  const kill = process.kill.bind(process)
-  t.mock.method(process, 'kill', (pid: number, signal?: string | number) => {
-    if (pid < 0 && signal !== 0) signalled.push([-pid, signal])
-    return (signal === 0 && -pid === listed) || kill(pid, signal)
-  })
-  const cases = [
-    { how: { deaf: true } },
-    { how: { deaf: true }, first: 'SIGSTOP', stays: true },
-    { how: { tidies: true }, first: 'SIGSTOP' },
-    // The page ends without the row's doing: killed, and by itself.
-    { how: { deaf: true }, gone: 'SIGKILL' },
-    { how: { deaf: true }, gone: 'SIGUSR2' },
-  ] as const
-  for (const [n, one] of cases.entries()) {
-    const what = JSON.stringify(one)
-    writeFileSync(file, '{}')
-    signalled.length = 0
-    listed = undefined
-    const dispose = mount({ port: await freePort(), allow: LOGIN, serve: serve('stay'), changelog: 'example/shop' })
-    const { pid } = await until('the page runs', () => pages()[n])
-    const at = await target(n)
-    // A first command ends by itself before the one that hangs.
-    const asks = async (query = '') => (await fetch(`${at}/changelog.json${query}`, { headers: PAGE })).json() as Promise<{ failed?: string }>
-    await asks('?read')
-    let ended = false
-    for (const end = Date.now() + 60_000; !ended && Date.now() < end; await sleep(20)) ended = (await asks()).failed !== undefined
-    assert.ok(ended, `the first command has ended: ${what}`)
-    hangs(file, one.how)
-    const pids = await hanging(t, at, file)
-    if ('stays' in one) listed = pids[0]
-    if ('gone' in one) {
-      process.kill(pid, one.gone)
-      await until(`nothing is left: ${what}`, () => ![pid, ...pids].some(lives), 5_000)
-    }
-    if ('first' in one) process.kill(pid, one.first)
-    const began = performance.now()
-    await dispose()
-    const took = performance.now() - began
-    assert.ok(took < 5_000, `${what}: the row ended after ${took} ms`)
-    assert.deepEqual([lives(pid), ...pids.map(lives)], [false, false, false], what)
-    // A guard of `serve`, also one of an earlier test that ends late, is only killed: it gets no SIGTERM.
-    const asked = new Set(signalled.flatMap(([group, signal]) => (signal === 'SIGTERM' ? [group] : [])))
-    const toCommand = signalled.filter(([group]) => asked.has(group))
-    // The group of the command that hangs, and not that of the first, which had ended: its number could be another's by now.
-    assert.deepEqual(
-      [...new Set(toCommand.map(([group]) => group))].filter((group) => group !== pids[0]),
-      [],
-      what,
-    )
-    if ('stays' in one)
-      assert.deepEqual(
-        toCommand.map(([, signal]) => signal),
-        ['SIGTERM', 'SIGKILL'],
-      )
-    // SIGTERM first: on it `changelog.ts` ends what it started in groups of its own.
-    if ('tidies' in one.how) assert.equal(existsSync(`${file}.term`), true)
-  }
-
-  // The process that started the page is killed, as a Host is: the page ends the command by itself.
-  hangs(file, { deaf: true })
-  const env = { SYSTEM_HOME: home, NODE_OPTIONS: node.slice('NODE_OPTIONS='.length) }
-  const starter = spawn(
-    process.execPath,
-    [
-      '--input-type=module',
-      '-e',
-      `
-    import { spawn } from 'node:child_process'
-    const page = spawn(process.execPath, ${JSON.stringify([UI, '--port', '0', '--allow', LOGIN, '--changelog', 'example/shop'])}, { env: ${JSON.stringify(env)}, stdio: ['ignore', 'pipe', 'inherit', 'ipc'], detached: true })
-    page.stdout.once('data', (line) => process.stdout.write(page.pid + ' ' + line))
-  `,
-    ],
-    { stdio: ['ignore', 'pipe', 'inherit'] },
-  )
-  t.after(() => void starter.kill('SIGKILL'))
-  let out = ''
-  starter.stdout.on('data', (more) => (out += more))
-  const [, pid, port] = await until('the page runs', () => /^(\d+) ui: http:\/\/127\.0\.0\.1:(\d+)\/\n/.exec(out))
-  t.after(() => void (lives(Number(pid)) && process.kill(Number(pid), 'SIGKILL')))
-  const pids = await hanging(t, `http://127.0.0.1:${port}`, file)
-  starter.kill('SIGKILL')
-  await until('nothing is left after the process that started the page', () => ![Number(pid), ...pids].some(lives), 5_000)
-})
-
-test('the page is given the time zone of the Host, with schedules its PATH too, with logins what a turn of a website gets, and with changelog its HOME and PATH, which the command of the changelog gets with SYSTEM_HOME alone', {
+test('the page is given the time zone of the Host, with schedules its PATH too, and with logins what a turn of a website gets', {
   timeout: 300_000,
 }, async (t) => {
   setEnv(t, 'TZ', 'Asia/Ho_Chi_Minh')
@@ -753,23 +647,11 @@ test('the page is given the time zone of the Host, with schedules its PATH too, 
   setEnv(t, 'LANG', 'C.UTF-8')
   setEnv(t, 'MUSE_INVENTED', 'invented')
   setEnv(t, 'SSH_AUTH_SOCK', '/invented')
-  const { home, mount, pages, serve, target } = site(t)
+  const { mount, pages, serve, target } = site(t)
   const seen = starting(t)
-  // A `gh` that writes down what it was given.
-  const bin = join(home, 'bin')
-  const gh = join(home, 'gh.env')
-  mkdirSync(bin)
-  writeFileSync(
-    join(bin, 'gh'),
-    `#!${process.execPath}\nconst fs = require('node:fs')\nfs.writeFileSync('${gh}.part', JSON.stringify(process.env))\nfs.renameSync('${gh}.part', '${gh}')\n`,
-    { mode: 0o755 },
-  )
-  setEnv(t, 'PATH', `${bin}:${process.env.PATH}`)
-  const at: string[] = []
   for (const [n, [config, keys]] of (
     [
       [{ serve: serve('stay'), schedules: true }, ['PATH', 'TZ']],
-      [{ serve: serve('stay'), changelog: 'example/shop' }, ['HOME', 'PATH', 'TZ']],
       [{ serve: serve('stay'), logins: true }, ['HOME', 'LANG', 'MUSE_INVENTED', 'PATH', 'SSH_AUTH_SOCK', 'TZ']],
       // The address alone gives the page no more than one without it has.
       [{ serve: serve('stay') }, ['TZ']],
@@ -777,11 +659,10 @@ test('the page is given the time zone of the Host, with schedules its PATH too, 
     ] as const
   ).entries()) {
     mount({ port: await freePort(), allow: LOGIN, ...config })
-    const { port } = await until('the page runs', () => pages()[n])
+    await until('the page runs', () => pages()[n])
     const what = Object.keys(config).join()
     const { args, envPairs } = seen.pages()[n]!
     for (const key of ['schedules', 'logins']) assert.equal(args.includes(`--${key}`), key in config, what)
-    assert.equal(args[args.indexOf('--changelog') + 1], 'changelog' in config ? config.changelog : args[0], what)
     assert.deepEqual(
       envPairs
         .map((pair) => pair.split('=')[0]!)
@@ -790,13 +671,6 @@ test('the page is given the time zone of the Host, with schedules its PATH too, 
       keys,
       what,
     )
-    at.push('serve' in config ? await target(n) : `http://127.0.0.1:${port}`)
+    if ('serve' in config) await target(n)
   }
-
-  // Elsewhere the system adds a variable of its own to each process.
-  if (process.platform !== 'linux') return
-  assert.equal((await fetch(`${at[1]}/changelog.json`, { headers: PAGE })).status, 200)
-  await until('gh runs', () => existsSync(gh))
-  // Neither the login nor the path of the page, nor what the Host has beside them. The last is of the command itself.
-  assert.deepEqual(JSON.parse(readFileSync(gh, 'utf8')), { HOME: process.env.HOME, PATH: process.env.PATH, SYSTEM_HOME: home, GH_PROMPT_DISABLED: '1' })
 })

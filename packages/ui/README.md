@@ -4,7 +4,7 @@ covers: [packages/ui/src/text.ts]
 ---
 # ui
 
-It shows how System is doing. When set up for it, it also labels Accounts, signs in those of websites, edits Schedules and shows a release. A command merges a pull request.
+It shows how System is doing. When set up for it, it also labels Accounts, signs in those of websites, edits Schedules. A command merges a pull request.
 
 ## How it works
 
@@ -29,7 +29,6 @@ It shows how System is doing. When set up for it, it also labels Accounts, signs
 | --- | --- |
 | Read Home, or hide emails | [What it shows](docs/what-it-shows.md) |
 | Read the tasks | [Tasks](docs/tasks.md) |
-| Read a release | [Changelog](docs/changelog.md) |
 | Know a short name | [Rows and Projects](docs/rows-and-projects.md) |
 | Read research | [Research](docs/research.md) |
 | Read product limits | [Operations](docs/operations-page.md) |
@@ -57,7 +56,6 @@ Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open t
 | `names` | `ui/names.json` | The [names file](docs/names.md), a path from the Host home |
 | `schedules` | `false` | `true`: [edit Schedules](docs/change-schedules.md). Needs `serve` |
 | `logins` | `false` | `true`: [store a website login](docs/store-a-login.md). Needs `serve` |
-| `changelog` | none | `owner/name`: the repository of the [Changelog](docs/changelog.md) |
 
 Without `allow`, `port` and `serve` the row starts nothing. With a config that does not fit a Host does not boot; a running one keeps its page and says why in `host.status`.
 
@@ -68,7 +66,6 @@ Without `allow`, `port` and `serve` the row starts nothing. With a config that d
 | `src/row.ts`, `src/beside.ts` | The row, its process and its address |
 | `src/server.ts`, `src/read.ts`, `src/view.ts` | The routes, a read of the Host, the view |
 | `src/schedules-press.ts`, `src/questions.ts`, `src/logins.ts` | The writes of Schedules, Questions and logins |
-| `src/changelog.ts`, `src/changelog-read.ts` | The Changelog's command, and its run |
 | `src/approve.ts`, `bin/approve.ts` | The merge command |
 | `src/page.ts`, `src/page/` | The page of the browser |
 

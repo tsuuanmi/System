@@ -22,7 +22,7 @@ A press on a row shows the whole: beside the list, or on a phone in a dialog, as
 
 **Quota used:** for each Account that a command signs in, the percent of its fullest window. "–" has reset or is not known; "~" is old or not sure. Below the name stands a free reset that expires within 48 hours. The colour of a fault means that the Account gets no new Work now: a press tells why, with each window, and names a [ceiling](../../work/docs/routing.md) under 100%.
 
-**System:** the open pull requests, and in the colour of a fault how many have failing checks, with "+" where more may, the Works of the last 24 hours with the failures, and the Host with the [Changelog](changelog.md). Each of these has an address, such as `#home?part=pulls`. Where it is known that nothing waits for you, the heading of the page is "All quiet", or "CI failed" while an open pull request has failing checks.
+**System:** the open pull requests, and in the colour of a fault how many have failing checks, with "+" where more may, the Works of the last 24 hours with the failures, and the Host with the release it runs. Each of these has an address, such as `#home?part=pulls`. Where it is known that nothing waits for you, the heading of the page is "All quiet", or "CI failed" while an open pull request has failing checks.
 
 A failed Work is settled when a later one with the same Project, Workflow and title succeeded and was published, a later repair succeeded or its task is done. A task that the list calls done settles only Works that ended by then, and an unpublished Work only as its last one, when merged pull requests alone make the task done.
 

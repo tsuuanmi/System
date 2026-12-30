@@ -347,6 +347,13 @@ test('the command with --logins checks one login at a time, and leaves none on d
   first.kill('SIGTERM')
   await once(first, 'exit')
   assert.deepEqual(homes(home), [])
+  for (const signal of ['SIGINT', 'SIGHUP'] as const) {
+    const child = await start()
+    await slow()
+    child.kill(signal)
+    const [, by] = await once(child, 'exit')
+    assert.deepEqual([by, homes(home)], [signal, []])
+  }
 
   const killed = await start()
   await slow()

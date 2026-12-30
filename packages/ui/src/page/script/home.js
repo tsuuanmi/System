@@ -133,7 +133,7 @@ const home = () => {
     lines = [
       ['at-pulls', 'pulls', 'Pull requests', failing() || openPulls()],
       ['at-works', 'failed', `Done in ${period()}`, D.ended.succeeded],
-      ['at-host', 'host', 'Release', releaseNow()],
+      ['at-host', 'host', 'Release', D.host.release],
     ],
     // Of the rows that open one part, the one that was pressed is marked, and else the first.
     same = [...check, ...lines].filter(([, k]) => at?.kind === 'part' && at.key === k).map(([id]) => id),
