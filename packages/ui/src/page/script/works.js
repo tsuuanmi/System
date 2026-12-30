@@ -17,7 +17,7 @@ const runningNow = () => D.running.filter(mine).sort((a, b) => b.since.localeCom
 // The published changes that no task shown here names: the last group of Tasks, which says where there may be more. While words are
 // typed it has only those with them. Only what is a task's own holds a change: its Works and pull requests, or with only the words
 // of `status` what `holds` has of them, pull requests by their numbers. `unsure` is where a task may have more than it tells; of
-// those under Later, only one that waits: `byHand` is then true or false.
+// those under Later, only one that waits, which `byHand` marks.
 const changed = (p, typed) => {
   const held = new Set(
       D.tasks.flatMap((t) => [

@@ -2,7 +2,7 @@
  * A stand-in for `tailscale`, as the row runs it: `<node> tailscale.ts <record> <mode> serve --https=<n> <url>`. It adds
  * a line to `<record>` for each start: its process, its arguments and environment, and whether the address of `<url>`
  * answered then. It stays until it is ended. `ends` ends at once with an error, as for a port that something else
- * serves; `ids` with one that differs at each start; `pieces` with its target written in two pieces, cut within
+ * serves; `pieces` with its target written in two pieces, cut within
  * the path; `stubborn` takes no SIGTERM. One that stays prints its target, as `tailscale serve` does.
  */
 import { appendFileSync } from 'node:fs'
@@ -19,11 +19,6 @@ if (mode === 'ends') {
   started()
   process.stderr.write(`${'long '.repeat(2000)}\n`)
   process.stderr.write('foreground listener already exists for port; signed in as a@example.com, owner b@example.com\n')
-  process.exit(1)
-}
-if (mode === 'ids') {
-  started()
-  process.stderr.write(`request ${process.pid} failed\n`)
   process.exit(1)
 }
 if (mode === 'pieces') {
