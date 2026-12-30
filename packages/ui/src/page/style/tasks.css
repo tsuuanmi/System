@@ -110,8 +110,12 @@
 .held {
   margin: var(--s1) 0 var(--s8) var(--s6);
 }
-/* In a narrow window the name has the whole line, and its facts stand below. */
-@media (max-width: 500px) {
+/* In a narrow column, as beside the list in half a window or on a phone, the name has the whole line, and its facts stand below. */
+.two > .pane,
+dialog {
+  container-type: inline-size;
+}
+@container (max-width: 560px) {
   .step > summary {
     flex-wrap: wrap;
     align-items: baseline;
@@ -122,6 +126,9 @@
   }
   .step .n ~ span {
     min-width: 0;
+  }
+  .step .f:empty {
+    display: none;
   }
 }
 /* A table that a Worker wrote scrolls in its own frame. */

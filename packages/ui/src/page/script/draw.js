@@ -69,6 +69,12 @@ const draw = () => {
   for (const [id, x, y] of at) Object.assign($(id) || {}, { scrollLeft: x, scrollTop: y })
   bars()
   dims()
+  fade()
+  if (bringRow)
+    $('view')
+      .querySelector(`a[href="${CSS.escape(bringRow)}"]`)
+      ?.scrollIntoView?.({ block: 'nearest' })
+  bringRow = undefined
   // The question stands beside the list of Home, with no dialog over it there.
   if (wide() && shownAsk && $('dlg').open) $('dlg').close()
   const back = f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : head ? 'pj' : 'view')).querySelector(f)

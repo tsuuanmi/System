@@ -34,7 +34,6 @@
   .whole .c::after {
     inset: -15px -14px;
   }
-  .rep,
   .toc button {
     min-height: 44px;
   }

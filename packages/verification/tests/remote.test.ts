@@ -26,10 +26,14 @@ import { text } from 'node:stream/consumers'
 import { setTimeout as delay } from 'node:timers/promises'
 import { git, type GitTree } from '@system/git'
 import type { Check, Checker, CheckRequest } from '@system/work'
+import { soloFrom } from '../../work/tests/support/solo.ts'
 import { apply, checkRunner } from '../src/checks.ts'
 import { resolveBwrap } from '../src/contain.ts'
 import { withMachines, type Machine } from '../src/remote.ts'
 import { bootTree, makeRepo, type Tree } from './support/index.ts'
+
+/** The environment and what is written to stderr are one for a process: the slowest tests have each their own. */
+const it = soloFrom(import.meta.filename, 3)
 
 const program = resolve(import.meta.dirname, '..', 'bin', 'check-machine.ts')
 const checkout = resolve(import.meta.dirname, '..', '..', '..')
@@ -199,7 +203,7 @@ async function startRequest(dir: string, subject: GitTree, command: Check, bundl
   }
 }
 
-test(
+it(
   'a start sent twice at the same moment, and again later, runs the command once, and a stop at the end, in the middle or before the start leaves nothing of the Attempt',
   LINUX,
   async (t) => {
@@ -305,7 +309,7 @@ test(
   },
 )
 
-test(
+it(
   'every call has the whole list of ssh options, the Check elsewhere sees nothing of the Host but the env of the row, a second one gets only the commits it lacks, also where only a replacement ref reaches them, runs once on the original content, and its place is taken until it ends',
   LINUX,
   async (t) => {
@@ -388,7 +392,7 @@ test(
   },
 )
 
-test(
+it(
   'a Check there whose checkout cannot be deleted keeps its result, and what is left there is told once, however often its stop is asked',
   LINUX,
   async (t) => {
@@ -422,7 +426,7 @@ test(
   },
 )
 
-test(
+it(
   'a lost connection ends in the result of the other machine when it answers again, else in one run here; a late result there changes nothing',
   LINUX,
   async (t) => {
@@ -470,7 +474,7 @@ test(
   },
 )
 
-test('a machine that is away, cannot run a Check or gives no clean answer leads to a run here that says why', LINUX, async (t) => {
+it('a machine that is away, cannot run a Check or gives no clean answer leads to a run here that says why', LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // The last field: the result is one of this Check, so what the command printed there is kept.
   const cases: [string, Faults, RegExp, true?][] = [
@@ -529,7 +533,7 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
   assert.deepEqual(second.requests(), [], 'the second machine is not asked')
 })
 
-test(
+it(
   "with the sandbox on a Check elsewhere is contained there: it sees what its machine's own `readable` opens and nothing else of that home, no path of the row applies there, and `network` does; a machine that cannot contain it, or whose program is of the earlier protocol, takes none: it runs contained here, and the record says why",
   LINUX,
   async (t) => {
@@ -603,7 +607,7 @@ test(
   },
 )
 
-test(
+it(
   'an abort stops the Check elsewhere; after a restart the settlement does too, and holds nobody up when the machine is away; what still stays there goes at a later hello',
   LINUX,
   async (t) => {
@@ -647,7 +651,7 @@ test(
   },
 )
 
-test(
+it(
   'a stop while the commit is bundled, and a git that hangs there past the limit, end git with what it started and leave no temporary directory',
   LINUX,
   async (t) => {
