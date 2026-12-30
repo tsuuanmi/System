@@ -19,7 +19,7 @@ These are not about the Task: [`work`](../../work/docs/routing.md) may give the 
 | `overloaded` | HTTP 5xx, or a connection that failed. The Account rests |
 | `too-long` | The prompt of a text step is too long. Codex has no such answer |
 
-Any other failure message of a CLI ends the Work, also a missing toolchain or a refused model name.
+Any other failure message of a CLI ends the Work. So does a refused model name or a program that the sandbox lacks, also where a later line of the same output, and no HTTP status, names a limit, a sign-out or a lost connection.
 
 **So does a wording that `src/vendor-text.ts` does not know**: add it there when a CLI changes its messages.
 

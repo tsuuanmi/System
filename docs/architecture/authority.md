@@ -32,7 +32,7 @@ Not built: tiers of checks, a versioned policy for each repository, and a Host t
 
 ## Other machines
 
-Another machine carries out steps. It is no scheduler and keeps no record. It gets pinned inputs, with a repository's data read-only for each scope and step, and returns bounded outputs. Its identity is pinned, and it inherits no path, environment or profile. While it is silent, its result is unknown: the step is not given out again and its place stays taken. Two exceptions:
+Another machine carries out steps. It is no scheduler and keeps no record. It gets pinned inputs, with a repository's data read-only for each scope and step, and returns bounded outputs. Its identity is pinned, and it inherits no path, environment or profile. While it is silent, its result is unknown: the step is not given out again, and what it holds stays taken: a Check its place there, an Attempt its Slot and Account. Two exceptions:
 
 | | A Check | A turn of a website Worker |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ The Host takes one result for each Attempt, so a late one is never read.
 
 Every other Attempt of a Worker has no exception:
 
-- The Operator grants: a machine named on an Account may use that login, and a repository listed on a machine may go there. System chooses among those that have both and a free place.
+- The Operator grants: a machine named on an Account may use that login, and a repository listed on a machine may go there. System chooses among those that have both.
 - The Host writes down the machine and its own ID before the first send, and sends again only under the same Attempt ID. From then on only that machine's answer ends the Attempt, also over a restart of the Host.
 - The login goes there for each Attempt and is written to no file. The change comes back as one commit on the pinned base, or is refused.
 

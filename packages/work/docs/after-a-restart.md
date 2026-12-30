@@ -27,7 +27,7 @@ On macOS a [launchd job](../../runtime/docs/confinement-on-macos.md#a-job-in-pla
 
 ## The step that was stopped
 
-A `lost` or `cancelled` Attempt opens its step again **once**. A second one of the same step fails the Work, or in a [lane](workflows.md#when-a-lane-drops-out) may only drop the lane. A `research` whose steps are bound to a provider [ends instead](workflows.md#the-file).
+A `lost` or `cancelled` Attempt opens its step again **once**. A second one of the same step fails the Work, or in a [lane](workflows.md#when-a-lane-drops-out) may only drop the lane.
 
 - A Worker step goes to another Worker, and starts from [the latest kept change](run-an-attempt.md#a-change-that-is-kept). The stopped one is asked again only in a review or repair inside a Work.
 - A step of `citations` or `operations` goes to the same program, where `faults` [can refuse](../../verification/docs/operations.md#after-a-stop-of-the-host) to run again.

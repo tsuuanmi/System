@@ -1536,6 +1536,17 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
       /^Claude Code is out of quota or rate limited: no more for now$/,
       'quota',
     ],
+    [
+      'a refused model name before a lost connection',
+      { mode: 'apierror', subtype: 'error_during_execution', errors: ['Invalid model selection', connection] },
+      /^Invalid model selection; API Error: Unable to connect to API \(ECONNRESET\)$/,
+    ],
+    ['a sandbox that lacks a program, after a limit', { mode: 'apierror', message: 'bwrap: not found', rate: rejected }, /^bwrap: not found$/],
+    [
+      'a refused model name before a sign-out at the start',
+      { mode: 'exit3', stderr: `Invalid model selection\n${loggedOut}\n` },
+      /exited with status 3: Invalid model selection Not logged in/,
+    ],
     ['no report after a limit', { mode: 'nostructured', rate: rejected }, /^missing structured final result$/],
     ['a refusal at the start on stderr', { mode: 'exit3', stderr: `${loggedOut}\n` }, /signed out \(.*\): .*exited with status 3: Not logged in/, 'signed-out'],
     ['the same words after a turn', { mode: 'exit3', turn: 'I look.', stderr: `${loggedOut}\n` }, /exited with status 3: Not logged in/],
