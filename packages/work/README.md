@@ -6,7 +6,7 @@ covers: [packages/work/src/report.ts, packages/work/src/pull-requests.ts, packag
 
 ## How it works
 
-Admission pins the Task, the Memory, the Workflow, the commit and the Check in the first event of the record. The lane, one loop, starts each move of an unfinished Work that can start now: a step on the Account that routing picks, the Check on its commit, after a pass a branch and a draft pull request, a review there and at most two repairs. The next Host goes on from the events. A write to the ledger that fails is made again: free the disk before you stop the Host.
+Admission pins the Task, the Memory, the Workflow, the commit and the Check in the first event of the record. The lane, one loop, starts each move of an unfinished Work that can start now: a step on the Account that routing picks, the Check on its commit, after a pass a branch and a draft pull request, any review there and at most two repairs. The next Host goes on from the events. A write to the ledger that fails is made again: free the disk before you stop the Host.
 
 Only a [Schedule](../schedule/docs/a-firing.md) tries a failed Task again.
 

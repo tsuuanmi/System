@@ -54,7 +54,7 @@ For a `development` Work name the `tier` `standard` only for a small change, abo
 
 The Worker's report and a passing Check are not acceptance: read `docs/operations/work-and-clients.md`, "Prove the result".
 
-While a `development` Work runs, submit no review and no repair of it: it does both itself. What is left after it, and the merge, are yours.
+While a `development` Work runs, submit no review and no repair of it: it does both itself, or neither when its Task says `review: none`. What is left after it, and the merge, are yours.
 
 ## When to ask the operator
 
