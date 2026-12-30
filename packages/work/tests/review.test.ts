@@ -904,13 +904,16 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   // Somebody takes the repair off the branch, then rewrites the branch: publishing it again pushes nothing and says what the head is now.
   const branch = `refs/heads/system/${original.id}`
   const rewritten = await change(original.candidate!, 'rewritten.txt', 'rewritten')
-  for (const [commit, now] of [
-    [a, 'Not clean'],
-    [rewritten.commit, 'Not reviewed'],
+  // The comment has a finding on the first of the two heads: with a login value it is written without any, and the repair says so.
+  t.after(registerLogin('repaired/login', () => ['`: `a.ts:3: loses a line']))
+  for (const [commit, now, refused] of [
+    [a, 'Not clean', true],
+    [rewritten.commit, 'Not reviewed', false],
   ] as const) {
     await git(repo, ['push', '--force', 'origin', `${commit}:${branch}`])
     const again = await publishAgain(repaired)
     assert.deepEqual([again.outcome, again.comment], ['found', only().url], again.reason)
+    assert.equal(/holds a credential of Worker repaired\/login[^]*; it was written without any finding$/.test(again.reason ?? ''), refused, again.reason)
     assert.deepEqual([(await git(repo, ['ls-remote', 'origin', branch])).split('\t')[0], listed(), state()], [commit, lines, [now, commit]])
   }
   await git(repo, ['push', '--force', 'origin', `${b}:${branch}`])

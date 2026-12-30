@@ -3115,6 +3115,12 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   assert.deepEqual(await end(1, { status: 'succeeded', quota: reading(5) }), ['headroom'])
   remove()
 
+  // Asked for its quota, an overloaded service rests as well.
+  let questions = 0
+  remove = add('mute/1', { quota: async () => (questions++ === 0 ? { unavailable: 'overloaded' } : { quota: reading(5) }) })
+  assert.deepEqual(await step('mute/1'), [false, 'resting', 10])
+  remove()
+
   // An Account that can be asked is asked every thirty minutes of a rest after quota, and a reading with room ends the
   // rest, not the row of failures.
   let asked = 0
@@ -3620,7 +3626,6 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
   removeEarly()
   remove()
 
-  // An answer counts from when it was given, whatever time it names.
   const timed = (observedAt: string) => ({ quota: { ...reading(20, 300), observedAt } })
   const hours = (count: number) => new Date(Date.now() + count * 60 * 60_000).toISOString()
   // The reading of an Attempt that names no time is as old as the Attempt, and one that names a later time than now is of now.

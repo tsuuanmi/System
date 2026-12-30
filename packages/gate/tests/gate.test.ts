@@ -1466,7 +1466,7 @@ describe('the command', () => {
     const [runtime, publishing] = ['packages/runtime/src/index.ts', 'packages/work/src/publish.ts']
     for (const [path, name, ...kinds] of [
       [runtime, 'loginNames', LOGINS, PERMISSIONS],
-      [publishing, 'asWritten', LOGINS],
+      [publishing, 'inspectCandidate', LOGINS],
     ] as const) {
       const here = await site(t, { base: { [path]: source(path) }, change: { [path]: edited(source(path), name) } })
       await answers(
