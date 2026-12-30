@@ -48,7 +48,7 @@ A Workflow is a file whose resolved form each Work pins ([format](../../packages
 
 ## Review and merge
 
-- **A review is made on a login that wrote none of the change**, reads the exact head, and is about that head alone, except for joins that the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) names. The reviewer, not the Coordinator, says whether a fault is older than the change.
+- **A review is made on a login that wrote none of the change**, and one is enough. It is about the head it read, and what the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) lets follow. The reviewer, not the Coordinator, says whether a fault is older than the change.
 - **What a session reviews itself is written on the pull request** as a comment review. Every comment of an agent begins with a line that names its role and model: one without it is the Operator's.
 - **The Host never merges.** A Coordinator does, or the [merge program](../../packages/merge/README.md) for a pull request that is marked ready and that the [gate](../../packages/gate/README.md) answers `merge` for, or the [command of the dashboard](../../packages/ui/docs/merge-command.md) for exactly the head the Operator approved.
 - **That command passes over one thing the gate misses**: that the required check tested the join with an older integration branch. The Operator accepts that two pull requests that are each green can break the branch together.

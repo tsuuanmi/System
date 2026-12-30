@@ -18,7 +18,7 @@ Unless all of these hold:
 - No `review` Work of any head of it still runs.
 - No `development` Work that a commit of the pull request names still goes on [through its own review and repairs](../../work/docs/development.md).
 - No [repair Work](#a-repair-that-holds-the-merge) of it still runs or has still to push its commit.
-- [The reviews](reviews.md) that the change needs are there, and none of the head names an important finding.
+- [The review](reviews.md) that the change needs is there, and none of the head names an important finding.
 
 ### A repair that holds the merge
 

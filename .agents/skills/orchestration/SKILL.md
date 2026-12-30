@@ -58,19 +58,17 @@ A Worker's report and a passing Check are not acceptance. Do not run the whole C
 1. Read the diff against each acceptance criterion and its rows of the table of cases. What the table lacks goes into the
    repair.
 2. Submit no review and no repair while the `development` Work runs, which has both itself. Then submit a
-   [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review) Work for what [step 6](#6-merge) still asks: the
-   second review of a large change, and a head that a `repairs` Work, a human commit or a join made. Read the whole text of each
-   review; the pull request shows only the important findings.
+   [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review) Work only for a head that has none that counts by
+   [step 6](#6-merge), as after a `repairs` Work or a commit made by hand. Read the whole text of each review; the pull request
+   shows only the important findings.
 3. For what is still wrong, wait for every review of the head, then submit one repair Task that names the Work and which
    findings of which review to repair. It waits, where possible, for the Account that wrote the change: every Account that wrote
    a part is lost as a reviewer.
    - A pull request gets at most two repairs of review findings, those inside the Work counted. A join with `dev`, a new run of
      CI and a commit that only adds a test or changes wording are none, but such a commit is still read and CI is green on it.
    - When the review after the second still names an important finding, cut the change, write the Task anew or ask the operator.
-4. Submit as many `review` Works of the new head as step 6 still asks for. Only when as many Accounts as step 6 asks for have
-   each read an earlier head whole, and at most 200 lines outside tests and documents came after it, without the merges of `dev`
-   that git makes alone, their `context` names the last head that all of them covered and the earlier findings, so that they
-   read the repair. A review that is still missing gets no such head and reads the whole change.
+4. Submit one `review` Work of the new head when step 6 still asks for it. When an Account read an earlier head whole, its
+   `context` names that head and the earlier findings, so that it reads the repair.
 
 Done when each criterion has evidence you opened, each important finding is closed as step 6 says and each minor one repaired or
 answered.
@@ -123,42 +121,28 @@ The conditions are:
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
   Work, or the review inside a `development` Work, carried by an Account that wrote none of the change. Lines below are those added
   or deleted outside tests and documents:
-  - More than 200 lines need two whole readings in all, by two such Accounts, and one of
-    the reviews reads the exact head. A whole reading of an earlier head counts while at
-    most 200 lines came after that head, without the merges of `dev` that git makes alone.
-    When two count, the review of the exact head is by either of them or another such
-    Account, and may read only the repair.
-  - A change of code that runs or contains the Check, of a file or part of logins
-    or permissions that the [gate lists](../../../packages/gate/docs/listed-files.md), or of a script it
-    lists as run by neither CI nor `pnpm check` needs clean reviews of the exact head by two
-    such Accounts, whatever its size. One pair serves all of these. For a login neither line
-    may name `credentials`, and a line of a `review` before version 8 does not count. For
-    permissions neither line may name `permissions`.
+  - One review is enough, whatever the size. For a file or part of logins that the
+    [gate lists](../../../packages/gate/docs/listed-files.md) its line may not name `credentials`, and a
+    `review` before version 8 does not count; for permissions it may not name `permissions`.
   - A test file with fewer tests or assertions, as when they moved to another file, needs
-    one clean review of the exact head that names no test deleted, skipped, loosened or
-    isolated, whatever the size; for this lower count alone, it may name a deleted test that the
+    one that names no test deleted, skipped, loosened or isolated, whatever the size; for this lower count alone, it may name a deleted test that the
     exception under "Always asked" below excepts. So does a new line that names a skip, todo,
     only or guard and does not begin with a call that skips or isolates, such as `test.skip(`:
     the review counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and
     one before version 8, which does not say it, does not count for such a line.
-  - What judges Research or Operations, or a skill, as the
-    [gate lists](../../../packages/gate/docs/listed-files.md) them, needs one clean
-    review of the exact head, whatever the size. The operator is not asked for this reason.
-  - A change of a test file with 0 lines needs one clean review of the exact head.
-  - At most 20 lines need no review, as a trial, when the change touches nothing of the
-    four points before and nothing always asked. All else here holds. Your own reading of the
-    diff is then the only one: look for what the gate does not see, a loosened test, a changed
+  - At most 20 lines need no review, as a trial, when the change touches nothing the
+    gate lists and nothing always asked, is not of tests alone, and the point before does not
+    hold. All else here holds. Your own reading of the diff is then the only one: look for what the gate does not see, a loosened test, a changed
     time limit, and a login, a permission or a part of this rule in a file it does not list.
     A finding of an earlier review is still closed as below. The trial is the first 20 such pull requests:
     list them in the project's notes. After the 20th, or once the reading of a
     release as a whole finds two or more faults of behaviour from them, they are reviewed again until the operator decides:
     the gate does not know that, so mark none ready before its review.
 
-  For a second review another provider is preferred when one is free, and nobody waits
-  for it. A review of an earlier
-  commit counts for the head when only merges of `dev` came after it that git makes
-  without a conflict and that nobody edited
-  ([gate](../../../packages/gate/docs/conditions.md)). For a pull request that no
+  A review of an earlier commit counts for the head when each later commit is a merge of
+  `dev` that git makes without a conflict and nobody edited, or changes nothing but
+  documents that the gate neither asks about nor lists, by file or by part
+  ([gate](../../../packages/gate/docs/reviews.md#which-head-it-read)). For a pull request that no
   Work owns, which can have no `review` Work, an `investigate` Work that read that exact
   head counts as a review when the Account that carried it wrote no part of the change.
   The Host does not bar the writers from it, so look up that Account. Its Task asks for

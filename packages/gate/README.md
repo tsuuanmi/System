@@ -40,7 +40,7 @@ It needs `git` 2.38 or later, a `gh` whose account may read the repository, and 
 | You want to | Read |
 | --- | --- |
 | Know why it says `not-yet` or `ask` | [What an answer needs](docs/conditions.md) |
-| Know which reviews a change needs | [Reviews](docs/reviews.md) |
+| Know whether a change needs a review, and which counts | [Reviews](docs/reviews.md) |
 | Know what a file or a skipped test leads to | [Listed files](docs/listed-files.md) |
 | Know what to check yourself | [What it cannot tell](docs/what-it-cannot-tell.md) |
 
