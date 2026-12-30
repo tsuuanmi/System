@@ -8,7 +8,7 @@ A line `missing:` or `ask:` names what is wrong.
 
 ## The review
 
-**The Task of the Work that opened the pull request says [how many reviews](../../../docs/operations/write-a-task.md#how-many-reviews) its head needs**, after later commits too. It is one when this Host holds no such Work, and instead of `none` when that Work only found the pull request. At `none`, and for ordinary documents alone but at `two`, none is needed while no review named anything or lacks its last line. A document (`*.md`) is ordinary unless it is a skill (`.agents/skills/`, `.claude/`, `packages/mcp/skills/`), stands in the `tests/` of a package, or gives a reason to ask. A review counts when:
+**The Task of the Work that opened the pull request says [how many reviews](../../../docs/operations/write-a-task.md#how-many-reviews) its head needs**, after later commits too. It is one when this Host holds no such Work, and instead of `none` unless that Work succeeded and opened the pull request itself; while one that asks for `none` runs, the answer is `not-yet`. At `none`, and for ordinary documents alone but at `two`, none is needed while no review named anything or lacks its last line. A document (`*.md`) is ordinary unless it is a skill (`.agents/skills/`, `.claude/`, `packages/mcp/skills/`), stands in the `tests/` of a package, or gives a reason to ask. A review counts when:
 
 - it is a `review` Work that succeeded, or the review step of a `development` Work that a commit of the pull request names;
 - its text ends with the [fixed line](../../work/workflows/review.yml), and **a finding counts only in exactly the form asked for there**;

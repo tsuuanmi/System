@@ -1195,6 +1195,58 @@ describe('the command', () => {
     assert.deepEqual([got.status, got.out], [1, ''], got.err)
   })
 
+  test('a Work that has the pull request in any try is held to the level of its Task, and `none` is taken only from one that opened it and succeeded', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const here = await site(t, { reviews: [] })
+    // One commit for all: only what the Host says of the Work changes.
+    const head = openedBy(here, { review: 'two' })
+    const held = here.works.get(opener)!
+    const [at, second] = [held.admittedAt, /missing: the Task of Work \S+ asks for two reviews, and the second is missing$/]
+    type Tries = NonNullable<WorkView['publication']>['attempts']
+    const became = (status: WorkView['status'], attempts: Tries, address: { url?: string } = { url: URL }) =>
+      void here.works.set(opener, { ...held, status, publication: { ...address, attempts } })
+    const failed = { at, step: 'implement', outcome: 'failed' as const, reason: 'the head could not be read', number: 7, url: URL }
+    const opened = { at, step: 'implement', outcome: 'opened' as const, number: 7, url: URL }
+    const away = { at, step: 'implement', outcome: 'failed' as const, reason: 'away' }
+
+    const clean = here.review({ head })
+    for (const tries of [[failed], [failed, failed, failed], [away, { ...opened, comment: `${URL}#1` }]]) {
+      became('failed', tries)
+      await answers(here, 'not-yet', second)
+    }
+    // A try that names another pull request is none of this one.
+    became('failed', [{ ...failed, url: `${URL}9` }], { url: `${URL}9` })
+    await answers(here, 'merge', ...four)
+    here.works.delete(clean)
+
+    here.artifacts.set(`task-${opener}`, JSON.stringify({ review: 'none' }))
+    became('succeeded', [failed, opened])
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: .* asks for none$/)
+    for (const [status, tries] of [
+      ['cancelled', [opened]],
+      ['failed', [opened]],
+      ['succeeded', [failed]],
+    ] as [WorkView['status'], Tries][]) {
+      became(status, tries)
+      await answers(here, 'not-yet', unread)
+    }
+
+    // While it runs that is the one reason, also before its record has the address or while its tries fail.
+    const runs = new RegExp(`missing: the Work ${opener}, whose Task asks for no review, is still running$`)
+    for (const [tries, address] of [[[opened]], [[failed]], [[], {}], [[away], {}]] as [Tries, { url?: string }?][]) {
+      became('running', tries, address)
+      await answers(here, 'not-yet', runs)
+    }
+    // Also when no commit names it.
+    became('running', [opened])
+    here.push(here.commit([here.base], { 'packages/api/src/b.ts': 'by hand\n' }))
+    await answers(here, 'not-yet', runs)
+    // One that runs for another pull request is not waited for.
+    became('running', [{ ...opened, url: `${URL}9` }], { url: `${URL}9` })
+    await answers(here, 'not-yet', unread)
+  })
+
   test('a large change of a login is `merge` with one clean review of the head and not without, and `ask` when it names credentials or permissions', {
     timeout: LIMIT,
   }, async (t) => {

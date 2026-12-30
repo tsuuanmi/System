@@ -36,7 +36,7 @@ acceptance:
 
 ## How many reviews
 
-`review` says how many reviews the change gets. You decide, by one question: could a fault here stop Works from running right, or harm logins, permissions or stored data? If not, as in most changes of the dashboard, reports and research, `none`: the Check is enough. If so, `one`, and `two` where such a fault would be serious or hard to undo. In doubt, or without the field, it is `one`.
+`review` says how many reviews the change gets. You decide, by one question: could a fault here stop Works from running right, or harm logins, permissions or stored data? If not, as in most changes of the dashboard, reports and research, `none`: the Check is enough. If so, `one`, and `two` where such a fault would be serious or hard to undo. In doubt, or without the field, it is `one`. At `none` nobody reads the change, so a loosened test, or code of logins, permissions or the Check that the gate does not list, is asked of nobody: a change that may do that is not `none`. Nor is one of the findings loop.
 
 ## A repair
 

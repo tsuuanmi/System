@@ -137,14 +137,17 @@ const asking = z.object({ review: z.enum(['none', 'one', 'two']) })
 
 /**
  * How many reviews the Task of the Work that opened the pull request asks for, and that Work. The branch names it, whatever
- * commits follow. It is one where this Host holds no such Work, and where the Task does not say. A pull request that the Work
- * only found may be somebody else's, so its `none` does not hold.
+ * commits follow, and any try to publish it has the address, also one that opened the pull request and then failed. It is one
+ * where this Host holds no such Work, and where the Task does not say. `none` holds only for a Work that succeeded and has a try
+ * that opened the pull request: one that it only found may be somebody else's. `runs` says that the Work, whose Task asks for
+ * none, still runs; its record may not have the address yet.
  */
-async function levelOf(url: string, branch: string, rows: Row[]): Promise<{ level: 'none' | 'one' | 'two'; opener?: string }> {
+async function levelOf(url: string, branch: string, rows: Row[]): Promise<{ level: 'none' | 'one' | 'two'; opener?: string; runs?: true }> {
   const name = workNamed(branch)
-  for (const { id, task, repairs, publication } of await shown(name ? rows.flatMap(({ id }) => (id.startsWith(name) ? [id] : [])) : [])) {
-    const made = (publication?.attempts ?? []).filter((one) => !one.comment && one.url?.toLowerCase() === url.toLowerCase()).map(({ outcome }) => outcome)
-    if (repairs !== undefined || !(made.includes('opened') || made.includes('found'))) continue
+  for (const { id, status, task, repairs, publication } of await shown(name ? rows.flatMap(({ id }) => (id.startsWith(name) ? [id] : [])) : [])) {
+    const here = (publication?.attempts ?? []).filter((one) => one.url?.toLowerCase() === url.toLowerCase())
+    const unaddressed = status === 'running' && publication?.url === undefined
+    if (repairs !== undefined || !(here.length || unaddressed)) continue
     let said: unknown
     const text = await textOf(task)
     try {
@@ -153,7 +156,9 @@ async function levelOf(url: string, branch: string, rows: Row[]): Promise<{ leve
       // A Work of an early release has one text for its Task.
     }
     const level = asking.safeParse(said).data?.review ?? 'one'
-    return { level: level === 'none' && !made.includes('opened') ? 'one' : level, opener: id }
+    if (level !== 'none') return { level, opener: id }
+    if (status === 'running') return { level, opener: id, runs: true }
+    return { level: status === 'succeeded' && here.some(({ outcome, comment }) => outcome === 'opened' && !comment) ? 'none' : 'one', opener: id }
   }
   return { level: 'one' }
 }
@@ -408,7 +413,7 @@ async function judge(number: number): Promise<Answer> {
 
   const { red, check } = await checked(repository, head)
   const rows = await everyWork((params) => askHost('work.list', params))
-  const { level, opener } = await levelOf(pull.html_url, pull.head.ref, rows)
+  const { level, opener, runs } = await levelOf(pull.html_url, pull.head.ref, rows)
   const { found, join, heads, changes, conflicts, messages } = await fetched(checkout, [head, dev], async (run) => {
     const messages = await run('log', '--format=%B', `${dev}..${head}`)
     const found = [...(await reviewsOf(pull.html_url, rows)), ...(await insideOf(pull.html_url, messages, rows))]
@@ -445,10 +450,11 @@ async function judge(number: number): Promise<Answer> {
 
   missing.push(...(await repairsOf(pull.html_url, head, rows, new Set([...found.map(({ reviewed }) => reviewed), ...worksIn(messages)]))))
 
-  for (const { work, head: other, running } of found) {
+  if (runs) missing.push(`the Work ${opener}, whose Task asks for no review, is still running`)
+  for (const { work, reviewed, head: other, running } of found) {
     // What one of an earlier head will name is heard too, so it is waited for.
     if (running && other) missing.push(`the review ${work} of ${heads.has(other) ? 'this' : 'an earlier'} head is still running`)
-    else if (running) missing.push(`the review ${work} is still running, or a repair after it`)
+    else if (running && !(runs && reviewed === opener)) missing.push(`the review ${work} is still running, or a repair after it`)
   }
   const reviews = found.filter((review) => !review.running)
   const here = reviews.filter((review) => heads.has(review.head))
