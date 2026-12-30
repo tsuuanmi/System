@@ -1634,38 +1634,62 @@ fs.chmodSync = (...args) => {
     )
     for (const name of ['one', 'two']) assert.ok(leftOut.includes(`projects/repo/${name}`), `the credentials led to ${name}`)
 
-    // The block of the page on a restore, on this home, whose path is relative, has a space and ends in a slash.
+    // The block of the page on a restore: on this home, whose path is relative, has a space and ends in a slash, and then on
+    // the default home, without the variable.
     const restorePage = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/restore-a-backup.md'), 'utf8')
     const block = /```sh\n([^`]*nothing was moved[^`]*)```/.exec(restorePage)![1]!
-    const restore = (time: string) =>
-      execute('sh', ['-c', `cd "$HOME" &&\n${block.replaceAll('<time>', time)}`], { ...process.env, HOME: user, SYSTEM_HOME: 'a home/', CDPATH: '.' })
-    // One in the place of earlier backups, beside the home.
-    cpSync(report.path, `${home}-backups/earlier`, { recursive: true, verbatimSymlinks: true })
-    writeFileSync(join(`${home}-backups`, 'earlier', 'reports.yml'), 'earlier')
-    writeFileSync(join(home, 'reports.yml'), 'later')
-    const before = tree(home)
-    const none = await restore('none')
-    assert.equal(none.status, 1, none.stderr)
-    assert.match(none.stderr, /nothing was moved/)
-    assert.deepEqual([tree(home), existsSync(`${home}-replaced`)], [before, false], 'without the backup nothing is moved')
-    for (const [name, text] of [
-      [report.path.slice(join(home, 'backups/').length), '[]\n'],
-      ['earlier', 'earlier'],
+    const usual = join(user, '.system')
+    // One backup in each place, told apart by a file; one that is in both, and one that is whole in the earlier place alone.
+    const time = report.path.slice(join(home, 'backups/').length)
+    const places = [
+      [`backups/before-update/${time}`, 'below'],
+      ['-backups/earlier', 'earlier'],
+      ['-backups/before-update/earlier', 'earlier, below'],
+      [`-backups/${time}`, 'not this one'],
+      ['-backups/half', 'whole'],
+    ] as const
+    for (const [place, text] of places) {
+      const copy = place.startsWith('-') ? `${home}${place}` : join(home, place)
+      cpSync(report.path, copy, { recursive: true, verbatimSymlinks: true })
+      writeFileSync(join(copy, 'reports.yml'), text)
+    }
+    mkdirSync(join(home, 'backups', 'half'))
+    cpSync(join(report.path, 'backup.json'), join(home, 'backups', 'half', 'backup.json'))
+    for (const [at, variables] of [
+      [home, { SYSTEM_HOME: 'a home/', CDPATH: '.' }],
+      [usual, { SYSTEM_HOME: undefined }],
     ] as const) {
-      writeFileSync(join(home, 'reports.yml'), 'later')
-      const copies = [tree(join(home, 'backups')), tree(`${home}-backups`)]
-      const restored = await restore(name)
-      assert.equal(restored.status, 0, restored.stderr)
-      assert.equal(readFileSync(join(home, 'reports.yml'), 'utf8'), text, name)
-      const [replaced] = readdirSync(`${home}-replaced`)
-      assert.equal(readFileSync(join(`${home}-replaced`, replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
-      assert.deepEqual([tree(join(home, 'backups')), tree(`${home}-backups`)], copies, 'both places are as they were')
-      // The directory is named by the second.
-      rmSync(`${home}-replaced`, { recursive: true })
+      if (at === usual) for (const end of ['', '-backups']) renameSync(`${home}${end}`, `${usual}${end}`)
+      const restore = (time: string) =>
+        execute('sh', ['-c', `cd "$HOME" &&\n${block.replaceAll('<time>', time)}`], { ...process.env, HOME: user, ...variables })
+      writeFileSync(join(at, 'reports.yml'), 'later')
+      const before = tree(at)
+      const kept = () => [tree(join(at, 'backups')), tree(`${at}-backups`)]
+      const copies = kept()
+      const none = await restore('none')
+      assert.equal(none.status, 1, none.stderr)
+      assert.match(none.stderr, /nothing was moved/)
+      assert.deepEqual([tree(at), existsSync(`${at}-replaced`)], [before, false], 'without the backup nothing is moved')
+      for (const [name, text] of [
+        [time, '[]\n'],
+        [`before-update/${time}`, 'below'],
+        ['earlier', 'earlier'],
+        ['before-update/earlier', 'earlier, below'],
+        ['half', 'whole'],
+      ] as const) {
+        writeFileSync(join(at, 'reports.yml'), 'later')
+        const restored = await restore(name)
+        assert.equal(restored.status, 0, restored.stderr)
+        assert.equal(readFileSync(join(at, 'reports.yml'), 'utf8'), text, name)
+        const [replaced] = readdirSync(`${at}-replaced`)
+        assert.equal(readFileSync(join(`${at}-replaced`, replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
+        assert.deepEqual(kept(), copies, 'both places are as they were')
+        // The directory is named by the second.
+        rmSync(`${at}-replaced`, { recursive: true })
+      }
     }
 
-    // The block that copies the store beside a serving Host, for a user whose files others may read and the default home.
-    renameSync(home, join(user, '.system'))
+    // The block that copies the store beside a serving Host, for a user whose files others may read.
     const copyPage = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/open-a-copy-of-the-store.md'), 'utf8')
     const beside = /```sh\n([^`]*require\("node:sqlite"\)[^`]*)```/.exec(copyPage)![1]!
     const env = { ...process.env, HOME: user, TMPDIR: user, PATH: `${dirname(process.execPath)}:${process.env.PATH}` }
@@ -2040,30 +2064,51 @@ syncBuiltinESMExports()`
     await comes(async () => (await account(two.ref)).capabilities.includes('tier.economy'), 'the changed Account is not listed')
     assert.equal((await account(unset.ref)).state, 'signed-out')
 
-    // The Account of the running Attempt leaves.
+    // The Account of the running Attempt leaves, and comes back as full as it was.
     save([two])
     await comes(async () => (await refs()) === 'claude-code/2', 'the removed Account is still listed')
     assert.equal((await call(socketPath(home), 'work.show', { work: first })).status, 'running')
+    save([one])
+    await comes(async () => (await refs()) === 'claude-code/1', 'the Account is not listed again')
+    const third = await submit('Wait for the full Account.', {})
+    assert.equal((await call(socketPath(home), 'work.show', { work: third })).waiting, 'an Account: claude-code/credential/TOKEN_ONE runs 1 of 1 Attempts')
     writeFileSync(join(dir, 'release'), '')
-    const { status, reason, steps } = await finished(home, first)
-    assert.deepEqual([status, steps[0]!.attempts.map((attempt) => attempt.worker)], ['succeeded', ['claude-code/1']], reason)
+    for (const work of [first, third]) {
+      const { status, reason, steps } = await finished(home, work)
+      assert.deepEqual([status, steps[0]!.attempts.map((attempt) => attempt.worker)], ['succeeded', ['claude-code/1']], reason)
+    }
 
     // A refused row changes nothing of its own; the good row beside it applies, and the work row waits for a restart.
     boot[0].config.slots = 4
     const email = 'ann.person@example.com'
     save([one, one], { id: 'no-such-row', config: {} }, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } })
     await comes(async () => /claude-code.*lists the Account claude-code\/1 twice/.test((await settings()).reason ?? ''), 'the refusal is not reported')
-    assert.deepEqual([await refs(), (await settings()).pendingRestart], ['claude-code/2 codex/1', ['work']])
+    assert.deepEqual([await refs(), (await settings()).pendingRestart], ['claude-code/1 codex/1', ['work']])
     assert.match((await settings()).reason!, /patch: entry "no-such-row" not found/, 'a patch that reaches no row is named')
     // Every client reads the reason, so it says where the fault is and never shows an email.
     for (const [text, told] of [
       [`- id: codex\n  config: "${email}" x\n`, 'cordis.patch.yml: settings refused: host: failed to parse patches: UNEXPECTED_TOKEN at line 2, column 36'],
-      [JSON.stringify([{ id: 'gemini-website', config: { [`email:${email}`]: 1 } }]), 'Unrecognized key: "email:<email>"'],
+      // With the row of the fake CLI: the one of the Profile would run the real CLI.
+      [JSON.stringify([...boot, { id: 'gemini-website', config: { [`email:${email}`]: 1 } }]), 'Unrecognized key: "email:<email>"'],
     ] as const) {
       writeFileSync(path, text)
       await comes(async () => (await settings()).reason?.includes(told) === true, `not reported: ${told}`)
       assert.ok(!(await settings()).reason!.includes(email))
     }
+
+    // An Attempt on a removed Account is still cancelled with the Host, and keeps its change.
+    save([one])
+    await comes(async () => (await refs()) === 'claude-code/1' && (await settings()).reason === undefined, 'the fixed file still has a reason')
+    const last = await submit('Stop with the Host.', { mode: 'hang', pids: join(dir, 'last.pids') })
+    await appears(join(dir, 'last.pids'))
+    save([two])
+    await comes(async () => (await refs()) === 'claude-code/2', 'the removed Account is still listed')
+    child.kill('SIGTERM')
+    assert.equal(await exited(child), 0, 'the Host stops within its limit, past which it exits 1')
+    await serve(t, home)
+    const stopped = (await call(socketPath(home), 'work.show', { work: last })).steps[0]!.attempts[0]!
+    assert.equal(stopped.status, 'cancelled')
+    assert.equal(git(repo, 'show', `${stopped.change!.commit}:half.txt`), 'interrupted edit', 'the cancelled Attempt keeps what its Worker had written')
   })
 
   test('a cancelled Work leaves no process of a CLI that ignores the first signal, and work wait tells how it ended', { timeout: 300_000 }, async (t) => {

@@ -357,6 +357,15 @@ describe('system update', { concurrency: 4 }, () => {
     writeFileSync(join(s.home, 'running'), '1')
     repoint(s, s.first)
 
+    // A Host that falls silent during the wait fails the update before it switches.
+    const silenced = await waiting(100)
+    writeFileSync(join(s.home, 'silent'), '99')
+    const unanswered = await silenced.done
+    assert.equal(unanswered.status, 1, unanswered.stderr)
+    assert.match(unanswered.stderr, /listens and does not answer/)
+    assert.equal(current(s.home), `releases/${s.first}`)
+    rmSync(join(s.home, 'silent'))
+
     const left = await waiting(5)
     const rival = await update(s).done
     assert.equal(rival.status, 3, rival.stderr)
@@ -425,7 +434,7 @@ syncBuiltinESMExports()`
     assert.match(resumed.stderr, /no Host answers/)
   })
 
-  test('a branch is the one of the origin, not the one the clone was made with; a commit, a tag and origin/<branch> are themselves, and an empty rev is refused; with the origin gone an update goes on to a full commit that source/ holds and says so, and to any other rev it switches to no release and gives the words of git', {
+  test('a branch is the one of the origin, not the one the clone was made with; a commit, a tag and origin/<branch> are themselves, and an empty rev is refused; with the origin gone an update goes on to a full commit that source/ holds whole and says so, and to any other rev it switches to no release and gives the words of git', {
     timeout: 300_000,
   }, async (t) => {
     const s = site(t)
@@ -467,7 +476,15 @@ syncBuiltinESMExports()`
       new RegExp(`^host update: git fetch in [^]*does not appear to be a git repository[^]*; going on without it: .*source holds ${uninstalled}`, 'm'),
       `it says that it goes on without the origin: ${back.stderr}`,
     )
-    assert.equal(current(s.home), `releases/${uninstalled}`, 'a full commit that source/ holds is switched to')
+    assert.equal(current(s.home), `releases/${uninstalled}`, 'a full commit that source/ holds whole is switched to')
+
+    const tree = git(join(s.home, 'source'), 'rev-parse', `${second}^{tree}`)
+    rmSync(join(s.home, 'source', '.git', 'objects', tree.slice(0, 2), tree.slice(2)))
+    const broken = await update(s, '--to', second).done
+    assert.equal(broken.status, 1, `a commit held in part: ${broken.stderr}`)
+    assert.match(broken.stderr, /^host update: git (worktree|reset) in [^]*; no release was switched to$/m, `a commit held in part: ${broken.stderr}`)
+    assert.doesNotMatch(broken.stderr, /^ +at /m, 'a commit held in part: no stack')
+    assert.equal(current(s.home), `releases/${uninstalled}`, 'a commit that source/ holds in part is not switched to')
   })
 
   test('a remote that accepts and stays silent ends the fetch and the clone at their limits, each named before it starts, and a clone that was ended leaves no source/', {

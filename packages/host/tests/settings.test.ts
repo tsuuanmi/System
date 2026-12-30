@@ -53,7 +53,7 @@ function file(t: TestContext): string {
   return join(home, 'cordis.patch.yml')
 }
 
-test('a settings file that is gone is told and takes nothing away for some ten seconds, then it counts as removed; a home without one has no reason', async (t) => {
+test('a settings file that is gone is told and takes nothing away for some ten seconds, then it counts as removed; one that cannot be read never does; a home without one has no reason', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const path = file(t)
   const contents = `- id: machines
@@ -80,6 +80,19 @@ test('a settings file that is gone is told and takes nothing away for some ten s
   // Back in time, it is as it was, and the next time it is missing counts from its own start.
   writeFileSync(path, contents)
   await until('the file that is back has no reason', () => status().reason === undefined)
+  assert.deepEqual([applied, status()], [[], { pendingRestart: [] }])
+
+  // One that cannot be read is told as that, and never counts as removed.
+  rmSync(path)
+  mkdirSync(path)
+  for (let reads = 0; reads < 24; reads++) {
+    await tick()
+    assert.match(status().reason ?? 'no reason', /^cordis\.patch\.yml: settings refused: EISDIR/)
+  }
+  assert.deepEqual([applied, status().pendingRestart], [[], []])
+  rmSync(path, { recursive: true })
+  writeFileSync(path, contents)
+  await until('the unchanged file that can be read again has no reason', () => status().reason === undefined)
   assert.deepEqual([applied, status()], [[], { pendingRestart: [] }])
 
   rmSync(path)
