@@ -862,7 +862,7 @@ export const operations = {
   }),
   'schedule.list': operation({
     summary:
-      'List the declared Schedules, as the settings of the Host have them now: the fields of each, whether it is paused, its next time as far as the Host knows it, and its Questions by file name with their title and whether each is resting. refusal says why a file is not told as a Question, and unknown why the Questions could not be read. At most 1,000 Questions are told in all, and omitted counts the others of a Schedule: ask for one Project then. ' +
+      'List the declared Schedules, as the settings of the Host have them now: the fields of each, whether it is paused, its next time as far as the Host knows it, and its Questions by file name with their title and whether each is resting. refusal says why a file is not told as a Question, and unknown why the Questions could not be read. Of very many only the first are told, and omitted counts the others of a Schedule: ask for one Project then. ' +
       'Whether a Schedule runs without trouble is in host.status.',
     read: true,
     params: z.object({ project: project.optional().describe('Only the Schedules of this Project.') }).strict(),

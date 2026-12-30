@@ -311,7 +311,11 @@ function rest(state: State, name: string, now: number, work: Io['work']): void {
   }
   closeCadence(state, now, work)
   state.cadences ??= []
-  if (state.last) state.last.retryAsked = true
+  if (state.last) {
+    state.last.retryAsked = true
+    // Nor is it told as one that failed after its retry.
+    state.settledFiring = state.last.firing
+  }
   for (const key of ['nextAt', 'lookup', 'reason', 'reasons', 'refusedFiles', 'trouble', 'skipped'] as const) delete state[key]
 }
 

@@ -668,7 +668,7 @@ test('a paused Schedule asks nothing, not even what waited, and taken up again i
     row = await h.begin([paused])
     assert.equal(h.submitted.length, sent, `${why}: paused`)
     row = await h.begin()
-    assert.deepEqual([h.submitted.length, row.status()[0]!.nextAt], [sent, utc('12')], `${why}: taken up`)
+    assert.deepEqual([h.submitted.length, row.status()[0]!.nextAt, row.status()[0]!.trouble], [sent, utc('12'), undefined], `${why}: taken up`)
     h.answer()
     await h.turn(row, '12', '15')
     return h.submitted.slice(sent).map(({ key, task }) => [key, task.title])

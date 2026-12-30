@@ -3,6 +3,8 @@
  * `cordis.patch.yml`, changed in the document of the library `yaml`; a Question is a file of the directory of its Schedule.
  * Every file is read at each call, and the changes are carried out one after the other.
  */
+import { isUtf8 } from 'node:buffer'
+import { randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -34,8 +36,8 @@ const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'unk
 const words = (error: unknown) => withoutEmails(error instanceof Error ? error.message : String(error)).slice(0, 300)
 const shown = ({ paused = false, ...entry }: Declaration) => ({ ...entry, paused })
 
-/** The most Questions that a list tells, and the longest text of a file, as JSON, that is answered: a client takes a reply of 1 MiB. */
-const MOST_LISTED = 1000
+/** How much of Questions a list tells, and of a file an answer, as JSON: a client takes a reply of 1 MiB. */
+const MOST_LISTED = 500_000
 const MOST_ANSWERED = 1_000_000
 
 /** Keep the comments of what is taken out: above what follows it, else at the end of its list or map. */
@@ -48,9 +50,9 @@ function keep(taken: (string | null | undefined)[], next: Node | undefined, pare
 /** Put a whole file in its place; `ready` is asked in the last instant before. */
 function put(path: string, text: string, mode: number, ready = () => {}): void {
   // Not a name that ends in .yml: a Firing may read the directory at any moment.
-  const temporary = `${path}.${process.pid}.tmp`
+  const temporary = `${path}.${randomUUID()}.tmp`
   try {
-    writeFileSync(temporary, text, { mode: 0o600, flush: true })
+    writeFileSync(temporary, text, { mode: 0o600, flag: 'wx', flush: true })
     chmodSync(temporary, mode)
     ready()
     renameSync(temporary, path)
@@ -59,6 +61,12 @@ function put(path: string, text: string, mode: number, ready = () => {}): void {
   } finally {
     rmSync(temporary, { force: true })
   }
+}
+
+/** The text of a file that is to be written again; one that is not UTF-8 would lose what it holds. */
+const textOf = (bytes: Buffer, file: string): string => {
+  if (!isUtf8(bytes)) throw refused(`${file} is not UTF-8 that can be read: change it by hand`)
+  return bytes.toString()
 }
 
 /** The settings with their list of Schedules; `list` is absent where they have no row for them. No error quotes them. */
@@ -72,7 +80,7 @@ function open(home: string): { path: string; bytes: Buffer; document: Document; 
   } catch (error) {
     if (codeOf(error) !== 'ENOENT') throw refused(`cordis.patch.yml could not be read (${codeOf(error)})`)
   }
-  const document = parseDocument(bytes.toString(), { logLevel: 'error' }) as Document
+  const document = parseDocument(textOf(bytes, 'cordis.patch.yml'), { logLevel: 'error' }) as Document
   if (document.errors.length) throw byHand('is not YAML that can be read')
   const rows = isSeq(document.contents) ? document.contents.items.filter((row): row is YAMLMap => isMap(row) && row.get('id') === 'schedule') : []
   if (!rows.length) return { path, bytes, document, entries: [] }
@@ -135,14 +143,8 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
       for (const resting of [false, true]) {
         const from = directory(home, entry, resting)
         if (from === undefined) continue
-        for await (const { file, path, ...one } of questionEntries(from, parseQuestion)) {
-          const link = lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()
-          const said = link
-            ? { refusal: 'is a link, which is not read here; the Schedule follows it' }
-            : 'task' in one
-              ? { title: words(one.task.title) }
-              : { refusal: words(one.refusal) }
-          questions.push({ file, ...said, resting })
+        for await (const { file, ...one } of questionEntries(from, parseQuestion)) {
+          questions.push({ file, ...('task' in one ? { title: words(one.task.title) } : { refusal: words(one.refusal) }), resting })
         }
       }
       return { questions }
@@ -203,7 +205,8 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
     }
     if (text === undefined) throw byHand('is written in a way that this change would break, such as with an anchor')
     put(path, text, statSync(path).mode & 0o7777, () => {
-      if (!readFileSync(path).equals(bytes)) throw refused('cordis.patch.yml was changed by somebody else during this call; send the same request again')
+      if (realpathSync(join(home, 'cordis.patch.yml')) !== path || !readFileSync(path).equals(bytes))
+        throw refused('cordis.patch.yml was changed by somebody else during this call; send the same request again')
     })
     return { schedule: shown(gone ? entries[n]! : (entry as unknown as Declaration)), ...(gone ? { deleted: true as const } : {}) }
   }
@@ -225,7 +228,7 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
     if (errors.length) throw refused(errors.join('; '))
     if (fileOf(directory(home, entry, true), file)?.mode !== undefined) throw refused(`${file} rests: wake it first, or take another name`)
     const { path, mode } = fileOf(directory(home, entry, false, true), file)!
-    const replaced = mode === undefined ? {} : { replaced: readFileSync(path, 'utf8') }
+    const replaced = mode === undefined ? {} : { replaced: textOf(readFileSync(path), file) }
     if (JSON.stringify(replaced).length > MOST_ANSWERED) throw refused(`${file} is too long to be answered as replaced: move it by hand, or take another name`)
     put(path, stringify(task, { lineWidth: 0 }), mode ?? 0o600)
     return { path, resting: false, ...replaced }
@@ -241,8 +244,7 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
       })
       let room = MOST_LISTED
       const cut = (one: Listed): Listed => {
-        const questions = one.questions.slice(0, room)
-        room -= questions.length
+        const questions = one.questions.filter((question) => (room -= JSON.stringify(question).length) > 0)
         return { ...one, questions, ...(questions.length < one.questions.length ? { omitted: one.questions.length - questions.length } : {}) }
       }
       return { schedules: (await Promise.all(schedules)).map(cut) }

@@ -41,6 +41,9 @@ const SETTINGS = `# Mine
 `
 const COMMENTS = ['# Mine', '# of owner@example.com', '# The beat.', '# often', '# under the beat', '# after the list']
 const TASK = { title: 'Which retry method suits us?', goal: 'Open the manuals.', decides: 'The method.', evidence: 'Manuals count.' }
+/** Of the form that macOS computes too, with no shorthand. */
+const DAILY = '*-*-* 00:00:00'
+const WEEKLY = 'Mon *-*-* 00:00:00'
 const BY_HAND = '*-*-* 03:33:33'
 
 const dirs: string[] = []
@@ -166,11 +169,11 @@ test('a Schedule and its Questions are made, changed, paused, taken up, rested, 
   await ask('schedule.change', made)
   assert.match(text(), /\n +- name: often\n/, 'an emptied list is written in lines again')
   // Of two sent at once neither is refused or lost.
-  await Promise.all([ask('schedule.change', { ...made, name: 'last' }), ask('schedule.change', { ...often, at: 'daily' })])
+  await Promise.all([ask('schedule.change', { ...made, name: 'last' }), ask('schedule.change', { ...often, at: DAILY })])
   assert.deepEqual(
     (await ask('schedule.list', {})).schedules.map(({ name, at }) => [name, at]),
     [
-      ['often', 'daily'],
+      ['often', DAILY],
       ['last', made.at],
     ],
   )
@@ -187,7 +190,7 @@ test('a Schedule and its Questions are made, changed, paused, taken up, rested, 
         # why it is paused
         paused: true # until May
         workflow: research
-        at: &at daily # each day
+        at: &at '${DAILY}' # each day
         # why economy
         tier: economy # for now
       - name: beat
@@ -197,12 +200,12 @@ test('a Schedule and its Questions are made, changed, paused, taken up, rested, 
 `
   writeFileSync(settings, row)
   await ask('schedule.change', { ...often, paused: false, tier: '' })
-  await ask('schedule.change', { project: 'shop', name: 'beat', at: 'weekly' })
+  await ask('schedule.change', { project: 'shop', name: 'beat', at: WEEKLY })
   assert.deepEqual(
     (await ask('schedule.list', {})).schedules.map(({ questions: _, nextAt: __, ...one }) => one),
     [
-      { ...often, workflow: 'research', at: 'daily', paused: false },
-      { project: 'shop', name: 'beat', workflow: 'research', at: 'weekly', paused: false },
+      { ...often, workflow: 'research', at: DAILY, paused: false },
+      { project: 'shop', name: 'beat', workflow: 'research', at: WEEKLY, paused: false },
     ],
   )
   const comments = (yaml: string) => [...yaml.matchAll(/# ?(.*)/g)].map(([, words]) => words)
@@ -213,7 +216,7 @@ test('what does not fit is refused, no reason quotes the settings, and nothing i
   const { home, settings, questions, ask, text } = await site(t)
   const outside = mkdtempSync(join(tmpdir(), 'system-schedule-outside-'))
   dirs.push(outside)
-  for (const name of ['linked', 'rests']) await ask('schedule.change', { project: 'shop', name, workflow: 'research', at: 'daily' })
+  for (const name of ['linked', 'rests']) await ask('schedule.change', { project: 'shop', name, workflow: 'research', at: DAILY })
   for (const [file, resting] of [
     ['one.yml', false],
     ['two.yml', true],
@@ -247,16 +250,16 @@ test('what does not fit is refused, no reason quotes the settings, and nothing i
     assert.deepEqual(files(), before, JSON.stringify(params))
   }
   const beat = { project: 'shop', name: 'beat' }
-  const fresh = { project: 'shop', name: 'fresh', workflow: 'research', at: 'daily' } as const
+  const fresh = { project: 'shop', name: 'fresh', workflow: 'research', at: DAILY } as const
   for (const [params, why] of [
     [{ ...beat, at: 'no time' }, /at: /],
     [{ ...beat, at: '--help' }, /at: one line/],
     [{ ...beat, at: '2001-01-01 00:00:00' }, /at: .*never/],
     [{ ...beat, reports: 101 }, /reports: /],
     [beat, /nothing to change/],
-    [{ ...beat, delete: true, at: 'daily' }, /delete/],
-    [{ ...beat, name: 'other', at: 'daily' }, /has no Schedule other/],
-    [{ ...beat, project: 'library', at: 'daily' }, /library has no Schedule beat/],
+    [{ ...beat, delete: true, at: DAILY }, /delete/],
+    [{ ...beat, name: 'other', at: DAILY }, /has no Schedule other/],
+    [{ ...beat, project: 'library', at: DAILY }, /library has no Schedule beat/],
     [{ ...fresh, name: 'beat' }, /used twice/],
     [{ ...fresh, name: '../fresh' }, /name must be/],
     [{ ...fresh, at: undefined }, /at is required/],
@@ -288,22 +291,17 @@ test('what does not fit is refused, no reason quotes the settings, and nothing i
   assert.deepEqual(schedules[0]!.questions, [
     { file: 'big.yml', title: 'big', resting: false },
     { file: 'both.yml', title: 'both 0', resting: false },
-    { file: 'link.yml', refusal: 'is a link, which is not read here; the Schedule follows it', resting: false },
+    { file: 'link.yml', title: 'secret', resting: false },
     { file: 'one.yml', title: TASK.title, resting: false },
     { file: 'both.yml', title: 'both 1', resting: true },
     { file: 'two.yml', title: TASK.title, resting: true },
   ])
-  // Of very many the first 1,000 are told, and how many more there are.
-  for (let n = 0; n < 1000; n++) writeFileSync(join(questions, 'rests', `q${n}.yml`), `title: ${'long '.repeat(100)}\n`)
+  // Of very many as many are told as a reply has room for, and how many more there are.
+  for (let n = 0; n < 1000; n++) writeFileSync(join(questions, 'rests', `q${n}.yml`), `title: "${'\\x01'.repeat(300)}"\n`)
   const { schedules: many } = await ask('schedule.list', {})
-  assert.deepEqual(
-    many.map(({ questions, omitted }) => [questions.length, omitted]),
-    [
-      [6, undefined],
-      [0, undefined],
-      [994, 6],
-    ],
-  )
+  assert.deepEqual([many[0]!.questions.length, many[0]!.omitted], [6, undefined])
+  assert.ok(many[2]!.omitted! > 0)
+  assert.equal(many[2]!.questions.length + many[2]!.omitted!, 1000)
   for (let n = 0; n < 1000; n++) rmSync(join(questions, 'rests', `q${n}.yml`))
 
   for (const operation of ['schedule.change', 'question.change'] as const) {
@@ -317,24 +315,25 @@ test('what does not fit is refused, no reason quotes the settings, and nothing i
     assert.ok(text().endsWith('# by hand\n') && !text().includes(BY_HAND), 'the edit made meanwhile stays')
   }
   const row = '- id: schedule\n  config:\n    schedules:\n'
-  const entry = '      - { name: beat, project: shop, workflow: research, at: daily }\n'
+  const entry = `      - { name: beat, project: shop, workflow: research, at: '${DAILY}' }\n`
   for (const contents of [
     '- id: machines # owner@example.com\n',
     `${row}${entry}${row}${entry}`,
     '- id: schedule\n  config: {}\n',
     '- [ owner@example.com\n',
     `${row}${entry}      - { name: owner@example.com }\n`,
-    `${row}${entry.replace('at: daily', 'at: &at daily')}${entry.replace('beat', 'two').replace('at: daily', 'at: *at')}`,
+    Buffer.from(`${row}${entry}# caf\xe9\n`, 'latin1'),
+    `${row}${entry.replace('at: ', 'at: &at ')}${entry.replace('beat', 'two').replace(`'${DAILY}'`, '*at')}`,
   ]) {
     writeFileSync(settings, contents)
-    await refuses('schedule.change', { ...beat, at: 'weekly' }, /change it by hand/)
+    await refuses('schedule.change', { ...beat, at: WEEKLY }, /change it by hand/)
   }
   // Without its check a file that cannot be read would be listed as one with no Schedules.
   writeFileSync(settings, '- [ owner@example.com\n')
   await assert.rejects(ask('schedule.list', {}), /is not YAML that can be read/)
   // `!!js` would give the new text another meaning.
-  writeFileSync(settings, `${row}${entry.replace('daily', '!!js process.env.AT')}`)
-  await ask('schedule.change', { ...beat, at: 'weekly' })
+  writeFileSync(settings, `${row}${entry.replace(`'${DAILY}'`, '!!js process.env.AT')}`)
+  await ask('schedule.change', { ...beat, at: WEEKLY })
   assert.doesNotMatch(text(), /js/)
   assert.deepEqual(
     readdirSync(home).filter((file) => file.endsWith('.tmp')),
