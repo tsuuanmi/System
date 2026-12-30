@@ -63,7 +63,7 @@
     .lane,
     .beside {
       scrollbar-width: thin;
-      scrollbar-color: var(--mid) transparent;
+      scrollbar-color: var(--mid) var(--clear);
     }
     /* A quiet line, and none after a press in the column: `tab` says that the keyboard went there. */
     .lane:focus-visible {
