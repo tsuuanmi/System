@@ -15,7 +15,7 @@ node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--n
 | `--port` | The port of 127.0.0.1, default 8787; 0 takes a free one |
 | `--socket` | [A Unix socket](#over-a-socket) in place of a port. Needs `--allow` |
 | `--allow` | The one login that is answered, or `SYSTEM_UI_ALLOW`, which other users cannot list. **Without it any user of the machine can read the page** |
-| `--names` | The [names file](../src/names.ts). Whoever reads the page can read its emails: keep it at mode 0600, outside any repository |
+| `--names` | The [names file](../src/names.ts). Whoever reads the page can read its emails: keep it at mode 0600, outside any repository, and on a shared machine give it with a port only on Linux and with `--allow` |
 | `--schedules` | Show the Schedules, Questions and reports of `SYSTEM_HOME`. Needs `--socket` and `--allow` ([why](who-can-reach-it.md#why-they-need-serve-or-a-socket)) |
 | `--logins` | [Store a website login](store-a-login.md) in `SYSTEM_HOME`. Needs what `--schedules` needs |
 
