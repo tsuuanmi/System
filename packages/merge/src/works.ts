@@ -8,7 +8,7 @@ const ask = async <N extends OperationName>(name: N, params: Input<N>): Promise<
 
 /**
  * Why a draft is left alone: no Work of this Host opened it, that Work, a repair or a review of it still runs, or no review of
- * it succeeded, its Work's own or a `review` Work: the gate asks none for a small change. The branch that the Host makes names
+ * it succeeded, its Work's own or a `review` Work: the gate asks none for ordinary documents. The branch that the Host makes names
  * the Work, and its record has to say that it opened the pull request: one that it only found there is `found`, and a try with a
  * `comment` opened that comment.
  */

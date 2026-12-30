@@ -44,7 +44,7 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
   package, leaving nothing out. Ask for every fault of behaviour, `important` or `minor`, with file, line and pull request,
   without a limit on their number. Step 4 waits for the reading, and an important fault holds it until repaired or the operator
   decides. When the release commit moves, a Work reads what came after the last commit read and the code it touches; step 4
-  waits for that too. Tell the operator when faults end [the trial of the merge rule](../orchestration/SKILL.md#6-merge).
+  waits for that too.
 - **`corepack pnpm audit --prod`** in a checkout of the release commit. A `high` or `critical` fault holds step 4 in the same
   way; name the others, or that the audit could not run.
 - **[Rehearse the release](../../../docs/operations/rehearse-a-release.md)** on a Host of its own, and
