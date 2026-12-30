@@ -4,7 +4,7 @@ covers: [packages/ui/src/logins.ts, packages/ui/src/page/script/login.js]
 ---
 # Store a login
 
-It needs the setting `logins`, or `--logins` by hand, and is for the Accounts of `muse-website`, `chatgpt-website` and `gemini-website` that the settings of the Host home list.
+It needs the setting `logins`, and is for the Accounts of `muse-website`, `chatgpt-website` and `gemini-website` that the settings of the Host home list.
 
 1. Open the Account. On a computer, press "Paste a new login" beside its row of Home first. For an Account that works, unfold "Sign in again".
 2. [Copy the login](../../../docs/operations/add-an-account.md#copy-a-website-login), paste it and press Check: the page takes a request of 256 KiB, with what it adds to the login. Each press empties the field. For ChatGPT it must come from the browser whose User-Agent the Account has as `userAgent`. One check runs at a time, for at most a minute.

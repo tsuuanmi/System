@@ -1,11 +1,9 @@
 /**
  * The server of the dashboard: the page and the view it shows. It asks System for no change, and keeps
  * the last good view in memory. It writes in one case: it stores the login of a website Account that the
- * website took, when it was given `logins`. It takes that only with a login to allow and a Unix socket or, on Linux, a port:
- * with a login to allow, a port there answers only connections of the page's own user. `bin/ui.ts` gives it `logins` on a port only for the row, which
- * does so with `serve` alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
- * to allow. With a path, which the row gives with `serve`, only what is
- * asked under it is answered.
+ * website took, when it was given `logins`. It takes that only on Linux and with a login to allow: with one, a port there answers only
+ * connections of the page's own user. `bin/ui.ts` gives it `logins` only for the row, which does so with `serve` alone: the address of a page
+ * run by hand can stay when the page has ended. With a path, which the row gives with `serve`, only what is asked under it is answered.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
@@ -199,14 +197,14 @@ const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
 const ROUTES = ['/', '/view.json', '/item.json', '/answer.json', '/login', ...HOME_SCREEN.keys()]
 
 /**
- * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
- * name this machine or one of a tailnet, so that a website whose name resolves here reads nothing; without a login to
- * allow, which is on a port alone, it must name this machine and carry no login.
+ * Whether a request is answered. With a login, `tailscale serve` must have named it, and the request must also name this
+ * machine or one of a tailnet, so that a website whose name resolves here reads nothing; without a login to allow, it must
+ * name this machine and carry no login.
  */
-function allowed({ headers }: IncomingMessage, allow: string | undefined, onPort: boolean): boolean {
+function allowed({ headers }: IncomingMessage, allow: string | undefined): boolean {
   const login = headers['tailscale-user-login']
   const host = headers.host ?? ''
-  if (allow !== undefined) return login === allow && (!onPort || HERE.test(host) || TAILNET.test(host))
+  if (allow !== undefined) return login === allow && (HERE.test(host) || TAILNET.test(host))
   return login === undefined && HERE.test(host)
 }
 
@@ -217,10 +215,8 @@ export function createUi(options: Options): Server {
   const questions = options.schedules && createQuestions(options.schedules)
   /** Given only in the view, so that a write comes from a page that could read it. */
   const token = randomBytes(32).toString('hex')
-  /** On Linux a port with a login to allow answers only connections of this user: any other could send that header. */
+  /** On Linux a port with a login to allow answers only connections of this user: any other could send that header. Only such a page writes. */
   const guarded = options.allow !== undefined && (options.platform ?? process.platform) === 'linux'
-  /** May this server write: only behind a login that no other user of the machine can send. A socket has a path for address. */
-  const mayWrite = () => options.allow !== undefined && (typeof server.address() === 'string' || guarded)
   const under = options.path === undefined ? '' : `/${options.path}`
   const server = createServer((request, response) => {
     const send: Send = (status, type, body) => {
@@ -243,11 +239,11 @@ export function createUi(options: Options): Server {
   })
   async function answer(request: IncomingMessage, send: Send): Promise<void> {
     const url = request.url ?? ''
-    if (!allowed(request, options.allow, typeof server.address() !== 'string') || (under !== '' && !same(url.slice(0, under.length + 1), `${under}/`)))
+    if (!allowed(request, options.allow) || (under !== '' && !same(url.slice(0, under.length + 1), `${under}/`)))
       return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = url.slice(under.length).split('?')
     const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
-    const logins = mayWrite() ? options.logins : undefined
+    const logins = guarded ? options.logins : undefined
     if (logins && request.method === 'POST' && path === '/login') {
       const found = await written(request)
       if (Array.isArray(found)) return json(found)
@@ -295,8 +291,8 @@ export function createUi(options: Options): Server {
   async function written(request: IncomingMessage): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
     const { origin, 'x-forwarded-host': name, 'content-type': type } = request.headers
     const text = await bodyOf(request, MOST_LOGIN)
-    // `tailscale serve` gives the page an HTTPS address. To a socket it sends `Host: localhost`, and the name that was
-    // asked for in `X-Forwarded-Host`, which it sets itself over anything a client sent.
+    // `tailscale serve` gives the page an HTTPS address, and sets the name that was asked for in `X-Forwarded-Host` itself,
+    // over anything a client sent.
     if (name === undefined || origin !== `https://${name}`) return [403, { refused: 'the request is not from this page' }]
     // A form of another site can send text, not JSON.
     if (type?.split(';')[0]!.trim() !== 'application/json') return [400, { refused: 'the request is not a short JSON one' }]
@@ -344,7 +340,6 @@ function guard(server: Server, own: (socket: Socket) => Promise<boolean>): void 
   const [serve] = server.listeners('connection') as ((socket: Socket) => void)[]
   server.removeAllListeners('connection')
   server.on('connection', (socket: Socket) => {
-    if (typeof server.address() === 'string') return serve!.call(server, socket)
     // Until the server takes it, nothing else hears that the other end is gone.
     const gone = () => {}
     socket.on('error', gone)

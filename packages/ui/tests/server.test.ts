@@ -12,6 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
+import type { Logins } from '../src/logins.ts'
 import { hostSession, read, readAnswer, type Session } from '../src/read.ts'
 import { createUi, type Options } from '../src/server.ts'
 import { hostStatus, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
@@ -330,6 +331,39 @@ test('with a login to allow, only a request with that login is answered, on ever
   for (const name of ['example.com', 'localhost.example.com', '127.0.0.1.example.com', 'machine.example.ts.net'])
     assert.equal((await ask(open, '/view.json', { Host: name })).status, 403, name)
   assert.equal((await ask(open, '/', { 'Tailscale-User-Login': 'a@example.com' })).status, 403, 'a login where none is allowed')
+})
+
+test('without a login to allow no page takes a login of a website, and the view gives no token', async (t) => {
+  const { home } = await host(t)
+  const logins = { shown: (view: object) => view, waits: () => false, press: () => assert.fail('it was pressed'), stop: async () => {} } as unknown as Logins
+  const port = await server(t, home, { logins })
+  assert.equal('logins' in (await viewOf(port)), false)
+  const headers = { Origin: 'https://machine.example.ts.net', 'X-Forwarded-Host': 'machine.example.ts.net', 'content-type': 'application/json' }
+  assert.equal((await ask(port, '/login', headers, 'POST')).status, 405)
+})
+
+test('an edit of the names file by hand shows with no read of System, and a file that is refused leaves the refs and says why, without a word of it', async (t) => {
+  const { home, reads } = await host(t)
+  const names = namesFile(t)
+  const options: Partial<Options> = { allow: 'a@example.com', names: names.path }
+  const reader = { 'Tailscale-User-Login': 'a@example.com', Host: 'machine.example.ts.net' }
+  const view = async (port: number) => JSON.parse((await ask(port, '/view.json', reader)).body)
+  const port = await server(t, home, options)
+  assert.equal((await view(port)).namesFailed, 'there is no such file')
+  // Also on a page without a login to allow, which can write nothing.
+  const open = await server(t, home, { names: names.path })
+  assert.deepEqual((await viewOf(open)).labels, {})
+  names.write('{"codex/1": {"label": "Night work", "email": "night@example.com", "resets": [{"until": "2026-12-25T14:59:00+07:00"}]}}')
+  const edited = await view(port)
+  const one = edited.accounts.find(({ ref }: { ref: string }) => ref === 'codex/1')
+  assert.deepEqual([edited.labels, one.email, 'resets' in one, edited.namesFailed], [{ 'codex/1': 'Night work' }, 'night@example.com', false, undefined])
+  assert.deepEqual((await viewOf(open)).labels, { 'codex/1': 'Night work' })
+  assert.equal(reads(), 2, 'one for each page')
+
+  names.write('{"codex/1": {"email": secret@example.com}}')
+  const refused = await view(await server(t, home, options))
+  assert.deepEqual([refused.namesFailed, refused.labels, refused.error, refused.accounts.length], ['it is not JSON', {}, undefined, 3])
+  assert.doesNotMatch(JSON.stringify(refused), /secret/)
 })
 
 test("every answer allows only the page's own script and style and requests to its own origin, and is not stored", async (t) => {

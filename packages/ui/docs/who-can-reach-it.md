@@ -18,11 +18,11 @@ What such a press can do is [bounded by the check](../src/logins.ts): it shows n
 
 ## The guard of a port
 
-On Linux a port with a login to allow answers only connections that the page's own user made. **So `tailscaled` has to run as that user.** Where it runs as root, use [a socket](run-by-hand.md#over-a-socket).
+On Linux a port with a login to allow answers only connections that the page's own user made. **So `tailscaled` has to run as that user.** One that runs as root gets no answer: run [one of your own](../../../docs/operations/tailscale.md#install-without-them).
 
 On another system there is no guard: any process of any user can connect and send the login, and is kept out only by the path that `serve` gives. A page on a port there writes nothing.
 
-## Why they need `serve` or a socket
+## Why they need `serve`
 
 An address that outlives the page can be taken over: another user of the machine listens on the port and serves a page of the same origin, whose script lives on when the real page is back, and reads what you paste. With `serve` this is left:
 

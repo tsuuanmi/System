@@ -7,7 +7,7 @@ The Host serves the [dashboard](../../packages/ui/README.md) at an HTTPS address
 
 ## Before you turn it on
 
-- **On Linux** `tailscaled` has to run as the user of the Host. Where it runs as root, run the page [over a socket](../../packages/ui/docs/run-by-hand.md#over-a-socket).
+- **On Linux** `tailscaled` has to run as the user of the Host. One that runs as root gets no answer from the page: run [one of your own](tailscale.md#install-without-them).
 - **On a shared machine** use the page on Linux only, and first see that:
   - the folder of the socket of `tailscaled` is yours alone (`chmod 700 <folder>`, again when it was made anew), or any user reaches your tailnet as this machine;
   - `tailscaled` offers no SOCKS5 or HTTP proxy, and your tailnet lets only your devices connect ([who can reach the page](../../packages/ui/docs/who-can-reach-it.md)).

@@ -68,7 +68,7 @@ umask 077    # in your shell profile too
 mkdir -p -m 700 "${SYSTEM_HOME:-$HOME/.system}"
 ```
 
-Serve the dashboard [over a socket](../../packages/ui/docs/run-by-hand.md#over-a-socket).
+Before you serve the dashboard, see [what it needs there](open-the-dashboard.md#before-you-turn-it-on).
 
 - Give each [`root`](turn-on-the-sandbox.md), the `commandHome` and a [cache of the Check](../../packages/verification/docs/containment.md#turn-it-on) a directory of your own with mode 700.
 - Every user can read command lines: put no secret in the command of a Check.

@@ -1,10 +1,10 @@
 /** The Schedules of the settings as the page shows them, and that no request changes one. */
 import assert from 'node:assert/strict'
-import { execFile, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 import { test, type TestContext } from 'node:test'
 import { createSchedules } from '../src/schedules.ts'
 import { answered, ask, linux, LOGIN, READER, served, WRITER } from './support/press.ts'
@@ -102,18 +102,32 @@ test('settings that are not one row schedule with a list, or cannot be read, are
   assert.match(schedules.view().failed!, /not a file/)
 })
 
-test('--schedules and --logins need a login to allow and a socket; --changelog is no option', async () => {
-  const needs = ['--schedules', '--logins'].flatMap(
-    (option) =>
-      [
-        [[option], new RegExp(`${option} needs --allow`)],
-        [[option, '--allow', LOGIN], new RegExp(`${option} needs --socket`)],
-      ] as const,
-  )
+test('by hand --schedules and --logins are refused, also with a login to allow, and with the channel of the row they need that login; an option or a word that the program does not have is refused', async (t) => {
+  const cases: [args: string[], channel: boolean, why: RegExp][] = [
+    ...['--schedules', '--logins'].flatMap((option): [string[], boolean, RegExp][] => [
+      [[option], false, new RegExp(`^ui: ${option} is of the row alone: `)],
+      [[option, '--allow', LOGIN], false, new RegExp(`^ui: ${option} is of the row alone: `)],
+      [[option], true, new RegExp(`^ui: ${option} needs --allow\n`)],
+    ]),
+    [['--approve', 'x'], false, /^ui: Unknown option '--approve'/],
+    [['--', 'ssh', 'system-host'], false, /^ui: Unexpected argument 'ssh'/],
+  ]
+  const home = mkdtempSync(join(tmpdir(), 'system-ui-s-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
   await Promise.all(
-    [...needs, [['--changelog', 'example/shop', '--allow', ''], /Unknown option '--changelog'/] as const].map(async ([args, why]) => {
-      const env = { PATH: process.env.PATH, SYSTEM_HOME: mkdtempSync(join(tmpdir(), 'system-ui-s-')) }
-      await assert.rejects(promisify(execFile)(process.execPath, [UI, '--port', '0', ...args], { env, timeout: 120_000 }), { code: 2, stderr: why })
+    cases.map(async ([args, channel, why]) => {
+      const child = spawn(process.execPath, [UI, '--port', '0', ...args], {
+        env: { PATH: process.env.PATH, SYSTEM_HOME: home },
+        stdio: ['ignore', 'pipe', 'pipe', ...(channel ? (['ipc'] as const) : [])],
+        timeout: 120_000,
+      })
+      // One that is not refused prints its address.
+      child.stdout!.once('data', () => child.kill())
+      let errors = ''
+      child.stderr!.on('data', (chunk) => (errors += chunk))
+      const [code] = await once(child, 'close')
+      assert.equal(code, 2, `${args.join(' ')}: ${errors}`)
+      assert.match(errors, why)
     }),
   )
 })

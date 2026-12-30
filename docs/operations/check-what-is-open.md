@@ -41,7 +41,7 @@ echo '== 6 devices'; ts status
 | --- | --- | --- |
 | 1 | `700` and your user. With the package install the first two do not exist | `chmod 700 <directory>`; for another owner, ask the operator |
 | 2 | On a shared machine your `tailscaled` with `--tun=userspace-networking`. Nowhere `--socks5-server` or `--outbound-http-proxy-listen` | Correct the unit and restart it |
-| 3 | `{}`, or only what you meant to serve, also under `Foreground`, and no `true` under `AllowFunnel`. Each target is in line 4, or a `unix:` socket in a `700` directory of yours | **Operator:** turn it off. Another account can take a free port and receive what [`serve`](https://tailscale.com/docs/features/tailscale-serve) passes on |
+| 3 | `{}`, or only what you meant to serve, also under `Foreground`, and no `true` under `AllowFunnel`. Each target is in line 4 | **Operator:** turn it off. Another account can take a free port and receive what [`serve`](https://tailscale.com/docs/features/tailscale-serve) passes on |
 | 4 | Addresses that begin with `127.`, `[::1]:` or `[::ffff:127.`. Any other is open to the local network, which is expected only of `tailscaled`: name each other one to the operator | [Below](#a-process-open-to-the-local-network) |
 | 5 | A key for System has `restrict`, `expiry-time="…"` and `command="… system mcp --read-only"` or `… --submit <machine>"`. None has `port-forwarding`, `agent-forwarding` or `X11-forwarding`. Every other line is a login key you know | [Revoke it](connect-with-an-ssh-key.md#revoke-a-key) |
 | 6 | Only devices you know | [Take it away](#take-a-device-away) |

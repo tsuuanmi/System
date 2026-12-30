@@ -6,7 +6,6 @@ import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -209,62 +208,59 @@ test(
   },
 )
 
-test('every form of a pasted login gives one Cookie header, and a request to another site or a text without a cookie is told', linux, async (t) => {
-  const { press, sent, text } = await site(t)
-  const cookies = `who=one@example.com; q="a\\b"; s=it's`
-  const url = 'https://chatgpt.com/backend-api/me'
-  // As the browser writes it for `cmd`: each of these signs has a caret before it.
-  const cmd = (value: string) =>
-    `^"${value
-      .replace(/\\/g, '\\\\')
-      .replace(/"/g, '\\"')
-      .replace(/[^a-zA-Z0-9\s_\-:=+~'/.',?;()*`]/g, '^$&')}^"`
-  const list = [
-    { name: 'who', value: 'one@example.com', domain: '.chatgpt.com' },
-    { name: 'q', value: '"a\\b"', domain: 'chatgpt.com' },
-    { name: 's', value: "it's" },
-  ]
-  const bash = cookies.replaceAll("'", "'\\''")
-  const forms: Record<string, string> = {
-    'the value': cookies,
-    'the header': `Cookie: ${cookies}\n`,
-    'cURL with -H': `curl '${url}' \\\n  -H 'accept: */*' \\\n  -H 'cookie: ${bash}' \\\n  -H 'referer: https://other.example/' --compressed`,
-    'cURL with -b': `curl '${url}' \\\n  -X 'POST' \\\n  -b '${bash}' \\\n  --data-raw 'https://other.example/'`,
-    'cURL with --cookie and escapes': `curl --cookie $'${cookies.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replace('@', '\\u0040')}' "${url}"`,
-    'cURL of Windows': `curl ${cmd(url)} ^\r\n  -H ${cmd('accept: */*')} ^\r\n  -b ${cmd(cookies)} ^\r\n  --compressed`,
-    'cURL of Windows with -H': `curl.exe ${cmd(url)} ^\n  -H ${cmd(`Cookie: ${cookies}`)}`,
-    // Longer than any other write may be, as a request with all that a browser sends is.
-    'cURL of many bytes': `curl '${url}' -H 'x-made-up: ${'x'.repeat(100_000)}' -b '${bash}'`,
-    'all requests of a page as cURL': `curl 'https://other.example/' -b 'far=1' ;\ncurl '${url}' -b '${bash}' ;\ncurl 'https://other.example/2' \\\n  -b 'far=2'`,
-    'all requests as cURL of Windows': `curl ${cmd(url)} ^\r\n  -b ${cmd(cookies)} &\r\ncurl ${cmd('https://other.example/')} ^\r\n  -b ${cmd('far=1')}`,
-    'JSON of cookies': JSON.stringify({ cookies: Object.fromEntries(list.map(({ name, value }) => [name, value])) }),
-    'the list of an extension': JSON.stringify([...list, { name: 'far', value: 'x', domain: '.other.example' }]),
-    'a cookie file': `# Netscape HTTP Cookie File\n\n#HttpOnly_.chatgpt.com\tTRUE\t/\tTRUE\t1799999999\twho\tone@example.com\nchatgpt.com\tFALSE\t/\tTRUE\t0\tq\t"a\\b"\n.other.example\tTRUE\t/\tFALSE\t0\tfar\tx\n.chatgpt.com\tTRUE\t/\tFALSE\t0\ts\tit's\n`,
-  }
-  for (const [form, login] of Object.entries(forms)) {
+test(
+  'a Cookie header and every form of a request as cURL give one Cookie header, and a request to another site or any other text is refused without a word of it',
+  linux,
+  async (t) => {
+    const { press, sent, text } = await site(t)
+    const cookies = `who=one@example.com; q="a\\b"; s=it's`
+    const url = 'https://chatgpt.com/backend-api/me'
+    // As the browser writes it for `cmd`: each of these signs has a caret before it.
+    const cmd = (value: string) =>
+      `^"${value
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/[^a-zA-Z0-9\s_\-:=+~'/.',?;()*`]/g, '^$&')}^"`
+    const bash = cookies.replaceAll("'", "'\\''")
+    const forms: Record<string, string> = {
+      'the value': cookies,
+      'the header': `Cookie: ${cookies}\n`,
+      'cURL with -H': `curl '${url}' \\\n  -H 'accept: */*' \\\n  -H 'cookie: ${bash}' \\\n  -H 'referer: https://other.example/' --compressed`,
+      'cURL with -b': `curl '${url}' \\\n  -X 'POST' \\\n  -b '${bash}' \\\n  --data-raw 'https://other.example/'`,
+      'cURL with --cookie and escapes': `curl --cookie $'${cookies.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replace('@', '\\u0040')}' "${url}"`,
+      'cURL of Windows': `curl ${cmd(url)} ^\r\n  -H ${cmd('accept: */*')} ^\r\n  -b ${cmd(cookies)} ^\r\n  --compressed`,
+      'cURL of Windows with -H': `curl.exe ${cmd(url)} ^\n  -H ${cmd(`Cookie: ${cookies}`)}`,
+      // Longer than any other write may be, as a request with all that a browser sends is.
+      'cURL of many bytes': `curl '${url}' -H 'x-made-up: ${'x'.repeat(100_000)}' -b '${bash}'`,
+      'all requests of a page as cURL': `curl 'https://other.example/' -b 'far=1' ;\ncurl '${url}' -b '${bash}' ;\ncurl 'https://other.example/2' \\\n  -b 'far=2'`,
+      'all requests as cURL of Windows': `curl ${cmd(url)} ^\r\n  -b ${cmd(cookies)} &\r\ncurl ${cmd('https://other.example/')} ^\r\n  -b ${cmd('far=1')}`,
+    }
+    for (const [form, login] of Object.entries(forms)) {
+      sent.length = 0
+      const answer = await press('chatgpt-website/1', login)
+      assert.deepEqual([answer.status, sent[0]], [200, cookies], `${form}: ${JSON.stringify(answer.body)}`)
+    }
+    const stored = text()
     sent.length = 0
-    const answer = await press('chatgpt-website/1', login)
-    assert.deepEqual([answer.status, sent[0]], [200, cookies], `${form}: ${JSON.stringify(answer.body)}`)
-  }
-  const stored = text()
-  sent.length = 0
-  for (const [login, why] of [
-    [`curl 'https://other.example/' -b '${bash}'`, /another site/],
-    [`curl 'https://notchatgpt.com/' -b '${bash}'`, /another site/],
-    [`curl '${url}' -H 'accept: */*'`, /no cookie/],
-    [`curl '${url}' -b 'who=made-up`, /not whole/],
-    [JSON.stringify([{ name: 'a', value: 'made-up', domain: '.other.example' }]), /another site/],
-    ['.other.example\tTRUE\t/\tFALSE\t0\tfar\tmade-up', /another site/],
-    ['{"cookies": {"who": made-up', /not whole JSON/],
-    ['{"cookies": {}}', /no cookie/],
-    ['$session = New-Object made-up; a=b', /no cookie/],
-    ['who=made-up\u2026', /character/],
-  ] as const) {
-    const answer = await press('chatgpt-website/1', login)
-    assert.deepEqual([answer.status, why.test(answer.body.refused), /made-up/.test(answer.body.refused)], [422, true, false], login)
-  }
-  assert.deepEqual([sent, text()], [[], stored])
-})
+    for (const [login, why] of [
+      [`curl 'https://other.example/' -b '${bash}'`, /another site/],
+      [`curl 'https://notchatgpt.com/' -b '${bash}'`, /another site/],
+      [`curl '${url}' -H 'accept: */*'`, /no cookie/],
+      [`curl '${url}' -b 'who=made-up`, /not whole/],
+      // Without a space before its first `=`, JSON looks like a cookie with a long name.
+      ['[{"name":"who","value":"made-up=","domain":".chatgpt.com"}]', /^That text holds no cookie\.$/],
+      ['{"cookies":{"who":"made-up=1; b=2"}}', /^That text holds no cookie\.$/],
+      ['# Netscape HTTP Cookie File\n\n.chatgpt.com\tTRUE\t/\tTRUE\t0\twho\tmade-up=1; b=2\n', /^That text holds no cookie\.$/],
+      ['#HttpOnly_.chatgpt.com\tTRUE\t/\tTRUE\t0\twho\tmade-up=', /^That text holds no cookie\.$/],
+      ['$session = New-Object made-up; a=b', /no cookie/],
+      ['who=made-up\u2026', /character/],
+    ] as const) {
+      const answer = await press('chatgpt-website/1', login)
+      assert.deepEqual([answer.status, why.test(answer.body.refused), /made-up/.test(answer.body.refused)], [422, true, false], login)
+    }
+    assert.deepEqual([sent, text()], [[], stored])
+  },
+)
 
 test('a login of another person is not stored, by the email that the website gives or for Muse by whom it names', linux, async (t) => {
   let meanwhile = () => {}
@@ -308,12 +304,11 @@ test('a login of another person is not stored, by the email that the website giv
   assert.equal(rest(), undefined)
 })
 
-test('the command with --logins checks one login at a time, and leaves none on disk when a signal, an error of its server or the end of what started it ends it in a check, or when it starts after it was killed in one', {
+test('the command with --logins, as the row starts it, checks one login at a time, and leaves none on disk when a signal, an error of its server or the end of what started it ends it in a check, or when it starts after it was killed in one', {
+  ...linux,
   timeout: 120_000,
 }, async (t) => {
   const { home, calls, text } = await site(t)
-  const socket = join(home, 'own', 'ui.sock')
-  mkdirSync(join(home, 'own'), { mode: 0o700 })
   // SIGUSR2 gives the server that listens an error.
   const failing = `import net from 'node:net'
     const { listen } = net.Server.prototype
@@ -321,30 +316,23 @@ test('the command with --logins checks one login at a time, and leaves none on d
       process.on('SIGUSR2', () => this.emit('error', new Error('made-up failure')))
       return listen.apply(this, args)
     }`
-  const bySocket = ['--socket', socket]
-  const byPort = ['--port', '0']
-  /** Where the page that started last listens. */
-  let at: { socketPath: string } | { host: string; port: number }
-  /** By hand it has no channel; the row starts it with one, on a port. */
-  const start = async (where = bySocket, channel?: 'ipc') => {
-    const child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(failing)}`, UI, ...where, '--allow', LOGIN, '--logins'], {
-      env: { PATH: process.env.PATH, SYSTEM_HOME: home },
-      stdio: ['ignore', 'pipe', 'inherit', ...(channel ? [channel] : [])],
-    })
+  /** The port of the page that started last. */
+  let port: number
+  const start = async () => {
+    const child = spawn(
+      process.execPath,
+      ['--import', `data:text/javascript,${encodeURIComponent(failing)}`, UI, '--port', '0', '--allow', LOGIN, '--logins'],
+      {
+        env: { PATH: process.env.PATH, SYSTEM_HOME: home },
+        stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
+      },
+    )
     t.after(() => void child.kill('SIGKILL'))
     const [line] = await once(child.stdout!, 'data')
-    at = where === bySocket ? { socketPath: socket } : { host: '127.0.0.1', port: Number(/:(\d+)\/\n/.exec(String(line))![1]) }
+    port = Number(/:(\d+)\/\n/.exec(String(line))![1])
     return child
   }
-  const over = (path: string, body?: object) =>
-    new Promise<{ status: number; body: any }>((done, failed) => {
-      request({ ...at, path, method: body ? 'POST' : 'GET', headers: WRITER, agent: false }, (answer) => {
-        let got = ''
-        answer.on('data', (chunk) => (got += chunk)).on('end', () => done({ status: answer.statusCode!, body: JSON.parse(got) }))
-      })
-        .on('error', failed)
-        .end(body && JSON.stringify(body))
-    })
+  const over = (path: string, body?: object) => ask(port, path, WRITER, body && JSON.stringify(body))
   /** A press whose check does not end by itself, once it runs. */
   const slow = async () => {
     const [token, before] = [(await over('/view.json')).body.logins, calls().length]
@@ -367,15 +355,11 @@ test('the command with --logins checks one login at a time, and leaves none on d
     const [, by] = await once(child, 'exit')
     assert.deepEqual([by, homes(home)], [signal, []])
   }
-  // Each kind of address listens for errors of its own.
-  for (const [where, channel, end, status] of [
-    [bySocket, undefined, (child: ChildProcess) => child.kill('SIGUSR2'), 1],
-    [byPort, 'ipc', (child: ChildProcess) => child.kill('SIGUSR2'), 1],
-    [byPort, 'ipc', (child: ChildProcess) => child.disconnect(), 0],
+  for (const [end, status] of [
+    [(child: ChildProcess) => child.kill('SIGUSR2'), 1],
+    [(child: ChildProcess) => child.disconnect(), 0],
   ] as const) {
-    // Over a port a login is stored only on Linux.
-    if (where === byPort && process.platform !== 'linux') continue
-    const child = await start(where, channel)
+    const child = await start()
     await slow()
     end(child)
     const [code] = await once(child, 'exit')

@@ -16,7 +16,7 @@ It shows how System is doing. When set up for it, it also signs in the Accounts 
 
 - The page submits and merges nothing, and writes only what its settings turn on.
 - With a login to allow, only that login is answered, and on Linux a port takes only connections of the page's own user.
-- `schedules` and `logins` need an address that goes with the page: `serve`, or a socket.
+- `schedules` and `logins` need `serve`, whose address goes with the page.
 - What was not read is "not known", never "none". A press without an answer is never "Not done".
 - A file you can edit is replaced in one step, and not when a change by someone else is seen.
 - A login is stored only when its website takes it. A refusal quotes nothing a file or a pasted login holds. What `tailscale serve` prints is logged without the login, the emails and the path of the page.
