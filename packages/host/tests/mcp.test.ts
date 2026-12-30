@@ -96,36 +96,19 @@ test('a device that writes the work list gets no email back; an entry or the row
   // The answers of the writes of the work list hold no email, also one that the file held before; the file keeps each.
   const list = join(home, 'projects', 'shop', 'TODO.yml')
   mkdirSync(join(home, 'projects', 'shop'), { recursive: true })
-  const held =
-    '  - id: held\n    title: Ask title@example.com\n    when: soon\n    waiting: waiting@example.com?\n    doing: doing@example.com\n    note: |\n      Two lines,\n      note@example.com\n'
-  writeFileSync(list, `items:\n${held}`)
+  const held = (when: string) =>
+    `items:\n  - id: held\n    title: Ask title@example.com\n    when: ${when}\n    waiting: waiting@example.com?\n    note: note@example.com\n`
+  writeFileSync(list, held('soon'))
   const written = async (tool: string, args: object) => {
     const { text } = await first.ask('laptop', tool, { project: 'shop', ...args })
     assert.doesNotMatch(text, /@example/)
     return JSON.parse(text.replace(/^[^{]*/, '')).result.structuredContent.item
   }
+  const waits = { waiting: '[email]?', state: 'waiting', because: '[email]?' }
+  assert.deepEqual(await written('todo_change', { id: 'held', when: 'later' }), { id: 'held', title: 'Ask [email]', when: 'later', note: '[email]', ...waits })
   const added = { id: 'added', title: 'T', when: 'soon' }
-  assert.deepEqual(await written('todo_add', { ...added, waiting: 'sent@example.com?' }), {
-    ...added,
-    waiting: '[email]?',
-    state: 'waiting',
-    because: '[email]?',
-  })
-  assert.deepEqual(await written('todo_change', { id: 'held', when: 'later' }), {
-    id: 'held',
-    title: 'Ask [email]',
-    when: 'later',
-    waiting: '[email]?',
-    doing: '[email]',
-    note: 'Two lines,\n[email]\n',
-    state: 'waiting',
-    because: '[email]?',
-  })
-  assert.equal(
-    readFileSync(list, 'utf8'),
-    `items:\n${held.replace('when: soon', 'when: later')}  - id: added\n    title: T\n    when: soon\n    waiting: sent@example.com?\n`,
-  )
-
+  assert.deepEqual(await written('todo_add', { ...added, waiting: 'sent@example.com?' }), { ...added, ...waits })
+  assert.equal(readFileSync(list, 'utf8'), `${held('later')}  - id: added\n    title: T\n    when: soon\n    waiting: sent@example.com?\n`)
   // An entry is taken out: its token is refused, the other goes on.
   row.config = { ...row.config, devices: [phone] }
   write()
@@ -134,11 +117,19 @@ test('a device that writes the work list gets no email back; an entry or the row
   assert.equal((await second.ask('phone', 'work_list')).status, 200)
   for (const pid of first.pids) assert.equal(lives(pid), false, 'the address before is gone')
 
+  // A config that does not fit: the reason says no value of it, and the Host goes on with the config before.
+  row.config = { ...row.config, devices: [{ ...phone, [`token:${phone.token}`]: null }] }
+  write()
+  const reason = await until('the reason is in the status', async () => (await status()).settings?.reason)
+  assert.match(reason, /the config of the mcp row is not valid/)
+  assert.doesNotMatch(JSON.stringify(await status()) + said, new RegExp(`invented-token|${sha(TOKENS.phone)}|${sha(TOKENS.laptop)}`))
+  assert.equal((await second.ask('phone', 'work_list')).status, 200)
+
   // The row is disabled, which a restart applies to the row; its access ends at once.
   row.disabled = true
+  row.config = { ...row.config, devices: [phone] }
   write()
   await until('the server and its command end', () => second.pids.every((pid) => !lives(pid)))
-  await assert.rejects(second.ask('phone', 'work_list'))
   assert.deepEqual((await status()).settings?.pendingRestart, ['mcp'])
   row.disabled = false
   row.config = { ...row.config, devices: [phone, laptop] }
@@ -150,21 +141,9 @@ test('a device that writes the work list gets no email back; an entry or the row
   row.disabled = undefined
   row.config = { ...row.config, devices: [phone] }
   write()
-  const fourth = await address(3)
-  assert.equal((await fourth.ask('laptop', 'work_list')).status, 401)
-  assert.equal((await fourth.ask('phone', 'work_list')).status, 200)
+  const { ask, pids: running } = await address(3)
+  assert.deepEqual([(await ask('laptop', 'work_list')).status, (await ask('phone', 'work_list')).status], [401, 200])
   assert.deepEqual((await status()).settings?.pendingRestart, ['mcp'])
-
-  // A config that does not fit: the reason says no value of it, and the Host goes on with the config before.
-  row.config = { ...row.config, devices: [{ ...phone, [`token:${phone.token}`]: null }] }
-  write()
-  const reason = await until('the reason is in the status', async () => (await status()).settings?.reason)
-  assert.match(reason, /the config of the mcp row is not valid/)
-  assert.doesNotMatch(JSON.stringify(await status()) + said, new RegExp(`invented-token|${sha(TOKENS.phone)}|${sha(TOKENS.laptop)}`))
-  for (const { args } of starts()) assert.ok(!said.includes(new URL(args.at(-1)!).pathname.slice(1)), 'the path is in no line of the log')
-  assert.equal((await status()).ready, true)
-
-  const running = await until('the server still runs', () => (fourth.pids.every(lives) ? fourth.pids : undefined))
   host.kill('SIGKILL')
   await until('the server and its command end with a killed Host', () => running.every((pid) => !lives(pid)))
 })

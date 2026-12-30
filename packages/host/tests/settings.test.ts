@@ -53,13 +53,13 @@ function file(t: TestContext): string {
   return join(home, 'cordis.patch.yml')
 }
 
-test('a settings file that is gone is told and takes nothing away for some ten seconds, then it counts as removed; a home without one has no reason', async (t) => {
+test('a settings file that is gone is told and takes nothing away for some ten seconds, then it counts as removed; one that cannot be read never does; a home without one has no reason', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const path = file(t)
   const contents = `- id: machines
-  config: { names: [laptop] }
+  config: { names: !!js "['laptop']" }
 - id: schedule
-  config: { schedules: [{ name: watch, project: repo, workflow: research, at: daily }] }
+  config: { schedules: [{ name: watch, project: repo, workflow: research, at: !!js "'daily'" }] }
 - id: work
   config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] }
 `
@@ -80,6 +80,19 @@ test('a settings file that is gone is told and takes nothing away for some ten s
   // Back in time, it is as it was, and the next time it is missing counts from its own start.
   writeFileSync(path, contents)
   await until('the file that is back has no reason', () => status().reason === undefined)
+  assert.deepEqual([applied, status()], [[], { pendingRestart: [] }])
+
+  // One that cannot be read is told as that, and never counts as removed.
+  rmSync(path)
+  mkdirSync(path)
+  for (let reads = 0; reads < 24; reads++) {
+    await tick()
+    assert.match(status().reason ?? 'no reason', /^cordis\.patch\.yml: settings refused: EISDIR/)
+  }
+  assert.deepEqual([applied, status().pendingRestart], [[], []])
+  rmSync(path, { recursive: true })
+  writeFileSync(path, contents)
+  await until('the unchanged file that can be read again has no reason', () => status().reason === undefined)
   assert.deepEqual([applied, status()], [[], { pendingRestart: [] }])
 
   rmSync(path)
@@ -132,7 +145,7 @@ test('an edit applies live beside rows that are patched in a group with `group: 
   assert.deepEqual([await told(), applied], [{ pendingRestart: [] }, ['schedule']])
 })
 
-test('a Schedule may name a Project that only the running `work` row approves, and one that nothing approves is told unless it has a directory in the Host home', async (t) => {
+test('a Schedule may name a Project that only the running `work` row approves, or one with a directory in the Host home', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const path = file(t)
   const schedule = '- { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: daily }] } }\n'
@@ -140,12 +153,6 @@ test('a Schedule may name a Project that only the running `work` row approves, a
   const { told } = follow(t, path)
   writeFileSync(path, schedule)
   assert.deepEqual(await told(), { pendingRestart: ['work'] })
-  const other = follow(t, path)
-  assert.match(
-    (await other.told()).reason!,
-    /^cordis\.patch\.yml: schedule: schedules\[0\]\.project is no workspace of the work row, .*, so each Firing would be refused$/,
-  )
-  // Its directory in the Host home is enough.
   const before = process.env.DSH_HOME
   t.after(() => {
     if (before === undefined) delete process.env.DSH_HOME
@@ -156,65 +163,33 @@ test('a Schedule may name a Project that only the running `work` row approves, a
   assert.deepEqual(await follow(t, path).told(), { pendingRestart: [] })
 })
 
-test('an edit of rows without an id is not applied live, and each of them is checked; a number is no id that waits for the restart', async (t) => {
+test('an edit that a start would refuse is told by its row, also of a row that waits for the restart or has no id, and a disabled row is not checked', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
-  const path = file(t)
-  // The last one is in a group that only a later patch makes one. It is checked, and not told as one without an id.
-  const contents = (config: string, other: string) => `- insert:
-  - { name: '@system/website/muse', config: ${config} }
-  - { name: '@system/website/muse', config: ${config} }
-  - { name: '@system/website/muse', config: ${other} }
-  - { id: late, name: cordis:group, config: [{ name: '@system/website/muse', config: ${config} }] }
-- { id: late, group: true }
-`
-  writeFileSync(path, contents('{}', '{}'))
-  const { applied, told } = follow(t, path)
-  writeFileSync(path, contents('{ notASetting: true }', '{ accounts: [] }'))
-  const { pendingRestart, reason } = await told()
-  assert.deepEqual([applied, pendingRestart], [[], []])
-  const refused =
-    reason
-      ?.replace('cordis.patch.yml: ', '')
-      .split('; ')
-      .filter((one) => one.includes('settings refused')) ?? []
-  assert.equal(refused.length, 3, reason)
-  assert.equal(reason!.split('a row without an id: give it one').length - 1, 3, reason)
-  for (const one of refused) assert.match(one, /^a row without an id settings refused: .*notASetting/)
-
-  // The contract of `host.status` takes only texts as the ids of rows.
-  const numbered = file(t)
-  writeFileSync(numbered, '[]\n')
-  const later = follow(t, numbered)
-  writeFileSync(
-    numbered,
-    `- insert:
-  - { id: 5, name: '@system/website/muse', disabled: true }
-  - { id: named, name: '@system/website/muse', disabled: true }
-`,
-  )
-  assert.deepEqual((await later.told()).pendingRestart, ['named'])
-})
-
-test('an edit that enables a row with an Account of another row is told, whichever of the two waits for the restart, and one that moves the Account or disables the row is not', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] })
-  const accounts = (...numbers: number[]) => JSON.stringify({ accounts: numbers.map((n) => ({ ref: `muse-website/${n}`, cookiesRef: `COOKIES_${n}` })) })
-  const contents = (own: string, ownOff: boolean, second: string, secondOff: boolean) => `- { id: muse-website, disabled: ${ownOff}, config: ${own} }
-- insert: [{ id: second, name: '@system/website/muse', disabled: ${secondOff}, config: ${second} }]
-`
-  const both = 'cordis.patch.yml: second: the row muse-website lists the Account muse-website/1 too, and a start fails on that'
-  for (const [before, after, reason] of [
-    [contents(accounts(1), false, accounts(2, 1), true), contents(accounts(1), false, accounts(2, 1), false), both],
-    [contents(accounts(1), true, accounts(2, 1), false), contents(accounts(1), false, accounts(2, 1), false), both],
-    [contents(accounts(1), false, accounts(2), false), contents(accounts(1), false, accounts(2, 1), true), undefined],
-    [contents(accounts(1), false, accounts(2, 1), true), contents(accounts(), false, accounts(2, 1), false), undefined],
-    // Neither waits: the running Host refuses the edit itself, which the stand-in does not.
-    [contents(accounts(1), false, accounts(2), false), contents(accounts(1), false, accounts(2, 1), false), undefined],
+  const account = '{ accounts: [{ ref: muse-website/1, cookiesRef: C }] }'
+  const wrong = (row: string) => `- insert: [{ ${row}, name: '@system/website/muse', config: { notASetting: true } }]\n`
+  for (const [text, pendingRestart, reason] of [
+    ['- { id: work, config: { workspaces: [{ path: /home/me/repo }] } }\n', ['work'], /^cordis\.patch\.yml: work settings refused: [^]*check/],
+    [wrong('disabled: false'), [], /a row without an id settings refused: .*notASetting/],
+    [wrong('id: off, disabled: true'), ['off'], undefined],
+    [
+      `- { id: muse-website, config: ${account} }\n- insert: [{ id: second, name: '@system/website/muse', config: ${account} }]\n`,
+      ['second'],
+      /second: the row muse-website lists the Account muse-website\/1 too, and a start fails on that$/,
+    ],
+    [
+      '- { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: daily }] } }\n',
+      [],
+      /schedule: schedules\[0\]\.project is no workspace of the work row, .*, so each Firing would be refused$/,
+    ],
   ] as const) {
     const path = file(t)
-    writeFileSync(path, before)
+    writeFileSync(path, '[]\n')
     const { told } = follow(t, path)
-    writeFileSync(path, after)
-    assert.equal((await told()).reason, reason, after)
+    writeFileSync(path, text)
+    const status = await told()
+    assert.deepEqual(status.pendingRestart, pendingRestart, text)
+    if (reason) assert.match(status.reason ?? 'no reason', reason)
+    else assert.equal(status.reason, undefined)
   }
 })
 

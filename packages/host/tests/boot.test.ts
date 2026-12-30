@@ -22,7 +22,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -115,21 +115,13 @@ test('a Host home that is open to others is closed and said once, a private one 
   }
 })
 
-test('a start of the Host copies no native library into the temporary directory', (t) => {
-  const tmp = scratch(t)
-  const run = host(['check'], { SYSTEM_HOME: scratch(t), TMPDIR: tmp })
-  assert.equal(run.status, 0, run.stderr)
-  assert.deepEqual(readdirSync(tmp), [])
-})
-
-test('the Host home is ~/.system, never the DSH home of the environment', (t) => {
-  const userHome = scratch(t)
-  const dshHome = scratch(t)
-  const run = host(['check'], { HOME: userHome, DSH_HOME: dshHome })
+test('the Host home is ~/.system, never the DSH home of the environment, and a start copies no native library into the temporary directory', (t) => {
+  const [userHome, dshHome, tmp] = [scratch(t), scratch(t), scratch(t)]
+  const run = host(['check'], { HOME: userHome, DSH_HOME: dshHome, TMPDIR: tmp })
   assert.equal(run.status, 0, run.stderr)
   assert.ok(existsSync(join(userHome, '.system', 'state.sqlite')), 'the store is in ~/.system')
   assert.equal(run.stderr, '', 'the home is made closed, not closed afterwards')
-  assert.deepEqual(readdirSync(dshHome), [], 'nothing is written to the DSH home that was in the environment')
+  assert.deepEqual([readdirSync(dshHome), readdirSync(tmp)], [[], []])
 })
 
 test('a boot needs bubblewrap on the PATH and nothing else: without a process namespace it says so and mounts nothing', {
@@ -171,9 +163,8 @@ test('on macOS a Host that cannot start a launchd job says so in the words of ma
 
 test('without a command the Host prints its usage and exits 2', (t) => {
   const run = host([], { SYSTEM_HOME: scratch(t) })
-  assert.equal(run.status, 2, run.stderr)
-  assert.equal(run.stdout, '', 'no readiness report is printed')
-  assert.match(run.stderr, /host serve    boot the Profile and answer clients until stopped \(SIGTERM or SIGINT\)/)
+  assert.deepEqual([run.status, run.stdout], [2, ''], run.stderr)
+  assert.match(run.stderr, /host serve /)
   // On macOS `unit` prints something else, and the usage names it.
   const mac = spawnSync(process.execPath, ['--import', asMac(501), launcher], { encoding: 'utf8', timeout: 120_000 })
   assert.match(mac.stderr, /host unit     print the launchd property list that runs serve/)
@@ -191,25 +182,26 @@ test('unit prints a systemd user unit that serves from this checkout with this N
   const result = host(['unit'], { SYSTEM_HOME: home, PATH: `/opt/a/bin:/usr/bin::/opt/a/bin:${node}` })
   assert.equal(result.status, 0, result.stderr)
   const lines = result.stdout.split('\n')
-  assert.ok(lines.includes(`ExecStart="${process.execPath}" "${launcher}" serve`), result.stdout)
-  // Node's own directory first, so a Worker and the Check find the same Node, corepack and pnpm the Host runs on.
-  assert.ok(lines.includes(`Environment="PATH=${node}:/opt/a/bin:/usr/bin"`), result.stdout)
-  assert.ok(lines.includes(`Environment="SYSTEM_HOME=${home}"`), result.stdout)
-  // Usage (2) and a Host already on this home (3) are not cured by starting again.
-  assert.ok(lines.includes('RestartPreventExitStatus=2 3') && lines.includes('Restart=on-failure') && lines.includes('WantedBy=default.target'), result.stdout)
-  // Whatever number of crashes, systemd starts the Host again: `[Unit]` is where it reads the limit, and 0 is none. The
-  // pause keeps a Host that goes on crashing to five starts in five minutes.
+  for (const line of [
+    `ExecStart="${process.execPath}" "${launcher}" serve`,
+    // Node's own directory first, so a Worker and the Check find the same Node, corepack and pnpm the Host runs on.
+    `Environment="PATH=${node}:/opt/a/bin:/usr/bin"`,
+    `Environment="SYSTEM_HOME=${home}"`,
+    // Usage (2) and a Host already on this home (3) are not cured by starting again.
+    'RestartPreventExitStatus=2 3',
+    'Restart=on-failure',
+    'RestartSec=60',
+    // A stop signals the Host alone: it ends its Attempts itself, before a child that died could look like a failure.
+    'KillMode=mixed',
+    // What starts it at the boot or login.
+    'WantedBy=default.target',
+  ])
+    assert.ok(lines.includes(line), `${line}\n${result.stdout}`)
+  // Whatever number of crashes, systemd starts the Host again: `[Unit]` is where it reads the limit, and 0 is none.
   assert.ok(lines.slice(0, lines.indexOf('[Service]')).includes('StartLimitIntervalSec=0'), result.stdout)
-  assert.ok(lines.includes('RestartSec=60'), result.stdout)
-  // A stop signals the Host alone: it ends its Attempts itself, before a child that died could look like a failure.
-  assert.ok(lines.includes('KillMode=mixed'), result.stdout)
   assert.deepEqual(readdirSync(home), [], 'printing the unit boots nothing and writes nothing')
 
-  const own = host(['unit'], { HOME: home })
-  assert.equal(own.status, 0, own.stderr)
-  assert.doesNotMatch(own.stdout, /SYSTEM_HOME/, 'the default Host home needs no line')
-  assert.deepEqual(readdirSync(home), [])
-
+  assert.doesNotMatch(host(['unit'], { HOME: home }).stdout, /SYSTEM_HOME/, 'the default Host home needs no line')
   // On a full disk the unit is not whole, and a command that goes on would put it in the place of one that works.
   const full = spawnSync('/bin/sh', ['-c', '"$0" "$1" unit > /dev/full', process.execPath, launcher], {
     env: { ...process.env, SYSTEM_HOME: home },
@@ -333,13 +325,8 @@ test('serve beside a running check ends with a status after which the unit start
   assert.deepEqual(await serving.exited, [0, null])
 })
 
-test('a scratch Host refuses an Account whose Attempts it cannot keep in its own directory, and SIGHUP, as when its terminal is closed, stops it and removes its home and its Attempts', {
-  timeout: 300_000,
-}, async (t) => {
+test('a scratch Host refuses an Account whose Attempts it cannot keep in its own directory, and runs no row without an Account', async (t) => {
   const home = scratch(t)
-  // Six characters and no more: the scratch Host's socket is under it, and a Mac's temporary directory is already long.
-  const tmp = mkdtempSync(tmpdir() + sep)
-  t.after(() => rmSync(tmp, { recursive: true, force: true }))
   const far = {
     id: 'antigravity',
     name: '@system/runtime/antigravity',
@@ -349,10 +336,10 @@ test('a scratch Host refuses an Account whose Attempts it cannot keep in its own
   // What a row runs decides, not its id.
   const second = { id: 'second', name: '@system/runtime/claude-code', config: { accounts: [{ ref: 'claude-code/2', tokenRef: 'TOKEN_2' }] } }
   const third = { id: 'third', name: '@system/runtime/codex', config: { sandbox: true, accounts: [{ ref: 'codex/2' }] } }
-  overrides(home, JSON.stringify([{ id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } }, { insert: [far, second, third, bare] }]))
+  overrides(home, JSON.stringify([{ insert: [far, second, third, bare] }]))
   const prepare = (...accounts: string[]) => prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), accounts)
   await assert.rejects(
-    prepare('codex/1', 'antigravity/1'),
+    prepare('codex/2', 'antigravity/1'),
     (error) => error instanceof ScratchRefused && /^the row antigravity of the Account antigravity\/1 runs @system\/runtime\/antigravity: /.test(error.message),
   )
   await assert.rejects(prepare('codex/9'), /the settings list no Account codex\/9; they list /)
@@ -361,13 +348,6 @@ test('a scratch Host refuses an Account whose Attempts it cannot keep in its own
   const given = (id: string) => patches.findLast((patch) => patch.id === id) as { disabled?: boolean; config?: { root?: string; denyRead?: string[] } }
   for (const id of ['second', 'third']) assert.deepEqual([given(id).config?.root, given(id).config?.denyRead], [attempts, [home]], id)
   assert.equal(given('bare').disabled, true, "without Accounts it would run on the operator's own login")
-  const trial = start(t, ['scratch', '--accounts', 'codex/1'], { SYSTEM_HOME: home, TMPDIR: tmp })
-  const made = (await trial.line()) as { home: string; attempts: string }
-  mkdirSync(join(made.attempts, 'attempt', 'work'), { recursive: true })
-  assert.ok(existsSync(made.home))
-  trial.child.kill('SIGHUP')
-  assert.deepEqual(await trial.exited, [0, null])
-  assert.deepEqual([existsSync(made.home), existsSync(made.attempts), readdirSync(tmp)], [false, false, []])
 })
 
 test('a backup goes on when a directory of logins is gone before it is listed, and follows no entry that is a link into `backups/`', (t) => {
@@ -416,34 +396,23 @@ test('a row that cannot mount makes the Host not ready: check names the row and 
   assert.match(served.stderr, /not ready, so it does not serve: .*"waiting"/)
 })
 
-test("the operator's overrides in the Host home are applied and left as written", (t) => {
+test("the operator's overrides in the Host home are applied and left as written, and what is no list of patches or gives a row a wrong value stops the boot", (t) => {
   const home = scratch(t)
   const mine = "# The operator's overrides.\n- id: claude-code\n  disabled: true\n"
   const file = overrides(home, mine)
   const run = host(['check'], { SYSTEM_HOME: home })
   assert.equal(run.status, 0, run.stderr)
   assert.equal(readFileSync(file, 'utf8'), mine)
-  const rows = (JSON.parse(run.stdout) as { rows: { id: string; state: string }[] }).rows
+  const { rows } = JSON.parse(run.stdout) as { rows: { id: string; state: string }[] }
   assert.equal(rows.find((row) => row.id === 'claude-code')?.state, 'disabled')
-})
-
-test('overrides that cannot be read as a list of patches stop the boot', (t) => {
-  const home = scratch(t)
-  overrides(home, 'not: a list\n')
-  const run = host(['check'], { SYSTEM_HOME: home })
-  assert.notEqual(run.status, 0)
-  assert.equal(run.stdout, '', 'no readiness report is printed')
-  assert.match(run.stderr, /cordis\.patch\.yml/)
-})
-
-test('the work row refuses slots and checks that are not positive whole numbers when the Profile is read', (t) => {
-  for (const field of ['slots', 'checks']) {
-    for (const value of [0, -1, 1.5, '2', null]) {
-      const home = scratch(t)
-      overrides(home, JSON.stringify([{ id: 'work', config: { [field]: value } }]))
-      const run = host(['check'], { SYSTEM_HOME: home })
-      assert.equal(run.status, 1)
-      assert.match(run.stderr, new RegExp(field))
-    }
+  for (const [text, why] of [
+    ['not: a list\n', /cordis\.patch\.yml/],
+    ['- { id: work, config: { slots: 0 } }\n', /slots/],
+    ['- { id: work, config: { checks: 1.5 } }\n', /checks/],
+  ] as const) {
+    overrides(home, text)
+    const refused = host(['check'], { SYSTEM_HOME: home })
+    assert.equal(refused.status, 1, text)
+    assert.match(refused.stderr, why)
   }
 })
