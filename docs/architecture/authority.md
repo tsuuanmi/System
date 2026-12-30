@@ -29,10 +29,10 @@ A Coordinator submits Works and merges. A Worker never pushes or submits a Work,
 
 ## Other machines
 
-Another machine schedules nothing. While it is silent the step is not given out again and its place stays taken; a late result is not read. The Operator names the machine on an Account and the repository on the machine. An Attempt is sent again only under its own ID, and only that machine's answer ends it. Two exceptions:
+Another machine schedules nothing. While it is silent the step is not given out again and what it holds stays taken; a late result is not read. The Operator names the machine on an Account and the repository on the machine. An Attempt is sent again only under its own ID, and only that machine's answer ends it. Two exceptions:
 
 - **A Check** runs again on the Host's machine. Only a pass is taken from elsewhere, with the Host's major and minor version of git and major of Node.
-- **A website turn** only writes a text: its Account is free at once, while the lost turn may last the row's time limit and 15 seconds. Accepted: a second turn meanwhile and a lost quota.
+- **A website turn** only writes a text: its Account is free at once, while the lost turn may last the row's time limit and 15 seconds. Accepted: a second turn and a lost quota.
 
 ## Website Workers
 

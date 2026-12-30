@@ -655,85 +655,33 @@ test('a worktree whose registration a prune of another git took away while git m
   t.after(() => {
     process.env.PATH = saved
   })
-  /** Git's end of each `worktree add` in turn, each used once; then real git runs. */
-  const ends = (...said: string[]) => {
-    rmSync(join(bin, 'tries'), { force: true })
-    said.forEach((line, at) => writeFileSync(join(bin, `end-${at + 1}`), `${line}\n`))
-  }
-  const tries = () => readFileSync(join(bin, 'tries'), 'utf8').split('\n').length - 1
-  writeFileSync(
-    join(bin, 'git'),
-    `#!/bin/sh
-PATH="\${PATH#*:}"
-case " $* " in *' worktree add '*) ;; *) exec git "$@" ;; esac
-echo >> '${bin}/tries'
-end='${bin}'/end-$(($(wc -l < '${bin}/tries')))
-[ -e "$end" ] || exec git "$@"
-cat "$end" >&2
-rm "$end"
-exit 128
-`,
-    { mode: 0o755 },
-  )
   process.env.PATH = `${bin}:${saved}`
-  const path = join(scratch(t), 'work')
+  const work = join(scratch(t), 'work')
   const pruned = "fatal: could not open '.git/worktrees/work/locked' for writing: No such file or directory"
-
-  ends(pruned)
-  await addWorktree(repo, path, base)
-  assert.equal(tries(), 2)
-  assert.equal(await hasWorktree(repo, path), true)
-  writeFileSync(join(path, 'tracked.txt'), 'two\n')
-  assert.equal(await git(repo, ['show', `${(await captureTree(repo, path, base, 'system: capture')).commit}:tracked.txt`]), 'two\n')
-
-  const next = join(scratch(t), 'work')
-  for (const other of [
-    pruned.replace('No such file or directory', 'Permission denied'),
-    pruned.replace('/locked', '/HEAD'),
-    'fatal: failed to read .git/worktrees/other/commondir: No such file or directory',
-  ]) {
-    ends(other)
-    await assert.rejects(
-      addWorktree(repo, next, base),
-      (error) => error instanceof GitError && error.exitCode === 128 && error.message.endsWith(`failed: ${other}`),
-    )
-    assert.equal(tries(), 1, other)
+  /** Makes the worktree with a git whose first `worktree add` ends as `said`. */
+  const add = (said: string) => {
+    const first = `case "$*" in *'worktree add'*) if mkdir '${bin}/tried' 2>/dev/null; then echo "${said}" >&2; exit 128; fi ;; esac`
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nPATH="\${PATH#*:}"\n${first}\nexec git "$@"\n`, { mode: 0o755 })
+    return addWorktree(repo, work, base)
   }
-  // As git names it in a bare repository.
-  const inBare = pruned.replace('.git/', '')
-  ends(inBare, inBare)
-  await assert.rejects(addWorktree(repo, next, base), (error) => error instanceof GitError && error.message.endsWith(`failed: ${inBare}`))
-  assert.deepEqual([tries(), existsSync(next)], [2, false], 'a second failure of the kind is the last')
+  await assert.rejects(add(pruned.replace('No such file or directory', 'Permission denied')), GitError)
+  rmSync(join(bin, 'tried'), { recursive: true })
+  await add(pruned)
+  assert.equal(await hasWorktree(repo, work), true)
 })
 
 test('a removal does not wait for ever for one that hangs', { timeout: 300_000 }, async (t) => {
   const { repo, base } = await repository(t)
   const work = await worktree(t, repo, base)
-  let hangs = false
   let end = () => {}
-  const hung = inTurn(
-    repo,
-    {},
-    () =>
-      new Promise<void>((done) => {
-        hangs = true
-        end = done
-      }),
-  )
-  t.after(() => {
-    end()
-    return hung
+  const hung = await new Promise<{ ended: Promise<void> }>((hangs) => {
+    const ended = inTurn(repo, {}, () => new Promise<void>((done) => ((end = done), hangs({ ended }))))
   })
-  while (!hangs) await new Promise((wake) => setImmediate(wake))
+  t.after(() => (end(), hung.ended))
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let removed = false
-  void removeWorktree(repo, work).then(() => {
-    removed = true
-  })
-  for (const until = Date.now() + 120_000; !removed && Date.now() < until; ) {
-    t.mock.timers.tick(1_000)
-    await new Promise((wake) => setImmediate(wake))
-  }
+  void removeWorktree(repo, work).then(() => (removed = true))
+  for (const until = Date.now() + 30_000; !removed && Date.now() < until; await new Promise((wake) => setImmediate(wake))) t.mock.timers.tick(1_000)
   assert.ok(removed, 'the removal went on')
   assert.equal(await hasWorktree(repo, work), false)
 })

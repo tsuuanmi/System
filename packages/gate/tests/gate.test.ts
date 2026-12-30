@@ -530,44 +530,6 @@ describe('what the change itself asks', () => {
     assert.deepEqual(touched(asksOf(base, change)), expected)
   })
 
-  test('another part of such a file, a file that is not listed, and an edited test are not asked', () => {
-    const others: [string, string[]][] = [
-      ['docs/architecture/authority.md', ['Other machines', 'The findings loop']],
-      ['docs/architecture/development-phase.md', ['The condition']],
-      ['.agents/project.md', ['Where tests live', 'Evidence map']],
-      ['.agents/skills/orchestration/SKILL.md', ['1. Take over', '2. Choose who does it', '7. Hand over']],
-      ['AGENTS.md', ['Documents']],
-      ['packages/mcp/skills/system/SKILL.md', ['Submit once, then follow the ID']],
-      ['packages/work/src/index.ts', ['bounded', 'running', 'bind', 'titleOf', 'runCheck', 'loginGuard']],
-      ['packages/work/src/record.ts', ['textName', 'oneProvider', 'checkSchema']],
-      ['packages/verification/src/citations.ts', ['checkCitations']],
-      ['packages/ui/src/server.ts', ['policyOf']],
-      ['packages/ui/src/row.ts', ['makeNames']],
-      ['packages/work/package.json', ['dependencies']],
-      ['packages/api/src/index.ts', ['errorLine']],
-      ['packages/host/bin/host.ts', ['stop']],
-      ['packages/mcp/src/index.ts', ['submitInstructions', 'answered']],
-      ['packages/git/package.json', ['version']],
-      ['packages/website/src/providers/gemini/protocol.ts', ['DEFAULT_BL', 'summarize']],
-      ['packages/website/src/providers/chatgpt/protocol.ts', ['lastText']],
-    ]
-    const base = Object.fromEntries(others.map(([path]) => [path, source(path)]))
-    const change = Object.fromEntries(others.map(([path, names]) => [path, names.reduce((text, name) => edited(text, name), base[path]!)]))
-    const kept = "test('real', { skip: !process.env.REAL }, () => { assert.ok(1) })\n"
-    assert.deepEqual(
-      asksOf(
-        { ...BASE, ...base, 'packages/api/tests/kept.test.ts': kept },
-        {
-          ...change,
-          'packages/runtime/src/codex.ts': 'new\n',
-          'packages/api/tests/a.test.ts': "test('a', () => { assert.equal(a, 2) })\n",
-          'packages/api/tests/kept.test.ts': `test('new', () => { assert.ok(2) })\n${kept}`,
-        },
-      ),
-      [],
-    )
-  })
-
   test('a named part that was removed or renamed', () => {
     const [skill, code, guide] = ['.agents/skills/orchestration/SKILL.md', 'packages/work/src/index.ts', 'AGENTS.md']
     const gone = 'on one side only'

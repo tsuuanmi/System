@@ -624,7 +624,7 @@ function parse(stdout: string, started: number, produces?: WorkerRequest['produc
   }
 }
 
-/** The first kind of failure that one of the texts names. */
+/** What the first of the texts says that names a kind of failure, or that the Account is not at fault. */
 const kindOf = (texts: string[], cli?: 'claude') => texts.map((text) => vendorFailure(text, cli)).find((kind) => kind !== undefined)
 
 /** How much of the end of an output is read and told. */
@@ -1002,13 +1002,15 @@ async function turnOf(
     if (parsed.apiStatus !== undefined && parsed.apiStatus >= 500)
       return { ...kept, unavailable: 'overloaded', failure: clip(`the Claude API is overloaded or down: ${parsed.message}`) }
     const blocked = parsed.barred
+    const named = kindOf(parsed.said ?? [], parsed.apiStatus === undefined ? 'claude' : undefined)
     const kind =
       blocked || parsed.apiStatus === 401
         ? 'signed-out'
         : parsed.apiStatus === 429
           ? 'quota'
-          : (kindOf(parsed.said ?? [], parsed.apiStatus === undefined ? 'claude' : undefined) ??
-            (parsed.limited && parsed.apiStatus === undefined ? 'quota' : undefined))
+          : named === undefined && parsed.limited && parsed.apiStatus === undefined
+            ? 'quota'
+            : named
     // None of these is about the Task: the controller may ask another Worker. A change is not one text: its prompt also grows with the work.
     const unavailable =
       kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' || (kind === 'too-long' && request.produces === 'text') ? { unavailable: kind } : {}

@@ -6,7 +6,7 @@ covers: [packages/work/src/workflows.ts, packages/work/workflows/brainstorm.yml,
 
 A Workflow is a file `workflows/<id>.yml`.
 
-[`development`](../workflows/development.yml) is the default. [`review`](review.md), [the two of research](../../../docs/operations/ask-for-research.md) and [`operations`](#operations) have their own text; `brainstorm` gives two independent proposals, then a synthesis.
+[`development`](../workflows/development.yml) is the default. [`review`](review.md), [the two of research](../../../docs/operations/ask-for-research.md) and [`operations`](#operations) have their own text; `brainstorm` gives two independent proposals, which can be by one provider, then a synthesis.
 
 ## The file
 

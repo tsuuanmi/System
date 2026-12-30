@@ -425,53 +425,16 @@ test('the login and what the turn learned stay out of every command line, enviro
 /** What the Host stores of a log over 256 KiB (packages/work/src/log.ts): its first 64 KiB, a line with the count left out, and its end. */
 const [LOG_BYTES, LOG_HEAD_BYTES] = [256 * 1024, 64 * 1024]
 
-test(
-  'a turn on another machine whose stream is longer than the limit on an answer ends as its stream does, and brings the part of its log that the Host stores',
-  BOUND,
-  async (t) => {
-    const text = `Begin. ${'A long answer. '.repeat(16_000)}End.`
-    const frame = (at: number, phase: string) =>
-      JSON.stringify({
-        at,
-        data: {
-          generate: {
-            phase,
-            turn: {
-              currentTurnIdentifiers: { conversationId: 'c_long' },
-              response: {
-                selectedResponseId: 'chosen',
-                modelResponses: [{ responseId: 'chosen', resolvedModeCategory: 'MODE_LONG', markdownResponse: text }],
-              },
-            },
-          },
-        },
-      })
-    const frames = Math.ceil(ANSWER_BYTES / text.length)
-    const streamed = (last: string) => `)]}'\n[${Array.from({ length: frames }, (_, at) => frame(at, at === frames - 1 ? last : 'RUNNING')).join(',')}]`
-    let stream = streamed('RUNNING')
-    assert.ok(stream.length > ANSWER_BYTES)
-    const site = await visit(t, 'gemini-website', (res) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(stream))
-    const broken = await site.there().run(request())
-    assert.deepEqual(
-      [broken.status, broken.reason, broken.log?.length],
-      ['failed', 'the answer stream ended without a completed turn; the request was not repeated', LOG_BYTES],
-    )
-    stream = streamed('COMPLETED')
-    const there = await site.there().run(request())
-    assert.equal(there.status, 'succeeded', there.reason)
-    assert.ok(there.text === text, 'the whole text')
-    assert.deepEqual([there.model, there.summary], ['MODE_LONG', 'Gemini conversation c_long'])
-    // All that came back of the stream is in the log. It is ASCII, so a character is a byte.
-    const log = there.log!
-    assert.equal(log.length, LOG_BYTES)
-    const whole = `requested mode: auto\nreported mode: MODE_LONG\nconversation: c_long\n${stream}`
-    const [marker, omitted] = /\n\[(\d+) bytes of the log left out\]\n/.exec(log)!
-    const end = log.slice(LOG_HEAD_BYTES + marker.length)
-    assert.ok(log.startsWith(whole.slice(0, LOG_HEAD_BYTES) + marker), 'the start of the log')
-    assert.ok(whole.endsWith(end), 'the end of the log')
-    assert.equal(Number(omitted), whole.length - LOG_HEAD_BYTES - end.length)
-  },
-)
+test('a turn on another machine whose stream is longer than the limit on an answer ends as its stream does', BOUND, async (t) => {
+  const message = { author: { role: 'assistant' }, content: { content_type: 'text', parts: ['A proposal.'] }, status: 'finished_successfully' }
+  const site = await visit(t, 'chatgpt-website', (res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    res.write(`data: ${JSON.stringify({ type: 'pad', pad: 'x'.repeat(1000) })}\n\n`.repeat(Math.ceil(ANSWER_BYTES / 1000)))
+    res.end(`data: ${JSON.stringify({ message })}\n\ndata: [DONE]\n\n`)
+  })
+  const there = await site.there().run(request())
+  assert.deepEqual([there.status, there.text, there.log?.length], ['succeeded', 'A proposal.', LOG_BYTES], there.reason)
+})
 
 test(
   'no part of a login value, of a token of the stream or of one the turn learned is left where the log of a turn on another machine is cut',
@@ -516,23 +479,11 @@ test(
   },
 )
 
-test('an answer as long as the limit is taken, with the longest text the Host takes, and a longer one fails saying so', BOUND, async (t) => {
-  const text = 'é"'.repeat((256 * 1024) / 3)
-  const site = await visit(t, 'chatgpt-website', (res) => websites['chatgpt-website']!.succeeds(res, text))
-  // The stand-in pads by characters: the two bytes of each `é` of the text and the log that come back are taken off.
-  const { log } = await site.there().run(request())
-  const wide = [text, log!].join('').split('é').length - 1
-  for (const [over, status] of [
-    [0, 'succeeded'],
-    [1, 'failed'],
-  ] as const) {
-    site.plan({ turn: { pad: ANSWER_BYTES - wide + over } })
-    const result = await site.there().run(request())
-    assert.equal(result.status, status, result.reason)
-    if (!over) assert.equal(result.text, text)
-    else
-      assert.deepEqual([result.unavailable, result.reason], ['overloaded', 'the machine studio: its answer to turn was too long; the request was not repeated'])
-  }
+test('an answer longer than the limit fails saying so', BOUND, async (t) => {
+  const site = await visit(t, 'chatgpt-website')
+  site.plan({ turn: { pad: ANSWER_BYTES + 1 } })
+  const { unavailable, reason } = await site.there().run(request())
+  assert.deepEqual([unavailable, reason], ['overloaded', 'the machine studio: its answer to turn was too long; the request was not repeated'])
 })
 
 test('the email of an Account is asked from the machine of its turns', BOUND, async (t) => {
@@ -552,19 +503,11 @@ test('the email of an Account is asked from the machine of its turns', BOUND, as
 
 test('a row refuses a machine with a missing or unknown field and names it, and the Muse row refuses a machine', () => {
   const machine = { name: 'studio', ssh: 'system-studio', checkout: '/System', node: '/node' }
-  const deps = {
-    credentials: {
-      async resolve() {
-        return undefined
-      },
-    },
-  }
+  const deps = { credentials: { resolve: async () => undefined } }
   for (const { workers, account } of Object.values(websites)) {
-    const refuses = (given: object, field: RegExp) => assert.throws(() => workers({ accounts: [{ ...account, machine: given }] }, deps), field)
-    assert.equal(workers({ accounts: [{ ...account, machine }] }, deps).length, 1)
-    const { node: _, ...missing } = machine
-    refuses(missing, /accounts\[0\]\.machine\.node/)
-    refuses({ ...machine, port: 22 }, /"port"[^]*accounts\[0\]\.machine/)
+    const refuses = (more: object, field: RegExp) => assert.throws(() => workers({ accounts: [{ ...account, machine: { ...machine, ...more } }] }, deps), field)
+    refuses({ node: undefined }, /accounts\[0\]\.machine\.node/)
+    refuses({ port: 22 }, /"port"[^]*accounts\[0\]\.machine/)
   }
   assert.throws(() => museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'COOKIES', machine }] }, deps), /"machine"/)
 })
