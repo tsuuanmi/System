@@ -6,7 +6,7 @@
 import { ApiError, projectName, type Handlers, type Params } from '@system/api'
 import type { Client, WorkService } from '@system/work'
 import { withoutEmails } from '@system/work/report'
-import { itemState, line, requireProject } from './status.ts'
+import { itemStates, line, requireProject } from './status.ts'
 import type { Item, Tasks } from './tasks.ts'
 
 const refused = (why: string) => new ApiError('refused', why)
@@ -15,7 +15,8 @@ const refused = (why: string) => new ApiError('refused', why)
 export function listWrites(home: string, work: Pick<WorkService, 'facts'>, tasks: () => Tasks, machine?: string): Pick<Handlers, 'todo.add' | 'todo.change'> {
   /** Another device reads the answer, so no text of the item shows an email. The store keeps them. */
   const stated = async (project: string, item: Item) => {
-    const whole = { ...item, ...(await itemState(work.facts(), project, item)) }
+    const [state] = await itemStates(work.facts(), project, [item])
+    const whole = { ...item, ...state! }
     return Object.fromEntries(Object.entries(whole).map(([key, value]) => [key, typeof value === 'string' ? withoutEmails(value) : value])) as typeof whole
   }
   return {
@@ -37,13 +38,44 @@ const topical = `${TOPICAL.slice(0, -1).join(', ')} and ${TOPICAL.at(-1)}`
 /** The most items that a refusal names. */
 const NAMED = 20
 
-function neither(project: string, items: readonly Item[]): ApiError {
-  const open = items.filter(({ done }) => done === undefined).map(({ id }) => line(id))
+/** The most that a refusal waits for the git host. */
+const WAIT_MS = 3_000
+
+/** The refusal of a request for a Work of a Project that says neither, before it names the items that are not done. */
+class Unnamed extends Error {
+  readonly project: string
+  constructor(project: string) {
+    super()
+    this.project = project
+  }
+}
+
+async function neither(facts: ReturnType<WorkService['facts']>, project: string, items: readonly Item[]): Promise<ApiError> {
+  const states = await itemStates(facts, project, items, WAIT_MS)
+  const open = items.filter((_, n) => states[n]!.state !== 'done').map(({ id }) => line(id))
   const more = open.length > NAMED ? ` and ${open.length - NAMED} more` : ''
   const there = open.length === 0 ? 'it has no item that is not done' : `not done are ${open.slice(0, NAMED).join(', ')}${more}`
   return refused(
     `item: say what the Work is for: give item with the id of an item of the work list of the Project ${project} (${there}; a new id adds an item), or topic with the slug of a topic, which only ${topical} take`,
   )
+}
+
+/**
+ * `work.submit` as a client asks for it, of this machine or of another one. The items that a refusal names are read after
+ * the admission gave up its turn, so that no other submission waits for the git host.
+ */
+export async function submitFor(
+  work: Pick<WorkService, 'submit' | 'facts'>,
+  tasks: () => Pick<Tasks, 'lists' | 'add' | 'change'>,
+  params: Params<'work.submit'>,
+  machine?: Client['machine'],
+) {
+  try {
+    return await work.submit(params, { ...(machine === undefined ? {} : { machine }), place: placeOf(tasks, params, machine?.name) })
+  } catch (error) {
+    if (!(error instanceof Unnamed)) throw error
+    throw await neither(work.facts(), error.project, tasks().lists().get(error.project) ?? [])
+  }
 }
 
 /** What admission asks of this request, or the refusal of what no Project could make right. `machine` is the other machine that sent it. `tasks` is asked for only where a list is needed. */
@@ -74,7 +106,7 @@ export function placeOf(
         `item: ${line(project)} is no name of a work list, which has letters, digits, ".", "_" and "-" and no dot at its start; set \`name\` of its workspace in the settings of the Host, then send this request again`,
       )
     if (item === undefined) {
-      if (project !== undefined) throw neither(project, itemsOf(project))
+      if (project !== undefined) throw new Unnamed(project)
       throw refused(
         'topic: say what the Work is for: give topic with the slug of a topic, or project with the name of a Project and item with the id of an item of its work list',
       )

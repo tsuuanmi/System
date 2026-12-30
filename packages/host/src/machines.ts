@@ -10,7 +10,7 @@ import { rowConfig, today } from '@system/mcp/row'
 import type { WorkService } from '@system/work'
 import { shapeOf, workflows } from '@system/work/workflows'
 import { z } from 'zod'
-import { listWrites, placeOf } from './items.ts'
+import { listWrites, submitFor } from './items.ts'
 import type { Tasks } from './tasks.ts'
 
 export const name = 'machines'
@@ -88,7 +88,7 @@ export function handlersFor(machine: string, operation: string, { handlers, work
         throw refused(
           `workflow: ${params.workflow} runs commands of the repository outside every sandbox, with the operator's access to files and network, so no other machine may ask for it; submit it on the Host's own machine`,
         )
-      return work.submit(params, { machine: { name: machine, works }, place: placeOf(tasks, params, machine) })
+      return submitFor(work, tasks, params, { name: machine, works })
     },
   }
 }
