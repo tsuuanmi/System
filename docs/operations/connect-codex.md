@@ -42,7 +42,7 @@ Put another Host home in place of `~/.system` in everything below.
    trust_level = "untrusted"
    ```
 
-   An execution-policy rule still allows its commands. A session asking before a command has not been tried.
+   An execution-policy rule still allows its commands.
 
 It worked when Codex lists the tools of `system` and `status` answers. It cannot change the repository, use `gh` or, in `codex exec`, call a tool that asks.
 

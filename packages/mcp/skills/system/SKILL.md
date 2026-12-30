@@ -17,7 +17,7 @@ Before any work, read the work list with `todo_list`, and `HANDOFF.md`, `coordin
 
 ## When the operator asks how System is doing
 
-Read `docs/operations/answer-how-system-is-doing.md`, call `status`, then read the first page of `HANDOFF.md` and its `## Asked of the operator`. Answer in about 120 words, in the operator's language and time zone, also what could not be read. This submits, changes and merges nothing, except a wrong line of the notes that you own or that is on the first page.
+Follow `docs/operations/answer-how-system-is-doing.md`. This submits and merges nothing.
 
 ## Look something up
 
@@ -27,7 +27,7 @@ Read `docs/operations/answer-how-system-is-doing.md`, call `status`, then read t
 - Ideas, or a choice from what is known: a `brainstorm` Work.
 - The same question over time: a Schedule, or a Question in one. Ask the operator first (`.agents/skills/research/schedules.md`).
 
-Give each `research` the `project` its answer is for, without which it is refused, and a `topic`, a lower-case slug such as `retry-methods`. Call `project_list` first and use those that fit. Add one with `project_add` or `topic_add` only when none does: this needs no restart. It adds a Project for research only: one with a repository is registered by the operator.
+Give each `research` the `project` its answer is for, without which it is refused, and a `topic`, a lower-case slug such as `retry-methods`. Call `project_list` first and use those that fit; add one for research with `project_add` or `topic_add` only when none does.
 
 A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets. Ask in general terms.
 
@@ -54,16 +54,14 @@ For a `development` Work name the `tier` `standard` only for a small change, abo
 
 The Worker's report and a passing Check are not acceptance: read `docs/operations/work-and-clients.md`, "Prove the result".
 
-While a `development` Work runs, submit no review and no repair of it: it has its pull request reviewed by an Account that did not write it, and repairs important findings itself, at most twice. The reviews and repairs left after it, and the merge, are yours.
+While a `development` Work runs, submit no review and no repair of it: it does both itself. What is left after it, and the merge, are yours.
 
 ## When to ask the operator
 
 **Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge (unless `.agents/skills/orchestration/SKILL.md`, "6. Merge", lets you merge without asking), a release, an update or restart of the Host, the start of a repair of a broken limit of a product in use, and anything that cannot be undone. The Host never merges.
 
-Record the answer when it is given. It stands for exactly its subject: when a head moves or a release would take a commit it does not cover, ask again unless a standing rule covers it. A pull request the operator refused is asked again before any merge, whatever a standing rule allows.
+Record the answer when it is given. It stands for exactly its subject: `docs/operations/work-and-clients.md`, "Record an operator's answer".
 
 **Do not ask** whether to submit any other Work in an approved repository, which Workflow to use, or whether to read, review, repair or publish again: decide, and say so.
-
-## To do this, read that
 
 `docs/operations/README.md` lists the page for each job.

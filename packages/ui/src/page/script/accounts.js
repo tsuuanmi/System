@@ -22,7 +22,7 @@ const ready = (a) => a.state === 'headroom' || a.state === 'blind'
 const COMMAND = /^(?:(claude)-code|(codex))\//,
   title = (r) => own(D.labels, r) ?? r.replace(COMMAND, (_, a, b) => cap1(a || b) + ' ')
 
-// What an Account to sign in is called, in its row and where it is open: the same, or "Muse 1" for muse-website/1 by the place that
+// What an Account to sign in is called, in its row and where it is open: the same, or "Muse 1" for muse-website/1 by the Provider that
 // the quota lists it under.
 const signName = (r) => {
     const [, place, nth] = /^([^/]+)\/(.+)$/.exec(r) || []
@@ -102,34 +102,4 @@ const accHtml = (r, pane) => {
     old = dated(a),
     L = a.windows.filter(live).sort((x, y) => (y === most) - (x === most))
   return `${top || `${sub(e(name))}${dim(who)}${a.state === 'headroom' && !a.saved ? '' : `<p class="${a.state === 'signed-out' && !a.saved ? 'bad' : 'd'}">${e(a.state === 'blind' && L.length && !a.saved ? 'Quota read at ' + till(L[0].readAt) : state(a))}</p>`}${loginHtml(r)}`}${twinHtml(r)}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : 'Gives no number'))}${L.length ? sub('Quota') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}${works}`
-}
-
-// The Accounts that no command signs in, by the place where they sign in.
-const others = () => D.accounts.filter((a) => !COMMAND.test(a.ref)),
-  othersName = () => {
-    const L = others()
-    return n(L.length, (L.every((a) => /-website\//.test(a.ref)) ? 'website' : 'other') + ' account')
-  }
-
-const othersHtml = () => {
-  const L = others(),
-    known = GR.map((g) => g[0]),
-    at = (a) => a.ref.split('/')[0],
-    row = (a) => {
-      const b = busy(a.ref).length,
-        ends = expiring(a),
-        who = [a.email, b && running0(b), ends && 'reset expires ' + again(ends)].filter(Boolean).join(', ')
-      return `<button class="acc" data-acc="${e(a.ref)}"><span>${e(signName(a.ref))}${who ? `<br><span class="d">${e(who)}</span>` : ''}${ready(a) && !a.saved ? '' : `<br><span class="${ready(a) ? 'd' : 'bad'}">${e(state(a))}</span>`}</span></button>`
-    }
-  return `<h2>${othersName()}</h2>${[...GR, ...[...new Set(L.map(at))].filter((x) => !known.includes(x)).map((x) => [x, cap(x)])]
-    .filter(([k]) => L.some((a) => at(a) === k))
-    .map(
-      ([k, h]) =>
-        `<h3 class="gap">${e(h)}</h3>${box(
-          L.filter((a) => at(a) === k)
-            .map(row)
-            .join(''),
-        )}`,
-    )
-    .join('')}`
 }

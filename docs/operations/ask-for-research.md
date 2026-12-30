@@ -1,19 +1,18 @@
 ---
 summary: How to ask a question of the web or of a repository, and read the answer
 covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml]
-related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/README]]"]
 ---
 # Ask for research
 
-- `research` answers from pages on the web. It needs Accounts with `research.investigate`, whose Workers can open pages, and with `research.synthesis`.
+- `research` answers from the web. It needs Accounts with `research.investigate`, whose Workers can open pages, and with `research.synthesis`.
 - `investigate` answers from the files of an approved repository at a pinned commit. It needs `investigate.report`, on an Account whose Worker reads a checkout.
 
 **A `research` question goes to outside websites**, and with it the Project's Memory. Put in them no code, data, sample or customer details, internal names or secrets: read on the machine what must stay there, and ask in general terms.
 
 ## Ask
 
-1. Look for an earlier result: the notes, the project's documents, then `research_list` with a word of the question in `text`. An `investigate` result is only in `work_list`.
-2. For `research`, call `project_list`: use the Project and the topic that fit, and [add one](../../packages/api/docs/projects-and-topics.md#add-one) with `project_add` or `topic_add` only when none does. Where a Memory may not go to outside websites, take a Project for research without one.
+1. Look for an earlier result: the notes, then `research_list` with a word of the question in `text`. An `investigate` result is only in `work_list`.
+2. For `research`, call `project_list`: use the Project and the topic that fit, and add one with `project_add` or `topic_add` only when none does. Where a Memory may not go to outside websites, take a Project for research without one.
 3. Ask one question a Work: a check reads [a limited number](../../packages/verification/docs/citations.md#write-a-quotation) of quotations.
 4. Write [the fields](write-a-task.md#the-fields-of-each-workflow), with the points of `evidence` named one by one:
 
@@ -36,23 +35,27 @@ related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/READM
 
 ## How many reports
 
-By default `research` asks one from each provider whose regular Accounts offer `research.investigate`, and at least two. `--reports <number>`, from 1, or `reports` in a [Schedule](execution-and-portability.md#declare-it), sets the number. One is enough when a wrong answer is cheap to undo.
+By default `research` asks one from each provider whose regular Accounts offer `research.investigate`, and at least two. `--reports <number>`, from 1, or `reports` in a [Schedule](execution-and-portability.md#declare-it), sets the number.
 
 A Host with only one able Account refuses the Work without `--reports 1`. A Work goes on with one report when the others failed.
 
 ## Read the answer
 
-Open `result` of `work_show` with `artifact_read`, or a `research` result with `research_show`. Its [opening](../../packages/work/docs/research.md#the-opening-of-a-result) answers what `decides` names. Its `Findings` are proposals that no program judges.
+Open `result` of `work_show` with `artifact_read`, or a `research` result with `research_show`. Its opening answers what `decides` names. Its `Findings` are proposals that no program judges.
 
-- `research` holds only passages that were found on their pages. That does not show that the claim follows: [read the check](read-a-citation-check.md).
+- `research` holds only passages that were found on their pages. That does not show that the claim follows. The Work succeeds whatever its last check finds: read the block at its end, by the table below.
 - `investigate` cites files with passages that nothing checks: open them.
+
+| State | Do |
+| --- | --- |
+| `found` | Judge that the passage supports the claim, then use it with its link |
+| `not opened`: `not public`, `credentials in address` | Do not open the address yourself either; mark the claim as unconfirmed |
+| `not opened`: any other reason | The check could not prove the words absent. Open the page and look for them, or mark the claim as unconfirmed |
+| `not found`, or without a source | Drop only what rests on this quotation, not the report |
 
 ## Afterwards
 
-- Record the Work ID, the question and the conclusion in the project's notes or documents.
 - Mark a `research` result with `research_change` within two days: `repository` when its conclusions went into a repository, `findings` when they went into a Topic's [findings list](../../.agents/skills/research/schedules.md#keep-the-findings-list). `note` links what came of it; a later mark replaces the note.
 - **Never call `research_clean` with `delete`** unless the operator asked for it.
 
-## Results in a repository of your own
-
-To read many Topics as files in a private repository that is no workspace, list it in [`reports.yml`](../../packages/reports/README.md) in the Host home, name the Questions `<topic>--<question>.yml` and run the [`reports` command](../../packages/reports/docs/run-it.md) from a timer. Merge its pull requests yourself, and edit them only outside the markers.
+To get the results as pull requests of a private repository: [`reports`](../../packages/reports/README.md).

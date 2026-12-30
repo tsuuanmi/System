@@ -3,7 +3,6 @@ id: RES-0019
 status: active
 date: 2026-12-26
 summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result of the candidate.
-related: ["[[docs/requirements/stability]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]", "[[docs/architecture/component-boundaries]]", "[[docs/operations/recovery-and-releases]]"]
 ---
 
 # Release candidate of 1 January 2027
@@ -11,7 +10,7 @@ related: ["[[docs/requirements/stability]]", "[[docs/requirements/pass]]", "[[do
 ## Question
 
 Does one pinned commit of System pass gates 1 to 3 of
-[Stable release qualification](../requirements/stability.md#release-gates) and 48 hours of real
+[Stable release qualification](../requirements/requirements.md#release-gates) and 48 hours of real
 use without a blocker, for Development, for Research from sources and for Operations of one named
 system, the Schedules of System's own Host? The answer for Operations
 [comes after those 48 hours](#the-operations-task).
@@ -26,20 +25,20 @@ This record is the scope that gate 1 asks for, decided by the operator. The meth
 | Item of gate 1 | This candidate |
 | --- | --- |
 | Candidate | One commit. Its hash: not recorded. |
-| Use cases | Development, Research from sources, and Operations for one system alone: the unattended Schedules of the Host, by the case `packages/schedule/cases/schedules.yml`. Each with the evidence that [the requirement](../requirements/stability.md) asks for it, which also says that an Operations result holds only for the system it names. Not Research by analysis. |
-| Allowed Workflows | `development`, `research` and `operations` [serve these use cases](../requirements/purpose.md#target-outcomes). Whether others, such as `review` or `investigate`, belong to the claim: not recorded. |
+| Use cases | Development, Research from sources, and Operations for one system alone: the unattended Schedules of the Host, by the case `packages/schedule/cases/schedules.yml`. Each with the evidence that [the requirement](../requirements/requirements.md) asks for it, which also says that an Operations result holds only for the system it names. Not Research by analysis. |
+| Allowed Workflows | `development`, `research` and `operations` [serve these use cases](../requirements/requirements.md#what-a-result-must-show). Whether others, such as `review` or `investigate`, belong to the claim: not recorded. |
 | Supported environment | One operator and one Host on Linux; [a Host on macOS is not supported yet](../operations/add-a-machine.md#on-a-mac). The versions of the distribution, kernel, Node, git, bubblewrap and systemd: not recorded. |
-| Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../requirements/stability.md#the-sandbox)). |
-| Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. What a repair repeats, and whether it starts the window again: [the requirement](../requirements/stability.md#two-levels). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, from 1 to 8 January 2027, for the stable level, which this record does not claim. The Operations task has [a window of its own](#the-operations-task), which begins no later than the 48 hours and ends before those 7 days do. |
+| Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../architecture/development-phase.md#the-condition)). |
+| Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. What a repair repeats, and whether it starts the window again: [the requirement](../requirements/requirements.md#two-levels). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, from 1 to 8 January 2027, for the stable level, which this record does not claim. The Operations task has [a window of its own](#the-operations-task), which begins no later than the 48 hours and ends before those 7 days do. |
 | Sample size | 10 real tasks, [listed before the window starts](#the-ten-tasks). |
 | Risks | [Below](#known-risks). That the operator agreed to them: not recorded. |
 | Pass criteria | Gates 1 to 3, the whole window without a blocker, and each of the 10 tasks judged by the evidence its use case asks for. At least 7 of the 10 must be accepted, as agreed on 2026-12-25. |
-| Blockers | Those of [the requirement](../requirements/stability.md#two-levels), with none added and none taken out. |
+| Blockers | Those of [the requirement](../requirements/requirements.md#two-levels), with none added and none taken out. |
 | Who approves | The operator accepts the result, for the pinned commit. |
 | Installation | [Install the Host](../operations/install.md) |
 | Update and way back | [Update and go back](../operations/update.md) |
 | Approval | [Record an operator's answer](../operations/work-and-clients.md#record-an-operators-answer) |
-| Diagnosis | [When something fails](../operations/when-something-fails.md) and [Recover safely](../operations/recovery-and-releases.md#recover-safely) |
+| Diagnosis | [When something fails](../operations/when-something-fails.md) and [after a restart](../operations/run-the-host.md#what-a-restart-does-to-running-works) |
 
 The claim is that of a release candidate, not of a stable release. Of unattended operation, which
 gate 2 lets a candidate claim only when it was tested, it covers no more than what the case measures
@@ -81,7 +80,7 @@ that may not be published is described without naming a private project. The 10 
 
 Gate 2 also asks for at least one real failure with its repair, hold or recovery. A repair of a
 task's own result is such a case and leaves the candidate as it is; a repair of System is a new
-commit, [treated as the requirement says](../requirements/stability.md#two-levels).
+commit, [treated as the requirement says](../requirements/requirements.md#two-levels).
 
 ### The Operations task
 
@@ -92,13 +91,13 @@ Workflow on the case `packages/schedule/cases/schedules.yml`.
   2027-01-06T17:00Z: six days.
 - **Submitted:** on 7 January at the operator's place, once the window is over, at the commit of the
   candidate. When a repair makes a new commit inside the window, what the run still counts for is
-  decided [as the requirement says](../requirements/stability.md#two-levels).
+  decided [as the requirement says](../requirements/requirements.md#two-levels).
 - **Accepted:** when the case holds, with every limit measured and met
-  ([what a pass is](../requirements/pass.md#operations)). The limits are those the case has at the
+  ([what a pass is](../requirements/requirements.md#what-a-result-must-show)). The limits are those the case has at the
   commit of the candidate, where the Work reads them; they are in `dev` already, and none is loosened
   for this run.
 - **What the requirement adds:** an Operations result is measured
-  [on the pinned version](../requirements/stability.md). So the candidate is pinned, and the installed
+  [on the pinned version](../requirements/requirements.md). So the candidate is pinned, and the installed
   Host serves it, before 2026-12-31T17:00Z, also when the 48 hours start later. A run does not count for
   task 5 when the commit that the installed Host served in the window is another than the commit of the
   candidate, a repair as above excepted; no program compares these two, so whoever judges task 5 does.
@@ -111,34 +110,26 @@ The case ran whole on the installed Host three times before, and the claim rests
 
 ## Recovery cases
 
-The cases are those of [the requirement](../requirements/stability.md#recovery-cases). The tests use stand-ins for the agents, the git host, systemd and the releases. Gate 3 asks for each case on the candidate itself: to come, for every one.
+Gate 3 asks for each of [the cases](../requirements/requirements.md#recovery-cases) on the candidate itself, while the tests use stand-ins: to come, for every one.
 
 | Case | Test, or what would show it |
 | --- | --- |
 | Stop just before, or just after, the Host records a finished step | `packages/host/tests/work.test.ts`: the tests of a Host killed around the record of a finished step, and between the push and the opening of a pull request |
 | Stop while a Check runs | The same file: the tests of a stop by SIGTERM and of a kill by name |
-| Read the records of the previous release | The same file: the test that opens the store of the previous release. [What it does not show](../operations/remake-the-previous-store.md) is shown by [opening a copy of the store](../operations/open-a-copy-of-the-store.md) with the candidate |
+| Read the records of the previous release | The same file: the test that opens the store of the previous release. [What it does not show](../operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) is shown by [opening a copy of the store](../operations/rehearse-a-release.md#open-a-copy-of-the-store) with the candidate |
 | Interrupt an update, or make one fail | `packages/host/tests/update.test.ts` |
-| Go back while a Work is unfinished, then update again | The same file, with stand-ins. With real releases: the [rehearsed way back](../operations/open-a-copy-of-the-store.md#rehearse-the-way-back) |
+| Go back while a Work is unfinished, then update again | The same file, with stand-ins. With real releases: the [rehearsed way back](../operations/rehearse-a-release.md#rehearse-the-way-back) |
 | Deliver the same request twice | `packages/work/tests/work.test.ts` |
-| Deliver the same signal twice | In parts, for the due time of a Schedule: `packages/schedule/tests/schedule.test.ts` and `faults.test.ts`. |
+| Deliver the same signal twice | In parts, for the due time of a Schedule: `packages/schedule/tests/schedule.test.ts` and `faults.test.ts` |
 
 ## Known risks
 
-- **The sandbox is no full wall.** With it on, a Worker's command can still read most of the disk, and
-  the Check reaches the network unless its row closes it
-  ([what stays reachable](../operations/turn-on-the-sandbox.md)). So the tasks stay in
-  approved workspaces that hold nothing sensitive.
 - **The isolation is not verified in the target environment.** The runs that
   [the condition](../architecture/development-phase.md#the-condition) asks for, the
   container daemon's socket among them, are to come. Until then the sandbox does not count at gate 3.
-- **The Check leaves tests out**, the run of the real `claude` among them
-  ([which](../architecture/development-phase.md#the-full-set-of-checks)).
 - **The sample is small.** Ten tasks of one operator on one machine show nothing about a rate of failure.
 - **The Operations run has few Questions**, about 48 in six days at the last pace. Among fewer than 50 that ended, one without a result breaks the limit of 2 percent (`unanswered`); among fewer than 60, three failed first Works break that of 5 percent (`first-failure`). So the result is read with the number of Questions that ended.
 - **The Operations run does not measure the recovery of the installed Host.** The case restarts scratch Hosts at once. systemd waits 60 seconds before it starts the installed one again, so a met limit `recovery` may not be cited for it.
-- **Models and websites change on their side.** A website cannot be pinned, and its result holds for the
-  day it was tested.
 
 ## Limits
 

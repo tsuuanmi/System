@@ -3,7 +3,6 @@
   button,
   .it,
   .q,
-  .acc,
   .card,
   input,
   aside a,
@@ -44,5 +43,8 @@
 
   .work details summary {
     padding: var(--s5) 0;
+  }
+  .steps details > summary {
+    padding-block: var(--s5);
   }
 }

@@ -1,6 +1,5 @@
 ---
 summary: Read a Host or submit to it from another device over SSH, and take the key back
-related: ["[[docs/operations/mcp-over-tailnet]]", "[[packages/mcp/README]]"]
 ---
 # Connect a device with an SSH key
 
@@ -11,8 +10,8 @@ related: ["[[docs/operations/mcp-over-tailnet]]", "[[packages/mcp/README]]"]
 **Its Work publishes without a question**: a pull request with its Task in it, or a comment on one, in a repository that may be public. And **what a Worker or a Check can read, the device can read** in the results and logs, and what a session reads goes to the provider of its client. Before the key is live:
 
 1. [Turn the sandbox on](turn-on-the-sandbox.md), for the Checks too. Without it a command reads and writes whatever you can.
-2. Name each private file and directory in `denyRead` of the [`claude-code` row](../../packages/runtime/docs/settings.md). The rest of the disk stays readable.
-3. Name the same paths in [`denyRead`](../../packages/runtime/docs/hide-paths.md) of the `codex` row. It hides them only with `sandbox: true`. If you cannot set that, disable the row (`disabled: true`, at the next restart) for as long as the key is live.
+2. Name each private file and directory in `denyRead` of the [`claude-code` row](../../packages/runtime/docs/settings.md).
+3. Name the same paths in [`denyRead`](../../packages/runtime/docs/confinement.md#hide-paths-with-denyread) of the `codex` row. It hides them only with `sandbox: true`. If you cannot set that, disable the row (`disabled: true`, at the next restart) for as long as the key is live.
 4. Name the machine in `cordis.patch.yml` of the Host home: lower-case letters, digits and single hyphens, at most 40 characters.
 
    ```yaml
@@ -23,8 +22,6 @@ related: ["[[docs/operations/mcp-over-tailnet]]", "[[packages/mcp/README]]"]
    ```
 
 ## Steps
-
-Not tried: registering the server in the three clients over SSH from another machine.
 
 For a key that submits, write `system_submit` for `system_read`, `system-submit` for `system-read` and for the server's name, and `--submit laptop` for `--read-only`.
 
@@ -50,7 +47,7 @@ For a key that submits, write `system_submit` for `system_read`, `system-submit`
 
    It limits this key only, not another login of the device. Your login shell must print nothing on such a start.
 
-4. **Connect once by hand**, to accept the Host's key. A key with a passphrase goes into the `ssh-agent`.
+4. **Connect once by hand**, to accept the Host's key.
 
    ```sh
    ssh -T -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host </dev/null
@@ -71,7 +68,7 @@ For a key that submits, write `system_submit` for `system_read`, `system-submit`
 
 ## Take back a key that submits
 
-1. **Remove the name** from `names`, and a `submit` entry of that name from the [`mcp` row](device-access.md#take-one-back), which lets the key in too. The Host refuses the machine's next call, over open connections too. Its Works go on.
+1. **Remove the name** from `names`, and a `submit` entry of that name from the [`mcp` row](mcp-over-tailnet.md#take-one-back), which lets the key in too. The Host refuses the machine's next call, over open connections too. Its Works go on.
 2. **[Revoke the key](#revoke-a-key)**, or it is let in again when the name is.
 
 When the device goes on with its token, keep the `mcp` entry: then only the second step stops the key, also its open connections.

@@ -23,6 +23,7 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, h
       status: {
         result: status((answer) => {
           answer.operator.asked.items = []
+          answer.running.items = []
           answer.todo.items = ['library', 'shop'].map((project) => ({
             project,
             list: {

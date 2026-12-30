@@ -60,13 +60,18 @@ async function atOnce(home: string, requests: [name: string, params: object][], 
   const done: number[] = []
   socket.write(requests.map(([method, params], id) => `${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`).join(''))
   let replies = 0
-  for await (const line of createInterface({ input: socket })) {
-    const { id, result } = JSON.parse(line)
-    if (result) {
-      done.push(id)
-      answered(id)
+  try {
+    for await (const line of createInterface({ input: socket })) {
+      const { id, result } = JSON.parse(line)
+      if (result) {
+        done.push(id)
+        answered(id)
+      }
+      if (++replies === requests.length) break
     }
-    if (++replies === requests.length) break
+  } catch (error) {
+    // A Host that is killed ends the connection or resets it, and `readline` throws a reset.
+    if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') throw error
   }
   socket.destroy()
   return done

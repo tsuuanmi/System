@@ -10,13 +10,12 @@ For an [installed Host](install.md) under systemd; [launchd](install-on-macos.md
 | --- | --- |
 | See how it is | `system host status`: `root` is the release it runs from. After a start it can take a minute or longer |
 | Restart | `systemctl --user restart system-host`, when `works.running` is 0 |
-| Stop, start | `systemctl --user stop system-host`, `systemctl --user start system-host` |
-| Read its log | `journalctl --user -u system-host` |
+| Stop, start, read its log | `systemctl --user stop system-host`, `systemctl --user start system-host`, `journalctl --user -u system-host` |
 | Remove | `systemctl --user disable --now system-host`, then delete `~/.config/systemd/user/system-host.service` and the [links to the skills](connect-a-coordinator.md#the-skills). In the Host home, `source`, `releases`, `current`, `bin` and `node` are the install; the rest is your data |
 
 ## What a restart does to running Works
 
-It cancels their Attempts and keeps their changes. Afterwards each such step opens once more. [A second stop, or no Worker that may take the step](recovery-and-releases.md#after-a-host-stop), fails the Work.
+It cancels their Attempts and keeps their changes. Afterwards each such step opens once more. A second stop, or no Worker that may take the step, fails the Work.
 
 ## After a failure
 

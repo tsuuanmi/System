@@ -451,7 +451,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
   [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
-  [RULE, 'docs/architecture/work-and-pull-request.md', ['Review and merge', 'Who acts']],
+  [RULE, 'docs/architecture/authority.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   [
@@ -528,6 +528,9 @@ describe('what the change itself asks', () => {
     for (const [kind, path, names] of PARTS) expected[kind]!.push(...names.map((name) => `${path} (${name})`))
     for (const paths of Object.values(expected)) paths.sort()
     assert.deepEqual(touched(asksOf(base, change)), expected)
+    const page = 'docs/architecture/authority.md'
+    for (const name of ['Other machines', 'The findings loop'])
+      assert.deepEqual(asksOf({ [page]: source(page) }, { [page]: edited(source(page), name) }), [], name)
   })
 
   test('a named part that was removed or renamed', () => {
@@ -964,7 +967,7 @@ describe('the command', () => {
         ['packages/api/src/new.ts'],
         ['packages/api/tests/new.test.ts'],
         ['packages/api/tests/new.md'],
-        ['.agents/skills/test/lean.md'],
+        ['.agents/skills/test/more.md'],
         ['packages/mcp/skills/system/new.md'],
         ['.claude/commands/new.md'],
         ['packages/work/workflows/brainstorm.yml'],
@@ -1355,7 +1358,7 @@ describe('the command', () => {
   test("a review still counts over merges of dev that are git's own and over edits of ordinary documents, and over no other commit", {
     timeout: LIMIT,
   }, async (t) => {
-    const [guide, skill, rule] = ['AGENTS.md', '.agents/skills/test/lean.md', 'packages/gate/docs/conditions.md']
+    const [guide, skill, rule] = ['AGENTS.md', '.agents/skills/test/more.md', 'packages/gate/docs/conditions.md']
     const here = await site(t, {
       base: { [guide]: source(guide), [skill]: 'old\n', 'docs/old.md': 'old\n' },
     })

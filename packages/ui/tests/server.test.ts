@@ -497,8 +497,12 @@ test('the route of a task asks for those of the named Works that the task lists,
       'work.show': (({ work }: { work: string }) => workShow(work, [['implement', 'running', [['running', 'codex/1']]]])) as never,
     }),
   )
-  const dialog = JSON.parse((await itemOf(await server(t, unstopped.home), manyOf(0, 1))).body)
+  const other = await server(t, unstopped.home)
+  const dialog = JSON.parse((await itemOf(other, manyOf(0, 1))).body)
   assert.equal(dialog.works[0].steps[0].attempts[0].status, 'not confirmed stopped')
+  // A running Work that no item holds is a task with its own ID.
+  const alone = JSON.parse((await itemOf(other, `project=shop&item=${ID(1)}&works=${ID(1)}`)).body)
+  assert.deepEqual([alone.works.length, alone.works[0].id, alone.works[0].status], [1, ID(1), 'running'])
 })
 
 test('the route of a task answers only GET, only the allowed login and only for 1 to 50 named Works of a listed item', async (t) => {

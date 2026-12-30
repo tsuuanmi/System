@@ -11,25 +11,25 @@ Paths are under `~/.system/current/`, the installed release; in System's reposit
 
 ## 1. Keep their words
 
-Copy the message. Mark each wish, name, number, limit, "not", and means they named, which stays part of the wish until you show them why another is better. Drop no wish without saying so.
+Copy the message. Mark each wish, name, number, limit, "not", and means they named. Drop none without saying so.
 
 ## 2. Look up what can be looked up
 
 Read the notes, the project's glossary, decisions and README, the code and earlier Works. What **exists already**, **goes against a decision** or has meanings with different results is a question for step 3.
 
-For a feature, go through `docs/requirements/philosophy.md`, "The order of the steps", now: each deletion it finds that needs their yes is asked in step 3, all of them as one question.
+For a feature, go through `docs/requirements/requirements.md`, "The order of the steps", now: each deletion it finds that needs their yes is asked in step 3, all of them as one question.
 
 ## 3. Sort what is still open
 
 - **A fact:** look it up. Never ask for it.
 - **A choice that is easy to change later, or that a rule or an earlier answer settles:** choose, and say so in the reading.
-- **A choice that only they can make and that gives them a different result:** ask. Such are the purpose, what they accept as done, their money or accounts, what cannot be undone.
+- **A choice that only they can make:** ask. Such are the purpose, what they accept as done, their money or accounts, what cannot be undone.
 
-Ask in **one message, at most three questions**, numbered, in their language, those that change the result most first. Give each your recommendation and its reason, so that one "ok" takes them all; one that depends on another's answer waits. Write them under `## Asked of the operator` in `HANDOFF.md` in the same turn. Meanwhile submit no Work whose Task an answer could change. When **they** ask to be questioned, go on in rounds until nothing such is open or they say it is enough.
+Ask in **one message, at most three questions**, numbered, in their language, those that change the result most first. Give each your recommendation and its reason, so that one "ok" takes them all; one that depends on another's answer waits. Write them under `## Asked of the operator` in `HANDOFF.md` in the same turn. Meanwhile submit no Work whose Task an answer could change. When **they** ask to be questioned, go on in rounds until nothing such is open.
 
 ## 4. Say your reading back
 
-Briefly, in their language: what they will have and will **do or see** to know it is done, what you chose for them, what is left out, and what the Task [waits for](#before-a-task-is-submitted). If nothing is open or waited for, submit right after, without waiting for a yes.
+Briefly, in their language: what they will **do or see** to know it is done, what you chose for them, what is left out, and what the Task [waits for](#before-a-task-is-submitted). If nothing is open or waited for, submit right after, without waiting for a yes.
 
 A Work's Task never changes: a later correction is a new Task. Write it in `HANDOFF.md` at once, with the Work it holds, so that nobody merges that Work uncorrected. Wait for the Work to end; repair it if its pull request is open, else submit the corrected Task.
 
@@ -37,10 +37,10 @@ A Work's Task never changes: a later correction is a new Task. Write it in `HAND
 
 Follow `packages/mcp/skills/system/SKILL.md`, "What may a Task say?" and the section after it.
 
-- **A feature.** It goes through `docs/requirements/philosophy.md`, "The order of the steps", first, as [step 2](#2-look-up-what-can-be-looked-up) says. Name in `context` who asked for it and what was left out or deleted.
+- **A feature.** Name in `context` who asked for it and what was left out or deleted.
 - **Development.** `goal` is their wish and its reason; `constraints` hold their limits, standing decisions and what is out of scope; the first criteria are what they will do or see.
 - **Research.** `decides` names what the answer is put to use in; ask when neither their words nor the notes say it. `evidence` says what would change their mind, `context` what they know or ruled out. For a direction to follow over time, ask first for a Schedule (`.agents/skills/research/schedules.md`). To build a result, begin again at step 1 with their first words, and name the research Works in `context`.
-- **Their words.** Quote only where every word may be published, on a pull request or an outside website; else speak in general terms and keep the original in the notes. A secret, or company data that may not reach a provider, is only named, there too.
+- **Their words.** Quote only where every word may be published; else speak in general terms and keep the original in the notes. A secret, or company data that may not reach a provider, is only named, there too.
 
 ## 6. Compare the Task with their words and the repository
 
@@ -50,7 +50,7 @@ Before every submission, go three ways; a Task that did not begin with the opera
 2. **From the Task to their words.** Each criterion, or else each sentence of `goal`, `decides` or `evidence`, comes from their words, a rule of the repository, or you. One of yours that widens the wish goes, or is told in the reading.
 3. **From the Task to the repository.** Check each statement about what the program does as `docs/operations/write-a-task.md`, "Write a Task", says. Look at whose rights and which files each command in the Task uses, then run it, or say there that it was not run. No constraint keeps the Worker from a file that a criterion needs, or in which the change makes a fact untrue. What the Worker needs and cannot reach by itself, such as an earlier result, stands in the `context`.
 
-Change the Task until each way holds. If you cannot write a criterion they would recognise, go back to step 3.
+Change the Task until each way holds.
 
 ## Before a Task is submitted
 
@@ -64,4 +64,4 @@ These never wait: a Task that repairs or goes on with a change; one whose change
 
 ## 7. Keep what was settled
 
-Record their answer as `docs/operations/work-and-clients.md`, "Record an operator's answer", says; a preference beyond this Task goes into `coordinator.md`. A new term or a choice that is hard to undo goes into the glossary or the page of its subject: both change the repository, so put it in a development Task. Report the result in the terms of your reading, with what differs from it. The second time the same thing is missed, change this skill by a pull request to System's repository, never in the installed copy.
+Record their answer as `docs/operations/work-and-clients.md`, "Record an operator's answer", says; a preference beyond this Task goes into `coordinator.md`. A new term, or a choice that is hard to undo, goes into the repository by a development Task. Report the result in the terms of your reading, with what differs from it.

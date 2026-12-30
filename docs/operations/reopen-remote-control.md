@@ -1,6 +1,5 @@
 ---
 summary: Restart each project's `claude remote-control` server by hand
-related: ["[[docs/operations/begin-project-notes]]"]
 ---
 # Reopen Remote Control
 

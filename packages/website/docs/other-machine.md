@@ -1,11 +1,10 @@
 ---
 summary: Run the turns of a website Account on another machine - set it up, keep it in step, read its failures
 covers: [packages/website/src/remote.ts, packages/website/bin/website-machine.ts]
-related: ["[[docs/operations/add-a-machine]]", "[[packages/work/README]]", "[[docs/architecture/authority]]"]
 ---
 # Turns on another machine
 
-Part of [website](../README.md). An Account of any row but `muse-website` can run its turns on another machine of the operator. The Host sends the text and the login over SSH, and the same provider code runs there.
+An Account of any row but `muse-website` can run its turns on another machine of the operator, which gets the text and the login over SSH.
 
 ```yaml
         machine:                          # a field of the Account
@@ -23,15 +22,13 @@ Part of [website](../README.md). An Account of any row but `muse-website` can ru
 
 **A login used from another address can be signed out** by its website, so moving an Account, there or back, can cost a new sign-in. No turn moves by itself: remove `machine` to go back.
 
-**Move the checkout with every release**, and install its packages: a change of a provider's code reaches these turns only that way. Turns fail until then only when the release changed `PROTOCOL` in `src/remote.ts`; nothing else tells that a change is missing.
+**Move the checkout with every release**, and install its packages: a change of a provider's code reaches these turns only that way. Only a changed `PROTOCOL` in `src/remote.ts` makes turns fail until then.
 
-## When it fails
-
-Every case is [`overloaded`](failures.md). The turn never runs in the Host instead, and the text is not sent again. The reason names the machine, and says so when the turn was not sent. When the connection was lost during the turn, whether the website has the text is not known.
+Every failure is `overloaded`, and its reason names the machine. The turn never runs in the Host instead, and the text is not sent again.
 
 ## What must stay true
 
-- The login goes only on stdin: in no command line, environment, file or line of stderr. An unexpected error gives exit status 1 and no word, which could quote the login.
+- The login goes only on stdin: in no command line, environment, file or line of stderr.
 - The stream is redacted there before it is cut to what the Host stores, since half a token could not be found after it.
 - When the connection ends, also by a cancel or a stopped Host, the program aborts its request and ends.
 

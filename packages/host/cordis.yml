@@ -1,5 +1,5 @@
 # The Profile: the rows a System Host mounts, and which are enabled. A row is here
-# because a System package uses it; docs/rows.md names the user of each.
+# because a System package uses it.
 # docs/architecture/development-phase.md owns which rows the Development phase
 # enables. An operator's own settings go in `cordis.patch.yml` in the Host home.
 - id: storage

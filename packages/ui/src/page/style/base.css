@@ -7,13 +7,6 @@ body {
   min-height: 100%;
 }
 
-.box {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
-  column-gap: var(--s9);
-  align-items: start;
-}
-
 [hidden] {
   display: none !important;
 }
