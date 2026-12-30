@@ -40,4 +40,4 @@ Run a killed update again to finish it. One killed after the restart is not take
 
 ## Links to the skills
 
-Only an update of `~/.system` keeps them. `~/.agents/skills`, and the skill directories of Claude Code and Gemini where those are set up, get links to the skills for clients and to those [given to Workers](../../work/docs/run-an-attempt.md#what-the-worker-is-given). `~/.agents/AGENTS.md` leads to `.agents/shared/AGENTS.md`. Your own files there stay.
+Only an update of `~/.system` keeps them. `~/.agents/skills`, and the skill directories of Claude Code and Gemini where those are set up, get links to the skills for clients and to those [given to Workers](../../work/src/shared.ts). `~/.agents/AGENTS.md` leads to `.agents/shared/AGENTS.md`. Your own files there stay.

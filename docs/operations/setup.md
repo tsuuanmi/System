@@ -3,7 +3,7 @@ summary: Which page sets up, runs, updates or repairs System on a machine
 ---
 # Set up System
 
-For a checkout: [Work on System itself](develop.md).
+For a checkout: [Work on System itself](install.md#from-a-checkout).
 
 ## Install with one command
 
@@ -29,11 +29,11 @@ A Mac is a trial: [its page](install-on-macos.md), [what was tried](add-a-machin
 
 ## Connect a Coordinator
 
-[On the Host's machine](connect-a-coordinator.md), or [from another device](other-devices.md).
+[On the Host's machine](connect-a-coordinator.md), or [from another device](mcp-over-tailnet.md#add-a-device).
 
 ## Add a Project
 
-[Approve a repository](add-a-project.md) that holds nothing sensitive, or [remove one](add-a-project.md#remove-a-project).
+[Approve a repository](add-a-project.md) that holds nothing sensitive.
 
 ## Add an Account
 
@@ -41,14 +41,8 @@ A Mac is a trial: [its page](install-on-macos.md), [what was tried](add-a-machin
 
 ## Back up every day
 
-[On Linux](back-up.md) or [macOS](back-up.md#a-job-on-a-mac), and [the settings in Git](keep-the-host-home-in-git.md).
+[On Linux](back-up.md) or [macOS](back-up.md#a-job-on-a-mac). Later, [update](update.md).
 
 ## When something fails
 
-[Find the symptom](when-something-fails.md). `not connected` just after a start is normal for a minute.
-
-## More
-
-- [Turn the sandbox on](turn-on-the-sandbox.md). It is off by default: Workers and Checks can then read and write what you can.
-- [Open the dashboard](open-the-dashboard.md).
-- [Update](update.md), and [what closes the way back](what-closes-the-way-back.md).
+[Find the symptom](when-something-fails.md).

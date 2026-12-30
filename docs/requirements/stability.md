@@ -49,16 +49,6 @@ After each case, read back the records, the final result and the outside effects
 - Go back to the previous release while a Work is unfinished, then update again. The update [waits until no Work is](../operations/update.md) and only then switches.
 - Deliver the same request or signal twice.
 
-## The sandbox
-
-This is the sandbox of the Workers' commands and of the Check, not the framework's `sandbox` row.
-
-| For | What holds |
-| --- | --- |
-| Now | A setting, off by default. The Host that carries this repository's Works has it on |
-| A release candidate | Its scope record says whether it is on. It counts as evidence only as gate 3 says |
-| Stable | On, and proven in the target environment by the real runs of [the condition](../architecture/development-phase.md#the-condition) |
-
 ## What does not qualify
 
 A merge into `dev` is no release. No candidate is stable while the [full set of Checks](../architecture/development-phase.md#the-full-set-of-checks) does not count as on. Ten matched tasks with three runs a side are a pilot: a claim that one side is better needs a sample size calculated from their variation. Without it the claim covers only the Tasks that were run.

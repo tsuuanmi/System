@@ -1,6 +1,6 @@
 ---
 summary: Runs a repository's one Check on one exact commit, checks quotations and judges the limits of a case
-covers: [packages/verification/src/index.ts]
+covers: [packages/verification/src/index.ts, packages/verification/src/page-text.ts, packages/verification/src/pdf-text.ts]
 related: ["[[packages/work/README]]", "[[packages/runtime/README]]", "[[docs/architecture/development-phase]]"]
 ---
 # verification
@@ -28,12 +28,12 @@ Quotations and cases are steps of a [Workflow](../work/README.md), run by the Wo
 
 | You want to | Read |
 | --- | --- |
-| See what a Check gets, why it stopped, or what a killed Host leaves | [Run a Check](docs/run-a-check.md) |
+| See what a Check gets, why it stopped, or what stays on disk | [Run a Check](docs/run-a-check.md) |
 | Contain a Check | [Containment](docs/containment.md) |
 | Run Checks on a Mac | [Containment on macOS](docs/containment-on-macos.md) |
 | Let another machine take Checks | [Checks on other machines](docs/other-machines.md) |
 | Write or check quotations | [Citations](docs/citations.md) |
-| See why a page was not opened | [Open a page](docs/open-a-page.md) |
+| Change the heap for a page | [Open a page](docs/open-a-page.md) |
 | Write an operations case | [Operations cases](docs/operations.md) |
 
 ## Settings

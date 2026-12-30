@@ -33,7 +33,7 @@ Part of [gate](../README.md). What to do about each is in [step 6 of the `orches
 
 The reviewer or, without a review, the Coordinator looks for:
 
-- Logins, permissions, the merge rule, CI or the Check in a file or part that is [not listed](listed-files.md), such as a rule in a new section.
+- Logins, permissions, the merge rule, CI or the Check in a file or part that is [not listed](../src/rule.ts), such as a rule in a new section.
 - What a case runs outside `packages/schedule/bin/`.
 - A test loosened with as many tests and assertions as before, a changed time limit, a removed row of a table of tests, an early return, or isolation that hides the machine.
 - A [skip](listed-files.md#skipped-and-isolated-tests) whose condition or option is set elsewhere, destructured, an `async function`, a second name, a default value, behind a comment, or named only by a `todo:` or `only:`.

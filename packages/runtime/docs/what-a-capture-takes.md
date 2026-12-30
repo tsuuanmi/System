@@ -1,5 +1,5 @@
 ---
-summary: Which files of a worktree are in the captured change, which are left out, and when the capture fails
+summary: Which files of a worktree are in the captured change, and which are left out
 related: ["[[packages/git/README]]", "[[packages/runtime/docs/files-that-stay]]", "[[packages/runtime/docs/run-an-attempt]]"]
 ---
 # What a capture takes
@@ -22,18 +22,4 @@ The rest is kept, and the reason names the first paths.
 
 Where a `.gitignore` cannot be read, **the files that it would ignore are captured**.
 
-## The capture fails
-
-- A failure that is not of one path, such as that of a required filter driver.
-- A worktree whose `.git` is not the file that `git worktree add` wrote.
-- A `config.worktree` that git cannot parse.
-- A missing file of which the index and the sparse patterns do not tell whether it was deleted or is left out, as after the index was removed or `--skip-worktree` was used by hand.
-- Some rare states of the index or of a file.
-
-Then [the files stay](files-that-stay.md).
-
-## A sparse checkout
-
-A file that is left out stays as the index holds it; one deleted inside the sparse checkout is recorded as deleted. With missing files it needs git 2.41 or later.
-
-The configuration and `info/attributes` that count are those of the repository, not of the worktree's git directory.
+In a sparse checkout, a capture with missing files needs git 2.41 or later.

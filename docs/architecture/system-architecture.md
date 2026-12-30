@@ -1,6 +1,6 @@
 ---
 summary: How the parts of System work together, what each owns, and the rules that hold for all of them
-related: ["[[docs/architecture/component-boundaries]]", "[[docs/architecture/work-and-pull-request]]", "[[docs/architecture/authority]]", "[[docs/architecture/workers]]", "[[docs/architecture/development-phase]]"]
+related: ["[[packages/README]]", "[[docs/architecture/work-and-pull-request]]", "[[docs/architecture/authority]]", "[[docs/architecture/workers]]", "[[docs/architecture/development-phase]]"]
 ---
 # System architecture
 
@@ -22,7 +22,7 @@ flowchart TB
     Work -->|"Candidate that passed"| PullRequest["Pull request"]
 ```
 
-Which package holds which part: [Component boundaries](component-boundaries.md). What is on today: [the Development phase](development-phase.md).
+Which package holds which part: [Packages](../../packages/README.md). What is on today: [the Development phase](development-phase.md).
 
 ## From a Task to evidence
 
@@ -46,7 +46,7 @@ Which package holds which part: [Component boundaries](component-boundaries.md).
 
 ## Built on others
 
-System is a set of plugins on an existing framework, with the official MCP SDK at the client boundary ([built on](built-on.md)). Work, evidence and authority stay its own, so that the framework can be replaced:
+System is a set of plugins on an existing framework, with the official MCP SDK at the client boundary ([built on](../../packages/README.md)). Work, evidence and authority stay its own, so that the framework can be replaced:
 
 - Work records stay readable without the framework's session model.
 - System adds no plugin framework, no discovery beyond the Profile and no agent loop.

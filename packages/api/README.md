@@ -29,14 +29,13 @@ The client contract: one table of the operations a client can ask of a Host, wit
 
 | You want to | Read |
 | --- | --- |
-| Find the operation for a task | [Operations](docs/operations.md) |
-| Call it: names, pages, other machines, the socket | [Call an operation](docs/call-an-operation.md) |
+| Call it: times, pages, other machines, the socket | [Call an operation](docs/call-an-operation.md) |
 | Read an error, or send again | [Failures](docs/failures.md) |
-| Read how System is doing | [The status](docs/status.md) |
-| Read or change the work list of a Project | [The work list](docs/work-list.md) |
-| See or add Projects and research topics | [Projects and topics](docs/projects-and-topics.md) |
-| Read the fields of a research result | [A research result](docs/research-results.md) |
-| Read what Works cost and why they failed, how Schedules did, what Accounts lost | [The report](docs/report.md) |
+| Know what `status` does with an email | [The status](docs/status.md) |
+| Change a Project's work list, or date a done item | [The work list](docs/work-list.md) |
+| Know what adding a Project or topic leaves out | [Projects and topics](docs/projects-and-topics.md) |
+| Know why a research result lacks its outcome | [A research result](docs/research-results.md) |
+| Read the cost and failure classes of the report, and the weeks Accounts lost | [The report](docs/report.md) |
 
 ## Code
 
@@ -44,7 +43,7 @@ The client contract: one table of the operations a client can ask of a Host, wit
 | --- | --- | --- |
 | `src/index.ts` | The schemas, the table `operations`, `perform`, `ApiError` | `tests/api.test.ts` |
 | `src/socket.ts` | The transport: `serve` for the Host, `call` and `request` for a client | `tests/api.test.ts` |
-| `src/evidence.ts` | The one reader of the last line of a [review](../work/docs/review.md) and the short part above it | The tests of [`work`](../work/README.md) and [`gate`](../gate/README.md) |
+| `src/evidence.ts` | The one reader of the last line of a [review](../work/workflows/review.yml) and the short part above it | The tests of [`work`](../work/README.md) and [`gate`](../gate/README.md) |
 | `src/questions.ts` | The one reader of a directory of [Questions](../schedule/docs/a-firing.md#questions) | The tests of `schedule` and `reports` |
 
 A new operation needs its row in the table and its handler in `host`.

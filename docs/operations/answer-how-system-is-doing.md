@@ -22,20 +22,10 @@ Answer in the operator's language and time zone, in at most about 120 words: wha
 | `omitted` above 0 | Something was cut: read `work_list`, `worker_list` or `host_status` |
 | `omittedNotDone` above 0 | The open work shown is not whole: [`todo_list`](../../packages/api/docs/work-list.md#read-the-whole-list) gives it |
 
-The rest: [the status](../../packages/api/docs/status.md).
-
 ## Read the work report
 
 ```sh
 system work report [--since <time>] [--until <time>]     # MCP: work_report
 ```
 
-It covers the Works admitted in the period, or all. A bound is [a date, or a time with its zone](../../packages/api/docs/call-an-operation.md#names).
-
-- The Works, by end, cause and Workflow: `works`, `failures`, `criteria`, `workflows`.
-- The pull requests and their cost: `pullRequests`, `acceptedOutcomes`, `timeToMerge`.
-- The Accounts, their unused quota, and the share of each Project: `workers`, `weeks`, `projects`.
-- The Schedules: `schedules`, `scheduleDuration`, `dueTimes`.
-- Two labels of [replays](submit-and-follow.md#run-a-recorded-task-again) compared: `replays`.
-
-[What each part counts](../../packages/api/docs/report.md). Operator acts are not in it: a Coordinator counts them at each release.
+It covers the Works admitted in the period, or all; a bound is [a date, or a time with its zone](../../packages/api/docs/call-an-operation.md#dates-and-times). [Cost and failure classes](../../packages/api/docs/report.md). Operator acts are not in it: a Coordinator counts them at each release.

@@ -45,7 +45,7 @@ It reaches the [changelog](../../packages/ui/docs/changelog.md) by the text of t
 
 ## A repair
 
-The Task names the review and what to do about it. The Worker gets [the reviews and the record](../../packages/work/docs/repairs.md) of the earlier Works; what was found another way stands in the Task, with how it was seen.
+The Task names the review and what to do about it. The Worker gets the reviews and the record of the earlier Works; what was found another way stands in the Task, with how it was seen.
 
 ## The fields of each Workflow
 

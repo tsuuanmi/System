@@ -1,6 +1,6 @@
 ---
 summary: What is on and off while System is being built, what the one Check runs, and when each control is turned on
-related: ["[[docs/requirements/stability]]", "[[docs/architecture/component-boundaries]]", "[[docs/architecture/authority]]"]
+related: ["[[docs/requirements/stability]]", "[[docs/architecture/authority]]"]
 ---
 # The Development phase
 
@@ -12,7 +12,7 @@ System is still being built. A full production gate would come before the first 
 | --- | --- | --- |
 | `checks`: one Check for each workspace | On, and a failure blocks integration | It is the [full set](#the-full-set-of-checks) once [its condition](#the-condition) holds |
 | `verifiers`: quotations, and the limits of a case | On | It does not judge whether a quotation supports the claim |
-| The setting `sandbox` of the rows whose Workers run commands, and of `checks` | Off by default; a Host may turn it on ([where](../requirements/stability.md#the-sandbox)) | After `verifiers`, before the full set |
+| The setting `sandbox` of the rows whose Workers run commands, and of `checks` | Off by default; a Host may turn it on ([where](../operations/turn-on-the-sandbox.md)) | After `verifiers`, before the full set |
 | The framework's own `sandbox` row | Off | No event asks for it |
 | Operator Approval of an operation | Off: each operation runs when it is called | Before other outside effects or sensitive Work are admitted |
 | A [process namespace](../../packages/runtime/docs/process-namespace.md) for each Attempt, Check and command of a case | Always on, without a setting | It separates processes, not files or the network. A Host that cannot make one does not start |

@@ -8,24 +8,10 @@ An Attempt or a conversation can end while the Work goes on. So a Work has its o
 
 ## The Task
 
-- **A Task exists only as the pinned request of a Work, and never changes.** A changed intent is a new Work. The Host stores no plan: what was not submitted is in the [Plan](../../PLAN.md) and in a Coordinator's notes.
-- **One Task carries a whole step**, unless there is a [reason to split it](../requirements/philosophy.md#whole-tasks-first).
-- **A Task is an object that fits the schema of its Workflow.** The Host refuses one that does not, and names the path of each fault.
+A Task is the pinned request of a Work ([write one](../operations/write-a-task.md)).
+
+- **The Host stores no plan**: what was not submitted is in a Coordinator's notes.
 - **A Task holds nothing that may not be published**: the pull request shows all of it. The Memory of a Project is never put in one.
-
-The Task of the `development` Workflow:
-
-| Field | Required | Holds |
-| --- | --- | --- |
-| `title` | yes | One line, which becomes the title of the pull request |
-| `goal` | yes | What must be true afterwards, and why |
-| `context` | no | What the Worker must know or read first |
-| `constraints` | no | A list: what must stay, and what is out of scope |
-| `acceptance` | yes | A list of criteria, each with a unique `id` and a `requirement` |
-| `repairs` | no | The ID of the Work this Task repairs |
-| `branch` | no | A purpose for the [branch name](../../packages/work/docs/how-a-work-moves.md#branch-names); omitted on a repair |
-
-The tier, Workflow, repository, ref and Project are parameters of the submission. The Check belongs to the approved workspace, so that no Task or Worker chooses what judges it.
 
 ## The evidence
 

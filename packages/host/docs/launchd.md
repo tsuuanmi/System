@@ -46,4 +46,4 @@ While `serve` runs, `caffeinate` holds off idle sleep, but not a sleep that a pe
 
 ## Locks
 
-Each [lock](run-the-host.md#locks) is held on a file of the home, such as `host.lock`, which stays and blocks nothing. **Do not delete it while the lock is held**: the next process would lock a new one.
+Each lock is held on a file of the home, such as `host.lock`, which stays and blocks nothing. **Do not delete it while the lock is held**: the next process would lock a new one.

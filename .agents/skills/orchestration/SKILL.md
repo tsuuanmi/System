@@ -129,7 +129,7 @@ The conditions are:
     When two count, the review of the exact head is by either of them or another such
     Account, and may read only the repair.
   - A change of code that runs or contains the Check, of a file or part of logins
-    or permissions that the [gate lists](../../../packages/gate/docs/listed-files.md), or of a script it
+    or permissions that the [gate lists](../../../packages/gate/src/rule.ts), or of a script it
     lists as run by neither CI nor `pnpm check` needs clean reviews of the exact head by two
     such Accounts, whatever its size. One pair serves all of these. For a login neither line
     may name `credentials`, and a line of a `review` before version 8 does not count. For
@@ -142,7 +142,7 @@ The conditions are:
     the review counts what [`review.yml`](../../../packages/work/workflows/review.yml) says, and
     one before version 8, which does not say it, does not count for such a line.
   - What judges Research or Operations, or a skill, as the
-    [gate lists](../../../packages/gate/docs/listed-files.md) them, needs one clean
+    [gate lists](../../../packages/gate/src/rule.ts) them, needs one clean
     review of the exact head, whatever the size. The operator is not asked for this reason.
   - A change of a test file with 0 lines needs one clean review of the exact head.
   - At most 20 lines need no review, as a trial, when the change touches nothing of the
@@ -158,11 +158,11 @@ The conditions are:
   for it. A review of an earlier
   commit counts for the head when only merges of `dev` came after it that git makes
   without a conflict and that nobody edited
-  ([gate](../../../packages/gate/docs/conditions.md)). For a pull request that no
+  ([gate](../../../packages/gate/docs/reviews.md#which-head-it-read)). For a pull request that no
   Work owns, which can have no `review` Work, an `investigate` Work that read that exact
   head counts as a review when the Account that carried it wrote no part of the change.
   The Host does not bar the writers from it, so look up that Account. Its Task asks for
-  the [fixed line](../../../packages/work/docs/review.md), the Coordinator posts its
+  the [fixed line](../../../packages/work/workflows/review.yml), the Coordinator posts its
   text on the pull request, and all else here about reviews holds for it;
 - no `review` Work of it still runs, whatever head it reads, and the `development` Work that opened it has ended;
 - no repair Work of it runs or has still to push its commit. One whose push failed has still to

@@ -38,7 +38,7 @@ Part of [website](../README.md). An operator's `cordis.patch.yml` replaces the w
 | `maxConcurrentAttempts` | that of the row | The limit of this Account. Accounts that share a credential name share the smallest limit |
 | `machine` | none | Not Muse: [the machine](other-machine.md) its turns run on, with `name`, `ssh`, `checkout` and `node`, all required |
 | `command` | `muse-cli` | Muse only: the executable, a path or a name on the `PATH` of the Host |
-| `waitSeconds` | 900 | Muse only, 10 to 3600: how long one send [waits for the reply](muse.md#how-long-it-waits) |
+| `waitSeconds` | 900 | Muse only, 10 to 3600: how long one send waits for the reply |
 | `settleSeconds` | 30 | Muse only, 0 to 300: how long the side chat must stay quiet before its answer is taken |
 
 ## Modes

@@ -1,7 +1,7 @@
 ---
 summary: How the row codex runs the Codex CLI, what its sandbox is, and how the operator's personal skills are kept out
 covers: [packages/runtime/src/codex.ts]
-related: ["[[packages/runtime/docs/settings]]", "[[packages/runtime/docs/go-on-in-a-session]]", "[[packages/runtime/docs/hide-paths]]"]
+related: ["[[packages/runtime/docs/settings]]", "[[packages/runtime/docs/hide-paths]]"]
 ---
 # Codex
 
