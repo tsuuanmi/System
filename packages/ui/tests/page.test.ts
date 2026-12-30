@@ -10214,7 +10214,6 @@ test('the title of a page, of a dialog, of a report and of what was chosen has o
 /** The names of the declarations that only the standard gives a value: of text and of room. */
 const TEXT = /^font(-family|-size|-weight)?$/
 const ROOM = /^((margin|padding)(-\w+)*|(grid-)?((row|column)-)?gap|border(-\w+)*-radius)$/
-const COLOURED = /(^|-)(color|background|fill|stroke|border|outline|shadow)(-|$)/
 /** Every colour that CSS has a name for, and those of the machine. */
 const NAMED =
   'transparent aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgr[ae]y darkgreen darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategr[ae]y darkturquoise darkviolet deeppink deepskyblue dimgr[ae]y dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gr[ae]y green greenyellow honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgr[ae]y lightgreen lightpink lightsalmon lightseagreen lightskyblue lightslategr[ae]y lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategr[ae]y snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'
@@ -10222,37 +10221,30 @@ const MACHINE =
   'accentcolor accentcolortext activetext buttonborder buttonface buttontext canvas canvastext field fieldtext graytext highlight highlighttext linktext mark marktext selecteditem selecteditemtext visitedtext'
 /** One of them as a word of its own: with a hyphen before or after it, it is another. */
 const COLOUR = RegExp(`(?<![\\w-])(${`${NAMED} ${MACHINE}`.replaceAll(' ', '|')})(?![\\w-])`, 'i')
-/** Before the name of a declaration to which a script gives something else than a text that stands there, so that its value is not seen. */
-const HIDDEN = 'unseen '
 /** What a declaration states by itself of what the standard has: a colour, a face, a size or a weight of text, or a room in px. */
-const states = (name: string, value: string) => {
-  const own = value.replace(/var\(--[\w-]+\)/g, '').replace(/!important/, '')
+const states = (written: string, value: string) => {
+  // A browser reads the name of a property in any case.
+  const name = written.toLowerCase()
+  const own = value.replace(/var\(--[\w-]+\)/g, '').replace(/!important/i, '')
   const colour = /#[\da-f]{3,8}\b|\b(rgba?|hsla?|hwb|(ok)?lab|(ok)?lch|color(-mix)?|device-cmyk)\(/i.test(own) || COLOUR.test(own.replace(/'[^']*'/g, ''))
   // Beside the names of the standard a text has only the height of its line.
   const text = TEXT.test(name) && own.replace(/\/ ?[\d.]+/, '').trim() !== '' && own.trim() !== 'inherit'
+  // 0, and 1 px on either side of it, which is the width of a line.
   const room = (ROOM.test(name) || name.startsWith('--')) && [...own.matchAll(/([\d.]+)px/gi)].some(([, px]) => ![0, 1].includes(Number(px)))
-  return name.startsWith(HIDDEN) || colour || text || room
+  return colour || text || room
 }
-/** The declarations of a style, and those that a script writes: in a `style` of its HTML, on a `style` of an element, or as an attribute. */
+/** The declarations of a style; of a script, the colours that stand in its texts and HTML. What it sets on a style is in `SET_BY_SCRIPT`. */
 const declarations = (file: string, source: string): [string, string][] => {
-  const pairs = (text: string) =>
-    [...text.matchAll(/(?<=^|[{;\s])([\w-]+):\s*([^;{}]+)(?=[;}]|$)/g)].map(([, name, value]) => [name!, value!.trim()] as [string, string])
-  if (file.endsWith('.css')) return pairs(source.replace(/\/\*[\s\S]*?\*\//g, ''))
-  const kebab = (name: string) => name.replace(/[A-Z]/g, (one) => `-${one.toLowerCase()}`)
+  if (file.endsWith('.css'))
+    return [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<=^|[{;\s])([\w-]+):\s*([^;{}]+)(?=[;}]|$)/g)].map(([, name, value]) => [
+      name!,
+      value!.trim(),
+    ])
   return [
     // A text that is the name of a colour and nothing else; `field` is a word of the page too.
     ...[...source.matchAll(RegExp(`["'\`](${`${NAMED} ${MACHINE}`.replaceAll(' ', '|')})["'\`]`, 'gi'))]
       .filter(([, name]) => name !== 'field')
       .map(([, name]) => ['a text', name!] as [string, string]),
-    ...[...source.matchAll(/style=\\?["']([^"']*)/g)].flatMap(([, held]) => pairs(held!)),
-    ...[...source.matchAll(/\.style\.cssText\s*\+?=\s*["'`]([^"'`]*)/g)].flatMap(([, held]) => pairs(held!)),
-    ...[...source.matchAll(/\.style\.(\w+)\s*=(?!=)\s*([^\n;]*)/g), ...source.matchAll(/setProperty\(\s*["'`]([\w-]+)["'`],\s*([^\n;]*)\)/g)].map(
-      ([, given, value]): [string, string] => {
-        const name = kebab(given!)
-        const seen = /^(["'`])(?:(?!\1|\$\{).)*\1$/.test(value!.trim()) || ![TEXT, ROOM, COLOURED].some((one) => one.test(name))
-        return [seen ? name : HIDDEN + name, value!.replace(/["'`]/g, '')]
-      },
-    ),
     ...[...source.matchAll(/\s(font-\w+|fill|stroke|color)=\\?["']([^"']*)/g)].map(([, name, value]) => [name!, value!] as [string, string]),
     // A colour in any other text, which is no number of a sign and no place that a link or the address names.
     ...[...source.matchAll(/(?<!\b(?:href|hash)\s*={1,3}\s*\\?)["'`:\s]#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})\b/gi)].map(
@@ -10261,18 +10253,42 @@ const declarations = (file: string, source: string): [string, string][] => {
   ]
 }
 
-test('only the standard states a colour, a face, a size or a weight of text, or a space or a corner in px: the other styles and the scripts take them by name', () => {
+/** A line of a script that touches a style: the word as an attribute, a property, an element or a name in a call, and `cssText`. */
+const TOUCHES = /\.style\b|(?<![\w-])style\s*[=:]|<style\b|["'`]style["'`]|[{,]\s*style\s*[,}]|cssText/i
+/**
+ * Every such line of the page. Each sets what the page has measured or counted: a place, or a width in per cent. A colour,
+ * a size or a space is not set by a script: give the element a class that a style file describes.
+ */
+const SET_BY_SCRIPT = [
+  "draw.js for (const i of document.querySelectorAll('i[data-w]')) i.style.width = i.dataset.w + '%'",
+  "draw.js for (const i of document.querySelectorAll('b[data-c]')) i.style.left = i.dataset.c + '%'",
+  "report.js p.style.left = Math.max(12, Math.min(m.left - 20, innerWidth - p.offsetWidth - 12)) + 'px'",
+  "report.js p.style.top = Math.max(12, Math.min(m.bottom + 10 <= end ? m.bottom + 10 : m.top - high - 10, end)) + 'px'",
+]
+
+test('only the standard states a colour, a face, a size or a weight of text, or a space or a corner in px: the other styles take them by name, and a script touches a style only at the places listed here', () => {
   const folder = join(import.meta.dirname, '..', 'src', 'page')
+  const unmet = [...SET_BY_SCRIPT]
   const found = ['style', 'script'].flatMap((kind) =>
     readdirSync(join(folder, kind))
       .filter((file) => /\.(css|js)$/.test(file) && file !== 'standard.css')
-      .flatMap((file) =>
-        declarations(file, readFileSync(join(folder, kind, file), 'utf8'))
+      .flatMap((file) => {
+        const source = readFileSync(join(folder, kind, file), 'utf8')
+        const stated = declarations(file, source)
           .filter(([name, value]) => states(name, value))
-          .map(([name, value]) => `${kind}/${file} ${name}: ${value}`),
-      ),
+          .map(([name, value]) => `${kind}/${file} ${name}: ${value}`)
+        const touched = (kind === 'script' ? source.split('\n') : []).flatMap((line, at) => {
+          if (!TOUCHES.test(line)) return []
+          const listed = unmet.indexOf(`${file} ${line.trim()}`)
+          if (listed < 0) return [`${kind}/${file}:${at + 1} ${line.trim()}`]
+          unmet.splice(listed, 1)
+          return []
+        })
+        return [...stated, ...touched]
+      }),
   )
-  assert.deepEqual(found, [])
+  assert.deepEqual(found, [], 'a value outside the standard, or a style that a script touches and SET_BY_SCRIPT does not list')
+  assert.deepEqual(unmet, [], 'listed in SET_BY_SCRIPT and in no script')
 })
 
 test('between the number and the title of an open pull request stands one space, whatever its digits', async () => {
