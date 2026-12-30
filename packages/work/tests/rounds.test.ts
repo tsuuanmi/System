@@ -1,5 +1,6 @@
 /** A development Work goes on through its review and repairs until a review of its exact commit names no important finding. */
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -16,6 +17,7 @@ import {
   finished,
   gitHost,
   github,
+  home,
   listPage,
   nextSerial,
   publication,
@@ -432,6 +434,58 @@ test('a Work whose Task asks for no review ends succeeded only once its draft is
   wakeLane()
   const mended = await finished(once)
   assert.deepEqual([mended.status, mended.publication!.attempts.map(({ outcome }) => outcome)], ['succeeded', ['failed', 'opened']], mended.reason)
+
+  // The try that opened it fails right after, as it reads the pull request back or then its head: the next one says that this Work
+  // opened it. One that somebody else opened before the first try is found, also after a try that failed on it.
+  const shim = join(home, 'bin', 'git')
+  t.after(() => rmSync(shim, { force: true }))
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  const noHead = `#!/bin/sh\ncase " $* " in *' fetch '*'refs/heads/system/'*) echo 'no head' >&2; exit 1;; esac\nexec '${realGit}' "$@"\n`
+  const theirs: typeof adds = async (request, ...rest) => {
+    setGithub((s) => {
+      const number = s.prs.length + 1
+      const url = `https://github.com/test/project/pull/${number}`
+      const head = { headRefName: `system/${request.work}`, headRefOid: request.base!.commit }
+      s.prs.push({ number, url, state: 'OPEN', isDraft: true, baseRefName: 'dev', ...head, comments: [] })
+    })
+    return adds(request, ...rest)
+  }
+  for (const [how, reason, outcome] of [
+    ['reading it back', /could not reach github\.com/, 'opened'],
+    ['reading its head', /no head/, 'opened'],
+    ['somebody else opened it', /couldn't find remote ref/, 'found'],
+  ] as const) {
+    clock.hold()
+    if (how === 'reading it back') mode('unreachable-after-create')
+    if (how === 'reading its head') writeFileSync(shim, noHead, { mode: 0o755 })
+    if (outcome === 'found') behave.worker = theirs
+    const { work: id } = await asks('none')
+    assert.ok(await soon(() => failedTries(id, 'implement') > 0 || work.show(id)!.status !== 'running', 120), how)
+    behave.worker = adds
+    mode()
+    rmSync(shim, { force: true })
+    const { number, url } = github().prs.find((one: any) => one.headRefName === `system/${id}`)
+    const [first] = work.show(id)!.publication!.attempts
+    assert.match(first!.reason!, reason, how)
+    assert.deepEqual([first!.outcome, first!.number, first!.url], ['failed', number, url], how)
+    if (outcome === 'found') await git(repo, ['push', 'origin', `${work.show(id)!.candidate!.commit}:refs/heads/system/${id}`])
+    clock.ahead(10 * 60_000)
+    wakeLane()
+    const view = await finished(id)
+    const tries = view.publication!.attempts.map((one) => [one.outcome, one.url])
+    assert.deepEqual(
+      [view.status, tries],
+      [
+        'succeeded',
+        [
+          ['failed', url],
+          [outcome, url],
+        ],
+      ],
+      `${how}: ${view.reason}`,
+    )
+  }
+
   mode('unreachable')
   const lost = await finished((await asks('none')).work)
   mode()
