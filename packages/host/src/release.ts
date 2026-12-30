@@ -6,7 +6,6 @@
  * Accounts are never touched.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import {
   chmodSync,
   copyFileSync,
@@ -30,7 +29,6 @@ import { pathToFileURL } from 'node:url'
 import { ApiError } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
 import { addWorktree, git, GitError, removeWorktree, resolve } from '@system/git'
-import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 import { parse } from 'yaml'
 import { acquireLock, LockHeld } from './lock.ts'
 import { serviceFor, type Known, type Service } from './service.ts'
@@ -468,19 +466,9 @@ function gitSaid(error: unknown): string {
   throw error
 }
 
-/**
- * Ask the remote with git. When that fails, what git started for it is ended too: git killed at its limit leaves the
- * program that holds the connection. It is found as that of an Attempt is, by a mark in its environment.
- */
+/** Ask the remote with git, with the SSH agent of the caller. */
 async function askRemote(dir: string, args: string[], timeoutMs: number): Promise<void> {
-  const mark = `host-update-${randomUUID()}`
-  const ssh: Record<string, string> = process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}
-  try {
-    await git(dir, args, { ...ssh, [ATTEMPT_ENV]: mark }, { timeoutMs })
-  } catch (error) {
-    if (!(await settleAttempt(mark))) say('could not confirm that everything git started has ended')
-    throw error
-  }
+  await git(dir, args, process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}, { timeoutMs })
 }
 
 async function run(service: Service, wait: Sleep, home: string, root: string, to: string | undefined, limits: typeof LIMITS): Promise<UpdateReport> {

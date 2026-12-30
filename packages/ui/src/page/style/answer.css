@@ -60,6 +60,3 @@
   border: 0;
   border-top: 1px solid var(--line);
 }
-.whole sup {
-  line-height: 0;
-}

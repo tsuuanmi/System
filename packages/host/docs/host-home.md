@@ -36,7 +36,6 @@ A name that ends in `.new` or `.tmp` is left by a killed write, and may go once 
 
 Of one product or system:
 
-- `remote-control.txt`, yours: if you do not [reopen Remote Control](../../../docs/operations/reopen-remote-control.md#once-on-each-machine).
 - `system-muse-*/`, [with a login](../../website/docs/muse.md#the-private-home): while no turn or check runs.
 - On macOS `*.lock`: while no Host, check, update, backup or cleaning runs. `logs/`: the files, not the directory. `system-*.plist`: once [installed](../../../docs/operations/install-on-macos.md).
 

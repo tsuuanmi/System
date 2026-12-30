@@ -67,13 +67,13 @@ const act = {
       .find((x) => !was.has(key(x)))
       ?.focus()
   },
-  // Of the open dialog, else of what stands beside the list: nothing behind an open dialog can be pressed. "again" reads the
-  // newest Works once more.
+  // Of the open dialog, else of what stands beside the list: nothing behind an open dialog can be pressed. "again" reads what
+  // is shown once more, and so does a press after that read failed.
   older: (v) => {
     const X = $('dlg').open ? T : beside() ? P : W
-    if (v === 'again') return readWorks(X, 0)
-    if (X.asked >= X.want) X.want += 10
-    readWorks(X)
+    if (X.busy) return
+    if (v !== 'again' && !X.failed) X.want += 10
+    readWorks(X, v === 'again' || (X.failed && X.again))
   },
   clear: () => {
     S.find = S.status = S.worker = S.when = S.project = ''

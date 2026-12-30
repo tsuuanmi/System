@@ -271,18 +271,11 @@ const MAX_WAIT_SECONDS = 31_536_000
 
 const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operation<P, R>): Operation<P, R> => definition
 
-/** The Works of one kind of a Project in the report, the Attempts one provider made for it, and those the Works of one Workflow took. */
-const projectWorks = z
+/** What the Attempts that the Works of one Workflow took used. */
+const workflowSpent = z
   .object({
+    workflow: z.string(),
     works: count,
-    running: count,
-    waiting: count,
-    toFirstDispatch: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
-  })
-  .strict()
-const providerSpent = z
-  .object({
-    provider: z.string(),
     attempts: count,
     inputTokens: count,
     outputTokens: count,
@@ -292,7 +285,6 @@ const providerSpent = z
     attemptsWithoutCost: count,
   })
   .strict()
-const workflowSpent = providerSpent.omit({ provider: true }).extend({ workflow: z.string(), works: count }).strict()
 
 /** A declared Schedule's next time and last admitted Work, including a retry. */
 const scheduleView = z
@@ -758,8 +750,19 @@ export const operations = {
                 found: todoFields.found,
                 /** When a done item was done: the time of its last merge or of the end of its last Work, or the day in the list; packages/api/README.md says which. */
                 doneAt: z.string().optional(),
-                /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read. A result that is still being published is `running`, as in `status`. */
-                works: z.array(z.object({ id, workflow: z.string(), status: workStatus, repairs: id.optional(), reviews: id.optional() }).strict()),
+                /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read, `pull` the one of `pulls` that it published or repairs. A result that is still being published is `running`, as in `status`. */
+                works: z.array(
+                  z
+                    .object({
+                      id,
+                      workflow: z.string(),
+                      status: workStatus,
+                      repairs: id.optional(),
+                      reviews: id.optional(),
+                      pull: z.object({ repository: z.string().optional(), number: count }).strict().optional(),
+                    })
+                    .strict(),
+                ),
                 /** `state`, or `unknown` with why it could not be read. Without `repository` the Project publishes to none that is known. */
                 pulls: z.array(
                   z
@@ -1154,7 +1157,7 @@ export const operations = {
   }),
   'work.report': operation({
     summary:
-      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion and with criteria left to the Check), how long a Task took to reach its merge, why Works failed, what the Works of each Workflow took, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, why Works failed, what the Works of each Workflow took, which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
       'Computed when asked from the Work records, the git host and the quota readings the Host keeps for 90 days; the report itself is not stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
     params: z
@@ -1261,27 +1264,9 @@ export const operations = {
             attemptsWithoutCost: count,
           })
           .strict(),
-        criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
-        timeToMerge: z.object({ count, medianMs: z.number().optional(), longestMs: z.number().optional() }).strict(),
         failures: z.array(z.object({ class: failureClass, works: z.array(id), reason: z.string().optional() }).strict()),
-        /** Each Worker that made an Attempt in a Work of the period, by its ref: Attempts by how they ended, the times it was unavailable by kind, and the median duration of those that report one. */
-        workers: z.array(
-          z
-            .object({
-              worker: z.string(),
-              attempts: count,
-              byStatus: z.record(z.string(), count),
-              unavailable: z.record(z.string(), count),
-              medianDurationMs: z.number().nonnegative().optional(),
-            })
-            .strict(),
-        ),
         /** One entry for each Workflow with Works in the period, by its ID; absent from a Host that does not report them. */
         workflows: z.array(workflowSpent).optional(),
-        /** One entry for each Project with Works in the period, `project` null for the Works that name none; absent from a Host that does not report them. */
-        projects: z
-          .array(z.object({ project: z.string().nullable(), direct: projectWorks, scheduled: projectWorks, providers: z.array(providerSpent) }).strict())
-          .optional(),
         /**
          * One entry for each Account and each week (`seven_day`) that ended in the period, from the kept quota readings,
          * and one with only `unknown` for an Account of which no week is known. `percentUsed` and `observedAt` are of the

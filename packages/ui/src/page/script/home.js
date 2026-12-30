@@ -43,7 +43,7 @@ const signRow = (r, at) => {
 // What a question may call an Account: its ref, "Muse 1" for muse-website/1, and its label, which may be that of another one
 // too where the Accounts were not read. It is the label as it was read: hidden ones are all the same word.
 const calls = (r, name) =>
-  [r, r.replace(/(-(website|code))?\//, ' '), (!D.accountsUnknown && !lacks('worker.list') && own(R.labels, r)) || ''].some(
+  [r, r.replace(/(-(website|code))?\//, ' '), (!D.accountsUnknown && own(R.labels, r)) || ''].some(
     (x) => x.toLowerCase() === name.toLowerCase(),
   )
 

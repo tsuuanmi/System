@@ -60,12 +60,6 @@ const quotaRow = (a) => {
 
 const quota = () => {
   const L = D.accounts.filter((a) => COMMAND.test(a.ref)),
-    unknown = lacks('worker.list')
-      ? newer(['worker.list'])
-      : D.accountsUnknown
-        ? none(`The quota is not known. ${WHY}`)
-        : D.accounts.length
-          ? ''
-          : none('No account is ready.')
+    unknown = D.accountsUnknown ? none(`The quota is not known. ${WHY}`) : D.accounts.length ? '' : none('No account is ready.')
   return `<h2>Quota used</h2>${unknown || [...L.filter(able), ...L.filter((a) => !able(a))].map(quotaRow).join('') + (others().length ? `<button class="it" id="others" data-others="1"><span class="t">${othersName()}</span></button>` : '')}`
 }

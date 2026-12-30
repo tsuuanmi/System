@@ -112,5 +112,5 @@ then steps 6 to 9: a restore after them would lose what was submitted. After any
 ## 7. Reopen Remote Control
 
 When Claude Code was updated, a thread does not wake or another version is wanted,
-[reopen the `claude remote-control` servers](../../../docs/operations/reopen-remote-control.md), from "Before": it interrupts
-what runs in every listed project.
+[reopen the `claude remote-control` servers](../../../docs/operations/reopen-remote-control.md): it interrupts what runs in
+every project.

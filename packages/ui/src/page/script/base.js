@@ -80,6 +80,9 @@ const z = (o) => new Intl.DateTimeFormat('en-GB', o),
       new Date(t),
     ),
   moment = (t) => hm(t) + ', ' + dm(t),
+  // The day of a time, or a day alone, which is the same day wherever the page is read.
+  noon = (d) => d + 'T12:00',
+  dayOf = (t) => dm(t.length > 10 ? t : noon(t)),
   // The hour of a time of today, else its day, or its day too.
   dayOr = (t) => (dm(t) === dm(clock()) ? hm(t) : dm(t)),
   till = (t) => (!t ? 'at an unknown time' : dm(t) === dm(clock()) ? hm(t) : moment(t)),

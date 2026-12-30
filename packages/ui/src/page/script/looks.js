@@ -9,8 +9,8 @@ const expiring = (a) =>
 let agedAs = false
 const late = () => clock() - new Date(D.at) > 6e5
 
-// What was not read and may hide something that needs a look. The part "Not read" shows the lines of `D.unknown` and what an older Host
-// lacks in their own words, so `gaps` holds only the rest.
+// What was not read and may hide something that needs a look. The part "Not read" shows the lines of `D.unknown`, so `gaps`
+// holds only the rest.
 const gaps = () => {
   const { open: o, left, unsure, rows } = D.failures,
     cut = Object.values(D.tasksLeft).reduce((a, b) => a + b, 0),
@@ -34,9 +34,6 @@ const unreadParts = () => [
   ...new Set([
     ...D.unknown.map((x) => cap1(line0(x.replace(/^(work\.show|todo\.list) [^:]*/, '$1')).split(': ')[0])),
     ...(D.namesFailed ? ['The names'] : []),
-    ...Object.keys(OPS)
-      .filter(lacks)
-      .map((o) => cap1(OPS[o])),
     ...gaps(),
   ]),
 ]

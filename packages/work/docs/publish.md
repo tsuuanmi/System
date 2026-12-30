@@ -8,7 +8,7 @@ covers: [packages/work/src/publish.ts]
 
 ## What refuses it
 
-Before anything is pushed, rendered or posted, the Host asks every Worker for its current login values (`secrets()`) and looks for each in:
+Before anything is pushed or posted, the Host asks every Worker for its current login values (`secrets()`) and looks for each in:
 
 - every commit that the push would send: its added lines, the names of added and renamed files, its author, committer and message;
 - the title, each requirement, and the whole body before it is cut;

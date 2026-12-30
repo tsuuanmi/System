@@ -49,12 +49,9 @@ export function view(answers: Answers) {
   if ('failed' in answers.status) throw new Error(answers.status.failed)
   const status = answers.status.result
   const unknown: string[] = []
-  /** The operations the Host does not have, which are no failure. */
-  const missing = new Set<string>()
   const got = <N extends OperationName>(name: string, answer: Answer<N>): Result<N> | undefined => {
     if ('result' in answer) return answer.result
-    if (answer.missing) missing.add(name.split(' ')[0]!)
-    else unknown.push(`${name}: ${answer.failed}`)
+    unknown.push(`${name}: ${answer.failed}`)
   }
   const host = got('host.status', answers.host)
   const workers = got('worker.list', answers.workers)?.workers ?? []
@@ -236,7 +233,7 @@ export function view(answers: Answers) {
     (answers.lists ?? []).flatMap(([project, answer]) => {
       const list = got(`todo.list ${project}`, answer)
       if (list && !list.items) unknown.push(`todo.list ${project}: ${list.unknown ?? 'it has no list'}`)
-      return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0, foundEarlier: list.foundEarlier ?? 0 }] as const] : []
+      return list?.items ? [[project, { items: list.items, doneEarlier: list.doneEarlier ?? 0 }] as const] : []
     }),
   )
   const left = status.running.omitted > 0
@@ -332,13 +329,17 @@ export function view(answers: Answers) {
         prs: own?.map(prOf),
         /** With `status` alone: the Works and pull requests that its reason names as its own, as they stand there. */
         holds: made ? undefined : [...named, ...pullsIn(words).map(({ ref }) => ref)],
-        works: made?.map((work) => ({ ...work, title: works.get(work.id)?.title, at: works.get(work.id)?.admittedAt })),
+        works: made?.map(({ pull, ...work }) => ({
+          ...work,
+          title: works.get(work.id)?.title,
+          at: works.get(work.id)?.admittedAt,
+          pull: pull && { number: pull.number, url: own?.filter((one) => one.number === pull.number && one.repository === pull.repository).map(prOf)[0]?.url },
+        })),
       }
     })
   })
 
   const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
-  const reasonOf = (id: string) => works.get(id)?.reason ?? status.ended.failures.items.find((group) => group.works.items.includes(id))?.reason
   const { asked } = status.operator
   const askedOf = asked.items.map(askedIn)
   const { submitted, schedules: scheduled } = status.ended
@@ -376,7 +377,6 @@ export function view(answers: Answers) {
   return {
     at: status.at,
     failures,
-    missing: [...missing],
     /** Kept for the dialog of a task, whose Works are read apart. */
     unconfirmed: [...unconfirmed],
     host: {
@@ -419,9 +419,6 @@ export function view(answers: Answers) {
       scheduled: untold > 0 ? untold : undefined,
       /** Where `status` left Works out of its latest, when the oldest it gave ended: those left out ended before. */
       cutAt: status.ended.latest.omitted ? status.ended.latest.items.at(-1)?.endedAt : undefined,
-      latest: status.ended.latest.items.flatMap(({ id, title, project, status: how, endedAt, reason }) =>
-        how === 'succeeded' ? [] : [{ id, title, project, at: endedAt, status: how, reason: reason ?? reasonOf(id) }],
-      ),
     },
     tasks,
     tasksLeft: Object.fromEntries(status.todo.items.flatMap(({ project, list }) => (list?.omitted && !lists.has(project) ? [[project, list.omitted]] : []))),
@@ -431,9 +428,7 @@ export function view(answers: Answers) {
         return count ? [[project, count]] : []
       }),
     ),
-    /** Set when an item that is only counted, being done long ago, is one that System found by itself. */
-    foundEarlier: [...lists.values()].some((list) => list.foundEarlier > 0) || undefined,
-    /** Set when a list was left out or not read, which may hold such an item. A Host without `todo.list` refuses one that does. */
+    /** Set when a list was left out or not read, which may hold an item that System found by itself. A Host without `todo.list` refuses one that does. */
     foundUnknown:
       status.todo.unknown !== undefined ||
       status.todo.omitted > 0 ||

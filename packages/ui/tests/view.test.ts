@@ -276,18 +276,8 @@ test('the page gets the Host, the ended Works, the asked, the results and the op
     done: [{ id: 'w-0000000000000006', workflow: 'development', at: '2026-01-15T05:00:00.000Z' }],
     // The Works of Schedules that no answer tells apart.
     scheduled: 34,
-    latest: [
-      {
-        id: FAILED,
-        title: 'The import skips empty lines',
-        project: 'shop',
-        at: '2026-01-15T06:00:00.000Z',
-        status: 'failed',
-        reason: 'the Check "check" failed on 1a2b3c4',
-      },
-    ],
   })
-  // Off that count go the three that another answer says published no change: 21, 22 and the result. As many as `latest`
+  // Off that count go the three that another answer says published no change: 21, 22 and the result. As many as `status`
   // left out may be among these, and are not of a Schedule.
   const told = (id: number, more: object = {}) => ({
     id: `w-00000000000000${String(id).padStart(2, '0')}`,
@@ -612,7 +602,6 @@ test('a Project has every item of todo.list with what it was made of; where that
       }),
       listItem('b', { found: '2026-01-14', doneAt: AT }),
     ],
-    foundEarlier: 1,
   }
   const { tasks, tasksLeft, doneEarlier, unknown, foundUnknown } = made(
     {
@@ -655,9 +644,9 @@ test('a Project has every item of todo.list with what it was made of; where that
   const bad = made({ lists: [['shop', { result: { project: 'shop', unknown: 'TODO.yml is not YAML' } }]] }, twoProjects)
   assert.deepEqual([bad.tasks.map((task: any) => task.id), bad.tasksLeft], [['s1', 'l1'], { shop: 7, library: 7 }])
   assert.ok(bad.unknown.includes('todo.list shop: TODO.yml is not YAML'), bad.unknown.join())
-  // What a program found in System is known only when every list was read whole; that one was, also when it is only counted now, stays known.
+  // What a program found in System is known only when every list was read whole.
   const both = (more: object = {}, change: (answer: any) => void = () => {}) => {
-    const { foundUnknown, foundEarlier } = made(
+    const { foundUnknown } = made(
       {
         lists: [
           ['shop', { result: whole }],
@@ -669,9 +658,9 @@ test('a Project has every item of todo.list with what it was made of; where that
         change(answer)
       },
     )
-    return [foundUnknown, foundEarlier]
+    return foundUnknown
   }
-  assert.deepEqual(both(), [undefined, true])
+  assert.equal(both(), undefined)
   for (const change of [
     (answer: any) => {
       answer.todo.omitted = 1
@@ -683,11 +672,11 @@ test('a Project has every item of todo.list with what it was made of; where that
       answer.todo.items.push({ project: 'garden', unknown: 'TODO.yml is not YAML' })
     },
   ])
-    assert.deepEqual(both({}, change), [true, true], String(change))
+    assert.equal(both({}, change), true, String(change))
   assert.equal(bad.foundUnknown, true)
   // A Host that does not know the operation refuses a list with the field, so nothing is hidden there.
   const older = made({ lists: [['shop', { failed: 'unknown operation', missing: true }]] }, twoProjects)
-  assert.deepEqual([older.foundUnknown, older.foundEarlier], [undefined, undefined])
+  assert.equal(older.foundUnknown, undefined)
 })
 
 test('a task whose running Work has a Worker the page does not know is not without one', () => {
@@ -738,14 +727,17 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
   Object.assign(work, { status: 'succeeded', updatedAt: '2026-01-15T09:10:00.000Z', reason: 'r'.repeat(5000) })
   Object.assign(work.steps[0]!.attempts[0]!, {
     model: 'gpt',
+    summary: 's'.repeat(9000),
     usage: { durationMs: 1000, inputTokens: 10, outputTokens: 2 },
     report: { status: 'done', reason: '', criteria: [{ id: 'one', status: 'unmet', evidence: 'e'.repeat(9000) }] },
   })
   const one = sent(detail(work, 'T'.repeat(900)))
   assert.equal(one.took, 600_000)
-  assert.ok(one.title.length <= 301 && one.reason.length <= 601 && one.steps[0].attempts[0].criteria[0].evidence.length <= 1501)
+  assert.ok(one.title.length <= 301 && one.reason.length <= 601)
+  const { said, ...tried } = one.steps[0].attempts[0]
+  assert.deepEqual([said.length, tried.criteria[0].evidence.length], [4001, 4001])
   assert.deepEqual(
-    { ...one.steps[0].attempts[0], criteria: undefined },
+    { ...tried, criteria: undefined },
     { status: 'succeeded', worker: 'codex/1', model: 'gpt', ms: 1000, inputTokens: 10, outputTokens: 2, criteria: undefined },
   )
   assert.deepEqual([one.total, one.steps[0].uncosted, one.steps[0].untimed], [{ ms: 1000 }, 1, undefined])

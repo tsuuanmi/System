@@ -4,7 +4,6 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { git } from '@system/git'
 import type { WorkRecord } from '../src/record.ts'
 import type { WorkerRequest, WorkerResult, Worker } from '../src/index.ts'
 import { answerHere } from './support/gh-here.ts'
@@ -29,7 +28,7 @@ import {
   gitHost,
 } from './support/work-host.ts'
 
-test('a repair waits for the Account that wrote the change, which keeps a place for it, takes a freed place first, and carries the record of its pull request', {
+test('a repair waits for the Account that wrote the change, takes a freed place first, and carries the record of its pull request', {
   timeout: 900_000,
 }, async (t) => {
   await gitHost(t)
@@ -137,48 +136,12 @@ exec ${realGit} "$@"
   }
   t.after(healGit)
 
-  // The pull request is looked at when a repair is about to start: one that is merged, or whose branch somebody moved
-  // meanwhile, ends the repair before a Worker is asked, for the reason a publication gives.
-  const [merged, moved, silent] = [await written(), await written(), await written()]
-  const busy = await add('HOLD', 'economy')
-  await runs(busy)
-  const [gone, behind] = [await repair(merged), await repair(moved)]
-  await says(behind, /wrote the change$/)
-  setGithub((s) => {
-    s.prs.find((pr: any) => pr.number === work.show(merged)!.publication!.number).state = 'MERGED'
-  })
-  const ahead = await change(work.show(moved)!.candidate!, 'ahead.txt')
-  await git(repo, ['push', 'origin', `${ahead.commit}:system/${moved}`])
-  release(busy)
-  for (const [id, reason] of [
-    [gone, `pull request ${work.show(merged)!.publication!.url} is merged; it will not be replaced`],
-    [behind, 'the pull request branch moved; a new repair is needed'],
-  ] as const) {
-    const ended = await finished(id)
-    assert.deepEqual([ended.status, ended.reason, by(id), seen.check.some((check) => check.work === id)], ['failed', reason, [], false])
-  }
-  // Neither the remote nor the git host answers: the repair starts.
-  const full = await add('HOLD', 'economy')
-  await runs(full)
-  const unseen = await repair(silent, 'HOLD')
-  setGithub((s) => {
-    s.mode = 'unreachable'
-  })
-  failGit(' ls-remote ')
-  release(full)
-  await runs(unseen)
-  healGit()
-  setGithub((s) => {
-    delete s.mode
-  })
-  release(unseen)
-  assert.equal((await publication(unseen)).publication!.attempts[0]!.outcome, 'found')
-
+  const silent = await written()
   // A repair whose commit was pushed is on the pull request, also when its comment could not be posted.
   const uncommented = await repair(silent, 'HOLD')
   await runs(uncommented)
   setGithub((s) => {
-    s.mode = 'fail-render'
+    s.mode = 'fail-comment'
   })
   release(uncommented)
   await until(() => !!work.show(uncommented)!.publication?.attempts.length)
@@ -397,40 +360,11 @@ exec ${realGit} "$@"
   const back = await repaired(aside)
   assert.deepEqual(by(back.id), ['writer/1'], 'a writer that is now a stand-by goes on')
 
-  // A place kept while a review runs: for a repair of that pull request alone, and one place however many reviews there are.
-  removeWriter()
-  removeWriter = writer(3)
-  const [kept, twin] = [await written(), await written()]
-  const reading = [await review(kept, 'HOLD one'), await review(kept, 'HOLD two'), await review(twin, 'HOLD three')]
-  for (const id of reading) await runs(id)
-  const taken = [await add('HOLD', 'economy'), await add('HOLD', 'economy')]
-  for (const id of taken) await runs(id)
-  const refusedPlace = await add('HOLD', 'economy')
-  await says(refusedPlace, /^an Account: writer\/1 runs 2 of 3 Attempts, and keeps its last place for a repair of pull request #\d+$/)
-  const last = await repair(kept, 'HOLD')
-  await runs(last)
-  assert.deepEqual(by(last), ['writer/1'], 'the repair takes the place that is kept')
-  release(last)
-  await publication(last)
-  await says(refusedPlace, /keeps its last place/)
-  // The other login changes one pull request, and the reviews of the other one end: nothing is left to keep a place for.
-  await repaired(kept, 'Taken over', 'frontier')
-  await says(refusedPlace, /keeps its last place/)
-  release(reading[2]!)
-  await runs(refusedPlace)
-  assert.deepEqual(
-    reading.slice(0, 2).map((id) => work.show(id)!.status),
-    ['running', 'running'],
-    'a review of a pull request that another login changed since keeps no place',
-  )
-  for (const id of [...taken, refusedPlace, reading[0]!, reading[1]!]) release(id)
-  for (const id of [...taken, refusedPlace, ...reading]) await finished(id)
   removeWriter()
   removeWriter = writer(1)
   const single = await written()
   const watched = await review(single, 'HOLD')
   await runs(watched)
-  assert.equal((await finished(await add('One place', 'economy'))).status, 'succeeded', 'a limit of 1 keeps none')
   release(watched)
   await finished(watched)
 

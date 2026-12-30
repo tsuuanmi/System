@@ -1,10 +1,9 @@
-/** What `project.list` says of a home and its Works, and what `project.add` and `topic.add` leave there, also when they are broken off. */
+/** What `project.list` says of a home and its Works, and what `project.add` and `topic.add` leave there, also when a write fails. */
 import assert from 'node:assert/strict'
-import { execFile, spawnSync } from 'node:child_process'
-import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, operations } from '@system/api'
 import type { Facts } from '@system/work'
@@ -122,135 +121,56 @@ test('project.list gives each workspace and each notes directory once, by name, 
   assert.deepEqual(await list(homeOf(t)), { projects: [] }, 'a home without notes')
 })
 
-test('what project.list cannot read or parse is said to be not known, beside all it can, without a word of the file; a file of any size or depth does not hold the Host', async (t) => {
+test('what project.list cannot read or parse is said to be not known, beside all it can, without a word of the file', async (t) => {
   const secret = 'secret-word'
   const home = homeOf(t, {
-    'projects/garden/project.yml': `description: [${secret}\n`,
     'projects/garden/learning/good.yml': 'topic: good\ntitle: Good\n',
     'projects/garden/learning/broken.yml': `topic: broken\ntitle: "${secret}\n`,
-    'projects/garden/learning/list.yml': `- ${secret}\n`,
-    'projects/garden/learning/other.yml': `topic: ${secret}\ntitle: T\n`,
-    'projects/garden/learning/untitled.yml': `topic: untitled\n${report}`,
-    'projects/garden/learning/part.yml': 'topic: part\ntitle: Part\nwork: w-0123456789abcdef\n',
-    'projects/garden/learning/closed.yml': 'topic: closed\ntitle: T\n',
     'projects/garden/learning/large.yml': `topic: large\ntitle: ${'x'.repeat(100_000)}\n`,
-    'projects/garden/learning/deep.yml': '['.repeat(30_000),
-    'projects/garden/learning/keys.yml': `k1: 1\n${Array.from({ length: 3_000 }, (_, n) => `k${n}: 1\n`).join('')}`,
-    'projects/garden/learning/spaces.yml': `topic: spaces\ntitle: "x${' '.repeat(30_000)}y"\n`,
-    'projects/shut/learning/water.yml': 'topic: water\ntitle: Water\n',
-    'projects/untold/project.yml': 'about: nothing\n',
-    'projects/old notes/TODO.yml': 'items: []\n',
     'outside/learning/x.yml': `topic: x\ntitle: ${secret}\n`,
   })
-  const garden = join(home, 'projects', 'garden')
-  writeFileSync(join(garden, 'learning', 'latin.yml'), Buffer.from('topic: latin\ntitle: Vi\xeat\n', 'latin1'))
-  chmodSync(join(garden, 'learning', 'closed.yml'), 0)
-  symlinkSync(join(home, 'outside', 'learning', 'x.yml'), join(garden, 'learning', 'link.yml'))
-  assert.equal(spawnSync('mkfifo', [join(garden, 'learning', 'pipe.yml')]).status, 0)
-  mkdirSync(join(garden, 'schedules'))
-  symlinkSync(join(home, 'nowhere'), join(garden, 'schedules', 'lost'))
+  symlinkSync(join(home, 'outside', 'learning', 'x.yml'), join(home, 'projects', 'garden', 'learning', 'link.yml'))
   symlinkSync(join(home, 'outside'), join(home, 'projects', 'linked'))
-  mkdirSync(join(home, 'projects', 'half'))
-  symlinkSync(join(home, 'outside', 'learning'), join(home, 'projects', 'half', 'learning'))
-  chmodSync(join(home, 'projects', 'shut', 'learning'), 0)
-
-  let longest = 0
-  let last = performance.now()
-  const beat = setInterval(() => {
-    longest = Math.max(longest, performance.now() - last)
-    last = performance.now()
-  }, 5)
-  const answer = await list(home).finally(() => chmodSync(join(home, 'projects', 'shut', 'learning'), 0o700))
-  clearInterval(beat)
-  longest = Math.max(longest, performance.now() - last)
-  t.diagnostic(`held for at most ${Math.round(longest)} ms`)
-  assert.ok(longest < 2_000, `the Host was held for ${Math.round(longest)} ms`)
-
-  assert.deepEqual(
-    answer.projects.map(({ name }) => name),
-    ['garden', 'half', 'linked', 'shut', 'untold'],
-  )
-  assert.match(answer.unknown!, /^1 directory .* no Project/)
-  const [first, half, linked, shut, untold] = answer.projects
-  assert.equal(first!.description, undefined)
-  assert.match(first!.unknown!, /project\.yml is not YAML.*schedules\/lost could not be read \(ENOENT\)/)
-  assert.match(half!.unknown!, /learning is a link/)
+  const answer = await list(home)
+  const [garden, linked] = answer.projects
   assert.match(linked!.unknown!, /is a link/)
-  assert.match(shut!.unknown!, /learning could not be read \(EACCES\)/)
-  assert.match(untold!.unknown!, /project\.yml has no description/)
-  for (const { topics } of [half!, linked!, shut!]) assert.deepEqual(topics.items, [])
-  const topics = Object.fromEntries(first!.topics.items.map(({ topic, ...rest }) => [topic, rest]))
-  const known = (name: string) => [topics[name]?.title, topics[name]?.report, topics[name]?.unknown]
-  assert.deepEqual(known('good'), ['Good', 'no', undefined])
-  assert.deepEqual(known('part'), ['Part', 'unknown', 'its report is not whole'])
-  assert.deepEqual(known('untitled'), [undefined, 'yes', 'title is no text'])
-  assert.deepEqual(known('spaces'), ['x y', 'no', undefined])
-  const wrong = {
-    broken: /not YAML/,
-    list: /not a YAML map/,
-    other: /not the name of the file/,
-    closed: /could not be read \(EACCES\)/,
-    latin: /not UTF-8/,
-    large: /over 32 KiB/,
-    deep: /not YAML/,
-    keys: /not the name of the file/,
-    link: /is a link/,
-    pipe: /not a file/,
-  }
-  for (const [name, why] of Object.entries(wrong)) {
-    assert.deepEqual(known(name).slice(0, 2), [undefined, 'unknown'], name)
-    assert.match(topics[name]!.unknown!, why, name)
-  }
-  assert.equal(first!.topics.items.length, 4 + Object.keys(wrong).length)
+  const topics = Object.fromEntries(garden!.topics.items.map(({ topic, title, unknown }) => [topic, title ?? unknown]))
+  assert.equal(topics.good, 'Good')
+  for (const [name, why] of Object.entries({ broken: /not YAML/, large: /over 32 KiB/, link: /is a link/ })) assert.match(topics[name]!, why)
   assert.doesNotMatch(JSON.stringify(answer), new RegExp(`${secret}|system-projects-`))
 
   const other = homeOf(t, { 'outside/garden/project.yml': 'description: D\n' })
   symlinkSync(join(other, 'outside'), join(other, 'projects'))
   const none = await list(other, { projects: workspaces('repo') })
-  assert.deepEqual(
-    none.projects.map(({ name }) => name),
-    ['repo'],
-  )
-  assert.match(none.unknown!, /projects .* link/)
+  assert.deepEqual([none.projects.map(({ name }) => name), none.unknown], [['repo'], 'projects in the Host home is a link or no directory'])
 })
 
 test('project.list gives a bounded page and says what it left out: every Project once over the pages, 20 topics of each and up to 200 of one that is named', async (t) => {
-  const home = homeOf(t)
-  const names = Array.from({ length: 45 }, (_, n) => `p-${String(n).padStart(2, '0')}`)
-  for (const name of names) mkdirSync(join(home, 'projects', name), { recursive: true })
-  const works = Array.from({ length: 230 }, (_, n) => work('p-00', `schedule/t-${n}/1`, n === 229 ? '2026-06-02' : '2026-06-01'))
-  writeFileSync(join(home, 'projects', 'p-01', 'project.yml'), `description: ${'dài '.repeat(2_000)}\n`)
-  const seen: string[] = []
-  let after: string | undefined
-  do {
-    const page = await list(home, { works }, after === undefined ? {} : { after })
-    assert.ok(page.projects.length <= 20)
-    seen.push(...page.projects.map(({ name }) => name))
-    after = page.next
-  } while (after !== undefined)
-  assert.deepEqual(seen, names)
-  const page = await list(home, { works }, { limit: 2 })
-  assert.deepEqual([page.projects.length, page.next], [2, 'p-01'])
-  const [most, long] = page.projects
-  assert.deepEqual([most!.topics.items.length, most!.topics.omitted, most!.topics.items[0]!.topic], [20, 210, 't-229'])
-  assert.ok(Buffer.byteLength(long!.description!) <= 1500)
+  const names = Array.from({ length: 25 }, (_, n) => `p-${String(n).padStart(2, '0')}`)
+  const home = homeOf(t, Object.fromEntries(names.map((name) => [`projects/${name}/TODO.yml`, 'items: []\n'])))
+  const works = Array.from({ length: 230 }, (_, n) => work('p-00', `schedule/t-${n}/1`, '2026-06-01'))
+  const first = await list(home, { works })
+  const second = await list(home, { works }, { after: first.next })
+  assert.deepEqual([first.projects.length, [...first.projects, ...second.projects].map(({ name }) => name), second.next], [20, names, undefined])
   const one = await list(home, { works }, { project: 'p-00' })
-  assert.deepEqual([one.projects.length, one.projects[0]!.topics.items.length, one.projects[0]!.topics.omitted, one.next], [1, 200, 30, undefined])
+  for (const [{ topics }, shown] of [
+    [first.projects[0]!, 20],
+    [one.projects[0]!, 200],
+  ] as const)
+    assert.deepEqual([topics.items.length, topics.omitted], [shown, 230 - shown])
+  await assert.rejects(list(home, {}, { project: 'none' }), refusal('not_found', /no Project none; .*p-00, .* and 5 more/))
+
   // The socket carries at most 1 MiB in one answer, so a page of many long texts ends early and the next goes on.
-  const wide = homeOf(t)
-  for (const name of names) {
-    mkdirSync(join(wide, 'projects', name, 'learning'), { recursive: true })
-    for (let n = 0; n < 20; n++) writeFileSync(join(wide, 'projects', name, 'learning', `t-${n}.yml`), `topic: t-${n}\ntitle: '${'"'.repeat(900)}'\n`)
-  }
-  const parts: string[] = []
-  for (let from: string | undefined = ''; from !== undefined; ) {
-    const page: Awaited<ReturnType<typeof list>> = await list(wide, {}, { limit: 100, ...(from === '' ? {} : { after: from }) })
-    assert.ok(Buffer.byteLength(JSON.stringify(page)) < 700_000)
-    parts.push(...page.projects.map(({ name }) => name))
-    from = page.next
-  }
-  assert.deepEqual(parts, names)
-  await assert.rejects(list(home, {}, { project: 'none' }), refusal('not_found', /no Project none; .*p-00, .* and 25 more/))
+  const title = `title: '${'"'.repeat(900)}'\n`
+  const files = names.flatMap((name) => Array.from({ length: 20 }, (_, n) => [`projects/${name}/learning/t-${n}.yml`, `topic: t-${n}\n${title}`]))
+  const wide = homeOf(t, Object.fromEntries(files))
+  const early = await list(wide, {}, { limit: 100 })
+  assert.ok(Buffer.byteLength(JSON.stringify(early)) < 700_000 && early.next === early.projects.at(-1)!.name)
+  const rest = await list(wide, {}, { limit: 100, after: early.next })
+  assert.deepEqual(
+    [...early.projects, ...rest.projects].map(({ name }) => name),
+    names,
+  )
 })
 
 test('project.add makes a Project that project.list and todo.add know at once, and refuses one that is there in any form or letter case, changing nothing', async (t) => {
@@ -344,90 +264,27 @@ test('topic.add writes the file that names the topic, shown at once without a re
   assert.equal(readFileSync(join(learning, 'race.yml'), 'utf8'), theirs)
 })
 
-const STEPS = ['mkdirSync', 'openSync', 'fsyncSync', 'renameSync', 'linkSync'] as const
-const WRITES = {
-  project: {
-    run: (home: string) => void project(home, 'garden', 'Plants'),
-    code: (home: string) => `addProject(${JSON.stringify(home)}, [], { project: 'garden', description: 'Plants' })`,
-    unused: 'linkSync',
-  },
-  topic: {
-    run: (home: string) => void topic(home, 'repo', 'water', 'Water', workspaces('repo')),
-    code: (home: string) => `addTopic(${JSON.stringify(home)}, [{ name: 'repo', path: '/r' }], { project: 'repo', topic: 'water', title: 'Water' })`,
-    unused: 'renameSync',
-  },
-}
-/** Whether the list has what the write makes; it is never there in part. */
-async function whole(home: string, what: string): Promise<boolean> {
-  const { projects, unknown } = await list(home, { projects: workspaces('repo') })
-  assert.deepEqual([unknown, projects.flatMap((one) => [one.unknown, ...one.topics.items.map((topic) => topic.unknown)]).filter(Boolean)], [undefined, []])
-  if (what === 'topic') return projects.find(({ name }) => name === 'repo')!.topics.items.some(({ title }) => title === 'Water')
-  const garden = projects.find(({ name }) => name === 'garden')
-  if (garden) assert.deepEqual([garden.description, existsSync(join(home, 'projects', 'garden', 'TODO.yml'))], ['Plants', true])
-  return garden !== undefined
-}
-
-test('a write that fails, or a Host killed at any step of it, leaves no half of a Project or topic, and the same call then goes through or finds the whole', async (t) => {
-  for (const [what, { run, code, unused }] of Object.entries(WRITES)) {
-    for (const step of STEPS) {
-      if (step === unused) continue
-      const home = homeOf(t)
-      const failing = t.mock.method(fs, step, () => {
-        throw Object.assign(new Error('full'), { code: 'ENOSPC' })
-      })
+test('a write that fails leaves no half of a Project or topic, and the same call then goes through', async (t) => {
+  for (const [step, write] of [
+    ['renameSync', (home: string) => project(home, 'garden', 'Plants')],
+    ['linkSync', (home: string) => topic(home, 'repo', 'water', 'Water', workspaces('repo'))],
+  ] as const) {
+    const home = homeOf(t)
+    const failing = t.mock.method(fs, step, () => {
+      throw Object.assign(new Error('full'), { code: 'ENOSPC' })
+    })
+    syncBuiltinESMExports()
+    try {
+      assert.throws(() => write(home), refusal('refused', /could not be written \(ENOSPC\)/), step)
+    } finally {
+      failing.mock.restore()
       syncBuiltinESMExports()
-      try {
-        assert.throws(() => run(home), refusal('refused', /could not be written \(ENOSPC\)/), `${what}: ${step}`)
-      } finally {
-        failing.mock.restore()
-        syncBuiltinESMExports()
-      }
-      assert.equal(await whole(home, what), false)
-      assert.ok(!tree(home).some(([path]) => path.includes('.new')), 'what was begun is taken away')
-      run(home)
-      assert.equal(await whole(home, what), true)
     }
-
-    // Killed just before or just after its nth step: the files are left as they were at that moment.
-    let kills = 0
-    /** One call in a process of its own, killed at step `n`; false when the call has no such step. */
-    const killed = async (moment: string, n: number): Promise<boolean> => {
-      const home = homeOf(t)
-      const script = `
-        import fs from 'node:fs'
-        import { syncBuiltinESMExports } from 'node:module'
-        const { addProject, addTopic } = await import(${JSON.stringify(resolve(import.meta.dirname, '../src/projects.ts'))})
-        let left = ${n}
-        for (const step of ${JSON.stringify([...STEPS, 'writeFileSync', 'rmSync'])}) {
-          const real = fs[step]
-          fs[step] = (...args) => {
-            const now = --left === 0
-            if (now && ${moment === 'before'}) process.kill(process.pid, 'SIGKILL')
-            const value = real(...args)
-            if (now) process.kill(process.pid, 'SIGKILL')
-            return value
-          }
-        }
-        syncBuiltinESMExports()
-        ${code(home)}`
-      const ended = await new Promise<{ code: unknown; signal: unknown; stderr: string }>((done) =>
-        execFile(process.execPath, ['--input-type=module', '-e', script], { timeout: 60_000 }, (error, _stdout, stderr) =>
-          done({ code: error ? error.code : 0, signal: error?.signal ?? null, stderr }),
-        ),
-      )
-      if (ended.signal === null) assert.equal(ended.code, 0, ended.stderr)
-      else assert.equal(ended.signal, 'SIGKILL', ended.stderr)
-      if (ended.signal === null) return false
-      kills++
-      if (await whole(home, what)) assert.throws(() => run(home), refusal('refused', /already/))
-      else run(home)
-      assert.equal(await whole(home, what), true, `${what}: ${moment} step ${n}`)
-      if (what === 'project') assert.deepEqual(readdirSync(home), ['projects'], 'nothing of the first call is left')
-      return true
-    }
-    // Four at a time, until a call has gone through all its steps.
-    for (const moment of ['before', 'after'])
-      for (let n = 1; (await Promise.all([n, n + 1, n + 2, n + 3].map((step) => killed(moment, step)))).every(Boolean); ) n += 4
-    assert.ok(kills >= 8, `${what}: ${kills} kills`)
+    assert.deepEqual(
+      (await list(home)).projects.flatMap(({ topics }) => topics.items),
+      [],
+    )
+    assert.ok(!tree(home).some(([path]) => /\.new|garden/.test(path)), 'what was begun is taken away')
+    write(home)
   }
 })

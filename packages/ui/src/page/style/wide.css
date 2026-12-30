@@ -81,25 +81,11 @@
     }
     .two > .pane {
       padding: var(--s9) clamp(var(--s8), 3vw, var(--s10)) var(--s10);
-      container-type: inline-size;
+      container: report / inline-size;
     }
-    /* Where the pane has the room, the facts of a task stand at the right of its Works and stay in view. */
-    @container (min-width: 860px) {
-      .opened {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 220px;
-        gap: 0 var(--s9);
-        align-items: start;
-      }
-      .opened > .facts {
-        grid-area: 1 / 2;
-        position: sticky;
-        top: 0;
-        flex-direction: column;
-        margin: 0;
-        padding-left: var(--s7);
-        border-left: 1px solid var(--line);
-      }
+    .two .behind {
+      max-width: none;
+      margin: 0;
     }
     .res > .pane {
       padding: var(--s9) var(--s10) var(--s10);

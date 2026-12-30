@@ -1,11 +1,9 @@
 // What the answers taught, of every Topic, the newest first.
 const insights = () =>
-    (D.learning?.topics || [])
-      .filter(mine)
-      .flatMap((t) => t.insights.map((x, i) => ({ ...x, topic: t, key: `${t.project}/${t.topic}/${i}` })))
-      .sort((a, b) => b.since.localeCompare(a.since)),
-  noon = (d) => d + 'T12:00',
-  dayOf = (d) => dm(noon(d))
+  (D.learning?.topics || [])
+    .filter(mine)
+    .flatMap((t) => t.insights.map((x, i) => ({ ...x, topic: t, key: `${t.project}/${t.topic}/${i}` })))
+    .sort((a, b) => b.since.localeCompare(a.since))
 
 // What a Topic without a title is called: its ID in words, without the name of the Project in front. Answers of no Topic stand together.
 const titleOf = (project, id) => {
@@ -290,7 +288,7 @@ const BEHIND = [
     'answers',
     'Answers',
     (t) => t.answers.filter((r) => r.status !== 'running').length,
-    () => D.resultsMore || lacks('research.list') || D.unknown.some((x) => x.startsWith('research.list: ')),
+    () => D.resultsMore || D.unknown.some((x) => x.startsWith('research.list: ')),
     (t, h) => (t.answers.length ? answers(t, h) : ''),
     'No answer yet.',
   ],
@@ -374,8 +372,7 @@ const unreadOf = (t) =>
 
 // What is not known of the questions and of the answers, which may be of any Topic.
 const untold = () =>
-  newer(['host.status', 'research.list']) +
-  (D.schedulesUnknown && !lacks('host.status') ? `<p class="d gap">The schedules are not known. ${WHY}</p>` : '') +
+  (D.schedulesUnknown ? `<p class="d gap">The schedules are not known. ${WHY}</p>` : '') +
   (D.unknown.some((x) => x.startsWith('research.list: ')) ? `<p class="d gap">The answers are not known. ${WHY}</p>` : '') +
   (D.resultsMore ? '<p class="d gap">Older answers of research are not read.</p>' : '')
 

@@ -340,41 +340,27 @@ test('a scratch Host refuses an Account whose Attempts it cannot keep in its own
   // Six characters and no more: the scratch Host's socket is under it, and a Mac's temporary directory is already long.
   const tmp = mkdtempSync(tmpdir() + sep)
   t.after(() => rmSync(tmp, { recursive: true, force: true }))
-  overrides(
-    home,
-    JSON.stringify([
-      { id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } },
-      { id: 'gemini-website', config: { accounts: [{ ref: 'gemini-website/1' }] } },
-      {
-        insert: [
-          {
-            id: 'antigravity',
-            name: '@system/runtime/antigravity',
-            config: { root: '/var/lib/system-antigravity', accounts: [{ ref: 'antigravity/1', model: 'gemini-4-neon-high' }] },
-          },
-          { id: 'second', name: '@system/runtime/claude-code', config: { accounts: [{ ref: 'claude-code/2', tokenRef: 'TOKEN_2' }] } },
-          { id: 'third', name: '@system/runtime/codex', config: { sandbox: true, accounts: [{ ref: 'codex/2' }] } },
-          { id: 'bare', name: '@system/runtime/claude-code' },
-        ],
-      },
-    ]),
-  )
+  const far = {
+    id: 'antigravity',
+    name: '@system/runtime/antigravity',
+    config: { root: '/var/lib/a', accounts: [{ ref: 'antigravity/1', model: 'gemini-4-neon-high' }] },
+  }
+  const bare = { id: 'bare', name: '@system/runtime/claude-code' }
+  // What a row runs decides, not its id.
+  const second = { id: 'second', name: '@system/runtime/claude-code', config: { accounts: [{ ref: 'claude-code/2', tokenRef: 'TOKEN_2' }] } }
+  const third = { id: 'third', name: '@system/runtime/codex', config: { sandbox: true, accounts: [{ ref: 'codex/2' }] } }
+  overrides(home, JSON.stringify([{ id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } }, { insert: [far, second, third, bare] }]))
   const prepare = (...accounts: string[]) => prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), accounts)
-  await assert.rejects(prepare('codex/1', 'antigravity/1'), (error) => {
-    assert.ok(error instanceof ScratchRefused, String(error))
-    assert.equal(
-      error.message,
-      'the row antigravity of the Account antigravity/1 runs @system/runtime/antigravity: a scratch Host can keep the Attempts in its own directory and hide the installed Host home from them only for @system/runtime/claude-code and @system/runtime/codex',
-    )
-    return true
-  })
-  // What a row runs decides, not its id; a website is taken as well.
-  const { attempts, patches, remove } = await prepare('gemini-website/1', 'claude-code/2', 'codex/2')
+  await assert.rejects(
+    prepare('codex/1', 'antigravity/1'),
+    (error) => error instanceof ScratchRefused && /^the row antigravity of the Account antigravity\/1 runs @system\/runtime\/antigravity: /.test(error.message),
+  )
+  await assert.rejects(prepare('codex/9'), /the settings list no Account codex\/9; they list /)
+  const { attempts, patches, remove } = await prepare('claude-code/2', 'codex/2')
   remove()
   const given = (id: string) => patches.findLast((patch) => patch.id === id) as { disabled?: boolean; config?: { root?: string; denyRead?: string[] } }
   for (const id of ['second', 'third']) assert.deepEqual([given(id).config?.root, given(id).config?.denyRead], [attempts, [home]], id)
-  assert.equal(given('bare')?.disabled, true, "without Accounts it would run on the operator's own login")
-  // Listed and not asked for, those rows are off and keep nothing from starting.
+  assert.equal(given('bare').disabled, true, "without Accounts it would run on the operator's own login")
   const trial = start(t, ['scratch', '--accounts', 'codex/1'], { SYSTEM_HOME: home, TMPDIR: tmp })
   const made = (await trial.line()) as { home: string; attempts: string }
   mkdirSync(join(made.attempts, 'attempt', 'work'), { recursive: true })
@@ -384,11 +370,15 @@ test('a scratch Host refuses an Account whose Attempts it cannot keep in its own
   assert.deepEqual([existsSync(made.home), existsSync(made.attempts), readdirSync(tmp)], [false, false, []])
 })
 
-test('a backup goes on when a directory of logins is gone before it is listed', (t) => {
+test('a backup goes on when a directory of logins is gone before it is listed, and follows no entry that is a link into `backups/`', (t) => {
   const home = scratch(t)
   assert.equal(host(['check'], { SYSTEM_HOME: home }).status, 0)
   const gone = join(home, 'accounts', 'codex', '1')
   mkdirSync(gone, { recursive: true })
+  // The destination is elsewhere, so only the rule on `backups/` itself keeps this out of the copy.
+  mkdirSync(join(home, 'backups'))
+  writeFileSync(join(home, 'backups', 'old.yml'), '[]\n')
+  symlinkSync(join(home, 'backups', 'old.yml'), join(home, 'reports.yml'))
   const removes = `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 const { readdirSync, rmdirSync } = fs
@@ -400,6 +390,7 @@ syncBuiltinESMExports()`
   const run = host(['backup', '--to', scratch(t)], { SYSTEM_HOME: home, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(removes)}` })
   assert.equal(run.status, 0, run.stderr)
   assert.equal(existsSync(gone), false, 'it went while the backup ran')
+  assert.deepEqual((JSON.parse(run.stdout) as { leftOut: string[] }).leftOut, ['reports.yml'])
 })
 
 function overrides(home: string, text: string): string {

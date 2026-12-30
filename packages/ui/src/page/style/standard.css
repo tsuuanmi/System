@@ -24,7 +24,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
+  :root {
     color-scheme: dark;
     --bg: #262624;
     --card: #2e2e2b;
@@ -47,30 +47,6 @@
     --p7: #629fa6;
     --p8: #919a58;
   }
-}
-
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --bg: #262624;
-  --card: #2e2e2b;
-  --side: #1f1e1d;
-  --on: #383733;
-  --ink: #faf9f5;
-  --dim: #b5b3a9;
-  --line: #3b3a36;
-  --clay: #e89a7e;
-  --soft: #4a332b;
-  --softink: #f0b39b;
-  --mid: #8f8d84;
-  --blue: #7eaef5;
-  --p1: #bd8369;
-  --p2: #7394bd;
-  --p3: #b89a58;
-  --p4: #74a487;
-  --p5: #9688bd;
-  --p6: #b87d9a;
-  --p7: #629fa6;
-  --p8: #919a58;
 }
 
 /* Nothing, the shade behind a dialog and that of what lies over the page. A backdrop takes no value from the root in an older browser. */

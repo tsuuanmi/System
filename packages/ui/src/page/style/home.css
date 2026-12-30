@@ -20,7 +20,6 @@ section[id] {
   margin-bottom: var(--s7);
 }
 
-/* Quiet, at the end. */
 [data-hide] {
   margin-left: calc(-1 * var(--s5));
   padding: var(--s3) var(--s5);
