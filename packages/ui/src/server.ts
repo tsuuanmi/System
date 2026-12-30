@@ -1,9 +1,10 @@
 /**
  * The server of the dashboard: the page and the view it shows. It asks System for no change, and keeps
- * the last good view in memory. It writes in two cases, and takes both only with a login to allow and a Unix socket or, on
+ * the last good view in memory. It writes in three cases, and takes them only with a login to allow and a Unix socket or, on
  * Linux, a port: with a login to allow, a port there answers only connections of the page's own user. It writes the label
  * of an Account in the operator's names file, when it has that file; and it edits the Schedules in the settings file of its
- * Host home and their Question files, when it was given them. `bin/ui.ts` gives it these on a port only for the row, which
+ * Host home and their Question files, when it was given them; and it stores the login of a website Account that the
+ * website took, when it was given `logins`. `bin/ui.ts` gives it the last two on a port only for the row, which
  * does so with `serve` alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
  * to allow. With a path, which the row gives with `serve`, only what is
  * asked under it is answered.
@@ -11,7 +12,9 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
+import type { Result } from '@system/api'
 import type { Changelogs } from './changelog-read.ts'
+import type { Logins } from './logins.ts'
 import { HOME_SCREEN } from './icons.ts'
 import { readNames, writeLabel } from './names.ts'
 import { readPage } from './page.ts'
@@ -37,6 +40,8 @@ export interface Options {
   changelog?: Changelogs
   /** The Schedules of the page's own Host home, which it shows and, where it may write, edits. */
   schedules?: Schedules
+  /** Checks a pasted login of a website Account and stores it. */
+  logins?: Logins
   now?: () => number
   readMs?: number
   /** The system the page runs on, and the file that names the user of a connection; for tests. */
@@ -58,6 +63,10 @@ const WORKS = 10
 const MOST_BODY = 4096
 /** A new Question holds a brief. */
 const MOST_BRIEF = 512 * 1024
+/** A pasted login can be a whole request, or the list of every cookie of a site. */
+const MOST_LOGIN = 256 * 1024
+/** While a new login waits for the word of the Host, its view is read this often: a refusal rests the Account for ten minutes or more, and tells nothing afterwards. */
+const LOOK_MS = 5 * 60_000
 
 /** The last good view, and why the last read failed. */
 function keeper({ open, names, now = Date.now, readMs }: Options) {
@@ -223,6 +232,7 @@ const ROUTES = [
   '/answer.json',
   '/label',
   '/schedule',
+  '/login',
   ...HOME_SCREEN.keys(),
 ]
 
@@ -280,6 +290,14 @@ export function createUi(options: Options): Server {
     const schedules = mayWrite() ? options.schedules : undefined
     if (schedules && request.method === 'POST' && path === '/schedule')
       return json(await pressSchedule(await written(request, MOST_BRIEF), schedules, questions!, view.projects(), view.written))
+    const logins = mayWrite() ? options.logins : undefined
+    if (logins && request.method === 'POST' && path === '/login') {
+      const found = await written(request, MOST_LOGIN, 'That text is too long: copy the cookie alone.')
+      if (Array.isArray(found)) return json(found)
+      const pressed = await logins.press(found.body, workersNow)
+      if (pressed[0] === 200) view.written()
+      return json(pressed)
+    }
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
     const file = HOME_SCREEN.get(path!)
@@ -287,7 +305,8 @@ export function createUi(options: Options): Server {
     if (path === '/view.json') {
       const params = new URLSearchParams(query)
       const { error, reading, ...answer } = await view(params.has('refresh') ? 'refresh' : params.has('open') ? 'open' : undefined)
-      const labelled = writes === undefined ? answer : { ...(await relabelled(answer, writes)), write: token }
+      const signed = logins ? { ...logins.shown(answer), logins: token } : answer
+      const labelled = writes === undefined ? signed : { ...(await relabelled(signed, writes)), write: token }
       const scheduled = options.schedules
         ? {
             ...labelled,
@@ -324,14 +343,19 @@ export function createUi(options: Options): Server {
     send(404, 'text/plain', 'Not found.\n')
   }
   /** The body of a write that comes from this page, or the status and the reason of its refusal. */
-  async function written(request: IncomingMessage, most = MOST_BODY): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
+  async function written(
+    request: IncomingMessage,
+    most = MOST_BODY,
+    long = 'the request is not a short JSON one',
+  ): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
     const { origin, 'x-forwarded-host': name, 'content-type': type } = request.headers
     const text = await bodyOf(request, most)
     // `tailscale serve` gives the page an HTTPS address. To a socket it sends `Host: localhost`, and the name that was
     // asked for in `X-Forwarded-Host`, which it sets itself over anything a client sent.
     if (name === undefined || origin !== `https://${name}`) return [403, { refused: 'the request is not from this page' }]
     // A form of another site can send text, not JSON.
-    if (type?.split(';')[0]!.trim() !== 'application/json' || text === undefined) return [400, { refused: 'the request is not a short JSON one' }]
+    if (type?.split(';')[0]!.trim() !== 'application/json') return [400, { refused: 'the request is not a short JSON one' }]
+    if (text === undefined) return [400, { refused: long }]
     let body: Record<string, unknown> | null
     try {
       body = JSON.parse(text) as typeof body
@@ -340,6 +364,24 @@ export function createUi(options: Options): Server {
     }
     if (typeof body?.token !== 'string' || !same(body.token, token)) return [403, { refused: 'this page was started again since it was read: try once more' }]
     return { body }
+  }
+  /** The Workers as the Host has them now, or as they were read last where it does not say. */
+  async function workersNow() {
+    const session = options.open()
+    let timer: NodeJS.Timeout | undefined
+    try {
+      const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('no answer')), 5_000)))
+      return ((await Promise.race([session.ask('worker.list', {}), late])) as Result<'worker.list'>).workers
+    } catch {
+      return (view.accounts() ?? []).map(({ ref, rest }) => ({
+        ref,
+        state: rest === undefined ? 'blind' : 'signed-out',
+        ...(rest && rest !== 'blocked' ? { until: rest } : {}),
+      }))
+    } finally {
+      clearTimeout(timer)
+      await session.close()
+    }
   }
   /** One save of a label: the status and the answer. */
   async function save(request: IncomingMessage, names: string): Promise<[number, { label?: string; refused?: string }]> {
@@ -354,6 +396,13 @@ export function createUi(options: Options): Server {
       return [422, { refused: (error as Error).message }]
     }
     return [200, label === '' ? {} : { label: label.trim() }]
+  }
+  if (options.logins) {
+    const { logins } = options
+    const looks = setInterval(() => {
+      if (logins.waits()) void view().then(({ error: _, reading: __, ...answer }) => logins.shown(answer))
+    }, LOOK_MS).unref()
+    server.on('close', () => clearInterval(looks))
   }
   if (guarded) guard(server, ownConnections(options.table ?? '/proc/net/tcp', process.getuid!()))
   return server

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./accounts": "./src/accounts.ts",
     "./elsewhere": "./src/elsewhere.ts",
     "./log": "./src/log.ts",
     "./processes": "./src/processes.ts",

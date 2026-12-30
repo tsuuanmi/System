@@ -5,7 +5,7 @@ import type { Worker } from './ports.ts'
 type AccountView = Result<'account.list'>['accounts'][number]
 
 /** Two emails name one login. A website may mask its own (`ab****yz@…`): a run of `*` stands for any characters before the `@`. */
-function sameEmail(a: string, b: string): boolean {
+export function sameEmail(a: string, b: string): boolean {
   const [one, other] = [a.toLowerCase(), b.toLowerCase()]
   const matches = (mask: string, email: string) =>
     new RegExp(

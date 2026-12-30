@@ -7,7 +7,7 @@ covers: [packages/ui/bin/ui.ts, packages/ui/src/listen.ts]
 Part of [ui](../README.md). It runs from a checkout or an [install](../../../docs/operations/install.md), and prints its address:
 
 ```sh
-node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--changelog <owner/name>] [--schedules] [-- <command> ...]
+node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--changelog <owner/name>] [--schedules] [--logins] [-- <command> ...]
 ```
 
 | Option | What it is |
@@ -18,6 +18,7 @@ node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--n
 | `--names` | The [names file](names.md) |
 | `--approve` | Ignored, with one line that says so |
 | `--schedules` | [Edit the Schedules](change-schedules.md) of `SYSTEM_HOME`. Needs `--socket` and `--allow` ([why](who-can-reach-it.md#why-editing-needs-serve-or-a-socket)), and no command |
+| `--logins` | [Store a website login](store-a-login.md) in `SYSTEM_HOME`. Needs what `--schedules` needs |
 | `--changelog` | The repository of the [Changelog](changelog.md) |
 | `-- <command>` | Reads through this command, which speaks MCP on stdio, not the Host of `SYSTEM_HOME` (default `~/.system`) |
 

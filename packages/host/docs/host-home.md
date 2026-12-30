@@ -13,9 +13,9 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 ├── reports.yml              settings of the reports command
 ├── remote-control.txt       directories whose Remote Control servers a script reopens
 ├── projects/<name>/         notes, Memory, work list and Questions of a Project
-├── ui/                      names and set-aside Schedules of the dashboard
+├── ui/                      dashboard files
 ├── .credentials.yaml        tokens and website logins
-├── accounts/                a login directory for each Account
+├── accounts/                a login directory per Account
 ├── state.sqlite             the store, with state.sqlite-wal and state.sqlite-shm
 ├── attachments/             the bytes of the Artifacts
 ├── schedules/<name>.json    where each Schedule stands
@@ -26,7 +26,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 ├── logs/                    macOS: the output of the Host
 ├── system-*.plist           macOS: property lists to install
 ├── system-trial-*/          the boot trial of an update
-├── system-muse-*/           the home of a turn of Muse
+├── system-muse-*/           a home of Muse
 ├── source/                  the clone that releases are made from
 ├── releases/<commit>/       the installed releases
 ├── current                  a link to the release that a start runs
@@ -45,8 +45,9 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 | `projects/<name>/` | No: [people's notes](#the-files-of-a-project) |
 | `ui/names.json`, yours and the dashboard's | If its [labels, emails](../../ui/docs/names.md) and free limit resets may be lost |
 | `ui/schedules-aside.yml` | If no [paused or deleted Schedule](../../ui/docs/change-schedules.md) is to return |
+| `ui/logins.json` | If [new logins](../../ui/docs/store-a-login.md#what-is-kept) may be forgotten |
 | `ui/approvals.*` | Yes: nothing reads them |
-| `.credentials.yaml`, yours | No: sign in again |
+| `.credentials.yaml`, yours and the dashboard's | No: sign in again |
 | `accounts/`, filled by [signing in](../../../docs/operations/sign-in-an-account.md#steps) | No: sign in again, and earlier sessions are lost |
 | `state.sqlite`, `-wal`, `-shm` | No: every record |
 | `attachments/` | No: texts, logs and evidence. [Cleaning](../../research/docs/cleaning.md) removes what may go |
@@ -64,8 +65,8 @@ A name that ends in `.new` or `.tmp` is left by a killed write, and may go once 
 
 Of one product or system:
 
-- `remote-control.txt`, yours: may go if you do not [reopen Remote Control](../../../docs/operations/reopen-remote-control.md#once-on-each-machine).
-- `system-muse-*/`, [with a login](../../website/docs/muse.md#the-private-home): while no turn of Muse runs.
+- `remote-control.txt`, yours: if you do not [reopen Remote Control](../../../docs/operations/reopen-remote-control.md#once-on-each-machine).
+- `system-muse-*/`, [with a login](../../website/docs/muse.md#the-private-home): while no turn or check runs.
 - On macOS `*.lock`: while none of the [commands that lock](run-the-host.md#locks) runs. `logs/`: the files, not the directory. `system-*.plist`: once [installed](../../../docs/operations/install-on-macos.md).
 
 ## The files of a Project

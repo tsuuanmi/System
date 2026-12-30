@@ -531,6 +531,9 @@ importers:
       '@system/schedule':
         specifier: workspace:*
         version: link:../schedule
+      '@system/website':
+        specifier: workspace:*
+        version: link:../website
       '@system/work':
         specifier: workspace:*
         version: link:../work

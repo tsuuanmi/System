@@ -32,6 +32,8 @@ A read that fails as `overloaded` or prints no JSON is made again; the send neve
 
 `system-muse-*` in the [Host home](../../host/docs/host-home.md), readable by the Host's user alone, holds the login. The turn removes it, the login first. What cannot be removed is named on the Host's stderr.
 
+A [check of a login](../../ui/docs/store-a-login.md) on the dashboard, which runs `muse-cli status`, makes one too.
+
 After a killed Host, the next one ends the Attempt's processes, then removes its homes in the Host home and in its temporary directory (`TMPDIR`, else `/tmp`), where older releases make them. **Remove by hand** a home in a temporary directory that this Host does not use, and one in the Host home when an older release settled the Attempt.
 
 ## The text is not on a command line
