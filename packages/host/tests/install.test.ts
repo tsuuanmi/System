@@ -757,7 +757,9 @@ test('a client makes one token that only its user can read, shows its digest alo
 
   let known = false
   let answer = '<html>'
+  let asked = 0
   const host = createServer((request, response) => {
+    asked++
     const right = known && request.headers.authorization === `Bearer ${token}`
     response.writeHead(right ? 200 : 401).end(answer)
   }).listen(0, '127.0.0.1')
@@ -765,9 +767,24 @@ test('a client makes one token that only its user can read, shows its digest alo
   await once(host, 'listening')
   const url = `http://127.0.0.1:${(host.address() as AddressInfo).port}/mcp`
   m.standIn('curl', 'exec /usr/bin/curl "$@"')
+  // A proxy that the environment names, for this machine's own addresses too.
+  const proxied: string[] = []
+  const proxy = createServer((request, response) => {
+    proxied.push(request.url!)
+    response.writeHead(502).end()
+  })
+    .on('connect', (request, socket) => {
+      proxied.push(request.url!)
+      socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n')
+    })
+    .listen(0, '127.0.0.1')
+  t.after(() => proxy.close())
+  await once(proxy, 'listening')
+  m.env.http_proxy = m.env.https_proxy = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`
   const unknown = await install(m, ['--role', 'client', '--check', '--url', url])
   assert.equal(unknown.status, 1)
   assert.ok(unknown.stdout.includes(`missing  ${url} takes the token`), unknown.stdout)
+  assert.deepEqual([asked, proxied], [1, []], 'an address of this machine is asked directly')
   known = true
   // A page that anything else serves there is no Host.
   assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 1)
@@ -777,6 +794,11 @@ test('a client makes one token that only its user can read, shows its digest alo
   assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 1)
   answer = initialized('system')
   assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 0)
+  assert.equal((await install(m, ['--role', 'client', '--check', '--url', url.replace('127.0.0.1', 'localhost')])).status, 0)
+  assert.deepEqual(proxied, [])
+  // An https address goes through the proxy.
+  await install(m, ['--role', 'client', '--check', '--url', 'https://localhost/mcp'])
+  assert.deepEqual(proxied, ['localhost:443'])
   // Cut short, the program for the headers is still there and prints none.
   writeFileSync(join(dir, 'headers.sh'), '#!/bin/sh\n')
   assert.equal((await install(m, ['--role', 'client', '--check'])).status, 1)
