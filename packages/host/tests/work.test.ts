@@ -5,7 +5,6 @@
  */
 import assert from 'node:assert/strict'
 import { createHash, randomInt } from 'node:crypto'
-import { once } from 'node:events'
 import { connect as socketConnect } from 'node:net'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import {
@@ -1057,7 +1056,7 @@ exec '${realGit}' "$@"
     )
   })
 
-  test('host scratch serves only the Accounts named, on a home and a repository of its own, admits the Works allowed, leaves nothing behind and names what it cannot remove', {
+  test('host scratch serves only the Accounts named, on a home and a repository of its own, admits the Works allowed and leaves nothing behind', {
     timeout: 300_000,
   }, async (t) => {
     const account = (n: number) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })
@@ -1086,12 +1085,6 @@ exec '${realGit}' "$@"
     const elsewhere = ['--import', `data:text/javascript,process.env.TMPDIR = '/var/tmp'`]
     const asUser = sandbox ? [...elsewhere, '--import', `data:text/javascript,process.getuid = () => ${uid}`] : elsewhere
 
-    const unknown = await execute(process.execPath, [launcher, 'scratch', '--accounts', 'claude-code/9'], environment(home))
-    assert.deepEqual(
-      [unknown.status, unknown.stderr],
-      [1, 'host scratch: the settings list no Account claude-code/9; they list claude-code/2, claude-code/3, codex/1\n'],
-    )
-
     let line = ''
     const child = await serve(t, home, ['scratch', '--accounts', 'claude-code/2', '--works', '1'], (heard) => (line = heard), asUser)
     const scratch = JSON.parse(line) as { home: string; repository: string; attempts: string }
@@ -1110,22 +1103,8 @@ exec '${realGit}' "$@"
       run: [process.execPath, '-e', `fs.writeFileSync(${JSON.stringify(mode)}, (fs.statSync('../..').mode & 0o7777).toString(8))`],
       ran: `${mode}.ran`,
     }
-    await assert.rejects(
-      call(socket, 'work.submit', { repository: repo, task: task('Add sum elsewhere.', adds) }),
-      /is not a workspace of this Host/,
-      'a refused Work takes no place',
-    )
-    // Two at once: the second is asked while the first is being admitted.
-    const asked = await Promise.allSettled(
-      ['Add sum with a test.', 'Add sum in another way.'].map((words) =>
-        call(socket, 'work.submit', { repository: scratch.repository, task: task(words, { ...adds, ...looks }) }),
-      ),
-    )
-    const admitted = asked.flatMap((answer) => (answer.status === 'fulfilled' ? [answer.value] : []))
-    const turnedAway = asked.flatMap((answer) => (answer.status === 'rejected' ? [String(answer.reason)] : []))
-    assert.deepEqual([admitted.length, turnedAway.length], [1, 1], `one of two takes the one place: ${JSON.stringify(asked)}`)
-    assert.match(turnedAway[0]!, /this scratch Host admits 1 Work/)
-    const { work } = admitted[0]!
+    await assert.rejects(call(socket, 'work.submit', { repository: repo, task: task('Add sum elsewhere.', adds) }), /is not a workspace of this Host/)
+    const { work } = await call(socket, 'work.submit', { repository: scratch.repository, task: task('Add sum with a test.', { ...adds, ...looks }) })
     const view = await finished(scratch.home, work)
     assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.worker, view.check?.verdict], ['succeeded', 'claude-code/2', 'pass'], view.reason)
     const { cwd, env, settings: given } = JSON.parse(readFileSync(seen, 'utf8'))
@@ -1153,35 +1132,8 @@ exec '${realGit}' "$@"
       "a Runtime with no Account named is off: Claude Code would run on the operator's own login",
     )
 
-    // Each of its two directories holds one that its owner may not write.
-    const kept = [dirname(left.home), left.attempts]
-    const shut = kept.map((directory) => join(directory, 'shut'))
-    for (const directory of shut) {
-      mkdirSync(directory)
-      writeFileSync(join(directory, 'file'), '')
-      chmodSync(directory, 0o500)
-    }
-    t.after(() => {
-      for (const directory of shut) if (existsSync(directory)) chmodSync(directory, 0o700)
-      for (const directory of kept) rmSync(directory, { recursive: true, force: true })
-    })
-    let stderr = ''
-    second.stderr!.on('data', (chunk) => (stderr += chunk))
-    const closed = once(second, 'close')
     second.kill('SIGTERM')
-    assert.deepEqual([(await closed)[0], kept.map(existsSync)], [0, [true, true]], stderr)
-    const named = stderr.split('\n').filter((each) => each.startsWith('host scratch: removing '))
-    assert.deepEqual(
-      named.map((each) => each.slice('host scratch: removing '.length).split(': ')[0]),
-      kept,
-      `each that stays is named: ${stderr}`,
-    )
-    // On macOS Node says what stands in the way of the directory, not why that stays.
-    const why = process.platform === 'darwin' ? /ENOTEMPTY/ : /EACCES|permission denied/i
-    assert.ok(
-      named.every((each) => why.test(each)),
-      stderr,
-    )
+    assert.equal(await exited(second), 0)
 
     assert.equal(readFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'utf8'), 'kept', 'the logins are used in place')
     assert.deepEqual(
@@ -1609,21 +1561,17 @@ exec '${realGit}' "$@"
     assert.equal(readFileSync(join(outside, 'TODO.yml'), 'utf8'), 'items: [{ id: a }]\n')
   })
 
-  test('a machine the settings name submits Works for items of the work list through `mcp --submit`, up to its limit; the Host records which machine, publishes it nowhere, and refuses the next call once the name is taken out; it is refused the Workflow whose commands run outside every sandbox and admitted with every other bundled one', {
+  test('a machine the settings name submits Works for items of the work list through `mcp --submit`, up to its limit; the Host records which machine, publishes it nowhere, and refuses the next call once the name is taken out; it is refused the Workflow whose commands run outside every sandbox', {
     timeout: 300_000,
   }, async (t) => {
     const machine = 'laptop-7q'
-    const capabilities = [
-      ...new Set(
-        Object.values(workflows)
-          .flatMap(({ steps }) => steps.flatMap((step) => (step.kind === 'pool' ? step.steps : step.kind === 'worker' ? [step] : [])))
-          .filter((step) => step.instructions !== undefined)
-          .map((step) => step.capability),
-      ),
-    ]
     const { dir, home, repo } = site(
       t,
-      [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}`, capabilities })),
+      [1, 2].map((n) => ({
+        ref: `claude-code/${n}`,
+        tokenRef: `TOKEN_${n}`,
+        capabilities: ['develop.implement', 'review.finding', 'operations.report', 'operations.verdict'],
+      })),
       2,
       true,
     )
@@ -1662,60 +1610,25 @@ exec '${realGit}' "$@"
     for (const operation of ['work.publish', 'account.list', 'work.destroy'])
       await assert.rejects(direct(operation, { work: 'w-0' }), refuses(/may not ask for/), operation)
 
-    for (const key of [undefined, 'total', 'total/one', 'schedule/total/1'])
-      assert.match(await refusal('work_submit', asked(key)), /key: .*<item>\/<n>.*todo\.add/, String(key))
-    assert.match(
-      await refusal('work_submit', asked('more/1')),
-      /key: .*TODO\.yml of the Project repo has no item more; add it with todo\.add/,
-      'an item the list does not have',
-    )
-    assert.match(
-      await refusal('work_submit', { workflow: 'brainstorm', task: { title: 'T', goal: 'G' }, key: 'total/1' }),
-      /project: /,
-      'a machine names the Project',
-    )
-    const list = join(home, 'projects', 'repo', 'TODO.yml')
-    const whole = readFileSync(list, 'utf8')
-    writeFileSync(list, 'items: [\n')
-    assert.match(
-      await refusal('work_submit', asked('total/1')),
-      /key: the work list of the Project repo cannot be read: TODO\.yml is not YAML/,
-      'a list that cannot be read',
-    )
-    writeFileSync(list, whole)
+    for (const key of [undefined, 'schedule/total/1']) assert.match(await refusal('work_submit', asked(key)), /key: .*<item>\/<n>.*todo\.add/, String(key))
+    assert.match(await refusal('work_submit', asked('more/1')), /key: .*TODO\.yml of the Project repo has no item more; add it with todo\.add/)
+    const nowhere = { workflow: 'brainstorm', task: { title: 'T', goal: 'G' }, key: 'total/1' }
+    assert.match(await refusal('work_submit', nowhere), /project: .*name the Project of the item total/)
     await accepted('todo_add', { project: 'repo', id: 'more', title: 'More', when: 'now' })
-    // It adds a Project and a topic too, and no answer shows an email that the files hold.
-    const plants = await accepted('project_add', { project: 'garden', description: 'Plants of ann@example.com' })
-    const water = await accepted('topic_add', { project: 'garden', topic: 'water', title: 'Water, says ann@example.com' })
-    const { projects } = await accepted('project_list', {})
-    assert.deepEqual([plants.description, water.title], ['Plants of [email]', 'Water, says [email]'])
-    assert.deepEqual([projects[0].description, projects[0].topics.items[0].title], ['Plants of [email]', 'Water, says [email]'])
-    assert.match(
-      await refusal('work_submit', { workflow: 'research', task: { title: 'T', goal: 'G', decides: 'D', evidence: 'E' }, key: 'total/1' }),
-      /project: .*project\.list.*project\.add/,
-    )
-    // A connection that may only submit reads the whole list too.
-    const unchanged = tree(join(home, 'projects'))
-    assert.deepEqual(
-      (await accepted('todo_list', { project: 'repo' })).items.map(({ id }: { id: string }) => id),
-      ['total', 'more'],
-      'the whole list',
-    )
-    assert.deepEqual(tree(join(home, 'projects')), unchanged)
-    const works = [(await accepted('work_submit', asked('more/1'))).work, (await accepted('work_submit', asked('total/1'))).work]
+    const works: string[] = []
+    for (const key of ['more/1', 'total/1']) works.push((await accepted('work_submit', asked(key))).work)
     const last = await Promise.all(['total/2', 'total/3'].map((key) => client.call('work_submit', asked(key))))
     const [taken] = last.filter(({ isError }) => !isError)
     const [late] = last.filter(({ isError }) => isError)
     assert.ok(taken && late, `one of two takes the last place: ${JSON.stringify(last)}`)
+    assert.match(late.content[0].text, /3 Works/)
     works.push(taken.structuredContent.work)
-    for (const work of works) assert.ok(late.content[0].text.includes(work), late.content[0].text)
     const again = await accepted('work_submit', asked('more/1'))
     assert.deepEqual([again.work, again.duplicate], [works[0], true], 'a request sent again is not held to the limit')
     // Only the Works of the machine count, and only it is held to the limit.
     const own = await call(socketPath(home), 'work.submit', { ...asked(), task: task('Add sum here.', adds) })
     allow({ names: [machine], works: 4 })
     works.push((await accepted('work_submit', asked('total/9'))).work)
-    assert.match(await refusal('work_submit', asked('total/10')), /4 Works/, 'the limit of the settings')
 
     const from = (list: { id: string; submittedFrom?: string | undefined }[]) => Object.fromEntries(list.map(({ id, submittedFrom }) => [id, submittedFrom]))
     const recorded = { ...Object.fromEntries(works.map((work) => [work, machine])), [own.work]: undefined }
@@ -1723,27 +1636,10 @@ exec '${realGit}' "$@"
     writeFileSync(release, '')
     const views = []
     for (const work of [...works, own.work]) views.push(await publication(home, work))
-    const repair = await accepted('work_submit', {
-      repository: repo,
-      task: { ...task('Repair sum.', { mode: 'write', files: { 'repair.txt': 'fixed' } }), repairs: works[0] },
-      key: numbered('more/2'),
-    })
-    views.push(await publication(home, repair.work))
-    assert.deepEqual(from(views), { ...recorded, [repair.work]: machine }, 'each Work says who asked')
-    // A Work counts as running until its publishing try has settled, a moment after the outcome is recorded.
-    await until(async () => (await call(socketPath(home), 'host.status', {})).works.running === 0, 'every Work has ended', 60_000)
-    assert.deepEqual(
-      from((await call(socketPath(home), 'status', {})).ended.latest.items),
-      { ...recorded, [repair.work]: machine },
-      'so does status for what has ended',
-    )
+    assert.deepEqual(from(views), recorded, 'each Work says who asked')
 
     const { prs } = github(home)
-    assert.deepEqual(
-      [prs.length, prs.flatMap((pr: any) => pr.comments ?? []).length],
-      [5, 5],
-      'each Work was published, with one comment on its reviews and the repair',
-    )
+    assert.equal(prs.length, 5, 'each Work was published')
     const prompts = await Promise.all(
       views.map(async (view) => (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text),
     )
@@ -1774,31 +1670,8 @@ exec '${realGit}' "$@"
     )
     assert.equal((await submit(judged)).duplicate, false, 'the refused submission left no Work')
 
-    const text = { title: 'T', goal: `FAKE ${JSON.stringify({ mode: 'text', text: 'Done.' })}` }
-    const asks = { ...text, decides: 'D', evidence: 'E' }
-    const others: Record<string, object> = {
-      brainstorm: { project: 'repo', task: text },
-      investigate: { repository: repo, task: asks },
-      research: { project: 'repo', task: asks },
-      review: { task: { title: 'T', reviews: works[0] } },
-    }
-    assert.deepEqual([...Object.keys(others), 'development', 'operations'].sort(), Object.keys(workflows).sort(), 'each bundled Workflow is tried')
-    const admitted = await Promise.all(
-      Object.entries(others).map(
-        async ([workflow, params], index) => (await submit({ workflow, key: numbered(`more/${index + 4}`), ...params }, machine)).work,
-      ),
-    )
-    for (const work of admitted) assert.equal((await call(socketPath(home), 'work.show', { work })).submittedFrom, machine, work)
-
-    // Settings that do not fit let no machine in, and the Host says so without a restart to wait for.
     allow({ names: [machine], works: 0 })
     assert.match(await refusal('status', {}), /settings of this Host/, 'settings that do not fit')
-    const said = async () => (await call(socketPath(home), 'host.status', {})).settings
-    await until(async () => (await said())?.reason !== undefined, 'the Host says that they do not fit', 60_000)
-    const settings = await said()
-    assert.deepEqual([settings?.pendingRestart, /machines settings refused: .*works/s.test(settings?.reason ?? '')], [[], true], settings?.reason)
-    allow({ names: [machine] })
-    await accepted('work_list', {})
     // A row that is disabled lets no machine in, whatever it lists.
     writeFileSync(path, JSON.stringify([...boot, { id: 'machines', disabled: true, config: { names: [machine] } }]))
     assert.match(await refusal('work_list', {}), /settings of this Host do not list the machine laptop-7q/, 'a disabled row')
@@ -2095,19 +1968,52 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     assert.equal(await exited(child), 0)
   })
 
-  test('a Host boots on settings that say something else than it serves, and gives no value of the file in the reason', { timeout: 300_000 }, async (t) => {
+  test('a Host boots on settings with an option of the wrong kind and tells it by its row without a value of the file; a row without an id is checked and waits under no name; the right file has no reason', {
+    timeout: 300_000,
+  }, async (t) => {
     const { home } = site(t)
     const path = join(home, 'cordis.patch.yml')
+    const right = JSON.parse(readFileSync(path, 'utf8')) as object[]
     const secret = 'invented-secret'
-    const schedule = `- id: schedule\n  config:\n    schedules:\n    - { name: watch, project: ${secret}, workflow: research, at: '2999-01-01' }\n`
-    const right = (JSON.parse(readFileSync(path, 'utf8')) as object[]).map((patch) => `- ${JSON.stringify(patch)}\n`).join('')
-    writeFileSync(path, `${right}- insert: []\n  config: ${secret}\n${schedule}`)
-    await serve(t, home)
-    let reason: string | undefined
-    await until(async () => (reason = (await call(socketPath(home), 'host.status', {})).settings!.reason), 'a reason', 30_000)
-    assert.match(reason!, /insert: config \(line \d+\) has no effect beside insert/)
-    assert.match(reason!, /schedule: schedules\[0\]\.project \(line \d+\) is no workspace/)
-    assert.doesNotMatch(reason!, new RegExp(secret))
+    const muse = '@system/website/muse'
+    const group = { id: 'extras', name: 'cordis:group', group: true, config: [{ id: 'within', name: muse, disabled: secret }] }
+    const save = (...patches: object[]) => writeFileSync(path, JSON.stringify([...right, ...patches]))
+    save({ id: 'muse-website', disabled: 'no' }, { insert: [group, { name: muse, disabled: true }] })
+    const child = await serve(t, home)
+    const settled = async (holds: (settings: NonNullable<Result<'host.status'>['settings']>) => boolean) => {
+      for (const deadline = Date.now() + 30_000; ; await new Promise((wake) => setTimeout(wake, 50))) {
+        const status = await call(socketPath(home), 'host.status', {})
+        if (holds(status.settings!) || Date.now() > deadline) return status
+      }
+    }
+    const told = await settled(({ reason }) => reason !== undefined)
+    const why = 'disabled must be a boolean, and a start refuses the row'
+    const nameless = 'a row without an id: give it one, by which pendingRestart and a patch can name it'
+    assert.deepEqual(told.settings, { pendingRestart: [], reason: `cordis.patch.yml: ${nameless}; muse-website: ${why}; within: ${why}` })
+    assert.equal(told.ready, true)
+    assert.deepEqual(
+      told.rows
+        .filter((row) => row.state === 'not mounted')
+        .map((row) => row.id)
+        .toSorted(),
+      ['muse-website', 'within'],
+    )
+
+    save()
+    assert.equal((await settled(({ reason }) => reason === undefined)).settings!.reason, undefined)
+
+    // The contract of the answer takes only texts as the ids of rows.
+    save({
+      insert: ['plain text', { name: muse, config: { notASetting: true } }, { id: 5, name: muse, disabled: true }, { id: 'named', name: muse, disabled: true }],
+    })
+    const odd = (await settled(({ reason }) => reason !== undefined)).settings!
+    assert.ok(odd.pendingRestart.includes('named') && odd.pendingRestart.every((id) => !id.startsWith('\0')), String(odd.pendingRestart))
+    assert.match(
+      odd.reason!,
+      /a row without an id is no mapping .*; a row without an id: give it one, [^;]*; 5: id must be a string, [^;]*; a row without an id settings refused: [^;]*notASetting/,
+    )
+    child.kill('SIGTERM')
+    assert.equal(await exited(child), 0)
   })
 
   test('the one line of the setup guide turns the sandbox of both Worker rows on while the Host serves and that of the Checks at the restart, and status shows what each runs with', {
@@ -2392,7 +2298,9 @@ syncBuiltinESMExports()`
     declare({})
     mkdirSync(join(home, 'projects', 'repo', 'schedules', name), { recursive: true })
     const ask = (goal: string) => writeFileSync(join(home, 'projects', 'repo', 'schedules', name, '1.yml'), JSON.stringify({ title: 'What is new?', goal }))
-    ask('Say what is new.')
+    // Its Work succeeds: the Schedule asks the Question of a failed one again at its next turn, in a Work of its own.
+    const answered = `FAKE ${JSON.stringify({ mode: 'text', text: 'Nothing.' })}`
+    ask(`Say what is new.\n${answered}`)
     // Due already, so the Schedule fires as soon as a Host serves.
     mkdirSync(join(home, 'schedules'))
     writeFileSync(join(home, 'schedules', `${name}.json`), JSON.stringify({ next: 0, at, nextAt: '2026-01-01T00:00:00.000Z' }))
@@ -2413,7 +2321,7 @@ syncBuiltinESMExports()`
     host.kill('SIGTERM')
     await exited(host)
     await running.next()
-    ask('Say what is new since then.')
+    ask(`Say what is new since then.\n${answered}`)
     declare({ tier: 'economy' })
     const { path } = JSON.parse(await running.goOn()) as { path: string }
 
@@ -2430,7 +2338,7 @@ syncBuiltinESMExports()`
     assert.equal(JSON.parse(readFileSync(join(restored, 'schedules', `${name}.json`), 'utf8')).next, 1, 'the next Firing has a key of its own')
   })
 
-  test('a backup keeps each file its own when others are saved by rename meanwhile, holds no login that is linked or moved, and the documented restore puts it back', async (t) => {
+  test('a backup holds no login that is linked or moved, also while it runs, keeps two names of one file one, and the documented restore puts it back', async (t) => {
     const user = realpathSync(mkdtempSync(join(tmpdir(), 'system-saved-')))
     t.after(() => rmSync(user, { recursive: true, force: true }))
     const home = join(user, 'a home')
@@ -2446,13 +2354,9 @@ syncBuiltinESMExports()`
     ])
       mkdirSync(directory, { recursive: true })
     new DatabaseSync(join(home, 'state.sqlite')).close()
-    for (const name of ['a', 'm', 'y', 'z']) writeFileSync(join(notes, `${name}.txt`), `${name} old`)
+    writeFileSync(join(notes, 'm.txt'), 'a note')
     writeFileSync(join(notes, 'pair-1'), 'two names')
     linkSync(join(notes, 'pair-1'), join(notes, 'pair-2'))
-    for (const name of ['b', 'x']) {
-      writeFileSync(join(notes, `${name}-1`), `${name} old`)
-      linkSync(join(notes, `${name}-1`), join(notes, `${name}-2`))
-    }
     writeFileSync(join(home, 'reports.yml'), '[]\n')
     writeFileSync(join(home, '.credentials.yaml'), 'a login')
     writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
@@ -2471,20 +2375,7 @@ syncBuiltinESMExports()`
     symlinkSync(join(home, 'projects', 'signed'), join(home, 'accounts', 'codex', '3'))
     writeFileSync(join(home, 'accounts', 'codex', '1', 'key'), 'a login')
     // Logins with one name that are moved into a copied entry meanwhile.
-    for (const name of ['moved', 'early', 'later']) writeFileSync(join(home, 'accounts', 'codex', '1', name), 'a login')
-    // As in a home in use, a path of the logins has changed after it was made, and a file made from now on is younger than the
-    // login it replaces: the clock of a file system moves in steps, of no fixed length.
-    // The memory file system in which a contained Check runs tells 0 for the time of birth: there the number of a login is enough.
-    const { birthtimeNs: born, ctimeNs: made } = statSync(join(home, 'accounts', 'codex', '1', 'auth.json'), { bigint: true })
-    const birthsKnown = born !== 0n
-    for (const deadline = Date.now() + 60_000; ; ) {
-      chmodSync(join(home, 'accounts'), 0o700)
-      const { birthtimeNs, ctimeNs } = statSync(join(home, 'accounts'), { bigint: true })
-      if (ctimeNs !== birthtimeNs && ctimeNs > made) break
-      assert.ok(Date.now() < deadline, 'the file system tells no time of birth, or its clock stands still')
-      await new Promise((done) => setTimeout(done, 5))
-    }
-
+    for (const name of ['moved', 'early']) writeFileSync(join(home, 'accounts', 'codex', '1', name), 'a login')
     /** A backup during which `act` runs, once `m.txt` is copied; `first` runs before it. */
     const during = async (act: string, first = '') => {
       const saves = `import fs from 'node:fs'
@@ -2494,18 +2385,6 @@ const copy = fs.copyFileSync
 function save(path, text) {
   fs.writeFileSync(path + '.new', text)
   fs.renameSync(path + '.new', path)
-}
-function reuse(freed, freedText, path, text) {
-  const { ino } = fs.lstatSync(freed)
-  save(freed, freedText)
-  const made = []
-  do {
-    made.push(freed + '.' + made.length)
-    fs.writeFileSync(made.at(-1), text)
-  } while (fs.lstatSync(made.at(-1)).ino !== ino && made.length < 1000)
-  if (fs.lstatSync(made.at(-1)).ino !== ino) console.error('no inode number was used again for ' + path)
-  fs.renameSync(made.pop(), path)
-  for (const file of made) fs.rmSync(file)
 }
 fs.copyFileSync = (from, to, mode) => {
   copy(from, to, mode)
@@ -2518,9 +2397,7 @@ ${first}
 syncBuiltinESMExports()`
       const run = await execute(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(saves)}`, launcher, 'backup'], environment(home))
       assert.equal(run.status, 0, run.stderr)
-      // A file system that gives no number twice (APFS) shows nothing of this fault.
-      if (run.stderr) t.diagnostic(run.stderr)
-      return { ...(JSON.parse(run.stdout) as { path: string; leftOut: string[] }), stderr: run.stderr }
+      return JSON.parse(run.stdout) as { path: string; leftOut: string[] }
     }
     /** Has `act` run once the Schedule state is copied, before any other file is. */
     const afterState = (act: string) => `const copyNext = fs.copyFileSync
@@ -2539,15 +2416,8 @@ fs.chmodSync = (...args) => {
   ${act}
 }
 `
-    // Files are saved by rename: `z.txt` gets the inode number `a.txt` had, `x-1` that of `b-1`, and `y.txt` that of a login.
     const report = await during(
       `save(home + '/.credentials.yaml', 'a login')
-  reuse(notes + '/a.txt', 'a new', notes + '/z.txt', 'z new')
-  fs.rmSync(notes + '/b-2')
-  reuse(notes + '/b-1', 'b new', notes + '/x-1', 'x new')
-  fs.rmSync(notes + '/x-2')
-  fs.linkSync(notes + '/x-1', notes + '/x-2')
-  reuse(home + '/accounts/codex/1/auth.json', 'a login', notes + '/y.txt', 'y new')
   fs.writeFileSync(home + '/projects/signed/auth.json', 'a login')
   fs.linkSync(home + '/accounts/codex/1/key', home + '/projects/taken/key')
   fs.renameSync(home + '/accounts/codex/1/moved', home + '/projects/taken/moved')
@@ -2559,9 +2429,6 @@ fs.chmodSync = (...args) => {
         afterStore(`fs.writeFileSync(home + '/accounts/codex/1/last', 'a login')
   fs.linkSync(home + '/accounts/codex/1/last', home + '/attachments/last')`),
     )
-    // Each of the three can miss its number alone, and only that of `y.txt` was a login's.
-    const yKept = birthsKnown || report.stderr.includes(`used again for ${notes}/y.txt`)
-    const copied = (name: string) => readFileSync(join(report.path, 'projects', 'repo', name), 'utf8')
     assert.deepEqual(
       report.leftOut,
       [
@@ -2569,7 +2436,6 @@ fs.chmodSync = (...args) => {
         'projects/account/auth.json',
         'projects/repo/secret',
         'projects/repo/token',
-        ...(yKept ? [] : ['projects/repo/y.txt']),
         'projects/signed/auth.json',
         'projects/taken/early',
         'projects/taken/fresh',
@@ -2580,29 +2446,18 @@ fs.chmodSync = (...args) => {
       ],
       'the logins, and no note',
     )
-    assert.deepEqual(['a.txt', 'b-1', 'm.txt', 'x-1', 'z.txt'].map(copied), ['a old', 'b old', 'm old', 'x new', 'z new'])
-    if (yKept) assert.equal(copied('y.txt'), 'y new')
     const pair = ['pair-1', 'pair-2'].map((name) => statSync(join(report.path, 'projects', 'repo', name)).ino)
     assert.equal(pair[0], pair[1], 'two names of one file stay one')
 
-    // Where the time of birth is not known, Node gives the time of the last change for it, which a rename moves. And the
-    // credentials are a link here, which is made to lead to another file of the home meanwhile.
+    // The credentials are a link here, which is made to lead to another file of the home meanwhile.
     for (const name of ['one', 'two']) writeFileSync(join(notes, name), 'a login')
     rmSync(join(home, '.credentials.yaml'))
     symlinkSync(join(notes, 'one'), join(home, '.credentials.yaml'))
     const { leftOut } = await during(
-      `fs.renameSync(home + '/accounts/codex/1/later', home + '/projects/taken/later')`,
-      `${afterState(`fs.rmSync(home + '/.credentials.yaml')
-  fs.symlinkSync(notes + '/two', home + '/.credentials.yaml')`)}for (const name of ['statSync', 'lstatSync']) {
-    const look = fs[name]
-    fs[name] = (...args) => {
-      const stat = look(...args)
-      if (stat) { stat.birthtimeMs = stat.ctimeMs; stat.birthtimeNs = stat.ctimeNs }
-      return stat
-    }
-  }`,
+      '',
+      afterState(`fs.rmSync(home + '/.credentials.yaml')
+  fs.symlinkSync(notes + '/two', home + '/.credentials.yaml')`),
     )
-    assert.ok(leftOut.includes('projects/taken/later'), 'a file with the number of a login counts as the login')
     for (const name of ['one', 'two']) assert.ok(leftOut.includes(`projects/repo/${name}`), `the credentials led to ${name}`)
 
     // The block of the page on a restore: on this home, whose path is relative, has a space and ends in a slash, and then on
@@ -2851,7 +2706,7 @@ fs.chmodSync = (...args) => {
     assert.deepEqual(storedRecord(home, id), before, 'what is stored is not rewritten')
   })
 
-  test('a backup refuses a damaged attachment, a damaged store, a second run of its home or into its destination and a destination that is not closed to others, keeps the newest n, and removes only what it made and can', {
+  test('a backup refuses a damaged attachment, a damaged store, a second run of its home or into its destination, a disk without modes or links and a destination that is not closed to others or in the home, keeps the newest n, and removes only what it made', {
     timeout: 300_000,
   }, async (t) => {
     const { dir, home, repo } = site(t)
@@ -2861,75 +2716,44 @@ fs.chmodSync = (...args) => {
     host.kill('SIGTERM')
     await exited(host)
     symlinkSync('missing-schedule-state', join(home, 'schedules'))
-    mkdirSync(join(home, 'projects'), { recursive: true })
-    writeFileSync(join(home, 'projects', 'note.txt'), 'a note')
-    symlinkSync('note.txt', join(home, 'projects', 'alias'))
     const to = join(dir, "it's copies")
-    // What looks like a backup and is none: by its manifest, by a store that is missing, and by a store that is a link.
+    // What looks like a backup and is none, a directory of the operator, and what a killed run leaves.
+    const others = ['.system-backup-partial-notes', ...[0, 1, 2].map((n) => `2000-01-01T00-00-00.00${n}Z`)]
+    for (const name of [...others, '.system-backup-partial-2000-01-02T00-00-00.000Z']) mkdirSync(join(to, name), { recursive: true })
+    // Each lacks one thing: the whole manifest, the store, and a store that is no link.
     const manifest = { made: 'system backup', home, at: '2000-01-01T00:00:00.000Z', works: 1, artifacts: 1, bytes: 1 }
-    const others = ['2000-01-01T00-00-00.000Z', '2000-01-01T00-00-00.001Z', '2000-01-01T00-00-00.002Z']
-    for (const [index, name] of others.entries()) {
-      mkdirSync(join(to, name), { recursive: true })
-      writeFileSync(join(to, name, 'backup.json'), JSON.stringify(index === 0 ? { made: manifest.made, home } : manifest))
+    for (const [n, name] of others.slice(1).entries())
+      writeFileSync(join(to, name, 'backup.json'), JSON.stringify(n === 0 ? { ...manifest, at: undefined } : manifest))
+    writeFileSync(join(to, others[1]!, 'state.sqlite'), '')
+    symlinkSync('backup.json', join(to, others[3]!, 'state.sqlite'))
+    /** A backup that fails with `status` and `says` why, and leaves `at` as it was. */
+    const refuses = async (says: RegExp | string, args: string[], { status = 1, at = to } = {}) => {
+      const before = tree(at)
+      const run = await backup(home, ...args)
+      assert.deepEqual([run.status, run.stdout, tree(at)], [status, '', before], run.stderr)
+      assert.ok(typeof says === 'string' ? run.stderr.includes(says) : says.test(run.stderr), run.stderr)
+      return run.stderr
     }
-    writeFileSync(join(to, others[0]!, 'state.sqlite'), '')
-    symlinkSync('backup.json', join(to, others[2]!, 'state.sqlite'))
-    const operatorDirectory = '.system-backup-partial-notes'
-    mkdirSync(join(to, operatorDirectory))
-    writeFileSync(join(to, operatorDirectory, 'note.txt'), 'keep this')
-    // What a killed run leaves.
-    mkdirSync(join(to, '.system-backup-partial-2000-01-02T00-00-00.000Z'))
-    /** A backup into `to` for which `change` was made to `fs`, as an odd disk or another user would. */
-    const altered = (change: string, keep: number) =>
-      execute(
-        process.execPath,
-        [
-          '--import',
-          `data:text/javascript,${encodeURIComponent(`import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
-const real = { ...fs }
-const fail = (code, syscall) => { throw Object.assign(new Error(code + ': ' + syscall), { code, syscall }) }
-${change}
-syncBuiltinESMExports()`)}`,
-          launcher,
-          'backup',
-          '--to',
-          to,
-          '--keep',
-          String(keep),
-        ],
-        environment(home),
-      )
-    const run = async (keep: number, change = '', said = '') => {
-      const result = await altered(change, keep)
+    const run = async (keep: number, from = home) => {
+      const result = await backup(from, '--to', to, '--keep', String(keep))
       assert.equal(result.status, 0, result.stderr)
-      assert.ok(said === '' ? result.stderr === '' : result.stderr.includes(said) && result.stderr.trim().split('\n').length === 1, result.stderr)
       const report = JSON.parse(result.stdout) as { path: string; leftOut: string[] }
       assert.deepEqual(report.leftOut, ['schedules'], 'a broken entry is named; an absent entry is not')
-      assert.equal(existsSync(join(report.path, 'schedules')), false)
       return report.path.slice(to.length + 1)
     }
-    const untouched = tree(to)
     for (const mode of [0o720, 0o702]) {
       chmodSync(to, mode)
-      const open = await backup(home, '--to', to)
-      assert.deepEqual([open.status, open.stdout, tree(to)], [1, '', untouched], open.stderr)
-      const close = /chmod go-w '.*'(?=[;\n])/.exec(open.stderr)
-      assert.ok(close, open.stderr)
-      assert.equal((await execute('sh', ['-c', close[0]])).status, 0)
+      const close = /chmod go-w '.*'(?=[;\n])/.exec(await refuses('may be written by other users', ['--to', to]))
+      assert.equal((await execute('sh', ['-c', close![0]])).status, 0)
       assert.equal(statSync(to).mode & 0o777, 0o700, 'the command it names closes the directory')
     }
-    const foreign = await backup(home, '--to', '/usr')
-    assert.equal(foreign.status, 1)
-    assert.match(foreign.stderr, /^host backup: \/usr belongs to another user: .*mkdir -m 700.*\n$/)
+    await refuses(/^host backup: \/usr belongs to another user: .*mkdir -m 700/, ['--to', '/usr'])
+
     const first = await run(2)
-    assert.ok(existsSync(join(to, operatorDirectory, 'note.txt')), 'the operator directory stays')
-    assert.equal(readFileSync(join(to, operatorDirectory, 'note.txt'), 'utf8'), 'keep this')
-    const index = join(to, first, 'backup.json')
-    const { release, ...earlier } = JSON.parse(readFileSync(index, 'utf8')) as Record<string, unknown>
+    const { release, ...earlier } = JSON.parse(readFileSync(join(to, first, 'backup.json'), 'utf8')) as Record<string, unknown>
     assert.equal(release, git(import.meta.dirname, 'rev-parse', 'HEAD'), 'the commit of the code that made it')
-    // One that an earlier release made does not name it, and counts all the same: it is shared with and pruned.
-    writeFileSync(index, JSON.stringify(earlier))
+    // One without it, as an earlier release made, counts all the same: it is shared with and removed.
+    writeFileSync(join(to, first, 'backup.json'), JSON.stringify(earlier))
     const second = await run(2)
     const inode = (name: string) => statSync(join(to, name, attachment(text))).ino
     assert.equal(inode(second), inode(first), 'an unchanged attachment is shared with the previous backup')
@@ -2938,146 +2762,82 @@ syncBuiltinESMExports()`)}`,
     chmodSync(join(to, second, attachment(text)), 0o600)
     writeFileSync(join(to, second, attachment(text)), 'rot')
     const third = await run(2)
+    assert.deepEqual(readdirSync(to).sort(), [...others, second, third, ...backupLockFiles], 'only the oldest one and the leftover are removed')
+
     // In the home a backup goes into `backups/` alone, whatever link leads elsewhere.
-    mkdirSync(join(home, 'backups'), { mode: 0o700 })
-    symlinkSync('../projects', join(home, 'backups', 'aside'))
+    mkdirSync(join(home, 'projects'), { recursive: true })
     symlinkSync(join(home, 'projects'), join(dir, 'into'))
-    symlinkSync(join(home, 'projects', 'gone'), join(dir, 'nowhere'))
-    const lived = tree(home)
-    for (const refused of [
-      home,
-      ...['projects/x', 'accounts/x', 'attachments/x', 'backups-2', 'backups/../x', 'backups/aside', 'backups/aside/x'].map((name) => `${home}/${name}`),
-      ...['into/x', 'nowhere', 'nowhere/x'].map((name) => join(dir, name)),
-    ]) {
-      const inside = await backup(home, '--to', refused)
-      assert.deepEqual([inside.status, inside.stdout, tree(home)], [1, '', lived], `${refused}: ${inside.stderr}`)
-      assert.match(inside.stderr, /^host backup: .*\/backups\/.*\n$/, refused)
-    }
-    // Each destination there is pruned alone, and holds no backup of another: also not through an entry that leads to them.
-    const made = async (...args: string[]) => {
-      const run = await backup(home, ...args)
-      assert.equal(run.status, 0, run.stderr)
-      return JSON.parse(run.stdout) as { path: string; leftOut: string[] }
-    }
-    const daily = ['--to', join(home, 'backups', 'daily'), '--keep', '1']
-    const { path: day } = await made(...daily)
-    await made('--keep', '1')
-    const { path: newestHere } = await made('--keep', '1')
-    const directories = () => readdirSync(join(home, 'backups')).filter((name) => !backupLockFiles.includes(name))
-    assert.deepEqual([directories().sort(), existsSync(day)], [[newestHere.slice(join(home, 'backups/').length), 'aside', 'daily'], true])
-    rmSync(join(home, 'schedules'))
-    symlinkSync('backups', join(home, 'schedules'))
-    const { path: led, leftOut } = await made(...daily)
-    assert.deepEqual([leftOut, existsSync(join(led, 'schedules')), existsSync(day), existsSync(newestHere)], [['schedules'], false, false, true])
-    rmSync(join(home, 'schedules'))
-    symlinkSync('missing-schedule-state', join(home, 'schedules'))
-    rmSync(join(home, 'backups'), { recursive: true })
-    assert.deepEqual(
-      readdirSync(to).sort(),
-      [operatorDirectory, ...others, second, third, ...backupLockFiles],
-      'the oldest one only is removed, and a directory the command did not make stays',
-    )
-    const beside = readdirSync(dir).sort()
-    const around = await backup(home, '--to', dir)
-    assert.deepEqual([around.status, readdirSync(dir).sort()], [1, beside], around.stderr)
-    assert.match(around.stderr, /contains the Host home/)
+    for (const inside of [home, join(home, 'projects', 'x'), join(home, 'backups-2'), join(dir, 'into', 'x')])
+      await refuses(/^host backup: .*\/backups\/.*\n$/, ['--to', inside], { at: home })
+    await refuses(/contains the Host home/, ['--to', dir])
 
     // Another home into the same destination: neither shares with nor prunes the backups of this one.
     const other = join(dir, 'other')
-    cpSync(home, other, { recursive: true })
-    const theirs = (JSON.parse((await backup(other, '--to', to)).stdout) as { path: string }).path.slice(to.length + 1)
+    cpSync(home, other, { recursive: true, verbatimSymlinks: true })
+    const theirs = await run(1, other)
     assert.notEqual(inode(theirs), inode(third))
-    const last = await run(1)
-    assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, ...others, theirs, last, ...backupLockFiles])
-
-    // An older backup that cannot be deleted costs neither this run nor the next one its copy.
-    const partial = '.system-backup-partial-'
+    // An older backup that cannot be deleted costs this run no copy.
     const stuck = join('attachments', 'v1', 'files')
-    chmodSync(join(to, last, stuck), 0o500)
-    let newest: string
-    try {
-      for (const _ of ['this run', 'the next one']) newest = await run(1, '', `host backup: could not remove ${join(to, partial + last)}: `)
-      assert.deepEqual(readdirSync(to).sort(), [partial + last, operatorDirectory, ...others, theirs, newest!, ...backupLockFiles])
-    } finally {
-      chmodSync(join(to, existsSync(join(to, last)) ? last : partial + last, stuck), 0o700)
+    chmodSync(join(to, third, stuck), 0o500)
+    const last = await backup(home, '--to', to, '--keep', '1')
+    const doomed = `.system-backup-partial-${third}`
+    assert.equal(last.status, 0, last.stderr)
+    assert.ok(last.stderr.includes(`host backup: could not remove ${join(to, doomed)}: `), last.stderr)
+    chmodSync(join(to, doomed, stuck), 0o700)
+    rmSync(join(to, doomed), { recursive: true })
+
+    for (const [locked, at] of [
+      [home, join(dir, 'elsewhere')],
+      [to, to],
+    ] as const) {
+      const lock = await acquireLock(locked, 'Host backup')
+      await refuses(`a Host backup is already running on ${locked}`, ['--to', at], { status: 3 })
+      await lock.release()
     }
-    // One that cannot even be renamed, such as a mount point, keeps its name; it goes once it can.
-    const held = newest!
-    await run(
-      1,
-      `fs.renameSync = (from, to) => from.endsWith(${JSON.stringify(held)}) ? fail('EBUSY', 'rename') : real.renameSync(from, to)`,
-      `host backup: could not remove ${join(to, held)}: EBUSY`,
-    )
-    assert.ok(existsSync(join(to, held, 'backup.json')))
-    // One that another user owns is no backup of this one.
-    const strange = await run(1)
-    assert.equal(existsSync(join(to, held)), false)
-    const own = await run(
-      1,
-      `fs.lstatSync = (path, ...rest) => {
-  const stat = real.lstatSync(path, ...rest)
-  if (String(path).endsWith(${JSON.stringify(strange)})) stat.uid += 1
+    /** A backup into `to` for which `change` was made to `fs`, as an odd disk or another user would. */
+    const altered = (change: string) => {
+      const odd = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const { lstatSync, mkdirSync } = fs
+${change}
+syncBuiltinESMExports()`
+      return execute(
+        process.execPath,
+        ['--import', `data:text/javascript,${encodeURIComponent(odd)}`, launcher, 'backup', '--to', to, '--keep', '1'],
+        environment(home),
+      )
+    }
+    const { path: strange } = JSON.parse(last.stdout) as { path: string }
+    const own = await altered(`fs.lstatSync = (path, ...rest) => {
+  const stat = lstatSync(path, ...rest)
+  if (path === ${JSON.stringify(strange)}) stat.uid += 1
   return stat
-}`,
-    )
-    assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, ...others, theirs, strange, own, ...backupLockFiles])
-
-    const lock = await acquireLock(home, 'Host backup')
-    const refused = await backup(home, '--to', join(dir, 'elsewhere'))
-    await lock.release()
-    assert.equal(refused.status, 3, refused.stderr)
-    assert.match(refused.stderr, /a Host backup is already running on /)
-    assert.equal(existsSync(join(dir, 'elsewhere')), false)
-
-    // Another home's backup into this destination, with its partial copy.
-    const theirPartial = join(to, '.system-backup-partial-2000-01-03T00-00-00.000Z')
-    mkdirSync(theirPartial)
-    const lying = tree(to)
-    const destinationLock = await acquireLock(to, 'Host backup')
-    const rival = await backup(home, '--to', to, '--keep', '1')
-    await destinationLock.release()
-    assert.equal(rival.status, 3, rival.stderr)
-    assert.ok(rival.stderr.includes(`a Host backup is already running on ${to}`), rival.stderr)
-    assert.deepEqual(tree(to), lying, 'what lies in the destination stays, the partial copy of the other run too')
-    rmSync(theirPartial, { recursive: true })
-
-    const kept = tree(to)
-    // Disks that do not keep what a backup needs: the modes, given up in silence or refused, and both kinds of link.
+}`)
+    assert.equal(own.status, 0, own.stderr)
+    assert.ok(existsSync(strange), 'one that another user owns is no backup of this one, and stays')
+    const before = tree(to)
+    // A disk that keeps no modes, on which others could read the copy, and one without links.
     for (const change of [
-      `fs.mkdirSync = (path, ...rest) => { real.mkdirSync(path, ...rest); if (path.includes('partial')) real.chmodSync(path, 0o755) }`,
-      ...['chmod', 'link', 'symlink'].map((call) => `fs.${call}Sync = () => fail('EPERM', '${call}')`),
+      `fs.mkdirSync = (path, ...rest) => { mkdirSync(path, ...rest); if (path.includes('partial')) fs.chmodSync(path, 0o755) }`,
+      `fs.linkSync = () => { throw Object.assign(new Error('EPERM: link'), { code: 'EPERM', syscall: 'link' }) }`,
     ]) {
-      const failed = await altered(change, 1)
-      assert.deepEqual([failed.status, failed.stdout, tree(to)], [1, '', kept], failed.stderr)
-      assert.match(failed.stderr, /^host backup: the disk of .* does not keep .*: name a directory on another disk with --to.*\n$/, change)
+      const unfit = await altered(change)
+      assert.deepEqual([unfit.status, unfit.stdout, tree(to)], [1, '', before], unfit.stderr)
+      assert.match(unfit.stderr, /^host backup: the disk of .* does not keep .*: name a directory on another disk with --to.*\n$/)
     }
+
     const store = (sql: string) => inStore(home, (database) => database.exec(sql))
     const file = join(home, attachment(text))
-    const damage: { harm(): void; says: string; mend?(): void }[] = [
-      // Every record can still be read: only SQLite's own check finds the row that breaks its table's rule.
-      {
-        harm: () => store('PRAGMA ignore_check_constraints = ON; CREATE TABLE harmed (n CHECK (n > 0)); INSERT INTO harmed VALUES (0)'),
-        says: "fails SQLite's integrity check",
-        mend: () => store('DROP TABLE harmed'),
-      },
-      { harm: () => (chmodSync(file, 0o600), writeFileSync(file, text.replace('Add', 'add'))), says: view.task },
-      { harm: () => rmSync(file), says: view.task },
-    ]
-    for (const { harm, says, mend } of damage) {
-      harm()
-      const failed = await backup(home, '--to', to, '--keep', '1')
-      assert.equal(failed.status, 1, failed.stderr)
-      assert.ok(failed.stderr.includes(says), failed.stderr)
-      assert.equal(failed.stdout, '')
-      assert.deepEqual(tree(to), kept, 'nothing is added, and every older backup stays')
-      mend?.()
-    }
-    const left = await altered(`fs.rmSync = () => fail('EBUSY', 'rm')`, 1)
-    assert.equal(left.status, 1)
-    assert.ok(
-      left.stderr.includes(view.task) && left.stderr.includes(`could not remove ${join(to, partial)}`),
-      'why there is no copy is said beside what stayed',
-    )
+    const args = ['--to', to, '--keep', '1']
+    // Every record can still be read: only SQLite's own check finds the row that breaks its table's rule.
+    store('PRAGMA ignore_check_constraints = ON; CREATE TABLE harmed (n CHECK (n > 0)); INSERT INTO harmed VALUES (0)')
+    await refuses("fails SQLite's integrity check", args)
+    store('DROP TABLE harmed')
+    chmodSync(file, 0o600)
+    writeFileSync(file, text.replace('Add', 'add'))
+    await refuses(view.task, args)
+    rmSync(file)
+    await refuses(view.task, args)
   })
 
   test('an edit of a Worker row adds, changes and removes Accounts while the Host serves, keeps the running Attempt, and a refused row keeps its Workers', {

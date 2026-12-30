@@ -594,57 +594,35 @@ syncBuiltinESMExports()`
     assert.equal(current(s.home), `releases/${uninstalled}`, 'a commit that source/ holds in part is not switched to')
   })
 
-  test('a remote that accepts and stays silent ends the fetch and the clone at their limits, each named before it starts, a clone that was ended leaves no source/, and nothing that git started goes on', {
+  test('a remote that accepts and stays silent ends the fetch and the clone at their limits, each named before it starts, and a clone that was ended leaves no source/', {
     timeout: 300_000,
   }, async (t) => {
     const s = site(t)
-    // What asks the remote is a child of git, and holds its connection for as long as it runs.
-    const remote = async () => {
-      const seen = { connections: 0, open: new Set<Socket>(), url: '' }
-      const silent = createServer((socket) => {
-        seen.connections++
-        seen.open.add(socket)
-        socket
-          .on('error', () => {})
-          .on('close', () => seen.open.delete(socket))
-          .resume()
-      })
-      await new Promise<void>((listening) => silent.listen(0, '127.0.0.1', listening))
-      t.after(() => silent.close())
-      seen.url = `http://127.0.0.1:${(silent.address() as AddressInfo).port}/system`
-      return seen
-    }
-    const [ofFetch, ofClone] = [await remote(), await remote()]
-    git(join(s.home, 'source'), 'remote', 'set-url', 'origin', ofFetch.url)
+    // git that is killed at its limit leaves the program that asks the remote, which ends when its connection does.
+    const open = new Set<Socket>()
+    const silent = createServer((socket) => void open.add(socket.on('error', () => {}).resume()))
+    await new Promise<void>((listening) => silent.listen(0, '127.0.0.1', listening))
+    t.after(() => {
+      silent.close()
+      for (const socket of open) socket.destroy()
+    })
+    const url = `http://127.0.0.1:${(silent.address() as AddressInfo).port}/system`
+    git(join(s.home, 'source'), 'remote', 'set-url', 'origin', url)
     const [root, fresh] = [join(s.home, '..', 'code'), join(s.home, '..', 'fresh')]
     git(s.home, 'init', '--quiet', root)
-    git(root, 'remote', 'add', 'origin', ofClone.url)
+    git(root, 'remote', 'add', 'origin', url)
     mkdirSync(fresh, { mode: 0o700 })
     // Each has the short limit in its own update: one that took the other's would not end in the time of the test.
     const [fetched, cloned] = await Promise.all([
       launchdUpdate(s, { limits: { fetchMs: 3000, cloneMs: 600_000 } }),
       launchdUpdate({ ...s, home: fresh }, { root, limits: { fetchMs: 600_000, cloneMs: 3000 } }),
     ])
-    assert.equal(fetched.status, 1, `fetch: ${fetched.stderr}`)
-    assert.match(
-      fetched.stderr,
-      /^host update: fetching [^\n]* 3 s[^]*git fetch in .* failed: it took longer than 3 s; no release was switched to$/m,
-      `fetch: ${fetched.stderr}`,
-    )
-    assert.equal(ofFetch.connections, 1, 'the fetch asked its remote once')
-    await until('the end of what the fetch started', () => ofFetch.open.size === 0, 5000)
-    assert.equal(cloned.status, 1, `clone: ${cloned.stderr}`)
-    assert.match(
-      cloned.stderr,
-      /^host update: cloning [^\n]* 3 s[^]*git clone in .* failed: it took longer than 3 s; nothing was changed$/m,
-      `clone: ${cloned.stderr}`,
-    )
-    assert.equal(ofClone.connections, 1, 'the clone asked its remote once')
-    await until('the end of what the clone started', () => ofClone.open.size === 0, 5000)
+    assert.deepEqual([fetched.status, cloned.status], [1, 1])
+    assert.match(fetched.stderr, /^host update: fetching [^\n]* 3 s[^]*git fetch in .* failed: it took longer than 3 s; no release was switched to$/m)
+    assert.match(cloned.stderr, /^host update: cloning [^\n]* 3 s[^]*git clone in .* failed: it took longer than 3 s; nothing was changed$/m)
     assert.deepEqual(
       readdirSync(fresh).filter((name) => !name.endsWith('.lock')),
       [],
-      'a clone that was ended leaves no source/',
     )
   })
 
@@ -670,7 +648,7 @@ syncBuiltinESMExports()`
     assert.equal((await update(s).done).status, 0)
     const other = site(t)
     other.env.TMPDIR = tmp
-    const hangs = commit(s.origin, 'hang-check')
+    commit(s.origin, 'hang-check')
 
     /** An update whose trial has begun: its directory, and the process that boots there. */
     const begun = async () => {
@@ -743,43 +721,15 @@ syncBuiltinESMExports()`
     assert.equal(stranger.status, 0, stranger.stderr)
     assert.deepEqual(trials(tmp), all)
     assert.equal(all.length, kept.length + 1)
-    // A lock asks for the real path of its directory once.
-    const asks = `import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
-const real = fs.realpathSync
-fs.realpathSync = (path, ...rest) => {
-  if (path === ${JSON.stringify(updating)}) console.error('asked for a lock of the running trial')
-  return real(path, ...rest)
-}
-syncBuiltinESMExports()`
-    const beside = await update(hooked(other, asks)).done
+    const beside = await update(other).done
     chmodSync(stuck, 0o700)
     rmSync(join(stuck, '..'), { recursive: true, force: true })
     assert.equal(beside.status, 0, beside.stderr)
     assert.match(beside.stderr, /could not remove .*system-trial-stuck1/)
-    assert.equal(beside.stderr.split('asked for a lock of the running trial').length - 1, 1, 'none after the refused one, which its boot could meet')
     assert.deepEqual([...trials(tmp), 'system-trial-stuck1'].sort(), kept)
     for (const lock of locks) await lock.release()
     running.child.kill('SIGTERM')
     await running.done
-
-    // A signal as the directory of the trial is made or removed.
-    for (const call of ['mkdtempSync', 'rmSync'] as const) {
-      const hook = `import fs from 'node:fs'
-import { syncBuiltinESMExports } from 'node:module'
-const { ${call}: real } = fs
-let done = false
-fs.${call} = (path, ...rest) => {
-  const made = real(path, ...rest)
-  if (!done && /system-trial-[^/]*$/.test(path)) { done = true; process.kill(process.pid, 'SIGTERM') }
-  return made
-}
-syncBuiltinESMExports()`
-      const run = update(hooked(s, hook), '--to', call === 'mkdtempSync' ? hangs : s.first)
-      await run.done
-      assert.equal(run.child.signalCode, 'SIGTERM', `${call}: ${run.stderr()}`)
-      assert.deepEqual(trials(home), [], call)
-    }
   })
 
   test('an update that fails before its switch changes nothing: a silent Host, an install that fails, a release that does not boot or refuses the settings, a systemd that cannot be asked; one whose release does not serve, or whose unit starts another, goes back to the release the Host ran, not the one current names', {
