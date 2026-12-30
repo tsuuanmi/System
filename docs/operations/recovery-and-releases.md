@@ -1,6 +1,5 @@
 ---
 summary: What to do first when something was interrupted, what a Host stop does to a running Work, and the steps of a release
-related: ["[[docs/operations/after-a-failure]]", "[[packages/runtime/docs/after-a-restart]]", "[[docs/architecture/development-phase]]"]
 ---
 # Recovery and releases
 
@@ -19,7 +18,7 @@ Never infer that a request is safe to repeat just because no response arrived.
 
 ## After a Host stop
 
-**While the Work is running, do not submit the Task again.** The next Host that serves goes on with it, and the stopped step [opens again once](../../packages/work/docs/after-a-restart.md#the-step-that-was-stopped). A change step keeps what could be captured of its files as `change` ([read it](after-a-failure.md#read-a-kept-change)). There may be none: read the Attempt's reason. A text step keeps nothing. When the Work ends `failed`, read its reason, and submit the Task again with another key.
+**While the Work is running, do not submit the Task again.** The next Host that serves goes on with it, and the stopped step opens again once. A change step keeps what could be captured of its files as `change` ([read it](after-a-failure.md#read-a-kept-change)). There may be none: read the Attempt's reason. A text step keeps nothing. When the Work ends `failed`, read its reason, and submit the Task again with another key.
 
 ## Release or rollback
 

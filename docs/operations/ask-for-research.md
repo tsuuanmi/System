@@ -1,7 +1,6 @@
 ---
 summary: How to ask a question of the web or of a repository, and collect the results on a pull request
 covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml]
-related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/README]]"]
 ---
 # Ask for research
 
@@ -13,7 +12,7 @@ related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/READM
 ## Ask
 
 1. Look for an earlier result: the notes, the project's documents, then `research_list` with a word of the question in `text`. An `investigate` result is only in `work_list`.
-2. For `research`, call `project_list`: use the Project and the topic that fit, and [add one](../../packages/api/docs/projects-and-topics.md#add-one) with `project_add` or `topic_add` only when none does. Where a Memory may not go to outside websites, take a Project for research without one.
+2. For `research`, call `project_list`: use the Project and the topic that fit, and add one with `project_add` or `topic_add` only when none does. Where a Memory may not go to outside websites, take a Project for research without one.
 3. Ask one question a Work: a check reads [a limited number](../../packages/verification/docs/citations.md#write-a-quotation) of quotations.
 4. Write [the fields](write-a-task.md#the-fields-of-each-workflow), with the points of `evidence` named one by one:
 
@@ -42,7 +41,7 @@ A Host with only one able Account refuses the Work without `--reports 1`. A Work
 
 ## Read the answer
 
-Open `result` of `work_show` with `artifact_read`, or a `research` result with `research_show`. Its [opening](../../packages/api/docs/research-results.md) answers what `decides` names. Its `Findings` are proposals that no program judges.
+Open `result` of `work_show` with `artifact_read`, or a `research` result with `research_show`. Its opening answers what `decides` names. Its `Findings` are proposals that no program judges.
 
 - `research` holds only passages that were found on their pages. That does not show that the claim follows: [read the check](read-a-citation-check.md).
 - `investigate` cites files with passages that nothing checks: open them.

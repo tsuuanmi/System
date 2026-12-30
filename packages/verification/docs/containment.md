@@ -1,11 +1,10 @@
 ---
 summary: What a contained Check can and cannot reach, and how to open what it needs
 covers: [packages/verification/src/contain.ts]
-related: ["[[packages/verification/docs/containment-on-macos]]", "[[packages/verification/docs/run-a-check]]", "[[docs/architecture/development-phase]]"]
 ---
 # Containment
 
-Part of [verification](../README.md). `sandbox: true` on the row `checks` turns it on. This page is about Linux, where bubblewrap contains the Check; [macOS](containment-on-macos.md) differs.
+`sandbox: true` on the row `checks` turns it on. This page is about Linux, where bubblewrap contains the Check; [macOS](../../runtime/docs/confinement-on-macos.md#the-sandbox-of-a-check) differs.
 
 ## Turn it on
 

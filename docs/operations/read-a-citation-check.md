@@ -1,6 +1,5 @@
 ---
 summary: What to do with each state of a citation check
-related: ["[[docs/operations/ask-for-research]]", "[[packages/verification/docs/citations]]"]
 ---
 # Read a citation check
 

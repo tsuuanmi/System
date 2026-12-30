@@ -1,7 +1,6 @@
 ---
 summary: Admits a Work, moves it step by step to a checked result, and publishes it
-covers: [packages/work/src/report.ts, packages/work/src/pull-requests.ts, packages/work/src/ssh.ts, packages/work/src/elsewhere.ts]
-related: ["[[packages/gate/README]]"]
+covers: [packages/work/src/report.ts, packages/work/src/pull-requests.ts, packages/work/src/ssh.ts, packages/work/src/elsewhere.ts, packages/work/src/accounts.ts, packages/work/src/fit.ts, packages/work/src/log.ts, packages/work/src/places.ts, packages/work/src/ports.ts, packages/work/src/processes.ts, packages/work/src/readings.ts, packages/work/src/record.ts, packages/work/src/shared.ts, packages/work/src/step-text.ts]
 ---
 # work
 
@@ -15,7 +14,7 @@ The Work Controller and its ledger. Workers and the Check runner are other rows,
 4. **The Check** runs on that commit.
 5. **After a pass** the Host makes a branch, and a draft pull request where the workspace names a destination.
 6. **A review** follows there, and at most two repairs.
-7. **The end** is recorded. The next Host goes on from the events.
+7. **The end** is recorded. The next Host goes on from the events. A write to the ledger that fails is made again: free the disk before you stop the Host.
 
 There are no approvals or holds. Only a [Schedule](../schedule/docs/a-firing.md) tries a failed Task again.
 
@@ -32,19 +31,12 @@ There are no approvals or holds. Only a [Schedule](../schedule/docs/a-firing.md)
 ## Find what you need
 
 - [Submit a Work](docs/submit-a-work.md)
-- [How a Work moves](docs/how-a-work-moves.md): slots and branch names
-- [Run an Attempt](docs/run-an-attempt.md), and add a Worker
-- [Routing](docs/routing.md): who takes a step, how long it waits
-- [Accounts](docs/accounts.md): why one rests or is paused
+- [Routing](docs/routing.md): who takes a step, when a provider is paused
 - [Workflows](docs/workflows.md): their files
-- [A change and its review](docs/development.md)
 - [Submit a repair](docs/repairs.md)
-- [Who may review](docs/review.md) a pull request
+- [Ask for a review](docs/review.md)
 - [A research round](docs/research.md)
 - [Publish](docs/publish.md): what refuses it
-- [The text on a pull request](docs/pull-request-text.md)
-- [A write that fails](docs/failures.md)
-- [After a restart](docs/after-a-restart.md), a stop or a cancel
 
 ## Settings
 
@@ -70,23 +62,3 @@ Row `work`, in `cordis.patch.yml` of the Host home. An edit waits for the next r
 | `pullRequest` | none | `remote` and `base`, both. Without it the branch stays local |
 | `check` | required | `name` and `run`, the one Check |
 | `timeoutSeconds` | 600 | Of `check`: at most 2147463 |
-
-## Code
-
-A test in `tests/` has the name of its file, or is given here.
-
-- `src/index.ts`: admission, the lane, routing, reviews, repairs. `tests/work.test.ts`, and `repair`, `review`, `rounds`, `cancel` beside it
-- `src/record.ts`: the events, and what follows from them
-- `src/ports.ts`, `src/fit.ts`: what a Worker and the Check runner may return
-- `src/task.ts`, `src/workflows.ts`, `src/shared.ts`, `src/step-text.ts`, `src/log.ts`, `src/places.ts`, `src/projects.ts`: `tests/work.test.ts`
-- `src/headroom.ts`, `src/readings.ts`, `src/accounts.ts`: Accounts
-- `src/publish.ts`: every published text. `tests/publishing.test.ts`
-- `src/report.ts`, `src/pull-requests.ts`: [`work.report`](../../docs/operations/answer-how-system-is-doing.md#read-the-work-report)
-- `src/processes.ts`, `src/macos.ts`: namespaces, the end of processes
-- `src/ssh.ts`, `src/elsewhere.ts`: other machines
-
-Test one: `node --test packages/work/tests/record.test.ts`.
-
-## Connected
-
-Called by [api](../api/README.md). Workers come from [runtime](../runtime/README.md) and [website](../website/README.md), programs and the Check from [verification](../verification/README.md). Decisions: [control plane](../../docs/architecture/system-architecture.md#built-on-others), [Task and pull request](../../docs/architecture/work-and-pull-request.md).

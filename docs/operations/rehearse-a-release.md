@@ -1,7 +1,6 @@
 ---
 summary: How to try a commit on a scratch Host before it is released
 covers: [packages/host/src/scratch.ts]
-related: ["[[packages/host/docs/scratch-host]]"]
 ---
 # Rehearse a release
 

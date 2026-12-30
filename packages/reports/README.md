@@ -1,6 +1,5 @@
 ---
 summary: Asks each research Question never asked and carries the results into private repositories, one pull request a Topic
-related: ["[[packages/schedule/README]]", "[[packages/api/README]]", "[[docs/operations/work-and-clients]]"]
 ---
 # reports
 
@@ -45,18 +44,3 @@ One command, for a timer, that carries the results of research Topics into priva
 ```
 
 A name in a path holds letters, digits, `.`, `_` and `-`, and starts with no dot. `base` cannot be a branch of the results of a Topic it serves. Entries may share a directory of Questions or a place in a repository, [within rules](docs/ask-a-question.md#two-entries).
-
-## Code
-
-| Path | Holds | Held by |
-| --- | --- | --- |
-| `bin/reports.ts` | The entry | `tests/reports.test.ts` |
-| `src/index.ts` | One run: the settings, the Questions, whose result it is, the branch | `tests/reports.test.ts` |
-| `src/page.ts` | The command's part of a file, and its markers | `tests/reports.test.ts` |
-| `src/github.ts` | One repository through `gh api`, also for [`gate`](../gate/README.md) | `tests/reports.test.ts` |
-
-Test it: `node --test packages/reports/tests/reports.test.ts`.
-
-## Connected
-
-Called by a timer of the operator, or by hand. Its place among the clients: [the layers](../README.md#layers).

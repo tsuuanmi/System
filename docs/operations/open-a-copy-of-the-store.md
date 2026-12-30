@@ -1,6 +1,5 @@
 ---
 summary: How to see that a release reads the Host's own records, and that the release before reads what it writes
-related: ["[[docs/operations/what-closes-the-way-back]]"]
 ---
 # Open a copy of the store
 

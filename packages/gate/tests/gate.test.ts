@@ -697,7 +697,7 @@ describe('what the change itself asks', () => {
     assert.deepEqual(
       without(unlisted, reasoned),
       [],
-      'place each new file of the runtime: one that holds or passes on a login or the settings of a sandbox goes into FILES of packages/gate/src/rule.ts, the tables of packages/gate/docs/listed-files.md and FILES of this test; any other gets a line with its reason under those tables',
+      'place each new file of the runtime: one that holds or passes on a login or the settings of a sandbox goes into FILES of packages/gate/src/rule.ts and FILES of this test; any other gets a line with its reason in packages/gate/docs/listed-files.md',
     )
     assert.deepEqual(without(reasoned, unlisted), [], 'take out of packages/gate/docs/listed-files.md the reason for a file that is listed or is not there')
   })

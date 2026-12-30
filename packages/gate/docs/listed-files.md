@@ -1,13 +1,8 @@
 ---
-summary: What a listed part is, which lines of tests are read, and where a new file goes
+summary: Where a new file goes, and which new lines of tests are read
 covers: [packages/gate/src/rule.ts]
-related: ["[[packages/gate/docs/reviews]]", "[[packages/gate/docs/conditions]]", "[[packages/gate/docs/what-it-cannot-tell]]"]
 ---
 # Listed files
-
-Part of [gate](../README.md). The lists are `FILES` and `PARTS` in `src/rule.ts`. A path that begins with the name of a package is in `packages/`.
-
-A **part** is a section of a document with those under it, a declaration of a source, or a key of a `package.json`. It counts when its text changes, or when it is added, removed or renamed. The comment above a declaration is not compared.
 
 ## Place a new file
 

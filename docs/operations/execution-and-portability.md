@@ -1,6 +1,5 @@
 ---
 summary: Declare a Schedule, write and try its Questions, read how it is doing, and remove it
-related: ["[[packages/schedule/docs/failures]]", "[[docs/architecture/system-architecture]]"]
 ---
 # Schedules
 
@@ -46,7 +45,7 @@ With `schedules: true` and `serve` of the row `ui`, the operator can also [chang
 
 ### Read its status
 
-`system host status` gives under `schedules` each name, `nextAt`, the `last` Work, and any `reason` and [`trouble`](../../packages/schedule/docs/failures.md#trouble). Unread answers: `system research list --topic <Schedule name> --handled no`, then `system research show --work <id>`; [mark each](ask-for-research.md#afterwards) once used. Due times lost in a past period: [the work report](answer-how-system-is-doing.md#read-the-work-report).
+`system host status` gives under `schedules` each name, `nextAt`, the `last` Work, and any `reason` and `trouble`. Unread answers: `system research list --topic <Schedule name> --handled no`, then `system research show --work <id>`; [mark each](ask-for-research.md#afterwards) once used. Due times lost in a past period: [the work report](answer-how-system-is-doing.md#read-the-work-report).
 
 | It shows | Do |
 | --- | --- |

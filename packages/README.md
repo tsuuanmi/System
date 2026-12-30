@@ -1,6 +1,5 @@
 ---
 summary: Which package owns what and is built on what, what each may import, and what a new package needs
-related: ["[[docs/architecture/system-architecture]]", "[[docs/requirements/philosophy]]"]
 ---
 # Packages
 
@@ -58,4 +57,4 @@ Its name is one lowercase word for the responsibility it owns, not a provider, p
 ## Before a deferred part is added
 
 - **A browser transport for a website Worker:** [the condition](../docs/research/RES-0018-free-research-websites.md#what-live-turns-showed).
-- **A release distributed another way** than [the install](host/docs/update.md): the exact release and a compatible way back are tested first. Going back switches code and never rewrites records.
+- **A release distributed another way** than [the install](../docs/operations/update.md): the exact release and a compatible way back are tested first. Going back switches code and never rewrites records.

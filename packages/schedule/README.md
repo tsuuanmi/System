@@ -1,7 +1,6 @@
 ---
 summary: Fires the Schedules of the Host's settings, each asking its next Question as a Work at a due time
-covers: [packages/schedule/src/declaration.ts]
-related: ["[[packages/work/README]]", "[[docs/operations/execution-and-portability]]", "[[docs/architecture/system-architecture]]"]
+covers: [packages/schedule/src/declaration.ts, packages/schedule/src/calendar.ts]
 ---
 # schedule
 
@@ -9,11 +8,11 @@ Fires the Schedules declared in the Host's settings: at each due time it asks on
 
 ## How it works
 
-1. The [calendar](docs/calendar.md) gives the next due time.
+1. The calendar gives the next due time.
 2. At a due time the Schedule takes the [Question](docs/a-firing.md#questions) after the last admitted one.
 3. It writes the request into its state file, submits it, and writes the answer. This is a Firing.
 4. A Work that failed is asked once more, at once.
-5. A due time that made no Firing on time is [recorded with its reason](docs/failures.md#due-times-without-a-firing).
+5. A due time that made no Firing on time is recorded with its reason.
 
 ## Contract
 
@@ -30,9 +29,6 @@ Fires the Schedules declared in the Host's settings: at each due time it asks on
 | --- | --- |
 | Set up a Schedule | [Schedule as a Coordinator](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator) |
 | Write Question files, or edit a Schedule | [A Firing](docs/a-firing.md) |
-| Write `at` on macOS, or know what a clock step back does | [The calendar](docs/calendar.md) |
-| Read `trouble`, or judge a past period | [Failures](docs/failures.md) |
-| Act on a refused state file | [After a restart](docs/after-a-restart.md) |
 | Measure the Schedules of a Host, or kill and starve scratch Hosts | [The Schedule case](docs/measure.md) |
 
 ## Settings
@@ -44,25 +40,9 @@ Row `schedule`, field `schedules`: a list, `[]` by default. Each entry:
 | `name` | required | 1 to 40 lowercase letters or digits with single hyphens, used once |
 | `project` | required | The Project that is asked. Admission must accept it |
 | `workflow` | required | The Workflow of each Work |
-| `at` | required | A systemd calendar expression ([on macOS](docs/calendar.md)), in the machine's time zone |
+| `at` | required | A systemd calendar expression, in the machine's time zone; on macOS only `[weekdays] year-month-day hour:minute:second`, without shorthand or zone |
 | `tier` | none | `economy`, `standard` or `frontier` |
 | `round` | none | A positive whole number, written into each Task |
 | `reports` | none | How many reports each Work asks for: [limits](../work/src/workflows.ts) |
 
 An edit in `cordis.patch.yml` applies [live](../host/docs/settings.md#what-applies-when) and interrupts no running Work. One faulty entry refuses the whole row. The active Schedules then go on, and `host.status.settings.reason` names the fault until the file is fixed.
-
-## Code
-
-| Path | Holds | Held by |
-| --- | --- | --- |
-| `src/declaration.ts` | The check of the config | `tests/schedule.test.ts` |
-| `src/index.ts` | The row and `ctx.schedule`: turns, Firings, state files, trouble and the record | `tests/schedule.test.ts` |
-| `src/calendar.ts` | The next times, and the machine's zone | `tests/calendar.test.ts` |
-| `bin/measure.ts` | The measurements of `cases/schedules.yml` | `tests/measure.test.ts` |
-| `bin/faults.ts` | The faults of the case | `tests/faults.test.ts` |
-
-Test it: `node --test packages/schedule/tests/<file>`.
-
-## Connected
-
-Called by the [Host](../host/README.md). It submits through [work](../work/README.md), and [`work.report`](../api/docs/report.md#schedules) reads its record. Its bounds: [why](../../docs/architecture/system-architecture.md#rules-that-hold-everywhere).

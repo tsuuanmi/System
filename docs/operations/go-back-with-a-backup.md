@@ -1,6 +1,5 @@
 ---
 summary: How to go back to a release that cannot read the store, by restoring a backup it can read
-related: ["[[docs/operations/restore-a-backup]]"]
 ---
 # Go back with a backup
 

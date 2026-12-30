@@ -1,6 +1,5 @@
 ---
 summary: Which records and settings an older release cannot take, and what to do before going back to one
-related: ["[[docs/operations/go-back-with-a-backup]]"]
 ---
 # What closes the way back
 
@@ -16,7 +15,7 @@ Also when the Works have ended:
 | --- | --- |
 | A `development` Work of version 11 or later with a pull request destination, or a `research` Work of version 8 or later | Whose Workflow is of an older version |
 | A [cancelled Work](cancel-a-work.md) | Whose `packages/work/src/record.ts` does not name `cancel-requested` |
-| A `too-long` refusal, or a `lost` Attempt with [what it kept or why nothing](../../packages/work/docs/how-a-work-moves.md#what-runs-at-once) | From before those values |
+| A `too-long` refusal, or a `lost` Attempt with what it kept or why nothing | From before those values |
 | A Work that [another machine submitted](connect-with-an-ssh-key.md) | Whose `record.ts` names neither `submittedFrom` nor `storedRecordSchema` |
 
 **The general rule.** A release whose `record.ts` names `storedRecordSchema` keeps an unknown field of a Work record; an older one refuses the record. Every release refuses an unknown event type, an unknown value of a known field, a missing required field, and an Artifact record with an unknown field. What an older release may not ignore must be a new event type.
@@ -37,7 +36,7 @@ A row refuses a setting it does not know. The boot trial then names the row, and
 
 ## Other things to settle first
 
-- **An Attempt on another machine**, for a release whose `claude-code` row knows no `machines`: it begins the step again while the first still runs. One without commit `1724c641` removes the [files of a change it could not capture](../../packages/runtime/docs/files-that-stay.md#a-change-that-could-not-be-captured). Go back to either once `elsewhere/` in the Host home is empty.
+- **An Attempt on another machine**, for a release whose `claude-code` row knows no `machines`: it begins the step again while the first still runs. One without commit `1724c641` removes the [files of a change it could not capture](after-a-failure.md#rescue-files-that-could-not-be-captured). Go back to either once `elsewhere/` in the Host home is empty.
 - **A [key](connect-with-an-ssh-key.md#revoke-a-key) of another device**, for a release without its read-only or submit mode: revoke it.
 - **A dashboard behind [your own proxy](open-the-dashboard.md#with-a-proxy-of-your-own)**, for a release without the `ui` row: turn the address off. Nothing of yours holds its port then.
 - **Works of `diff-review`**, for a release without this Workflow, which this one is too: let them end first, or their readers are asked without the diff. Here an ended one stays listed and shown as it was, and counts as no review.

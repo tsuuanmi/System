@@ -1,6 +1,5 @@
 ---
 summary: Ask a machine that holds private data a question without moving the data, and bring research notes to it
-related: ["[[docs/operations/research-notes]]"]
 ---
 # Ask a machine that holds private data
 
@@ -13,8 +12,8 @@ related: ["[[docs/operations/research-notes]]"]
 
 ## Ask and answer
 
-1. **Coordinator:** add the question as an item (`todo add`), worded so that it gives nothing private away. All of it is in the title, which arrives cut after 120 bytes and [without email addresses](../../packages/api/docs/status.md). `todo_list` shows a device no note, but **`todo_change` answers with the whole item**: keep nothing in a note that the device may not read.
-2. The machine with the data reads the open items with `todo_list`, [page by page](../../packages/api/docs/call-an-operation.md#lists-in-pages).
+1. **Coordinator:** add the question as an item (`todo add`), worded so that it gives nothing private away. All of it is in the title, which arrives cut after 120 bytes and without email addresses. `todo_list` shows a device no note, but **`todo_change` answers with the whole item**: keep nothing in a note that the device may not read.
+2. The machine with the data reads the open items with `todo_list`, page by page.
 3. A session answers inside the data's directory, with tools that read files there and nothing else: no shell, no network, no tool of System, which could start research on outside websites. With Claude Code:
 
    ```sh

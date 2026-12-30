@@ -1,6 +1,5 @@
 ---
 summary: Why the Task is the unit of work, what a Work pins, what its pull request records, and who reviews and merges
-related: ["[[docs/architecture/system-architecture]]", "[[docs/operations/work-and-clients]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]"]
 ---
 # Work, evidence and the pull request
 

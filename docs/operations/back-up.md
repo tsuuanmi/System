@@ -1,7 +1,6 @@
 ---
 summary: How to copy what the Host knows every day, on Linux or a Mac, and see whether the last backup failed
 covers: [packages/host/src/backup.ts]
-related: ["[[docs/operations/restore-a-backup]]"]
 ---
 # Back up every day
 

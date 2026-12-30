@@ -1,11 +1,10 @@
 ---
 summary: Let another machine run Attempts of an Account - set it up, read where an Attempt ran, what is sent and stays there, take it back
 covers: [packages/runtime/src/remote.ts, packages/runtime/src/machine-protocol.ts, packages/runtime/bin/worker-machine.ts]
-related: ["[[docs/operations/add-a-machine]]", "[[packages/work/README]]", "[[packages/verification/docs/other-machines]]"]
 ---
 # Attempts on other machines
 
-Part of [runtime](../README.md). An Account of `claude-code` can have its Attempts run on another Linux machine, with the same run, settlement and sandbox. The Host calls out [over SSH](../../work/src/ssh.ts) and holds the only record. **You say which machines may have a login and a repository.** Not yet run with the real CLI or on a second machine.
+An Account of `claude-code` can have its Attempts run on another Linux machine, with the same run, settlement and sandbox. The Host calls out [over SSH](../../work/src/ssh.ts) and holds the only record. **You say which machines may have a login and a repository.** Not yet run with the real CLI or on a second machine.
 
 ## Set up a machine
 

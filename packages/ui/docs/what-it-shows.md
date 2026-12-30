@@ -4,8 +4,6 @@ covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/fail
 ---
 # What it shows
 
-Part of [ui](../README.md).
-
 ## Home
 
 **For you** shows what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project.

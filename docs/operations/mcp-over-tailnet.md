@@ -1,6 +1,5 @@
 ---
 summary: Give a device of your tailnet System's MCP tools
-related: ["[[docs/operations/check-what-is-open]]", "[[docs/operations/device-access]]"]
 ---
 # Use System's MCP tools from a device of your tailnet
 
@@ -99,5 +98,5 @@ A repository is a full path on the Host's machine, and the Worker sees no file o
 ## What a token may and may not do
 
 - **Both modes** read `status`, Works with their Tasks, logs and results, research, Projects with their topics, and work lists. What is read goes to the provider of the client.
-- **`submit`** also submits Works, but none of the Workflow `operations` ([why](../../packages/host/docs/other-machines.md)), adds and changes items of a work list, and adds [Projects for research and topics](../../packages/api/docs/projects-and-topics.md#add-one). **Its Work can [publish without a question](connect-with-an-ssh-key.md#before-a-key-that-submits).**
+- **`submit`** also submits Works, but none of the Workflow `operations` ([why](../../packages/host/docs/other-machines.md)), adds and changes items of a work list, and adds Projects for research and topics. **Its Work can [publish without a question](connect-with-an-ssh-key.md#before-a-key-that-submits).**
 - **Neither** publishes a Work again, cancels one, lists the Accounts, changes settings, merges or releases.

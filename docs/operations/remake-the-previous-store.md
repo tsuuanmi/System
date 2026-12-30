@@ -4,7 +4,7 @@ covers: [packages/host/tests/fixtures/previous-release/make.ts, packages/host/te
 ---
 # Remake the store of the previous release
 
-[Tests of the host package](../../packages/host/README.md#code) open the store in `packages/host/tests/fixtures/previous-release`, which the installed release wrote. Remake it after each `system update` that stays, in the next pull request to `dev`.
+[Tests of the host package](../../packages/host/tests/store.test.ts) open the store in `packages/host/tests/fixtures/previous-release`, which the installed release wrote. Remake it after each `system update` that stays, in the next pull request to `dev`.
 
 **Never to turn a test green.** A red reading test means that the change cannot read the installed release's records. The one exception is a new plan format of the stand-in `packages/runtime/tests/fixtures/fake-claude.mjs`: let it read the stored one as well.
 

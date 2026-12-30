@@ -4,7 +4,7 @@ covers: [packages/ui/src/schedules.ts, packages/ui/src/schedules-press.ts, packa
 ---
 # Change Schedules
 
-Part of [ui](../README.md). Changes on the page need the setting `schedules`, or `--schedules` by hand.
+Changes on the page need the setting `schedules`, or `--schedules` by hand.
 
 **"Take up again" and "Put back" can ask at once,** when a stored time has passed, a request is pending or a last Work failed ([rules](../../schedule/docs/a-firing.md)).
 

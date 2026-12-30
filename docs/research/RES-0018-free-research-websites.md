@@ -3,7 +3,6 @@ id: RES-0018
 status: active
 date: 2026-12-22
 summary: The risk of website Workers, what live turns showed, which websites are not used, and which clients to keep away from
-related: ["[[docs/architecture/workers]]", "[[packages/website/README]]"]
 ---
 # Websites for research
 

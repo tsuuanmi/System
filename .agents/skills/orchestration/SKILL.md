@@ -157,8 +157,7 @@ The conditions are:
   For a second review another provider is preferred when one is free, and nobody waits
   for it. A review of an earlier
   commit counts for the head when only merges of `dev` came after it that git makes
-  without a conflict and that nobody edited
-  ([gate](../../../packages/gate/docs/reviews.md#which-head-it-read)). For a pull request that no
+  without a conflict and that nobody edited. For a pull request that no
   Work owns, which can have no `review` Work, an `investigate` Work that read that exact
   head counts as a review when the Account that carried it wrote no part of the change.
   The Host does not bar the writers from it, so look up that Account. Its Task asks for
@@ -166,7 +165,7 @@ The conditions are:
   text on the pull request, and all else here about reviews holds for it;
 - no `review` Work of it still runs, whatever head it reads, and the `development` Work that opened it has ended;
 - no repair Work of it runs or has still to push its commit. One whose push failed has still to
-  push it while the [gate](../../../packages/gate/docs/conditions.md) names it, and no timer
+  push it while the [gate](../../../packages/gate/README.md) names it, and no timer
   does: run `system work publish --work <id>`. When the refusal lasts, submit a new repair, or
   merge by hand, which leaves that commit out;
 - no review that counts for the head names an important finding. A repair and a new

@@ -1,6 +1,5 @@
 ---
 summary: Join the Host's machine and your devices with Tailscale so that nobody else gets in
-related: ["[[docs/operations/check-what-is-open]]"]
 ---
 # Join your devices with Tailscale
 

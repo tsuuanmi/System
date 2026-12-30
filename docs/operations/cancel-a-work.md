@@ -1,6 +1,5 @@
 ---
 summary: How to end a Work that is no longer wanted, and what stays of it
-related: ["[[docs/operations/submit-and-follow]]", "[[packages/work/README]]"]
 ---
 # Cancel a Work
 
@@ -13,7 +12,7 @@ A session on [another machine](mcp-over-tailnet.md#what-a-token-may-and-may-not-
 ## What stays
 
 - Its branch, its pull request and any [kept change](after-a-failure.md#read-a-kept-change). Close an unwanted pull request yourself, on the git host.
-- After a killed Host, maybe [a pull request the record does not name](../../packages/work/docs/after-a-restart.md#cancel-a-work): close it by hand.
+- After a killed Host, maybe a branch or a pull request the record does not name: look for them yourself, and close the pull request by hand.
 - A repair or review that is a Work of its own goes on: cancel it by its own ID.
 
 **To start the same Task again, give a new `key`**: the old one, or the same request without one at the same commit, finds the cancelled Work and starts nothing.

@@ -9,7 +9,7 @@ The homes, the rules and the format: [Write documents](../../../docs/governance/
 
 ## 1. Find the home
 
-`python3 scripts/docs.py trace <file>` lists the pages that describe a source file or are related to a page;
+`python3 scripts/docs.py trace <file>` lists the pages that describe a source file;
 `git grep '^summary:' -- '*.md'` lists what every page answers. For the rest, `grep` the fact's own words. A rule that every
 session needs before it starts belongs in [AGENTS.md](../../../AGENTS.md). Where two state the same fact, keep one and link to
 it from the other.

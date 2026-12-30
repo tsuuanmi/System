@@ -3,7 +3,7 @@ summary: How to give Workers a login of their own, see how it stands and renew i
 ---
 # Add an Account
 
-An Account is one login of Workers. When it is out of quota, a step goes to the next, or [waits](../../packages/work/docs/routing.md#wait-for-an-account). Follow [Sign in an Account](sign-in-an-account.md).
+An Account is one login of Workers. When it is out of quota, a step goes to the next, or waits. Follow [Sign in an Account](sign-in-an-account.md).
 
 **Numbers.** A number belongs to one login of one person, for good: a renewed login keeps its number and credential name, and a new Account takes the next number never used.
 
@@ -19,7 +19,7 @@ The Host applies an edit within seconds, without interrupting an Attempt; else `
 | `blind` | No reading of its quota holds: not asked yet, asked without an answer that tells it, or the last one has no window that still counts. It takes steps |
 | `over`, `resting` | Over the quota ceiling, or overloaded, until a time |
 | `signed-out` | [Sign in again](#renew-a-login) |
-| `paused` | Its Provider [blocked another Account](../../packages/work/docs/accounts.md#when-a-provider-blocks-an-account) |
+| `paused` | Its Provider [blocked another Account](../../packages/work/docs/routing.md#who-may-take-a-step) |
 
 `models` names the model of each tier it offers. Without `--tier` a `development` Work asks for `frontier` where an Account offers it, any other for `standard`. Until you add `capabilities`, a coding-agent Account takes only the steps of a change, and a website Account only `brainstorm.idea`, on Gemini also `brainstorm.synthesis`. [All fields](../../packages/runtime/docs/settings.md#an-account-of-either-row).
 

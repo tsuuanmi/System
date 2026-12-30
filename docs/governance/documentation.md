@@ -32,24 +32,20 @@ At most 700 words, with these sections in this order.
 | `Contract` | What must still be true after a change, in at most 7 lines | always |
 | `Find what you need` | A task, and the page for it | with a `docs` directory |
 | `Settings` | What can be set, and its default | when there are any |
-| `Code` | Which file holds what, and which test holds it | always |
-| `Connected` | Who calls it, and the choices behind it | always |
 
-A page in `packages/<name>/docs/` or under `docs/` answers one question, is named for the task (`run-a-check.md`) and has at most 900 words. Three names mean the same in every package: `settings.md`, `failures.md`, `after-a-restart.md`. Two have no limit: research, and [Work and clients](../operations/work-and-clients.md), whose headings the gate reads.
+A page in `packages/<name>/docs/` or under `docs/` answers one question, is named for the task (`ask-a-question.md`) and has at most 900 words. `settings.md` means the same in every package. Two have no limit: research, and [Work and clients](../operations/work-and-clients.md), whose headings the gate reads.
 
 ## The fields of a page
 
 ```yaml
 ---
-summary: What happens during one Check, and why it stopped
+summary: What a contained Check can reach
 covers: [packages/verification/src/checks.ts]
-related: ["[[packages/work/README]]"]
 ---
 ```
 
 - `summary`: the question the page answers, in one line. `git grep '^summary:' -- '*.md'` is the map of all pages.
 - `covers`: the source files the page describes, by name. The README names those that no other page does.
-- `related`: pages beside it, by their path from the root without `.md`.
 - A research record also has `id`, `status` and `date`.
 
 In the text a link is Markdown, `[work](../work/README.md)`. Fence code, never indent it.
@@ -81,7 +77,7 @@ python3 scripts/docs.py impact origin/dev                           # after the 
 `check` refuses a missing entry page, a page without a `summary` or a link from its README, a broken link or heading, a source file that no page covers, a file or setting that the code no longer has, sections out of order, and a page over its length. `impact` runs in CI on every pull request. When a page it names is still true, say why in a commit, on one line:
 
 ```text
-Docs-Unchanged: packages/verification/docs/run-a-check.md — the change renames a private function
+Docs-Unchanged: packages/verification/docs/containment.md — the change renames a private function
 ```
 
 `impact` reads the body of the pull request too. So a Worker puts the line in the `reason` of its report. A repair does not rewrite the body: for it, the Coordinator adds the line there.

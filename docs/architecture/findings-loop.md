@@ -1,6 +1,5 @@
 ---
 summary: The Operator's grant that lets a program start Work from a fault and open a draft pull request, with its limits and stops
-related: ["[[docs/requirements/philosophy]]", "[[docs/architecture/work-and-pull-request]]"]
 ---
 # The findings loop
 

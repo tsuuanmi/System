@@ -1,6 +1,5 @@
 ---
 summary: How to move the Host with its store to another machine, and how to give the move up
-related: ["[[docs/operations/restore-a-backup]]"]
 ---
 # Move the Host to another machine
 

@@ -1,6 +1,5 @@
 ---
 summary: How to decide what System reuses, builds, splits, adds and removes
-related: ["[[docs/requirements/purpose]]", "[[docs/architecture/system-architecture]]", "[[packages/README]]"]
 ---
 # Philosophy
 

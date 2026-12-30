@@ -1,6 +1,5 @@
 ---
 summary: Renew or take back a device's token, what it leaves open, faults, and System's skills on a device
-related: ["[[docs/operations/mcp-over-tailnet]]"]
 ---
 # Look after the devices
 

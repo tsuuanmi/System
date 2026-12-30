@@ -1,6 +1,5 @@
 ---
 summary: What to read for the thing you want to do
-related: ["[[packages/README]]", "[[docs/governance/documentation]]"]
 ---
 # System documentation
 

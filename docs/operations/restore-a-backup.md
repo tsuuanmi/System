@@ -1,7 +1,6 @@
 ---
 summary: How to put a backup back into a Host home, on the same or another machine
 covers: [packages/host/src/backup.ts]
-related: ["[[packages/host/docs/backup]]"]
 ---
 # Restore a backup
 

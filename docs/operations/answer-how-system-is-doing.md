@@ -1,7 +1,6 @@
 ---
 summary: Answer the operator's "How is System doing?", and read `status` and the report over a period
 covers: [packages/work/src/report.ts]
-related: ["[[docs/operations/coordinator-notes]]", "[[packages/api/README]]"]
 ---
 # Answer how System is doing
 
@@ -20,7 +19,7 @@ Answer in the operator's language and time zone, in at most about 120 words: wha
 | `unknown` | System cannot tell. Not that nothing is open or waits |
 | `signedOutSince` | It stays after a new sign-in until an Attempt or quota probe succeeds |
 | `omitted` above 0 | Something was cut: read `work_list`, `worker_list` or `host_status` |
-| `omittedNotDone` above 0 | The open work shown is not whole: [`todo_list`](../../packages/api/docs/work-list.md#read-the-whole-list) gives it |
+| `omittedNotDone` above 0 | The open work shown is not whole: `todo_list` gives it |
 
 ## Read the work report
 
@@ -28,4 +27,4 @@ Answer in the operator's language and time zone, in at most about 120 words: wha
 system work report [--since <time>] [--until <time>]     # MCP: work_report
 ```
 
-It covers the Works admitted in the period, or all; a bound is [a date, or a time with its zone](../../packages/api/docs/call-an-operation.md#dates-and-times). [Cost and failure classes](../../packages/api/docs/report.md). Operator acts are not in it: a Coordinator counts them at each release.
+It covers the Works admitted in the period, or all; a bound is a date, or a time with its zone. Operator acts are not in it: a Coordinator counts them at each release.

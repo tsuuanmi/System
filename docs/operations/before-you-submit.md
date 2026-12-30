@@ -1,6 +1,5 @@
 ---
 summary: What must be there before System can take a Work, and how to try an environment that is new here
-related: ["[[docs/operations/write-a-task]]", "[[docs/operations/setup]]"]
 ---
 # Before you submit
 

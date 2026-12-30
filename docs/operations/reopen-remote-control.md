@@ -1,7 +1,6 @@
 ---
 summary: Move the `claude remote-control` server of every project on a Linux machine to the installed Claude Code, and act on an ERROR of that run
 covers: [scripts/reopen-remote-control.sh]
-related: ["[[docs/operations/begin-project-notes]]"]
 ---
 # Reopen Remote Control
 
