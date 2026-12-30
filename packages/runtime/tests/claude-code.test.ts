@@ -3099,6 +3099,7 @@ test('a mistake in the config of the row is refused with the name of the field',
     ],
   )
   assert.deepEqual([configured[0]!.capabilities, Object.hasOwn(configured[1]!, 'standby')], [['review.finding'], false])
+  assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
   // The CLI deletes the stored sessions that are older.
   for (const sessionDays of [0, 1.5]) assert.throws(make({ accounts: [{ ...account, configDir, sessionDays }] }), /sessionDays/)
