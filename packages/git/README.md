@@ -43,4 +43,4 @@ Test it: `node --test packages/git/tests/git.test.ts`. It needs git 2.41 or late
 
 ## Connected
 
-Called by [runtime](../runtime/README.md), [verification](../verification/README.md), [work](../work/README.md), [host](../host/README.md), [gate](../gate/README.md) and [evolution](../evolution/README.md).
+Called by [runtime](../runtime/README.md), [verification](../verification/README.md), [work](../work/README.md), [host](../host/README.md) and [gate](../gate/README.md).

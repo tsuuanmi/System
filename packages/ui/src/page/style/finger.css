@@ -36,6 +36,13 @@
     margin-block: -14px;
   }
 
+  /* A pull request among the facts of a task, so that its value stands on the line of the others. */
+  :is(#view, #dlg) .facts dd > a[href] {
+    display: inline;
+    padding: 14px 5px;
+    margin: 0 -5px;
+  }
+
   /* In a line of a report what is pressed is higher than what is seen, so that the lines stay as they are. */
   #view .report :is(p, td, th, li, h2, h3, h4, h5, h6, blockquote, b, .src div) > a[href] {
     display: inline;

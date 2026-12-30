@@ -2,15 +2,13 @@
  * The `ui` row: runs the dashboard of the same release beside the Host, as a process of its own, so that the page never
  * holds the Host's thread. It starts only when the Host serves, and is kept running, and with `serve` given its address,
  * as `beside.ts` says: the page's port then answers only under a path that only the page and the command are given. The
- * page is a client like any other: it reaches the Host by its socket. With
- * `approve` the page is given `bin/approve.ts` to run, and with `changelog` it runs `bin/changelog.ts`; the row ends what of them
- * is left when the page has ended.
+ * page is a client like any other: it reaches the Host by its socket. With `changelog` it runs `bin/changelog.ts`; the row
+ * ends what of that is left when the page has ended.
  */
 import { spawn } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { hostHome } from '@system/api/socket'
-import { REPOSITORY } from './approve-button.ts'
 import { isPort, isSettings, provideBeside, serveConfig, type Beside, type Context, type Kept, type Serve } from './beside.ts'
 import { CHANGELOG_REPOSITORY } from './changelog-read.ts'
 
@@ -25,11 +23,6 @@ export interface Config {
   /** Whether the page shows and edits the Schedules of the Host home. */
   schedules?: true
   serve?: Serve
-  /**
-   * Where the page's button merges: the repository, and the full path of the checkout `bin/approve.ts` acts in. Only with
-   * `serve`, whose address goes when the page goes.
-   */
-  approve?: { repository: string; checkout: string }
   /** The repository whose releases the page tells, by `bin/changelog.ts`. */
   changelog?: string
 }
@@ -38,7 +31,6 @@ export interface Config {
 export type Dashboard = Beside
 
 const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
-const APPROVE = join(import.meta.dirname, '..', 'bin', 'approve.ts')
 /** How long a command that a page left has to end on SIGTERM, and then to be gone after SIGKILL. */
 const GROUP_MS = 1_000
 
@@ -50,8 +42,8 @@ function firstOwnPort(): number {
 }
 
 /**
- * The config of the row; nothing when it asks for no page. It throws for a config that does not fit, and never repeats a
- * value of it: the login is an email, and every client may read the reason.
+ * The config of the row, in which any `approve` is passed over; nothing when it asks for no page. It throws for a config
+ * that does not fit, and never repeats a value of it: the login is an email, and every client may read the reason.
  */
 export function rowConfig(raw: unknown): Config | undefined {
   const refuse = (why: string) => new Error(`the config of the ui row is not valid: ${why}`)
@@ -59,23 +51,20 @@ export function rowConfig(raw: unknown): Config | undefined {
   if (!isSettings(config)) throw refuse('it is no list of settings')
   const unknown = Object.keys(config).filter((key) => !['port', 'allow', 'names', 'serve', 'approve', 'changelog', 'schedules'].includes(key))
   if (unknown.length > 0) throw refuse(`it has no setting ${unknown.join(', ')}`)
-  const { port, allow, names = join('ui', 'names.json'), serve, approve, changelog } = config
+  const { port, allow, names = join('ui', 'names.json'), serve, changelog } = config
   if (typeof names !== 'string' || names === '' || names.includes('\0')) throw refuse('names is a path')
   // No shell reads it, so `~` would be a folder of that name in the Host home.
   if (names.startsWith('~')) throw refuse('names is a path, and ~ is not your home in it')
   if (port !== undefined && !isPort(port)) throw refuse('port is a whole number from 1 to 65535')
   if (port !== undefined && port < firstOwnPort()) throw refuse('port is one that only root can take')
   if (allow !== undefined && !(typeof allow === 'string' && /^[^\s\p{Cc}]+$/u.test(allow))) throw refuse('allow is one login, with no space in it')
-  if (approve !== undefined && allow === undefined) throw refuse('approve needs allow')
   if (changelog !== undefined && !(typeof changelog === 'string' && CHANGELOG_REPOSITORY.test(changelog)))
     throw refuse('changelog is a text of the form owner/name')
   if (changelog !== undefined && allow === undefined) throw refuse('changelog needs allow')
-  // Another user could serve a page of the same origin on a port that nothing of ours listens on, and its script would live on.
-  if (approve !== undefined && serve === undefined) throw refuse('approve needs serve, with which the address goes when the page goes')
   const { schedules = false } = config
   if (typeof schedules !== 'boolean') throw refuse('schedules is true or false')
   if (schedules && allow === undefined) throw refuse('schedules needs allow')
-  // For the reason of `approve`.
+  // Another user could serve a page of the same origin on a port that nothing of ours listens on, and its script would live on.
   if (schedules && serve === undefined) throw refuse('schedules needs serve, with which the address goes when the page goes')
   if (port === undefined && allow === undefined && serve === undefined) return undefined
   if (serve === undefined && (port === undefined || allow === undefined)) throw refuse('give both port and allow, or neither')
@@ -86,19 +75,8 @@ export function rowConfig(raw: unknown): Config | undefined {
     allow,
     names: resolve(hostHome(), names),
     ...(serve === undefined ? {} : { serve: serveConfig(serve, refuse) }),
-    ...(approve === undefined ? {} : { approve: approveConfig(approve, refuse) }),
     ...(changelog === undefined ? {} : { changelog }),
   }
-}
-
-function approveConfig(approve: unknown, refuse: (why: string) => Error): NonNullable<Config['approve']> {
-  if (!isSettings(approve)) throw refuse('approve is a list of settings')
-  const unknown = Object.keys(approve).filter((key) => !['repository', 'checkout'].includes(key))
-  if (unknown.length > 0) throw refuse(`approve has no setting ${unknown.join(', ')}`)
-  const { repository, checkout } = approve
-  if (typeof repository !== 'string' || !REPOSITORY.test(repository)) throw refuse('approve.repository is a text of the form owner/name')
-  if (typeof checkout !== 'string' || !isAbsolute(checkout) || checkout.includes('\0')) throw refuse('approve.checkout is a full path')
-  return { repository, checkout }
 }
 
 const say = (line: string) => process.stderr.write(`ui: ${line}\n`)
@@ -115,7 +93,7 @@ function makeNames(path: string): void {
 }
 
 /**
- * Ends the process groups of commands that a page left: SIGTERM, on which `bin/approve.ts` ends what it started in groups
+ * Ends the process groups of commands that a page left: SIGTERM, on which `bin/changelog.ts` ends what it started in groups
  * of its own, and SIGKILL for what has not ended after `GROUP_MS`.
  */
 async function endGroups(groups: Set<number>): Promise<void> {
@@ -135,7 +113,7 @@ async function endGroups(groups: Set<number>): Promise<void> {
 }
 
 /** The page of `config`, as `keepBeside` starts it. */
-function page({ port, allow, names, serve, approve, changelog, schedules }: Config): Kept {
+function page({ port, allow, names, serve, changelog, schedules }: Config): Kept {
   return {
     row: 'ui',
     what: 'page',
@@ -151,9 +129,8 @@ function page({ port, allow, names, serve, approve, changelog, schedules }: Conf
       // `at` elapses as the Host would, it needs that zone and the Host's `systemd-analyze` too.
       for (const key of schedules ? ['PATH', 'TZ'] : ['TZ']) if (process.env[key] !== undefined) env[key] = process.env[key]
       if (serve) env.SYSTEM_UI_PATH = path
-      // The commands of the page find `git` and `gh` on the Host's `PATH`, and the sign-in of `gh` under its `HOME`.
-      if (approve || changelog) for (const key of ['HOME', 'PATH']) if (process.env[key] !== undefined) env[key] = process.env[key]
-      if (approve) env.SYSTEM_UI_APPROVE = JSON.stringify({ repository: approve.repository, command: [process.execPath, APPROVE, approve.checkout] })
+      // The command of the page finds `gh` on the Host's `PATH`, and the sign-in of `gh` under its `HOME`.
+      if (changelog) for (const key of ['HOME', 'PATH']) if (process.env[key] !== undefined) env[key] = process.env[key]
       const child = spawn(
         process.execPath,
         [UI, '--port', String(port ?? 0), '--names', names, ...(changelog ? ['--changelog', changelog] : []), ...(schedules ? ['--schedules'] : [])],
@@ -174,5 +151,7 @@ function page({ port, allow, names, serve, approve, changelog, schedules }: Conf
 /** The config is checked at the mount; the page starts when the Host says that it serves, so `host check` starts none. */
 export function apply(ctx: Context, raw: unknown): void {
   const config = rowConfig(raw)
+  if (isSettings(raw) && raw.approve !== undefined)
+    say('the setting approve is ignored: the dashboard merges no pull request, and an approval kept in ui/approvals.json is not carried out')
   provideBeside(ctx, 'dashboard', config && page(config))
 }

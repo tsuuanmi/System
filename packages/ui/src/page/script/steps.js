@@ -1,6 +1,7 @@
 // What the dialog shows, what stands beside the list of Tasks, and the Work chosen on Home: a task by its Project and ID, or a Work;
 // how many of its Works are shown, how many were asked for, and those that were read. Another page leaves the last two as they are.
 let T, P, W
+// `attest` is no Workflow of this release: its labels are for the Works of it that a Host has stored.
 const KIND = {
     development: 'Change',
     review: 'Review',
@@ -9,7 +10,6 @@ const KIND = {
     brainstorm: 'Proposals',
     investigate: 'Investigation',
     attest: 'Check of a report',
-    sort: 'Sorting of results',
     engineering: 'Measurement',
   },
   NAME = {
@@ -20,7 +20,6 @@ const KIND = {
     citations: 'Check of the citations',
     synthesis: 'Synthesis',
     quotations: 'Quotations',
-    sort: 'Sorting',
     attest: 'Checking the claims',
     measure: 'Measuring',
     faults: 'Trying faults',

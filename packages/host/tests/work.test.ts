@@ -1352,7 +1352,7 @@ exec '${realGit}' "$@"
       {
         ref: 'claude-code/1',
         tokenRef: 'TOKEN',
-        capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis', 'findings.sort'],
+        capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis'],
       },
     ])
     writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
@@ -1364,7 +1364,7 @@ exec '${realGit}' "$@"
         ...settings,
         { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } },
         // A capability is a free text: one that no Workflow asks for keeps neither the Account nor the Host from starting.
-        { id: 'muse-website', config: { accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE', capabilities: ['investigate.report', 'review.diff'] }] } },
+        { id: 'muse-website', config: { accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE', capabilities: ['investigate.report', 'findings.sort'] }] } },
         { id: 'research', config: { delete: true, keepDays: { logs: 0 } } },
       ]),
     )
@@ -1372,9 +1372,10 @@ exec '${realGit}' "$@"
     writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), '{}')
     await serve(t, home)
     const { workers } = await call(socketPath(home), 'worker.list', {})
-    assert.deepEqual(workers.find(({ ref }) => ref === 'muse-website/1')?.capabilities, ['investigate.report', 'review.diff', 'tier.standard'])
+    assert.deepEqual(workers.find(({ ref }) => ref === 'muse-website/1')?.capabilities, ['investigate.report', 'findings.sort', 'tier.standard'])
     const client = await connect(t, home)
     const texts = { 'idea-a': 'First proposal.', 'idea-b': 'Second proposal.', synthesis: '# Choose the first\nStart small.' }
+    const saw = join(dir, 'step-saw.json')
     const measure = async (since = '2000-01-01T00:00:00Z', until = '2100-01-01T00:00:00Z') => {
       const run = await execute(
         process.execPath,
@@ -1392,7 +1393,7 @@ exec '${realGit}' "$@"
       workflow: 'brainstorm',
       task: {
         title: 'Choose a course.',
-        goal: `Choose a course.\nFAKE ${JSON.stringify({ mode: 'text', texts })}`,
+        goal: `Choose a course.\nFAKE ${JSON.stringify({ mode: 'text', texts, out: saw })}`,
         context: 'Evaluate costs.',
         constraints: ['Choose one.'],
       },
@@ -1464,32 +1465,8 @@ exec '${realGit}' "$@"
     const told = (await call(socketPath(home), 'artifact.read', { artifact: synthesis.attempts[0]!.prompt! })).text
     assert.match(told, /Text of step idea-a:\nFirst proposal\./)
     assert.match(told, /Text of step idea-b:\nSecond proposal\./)
-    // sort reads only what its Task gives: no repository, and an empty directory to work in.
-    const saw = join(dir, 'sort-saw.json')
-    const sorting = await client.call('work_submit', {
-      workflow: 'sort',
-      task: {
-        title: 'Sort the results.',
-        goal: `One finding a line.\nFAKE ${JSON.stringify({ mode: 'text', text: 'T/F1 known.', out: saw })}`,
-        known: 'T/F1 waiting: exports are JSON only.',
-        results: 'Question one (w-1): export CSV.',
-        context: 'Exports are files.',
-      },
-    })
-    assert.equal(sorting.isError, undefined, JSON.stringify(sorting.content))
-    const sorted = await finished(home, sorting.structuredContent.work)
-    assert.equal(sorted.status, 'succeeded', sorted.reason)
-    assert.deepEqual(
-      sorted.steps.map((step) => [step.id, step.attempts.map((attempt) => attempt.worker)]),
-      [['sort', ['claude-code/1']]],
-    )
-    assert.equal((await client.call('artifact_read', { artifact: sorted.result })).structuredContent.text, 'T/F1 known.')
     const inside = JSON.parse(readFileSync(saw, 'utf8'))
-    assert.deepEqual([inside.entries, inside.git], [[], false], 'the step works in an empty directory')
-    const at = ['context:\nExports are files.', 'known:\nT/F1 waiting: exports are JSON only.', 'results:\nQuestion one (w-1): export CSV.'].map((part) =>
-      inside.prompt.indexOf(part),
-    )
-    assert.ok(at[0]! >= 0 && at[0]! < at[1]! && at[1]! < at[2]!, `context, known, then results: ${at}`)
+    assert.deepEqual([inside.entries, inside.git], [[], false], 'a step that reads no repository works in an empty directory')
     let fetched = 0
     const page = createServer((_req, res) => {
       fetched++
@@ -1510,22 +1487,27 @@ exec '${realGit}' "$@"
     }
     const question = { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify({ mode: 'text', texts: reports })}` }
     // A name that is no Workflow is refused with the list of those that are, by the server of the client and by the Host.
-    const unknown = { workflow: 'diff-review', task: { title: 'Read the diff', reviews: view.id } }
     const names = Object.keys(workflows)
-    const said = await client.call('work_submit', unknown)
-    assert.equal(said.isError, true)
-    const byHost = await call(socketPath(home), 'work.submit', unknown as never).then(
-      () => 'admitted',
-      (error: Error) => error.message,
-    )
-    for (const text of [JSON.stringify(said.content), byHost]) {
-      const listed = /expected one of ([a-z"|\\-]+)/.exec(text)?.[1]?.match(/[a-z-]+/g) ?? []
-      assert.deepEqual(listed.sort(), names.sort(), text)
-      assert.equal(
-        listed.some((name) => name === unknown.workflow),
-        false,
-        text,
+    for (const unknown of [
+      { workflow: 'diff-review', task: { title: 'Read the diff', reviews: view.id } },
+      { workflow: 'attest', task: { title: 'Check a report', report: 'Prices fell.' } },
+      { workflow: 'sort', task: { title: 'Sort', goal: 'One finding a line.', known: 'None.', results: 'Export CSV.' } },
+    ]) {
+      const said = await client.call('work_submit', unknown)
+      assert.equal(said.isError, true, unknown.workflow)
+      const byHost = await call(socketPath(home), 'work.submit', unknown as never).then(
+        () => 'admitted',
+        (error: Error) => error.message,
       )
+      for (const text of [JSON.stringify(said.content), byHost]) {
+        const listed = /expected one of ([a-z"|\\-]+)/.exec(text)?.[1]?.match(/[a-z-]+/g) ?? []
+        assert.deepEqual(listed.sort(), names.sort(), text)
+        assert.equal(
+          listed.some((name) => name === unknown.workflow),
+          false,
+          text,
+        )
+      }
     }
     const refused = await client.call('work_submit', { workflow: 'research', project: 'repo', task: question })
     assert.equal(refused.isError, true)
@@ -1594,25 +1576,8 @@ exec '${realGit}' "$@"
         [['soil', 1]],
       )
       assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
-      // What it was sorted into is written by one client and read by another.
-      const finding = {
-        finding: 'The queue shows no age.',
-        state: 'waiting',
-        reason: 'No failure yet.',
-        passage: 'README.md:1',
-        change: 'Show it.',
-        done: 'It is shown.',
-        admits: 'A late Work.',
-        seen: [done.id],
-        changed: '2026-12-01',
-      }
-      assert.deepEqual(
-        (await client.call('research_record', { project: 'repo', entries: { findings: [{ ...finding, topic: 'queue' }], handled: [done.id] } }))
-          .structuredContent,
-        { findings: ['queue/F1'], insights: [] },
-      )
-      assert.deepEqual(JSON.parse((await system(home, 'research', 'findings', '--project', 'repo')).stdout), { findings: [{ ...finding, id: 'queue/F1' }] })
-      assert.deepEqual(JSON.parse((await system(home, 'research', 'insights', '--project', 'repo')).stdout), { insights: [] })
+      // Its mark is written by one client and read by another.
+      assert.deepEqual((await client.call('research_change', { works: [done.id], handled: 'findings' })).structuredContent, { changed: [done.id] })
       assert.equal(JSON.parse((await system(home, 'research', 'show', '--work', done.id)).stdout).handled.to, 'findings')
       // Marked and cleaned: only the raw logs go, for good, and a backup taken afterwards is whole.
       assert.deepEqual(JSON.parse((await system(home, 'research', 'change', '--works', done.id, '--handled', 'repository')).stdout), { changed: [done.id] })
@@ -2596,12 +2561,10 @@ ${claim}`,
     const text = { title: 'T', goal: `FAKE ${JSON.stringify({ mode: 'text', text: 'Done.' })}` }
     const asks = { ...text, decides: 'D', evidence: 'E' }
     const others: Record<string, object> = {
-      attest: { project: 'repo', task: { title: 'T', report: 'R' } },
       brainstorm: { project: 'repo', task: text },
       investigate: { repository: repo, task: asks },
       research: { project: 'repo', task: asks },
       review: { task: { title: 'T', reviews: works[0] } },
-      sort: { project: 'repo', task: { ...text, known: 'None.', results: 'R' } },
     }
     assert.deepEqual([...Object.keys(others), 'development', 'engineering'].sort(), Object.keys(workflows).sort(), 'each bundled Workflow is tried')
     const admitted = await Promise.all(
@@ -3596,6 +3559,15 @@ fs.chmodSync = (...args) => {
       pullRequests: object[]
       artifacts: Record<string, { kind: string; text: string }>
     }
+    // A release that kept findings has tables for them, and marks that it wrote with them.
+    const research = ended.find(({ workflow }) => workflow.id === 'research')!
+    const mark = { at: '2026-12-01T08:30:00.000Z', to: 'findings' }
+    inStore(home, (store) => {
+      for (const table of ['system_research_findings', 'system_research_insights', 'system_research_pending', 'system_evolution_runs'])
+        store.exec(`CREATE TABLE IF NOT EXISTS "u_${table}" (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT`)
+      store.exec("INSERT OR IGNORE INTO units (name, version) VALUES ('system_evolution', 1)")
+      store.prepare('INSERT INTO u_system_research_handled (key, value) VALUES (?, ?)').run(research.id, JSON.stringify(mark))
+    })
     // The stand-in `gh` holds the pull requests the release left, so that a view reads their state from it.
     updateState(join(home, 'github.json'), (state) => void (state.prs = pullRequests))
     // A newer release wrote fields that no schema here names, on each record, event and object of an ended and of the unfinished Work.
@@ -3615,6 +3587,14 @@ fs.chmodSync = (...args) => {
       assert.partialDeepStrictEqual(await call(socketPath(home), 'artifact.read', { artifact }), old, artifact)
     const again = await call(socketPath(home), 'work.submit', { workflow: 'brainstorm', project: 'repo', task: JSON.parse(artifacts[running.task]!.text), key })
     assert.deepEqual([again.work, again.duplicate], [running.id, true], 'a request sent again finds its Work')
+    const result = await call(socketPath(home), 'research.show', { work: research.id })
+    assert.deepEqual([result.status, result.reason, result.task, result.handled], [research.status, research.reason, research.task, mark])
+    assert.deepEqual(
+      (await call(socketPath(home), 'research.list', { handled: 'yes' })).results.map(({ work, handled }) => [work, handled]),
+      [[research.id, mark]],
+    )
+    for (const name of ['evolution.list', 'research.findings', 'no.such'])
+      await assert.rejects(request(socketPath(home), name, {}), { code: 'unknown_operation', message: new RegExp(`^unknown operation ${name};`) })
 
     const view = await finished(home, running.id)
     assert.equal(view.status, 'succeeded', view.reason)
@@ -3657,6 +3637,42 @@ fs.chmodSync = (...args) => {
       serve(t, home),
       new RegExp(`the Host exited with 1: [^]*domain 'system_work': stored record '${running.id}' in table 'work' does not match its schema`),
     )
+  })
+
+  test('a finished Work whose Workflow this release no longer has is listed, shown and reported, and its texts are read', { timeout: 300_000 }, async (t) => {
+    const { home } = site(t)
+    // The store of a Host that still had `attest`, after one such Work: one quotation, of an address that is not public.
+    // The prompt of its Attempt is left out, for it names a directory of the machine that made it.
+    cpSync(resolve(import.meta.dirname, 'fixtures', 'attest-store'), home, { recursive: true })
+    const id = 'w-9da078caa5922102'
+    const before = storedRecord(home, id)
+    await serve(t, home)
+    assert.equal('attest' in workflows, false)
+
+    const [title, admittedAt] = ['Check a report on prices.', '2026-12-29T21:13:00.089Z']
+    assert.deepEqual(await call(socketPath(home), 'work.list', {}), { works: [{ id, status: 'succeeded', title, workflow: 'attest', admittedAt }] })
+    const view = await call(socketPath(home), 'work.show', { work: id })
+    assert.deepEqual([view.status, view.workflow, view.integration, view.events], ['succeeded', { id: 'attest', version: 2 }, { state: 'none' }, 6])
+    assert.deepEqual(
+      view.steps.map((step) => [step.id, step.state, step.attempts.map((attempt) => attempt.worker)]),
+      [
+        ['attest', 'succeeded', ['claude-code/1']],
+        ['citations', 'succeeded', ['citations/gate']],
+      ],
+    )
+    const text = async (artifact: string) => (await call(socketPath(home), 'artifact.read', { artifact })).text
+    const result = await text(view.result!)
+    assert.ok(result.startsWith('1 claim is supported.\n\nPrices fell in May.\n\n> Prices fell in May.\n\nSource: http://127.0.0.1/prices\n\n---\n'), result)
+    assert.match(result, /of step attest, sha256 [0-9a-f]{64}: no verdict\n1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source\./)
+    assert.equal(JSON.parse(await text(view.task)).title, title)
+
+    const report = await call(socketPath(home), 'work.report', {})
+    assert.deepEqual(report.works, { total: 1, byWorkflow: { attest: 1 }, byStatus: { succeeded: 1, failed: 0, cancelled: 0, running: 0 } })
+    assert.deepEqual(
+      report.workflows!.map(({ workflow, works, outputTokens }) => [workflow, works, outputTokens]),
+      [['attest', 1, 50]],
+    )
+    assert.deepEqual(storedRecord(home, id), before, 'what is stored is not rewritten')
   })
 
   test('a backup refuses a damaged attachment, a damaged store, a second run of its home or into its destination and a destination that is not closed to others, keeps the newest n, and removes only what it made and can', {

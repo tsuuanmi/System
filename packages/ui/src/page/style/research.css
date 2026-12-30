@@ -35,6 +35,11 @@
 .hh {
   margin: 22px 0 4px;
 }
+h4.hh {
+  font-size: var(--small);
+  font-weight: 400;
+  color: var(--dim);
+}
 .hq {
   display: flex;
   flex-wrap: wrap;
@@ -42,8 +47,9 @@
   align-items: center;
   margin-top: 18px;
 }
+/* The heading keeps its word whole: buttons that leave less than that go to the next line. */
 .hq .hh {
-  flex: 1;
+  flex: 1 1 auto;
   max-width: none;
   margin: 0;
 }
@@ -57,9 +63,9 @@
   flex: 1;
 }
 
-/* What the middle shows in place of a report, in a narrower column. */
+/* What the middle shows in place of a report, in the box of one. */
 .behind {
-  max-width: 690px;
+  max-width: 1300px;
   margin: 0 auto;
 }
 .behind > h2:first-child {
@@ -84,7 +90,7 @@
   color: var(--ink);
 }
 
-/* What is new: a sentence, with its Topic and day below it. */
+/* What is new: a sentence, with its Topic below it. */
 .nw {
   padding: 12px;
   line-height: 1.55;

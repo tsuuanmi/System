@@ -15,7 +15,7 @@ Without any file one sentence says that no product is measured yet.
 
 ## A product
 
-It stands beside the list, until you choose one the first. In a window of one column it has a page of its own, at the address `#operations?product=<project>/<product>`.
+It stands beside the list, until you choose one the first. In one column it has its own page, `#operations?product=<project>/<product>`, which names its Project unless the title does.
 
 - **When it was measured**, and when it is next. In the colour of a fault, the first of these that is true:
   - `failed` is there: "The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan".

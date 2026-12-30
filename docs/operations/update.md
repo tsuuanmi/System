@@ -10,8 +10,9 @@ related: ["[[docs/operations/when-something-fails]]"]
 ## Before an update
 
 - **Note the release that runs**, `root` of `system host status`: it is the way back.
-- **Submit nothing** between the backup below and the update, and see that no Schedule or [run of a finding](give-an-account-work.md#carry-findings-through) does. That backup is the only way back once the new release wrote a record that the older one [cannot read](what-closes-the-way-back.md).
-- **From a `development` Workflow before version 11 to a later one:** give an Account [`review.finding`](give-an-account-work.md#reviews), or most `development` submissions are refused, and merge or close the pull request of each open run of a finding, or the run stops.
+- **Submit nothing** between the backup below and the update, and see that no Schedule does. That backup is the only way back once the new release wrote a record that the older one [cannot read](what-closes-the-way-back.md).
+- **From a `development` Workflow before version 11 to a later one:** give an Account [`review.finding`](give-an-account-work.md#reviews), or most `development` submissions are refused.
+- **A patch for a row that the new release does not have**, such as `- id: evolution` in `cordis.patch.yml`, changes nothing, and `settings.reason` of `system host status` says `patch: entry "evolution" not found` until you take it out.
 
 ## Update
 

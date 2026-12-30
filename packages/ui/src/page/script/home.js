@@ -10,7 +10,7 @@ const hidden = () =>
   late()
 
 const waits = () => {
-  const c = D.asked.filter((a) => mine(a) && !settled(a) && !twins(a).length).length + out().length
+  const c = D.asked.filter((a) => mine(a) && !twins(a).length).length + out().length
   return c
     ? `${c}${hidden() ? '+' : ''} ${c === 1 && !hidden() ? 'thing' : 'things'} for you`
     : hidden()
@@ -68,22 +68,18 @@ const twinHtml = (r) =>
     .join('')
 
 // The questions that wait, in the order of the notes; the Accounts to sign in come after them.
-const questionsNow = () => D.asked.filter((a) => mine(a) && !leaves(a) && !twins(a).length)
+const questionsNow = () => D.asked.filter((a) => mine(a) && !twins(a).length)
 
 // What stands in the pane: the part of System that the address names, else what was chosen, else the first that waits, which stays
-// while it is in the list, whatever a read brings before it. A chosen question whose pull requests are over and a Work that ended
-// stay until another is chosen, so that what became of them is seen. `S.at` has the question and its key as they were read, and
-// `S.first` the key.
+// while it is in the list, whatever a read brings before it. A chosen Work that ended stays until another is chosen, so that what
+// became of it is seen. `S.at` has the key of a question as it was read, and so has `S.first`.
 const atNow = () => {
   const k = named0() ? S.under : partNamed(),
     at = S.at
   if (k && partIs(k)) return { kind: 'part', key: k }
   if (at?.kind === 'wait') {
-    const i = R.asked.findIndex((a) => askId(a, R.asked) === at.key),
-      now = D.asked[i],
-      a = now || veiled(at.a)
-    if (now) at.a = R.asked[i]
-    if (mine(a) && (now ? !twins(now).length : settled(a))) return { ...at, key: now ? askId(now) : veiled(at.key), a }
+    const a = D.asked[R.asked.findIndex((a) => askId(a, R.asked) === at.key)]
+    if (a && mine(a) && !twins(a).length) return { ...at, key: askId(a), a }
   }
   if (at?.kind === 'sign' && out().includes(at.key)) return at
   if (at?.kind === 'run') {

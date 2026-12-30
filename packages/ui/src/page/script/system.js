@@ -7,9 +7,7 @@ const troubled = () => plans().filter((s) => s.reason || s.troubles.length || s.
 const unreadHtml = () =>
   `<p class="d">${looks().length > 1 ? 'More may need a look' : 'It is not known whether System is well'}.</p>${newer(Object.keys(OPS))}${D.unknown.map((x) => `<p class="bad">${e(line0(x))}</p>`).join('')}${gaps()
     .map((x) => `<p class="bad">Not read: ${e(x)}.</p>`)
-    .join(
-      '',
-    )}${D.namesFailed ? `<p class="bad">The names could not be read: ${e(D.namesFailed)}.</p>` : ''}${D.approve?.trouble ? `<p class="bad">${e(D.approve.trouble)}</p>` : ''}`
+    .join('')}${D.namesFailed ? `<p class="bad">The names could not be read: ${e(D.namesFailed)}.</p>` : ''}`
 
 // How many pull requests are open: with "+" where there may be more, and not known where none was read.
 const openPulls = () => {
@@ -31,18 +29,15 @@ const pullsHtml = () => {
     (D.pulls.length
       ? box(
           D.pulls
-            .map((p) => {
-              const f = fateAt(p),
-                why = f && fateWhy(f)
-              return `<div class="li"><div>${pr(p)} <span${tip(p.title)}>${e(name(p.title))}</span>${why ? `<br><span class="${wrong(f) ? 'bad' : 'd'}">${e(why)}</span>` : ''}</div><span class="${p.checks === 'failing' ? 'bad' : 'd'}">${p.draft ? 'Draft, ' : ''}${e(CI[p.checks] || p.checks)}${p.checks === 'passed' && !p.busy && !f ? ', waits for its merge' : ''}</span>${review(p, 'h')}</div>`
-            })
+            .map(
+              (p) =>
+                `<div class="li"><div>${pr(p)} <span${tip(p.title)}>${e(name(p.title))}</span></div><span class="${p.checks === 'failing' ? 'bad' : 'd'}">${p.draft ? 'Draft, ' : ''}${e(CI[p.checks] || p.checks)}${p.checks === 'passed' && !p.busy ? ', waits for its merge' : ''}</span></div>`,
+            )
             .join(''),
         )
       : openPulls() === 0
         ? none('None.')
-        : '') +
-    pullsLeft() +
-    byNumber()
+        : '') + pullsLeft()
   )
 }
 
@@ -60,16 +55,6 @@ const pullsLeft = () => {
       ? say(`The open pull requests of ${D.pullsUnknown} ${D.pullsUnknown === 1 ? 'repository' : 'repositories'} are not known.`)
       : '')
   )
-}
-
-// A number reaches an open pull request that the list left out, where the page may approve in its repository.
-const byNumber = () => {
-  const at = D.approve?.repository.toLowerCase(),
-    is = (x) => x.toLowerCase() === at,
-    { cut, listed, repositories } = D.pullsLeft
-  return at && (cut.some(is) || (repositories && !listed.some(is)))
-    ? `<p class="field"><label for="num">Review a pull request of ${e(D.approve.repository)} by its number</label></p><p class="row"><input id="num" inputmode="numeric" autocomplete="off" value="${e(S.num)}"><button id="bynum" data-bynum="1">Review</button></p><p id="numwhy" class="bad" role="alert">${e(S.numWhy)}</p>`
-    : ''
 }
 
 const hostHtml = () =>

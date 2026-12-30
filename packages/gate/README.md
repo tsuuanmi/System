@@ -1,7 +1,7 @@
 ---
 summary: Says whether a pull request into dev meets the merge rule, and merges nothing
 covers: [packages/gate/bin/gate.ts]
-related: ["[[packages/merge/README]]", "[[packages/ui/README]]", "[[packages/evolution/README]]", "[[docs/architecture/work-and-pull-request]]"]
+related: ["[[packages/merge/README]]", "[[packages/ui/README]]", "[[docs/architecture/work-and-pull-request]]"]
 ---
 # gate
 
@@ -61,4 +61,4 @@ Test it: `node --test packages/gate/tests/*.test.ts`.
 
 ## Connected
 
-[`merge`](../merge/README.md) and the [command of `ui`](../ui/docs/merge-command.md) run it before they merge. [`evolution`](../evolution/README.md) uses its rule. Why: [Work and pull request](../../docs/architecture/work-and-pull-request.md).
+[`merge`](../merge/README.md) and the [command of `ui`](../ui/docs/merge-command.md) run it before they merge. Why: [Work and pull request](../../docs/architecture/work-and-pull-request.md).

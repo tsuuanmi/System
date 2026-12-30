@@ -13,7 +13,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 ├── reports.yml              settings of the reports command
 ├── remote-control.txt       directories whose Remote Control servers a script reopens
 ├── projects/<name>/         notes, Memory, work list and Questions of a Project
-├── ui/                      names, approvals and set-aside Schedules of the dashboard
+├── ui/                      names and set-aside Schedules of the dashboard
 ├── .credentials.yaml        tokens and website logins
 ├── accounts/                a login directory for each Account
 ├── state.sqlite             the store, with state.sqlite-wal and state.sqlite-shm
@@ -45,7 +45,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 | `projects/<name>/` | No: [people's notes](#the-files-of-a-project) |
 | `ui/names.json`, yours and the dashboard's | If its [labels, emails](../../ui/docs/names.md) and free limit resets may be lost |
 | `ui/schedules-aside.yml` | If no [paused or deleted Schedule](../../ui/docs/change-schedules.md) is to return |
-| `ui/approvals.*` | While no dashboard runs: [approvals](../../ui/docs/approve-a-merge.md) that wait are lost |
+| `ui/approvals.*` | Yes: nothing reads them |
 | `.credentials.yaml`, yours | No: sign in again |
 | `accounts/`, filled by [signing in](../../../docs/operations/sign-in-an-account.md#steps) | No: sign in again, and earlier sessions are lost |
 | `state.sqlite`, `-wal`, `-shm` | No: every record |
@@ -77,7 +77,7 @@ The Host writes only when a client asks: `TODO.yml` when it [changes the list](.
 - `TODO.yml` and `HANDOFF.md` for [`status`](../../api/docs/status.md);
 - `project.yml`, `learning/` and the names in `schedules/` for [`project.list`](../../api/docs/projects-and-topics.md#see-them).
 
-The [other notes](../../../docs/operations/coordinator-notes.md) it leaves alone.
+It does not read `operations/<product>.yml`, the limits of a product in use ([its form](../../ui/docs/operations-page.md#the-files-of-a-product)): a program outside the Host writes it, for the dashboard. The [other notes](../../../docs/operations/coordinator-notes.md) it leaves alone.
 
 ## Outside the Host home
 

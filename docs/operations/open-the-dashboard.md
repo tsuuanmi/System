@@ -1,5 +1,5 @@
 ---
-summary: How to turn the Host's web page on for your devices, add buttons to it and take it away
+summary: How to turn the Host's web page on for your devices, let it change Schedules and take it away
 ---
 # Open the dashboard
 
@@ -37,13 +37,12 @@ Each stands beside `allow` and is off by default ([all settings](../../packages/
 | --- | --- | --- |
 | `changelog: owner/name` | Shows [each release](../../packages/ui/docs/changelog.md) | `gh` on the Host's `PATH`, signed in under its `HOME` |
 | `schedules: true` | [Changes and deletes Schedules](../../packages/ui/docs/change-schedules.md), and asks Questions, whose text goes to outside websites | `serve` |
-| `approve: { repository: owner/name, checkout: /home/me/name }` | [Merges a pull request](../../packages/ui/docs/approve-a-merge.md) you approve | Linux, `serve`, `git`, and `gh` as above, with leave to merge |
 
-**Before `schedules` or `approve`**, read [who else can then press](../../packages/ui/docs/who-can-reach-it.md), and turn off each proxy of your own at the address or to the page's port. If one ever served the page there, give `serve.https` a port that no proxy of yours ever served.
+**Before `schedules`**, read [who else can then press](../../packages/ui/docs/who-can-reach-it.md), and turn off each proxy of your own at the address or to the page's port. If one ever served the page there, give `serve.https` a port that no proxy of yours ever served.
 
 ## Move it
 
-Change `serve.https`. A change of the row, and a restart of the Host, [cuts a merge off](../../packages/ui/docs/approve-a-merge.md#how-long-an-approval-holds): look at the pull request afterwards.
+Change `serve.https`.
 
 ## Take it away
 
@@ -51,6 +50,6 @@ Remove the row's lines. **When they were the only ones, leave `[]` in the file**
 
 ## With a proxy of your own
 
-Without `serve`, give the row `port` and `allow` and run the proxy yourself, such as `tailscale serve --bg --https=8443 http://127.0.0.1:<port>`. `approve` and `schedules` are then refused.
+Without `serve`, give the row `port` and `allow` and run the proxy yourself, such as `tailscale serve --bg --https=8443 http://127.0.0.1:<port>`. `schedules` is then refused.
 
 **The proxy stays when the page is gone.** Turn it off before you turn the page off, stop the Host or change the port. While nothing listens there, also during a restart, another user of the machine can: they are handed your requests with your login, and show their page at your address.

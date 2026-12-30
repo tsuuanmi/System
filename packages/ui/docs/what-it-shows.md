@@ -13,9 +13,8 @@ A press on a row shows the whole: beside the list, or on a phone in a dialog, as
 **For you:** what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, then the Accounts that are signed out, each by its [label](names.md) or a name such as "Muse 1", with its reference where it is open. You answer in the chat with the Coordinator.
 
 - `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press.
-- `#41` in a question can be of another repository than the page takes it for: read in the dialog which one a button reads.
+- `#41` in a question can be of another repository than the page takes it for: read in the dialog which one its link opens.
 - An address that begins with `https://` is a link, but not one that was cut.
-- A question leaves by itself once its pull requests are all known to be merged or closed. It stays where its text may name something else: another number, also of no pull request, another address on GitHub, or words that were cut. One still in the notes 30 minutes later is shown again.
 
 **Running:** each running Work and for how long.
 
