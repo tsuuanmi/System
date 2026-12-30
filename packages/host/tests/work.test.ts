@@ -1070,9 +1070,12 @@ StatementSync.prototype.run = function (...values) {
         `${operation} ${JSON.stringify(params)}`,
       )
 
-    const { work } = (await client.call('work_submit', asked('total/1'))).structuredContent
-    assert.match((await client.call('work_submit', asked('total/2'))).content[0].text, /1 Works/)
-    const again = (await client.call('work_submit', asked('total/1'))).structuredContent
+    const keys = ['total/1', 'total/2']
+    const both = await Promise.all(keys.map((key) => client.call('work_submit', asked(key))))
+    const n = both.findIndex(({ isError }) => !isError)
+    assert.ok(n !== -1 && /1 Works/.test(both[1 - n]!.content[0].text), `one of two at once takes the last place: ${JSON.stringify(both)}`)
+    const { work } = both[n]!.structuredContent
+    const again = (await client.call('work_submit', asked(keys[n]!))).structuredContent
     assert.deepEqual([again.work, again.duplicate], [work, true], 'a request sent again is not held to the limit')
     // Only the machine is held to the limit.
     const own = await call(socketPath(home), 'work.submit', { ...asked(), task: task('Add sum here.', adds) })
@@ -1514,33 +1517,122 @@ syncBuiltinESMExports()`
     t.after(() => rmSync(user, { recursive: true, force: true }))
     const home = join(user, 'a home')
     const notes = join(home, 'projects', 'repo')
-    const logins = join(home, 'accounts', 'codex', '1')
-    for (const directory of [notes, logins]) mkdirSync(directory, { recursive: true })
+    for (const directory of [
+      notes,
+      join(home, 'projects', 'account'),
+      join(home, 'projects', 'signed'),
+      join(home, 'schedules'),
+      join(home, 'attachments'),
+      join(home, 'projects', 'taken'),
+      join(home, 'accounts', 'codex', '1'),
+    ])
+      mkdirSync(directory, { recursive: true })
     new DatabaseSync(join(home, 'state.sqlite')).close()
     writeFileSync(join(notes, 'm.txt'), 'a note')
     writeFileSync(join(notes, 'pair-1'), 'two names')
     linkSync(join(notes, 'pair-1'), join(notes, 'pair-2'))
     writeFileSync(join(home, 'reports.yml'), '[]\n')
-    // Once `m.txt` is copied, one login gets its first hard link among the notes, and another is moved there.
-    for (const name of ['linked', 'moved']) writeFileSync(join(logins, name), 'a login')
-    const saves = `import fs from 'node:fs'
+    writeFileSync(join(home, '.credentials.yaml'), 'a login')
+    writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
+    // The one hard link of a login that is saved meanwhile, and a login with one name, in an Account directory among the projects.
+    linkSync(join(home, '.credentials.yaml'), join(notes, 'token'))
+    // One in the Schedule state, which is copied before the store.
+    writeFileSync(join(home, 'accounts', 'codex', '1', 'state-key'), 'a login')
+    linkSync(join(home, 'accounts', 'codex', '1', 'state-key'), join(home, 'schedules', 'linked'))
+    writeFileSync(join(home, 'schedules', 'state.json'), '{}')
+    writeFileSync(join(home, 'projects', 'account', 'auth.json'), 'a login')
+    symlinkSync(join(home, 'projects', 'account'), join(home, 'accounts', 'codex', '2'))
+    // A login that is one file among the notes.
+    writeFileSync(join(notes, 'secret'), 'a login')
+    symlinkSync(join(notes, 'secret'), join(home, 'accounts', 'codex', '1', 'secret'))
+    // Where a login is first saved, and the login that gets its first hard link, both meanwhile.
+    symlinkSync(join(home, 'projects', 'signed'), join(home, 'accounts', 'codex', '3'))
+    writeFileSync(join(home, 'accounts', 'codex', '1', 'key'), 'a login')
+    // Logins with one name that are moved into a copied entry meanwhile.
+    for (const name of ['moved', 'early']) writeFileSync(join(home, 'accounts', 'codex', '1', name), 'a login')
+    /** A backup during which `act` runs, once `m.txt` is copied; `first` runs before it. */
+    const during = async (act: string, first = '') => {
+      const saves = `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-const [logins, notes] = ${JSON.stringify([logins, notes])}
+const [home, notes] = ${JSON.stringify([home, notes])}
 const copy = fs.copyFileSync
+function save(path, text) {
+  fs.writeFileSync(path + '.new', text)
+  fs.renameSync(path + '.new', path)
+}
 fs.copyFileSync = (from, to, mode) => {
   copy(from, to, mode)
-  if (from !== notes + '/m.txt') return
-  fs.linkSync(logins + '/linked', notes + '/../taken/linked')
-  fs.renameSync(logins + '/moved', notes + '/../taken/moved')
+  if (from === notes + '/m.txt') act()
 }
+function act() {
+  ${act}
+}
+${first}
 syncBuiltinESMExports()`
-    mkdirSync(join(home, 'projects', 'taken'))
-    const run = await execute(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(saves)}`, launcher, 'backup'], environment(home))
-    assert.equal(run.status, 0, run.stderr)
-    const report = JSON.parse(run.stdout) as { path: string; leftOut: string[] }
-    assert.deepEqual(report.leftOut, ['projects/taken/linked', 'projects/taken/moved'], 'the logins, and no note')
+      const run = await execute(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(saves)}`, launcher, 'backup'], environment(home))
+      assert.equal(run.status, 0, run.stderr)
+      return JSON.parse(run.stdout) as { path: string; leftOut: string[] }
+    }
+    /** Has `act` run once the Schedule state is copied, before any other file is. */
+    const afterState = (act: string) => `const copyNext = fs.copyFileSync
+fs.copyFileSync = (from, ...rest) => {
+  copyNext(from, ...rest)
+  if (from !== home + '/schedules/state.json') return
+  ${act}
+}
+`
+    /** Has `act` run before the attachments are copied: the first `chmodSync` follows the copy of the store. */
+    const afterStore = (act: string) => `const chmod = fs.chmodSync
+fs.chmodSync = (...args) => {
+  chmod(...args)
+  fs.chmodSync = chmod
+  syncBuiltinESMExports()
+  ${act}
+}
+`
+    const report = await during(
+      `save(home + '/.credentials.yaml', 'a login')
+  fs.writeFileSync(home + '/projects/signed/auth.json', 'a login')
+  fs.linkSync(home + '/accounts/codex/1/key', home + '/projects/taken/key')
+  fs.renameSync(home + '/accounts/codex/1/moved', home + '/projects/taken/moved')
+  fs.renameSync(notes + '/secret', home + '/projects/taken/secret.bak')
+  save(notes + '/secret', 'a login')`,
+      afterState(`fs.renameSync(home + '/accounts/codex/1/early', home + '/projects/taken/early')
+  fs.writeFileSync(home + '/accounts/codex/1/fresh', 'a login')
+  fs.linkSync(home + '/accounts/codex/1/fresh', home + '/projects/taken/fresh')`) +
+        afterStore(`fs.writeFileSync(home + '/accounts/codex/1/last', 'a login')
+  fs.linkSync(home + '/accounts/codex/1/last', home + '/attachments/last')`),
+    )
+    assert.deepEqual(
+      report.leftOut,
+      [
+        'attachments/last',
+        'projects/account/auth.json',
+        'projects/repo/secret',
+        'projects/repo/token',
+        'projects/signed/auth.json',
+        'projects/taken/early',
+        'projects/taken/fresh',
+        'projects/taken/key',
+        'projects/taken/moved',
+        'projects/taken/secret.bak',
+        'schedules/linked',
+      ],
+      'the logins, and no note',
+    )
     const pair = ['pair-1', 'pair-2'].map((name) => statSync(join(report.path, 'projects', 'repo', name)).ino)
     assert.equal(pair[0], pair[1], 'two names of one file stay one')
+
+    // The credentials are a link here, which is made to lead to another file of the home meanwhile.
+    for (const name of ['one', 'two']) writeFileSync(join(notes, name), 'a login')
+    rmSync(join(home, '.credentials.yaml'))
+    symlinkSync(join(notes, 'one'), join(home, '.credentials.yaml'))
+    const { leftOut } = await during(
+      '',
+      afterState(`fs.rmSync(home + '/.credentials.yaml')
+  fs.symlinkSync(notes + '/two', home + '/.credentials.yaml')`),
+    )
+    for (const name of ['one', 'two']) assert.ok(leftOut.includes(`projects/repo/${name}`), `the credentials led to ${name}`)
 
     // The block of the page on a restore, on this home, whose path is relative, has a space and ends in a slash.
     const restorePage = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/restore-a-backup.md'), 'utf8')
@@ -1769,7 +1861,7 @@ syncBuiltinESMExports()`
     assert.deepEqual(storedRecord(home, id), before, 'what is stored is not rewritten')
   })
 
-  test('a backup refuses a damaged attachment, a damaged store, a second run of its home and a destination that is not closed to others or in the home, keeps the newest n, and removes only what it made', {
+  test('a backup refuses a damaged attachment, a damaged store, a second run of its home or into its destination, a disk without modes or links and a destination that is not closed to others or in the home, keeps the newest n, and removes only what it made', {
     timeout: 300_000,
   }, async (t) => {
     const { dir, home, repo } = site(t)
@@ -1778,65 +1870,129 @@ syncBuiltinESMExports()`
     const { text } = await call(socketPath(home), 'artifact.read', { artifact: view.task })
     host.kill('SIGTERM')
     await exited(host)
+    symlinkSync('missing-schedule-state', join(home, 'schedules'))
     const to = join(dir, "it's copies")
-    // What looks like a backup and is none, for it lacks its store, a directory of the operator, and what a killed run leaves.
-    const others = ['.system-backup-partial-notes', '2000-01-01T00-00-00.000Z']
+    // What looks like a backup and is none, a directory of the operator, and what a killed run leaves.
+    const others = ['.system-backup-partial-notes', ...[0, 1, 2].map((n) => `2000-01-01T00-00-00.00${n}Z`)]
     for (const name of [...others, '.system-backup-partial-2000-01-02T00-00-00.000Z']) mkdirSync(join(to, name), { recursive: true })
-    writeFileSync(
-      join(to, others[1]!, 'backup.json'),
-      JSON.stringify({ made: 'system backup', home, at: '2000-01-01T00:00:00.000Z', works: 1, artifacts: 1, bytes: 1 }),
-    )
+    // Each lacks one thing: the whole manifest, the store, and a store that is no link.
+    const manifest = { made: 'system backup', home, at: '2000-01-01T00:00:00.000Z', works: 1, artifacts: 1, bytes: 1 }
+    for (const [n, name] of others.slice(1).entries())
+      writeFileSync(join(to, name, 'backup.json'), JSON.stringify(n === 0 ? { ...manifest, at: undefined } : manifest))
+    writeFileSync(join(to, others[1]!, 'state.sqlite'), '')
+    symlinkSync('backup.json', join(to, others[3]!, 'state.sqlite'))
     /** A backup that fails with `status` and `says` why, and leaves `at` as it was. */
-    const refuses = async (says: RegExp | string, args = ['--to', to, '--keep', '1'], { status = 1, at = to } = {}) => {
+    const refuses = async (says: RegExp | string, args: string[], { status = 1, at = to } = {}) => {
       const before = tree(at)
       const run = await backup(home, ...args)
       assert.deepEqual([run.status, run.stdout, tree(at)], [status, '', before], run.stderr)
       assert.ok(typeof says === 'string' ? run.stderr.includes(says) : says.test(run.stderr), run.stderr)
       return run.stderr
     }
-    const run = async () => {
-      const result = await backup(home, '--to', to, '--keep', '2')
+    const run = async (keep: number, from = home) => {
+      const result = await backup(from, '--to', to, '--keep', String(keep))
       assert.equal(result.status, 0, result.stderr)
-      return (JSON.parse(result.stdout) as { path: string }).path.slice(to.length + 1)
+      const report = JSON.parse(result.stdout) as { path: string; leftOut: string[] }
+      assert.deepEqual(report.leftOut, ['schedules'], 'a broken entry is named; an absent entry is not')
+      return report.path.slice(to.length + 1)
     }
     for (const mode of [0o720, 0o702]) {
       chmodSync(to, mode)
-      const close = /chmod go-w '.*'(?=[;\n])/.exec(await refuses('may be written by other users'))
+      const close = /chmod go-w '.*'(?=[;\n])/.exec(await refuses('may be written by other users', ['--to', to]))
       assert.equal((await execute('sh', ['-c', close![0]])).status, 0)
       assert.equal(statSync(to).mode & 0o777, 0o700, 'the command it names closes the directory')
     }
     await refuses(/^host backup: \/usr belongs to another user: .*mkdir -m 700/, ['--to', '/usr'])
 
-    const [first, second] = [await run(), await run()]
+    const first = await run(2)
+    const { release, ...earlier } = JSON.parse(readFileSync(join(to, first, 'backup.json'), 'utf8')) as Record<string, unknown>
+    assert.equal(release, git(import.meta.dirname, 'rev-parse', 'HEAD'), 'the commit of the code that made it')
+    // One without it, as an earlier release made, counts all the same: it is shared with and removed.
+    writeFileSync(join(to, first, 'backup.json'), JSON.stringify(earlier))
+    const second = await run(2)
     const inode = (name: string) => statSync(join(to, name, attachment(text))).ino
     assert.equal(inode(second), inode(first), 'an unchanged attachment is shared with the previous backup')
     assert.notEqual(inode(second), statSync(join(home, attachment(text))).ino, 'and never with the live home')
     // A copy that went bad is not shared: the next one takes the bytes of the live home.
     chmodSync(join(to, second, attachment(text)), 0o600)
     writeFileSync(join(to, second, attachment(text)), 'rot')
-    const third = await run()
+    const third = await run(2)
     assert.deepEqual(readdirSync(to).sort(), [...others, second, third, ...backupLockFiles], 'only the oldest one and the leftover are removed')
 
     // In the home a backup goes into `backups/` alone, whatever link leads elsewhere.
     mkdirSync(join(home, 'projects'), { recursive: true })
     symlinkSync(join(home, 'projects'), join(dir, 'into'))
-    for (const inside of [home, join(home, 'backups-2'), join(dir, 'into', 'x')])
+    for (const inside of [home, join(home, 'projects', 'x'), join(home, 'backups-2'), join(dir, 'into', 'x')])
       await refuses(/^host backup: .*\/backups\/.*\n$/, ['--to', inside], { at: home })
-    const lock = await acquireLock(home, 'Host backup')
-    await refuses(`a Host backup is already running on ${home}`, ['--to', join(dir, 'elsewhere')], { status: 3 })
-    await lock.release()
+    await refuses(/contains the Host home/, ['--to', dir])
+
+    // Another home into the same destination: neither shares with nor prunes the backups of this one.
+    const other = join(dir, 'other')
+    cpSync(home, other, { recursive: true, verbatimSymlinks: true })
+    const theirs = await run(1, other)
+    assert.notEqual(inode(theirs), inode(third))
+    // An older backup that cannot be deleted costs this run no copy.
+    const stuck = join('attachments', 'v1', 'files')
+    chmodSync(join(to, third, stuck), 0o500)
+    const last = await backup(home, '--to', to, '--keep', '1')
+    const doomed = `.system-backup-partial-${third}`
+    assert.equal(last.status, 0, last.stderr)
+    assert.ok(last.stderr.includes(`host backup: could not remove ${join(to, doomed)}: `), last.stderr)
+    chmodSync(join(to, doomed, stuck), 0o700)
+    rmSync(join(to, doomed), { recursive: true })
+
+    for (const [locked, at] of [
+      [home, join(dir, 'elsewhere')],
+      [to, to],
+    ] as const) {
+      const lock = await acquireLock(locked, 'Host backup')
+      await refuses(`a Host backup is already running on ${locked}`, ['--to', at], { status: 3 })
+      await lock.release()
+    }
+    /** A backup into `to` for which `change` was made to `fs`, as an odd disk or another user would. */
+    const altered = (change: string) => {
+      const odd = `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const { lstatSync, mkdirSync } = fs
+${change}
+syncBuiltinESMExports()`
+      return execute(
+        process.execPath,
+        ['--import', `data:text/javascript,${encodeURIComponent(odd)}`, launcher, 'backup', '--to', to, '--keep', '1'],
+        environment(home),
+      )
+    }
+    const { path: strange } = JSON.parse(last.stdout) as { path: string }
+    const own = await altered(`fs.lstatSync = (path, ...rest) => {
+  const stat = lstatSync(path, ...rest)
+  if (path === ${JSON.stringify(strange)}) stat.uid += 1
+  return stat
+}`)
+    assert.equal(own.status, 0, own.stderr)
+    assert.ok(existsSync(strange), 'one that another user owns is no backup of this one, and stays')
+    const before = tree(to)
+    // A disk that keeps no modes, on which others could read the copy, and one without links.
+    for (const change of [
+      `fs.mkdirSync = (path, ...rest) => { mkdirSync(path, ...rest); if (path.includes('partial')) fs.chmodSync(path, 0o755) }`,
+      `fs.linkSync = () => { throw Object.assign(new Error('EPERM: link'), { code: 'EPERM', syscall: 'link' }) }`,
+    ]) {
+      const unfit = await altered(change)
+      assert.deepEqual([unfit.status, unfit.stdout, tree(to)], [1, '', before], unfit.stderr)
+      assert.match(unfit.stderr, /^host backup: the disk of .* does not keep .*: name a directory on another disk with --to.*\n$/)
+    }
 
     const store = (sql: string) => inStore(home, (database) => database.exec(sql))
+    const file = join(home, attachment(text))
+    const args = ['--to', to, '--keep', '1']
     // Every record can still be read: only SQLite's own check finds the row that breaks its table's rule.
     store('PRAGMA ignore_check_constraints = ON; CREATE TABLE harmed (n CHECK (n > 0)); INSERT INTO harmed VALUES (0)')
-    await refuses("fails SQLite's integrity check")
+    await refuses("fails SQLite's integrity check", args)
     store('DROP TABLE harmed')
-    const file = join(home, attachment(text))
     chmodSync(file, 0o600)
     writeFileSync(file, text.replace('Add', 'add'))
-    await refuses(view.task)
+    await refuses(view.task, args)
     rmSync(file)
-    await refuses(view.task)
+    await refuses(view.task, args)
   })
 
   test('an edit of a Worker row adds, changes and removes Accounts while the Host serves, keeps the running Attempt, and a refused row keeps its Workers', {

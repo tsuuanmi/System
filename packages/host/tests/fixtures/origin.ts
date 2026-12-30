@@ -21,6 +21,7 @@ export function commit(origin: string, ...markers: string[]): string {
   for (const marker of markers) writeFileSync(join(origin, marker), '')
   const releaseModule = join(origin, 'packages', 'host', 'src', 'release.ts')
   if (markers.includes('throwing-launcher')) writeFileSync(releaseModule, 'export function launcherText() { throw new Error("no launcher") }\n')
+  if (markers.includes('empty-launcher')) writeFileSync(releaseModule, 'export function launcherText() { return "" }\n')
   git(origin, 'add', '--all')
   git(origin, 'commit', '--quiet', '-m', `release ${counter}`)
   return git(origin, 'rev-parse', 'HEAD')

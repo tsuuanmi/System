@@ -47,7 +47,7 @@ test('a device that writes the work list gets no email back; an entry or the row
   const row = {
     id: 'mcp',
     config: { serve: { https: 8444, command: [process.execPath, STAND_IN, record, 'stay'] }, devices: [phone, laptop] } as object,
-    disabled: false,
+    disabled: false as boolean | undefined,
   }
   const write = () => writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([row]))
   const { DSH_HOME: _dsh, ...rest } = process.env
@@ -132,8 +132,18 @@ test('a device that writes the work list gets no email back; an entry or the row
   await until('the server and its command end', () => second.pids.every((pid) => !lives(pid)))
   assert.deepEqual((await status()).settings?.pendingRestart, ['mcp'])
   row.disabled = false
+  row.config = { ...row.config, devices: [phone, laptop] }
   write()
-  const { pids: running } = await address(2)
+  const third = await address(2)
+  assert.equal((await third.ask('laptop', 'work_list')).status, 200)
+
+  // The same edit takes out an entry and changes what else the row says, which waits for a restart: the entry goes at once.
+  row.disabled = undefined
+  row.config = { ...row.config, devices: [phone] }
+  write()
+  const { ask, pids: running } = await address(3)
+  assert.deepEqual([(await ask('laptop', 'work_list')).status, (await ask('phone', 'work_list')).status], [401, 200])
+  assert.deepEqual((await status()).settings?.pendingRestart, ['mcp'])
   host.kill('SIGKILL')
   await until('the server and its command end with a killed Host', () => running.every((pid) => !lives(pid)))
 })

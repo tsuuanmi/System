@@ -203,12 +203,14 @@ describe('system update', { concurrency: 4 }, () => {
     assert.deepEqual(system('release-cli', 'help'), { bin: 'cli', args: ['help'], root: `${release}/packages/cli/bin/../../..`, home: s.home })
 
     // A release whose module gives no launcher text gets that of the updater.
-    const without = commit(s.origin, 'throwing-launcher')
-    const fallback = await update(s).done
-    assert.equal(fallback.status, 0, fallback.stderr)
-    assert.equal(current(s.home), `releases/${without}`)
-    assert.equal(readFileSync(join(s.home, 'bin', 'system'), 'utf8'), launcherText(s.home, process.execPath))
-    assert.match(fallback.stderr, /host update: .*launcher.*using the updater's own text/)
+    for (const marker of ['empty-launcher', 'throwing-launcher']) {
+      const without = commit(s.origin, marker)
+      const fallback = await update(s).done
+      assert.equal(fallback.status, 0, fallback.stderr)
+      assert.equal(current(s.home), `releases/${without}`)
+      assert.equal(readFileSync(join(s.home, 'bin', 'system'), 'utf8'), launcherText(s.home, process.execPath), marker)
+      assert.match(fallback.stderr, /host update: .*launcher.*using the updater's own text/)
+    }
     const fallbackRelease = realpathSync(join(s.home, 'current'))
     const expected = (bin: string, args: string[]) => ({ bin, args, root: `${fallbackRelease}/packages/${bin}/bin/../../..`, home: s.home })
     assert.deepEqual(system('host', 'status'), expected('cli', ['host', 'status']))
@@ -342,6 +344,19 @@ describe('system update', { concurrency: 4 }, () => {
       return run
     }
 
+    // Which process the unit runs is asked again after the wait: by then it is another one, so nothing is restarted.
+    // With the environment of the site, so that the clean-up of the site ends it.
+    const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: s.env, stdio: 'ignore' })
+    const replaced = await waiting(100)
+    writeFileSync(join(s.home, 'host.pid'), String(other.pid))
+    writeFileSync(join(s.home, 'running'), '0')
+    const beside = await replaced.done
+    assert.deepEqual(JSON.parse(beside.stdout), { release: second, previous: s.first, restarted: false }, beside.stderr)
+    assert.doesNotMatch(readFileSync(join(s.home, 'systemctl.log'), 'utf8'), /restart/)
+    writeFileSync(join(s.home, 'host.pid'), String(serving))
+    writeFileSync(join(s.home, 'running'), '1')
+    repoint(s, s.first)
+
     const left = await waiting(5)
     const rival = await update(s).done
     assert.equal(rival.status, 3, rival.stderr)
@@ -357,6 +372,8 @@ describe('system update', { concurrency: 4 }, () => {
     process.kill(serving, 'SIGKILL')
     await Promise.race([afterwards.done, until('the update to miss the Host', () => afterwards.stderr().includes('stopped answering'))])
     serving = await startHost(s, true)
+    // One status the Host leaves unanswered does not end the wait.
+    writeFileSync(join(s.home, 'silent'), '1')
     writeFileSync(join(s.home, 'running'), '0')
     const done = await afterwards.done
     assert.equal(done.status, 0, done.stderr)
@@ -365,14 +382,15 @@ describe('system update', { concurrency: 4 }, () => {
     assert.notEqual(pid(s.home), serving)
 
     const third = commit(s.origin)
-    // A step that took `current` away, even for a moment, would fail.
+    // A step that takes `current` away, even for a moment, fails.
     const watch = `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-for (const call of ['rmSync', 'unlinkSync']) {
+const { lstatSync } = fs
+for (const call of ['rmSync', 'unlinkSync', 'renameSync']) {
   const real = fs[call]
-  fs[call] = (path, ...rest) => {
-    if (path === ${JSON.stringify(join(s.home, 'current'))}) throw new Error('current was taken away')
-    return real(path, ...rest)
+  fs[call] = (...args) => {
+    real(...args)
+    lstatSync(${JSON.stringify(join(s.home, 'current'))})
   }
 }
 syncBuiltinESMExports()`
@@ -504,6 +522,8 @@ syncBuiltinESMExports()`
     const { home, tmp } = s
     writeFileSync(join(home, '.credentials.yaml'), 'a login')
     assert.equal((await update(s).done).status, 0)
+    const other = site(t)
+    other.env.TMPDIR = tmp
     commit(s.origin, 'hang-check')
 
     /** An update whose trial has begun: its directory, and the process that boots there. */
@@ -544,13 +564,46 @@ syncBuiltinESMExports()`
     assert.deepEqual(trials(home), [killed.name])
     // A killed update can leave its boot running: only the lock of that Host is on the trial.
     const left = mkdtempSync(join(home, 'system-trial-'))
-    writeFileSync(join(mkdtempSync(join(tmp, 'system-trial-')), '.credentials.yaml'), 'a login')
     const boot = await acquireLock(left, 'Host')
     const running = await begun()
     assert.deepEqual(trials(home), [left.slice(home.length + 1), running.name].sort(), 'the next update removed the one nobody uses, and only that')
     await boot.release()
     assert.ok(existsSync(join(home, running.name, '.credentials.yaml')), 'the trial has its files')
-    assert.deepEqual(readdirSync(tmp), [], 'one that an older release left in the temporary directory is gone, and none is made there')
+    assert.deepEqual(readdirSync(tmp), [], 'and none of them is outside the home')
+
+    // An older release makes its trials in the temporary directory. Beside one that was left: that of a running update, one a
+    // Host boots in, one that cannot be removed, and other names.
+    writeFileSync(join(mkdtempSync(join(tmp, 'system-trial-')), '.credentials.yaml'), 'a login')
+    const booting = mkdtempSync(join(tmp, 'system-trial-'))
+    const updating = mkdtempSync(join(tmp, 'system-trial-'))
+    const locks = [await acquireLock(booting, 'Host'), await acquireLock(updating, 'Host update')]
+    mkdirSync(join(tmp, 'system-trial-notes-of-mine'))
+    mkdirSync(join(tmp, 'elsewhere'))
+    symlinkSync(join(tmp, 'elsewhere'), join(tmp, 'system-trial-linked'))
+    const stuck = join(tmp, 'system-trial-stuck1', 'closed')
+    mkdirSync(stuck, { recursive: true })
+    writeFileSync(join(stuck, 'file'), '')
+    chmodSync(stuck, 0o500)
+    const kept = [
+      updating.slice(tmp.length + 1),
+      booting.slice(tmp.length + 1),
+      'system-trial-notes-of-mine',
+      'system-trial-linked',
+      'system-trial-stuck1',
+    ].sort()
+    // As another user the update removes nothing.
+    const all = trials(tmp)
+    const stranger = await update(hooked(other, 'process.getuid = () => -1')).done
+    assert.equal(stranger.status, 0, stranger.stderr)
+    assert.deepEqual(trials(tmp), all)
+    assert.equal(all.length, kept.length + 1)
+    const beside = await update(other).done
+    chmodSync(stuck, 0o700)
+    rmSync(join(stuck, '..'), { recursive: true, force: true })
+    assert.equal(beside.status, 0, beside.stderr)
+    assert.match(beside.stderr, /could not remove .*system-trial-stuck1/)
+    assert.deepEqual([...trials(tmp), 'system-trial-stuck1'].sort(), kept)
+    for (const lock of locks) await lock.release()
     running.child.kill('SIGTERM')
     await running.done
   })

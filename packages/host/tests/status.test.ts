@@ -446,12 +446,14 @@ test('the state of each item follows from its Works, its pull requests and the l
     ['answer-and-more', `works: [${id(2)}], more: true`, 'in progress', `${id(2)} ${nothing}`],
     ['answer-after-change', `works: [${id(9)}, ${id(2)}]`, 'in progress', `${id(2)} ${nothing}`],
     ['answer-and-not-held', `works: [${id(2)}, w-ffffffffffffffff]`, 'in progress', `the Host holds no Work w-ffffffffffffffff; ${id(2)} ${nothing}`],
+    ['answer-and-merged', `works: [${id(2)}], pulls: [1]`, 'done', `#1 is merged, the last on ${at(HOUR).slice(0, 10)}`, 'ERROR'],
     ['answer-and-closed', `works: [${id(2)}], pulls: [4]`, 'in progress', `${id(2)} ${nothing}`, 'ERROR'],
   ]
   // Works are given newest last: the last Work of an item is the one admitted last.
   works.reverse()
   /** In the order of the rows; three answers, since one has no room for all of them. */
   const hand = new Map<string, string>()
+  const ended = new Map<string, string | undefined>()
   const seen = async () => {
     hand.clear()
     const all = new Map<string, string[]>()
@@ -470,7 +472,10 @@ test('the state of each item follows from its Works, its pull requests and the l
       const same = (rows: typeof items) =>
         rows.map(({ id, title, when, state, because, released }) => ({ id, title, when, state, because, released })).sort((a, b) => a.id.localeCompare(b.id))
       assert.deepEqual(same(listed), same(items), 'todo.list and status never differ')
-      for (const { id, byHand } of listed) if (byHand !== undefined) hand.set(id, byHand)
+      for (const { id, byHand, doneAt } of listed) {
+        if (byHand !== undefined) hand.set(id, byHand)
+        ended.set(id, doneAt)
+      }
       // A result that is still being published runs, as the state of its item says.
       for (const { works } of listed.filter(({ id }) => id === 'publishes'))
         assert.deepEqual(
@@ -497,6 +502,11 @@ test('the state of each item follows from its Works, its pull requests and the l
       'doing-and-no-pull-request': 'doing',
     },
     'what a Work or a pull request says is not said by hand',
+  )
+  assert.deepEqual(
+    ['round', 'all-merged', 'answer-and-merged', 'done-first', 'failed'].map((id) => ended.get(id)),
+    [at(6 * 60_000), at(HOUR), at(2 * 60_000), at(3 * 60_000), undefined],
+    'an item is done when the last of its answers, merges and stops ended',
   )
 
   updateState(github, (state) => {
@@ -603,10 +613,11 @@ test('an open pull request says how its checks stand by the last run of each, an
   assert.equal(without.ended.submitted.succeeded, 1)
 })
 
-test('a done item says whether the Host runs what was merged, and leaves the answer 7 days after the last merge or the done date', async (t) => {
+test('a done item says whether the Host runs what was merged, and leaves the answer 7 days after the last merge, the done date or the end of its answer', async (t) => {
   const DAY = 24 * HOUR
   const day = (ago: number) => at(ago).slice(0, 10)
-  const { sources, github } = board(t, [], [])
+  const answered = record(1, { status: 'succeeded' }, { ago: 8 * DAY })
+  const { sources, github } = board(t, [answered], [])
   const { home, root } = sources
   repositoryAt(root, 'test/project')
   const git = (...args: string[]) => {
@@ -641,21 +652,22 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
       'recent, pulls: [5, 4]',
       'old, pulls: [5]',
       `by-old-date, done: ${day(8 * DAY)}, found: 2026-01-02`,
+      `answered, works: [${answered.view.id}]`,
     ]),
   )
   const seen = async () => {
     const { items, doneEarlier } = listOf(await answerOf(sources)).list!
     return [items.map(({ id, state, released }) => `${id} ${state} ${released}`), doneEarlier]
   }
-  assert.deepEqual(await seen(), [['has done yes', 'ahead done no', 'not-known done unknown', 'recent done yes'], 2])
+  assert.deepEqual(await seen(), [['has done yes', 'ahead done no', 'not-known done unknown', 'recent done yes'], 3])
 
   const listed = async (params: object) => {
     const { items, doneEarlier, foundEarlier, next } = await todoOf(sources, params)
     return [items!.map(({ id }) => id), doneEarlier, foundEarlier, next]
   }
   const young = ['has', 'ahead', 'not-known', 'recent']
-  assert.deepEqual(await listed({}), [young, 2, 1, undefined])
-  assert.deepEqual(await listed({ earlier: true }), [[...young, 'old', 'by-old-date'], 0, undefined, undefined])
+  assert.deepEqual(await listed({}), [young, 3, 1, undefined])
+  assert.deepEqual(await listed({ earlier: true }), [[...young, 'old', 'by-old-date', 'answered'], 0, undefined, undefined])
   assert.deepEqual(await listed({ limit: 2 }), [['has', 'ahead'], 0, undefined, 'ahead'])
   await assert.rejects(todoOf(sources, { after: 'gone' }), { code: 'not_found', message: /^after: .* has no item gone/ })
   // A shallow clone does not hold every commit it contains.
@@ -790,6 +802,55 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
   change({ id: '123', remove: true })
   assert.equal(read(), 'items: [] # none\r\n# end\r\n')
   const one = (id: string) => `  - id: ${id}\n    title: T\n    when: now\n`
+
+  // A comment that an empty line parts from the items is of none: whatever is added, moved and removed around it, also until the list is empty, it stays where it is.
+  const plain = (id: string, mark = '  ') => `${mark}- id: ${id}\n${mark}  title: T\n${mark}  when: now\n`
+  const steps = [
+    () => add({ id: 'n', title: 'T', when: 'now' }),
+    () => change({ id: 'b', after: 'a' }),
+    () => change({ id: 'b', before: 'a' }),
+    ...['b', 'a', 'n'].map((id) => () => change({ id, remove: true })),
+  ]
+  for (const eol of ['\n', '\r\n'])
+    for (const mark of ['', '  '])
+      for (const far of ['  ', '      ']) {
+        const parts = [`${far}# One\n\n${far}# Two\n\n`, plain('a', mark), `\n${far}# Three\n\n`, plain('b', mark), `\n${far}# Four\n`]
+        for (const first of steps)
+          for (const second of steps) {
+            todo(home, 'repo', `items:\n${parts.join('')}`.replaceAll('\n', eol))
+            for (const step of [first, second, ...steps.slice(3), steps[0]!])
+              try {
+                step()
+              } catch (error) {
+                assert.equal((error as { code: string }).code, step === steps[0] ? 'refused' : 'not_found')
+              }
+            assert.deepEqual(
+              [...read().matchAll(/# (\w+)|- id: (\w)/g)].map(([, comment, id]) => comment ?? id).filter((one) => one !== 'n'),
+              ['One', 'Two', 'Three', 'Four'],
+            )
+            change({ id: 'n', remove: true })
+            assert.equal(read().match(/#/g)!.length, 4)
+          }
+      }
+  todo(home, 'repo', 'items:\n  # Of the list:\n  [] # none\n      # under\n')
+  add({ id: 'c', title: 'T', when: 'now' })
+  assert.equal(read(), `items:\n  # Of the list:\n  # none\n\n${plain('c')}\n      # under\n`)
+  change({ id: 'c', remove: true })
+  assert.equal(read(), 'items:\n  # Of the list:\n  # none\n\n  []\n\n      # under\n')
+  todo(home, 'repo', 'items:\n  # Of the list\n  []\n')
+  add({ id: 'c', title: 'T', when: 'now' })
+  assert.equal(read(), `items:\n  # Of the list\n\n${plain('c')}`)
+  // Such a text would be written in a form that no field can follow.
+  add({ id: 'd', title: 'T', when: 'now', note: 'x\n\n' })
+  change({ id: 'd', waiting: 'Why?' })
+
+  // An empty line between all items stands beside a new one too.
+  todo(home, 'repo', `items:\n${one('a').replace('- ', '- doing: X\n    ')}\n${one('b')}`)
+  change({ id: 'a', doing: '' })
+  add({ id: 'd', title: 'T', when: 'now' })
+  add({ id: 'c', title: 'T', when: 'now', before: 'd' })
+  assert.equal(read(), `items:\n${['a', 'b', 'c', 'd'].map(one).join('\n')}`)
+
   for (const [text, why] of [
     ['items: [{ id: a, title: T, when: now }]\n', /TODO\.yml: items is written in brackets/],
     // Without `a` the title of `c` would silently be that of `b`.

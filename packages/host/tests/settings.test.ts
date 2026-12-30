@@ -1,9 +1,9 @@
 /** Follows a settings file with the clock of the test: `tick` is one read of the file. */
 import assert from 'node:assert/strict'
-import fs, { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
 import { loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
@@ -132,6 +132,24 @@ test('an edit applies live beside rows that are patched in a group with `group: 
   assert.deepEqual([await told(), applied], [{ pendingRestart: [] }, ['schedule']])
 })
 
+test('a Schedule may name a Project that only the running `work` row approves, or one with a directory in the Host home', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const path = file(t)
+  const schedule = '- { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: daily }] } }\n'
+  writeFileSync(path, `${schedule}- { id: work, config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] } }\n`)
+  const { told } = follow(t, path)
+  writeFileSync(path, schedule)
+  assert.deepEqual(await told(), { pendingRestart: ['work'] })
+  const before = process.env.DSH_HOME
+  t.after(() => {
+    if (before === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = before
+  })
+  process.env.DSH_HOME = dirname(path)
+  mkdirSync(join(dirname(path), 'projects', 'repo'), { recursive: true })
+  assert.deepEqual(await follow(t, path).told(), { pendingRestart: [] })
+})
+
 test('an edit that a start would refuse is told by its row, also of a row that waits for the restart or has no id, and a disabled row is not checked', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] })
   const account = '{ accounts: [{ ref: muse-website/1, cookiesRef: C }] }'
@@ -193,4 +211,29 @@ test('a reason tells by its row a wrong option, also in a `cordis:group` whateve
     writeFileSync(path, text)
     assert.deepEqual(await follow(t, path).told(), { pendingRestart: [], reason: `cordis.patch.yml: ${reason}` }, text)
   }
+})
+
+test('a settings file that goes away between its two reads takes nothing away', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const path = file(t)
+  writeFileSync(path, '- { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: daily }] } }\n')
+  const { applied, tick, told, status } = follow(t, path)
+  let reads = 0
+  const read = fs.readFileSync
+  t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof read>) => {
+    const contents = read(...args)
+    // The second read alike settles the file; DSH then reads it on its own.
+    if (args[0] === path && ++reads === 2) rmSync(path)
+    return contents
+  })
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+  await tick()
+  await tick()
+  assert.equal(status().reason, 'cordis.patch.yml: settings refused: the file went away while it was read')
+  assert.match((await told()).reason ?? 'no reason', /the file is missing/)
+  assert.deepEqual(applied, [])
 })
