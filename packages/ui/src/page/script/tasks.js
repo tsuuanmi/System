@@ -5,10 +5,10 @@ const GROUPS = [
   ['running', 'Running', true],
   ['waits', 'Waits for you', true],
   ['progress', 'In progress', true],
-  ['waiting', 'Waiting', false, 'Starts by hand once the thing named is there.'],
+  ['waiting', 'Waiting', false, 'Cannot start yet: each says what it waits for.'],
   ['todo', 'To do', true],
-  ['later', 'Later', false, 'Put aside on purpose, not planned yet.'],
-  ['done', 'Done', false, 'Listed tasks, the last 7 days.'],
+  ['later', 'Later', false, 'Put aside on purpose.'],
+  ['done', 'Done', false, 'The last 7 days.'],
 ]
 
 // The pull requests of a task that are open: by its list, or without that by the list of the open ones, which `seen` is of.
@@ -30,8 +30,12 @@ const stillOpen = (t) =>
   },
   // One that has a sign is in progress.
   groupOf = (t) => (waitsFor(t) ? 'waits' : stepOf(t) ? 'running' : own(SIGNS, t.column) ? 'progress' : t.column),
-  // These tasks in the order of their states, so that those with a sign come after those that move.
-  byState = (L) => COL.flatMap(([k]) => L.filter((t) => t.column === k)),
+  // These tasks in the order of their states, so that those with a sign come after those that move. Of those that are done the newest is first.
+  byState = (L) =>
+    COL.flatMap(([k]) => {
+      const of = L.filter((t) => t.column === k)
+      return k === 'done' ? of.sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || '')) : of
+    }),
   // The groups that have one of these tasks, each with its tasks.
   inGroups = (L) => {
     const of = byState(L).map((t) => [groupOf(t), t])
@@ -69,6 +73,23 @@ const groupOfRows = ({ k, name, open, says }, count, rows, end = '') => {
   return `<details class="g" id="col-${k}" data-note="${note}"${(S.open[note] ?? open) ? ' open' : ''}><summary><h2>${name}${count ? ` <span class="d">${count}</span>` : ''}</h2></summary>${says ? dim(says) : ''}${rows
     .slice(0, S.more[k] ? rows.length : MOST)
     .join('')}${moreOf(k, S.more[k] ? 0 : rows.length - MOST)}${end}</details>`
+}
+
+// A task that the address names is seen in the list: its group opens, with all its rows where it is not among the first, and `draw` brings
+// its row into view. This is done once for a task, so a group that is folded by hand after that stays folded.
+let led, bringRow
+const lead0 = () => {
+  const [project, id] = named0() || [],
+    to = id !== undefined ? to0({ project, id }) : undefined
+  if (to === led) return
+  led = undefined
+  for (const { k, tasks } of inGroups(D.tasks.filter(mine))) {
+    const at = tasks.findIndex((t) => t.project === project && t.id === id)
+    if (at < 0) continue
+    led = bringRow = to
+    S.open['group ' + k] = true
+    if (at >= MOST) S.more[k] = true
+  }
 }
 
 // The list.

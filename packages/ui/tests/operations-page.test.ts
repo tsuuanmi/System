@@ -62,6 +62,7 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, t
         focus: () => focused.push(id),
         querySelector: () => null,
         contains: () => false,
+        classList: { toggle() {} },
         close() {},
       })
     return elements.get(id)

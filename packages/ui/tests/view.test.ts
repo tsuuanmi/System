@@ -119,7 +119,7 @@ test('a number of a reason links to the pull request of its task, else to the op
     )
 })
 
-test('a Project has every item of todo.list with its Works, Workers and pull requests; where that fails, what status gives, what it leaves out and why', () => {
+test('a Project has every item of todo.list with its Works and pull requests; where that fails, what status gives, what it leaves out and why', () => {
   const run = (id: string, status = 'running') => [{ id, workflow: 'development', status }]
   const items = [
     listItem('runs', {
@@ -155,13 +155,13 @@ test('a Project has every item of todo.list with its Works, Workers and pull req
     status,
   )
   assert.deepEqual(
-    all.tasks.map((task: any) => [task.project, task.id, task.runs, task.workers, task.byHand, task.doneAt]),
+    all.tasks.map((task: any) => [task.project, task.id, task.runs, task.doneAt]),
     [
-      ['shop', 'runs', [RUNNING], ['claude-code/1'], true, undefined],
-      ['shop', 'asks', [], [], undefined, undefined],
-      ['shop', 'done', [], [], undefined, AT],
-      ['library', 'given', [], [], undefined, undefined],
-      ['garden', 'given', [], [], undefined, undefined],
+      ['shop', 'runs', [RUNNING], undefined],
+      ['shop', 'asks', [], undefined],
+      ['shop', 'done', [], AT],
+      ['library', 'given', [], undefined],
+      ['garden', 'given', [], undefined],
     ],
   )
   assert.deepEqual(all.tasks[0].prs, [
@@ -336,7 +336,14 @@ test('an item in the one-line form is a question with its time and recommendatio
     ['Which of\nthese?\n1. Delete it.\n2. Keep it.', [note('Which of these?'), note('Delete it.'), note('Keep it.')]],
     ['It is old. May it go?\n- Say when.', [note('It is old.', 'May it go?'), note('Say when.')]],
     ['- Merge no. 5, e.g. src/**/*.ts.\n  - Then tell.', [note('Merge no. 5, e.g. src/**/*.ts.', '- Then tell.')]],
-    [`- ${'word '.repeat(50)}end.`, [note(`${'word '.repeat(31)}word…`, `${'word '.repeat(18)}end.`)]],
+    [`- ${'word '.repeat(50)}end.`, [{ note: `${'word '.repeat(31)}word…`, whole: `${'word '.repeat(50)}end.`, changedAt: AT }]],
+    // The whole text also where the detail below it, or `status`, cut it.
+    [
+      `- ${'word '.repeat(50)}end.\n\n  - It is ol`,
+      [{ note: `${'word '.repeat(31)}word…`, whole: `${'word '.repeat(50)}end.\n\n  - It is ol…`, changedAt: AT, cut: true }],
+      9,
+    ],
+    [`- ${'x'.repeat(200)}`, [{ note: `${'x'.repeat(159)}…`, whole: 'x'.repeat(200), changedAt: AT }]],
     // Nothing is asked.
     ['- Nothing.', []],
     ['None.', []],
