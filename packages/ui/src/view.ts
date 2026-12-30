@@ -218,7 +218,7 @@ export function view(answers: Answers) {
       atCheck: atCheck || undefined,
     }
   })
-  const runningBy = new Map(running.map((one) => [one.id, one]))
+  const runs = new Set(running.map(({ id }) => id))
 
   /** The list of each Project that `todo.list` gave whole. */
   const lists = new Map(
@@ -244,7 +244,7 @@ export function view(answers: Answers) {
         ? made.filter((work) => work.status === 'running').map((work) => work.id)
         : state === 'waiting'
           ? []
-          : named.filter((work) => runningBy.has(work) || (left && /\bruns?\b/.test(words)))
+          : named.filter((work) => runs.has(work) || (left && /\bruns?\b/.test(words)))
       // With `todo.list` the Works and pull requests tell what goes on; without it, the words of the reason do.
       const [first, ...others] = because.split('; ')
       const merged = own?.filter((pull) => pull.state === 'merged') ?? []
@@ -261,8 +261,6 @@ export function view(answers: Answers) {
         when,
         because,
         doneAt,
-        // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
-        byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
         column:
           when.startsWith('after-') && (state === 'waiting' || state === 'to do')
             ? ('later' as const)
@@ -273,13 +271,6 @@ export function view(answers: Answers) {
                 : stopped || because.endsWith('nothing further is linked')
                   ? ('stalled' as const)
                   : ('progress' as const),
-        workers: [
-          ...new Set(
-            [...(made || state === 'waiting' ? [] : named), ...busy].flatMap(
-              (work) => runningBy.get(work)?.workers ?? shown.get(work)?.running.flatMap(({ worker }) => worker ?? []) ?? [],
-            ),
-          ),
-        ],
         /** Its Works that run. */
         runs: busy,
         pulls: pullsIn(because, own, own && foreign),
@@ -299,7 +290,7 @@ export function view(answers: Answers) {
   const unlisted = running
     .filter(({ id }) => !held.has(id))
     .sort((a, b) => b.since.localeCompare(a.since))
-    .map(({ id, title, project, workflow, since, workers }): (typeof tasks)[number] & { unlisted: true; reads: number | undefined } => {
+    .map(({ id, title, project, workflow, since }): (typeof tasks)[number] & { unlisted: true; reads: number | undefined } => {
       const url = works.get(id)?.reviews?.url
       const pull = pulls.find((one) => one.url === url)
       return {
@@ -312,9 +303,7 @@ export function view(answers: Answers) {
         when: 'now',
         because: `${id} runs`,
         doneAt: undefined,
-        byHand: undefined,
         column: 'progress',
-        workers,
         runs: [id],
         pulls: [],
         prs: pull && [{ number: pull.number, state: 'open', unknown: undefined, url: pull.url }],

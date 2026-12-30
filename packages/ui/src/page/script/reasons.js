@@ -39,8 +39,7 @@ const why = (t, says = plain(t)) =>
     })
     .join('')
 
-const ST = { headroom: 'Quota left', blind: 'Quota not known', over: 'Out of quota', resting: 'Resting', 'signed-out': 'Sign-in needed' },
-  QN = { five_hour: '5-hour limit', seven_day: 'Weekly limit' },
+const QN = { five_hour: '5-hour limit', seven_day: 'Weekly limit' },
   COL = [
     ['progress', 'In progress'],
     ['stalled', 'Stalled'],
@@ -50,7 +49,10 @@ const ST = { headroom: 'Quota left', blind: 'Quota not known', over: 'Out of quo
     ['later', 'Later'],
     ['done', 'Done'],
   ],
+  // The Providers of Accounts, in their order on Home.
   GR = [
+    ['claude-code', 'Claude'],
+    ['codex', 'Codex'],
     ['gemini-website', 'Gemini'],
     ['chatgpt-website', 'ChatGPT'],
     ['deepseek-website', 'DeepSeek'],

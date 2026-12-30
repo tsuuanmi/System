@@ -8,7 +8,7 @@ covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/work
 
 It has what waits for you, and below it your Accounts by Provider with the quota of each, and the release. What runs is on [Tasks](#tasks). The list shows the Accounts to sign in, and what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project.
 
-- `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press.
+- `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press; where that sentence is too long for a heading, the whole text.
 - `#41` in a question can be of another repository than the page takes it for: read in the dialog which one its link opens.
 - **Something more may wait** stands above the list where a question or a sign-in may be hidden: it says what was not read or was left out. What hides neither is not said there.
 - An address that begins with `https://` is a link, but not one that was cut.

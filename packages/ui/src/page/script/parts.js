@@ -1,7 +1,7 @@
 const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined)
 
-// The label of a ref, or the ref; and a text that names Workers by their refs, with their labels.
-const called = (r) => own(D.labels, r) ?? r,
+// The name of an Account of a known Provider, else the label of a ref, or the ref; and a text that names Workers by their refs, with these.
+const called = (r) => own(D.labels, r) ?? (GR.some(([k]) => r.startsWith(k + '/') && /^\d+$/.test(r.slice(k.length + 1))) ? title(r) : r),
   named = (t) => t.replace(/(?<![\w./-])[\w-]+\/[\w-]+(?![\w/-])/g, called)
 
 // A reason of a Work, with its times, the labels of its Workers and no ID of a Work.

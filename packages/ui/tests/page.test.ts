@@ -371,7 +371,7 @@ const plain = (html: string) => html.replace(/&#(\d+);/g, (_, code) => String.fr
 const waiting = (html: string) =>
   [
     ...html.matchAll(
-      /<button class="it" id="[^"]*" data-(wait|sign)="([^"]*)" title="([^"]*)"(?: aria-current="true")?>(<i class="dot [^>]*><\/i>)?<span>([\s\S]*?)<\/span>(?:<span class="st[^>]*>[^<]*<\/span>)*<\/button>/g,
+      /<button class="it" id="[^"]*" data-(wait|sign)="([^"]*)" title="([^"]*)"(?: aria-current="true")?>(<i class="dot[^>]*><\/i>)?<span>([\s\S]*?)<\/span>(?:<span class="st[^>]*>[^<]*<\/span>)*<\/button>/g,
     ),
   ].map(([, kind, key, title, dot, lines]) => ({
     [kind!]: plain(key!),
@@ -448,6 +448,14 @@ test('a row of Home has the question or the first sentence of a note, and opened
     ['The release waits. Say when.', 'The release waits', 'The release waits.', 'Say when.'],
     ['Is v2.1 good, e.g. For the shop? Say so.', 'Is v2.1 good, e.g. For the shop?', 'Is v2.1 good, e.g. For the shop?', 'Say so.'],
     ['**all five** are `done`', 'All five are done', 'All five are done'],
+    // A first sentence that is too long for a heading is cut there, and below it stands the whole text, with a dot for each line of a list.
+    [
+      `Keep ${'word '.repeat(40)}end? Then:\n\n  - so\n  - or so`,
+      `Keep ${'word '.repeat(40)}end?`,
+      `Keep ${'word '.repeat(30)}word…`,
+      `<div class="note say">Keep ${'word '.repeat(40)}end? Then:\n\n  • so\n  • or so`,
+    ],
+    ['Say when. All:\n  - now - or\n  - later', 'Say when', 'Say when.', '>All:\n  • now - or\n  • later'],
     ['w-0123456789abcdef is done', 'A Work is done', 'A Work is done'],
     [`${'x'.repeat(90)}?`, `X${'x'.repeat(89)}?`, `X${'x'.repeat(89)}?`],
     // The marks of a sentence and a bracket that the address did not open are not of it; what HTML holds is text.
@@ -759,7 +767,7 @@ test('Research says every topic, question, answer and insight in its place, and 
       # Research
       == Topics
       > What is new 6
-      Questions 2 now, 5+ to come
+      Questions 2 now
       ## library
       Tax 11 Jan
       Odd questions not read
@@ -767,8 +775,8 @@ test('Research says every topic, question, answer and insight in its place, and 
       ## My Shop
       Runs 07:05
       ## shop
-      Retries <i> 05:00 ! In trouble
       Formats 05:00 ! In trouble
+      Retries <i> 05:00 ! In trouble
       Old 6 Jan
       Older 5 Jan
       Oldest 4 Jan
@@ -1136,19 +1144,18 @@ test('a press on an insight or a question leads to its topic, and going back to 
   }
 })
 
-test('the topic with the nearest question stands first in its Project, and one whose Questions were not read says so', async () => {
+test('the topics of a Project stand by the time in their rows, the newest first and those without one last, and one whose Questions were not read says so', async () => {
   const alpha = { project: 'shop', topic: 'alpha', title: 'Alpha', note: '', insights: [], answers: [] }
   const five = (...questions: object[]) => ({ name: 'five', questions, refused: [], resting: 0 })
   const failing = { name: 'five', failed: 'no directory' }
   const often = { ...five({ title: 'Known', topic: 'five', at: '2026-01-15T11:30:00.000Z' }), name: 'often' }
   for (const [turns, rows] of [
-    [[five({ title: 'Free', topic: 'five' })], ['Five', 'Alpha']],
-    // It has no next time where the Host refuses the Question that comes first.
-    [[five({ title: 'Stuck', topic: 'five', why: 'the Host refuses it' }, { title: 'After it', topic: 'five' })], ['Alpha', 'Five']],
+    // The question that comes next moves none: no row tells it.
+    [[five({ title: 'Free', topic: 'five', at: '2026-01-15T10:00:00.000Z' })], ['Alpha', 'Five']],
     [[failing], ['Alpha', 'Five questions not read']],
     [
       [often, failing],
-      ['Five questions not read In trouble', 'Alpha'],
+      ['Alpha', 'Five questions not read In trouble'],
     ],
   ] as const) {
     const view: any = { ...scheduled(), results: [], learning: { topics: [alpha], refused: [], more: [] } }
@@ -1166,6 +1173,27 @@ test('the topic with the nearest question stands first in its Project, and one w
     // Of the one whose last question failed its topic says that it did.
     assert.equal(at(topicAt('shop', 'five')).includes('often: The last question failed'), turns.length > 1)
   }
+  // With a report it is the time of that, else that of the newest answer; an insight has no part in it.
+  const report = (topic: string, updated: string, note = 'Words') => ({ project: 'shop', topic, title: topic, note, updated, insights: [], answers: [] })
+  const answer = made().results[0]!
+  const view: any = { ...scheduled(), schedules: [] }
+  view.settings = { ...view.settings, entries: [], turns: [] }
+  view.learning = {
+    topics: [
+      report('Older', '2026-01-13T08:00:00Z'),
+      // Later than the next, though it reads as earlier.
+      report('Newer', '2026-01-14T07:30:00-05:00'),
+      report('Middle', '2026-01-14T11:00:00Z'),
+      { ...report('Bare', '2026-01-15T08:00:00Z', ' '), insights: [{ since: '2026-01-15', learned: 'x', why: 'y' }] },
+    ],
+    refused: [],
+    more: [],
+  }
+  view.results = [
+    { ...answer, id: ref(1), project: 'shop', topic: 'answered', at: '2026-01-14T12:00:00.000Z' },
+    { ...answer, id: ref(2), project: 'shop', topic: 'Older', at: '2026-01-15T08:30:00.000Z' },
+  ]
+  assert.deepEqual(groups((await page(view))('#research')), [['shop', 'Newer 14 Jan', 'Answered 14 Jan', 'Middle 14 Jan', 'Older 13 Jan', 'Bare']])
 })
 
 /** The report of the topic `retries` of the Project shop in a window of this width, with this note. */
@@ -1186,7 +1214,7 @@ const signs = (html: string) => html.replace(/&#(38|40|41|34|39);/g, (_, code) =
 /** What a report holds after its line with the times and the minutes, up to its sources. */
 const bodyOf = (html: string) =>
   signs(articleOf(html))
-    .replace(/^[\s\S]*? min to read<\/p>/, '')
+    .replace(/^[\s\S]*? min to read<\/span><\/p>/, '')
     .replace(/<(section id="sources"|div class="beh")[\s\S]*$/, '')
 /** The mark of a footnote, by its number and its place among the marks of that number. */
 const cite = (nth: number, place = 1) => `<button class="c" id="cite-${nth}-${place}" data-foot="${nth}" aria-label="Source ${nth}">${nth}</button>`
@@ -1291,6 +1319,9 @@ test('a report says when it was written, when new results were last looked at wh
   ] as [object, string[]][]) {
     const { shown } = await reported('Words', 1440, (view) => Object.assign(view.learning.topics[0], { updated: '2026-01-14T07:30:00Z' }, times))
     assert.equal(text(articleOf(shown())).split(' min to read')[0], `Retries <i> ${[...says, '1'].join(' · ')}`, JSON.stringify(times))
+    // The line breaks between its parts and not inside one.
+    const parts = [...says, '1 min to read'].map((one) => `<span class="keep">${one}</span>`)
+    assert.ok(shown().includes(`<p class="d when">${parts.join(' · ')}</p>`), shown())
   }
 })
 
@@ -1393,6 +1424,10 @@ test('a press on the number of a footnote brings its source in the open list int
   assert.doesNotMatch(sources, /<details|<summary/)
   assert.equal(text(sources), 'Sources 2 1 Tries [2] <i> example.com, opened 10 Jan To the text 2 A talk, see notes (example.org) To the text')
   assert.match(sources, /<button data-cite="1" aria-label="Back to the text of source 1">/)
+  // It is seen only at the source that is pointed at, or has the focus or holds it, and has its place in the order of the keys meanwhile.
+  assert.equal(declared('.whole .src li:not(:hover,:focus,:focus-within) button'), 'opacity:0')
+  assert.doesNotMatch(declared('.whole .src button'), /display:none|visibility/)
+  assert.match(declared('.whole .src li'), /align-items:baseline/)
   assert.match(signs(sources), /<a href="https:\/\/www\.example\.com\/tries\?a=1">Tries \[2\] &#60;i&#62;<\/a>/)
 })
 
@@ -1479,6 +1514,9 @@ test('questions, answers and what was learned stand behind the report with their
       assert.match(shown(), /<article/)
     }
   }
+  // That way back looks as the one to Research does.
+  assert.notEqual(declared('.rep'), '')
+  assert.equal(declared('.rep'), declared('.back a'))
   const html = at.press({ insight: 'shop/retries/1' })
   assert.equal(text(html), 'Use <i> twice Retries <i> · shop · 14 Jan Why: Reason 2 What to do: Set <i> one Source: https://example.com/2')
   assert.match(html, /<a href="https:\/\/example\.com\/2">https:\/\/example\.com\/2<\/a>/)
@@ -1797,18 +1835,30 @@ test('what could not be read reads "not known", never none and never 0, with why
   const problem = 'an edit of the settings was refused: Schedule often: <why>'
   // Each with what the list says, then what the opened page says and what it does not.
   for (const [change, row, hash, says, never] of [
-    [() => {}, 'Questions 2 now, 5+ to come', asks, 'often: 5 more questions not read.'],
-    [(view) => (view.settings.turns[0] = { name: 'often', failed: 'EACCES' }), 'Questions 2 now, 2+ to come', asks, 'Which others come is not known.'],
-    [(view) => view.settings.turns.shift(), 'Questions 2 now, 2+ to come', asks, 'often: Its questions are not known.'],
+    [() => {}, 'Questions 2 now', asks, 'often: 5 more questions not read.'],
+    [(view) => (view.settings.turns[0] = { name: 'often', failed: 'EACCES' }), 'Questions 2 now', asks, 'Which others come is not known.'],
+    [(view) => view.settings.turns.shift(), 'Questions 2 now', asks, 'often: Its questions are not known.'],
     [(view) => (view.settings = { failed: 'no YAML', entries: [], turns: [] }), 'Questions 2 now', asks, 'Which questions come is not known.', 'No question'],
     [untold, 'Questions 2 now', asks, 'often: Next time not known', '09:30'],
     [untold, 'Questions 2 now', '#research', 'The schedules are not known.', 'Not read by the Host yet'],
     // Every running Work is known, so older answers that were not read hide nothing that is asked now, but a running research does.
     [older, 'Questions 5+ to come', asks, 'Being asked now None at this moment.', 'now Not known'],
+    [
+      (view) => (
+        older(view),
+        (view.settings.entries = [view.settings.entries[2]]),
+        (view.settings.turns = [view.settings.turns[2]]),
+        (view.schedules = [view.schedules[1]])
+      ),
+      'Questions 2 to come',
+      asks,
+      'None at this moment.',
+    ],
+    [(view) => (older(view), (view.settings.turns[0] = { name: 'often', failed: 'EACCES' })), 'Questions 2+ to come', asks, 'Which others come is not known.'],
     [(view) => (older(view), runs(view)), 'Questions 5+ to come', asks, 'Being asked now Not known.', 'None at'],
     [(view) => (older(view), (view.runningLeft = 1)), 'Questions 5+ to come', asks, 'Being asked now Not known.', 'None at'],
     [(view) => ((view.results = []), view.unknown.push('research.list: gone')), 'Questions 5+ to come', asks, 'Being asked now Not known.', 'None at'],
-    [(view) => (runs(view), (view.resultsMore = true)), 'Questions 2+ now, 5+ to come', '#research', 'Older answers of research are not read.'],
+    [(view) => (runs(view), (view.resultsMore = true)), 'Questions 2+ now', '#research', 'Older answers of research are not read.'],
     [(view) => (view.resultsMore = true), 'What is new 6', topicAt('shop', ''), 'Older answers of research are not read.'],
     [(view) => delete view.learning, 'What is new Questions', fresh, 'What was learned is not known: this page does not read it.'],
     [learnt({}), 'What is new 0 Questions', fresh, 'What is new Nothing was learned yet.'],
@@ -1914,7 +1964,7 @@ test('the dialog of an Account has its state, each live window with its reset, p
       `
       ## Codex 1
       codex/1, day@example.com
-      Kept in reserve until 00:00, 16 Jan
+      Paused until 00:00, 16 Jan
       ## Quota
       Weekly limit Resets 02:00, 18 Jan 92% used
     `,
@@ -1924,7 +1974,7 @@ test('the dialog of an Account has its state, each live window with its reset, p
       `
       ## Codex 2
       codex/2
-      Out of quota until 00:00, 16 Jan
+      Paused until 00:00, 16 Jan
       ## Quota
       Weekly limit Resets 02:00, 18 Jan 100% used
     `,
@@ -1935,7 +1985,7 @@ test('the dialog of an Account has its state, each live window with its reset, p
       `
         ## Codex 3
         codex/3
-        Kept in reserve
+        At its ceiling
         ## Quota
         Weekly limit Resets 02:00, 18 Jan 92% used
       `,
@@ -1950,10 +2000,23 @@ test('the dialog of an Account has its state, each live window with its reset, p
       Weekly limit Resets 02:00, 18 Jan 96% used
     `,
     ],
+    // As Home says it: at its ceiling, until the last of the windows that are resets.
+    [
+      having('codex/5', usual(91, 96), undefined, { quotaCeilingPercent: 90 }),
+      `
+      ## Codex 5
+      codex/5
+      At its ceiling until 02:00, 18 Jan
+      ## Quota
+      5-hour limit Resets 11:00 System stops at 90% 91% used
+      Weekly limit Resets 02:00, 18 Jan System stops at 90% 96% used
+    `,
+    ],
     [
       account('muse-website/1', 'blind', { seven_day: win(5), five_hour: { percentUsed: 6 } }),
       `
-      ## muse-website/1
+      ## Muse 1
+      muse-website/1
       Quota read at 09:00
       ## Quota
       Weekly limit Resets 02:00, 18 Jan, read at 09:00 5% used
@@ -1963,23 +2026,33 @@ test('the dialog of an Account has its state, each live window with its reset, p
     [
       account('muse-website/2', 'headroom', { seven_day: win(5, '2026-01-15T08:00:00.000Z') }),
       `
-      ## muse-website/2
+      ## Muse 2
+      muse-website/2
       Reset since the last reading
     `,
     ],
     [
       account('kimi-website/1', 'blind'),
       `
-      ## kimi-website/1
+      ## Kimi 1
+      kimi-website/1
       Quota not known
+    `,
+    ],
+    [
+      account('kimi-website/4', 'headroom'),
+      `
+      ## Kimi 4
+      kimi-website/4
       Gives no number
     `,
     ],
     [
       account('kimi-website/2', 'resting', undefined, { until }),
       `
-      ## kimi-website/2
-      Resting until 00:00, 16 Jan
+      ## Kimi 2
+      kimi-website/2
+      Paused until 00:00, 16 Jan
     `,
     ],
     [
@@ -1987,7 +2060,7 @@ test('the dialog of an Account has its state, each live window with its reset, p
       `
       ## Kimi 3
       kimi-website/3
-      ! Sign-in needed
+      ! Signed out
     `,
     ],
   ]
@@ -2005,6 +2078,11 @@ test('the dialog of an Account has its state, each live window with its reset, p
     if (widths.length) assert.deepEqual(at.placed('i[data-w]').slice(-widths.length), widths, ref)
     if (ref === 'claude-code/1') assert.deepEqual(at.placed('b[data-c]'), Array(3).fill({ left: '90%' }))
   }
+  for (const [ref, says] of [
+    ['muse-website/1', 'Muse 1'],
+    ['kimi-website/2', 'Kimi 2 Paused, back Fri 00:00'],
+  ] as const)
+    assert.ok(quotaRows(at()).get(ref)!.text.startsWith(says), quotaRows(at()).get(ref)!.text)
   assert.equal(quotaRows(at()).get('claude-code/1')!.text, 'Night work Reset expires Sat 09:00 5 hours 9% 11:00 Week 38% Sun 02:00')
   assert.equal(occurrences('Reset expires', text(at())), 1)
   // An address stands only where its Account is open.
@@ -2123,7 +2201,10 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
   const items = [
     item('Off', { when: 'after-stable' }),
     item('Lost', { state: 'unknown', pulls: [pullAt(7)] }),
-    item('End', { state: 'done', doneAt: '2026-01-14', works: [oneWork(9, 'failed')] }),
+    item('End', { state: 'done', doneAt: '2026-01-13', works: [oneWork(9, 'failed')] }),
+    item('Undated', { state: 'done' }),
+    item('Late', { state: 'done', doneAt: '2026-01-14T11:00:00.000Z' }),
+    item('Early', { state: 'done', doneAt: '2026-01-14T07:00:00.000Z' }),
     item('Ask', { state: 'waiting' }),
     ...Array.from({ length: 10 }, (_, n) => item(`T${n}`)),
     item('Stop', { ...all, because: `the result of its last Work ${ref(9)} was not published`, works: [oneWork(9)] }),
@@ -2195,7 +2276,7 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
       [shop] Unread ! Stalled ! Failed
       [shop] Lost Not known PR 7
     + Waiting 1
-      Starts by hand once the thing named is there.
+      Cannot start yet: each says what it waits for.
       [shop] Ask
     - To do 10
       [shop] T0
@@ -2208,11 +2289,14 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
       [shop] T7
       Show 2 more
     + Later 1
-      Put aside on purpose, not planned yet.
+      Put aside on purpose.
       [shop] Off
-    + Done 1
-      Listed tasks, the last 7 days.
-      [shop] End 14 Jan
+    + Done 4
+      The last 7 days.
+      [shop] Late 14 Jan
+      [shop] Early 14 Jan
+      [shop] End 13 Jan
+      [shop] Undated
       4 older tasks are not shown.
     The task lists of 1 more Project are not shown.
   `
@@ -2279,10 +2363,10 @@ test('without the whole list of a Project Tasks has what `status` gives, reads f
       [shop] Cut Running
       2 running Works not shown.
     + Waiting 1
-      Starts by hand once the thing named is there.
+      Cannot start yet: each says what it waits for.
       [shop] Ask ! Failed
     + Done 1
-      Listed tasks, the last 7 days.
+      The last 7 days.
       [shop] Old
     4 more tasks not shown.
     The task lists of 2 more Projects are not shown.
@@ -2294,7 +2378,7 @@ test('without the whole list of a Project Tasks has what `status` gives, reads f
     `
     ## shop Old
     Done
-    Done on 2026-01-02, says the list. Its last Work failed. Written by hand.
+    Done on 2026-01-02, says the list. Its last Work failed.
     The Works are not known: the Host gave no whole list of this Project.
   `,
   )
@@ -2378,7 +2462,7 @@ test('an opened task says each of its facts once, in one line under its title, a
     [{ because: 'nothing is linked' }, 'To do', 'Nothing is linked.'],
     [{ when: 'after-stable', because: 'a word' }, 'Later | Due after stable', 'A word.'],
     [{ state: 'waiting', because: `${a} runs; #7 is open` }, 'Waiting', '1 Work runs. #7 is open.'],
-    [{ state: 'waiting', because: 'a word', byHand: 'waiting' }, 'Waiting', 'A word. Written by hand.'],
+    [{ state: 'waiting', because: 'a word', byHand: 'waiting' }, 'Waiting', 'A word.'],
     [{ state: 'unknown', because: 'gh is not signed in' }, 'Not known', 'Could not be checked: gh is not signed in.'],
     // Only what a fact says is left out: not what is of another task, nor anything of a wait.
     [{ ...all, because: '#41 is open; #8 is open; the last look', pulls: [pullAt(41)] }, 'In progress | PR 41 open', '#8 is open. The last look.'],
@@ -2435,16 +2519,16 @@ test('an opened task says each of its facts once, in one line under its title, a
     } finally {
       process.env.TZ = 'UTC'
     }
-  // Without a Work it says whether none is linked or the Host no longer holds those that were.
+  // Without a Work it says that no step is recorded, or that the Host no longer holds those that were.
   const gone = await page(lists([item('new'), item('gone', { because: `the Host holds no Work ${a}` })]))
   for (const [id, says] of [
-    ['new', 'No Work is linked.'],
+    ['new', 'No steps recorded.'],
     ['gone', 'The Host no longer holds the Works this task names.'],
   ] as const) {
     gone.go(`#tasks?task=shop/${id}`)
     assert.equal(seen(gone.dialog().innerHTML).at(-1), says)
   }
-  // One that waits for the operator says its own state too, the Worker of its step, and links its pull request.
+  // One that waits for the operator says its own state too, but not the Account at work, and links its pull request.
   const busyOne = item('a', {
     ...all,
     because: `${RUNNING} runs; #41 is open`,
@@ -2457,7 +2541,7 @@ test('an opened task says each of its facts once, in one line under its title, a
   const { innerHTML } = (await page(asks, { hash: '#tasks?task=shop/a' })).dialog()
   assert.deepEqual(standing(innerHTML), {
     says: undefined,
-    facts: ['Waits for you, in progress', 'PR 41 open, PR 9 state not known: no destination', 'codex/1'],
+    facts: ['Waits for you, in progress', 'PR 41 open, PR 9 state not known: no destination'],
   })
   assert.match(innerHTML, /<a href="https:\/\/example\.com\/shop\/pull\/41">PR 41<\/a>/)
   // In a reason only the pull request that the view names is a link: not item#41, nor a number that was cut.
@@ -2571,7 +2655,6 @@ test('an opened task with one change says without a press why it was made, what 
       ## shop A
       In progress
       PR 41 open
-      –, –
       Nothing is linked.
       ### Why
       Buyers ask for the tax .
@@ -2579,23 +2662,23 @@ test('an opened task with one change says without a press why it was made, what 
       ### What changed
       The receipt shows the tax.
       ### How it went 13 Jan
-      + Writing – –
-        Began 05:00 · Model – on Codex 1 · Tokens –
+      + Writing
+        Began 05:00 · Codex 1
         The receipt shows the tax.
         It stands below the sum. It has two digits.
         A test holds it.
         Ran the tests of the shop.
-      + Check passed –
+      + Check passed
         Began 05:40 · Host
-      + Review – –
-        Began 07:00, 14 Jan · Model – on Claude 1 · Tokens –
+      + Review
+        Began 07:00, 14 Jan · Claude 1
         Reviewed PR 41 at abcdef0 : one fault.
         The tax is rounded twice. A long receipt shows it.
-      + Repair – –
-        Began 08:20, 15 Jan · Model – on Codex 1 · Tokens –
+      + Repair
+        Began 08:20, 15 Jan · Codex 1
         The tax is rounded once.
-      + Review 2 ! failed – –
-        Began 08:30, 15 Jan · Model – on Claude 1 · Tokens –
+      + Review 2 ! failed
+        Began 08:30, 15 Jan · Claude 1
       ! The <b>reader</b> gave up. One finding is open.
       + Repair 2 since 08:50, 15 Jan
         Codex 1
@@ -2717,15 +2800,14 @@ test('the text of a Worker and its evidence are drawn from Markdown: a list, a t
     `
     ## shop A
     To do
-    –, –
     Nothing is linked.
     ### Why
     Asked by night@example.com, <img src=x>.
     ### What changed
     Done.
     ### How it went
-    + Writing – –
-      Model – on Codex 1 · Tokens –
+    + Writing
+      Codex 1
       Done.
       One thing .
       A page ( https://example.com/a ) and a [trap](javascript:alert).
@@ -2837,6 +2919,60 @@ test('in the wide layout a task stands beside the list, the first until one is c
     reads((await page(made(change), { hash: `#tasks?task=${task}` })).dialog().innerHTML, `## Task\n${says}`, task)
 })
 
+test('a task that the address names is seen in the list: its group is open, also as the ninth of it, and it is scrolled to once; a group that was folded by hand stays folded over a read', async () => {
+  const done = Array.from({ length: 10 }, (_, n) => item(`D${n}`, { state: 'done', doneAt: `2026-01-${String(14 - n).padStart(2, '0')}` }))
+  const shown = lists([item('Now', { state: 'in progress' }), ...done, item('Off', { when: 'after-stable' })], {}, noneRuns)
+  for (const phone of [false, true]) {
+    const at = await page(shown)
+    at.turn(phone)
+    const did: string[] = []
+    at.byId('view').querySelector = (selector: string) =>
+      /^a\[/.test(selector) ? { scrollIntoView: (how: object) => did.push(selector + JSON.stringify(how)) } : null
+    const group = (k: string) => {
+      const html = new RegExp(`<details class="g" id="col-${k}"[^>]*>[\\s\\S]*?</details>`).exec(at.byId('view').innerHTML)![0]
+      return [/^[^>]* open>/.test(html), titles(html).length]
+    }
+    const read = async () => {
+      at.press({ now: '1' })
+      await at.settle()
+    }
+    at.go('#tasks')
+    assert.deepEqual([group('done'), group('later'), did], [[false, 8], [false, 1], []])
+    // The eighth is in sight once its group is open, and the ninth with all of them.
+    for (const [name, rows] of [
+      ['D7', 8],
+      ['D8', 10],
+    ] as const) {
+      at.go(`#tasks?task=shop/${name}`)
+      // On a phone the page under the dialog is drawn with the next read.
+      await read()
+      assert.deepEqual(
+        [group('done'), group('later')],
+        [
+          [true, rows],
+          [false, 1],
+        ],
+        name,
+      )
+      assert.deepEqual(did.splice(0), [`a[href="#tasks?task=shop/${name}"]{"block":"nearest"}`])
+      await read()
+      assert.deepEqual(did, [], 'once')
+    }
+    at.emit('toggle', { dataset: { note: 'group done' }, open: false })
+    await read()
+    assert.deepEqual([group('done'), did], [[false, 10], []])
+    // One that the list does not hold yet is led to when it comes.
+    at.go('#tasks?task=shop/New')
+    await read()
+    assert.deepEqual([group('later'), did], [[false, 1], []])
+    const before = { ...shown }
+    Object.assign(shown, lists([item('New', { when: 'after-stable' }), item('Now', { state: 'in progress' }), ...done], {}, noneRuns))
+    await read()
+    assert.deepEqual([group('later'), did.length], [[true, 1], 1])
+    Object.assign(shown, before)
+  }
+})
+
 test('a task of several changes has a row for each with its reviews and repairs, its pull request or its kind, the time and cost of all its steps and its end; what runs or has an open pull request is first, and each opens to its steps, their Workers, what stopped them, what was published and the evidence', async () => {
   const day = (n: number, more: object = {}) => ({
     startedAt: `2026-01-0${n}T10:00:00.000Z`,
@@ -2928,31 +3064,31 @@ test('a task of several changes has a row for each with its reviews and repairs,
     + Title 4 PR 300 open 4 min $1.00 09:00, 15 Jan
       ### How it went 4 Jan
       + Writing 4 min $1.00
-        Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
+        Began 10:00 · Night · Tokens 1.2K in, 30 out
       PR 300
     + Title 8 Repair 4 min $1.00 10:04, 8 Jan
       ### How it went 8 Jan
       + Repair 4 min $1.00
-        Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
+        Began 10:00 · Night · Tokens 1.2K in, 30 out
     + Title 7 Review 4 min $1.00 10:04, 7 Jan
       ### How it went 7 Jan
       + Review 4 min $1.00
-        Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
+        Began 10:00 · Night · Tokens 1.2K in, 30 out
     + Title 5 Research 4 min $1.00 10:04, 5 Jan
       ### How it went 5 Jan
       + Report 1 4 min $1.00
-        Began 10:00 · Model – on Night · Tokens 1.2K in, – cached, 30 out
+        Began 10:00 · Night · Tokens 1.2K in, 30 out
       Synthesis
     + Title 1 PR 290 merged 14 min $3.00 09:00, 15 Jan
       ### How it went 1 Jan
       + Writing ! 1 of 4 met, 1 left to the Check 4 min $1.00
-        Began 10:00 · Opus 5.6 on Night · Tokens 1.2K in, – cached, 30 out
+        Began 10:00 · Opus 5.6 on Night · Tokens 1.2K in, 30 out
       + Check passed 2 min
         Host
       + Review 4 min $1.00
-        Began 10:00, 2 Jan · Model – on Claude 1 · Tokens 1.2K in, – cached, 30 out
+        Began 10:00, 2 Jan · Claude 1 · Tokens 1.2K in, 30 out
       + Repair ! failed 4 min $1.00
-        Began 10:00, 3 Jan · Model – on Night · Tokens 1.2K in, – cached, 30 out
+        Began 10:00, 3 Jan · Night · Tokens 1.2K in, 30 out
         Gave up
       ! Refused <img src=x> at 07:30, 14 Jan.
       PR 290
@@ -2983,8 +3119,8 @@ test('a task of several changes has a row for each with its reviews and repairs,
     },
   )
   assert.deepEqual(stepLines((await opensTask(judged, 'succeeded')).dialog().innerHTML), [
-    ['Measuring', '– | ', 'Host, operations/measure'],
-    ['Report', '– | $2.00', 'Model – on Codex 1 · Tokens –'],
+    ['Measuring', ' | ', 'Host, operations/measure'],
+    ['Report', ' | $2.00', 'Codex 1'],
   ])
 })
 
@@ -3041,13 +3177,12 @@ test('the evidence has each criterion by its requirement, those that are not met
     `
     ## shop A
     To do
-    –, –
     Nothing is linked.
     ### Why
     Sell.
     ### How it went
-    + Writing ! 2 of 3 met – –
-      Model – on Codex 1 · Tokens –
+    + Writing ! 2 of 3 met
+      Codex 1
     ! The second is not met
     - Evidence 2 of 3 met
       - ! Not met The tax stands there.
@@ -3072,6 +3207,25 @@ test('the evidence has each criterion by its requirement, those that are not met
     criteriaOf(repaired.dialog().innerHTML).map(([line]) => line),
     ['Evidence 1 of 2 met', 'Not met c1', '✓ c2'],
   )
+  // A repair may give an ID of the change to another requirement: both stand there. What it asks again in the same words has its newest report.
+  const asked = [
+    withTask(reported(1, ['met', 'unmet', 'unmet']), 'Sell.', { c1: 'The sum is right.', c2: 'The tax stands there.', c3: 'It is quick.' }),
+    withTask(reported(2, ['met', 'met', 'met']), 'Mend.', { c1: 'The sum is right.', c2: 'The finding is closed.', c3: 'It is quick.' }),
+  ]
+  const other = await page(lists([item('a', { works: [oneWork(2, 'succeeded', { repairs: ref(1) }), oneWork(1)] })]), {
+    item: async () => ({ status: 200, body: { works: asked } }),
+    hash: '#tasks?task=shop/a',
+  })
+  await other.settle()
+  assert.deepEqual(criteriaOf(other.dialog().innerHTML), [
+    ['Evidence 3 of 4 met', true],
+    ['Not met The tax stands there.', true],
+    ['✓ It is quick.', false],
+    ['✓ The sum is right.', false],
+    ['✓ The finding is closed.', false],
+  ])
+  const folds = [...other.dialog().innerHTML.matchAll(/data-note="(crit [^"]*)"/g)].map(([, note]) => note)
+  assert.equal(new Set(folds).size, 5, 'each fold by itself')
   // A step that runs again says so, not what came of the try before.
   const tries: [string, string][] = [
     ['failed', 'codex/1'],
@@ -3094,7 +3248,7 @@ test('the evidence has each criterion by its requirement, those that are not met
   }
 })
 
-test('a step of several tries says how many and opens to each with its hour, its reason and its own figures; what was not recorded is a dash, and a sum that lacks one ends in "+", on a phone and in a wide window', async () => {
+test('a step of several tries says how many and opens to each with its hour, its reason and its own figures; what was not recorded is left out, and a sum that lacks one ends in "+", on a phone and in a wide window', async () => {
   const worker = (ref: string, from: number, to: number, usage: object, more: object = {}) => ({
     id: `a-${from}`,
     status: 'succeeded',
@@ -3124,7 +3278,7 @@ test('a step of several tries says how many and opens to each with its hour, its
             10,
             11,
             { durationMs: 60_000, costUsd: 0.1 },
-            { ...opus, status: 'failed', unavailable: 'overloaded', reason: 'gave up on the shelf' },
+            { ...opus, status: 'failed', unavailable: 'overloaded', reason: 'gave up on the shelf after kimi-website/2 and src/2' },
           ),
           worker('claude-code/3', 12, 18, { durationMs: 300_000, inputTokens: 1_200_000, cacheReadTokens: 1_100_000, outputTokens: 30, costUsd: 2 }, opus),
         ],
@@ -3163,26 +3317,26 @@ test('a step of several tries says how many and opens to each with its hour, its
       + Writing 2 tries 6 min $2.10
         Began 08:10 · Opus 5.6 on Claude 3 · Tokens 1.2M+ in, 1.1M+ cached, 30+ out
         Try 1 ! Failed 1 min $0.10
-        Began 08:10 · Opus 5.6 on Claude 3 · Tokens –
+        Began 08:10 · Opus 5.6 on Claude 3
         The Worker could not take it: overloaded
-        Gave up on the shelf
+        Gave up on the shelf after Kimi 2 and src/2
         Try 2 Done 5 min $2.00
         Began 08:12 · Opus 5.6 on Claude 3 · Tokens 1.2M in, 1.1M cached, 30 out
       + Check passed 12 min
         Began 08:18 · Host
       + Review 3 min $0.60
-        Began 08:30 · claude-haiku-5-5-20260101 on Claude 1 · Tokens –
+        Began 08:30 · claude-haiku-5-5-20260101 on Claude 1
       + Repair 2 tries 2 min+ $0.50+
-        Began 08:33 · Model – on Claude 3 · Tokens –
+        Began 08:33 · Claude 3
         Try 1 Done 2 min $0.50
-        Began 08:33 · Opus 5.6 on Claude 3 · Tokens –
-        Try 2 Lost, found at 08:59 – –
-        Began 08:35 · Model – on Claude 3 · Tokens –
+        Began 08:33 · Opus 5.6 on Claude 3
+        Try 2 Lost, found at 08:59
+        Began 08:35 · Claude 3
       + Check 2 ! failed 4 min
         Began 08:35 · Host
       ! Exited with 1
-      + Report 4 min –
-        Began 08:40 · auto on Web · Tokens –
+      + Report 4 min
+        Began 08:40 · auto on Web
       + Quotations 1 min
         Began 08:44 · Host, citations/quote
     `,
@@ -3193,7 +3347,7 @@ test('a step of several tries says how many and opens to each with its hour, its
   const bare = shownWork(2, [['implement', 'succeeded', []]], (one) => {
     one.steps[0].attempts = [worker('codex/1', 10, 14, { durationMs: 240_000 })]
   })
-  assert.equal(standing((await opensTask(bare, 'succeeded')).dialog().innerHTML).facts.at(-1), '4 min, –')
+  assert.equal(standing((await opensTask(bare, 'succeeded')).dialog().innerHTML).facts.at(-1), '4 min')
   // Why a step failed or is open again: its own reason, or that its Worker was not there; and a cost below a cent is not $0.00. Without
   // a try the line says the whole reason once, also where the server cut it; a step that runs says since when.
   const reason = `no Worker is left ${'for this shelf '.repeat(60)}`
@@ -3211,8 +3365,8 @@ test('a step of several tries says how many and opens to each with its hour, its
   assert.deepEqual(
     stepLines(odd).map((line) => line.join(' ').replace(/for this shelf .*…/, '…')),
     [
-      'Writing not finished – | under $0.01 The Worker could not take it: quota',
-      'Try 1 Failed – | under $0.01 Model – on Codex 1 · Tokens –',
+      'Writing not finished  | under $0.01 The Worker could not take it: quota',
+      'Try 1 Failed  | under $0.01 Codex 1',
       'Report 1 failed  |  No Worker is left …',
       'Report 2 not confirmed stopped  |  Codex 1',
       'Check since 08:14  |  Host',
@@ -3225,6 +3379,10 @@ test('a task shows 10 changes and 10 more on a press, asks once for the Works th
   const works = Array.from({ length: 12 }, (_, n) => oneWork(50 - n))
   const shown = lists([item('a', { works })], {}, noneRuns)
   const ids = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, n) => ref(from - n)).join()
+  // One has a step, whose time is the sum of those shown, as far as it is known.
+  const checked: Parameters<typeof workShow>[1] = [['check', 'succeeded', [['succeeded', 'host']]]]
+  const lasting = (one: any) =>
+    void (one.check = { verdict: 'pass', subject: 'a'.repeat(40), name: 'check', run: 'x', exitCode: 0, timedOut: false, durationMs: 90_000 })
   const answers = (query: URLSearchParams) => ({
     status: 200,
     body: {
@@ -3232,7 +3390,7 @@ test('a task shows 10 changes and 10 more on a press, asks once for the Works th
         .get('works')!
         .split(',')
         // One of them is gone.
-        .map((id) => (id === ref(49) ? { id, failed: 'gone' } : shownWork(Number(id.slice(2)), []))),
+        .map((id) => (id === ref(49) ? { id, failed: 'gone' } : shownWork(Number(id.slice(2)), id === ref(45) ? checked : [], lasting))),
     },
   })
   for (const phone of [true, false]) {
@@ -3260,7 +3418,7 @@ test('a task shows 10 changes and 10 more on a press, asks once for the Works th
       assert.match(here(), says)
       assert.doesNotMatch(here(), not)
     }
-    await see(() => at.go('#tasks?task=shop/a'), ids(50, 41), /Last 10 changes: –, – .*Its steps could not be read: gone\..* Show older \(2 more\)/)
+    await see(() => at.go('#tasks?task=shop/a'), ids(50, 41), /Last 10 changes: 2 min\+ .*Its steps could not be read: gone\..* Show older \(2 more\)/)
     assert.equal(rows(), 10)
     reply = async () => ({ status: 500, body: {} })
     await see(() => at.press({ older: '1' }), ids(40, 39), /The Works could not be read: the dashboard answered 500\. Read again/)
@@ -3331,7 +3489,7 @@ test('each Check reads as it ended and the Verdict stands at its own; a round co
         [second, 'succeeded'],
         ['check-2', 'pending'],
       ],
-      ['Check failed –', 'Check 2 passed 2 min'],
+      ['Check failed', 'Check 2 passed 2 min'],
     ],
     [
       'pass',
@@ -3347,7 +3505,7 @@ test('each Check reads as it ended and the Verdict stands at its own; a round co
         [first, 'succeeded'],
         [second, 'failed'],
       ],
-      ['Check passed 2 min', 'Check 2 failed –'],
+      ['Check passed 2 min', 'Check 2 failed'],
     ],
     ['fail', [[first, 'failed']], ['Check failed 2 min']],
   ] as ['pass' | 'fail', [string, string][], string[]][])
@@ -3359,7 +3517,7 @@ test('each Check reads as it ended and the Verdict stands at its own; a round co
   const tried = shownWork(1, [['check', 'failed', Array.from({ length: 22 }, (_, n): [string, string] => [n < 21 ? 'lost' : 'failed', 'host'])]])
   assert.match(
     text((await opensTask(tried, 'succeeded')).dialog().innerHTML),
-    /Check 22 tries · failed – Host 2 earlier Attempts not shown\. Try 3 Lost – Host Try 4 .* Try 22 Failed – Host/,
+    /Check 22 tries · failed Host 2 earlier Attempts not shown\. Try 3 Lost Host Try 4 .* Try 22 Failed Host/,
   )
   const old = await opensTask({ id: ref(1), failed: 'Tool work_show not found', missing: true } as never, 'succeeded')
   assert.match(old.dialog().innerHTML, /<p class="bad">Its steps could not be read: Tool work_show not found\.<\/p>/)
@@ -3711,6 +3869,51 @@ test('the frame: from 821 px on the page is as high as the window and each colum
       const lanes = [...at(hash).matchAll(/<div class="lane[^"]*" id="[^"]*" role="region" aria-label="[^"]+"( tabindex="0")?>/g)].map(([, stop]) => !!stop)
       assert.deepEqual(lanes, Array(width > 820 ? wide : hash ? 1 : 2).fill(width > 820), `${hash} at ${width}`)
     }
+})
+
+test('in a narrow column the topic of an insight or a question and the facts of a change stand below their words, by the width of the column and not of the window', () => {
+  const held = (condition: string) => {
+    const from = STYLE.indexOf(`@container (${condition}){`)
+    assert.ok(from > 0, condition)
+    return STYLE.slice(from).split('}}')[0]! + '}'
+  }
+  const inside = (condition: string) => held(condition).slice(held(condition).indexOf('{') + 1)
+  assert.equal(declared('#lane-new'), 'container-type:inline-size')
+  assert.equal(declared('#lane-questions'), 'container-type:inline-size')
+  const topic = inside('max-width:600px')
+  assert.equal(declared('#view .nw>span:first-of-type:not(.t)', topic), 'display:block')
+  assert.equal(declared('#view .ask>span:first-of-type:not(.t)', topic), 'display:grid;row-gap:0')
+  assert.equal(declared('#view .nw .t+.d', topic), 'max-width:none;margin-left:0')
+  for (const one of ['.two>.pane', 'dialog']) assert.match(declared(one), /(^|;)container-type:inline-size/)
+  const change = inside('max-width:560px')
+  assert.match(declared('.step>summary', change), /flex-wrap:wrap/)
+  assert.equal(declared('.step .n', change), 'flex-basis:100%')
+  // What is not recorded leaves no hole among the facts.
+  assert.equal(declared('.step .f:empty', change), 'display:none')
+  assert.doesNotMatch(STYLE, /@media\(max-width:500px\)/)
+})
+
+test('the line of Projects fades at its right end only while more is to be scrolled to there', async () => {
+  assert.match(declared('#pj.cut'), /^mask-image:linear-gradient\(to right,/)
+  const at = await page(projects())
+  const line = at.byId('pj') as any
+  let faded: boolean | undefined
+  line.classList = { toggle: (name: string, on: boolean) => void (name === 'cut' && (faded = on)) }
+  for (const [scrollLeft, scrollWidth, says] of [
+    [0, 600, true],
+    [150, 600, true],
+    // At its end, also where the browser gives a part of a pixel.
+    [200, 600, false],
+    [199.5, 600, false],
+    [0, 400, false],
+  ] as const) {
+    Object.assign(line, { scrollLeft, scrollWidth, clientWidth: 400 })
+    for (const seen of [() => at.emit('scroll', line), () => at.emit('resize', line), () => at('#tasks')]) {
+      faded = undefined
+      seen()
+      assert.equal(faded, says, `${scrollLeft} of ${scrollWidth}`)
+    }
+  }
 })
 
 test('without an answer the dialog says of no press that it was not done, and System is read again, also where that dialog was closed meanwhile', async () => {
@@ -4117,7 +4320,7 @@ test('the dialog of a website Account takes a pasted login in one field, which n
 
   // Open where a sign-in is needed, a closed fold where not, and only for the three rows and with the setting.
   const open = at.press({ acc: muse })
-  assert.match(open, /Sign-in needed/)
+  assert.match(open, /Signed out, seen 6 h ago/)
   assert.doesNotMatch(block(open), /<details/)
   assert.match(block(open), /muse\.ai/)
   const [tag] = /<textarea [^>]*>/.exec(open)!
@@ -4167,7 +4370,7 @@ test('the dialog of a website Account takes a pasted login in one field, which n
   assert.match(text(after), /New sign-in saved at 09:00/)
   assert.match(quotaRows(at()).get(muse)!.text, /^Muse 1 New sign-in saved at 09:00$/)
   assert.match(block(after), /<details/)
-  assert.doesNotMatch(at() + after, /Sign-in needed|Sign in Muse|made-up-secret/)
+  assert.doesNotMatch(at() + after, /Signed out, seen|Sign in Muse|made-up-secret/)
   assert.match(text(at.dialog().innerHTML), /New sign-in saved at 09:00/)
   assert.match(text(at()), /^1 thing for you/)
   assert.deepEqual(
@@ -4347,7 +4550,7 @@ test('no style limits the width of a text or a report, no line parts the columns
   )
   const having = (which: RegExp) => [...new Set(rules.filter(([, one]) => which.test(one)).map(([heads]) => heads))].sort()
   // What has a widest size is the fact at the right of a row, a field and a dialog.
-  assert.deepEqual(having(/^max-(?:width|inline-size):/), ['#view .it .t+.d', '.card>.st', '.ends', '.field textarea', '.it>.st', 'dialog'])
+  assert.deepEqual(having(/^max-(?:width|inline-size):/), ['#view .it .t+.d', '#view .nw .t+.d', '.card>.st', '.ends', '.field textarea', '.it>.st', 'dialog'])
   assert.deepEqual(having(/^inline-size:|^width:(?:min|clamp)\(/), ['dialog'])
   // `#lane-system` has the line above the Accounts of Home.
   assert.deepEqual(having(/^border(?:-(?:top|right|bottom|left|width|block|inline)(?:-\w+)?)?:(?!0$)/), [
@@ -4606,6 +4809,8 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
     Sign in Night work
     Sign in Example website 3
   `
+  // One without a Project keeps the room of the dot, which says nothing.
+  assert.equal(occurrences('"><i class="dot"></i><span>', at()), 4)
   const system = `
     == Quota and release
     ## Accounts
@@ -4699,7 +4904,7 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
       `
       ## Codex 2
       codex/2
-      ! Sign-in needed
+      ! Signed out, seen 6 h ago
     `,
       `
       ## Sign in Codex 2
@@ -4711,7 +4916,7 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
       `
       ## Muse 1
       muse-website/1
-      ! Sign-in needed
+      ! Signed out
     `,
       `
       ## Sign in Muse 1

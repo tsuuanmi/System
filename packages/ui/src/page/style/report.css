@@ -99,7 +99,7 @@
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) auto;
   gap: var(--s2);
-  align-items: start;
+  align-items: baseline;
   margin: 0;
   padding: var(--s3) 0;
   scroll-margin-top: 120px;
@@ -111,6 +111,7 @@
   display: block;
 }
 .whole .src button {
+  align-self: center;
   padding: var(--s1) var(--s4);
   border: 0;
   border-radius: var(--r1);
@@ -120,4 +121,8 @@
 }
 .whole .src button:hover {
   background: var(--on);
+}
+/* The way back to the text is seen at the source that is pointed at, or has the focus or holds it: a press on a mark brings it there. */
+.whole .src li:not(:hover, :focus, :focus-within) button {
+  opacity: 0;
 }
