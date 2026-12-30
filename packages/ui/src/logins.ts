@@ -112,6 +112,8 @@ export function createLogins(home: string, { http, now = Date.now, step = () => 
     const ask = (one: Account, login: string) => whose(row, one, login, signal, http)
     const found = await ask(account, cookie)
     if (found === 'refused') throw refused(`${site} refused this login. Sign in there again and copy it anew.`)
+    if (found === 'unasked')
+      throw refused(`The check could not be made: look at the ${row === 'muse-website' ? 'muse-cli' : 'machine'} and the settings of this Account.`)
     if (found === 'unanswered') throw refused(`${site} did not answer the check. Press Check again later.`)
     if (found.email === undefined && found.person === undefined) throw refused(`${site} did not say whose login this is, so it was not stored.`)
     const own = account.email !== undefined && found.email !== undefined && sameEmail(found.email, account.email)
@@ -144,8 +146,10 @@ export function createLogins(home: string, { http, now = Date.now, step = () => 
     const another = found.person !== undefined && kept[ref]?.person !== undefined && kept[ref].person !== found.person
     const said = `Signed in${another ? ', as another person than before' : ''}. The next Work uses it.`
     try {
-      const people = asked.flatMap(([one, { person }]) => (person === undefined ? [] : [[one.ref, { ...kept[one.ref], person }] as const]))
-      note({ ...saved(), ...Object.fromEntries(people), [ref]: { at, rest, ...(found.person === undefined ? {} : { person: found.person }) } })
+      // Read anew: what the Host said of another Account during the check stays.
+      const last = saved()
+      const people = asked.flatMap(([one, { person }]) => (person === undefined ? [] : [[one.ref, { ...last[one.ref], person }] as const]))
+      note({ ...last, ...Object.fromEntries(people), [ref]: { at, rest, ...(found.person === undefined ? {} : { person: found.person }) } })
     } catch {
       return { said: `${said} The dashboard could not note it, and may go on asking.`, at }
     }

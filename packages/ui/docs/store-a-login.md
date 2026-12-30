@@ -18,13 +18,14 @@ Part of [ui](../README.md). It needs the setting `logins`, or `--logins` by hand
 - JSON: `{"cookies": {"<name>": "<value>"}}`, or the list with `name` and `value` that cookie extensions export.
 - The lines of a Netscape cookie file.
 
-A request to another site, or cookies of another site alone, are refused. A bare header does not say its site. The page takes 256 KiB.
+A request to another site, or cookies of another site alone, are refused. Of all requests of a page, copied at once as cURL, the first to the site that has cookies counts. A bare header does not say its site. The page takes 256 KiB.
 
 ## What is checked
 
 The website is asked with the pasted login, from [where the turns of the Account run](../../website/docs/other-machine.md). One check runs at a time, for at most a minute. Nothing is stored when:
 
 - the website refuses the login, or does not answer;
+- it could not be asked: `muse-cli`, the machine or the settings of the Account do not work;
 - ChatGPT or Gemini gives no email, or not the `email` that the settings declare for the Account;
 - it is the login of another Account of the row. That one is known by its declared `email`, else by asking with its stored login, for Muse also by the hash of an earlier check. **An Account of which neither is known, and whose stored login gets no answer, cannot be compared.** Two Accounts with one `cookiesRef` are not compared;
 - `.credentials.yaml` was changed by somebody else during the check. Press Check again.

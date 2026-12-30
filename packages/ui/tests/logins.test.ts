@@ -36,6 +36,7 @@ const SETTINGS = (command: string) => `- id: muse-website
     accounts:
       - { ref: muse-website/1, cookiesRef: MUSE_1, command: ${command} }
       - { ref: muse-website/2, cookiesRef: MUSE_2, command: ${command} }
+      - { ref: muse-website/3, cookiesRef: MUSE_3, command: ${command}-gone }
 - id: chatgpt-website
   config:
     accounts:
@@ -47,6 +48,8 @@ const SETTINGS = (command: string) => `- id: muse-website
     accounts:
       - { ref: gemini-website/1, cookiesRef: GEMINI_1 }
       - { ref: gemini-website/2, cookiesRef: GEMINI_2 }
+      - { ref: gemini-website/3, cookiesRef: GEMINI_3, email: 3@example.com, machine: { name: far, ssh: far.example, checkout: /made-up, node: /made-up } }
+      - { ref: gemini-website/4, cookiesRef: GEMINI_4, email: 4@example.com, unknown: made-up }
 `
 const STORED = `# mine
 version: 1
@@ -119,7 +122,10 @@ test(
   linux,
   async (t) => {
     let meanwhile = () => {}
-    const { home, file, press, text, calls } = await site(t, {}, () => meanwhile())
+    // Of the Host only `worker.list` is asked in a check, just before the write.
+    let asked = () => {}
+    const open = () => ({ ...nowhere(), ask: async (op: string) => (op === 'worker.list' && asked(), answered(op)) })
+    const { home, file, press, text, calls } = await site(t, { open: open as never }, () => meanwhile())
     for (const [login, why, code = 422] of [
       [COOKIE('refused'), /^muse\.ai refused this login\./],
       [COOKIE('broken'), /^muse\.ai did not answer the check\./],
@@ -131,10 +137,46 @@ test(
       assert.deepEqual([answer.status, why.test(answer.body.refused)], [code, true], JSON.stringify(answer.body))
       assert.doesNotMatch(JSON.stringify(answer.body), /made-up/)
     }
+    // What is at fault here is not told as the website's silence, which would pass.
+    const path = process.env.PATH
+    t.after(() => void (process.env.PATH = path))
+    process.env.PATH = `${join(home, 'bin')}:${path}`
+    writeFileSync(join(home, 'bin', 'ssh'), '#!/bin/sh\nexit 255\n', { mode: 0o755 })
+    for (const [ref, login, why] of [
+      ['muse-website/3', COOKIE('new'), 'muse-cli'],
+      ['gemini-website/3', 'who=3@example.com', 'machine'],
+      ['gemini-website/4', 'who=4@example.com', 'machine'],
+    ] as const)
+      assert.deepEqual((await press(ref, login)).body, { refused: `The check could not be made: look at the ${why} and the settings of this Account.` })
     assert.equal((await press('muse-website/9', COOKIE('new'))).status, 422)
     assert.equal((await press('codex/1', COOKIE('new'))).status, 422)
     assert.equal(text(), STORED)
     assert.equal(existsSync(join(home, 'ui', 'logins.json')), false)
+
+    // The minute of a check ends while the website is asked, and while the Host is.
+    let minute: AbortController | undefined
+    const timeout = AbortSignal.timeout
+    const limited = t.mock.method(AbortSignal, 'timeout', (ms: number) =>
+      ms === 60_000 ? (minute = new AbortController()).signal : timeout.call(AbortSignal, ms),
+    )
+    const before = calls().length
+    const slow = press('muse-website/1', COOKIE('slow'))
+    for (const end = Date.now() + 20_000; calls().length === before && Date.now() < end; ) await new Promise((done) => setTimeout(done, 20))
+    assert.ok(minute, 'a check has a minute')
+    minute.abort()
+    assert.match((await slow).body.refused, /did not answer the check/)
+    asked = () => minute!.abort()
+    assert.match((await press('muse-website/1', COOKIE('new'))).body.refused, /did not answer the check/)
+    asked = () => {}
+    limited.mock.restore()
+    assert.deepEqual([text(), homes(home)], [STORED, []])
+
+    // An entry that another one repeats by an alias: the edit would change both.
+    const tied = STORED.replace('MUSE_1: ', 'MUSE_1: &one ').replace(/GEMINI_2: .*/, 'GEMINI_2: *one')
+    writeFileSync(file, tied)
+    assert.match((await press('muse-website/1', COOKIE('new'))).body.refused, /change it by hand/)
+    assert.equal(text(), tied)
+    writeFileSync(file, STORED)
 
     // Somebody else stores another entry between the read of the file and its write.
     const theirs = STORED.replace('made-up: token', 'made-up: other')
@@ -187,6 +229,10 @@ test('every form of a pasted login gives one Cookie header, and a request to ano
     'cURL with --cookie and escapes': `curl --cookie $'${cookies.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replace('@', '\\u0040')}' "${url}"`,
     'cURL of Windows': `curl ${cmd(url)} ^\r\n  -H ${cmd('accept: */*')} ^\r\n  -b ${cmd(cookies)} ^\r\n  --compressed`,
     'cURL of Windows with -H': `curl.exe ${cmd(url)} ^\n  -H ${cmd(`Cookie: ${cookies}`)}`,
+    // Longer than any other write may be, as a request with all that a browser sends is.
+    'cURL of many bytes': `curl '${url}' -H 'x-made-up: ${'x'.repeat(100_000)}' -b '${bash}'`,
+    'all requests of a page as cURL': `curl 'https://other.example/' -b 'far=1' ;\ncurl '${url}' -b '${bash}' ;\ncurl 'https://other.example/2' \\\n  -b 'far=2'`,
+    'all requests as cURL of Windows': `curl ${cmd(url)} ^\r\n  -b ${cmd(cookies)} &\r\ncurl ${cmd('https://other.example/')} ^\r\n  -b ${cmd('far=1')}`,
     'JSON of cookies': JSON.stringify({ cookies: Object.fromEntries(list.map(({ name, value }) => [name, value])) }),
     'the list of an extension': JSON.stringify([...list, { name: 'far', value: 'x', domain: '.other.example' }]),
     'a cookie file': `# Netscape HTTP Cookie File\n\n#HttpOnly_.chatgpt.com\tTRUE\t/\tTRUE\t1799999999\twho\tone@example.com\nchatgpt.com\tFALSE\t/\tTRUE\t0\tq\t"a\\b"\n.other.example\tTRUE\t/\tFALSE\t0\tfar\tx\n.chatgpt.com\tTRUE\t/\tFALSE\t0\ts\tit's\n`,
@@ -217,7 +263,8 @@ test('every form of a pasted login gives one Cookie header, and a request to ano
 })
 
 test('a login of another person is not stored, by the email that the website gives or for Muse by whom it names', linux, async (t) => {
-  const { press, text, kept } = await site(t)
+  let meanwhile = () => {}
+  const { press, text, kept, logins } = await site(t, {}, () => meanwhile())
   const refused = async (ref: string, login: string, why: RegExp) => {
     const before = text()
     const answer = await press(ref, login)
@@ -247,6 +294,14 @@ test('a login of another person is not stored, by the email that the website giv
   writeFileSync(join(process.env.SYSTEM_HOME!, '.credentials.yaml'), text().replace('session-of-third', 'session-of-refused'))
   await refused('muse-website/2', COOKIE('third-again'), /login of muse-website\/1/)
   assert.doesNotMatch(kept(), /made-up|vm-of|@/)
+
+  // The Host says of the second that it works while the first is checked: that stays said.
+  await taken('muse-website/2', COOKIE('second'))
+  const rest = () => JSON.parse(kept())['muse-website/2'].rest
+  assert.equal(rest(), '')
+  meanwhile = () => void logins.shown({ at: '2026-01-15T10:00:00.000Z', accounts: [{ ref: 'muse-website/2' }], signedOut: [] } as never)
+  await taken('muse-website/1', COOKIE('first'))
+  assert.equal(rest(), undefined)
 })
 
 test('the command with --logins checks one login at a time, and leaves none on disk when it is ended in a check, or when it starts after it was killed in one', {

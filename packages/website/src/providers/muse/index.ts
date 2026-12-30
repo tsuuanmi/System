@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { hostHome } from '@system/api/socket'
 import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
 import { hasQuotation, isLong, isNoReport, oneLine } from '../../answer.ts'
-import { WebsiteError, noAnswer, signedOut } from '../../errors.ts'
+import { NotAsked, WebsiteError, noAnswer, signedOut } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 
 export const name = 'muse-website'
@@ -105,6 +105,18 @@ import runpy
 runpy.run_path(script, run_name='__main__')
 `
 
+/** The file that a command names, a path or a name on `path`, when it can be run. */
+async function executable(command: string, path: string): Promise<string | undefined> {
+  for (const candidate of command.includes('/') ? [command] : path.split(delimiter).map((directory) => join(directory || '.', command))) {
+    try {
+      if (!(await stat(candidate)).isFile()) continue
+      await access(candidate, constants.X_OK)
+      return candidate
+    } catch {}
+  }
+  return undefined
+}
+
 /**
  * The argv that starts `command` with a text read from stdin: every user of the machine can read a command line. It is
  * followed by the command's arguments, and the text goes after the first of them. It rejects a command whose first line
@@ -112,15 +124,7 @@ runpy.run_path(script, run_name='__main__')
  */
 export async function textOnStdin(command: string, path: string): Promise<string[]> {
   const refused = (why: string) => new WebsiteError(`muse-cli cannot be given the text: ${why}; nothing was sent`, 'overloaded')
-  let script: string | undefined
-  for (const candidate of command.includes('/') ? [command] : path.split(delimiter).map((directory) => join(directory || '.', command))) {
-    try {
-      if (!(await stat(candidate)).isFile()) continue
-      await access(candidate, constants.X_OK)
-      script = candidate
-      break
-    } catch {}
-  }
+  const script = await executable(command, path)
   let head = ''
   try {
     const file = await open(script!)
@@ -222,6 +226,7 @@ export const endLoginChecks = async (): Promise<void> => void (await settle(chec
 export function museLogin(account: unknown, credential: string, signal: AbortSignal): Promise<string> {
   const { command } = row.schema.parse({ accounts: [account] }).accounts[0] as unknown as { command: string }
   return inPrivateHome(checkMark(), credential, async (env) => {
+    if (!(await executable(command, env.PATH!))) throw new NotAsked('muse-cli is no file that can be run')
     const { code, stdout, stderr } = await start([command, 'status'], env, signal)
     let person: unknown
     try {

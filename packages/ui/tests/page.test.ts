@@ -7287,8 +7287,8 @@ test('without an answer the page says of no press that it was not done, also whe
   let answer = none
   const send = () => answer()
   const at = await page(
-    { ...scheduled(), write: 'made-up' },
-    { schedule: send, label: send, questions: async () => ({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] }) },
+    { ...scheduled(), write: 'made-up', logins: 'made-up' },
+    { schedule: send, label: send, login: send, questions: async () => ({ questions: [{ file: 'a.yml', title: 'a' }], resting: [] }) },
   )
   const unknown = (why: string, then: string) => `It is not known whether this was done: ${why}. ${then}`
   const twice = 'Pressing again, with nothing changed, adds nothing twice.'
@@ -7307,6 +7307,7 @@ test('without an answer the page says of no press that it was not done, also whe
       [{ sch: 'often' }, { qrest: 'a.yml' }, 'swhy', twice, 'Rest a'],
       [{ sch: 'often' }, { spause: '1' }, 'swhy', look, 'Pause often'],
       [{ acc: 'codex/1' }, { save: 'codex/1' }, 'said', look, 'Label of Codex 1'],
+      [{ acc: 'muse-website/1' }, { login: 'muse-website/1' }, 'lsaid', 'Press Check again.', 'Sign-in of Muse 1'],
     ] as const) {
       const name = `${what}: ${why}`
       at.press(open)
@@ -7431,17 +7432,19 @@ test('a dialog opened again before the answer to a press says that it went throu
     [{ sch: 'often' }, { qrest: 'a.yml' }, 'Rest Which shop?', 'swhy'],
     [{ ask: '' }, { qsend: '1' }, 'Ask a question: What next?', 'swhy'],
     [{ acc: 'codex/1' }, { save: 'codex/1' }, 'Label of Codex 1', 'said'],
+    [{ acc: 'muse-website/1' }, { login: 'muse-website/1' }, 'Sign-in of Muse 1', 'lsaid'],
   ] as const) {
     let release!: () => void
     const post = () =>
       new Promise<{ status: number; body: object }>((resolve) => (release = () => resolve({ status: 200, body: { name: 'often', before: 0 } })))
-    const shown: any = { ...scheduled(), write: 'made-up' }
+    const shown: any = { ...scheduled(), write: 'made-up', logins: 'made-up' }
     shown.schedules.find((x: any) => x.name === 'often').title = 'Offers a@example.com'
     const lists: ((rests: boolean) => void)[] = []
     const at = await page(shown, {
       storage: new Map([['hide-emails', '1']]),
       schedule: post,
       label: post,
+      login: post,
       questions: () =>
         new Promise((resolve) => lists.push((rests) => resolve({ questions: rests ? [] : [{ file: 'a.yml', title: 'Which shop?' }], resting: [] }))),
     })
@@ -9989,6 +9992,17 @@ test('the dialog of a website Account takes a pasted login in one field, which n
     ['muse.ai refused this login.', 'bad', false],
   )
   assert.equal(at.bounds.at(-1), 90_000, 'the page waits longer than a check may take')
+  // A second paste while the first is being sent goes nowhere and stays nowhere, and the page asks for it again.
+  at.byId('login').value = 'hatch_sess=made-up-secret'
+  at.press({ login: muse })
+  at.byId('login').value = 'hatch_sess=made-up-other'
+  at.press({ login: muse })
+  assert.deepEqual(
+    [at.byId('login').value, at.byId('lsaid').textContent],
+    ['', 'The press before is still being sent. Paste the login again after its answer.'],
+  )
+  await at.settle()
+  assert.equal(sent.length, 2)
 
   answer = { status: 200, body: { said: 'Signed in. The next Work uses it.', at: AT } }
   Object.assign(shown, made0(AT))

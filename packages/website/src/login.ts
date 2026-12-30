@@ -1,5 +1,6 @@
 /** A login that a person pasted: the Cookie header that its text holds, and whose the website says it is. Nothing of the text is run, and no error quotes it. */
-import { WebsiteError } from './errors.ts'
+import { ZodError } from 'zod'
+import { NotAsked, WebsiteError } from './errors.ts'
 import { askLogin as askChatgpt } from './providers/chatgpt/index.ts'
 import { askLogin as askGemini } from './providers/gemini/index.ts'
 import { endLoginChecks, museLogin } from './providers/muse/index.ts'
@@ -13,8 +14,8 @@ export type Row = keyof typeof SITES
 /** Why a text is no login of the site. */
 export class NoLogin extends Error {}
 
-/** Who the website says a login is of, by the one or the other, neither where it does not say; or why that is not known. */
-export type Whose = { email?: string; person?: string } | 'refused' | 'unanswered'
+/** Who the website says a login is of, by the one or the other, neither where it does not say; or why that is not known: `unasked` where the question did not leave for a fault here. */
+export type Whose = { email?: string; person?: string } | 'refused' | 'unanswered' | 'unasked'
 
 /** Asks the website whose login this is, for an Account as the settings have it. It never rejects. */
 export async function whose(row: Row, account: unknown, cookie: string, signal: AbortSignal, http?: typeof fetch): Promise<Whose> {
@@ -23,6 +24,7 @@ export async function whose(row: Row, account: unknown, cookie: string, signal: 
     const email = await (row === 'chatgpt-website' ? askChatgpt : askGemini)(account, cookie, signal, http)
     return email ? { email } : {}
   } catch (error) {
+    if (!signal.aborted && (error instanceof NotAsked || error instanceof ZodError)) return 'unasked'
     return error instanceof WebsiteError && error.unavailable === 'signed-out' ? 'refused' : 'unanswered'
   }
 }
@@ -93,9 +95,20 @@ const pairsOfFile = (text: string): Pair[] =>
     return name === undefined ? [] : [{ domain: domain!, name, value: value! }]
   })
 
-/** The cookies of a copied request to the site. */
+/** The cookies of a copied request to the site: of several, as a browser copies all of a page, those of the first that has some. */
 function cookieOfRequest(text: string, site: string): string {
-  const words = wordsOf(text)
+  const commands: string[][] = []
+  for (const word of wordsOf(text)) {
+    if (commands.length === 0 || (/^curl(\.exe)?$/i.test(word) && /[;&]$/.test(commands.at(-1)!.at(-1)!))) commands.push([])
+    commands.at(-1)!.push(word)
+  }
+  const own = commands.map(requestOf).filter(({ url }) => URL.canParse(url) && isOf(new URL(url).hostname, site))
+  if (own.length === 0) throw new NoLogin(`That is a request to another site, not to ${site}.`)
+  return own.find(({ cookie }) => cookie !== '')?.cookie ?? ''
+}
+
+/** What one command of `curl` asks for, and the cookies it sends. */
+function requestOf(words: string[]): { url: string; cookie: string } {
   const found: string[] = []
   let url: string | undefined
   for (let n = 1; n < words.length; n++) {
@@ -107,8 +120,7 @@ function cookieOfRequest(text: string, site: string): string {
       else if (/^cookie:/i.test(value)) found.push(value.replace(/^cookie:\s*/i, ''))
     } else if (/^https?:\/\//i.test(word) && !/^(-e|--referer|-x|--proxy|-d|--data.*)$/.test(words[n - 1]!)) url ??= word
   }
-  if (!URL.canParse(url ?? '') || !isOf(new URL(url!).hostname, site)) throw new NoLogin(`That is a request to another site, not to ${site}.`)
-  return found.join('; ')
+  return { url: url ?? '', cookie: found.join('; ') }
 }
 
 const ESCAPES: Record<string, string> = { n: '\n', r: '\r', t: '\t' }
