@@ -9,7 +9,7 @@ Keeps what each `research` Work and each scheduled `brainstorm` found, and what 
 
 ## How it works
 
-1. A client asks for a [result](docs/results.md). The row reads its fields off the Work and keeps them once it has ended.
+1. A client asks for a [result](../api/docs/research-results.md). The row reads its fields off the Work and keeps them once it has ended.
 2. Once a result was used or set aside, a client [marks](docs/results.md#the-mark) it with `research.change`. One without a mark is overdue after `overdueDays`.
 3. `research.cleanable` says which [raw text may go](docs/cleaning.md); `research.clean` removes it once the operator allows it.
 
@@ -23,7 +23,7 @@ Keeps what each `research` Work and each scheduled `brainstorm` found, and what 
 
 | You want to | Read |
 | --- | --- |
-| Know what counts as a result, or mark one | [Results and their marks](docs/results.md) |
+| Mark a result | [Results and their marks](docs/results.md) |
 | Know what cleaning removes, and when | [Cleaning](docs/cleaning.md) |
 
 ## Settings

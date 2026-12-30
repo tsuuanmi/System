@@ -10,8 +10,8 @@ related: ["[[docs/operations/coordinator-notes]]", "[[packages/api/docs/work-lis
 ## The fields
 
 - `id`: a lower-case slug, unique in the file. Works are linked by it, so keep it.
-- `title`: the result of the work, on one line of about 50 characters, such as "Exports open in a spreadsheet": a row of the page Tasks shows it whole, as far as it has room, and other rows of the dashboard show its [short name](../../packages/ui/docs/rows-and-projects.md#short-names). The rest goes into `note`.
-- `when`: a slug of your choice, such as `now`. One that begins with `after-` puts an item that waits or is to do under Later on the [page Tasks](../../packages/ui/docs/tasks.md).
+- `title`: the result of the work, on one line of about 50 characters, such as "Exports open in a spreadsheet": a row of the page Tasks shows it whole, as far as it has room, and other rows of the dashboard show its [short name](../../packages/ui/src/page/script/names.js). The rest goes into `note`.
+- `when`: a slug of your choice, such as `now`. One that begins with `after-` puts an item that waits or is to do under Later on the [page Tasks](../../packages/ui/src/page/script/tasks.js).
 - `works`, `pulls`: Work IDs that no key brings to the item, and numbers of pull requests that no Work of it made, in the repository the Project publishes to.
 - `waiting`: the question or cause it waits for. Remove it when that ends.
 - `doing`: work by hand that the Host cannot see, and since when. Remove it when that ends.

@@ -17,7 +17,7 @@ someone else. What System writes itself is in the [package index](../../packages
 | `git` | The `git` executable |
 | `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox |
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), its `createMcpHandler` on `node:http`; the operation table of `api`; `ui/beside` for its row |
-| `merge` | The merge command of `ui`, from its lock to its merge call; the `gate`, `gh` and `git` commands, run as processes. No scheduler: a systemd timer starts it |
+| `merge` | The operations of `api`; the `gate`, `gh` and `git` commands, run as processes. No scheduler: a systemd timer starts it |
 | `reports` | The operations of `api`; the `gh` command for the GitHub REST API; `yaml`; zod |
 | `research` | The DSH storage domain; `artifacts` for the removal of bytes; `work` for the records and the state of pull requests; zod |
 | `runtime` | The Claude Code, Codex and Antigravity CLIs: the agents, their own sandboxes and permission rules, their structured results; the DSH subprocess and credentials services; `git` |
