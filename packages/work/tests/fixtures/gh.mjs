@@ -107,6 +107,7 @@ async function call(args, env, input) {
     if (edited) {
       const { body } = JSON.parse(input())
       state.calls.push({ args, input: { text: body } })
+      if (state.mode === 'fail-comment') fail('commenting failed')
       // Someone deletes it right before the edit.
       if (state.mode === 'delete-before-edit') for (const pr of state.prs) pr.comments = pr.comments?.filter((comment) => !comment.url.endsWith(`-${edited}`))
       const comment = state.prs.flatMap((pr) => pr.comments ?? []).find(({ url }) => url.endsWith(`#issuecomment-${edited}`))
@@ -230,6 +231,7 @@ async function call(args, env, input) {
     } else if (command === 'comment') {
       const pr = state.prs.find((pr) => pr.number === Number(args[2]))
       if (!pr) fail('no pull request found')
+      if (state.mode === 'fail-comment') fail('commenting failed')
       // Each comment of the git host has a number of its own, also after one was deleted.
       state.comments = (state.comments ?? 0) + 1
       pr.comments.push({ body: bodyOf(), url: `${pr.url}#issuecomment-${state.comments}` })

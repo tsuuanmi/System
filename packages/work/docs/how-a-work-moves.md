@@ -35,7 +35,7 @@ The Host never moves or renames a branch. When the name is there already, as aft
 
 Among others:
 
-- `an Account: <login> runs k of k Attempts`: a place of that login, which can be [kept for a repair](repairs.md#who-takes-it).
+- `an Account: <login> runs k of k Attempts`: a place of that login.
 - `the Worker <ref> for step <step>, until <time>`: an Account that [comes back](routing.md#wait-for-an-account) then.
 - `the <kind> move to be made again: <error>`: [the repository](failures.md#a-move-that-fails).
 - `Attempt <ID> of ... is not confirmed stopped`: the end of its processes, after [a restart](after-a-restart.md#an-attempt-of-an-earlier-host) or [a cancel](after-a-restart.md#cancel-a-work). `host.status` lists these as `unconfirmed`.

@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { operations } from '@system/api'
 import { git, resolve, type GitTree } from '@system/git'
 import { evidenceOf } from '@system/api/evidence'
-import { findingsOf, newestHead, rendersMention, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
+import { findingsOf, newestHead, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
 import { answerHere, throughProgram } from './support/gh-here.ts'
 import type { WorkRecord } from '../src/record.ts'
 import { workflows } from '../src/workflows.ts'
@@ -206,52 +206,11 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.ok(!comment.body.includes('a taste') && !comment.body.includes('The criterion holds'), 'a minor finding is counted, and the rest is in the whole text')
   assert.ok(comment.body.includes('`system work show --work <Work ID>`') && comment.body.includes('`system artifact read --artifact <Artifact ID>`'))
   assert.equal(await read(view.result), text, 'the whole text is where the comment says')
-  const renders = () => github().calls.filter((c: any) => c.args[0] === 'api' && c.args[1] === 'markdown' && c.input.text.startsWith(SUMMARY))
-  assert.deepEqual(
-    renders().map((c: any) => c.args),
-    [['api', 'markdown', '--input', '-']],
-    'the comment is rendered once before it is posted',
-  )
-  assert.deepEqual([renders()[0].input.mode, renders()[0].input.context], ['gfm', 'test/project'])
-  assert.equal(renders()[0].input.text, comment.body, 'the body that would be posted was rendered')
-  assert.ok(
-    renders().every((c: any) => c.args.every((a: string) => !a.includes('someone'))),
-    'the text is no argument',
-  )
   assert.equal(view.publication!.comment, comment.url)
   assert.equal(view.publication!.number, number)
   const before = pr().comments.length
   await Promise.all([work.publish(done.id), work.publish(done.id)])
   assert.equal(pr().comments.length, before, 'posting again posts nothing')
-
-  // A mention the rewriting cannot make inert, which the git host renders as a link, is posted as code; a failed rendering posts nothing.
-  behave.worker = async () => {
-    setGithub((s) => {
-      s.mode = 'fail-render'
-    })
-    return { status: 'succeeded', text: short('important: a.ts:1: ask @someone and &#64;alice'), model: 'm' }
-  }
-  const live = await finished((await review({ context: 'Live.' })).work)
-  const unposted0 = await posted(live.id)
-  assert.equal(unposted0.publication!.attempts[0]!.outcome, 'failed')
-  assert.match(unposted0.publication!.reason!, /rendering failed/)
-  assert.equal(mine(live.id).length, 0, 'nothing is posted when the rendering fails')
-  setGithub((s) => {
-    delete s.mode
-  })
-  await work.publish(live.id) // the automatic post may still be finishing
-  assert.notEqual((await work.publish(live.id)).publication!.attempts.at(-1)!.outcome, 'failed')
-  const [asCode] = mine(live.id)
-  assert.ok(
-    asCode.body.includes('shown as written, because rendered it would notify') &&
-      asCode.body.includes(`\n- \`${live.id}\`: \`a.ts:1: ask @someone and &#64;alice\`\n`),
-    asCode.body,
-  )
-  assert.ok(
-    renders().some((c: any) => c.input.text.includes(`\n- \`${live.id}\`: a.ts:1: ask \`@someone\` and &#64;alice\n`)),
-    'the usual form was asked about first, with its mention inert',
-  )
-  assert.equal(await rendersMention('test/project', asCode.body), false, 'the code renders no mention link')
 
   // The same review of the same head is the same Work; after a push it is a new review of the new head, and its Worker is given the Memory of the reviewed Work's Project.
   const same = await review({ context: 'Look at the tests.' })
@@ -275,7 +234,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   await posted(newer.work)
   assert.ok(
     mine(newer.work)[0].body.includes(
-      `\n- \`${newer.work}\`: a.ts:1: Quote: [line of the Memory] And "[line of the Memory]" too. Short line stays, and reviewers read the tests first.\n`,
+      `\n- \`${newer.work}\`: \`a.ts:1: Quote: [line of the Memory] And "[line of the Memory]" too. Short line stays, and reviewers read the tests first.\`\n`,
     ),
     'a line of the Memory is not posted; a short line and a lookalike are',
   )
@@ -639,78 +598,6 @@ test('a review goes to no Account that wrote a commit of the change, under its r
   assert.deepEqual([read.status, read.steps[0]!.attempts[0]?.worker], ['succeeded', 'merged/1'], read.reason)
 })
 
-test('a review goes to a login that has not read the same head of the pull request before one that reads or read it, and to that one when it is the only one', {
-  timeout: 300_000,
-}, async (t) => {
-  await gitHost(t)
-  answerHere()
-  await ctx.fiber.dispose()
-  await start(4, [], true)
-  const originals = [await publication((await submit()).work), await publication((await submit()).work)]
-  const [original, other] = originals as [(typeof originals)[0], (typeof originals)[0]]
-  const held = Promise.withResolvers<void>()
-  t.after(() => held.resolve())
-  /** By its quota the first login is preferred to the second; each has places left. */
-  const reader = (ref: string, login: string, percentUsed: number) => {
-    const remove = work.registerWorker({
-      ref,
-      login,
-      runtime: 'fake',
-      concurrency: 4,
-      capabilities: ['review.finding'],
-      quota: async () => ({ quota: { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed } } } }),
-      run: (request) => behave.worker(request, ref),
-    })
-    t.after(remove)
-    return remove
-  }
-  const removeFirst = reader('first/1', 'one', 5)
-  const removeSecond = reader('second/1', 'two', 60)
-  let serial = 0
-  const review = async (of = original) => (await work.submit({ workflow: 'review', task: { title: `Read ${++serial}`, reviews: of.id } })).work
-  const readBy = (id: string) => work.show(id)!.steps[0]!.attempts[0]?.worker
-  const ended = async (id: string) => {
-    await finished(id)
-    return readBy(id)
-  }
-  const push = async (file: string) => {
-    const { commit } = await change(original.candidate!, file)
-    for (const { id } of originals) await git(repo, ['push', '--force', 'origin', `${commit}:system/${id}`])
-  }
-
-  behave.worker = async () => ({ status: 'failed', reason: 'nothing' })
-  assert.equal(await ended(await review()), 'first/1')
-  behave.worker = async () => ({ status: 'succeeded', text: short(), model: 'm' })
-  assert.equal(await ended(await review()), 'first/1', 'an Attempt without a result does not count')
-  await push('second-head.txt')
-  assert.equal(await ended(await review()), 'first/1', 'a review of another head does not count')
-  assert.equal(await ended(await review()), 'second/1', 'given after the first had ended')
-
-  // Two reviews together, while the second login runs more: reviews of another pull request at the same head, which do not count.
-  await push('third-head.txt')
-  behave.worker = async () => {
-    await held.promise
-    return { status: 'succeeded', text: short(), model: 'm' }
-  }
-  removeFirst()
-  const load = [await review(other), await review(other)]
-  await until(() => load.every((id) => readBy(id) === 'second/1'))
-  const firstAgain = reader('first/1', 'one', 5)
-  const together = await Promise.all([review(), review()])
-  await until(() => together.every((id) => readBy(id) !== undefined))
-  assert.deepEqual(together.map(readBy).sort(), ['first/1', 'second/1'], 'given together')
-  held.resolve()
-  await Promise.all([...load, ...together].map(finished))
-
-  removeSecond()
-  firstAgain()
-  reader('renamed/1', 'one', 5)
-  const removeThird = reader('third/1', 'three', 60)
-  assert.equal(await ended(await review()), 'third/1', 'the login counts, whatever the ref it read under')
-  removeThird()
-  assert.equal(await ended(await review()), 'renamed/1', 'the only login takes a further review')
-})
-
 test('an ended Work of the Workflow `diff-review`, which this release cannot run, is listed and shown as it was, and counts nowhere as a review', {
   timeout: 300_000,
 }, async (t) => {
@@ -720,23 +607,16 @@ test('an ended Work of the Workflow `diff-review`, which this release cannot run
   await start(4, [], true)
   const original = await publication((await submit()).work)
   const { number, url, repository } = original.publication!
-  /** By its quota the reviewer is preferred to the reader of the diff. */
-  const readers = () => {
-    for (const [ref, percentUsed] of [
-      ['reviewer/1', 5],
-      ['muse-website/1', 60],
-    ] as const)
-      t.after(
-        work.registerWorker({
-          ref,
-          runtime: 'fake',
-          capabilities: ['review.finding'],
-          quota: async () => ({ quota: { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed } } } }),
-          run: async () => ({ status: 'succeeded', text: short(), model: 'm' }),
-        }),
-      )
-  }
-  readers()
+  const reader = () =>
+    t.after(
+      work.registerWorker({
+        ref: 'reviewer/1',
+        runtime: 'fake',
+        capabilities: ['review.finding'],
+        run: async () => ({ status: 'succeeded', text: short(), model: 'm' }),
+      }),
+    )
+  reader()
   const review = async (title: string) => publication((await work.submit({ workflow: 'review', task: { title, reviews: original.id } })).work)
   const comment = () => github().prs.find((p: any) => p.number === number).comments[0].body
   const reviewed = await review('Read it')
@@ -796,7 +676,7 @@ test('an ended Work of the Workflow `diff-review`, which this release cannot run
   await ctx.fiber.dispose()
   const said = t.mock.method(process.stderr, 'write')
   await start(4, [], true)
-  readers()
+  reader()
 
   const view = operations['work.show'].result.parse(work.show(id))
   assert.deepEqual([view.status, view.workflow, 'result' in view], ['succeeded', { id: 'diff-review', version: 1 }, false])
@@ -822,7 +702,6 @@ test('an ended Work of the Workflow `diff-review`, which this release cannot run
   await work.publish(reviewed.id)
   assert.equal(comment(), before, 'the comment names the one review and is as it was')
   const next = await review('Read it again')
-  assert.equal(next.steps[0]!.attempts[0]!.worker, 'muse-website/1', 'who only read the diff has not reviewed the head')
   assert.match(comment(), /^\*\*Clean:\*\* none of 2 review/m)
 
   // A repair of the same head is given the reviews of it and nothing of the reading.
@@ -897,14 +776,14 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
     ['Review', second.id, a.slice(0, 12), ': important 0, minor 0, tests weakened 0'],
   ]
   assert.deepEqual([listed(), state()], [lines, ['Not clean', a]])
-  assert.ok(only().body.includes(`\n- \`${first.id}\`: a.ts:3: loses a line\n`))
+  assert.ok(only().body.includes(`\n- \`${first.id}\`: \`a.ts:3: loses a line\`\n`))
   assert.deepEqual(
     [first.id, second.id].map((id) => work.show(id)!.publication!.comment),
     [only().url, only().url],
   )
-  // The finished comment is read for a login value too, in both forms: here one that only the usual form holds, then one that only the other holds. It is then written without any finding, whichever review writes it.
-  for (const value of ['`: a.ts:3: loses a line', 'This text is shown as written']) {
-    const removeLogin = registerLogin('comment/login', () => [value])
+  // The finished comment is read for a login value too: here one that only it holds. It is then written without any finding, whichever review writes it.
+  {
+    const removeLogin = registerLogin('comment/login', () => ['`: `a.ts:3: loses a line'])
     for (const id of [first.id, second.id]) {
       const { outcome, reason } = await publishAgain(id)
       assert.deepEqual([outcome, listed(), state()], ['found', lines, ['Not clean', a]], reason)
@@ -958,8 +837,6 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   )
 
   // A repair: its head has a review of an earlier head only. While its publication is not recorded, another one keeps its line.
-  // Its comment is first written without any finding, for a value that only the other form holds, and the repair says so.
-  const removeForm = registerLogin('form/login', () => ['This text is shown as written'])
   const failures = { published: 1_000_000 }
   failWrites(t, failures)
   const repaired = await repair()
@@ -974,14 +851,6 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   lines.push(['Repair', repaired, ownCommit(repaired), ''])
   const b = work.show(repaired)!.candidate!.commit
   assert.deepEqual([listed(), state()], [lines, ['Not reviewed', b]])
-  const {
-    attempts: [firstTry],
-    comment,
-    reason,
-  } = work.show(repaired)!.publication!
-  assert.deepEqual([firstTry!.outcome, firstTry!.reason, comment], ['found', reason, only().url])
-  assert.match(reason ?? '', /^the comment on the reviews and repairs holds a credential of Worker form\/login[^]*; it was written without any finding$/)
-  removeForm()
   assert.ok(!only().body.includes('loses a line'), 'a finding on an earlier head is not shown')
 
   // The newest review is of the newest head.
@@ -1018,12 +887,12 @@ test('the reviews and repairs of a pull request stand in one comment of the Host
   assert.match(refusal!.reason!, /^the review holds a credential of Worker finding\/login/)
   // When the comment cannot be written either, the reason says both.
   setGithub((s) => {
-    s.mode = 'fail-render'
+    s.mode = 'fail-comment'
     s.prs.find((p: any) => p.number === number).comments.splice(2)
   })
   assert.match(
     (await publishAgain(leaks.id)).reason!,
-    /^the review holds a credential of Worker finding\/login[^]*; the comment was not written: [^]*rendering failed/,
+    /^the review holds a credential of Worker finding\/login[^]*; the comment was not written: [^]*commenting failed/,
   )
   setGithub((s) => {
     delete s.mode
@@ -1175,8 +1044,8 @@ test('the comment on reviews and repairs says clean only of numbers it could rea
       ? { work: `w-${String(at).padStart(16, '0')}`, head: 'b'.repeat(40) }
       : { work: `w-${String(at).padStart(16, '0')}`, head, found: at % 3 ? wide : many, clean },
   )
-  for (const asWritten of [false, true]) {
-    const body = summaryBody(entries, head, asWritten)
+  {
+    const body = summaryBody(entries, head)
     assert.ok(body.length <= 2_500, `${body.length}`)
     const shown = body.match(/^- `w-\d+`: /gm)!.length
     assert.ok(shown > 1, body)
@@ -1195,7 +1064,7 @@ test('the comment on reviews and repairs says clean only of numbers it could rea
   }
   assert.ok(cleaned < 100, 'only what can be shown is made fit to publish')
   // The whole text, to the last character: a review of an earlier head, a repair, a review inside a Work and one with more findings than fit.
-  const whole = (asWritten: boolean) =>
+  assert.equal(
     summaryBody(
       [
         { work: 'w-1', head: 'b'.repeat(40), found: findingsOf(short('important: a.ts:3: loses a line')), clean: (text) => text },
@@ -1204,28 +1073,23 @@ test('the comment on reviews and repairs says clean only of numbers it could rea
         { work: 'w-4', head, found: findingsOf(short(`important: ${'y'.repeat(1_001)}`)), clean: (text) => text },
       ],
       head,
-      asWritten,
-    )
-  const pinned = (note: string, finding: string) => `System Host: the reviews and repairs of this pull request
+    ),
+    `System Host: the reviews and repairs of this pull request
 
 **Not clean:** 2 of 2 review(s) name an important finding on the newest head \`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\`.
 
-${note}- Review \`w-1\`, head \`bbbbbbbbbbbb\`: important 1, minor 0, tests weakened 0
+- Review \`w-1\`, head \`bbbbbbbbbbbb\`: important 1, minor 0, tests weakened 0
 - Repair \`w-2\`, head \`aaaaaaaaaaaa\`
 - Review \`w-3.review.1\`, head \`aaaaaaaaaaaa\`: important 1, minor 1, tests weakened 0
 - Review \`w-4\`, head \`aaaaaaaaaaaa\`: important 1, minor 0, tests weakened 0
 
 Important findings on the newest head:
 
-- \`w-3.review.1\`: ${finding}
+- \`w-3.review.1\`: \`a.ts:4: tells @someone\`
 - 1 important finding(s) are left out here; they are in the text of \`w-4\`.
 
 The Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its \`result\`, and that of a repair its \`task\` and report: \`system work show --work <Work ID>\` names them, and \`system artifact read --artifact <Artifact ID>\` opens one. An ID with a dot is an Attempt of the Work before the dot: there the text of a review is the \`output\` of the Attempt.
-`
-  assert.equal(whole(false), pinned('', 'a.ts:4: tells `@someone`'))
-  assert.equal(
-    whole(true),
-    pinned('This text is shown as written, because rendered it would notify someone or refer to an issue or a pull request.\n\n', '`a.ts:4: tells @someone`'),
+`,
   )
   // A long finding is cut; one too long to be made fit to publish at a bounded cost is only counted.
   const long = (length: number) => {
@@ -1248,7 +1112,7 @@ The Host wrote this from its records; it does not know of a commit pushed since.
       read,
     }
   }
-  assert.ok(long(1_000).body.includes(`\n- \`w-0\`: ${'y'.repeat(300)}…\n`), long(1_000).body)
+  assert.ok(long(1_000).body.includes(`\n- \`w-0\`: \`${'y'.repeat(300)}…\`\n`), long(1_000).body)
   assert.deepEqual(long(1_001).read, [])
   assert.match(long(1_001).body, /^- 1 important finding\(s\) are left out here; they are in the text of `w-0`\.$/m)
   // A finding is made fit to publish before it is cut: a cut path would no longer be known as one.
