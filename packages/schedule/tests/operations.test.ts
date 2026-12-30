@@ -135,7 +135,8 @@ test('a Schedule and its Questions are made, changed, paused, taken up, rested, 
   assert.equal(state('often'), still, 'a paused Schedule asks nothing')
   assert.deepEqual([(await running('often'))!.nextAt, (await listed('often'))!.nextAt], [undefined, undefined])
 
-  await ask('schedule.change', { ...often, paused: false })
+  // One call takes out the last field, which the pause wrote, and gives a new one.
+  await ask('schedule.change', { ...often, paused: false, tier: 'economy' })
   assert.equal(text().includes('paused'), false, 'what an earlier release refuses is gone')
   await until('it is taken up', async () => (await listed('often'))?.nextAt)
 
@@ -151,7 +152,7 @@ test('a Schedule and its Questions are made, changed, paused, taken up, rested, 
     )
   }
 
-  assert.deepEqual(await ask('schedule.change', { ...often, delete: true }), { schedule: { ...every, paused: false }, deleted: true })
+  assert.deepEqual(await ask('schedule.change', { ...often, delete: true }), { schedule: { ...every, tier: 'economy', paused: false }, deleted: true })
   await until('the Host drops it', async () => !(await running('often')))
   assert.equal((await ask('host.status', {})).settings?.reason, undefined)
   assert.ok(existsSync(join(home, 'schedules', 'often.json')) && existsSync(path), 'its state and its Questions stay')
@@ -328,6 +329,9 @@ test('what does not fit is refused, no reason quotes the settings, and nothing i
     writeFileSync(settings, contents)
     await refuses('schedule.change', { ...beat, at: 'weekly' }, /change it by hand/)
   }
+  // Without its check a file that cannot be read would be listed as one with no Schedules.
+  writeFileSync(settings, '- [ owner@example.com\n')
+  await assert.rejects(ask('schedule.list', {}), /is not YAML that can be read/)
   // `!!js` would give the new text another meaning.
   writeFileSync(settings, `${row}${entry.replace('daily', '!!js process.env.AT')}`)
   await ask('schedule.change', { ...beat, at: 'weekly' })

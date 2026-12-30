@@ -6190,6 +6190,8 @@ test('a paused Schedule is shown as paused in its topic and in its dialog, and n
   Object.assign(view.settings, {
     turns: [{ name: 'often', nextAt: '2026-01-15T11:00:00.000Z', questions: [{ title: 'Which?', topic: 'often' }], refused: [], resting: 1 }],
   })
+  // What went wrong before the pause is no trouble now.
+  Object.assign(view.schedules.find((one) => one.name === 'often')!, { last: 'failed', reason: 'calendar', troubles: ['two failed'] })
   const at = await page(view, { questions: async () => ({ questions: [{ file: 'a.yml', title: 'Which?' }], resting: [{ file: 'r.yml', title: 'rests' }] }) })
   const buttons = (html: string) => [...html.matchAll(/<button [^>]*?data-(\w+)/g)].map(([, kind]) => kind)
   for (const phone of [false, true]) {

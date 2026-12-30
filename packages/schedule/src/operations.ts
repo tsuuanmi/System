@@ -186,7 +186,8 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
         const at = map.items.findIndex((pair) => isScalar(pair.key) && pair.key.value === key)
         const { key: named, value } = (map.items[at] ?? {}) as { key?: Node; value?: Node }
         // A new node: a tag such as `!!js` would give the new value another meaning, and an alias has none of its own.
-        if (key in entry) map.set(key, Object.assign(document.createNode(entry[key]), { commentBefore: value?.commentBefore, comment: value?.comment }))
+        if (key in entry)
+          map.set(document.createNode(key), Object.assign(document.createNode(entry[key]), { commentBefore: value?.commentBefore, comment: value?.comment }))
         else if (at !== -1) {
           map.items.splice(at, 1)
           keep([named!.commentBefore, value?.commentBefore, value?.comment], map.items[at]?.key as Node | undefined, map)
