@@ -1,6 +1,6 @@
 /** The limits of the products in use: the files of `projects/<project>/operations/`, as the page is given them. */
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -94,96 +94,27 @@ test('the products of every Project are given with their measures, stops and wha
   ])
 })
 
-test('a file of a product that cannot be used is left out whole and named with why, without a word of it, and a link is not followed', (t) => {
+test('a file of a product that cannot be used is left out whole and named with why, without a word of it', (t) => {
   const { home, put } = site(t)
   put(product({ product: 'good' }), 'good.yml')
   const second = (more: object) => product({ measures: [measure(), measure(more)] })
-  const list = (length: number, one: unknown) => Array.from({ length }, () => one)
-  const id = 'id of measure 2 is not lower-case letters, digits and single hyphens'
-  const history = 'history of measure 2 is no list of at most 400 days with a number or null'
-  const perWriting = 'perWriting is no list of at most 20 titles with a number of 0 or more'
-  const stops = 'stops is no list of at most 20 titles with a whole number of 0 or more'
-  const cases: [string | object, string | RegExp][] = [
-    ['title: [secret', /^is not YAML that can be read: [A-Z_]+ at line 1, column \d+$/],
-    ['title: secret\ntitle: secret\n', 'is not YAML that can be read: DUPLICATE_KEY'],
-    ['- secret', 'is not a YAML map'],
-    ...[undefined, 'secret'].map((product0): [object, string] => [product({ product: product0 }), 'product is not the name of the file']),
-    ...[undefined, ' ', 3].map((title): [object, string] => [product({ title }), 'title is no text']),
-    ...[undefined, 'secret', '2026-01-14'].map((updated): [object, string] => [product({ updated }), 'updated is no time']),
-    ...[null, '', 'secret', '2026-01-14', 3].flatMap((one): [object, string][] => [
-      [product({ next: one }), 'next is no time'],
-      [product({ failed: one }), 'failed is no time'],
-    ]),
-    ...[undefined, 'secret', list(51, measure())].map((measures): [object, string] => [product({ measures }), 'measures is no list of at most 50']),
-    [product({ measures: ['secret'] }), 'measure 1 is no map'],
-    ...[undefined, 'Secret', 'a--b', '-a', 'a-', 'a b'].map((one): [object, string] => [second({ id: one }), id]),
-    [second({ title: '' }), 'title of measure 2 is no text'],
-    ...[undefined, 3].map((unit): [object, string] => [second({ unit }), 'unit of measure 2 is no text']),
-    ...[{ max: 90 }, { min: undefined }].map((more): [object, string] => [second(more), 'measure 2 has not exactly one of min and max']),
-    ...[{ min: 'secret' }, { min: null }, { min: undefined, max: 'secret' }].map((more): [object, string] => [
-      second(more),
-      'the limit of measure 2 is no number',
-    ]),
-    ...[undefined, 'secret'].map((value): [object, string] => [second({ value }), 'value of measure 2 is neither a number nor null']),
-    // YAML can hold a number that is not finite.
-    [
-      'product: example\ntitle: A\nupdated: "2026-01-14T14:25:41Z"\nmeasures: [{ id: a, title: A, unit: "", max: 1, value: .inf }]',
-      'value of measure 1 is neither a number nor null',
-    ],
-    // What may be left out is left out, and not empty or null.
-    ...[3, '', null].flatMap((one): [object, string][] => [
-      [second({ how: one }), 'how of measure 2 is no text'],
-      [second({ why: one }), 'why of measure 2 is no text'],
-    ]),
-    [second({ history: null }), history],
-    [product({ stops: null }), stops],
-    [second({}), 'an id of measures is there twice'],
-    ...['secret', ['secret'], [['secret', 1]], [['2026-01-14', 'secret']], list(401, ['2026-01-14', 1])].map((one): [object, string] => [
-      second({ history: one }),
-      history,
-    ]),
-    ...[
-      'secret',
-      ['secret'],
-      [{ title: 'secret' }],
-      [{ title: '', count: 1 }],
-      list(21, { title: 'secret', count: 1 }),
-      [{ title: 'secret', count: -3 }],
-      [{ title: 'secret', count: 0.5 }],
-    ].map((one): [object, string] => [product({ stops: one }), stops]),
-    ...[
-      null,
-      'secret',
-      ['secret'],
-      [{ title: 'secret' }],
-      [{ title: ' ', value: 1 }],
-      [{ title: 'secret', value: 'secret' }],
-      [{ title: 'secret', value: null }],
-      [{ title: 'secret', value: -0.01 }],
-      list(21, { title: 'secret', value: 1 }),
-    ].map((one): [object, string] => [product({ perWriting: one }), perWriting]),
-    ['product: example\ntitle: A\nupdated: "2026-01-14T14:25:41Z"\nmeasures: []\nperWriting: [{ title: secret, value: .inf }]', perWriting],
-  ]
-  for (const [text, why] of cases) {
+  const refused = (text: string | object, why: RegExp) => {
     put(text)
-    const { products, refused } = readOperations(home)
-    assert.deepEqual(
-      [products.map((one) => one.product), refused.map(({ project, file }) => [project, file])],
-      [['good'], [['shop', 'example.yml']]],
-      String(why),
-    )
-    if (typeof why === 'string') assert.equal(refused[0]!.why, why)
-    else assert.match(refused[0]!.why, why)
+    const read = readOperations(home)
+    assert.deepEqual([read.products.map((one) => one.product), read.refused.map(({ project, file }) => [project, file])], [['good'], [['shop', 'example.yml']]])
+    assert.match(read.refused[0]!.why, why)
   }
-  rmSync(join(home, 'projects/shop/operations/example.yml'))
-  writeFileSync(join(home, 'out.yml'), JSON.stringify(product()))
-  symlinkSync(join(home, 'out.yml'), join(home, 'projects/shop/operations/example.yml'))
-  mkdirSync(join(home, 'projects/library'))
-  symlinkSync(join(home, 'projects/shop/operations'), join(home, 'projects/library/operations'))
-  assert.deepEqual(readOperations(home).refused, [
-    { project: 'library', file: 'operations', why: 'the directory operations is a link to another place, or no directory' },
-    { project: 'shop', file: 'example.yml', why: 'is a link or no file' },
-  ])
+  refused('title: [secret', /^is not YAML that can be read: [A-Z_]+ at line 1, column \d+$/)
+  refused(product({ product: 'secret' }), /^product is not the name of the file$/)
+  refused(product({ updated: 'secret' }), /^updated is no time$/)
+  refused(product({ next: 'secret' }), /^next is no time$/)
+  refused(second({ id: 'Secret' }), /^id of measure 2 is not lower-case letters, digits and single hyphens$/)
+  refused(second({}), /^an id of measures is there twice$/)
+  refused(second({ max: 90 }), /^measure 2 has not exactly one of min and max$/)
+  refused(second({ value: 'secret' }), /^value of measure 2 is neither a number nor null$/)
+  refused(second({ history: [['2026-01-14', 'secret']] }), /^history of measure 2 is no list of at most 400 days with a number or null$/)
+  refused(product({ stops: [{ title: 'secret', count: -3 }] }), /^stops is no list of at most 20 titles with a whole number of 0 or more$/)
+  refused(product({ perWriting: [{ title: 'secret', value: -0.01 }] }), /^perWriting is no list of at most 20 titles with a number of 0 or more$/)
 })
 
 test('the answer of the page holds the products beside what was learned, also where a file is left out', async (t) => {

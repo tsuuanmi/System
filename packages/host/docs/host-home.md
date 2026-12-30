@@ -43,7 +43,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 | `cordis.patch.yml`, yours; [`schedule.change`](../../api/docs/schedules.md) writes its Schedules | No: every [setting](settings.md) |
 | `reports.yml`, yours | If you do not use [`reports`](../../reports/README.md#settings) |
 | `projects/<name>/` | No: [people's notes](#the-files-of-a-project) |
-| `ui/names.json`, yours and the dashboard's | If its [labels, emails](../../ui/docs/names.md) and free limit resets may be lost |
+| `ui/names.json`, yours | If its [labels, emails](../../ui/docs/names.md) and free limit resets may be lost |
 | `ui/logins.json` | If [new logins](../../ui/docs/store-a-login.md#what-is-kept) may be forgotten |
 | `ui/schedules-aside.yml` | Once its Schedules you want are in `cordis.patch.yml`: nothing reads it |
 | `ui/approvals.*` | Yes: nothing reads them |

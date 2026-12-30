@@ -4,7 +4,7 @@ related: ["[[docs/operations/mcp-over-tailnet]]", "[[packages/mcp/README]]"]
 ---
 # Connect a device with an SSH key
 
-**Choose [the token](mcp-over-tailnet.md) where you can.** This key is for a Host's machine without Tailscale, and for a [dashboard that runs on the device](../../packages/ui/docs/run-by-hand.md). sshd ties it to `system mcp` with one [mode](../../packages/mcp/docs/connect-a-client.md#modes): `--read-only`, or `--submit <machine>`, which also submits Works and keeps the work list under that name. **Never leave out the mode:** without it the key can do all that System can, and its Works run commands as you while no sandbox is on.
+**Choose [the token](mcp-over-tailnet.md) where you can.** This key is for a Host's machine without Tailscale. sshd ties it to `system mcp` with one [mode](../../packages/mcp/docs/connect-a-client.md#modes): `--read-only`, or `--submit <machine>`, which also submits Works and keeps the work list under that name. **Never leave out the mode:** without it the key can do all that System can, and its Works run commands as you while no sandbox is on.
 
 ## Before a key that submits
 

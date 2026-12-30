@@ -1,9 +1,8 @@
 /**
  * The server of the dashboard: the page and the view it shows. It asks System for no change, and keeps
- * the last good view in memory. It writes in two cases, and takes them only with a login to allow and a Unix socket or, on
- * Linux, a port: with a login to allow, a port there answers only connections of the page's own user. It writes the label
- * of an Account in the operator's names file, when it has that file; and it stores the login of a website Account that the
- * website took, when it was given `logins`. `bin/ui.ts` gives it the last on a port only for the row, which
+ * the last good view in memory. It writes in one case: it stores the login of a website Account that the
+ * website took, when it was given `logins`. It takes that only with a login to allow and a Unix socket or, on Linux, a port:
+ * with a login to allow, a port there answers only connections of the page's own user. `bin/ui.ts` gives it `logins` on a port only for the row, which
  * does so with `serve` alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
  * to allow. With a path, which the row gives with `serve`, only what is
  * asked under it is answered.
@@ -14,7 +13,7 @@ import type { Socket } from 'node:net'
 import type { Result } from '@system/api'
 import type { Logins } from './logins.ts'
 import { HOME_SCREEN } from './icons.ts'
-import { readNames, writeLabel } from './names.ts'
+import { readNames } from './names.ts'
 import { readPage } from './page.ts'
 import { ownConnections } from './peer.ts'
 import { readLearning } from './learning.ts'
@@ -31,7 +30,7 @@ export interface Options {
   allow?: string
   /** With it, only a request under `/<path>/` is answered, as the request for what follows it. */
   path?: string
-  /** The operator's names file, read with every read, and written by a save of a label. */
+  /** The operator's names file, read with every read, and for every view. */
   names?: string
   /** The Schedules of the page's own Host home, which it shows. */
   schedules?: Schedules
@@ -54,8 +53,6 @@ const FLOOR_MS = 15_000
 const RETRY_MS = 60_000
 /** The most Works of a task one answer holds. */
 const WORKS = 50
-/** A write is a ref, a label and a token. */
-const MOST_BODY = 4096
 /** A pasted login can be a whole request, or the list of every cookie of a site. */
 const MOST_LOGIN = 256 * 1024
 /** While a new login waits for the word of the Host, its view is read this often: a refusal rests the Account for ten minutes or more, and tells nothing afterwards. */
@@ -148,8 +145,8 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
 }
 
 /**
- * The view with what the names file holds now of its Accounts, so that a saved label shows before the next read of
- * System, with its email and resets also when the file was refused at that read. A file that cannot be taken leaves the
+ * The view with what the names file holds now of its Accounts, so that an edit shows before the next read of
+ * System, also when the file was refused at that read. A file that cannot be taken leaves the
  * view as it was read.
  */
 async function relabelled(view: Partial<View>, path: string): Promise<Partial<View>> {
@@ -199,7 +196,7 @@ const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
 const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
 
 /** The routes that the log names; any other could hold what somebody typed, or the path of the page. */
-const ROUTES = ['/', '/view.json', '/item.json', '/answer.json', '/label', '/login', ...HOME_SCREEN.keys()]
+const ROUTES = ['/', '/view.json', '/item.json', '/answer.json', '/login', ...HOME_SCREEN.keys()]
 
 /**
  * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
@@ -249,12 +246,10 @@ export function createUi(options: Options): Server {
     if (!allowed(request, options.allow, typeof server.address() !== 'string') || (under !== '' && !same(url.slice(0, under.length + 1), `${under}/`)))
       return send(403, 'text/plain', 'Not allowed.\n')
     const [path, query] = url.slice(under.length).split('?')
-    const writes = mayWrite() ? options.names : undefined
     const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
-    if (writes !== undefined && request.method === 'POST' && path === '/label') return json(await save(request, writes))
     const logins = mayWrite() ? options.logins : undefined
     if (logins && request.method === 'POST' && path === '/login') {
-      const found = await written(request, MOST_LOGIN, 'That text is too long: copy the cookie alone.')
+      const found = await written(request)
       if (Array.isArray(found)) return json(found)
       const pressed = await logins.press(found.body, workersNow)
       if (pressed[0] === 200) view.written()
@@ -268,7 +263,7 @@ export function createUi(options: Options): Server {
       const params = new URLSearchParams(query)
       const { error, reading, ...answer } = await view(params.has('refresh') ? 'refresh' : params.has('open') ? 'open' : undefined)
       const signed = logins ? { ...logins.shown(answer), logins: token } : answer
-      const labelled = writes === undefined ? signed : { ...(await relabelled(signed, writes)), write: token }
+      const labelled = options.names === undefined ? signed : await relabelled(signed, options.names)
       const scheduled = options.schedules
         ? {
             ...labelled,
@@ -297,19 +292,15 @@ export function createUi(options: Options): Server {
     send(404, 'text/plain', 'Not found.\n')
   }
   /** The body of a write that comes from this page, or the status and the reason of its refusal. */
-  async function written(
-    request: IncomingMessage,
-    most = MOST_BODY,
-    long = 'the request is not a short JSON one',
-  ): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
+  async function written(request: IncomingMessage): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
     const { origin, 'x-forwarded-host': name, 'content-type': type } = request.headers
-    const text = await bodyOf(request, most)
+    const text = await bodyOf(request, MOST_LOGIN)
     // `tailscale serve` gives the page an HTTPS address. To a socket it sends `Host: localhost`, and the name that was
     // asked for in `X-Forwarded-Host`, which it sets itself over anything a client sent.
     if (name === undefined || origin !== `https://${name}`) return [403, { refused: 'the request is not from this page' }]
     // A form of another site can send text, not JSON.
     if (type?.split(';')[0]!.trim() !== 'application/json') return [400, { refused: 'the request is not a short JSON one' }]
-    if (text === undefined) return [400, { refused: long }]
+    if (text === undefined) return [400, { refused: 'That text is too long: copy the cookie alone.' }]
     let body: Record<string, unknown> | null
     try {
       body = JSON.parse(text) as typeof body
@@ -336,20 +327,6 @@ export function createUi(options: Options): Server {
       clearTimeout(timer)
       await session.close()
     }
-  }
-  /** One save of a label: the status and the answer. */
-  async function save(request: IncomingMessage, names: string): Promise<[number, { label?: string; refused?: string }]> {
-    const found = await written(request)
-    if (Array.isArray(found)) return found
-    const { ref, label } = found.body
-    if (typeof ref !== 'string' || typeof label !== 'string') return [400, { refused: 'a ref and a label are texts' }]
-    if (!view.accounts()?.some((account) => account.ref === ref)) return [422, { refused: 'that is no Account of System' }]
-    try {
-      writeLabel(names, ref, label)
-    } catch (error) {
-      return [422, { refused: (error as Error).message }]
-    }
-    return [200, label === '' ? {} : { label: label.trim() }]
   }
   if (options.logins) {
     const { logins } = options

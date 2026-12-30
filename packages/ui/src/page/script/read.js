@@ -1,7 +1,6 @@
 // A request ends after its time limit, also where its answer stops halfway. What it asked for may still have been done.
-// The server takes up to a minute for a view, a text or Works, so these have longer.
-const LIMIT = 3e4,
-  LONG = 9e4,
+// The server takes up to a minute for a view, a text or Works, so a request has longer.
+const LONG = 9e4,
   within = (ms, act) => {
     const c = new AbortController()
     let t
