@@ -9,6 +9,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
+import { isDeepStrictEqual } from 'node:util'
 import type { Worker as Thread } from 'node:worker_threads'
 import { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
@@ -106,6 +107,34 @@ Source: https://source.test/end!`),
     readQuotations('> One.\n> \n> Two.\n>\n> Three.\n> more').map((q) => q.passages),
     [['One.', 'Two.', 'Three. more']],
   )
+})
+
+test('quotations are read in time in line with the length of the report', () => {
+  const long = (sign: string) => sign.repeat(40_000)
+  const address = 'https://source.test/p'
+  const cases: [name: string, report: string, expected: ReturnType<typeof readQuotations>][] = [
+    ['brackets that nothing closes', `> ${long('[')}`, [{ passages: [long('[')] }]],
+    ['brackets before a link without an end', `> ${long('[')}](${long('x')}`, [{ passages: [`${long('[')}](${long('x')}`] }]],
+    [
+      'brackets before a link',
+      `> ${long('[')}a](b(c)) [d] [e](f)`,
+      [{ passages: [`${long('[')}a](b(c)) [d] [e](f)`], plainPassages: [`${long('[').slice(1)}a [d] e`] }],
+    ],
+    ['closing marks within an address', `> a\nSource: ${address}${long('.')}x`, [{ passages: ['a'], address: `${address}${long('.')}x` }]],
+    ['brackets and closing marks behind an address', `> a\nSource: ${address}(1)${long(').')}`, [{ passages: ['a'], address: `${address}(1)` }]],
+    // A line separator, which is no line break of the report: such a line opens no fence.
+    ['a line that opens no fence', `${long('~')}\u2028\n> a\n${long('~')}`, [{ passages: ['a'] }]],
+  ]
+  const slow: string[] = []
+  for (const [name, report, expected] of cases) {
+    const began = performance.now()
+    const read = readQuotations(report)
+    const took = performance.now() - began
+    // It takes a few milliseconds; in time that grows with the square of the length, a second or more.
+    if (took > 300) slow.push(`${name}: ${Math.round(took)} ms`)
+    assert.ok(isDeepStrictEqual(read, expected), name)
+  }
+  assert.deepEqual(slow, [])
 })
 
 test('only public IPv4 and IPv6 addresses are eligible for a connection', async (t) => {
@@ -747,6 +776,8 @@ test('a passage is found only where the page says it, and a page that shows no t
       [],
     ],
     [plain, 'effec\u00adtive in\u2060 Per\u200csian', ['effective in Persian', 'effective\u00ad in Per\u200csian'], []],
+    // A digit that the page parts from the next one is no part of a passage that ends before it.
+    [plain, 'Chapter\n1\n1 more', ['1.'], ['11.']],
     // A closing mark where the page has another one, a line break or its end.
     [
       plain,
@@ -997,7 +1028,7 @@ test('a passage is found only where the page says it, and a page that shows no t
   for (const path of ['/accepted-words', '/moved-home']) assert.equal((await check(`> Known words.\nSource: ${base}${path}`)).verdict, 'pass', path)
 })
 
-test('a run of combining marks as long as a page allows does not hold the process', { timeout: 120_000 }, async (t) => {
+test('a run of combining marks or of one letter as long as a page allows does not hold the process', { timeout: 120_000 }, async (t) => {
   // In a process of its own, which can be killed while it is held: the time of the check, and the longest time in which no timer fired.
   const program = `
     import { createServer } from 'node:http'
@@ -1012,6 +1043,7 @@ test('a run of combining marks as long as a page allows does not hold the proces
       body: ['html', '<p>' + near + '</p><!--' + run(size, '\\u0344\\u0316') + '-->', 'One two three four'],
       absent: ['plain', near + run(size, '\\u0f73\\u0f75\\u0f81'), 'One two three four five six seven eight nine eleven'],
       quotation: ['plain', near, near + run(size)],
+      letters: ['plain', 'a'.repeat(size), 'a'.repeat(size / 8) + 'b' + 'a'.repeat(size / 8)],
     }[process.argv[2]]
     const server = createServer((_, res) => { res.setHeader('content-type', 'text/' + type + '; charset=utf-8'); res.end(body) })
     await new Promise(done => server.listen(0, '127.0.0.1', done))
@@ -1031,7 +1063,7 @@ test('a run of combining marks as long as a page allows does not hold the proces
   // A file: the thread of the page would take over the flags that a program on the command line needs.
   writeFileSync(join(home, 'check.mjs'), program)
   const ended = await Promise.all(
-    (['none', 'page', 'body', 'absent', 'quotation'] as const).map(
+    (['none', 'page', 'body', 'absent', 'quotation', 'letters'] as const).map(
       (name) =>
         new Promise<string>((done) => {
           execFile(process.execPath, [join(home, 'check.mjs'), name], { timeout: 30_000, killSignal: 'SIGKILL' }, (error, stdout, stderr) => {
@@ -1042,7 +1074,57 @@ test('a run of combining marks as long as a page allows does not hold the proces
         }),
     ),
   )
-  assert.deepEqual(ended, ['none: pass', 'page: pass', 'body: pass', 'absent: fail', 'quotation: fail'])
+  assert.deepEqual(ended, ['none: pass', 'page: pass', 'body: pass', 'absent: fail', 'quotation: fail', 'letters: fail'])
+})
+
+test('the places of a passage are looked at in time in line with the page and the passage together', { timeout: 120_000 }, async (t) => {
+  // Each passage stands at many places of its page, always with an edge within a word or number, or with digits side by side that the page parts.
+  // `most` is near the longest page that the bound on searching lets the check decide.
+  const cases: Record<string, { most: number; of: (length: number) => [type: string, page: string, passage: string] }> = {
+    // The count of digits before the end is a multiple of 4, as the page repeats after 4, or one place is always enough.
+    'digits that the page parts in two places by turns': { most: 71_680, of: (n) => ['plain', '1\n1\n11\n'.repeat(n / 7), `${'1 '.repeat(n / 8)}111`] },
+    'a start within a number': { most: 72_000, of: (n) => ['plain', '11\n'.repeat(n / 3), `1${' 11'.repeat(n / 12)}`] },
+    'an end within a number': { most: 72_000, of: (n) => ['plain', '11\n'.repeat(n / 3), `${'11 '.repeat(n / 12)}1`] },
+    'digits joined only at the end': { most: 72_000, of: (n) => ['plain', '11\n'.repeat(n / 3), `${'11 '.repeat(n / 12)}1111`] },
+    'places far behind the start of a comment': {
+      most: 56_000,
+      of: (n) => ['html', `<p>Words.</p><!--${'<-'.repeat((n / 16) * 7)}${'-->a bc '.repeat(n / 64)}`, Array(12).fill('a b').join('\n>\n> ')],
+    },
+    'places within one comment': { most: 56_000, of: (n) => ['html', `<p>Words.</p>${'a b<!--'.repeat(n / 7)}-->c`, 'a b'] },
+  }
+  const server = createServer((req, res) => {
+    const [, name, length] = req.url!.split('/')
+    const [type, page] = cases[decodeURIComponent(name!)]!.of(Number(length))
+    res.setHeader('content-type', `text/${type}; charset=utf-8`)
+    res.end(page)
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const time = async (name: string, length: number) => {
+    const text = `> ${cases[name]!.of(length)[2]}\nSource: http://page.test:${(server.address() as AddressInfo).port}/${encodeURIComponent(name)}/${length}`
+    let least = Infinity
+    for (let run = 0; run < 5; run++) {
+      const began = performance.now()
+      const { verdict } = await checkCitations({ step: 'report', text }, new AbortController().signal, async () => '127.0.0.1')
+      least = Math.min(least, performance.now() - began)
+      // Decided within the bound on searching.
+      assert.equal(verdict, 'fail', name)
+    }
+    return least
+  }
+  const slow: string[] = []
+  for (const [name, { most }] of Object.entries(cases)) {
+    await time(name, most / 8)
+    const [short, long] = [await time(name, most / 8), await time(name, most)]
+    const seen = `${name}: ${short.toFixed(1)} ms, for 8 times the text ${long.toFixed(1)} ms`
+    t.diagnostic(seen)
+    // 8 times at most in line with the text; toward 64 times with the product.
+    if (long > 12 * short) slow.push(seen)
+  }
+  assert.deepEqual(slow, [])
 })
 
 test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async (t) => {
