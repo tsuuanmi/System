@@ -2,7 +2,15 @@
 
 [AGENTS.md](../AGENTS.md) wins where a file here disagrees.
 
-[`shared/AGENTS.md`](shared/AGENTS.md) and the skills `test` and `verify` reach Workers in every approved repository, so they hold only what is true in every project and safe to publish, and name nothing of System.
+## Where a rule reaches
+
+- The Host and the required `check` on `dev` enforce a rule; the rest advises.
+- The instructions of a [step](../packages/work/docs/workflows.md) and the Memory reach Workers, no session.
+- `AGENTS.md` and `.agents/skills` reach who has a checkout, no website Worker.
+- [`shared/AGENTS.md`](shared/AGENTS.md) reaches Workers in every approved repository that has no such file. `test` and `verify` reach
+  [only a step that names them](../packages/work/docs/run-an-attempt.md#what-the-worker-is-given), where the repository has no
+  skill of that name. So all three hold only what is true in every project and safe to publish, and name nothing of System. Sessions get all three by
+  [links](../docs/operations/connect-a-coordinator.md).
 
 ## Where `test` and `verify` come from
 

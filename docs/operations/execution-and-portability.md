@@ -53,7 +53,7 @@ With `schedules: true` and `serve` of the row `ui`, the operator can also [chang
 | `overrun` | Inspect `work`. Narrow the Question or widen the cadence |
 | `missed` | Check the service logs, and keep the Host serving at due times |
 | `failing` | Inspect `work` and any `reason`. Correct the Question or the setup |
-| Admission is refused | Correct what the reason names. No later Question is asked until this one is admitted or its file is moved out of the directory |
+| Admission is refused | Correct what the reason names. No later Question is asked until this one is admitted or its file is moved out of the directory. A refused retry is different: it is dropped, and the next Firing goes on |
 | An admission has no certain receipt | Keep the state file, and do not change the Schedule's `project` meanwhile, which can drop the request |
 | Another `reason` | Correct what it names; [what a Firing does](../../packages/schedule/docs/a-firing.md) |
 

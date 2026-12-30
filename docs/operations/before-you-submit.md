@@ -11,4 +11,4 @@ related: ["[[docs/operations/write-a-task]]", "[[docs/operations/setup]]"]
 
 ## Try a new environment
 
-Before real material goes to an environment or runtime that is new here, try it with made-up input in a disposable workspace, recovery and the refusal of an unauthorized change included. A listed device has no permission by that to be enrolled.
+Before real material goes to an environment or runtime that is new here, try it with made-up input in a disposable workspace: a whole Work, reading its evidence back, recovery after a restart, and the refusal of an unauthorized change. Report what was run, where, and what does not work. A listed device has no permission by that to be enrolled.

@@ -27,9 +27,21 @@ A Mac is a trial: [its page](install-on-macos.md), [what was tried](add-a-machin
 
 [By hand](install.md#by-hand). Then [start, stop, change or remove it](run-the-host.md).
 
-## After the Host
+## Connect a Coordinator
 
-In this order: [connect a Coordinator](connect-a-coordinator.md) (or [a device](mcp-over-tailnet.md#add-a-device)), [add a Project](add-a-project.md), [sign in an Account](sign-in-an-account.md) and choose [which steps it takes](give-an-account-work.md), then [back up every day](back-up.md) and [update](update.md). The other pages: [Operations](README.md).
+[On the Host's machine](connect-a-coordinator.md), or [from another device](mcp-over-tailnet.md#add-a-device).
+
+## Add a Project
+
+[Approve a repository](add-a-project.md) that holds nothing sensitive.
+
+## Add an Account
+
+[Sign in](sign-in-an-account.md), then choose [which steps it takes](give-an-account-work.md).
+
+## Back up every day
+
+[On Linux](back-up.md) or [macOS](back-up.md#a-job-on-a-mac). Later, [update](update.md).
 
 ## When something fails
 

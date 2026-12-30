@@ -46,6 +46,12 @@ For systemd. You need a checkout whose `origin` is the repository to follow, wit
 
 To try a change, the Host runs from a checkout on Linux: [the commands](../../.agents/project.md#commands). It needs Node.js 24.22.3 or a later 24 release with Corepack, bubblewrap 0.4.0 or later (`bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0, or no Host starts), Git 2.31 or later (2.41 for the Check), Python 3.8 or later and, to run a Work, a signed-in Worker CLI, with `gh` for a workspace with `pullRequest`.
 
+To run a Work from it:
+
+1. **Approve a workspace.** Run `mkdir -p -m 700 ~/.system` and write `cordis.patch.yml` in it with [the row of a Project](add-a-project.md#2-add-the-row) for the repository. For System itself its Check is `corepack pnpm install --frozen-lockfile && node --run check`. Leave `pullRequest` out until an Account offers [`review.finding`](give-an-account-work.md#reviews).
+2. **Serve:** `pnpm host serve`, ready once it prints `{"listening":`.
+3. [Write the Task](write-a-task.md) and [submit it](submit-and-follow.md), with `pnpm --silent system` for `system`.
+
 ## On a machine that others use
 
 First, as the user the Host is for, and before [the dashboard](open-the-dashboard.md#before-you-turn-it-on):
