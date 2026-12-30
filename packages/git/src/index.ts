@@ -460,8 +460,8 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
  * a git that follows the configuration it finds there, so those are kept from it. Any other nested repository would be an ID
  * of a commit that nobody has.
  *
- * A tracked file that the worktree's index marks as left out, as a sparse checkout does, and that is not there fails the capture:
- * it would count as deleted.
+ * A tracked file that is not there fails the capture when the worktree's index marks it as left out, or while a sparse checkout is
+ * on in the worktree: it would count as deleted.
  *
  * With `flush` false git is not told to flush what it writes.
  */
@@ -511,12 +511,18 @@ export async function captureTree(
       const held = existsSync(join(own, 'index')) ? new Set((await call(['ls-files'], { GIT_DIR: own })).split('\n')) : undefined
       taken = held === undefined ? [] : taken.filter((path) => !held.has(path))
     }
+    const hides = (path: string) => new Error(`${worktree} hides ${path} (git sparse-checkout), which would count as deleted`)
     for (const line of (await call(['ls-files', '-t'], { GIT_DIR: own })).split('\n'))
-      if (line.startsWith('S ') && !(await lstat(at(top, line.slice(2))).catch(() => undefined)))
-        throw new Error(`${worktree} hides ${line.slice(2)} (git sparse-checkout), which would count as deleted`)
+      if (line.startsWith('S ') && !(await lstat(at(top, line.slice(2))).catch(() => undefined))) throw hides(line.slice(2))
     const add = ['add', '--all', '--ignore-errors']
     const nested: string[] = []
     const listed = await heard(['ls-files', '-t', '--stage', '--deleted'], scratched)
+    // An index that was removed or read anew has no marks. The patterns stay when a sparse checkout ends, so its setting is asked, not by `call`, which sets it off.
+    const missing = listed.stdout.split('\n').find((line) => line.startsWith('R '))
+    if (missing && existsSync(join(own, 'info', 'sparse-checkout'))) {
+      const on = await git(top, ['config', '--type=bool', '--default=false', '--get', 'core.sparseCheckout'], { ...places, GIT_DIR: own }, { signal })
+      if (on === 'true\n') throw hides(pathOf(missing))
+    }
     for (const line of listed.stdout.split('\n')) if (line.startsWith('H 160000 ') && (await isDirectoryIn(top, pathOf(line)))) nested.push(pathOf(line))
     const out = new Set(taken)
     const kept = nested.filter((path) => !out.has(path))

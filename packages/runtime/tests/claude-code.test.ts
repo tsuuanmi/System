@@ -3042,6 +3042,10 @@ test('a mistake in the config of the row is refused with the name of the field',
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const make = (config: unknown) => () => claudeCodeWorkers(config as ClaudeCodeConfig, { subprocess, credentials: { resolve: async () => undefined } })
   assert.throws(make({ denyRead: ['relative/path'] }), /absolute path[^]*denyRead/)
+  assert.throws(make({ allowWrite: 'nope' }), /allowWrite/)
+  assert.throws(make({ allowLocalSockets: 'yes' }), /boolean[^]*allowLocalSockets/)
+  assert.throws(make({ allowNestedNamespaces: 1 }), /boolean[^]*allowNestedNamespaces/)
+  assert.throws(make({ commandHome: 'relative' }), /absolute path[^]*commandHome/)
   assert.throws(make({ colour: 'red' }), /colour/)
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   const deps = { subprocess, credentials: { resolve: async () => undefined } }

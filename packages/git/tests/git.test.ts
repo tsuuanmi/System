@@ -340,16 +340,40 @@ test('a capture reads only the git directory that the worktree was made with, an
   )
 })
 
-test('a repository that shows only some of its files is refused, and so is the capture of a worktree that hides one', async (t) => {
+test('a repository that shows only some of its files is refused until that ends, and so is the capture of a worktree that hides one', async (t) => {
   const { repo, base } = await repository(t)
   const work = await worktree(t, repo, base)
+  const file = join(work, 'tracked.txt')
+  const captured = async () => {
+    const { commit } = await captureTree(repo, work, base, 'system: capture')
+    return (await git(repo, ['diff', '--name-status', base, commit])).trim()
+  }
+  await git(work, ['update-index', '--skip-worktree', 'tracked.txt'])
+  writeFileSync(file, 'edited\n')
+  assert.equal(await captured(), 'M\ttracked.txt', 'a marked file that is there is taken')
+  await git(work, ['reset', '--hard', '--quiet'])
+
   await git(work, ['sparse-checkout', 'set', '--no-cone', '/none/'])
-  await assert.rejects(captureTree(repo, work, base, 'system: capture'), /hides \S+ \(git sparse-checkout\)/)
+  const hides = /hides \S+ \(git sparse-checkout\)/
+  await assert.rejects(captured(), hides)
+  // Neither leaves a mark in the index of what is hidden.
+  await git(work, ['read-tree', 'HEAD'])
+  await assert.rejects(captured(), hides, 'an index that was read anew')
+  rmSync(join((await git(work, ['rev-parse', '--absolute-git-dir'])).trim(), 'index'))
+  await assert.rejects(captured(), hides, 'an index that is gone')
+  // The patterns stay behind when it ends, and hide nothing.
+  await git(work, ['reset', '--quiet'])
+  await git(work, ['sparse-checkout', 'disable'])
+  rmSync(file)
+  assert.equal(await captured(), 'D\ttracked.txt', 'a deletion after the sparse checkout ended')
 
   await git(repo, ['sparse-checkout', 'set', '--no-cone', '/none/'])
   const path = join(scratch(t), 'work')
   await assert.rejects(addWorktree(repo, path, base), /shows only some of its files.*git sparse-checkout disable/)
   assert.deepEqual([existsSync(path), await hasWorktree(repo, path)], [false, false], 'nothing is left')
+  await git(repo, ['sparse-checkout', 'disable'])
+  await addWorktree(repo, path, base)
+  assert.ok(existsSync(join(path, 'tracked.txt')), 'taken once it has ended')
 })
 
 test('a worktree is detached at the commit, survives a prune while its directory is hidden, and is removed with its registration', async (t) => {

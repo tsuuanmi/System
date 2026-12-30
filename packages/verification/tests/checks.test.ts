@@ -1311,6 +1311,9 @@ test('when the containment, or with the sandbox off the process namespace, canno
 
 test('a mistake in the config of the checks row is refused with the name of the field', () => {
   const bad: [unknown, RegExp][] = [
+    [{ network: 'no' }, /checks: network: .*expected boolean/],
+    [{ writable: ['relative'] }, /checks: writable\.0: must be an absolute path/],
+    [{ bwrap: '' }, /checks: bwrap: .*>=1 characters/],
     ...['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', 'SYSTEM_ATTEMPT'].map((name): [unknown, RegExp] => [
       { env: { [name]: '' } },
       new RegExp(`checks: env\\.${name}: cannot be set`),

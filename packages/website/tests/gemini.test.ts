@@ -185,6 +185,7 @@ test('the row is off without Accounts, gives a Worker for each Account, and refu
     [{ accounts: [{ ...accounts[0], standby: ['brainstorm.synthesis'] }] }, 'gemini-website/1 .*brainstorm\\.synthesis .*both'],
     [{ typo: 1 }, 'typo'],
     [{ accounts: [{ ...accounts[0], cookiesRef: 'not a ref' }] }, 'cookiesRef'],
+    [{ accounts: [{ ref: 'gemini-website/1' }] }, 'cookiesRef'],
     [{ accounts: [{ ...accounts[0], models: { frontier: 'pro' } }] }, 'models'],
     [{ accounts: [...accounts, ...accounts] }, 'twice'],
   ] as const)

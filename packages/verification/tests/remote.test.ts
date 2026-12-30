@@ -807,6 +807,7 @@ test('a mistake in the machines of the checks row is refused with the name of th
   const bad: [object, RegExp][] = [
     [{ machines: [{ ...machine, ssh: '-oProxyCommand=true' }] }, /machines\.0\.ssh: must be one ssh destination/],
     [{ machines: [machine, machine] }, /checks: machines: must have distinct names/],
+    [{ machines: [{ ...machine, readable: ['/data', 'templates'] }] }, /machines\.0\.readable\.1: must be an absolute path/],
   ]
   for (const [config, message] of bad) assert.throws(() => apply({} as never, config, { platform: 'linux' }), message)
   assert.throws(() => apply({} as never, { machines: [machine] }, { platform: 'darwin' }), /checks: machines .*macOS/)

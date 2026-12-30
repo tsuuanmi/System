@@ -13,7 +13,7 @@ Linux, and:
 | --- | --- |
 | Node.js | 24.22.3 or a later 24 release, with Corepack |
 | bubblewrap | 0.4.0 or later. `bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0, or no Host starts |
-| Git | At least 2.31 for the Host, 2.38 for the [merge gate](../../packages/gate/README.md), 2.41 for this Check |
+| Git | At least 2.31 for the Host, 2.38 for the [merge gate](../../packages/gate/README.md) and so for this Check |
 | Python | 3.8 or later, for the documentation checks |
 | A Worker's CLI | Signed in, to run a Work |
 | `gh` | Signed in, for a workspace with `pullRequest` |
