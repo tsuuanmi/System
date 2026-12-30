@@ -167,6 +167,10 @@ test('a pull request the git host could not give is listed with the reason and i
     { work: 'C', url: 'https://github.com/o/r/pull/3', reason: 'the pull request was not read' },
   ])
   assert.deepEqual([result.pullRequests.recorded, result.pullRequests.closed, result.pullRequests.merged, result.acceptedOutcomes.count], [3, 1, 0, 0])
+  // A long list is cut, and its last entry says how many are left out.
+  const long = report({ views: Array.from({ length: 6000 }, (_, n) => opened(`w-${n}`, n + 1)), pullRequests: none }).pullRequests.unknown
+  assert.ok(Buffer.byteLength(JSON.stringify(long)) < 65 * 1024 && long.length > 200, `${long.length} entries`)
+  assert.ok(long.at(-1)!.reason.endsWith(`; ${6000 - long.length} more pull requests of unknown state are left out of this list`), long.at(-1)!.reason)
 })
 
 test('a long list of failures is grouped by reason and cut, says how many Works are left out, and the reply fits the unchanged contract', () => {
@@ -346,4 +350,17 @@ test('Schedules group Firings with their retry, count running Works apart and ti
     },
   ])
   assert.deepEqual(result.scheduleDuration, result.schedules[0]!.duration, 'pooled duration excludes ordinary Works and includes retries')
+  // A retry admitted outside the window still settles the Question of its first Work.
+  const cross = report({ views: [views[0]!], all: views, pullRequests: none }).schedules[0]!
+  assert.deepEqual([cross.questionsEnded, cross.unanswered], [1, 0])
+  // A cancelled Question has ended, whichever of its Works was cancelled, and is told apart from the unanswered.
+  const ended = report({
+    views: [
+      scheduled('s', 'schedule/watch/0', 'cancelled', 1),
+      scheduled('t', 'schedule/watch/1', 'failed', 2),
+      scheduled('tr', 'schedule/watch/1/retry', 'cancelled', 3),
+    ],
+    pullRequests: none,
+  }).schedules[0]!
+  assert.deepEqual([ended.questionsEnded, ended.cancelled, ended.unanswered], [2, 2, 0])
 })

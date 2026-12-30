@@ -1,9 +1,9 @@
 /** A client ends a Work that is no longer wanted: what stops, what the record says and what no longer begins. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { WorkView } from '@system/api'
+import type { GitTree, WorkView } from '@system/api'
 import type { WorkRecord } from '../src/record.ts'
-import type { WorkerRequest, WorkerResult } from '../src/index.ts'
+import type { Left, WorkerRequest, WorkerResult } from '../src/index.ts'
 import {
   behave,
   branch,
@@ -17,6 +17,7 @@ import {
   listPage,
   passing,
   read,
+  report,
   refused,
   registerCheck,
   registerWorker,
@@ -29,6 +30,7 @@ import {
   taskObject,
   unregister,
   until,
+  wakeLane,
   work,
 } from './support/work-host.ts'
 
@@ -289,19 +291,158 @@ test('a Host that was killed between the request and the end of a Work ends it c
   assert.deepEqual([view.status, attempts(view), seen.worker], ['cancelled', [['lost'], []], []])
 })
 
-test('a cancelled Work whose publication failed is not published again, by the Host or by hand', { timeout: 120_000 }, async (t) => {
-  // With a review to come, the Work goes on after its publication.
+test('a cancelled Attempt that may still run holds its Work, its Slot and its Account until its Worker says that nothing is left', {
+  timeout: 120_000,
+}, async (t) => {
+  const baseline = await finished((await submit()).work)
+  await ctx.fiber.dispose()
+  await start(1, [], false, undefined, 'another/1', ['other'])
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    await start()
+  })
+  let left: boolean | Left = false
+  let gives: WorkerResult['change']
+  let asked = 0
+  let told: unknown
+  const register = (answers = async () => left) =>
+    work.registerWorker({
+      ref: 'far/1',
+      runtime: 'fake',
+      capabilities: ['develop.implement'],
+      run: async (request) => {
+        seen.worker.push(request)
+        await aborted(request)
+        return { status: 'cancelled', reason: 'it did not answer', log: 'its output', ...(gives && { change: gives }) }
+      },
+      settle: async (_, ended) => {
+        asked++
+        told = ended
+        return answers()
+      },
+    })
+  let remove = register()
+  const begun = async () => {
+    const { work: id } = await submit()
+    await until(() => seen.worker.some((request) => request.work === id))
+    return id
+  }
+  // What the Worker gave stands, and what only `settle` can say is added.
+  const base = baseline.base!
+  const [own, other] = [await change(base, 'own.txt'), await change(base, 'other.txt')]
+  const reason = 'it did not answer; the Work was being cancelled'
+  for (const [name, mine, answer, expected] of [
+    ['only a reason', undefined, { reason: 'its change is too large' }, [`${reason}; its change is too large`, undefined]],
+    ['another change', own, { change: other, reason: 'it was found' }, [reason, own.commit]],
+    ['nothing', undefined, true, [reason, undefined]],
+  ] as [string, GitTree | undefined, true | Left, unknown[]][]) {
+    gives = mine
+    left = answer
+    const id = await begun()
+    await work.cancel(id)
+    const [attempt] = (await finished(id)).steps[0]!.attempts
+    assert.deepEqual([attempt!.reason, attempt!.change?.commit], expected, name)
+    assert.deepEqual(told, { work: id, step: 'implement', base: record(id).events[0].base, answered: true })
+  }
+  gives = undefined
+  left = false
+  asked = 0
+
+  const id = await begun()
+  const { work: next } = await submit()
+  await work.cancel(id)
+  assert.ok(await soon(() => asked >= 2), 'the Worker is asked until it says so')
+  assert.deepEqual([eventsOf(id), work.capacity().unconfirmed], [['admitted', 'dispatched', 'cancel-requested'], [`${id}.implement.1`]])
+  const unstopped = `Attempt ${id}.implement.1 of a cancelled Work is not confirmed stopped`
+  assert.deepEqual([work.show(id)!.waiting, work.show(next)!.waiting], [unstopped, `a slot: 1 of 1 taken; ${unstopped}`])
+  failWrites(t, { observed: 1 })
+  const half = await change(base, 'half.txt')
+  // An edit of the settings, as of the address of the machine: the Worker that is listed now is asked.
+  remove()
+  remove = register(async () => ({ change: half, reason: 'it ran far away' }))
+  assert.ok(await soon(() => work.show(id)!.status !== 'running', 30), 'the Worker that is listed now is asked')
+  const view = await finished(id)
+  const [attempt] = view.steps[0]!.attempts
+  assert.deepEqual(
+    [view.status, attempt!.status, attempt!.reason, attempt!.change?.commit],
+    ['cancelled', 'cancelled', 'it did not answer; the Work was being cancelled; it ran far away', half.commit],
+  )
+  assert.equal(await read(attempt!.log), 'its output')
+  assert.deepEqual(eventsOf(id), ['admitted', 'dispatched', 'cancel-requested', 'observed', 'terminal'])
+  await until(() => seen.worker.some((request) => request.work === next))
+  left = true
+  await work.cancel(next)
+  await finished(next)
+})
+
+test('a Work that publishes and reviews its change ends without its next step, whether a publication goes on or waits for its next try, and what is made stays', {
+  timeout: 120_000,
+}, async (t) => {
   await gitHost(t, false)
-  t.after(registerWorker('reader/1', ['review.finding']))
+  await ctx.fiber.dispose()
+  await start(8, [], true, 4, 'none/1', ['other'])
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    await start()
+  })
+  const asked: WorkerRequest[] = []
+  for (const [ref, capabilities] of [
+    ['writer/1', ['develop.implement', 'tier.economy']],
+    ['reader/1', ['review.finding']],
+  ] as const)
+    work.registerWorker({
+      ref,
+      runtime: 'fake',
+      capabilities,
+      concurrency: 3,
+      run: async (request) => {
+        asked.push(request)
+        if (request.produces === 'text') return { status: 'succeeded', text: 'Merge evidence: important=0; tests-weakened=0; always-asked=none' }
+        return { status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report }
+      },
+    })
+  const publishes = () => submit({ tier: 'economy' }).then(({ work: id }) => id)
+  const stepsOf = (id: string) => asked.filter((request) => request.work === id).map(({ step }) => step)
+
+  // Held in the last part of its publication, after the pull request was opened.
+  const evidence = Promise.withResolvers<void>()
+  const putText = ctx.artifacts.putText.bind(ctx.artifacts)
+  let holds = false
+  t.mock.method(ctx.artifacts, 'putText', async (input: Parameters<typeof putText>[0]) => {
+    if (input.kind === 'review-evidence') {
+      holds = true
+      await evidence.promise
+    }
+    return putText(input)
+  })
+  const open = await publishes()
+  await until(() => holds)
+  assert.deepEqual(await work.cancel(open), { id: open, status: 'running', waiting: 'the end of a publication that had begun: the Work is being cancelled' })
+  await settled()
+  assert.equal(work.show(open)!.status, 'running', 'the end comes after what the publication did')
+  evidence.resolve()
+  const view = await finished(open)
+  await settled()
+  assert.deepEqual([view.status, view.publication!.attempts.map(({ outcome }) => outcome), stepsOf(open)], ['cancelled', ['opened'], ['implement']])
+  assert.deepEqual(eventsOf(open).slice(-3), ['cancel-requested', 'published', 'terminal'])
+  assert.equal(github().prs.find((one: any) => one.number === view.publication!.number).state, 'OPEN')
+  assert.equal(await branch(open), view.candidate!.commit)
+
+  // Between two tries of a publication, and then by hand.
   setGithub((s) => {
     s.mode = 'fail-create'
   })
-  const { work: id } = await submit()
-  await until(() => work.show(id)!.publication?.attempts.length === 1)
-  assert.equal((await work.cancel(id)).status, 'cancelled')
+  const between = await publishes()
+  await until(() => work.show(between)!.publication?.attempts.length === 1)
+  assert.equal((await work.cancel(between)).status, 'cancelled')
   setGithub((s) => {
     delete s.mode
   })
-  await assert.rejects(work.publish(id), refused(/was cancelled, and nothing more of it is published$/))
-  assert.deepEqual([work.show(id)!.publication!.attempts.length, github().prs.length], [1, 0])
+  await assert.rejects(work.publish(between), refused(/was cancelled, and nothing more of it is published$/))
+  // Past the time of every further try.
+  const now = Date.now
+  t.mock.method(Date, 'now', () => now() + 60 * 60_000)
+  wakeLane()
+  await settled()
+  assert.deepEqual([work.show(between)!.publication!.attempts.length, github().prs.length], [1, 1])
 })

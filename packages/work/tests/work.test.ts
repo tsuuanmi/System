@@ -1769,18 +1769,31 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   minutes(5)
   assert.deepEqual(await routed(), { asked: 1, worker: 'probed/1', state: 'headroom', until: undefined }, 'asked as soon as the window has reset')
 
-  // `status` names an Account whose probe said signed out until a later one gives a reading.
-  const host = { home, root: home, readiness: { ready: true, rows: [] }, sandbox: {}, settings: { pendingRestart: [] }, schedules: [], work }
-  const signedOut = async () => (await status(host, 24)).operator.signedOut.items.map(({ account, since }) => [account, since])
+  // `status` names an Account whose probe said signed out until a later probe or Attempt of it succeeds, also once its rest is over.
+  const hostOf = () => ({ home, root: home, readiness: { ready: true, rows: [] }, sandbox: {}, settings: { pendingRestart: [] }, schedules: [], work })
+  const signedOut = async () => {
+    return [
+      work.workers().find((one) => one.ref === 'probed/1')!.state,
+      (await status(hostOf(), 24)).operator.signedOut.items.map(({ account, since }) => [account, since]),
+    ]
+  }
   answer = { unavailable: 'signed-out' }
   minutes(11)
   const since = new Date().toISOString()
+  const named = [['probed/1', since]]
   assert.equal((await routed()).worker, 'fake/2')
-  assert.deepEqual(await signedOut(), [['probed/1', since]])
-  answer = over
+  assert.deepEqual(await signedOut(), ['signed-out', named])
   minutes(11)
+  assert.deepEqual(await signedOut(), ['blind', named], 'the rest is over, and nobody signed in')
   await routed()
-  assert.deepEqual(await signedOut(), [])
+  assert.deepEqual(await signedOut(), ['signed-out', named], 'the time is of the first probe that said so')
+  answer = {}
+  minutes(21)
+  assert.equal((await routed()).asked, 1)
+  assert.deepEqual((await signedOut())[1], named, 'a probe without an answer shows no sign-in')
+  answer = { ...over, unavailable: 'quota' }
+  minutes(11)
+  assert.equal((await routed()).worker, 'fake/2')
   third()
 
   // An overloaded answer opens the step for the next Worker, and the Worker rests for ten minutes, keeping its reading.
@@ -2722,7 +2735,7 @@ test('a block of one Account pauses its provider, over time and a restart, until
 test('the newest reading of an Account routes, whichever Attempt ends last, and its age counts from when it was taken, the last question or the last quota failure', {
   timeout: 300_000,
 }, async (t) => {
-  const { minutes, reading, add, step, together } = await accounts(t)
+  const { minutes, reading, add, step, marked, together } = await accounts(t)
 
   // Attempts that bring no reading leave what is known as old as it is: an Account that is never idle is asked again too.
   let asked = 0
@@ -2773,6 +2786,51 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
     [endedAt],
   )
   removeEarly()
+  remove()
+
+  // A reading that a refused login dropped still tells which ones are older: none of them becomes the known one, and a newer one does.
+  remove = add('dropped/1', { concurrency: 4 })
+  end = await together('dropped/1', 4)
+  const older = reading(10, 300)
+  minutes(1)
+  const dropped = reading(100)
+  minutes(1)
+  const newer = reading(20, 300)
+  minutes(1)
+  await end(0, { status: 'succeeded', quota: dropped })
+  assert.deepEqual(await end(1, { unavailable: 'signed-out' }), ['signed-out', 10])
+  await end(2, { status: 'succeeded', quota: older })
+  minutes(10)
+  assert.deepEqual(marked('dropped/1'), ['blind'], 'older than the one dropped')
+  assert.deepEqual(await end(3, { status: 'succeeded', quota: newer }), ['headroom'], 'newer than the one dropped')
+  remove()
+
+  remove()
+  // A success that ends the rest of a refused login early is no reason to ask again within the ten minutes.
+  asked = 0
+  answer = { quota: reading(5, 300) }
+  remove = add('ended/1', { concurrency: 2, quota: async () => (asked++, answer) })
+  end = await together('ended/1', 2)
+  minutes(1)
+  await end(0, { unavailable: 'signed-out' })
+  minutes(2)
+  assert.deepEqual(await end(1, { status: 'succeeded' }), ['blind'])
+  assert.deepEqual([await step('ended/1'), asked], [[true, 'blind'], 1])
+  remove()
+  // A success also takes away the refusal that a question found while that Attempt ran.
+  const host = { home, root: home, readiness: { ready: true, rows: [] }, sandbox: {}, settings: { pendingRestart: [] }, schedules: [], work }
+  const signedOut = async () => (await status(host, 24)).operator.signedOut.items.map(({ account, since }) => [account, since])
+  answer = { quota: reading(5, 300) }
+  remove = add('late/1', { login: 'late', concurrency: 2, quota: async () => answer })
+  end = await together('late/1', 1)
+  answer = { unavailable: 'signed-out' }
+  minutes(11)
+  const since = new Date().toISOString()
+  assert.deepEqual((await step('late/1')).slice(0, 2), [false, 'signed-out'])
+  assert.deepEqual(await signedOut(), [['late/1', since]])
+  minutes(1)
+  assert.deepEqual(await end(0, { status: 'succeeded' }), ['blind'])
+  assert.deepEqual(await signedOut(), [])
   remove()
 })
 
@@ -3730,12 +3788,25 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     )
     await assert.rejects(research([]), refused(/^the pool reports needs 2 Accounts with research\.investigate; this Host has 0$/))
   })
+  await t.test('two refs of one login are one Account, at admission and for the lanes', async () => {
+    const [one, two] = [
+      { ref: 'c/1', login: 'one', concurrency: 2 },
+      { ref: 'c/2', login: 'one', concurrency: 2 },
+    ]
+    await assert.rejects(research([one, two]), refused(/the pool reports needs 2 Accounts with research\.investigate; this Host has 1: one/))
+    succeeded(await research(['a/1', one, two], 3), ['a/1', 'c/1'], /1 missing/)
+  })
+  await t.test('a stand-by takes a lane only when no regular Account is left', async () => {
+    const standby = { ref: 'z/1', capabilities: ['other'], standby: ['research.investigate'] }
+    succeeded(await research([standby, 'a/1', 'b/1', 'b/2'], 3), ['a/1', 'b/1', 'b/2'])
+    succeeded(await research([standby, 'a/1', 'b/1'], 3), ['a/1', 'b/1', 'z/1'])
+  })
   await t.test('two reports of one provider: the reason names it', async () =>
     succeeded(await research(['a/1', 'a/2']), ['a/1', 'a/2'], /^all reports are by one provider: a$/),
   )
-  await t.test('with one provider writing, a lane waits for the busy regular Account of a second provider', async () => {
+  await t.test('with one provider writing, a lane waits for the busy regular Account of a second provider, and with two it waits for no third', async () => {
     let release = () => {}
-    const gate = new Promise<void>((open) => {
+    let gate = new Promise<void>((open) => {
       release = open
     })
     const holder = work.registerWorker({
@@ -3761,6 +3832,19 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
       ).finally(release)
     })
     succeeded(await run, ['a/1', 'b/1'])
+    await finished(held)
+
+    const third = Promise.withResolvers<void>()
+    t.after(() => third.resolve())
+    const runs = async () => {
+      const id = (await work.submit({ workflow: 'brainstorm', task: { title: 'Hold b again', goal: 'Hold it.' } })).work
+      await until(() => work.show(id)!.steps[0]!.state === 'running')
+      held = id
+    }
+    gate = third.promise
+    succeeded(await research(['a/1', 'a/2', 'c/1', { ref: 'b/1', login: 'b' }], 3, runs), ['a/1', 'a/2', 'c/1'])
+    assert.equal(work.show(held)!.steps[0]!.state, 'running', 'the third provider never became free')
+    third.resolve()
     await finished(held)
   })
 })
@@ -3917,7 +4001,7 @@ test('research asks by default one report for each provider at once, each from a
   )
 })
 
-test('a research keeps its report when a page no longer holds a passage at the last look', async (t) => {
+test('a research keeps its report when a page no longer holds a passage at the last look, where a stored Work that pinned the gate fails', async (t) => {
   await ctx.fiber.dispose()
   await start(3)
   let page = 'Prices fell in May. Sales rose in June.'
@@ -3932,8 +4016,11 @@ test('a research keeps its report when a page no longer holds a passage at the l
   })
   const address = `http://page.test:${(server.address() as AddressInfo).port}/`
   const quote = (words: string) => `> ${words}\n\nSource: ${address}`
-  for (const worker of citationWorkers(async () => '127.0.0.1')) work.registerWorker(worker)
-  for (const ref of ['a/1', 'b/1']) registerWorker(ref, ['research.investigate', 'research.synthesis'])
+  const register = () => {
+    for (const worker of citationWorkers(async () => '127.0.0.1')) work.registerWorker(worker)
+    for (const ref of ['a/1', 'b/1']) registerWorker(ref, ['research.investigate', 'research.synthesis'])
+  }
+  register()
   t.after(async () => {
     await ctx.fiber.dispose()
     await start()
@@ -3960,6 +4047,31 @@ test('a research keeps its report when a page no longer holds a passage at the l
     ),
     text,
   )
+
+  // Admitted by a release that had `attest`, and not begun when that Host stopped: it goes on by the definition it pinned.
+  const given = 'Sales rose.\n\nIts claim rests on https://example.org/page.'
+  const task = await ctx.artifacts.putText({ kind: 'task', text: canonicalJson({ title: 'Prices', report: given }) })
+  const workflow = {
+    id: 'attest',
+    version: 2,
+    task: { title: { kind: 'line', required: true }, report: { kind: 'text', required: true } },
+    steps: [
+      { id: 'attest', kind: 'worker', capability: 'research.investigate', produces: 'text' },
+      { id: 'citations', kind: 'worker', capability: 'citations.gate', produces: 'text', reads: ['attest'] },
+    ],
+  }
+  const admitted = { type: 'admitted', at: '2026-01-01T00:00:00.000Z', key: 'attest', request: 'attest', task: task.id, workflow }
+  await ctx.storageDomain
+    .get('system_work')!
+    .table('work')
+    .put('w-attest', { id: 'w-attest', events: [admitted] } as never)
+  await ctx.fiber.dispose()
+  await start(3)
+  register()
+  const attested = await finished('w-attest')
+  assert.equal(attested.status, 'failed')
+  assert.ok(seen.worker.at(-1)!.instructions.includes(`report:\n${given}\n`), 'a text of several paragraphs reaches the Worker as it was given')
+  assert.match(attested.reason!, /First not found: \[attest:2\] "Sales rose in June\."/)
 })
 
 test('an investigation of the default ref pins HEAD, and has no candidate and no publication', async (t) => {

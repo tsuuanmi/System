@@ -785,3 +785,74 @@ test('a repair that was pushed is not pushed again when only its comment failed,
   assert.deepEqual([left.status, failedTries(without, 'repair-1')], ['failed', 2], left.reason)
   assert.ok(left.reason!.includes(`pull request ${left.publication!.url} is merged, and the pushed commit ${lost} is not in it`), left.reason)
 })
+
+test('a branch that is moved while its pull request is opened leaves a Work that names the pull request, and a review of it is admitted', {
+  timeout: 300_000,
+}, async (t) => {
+  const { send } = await rounds(t)
+  // Past the time of every further try: one that is made is made at once.
+  const now = Date.now
+  t.mock.method(Date, 'now', () => now() + 10 * 60_000)
+  // The remote itself puts a commit on the first branch it is sent.
+  const hook = `#!/bin/sh
+read old new ref
+rm "$0"
+git update-ref "$ref" "$(git -c user.name=h -c user.email=h@h commit-tree -p "$new" -m human "$new^{tree}")"
+`
+  writeFileSync(join(github().remote, 'hooks', 'post-receive'), hook, { mode: 0o755 })
+  const view = await finished(await send())
+  assert.deepEqual([view.status, failedTries(view.id, 'implement')], ['failed', 1])
+  const [{ number, url }] = github().prs.filter((one: any) => one.headRefName === view.integration.branch)
+  assert.deepEqual([view.publication!.number, view.publication!.url, view.publication!.repository], [number, url, 'test/project'])
+  const review = await finished(
+    (await submit({ repository: undefined, ref: undefined, workflow: 'review', task: { title: 'Read it', reviews: view.id } })).work,
+  )
+  assert.deepEqual([review.status, review.reviews!.head], ['succeeded', await remoteHead(view)])
+  assert.ok(requests(review.id, 'review')[0]!.evidence!.includes('add-file: Add the file.'), 'with the Task of the Work whose pull request it is')
+})
+
+test('a change whose pull request was opened and merged, and whose branch was deleted, before the Host had the answer goes on to its review, one merged by a merge commit ends without a review of nothing, and one whose pull request is open without its branch fails', {
+  timeout: 300_000,
+}, async (t) => {
+  const { send } = await rounds(t)
+  const clock = heldClock(t)
+  const first = async (request: WorkerRequest, file = 'first.txt'): Promise<WorkerResult> => {
+    setGithub((s) => {
+      s.mode = 'lost-create'
+    })
+    return { status: 'succeeded', change: await change(request.base!, file), report }
+  }
+  // A file of its own: two Works that make the same change can have one commit, and the merge of one would hold the head of the other.
+  const own = (request: WorkerRequest) => first(request, `${request.work}.txt`)
+  const [taken, open, gone, there] = [await send({ first }), await send({ first }), await send({ first: own }), await send({ first: own })]
+  await soon(() => [taken, open, gone, there].every((id) => failedTries(id, 'implement') === 1), 90)
+  await mergeAndDelete(taken)
+  await mergeAndDelete(gone, undefined, 'merge commit')
+  await merge(there, undefined, 'merge commit')
+  await git(github().remote, ['update-ref', '-d', `refs/heads/system/${open}`])
+  setGithub((s) => {
+    delete s.mode
+  })
+  clock.ahead(10 * 60_000)
+  wakeLane()
+  const [one, other] = [await finished(taken), await finished(open)]
+  assert.deepEqual([one.status, failedTries(taken, 'implement'), requests(taken, 'review').length], ['succeeded', 1, 1], one.reason)
+  assert.match(one.reason!, /was merged when its review was published$/)
+  assert.equal(other.status, 'failed')
+  assert.match(other.reason!, /in 3 tries: .*couldn't find remote ref/)
+  for (const [id, branch] of [
+    [gone, 'deleted'],
+    [there, 'still there'],
+  ] as const) {
+    const view = await finished(id)
+    assert.deepEqual(
+      [view.status, failedTries(id, 'implement'), requests(id, 'review').length],
+      ['failed', 2, 0],
+      `merged by a merge commit, its branch ${branch}: ${view.reason}`,
+    )
+    assert.ok(
+      view.reason!.endsWith(`the base branch dev already holds the head ${view.candidate!.commit} of the pull request, so there is no range left to review`),
+      view.reason,
+    )
+  }
+})

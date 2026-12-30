@@ -8,7 +8,8 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import { git, resolve, snapshot } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '../src/index.ts'
-import { destinationRepository, ghRun, REMOTE_LIMIT, SUMMARY } from '../src/publish.ts'
+import { destinationRepository, ghRun, publicationBody, REMOTE_LIMIT, SUMMARY } from '../src/publish.ts'
+import { fold, type WorkRecord } from '../src/record.ts'
 // @ts-expect-error: a program of plain JavaScript.
 import { gh } from './fixtures/gh.mjs'
 import { writeState } from './fixtures/ghstate.ts'
@@ -22,6 +23,7 @@ import {
   seen,
   behave,
   change,
+  ctx,
   passing,
   taskObject,
   report,
@@ -249,6 +251,24 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(await resolve(remote, 'refs/tags/local-note', 'tree'), undefined, 'the push sends the commits only')
     assert.equal(await resolve(repo, 'refs/tags/local-note'), held.commit, 'the fetch removes no tag')
   })
+  await t.test('does not read a commit again that the destination holds behind a tip whose fetch by another Work is halfway', async (t) => {
+    const held = await change(dev, 'halfway.txt', credential)
+    await git(repo, ['push', 'origin', `${held.commit}:refs/heads/halfway`])
+    const between = (await git(remote, ['commit-tree', held.tree, '-p', held.commit, '-m', 'between'])).trim()
+    const tip = (await git(remote, ['commit-tree', held.tree, '-p', between, '-m', 'tip'])).trim()
+    await git(remote, ['update-ref', 'refs/heads/halfway', tip])
+    // Its object and the commit it names are two lines of what the destination lists, and only the first can be fetched. The held commit is not behind it.
+    await git(remote, ['tag', '-a', '-m', 'note', 'halfway-note', dev.commit])
+    // The tip is in place, and the commit behind it is not yet.
+    await git(repo, ['hash-object', '-w', '-t', 'commit', '--stdin'], {}, { input: await git(remote, ['cat-file', 'commit', tip]) })
+    assert.deepEqual([await resolve(repo, tip), await resolve(repo, between)], [tip, undefined])
+    t.after(async () => {
+      await git(remote, ['update-ref', '-d', 'refs/heads/halfway'])
+      await git(remote, ['update-ref', '-d', 'refs/tags/halfway-note'])
+    })
+    behave.worker = adds()
+    await opens(held.commit)
+  })
   await t.test('refuses a change of which git gives no answer, a part of one or one over the bound, without retaining git output', async (t) => {
     const executable = join(home, 'bin', 'git')
     const checks = behave.check
@@ -380,6 +400,10 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     `${view.steps[0]!.id}, ${view.steps[0]!.attempts[0]!.id}: fake/1; input tokens: 10; output tokens: 20; 25.3 min; $0.25`,
   ])
     assert.ok(details.includes(value), value)
+
+  const recorded = fold(ctx.storageDomain.get('system_work')!.table('work').get(view.id) as WorkRecord)
+  recorded.view.check!.run = `sh ${repo}/check.sh /srv/other/x`
+  assert.ok(publicationBody(recorded, instructions, []).includes('\nCommand: `sh check.sh [path outside repository]`\n'), 'the command has its paths replaced')
 
   // A Work whose status is `succeeded` is counted as running while its publication try is in flight: the program `gh` waits for its state lock.
   const lock = `${join(home, 'github.json')}.lock`
@@ -793,6 +817,19 @@ exec '${realGit}' "$@"
       assert.deepEqual([repair!.outcome, repair!.number, repair!.commit], ['found', own.number, repaired.candidate!.commit], `${state}: ${repair!.reason}`)
       assert.equal(await resolve(remote, `refs/heads/system/${original.id}`), repaired.candidate!.commit, state)
     }
+  })
+
+  await t.test('an answer of gh that does not say whether a pull request is from another repository is refused', async () => {
+    const { id } = await published(taskObject('Not said.'))
+    setGithub((s) => {
+      s.withheld = 'isCrossRepository'
+    })
+    const last = (await work.publish(id)).publication!.attempts.at(-1)!
+    setGithub((s) => {
+      delete s.withheld
+    })
+    assert.equal(last.outcome, 'failed')
+    assert.match(last.reason!, /isCrossRepository/)
   })
 
   await t.test('a body too long for the git host is cut, and is read whole for a login value', async () => {

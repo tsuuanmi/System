@@ -337,17 +337,26 @@ test('only the first line and the one summary line of the opening, each whole an
   }
   assert.equal(read('Use A.\n\nDecision: change needed').outcome, undefined, 'only the first line says it')
 
-  const summary = (line: string) => read(`Use A.\n\n${line}`).points
   for (const line of [
     'Evidence: 3 of 2 found',
     'Evidence: 1 of 3 found; missing: the cost',
     'Evidence: 0 of 1 found; missing: **the cost**',
-    `## Details\n\n${good}`,
+    `${good}\nby one report`,
+    `Evidence: 1 of 2 found\n\n${good}`,
   ])
-    assert.equal(summary(line), undefined, line)
-  const started = process.cpuUsage()
-  summary(`Evidence: 1 of 2 found; missing: ${'*'.repeat(200_000)}x`)
-  assert.ok(process.cpuUsage(started).user < 1_000_000, 'a very long line is read in linear time')
+    assert.deepEqual(read(`Use A.\n\n${line}`), { outcome: undefined, points: undefined, conclusion: `Use A.\n\n${line}` }, line)
+  assert.equal(read(`Use A.\n\n## Details\n\n${good}`).points, undefined, 'a later section')
+  for (const long of [
+    `Use A.\n\nEvidence: 1 of 2 found; missing: ${'*'.repeat(200_000)}x`,
+    `Use A.\n\n> Words.\n\nSource: https://a.example/${';'.repeat(200_000)}x${')'.repeat(200_000)}`,
+    `Yes.\n\n## Findings\n\n${'a:\n\n'.repeat(60_000)}`,
+    `Yes.\n\n## Findings\n\n${'a\n'.repeat(200_000)}`,
+    `Yes.\n\n## Findings\n\n${'```a\n\n'.repeat(20_000)}${'~~~\n\n'.repeat(20_001)}`,
+  ]) {
+    const started = process.cpuUsage()
+    readResult(long, true)
+    assert.ok(process.cpuUsage(started).user < 1_000_000, `read in linear time: ${long.slice(0, 50)}`)
+  }
 })
 
 test('research.list gives the research Works alone, newest first, by every filter and in pages', async () => {

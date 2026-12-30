@@ -193,6 +193,33 @@ test('a usage that does not fit is left out with one line on stderr, the Work ke
   lines.forEach((line, index) => assert.ok(line.includes(`Attempt ${views[[0, 1, 2, 4][index]!]!.id}.implement.1`) && line.includes('usage'), line))
 })
 
+test('any other part of a result that does not fit fails the Attempt with a bounded reason that names the field, and is not used', async (t) => {
+  const on = await host(t)
+  const report = { status: 'done', reason: 'done', criteria: [{ id: 'add-file', status: 'met', evidence: 'added.txt:1' }] }
+  const keys = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`key${index}`, 1]))
+  const views: WorkView[] = []
+  for (const [worker, field] of [
+    [{ report: { ...report, ...keys } }, /report: .*key0/],
+    [{ report: { ...report, ['w'.repeat(5000)]: 1 } }, /report: .*ww/],
+    [{ change: { repository: repo, commit: 'HEAD', tree: 'HEAD' } }, /change\.commit: .*change\.tree: /],
+    // The Worker claimed success, so what it says of its availability opens the step for no other.
+    [{ model: 5, unavailable: 'quota' }, /model: /],
+    [null, /the result: /],
+  ] as const) {
+    const view = await on.run({ worker })
+    const [attempt] = view.steps[0]!.attempts
+    assert.deepEqual(
+      [view.status, attempt!.status, attempt!.change, attempt!.report, attempt!.unavailable],
+      ['failed', 'failed', undefined, undefined, undefined],
+      String(field),
+    )
+    assert.match(attempt!.reason!, new RegExp(`^the Worker returned a result that does not fit: ${field.source}`))
+    assert.ok(attempt!.reason!.length < 1000, `${attempt!.reason!.length} characters`)
+    views.push(view)
+  }
+  await on.reopens(views)
+})
+
 test('a Quota reading that does not fit, of an Attempt or of the Worker, is left out, and worker.list fits its contract', async (t) => {
   const on = await host(t)
   const views: WorkView[] = []
