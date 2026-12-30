@@ -11,7 +11,6 @@ const script = resolve(import.meta.dirname, '..', '..', '..', 'scripts', 'docs.p
 const README = `---
 summary: Counts
 covers: [packages/count/src/index.ts]
-related: ["[[docs/use]]"]
 ---
 # count
 
@@ -28,14 +27,6 @@ related: ["[[docs/use]]"]
 | Field | Default |
 | --- | --- |
 | \`limit\` | 1 |
-
-## Code
-
-| Path | Held by |
-| --- | --- |
-| \`src/index.ts\` | \`tests/count.test.ts\` |
-
-## Connected
 `
 const RUN = '---\nsummary: Run it\ncovers: [packages/count/src/run.ts]\n---\n# Run\n\n## The first step\n\n[Count](../README.md#how-it-works)\n'
 
@@ -94,7 +85,6 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
     ['a broken link with a title', 'AGENTS.md', "[gone](gone.md 'Gone')\n", 'AGENTS.md: broken link gone.md'],
     ['a broken link with a title in parentheses', 'AGENTS.md', '[gone](gone.md (Gone))\n', 'AGENTS.md: broken link gone.md'],
     ['no summary', 'docs/use.md', '# Use\n', 'docs/use.md: no `summary`'],
-    ['`related` to nothing', page, RUN.replace('covers:', 'related: ["[[docs/gone]]"]\ncovers:'), `${page}: \`related\` names no page: docs/gone.md`],
     ['`covers` of nothing', page, RUN.replace('run.ts', '*.ts, packages/count/src/gone.ts'), `${page}: \`covers\` names no file: packages/count/src/gone.ts`],
     ['`covers` of a whole directory', page, RUN.replace('run.ts', '*'), `${page}: \`covers\` names files, not a whole directory: packages/count/src/*`],
     [
@@ -110,7 +100,7 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
       RUN.replace('covers:', 'covers: [README.md]\ncovers:').replace('run.ts]', 'run.ts]\ntwice: []'),
       `${page}: the field \`covers\` stands twice`,
     ],
-    ['a field that no page has', 'docs/use.md', '---\nsummary: Use it\ncover: [a.ts]\n---\n# Use\n', 'docs/use.md: no page has a field `cover`'],
+    ['a field that no page has', 'docs/use.md', '---\nsummary: Use it\nrelated: [a.ts]\n---\n# Use\n', 'docs/use.md: no page has a field `related`'],
     ['a source file of no page', 'packages/count/src/new.ts', 'export {}\n', 'packages/count/src/new.ts: no page has it in `covers`'],
     [
       'a page without a link from its README',
@@ -127,12 +117,10 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
       'docs/research/RES-0001-a.md: a record has `id: RES-0001`',
     ],
     ['a setting that the source has not', readme, README.replace('`limit`', '`most`'), `${readme}: the setting \`most\` is not in the source`],
-    ['a file that is not there', readme, README.replace('count.test', 'gone.test'), `${readme}: no such file: tests/gone.test.ts`],
-    ['a file named by its beginning', readme, README.replace('`src/index.ts`', '`src/inde`'), `${readme}: no such file: src/inde`],
+    ['a section of its files', readme, README + '\n## Code\n', `${readme}: its sections are not How it works, Contract`],
+    ['a section of its links', readme, README + '\n## Connected\n', `${readme}: its sections are not How it works, Contract`],
     ['sections in another order', readme, README.replace('## Contract', '## Rows'), `${readme}: its sections are not How it works, Contract`],
     ['a section that is missing', readme, README.replace('## Contract\n', ''), `${readme}: no section Contract`],
-    ['a README over its length', readme, README + 'word '.repeat(700), `${readme}: 7`],
-    ['a page over its length', page, RUN + 'word '.repeat(900), `${page}: 9`],
   ]
   const kept: Record<string, string> = { 'AGENTS.md': '# Agents\n', 'docs/use.md': '---\nsummary: Use it\n---\n# Use\n', [readme]: README, [page]: RUN }
   for (const [what, path, text, fault] of faults) {
@@ -149,16 +137,14 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
     write(path, text)
   }
   write('docs/README.md', '---\nsummary: Where to start\n---\n# Documents\n\n[Use]( use.md )\n')
-  assert.equal(run(['check']).status, 0, 'a link between spaces leads to its page')
+  write(readme, README.replace('## Contract\n', `## Contract\n${'word '.repeat(2000)}\n`))
+  write(page, RUN + 'word '.repeat(2000))
+  assert.equal(run(['check']).status, 0, 'a link between spaces leads to its page, and no number of words is a fault')
   const record = '---\nsummary: A\nid: RES-0001\nstatus: active\n---\n'
   write('docs/research/RES-0001-a.md', record)
   write('docs/research/RES-0001-b.md', record)
   assert.match(run(['check']).stderr, /^docs\/research\/RES-0001-b\.md: RES-0001 is the ID of docs\/research\/RES-0001-a\.md$/m)
   assert.match(run(['check', 'docs/research/RES-0001-a.md']).stderr, /RES-0001 is the ID of/, 'also of the first, asked for alone')
-  rmSync(join(root, 'docs/research'), { recursive: true })
-  // A record keeps its length, and a check of some paths reads only those.
-  write('docs/research/README.md', `---\nsummary: Records\n---\n${'word '.repeat(2000)}`)
-  assert.doesNotMatch(run(['check']).stderr, /research\/README\.md: \d+ words/)
   rmSync(join(root, 'docs/research'), { recursive: true })
   write('AGENTS.md', '# Agents\n\n[Count](packages/count/count(1).txt) [again](packages/count/count\\(1\\).txt)\n')
   write('packages/count/count(1).txt', '1\n')
@@ -176,8 +162,10 @@ test('`impact` asks for the one page that describes the change, until it changes
 }, (t) => {
   const { write, commit, run } = site(t)
   assert.deepEqual(run(['trace', 'packages/count/src/run.ts']), { status: 0, stdout: 'packages/count/docs/run.md\n', stderr: '' })
-  assert.deepEqual(run(['trace', 'docs/use.md']).stdout, 'packages/count/README.md\n')
   assert.equal(run(['trace', 'gone.ts']).status, 3)
+  write('docs/use.md', '---\nsummary: Use it\nrelated: ["[[docs/README]]"]\n---\n# Use\n')
+  assert.equal(run(['trace', 'docs/use.md']).status, 3, 'a page is no source file')
+  write('docs/use.md', '---\nsummary: Use it\n---\n# Use\n')
   assert.equal(run(['impact', 'HEAD']).status, 0)
 
   write('packages/count/src/run.ts', 'export const a = 1\n')

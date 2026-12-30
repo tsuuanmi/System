@@ -277,6 +277,7 @@ test('a config is refused without a value of it: no port without serve, and a se
     [{ port: 8787, allow: LOGIN, names: ['names.json'] }, 'names is a path'],
     [{ port: 8787, allow: `${LOGIN} b` }, 'allow is one login, with no space in it'],
     [{ allow: LOGIN }, 'give both port and allow, or neither'],
+    [{ port: 65536, allow: LOGIN }, 'port is a whole number from 1 to 65535'],
     [{ serve }, 'serve needs allow'],
     [{ allow: LOGIN, serve: { https: 0 } }, 'serve.https is a whole number from 1 to 65535'],
     [{ allow: LOGIN, serve: { https: 8443, funnel: true } }, 'serve has no setting funnel'],

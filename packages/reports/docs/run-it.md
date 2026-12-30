@@ -1,11 +1,8 @@
 ---
-summary: How to run the command from a timer, what a run says, what it costs, and what private text it can carry
+summary: How to run the command from a timer, and what private text it can carry
 covers: [packages/reports/bin/reports.ts]
-related: ["[[packages/reports/README]]", "[[docs/operations/recovery-and-releases]]"]
 ---
 # Run it
-
-Part of [reports](../README.md).
 
 ```sh
 node ~/.system/current/packages/reports/bin/reports.ts
@@ -37,10 +34,4 @@ WantedBy=timers.target
 
 Then run `systemctl --user daemon-reload` and `systemctl --user enable --now system-reports.timer`. Failures are in `journalctl --user -u system-reports`.
 
-## What a run says
-
-One line for each Question asked and each pull request written. On stderr one line for each failure, each failed Question and each [result that is not written](ask-a-question.md#why-a-result-is-not-written); the exit status is then 1. Two runs at once do no harm.
-
-## What it costs
-
-Each run opens every `research` Work of its Projects and lists the pull requests of each repository. Run the timer less often when there are many.
+The exit status is 1 when stderr names a failure, a failed Question or a [result that is not written](ask-a-question.md#why-a-result-is-not-written). Two runs at once do no harm. Each run opens every `research` Work of its Projects: run the timer less often when there are many.

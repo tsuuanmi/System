@@ -59,7 +59,7 @@ const workRows = (X, all, said, prs = []) => {
         ].filter(Boolean),
         [time = '', cost = ''] = sumOf(chain.map((c) => c.w || {})),
         at = lastOf(chain)
-      return `<details class="work step${kind && ' ' + kind}" data-note="work ${e(id)}"${(S.open['work ' + id] ??= (on && !i) || undefined) ? ' open' : ''}><summary><i class="k"></i><span class="n">${e(named ? wholeName(bare(x.title)) : x.kind)}</span>${mark([kind, says.join(', ')])}<span class="f">${time}</span><span class="f">${cost}</span><span class="f at">${at ? moment(at) : ''}</span></summary><div class="held">${chainHtml(X, chain, [])}</div></details>`
+      return `<details class="work step" data-note="work ${e(id)}"${(S.open['work ' + id] ??= (on && !i) || undefined) ? ' open' : ''}><summary><span class="n">${e(named ? wholeName(bare(x.title)) : x.kind)}</span>${mark([kind, says.join(', ')])}<span class="f">${time}</span><span class="f">${cost}</span><span class="f at">${at ? moment(at) : ''}</span></summary><div class="held">${chainHtml(X, chain, [])}</div></details>`
     })
     .join('')
 }
@@ -71,9 +71,6 @@ const rest = (X, total) =>
   (!X.busy && (X.failed || total > X.want)
     ? `<p class="gap"><button data-older="1">${X.failed ? 'Read again' : `Show older (${total - X.want} more)`}</button></p>`
     : '')
-
-const worksAt = (X) =>
-  [...X.full.values()].some((w) => w.total?.costUsd !== undefined) ? '<p class="d gap">Costs are at API prices, not what is paid.</p>' : ''
 
 // What the facts of a task say too: that Works of it run, or that pull requests of it are open or merged, the last on a day.
 const RAN = RegExp('^' + IDS + ' runs?$'),
@@ -136,7 +133,8 @@ const taskHtml = (X) => {
     stood = (waitsFor(t) ? `Waits for you, ${state.toLowerCase()}` : state) + (done ? doneOn(t) : ''),
     sums = sumOf((all || []).slice(0, X.want).flatMap((chain) => chain.map((c) => c.w || {})))
       .filter(Boolean)
-      .join(', '),
+      .join(', ')
+      .replace(/\$\S+$/, '$& at API prices'),
     facts = [
       own(SIGNS, t.column) && !landed(t) ? `<span class="bad">${stood}</span>` : stood,
       still.join(', ') + (last && !done ? (prs.length === 1 ? ' ' : ', the last ') + dayOf(last) : ''),
@@ -144,9 +142,8 @@ const taskHtml = (X) => {
       e(t.workers.map(called).join(', ')),
       /^(before|after)-/.test(t.when) && !done && 'Due ' + e(cap(t.when).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())),
       sums && (total > X.want ? `Last ${X.want} changes: ` : '') + sums,
-      e(t.id),
     ].filter(Boolean)
-  return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2><div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${says && `<p class="d stands">${says}${t.byHand ? ' Written by hand.' : ''}</p>`}${works}${worksAt(X)}`
+  return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2><div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${says && `<p class="d stands">${says}${t.byHand ? ' Written by hand.' : ''}</p>`}${works}`
 }
 
 // Written again, the dialog keeps its place and the focus.

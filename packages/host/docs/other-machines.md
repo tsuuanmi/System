@@ -1,11 +1,8 @@
 ---
 summary: How sessions on other machines are allowed to submit Works, and what they may not do
 covers: [packages/host/src/machines.ts]
-related: ["[[packages/mcp/README]]"]
 ---
 # Other machines
-
-Part of [host](../README.md). Two rows say from which other machines a session may submit Works:
 
 | Way | Set it in |
 | --- | --- |
@@ -25,7 +22,7 @@ The Host sees the name and not the way it came. **So an SSH key with the name of
 
 ## When the settings hold
 
-Both rows are read at each request that [names a machine](../../api/docs/call-an-operation.md#a-session-on-another-machine), also over an open connection.
+Both rows are read at each request that names a machine, also over an open connection.
 
 - Every machine is refused while the settings file cannot be read, while the config of either row does not fit, and while `machines` has `disabled: true`.
 - The entries of an `mcp` row with `disabled: true` allow nothing.

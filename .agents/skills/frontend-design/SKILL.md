@@ -43,7 +43,7 @@ picks. A fault repaired within a layout needs no choice.
   Take the row, the fold and the dot from the scripts of the page before you write one.
 - **Few signs:** one in a row at most, for its state, beside the small pale dot of its Project, which is
   [the same on every page](../../../packages/ui/src/page/script/projects.js). The state is a word too, at the right. A
-  heading of a group has small dim words with their number, and a finished step only its empty ring: what failed or runs has a colour.
+  heading of a group has small dim words with their number, and a finished step no sign: what failed or runs has a colour.
   A sign means one thing everywhere, and a screen reader and a resting pointer get its word.
 - **The rest opens in layers:** the row, then on a press its details, beside the list or in a dialog (from below on a phone), then a
   page of its own where there is much to read. Each layer adds: of the one before it says again only the name.
@@ -52,8 +52,8 @@ picks. A fault repaired within a layout needs no choice.
 - **A text to read**, such as a synthesis of research, is the opposite of a list: open from the start, with its
   headings to jump by and the source of a citation one press away and all its sources open below it. What else it was made from
   stands behind it. A heading stands above its text, which is as wide as its column.
-- **An opened thing** says its facts once, a small dim word above each value, then what happened in one line each. IDs, models
-  and figures stand in one table behind a press; what failed is open.
+- **An opened thing** says its facts once, a small dim word above each value, then what happened in one line each,
+  with its time and cost. The model and the tokens stand behind its press; what failed is open, and an ID stands nowhere.
 - **Room:** on a computer a page fills the window and does not outgrow it: a rail of the pages, a head, and columns that reach
   the bottom edge and each scroll by themselves. A pane is no card: it has no border and no ground. What a finger
   presses is at least 44 px high.

@@ -12,7 +12,7 @@ addEventListener('click', (v) => {
     popOff(!v.target.closest('a,button,summary,input,select,textarea'))
   const a = v.target.closest('a')
   outside(a)
-  if (a?.id?.startsWith('insight-')) came = a.id
+  if (/^(insight|asked|comes)-/.test(a?.id)) came = a.id
   const to = a?.getAttribute('href') || ''
   followed = /\?task=/.test(to) ? key(a) : undefined
   const t = v.target.closest('button')
@@ -73,7 +73,7 @@ addEventListener(
 
 settle()
 let last = location.hash,
-  // The insight that was pressed under "What is new".
+  // The row that was pressed under "What is new" or "Questions".
   came
 
 // The task in the address goes out of it: with the entry of the history that its link made, or `here` in its place.
@@ -106,7 +106,11 @@ const again0 = (page) => {
   const to = S.left[page]
   if (!to || location.hash !== '#' + page || !wide() || !D?.at) return
   const [project, id] = named0(to) || []
-  if (page === 'tasks' ? D.tasks.some((t) => mine(t) && t.project === project && t.id === id) : productAt(to) || topicOf(tree(), to))
+  if (
+    page === 'tasks'
+      ? D.tasks.some((t) => mine(t) && t.project === project && t.id === id)
+      : to === ASKS || productAt(to) || topicOf(tree(), to)
+  )
     history.replaceState(history.state, '', to)
 }
 
@@ -132,7 +136,7 @@ addEventListener('hashchange', () => {
   // is to the row that was pressed.
   const pane = D?.at && at(from) === at(last) && ['research', 'operations'].includes(at(last))
   if (pane && wide()) {
-    if (!/^(topic-|product-|new$)/.test(document.activeElement?.id)) want ??= 'mid'
+    if (!/^(topic-|product-|new$|questions$)/.test(document.activeElement?.id)) want ??= 'mid'
     return draw()
   }
   if (pane && at(last) === 'operations') {
@@ -142,8 +146,8 @@ addEventListener('hashchange', () => {
     const T = tree(),
       left = topicOf(T, from)
     if (!topicOf(T)) {
-      if (last === NEW) want = left && came
-      else if (from === NEW) want = 'new'
+      if ([NEW, ASKS].includes(last)) want = left && came
+      else if ([NEW, ASKS].includes(from)) want = from === NEW ? 'new' : 'questions'
       else if (left) {
         reach(T, left)
         want = 'topic-' + left.key
