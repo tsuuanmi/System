@@ -1003,10 +1003,7 @@ test('a Question rests only beside one that the Host would admit for the Workflo
   put('b.yml')
   assert.equal((await rest()).status, 200)
   // A Task of `brainstorm` has other fields than one of `research`.
-  const other = await site(
-    t,
-    SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', 'workflow: brainstorm\n        at: weekly\n'),
-  )
+  const other = await site(t, SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', 'workflow: brainstorm\n        at: weekly\n'))
   other.put('a.yml')
   other.put('b.yml')
   const move = () => other.press({ do: 'rest', name: 'weekly', file: 'a.yml' })
