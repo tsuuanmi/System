@@ -7,36 +7,6 @@ related: ["[[packages/host/docs/backup]]"]
 
 Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: the Host closes one that is open to others and refuses one of another user.
 
-```text
-~/.system/
-├── cordis.patch.yml         settings of the Host
-├── reports.yml              settings of the reports command
-├── remote-control.txt       directories whose Remote Control servers a script reopens
-├── projects/<name>/         notes, Memory, work list and Questions of a Project
-├── ui/                      dashboard files
-├── .credentials.yaml        tokens and website logins
-├── accounts/                a login directory per Account
-├── state.sqlite             the store, with state.sqlite-wal and state.sqlite-shm
-├── attachments/             the bytes of the Artifacts
-├── schedules/<name>.json    where each Schedule stands
-├── backups/                 the backups
-├── elsewhere/               the Attempts on other machines
-├── namespaces/              macOS: the running jobs
-├── host.sock                where the Host listens
-├── *.lock                   macOS: the locks
-├── logs/                    macOS: the output of the Host
-├── system-*.plist           macOS: property lists to install
-├── system-trial-*/          the boot trial of an update
-├── system-muse-*/           a home of Muse
-├── source/                  the clone that releases are made from
-├── releases/<commit>/       the installed releases
-├── current                  a link to the release that a start runs
-├── bin/system               the launcher
-├── node/v<version>/         the Node of an install by install.sh
-├── worker/                  a worker's checkout of System
-└── mcp/                     a client's token and its header
-```
-
 **Delete nothing marked "No".** What is not named here is yours, such as [your own `.git`](../../../docs/operations/keep-the-host-home-in-git.md): the Host leaves it alone. A backup holds [a few of these](backup.md) alone.
 
 | Entry | May it go |
@@ -52,7 +22,7 @@ Part of [host](../README.md). The home is `SYSTEM_HOME`, by default `~/.system`.
 | `accounts/`, filled by [signing in](../../../docs/operations/sign-in-an-account.md#steps) | No: sign in again, and earlier sessions are lost |
 | `state.sqlite`, `-wal`, `-shm` | No: every record |
 | `attachments/` | No: texts, logs and evidence. [Cleaning](../../research/docs/cleaning.md) removes what may go |
-| `schedules/<name>.json` | Only that of a removed Schedule ([when lost](../../schedule/docs/after-a-restart.md#when-the-state-file-is-lost)) |
+| `schedules/<name>.json` | Only that of a removed Schedule |
 | `backups/` | Each backup you would not restore |
 | `elsewhere/`, `namespaces/` | No: what still runs could not be found, and a step could run twice |
 | `host.sock` | While no Host runs |
@@ -69,7 +39,7 @@ Of one product or system:
 
 - `remote-control.txt`, yours: if you do not [reopen Remote Control](../../../docs/operations/reopen-remote-control.md#once-on-each-machine).
 - `system-muse-*/`, [with a login](../../website/docs/muse.md#the-private-home): while no turn or check runs.
-- On macOS `*.lock`: while none of the [commands that lock](run-the-host.md#locks) runs. `logs/`: the files, not the directory. `system-*.plist`: once [installed](../../../docs/operations/install-on-macos.md).
+- On macOS `*.lock`: while no Host, check, update, backup or cleaning runs. `logs/`: the files, not the directory. `system-*.plist`: once [installed](../../../docs/operations/install-on-macos.md).
 
 ## The files of a Project
 
@@ -78,7 +48,7 @@ The Host writes only when a client asks: `TODO.yml` when it [changes the list](.
 - `memory.md` at admission, for every Worker;
 - the Questions in `schedules/<name>/*.yml` at each Firing; the dashboard [writes them](../../ui/docs/change-schedules.md#ask-a-question) too;
 - `TODO.yml` and `HANDOFF.md` for [`status`](../../api/docs/status.md);
-- `project.yml`, `learning/` and the names in `schedules/` for [`project.list`](../../api/docs/projects-and-topics.md#see-them).
+- `project.yml`, `learning/` and the names in `schedules/` for `project.list`.
 
 It does not read `operations/<product>.yml`, the limits of a product in use ([its form](../../ui/docs/operations-page.md#the-files-of-a-product)): a program outside the Host writes it, for the dashboard. The [other notes](../../../docs/operations/coordinator-notes.md) it leaves alone.
 

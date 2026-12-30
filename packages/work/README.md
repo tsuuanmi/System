@@ -1,6 +1,6 @@
 ---
 summary: Admits a Work, moves it step by step to a checked result, and publishes it
-covers: [packages/work/src/report.ts, packages/work/src/pull-requests.ts]
+covers: [packages/work/src/report.ts, packages/work/src/pull-requests.ts, packages/work/src/ssh.ts, packages/work/src/elsewhere.ts]
 related: ["[[packages/gate/README]]"]
 ---
 # work
@@ -32,20 +32,19 @@ There are no approvals or holds. Only a [Schedule](../schedule/docs/a-firing.md)
 ## Find what you need
 
 - [Submit a Work](docs/submit-a-work.md)
-- [How a Work moves](docs/how-a-work-moves.md), its branch, and what it waits for
+- [How a Work moves](docs/how-a-work-moves.md): slots and branch names
 - [Run an Attempt](docs/run-an-attempt.md), and add a Worker
-- [Routing](docs/routing.md): who takes a step, and how long it waits
+- [Routing](docs/routing.md): who takes a step, how long it waits
 - [Accounts](docs/accounts.md): why one rests or is paused
-- [Workflows](docs/workflows.md): their files and lanes
+- [Workflows](docs/workflows.md): their files
 - [A change and its review](docs/development.md)
-- [Repairs](docs/repairs.md) of a pull request
-- [Review](docs/review.md) of a pull request
-- [Research](docs/research.md)
-- [Publish](docs/publish.md): what is pushed, and what refuses it
+- [Submit a repair](docs/repairs.md)
+- [Who may review](docs/review.md) a pull request
+- [A research round](docs/research.md)
+- [Publish](docs/publish.md): what refuses it
 - [The text on a pull request](docs/pull-request-text.md)
-- [Failures](docs/failures.md)
+- [A write that fails](docs/failures.md)
 - [After a restart](docs/after-a-restart.md), a stop or a cancel
-- [Calls to another machine](docs/other-machines.md)
 
 ## Settings
 

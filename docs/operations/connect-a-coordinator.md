@@ -6,7 +6,7 @@ related: ["[[docs/operations/connect-codex]]", "[[packages/mcp/README]]"]
 
 A Coordinator is a session of a client on the Host's machine. Each client needs the MCP server of an [installed Host](install.md), [the skills](#the-skills) and a setting that makes it ask before a command. It worked when the client lists the tools of `system` and `status` answers. Then [begin the notes](begin-project-notes.md) in each project.
 
-See also [Codex](connect-codex.md) and [other devices](other-devices.md).
+See also [Codex](connect-codex.md) and [other devices](mcp-over-tailnet.md).
 
 ## The skills
 

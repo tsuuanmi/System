@@ -1,5 +1,5 @@
 ---
-summary: How names, times and pages work through both routes, what another machine may ask, and the socket
+summary: How times and pages work through both routes, what another machine may ask, and the socket
 covers: [packages/api/src/index.ts, packages/api/src/socket.ts]
 related: ["[[packages/api/docs/failures]]", "[[packages/cli/README]]", "[[packages/mcp/README]]"]
 ---
@@ -7,12 +7,7 @@ related: ["[[packages/api/docs/failures]]", "[[packages/cli/README]]", "[[packag
 
 Part of [api](../README.md).
 
-## Names
-
-| | MCP | Command line |
-| --- | --- | --- |
-| Operation `work.show` | the tool `work_show` | `system work show` or `system work.show` |
-| Parameter `maxBytes` | the argument `maxBytes` | the flag `--maxBytes <value>` ([values](../../cli/README.md#values)) |
+## Dates and times
 
 `since` and `until` take a date alone, which is the start of that day in UTC, or a date and a time that ends with `Z` or an offset.
 

@@ -1,13 +1,15 @@
 ---
-summary: Take a device away, and check that nothing on the Host's machine is open to others
-related: ["[[docs/operations/other-devices]]"]
+summary: What a device's token or key may be, how to take a device away, and how to check that nothing on the Host's machine is open to others
+related: ["[[docs/operations/tailscale]]", "[[docs/operations/mcp-over-tailnet]]"]
 ---
 # Take a device away, and check what is open
+
+The **operator** runs the network and does everything with `sudo`. No password, token or private key goes into a chat or a repository. Make one token or key for each purpose, on the device that uses it, and never copy it to another. **A key without a fixed command gives a shell as your user**, and so everything System can do. **Put nothing of System on `0.0.0.0`, and never use `tailscale funnel`**, which serves the public internet.
 
 ## Take a device away
 
 1. **Operator:** [remove the device](https://tailscale.com/docs/features/access-control/device-management/how-to/remove) from the network.
-2. Take back each token and SSH key it held ([each way](other-devices.md#jobs-of-another-device)): step 1 does not.
+2. Take back each token and SSH key it held ([a token](device-access.md#take-one-back), [a key that submits](connect-with-an-ssh-key.md#take-back-a-key-that-submits), [another key](connect-with-an-ssh-key.md#revoke-a-key)): step 1 does not.
 3. Run the check.
 
 ## The check

@@ -1,6 +1,6 @@
 ---
 summary: How to decide what System reuses, builds, splits, adds and removes
-related: ["[[docs/requirements/vision]]", "[[docs/requirements/purpose]]", "[[docs/architecture/system-architecture]]", "[[docs/architecture/built-on]]"]
+related: ["[[docs/requirements/purpose]]", "[[docs/architecture/system-architecture]]", "[[packages/README]]"]
 ---
 # Philosophy
 
@@ -20,7 +20,7 @@ Start with the smallest option that can deliver a verified result:
 | Build | What is still missing? Build only that |
 | Replace | Does the better option pass the same task and criteria? Keep recovery and a way back before the old part goes |
 
-What each package reuses: [built on](../architecture/built-on.md).
+What each package reuses: [built on](../../packages/README.md).
 
 ## Whole tasks first
 

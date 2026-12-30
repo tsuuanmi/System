@@ -1,5 +1,5 @@
 ---
-summary: How to install a Host, with one command or by hand, also on a machine that others use
+summary: How to install a Host, with one command or by hand, also on a machine that others use, and what a checkout needs
 covers: [install.sh]
 ---
 # Install the Host
@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | b
 
 ## By hand
 
-For systemd. You need a checkout whose `origin` is the repository to follow, with [what it needs](develop.md#prerequisites) and its packages installed. For another Host home, set `SYSTEM_HOME` first.
+For systemd. You need a checkout whose `origin` is the repository to follow, with [what it needs](#from-a-checkout) and its packages installed. For another Host home, set `SYSTEM_HOME` first.
 
 1. Stop a `pnpm host serve` that still runs, once its Works have ended.
 2. In the checkout, install the release and link its launcher:
@@ -41,6 +41,16 @@ For systemd. You need a checkout whose `origin` is the repository to follow, wit
 4. Run `loginctl enable-linger "$USER"`, with `sudo` when that is refused: without it systemd stops the Host when you log out.
 
 **It worked** when `system host status` says `"ready": true` and `root` is the release. It can take a minute or longer. `~/.local/bin` must be on your `PATH`.
+
+## From a checkout
+
+To try a change, the Host runs from a checkout on Linux: [the commands](../../.agents/project.md#commands). It needs Node.js 24.22.3 or a later 24 release with Corepack, bubblewrap 0.4.0 or later (`bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0, or no Host starts), Git 2.31 or later (2.41 for the Check), Python 3.8 or later and, to run a Work, a signed-in Worker CLI, with `gh` for a workspace with `pullRequest`.
+
+To run a Work from it:
+
+1. **Approve a workspace.** Run `mkdir -p -m 700 ~/.system` and write `cordis.patch.yml` in it with [the row of a Project](add-a-project.md#2-add-the-row) for the repository. For System itself its Check is `corepack pnpm install --frozen-lockfile && node --run check`. Leave `pullRequest` out until an Account offers [`review.finding`](give-an-account-work.md#reviews).
+2. **Serve:** `pnpm host serve`, ready once it prints `{"listening":`.
+3. [Write the Task](write-a-task.md) and [submit it](submit-and-follow.md), with `pnpm --silent system` for `system`; a `development` Work also needs `--repository <absolute path of the repository>`.
 
 ## On a machine that others use
 
@@ -56,4 +66,4 @@ Serve the dashboard [over a socket](../../packages/ui/docs/run-by-hand.md#over-a
 
 - Give each [`root`](turn-on-the-sandbox.md), the `commandHome` and a [cache of the Check](../../packages/verification/docs/containment.md#turn-it-on) a directory of your own with mode 700.
 - Every user can read command lines: put no secret in the command of a Check.
-- Exit 3 without a Host of your own: another user may hold the [lock](../../packages/host/docs/run-the-host.md#locks).
+- Exit 3 without a Host of your own: another user may hold the lock.

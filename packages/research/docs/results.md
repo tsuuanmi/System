@@ -5,7 +5,7 @@ related: ["[[packages/api/README]]"]
 ---
 # Results and their marks
 
-Part of [research](../README.md). A result is a `research` Work, or a `brainstorm` that a Schedule asked for. A [replay](../../work/README.md) of one is not listed and never overdue, but can be read and marked by its Work ID. What each field is read from: [A research result](../../api/docs/research-results.md).
+Part of [research](../README.md). A result is a `research` Work, or a `brainstorm` that a Schedule asked for. A [replay](../../work/README.md) of one is not listed and never overdue, but can be read and marked by its Work ID. [Why `outcome` or `points` can be absent](../../api/docs/research-results.md).
 
 A field is missing when its line is not in its plain form. A `note` says when no finding or no text could be read.
 

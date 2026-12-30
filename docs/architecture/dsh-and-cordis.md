@@ -1,6 +1,6 @@
 ---
 summary: How a fact about DSH or Cordis is found in the installed packages, their traps and known faults, and how a stack version is raised
-related: ["[[docs/architecture/system-architecture]]", "[[docs/architecture/built-on]]"]
+related: ["[[docs/architecture/system-architecture]]", "[[packages/README]]"]
 ---
 # DSH and Cordis, as installed
 

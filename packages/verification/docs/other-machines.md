@@ -44,29 +44,17 @@ Part of [verification](../README.md). A Check goes to the first machine in `mach
 
 A Check there gets the directory of `node` and the `PATH` of a command over SSH, not of a login shell: `ssh checks@builder.example 'command -v git'` shows which git that has.
 
-`checks` does not bound processors: for that let `node` name an executable `#!/bin/sh` script, by an absolute path, that runs `exec taskset -c 0-15 /home/checks/system-worker/tools/node "$@"`. With the sandbox off, clean its `/tmp` yourself.
+`checks` does not bound processors: for that let `node` name an executable `#!/bin/sh` script, by an absolute path, that runs `exec taskset -c 0-15 /home/checks/system-worker/tools/node "$@"`. With the sandbox off, clean its `/tmp` yourself. After a restart of the Host, a machine that did not hear the stop can run more than `checks` for a while.
 
 ## With the sandbox on
 
 The Check runs there in [the same containment](containment.md), built from that machine. `sandbox`, `network` and `env` of the row hold there. `readable`, `writable`, `hide` and `bwrap` do not: only `readable` of the entry opens a path, nothing opens one to write, and **what `hide` names in `/usr` or `/etc` is not hidden there**. The Check sees every commit that machine keeps of the repository.
 
-## Read why it came back
-
-A command that failed or timed out there runs again on the Host's machine, and that run gives the Verdict. `system work show --work <id>` has:
-
-- `machine`: the Check ran there, and passed;
-- `returned`: which machines were asked before, and why the Check did not end there;
-- `returnedStdout`, `returnedStderr`: the Artifacts with the end of the output there, for `system artifact read --artifact <id>`.
-
-What `ssh` printed, addresses among it, is on the stderr of the Host only.
+## What differs there
 
 **No branch, no tag and no `origin` is there**, only commits under `refs/checks/` with what they reach: this one, and those kept from earlier Checks.
 
 **A false pass is possible**: a test that skips itself for want of a tool passes there. Only git and Node are compared, so install what the Check looks for.
-
-## When the machine is silent
-
-After a start the Host asks again until 120 seconds after the last answer. Then the Check runs on the Host's machine, and a late result is never read. The place there stays taken until the machine confirms the stop, or the limit of the Check and 300 seconds have passed. After a restart of the Host, a machine that did not hear the stop can run more than `checks` for a while.
 
 ## What goes there and stays
 

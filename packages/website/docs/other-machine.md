@@ -27,7 +27,7 @@ Part of [website](../README.md). An Account of any row but `muse-website` can ru
 
 ## When it fails
 
-Every case is [`overloaded`](failures.md). The turn never runs in the Host instead, and the text is not sent again. The reason names the machine, and says so when the turn was not sent. When the connection was lost during the turn, whether the website has the text is not known.
+Every case is `overloaded`. The turn never runs in the Host instead, and the text is not sent again. The reason names the machine, and says so when the turn was not sent. When the connection was lost during the turn, whether the website has the text is not known.
 
 ## What must stay true
 

@@ -36,23 +36,11 @@ Only the first three are required. Another field, a missing one or an `id` used 
 
 From then on the text of `waiting` no longer counts either. `done` ends such a wait too. An entry with the form of a day or of a Work ID is never read as an `id`.
 
-`because` names at most three entries that are missing, first those that can never come: a pull request closed without a merge, a Work that failed, was cancelled or is not there, an item that is not there or cannot end its own wait, and items that wait for each other. Change `until` then.
+`because` names what is missing, first what can never come: change `until` then.
 
 ## The state
 
-To an item belong the Project's Works with the key `<item id>/<number>`, those in `works`, their repairs and reviews, their pull requests and those in `pulls`. A review of its Work is not its last Work. Its state is the first that fits:
-
-1. **waiting**: without `done`, an entry of `until` has not come and none of its Works runs, also when its pull requests are merged.
-2. **done**: nothing of it runs or is open, and `done` is set. Or nothing runs and, without `more`, it has pull requests, all merged, and no last Work that stopped short after them. Or [finished research](#finished-research) closes it.
-3. **waiting**: none of its Works runs, and `waiting` is set without an `until` that has entries. With `done` this is so while a pull request is open.
-4. **in progress**: a Work runs, a pull request is open or `doing` is set; or its last Work succeeded without a pull request, or `more` is set and one is merged.
-5. **to do**: everything else.
-
-`unknown` means that the git host did not answer. A pull request closed without a merge keeps its item from being done: set `done`, or take it out of `pulls`.
-
-### Finished research
-
-An item that holds nothing but answers is done when its last Work ended, if that succeeded and did not stay unpublished. None of its Works may run, change a repository or review a pull request, and the Host has to hold every Work that `works` names. It has no pull request, `more`, `doing` or wait that still counts.
+The Host derives **waiting**, **done**, **in progress**, **to do** or `unknown`, and `because` says why. To an item belong the Project's Works with the key `<item id>/<number>`, those in `works`, their repairs and reviews, their pull requests and those in `pulls`. `unknown` means that the git host did not answer. A pull request closed without a merge keeps its item from being done: set `done`, or take it out of `pulls`.
 
 ## Change the list
 

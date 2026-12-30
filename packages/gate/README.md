@@ -18,7 +18,7 @@ node ~/.system/current/packages/gate/bin/gate.ts <pull request number>
 It needs `git` 2.38 or later, a `gh` whose account may read the repository, and the serving Host that holds the `review` Works.
 
 1. It reads the pull request, its checks and its review threads from GitHub, the change from git, and the reviews and repairs from the Host.
-2. It holds them to [the conditions](docs/conditions.md).
+2. It holds them to the merge rule, and prints what is met, or what is missing or asked.
 3. It prints the answer, the head it read and one line for each reason.
 
 | Answer | Exit status | Means | Lines |
@@ -33,15 +33,15 @@ It needs `git` 2.38 or later, a `gh` whose account may read the repository, and 
 - It has no option that merges, and writes nothing to GitHub, to the refs or objects of the checkout, or to the Host.
 - The answer holds for the head and the `dev` it read. A failed read gives none; only a log of `check` that cannot be read gives `not-yet`.
 - It reads a part of the [rule](../../.agents/skills/orchestration/SKILL.md#6-merge). [The rest](docs/what-it-cannot-tell.md) stays with the Coordinator.
-- A change of its rule, code or documents, or those of [`merge`](../merge/README.md), is [asked](docs/listed-files.md#asked).
+- A change of its rule, code or documents, or those of [`merge`](../merge/README.md), is [asked](src/rule.ts).
 
 ## Find what you need
 
 | You want to | Read |
 | --- | --- |
-| Know why it says `not-yet` or `ask` | [What an answer needs](docs/conditions.md) |
+| Know when a repair holds a merge, or which `dev` was tested | [What an answer needs](docs/conditions.md) |
 | Know which reviews a change needs | [Reviews](docs/reviews.md) |
-| Know what a file or a skipped test leads to | [Listed files](docs/listed-files.md) |
+| Know what a skipped test leads to, or where a new file goes | [Listed files](docs/listed-files.md) |
 | Know what to check yourself | [What it cannot tell](docs/what-it-cannot-tell.md) |
 
 ## Settings

@@ -43,15 +43,14 @@ Bring them in by a pull request, and ask the operator before the merge.
 
 ## Clients
 
-- **Claude Code:** put the line `@AGENTS.md` in a `CLAUDE.md` ([why](https://code.claude.com/docs/en/memory.md#agents-md)).
-- **Antigravity** [loads `AGENTS.md`](https://antigravity.google/docs/rules).
-- **Codex** [reads `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md), or an `AGENTS.override.md` in its place ([connect it](connect-codex.md)).
+- **Claude Code:** put the line `@AGENTS.md` in a `CLAUDE.md`.
+- **Codex** reads `AGENTS.md`, or an `AGENTS.override.md` in its place ([connect it](connect-codex.md)). Antigravity reads `AGENTS.md`.
 - **A Claude Project:** put them in its [project instructions](https://code.claude.com/docs/en/claude-projects.md), and work in [a thread on the Host's computer](#a-thread-of-a-claude-project).
 - **Another one:** put them in its standing instructions, or in your first message.
 
 ### A thread of a Claude Project
 
-A cloud thread reads no notes: have it, by the project's instructions, start a thread on the Host's machine for work with System. A thread [there](https://code.claude.com/docs/en/claude-projects.md#run-a-thread-on-your-own-computer) needs Claude Code 2.1.302 or later, the computer awake and [Remote Control](reopen-remote-control.md), which an Owner turns on for Team and Enterprise plans.
+A cloud thread reads no notes: have it, by the project's instructions, start a [thread on the Host's machine](https://code.claude.com/docs/en/claude-projects.md#run-a-thread-on-your-own-computer) for work with System. That needs Claude Code 2.1.302 or later, the computer awake and [Remote Control](reopen-remote-control.md), which an Owner turns on for Team and Enterprise plans.
 
 **It runs commands and edits files without asking.** To be asked, start `claude remote-control` (2.1.321 or later) with `--settings` and a file that sets `disableAutoMode` to `"disable"` and `permissions.defaultMode` to `"default"`.
 

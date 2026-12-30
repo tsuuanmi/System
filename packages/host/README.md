@@ -33,7 +33,7 @@ Boots the rows of the Profile into one process, the Host, and answers its client
 | --- | --- |
 | Run a command, or read its exit status | [Run the Host](docs/run-the-host.md) |
 | Know a file of the home, and whether it may go | [The Host home](docs/host-home.md) |
-| See which rows a Host mounts | [The Profile](docs/rows.md) |
+| See what uses a row | [The Profile](docs/rows.md) |
 | Change a setting, or clear the mark of an Account | [Settings](docs/settings.md) |
 | Let a session on another machine submit Works | [Other machines](docs/other-machines.md) |
 | Know what an update does, and why it stopped | [Update the install](docs/update.md) |

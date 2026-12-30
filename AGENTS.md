@@ -1,6 +1,6 @@
 # Agent instructions
 
-System is a durable work control plane. It is in its [Development phase](docs/architecture/development-phase.md): one Check gates a merge, and System carries new changes to itself as Works ([Plan](PLAN.md); [what stays by hand](.agents/skills/orchestration/SKILL.md#2-choose-who-does-it)).
+System is a durable work control plane. It is in its [Development phase](docs/architecture/development-phase.md): one Check gates a merge, and System carries new changes to itself as Works ([what stays by hand](.agents/skills/orchestration/SKILL.md#2-choose-who-does-it)).
 
 ## Read first
 
@@ -33,7 +33,7 @@ A correction a Worker needed twice goes into this file, a skill or a document by
 
 ## Reuse before building
 
-Reuse, evaluate, integrate, build, replace, in that order ([Philosophy](docs/requirements/philosophy.md#reuse-order)). For an unfamiliar or complex feature, research existing open-source projects first, and compare approach, architecture, license and trade-offs. Code taken from another project keeps its source, revision and license ([built on](docs/architecture/built-on.md)), and is proven with one end-to-end run through the real Host.
+Reuse, evaluate, integrate, build, replace, in that order ([Philosophy](docs/requirements/philosophy.md#reuse-order)). For an unfamiliar or complex feature, research existing open-source projects first, and compare approach, architecture, license and trade-offs. Code taken from another project keeps its source, revision and license ([built on](packages/README.md)), and is proven with one end-to-end run through the real Host.
 
 ## Boundaries
 

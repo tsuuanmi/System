@@ -59,4 +59,4 @@ Test it: `node --test packages/reports/tests/reports.test.ts`.
 
 ## Connected
 
-Called by a timer of the operator, or by hand. Its place among the clients: [component boundaries](../../docs/architecture/component-boundaries.md).
+Called by a timer of the operator, or by hand. Its place among the clients: [the layers](../README.md#layers).

@@ -52,7 +52,7 @@ sed 's/<change>/566/' .agents/replay/read-a-change.yml | system work submit --wo
 
 ## Measure the benefit
 
-For [checkpoint 3 of the Plan](../../PLAN.md#checkpoints): System against one session of a coding agent without a Host.
+System against one session of a coding agent without a Host.
 
 1. Before any run, record ten entries of mixed difficulty, some repaired; one model, reasoning level, CLI version and Check command for both sides; one time and one token limit per Task, repairs and reviews included.
 2. Run each Task three times on each side, afresh. Record every run, failed ones too: solved (the Check passes on the final commit and the Coordinator accepts it), time, tokens, cost, repairs, interruptions, the operator's acts and minutes.
