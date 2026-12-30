@@ -58,9 +58,16 @@ test(
       t.after(() => changelog.stop())
       changelog.ask(true)
       const told = await until(`the answer of ${Object.keys(how)}`, () => !changelog.ask(false).reading && changelog.ask(false), 20_000)
-      return { ...stand, told }
+      return { ...stand, changelog, told }
     }
     assert.equal((await answer({ out: 'x'.repeat(2 * 1024 * 1024) })).told.failed, 'the command said more than 1 MiB')
+    const full = await answer({ out: NOTHING })
+    const line = { number: 1, url: `https://github.com/${REPOSITORY}/pull/1`, sentence: 'one', time: '2026-01-15T08:00:00Z' }
+    const many = { ...JSON.parse(NOTHING), next: { lines: Array(20_000).fill(line), inside: [] } }
+    writeFileSync(full.file, JSON.stringify({ out: JSON.stringify(many) } satisfies How))
+    full.changelog.ask(true)
+    const after = await until('the second answer', () => !full.changelog.ask(false).reading && full.changelog.ask(false), 20_000)
+    assert.deepEqual([after.failed, after.next?.lines.length], ['the command said more than 1 MiB', 0], 'many small entries')
     for (const leaves of ['group', 'escaped'] as const) {
       const { told, pids } = await answer({ out: NOTHING, leaves })
       assert.deepEqual([told.failed, told.releases], [undefined, []], leaves)
@@ -70,17 +77,61 @@ test(
   },
 )
 
-test('a stopped dashboard ends a command that does not end on SIGTERM two seconds later, with what it started', LIMIT, async (t) => {
-  const stand = given(t, { hang: true, deaf: true })
-  const changelog = changelogs({ repository: REPOSITORY, command: stand.command })
-  changelog.ask(true)
-  await until('the command runs', () => stand.pids().length === 2)
-  const began = performance.now()
-  await changelog.stop()
-  const took = performance.now() - began
-  assert.ok(took >= 1_900, `it was given ${took} ms`)
-  await gone('the command and its process', stand.pids())
-})
+test(
+  'a stopped dashboard ends a command that does not end on SIGTERM two seconds later, with what it started, and keeps what it answered before',
+  LIMIT,
+  async (t) => {
+    const stopped = 'the dashboard was stopped'
+    /** A whole answer whose every part says `n`. */
+    const numbered = (n: number) => {
+      const url = `https://github.com/${REPOSITORY}/pull/${n}`
+      const time = '2026-01-15T08:00:00Z'
+      const next = { lines: [{ number: n, url, sentence: `change ${n}`, time }], inside: [] }
+      return { next, releases: [{ number: n, commit: String(n).repeat(40), time, lines: [], inside: [] }], older: n, unread: n }
+    }
+    const [earlier, newer] = [numbered(1), numbered(2)]
+    const line = (answer: object) => JSON.stringify({ ok: true, ...answer })
+    const refusal = JSON.stringify({ ok: false, reason: 'made-up reason' })
+    const many = line({ ...newer, next: { lines: Array(20_000).fill(newer.next.lines[0]), inside: [] } })
+    // What the command prints before it is ended and on SIGTERM, and then what is told: why the read failed, and the last
+    // good answer. The first case has no read before it.
+    await Promise.all(
+      (
+        [
+          ['nothing, on the first read', {}, stopped, undefined],
+          ['nothing', {}, stopped, earlier],
+          ['half an answer', { out: line(newer).slice(0, 20) }, stopped, earlier],
+          ['an answer', { out: line(newer) }, undefined, newer],
+          ['a refusal on SIGTERM', { late: refusal }, 'made-up reason', earlier],
+          ['a refusal without a reason', { late: '{"ok":false}' }, 'the command gave no reason', earlier],
+          ['an object that says neither', { late: '{"reason":"made-up reason"}' }, stopped, earlier],
+          ['an answer that is not whole', { late: '{"ok":true}' }, "the command's answer is not a whole Changelog", earlier],
+          ['more than 1 MiB on SIGTERM', { late: many }, stopped, earlier],
+        ] as const
+      ).map(async ([what, how, failed, answer]) => {
+        const stand = given(t, { out: line(earlier) })
+        const changelog = changelogs({ repository: REPOSITORY, command: stand.command })
+        t.after(() => changelog.stop())
+        if (answer !== undefined) {
+          changelog.ask(true)
+          await until('the first read ends', () => !changelog.ask(false).reading)
+        }
+        writeFileSync(stand.file, JSON.stringify({ ...how, hang: true, deaf: true } satisfies How))
+        changelog.ask(true)
+        await until('the command runs', () => stand.pids().length === 2)
+        const began = performance.now()
+        await changelog.stop()
+        const took = performance.now() - began
+        assert.ok(took >= 1_900, `${what}: it was given ${took} ms`)
+        const { next, releases, older, unread, ...told } = changelog.ask(false)
+        assert.equal(told.failed, failed, what)
+        const none = { next: undefined, releases: undefined, older: undefined, unread: undefined }
+        assert.deepEqual({ next, releases, older, unread }, answer ?? none, what)
+        await gone(`the command and its process: ${what}`, stand.pids())
+      }),
+    )
+  },
+)
 
 test('a command that cannot be started for want of file descriptors is told as one that did not start', LIMIT, async (t) => {
   const { command } = given(t, { out: NOTHING })

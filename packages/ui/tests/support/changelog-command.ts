@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 
 export interface How {
-  /** What is printed. */
+  /** What is printed; with `hang`, before the IDs are written. */
   out?: string
   /** Start a process of the group, write both IDs to `<file>.pids`, and do not end. */
   hang?: boolean
@@ -14,6 +14,8 @@ export interface How {
   leaves?: 'group' | 'escaped'
   /** Do not end on SIGTERM. */
   deaf?: boolean
+  /** With `deaf`, printed on SIGTERM. */
+  late?: string
   /** On SIGTERM write `<file>.term` and end, as a command that ends what it started does. */
   tidies?: boolean
 }
@@ -31,13 +33,14 @@ export const standIn = (file: string, script = '') =>
 if (import.meta.main) {
   const file = process.argv[2]!
   const how = JSON.parse(readFileSync(file, 'utf8')) as How
-  if (how.deaf) process.on('SIGTERM', () => {})
+  if (how.deaf) process.on('SIGTERM', () => process.stdout.write(how.late ?? ''))
   if (how.tidies)
     process.on('SIGTERM', () => {
       writeFileSync(`${file}.term`, '')
       process.exit()
     })
   if (how.hang) {
+    process.stdout.write(how.out ?? '')
     const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); process.stdout.write('.'); setTimeout(() => {}, 600000)"], {
       stdio: ['ignore', 'pipe', 'ignore'],
     })

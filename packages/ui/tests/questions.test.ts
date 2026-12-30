@@ -15,6 +15,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { request as httpRequest } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -25,9 +26,11 @@ import type { Calendar } from '@system/schedule/calendar'
 import { questionEntries } from '@system/api/questions'
 import { call, socketPath } from '@system/api/socket'
 import { parse } from 'yaml'
+import { listenOn } from '../src/listen.ts'
 import { createQuestions } from '../src/questions.ts'
 import { hostSession } from '../src/read.ts'
 import { createSchedules } from '../src/schedules.ts'
+import { createUi } from '../src/server.ts'
 import { answered, ask, linux, PAGE, READER, refusals, served, WRITER } from './support/press.ts'
 
 const SETTINGS = `# Mine
@@ -851,6 +854,29 @@ test('the server takes a Question, a rest and a wake only with the setting, the 
     const off = await served(t, options)
     for (const body of bodies) assert.equal((await ask(off.port, '/schedule', WRITER, JSON.stringify({ token, ...body }))).status, 405)
   }
+  // A socket has no guard of a port: without a login to allow, that alone keeps this server from a write.
+  const socket = createUi({ schedules: createSchedules(home), open: () => ({ ask: answered, close: async () => {} }) })
+  t.after(() => void socket.close())
+  const at = mkdtempSync(join(tmpdir(), 'system-ui-q-'))
+  dirs.push(at)
+  await listenOn(socket, join(at, 'ui.sock'))
+  const over = (path: string, method = 'GET', body?: object) =>
+    new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const headers = { Host: 'localhost', 'content-type': 'application/json' }
+      const signal = AbortSignal.timeout(60_000)
+      httpRequest({ socketPath: join(at, 'ui.sock'), path, method, headers, agent: false, signal }, (answer) => {
+        let text = ''
+        answer
+          .setEncoding('utf8')
+          .on('data', (chunk) => (text += chunk))
+          .on('end', () => resolve({ status: answer.statusCode!, text }))
+      })
+        .on('error', reject)
+        .end(body && JSON.stringify(body))
+    })
+  const { settings } = JSON.parse((await over('/view.json')).text) as { settings: { token?: string } }
+  assert.equal(settings.token, undefined, 'a socket without a login')
+  for (const body of [...bodies, { do: 'pause', name: 'weekly' }]) assert.equal((await over('/schedule', 'POST', body)).status, 405, body.do)
   assert.deepEqual(tree(home), before)
   // Without the setting no Question is shown either.
   const off = await served(t, {})
