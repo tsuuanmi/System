@@ -1,4 +1,4 @@
-/** Over records made here: what cleaning chooses and when the row removes it, when a result is listed as overdue, how marks and findings are written, how kept fields of a result are read again, and which Projects are known. */
+/** Over records made here: what cleaning chooses and when the row removes it, when a result is listed as overdue, how marks are written, how kept fields of a result are read again, and which Projects are known. */
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -110,7 +110,7 @@ test('an Artifact of several Works goes only when each of them lets it go', () =
 })
 
 /** The row on tables in memory and a Host home of its own, with the workspace `garden` and a stand-in `gh` that gives pull request 1 as open, 2 as merged and 5 as closed, and names no other: as the real one, it then exits 1. */
-async function row(t: test.TestContext, all: Work[], records: ArtifactRecord[], config: object, before?: object, during = async () => {}) {
+async function row(t: test.TestContext, all: Work[], records: ArtifactRecord[], config: object, during = async () => {}) {
   const dir = mkdtempSync(join(tmpdir(), 'system-research-'))
   writeFileSync(
     join(dir, 'gh'),
@@ -134,14 +134,13 @@ async function row(t: test.TestContext, all: Work[], records: ArtifactRecord[], 
       delete: async (id: string) => map.delete(id),
     }
   }
-  const tables = { results: table(), handled: table(), findings: table(), insights: table(), pending: table() }
-  if (before) Object.assign(tables, before)
+  const tables = { results: table(), handled: table() }
   const removed: [string[], string][] = []
   let research!: ResearchService
   await apply(
     {
       storageDomain: {
-        open: async () => ({ table: (name: 'results' | 'handled' | 'findings' | 'insights' | 'pending') => tables[name], close: async () => {} }),
+        open: async () => ({ table: (name: 'results' | 'handled') => tables[name], close: async () => {} }),
       },
       artifacts: {
         list: () => records.filter(({ id }) => !removed.some(([ids]) => ids.includes(id))),
@@ -227,7 +226,7 @@ test('a long removal goes in parts, so that others are answered meanwhile, and e
   const records = Array.from({ length: 401 }, (_, i) => artifact(`log-${i}`, 'worker-log', ['w-1', 'cli']))
   t.mock.timers.enable({ apis: ['Date'], now: after(365) })
   const { promise: said, resolve: goOn } = Promise.withResolvers<void>()
-  const { research, removed } = await row(t, works, records, { delete: true }, undefined, async () => {
+  const { research, removed } = await row(t, works, records, { delete: true }, async () => {
     t.mock.timers.tick(10_000)
     await said
   })
@@ -262,7 +261,7 @@ test('a text that cannot be removed holds up none of another rule or part and is
   assert.deepEqual(empty.removed, [[[], '']])
 })
 
-test('a mark is written on every result named or on none, a later one replaces it, and no takes it away', async (t) => {
+test('a mark is written on every result named or on none, a later one replaces it, no takes it away, and one that is refused holds up none behind it', async (t) => {
   const { research, tables } = await row(t, works, [], {})
   await assert.rejects(research.change({ works: ['w-1', 'ideas'], handled: 'dropped' }), /not research/)
   await assert.rejects(research.change({ works: ['w-1', 'lost'], handled: 'dropped' }), /holds no Work lost/)
@@ -273,6 +272,26 @@ test('a mark is written on every result named or on none, a later one replaces i
   await research.change({ works: ['w-2'], handled: 'no' })
   const { at: _at, ...mark } = tables.handled.get('w-1') as { at: string }
   assert.deepEqual([mark, tables.handled.get('w-2')], [{ to: 'repository', note: 'pull request 7' }, undefined])
+  // The store is still writing the first mark when a refused one and then a valid one of the same result are asked for.
+  const { put } = tables.handled
+  const { promise: written, resolve: write } = Promise.withResolvers<void>()
+  tables.handled.put = async (id, value) => {
+    tables.handled.put = put
+    await written
+    await put(id, value)
+  }
+  const queued = Promise.allSettled([
+    research.change({ works: ['w-1'], handled: 'findings' }),
+    research.change({ works: ['w-1', 'runs'], handled: 'no' }),
+    research.change({ works: ['w-1'], handled: 'dropped' }),
+  ])
+  await new Promise(setImmediate)
+  write()
+  assert.deepEqual(
+    (await queued).map(({ status }) => status),
+    ['fulfilled', 'rejected', 'fulfilled'],
+  )
+  assert.equal((tables.handled.get('w-1') as { to: string }).to, 'dropped')
 })
 
 test('fields that another reader kept are read again, each form by its own reader, and the mark stays', async (t) => {
@@ -298,112 +317,12 @@ test('fields that another reader kept are read again, each form by its own reade
   assert.equal((kept.results.get('w-3') as { reader: number }).reader, 13, 'and does not take these fields for its own')
 })
 
-const finding = { topic: 'soil', finding: 'No age.', state: 'new', reason: '', passage: '', change: '', done: '', admits: '', seen: [], changed: '2026-12-01' }
-
-test('findings written at the same time each get their own number, two under one new ID do not replace each other, and a refused write holds up none', async (t) => {
-  const [one, two] = ['w-0000000000000001', 'w-0000000000000002'] as const
-  const { research, tables } = await row(t, [work(one), work(two)], [], {})
-  const write = (...findings: Record<string, unknown>[]) => research.record({ project: 'garden', entries: { findings } })
-  const [first, refused, second] = await Promise.allSettled([write(finding, finding), write({ ...finding, state: 'gone' }), write(finding, finding)])
-  assert.deepEqual(
-    [first, refused.status, second].map((one) => (typeof one === 'string' ? one : one.status === 'fulfilled' && one.value.findings)),
-    [['soil/F1', 'soil/F2'], 'rejected', ['soil/F3', 'soil/F4']],
-  )
-  const { topic: _topic, ...whole } = { ...finding, id: 'soil/F5' }
-  const send = (said: string, from: string) =>
-    research.record({ project: 'garden', entries: { findings: [{ ...whole, finding: said, seen: [from] }], handled: [from] } })
-  const both = await Promise.allSettled([send('No age.', one), send('No owner.', two)])
-  assert.deepEqual(
-    both.map(({ status }) => status),
-    ['fulfilled', 'rejected'],
-  )
-  assert.match(String((both[1] as PromiseRejectedResult).reason), /soil\/F5 leaves out w-0000000000000001,/)
-  assert.deepEqual(research.findings({ project: 'garden', limit: 50 }).findings.slice(4), [{ ...whole, seen: [one] }])
-  assert.deepEqual([(tables.handled.get(one) as { to: string }).to, tables.handled.get(two)], ['findings', undefined])
-})
-
-test('findings and the marks of the results they came from are written together: a write that broke off is finished by the next one, by a mark or by the next start', async (t) => {
-  for (const then of ['write', 'mark', 'start']) {
-    const { research, tables } = await row(t, works, [], {})
-    const entries = { findings: [finding], handled: ['w-1', 'w-2'] }
-    await assert.rejects(research.record({ project: 'garden', entries: { ...entries, handled: ['w-1', 'runs'] } }), /still running/)
-    const { put } = tables.handled
-    tables.handled.put = async () => {
-      throw new Error('disk full')
-    }
-    await assert.rejects(research.record({ project: 'garden', entries }), /was accepted \(soil\/F1\).*do not send it again: disk full/)
-    const refused = { code: 'refused', message: /^this request was not accepted and changed nothing: an earlier write is unfinished .*: disk full$/ }
-    await assert.rejects(research.record({ project: 'garden', entries: { findings: [finding] } }), refused)
-    await assert.rejects(research.change({ works: ['w-1'], handled: 'dropped' }), refused)
-    // A start that cannot finish it either still mounts the row, and what is stored can be read.
-    if (then === 'start')
-      assert.deepEqual(
-        (await row(t, works, [], {}, tables)).research.findings({ project: 'garden', limit: 50 }).findings.map(({ id }) => id),
-        ['soil/F1'],
-      )
-    tables.handled.put = put
-    const { research: next } = then === 'start' ? await row(t, works, [], {}, tables) : { research }
-    if (then === 'mark') await next.change({ works: ['w-1'], handled: 'dropped' })
-    if (then === 'write') await next.record({ project: 'garden', entries: { findings: [finding] } })
-    assert.deepEqual(
-      ['w-1', 'w-2'].map((id) => (tables.handled.get(id) as { to: string } | undefined)?.to),
-      [then === 'mark' ? 'dropped' : 'findings', 'findings'],
-    )
-    assert.deepEqual(
-      next.findings({ project: 'garden', limit: 50 }).findings.map(({ id }) => id),
-      then === 'write' ? ['soil/F1', 'soil/F2'] : ['soil/F1'],
-      'and nothing twice',
-    )
-    assert.equal(tables.pending.get('record'), undefined)
-  }
-})
-
-test('a new finding without an ID is refused from a result that is marked, so that of two sessions that sort one result the second is told', async (t) => {
-  const [one, two, other] = ['w-0000000000000001', 'w-0000000000000002', 'w-0000000000000009'] as const
-  const { research, tables } = await row(t, [work(one), work(two)], [], {})
-  const record = (entries: object) => research.record({ project: 'garden', entries })
-  const named = { ...finding, seen: [one] }
-  const [first, second] = await Promise.allSettled([record({ findings: [named], handled: [one] }), record({ findings: [named], handled: [one] })])
-  assert.deepEqual([first.status, second.status], ['fulfilled', 'rejected'])
-  const refused = {
-    code: 'refused',
-    message:
-      /^a new finding of soil comes from w-0000000000000001, .*already marked as handled.*research\.findings: .* there, send its id with .*seen.* not, .*with an id of its own/,
-  }
-  // Whether the result stands in the finding, in the call or in both, and beside one that is not marked, in the call or in the finding; nothing of the call is written.
-  for (const entries of [
-    { findings: [named], handled: [one] },
-    { findings: [named] },
-    { findings: [finding], handled: [one, two] },
-    { findings: [{ ...finding, seen: [two, one] }], handled: [two] },
-    { findings: [{ ...finding, seen: [other] }], handled: [one] },
-  ])
-    await assert.rejects(record(entries), refused)
-  const ids = () => research.findings({ project: 'garden', limit: 50 }).findings.map(({ id }) => id)
-  assert.deepEqual([ids(), tables.handled.get(two)], [['soil/F1'], undefined])
-  // A finding of the result that is not marked, a repeat without a new finding, and an ID that the call gives itself, are written.
-  await record({ findings: [{ ...finding, seen: [two] }], handled: [one, two] })
-  await record({ findings: [{ id: 'soil/F1', state: 'closed' }], handled: [one] })
-  const { topic: _topic, ...whole } = named
-  await record({ findings: [{ ...whole, id: 'soil/F3' }], handled: [one] })
-  assert.deepEqual(ids(), ['soil/F1', 'soil/F2', 'soil/F3'])
-})
-
-test('a Project that nothing tells of is not found, and one that is a workspace, has notes, or has a Work, a finding or an insight is known', async (t) => {
+test('a Project that nothing tells of is not found, and one that is a workspace, has notes or has a Work is known', async (t) => {
   const asked = work('w-1')
   asked.view.project = 'orchard'
-  const { research, tables, home } = await row(t, [asked], [], {})
+  const { research, home } = await row(t, [asked], [], {})
   mkdirSync(join(home, 'projects', 'notes'), { recursive: true })
-  await tables.findings.put('kept/soil/F1', { project: 'kept', entry: { ...finding, id: 'soil/F1' } })
-  await tables.insights.put('told/I1', { project: 'told', entry: { id: 'I1' } })
-  const calls = (project: string) => [
-    async () => research.list({ project, limit: 20 }),
-    async () => research.findings({ project, limit: 50 }),
-    async () => research.insights({ project, state: 'open' }),
-    async () => research.record({ project, entries: { findings: [finding] } }),
-  ]
-  for (const call of calls('gardn')) await assert.rejects(call, { code: 'not_found', message: 'project: this Host knows no Project gardn' })
-  assert.equal([...tables.findings.entries()].length, 1)
-  for (const project of ['garden', 'notes', 'orchard', 'kept', 'told']) for (const call of calls(project)) await call()
+  await assert.rejects(research.list({ project: 'gardn', limit: 20 }), { code: 'not_found', message: 'project: this Host knows no Project gardn' })
+  for (const project of ['garden', 'notes', 'orchard']) await research.list({ project, limit: 20 })
   assert.equal((await research.list({ limit: 20 })).results.length, 1)
 })

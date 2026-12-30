@@ -73,7 +73,7 @@ The Host writes only when a client asks: `TODO.yml` when it [changes the list](.
 - `TODO.yml` and `HANDOFF.md` for [`status`](../../api/docs/status.md);
 - `project.yml`, `learning/` and the names in `schedules/` for [`project.list`](../../api/docs/projects-and-topics.md#see-them).
 
-The [other notes](../../../docs/operations/coordinator-notes.md) it leaves alone.
+It does not read `operations/<product>.yml`, the limits of a product in use ([its form](../../ui/docs/operations-page.md#the-files-of-a-product)): a program outside the Host writes it, for the dashboard. The [other notes](../../../docs/operations/coordinator-notes.md) it leaves alone.
 
 ## Outside the Host home
 

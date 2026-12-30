@@ -34,7 +34,7 @@ Each is named with its Work in each run, but a Work submitted by hand whose titl
 | Cause | What ends it |
 | --- | --- |
 | It cannot be read | It can be read |
-| No file of the Project's entries has its title any more | Give a file the title: one in `retired/` takes the result and is never asked. Or mark the result as handled with [`research.change`](../../research/docs/findings.md#results) |
+| No file of the Project's entries has its title any more | Give a file the title: one in `retired/` takes the result and is never asked. Or mark the result as handled with [`research.change`](../../research/docs/results.md#the-mark) |
 | Its Question rests, and another resting file has the title | Retitle or remove one of the files |
 | Its Question rests, and another file gives the same place for its answers | Rename or remove one of the files |
 | Its Question rests, and an entry, a directory or an active file that could have the title or the place cannot be read | Repair it |

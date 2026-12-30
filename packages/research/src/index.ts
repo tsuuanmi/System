@@ -12,7 +12,6 @@ import { hostHome } from '@system/api/socket'
 import { recordedPullRequestStates, type Facts } from '@system/work'
 import { z } from 'zod'
 import { choose, endedAt, type Chosen } from './clean.ts'
-import { findingsTable, insightsTable, listFindings, listInsights, pendingTable, planned, store as storeEntries } from './findings.ts'
 import { listResearch, researchWork, showResearch, topicResults, type Fields, type Handled, type Store, type TopicResults } from './results.ts'
 
 export type { TopicResults } from './results.ts'
@@ -46,10 +45,6 @@ const domainSpec = defineDomain({
   tables: {
     results: domainTable<string, { reader: number; fields: Fields }>(kept),
     handled: domainTable<string, Handled>(handled.unwrap()),
-    findings: findingsTable,
-    insights: insightsTable,
-    /** The write of `research.record` that is under way, under one key: the store has no write over several tables. */
-    pending: pendingTable,
   },
 })
 
@@ -63,9 +58,6 @@ export interface ResearchService {
   show(work: string): Promise<Result<'research.show'>>
   topics(): TopicResults
   change(params: Params<'research.change'>): Promise<Result<'research.change'>>
-  findings(params: Params<'research.findings'>): Result<'research.findings'>
-  insights(params: Params<'research.insights'>): Result<'research.insights'>
-  record(params: Params<'research.record'>): Promise<Result<'research.record'>>
   clean(params: Params<'research.clean'>): Promise<Result<'research.clean'>>
 }
 
@@ -103,36 +95,13 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   ctx.effect(() => close, 'system_research domain')
   const results = domain.table('results')
   const marks = domain.table('handled')
-  const findings = domain.table('findings')
-  const insights = domain.table('insights')
   let writing: Promise<unknown> = Promise.resolve()
-  /** One at a time: the number of a new entry is read from the tables, and a mark must not change while it decides a removal. */
+  /** One at a time: a mark must not change while it decides a removal. */
   function inTurn<T>(run: () => Promise<T>): Promise<T> {
     const done = writing.then(run)
     writing = done.catch(() => {})
     return done
   }
-  const pending = domain.table('pending')
-  /** Bring a write that was accepted to its end, also one that a stop or the disk broke off. */
-  async function finish() {
-    const write = pending.get('record')
-    if (!write) return
-    await storeEntries(findings, insights, write)
-    for (const id of write.handled) await marks.put(id, { at: write.at, to: 'findings' })
-    await pending.delete('record')
-  }
-  /** Before a write of its own: the refusal says that it is the earlier one that failed. */
-  const finishEarlier = () =>
-    finish().catch((error: unknown) => {
-      throw new ApiError(
-        'refused',
-        `this request was not accepted and changed nothing: an earlier write is unfinished and has to end first; send this one again once the store can write: ${error instanceof Error ? error.message : String(error)}`,
-      )
-    })
-  // The results can still be read; the next write tries again.
-  await finish().catch((error: unknown) => {
-    process.stderr.write(`research: a write that broke off could not be finished: ${error instanceof Error ? error.message : String(error)}\n`)
-  })
   function ended(ids: readonly string[]) {
     const { works } = work.facts()
     for (const id of ids) {
@@ -149,14 +118,13 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     overdueMs: config.overdueDays * 86_400_000,
   }
 
-  /** Refuse a Project of which there is no workspace, no directory in the Host home as `todo.list` takes one, no Work and no entry. */
+  /** Refuse a Project of which there is no workspace, no directory in the Host home as `todo.list` takes one and no Work. */
   function requireProject(project: string) {
     const { works, projects } = work.facts()
     if (
       projects.some(({ name }) => name === project) ||
       existsSync(join(hostHome(), 'projects', project)) ||
-      works.some(({ view }) => view.project === project) ||
-      [findings, insights].some((table) => [...table.entries()].some(([, kept]) => kept.project === project))
+      works.some(({ view }) => view.project === project)
     )
       return
     throw new ApiError('not_found', `project: this Host knows no Project ${project}`)
@@ -171,37 +139,11 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     show: (id) => showResearch(work.facts().works, artifacts, store, id),
     change: ({ works: ids, handled: to, note }) =>
       inTurn(async () => {
-        // A mark that an earlier write still owes would replace this one later.
-        await finishEarlier()
         // All are looked at before one is marked.
         ended(ids)
         const at = new Date().toISOString()
         for (const id of ids) await (to === 'no' ? marks.delete(id) : marks.put(id, { at, to, ...(note === undefined ? {} : { note }) }))
         return { changed: ids }
-      }),
-    findings(params) {
-      requireProject(params.project)
-      return listFindings(findings, params)
-    },
-    insights(params) {
-      requireProject(params.project)
-      return listInsights(insights, params)
-    },
-    record: (params) =>
-      inTurn(async () => {
-        await finishEarlier()
-        requireProject(params.project)
-        ended(params.entries.handled ?? [])
-        const { write, changed } = planned(findings, insights, params, (id) => marks.get(id) !== undefined)
-        await pending.put('record', write)
-        await finish().catch((error: unknown) => {
-          const ids = [...changed.findings, ...changed.insights].join(', ')
-          throw new ApiError(
-            'internal',
-            `the write was accepted (${ids}) and broke off: the next write or start of the Host finishes it, so do not send it again: ${error instanceof Error ? error.message : String(error)}`,
-          )
-        })
-        return changed
       }),
     async clean({ delete: remove, limit }) {
       if (remove && !config.delete) throw new ApiError('refused', 'this Host may not remove anything: the operator sets delete: true on the row research first')

@@ -23,8 +23,7 @@ When there are more entries, the result has `next`: send it as `after`, with the
 | Operation | Without `limit` | At most | Order |
 | --- | --- | --- | --- |
 | `work.list` | 50 | 200 | newest first |
-| `research.list`, `evolution.list` | 20 | 100 | newest first |
-| `research.findings` | 50 | 100 | Topic, then number |
+| `research.list` | 20 | 100 | newest first |
 | `todo.list` | 50 | 200 | the file |
 
 `work.list` cuts a `title` at 200 characters and a `reason` at 1,000; `work.show` gives the whole.

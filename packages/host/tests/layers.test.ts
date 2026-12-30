@@ -105,7 +105,7 @@ test('the choice of the tests of a change still reaches what no import shows, an
   for (const named of EVERYTHING) assert.ok(existsSync(join(root, named)), `EVERYTHING names ${named}, which is not there`)
 
   const reaches = (from: string, file: string) => reached(`packages/${from}.test.ts`).has(file)
-  assert.ok(reaches('runtime/tests/contract', 'packages/evolution/src/index.ts'), 'through the rows of a Host')
+  assert.ok(reaches('runtime/tests/contract', 'packages/research/src/index.ts'), 'through the rows of a Host')
   assert.ok(reaches('host/tests/work', 'docs/operations/turn-on-the-sandbox.md'), 'a document that the test reads')
   assert.ok(reaches('work/tests/work', 'packages/work/workflows/development.yml'))
   for (const file of ['shared/AGENTS.md', 'skills/test/SKILL.md', 'skills/verify/SKILL.md']) {
