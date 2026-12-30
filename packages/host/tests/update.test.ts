@@ -714,12 +714,12 @@ syncBuiltinESMExports()`
     mkdirSync(stuck, { recursive: true })
     writeFileSync(join(stuck, 'file'), '')
     chmodSync(stuck, 0o500)
+    // What is no trial stays: another name, and a link with the name of one.
+    mkdirSync(join(home, 'system-trial-notes-of-mine'))
+    symlinkSync(tmp, join(home, 'system-trial-linked'))
+    const others = ['system-trial-linked', 'system-trial-notes-of-mine', 'system-trial-stuck1']
     const running = await begun()
-    assert.deepEqual(
-      trials(home),
-      [left.slice(home.length + 1), running.name, 'system-trial-stuck1'].sort(),
-      'the next update removed the one nobody uses, and only that',
-    )
+    assert.deepEqual(trials(home), [left.slice(home.length + 1), running.name, ...others].sort(), 'the next update removed the one nobody uses, and only that')
     await boot.release()
     assert.ok(existsSync(join(home, running.name, '.credentials.yaml')), 'the trial has its files')
     assert.deepEqual(readdirSync(tmp), [], 'and none of them is outside the home')
@@ -728,6 +728,12 @@ syncBuiltinESMExports()`
     chmodSync(stuck, 0o700)
     running.child.kill('SIGTERM')
     await running.done
+    for (const name of others) rmSync(join(home, name), { recursive: true })
+    // Another user's trial stays: to an update that runs as another user this one is.
+    const foreign = mkdtempSync(join(home, 'system-trial-'))
+    assert.equal((await update(hooked(s, 'process.getuid = () => -1'), '--to', s.first).done).status, 0)
+    assert.ok(existsSync(foreign))
+    rmSync(foreign, { recursive: true })
 
     // A signal as the directory of the trial is made or removed.
     for (const call of ['mkdtempSync', 'rmSync'] as const) {
@@ -880,7 +886,7 @@ syncBuiltinESMExports()`
     )
   })
 
-  test('a Host the unit does not run is not restarted, whether or not it reports its root and pid; one that is not ready, names no root or runs from a checkout has no release removed', {
+  test('a Host the unit does not run is not restarted; one that is not ready or runs from a checkout has no release removed', {
     timeout: 300_000,
     skip: systemd,
   }, async (t) => {

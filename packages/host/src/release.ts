@@ -273,10 +273,10 @@ async function holds(source: string, release: string, commit: string): Promise<b
   }
 }
 
-/** The lock `name` of the directory of a trial; undefined when another process holds it or the directory is gone. */
-async function hold(dir: string, name: 'Host' | 'Host update') {
+/** The lock of the Host that boots in the directory of a trial; undefined when another process holds it or the directory is gone. */
+async function hold(dir: string) {
   try {
-    return await acquireLock(dir, name)
+    return await acquireLock(dir, 'Host')
   } catch (error) {
     if (error instanceof LockHeld || !existsSync(dir)) return undefined
     throw error
@@ -291,21 +291,16 @@ async function removeOldTrials(home: string): Promise<void> {
   for (const dir of readdirSync(home)
     .filter((name) => TRIAL_NAME.test(name))
     .map((name) => join(home, name))) {
-    const locks = []
+    let lock
     try {
       const stat = lstatSync(dir)
       if (!stat.isDirectory() || stat.uid !== process.getuid?.()) continue
-      for (const name of ['Host update', 'Host'] as const) {
-        const lock = await hold(dir, name)
-        // The boot of a trial in use takes `Host` itself: it is not asked for once `Host update` was refused.
-        if (!lock) break
-        locks.push(lock)
-      }
-      if (locks.length === 2) rmSync(dir, { recursive: true, force: true })
+      lock = await hold(dir)
+      if (lock) rmSync(dir, { recursive: true, force: true })
     } catch (error) {
       say(`could not remove ${dir}, which an earlier update left: ${(error as Error).message}`)
     } finally {
-      for (const lock of locks) await lock.release()
+      await lock?.release()
     }
   }
 }

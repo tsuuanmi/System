@@ -329,6 +329,15 @@ test('the same request finds its Work instead of admitting another, and one key 
 })
 
 test('admission refuses what the Host could not carry out, and records nothing for it', async () => {
+  // A name that is no Workflow is refused, by the contract that a client and the Host hold a call to, with those there are.
+  const unknown = operations['work.submit'].params.safeParse({ workflow: 'attest', task: {} })
+  assert.deepEqual(
+    /expected one of (.*)/
+      .exec(unknown.error!.issues[0]!.message)![1]!
+      .match(/[a-z-]+/g)!
+      .sort(),
+    Object.keys(workflows).sort(),
+  )
   const total = work.counts().total
   await assert.rejects(submit({ repository: unapproved }), refused(/is not a workspace of this Host.*work row of cordis\.patch\.yml in the Host home.*restart/))
   await assert.rejects(submit({ repository: scratch }), refused(/is not a git repository/))
