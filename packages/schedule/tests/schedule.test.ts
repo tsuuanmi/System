@@ -1642,9 +1642,7 @@ test('the row the Host makes anew at an edit keeps the time the Host serves from
 
 test('a real Host fires a due Schedule with its number of reports and reports its due times', { timeout: 300_000 }, async (t) => {
   let child: ChildProcess | undefined
-  const { home, state } = site(t)
-  const attempts = mkdtempSync(join(tmpdir(), 'system-schedule-attempts-'))
-  // The Host ends before the files it uses are deleted.
+  // Registered before the removals of what the Host uses: hooks run in the order they were registered.
   t.after(async () => {
     if (child && child.exitCode === null && child.signalCode === null) {
       const ended = once(child, 'exit')
@@ -1653,8 +1651,10 @@ test('a real Host fires a due Schedule with its number of reports and reports it
       await ended
       clearTimeout(late)
     }
-    rmSync(attempts, { recursive: true, force: true })
   })
+  const { home, state } = site(t)
+  const attempts = mkdtempSync(join(tmpdir(), 'system-schedule-attempts-'))
+  t.after(() => rmSync(attempts, { recursive: true, force: true }))
   const at = '2199-01-01 00:00:00'
   mkdirSync(join(home, 'schedules'))
   writeFileSync(state, JSON.stringify({ next: 0, at, nextAt: '2000-01-01T00:00:00.000Z' }))
