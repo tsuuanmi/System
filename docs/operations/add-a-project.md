@@ -38,7 +38,7 @@ Edit `cordis.patch.yml` in the Host home. **A patch's `config` replaces the whol
 | `check.name`, `check.run` | Required. The name recorded with the Verdict, and the shell command |
 | `check.timeoutSeconds` | A whole number up to 2147463; default 600 |
 
-**Choose the Check.** Take the repository's own, or else the smallest command that fails when the project is broken. It gets a fresh checkout without ignored folders, so it installs what it needs. [Run it by hand](prove-a-check.md) first.
+**Choose the Check.** Take the repository's own, or else the smallest command that fails when the project is broken. It gets a fresh checkout without ignored folders, so it installs what it needs.
 
 ## 3. Try the settings
 
