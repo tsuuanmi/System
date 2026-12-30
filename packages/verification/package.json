@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./checks": "./src/checks.ts"
+    "./checks": "./src/checks.ts",
+    "./quotations": "./src/quotations.ts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
