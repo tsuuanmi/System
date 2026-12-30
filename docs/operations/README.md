@@ -9,7 +9,7 @@ Each page answers one task. They describe the intended way; what was not tried s
 ## Install and set up
 
 - [Set up System](setup.md): the order of everything below
-- [Install the Host](install.md), or [on a Mac](install-on-macos.md); [work on System itself](develop.md)
+- [Install the Host](install.md), or [on a Mac](install-on-macos.md); [work on System itself](install.md#from-a-checkout)
 - [Start, stop and change the Host](run-the-host.md)
 - [Connect a Coordinator](connect-a-coordinator.md), or [Codex as one](connect-codex.md)
 - [Add a Project](add-a-project.md), [run its Check by hand](prove-a-check.md), [remove it](add-a-project.md#remove-a-project)
@@ -30,7 +30,7 @@ Each page answers one task. They describe the intended way; what was not tried s
 - [Cancel a Work](cancel-a-work.md), or go on [after a failure](after-a-failure.md)
 - [Ask for research](ask-for-research.md), and [read a citation check](read-a-citation-check.md)
 - [Judge a running system](judge-a-running-system.md), or [a project's own analysis](check-an-analysis.md)
-- [Declare a Schedule](execution-and-portability.md), and [see how one is doing](schedule-status.md)
+- [Declare a Schedule](execution-and-portability.md), and [see how one is doing](execution-and-portability.md#read-its-status)
 - [Turn research into notes](research-notes.md)
 
 ## Coordinate a project
@@ -50,8 +50,7 @@ Each page answers one task. They describe the intended way; what was not tried s
 ## Other machines and devices
 
 - [Add another machine](add-a-machine.md) that carries out steps
-- [Use System from another device](other-devices.md): which way fits
 - [Join your devices with Tailscale](tailscale.md), then [MCP over the tailnet](mcp-over-tailnet.md); or [an SSH key](connect-with-an-ssh-key.md)
-- [Renew or take back a device's access](device-access.md), and [check what is open](check-what-is-open.md)
+- [Renew or take back a device's access](device-access.md), and [take a device away or check what is open](check-what-is-open.md)
 - [Use a machine with private data](private-data.md)
 - [Reopen Remote Control](reopen-remote-control.md) after an update of the agent

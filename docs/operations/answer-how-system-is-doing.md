@@ -30,12 +30,4 @@ The rest: [the status](../../packages/api/docs/status.md).
 system work report [--since <time>] [--until <time>]     # MCP: work_report
 ```
 
-It covers the Works admitted in the period, or all. A bound is [a date, or a time with its zone](../../packages/api/docs/call-an-operation.md#names).
-
-- The Works, by end, cause and Workflow: `works`, `failures`, `criteria`, `workflows`.
-- The pull requests and their cost: `pullRequests`, `acceptedOutcomes`, `timeToMerge`.
-- The Accounts, their unused quota, and the share of each Project: `workers`, `weeks`, `projects`.
-- The Schedules: `schedules`, `scheduleDuration`, `dueTimes`.
-- Two labels of [replays](submit-and-follow.md#run-a-recorded-task-again) compared: `replays`.
-
-[What each part counts](../../packages/api/docs/report.md). Operator acts are not in it: a Coordinator counts them at each release.
+It covers the Works admitted in the period, or all; a bound is [a date, or a time with its zone](../../packages/api/docs/call-an-operation.md#names). [What each part counts](../../packages/api/docs/report.md). Operator acts are not in it: a Coordinator counts them at each release.

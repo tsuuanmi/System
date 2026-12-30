@@ -63,6 +63,4 @@ A Round is one pull request that collects the research on one Topic. The workspa
 
 **The comment is public where the pull request is.** No comment came: if the pull request was closed, reopen it and run `system work publish --work <id>`.
 
-## Results in a repository of your own
-
-To read many Topics as files in a private repository that is no workspace, list it in [`reports.yml`](../../packages/reports/README.md) in the Host home, name the Questions `<topic>--<question>.yml` and run the [`reports` command](../../packages/reports/docs/run-it.md) from a timer. Merge its pull requests yourself, and edit them only outside the markers.
+To collect many Topics as files in a private repository: the [`reports` command](../../packages/reports/README.md).

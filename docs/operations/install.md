@@ -1,5 +1,5 @@
 ---
-summary: How to install a Host, with one command or by hand, also on a machine that others use
+summary: How to install a Host, with one command or by hand, also on a machine that others use, and what a checkout needs
 covers: [install.sh]
 ---
 # Install the Host
@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | b
 
 ## By hand
 
-For systemd. You need a checkout whose `origin` is the repository to follow, with [what it needs](develop.md#prerequisites) and its packages installed. For another Host home, set `SYSTEM_HOME` first.
+For systemd. You need a checkout whose `origin` is the repository to follow, with [what it needs](#from-a-checkout) and its packages installed. For another Host home, set `SYSTEM_HOME` first.
 
 1. Stop a `pnpm host serve` that still runs, once its Works have ended.
 2. In the checkout, install the release and link its launcher:
@@ -41,6 +41,10 @@ For systemd. You need a checkout whose `origin` is the repository to follow, wit
 4. Run `loginctl enable-linger "$USER"`, with `sudo` when that is refused: without it systemd stops the Host when you log out.
 
 **It worked** when `system host status` says `"ready": true` and `root` is the release. It can take a minute or longer. `~/.local/bin` must be on your `PATH`.
+
+## From a checkout
+
+To try a change, the Host runs from a checkout on Linux: [the commands](../../.agents/project.md#commands). It needs Node.js 24.22.3 or a later 24 release with Corepack, bubblewrap 0.4.0 or later (`bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0, or no Host starts), Git 2.31 or later (2.41 for the Check), Python 3.8 or later and, to run a Work, a signed-in Worker CLI, with `gh` for a workspace with `pullRequest`.
 
 ## On a machine that others use
 

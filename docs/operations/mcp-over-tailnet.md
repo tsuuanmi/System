@@ -1,6 +1,6 @@
 ---
 summary: Give a device of your tailnet System's MCP tools
-related: ["[[docs/operations/other-devices]]", "[[docs/operations/device-access]]"]
+related: ["[[docs/operations/check-what-is-open]]", "[[docs/operations/device-access]]"]
 ---
 # Use System's MCP tools from a device of your tailnet
 

@@ -1,11 +1,11 @@
 ---
 summary: What `reason` and `trouble` of a Schedule mean, and how a past period is judged
 covers: [packages/schedule/src/index.ts]
-related: ["[[packages/schedule/docs/a-firing]]", "[[packages/schedule/docs/after-a-restart]]", "[[packages/api/README]]", "[[docs/operations/schedule-status]]"]
+related: ["[[packages/schedule/docs/a-firing]]", "[[packages/schedule/docs/after-a-restart]]", "[[packages/api/README]]", "[[docs/operations/execution-and-portability]]"]
 ---
 # Failures
 
-Part of [schedule](../README.md). `host.status.schedules` gives each Schedule's `reason` and `trouble`. Both survive a restart. What to do for each: [Read a Schedule's status](../../../docs/operations/schedule-status.md).
+Part of [schedule](../README.md). `host.status.schedules` gives each Schedule's `reason` and `trouble`. Both survive a restart. What to do for each: [Read its status](../../../docs/operations/execution-and-portability.md#read-its-status).
 
 ## Reason
 
