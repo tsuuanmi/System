@@ -10,7 +10,7 @@
 - [`shared/AGENTS.md`](shared/AGENTS.md) reaches Workers in every approved repository that has no such file. `test` and `verify` reach
   [only a step that names them](../packages/work/docs/run-an-attempt.md#what-the-worker-is-given), where the repository has no
   skill of that name. So all three hold only what is true in every project and safe to publish, and name nothing of System. Sessions get all three by
-  [links](../docs/operations/connect-a-coordinator.md).
+  [links](../docs/operations/connect-a-coordinator.md), where the install made them.
 
 ## Where `test` and `verify` come from
 

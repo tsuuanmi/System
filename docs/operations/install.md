@@ -50,7 +50,7 @@ To run a Work from it:
 
 1. **Approve a workspace.** Run `mkdir -p -m 700 ~/.system` and write `cordis.patch.yml` in it with [the row of a Project](add-a-project.md#2-add-the-row) for the repository. For System itself its Check is `corepack pnpm install --frozen-lockfile && node --run check`. Leave `pullRequest` out until an Account offers [`review.finding`](give-an-account-work.md#reviews).
 2. **Serve:** `pnpm host serve`, ready once it prints `{"listening":`.
-3. [Write the Task](write-a-task.md) and [submit it](submit-and-follow.md), with `pnpm --silent system` for `system`.
+3. [Write the Task](write-a-task.md) and [submit it](submit-and-follow.md), with `pnpm --silent system` for `system`; a `development` Work also needs `--repository <absolute path of the repository>`.
 
 ## On a machine that others use
 
