@@ -10,7 +10,8 @@ import { rowConfig, today } from '@system/mcp/row'
 import type { WorkService } from '@system/work'
 import { shapeOf, workflows } from '@system/work/workflows'
 import { z } from 'zod'
-import { readList } from './todo.ts'
+import { listWrites, placeOf } from './items.ts'
+import type { Tasks } from './tasks.ts'
 
 export const name = 'machines'
 
@@ -46,7 +47,9 @@ const runsUncontained = (workflow: string) =>
 
 export interface Answers {
   handlers: Handlers
-  work: Pick<WorkService, 'submit'>
+  work: Pick<WorkService, 'submit' | 'facts'>
+  /** It throws when the row is disabled. */
+  tasks(): Tasks
   /** The Host home. */
   home: string
   /** The configs of the two rows in the settings file as it is now, each undefined when its row is disabled. It throws when they cannot be told. */
@@ -66,7 +69,7 @@ function limitOf(machine: string, { machines, mcp }: ReturnType<Answers['config'
 }
 
 /** The handlers that answer this one request of a machine, or the refusal of it. */
-export function handlersFor(machine: string, operation: string, { handlers, work, home, config }: Answers): Handlers {
+export function handlersFor(machine: string, operation: string, { handlers, work, tasks, home, config }: Answers): Handlers {
   let works: number | undefined
   try {
     works = limitOf(machine, config())
@@ -77,21 +80,15 @@ export function handlersFor(machine: string, operation: string, { handlers, work
   if (works === undefined) throw refused(`the settings of this Host do not list the machine ${machine}; only the operator can allow it`)
   if (!(machineOperations as readonly string[]).includes(operation))
     throw refused(`a session on another machine may not ask for ${operation}; it may ask for ${machineOperations.join(', ')}`)
-  const requireItem = (project: string, item: string) => {
-    const list = readList(home, project)
-    if ('unknown' in list) throw refused(`key: the work list of the Project ${project} cannot be read: ${list.unknown}`)
-    if ('none' in list) throw refused(`key: the Project ${project} has no TODO.yml, so no item ${item}; the operator makes it on the Host's machine`)
-    if (!list.items.some(({ id }) => id === item))
-      throw refused(`key: the TODO.yml of the Project ${project} has no item ${item}; add it with todo.add, then send this request again`)
-  }
   return {
     ...handlers,
+    ...listWrites(home, work, tasks, machine),
     'work.submit': (params) => {
       if (runsUncontained(params.workflow))
         throw refused(
           `workflow: ${params.workflow} runs commands of the repository outside every sandbox, with the operator's access to files and network, so no other machine may ask for it; submit it on the Host's own machine`,
         )
-      return work.submit(params, { machine, works, requireItem })
+      return work.submit(params, { machine: { name: machine, works }, place: placeOf(tasks, params, machine) })
     },
   }
 }

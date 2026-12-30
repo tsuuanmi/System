@@ -275,7 +275,7 @@ describe('reports', { concurrency: true }, () => {
     await s.clean()
     assert.deepEqual(
       s.submitted.map(({ key, ...rest }) => rest),
-      [{ workflow: 'research', project: 'garden', task: question('How much water?') }],
+      [{ workflow: 'research', project: 'garden', topic: 'beans', task: question('How much water?') }],
     )
     // Only the research Works of the Projects in the settings are opened.
     const own = [...s.works.keys()]

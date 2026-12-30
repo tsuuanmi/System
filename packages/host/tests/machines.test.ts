@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import type { Handlers } from '@system/api'
 import { parseWorkflow, workflows } from '@system/work/workflows'
 import { handlersFor } from '../src/machines.ts'
+import { memoryTasks } from './fixtures/tasks.ts'
 
 test('a machine may not submit a Workflow, whatever its name, with a program step that gets a checkout, also in a pool; one whose programs get none goes on to admission', (t) => {
   const program = { id: 'run', kind: 'worker', capability: 'later.run', produces: 'text' }
@@ -27,8 +28,9 @@ test('a machine may not submit a Workflow, whatever its name, with a program ste
     const { 'work.submit': submit } = handlersFor('laptop', 'work.submit', {
       handlers: {} as Handlers,
       home: '/nowhere',
+      tasks: memoryTasks,
       config: () => ({ machines: { names: ['laptop'] }, mcp: undefined }),
-      work: { submit: async () => ({ work: 'w-1', status: 'running', key: 'k', duplicate: false }) },
+      work: { facts: () => ({ works: [], accounts: [], projects: [] }), submit: async () => ({ work: 'w-1', status: 'running', key: 'k', duplicate: false }) },
     })
     try {
       void submit({ workflow: id, task: { title: 'T' } } as never)
@@ -59,8 +61,12 @@ test('the limit of a device is `works` of its entry, else that of the `machines`
       void handlersFor('laptop', 'work.submit', {
         handlers: {} as Handlers,
         home: '/nowhere',
+        tasks: memoryTasks,
         config: () => ({ machines, mcp }),
-        work: { submit: async (_params, sender) => ((given = sender!.works), { work: 'w-1', status: 'running', key: 'k', duplicate: false }) },
+        work: {
+          facts: () => ({ works: [], accounts: [], projects: [] }),
+          submit: async (_params, client) => ((given = client!.machine!.works), { work: 'w-1', status: 'running', key: 'k', duplicate: false }),
+        },
       })['work.submit']({ workflow: 'research', task: { title: 'T' } } as never)
     } catch (error) {
       given = String(error)

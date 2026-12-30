@@ -27,7 +27,7 @@ function handlers(seen: unknown[]): Handlers {
     },
     'todo.list': (params) => {
       seen.push(params)
-      return { project: params.project }
+      return { project: params.project, items: [], doneEarlier: 0 }
     },
   } as Partial<Handlers> as Handlers
 }

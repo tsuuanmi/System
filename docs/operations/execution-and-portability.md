@@ -14,7 +14,7 @@ Put `.yml` Task files of the Workflow in `<Host home>/projects/<project>/schedul
 Try one by hand, with the Schedule's own `--tier` and `--reports`, and a new `--key` to try an unchanged file again. Give another Project when the Host does not have this one or its Memory may not go to outside websites:
 
 ```sh
-system work submit --workflow research --project <project> --task <file>
+system work submit --workflow research --project <project> --topic <topic> --task <file>
 ```
 
 ### Declare it

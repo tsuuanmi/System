@@ -29,9 +29,9 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, describe, test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
-import { ApiError, everyWork, type Result } from '@system/api'
+import { ApiError, everyWork, type Input, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
-import { call, request, socketPath } from '@system/api/socket'
+import { call as ask, request, socketPath } from '@system/api/socket'
 import { workflows } from '@system/work/workflows'
 import { acquireLock, defaultPlatform } from '../src/lock.ts'
 import { limitWorks, prepareScratch } from '../src/scratch.ts'
@@ -54,6 +54,12 @@ const branchOf = (repo: string, work: string) =>
  * The directories go after all tests. A test's clean-ups run in the order they were asked for: one that removed the directory
  * of a Host that still writes there would fail, the Host would not be ended, and this file would never end.
  */
+/** A call to a Host. A submission that says nothing of what it is for, and neither repairs nor reviews, is for the item `tests`. */
+const call: typeof ask = (path, name, params, options) => {
+  const { task, item, topic } = params as Partial<Input<'work.submit'>>
+  const silent = name === 'work.submit' && item === undefined && topic === undefined && task?.repairs === undefined && task?.reviews === undefined
+  return ask(path, name, silent ? { ...params, item: 'tests' } : params, options)
+}
 const dirs: string[] = []
 after(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
 
@@ -215,9 +221,10 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     const instructions = task('Add sum with a test.', adds)
 
     const client = await connect(t, home)
-    const submitted = await client.call('work_submit', { repository: repo, task: instructions })
+    const submitted = await client.call('work_submit', { repository: repo, task: instructions, item: 'tests' })
     assert.equal(submitted.isError, undefined, JSON.stringify(submitted.content))
-    const receipt = submitted.structuredContent
+    const { itemAdded, ...receipt } = submitted.structuredContent
+    assert.equal(itemAdded, true, 'the Project had no list')
     assert.deepEqual({ status: receipt.status, base: receipt.base.commit, duplicate: receipt.duplicate }, { status: 'running', base, duplicate: false })
     // The client goes away; the Work does not.
     client.close()
@@ -283,7 +290,7 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     const later = await connect(t, home)
     assert.deepEqual((await later.call('work_show', { work: receipt.work })).structuredContent, view)
     assert.deepEqual(
-      (await later.call('work_submit', { repository: repo, task: instructions })).structuredContent,
+      (await later.call('work_submit', { repository: repo, task: instructions, item: 'tests' })).structuredContent,
       { ...receipt, status: 'succeeded', duplicate: true },
       'the same request finds its Work',
     )
@@ -937,7 +944,7 @@ StatementSync.prototype.run = function (...values) {
     const profile = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
     profile[0].config.workspaces[0].pullRequest.base = 'another-base'
     writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(profile))
-    await serve(t, home)
+    const second = await serve(t, home)
     const view = await finished(home, receipt.work)
     assert.equal(view.status, 'succeeded', view.reason)
     const { commit } = view.candidate!
@@ -955,6 +962,22 @@ StatementSync.prototype.run = function (...values) {
     assert.equal(cli.status, 0, cli.stderr)
     assert.equal(github(home).prs.length, 1, 'publishing again opens no second pull request')
 
+    // The Host gives both the item of the Work they name, so neither says one.
+    for (const [field, value] of [
+      ['item', 'tests'],
+      ['topic', 'soil'],
+    ] as const)
+      for (const answer of [
+        await call(socketPath(home), 'work.submit', { workflow: 'review', task: { title: 'Review the sum', reviews: view.id }, [field]: value }).then(
+          () => assert.fail(`a review with ${field}`),
+          ({ message }: Error) => ({ stderr: message }),
+        ),
+        await call(socketPath(home), 'work.submit', { repository: repo, task: { ...task('Repair.', adds), repairs: view.id }, [field]: value }).then(
+          () => assert.fail(`a repair with ${field}`),
+          ({ message }: Error) => ({ stderr: message }),
+        ),
+      ])
+        assert.match(answer.stderr, new RegExp(`^(refused: )?${field}: .*gives? .*the item of the Work .*leave ${field} out`))
     const text =
       'It holds.\n\nShort findings:\n- important: $CWD/sum.mjs:3: See /home/someone/notes\nMerge evidence: important=1; tests-weakened=0; always-asked=none'
     const review = await call(socketPath(home), 'work.submit', {
@@ -981,62 +1004,37 @@ StatementSync.prototype.run = function (...values) {
     const after = github(home).prs
     assert.deepEqual([after.length, after[0].comments.length], [1, 1], 'one pull request, and one comment for the review and the repair')
     assert.ok(after[0].comments[0].body.includes(`\n- Repair \`${repair.work}\``), after[0].comments[0].body)
-  })
+    assert.deepEqual([view.item, reviewed.item, repaired.item], ['tests', 'tests', 'tests'])
 
-  test('work list calls at once and an edit by hand lose nothing, and what does not fit is refused with the file unchanged', {
-    timeout: 300_000,
-  }, async (t) => {
-    const { dir, home } = site(t)
-    const notes = join(home, 'projects', 'repo')
-    const file = join(notes, 'TODO.yml')
-    mkdirSync(notes, { recursive: true })
-    writeFileSync(file, 'items: []\n')
-    chmodSync(file, 0o640)
-    await serve(t, home)
-    await call(socketPath(home), 'todo.add', { project: 'repo', id: 'three', title: 'Three', when: 'later' })
-    writeFileSync(file, `${readFileSync(file, 'utf8')}  - { id: by-hand, title: Mine, when: soon } # mine\n`)
-    await Promise.all(
-      Array.from({ length: 20 }, (_, n) => call(socketPath(home), 'todo.add', { project: 'repo', id: `at-once-${n}`, title: 'T', when: 'soon' })),
-    )
-    const text = readFileSync(file, 'utf8')
-    assert.deepEqual(
-      [...text.matchAll(/\bid: ([a-z0-9-]+)/g)].map(([, id]) => id).sort(),
-      ['three', 'by-hand', ...Array.from({ length: 20 }, (_, n) => `at-once-${n}`)].sort(),
-    )
-    assert.ok(text.includes('  - { id: by-hand, title: Mine, when: soon } # mine\n'))
-    assert.equal(statSync(file).mode & 0o777, 0o640)
-    assert.deepEqual(readdirSync(notes), ['TODO.yml'], 'no other file is left')
-
-    const outside = join(dir, 'outside')
-    for (const path of [outside, join(home, 'projects', 'none'), join(home, 'projects', 'link'), join(home, 'projects', 'broken')]) mkdirSync(path)
-    for (const path of [outside, join(home, 'projects', 'broken')]) writeFileSync(join(path, 'TODO.yml'), 'items: [{ id: a }]\n')
-    symlinkSync(join(outside, 'TODO.yml'), join(home, 'projects', 'link', 'TODO.yml'))
-    symlinkSync(outside, join(home, 'projects', 'linked'))
-    const before = tree(join(home, 'projects'))
-    const item = { id: 'x', title: 'T', when: 'now' }
-    for (const [operation, params, code, why] of [
-      ['todo.add', { ...item, project: 'unknown' }, 'not_found', /^project: .*unknown/],
-      ['todo.add', { ...item, project: 'none' }, 'not_found', /none\/TODO\.yml does not exist/],
-      ['todo.add', { ...item, project: 'broken' }, 'refused', /broken\/TODO\.yml: items\[0\]\.title: /],
-      ['todo.add', { ...item, project: '../../outside' }, 'invalid_params', /at project/],
-      ['todo.add', { ...item, project: '..' }, 'invalid_params', /at project/],
-      ['todo.add', { ...item, project: 'link' }, 'refused', /^project: .*symbolic link/],
-      ['todo.add', { ...item, project: 'linked' }, 'refused', /^project: .*symbolic link/],
-      ['todo.add', { ...item, id: 'three' }, 'refused', /^id: three is already/],
-      ['todo.add', { ...item, after: 'nowhere' }, 'not_found', /^after: .*nowhere/],
-      ['todo.add', { ...item, state: 'done' }, 'invalid_params', /"state"/],
-      ['todo.change', { id: 'nowhere', title: 'T' }, 'not_found', /^id: .*nowhere/],
-    ] as const) {
-      await assert.rejects(request(socketPath(home), operation, { project: 'repo', ...params }), (error: unknown) => {
-        assert.ok(error instanceof ApiError)
-        assert.deepEqual([error.code, why.test(error.message)], [code, true], `${JSON.stringify(params)}: ${error.message}`)
-        return true
-      })
+    const itemOf = async (params: object) => {
+      const { work } = (await request(socketPath(home), 'work.submit', params)) as Result<'work.submit'>
+      return (await call(socketPath(home), 'work.show', { work })).item
     }
-    assert.deepEqual(tree(join(home, 'projects')), before)
-    chmodSync(join(home, 'projects', 'broken', 'TODO.yml'), 0)
-    await assert.rejects(request(socketPath(home), 'todo.add', { ...item, project: 'broken' }), /TODO\.yml could not be read \(EACCES\)/)
-    assert.equal(readFileSync(join(outside, 'TODO.yml'), 'utf8'), 'items: [{ id: a }]\n')
+    // Taken out of the list, the item is given to no further Work.
+    await call(socketPath(home), 'todo.change', { project: 'repo', id: 'tests', remove: true })
+    assert.equal(await itemOf({ workflow: 'review', task: { title: 'Again', reviews: view.id } }), undefined)
+    // Added again, it has its Works again.
+    await call(socketPath(home), 'todo.add', { project: 'repo', id: 'tests', title: 'T', when: 'now' })
+    /** Which of the three Works that were admitted for it the item has. */
+    const has = async () => {
+      const [item] = (await call(socketPath(home), 'todo.list', { project: 'repo' })).items
+      const ids = item!.works.map(({ id }) => id)
+      return [view.id, review.work, repair.work].map((id) => ids.includes(id))
+    }
+    assert.deepEqual(await has(), [true, true, true])
+    // As a release left the record that knew no item: no key links it, and `works` does.
+    second.kill('SIGTERM')
+    await exited(second)
+    const old = storedRecord(home, view.id)
+    assert.equal(old.events[0]!.item, 'tests')
+    delete old.events[0]!.item
+    storeRecord(home, view.id, old)
+    await serve(t, home)
+    assert.deepEqual(await has(), [false, true, true])
+    await call(socketPath(home), 'todo.change', { project: 'repo', id: 'tests', works: [view.id] })
+    assert.deepEqual(await has(), [true, true, true])
+    assert.equal(await itemOf({ workflow: 'review', task: { title: 'Once more', reviews: view.id } }), undefined)
+    assert.equal(await itemOf({ repository: repo, task: { ...task('Repair again.', adds), repairs: view.id } }), undefined)
   })
 
   test('a machine the settings name submits Works for items of the work list through `mcp --submit`, up to its limit; the Host records which machine, publishes it nowhere, and refuses it other operations and the Workflow whose commands run outside every sandbox', {
@@ -1044,24 +1042,24 @@ StatementSync.prototype.run = function (...values) {
   }, async (t) => {
     const machine = 'laptop-7q'
     const { dir, home, repo } = site(t, [], 1, true)
-    mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
-    writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: total, title: Have a sum, when: now }\n')
     const path = join(home, 'cordis.patch.yml')
     writeFileSync(path, JSON.stringify([...JSON.parse(readFileSync(path, 'utf8')), { id: 'machines', config: { names: [machine], works: 1 } }]))
     await serve(t, home)
     const client = await connect(t, home, ['--submit', machine])
-    const asked = (key?: string) => ({
+    const asked = (key: string) => ({
       repository: repo,
       task: task(`Add sum for ${key}.`, { ...adds, until: join(dir, 'release') }),
-      ...(key === undefined ? {} : { key: numbered(key) }),
+      item: 'total',
+      key: numbered(key),
     })
     const judged = { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' }
     for (const [operation, params, why] of [
       ...['work.publish', 'account.list', 'work.destroy'].map((operation) => [operation, { work: 'w-0' }, /may not ask for/] as const),
-      ['work.submit', asked(), /key: .*<item>\/<n>.*todo\.add/],
-      ['work.submit', asked('schedule/total/1'), /key: .*<item>\/<n>.*todo\.add/],
-      ['work.submit', asked('more/1'), /key: .*TODO\.yml of the Project repo has no item more; add it with todo\.add/],
-      ['work.submit', { workflow: 'brainstorm', task: { title: 'T', goal: 'G' }, key: 'total/1' }, /project: .*name the Project of the item total/],
+      [
+        'work.submit',
+        { workflow: 'brainstorm', task: { title: 'T', goal: 'G' }, topic: 'soil' },
+        /project: .*from another machine names the Project it is for/,
+      ],
       ['work.submit', { workflow: 'operations', repository: repo, key: numbered('total/3'), task: judged }, /workflow: operations .*outside every sandbox/],
     ] as const)
       await assert.rejects(
@@ -1078,7 +1076,7 @@ StatementSync.prototype.run = function (...values) {
     const again = (await client.call('work_submit', asked(keys[n]!))).structuredContent
     assert.deepEqual([again.work, again.duplicate], [work, true], 'a request sent again is not held to the limit')
     // Only the machine is held to the limit.
-    const own = await call(socketPath(home), 'work.submit', { ...asked(), task: task('Add sum here.', adds) })
+    const own = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum here.', adds) })
     writeFileSync(join(dir, 'release'), '')
     const views = [await publication(home, work), await publication(home, own.work)]
     assert.deepEqual(
@@ -1095,14 +1093,194 @@ StatementSync.prototype.run = function (...values) {
       assert.ok(text.length > 0 && !text.includes(machine), text)
   })
 
+  test('a client says for each Work which item of the work list or which topic it is for: a new id adds the item, the list has nothing of a refused submission, and a refusal is one line that is the same on both routes and for another machine', {
+    timeout: 300_000,
+  }, async (t) => {
+    const machine = 'laptop-9s'
+    const { dir, home, repo } = site(
+      t,
+      [1, 2].map((n) => ({
+        ref: `claude-code/${n}`,
+        tokenRef: `TOKEN_${n}`,
+        capabilities: Object.values(workflows)
+          .flatMap(({ steps }) => steps.flatMap((step) => (step.kind === 'pool' ? step.steps : [step])))
+          .flatMap((step) => (step.kind === 'worker' && !step.capability.startsWith('citations.') ? [step.capability] : [])),
+      })),
+    )
+    writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: one\n  TOKEN_2: two\n', { mode: 0o600 })
+    const settings = join(home, 'cordis.patch.yml')
+    writeFileSync(settings, JSON.stringify([...JSON.parse(readFileSync(settings, 'utf8')), { id: 'machines', config: { names: [machine], works: 50 } }]))
+    // One more open item than a refusal names.
+    const open = Array.from({ length: 21 }, (_, n) => `open-${n + 1}`)
+    for (const project of ['garden', 'bare']) mkdirSync(join(home, 'projects', project), { recursive: true })
+    writeFileSync(join(home, 'projects', 'garden', 'memory.md'), 'PRIVATE MEMORY')
+
+    // The store refuses the record of a Work, and notes that the item was written before; or it refuses that of an item.
+    const marker = join(dir, 'ledger-refuses')
+    await serve(t, home, ['serve'], undefined, [
+      '--import',
+      `data:text/javascript,${encodeURIComponent(`import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { StatementSync } from 'node:sqlite'
+const { run } = StatementSync.prototype
+let last = ''
+StatementSync.prototype.run = function (...values) {
+  const record = String(values[1]).startsWith('{') ? JSON.parse(values[1]) : {}
+  const refuses = existsSync('${marker}') && readFileSync('${marker}', 'utf8')
+  if (record.changes && refuses === 'items') throw new Error('the disk is full')
+  if (record.changes) last = values[1]
+  if (record.events?.length === 1 && record.events[0].type === 'admitted' && refuses === 'works') {
+    writeFileSync('${marker}', last)
+    throw new Error('the disk is full')
+  }
+  return run.apply(this, values)
+}`)}`,
+    ])
+    const todo = (operation: 'add' | 'change', params: object, project = 'repo') => request(socketPath(home), `todo.${operation}`, { project, ...params })
+    /** The items of a list and the changes of one of them. */
+    const read = async (project = 'repo') => (await call(socketPath(home), 'todo.list', { project, earlier: true })).items.map(({ id }) => id)
+    const history = async (id: string) => (await call(socketPath(home), 'todo.history', { project: 'repo', id })).changes
+    await todo('add', { id: 'over', title: 'Over', when: 'now' })
+    await todo('change', { id: 'over', done: '2026-12-01' })
+    for (const id of open) await todo('add', { id, title: 'T', when: 'now' })
+    const list = await read()
+    const submit = (params: object, from?: string) => request(socketPath(home), 'work.submit', params, undefined, from) as Promise<Result<'work.submit'>>
+    const refusal = async (params: object, from?: string) => {
+      const error = await submit(params, from).then(
+        (receipt) => assert.fail(`admitted: ${JSON.stringify([params, receipt])}`),
+        (error: unknown) => error,
+      )
+      assert.ok(error instanceof ApiError && error.code === 'refused', String(error))
+      assert.doesNotMatch(error.message, /\n/)
+      return error.message
+    }
+    const admitted = async () => (await call(socketPath(home), 'host.status', {})).works.total
+    const prose = { title: 'T', goal: `G\nFAKE ${JSON.stringify({ mode: 'text', text: 'An answer.' })}` }
+    const question = { ...prose, decides: 'D', evidence: 'E' }
+    const change = (title: string) => ({ repository: repo, task: { ...task('Add sum.', adds), title } })
+
+    // Which Workflow takes a topic, of this machine and of another one, which may not ask for `operations` nor for a Work without a Project.
+    const topical = [
+      ['development', change('T'), false, 'repo'],
+      ['operations', { repository: repo, task: { title: 'T', case: 'c', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' } }, false, 'repo'],
+      ['investigate', { repository: repo, task: question }, true, 'repo'],
+      ['research', { project: 'garden', task: question }, true, 'garden'],
+      ['brainstorm', { project: 'garden', task: prose }, true, 'garden'],
+      ['brainstorm', { task: prose }, true, undefined],
+    ] as const
+    for (const [workflow, params, takes, project] of topical)
+      for (const from of workflow === 'operations' || project === undefined ? [undefined] : [undefined, machine]) {
+        const what = `${workflow} for ${project} from ${from}`
+        const ask = { workflow, ...params, key: `${workflow}-${project}-${from}-${RUN}` }
+        const before = await admitted()
+        const neither = await refusal(ask, from)
+        assert.match(neither, /give .*\bitem\b.*\btopic\b|give .*\btopic\b.*\bitem\b/, what)
+        if (project === 'repo') assert.ok(neither.includes(`open-1, ${open.slice(1, 20).join(', ')} and 1 more`) && !neither.includes('over'), neither)
+        await refusal({ ...ask, item: 'open-1', topic: 'soil' }, from)
+        if (project === undefined) assert.match(await refusal({ ...ask, item: 'open-1' }, from), /^item: .*give topic.*or project.*item/, what)
+        if (!takes) assert.match(await refusal({ ...ask, topic: 'soil' }, from), new RegExp(`^topic: the Workflow ${workflow} takes none; give item`), what)
+        assert.equal(await admitted(), before, `${what}: no Work of a refused one`)
+        if (!takes) continue
+        const { work } = await submit({ ...ask, topic: 'soil' }, from)
+        const event = storedRecord(home, work).events[0]!
+        assert.deepEqual([event.topic, event.item, event.project], ['soil', undefined, project], what)
+        // As one that a release admitted which recorded no topic, or from before the rule.
+        const again = await submit({ ...ask, ...(workflow === 'research' ? { topic: 'soil' } : {}) }, from)
+        assert.deepEqual([again.work, again.duplicate], [work, true], what)
+        assert.equal((await call(socketPath(home), 'work.show', { work })).memory === undefined, project !== 'garden', `${what}: the Memory`)
+      }
+    assert.match(await refusal({ workflow: 'research', task: question, topic: 'soil' }), /^topic: .*name it with project/)
+    assert.equal((await call(socketPath(home), 'status', {})).todo.unlisted.works.items.length, 0, 'a Work with a topic is of no item')
+    assert.deepEqual([await read(), await read('garden')], [list, []])
+    assert.equal((await submit({ workflow: 'brainstorm', task: prose, replay: 'again' })).duplicate, false, 'a replay needs neither')
+
+    // An item of the list, whatever the key says.
+    const yml = join(dir, 'task.yml')
+    writeFileSync(yml, JSON.stringify(change('By hand').task))
+    const cli = (...more: string[]) => system(home, 'work', 'submit', '--repository', repo, '--task', yml, ...more)
+    const named = await cli('--item', 'open-2', '--key', numbered('open-3/1'))
+    assert.equal(named.status, 0, named.stderr)
+    const { work, itemAdded } = JSON.parse(named.stdout)
+    assert.equal(itemAdded, undefined)
+    assert.equal(JSON.parse((await system(home, 'work', 'show', '--work', work)).stdout).item, 'open-2')
+    const worksOf = async (project = 'repo') =>
+      Object.fromEntries((await call(socketPath(home), 'todo.list', { project })).items.map(({ id, works }) => [id, works.map((one) => one.id)]))
+    const linked = await worksOf()
+    assert.deepEqual([linked['open-2'], linked['open-3']], [[work], []])
+    assert.deepEqual(await read(), list)
+
+    // What is refused leaves the list as it was, at whatever point.
+    const fresh = { ...change('  A new: thing #1 '), item: 'fresh' }
+    assert.match(await refusal({ ...fresh, tier: 'economy' }), /no Worker with .*tier\.economy/)
+    assert.match(await refusal({ ...fresh, key: numbered('open-3/1') }), /already admitted Work/)
+    assert.deepEqual(await read(), list)
+    writeFileSync(marker, 'works')
+    await assert.rejects(submit(fresh, machine))
+    const { id, changes } = JSON.parse(readFileSync(marker, 'utf8'))
+    assert.deepEqual([id, changes[0].set.title], ['fresh', 'A new: thing #1'], 'the item is in the list before the Work is recorded')
+    rmSync(marker)
+    assert.deepEqual(await read(), list, 'and goes when the Work could not be')
+    assert.deepEqual(
+      (await history('fresh')).map((one) => [one.machine, one.removed]),
+      [
+        [machine, undefined],
+        [machine, true],
+      ],
+      'both are kept',
+    )
+    // What cannot be written says what to mend and what to give.
+    writeFileSync(marker, 'items')
+    const full = await refusal(fresh)
+    assert.match(
+      full,
+      /^item: fresh could not be added to the work list of the Project repo: .*disk is full; mend .*send this request again.*or give item with the id/,
+    )
+    rmSync(marker)
+    assert.deepEqual(await read(), list)
+
+    const first = await submit(fresh)
+    assert.equal(first.itemAdded, true)
+    const written = await read()
+    const again = await submit(fresh)
+    assert.deepEqual([again.work, again.duplicate, again.itemAdded, await read()], [first.work, true, undefined, written])
+    // The item is no part of the request, so one sent as to a release without the field finds its Work.
+    for (const item of [undefined, 'open-1']) assert.equal((await submit({ ...fresh, item })).work, first.work)
+    const items = (await call(socketPath(home), 'todo.list', { project: 'repo' })).items
+    assert.deepEqual(
+      items.filter(({ id }) => id === 'fresh').map(({ title, when }) => [title, when]),
+      [['A new: thing #1', 'now']],
+    )
+    const both = await Promise.all(['One', 'Two'].map((title) => submit({ ...change(title), item: 'pair' })))
+    assert.deepEqual(both.map((one) => one.itemAdded).toSorted(), [true, undefined])
+    assert.deepEqual((await worksOf()).pair!.toSorted(), both.map((one) => one.work).toSorted())
+
+    // The first item of a list, also from another machine.
+    const { work: begun } = await submit({ workflow: 'brainstorm', project: 'bare', task: prose, item: 'first' }, machine)
+    assert.deepEqual(await worksOf('bare'), { first: [begun] })
+    assert.deepEqual(readdirSync(join(home, 'projects', 'bare')), [], 'a list makes no file')
+    assert.match(await refusal({ workflow: 'brainstorm', project: 'garden', task: prose }), /has no item that is not done.*topic with the slug/)
+    // A refusal that names items stays short, however long their ids are.
+    await call(socketPath(home), 'todo.add', { project: 'garden', id: 'l'.repeat(60_000), title: 'Long', when: 'now' })
+    const short = await refusal({ workflow: 'brainstorm', project: 'garden', task: prose })
+    assert.ok(short.length < 2_000 && /not done are lll.*topic with the slug/.test(short), `${short.length} characters`)
+
+    const client = await connect(t, home)
+    for (const [more, why] of [
+      [{}, /^refused: item: /],
+      [{ item: 'open-1', topic: 'soil' }, /^refused: topic: /],
+    ] as const) {
+      const mcp = await client.call('work_submit', { ...change('Alike'), task: JSON.parse(readFileSync(yml, 'utf8')), ...more })
+      const shell = await cli(...Object.entries(more).flatMap(([name, value]) => [`--${name}`, value]))
+      assert.match(mcp.content[0].text, why)
+      assert.equal(shell.stderr.trim(), mcp.content[0].text)
+    }
+  })
+
   test('a device that only the `mcp` row names submits a Work over the HTTP address, up to the limit of its entry; an entry or a row that gives no right to submit refuses the next call of a client that is connected', {
     timeout: 300_000,
   }, async (t) => {
     const machine = 'laptop-8r'
     const token = 'invented-token-of-the-laptop'
     const { dir, home, repo } = site(t)
-    mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
-    writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: device, title: Have a sum, when: now }\n')
     const path = join(home, 'cordis.patch.yml')
     const boot = JSON.parse(readFileSync(path, 'utf8'))
     const record = join(dir, 'starts')
@@ -1116,7 +1294,7 @@ StatementSync.prototype.run = function (...values) {
     await until(() => existsSync(record) && readFileSync(record, 'utf8').includes('\n'), 'the command of the address runs')
     const address = JSON.parse(readFileSync(record, 'utf8').split('\n')[0]!).args.at(-1) as string
     const submit = async (key: string) => {
-      const submission = { repository: repo, task: task('Add sum.', { ...adds, until: join(dir, 'release') }), key: numbered(key) }
+      const submission = { repository: repo, item: 'device', task: task('Add sum.', { ...adds, until: join(dir, 'release') }), key: numbered(key) }
       const response = await fetch(`${address}/mcp`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` },

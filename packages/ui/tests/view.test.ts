@@ -47,7 +47,7 @@ const listItem = (id: string, more: object = {}) => ({
 })
 /** The tasks of the Project shop, whose items `todo.list` gives. */
 const tasksOf = (items: ReturnType<typeof listItem>[], change?: (answer: any) => void) =>
-  made({ lists: [['shop', { result: { project: 'shop', items } }]] }, change).tasks
+  made({ lists: [['shop', { result: { project: 'shop', items, doneEarlier: 0 } }]] }, change).tasks
 
 test('a task stands in the column of its state: stalled when its last Work stopped and nothing goes on, and later when it waits for a when that begins with after-', () => {
   const stop = `its last Work ${FAILED} failed`
@@ -142,14 +142,14 @@ test('a Project has every item of todo.list with its Works, Workers and pull req
       doneEarlier: 3,
     }
     answer.todo.items = ['shop', 'library', 'garden'].map((project) => ({ project, list }))
-    answer.todo.items.push({ project: 'kitchen', none: true }, { project: 'attic', unknown: 'TODO.yml is not YAML' })
+    answer.todo.items.push({ project: 'kitchen', list: { items: [], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } })
   }
   const all = made(
     {
       lists: [
         ['shop', { result: { project: 'shop', items, doneEarlier: 2 } }],
         ['library', { failed: 'gone' }],
-        ['garden', { result: { project: 'garden', unknown: 'TODO.yml is not YAML' } }],
+        ['garden', { failed: 'late' }],
       ],
     },
     status,
@@ -168,11 +168,8 @@ test('a Project has every item of todo.list with its Works, Workers and pull req
     { number: 7, state: 'merged', url: 'https://github.com/example/shop/pull/7' },
     { number: 9, unknown: 'no destination' },
   ])
-  assert.deepEqual(
-    [all.tasksLeft, all.doneEarlier, all.tasksUnknown, all.tasksWhole],
-    [{ library: 7, garden: 7 }, { shop: 2, library: 3, garden: 3 }, { attic: 'TODO.yml is not YAML' }, ['shop', 'kitchen']],
-  )
-  assert.deepEqual(all.unknown, ['task list of attic: TODO.yml is not YAML', 'todo.list library: gone', 'todo.list garden: TODO.yml is not YAML'])
+  assert.deepEqual([all.tasksLeft, all.doneEarlier, all.tasksWhole], [{ library: 7, garden: 7 }, { shop: 2, library: 3, garden: 3 }, ['shop', 'kitchen']])
+  assert.deepEqual(all.unknown, ['todo.list library: gone', 'todo.list garden: late'])
 })
 
 test('a running Work that no item holds is a task with its ID, after those of the lists, also where its list could not be read; one that an item holds is not', () => {

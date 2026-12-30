@@ -1,6 +1,6 @@
 ---
 summary: Boots the Profile into one Host per home, serves its clients, and installs, updates and backs up that Host
-covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/host/src/todo.ts, packages/host/src/todo-edit.ts, packages/host/src/status.ts, packages/host/bin/host.ts, packages/host/src/lock.ts, packages/host/src/projects.ts, packages/host/src/service.ts, packages/host/cordis.yml]
+covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/host/src/todo.ts, packages/host/src/items.ts, packages/host/src/status.ts, packages/host/bin/host.ts, packages/host/src/lock.ts, packages/host/src/projects.ts, packages/host/src/service.ts, packages/host/cordis.yml]
 ---
 # host
 
@@ -31,7 +31,7 @@ covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/hos
 
 ## Settings
 
-Its own row is [`machines`](docs/other-machines.md).
+Its own rows are [`machines`](docs/other-machines.md) and `tasks`, which takes no setting.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

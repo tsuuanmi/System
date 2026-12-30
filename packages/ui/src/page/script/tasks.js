@@ -81,10 +81,6 @@ const tasks = (p) => {
     // Those done over 7 days ago.
     early = names.reduce((s, x) => s + (own(D.doneEarlier || {}, x) || 0), 0),
     unread =
-      names
-        .filter((x) => own(D.tasksUnknown, x))
-        .map((x) => bad(`${x}: ${own(D.tasksUnknown, x)}`))
-        .join('') +
       more(cut, 'tasks') +
       (D.listsLeft ? dim(`The task lists of ${n(D.listsLeft, 'more Project')} are not shown.`) : '') +
       (D.listsUnknown ? bad('The task lists are not known.') : ''),

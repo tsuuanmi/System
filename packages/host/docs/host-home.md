@@ -19,7 +19,7 @@ The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: th
 | `ui/approvals.*` | Yes: nothing reads them |
 | `.credentials.yaml`, yours and the dashboard's | No: sign in again |
 | `accounts/`, filled by [signing in](../../../docs/operations/add-an-account.md#steps) | No: sign in again, and earlier sessions are lost |
-| `state.sqlite`, `-wal`, `-shm` | No: every record |
+| `state.sqlite`, `-wal`, `-shm` | No: every record, and the work lists with their changes |
 | `attachments/` | No: texts, logs and evidence. [Cleaning](../../research/docs/cleaning.md) removes what may go |
 | `schedules/<name>.json` | Only that of a removed Schedule |
 | `backups/` | Each backup you would not restore |
@@ -41,14 +41,14 @@ Of one product or system:
 
 ## The files of a Project
 
-The Host writes only when a client asks: `TODO.yml` when it changes the list, keeping no copy of the earlier one, and a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
+The Host writes only when a client asks: a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
 
 - `memory.md` at admission, for every Worker;
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;
-- `TODO.yml` and `HANDOFF.md` for `status`;
+- `HANDOFF.md` for `status`;
 - `project.yml`, `learning/` and the names in `schedules/` for `project.list`.
 
-It does not read `operations/<product>.yml`, which the dashboard shows ([its form](../../ui/src/operations.ts)).
+It does not read `operations/<product>.yml`, which the dashboard shows ([its form](../../ui/src/operations.ts)), nor a `TODO.yml`: the work list is in the store.
 
 ## Outside the Host home
 

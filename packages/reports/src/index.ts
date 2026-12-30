@@ -210,7 +210,7 @@ export async function run(): Promise<number> {
         }
         // The Host reads the Topic of a Work from its key, before the first `--`.
         const key = `reports/${entry.project}/${paired ? file : `${topic}--${file}`}/${createHash('sha256').update(text).digest('hex')}`
-        const receipt = await askHost('work.submit', { workflow: 'research', project: entry.project, task, key })
+        const receipt = await askHost('work.submit', { workflow: 'research', project: entry.project, topic, task, key })
         stdout(`asked ${file}: Work ${receipt.work}`)
       } catch (error) {
         fail(`${own} ${file}`, error)

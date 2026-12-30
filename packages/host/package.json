@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./machines": "./src/machines.ts"
+    "./machines": "./src/machines.ts",
+    "./tasks": "./src/tasks.ts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
