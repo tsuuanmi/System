@@ -164,13 +164,13 @@
     }
 
     /* A row: its words, one line of them, and at the right what belongs to them. */
-    #view .it:not(.new) > span:first-of-type:not(.t) {
+    #view .it > span:first-of-type:not(.t) {
       display: flex;
       gap: 12px;
       align-items: baseline;
     }
 
-    #view .it:not(.new) .t {
+    #view .it .t {
       display: block;
       white-space: nowrap;
       text-overflow: ellipsis;
@@ -182,10 +182,10 @@
     }
 
     /* An insight in the pane is read whole, with its Topic below it. */
-    #view .full:not(.new) > span:first-of-type:not(.t) {
+    #view .full > span:first-of-type:not(.t) {
       display: block;
     }
-    #view .full:not(.new) .t {
+    #view .full .t {
       white-space: normal;
     }
     #view .full .t + .d {

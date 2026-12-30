@@ -3639,6 +3639,10 @@ fs.chmodSync = (...args) => {
     const { workers } = await call(socketPath(home), 'work.report', {})
     const { byStatus, ...figures } = workers.find(({ worker }) => worker === `${gone}/1`)!
     assert.deepEqual([figures.attempts, byStatus], [attempts.length, { succeeded: attempts.length }], 'its Account is in the report')
+    assert.ok(
+      Object.values(artifacts).some(({ kind, text }) => kind === 'worker-prompt' && text),
+      'a Worker prompt of the stored release is read',
+    )
     for (const [artifact, old] of Object.entries(artifacts))
       assert.partialDeepStrictEqual(await call(socketPath(home), 'artifact.read', { artifact }), old, artifact)
     const again = await call(socketPath(home), 'work.submit', { workflow: 'brainstorm', project: 'repo', task: JSON.parse(artifacts[running.task]!.text), key })

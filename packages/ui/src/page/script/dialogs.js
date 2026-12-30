@@ -25,10 +25,7 @@ const act = {
     kept = kept.filter((x) => x.id !== +i)
     air()
   },
-  now: () => {
-    readLog(true)
-    return load(true)
-  },
+  now: () => load(true),
   save,
   login,
   hide: () => {

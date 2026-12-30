@@ -1,30 +1,11 @@
-/** The Antigravity Worker against a fake CLI (fixtures/fake-agy.mjs) on real git and the real `ctx.subprocess`. */
+/** The Antigravity Worker against a fake CLI (fixtures/fake-agy.mjs) on the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { snapshot } from '@system/git'
 import type { WorkerRequest } from '@system/work'
-import { antigravityWorkers, type AntigravityConfig, type Deps } from '../src/antigravity.ts'
-import { codexWorkers } from '../src/codex.ts'
-import {
-  abandoned,
-  agyHome,
-  agyModeOf,
-  agyUsage,
-  bootTree,
-  fakeAgy,
-  git,
-  makeRepo,
-  makeRequest,
-  marked,
-  operatorLogins,
-  quietHostHomes,
-  scratch,
-  TEXT_SCHEMA,
-  until,
-  WORK,
-} from './support/index.ts'
+import { antigravityWorkers, type AntigravityConfig } from '../src/antigravity.ts'
+import { abandoned, agyHome, agyModeOf, agyUsage, bootTree, fakeAgy, git, makeRepo, makeRequest, marked, scratch, until, WORK } from './support/index.ts'
 
 const LINUX = { timeout: 300_000, skip: process.platform !== 'linux' && 'the row needs Linux' }
 const account = { ref: 'antigravity/1', model: 'gemini-4-neon-high' }
@@ -33,45 +14,36 @@ async function setup(t: TestContext, config: AntigravityConfig = {}) {
   const repo = makeRepo(t)
   const root = scratch(t, undefined, '/var/tmp')
   const { subprocess } = await bootTree(t, 'subprocess.yml')
-  const homes = quietHostHomes(t)
   const { login, usage } = agyHome(t)
   const [worker] = antigravityWorkers({ command: fakeAgy, root, accounts: [account], ...config }, { subprocess, modeOf: agyModeOf })
   const out = join(scratch(t), 'seen.json')
-  const request = (plan: object = {}, over: Partial<WorkerRequest> = {}) =>
-    makeRequest(repo, { produces: 'text', step: 'review', instructions: `Review it.\nFAKE ${JSON.stringify({ out, ...plan })}`, ...over })
+  const request = async (plan: object = {}, over: Partial<WorkerRequest> = {}): Promise<WorkerRequest> => {
+    const { base: _, check: _check, ...bare } = await makeRequest(repo, { produces: 'text', step: 'synthesis' })
+    return { ...bare, instructions: `Merge them.\nFAKE ${JSON.stringify({ out, ...plan })}`, ...over }
+  }
   const run = async (plan?: object, over?: Partial<WorkerRequest>) => worker!.run(await request(plan, over))
-  return { repo, root, homes, login, usage, subprocess, worker: worker!, out, request, run, seen: () => JSON.parse(readFileSync(out, 'utf8')) }
+  return { repo, root, login, usage, subprocess, worker: worker!, out, request, run, seen: () => JSON.parse(readFileSync(out, 'utf8')) }
 }
 
 test(
-  'a review is asked on stdin in an empty directory beside a clone of the base commit that does not know the repository, and gives the text, the model and the usage that the CLI printed; a change step starts nothing',
+  'a synthesis is asked on stdin in an empty directory, without the Memory and with its tools refused, and gives the text, the model and the usage that the CLI printed; a step with a change or a base starts nothing',
   LINUX,
   async (t) => {
-    const { repo, root, out, request, run, seen, worker } = await setup(t)
-    // What the CLI runs outside its sandbox when it starts in a directory or a repository that holds it.
-    mkdirSync(join(repo, '.agents'))
-    for (const file of ['hooks.json', 'mcp_config.json']) writeFileSync(join(repo, '.agents', file), '{}')
-    git(repo, 'add', '.agents')
-    for (const text of ['second\n', 'third\n']) {
-      writeFileSync(join(repo, 'README.md'), text)
-      git(repo, 'commit', '-qam', text.trim())
-    }
-    const base = await snapshot(repo, 'HEAD~1')
-    const script =
-      'git rev-parse --git-dir 2>/dev/null || echo in no repository; cd ../work; ls .agents; git rev-parse HEAD; git log --format=%s; cat README.md; echo "remotes: $(git remote)"; echo "status: $(git status --porcelain)"; echo "names it: $(grep -rlaF "$1" .)"'
-    const { base: _, ...rest } = await request({ text: '# Findings\n\nNone “here”.', reason: 'read it all', run: ['sh', '-c', script, 'sh', repo] })
-    const result = await worker.run({ ...rest, base })
-    assert.deepEqual(
-      [result.status, result.text, result.summary, result.model],
-      ['succeeded', '# Findings\n\nNone “here”.', 'read it all', 'gemini-4-neon-high-announced'],
-      result.reason,
-    )
+    const { repo, root, out, run, seen } = await setup(t)
+    const saved = process.env.SYSTEM_TEST_CANARY
+    t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
+    process.env.SYSTEM_TEST_CANARY = 'canary'
+    const text = '# Report\n\nBoth say “yes”.\n'
+    const inputs = [{ step: 'a.report', text: 'The first report.' }]
+    const result = await run({ text }, { memory: 'The operator likes tea.', stepInstructions: 'Write one report.', inputs })
+    assert.deepEqual([result.status, result.text, result.model], ['succeeded', text, 'gemini-4-neon-high-announced'], result.reason)
     const { durationMs, ...used } = result.usage!
     assert.deepEqual([used, durationMs! > 0], [{ inputTokens: 17610, cacheReadTokens: 12040, outputTokens: 928 }, true])
-    const { argv, cwd, entries, stdin, ran, schema } = seen()
+    assert.match(result.log!, /^\{"event":"init"[^]*"event":"result"/)
+
+    const { argv, cwd, entries, stdin, settings, env } = seen()
     const dir = join(root, `${WORK}_a-1`)
-    assert.deepEqual([cwd, entries], [join(dir, 'away'), []])
-    assert.equal(ran, `in no repository\nhooks.json\nmcp_config.json\n${base.commit}\nsecond\ninit\nsecond\nremotes: \nstatus: \nnames it: \n`)
+    assert.deepEqual([dirname(cwd), entries, readdirSync(root)], [dir, [], []])
     assert.deepEqual(argv, [
       '--model',
       'gemini-4-neon-high',
@@ -82,68 +54,57 @@ test(
       'stream-json',
       '--output-format',
       'stream-json',
-      '--json-schema',
-      join(dir, 'result-schema.json'),
       '--disable-slash-commands',
       '--no-server',
     ])
-    assert.deepEqual(schema, TEXT_SCHEMA)
+    assert.deepEqual(settings, {
+      agentMode: '',
+      enableTerminalSandbox: true,
+      toolPermission: 'proceed-in-sandbox',
+      useG1Credits: false,
+      permissions: {
+        allow: [],
+        ask: [],
+        deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'execute_url(*)', 'download_url(*)', 'read_url(*)', 'mcp(*)'],
+      },
+    })
+    assert.deepEqual(
+      [env.HOME, env.AGY_CLI_DISABLE_AUTO_UPDATE, env.SYSTEM_ATTEMPT, env.SYSTEM_TEST_CANARY],
+      [process.env.HOME, 'true', `${WORK}/a-1`, undefined],
+    )
     assert.match(stdin, /^[^\n]+\n$/, 'one line')
     assert.deepEqual(JSON.parse(stdin), { event: 'user', message: { content: result.prompt } })
-    for (const part of [
-      'Review it.',
-      `Your working directory is ${join(dir, 'work')}.`,
-      `a git checkout of commit ${base.commit}`,
-      'started in an empty directory',
-      `Read and run commands in ${join(dir, 'work')}, `,
-      `with \`cd ${join(dir, 'work')}\``,
-      'read `AGENTS.md` in its root',
-    ])
-      assert.ok(result.prompt!.includes(part), part)
-    const limits = result.prompt!.slice(result.prompt!.indexOf('The settings of this run'))
-    for (const part of [
-      'ends your turn',
-      'the text is lost',
-      `Write only in ${join(dir, 'tmp')} `,
-      'change nothing in the checkout',
-      'Open no URL',
-      'has no remote',
-      'Read nothing in the home, in /tmp',
-    ])
-      assert.ok(limits.includes(part), part)
-    assert.match(result.log!, /^\{"event":"init"[^]*"event":"result"/)
-    assert.deepEqual([readdirSync(root), git(repo, 'worktree', 'list').trim().split('\n').length], [[], 1])
-
-    const shallow = join(scratch(t), 'shallow')
-    git(repo, 'clone', '-q', '--depth', '2', `file://${repo}`, shallow)
-    const cut = await worker.run({ ...rest, base: await snapshot(shallow) })
-    assert.deepEqual([cut.status, seen().ran.split('\n').slice(4, 7)], ['succeeded', ['third', 'second', 'third']], cut.reason)
-
-    const { base: _none, ...bare } = await request({ text: 'x', run: ['ls', '-A', '../work'] })
-    assert.deepEqual([(await worker.run(bare)).status, seen().ran], ['succeeded', ''], 'a step without a repository has an empty directory')
+    assert.match(
+      result.prompt!,
+      /Write one report\.[^]*Merge them\.[^]*The first report\.[^]*Everything you need is above\. You have no tools in this run[^]*the text alone/,
+    )
+    assert.doesNotMatch(result.prompt!, /likes tea|Memory/)
 
     rmSync(out)
-    const change = await run({}, { produces: 'change' })
-    assert.deepEqual([change.status, change.reason, existsSync(out)], ['failed', 'the antigravity Worker takes text steps only and makes no change', false])
+    const { base } = await makeRequest(repo)
+    for (const over of [{ produces: 'change' }, { base }] as const) {
+      const { status, reason } = await run({ text }, over)
+      assert.deepEqual([status, reason, existsSync(out)], ['failed', 'the antigravity Worker takes only text steps that read no repository', false])
+    }
   },
 )
 
-test('the config: one Account or no Worker, for reviews alone, and nothing else is a setting', LINUX, async (t) => {
+test('the config: one Account or no Worker, for the synthesis of a research alone, and nothing else is a setting', LINUX, async (t) => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const workers = (config?: unknown, platform: NodeJS.Platform = 'linux') => antigravityWorkers(config, { subprocess, platform })
   assert.deepEqual([workers(), workers({}), workers({ accounts: [] })], [[], [], []])
   const root = '/var/lib/system-antigravity'
   assert.throws(
     () => workers({ accounts: [account] }),
-    /antigravity row[^]*set root to a directory that only you can write, outside the home, \/tmp, \/srv, any git repository and every path that another row lists in allowWrite/,
+    /antigravity row[^]*set root to a directory that only you can write, outside \/tmp, any git repository and every path that another row lists in allowWrite/,
   )
   const [regular, ...more] = workers({ root, accounts: [account] })
   assert.deepEqual(
     [regular!.ref, regular!.runtime, regular!.capabilities, regular!.standby, regular!.quotaCeilingPercent, more],
-    ['antigravity/1', 'antigravity', ['review.finding'], undefined, undefined, []],
+    ['antigravity/1', 'antigravity', ['research.synthesis'], undefined, undefined, []],
   )
   const [stand] = workers({ root, accounts: [{ ...account, standby: true, quotaCeilingPercent: 60 }] })
-  assert.deepEqual([stand!.capabilities, stand!.standby, stand!.quotaCeilingPercent], [[], ['review.finding'], 60])
+  assert.deepEqual([stand!.capabilities, stand!.standby, stand!.quotaCeilingPercent], [[], ['research.synthesis'], 60])
   for (const [config, named] of [
     [
       { accounts: [account, { ...account, ref: 'antigravity/2' }] },
@@ -162,106 +123,11 @@ test('the config: one Account or no Worker, for reviews alone, and nothing else 
   assert.deepEqual(workers({}, 'darwin'), [])
 })
 
-test(
-  'the sandbox is on without credits, hides the home, the Host homes, every login and what is not of the system in /, and may write only the temporary directory; a root in a hidden place or a git repository is refused',
-  LINUX,
-  async (t) => {
-    const { homes, repo, run, seen, out, subprocess } = await setup(t)
-    const saved = process.env.SYSTEM_TEST_CANARY
-    t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
-    process.env.SYSTEM_TEST_CANARY = 'canary'
-    // A Host home by another name, and the login of another row's Account.
-    const real = scratch(t, undefined, '/var/tmp')
-    const link = (process.env.SYSTEM_HOME = join(scratch(t, undefined, '/var/tmp'), 'link'))
-    symlinkSync(real, link)
-    const other = scratch(t, undefined, '/var/tmp')
-    codexWorkers({ accounts: [{ ref: 'codex/1', home: other }] }, { subprocess })
-    const result = await run({ text: 'x' })
-    assert.equal(result.status, 'succeeded', result.reason)
-    const {
-      settings: { permissions, ...settings },
-      env,
-      cwd,
-    } = seen()
-    assert.deepEqual(settings, { agentMode: '', enableTerminalSandbox: true, toolPermission: 'proceed-in-sandbox', useG1Credits: false })
-    const tmp = join(dirname(cwd), 'tmp')
-    assert.deepEqual([permissions.allow, permissions.ask, env.TMPDIR], [[`read_file(${join(dirname(cwd), 'work')})`, `write_file(${tmp})`], [], tmp])
-    const system = [
-      'bin',
-      'boot',
-      'dev',
-      'etc',
-      'lib',
-      'lib32',
-      'lib64',
-      'libx32',
-      'proc',
-      'run',
-      'sbin',
-      'sys',
-      'usr',
-      'var',
-      'lost+found',
-      'swap.img',
-      'cdrom',
-    ]
-    const top = readdirSync('/')
-    assert.ok(top.includes('home') && top.includes('tmp'))
-    const closed = [
-      ...top.filter((name) => !system.includes(name)).map((name) => `/${name}`),
-      process.env.HOME!,
-      homes[0]!,
-      link,
-      real,
-      other,
-      ...operatorLogins(),
-    ]
-    for (const rule of ['execute_url(*)', 'download_url(*)', 'read_url(*)', 'mcp(*)', ...closed.map((path) => `read_file(${path})`)])
-      assert.ok(permissions.deny.includes(rule), rule)
-    for (const name of system) assert.ok(!permissions.deny.includes(`read_file(/${name})`), name)
-    assert.deepEqual(
-      [env.HOME, env.AGY_CLI_DISABLE_AUTO_UPDATE, env.SYSTEM_ATTEMPT, env.SYSTEM_TEST_CANARY],
-      [process.env.HOME, 'true', `${WORK}/a-1`, undefined],
-    )
-
-    rmSync(out)
-    const inside = join(scratch(t, undefined, '/var/tmp'), 'root')
-    symlinkSync(real, inside)
-    const home = process.env.HOME!
-    const fits =
-      'set root to a directory that only you can write, outside the home, /tmp, /srv, any git repository and every path that another row lists in allowWrite'
-    const refusal = async (root: string, more: Partial<Deps> = { modeOf: agyModeOf }) => {
-      const [worker] = antigravityWorkers({ command: fakeAgy, root, accounts: [account] }, { subprocess, ...more })
-      const { status, reason } = await worker!.run(await makeRequest(repo, { produces: 'text' }))
-      assert.ok(status === 'failed' && reason!.endsWith(`: ${fits}`), reason)
-      return reason!
-    }
-    for (const [root, lies, hidden] of [
-      [join(home, 'attempts'), join(home, 'attempts'), home],
-      [join(inside, 'attempts'), join(real, 'attempts'), real],
-      [`/tmp/${WORK}`, `/tmp/${WORK}`, '/tmp'],
-    ] as const) {
-      const reason = await refusal(root)
-      assert.ok(reason.includes(`${lies}, lies in ${hidden},`), reason)
-      assert.equal(existsSync(lies), false)
-    }
-    // The CLI loads the customizations of the repository that it starts in.
-    const around = scratch(t, undefined, '/var/tmp')
-    git(around, 'init', '-q')
-    const reason = await refusal(join(around, 'deep/attempts'))
-    assert.ok(reason.includes(`${join(around, 'deep/attempts')}, lies in the git repository ${around},`), reason)
-    assert.deepEqual(readdirSync(around), ['.git'])
-  },
-)
-
-test('a root that is or lies below a directory that every user can write is refused before anything is made', LINUX, async (t) => {
-  const repo = makeRepo(t)
-  const { subprocess } = await bootTree(t, 'subprocess.yml')
-  quietHostHomes(t)
-  agyHome(t)
+test('a root that every user can write, or that lies below such a directory or in a git repository, is refused before anything is made', LINUX, async (t) => {
+  const { subprocess, request } = await setup(t)
   const own = scratch(t, undefined, '/var/tmp')
   // With the sticky bit and without it.
-  const [sticky, plain, link] = [join(own, 'sticky'), join(own, 'plain'), join(own, 'link')]
+  const [sticky, plain, link, around] = [join(own, 'sticky'), join(own, 'plain'), join(own, 'link'), join(own, 'around')]
   for (const [directory, mode] of [
     [sticky, 0o1777],
     [plain, 0o707],
@@ -270,18 +136,25 @@ test('a root that is or lies below a directory that every user can write is refu
     chmodSync(directory, mode)
   }
   symlinkSync(plain, link)
-  for (const [root, lies, open] of [
-    [join(sticky, 'absent/root'), join(sticky, 'absent/root'), sticky],
-    [sticky, sticky, sticky],
-    [join(plain, 'deep/root'), join(plain, 'deep/root'), plain],
-    [join(link, 'root'), join(plain, 'root'), plain],
+  mkdirSync(around)
+  git(around, 'init', '-q')
+  const writable = (at: string) => `is or lies below ${at}, which every user can write`
+  for (const [root, lies, why, modeOf] of [
+    [join(sticky, 'absent/root'), join(sticky, 'absent/root'), writable(sticky)],
+    [sticky, sticky, writable(sticky)],
+    [join(plain, 'deep/root'), join(plain, 'deep/root'), writable(plain)],
+    [join(link, 'root'), join(plain, 'root'), writable(plain)],
+    [join(around, 'deep/root'), join(around, 'deep/root'), `lies in the git repository ${around}, whose hooks and MCP servers the CLI could run`, agyModeOf],
   ] as const) {
-    const [worker] = antigravityWorkers({ command: fakeAgy, root, accounts: [account] }, { subprocess })
-    const { status, reason } = await worker!.run(await makeRequest(repo, { produces: 'text' }))
+    const [worker] = antigravityWorkers({ command: fakeAgy, root, accounts: [account] }, { subprocess, ...(modeOf ? { modeOf } : {}) })
+    const { status, reason } = await worker!.run(await request())
     assert.equal(status, 'failed', reason)
-    assert.ok(reason!.includes(`${lies}, is or lies below ${open}, which every user can write: set root to a directory that only you can write,`), reason)
+    assert.ok(reason!.includes(`${lies}, ${why}: set root to a directory that only you can write,`), reason)
   }
-  assert.deepEqual([readdirSync(sticky), readdirSync(plain)], [[], []])
+  assert.deepEqual(
+    [sticky, plain, around].map((at) => readdirSync(at)),
+    [[], [], ['.git']],
+  )
 })
 
 test('an Attempt without an answer fails and says what happened', LINUX, async (t) => {
@@ -292,9 +165,8 @@ test('an Attempt without an answer fails and says what happened', LINUX, async (
     [{ mode: 'error' }, /ended its turn with the status ERROR$/],
     [{ mode: 'cut' }, /fake-agy\.mjs exited with status 0 without a result$/],
     [{ mode: 'exit3' }, /exited with status 3 without a result: boom: the fake CLI crashed$/],
-    [{ mode: 'bare' }, /^missing structured final result$/],
-    [{ mode: 'other' }, /^invalid structured final result/],
-    [{ status: 'blocked', reason: 'no diff', text: 'Half.' }, /^the Worker is blocked: no diff$/],
+    [{ text: ' \n' }, /^the CLI ended its turn without a text$/],
+    [{}, /^the CLI ended its turn without a text$/],
     [{ text: 'Whole.', exit: 2 }, /exited with status 2$/],
   ] as const) {
     const result = await run(plan)
@@ -312,19 +184,19 @@ test('a prompt that the CLI would cut is refused before a process starts', LINUX
   const { run, seen, out } = await setup(t)
   const bytes = (text: string) => Buffer.byteLength(text)
   // Characters of two bytes among them: the limit counts bytes.
-  const memory = (length: number) => ({ memory: `${'é'.repeat(100)}${'m'.repeat(length - 200)}` })
-  const without = bytes((await run({ text: 'x' }, memory(1000))).prompt!) - 1000
-  const last = await run({ text: 'x' }, memory(190_000 - without))
+  const padding = (length: number) => ({ stepInstructions: `${'é'.repeat(100)}${'m'.repeat(length - 200)}` })
+  const without = bytes((await run({ text: 'x' }, padding(1000))).prompt!) - 1000
+  const last = await run({ text: 'x' }, padding(190_000 - without))
   assert.equal(last.status, 'succeeded', last.reason)
   assert.equal(bytes(JSON.parse(seen().stdin).message.content), 190_000)
   rmSync(out)
-  const first = await run({ text: 'x' }, memory(190_001 - without))
+  const first = await run({ text: 'x' }, padding(190_001 - without))
   assert.deepEqual([first.status, first.unavailable, existsSync(out)], ['failed', 'too-long', false])
   assert.match(first.reason!, /190001 bytes.* 190000/)
 })
 
 test('quota gives the two windows of the group of the model, and an Attempt that failed while one is empty is out of quota', LINUX, async (t) => {
-  const { worker, run, login, usage, subprocess, repo, root } = await setup(t)
+  const { worker, run, request, login, usage, subprocess, root } = await setup(t)
   const say = (value: unknown) => writeFileSync(usage, typeof value === 'string' ? value : JSON.stringify(value))
   const ask = (of = worker, signal = new AbortController().signal) => of.quota!(signal)
   const [claude] = antigravityWorkers(
@@ -351,9 +223,9 @@ test('quota gives the two windows of the group of the model, and an Attempt that
     [undefined, 'words nobody has seen', windows(0, 75)],
     'the empty window is of the other group',
   )
-  const spent = await claude!.run(await makeRequest(repo, { produces: 'text', instructions: `FAKE ${JSON.stringify(failing)}` }))
+  const spent = await claude!.run(await request(failing))
   assert.deepEqual([spent.status, spent.unavailable, spent.reason], ['failed', 'quota', 'Antigravity is out of quota: words nobody has seen'])
-  const whole = await claude!.run(await makeRequest(repo, { produces: 'text', instructions: 'FAKE {"text":"The last one."}' }))
+  const whole = await claude!.run(await request({ text: 'The last one.' }))
   assert.deepEqual([whole.status, whole.unavailable], ['succeeded', undefined])
 
   const group = (...buckets: unknown[]) => ({ status: 'SUCCESS', command: { data: { groups: [{ buckets }] } } })
@@ -404,7 +276,7 @@ test('secrets gives the values of the login file but its time and the ID of its 
 })
 
 test(
-  'a cancel, the time limit and settle leave no process and no directory of the Attempt, and a review that was whole at the limit is kept',
+  'a cancel, the time limit and settle leave no process and no directory of the Attempt, and a text that was whole at the limit is kept',
   LINUX,
   async (t) => {
     const { root, run, request, worker } = await setup(t, { timeoutMinutes: 7 })
@@ -428,11 +300,11 @@ test(
     const hang = (pids: string) => ({ mode: 'hang', pids })
     assert.deepEqual(await stopped('cancel', hang), ['cancelled', undefined, undefined])
     assert.deepEqual(await stopped('limit', hang), ['failed', undefined, true])
-    assert.deepEqual(await stopped('limit', (stays) => ({ text: 'A review.', stays })), ['succeeded', 'A review.', undefined])
+    assert.deepEqual(await stopped('limit', (stays) => ({ text: 'A report.', stays })), ['succeeded', 'A report.', undefined])
 
-    const { base, ...lost } = await request()
+    const lost = await request()
     await abandoned(root, lost, { 'notes.txt': 'not kept' })
     mkdirSync(join(root, 'another'))
-    assert.deepEqual([await worker.settle!(lost.attempt, { ...lost, base }), readdirSync(root)], [{}, ['another']])
+    assert.deepEqual([await worker.settle!(lost.attempt, lost), readdirSync(root)], [{}, ['another']])
   },
 )

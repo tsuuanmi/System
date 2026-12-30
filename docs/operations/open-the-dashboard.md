@@ -35,7 +35,6 @@ Each stands beside `allow` and is off by default ([all settings](../../packages/
 
 | Setting | What the page then does | What it needs |
 | --- | --- | --- |
-| `changelog: owner/name` | Shows [each release](../../packages/ui/docs/changelog.md) | `gh` on the Host's `PATH`, signed in under its `HOME` |
 | `schedules: true` | Shows [Schedules, Questions, reports and what was learned](../../packages/ui/docs/research.md) | `serve` |
 | `logins: true` | [Stores the login](../../packages/ui/docs/store-a-login.md) that you paste for a website Account, once the website took it | `serve` |
 

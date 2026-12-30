@@ -83,8 +83,6 @@ interface Run {
   watch(): () => string
   /** Ends it, when the row ends it. */
   end(): void
-  /** Ends what is left of it once it has ended. */
-  after?(): Promise<void>
 }
 
 /**
@@ -127,8 +125,7 @@ function keep(say: (line: string) => void, trouble: string, told: Told, run: () 
     current = next
     const said = next.watch()
     ended = new Promise((done) =>
-      child.once('close', async (code, signal) => {
-        await next.after?.()
+      child.once('close', (code, signal) => {
         current = undefined
         done()
         later(`${signal ?? `status ${code}`} ${failed || said()}`.trim())
@@ -201,9 +198,9 @@ export interface Kept {
   login?: string
   /**
    * Starts the process, with its standard output and error as pipes. With `serve`, `path` is the one under which alone
-   * its port is to answer, new at each start; '' without. `after` ends what is left once the process has ended.
+   * its port is to answer, new at each start; '' without.
    */
-  start(path: string): { child: ChildProcess; after?(): Promise<void> }
+  start(path: string): ChildProcess
 }
 
 /** Keeps the process running, and with `serve` its command, until the returned function is called, which ends both. */
@@ -217,11 +214,10 @@ export function keepBeside({ row, what, serve, login, start }: Kept): () => Prom
   return keep(say, `the ${what} does not run`, told, () => {
     // With `serve` the port answers only under this path, so only what came through the address. New at each start.
     const path = serve ? randomBytes(16).toString('hex') : ''
-    const { child, after } = start(path)
+    const child = start(path)
     let ending = false
     return {
       child,
-      ...(after ? { after } : {}),
       watch() {
         const errors = tail(child, ['stderr'])
         let text = ''
