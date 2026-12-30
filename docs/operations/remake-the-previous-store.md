@@ -17,7 +17,7 @@ On Linux, from the repository root:
    ```
 
 2. Run `node --test packages/host/tests/store.test.ts packages/host/tests/work.test.ts`.
-3. Commit all it wrote.
+3. Commit all it wrote. Most Worker prompts of it cannot be read: it proves reading, and is no whole backup.
 
 ## A new kind of record
 

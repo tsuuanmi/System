@@ -5,7 +5,7 @@ related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/READM
 ---
 # Ask for research
 
-- `research` answers from pages on the web. It needs Accounts with `research.investigate` and `research.synthesis` whose Workers can open pages.
+- `research` answers from pages on the web. It needs Accounts with `research.investigate`, whose Workers can open pages, and with `research.synthesis`.
 - `investigate` answers from the files of an approved repository at a pinned commit. It needs `investigate.report`, on an Account whose Worker reads a checkout.
 
 **A `research` question goes to outside websites**, and with it the Project's Memory. Put in them no code, data, sample or customer details, internal names or secrets: read on the machine what must stay there, and ask in general terms.
