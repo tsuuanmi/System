@@ -33,7 +33,7 @@ bash <checkout>/scripts/reopen-remote-control.sh
 
 Directory arguments replace the list. It stops each server found and starts plain `claude remote-control` in tmux session `claude-rc`. `reopened` only means it runs: check its window for questions.
 
-At an `ERROR` it goes no further: end extra, stuck or `--no-create-session-in-dir` servers by hand; start missing ones. After a cut-off run, rerun; all restart. Tested only with stand-ins.
+At an `ERROR` it goes no further: end extra, stuck or `--no-create-session-in-dir` servers by hand (ending the last kind archives its sessions); start missing ones. After a cut-off run, rerun; all restart. Tested only with stand-ins.
 
 ## Another version
 

@@ -26,11 +26,11 @@ import { setTimeout as wait } from 'node:timers/promises'
 const script = resolve(import.meta.dirname, '..', '..', '..', 'scripts', 'reopen-remote-control.sh')
 const linux = { timeout: 120_000, skip: process.platform !== 'linux' && 'the script reads /proc: Linux only' }
 
-/** An old server has `OLD` set and ends on SIGINT, but with `.deaf` it runs on under another name. A new one ends at once with `.down`, soon after with `.dies`; with `.twice` it is two. */
+/** An old server has `OLD` set and ends on SIGINT, but with `.deaf` it runs on under another name. A new one ends at once with `.down`, soon after with `.dies`; with `.twice` it is two. With `.slow` an old one ends, and a new one is found, only after a first look. */
 const server = `
-[ -n "$OLD" ] || { [ ! -e .down ] || exit 1; echo $$ >> "$PIDS"; [ ! -e .dies ] || { /bin/sleep 2; exit 1; }; [ ! -e .twice ] || { ( export OLD=1; exec -a claude "$BASH" remote-control ) & echo $! >> "$PIDS"; echo $! > "$TMPDIR/second"; }; }
+[ -n "$OLD" ] || { [ ! -e .down ] || exit 1; [ ! -e .slow ] || /bin/sleep 2; echo $$ >> "$PIDS"; [ ! -e .dies ] || { /bin/sleep 2; exit 1; }; [ ! -e .twice ] || { ( export OLD=1; exec -a claude "$BASH" remote-control ) & echo $! >> "$PIDS"; echo $! > "$TMPDIR/second"; }; }
 trap 'exit 0' INT
-[ ! -e .deaf ] || trap 'exec -a ending /bin/bash other' INT
+[ ! -e .deaf ] || trap 'exec -a ending /bin/bash other' INT; [ ! -e .slow ] || trap '/bin/sleep 2; exit 0' INT
 : > ".up.$$"
 while :; do /bin/sleep 0.05; done
 `
@@ -93,7 +93,7 @@ function machine(t: TestContext) {
     }
     rmSync(dir, { recursive: true, force: true })
   })
-  const project = (name: string, mark?: '.deaf' | '.down' | '.dies' | '.twice') => {
+  const project = (name: string, mark?: '.deaf' | '.down' | '.dies' | '.twice' | '.slow') => {
     const path = join(dir, name)
     mkdirSync(path, { recursive: true })
     for (const file of ['remote-control', 'other']) writeFileSync(join(path, file), server)
@@ -138,7 +138,7 @@ describe('reopen-remote-control.sh', { concurrency: true }, () => {
     ]
     m.list(one, '', two)
     // The arguments stand instead of the list, and a link names the directory it leads to.
-    const named = m.project('named')
+    const named = m.project('named', '.slow')
     const second = await m.old(named)
     const link = join(m.dir, 'link')
     symlinkSync(named, link)
