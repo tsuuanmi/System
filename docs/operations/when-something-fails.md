@@ -40,3 +40,14 @@ sudo apparmor_parser -r /etc/apparmor.d/system-bwrap
 ```
 
 It worked when `bwrap --dev-bind / / --unshare-pid --proc /proc true` exits 0. To undo it: `sudo apparmor_parser -R /etc/apparmor.d/system-bwrap && sudo rm /etc/apparmor.d/system-bwrap`.
+
+## The bubblewrap of a worker's account
+
+A machine that takes Checks or Attempts needs namespaces inside one another, which Ubuntu 24.04 and later refuse. There `install.sh --role worker --key` gives the account a copy at `/usr/local/libexec/system/bwrap` that may make them. Only root and the account's group can run it, and every other program stays restricted.
+
+No package updates the copy. After an update of bubblewrap `--check` in the account says so, and the operator's command makes it again. To undo it:
+
+```sh
+sudo apparmor_parser -R /etc/apparmor.d/system-worker-bwrap
+sudo rm -r /etc/apparmor.d/system-worker-bwrap /usr/local/libexec/system
+```

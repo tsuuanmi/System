@@ -21,6 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | b
 | Release | The head of `main`, or `bash -s -- --to <commit>` in place of `bash` |
 | Node | Its own. Before a command of these pages that calls `node`: `export PATH=~/.system/node/v<version>/bin:$PATH` |
 | sudo | It shows the commands and asks first |
+| Look only | `bash -s -- --check` changes nothing, and says what is missing |
 | Run again | It finishes a run cut short. It never updates or restarts a Host, nor replaces its unit or property list |
 
 **Danger:** before you start a stopped Host with a command that the script prints, be sure that the Host was not moved to another machine. Two would run on copies of one store.

@@ -25,11 +25,11 @@ A client on another computer of your Tailscale network (tailnet) reaches the Hos
 1. **Operator.** Make a token for this device alone:
 
    ```sh
-   T=$(openssl rand -hex 32)
-   printf %s "$T" | shasum -a 256
+   curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash -s -- --role client
+   T=$(cat "${SYSTEM_HOME:-$HOME/.system}/mcp/token")
    ```
 
-   Give the Coordinator only the 64 hex digits that are printed: the token goes into no chat. Keep this terminal open for `T`.
+   Give the Coordinator only the line `sha256:…` that is printed: the token goes into no chat. Keep this terminal open for `T`.
 
 2. **Coordinator.** Add the entry to `~/.system/cordis.patch.yml`, in place of a `[]` that stands there:
 
@@ -38,7 +38,7 @@ A client on another computer of your Tailscale network (tailnet) reaches the Hos
      config:
        serve: { https: 8444 }
        devices:
-         - { name: laptop, mode: submit, token: 'sha256:<the 64 hex digits>', until: <YYYY-MM-DD> }
+         - { name: laptop, mode: submit, token: '<the line sha256:…>', until: <YYYY-MM-DD> }
    ```
 
    `mode` is [`read-only` or `submit`](#what-a-token-may-and-may-not-do). `until` is the last day it holds, in the Host's time zone: choose one month ahead. `works: <n>` limits the unfinished Works of a device that submits; the default is [the Host's](../../packages/host/docs/other-machines.md), 3.
@@ -50,17 +50,16 @@ A client on another computer of your Tailscale network (tailnet) reaches the Hos
 
 **Operator**, in the terminal of step 1. Where a client has a server named `system` already, use another name throughout.
 
-- **Claude Code** keeps the token in `~/.claude.json`. Remove it with `claude mcp remove --scope user system`:
+- **Claude Code** asks `~/.system/mcp/headers.sh` for the header, so its settings hold no token. The script of step 1, run again with `--url https://<host>.<tailnet>.ts.net:8444/mcp`, prints the command with the paths filled in. Remove it with `claude mcp remove --scope user system`:
 
   ```sh
-  claude mcp add --transport http --scope user system https://<host>.<tailnet>.ts.net:8444/mcp --header "Authorization: Bearer $T"
+  claude mcp add-json --scope user system '{"type":"http","url":"https://<host>.<tailnet>.ts.net:8444/mcp","headersHelper":"<home>/.system/mcp/headers.sh"}'
   ```
 
-- **Codex CLI** reads it from a variable: repeat the `export` in each terminal where you start it. Remove it with `codex mcp remove system` and the file:
+- **Codex CLI** reads it from a variable: repeat the `export` in each terminal where you start it. Remove it with `codex mcp remove system`:
 
   ```sh
-  (umask 077; printf %s "$T" > ~/.system-token)
-  export SYSTEM_MCP_TOKEN="$(cat ~/.system-token)"
+  export SYSTEM_MCP_TOKEN="$(cat "${SYSTEM_HOME:-$HOME/.system}/mcp/token")"
   codex mcp add system --url https://<host>.<tailnet>.ts.net:8444/mcp --bearer-token-env-var SYSTEM_MCP_TOKEN
   ```
 

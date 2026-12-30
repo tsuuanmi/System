@@ -13,8 +13,8 @@ Part of [verification](../README.md). A Check goes to the first machine in `mach
     machines:
       - name: builder                          # its name in the record of a Check
         ssh: checks@builder.example            # or a name in ~/.ssh/config
-        checkout: /home/checks/System          # the checkout of System there
-        node: /home/checks/node/bin/node       # its Node
+        checkout: /home/checks/.system/worker  # the checkout of System there
+        node: /home/checks/system-worker/tools/node  # its Node
         checks: 4                              # Checks at once there
         readable: [/home/checks/data]          # optional, with the sandbox
 ```
@@ -22,15 +22,21 @@ Part of [verification](../README.md). A Check goes to the first machine in `mach
 ## Set up a machine
 
 1. [Add the machine](../../../docs/operations/add-a-machine.md), with an account of its own. **Keep every login out of that account**: with the sandbox off a Check can read its home.
-2. It needs `git`, `bwrap`, coreutils and what the Check itself uses. Its git must have the major and minor version of the Host's, its Node the major version.
-3. Clone System there and run `PATH=<directory>:$PATH corepack pnpm install --frozen-lockfile`, with the directory of the real Node. Move this checkout when the Host moves to a release with another protocol: until then its Checks run on the Host's machine.
+2. Install System there, with the git version of the Host and the commit it runs (`root` in `system host status`). `builder` is the machine's name in `~/.ssh/config`:
+
+   ```sh
+   ssh builder 'curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash -s -- --role worker --git <version> --to <commit>'
+   ```
+
+   It puts the checkout into `~/.system/worker`, and Node and, where the system's differs, a git of the Host's major and minor version into `~/system-worker`; it builds 2.55 only, and says so for another. It tries the program for Checks and prints the entry. `--check` only looks. Run it again when the Host moves to a release with another protocol: until then its Checks run on the Host's machine.
+3. Install what the Check itself uses. By hand instead of step 2: `git`, `bwrap`, coreutils, a Node of the Host's major version, and in a clone `PATH=<directory>:$PATH corepack pnpm install --frozen-lockfile`, with the directory of the real Node.
 4. Where the machine ends the processes of a user who logs out, run `loginctl enable-linger <user>`.
 5. Try it as the user of the Host. Leave `sandbox` out when it is off, and put the machine's `readable` in when it has one:
 
    ```sh
    echo '{"request":"hello","protocol":4,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
      ssh -o BatchMode=yes -o StrictHostKeyChecking=yes checks@builder.example \
-     /home/checks/node/bin/node /home/checks/System/packages/verification/bin/check-machine.ts
+     /home/checks/system-worker/tools/node /home/checks/.system/worker/packages/verification/bin/check-machine.ts
    ```
 
    `unable` in the answer says why no Check can run there. Compare the versions with the Host's yourself.
@@ -38,7 +44,7 @@ Part of [verification](../README.md). A Check goes to the first machine in `mach
 
 A Check there gets the directory of `node` and the `PATH` of a command over SSH, not of a login shell: `ssh checks@builder.example 'command -v git'` shows which git that has.
 
-`checks` does not bound processors: for that let `node` name an executable `#!/bin/sh` script, by an absolute path, that runs `exec taskset -c 0-15 /home/checks/node/bin/node "$@"`. With the sandbox off, clean its `/tmp` yourself.
+`checks` does not bound processors: for that let `node` name an executable `#!/bin/sh` script, by an absolute path, that runs `exec taskset -c 0-15 /home/checks/system-worker/tools/node "$@"`. With the sandbox off, clean its `/tmp` yourself.
 
 ## With the sandbox on
 

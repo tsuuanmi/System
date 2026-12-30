@@ -56,4 +56,4 @@ After each update, and after going back, move the checkout of System on each mac
 ssh <ssh> 'cd <checkout> && git fetch --quiet origin && git checkout --quiet --detach <commit> && PATH=<directory of its node and corepack>:$PATH corepack pnpm install --frozen-lockfile'
 ```
 
-Leave its `~/.system-workers` as it is. Until then the old code runs there, or website turns fail.
+Where `install.sh` set the machine up, run [it](../../packages/verification/docs/other-machines.md#set-up-a-machine) there again with `--to <commit>` instead. Leave its `~/.system-workers` as it is. Until then the old code runs there, or website turns fail.

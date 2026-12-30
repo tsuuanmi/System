@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { once } from 'node:events'
 import {
   chmodSync,
   existsSync,
@@ -22,6 +23,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -119,7 +122,11 @@ function machine(t: TestContext, { node = true, at = '', mac = onMac } = {}) {
     } catch {}
     rmSync(dir, { recursive: true, force: true })
   })
-  const text = script.replace(`DAEMON=${DAEMON}\n`, `DAEMON='${daemon}'\n`).replace(`ROOT_COPY=${ROOT_COPY}\n`, `ROOT_COPY='${copy}'\n`)
+  const text = script
+    .replace(`DAEMON=${DAEMON}\n`, `DAEMON='${daemon}'\n`)
+    .replace(`ROOT_COPY=${ROOT_COPY}\n`, `ROOT_COPY='${copy}'\n`)
+    // This machine may have a copy of its own.
+    .replace(/^OWN_BWRAP=.*$/m, `OWN_BWRAP='${join(dir, 'libexec', 'system', 'bwrap')}'`)
   return {
     dir,
     user,
@@ -184,14 +191,14 @@ async function finish(m: Machine, args: string[] = [], text = m.text) {
   return { ...last, stderr: run.stderr + last.stderr }
 }
 
-/** Python: bash reads the script of the second argument, on a terminal of its own where the first is typed at the first question, and a y at the look of a Mac. */
+/** Python: bash reads the script of the second argument, on a terminal of its own where the first is typed at the first question, a y at each later one if it was y and options follow, and a y at the look of a Mac. */
 const TERMINAL = `
 import os, pty, re, sys
-answer, script = sys.argv[1:]
+answer, script, *args = sys.argv[1:]
 pid, terminal = pty.fork()
 if pid == 0:
     os.dup2(os.open(script, os.O_RDONLY), 0)
-    os.execv('/bin/bash', ['/bin/bash', '-s'])
+    os.execv('/bin/bash', ['/bin/bash', '-s', '--', *args])
 seen = looked = b''
 while True:
     try:
@@ -208,6 +215,9 @@ while True:
             seen = None
         continue
     looked += chunk
+    if answer == 'y' and args and b'[y/N] ' in looked:
+        os.write(terminal, b'y\\n')
+        looked = b''
     # A printed line holds the question's words too, with %s where the question names the account.
     if re.search(rb'which runs as [^%]*\\? Type y: ', looked):
         os.write(terminal, b'y\\n')
@@ -216,11 +226,11 @@ status = os.waitpid(pid, 0)[1]
 sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
 `
 
-/** The script piped to bash on a pseudo-terminal, where `answer` is typed at its first question. */
-function onTerminal(m: Machine, answer: string, text = m.text): Promise<{ status: number | null; output: string }> {
+/** The script piped to bash on a pseudo-terminal, where `answer` is typed at its first question, and with `args` a `y` at every one. */
+function onTerminal(m: Machine, answer: string, text = m.text, args: string[] = []): Promise<{ status: number | null; output: string }> {
   const file = join(m.dir, 'install.sh')
   writeFileSync(file, text)
-  const child = spawn('python3', ['-c', TERMINAL, answer, file], {
+  const child = spawn('python3', ['-c', TERMINAL, answer, file, ...args], {
     env: m.env,
     cwd: m.dir,
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -528,7 +538,7 @@ test('a clone that was cut short is made again', { timeout: 300_000 }, async (t)
 
 test('another system, root, a Mac that is too old or without its Command Line Tools and a store without an install are refused, and HOME stays as it was', async (t) => {
   const cases: [RegExp, (m: Machine) => void, boolean?][] = [
-    [/this is FreeBSD, and the Host needs Linux or macOS/, (m) => m.standIn('uname', 'echo FreeBSD')],
+    [/this is FreeBSD, and System needs Linux or macOS/, (m) => m.standIn('uname', 'echo FreeBSD')],
     ...(onMac ? [] : [[/runs as root/, (m) => m.standIn('id', 'echo 0')] as [RegExp, (m: Machine) => void]]),
     [/runs as root/, (m) => m.standIn('id', 'echo 0'), true],
     [/architecture ppc is not supported/, (m) => m.standIn('uname', '[ "$1" = -s ] && echo Darwin || echo ppc'), true],
@@ -664,6 +674,370 @@ test('without a terminal the sudo commands are printed and not run', { skip: lin
   assert.doesNotMatch(refused.called(), /^sudo/m)
   const [before] = lingering.stdout.split('What is left for you')
   assert.ok(before!.includes(stops), lingering.stdout)
+})
+
+test('--check says what is missing and what is there, and changes and starts nothing', { timeout: 300_000 }, async (t) => {
+  const m = machine(t)
+  const before = tree(m.user)
+  const bare = await install(m, ['--check'])
+  assert.equal(bare.status, 1, bare.stderr)
+  for (const line of [/^missing  a release in /m, /^missing  the service system-host: /m, /^missing  the Host answers: /m, /^ok       git$/m])
+    assert.match(bare.stdout, line)
+  assert.deepEqual(tree(m.user), before)
+  assert.doesNotMatch(m.called(), /^(curl|sudo)|enable|start|bootstrap/m)
+
+  assert.equal((await finish(m)).status, 0)
+  const calls = m.called().length
+  const whole = await install(m, ['--check'])
+  assert.equal(whole.status, 0, whole.stdout + whole.stderr)
+  assert.match(whole.stdout, /^ok[^]*\nNothing is missing, and nothing was changed\.\n$/)
+  assert.doesNotMatch(whole.stdout, /^missing/m)
+  assert.doesNotMatch(m.called().slice(calls), /^(curl|sudo)|enable|start|bootstrap/m)
+
+  // Another program of that name is not System's command.
+  rmSync(link(m))
+  writeFileSync(link(m), '')
+  const taken = await install(m, ['--check'])
+  assert.equal(taken.status, 1)
+  assert.match(taken.stdout, /^missing  ~\/\.local\/bin\/system: /m)
+})
+
+test('options that do not belong to the role, and a role a machine cannot have, are refused', async (t) => {
+  const m = machine(t, { node: false })
+  const before = tree(m.user)
+  for (const args of [
+    ['--role', 'server'],
+    ['--role'],
+    ['--key', 'ssh-ed25519 AAAA'],
+    ['--role', 'client', '--to', m.first],
+    ['--role', 'worker', '--key', 'ssh-ed25519 AAAA', '--to', m.first],
+  ]) {
+    const run = await install(m, args)
+    assert.equal(run.status, 2, args.join(' '))
+    assert.match(run.stderr, /^usage: /)
+  }
+  // The token goes to that address, and the address into printed commands.
+  for (const url of ["https://host.example/mcp'; id", 'http://host.example/mcp', 'http://localhost.example/mcp'])
+    assert.match((await install(m, ['--role', 'client', '--url', url])).stderr, /--url takes an https address/)
+  const mac = await install(machine(t, { mac: true }), ['--role', 'worker'])
+  assert.equal(mac.status, 1)
+  assert.match(mac.stderr, /a worker needs Linux/)
+  if (!onMac) {
+    const other = await install(m, ['--role', 'worker'], m.text.replace('\nACCOUNT=system\n', '\nACCOUNT=nobody-here\n'))
+    assert.equal(other.status, 1)
+    assert.match(other.stderr, /without --key this runs in the account nobody-here/)
+  }
+  assert.deepEqual(tree(m.user), before)
+})
+
+test('a client makes one token that only its user can read, shows its digest alone, and asks the Host with it', { timeout: 300_000 }, async (t) => {
+  const m = machine(t, { node: false })
+  const dir = join(m.home, 'mcp')
+  assert.equal((await install(m, ['--role', 'client', '--check'])).status, 1)
+  assert.equal(existsSync(m.home), false)
+
+  const run = await install(m, ['--role', 'client', '--url', 'https://host.example/mcp'], `umask 002\n${m.text}`)
+  assert.equal(run.status, 0, run.stderr)
+  const token = readFileSync(join(dir, 'token'), 'utf8')
+  assert.match(token, /^[0-9a-f]{64}$/)
+  assert.deepEqual(
+    [dir, join(dir, 'token'), join(dir, 'headers.sh')].map((path) => statSync(path).mode & 0o777),
+    [0o700, 0o600, 0o700],
+  )
+  assert.ok(run.stdout.includes(`  sha256:${createHash('sha256').update(token).digest('hex')}\n`), run.stdout)
+  assert.ok(!(run.stdout + run.stderr).includes(token), 'the token is not printed')
+  const settings = JSON.parse(/ system '(.*)'$/m.exec(run.stdout)![1]!)
+  assert.equal(settings.url, 'https://host.example/mcp')
+  const headers = spawnSync(settings.headersHelper, { encoding: 'utf8' })
+  assert.deepEqual(JSON.parse(headers.stdout), { Authorization: `Bearer ${token}` })
+
+  const again = await install(m, ['--role', 'client'])
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(readFileSync(join(dir, 'token'), 'utf8'), token)
+
+  let known = false
+  let answer = '<html>'
+  const host = createServer((request, response) => {
+    const right = known && request.headers.authorization === `Bearer ${token}`
+    response.writeHead(right ? 200 : 401).end(answer)
+  }).listen(0, '127.0.0.1')
+  t.after(() => host.close())
+  await once(host, 'listening')
+  const url = `http://127.0.0.1:${(host.address() as AddressInfo).port}/mcp`
+  m.standIn('curl', 'exec /usr/bin/curl "$@"')
+  const unknown = await install(m, ['--role', 'client', '--check', '--url', url])
+  assert.equal(unknown.status, 1)
+  assert.ok(unknown.stdout.includes(`missing  ${url} takes the token`), unknown.stdout)
+  known = true
+  // A page that anything else serves there is no Host.
+  assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 1)
+  const initialized = (name: string) => `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"${name}"}}}`
+  // Nor is another server of the same protocol.
+  answer = initialized('model')
+  assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 1)
+  answer = initialized('system')
+  assert.equal((await install(m, ['--role', 'client', '--check', '--url', url])).status, 0)
+  // Cut short, the program for the headers is still there and prints none.
+  writeFileSync(join(dir, 'headers.sh'), '#!/bin/sh\n')
+  assert.equal((await install(m, ['--role', 'client', '--check'])).status, 1)
+  assert.ok(!m.called().includes(token), 'the token is no argument of a program')
+})
+
+/**
+ * A machine where AppArmor lets the bubblewrap of the system make no namespace inside another, as on Ubuntu 26.04, and the
+ * script with `own` and `rule` in place of the copy and its profile. Its `sudo` runs what the script gives it, without the
+ * owner, and the copy works once a profile was loaded for it.
+ */
+function nested(t: TestContext, options: Parameters<typeof machine>[1] = {}) {
+  const m = machine(t, options)
+  const own = join(m.dir, 'libexec', 'system', 'bwrap')
+  const rule = join(m.dir, 'system-worker-bwrap')
+  const system = join(m.bin, 'bwrap')
+  const loaded = join(m.dir, 'loaded')
+  // AppArmor goes by the file that a link leads to.
+  m.standIn('bwrap', `case "$(readlink -f "$0")" in *libexec*) [ -e '${loaded}' ] ;; *) [ $# -lt 20 ] ;; esac`)
+  m.standIn('cat', '[ "$1" = /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && echo 1 || exec /bin/cat "$@"')
+  m.standIn(
+    'sudo',
+    `case "$1" in apparmor_parser) : > '${loaded}'; exit ;; esac
+    if [ "$1 $2 $3" = 'install -p -o' ]; then shift 8; exec install -p -m 0750 "$@"; fi
+    exec "$@"`,
+  )
+  const text = m.text.replace(/^PROFILE=.*$/m, `PROFILE='${rule}'`).replace(/^APPARMOR_BWRAP=.*$/m, `APPARMOR_BWRAP='${system}'`)
+  return { ...m, text, own, rule, system, loaded }
+}
+
+const PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOKG system-machine'
+
+test('for a worker the operator makes an account that the key of the Host opens, and a second run adds nothing', {
+  timeout: 300_000,
+  skip: linux,
+}, async (t) => {
+  const m = nested(t)
+  const home = join(m.dir, 'worker')
+  // The account is there once useradd ran, and has the group of this test.
+  m.standIn('useradd', `mkdir '${home}'`)
+  m.standIn('getent', `[ -e '${home}' ] && echo 'worker-account:x:1:1:System:${home}:/bin/bash'`)
+  const inGroup = (gid: number) => m.standIn('id', `case "$*" in *worker-account*) [ -e '${home}' ] && echo '${gid}' ;; *) exec /usr/bin/id "$@" ;; esac`)
+  inGroup(userInfo().gid)
+  for (const name of ['socat', 'xz']) m.standIn(name)
+  // Becomes the account by its home alone.
+  const sudo = readFileSync(join(m.bin, 'sudo'), 'utf8')
+  writeFileSync(join(m.bin, 'sudo'), `${sudo.replace('exec "$@"\n', '')}if [ "$1 $2" = '-H -u' ]; then shift 3; HOME='${home}' exec "$@"; fi\nexec "$@"\n`)
+  const keys = join(m.dir, 'ssh')
+  mkdirSync(keys)
+  assert.equal(spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', join(keys, 'ssh_host_ed25519_key')]).status, 0)
+  const text = m.text.replace('\nACCOUNT=system\n', '\nACCOUNT=worker-account\n').replace('\nSSH_KEYS=/etc/ssh\n', `\nSSH_KEYS='${keys}'\n`)
+  const args = ['--role', 'worker', '--key', PUBLIC_KEY]
+  const run = (extra: string[] = []) => install(m, [...args, ...extra], text)
+
+  const wrong = await install(m, ['--role', 'worker', '--key', "ssh-ed25519 AAAA'; id"], text)
+  assert.match(wrong.stderr, /takes the one line of the Host's public key/)
+  assert.equal((await run(['--check'])).status, 1)
+  assert.doesNotMatch(m.called(), /^sudo/m)
+
+  const printed = await run()
+  assert.equal(printed.status, 1)
+  assert.match(printed.stderr, /^  sudo useradd .* --password '\*' --user-group worker-account$/m)
+  assert.doesNotMatch(m.called(), /^sudo/m)
+  const first = await onTerminal(m, 'y', text, args)
+  assert.equal(first.status, 0, first.output)
+  assert.match(m.called(), /^sudo useradd --create-home --shell \/bin\/bash --comment System --password \* --user-group worker-account$/m)
+  const authorized = join(home, '.ssh', 'authorized_keys')
+  assert.equal(readFileSync(authorized, 'utf8'), `\n${PUBLIC_KEY}\n`)
+  assert.equal(statSync(authorized).mode & 0o777, 0o600)
+
+  const again = await onTerminal(m, 'y', text, args)
+  assert.equal(again.status, 0, again.output)
+  assert.match(again.output, /the account worker-account is there[^]*BEGIN[^]*256 SHA256:[^]*END/)
+  assert.equal(readFileSync(m.own, 'utf8'), readFileSync(m.system, 'utf8'))
+  assert.equal(readFileSync(authorized, 'utf8'), `\n${PUBLIC_KEY}\n`)
+  assert.equal(m.called().match(/^sudo useradd/gm)?.length, 1)
+  const looked = await run(['--check'])
+  assert.equal(looked.status, 0, looked.stdout)
+  // Only the account can read whether the key is there, and the look does not say that nothing is missing.
+  assert.match(looked.stdout, /^unknown  whether the key of the Host opens the account[^]*\nAll that could be looked at is there/m)
+  assert.doesNotMatch(looked.stdout, /Nothing is missing/)
+
+  assert.deepEqual(
+    m
+      .called()
+      .match(/^sudo (install|tee|mv|apparmor_parser) .*$/gm)
+      ?.slice(0, 5),
+    [
+      // Both by name: a parent that install makes by itself has the umask of the operator, which may shut the account out.
+      `sudo install -d -m 0755 ${join(m.own, '..', '..')} ${join(m.own, '..')}`,
+      `sudo tee ${join(m.own, '..', 'profile')}`,
+      `sudo mv ${join(m.own, '..', 'profile')} ${m.rule}`,
+      `sudo apparmor_parser -r ${m.rule}`,
+      `sudo install -p -o root -g ${userInfo().gid} -m 0750 ${m.system} ${m.own}`,
+    ],
+  )
+  assert.equal(
+    readFileSync(m.rule, 'utf8'),
+    `abi <abi/4.0>,\ninclude <tunables/global>\nprofile system-worker-bwrap ${m.own} flags=(unconfined) {\n  userns,\n}\n`,
+  )
+  // For a git that this script does not build the operator hears at once what to do, and is asked for no packages.
+  m.standIn('apt-get')
+  const build = await run(['--git', '2.55'])
+  assert.doesNotMatch(build.stderr, /this script builds/)
+  const other = await run(['--git', '2.1'])
+  assert.equal(other.status, 0, other.stderr)
+  assert.match(other.stderr, /this script builds 2\.55\.1 only[^]*put a git 2\.1 at/)
+  assert.doesNotMatch(other.stderr, /sudo apt-get/)
+  rmSync(join(m.bin, 'apt-get'))
+  // Without a terminal nothing is confirmed: the commands are shown, and what follows is reached.
+  const shown = await run()
+  assert.equal(shown.status, 0, shown.stderr)
+  assert.match(shown.stderr, /^  sudo -H -u worker-account [^]*^  sudo apparmor_parser /m)
+  assert.match(shown.stdout, /is ready once the commands above were run\.[^]*BEGIN/)
+  // The look misses a copy without its profile and one of an older bubblewrap, and a run mends both, also a profile that is not loaded.
+  rmSync(m.rule)
+  assert.equal((await run(['--check'])).status, 1)
+  rmSync(m.loaded)
+  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# updated\n`)
+  assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
+  assert.ok(existsSync(m.rule) && existsSync(m.loaded))
+  assert.equal((await run(['--check'])).status, 0)
+  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# again\n`)
+  assert.equal((await run(['--check'])).status, 1)
+  // A command that fails ends the run before anything says that the account is ready.
+  const works = readFileSync(join(m.bin, 'sudo'), 'utf8')
+  writeFileSync(join(m.bin, 'sudo'), works.replace(/^case .*$/m, 'case "$1" in apparmor_parser) exit 1 ;; esac'))
+  const failed = await onTerminal(m, 'y', text, args)
+  assert.equal(failed.status, 1)
+  assert.doesNotMatch(failed.output, /The account is ready/)
+  writeFileSync(join(m.bin, 'sudo'), works)
+  assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
+  // An account that was made again has another group, which cannot run the copy.
+  inGroup(userInfo().gid + 1)
+  assert.equal((await run(['--check'])).status, 1)
+  inGroup(userInfo().gid)
+
+  // Another key goes on a line of its own, and root touches nothing in the home that the account may have made a link.
+  writeFileSync(authorized, PUBLIC_KEY)
+  const second = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIother other-machine'
+  const before = m.called().length
+  assert.equal((await onTerminal(m, 'y', text, ['--role', 'worker', '--key', second])).status, 0)
+  assert.deepEqual(readFileSync(authorized, 'utf8').split('\n').filter(Boolean), [PUBLIC_KEY, second])
+  const asRoot = m
+    .called()
+    .slice(before)
+    .match(/^sudo (?!-H -u worker-account ).*$/gm)
+  assert.ok(asRoot?.length)
+  assert.deepEqual(
+    asRoot.filter((command) => command.includes(home)),
+    [],
+  )
+  // Where the bubblewrap of the system may do it already, no copy is made.
+  rmSync(m.own)
+  m.standIn('bwrap')
+  assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
+  assert.equal(existsSync(m.own), false)
+
+  // Somebody else's account of that name is not touched.
+  m.standIn('getent', `echo 'worker-account:x:1:1:System Administrator:${home}:/bin/bash'`)
+  assert.match((await run()).stderr, /that this script did not make/)
+})
+
+test('in its account a worker gets Node and the System of the commit asked for, which answers as a Host would ask', {
+  timeout: 300_000,
+  skip: linux,
+}, async (t) => {
+  const m = nested(t, { node: false, at: 'home' })
+  const answers = (answer: string) => {
+    const dir = join(m.origin, 'packages', 'verification')
+    mkdirSync(join(dir, 'src'), { recursive: true })
+    mkdirSync(join(dir, 'bin'), { recursive: true })
+    writeFileSync(join(dir, 'src', 'protocol.ts'), 'export const PROTOCOL = 3\n')
+    writeFileSync(join(dir, 'bin', 'check-machine.ts'), `console.log(JSON.stringify(${answer}))\n`)
+    git(m.origin, 'add', '--all')
+    git(m.origin, 'commit', '--quiet', '-m', `answers ${answer}`)
+    return git(m.origin, 'rev-parse', 'HEAD')
+  }
+  const right = answers('{ protocol: 3 }')
+  const text = delivers(m, process.arch).replace('\nACCOUNT=system\n', `\nACCOUNT='${userInfo().username}'\n`)
+  const work = join(m.home, 'worker')
+  const worker = (...args: string[]) => install(m, ['--role', 'worker', ...args], text)
+
+  assert.equal((await worker('--check')).status, 1)
+  assert.equal(existsSync(m.home), false)
+  // The operator's part comes first, and leads the account to the copy.
+  assert.match((await worker()).stderr, /the operator runs this first/)
+  mkdirSync(join(m.own, '..'), { recursive: true })
+  assert.equal(spawnSync('cp', ['-p', m.system, m.own]).status, 0)
+  for (const path of [m.rule, m.loaded]) writeFileSync(path, '')
+  const run = await worker()
+  assert.equal(run.status, 0, run.stderr)
+  assert.equal(git(work, 'rev-parse', 'HEAD'), right)
+  assert.ok(run.stdout.includes(`  checkout: ${work}\n  node: ${join(m.user, 'system-worker', 'tools', 'node')}\n`), run.stdout)
+  assert.equal(readlinkSync(join(m.user, 'system-worker', 'tools', 'bin', 'bwrap')), m.own)
+  // System hides its home from the commands of an Attempt, so what they run is not in it.
+  assert.deepEqual(
+    readdirSync(m.home).filter((name) => name !== 'corepack.log'),
+    ['worker'],
+  )
+  assert.deepEqual(installs(m), [{ cwd: work, args: ['pnpm', 'install', '--frozen-lockfile'] }])
+  assert.doesNotMatch(m.called(), /^sudo/m)
+  assert.equal((await worker('--check', '--to', right)).status, 0)
+  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# updated\n`)
+  assert.match((await worker('--check', '--to', right)).stdout, /^missing  .* is a copy of the system's bubblewrap/m)
+  assert.equal(spawnSync('cp', ['-p', m.system, m.own]).status, 0)
+  // A branch is that of the origin, also once it has moved.
+  writeFileSync(join(m.origin, 'later'), '')
+  git(m.origin, 'add', '--all')
+  git(m.origin, 'commit', '--quiet', '-m', 'later')
+  assert.equal((await worker('--to', 'main')).status, 0)
+  assert.equal(git(work, 'rev-parse', 'HEAD'), git(m.origin, 'rev-parse', 'HEAD'))
+  assert.equal((await worker('--check', '--to', 'main')).status, 0)
+
+  // A later commit is one that a Host's request finds something missing for.
+  const newer = answers("{ protocol: 3, unable: 'no socat' }")
+  assert.equal((await worker('--check', '--to', newer)).status, 1)
+  assert.equal((await worker('--to', right.slice(0, 10))).status, 0)
+  const failing = await worker('--to', newer)
+  assert.equal(failing.status, 1)
+  assert.match(failing.stderr, /no socat[^]*the program for Checks does not run here/)
+  assert.equal(git(work, 'rev-parse', 'HEAD'), newer)
+  // Nor is it one that refuses the request.
+  assert.equal((await worker('--to', answers("{ refused: 'another protocol' }"))).status, 1)
+  // What did not answer is not said to be there.
+  assert.equal((await worker('--check', '--to', newer)).status, 1)
+  assert.equal((await worker('--to', right)).status, 0)
+  assert.equal(git(work, 'rev-parse', 'HEAD'), right)
+
+  // The settings of the Host name this program.
+  rmSync(join(m.user, 'system-worker', 'tools', 'node'))
+  assert.equal((await worker('--check', '--to', right)).status, 1)
+  assert.equal((await worker('--to', right)).status, 0)
+
+  // A second run of the same commit that is cut leaves nothing that is said to be there.
+  m.standIn('corepack', 'exit 1')
+  assert.notEqual((await worker('--to', right)).status, 0)
+  assert.equal((await worker('--check', '--to', right)).status, 1)
+  rmSync(join(m.bin, 'corepack'))
+  assert.equal((await worker('--to', right)).status, 0)
+
+  // A git of another version than the Host's is built, never from an archive with another sum.
+  m.standIn('git', `[ "$1" != --version ] || { echo 'git version 2.53.0'; exit; }\nexec /usr/bin/git "$@"`)
+  m.standIn('make')
+  const built = await worker('--git', '2.55')
+  assert.equal(built.status, 1)
+  assert.match(built.stderr, /checksum of the downloaded git differs/)
+  assert.match((await worker('--git', '2.54')).stderr, /builds 2\.55\.1 only/)
+  assert.doesNotMatch(m.called(), /^make/m)
+
+  // One that somebody put there is taken, in its own directory on PATH, and no longer once the system's fits.
+  const own = join(m.user, 'system-worker', 'git', 'bin')
+  mkdirSync(own, { recursive: true })
+  writeFileSync(join(own, 'git'), `#!/bin/sh\n[ "$1" != --version ] || { echo 'git version 2.54.1'; exit; }\nexec /usr/bin/git "$@"\n`)
+  chmodSync(join(own, 'git'), 0o755)
+  const wrapper = () => readFileSync(join(m.user, 'system-worker', 'tools', 'node'), 'utf8')
+  assert.equal((await worker('--git', '2.54', '--to', right)).status, 0)
+  assert.ok(wrapper().includes(`/tools/bin:${own}:`), wrapper())
+  assert.equal((await worker('--git', '2.54', '--check')).status, 0)
+  assert.equal((await worker('--git', '2.53', '--to', right)).status, 0)
+  assert.ok(!wrapper().includes(own), wrapper())
 })
 
 test('a script cut before its last line changes and calls nothing', async (t) => {
