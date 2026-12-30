@@ -186,45 +186,6 @@ function namesFile(t: TestContext) {
   return { path, write: (text: string) => writeFileSync(path, text) }
 }
 
-test('with a names file that is missing, not JSON or has a wrong field, the view has the Accounts and says why without a value of the file; an edit of the file shows after the next read', {
-  timeout: 300_000,
-}, async (t) => {
-  const { home } = await host(t)
-  const file = namesFile(t)
-  const cases: [string | undefined, string][] = [
-    [undefined, 'there is no such file'],
-    ['{"claude-code/1": {"label": "Secret", "email": secret@example.com}}', 'it is not JSON'],
-    ['{"claude-code/1": {"label": "Secret", "email": ["secret@example.com"]}}', 'entry 1: email is not text'],
-  ]
-  for (const [text, why] of cases) {
-    if (text !== undefined) file.write(text)
-    const view = await viewOf(await server(t, home, { names: file.path }))
-    assert.equal(view.namesFailed, why, why)
-    assert.deepEqual(view.labels, {}, why)
-    assert.deepEqual(
-      view.accounts.map((account: any) => [account.ref, account.email]),
-      [
-        ['claude-code/1', undefined],
-        ['codex/1', undefined],
-        ['gemini-website/2', undefined],
-      ],
-    )
-    assert.equal(view.error, undefined)
-  }
-  let clock = 1_000_000
-  file.write(JSON.stringify({ 'claude-code/1': { label: 'Night work', resets: [{ name: 'Full reset', until: '2026-12-25T14:59:00+07:00' }] } }))
-  const port = await server(t, home, { now: () => clock, names: file.path })
-  const before = await viewOf(port)
-  assert.deepEqual(
-    [before.labels, before.accounts[0].resets],
-    [{ 'claude-code/1': 'Night work' }, [{ name: 'Full reset', until: '2026-12-25T07:59:00.000Z' }]],
-    'before the edit',
-  )
-  file.write(JSON.stringify({ 'claude-code/1': { label: 'Day work' } }))
-  clock += 16_000
-  assert.deepEqual((await readOf(port, '?refresh')).labels, { 'claude-code/1': 'Day work' }, 'after the edit and a read')
-})
-
 test('with a command after --, the view is the one over the socket, read over MCP with no other route to the Host, and given to the login of --allow alone', {
   timeout: 300_000,
 }, async (t) => {

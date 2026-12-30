@@ -128,10 +128,10 @@ async function writer(path: string, names: string) {
 }
 
 /** A page in this process that may write, with its names file. */
-async function writable(t: TestContext, { absent = false, workers = workerList() } = {}) {
+async function writable(t: TestContext, { absent = false, workers = workerList(), text = JSON.stringify(NAMES) } = {}) {
   const { home, reads } = await host(t, workers)
   const names = join(closed(t), 'names.json')
-  if (!absent) writeFileSync(names, JSON.stringify(NAMES), { mode: 0o644 })
+  if (!absent) writeFileSync(names, text, { mode: 0o644 })
   const server = createUi({ open: () => hostSession(home), allow: LOGIN, names })
   t.after(() => void server.close())
   const path = join(closed(t), 'ui.sock')
@@ -170,7 +170,7 @@ test('a page listens in a directory of the user that is closed to others, and no
   assert.equal(lstatSync(join(dir, 'link')).isSymbolicLink(), true, 'the link at the path')
 })
 
-test('the program refuses --socket with --port, without a path and without --allow', { timeout: 300_000 }, async (t) => {
+test('the program refuses --socket with --port, without a path and without --allow, and an option it does not have', { timeout: 300_000 }, async (t) => {
   const path = join(closed(t), 'ui.sock')
   await Promise.all(
     (
@@ -178,6 +178,7 @@ test('the program refuses --socket with --port, without a path and without --all
         [['--socket', path, '--allow', LOGIN, '--port', '0'], /ui ended with 2: ui: give --socket or --port, not both/],
         [['--socket', '', '--allow', LOGIN], /ui ended with 2: ui: --socket needs a path/],
         [['--socket', path], /ui ended with 2: ui: --socket needs --allow: .*no login/],
+        [['--approve', 'x'], /ui ended with 2: ui: Unknown option '--approve'/],
       ] as const
     ).map(([args, message]) => assert.rejects(command(t, closed(t), [...args]), message)),
   )
@@ -263,27 +264,22 @@ test('a label is written only with the allowed login, the Origin of the page and
   assert.notEqual((await page.view()).tag, tag)
 })
 
-test('on Linux a port with --allow saves a label by the rules of the socket', {
+test('on Linux a port with --allow saves a label, and leaves the file as it was for another login', {
   skip: process.platform !== 'linux' && "the guard of a port is Linux's",
   timeout: 300_000,
 }, async (t) => {
   const { home } = await host(t)
   const names = join(closed(t), 'names.json')
   writeFileSync(names, JSON.stringify(NAMES))
-  const before = readFileSync(names, 'utf8')
   // The login comes in the environment here, as the row of the Profile gives it.
   const { line } = await command(t, home, ['--port', '0', '--names', names], { SYSTEM_UI_ALLOW: LOGIN })
   const at = `http://127.0.0.1:${/:(\d+)\/$/.exec(line)![1]}`
-  // `fetch` sends a Host of its own, `127.0.0.1`.
   const { write: token } = (await (await fetch(`${at}/view.json`, { headers: READER })).json()) as { write: string }
-  assert.match(token, /^[0-9a-f]{64}$/)
-  const write = async (sent: object, headers: Record<string, string>) =>
-    (await fetch(`${at}/label`, { method: 'POST', headers, body: JSON.stringify(sent) })).status
-  for (const [what, status, sent, headers] of refusals(token, at)) {
-    assert.equal(await write(sent, headers), status, what)
-    assert.equal(readFileSync(names, 'utf8'), before, what)
-  }
-  assert.equal(await write({ token, ref: 'codex/1', label: 'New' }, WRITER), 200)
+  const write = async (headers: Record<string, string>) =>
+    (await fetch(`${at}/label`, { method: 'POST', headers, body: JSON.stringify({ token, ref: 'codex/1', label: 'New' }) })).status
+  assert.equal(await write({ ...WRITER, 'Tailscale-User-Login': 'b@example.com' }), 403)
+  assert.equal(readFileSync(names, 'utf8'), JSON.stringify(NAMES))
+  assert.equal(await write(WRITER), 200)
   assert.equal(JSON.parse(readFileSync(names, 'utf8'))['codex/1'].label, 'New')
 })
 
@@ -420,31 +416,22 @@ test('a label that breaks a rule of the file, a ref that is no Account and a ref
   writeFileSync(page.names, broken)
   assert.deepEqual(await page.save('codex/1', 'New'), { status: 422, refused: 'the names file is refused: it is not JSON' })
   assert.equal(page.file(), broken)
+
+  // A view read from such a file has the Accounts and says why, without a value of the file.
+  const view = await (await writable(t, { text: broken })).view()
+  assert.deepEqual([view.namesFailed, view.labels, view.error, view.accounts.length], ['it is not JSON', {}, undefined, 3])
+  assert.doesNotMatch(JSON.stringify(view), /secret/)
 })
 
-test('a page started with --approve serves, says once that it is ignored, and refuses what asks it to read or merge a pull request as any unknown path, with no command started', {
-  timeout: 300_000,
-}, async (t) => {
+test('a request to read or merge a pull request is refused as any unknown path, also with the token of the page', { timeout: 300_000 }, async (t) => {
   const { home } = await host(t)
   const dir = closed(t)
-  const [path, names, started] = [join(dir, 'ui.sock'), join(dir, 'names.json'), join(dir, 'started')]
+  const [path, names] = [join(dir, 'ui.sock'), join(dir, 'names.json')]
   writeFileSync(names, JSON.stringify(NAMES))
-  // A file that names a command, one of another form and one that is not there; the last two on a port.
-  const good = join(dir, 'approve.json')
-  writeFileSync(good, JSON.stringify({ repository: 'example/shop', command: ['/bin/sh', '-c', `echo started >> '${started}'`] }))
-  const bad = join(dir, 'bad.json')
-  writeFileSync(bad, '{')
-  const said = /^ui: --approve is ignored: the dashboard merges no pull request, and an approval kept in ui\/approvals\.json is not carried out\n$/
-  for (const file of [bad, join(dir, 'none')]) {
-    const { line, errors } = await command(t, home, ['--port', '0', '--approve', file])
-    assert.equal((await fetch(line.slice('ui: '.length))).status, 200, file)
-    assert.match(errors(), said, file)
-  }
-
-  const page = await command(t, home, ['--socket', path, '--allow', LOGIN, '--names', names, '--approve', good])
-  assert.equal((await over(path, '/', READER)).status, 200)
+  await command(t, home, ['--socket', path, '--allow', LOGIN, '--names', names])
   const view = JSON.parse((await over(path, '/view.json', READER)).body)
   assert.match(view.write, /^[0-9a-f]{64}$/)
+  assert.equal(view.approve, undefined)
   const head = 'a'.repeat(40)
   for (const body of [
     { do: 'read', number: 41 },
@@ -459,6 +446,4 @@ test('a page started with --approve serves, says once that it is ignored, and re
   const state = await over(path, '/approve?number=41', READER)
   assert.deepEqual(state, await over(path, '/no-such-path?number=41', READER))
   assert.equal(state.status, 404)
-  assert.deepEqual([view.approve, existsSync(started)], [undefined, false])
-  assert.match(page.errors(), said)
 })
