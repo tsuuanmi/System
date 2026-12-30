@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Sets this Linux machine or Mac up for System, in one of three roles: docs/operations/setup.md#install-with-one-command.
+# Sets this Linux machine or Mac up for System, in one of three roles: docs/operations/install.md#with-one-command.
 # It runs under the bash 3.2 of macOS too.
 # Everything is in functions and the last line runs them, so a download that is cut short runs nothing.
 
 REPOSITORY=https://github.com/tsuuanmi/System.git
-SETUP=https://github.com/tsuuanmi/System/blob/main/docs/operations/setup.md
+GUIDE=https://github.com/tsuuanmi/System/blob/main/docs/operations
 NODE_VERSION=24.24.0
 NODE_SHA256_x64=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 NODE_SHA256_arm64=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
@@ -80,7 +80,7 @@ check_machine() {
 
 check_mac() {
   local version major minor
-  say "a Host on macOS is a trial, not supported: $SETUP#install-with-one-command says what was tried."
+  say "a Host on macOS is a trial, not supported: $GUIDE/add-a-machine.md#on-a-mac says what was tried."
   case $(uname -m) in
     arm64) ARCH=arm64 ;;
     x86_64)
@@ -189,7 +189,7 @@ need_node() {
 launcher_node() {
   local line node=''
   line=$(grep -m1 '^node=' "$HOME_DIR/bin/system") && eval "$line" && [[ -x $node ]] ||
-    die "$HOME_DIR/bin/system names no Node that runs: see $SETUP#when-something-fails."
+    die "$HOME_DIR/bin/system names no Node that runs: see $GUIDE/when-something-fails.md."
   NODE=$node
 }
 
@@ -330,7 +330,7 @@ refuse_another_host() {
   while IFS= read -r line; do [[ $line != ExecStart=* ]] || runs=$line; done <<<"$UNIT_TEXT"
   [[ $OS != Darwin ]] || runs=$(job_command)
   die "$UNIT is there and runs another Host, not the install in $HOME_DIR: ${runs:-it names no command}
-Nothing was changed. That Host is left to whoever installed it: see $SETUP#install-the-host."
+Nothing was changed. That Host is left to whoever installed it: see $GUIDE/install.md#by-hand."
 }
 
 # A Host has served from this install and no unit runs it: it was removed, perhaps because the Host was moved.
@@ -338,7 +338,7 @@ refuse_to_start_again() {
   local bin unit=$HOME/.config/systemd/user
   bin=$(printf %q "$HOME_DIR/bin/system")
   die "$HOME_DIR has served before (it holds a state.sqlite) and has no unit system-host, so nothing was changed.
-To write the unit and start it, in a shell whose PATH finds claude, git and Node 24 ($SETUP#install-the-host):
+To write the unit and start it, in a shell whose PATH finds claude, git and Node 24 ($GUIDE/install.md#by-hand):
   (
     set -e
     mkdir -p $(printf %q "$unit")
@@ -379,7 +379,7 @@ refuse_to_load_again() {
   list=$(printf %q "$HOME_DIR/system-host.plist")
   root_commands
   die "$HOME_DIR has served before (it holds a state.sqlite) and has no launchd job system-host, so nothing was changed.
-To write the property list and load it, in a shell whose PATH finds claude, git and Node 24 ($SETUP#install-the-host; an administrator can run the line with sudo from another account):
+To write the property list and load it, in a shell whose PATH finds claude, git and Node 24 ($GUIDE/install.md#by-hand; an administrator can run the line with sudo from another account):
   (
     set -e
     umask 077
@@ -485,10 +485,10 @@ list_what_is_left() {
   else printf -- '- Install Claude Code (https://code.claude.com/docs/en/setup) and sign in: claude\n'; fi
   if PATH=$GIVEN_PATH command -v gh >/dev/null; then printf -- '- Sign in to GitHub, if you have not: gh auth login\n'
   else printf -- '- Install gh (https://cli.github.com) and sign in: gh auth login\n'; fi
-  printf -- '- Add Accounts: %s#add-an-account\n' "$SETUP"
-  printf -- '- Approve your first workspace: %s#add-a-project\n' "$SETUP"
-  printf -- '- Connect a Coordinator: %s#connect-a-coordinator\n' "$SETUP"
-  printf -- '- Back up every day: %s#back-up-every-day\n' "$SETUP"
+  printf -- '- Add Accounts: %s/add-an-account.md\n' "$GUIDE"
+  printf -- '- Approve your first workspace: %s/add-a-project.md\n' "$GUIDE"
+  printf -- '- Connect a Coordinator: %s/connect-a-coordinator.md\n' "$GUIDE"
+  printf -- '- Back up every day: %s/back-up.md\n' "$GUIDE"
   [[ :$GIVEN_PATH: == *":$HOME/.local/bin:"* ]] ||
     printf -- '- Put ~/.local/bin on your PATH: export PATH="$HOME/.local/bin:$PATH" in your shell profile\n'
   [[ $(PATH=$GIVEN_PATH node --version 2>/dev/null) == v"${NODE_VERSION%%.*}".* ]] ||
@@ -804,7 +804,7 @@ main() {
     [[ -z $TO ]] || say "--to $TO is ignored: to move this install, run system update --to $TO"
   elif [[ -e $HOME_DIR/state.sqlite ]]; then
     die "$HOME_DIR holds a state.sqlite and no install, so nothing was changed: \`host check\` or \`host serve\`, run from a checkout without a SYSTEM_HOME of its own, makes one.
-If a Host carried Works on it, keep it and follow $SETUP#install-the-host. If not, move $HOME_DIR/state.sqlite away and run this again."
+If a Host carried Works on it, keep it and follow $GUIDE/install.md#by-hand. If not, move $HOME_DIR/state.sqlite away and run this again."
   fi
 
   if [[ $OS == Darwin ]]; then find_job; else find_unit; fi

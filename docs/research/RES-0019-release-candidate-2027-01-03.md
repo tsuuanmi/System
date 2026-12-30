@@ -3,7 +3,10 @@ id: RES-0019
 status: active
 date: 2026-12-26
 summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result of the candidate.
-related: ["[[docs/requirements/stability]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]", "[[docs/architecture/component-boundaries]]", "[[docs/operations/recovery-and-releases]]"]
+<<<<<<< HEAD
+related: ["[[docs/requirements/stability]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]"]
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 
 # Release candidate of 1 January 2027
@@ -29,7 +32,7 @@ This record is the scope that gate 1 asks for, decided by the operator. The meth
 | Use cases | Development, Research from sources, and Operations for one system alone: the unattended Schedules of the Host, by the case `packages/schedule/cases/schedules.yml`. Each with the evidence that [the requirement](../requirements/stability.md) asks for it, which also says that an Operations result holds only for the system it names. Not Research by analysis. |
 | Allowed Workflows | `development`, `research` and `operations` [serve these use cases](../requirements/purpose.md#target-outcomes). Whether others, such as `review` or `investigate`, belong to the claim: not recorded. |
 | Supported environment | One operator and one Host on Linux; [a Host on macOS is not supported yet](../operations/add-a-machine.md#on-a-mac). The versions of the distribution, kernel, Node, git, bubblewrap and systemd: not recorded. |
-| Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../requirements/stability.md#the-sandbox)). |
+| Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../architecture/development-phase.md#the-condition)). |
 | Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. What a repair repeats, and whether it starts the window again: [the requirement](../requirements/stability.md#two-levels). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, from 1 to 8 January 2027, for the stable level, which this record does not claim. The Operations task has [a window of its own](#the-operations-task), which begins no later than the 48 hours and ends before those 7 days do. |
 | Sample size | 10 real tasks, [listed before the window starts](#the-ten-tasks). |
 | Risks | [Below](#known-risks). That the operator agreed to them: not recorded. |
@@ -39,7 +42,7 @@ This record is the scope that gate 1 asks for, decided by the operator. The meth
 | Installation | [Install the Host](../operations/install.md) |
 | Update and way back | [Update and go back](../operations/update.md) |
 | Approval | [Record an operator's answer](../operations/work-and-clients.md#record-an-operators-answer) |
-| Diagnosis | [When something fails](../operations/when-something-fails.md) and [Recover safely](../operations/recovery-and-releases.md#recover-safely) |
+| Diagnosis | [When something fails](../operations/when-something-fails.md) and [after a restart](../../packages/work/docs/after-a-restart.md) |
 
 The claim is that of a release candidate, not of a stable release. Of unattended operation, which
 gate 2 lets a candidate claim only when it was tested, it covers no more than what the case measures
@@ -94,7 +97,7 @@ Workflow on the case `packages/schedule/cases/schedules.yml`.
   candidate. When a repair makes a new commit inside the window, what the run still counts for is
   decided [as the requirement says](../requirements/stability.md#two-levels).
 - **Accepted:** when the case holds, with every limit measured and met
-  ([what a pass is](../requirements/pass.md#operations)). The limits are those the case has at the
+  ([what a pass is](../requirements/pass.md)). The limits are those the case has at the
   commit of the candidate, where the Work reads them; they are in `dev` already, and none is loosened
   for this run.
 - **What the requirement adds:** an Operations result is measured
@@ -117,9 +120,9 @@ The cases are those of [the requirement](../requirements/stability.md#recovery-c
 | --- | --- |
 | Stop just before, or just after, the Host records a finished step | `packages/host/tests/work.test.ts`: the tests of a Host killed around the record of a finished step, and between the push and the opening of a pull request |
 | Stop while a Check runs | The same file: the tests of a stop by SIGTERM and of a kill by name |
-| Read the records of the previous release | The same file: the test that opens the store of the previous release. [What it does not show](../operations/remake-the-previous-store.md) is shown by [opening a copy of the store](../operations/open-a-copy-of-the-store.md) with the candidate |
+| Read the records of the previous release | The same file: the test that opens the store of the previous release. [What it does not show](../operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) is shown by [opening a copy of the store](../operations/rehearse-a-release.md#open-a-copy-of-the-store) with the candidate |
 | Interrupt an update, or make one fail | `packages/host/tests/update.test.ts` |
-| Go back while a Work is unfinished, then update again | The same file, with stand-ins. With real releases: the [rehearsed way back](../operations/open-a-copy-of-the-store.md#rehearse-the-way-back) |
+| Go back while a Work is unfinished, then update again | The same file, with stand-ins. With real releases: the [rehearsed way back](../operations/rehearse-a-release.md#rehearse-the-way-back) |
 | Deliver the same request twice | `packages/work/tests/work.test.ts` |
 | Deliver the same signal twice | In parts, for the due time of a Schedule: `packages/schedule/tests/schedule.test.ts` and `faults.test.ts`. |
 

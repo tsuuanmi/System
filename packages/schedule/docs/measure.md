@@ -1,11 +1,10 @@
 ---
 summary: How the Schedules of a Host are measured against the limits of the case, and what the faults command does
 covers: [packages/schedule/bin/measure.ts, packages/schedule/bin/faults.ts, packages/schedule/cases/schedules.yml]
-related: ["[[packages/schedule/docs/failures]]", "[[packages/schedule/docs/after-a-restart]]", "[[packages/verification/docs/operations]]"]
 ---
 # The Schedule case
 
-Part of [schedule](../README.md). A Task of [`operations`](../../work/docs/workflows.md#operations) names the case `packages/schedule/cases/schedules.yml`. By hand, from an installed checkout, as the Host's user:
+A Task of [`operations`](../../work/docs/workflows.md#operations) names the case `packages/schedule/cases/schedules.yml`. By hand, from an installed checkout, as the Host's user:
 
 ```sh
 SYSTEM_HOME=<Host home> SYSTEM_SINCE=<ISO time> SYSTEM_UNTIL=<ISO time> node packages/schedule/bin/measure.ts
@@ -18,13 +17,13 @@ The last line of stdout is one JSON object: for each limit a `value` and its `so
 | --- | --- | --- |
 | `unanswered` | 2 % | Ended Questions whose first Work failed and whose retry failed or never existed |
 | `first-failure` | 5 % | Ended Questions whose first Work failed |
-| `unreported` | 0 | Due times with neither a Work nor a [record](failures.md#due-times-without-a-firing) |
+| `unreported` | 0 | Due times with neither a Work nor a record |
 | `duration-p95` | 30 minutes | p95 from admission to end over all Schedule Works that ended |
 | `growth` | 5 GB a day | Files made or changed in the window |
 | `recovery` | 60 seconds | The longest time from a kill of the Host until it is ready |
 | `lost-or-twice` | 0 | Firings lost or carried out twice after the faults |
 
-The [report](../../api/docs/report.md#schedules) defines what is ended.
+[`work.report`](../../work/src/report.ts) defines what is ended.
 
 ## Growth
 

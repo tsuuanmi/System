@@ -1,7 +1,6 @@
 ---
-summary: How to move an installed Host to a newer or an earlier release, and what the update does by itself
+summary: How to move an installed Host to a newer or an earlier release, also with a backup, and what the update does by itself
 covers: [packages/host/src/release.ts]
-related: ["[[docs/operations/when-something-fails]]"]
 ---
 # Update and go back
 
@@ -11,7 +10,6 @@ related: ["[[docs/operations/when-something-fails]]"]
 
 - **Note the release that runs**, `root` of `system host status`: it is the way back.
 - **Submit nothing** between the backup below and the update, and see that no Schedule does. That backup is the only way back once the new release wrote a record that the older one [cannot read](what-closes-the-way-back.md).
-- **From a `development` Workflow before version 11 to a later one:** give an Account [`review.finding`](give-an-account-work.md#reviews), or most `development` submissions are refused.
 - **A patch for a row that the new release does not have**, such as `- id: evolution` in `cordis.patch.yml`, changes nothing, and `settings.reason` of `system host status` says `patch: entry "evolution" not found` until you take it out.
 
 ## Update
@@ -36,11 +34,11 @@ system backup --to "$home/backups/before-update" && system update
 3. It switches `current` and restarts the Host. When the Host does not come up within five minutes, it goes back by itself.
 4. It updates the [links to the skills](connect-a-coordinator.md#the-skills) and keeps this release and the one before.
 
-**Interrupted after the switch**, it does [not go back](../../packages/host/docs/update.md), and neither does the next run.
+**Interrupted after the switch**, it does not go back, and neither does the next run.
 
 ## Go back
 
-First read [what closes the way back](what-closes-the-way-back.md). Make no new backup: it could remove the one from before the update. While the Host answers, `system update --to <commit>` is enough. When it does not, stop it first, or the update changes nothing ([on a Mac](install-on-macos.md#run-it)):
+First read all of [what closes the way back](what-closes-the-way-back.md): settings to take out, and Works to let end. Make no new backup: it could remove the one from before the update. While the Host answers, `system update --to <commit>` is enough. When it does not, stop it first, or the update changes nothing ([on a Mac](install-on-macos.md#run-it)):
 
 ```sh
 systemctl --user stop system-host
@@ -49,6 +47,27 @@ systemctl --user start system-host
 ```
 
 `<commit>` is the release you noted. Else take `release` in the `backup.json` of the backup from before the update, or try the others in `~/.system/releases`, the newest first.
+
+After a release, follow [its steps](../../.agents/skills/release/SKILL.md#6-go-back).
+
+### Go back with a backup
+
+Only when the older release does not come up because it [cannot read the store](what-closes-the-way-back.md#records-in-the-store). **You give up every Work that came after the backup**, which must be one that release made or reads. Submit nothing until the last step is done.
+
+1. Stop [what submits](move-the-host.md#empty-and-stop-the-old-host), then [the Host and the backup timer](restore-a-backup.md#1-stop-the-host).
+2. `system update --to <commit>`.
+3. [Restore](restore-a-backup.md#2-move-aside-and-copy) `before-update/<time>`. The logins stay in the home.
+4. Put back from `<Host home>-replaced/<set aside>` the notes, with this block, `reports.yml` and, by hand, the later settings that do not close the way back. Never `schedules/`. **Then [set the Schedules aside](move-the-host.md#empty-and-stop-the-old-host)**: one whose time has passed fires at the start.
+
+   ```sh
+   home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd) &&
+   aside=$home-replaced/'<set aside>' && [ -d "$aside/projects" ] &&
+   { [ ! -e "$home/projects" ] || mv "$home/projects" "$aside/projects-of-the-backup"; } &&
+   cp -a "$aside/projects" "$home/"
+   ```
+
+5. [Start](restore-a-backup.md#4-before-the-first-start). `root` in the status must end in `<commit>`.
+6. [Move the other machines](#move-the-other-machines), connect the `system` MCP server again in each open session, put the Schedules back, then start what submits. A Schedule can [stand still](../../packages/host/docs/backup.md#a-schedule-that-stands-still).
 
 ## Move the other machines
 

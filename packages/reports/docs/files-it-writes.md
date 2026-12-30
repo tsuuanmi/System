@@ -1,11 +1,10 @@
 ---
 summary: What the command writes for a Topic, why it refuses a file, and which branch a result goes to
 covers: [packages/reports/src/page.ts, packages/reports/src/github.ts]
-related: ["[[packages/reports/docs/ask-a-question]]"]
 ---
 # The files it writes
 
-Part of [reports](../README.md). For each Topic, only inside `<directory>/<topic>/`:
+For each Topic, only inside `<directory>/<topic>/`:
 
 | File | The command's part |
 | --- | --- |

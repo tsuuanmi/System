@@ -9,7 +9,7 @@ The homes, the rules and the format: [Write documents](../../../docs/governance/
 
 ## 1. Find the home
 
-`python3 scripts/docs.py trace <file>` lists the pages that describe a source file or are related to a page;
+`python3 scripts/docs.py trace <file>` lists the pages that describe a source file;
 `git grep '^summary:' -- '*.md'` lists what every page answers. For the rest, `grep` the fact's own words. A rule that every
 session needs before it starts belongs in [AGENTS.md](../../../AGENTS.md). Where two state the same fact, keep one and link to
 it from the other.
@@ -27,7 +27,8 @@ page that describes it. The report holds, in a Work in the evidence of the crite
   found.
 
 A new skill is a directory `.agents/skills/<name>/` with a `SKILL.md` whose `description` says when to use it, and a link of the
-same name in `.claude/skills/`.
+same name in `.claude/skills/`. `test`, `verify` and [`shared/AGENTS.md`](../../shared/AGENTS.md) reach Workers of every repository: they hold only what
+is true in each and may be published, and name nothing of System.
 
 One that Workers are to follow, or a new rule in one, is tried before the merge: the Coordinator
 [replays](../../replay/README.md) Tasks whose later findings are known, some unseen while writing it, with the skill, and sees
@@ -36,7 +37,7 @@ a Coordinator, the pull request says it was not tried.
 
 ## 3. Check
 
-Commit, then run the [checks](../../../docs/governance/documentation.md#check-a-change) against `origin/dev`. Read each page
+Run `python3 scripts/docs.py check`, commit, then run `python3 scripts/docs.py impact origin/dev`. Read each page
 that `impact` names. If it is still true, waive it on one line of a commit, or as a Worker in the `reason` of your report. A repair does not rewrite the text of the pull request: there the Coordinator adds the line.
 
 ```text

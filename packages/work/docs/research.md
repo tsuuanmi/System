@@ -1,10 +1,14 @@
 ---
+<<<<<<< HEAD
 summary: What the two research Workflows give, step by step
+=======
+summary: How the result of a research round is posted on a pull request
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml]
-related: ["[[packages/work/docs/workflows]]"]
 ---
 # Research
 
+<<<<<<< HEAD
 Code: `workflows/`. How to ask and how to read the answer is in [Ask for research](../../../docs/operations/ask-for-research.md).
 
 - `research` answers from sources outside the project. A program checks its quotations.
@@ -26,3 +30,8 @@ Code: `workflows/`. How to ask and how to read the answer is in [Ask for researc
 3. One line, `Evidence: <n> of <m> found`, about the points that `evidence` asks for. Where some are missing, `; missing: ` and their names follow, with `;` between two. An empty line follows.
 
 Of `research` the Host reads them as [fields](../../api/docs/research-results.md).
+=======
+A `research` Task with `round` has its result posted on that pull request.
+
+The comment begins with `System Host: research Work <id>`, by which the Host finds it again, so none is posted twice. Paths under the home or the temporary directory and whole lines of the Memory are replaced, a [login value](publish.md#what-refuses-it) refuses it, and it notifies nobody. When the pull request is not open the publication is `failed`; `work.publish` tries again.
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8

@@ -1,6 +1,10 @@
 ---
+<<<<<<< HEAD
 summary: Declare a Schedule, write and try its Questions, know what a Firing does, pause it and remove it
 related: ["[[docs/operations/schedule-status]]", "[[docs/architecture/system-architecture]]"]
+=======
+summary: Declare a Schedule, write and try its Questions, read how it is doing, and remove it
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 ---
 # Schedules
 
@@ -43,17 +47,27 @@ The running Host applies the edit within seconds. It worked when `system host st
 
 The operations [`schedule.change` and `question.change`](../../packages/api/docs/schedules.md) do the same without an editor, by MCP or the command line.
 
-### What a Firing does
+### Read its status
 
-- It asks the first name after the last admitted Question, starting again after the last. One whose Work failed is asked once more at once.
-- `at` is read in the machine's time zone. A new Schedule waits for its first time.
-- While the last Work runs, a due Firing is skipped. Times missed while the Host was down fire once together.
-- **Keep the state file** `<Host home>/schedules/<name>.json`, also of a removed Schedule: [without it](../../packages/schedule/docs/after-a-restart.md#when-the-state-file-is-lost) the Schedule begins again with its first Question. To start over, use a new name.
+`system host status` gives under `schedules` each name, `nextAt`, the `last` Work, and any `reason` and `trouble`. Unread answers: `system research list --topic <Schedule name> --handled no`, then `system research show --work <id>`; [mark each](ask-for-research.md#afterwards) once used. Due times lost in a past period: [the work report](answer-how-system-is-doing.md#read-the-work-report).
 
-The exact rules: [Time and state](../../packages/schedule/docs/a-firing.md).
+| It shows | Do |
+| --- | --- |
+| `overrun` | Inspect `work`. Narrow the Question or widen the cadence |
+| `missed` | Check the service logs, and keep the Host serving at due times |
+| `failing` | Inspect `work` and any `reason`. Correct the Question or the setup |
+| Admission is refused | Correct what the reason names. No later Question is asked until this one is admitted or its file is moved out of the directory. A refused retry is different: it is dropped, and the next Firing goes on |
+| An admission has no certain receipt | Keep the state file, and do not change the Schedule's `project` meanwhile, which can drop the request |
+| Another `reason` | Correct what it names; [what a Firing does](../../packages/schedule/README.md#how-it-works) |
 
 ### Pause or remove it
 
+<<<<<<< HEAD
 `paused: true` in its entry keeps it listed and asks nothing; without it, the Schedule waits for its next time. **Take `paused` out before you [go back](../../packages/schedule/README.md#going-back) to a release that does not know it.**
 
 To remove it, delete its entry, and write `schedules: []` when none is left: an empty `schedules:` is refused, and the Schedule goes on firing. It is gone when `system host status` no longer lists it.
+=======
+**Keep the state file** `<Host home>/schedules/<name>.json`: without it a Schedule of that name begins again with its first Question.
+
+Delete its entry, and write `schedules: []` when none is left: an empty `schedules:` is refused, and the Schedule goes on firing. It is gone when `system host status` no longer lists it.
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8

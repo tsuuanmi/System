@@ -1,6 +1,5 @@
 ---
 summary: What System must deliver, for which kinds of work, what it leaves out and how success is measured
-related: ["[[docs/requirements/vision]]", "[[docs/requirements/philosophy]]", "[[docs/requirements/stability]]", "[[docs/architecture/system-architecture]]"]
 ---
 # Purpose
 
@@ -24,7 +23,7 @@ A product goes through Research, Development and Operations, and back again. It 
 - **Development to Operations:** a change to a product in use names the limit it must keep.
 - **Operations to Research or Development:** a broken limit becomes an item of the list. Its repair starts when the Operator agrees.
 
-Whoever coordinates keeps these rules; the Host enforces none of them. The dashboard shows [the stage and the limits](../../packages/ui/docs/operations-page.md) of a product.
+Whoever coordinates keeps these rules; the Host enforces none of them. The dashboard shows [the stage and the limits](../../packages/ui/src/operations.ts) of a product.
 
 ## Requirements
 

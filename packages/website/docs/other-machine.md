@@ -1,11 +1,10 @@
 ---
 summary: Run the turns of a website Account on another machine - set it up, keep it in step, read its failures
 covers: [packages/website/src/remote.ts, packages/website/bin/website-machine.ts]
-related: ["[[docs/operations/add-a-machine]]", "[[packages/work/README]]", "[[docs/architecture/authority]]"]
 ---
 # Turns on another machine
 
-Part of [website](../README.md). An Account of any row but `muse-website` can run its turns on another machine of the operator. The Host sends the text and the login over SSH, and the same provider code runs there.
+An Account of any row but `muse-website` can run its turns on another machine of the operator. The Host sends the text and the login over SSH, and the same provider code runs there.
 
 ```yaml
         machine:                          # a field of the Account
@@ -27,7 +26,7 @@ Part of [website](../README.md). An Account of any row but `muse-website` can ru
 
 ## When it fails
 
-Every case is [`overloaded`](failures.md). The turn never runs in the Host instead, and the text is not sent again. The reason names the machine, and says so when the turn was not sent. When the connection was lost during the turn, whether the website has the text is not known.
+Every case is `overloaded`. The turn never runs in the Host instead, and the text is not sent again. The reason names the machine, and says so when the turn was not sent. When the connection was lost during the turn, whether the website has the text is not known.
 
 ## What must stay true
 

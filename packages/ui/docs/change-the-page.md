@@ -4,7 +4,7 @@ covers: [packages/ui/src/page.ts, packages/ui/src/page/index.html, packages/ui/s
 ---
 # Change the page
 
-Part of [ui](../README.md). `src/page.ts` joins the page when the server starts: `src/page/index.html`, with the files of `style/` and `script/` in the order it names. The scripts are one scope. Each file has the name of its subject.
+`src/page.ts` joins the page when the server starts: `src/page/index.html`, with the files of `style/` and `script/` in the order it names. The scripts are one scope. Each file has the name of its subject.
 
 How a page looks and what it says follows the skill [`frontend-design`](../../../.agents/skills/frontend-design/SKILL.md): read it before you change either.
 

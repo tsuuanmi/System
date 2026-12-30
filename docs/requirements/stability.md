@@ -1,6 +1,5 @@
 ---
 summary: What evidence makes one release candidate stable
-related: ["[[docs/requirements/purpose]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]", "[[docs/research/RES-0019-release-candidate-2027-01-03]]"]
 ---
 # Stable release qualification
 
@@ -39,7 +38,7 @@ A **blocker** is any of these in the qualified Workflows:
 
 ## Recovery cases
 
-After each case, read back the records, the final result and the outside effects. Nothing is lost and nothing is done twice. A step that the stop cut off may [run again once](../operations/recovery-and-releases.md#recover-safely), and a Work that ends failed for it is not lost: its record stays, with its evidence and the reason.
+After each case, read back the records, the final result and the outside effects. Nothing is lost and nothing is done twice. A step that the stop cut off may [run again once](../../packages/work/docs/after-a-restart.md#the-step-that-was-stopped), and a Work that ends failed for it is not lost: its record stays, with its evidence and the reason.
 
 - Stop the Host just before and just after it records a finished step.
 - Stop the Host while a Check runs.
@@ -48,16 +47,6 @@ After each case, read back the records, the final result and the outside effects
 - Move the branch while a release or a merge runs, and lose the answer to a push.
 - Go back to the previous release while a Work is unfinished, then update again. The update [waits until no Work is](../operations/update.md) and only then switches.
 - Deliver the same request or signal twice.
-
-## The sandbox
-
-This is the sandbox of the Workers' commands and of the Check, not the framework's `sandbox` row.
-
-| For | What holds |
-| --- | --- |
-| Now | A setting, off by default. The Host that carries this repository's Works has it on |
-| A release candidate | Its scope record says whether it is on. It counts as evidence only as gate 3 says |
-| Stable | On, and proven in the target environment by the real runs of [the condition](../architecture/development-phase.md#the-condition) |
 
 ## What does not qualify
 

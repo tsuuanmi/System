@@ -1,11 +1,10 @@
 ---
 summary: Every setting of the rows claude-code and codex and of their Accounts, with its default
 covers: [packages/runtime/src/claude-code.ts, packages/runtime/src/codex.ts]
-related: ["[[packages/runtime/docs/accounts-and-quota]]", "[[packages/runtime/docs/confinement]]", "[[packages/runtime/docs/antigravity]]"]
 ---
 # Settings
 
-Part of [runtime](../README.md). The row `antigravity` has [its own](antigravity.md#set-it-up).
+The row `antigravity` has [its own](antigravity.md#set-it-up).
 
 ```yaml
 - id: claude-code
@@ -27,12 +26,12 @@ Without an Account, `claude-code` registers `claude-code/1` on the operator's ow
 | --- | --- | --- |
 | `command` | `claude`, `codex` | The CLI |
 | `timeoutMinutes` | `60` | A backstop for a hung run |
-| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go: [a directory of your own](run-an-attempt.md#the-root), outside the Host home. For Claude Code with the sandbox on [its path must be short](sockets-and-temporary-directories.md#temporary-directories) |
+| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go: a directory of your own, outside the Host home. For Claude Code with the sandbox on [its path must be short](confinement.md#sockets-and-temporary-directories) |
 | `sandbox` | `false` | The CLI's own [sandbox](confinement.md) for commands |
-| `denyRead` | `[]` | Absolute paths the Worker [may not read](hide-paths.md) |
+| `denyRead` | `[]` | Absolute paths the Worker [may not read](confinement.md#hide-paths-with-denyread) |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths commands may write, besides the worktree. Claude Code skips one that does not exist, without a word |
-| `allowLocalSockets` | `false` | With the sandbox on: commands may use [Unix sockets](sockets-and-temporary-directories.md). **Codex then needs `true`**. Refused on macOS |
-| `commandHome` | the operator's home, read-only | With the sandbox on: the `HOME` of commands, which they may write. Make it yourself, or the Attempt fails. It may lie [in the Host home](hide-paths.md#a-commandhome-in-the-host-home) |
+| `allowLocalSockets` | `false` | With the sandbox on: commands may use [Unix sockets](confinement.md#sockets-and-temporary-directories). **Codex then needs `true`**. Refused on macOS |
+| `commandHome` | the operator's home, read-only | With the sandbox on: the `HOME` of commands, which they may write. Make it yourself, or the Attempt fails. It may lie [in the Host home](confinement.md#a-commandhome-in-the-host-home) |
 | `maxConcurrentAttempts` | `1` | Attempts at once for each Account |
 | `accounts` | `[]` | The logins, one Worker each |
 
@@ -60,7 +59,7 @@ Without an Account, `claude-code` registers `claude-code/1` on the operator's ow
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `tokenRef` | required | The name of the credential with the token. Refused [on macOS with the sandbox on](confinement-on-macos.md#where-the-login-is) |
+| `tokenRef` | required | The name of the credential with the token. Refused [on macOS with the sandbox on](confinement-on-macos.md) |
 | `configDir` | `accounts/<ref>` in the Host home | The CLI's directory for this login. A relative path is taken from `accounts` there |
 | `sessionDays` | none | How many days the CLI keeps its session files. **It then deletes older ones for good**: transcripts, logs, file history, shell snapshots, to-do lists and its backups. Not for a `configDir` a person also works in. Without it System sets nothing; the repository's own settings still count |
 | `machine` | none | The entry of `machines` where its Attempts run, or a list in the order they are tried |
@@ -69,4 +68,4 @@ Without an Account, `claude-code` registers `claude-code/1` on the operator's ow
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`. A relative path is taken from `accounts` there. It must be writable and stay the same directory: the CLI refreshes `auth.json` there. **System [deletes its old sessions](go-on-in-a-session.md#codex)** |
+| `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`. A relative path is taken from `accounts` there. It must be writable and stay the same directory: the CLI refreshes `auth.json` there. **Each Attempt deletes the files under its `sessions` that did not change for 30 days**, also a person's old sessions; a `sessions` that is a link is not cleaned |

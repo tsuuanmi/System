@@ -1,6 +1,5 @@
 ---
 summary: How to decide what System reuses, builds, splits, adds and removes
-related: ["[[docs/requirements/vision]]", "[[docs/requirements/purpose]]", "[[docs/architecture/system-architecture]]", "[[docs/architecture/built-on]]"]
 ---
 # Philosophy
 
@@ -20,7 +19,7 @@ Start with the smallest option that can deliver a verified result:
 | Build | What is still missing? Build only that |
 | Replace | Does the better option pass the same task and criteria? Keep recovery and a way back before the old part goes |
 
-What each package reuses: [built on](../architecture/built-on.md).
+What each package reuses: [built on](../../packages/README.md).
 
 ## Whole tasks first
 
@@ -42,7 +41,7 @@ A Worker writes a change in minutes; reading and proving it takes longer. So the
 Every plan takes them in order, before its Task is written.
 
 1. **Question each requirement.** Name who asked and what happens without it. The Operator's too is questioned, with a number or case; only they drop it.
-2. **Delete.** Before adding, look for what to delete: how often and by whom it was used, and when last. A new part that does an old one's work replaces it in the same change. When nothing ever needs adding back, too little was deleted. Before a plan deletes features, tests, data or protections, ask the Operator one question for them all; a change's [surplus](../../.agents/skills/test/lean.md#delete-the-surplus) needs no asking.
+2. **Delete.** Before adding, look for what to delete: how often and by whom it was used, and when last. A new part that does an old one's work replaces it in the same change. When nothing ever needs adding back, too little was deleted. Before a plan deletes features, tests, data or protections, ask the Operator one question for them all; a change's [surplus](../../.agents/skills/test/SKILL.md#delete-the-surplus) needs no asking.
 3. **Simplify** only what is left.
 4. **Make faster** the longest part, measured first, waiting counted.
 5. **Automate last** what was done by hand several times and was worth doing, with a day to check it is still used.

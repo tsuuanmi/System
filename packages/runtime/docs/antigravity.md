@@ -1,11 +1,14 @@
 ---
 summary: How to have the Antigravity CLI write the synthesis of a research, what is sent to the vendor, and what stays open
 covers: [packages/runtime/src/antigravity.ts]
-related: ["[[packages/work/README]]", "[[packages/runtime/docs/confinement]]", "[[packages/runtime/docs/failures]]"]
 ---
 # Antigravity
 
+<<<<<<< HEAD
 Part of [runtime](../README.md). The row registers one Worker, for the step [`research.synthesis`](../../work/docs/research.md) alone, through the CLI `agy` on the operator's own login. System does not send, copy or change that login: it reads the file only to keep its value out of what it stores and publishes. A Host has the row only when [its own settings](../../host/README.md) add it.
+=======
+The row registers one Worker, for the step `review.finding` alone, through the CLI `agy` on the operator's own login. System does not send, copy or change that login: it reads the file only to keep its value out of what it stores and publishes. A Host has the row only when [its own settings](../../host/README.md) add it.
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 
 ## Set it up
 
@@ -53,8 +56,24 @@ Part of [runtime](../README.md). The row registers one Worker, for the step [`re
 
 ## What stays open
 
+<<<<<<< HEAD
 - **The operator's own hooks and MCP servers of the CLI**, in `~/.gemini/config`, start in a run too, outside its sandbox and whatever the settings refuse.
 - **The conversations** that the CLI keeps in the operator's home, with the prompt and the text. System does not remove them.
 - **An answer that says it could not do the step** counts as its text.
 - **Perhaps the operator's own allow rules and personal skills**, beside the settings of the run. Not tried.
+=======
+Closed, for tools and commands:
+
+- **Reads** of the home, the Host homes, [every login](confinement.md#the-logins-that-are-hidden) and each entry of `/` that is not the system's own.
+- **Writes** anywhere but in `TMPDIR` of the Attempt, the checkout included.
+- **The network** for commands, tools that open a URL and MCP servers; and **paid credits**.
+
+Open:
+
+- **The operator's own hooks and MCP servers of the CLI**, in `~/.gemini/config`, start in a review too, outside the sandbox.
+- **The conversations** that the CLI keeps in the operator's home. System does not remove them, so what a review read stays there.
+- **Reads of `/etc`, `/run` and `/var`**, so of a repository or secret there, and of what others leave readable in `/var/tmp`.
+- **Perhaps the machine's sockets** in `/run`, a [way out of the sandbox](confinement.md#sockets-and-temporary-directories), and the operator's personal skills. Not tried.
+- **Perhaps the operator's own allow rules**, beside those of the run. Not tried.
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 - A web search that the model asks of the service, and a subagent that it starts in the same session.

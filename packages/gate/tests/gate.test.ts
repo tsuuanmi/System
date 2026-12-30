@@ -441,6 +441,25 @@ const FILES: Record<string, string[]> = {
     'packages/work/workflows/review.yml',
   ],
   [INSTALL]: ['.npmrc', 'packages/api/.pnpmfile.cjs'],
+<<<<<<< HEAD
+=======
+  // Some are listed above too, or in part below, and lead to that as well.
+  [JUDGES]: [
+    ...['development/SKILL', 'docs/SKILL', 'orchestration/SKILL', 'release/SKILL', 'research/SKILL', 'research/schedules', 'test/SKILL', 'verify/SKILL'].map(
+      (name) => `.agents/skills/${name}.md`,
+    ),
+    'cases/small.yml',
+    'packages/mcp/skills/intent/SKILL.md',
+    'packages/mcp/skills/system/SKILL.md',
+    'packages/schedule/bin/faults.ts',
+    'packages/schedule/bin/measure.ts',
+    'packages/schedule/cases/schedules.yml',
+    ...['checks', 'citations', 'contain', 'index', 'operations', 'page-text', 'pdf-text', 'protocol', 'remote', 'scratch'].map(
+      (name) => `packages/verification/src/${name}.ts`,
+    ),
+    ...['brainstorm', 'development', 'investigate', 'operations', 'research', 'review'].map((name) => `packages/work/workflows/${name}.yml`),
+  ],
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 }
 /** Files the repository may hold and does not. */
 const ABSENT = ['packages/gate/docs/new.md', 'packages/merge/docs/new.md', 'scripts/new.sh', ...FILES[INSTALL]!]
@@ -530,7 +549,44 @@ describe('what the change itself asks', () => {
     assert.deepEqual(touched(asksOf(base, change)), expected)
   })
 
+<<<<<<< HEAD
   test('another part of such a file, a file that is not listed, and an edited test are not asked', () => {
+=======
+  test('each file that a source of the Check imports by a relative path is listed as the Check', () => {
+    // `workflows.ts` runs no Check: it reads the files that say which steps a Work has.
+    const reached = new Set(FILES[CHECK]!.filter((path) => path.endsWith('.ts') && path !== 'packages/work/src/workflows.ts'))
+    // A set gives what is added to it while it is read, so the imports of an import are followed too.
+    for (const path of reached) {
+      for (const [, imported] of source(path).matchAll(/\b(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) reached.add(join(dirname(path), imported!))
+    }
+    assert.deepEqual(
+      [...reached].filter((path) => !touched(rereadsOf({ [path]: '' }, { [path]: '\n' }))[CHECK]?.includes(path)),
+      [],
+    )
+  })
+
+  test('each file in `src` and `bin` of the runtime is listed for a login or permissions, or the page of the lists says why not', () => {
+    const files = ['packages/runtime/src', 'packages/runtime/bin'].flatMap((directory) =>
+      readdirSync(join(ROOT, directory), { recursive: true, withFileTypes: true })
+        .filter((entry) => !entry.isDirectory())
+        .map((entry) => relative(ROOT, join(entry.parentPath, entry.name))),
+    )
+    const unlisted = files.filter((path) => {
+      const kinds = touched(rereadsOf({ [path]: '' }, { [path]: '\n' }))
+      return !kinds[LOGINS] && !kinds[PERMISSIONS]
+    })
+    const reasoned = [...source('packages/gate/docs/listed-files.md').matchAll(/^- `(packages\/runtime\/(?:src|bin)\/[^`]+)`: \S/gm)].map(([, path]) => path!)
+    const without = (paths: string[], others: string[]) => paths.filter((path) => !others.includes(path))
+    assert.deepEqual(
+      without(unlisted, reasoned),
+      [],
+      'place each new file of the runtime: one that holds or passes on a login or the settings of a sandbox goes into FILES of packages/gate/src/rule.ts and FILES of this test; any other gets a line with its reason in packages/gate/docs/listed-files.md',
+    )
+    assert.deepEqual(without(reasoned, unlisted), [], 'take out of packages/gate/docs/listed-files.md the reason for a file that is listed or is not there')
+  })
+
+  test('another part of such a file, and an edited test, give no reason', () => {
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
     const others: [string, string[]][] = [
       ['docs/architecture/work-and-pull-request.md', ['The Task', 'The evidence']],
       ['docs/architecture/development-phase.md', ['The condition']],
@@ -1055,7 +1111,83 @@ describe('the command', () => {
     here.review({ head: other, status: 'running' })
     await answers(here, 'not-yet', /missing: .*w-0000000000000001 of an earlier head is still running/)
 
+<<<<<<< HEAD
     // A clean review that does not count, or a writer who is not known, takes nothing from a change that needs none. One that names something does.
+=======
+  test('a change of 21 lines, and a small one that touches what is asked, is `not-yet` without a review', { timeout: LIMIT }, async (t) => {
+    const none = /missing: no review Work/
+    await answers(await site(t, { change: { 'packages/api/src/a.ts': lines(20) }, reviews: [] }), 'not-yet', none)
+    await answers(await site(t, { change: { 'CLAUDE.md': 'Changed\n' }, reviews: [] }), 'not-yet', none, /ask: .*the merge rule: CLAUDE\.md$/)
+  })
+
+  test('a change of tests with 0 lines outside tests and documents is `merge` only with a clean review of the head, and one of documents alone, or with 1 line outside, needs none', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const [loosened, added] = ['packages/api/tests/a.test.ts', 'packages/api/tests/b.json']
+    // As many tests and assertions as before, so that only a reader sees the loosened one.
+    const here = await site(t, { change: { [loosened]: "test('a', () => { assert.ok(a) })\n", [added]: '{}\n', 'docs/a.md': lines(30) }, reviews: [] })
+    const what = `whatever the size: the change has 0 lines outside tests and documents, and changes tests: ${loosened}; ${added}$`
+    const lacks = new RegExp(`missing: a review of this head is needed, ${what}`)
+    await answers(here, 'not-yet', /missing: no review Work/, lacks)
+    here.review({ head: 'a'.repeat(40) })
+    await answers(here, 'not-yet', /missing: .*w-0000000000000001 read a{40}/, lacks)
+    const found = here.review({ text: line(1, 0, 'none') })
+    await answers(here, 'not-yet', new RegExp(`missing: the review Work ${found} names 1 important`))
+    here.works.delete(found)
+    here.review()
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*; 0 lines/, new RegExp(`met: a review of this head was needed, ${what}`))
+
+    for (const [change, size] of [
+      [{ 'docs/a.md': lines(30) }, 0],
+      [{ [loosened]: '', 'packages/api/src/new.ts': lines(1) }, 1],
+    ] as const) {
+      await answers(
+        await site(t, { base: { [loosened]: '// a\n' }, change, reviews: [] }),
+        'merge',
+        /met: /,
+        /met: /,
+        /met: /,
+        new RegExp(`met: no review is needed: ${size} lines`),
+      )
+    }
+  })
+
+  test('a small change of what judges Research or Operations, or of a skill, added, removed or moved, is `merge` with one review of the head, and the operator is not asked', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const [measure, brainstorm, skill] = ['packages/schedule/bin/measure.ts', 'packages/work/workflows/brainstorm.yml', '.agents/skills/test/SKILL.md']
+    const here = await site(t, {
+      base: { [measure]: 'old\n', [brainstorm]: 'id: brainstorm\n' },
+      change: {
+        [measure]: undefined,
+        [brainstorm]: undefined,
+        'docs/brainstorm.yml': 'id: brainstorm\n',
+        [skill]: lines(400),
+        'packages/api/cases/new.yml': 'id: new\n',
+      },
+      reviews: [{ head: 'a'.repeat(40) }],
+    })
+    const what = `the change touches what judges Research or Operations, or a skill: ${[skill, 'packages/api/cases/new.yml', measure, brainstorm].join('; ')}$`
+    await answers(
+      here,
+      'not-yet',
+      /missing: .*w-0000000000000001 read a{40}/,
+      new RegExp(`missing: a review of this head is needed, whatever the size: ${what}`),
+    )
+    here.review()
+    await answers(
+      here,
+      'merge',
+      /met: /,
+      /met: /,
+      /met: /,
+      /met: read .*w-0000000000000002; 4 lines/,
+      new RegExp(`met: a review of this head was needed, whatever the size: ${what}`),
+    )
+    // One that the Work which made the head had by itself is heard as that of a `review` Work.
+    const id = 'w-00000000000000ab'
+    const { result } = here.works.get(here.review())!
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
     here.works.clear()
     const id = `w-${'e'.repeat(16)}`
     const head = repaired(here, id, { 'docs/more.md': 'more\n' })

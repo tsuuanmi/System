@@ -1,6 +1,9 @@
 ---
 summary: Why every kind of Worker stands behind one contract, who chooses the Account, and the rules for website Workers
-related: ["[[packages/runtime/README]]", "[[packages/website/README]]", "[[packages/work/docs/routing]]", "[[docs/research/RES-0018-free-research-websites]]"]
+<<<<<<< HEAD
+related: ["[[packages/runtime/README]]", "[[packages/website/README]]", "[[packages/work/docs/routing]]"]
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Workers and Accounts
 
@@ -17,14 +20,14 @@ System works with any kind of Worker through one contract, whatever reaches the 
 
 - A Provider that is unavailable, an adapter that no longer fits and a process that failed are recorded as different failures.
 - Moving a step to another Account is done in the open and recorded. System never works around a limit, a lock or a block, and never moves unseen.
-- When a Provider says that it blocked an Account, all its Accounts [pause](../../packages/work/docs/accounts.md#when-a-provider-blocks-an-account): the same use could get the next one blocked too.
+- When a Provider says that it blocked an Account, all its Accounts [pause](../../packages/work/docs/routing.md#who-may-take-a-step): the same use could get the next one blocked too.
 - A new way to read a Provider is compared with the old one on the same results first, for completeness and not only speed.
 
 Not built: a version of the settings in the record of an Attempt, and a program for that comparison.
 
 ## Website Workers
 
-They spend the quota of websites the Operator already uses, over each website's own web protocol. Only the rows of the [`website`](../../packages/website/README.md) package may do so, and its [check of a login](../../packages/ui/docs/store-a-login.md) that the Operator pastes on the dashboard: nothing else uses a private protocol of a Provider, or takes a login or an answer through an interface that is not supported. **The Operator accepts that it may be outside a provider's terms and that an Account may be restricted** ([evidence](../research/RES-0018-free-research-websites.md)).
+They spend the quota of websites the Operator already uses, over each website's own web protocol. Only the rows of the [`website`](../../packages/website/README.md) package may do so, and its [check of a login](../../packages/ui/docs/store-a-login.md) that the Operator pastes on the dashboard: nothing else uses a private protocol of a Provider, or takes a login or an answer through an interface that is not supported. **The Operator accepts that it may be outside a provider's terms and that an Account may be restricted**.
 
 - Off by default: no Account listed, no Worker. An Account takes one Attempt at a time unless its setting says more.
 - A prompt is sent once in an Attempt, except once more after an [explicit refusal of the XSRF token](../../packages/website/docs/providers.md#gemini).

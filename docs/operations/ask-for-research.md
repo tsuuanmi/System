@@ -1,7 +1,10 @@
 ---
 summary: How to ask a question of the web or of a repository, and read the answer
 covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml]
-related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/README]]"]
+<<<<<<< HEAD
+related: ["[[packages/verification/docs/citations]]", "[[packages/reports/README]]"]
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Ask for research
 
@@ -13,7 +16,7 @@ related: ["[[docs/operations/read-a-citation-check]]", "[[packages/reports/READM
 ## Ask
 
 1. Look for an earlier result: the notes, the project's documents, then `research_list` with a word of the question in `text`. An `investigate` result is only in `work_list`.
-2. For `research`, call `project_list`: use the Project and the topic that fit, and [add one](../../packages/api/docs/projects-and-topics.md#add-one) with `project_add` or `topic_add` only when none does. Where a Memory may not go to outside websites, take a Project for research without one.
+2. For `research`, call `project_list`: use the Project and the topic that fit, and add one with `project_add` or `topic_add` only when none does. Where a Memory may not go to outside websites, take a Project for research without one.
 3. Ask one question a Work: a check reads [a limited number](../../packages/verification/docs/citations.md#write-a-quotation) of quotations.
 4. Write [the fields](write-a-task.md#the-fields-of-each-workflow), with the points of `evidence` named one by one:
 
@@ -42,10 +45,17 @@ A Host with only one able Account refuses the Work without `--reports 1`. A Work
 
 ## Read the answer
 
-Open `result` of `work_show` with `artifact_read`, or a `research` result with `research_show`. Its [opening](../../packages/work/docs/research.md#the-opening-of-a-result) answers what `decides` names. Its `Findings` are proposals that no program judges.
+Open `result` of `work_show` with `artifact_read`, or a `research` result with `research_show`. Its opening answers what `decides` names. Its `Findings` are proposals that no program judges.
 
-- `research` holds only passages that were found on their pages. That does not show that the claim follows: [read the check](read-a-citation-check.md).
+- `research` holds only passages that were found on their pages. That does not show that the claim follows. The Work succeeds whatever its last check finds: read the block at its end, by the table below.
 - `investigate` cites files with passages that nothing checks: open them.
+
+| State | Do |
+| --- | --- |
+| `found` | Judge that the passage supports the claim, then use it with its link |
+| `not opened`: `not public`, `credentials in address` | Do not open the address yourself either; mark the claim as unconfirmed |
+| `not opened`: any other reason | The check could not prove the words absent. Open the page and look for them, or mark the claim as unconfirmed |
+| `not found`, or without a source | Drop only what rests on this quotation, not the report |
 
 ## Afterwards
 
@@ -53,6 +63,20 @@ Open `result` of `work_show` with `artifact_read`, or a `research` result with `
 - Mark a `research` result with `research_change` within two days: `repository` when its conclusions went into a repository, `findings` when they went into a Topic's [findings list](../../.agents/skills/research/schedules.md#keep-the-findings-list). `note` links what came of it; a later mark replaces the note.
 - **Never call `research_clean` with `delete`** unless the operator asked for it.
 
+<<<<<<< HEAD
 ## Results in a repository of your own
 
 To read many Topics as files in a private repository that is no workspace, list it in [`reports.yml`](../../packages/reports/README.md) in the Host home, name the Questions `<topic>--<question>.yml` and run the [`reports` command](../../packages/reports/docs/run-it.md) from a timer. Merge its pull requests yourself, and edit them only outside the markers.
+=======
+## Follow a round
+
+A Round is one pull request that collects the research on one Topic. The workspace needs a `pullRequest` destination.
+
+1. Open any pull request to the workspace's base.
+2. Give its number as `round`, with `project`, in the [Schedule](execution-and-portability.md#declare-it) or the Task.
+3. Read the comment the Host posts when a Work succeeds. `system artifact read --artifact <id>` opens what it names.
+
+**The comment is public where the pull request is.** No comment came: if the pull request was closed, reopen it and run `system work publish --work <id>`.
+
+To collect many Topics as files in a private repository: the [`reports` command](../../packages/reports/README.md).
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8

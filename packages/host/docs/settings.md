@@ -1,11 +1,10 @@
 ---
 summary: How the operator changes a row, which edits apply while the Host serves, what `settings.reason` says, and when an Account is tried again
 covers: [packages/host/src/settings.ts]
-related: ["[[packages/host/docs/rows]]"]
 ---
 # Settings
 
-Part of [host](../README.md). Your settings go in `cordis.patch.yml` in the Host home: a list of patches over the [Profile](rows.md), in DSH's patch format.
+Your settings go in `cordis.patch.yml` in the Host home: a list of patches over the [Profile](../cordis.yml), in DSH's patch format.
 
 ```yaml
 - id: work                # change a row of the Profile
@@ -55,14 +54,7 @@ A row that refuses its edit goes on with the config it has, and the other rows s
 
 ## Marks of an Account
 
-While an Account has a mark, a step goes to another Account or [waits](../../work/docs/routing.md#wait-for-an-account); with none left it fails.
-
-| Mark | Why | Until the first of |
-| --- | --- | --- |
-| `signed-out` | Its login was refused | Its login changes, its [rest](../../work/docs/accounts.md#how-long-an-account-rests) ends |
-| `paused` | The provider blocked another Account | [The pause ends](../../work/docs/accounts.md#when-a-provider-blocks-an-account) |
-| `resting` | An overloaded answer | Its rest ends |
-| `over` | Out of quota | 30 minutes, its window resets, its rest ends. Where the quota cannot be asked: the reset, or the rest when none is known |
+A marked Account takes no step until its mark ends: [the states](../../../docs/operations/add-an-account.md#look).
 
 To clear one sooner, remove the Account from its row and save. When `system worker list` no longer names it, add it back. A restart clears `signed-out` and `over`, and keeps `paused` and `resting`.
 

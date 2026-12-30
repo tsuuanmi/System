@@ -1,13 +1,13 @@
 ---
-summary: Which package owns what, what each may import, and what a new package needs
-related: ["[[docs/architecture/component-boundaries]]", "[[docs/architecture/built-on]]"]
+summary: Which package owns what and is built on what, what each may import, and what a new package needs
 ---
 # Packages
 
-Each README says how its package works, what must stay true and where its code is; its `docs/` has the detail ([the format](../docs/governance/documentation.md#the-readme-of-a-package)).
+Each README says how its package works, what must stay true and where its code is; its `docs/` has the detail ([the format](../docs/governance/documentation.md#the-format)).
 
-| Package | Owns | Rows of the Profile |
+| Package | Owns | Built on |
 | --- | --- | --- |
+<<<<<<< HEAD
 | [`api`](api/README.md) | The client contract: one table of typed operations, their errors and receipts | None |
 | [`artifacts`](artifacts/README.md) | Immutable Artifacts: their identity, content and origin | `artifacts` |
 | [`cli`](cli/README.md) | The command `system`, made from the table of `api` | None |
@@ -24,8 +24,28 @@ Each README says how its package works, what must stay true and where its code i
 | [`verification`](verification/README.md) | The Check, the check of quotations, and the limits of a case | `checks` and `verifiers` |
 | [`website`](website/README.md) | Attempts through a website session | One for each website; no Worker without an Account |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger | `work` |
+=======
+| [`api`](api/README.md) | The client contract: one table of typed operations, their errors and receipts | zod; `node:net` |
+| [`artifacts`](artifacts/README.md) | Immutable Artifacts: their identity, content and origin | DSH attachments and storage, SQLite |
+| [`cli`](cli/README.md) | The command `system`, made from the table of `api` | zod, `yaml` |
+| [`gate`](gate/README.md) | Saying whether a pull request into `dev` meets the merge rule. It merges nothing | `git`, `gh`, `yaml`, zod |
+| [`git`](git/README.md) | Exact Git identity, snapshots and worktrees | `git` |
+| [`host`](host/README.md) | Starting, serving and stopping a Host, its home, its install and its update | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis), DSH |
+| [`mcp`](mcp/README.md) | The MCP way to a Host, on stdio and over HTTP | [Official MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) |
+| [`merge`](merge/README.md) | One pass over the ready pull requests: merging what the gate allows | `gh`, `git`, a systemd timer |
+| [`reports`](reports/README.md) | Research results as pull requests in private repositories | `gh`, `yaml`, zod |
+| [`research`](research/README.md) | The stored results of research, the marks of what became of them, and the removal of raw text | DSH storage, zod |
+| [`runtime`](runtime/README.md) | Attempts of the Workers with a command line | Claude Code, Codex, Antigravity CLIs; DSH; `git` |
+| [`schedule`](schedule/README.md) | Declared Schedules and their Questions | Cordis, `yaml`, `systemd-analyze` on Linux |
+| [`ui`](ui/README.md) | The dashboard, and the command that merges what the operator approved | `node:http`, MCP SDK, `yaml`, `gh`, `git` |
+| [`verification`](verification/README.md) | The Check, the check of quotations, and the limits of a case | [bubblewrap](https://github.com/containers/bubblewrap) or `sandbox-exec`; `git`, OpenSSH, Poppler, `undici` |
+| [`website`](website/README.md) | Attempts through a website session | [AGX](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) (MIT) for [Gemini](website/docs/providers.md#gemini), [chat2api](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) (MIT) for [ChatGPT](website/docs/providers.md#chatgpt), [muse-cli](https://github.com/nikships/muse-cli) (MIT) for Muse |
+| [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger | DSH storage, zod, `yaml`, `git`, OpenSSH |
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 
-Which rows are on: [the Development phase](../docs/architecture/development-phase.md). What each package reuses: [built on](../docs/architecture/built-on.md).
+The skills `test` and `verify` began as files of `github.com/tsuuanmi/craft` at `dc257bc60e65957dd6aa5bc31db3f61258e8bf90`, which has no license file and the same author.
+
+Which rows are on: [the Development phase](../docs/architecture/development-phase.md).
 
 ## Layers
 
@@ -57,5 +77,10 @@ Its name is one lowercase word for the responsibility it owns, not a provider, p
 
 ## Before a deferred part is added
 
-- **A browser transport for a website Worker:** [the condition](../docs/research/RES-0018-free-research-websites.md#what-live-turns-showed).
+<<<<<<< HEAD
+- **A browser transport for a website Worker:** [the condition](website/docs/providers.md#chatgpt).
 - **A release distributed another way** than [the install](host/docs/update.md): the exact release and a compatible way back are tested first. Going back switches code and never rewrites records.
+=======
+- **A browser transport for a website Worker:** [the condition](../docs/research/RES-0018-free-research-websites.md#what-live-turns-showed).
+- **A release distributed another way** than [the install](../docs/operations/update.md): the exact release and a compatible way back are tested first. Going back switches code and never rewrites records.
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc

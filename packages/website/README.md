@@ -1,7 +1,10 @@
 ---
 summary: Answers a text step through a signed-in website - Gemini, ChatGPT or Muse
-covers: []
-related: ["[[packages/work/README]]", "[[docs/architecture/workers]]", "[[docs/research/RES-0018-free-research-websites]]"]
+covers: [packages/website/src/errors.ts, packages/website/src/answer.ts, packages/website/src/prompt.ts, packages/website/src/transport.ts]
+<<<<<<< HEAD
+related: ["[[packages/work/README]]", "[[docs/architecture/workers]]"]
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # website
 
@@ -13,7 +16,7 @@ Gives the Host text Workers that spend the subscription or free quota of a signe
 2. The row reads the Account's login anew and builds the prompt.
 3. The provider's code opens a new conversation and sends the prompt once, from the Host or [another machine](docs/other-machine.md).
 4. It reads the answer until the website says that the turn is complete, and deletes a chat that the website would keep.
-5. The row redacts the login and returns the text, or the [kind of failure](docs/failures.md).
+5. The row redacts the login and returns the text, or the [kind of failure](src/errors.ts).
 
 ## Contract
 
@@ -29,15 +32,14 @@ Gives the Host text Workers that spend the subscription or free quota of a signe
 | You want to | Read |
 | --- | --- |
 | List an Account, choose a mode, set a limit | [Settings](docs/settings.md) |
-| Copy a login, see whose it is, find one used twice | [Sign in](docs/sign-in.md) |
-| Know what is sent and recorded | [Run a turn](docs/run-a-turn.md) |
-| See why an Attempt failed and what follows | [Failures](docs/failures.md) |
+| Copy a login, see whose it is | [Sign in](docs/sign-in.md) |
 | Run an Account's turns from another machine | [Turns on another machine](docs/other-machine.md) |
 | Change or repair one provider | [Gemini, ChatGPT](docs/providers.md), [Muse](docs/muse.md) |
 
 ## Settings
 
 Three rows, `<provider>-website`. Each registers no Worker until an Account is listed: [Settings](docs/settings.md).
+<<<<<<< HEAD
 
 ## Code
 
@@ -52,8 +54,10 @@ Three rows, `<provider>-website`. Each registers no Worker until an Account is l
 | `src/remote.ts`, `bin/website-machine.ts` | Turns on another machine | `tests/machine.test.ts` |
 | `src/providers/` | For each provider a directory | The test named for it |
 
-Test it: `node --test packages/website/tests/*.test.ts packages/host/tests/boot.test.ts`. They use local stand-ins, so a live website may still fail.
+Test it: `node --test packages/website/tests/*.test.ts packages/host/tests/boot.test.ts`. They use local stand-ins, so a live website may still fail. No scheduled probe tells when a changed website or an expired login stops a Worker.
 
 ## Connected
 
-Called by [work](../work/README.md), which owns routing and records, and by the [dashboard](../ui/README.md) to check a login; the [host](../host/README.md) loads the rows. It imports no Host code. Account risk, and clients not to use: [RES-0018](../../docs/research/RES-0018-free-research-websites.md).
+Called by [work](../work/README.md), which owns routing and records, and by the [dashboard](../ui/README.md) to check a login; the [host](../host/README.md) loads the rows. It imports no Host code. The risk to an Account: [website Workers](../../docs/architecture/workers.md#website-workers).
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc

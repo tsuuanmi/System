@@ -191,6 +191,184 @@ packages/work/tests/flows.test.ts
   assert.match(unknown.stderr, /nowhere\.ts/)
 })
 
+<<<<<<< HEAD
+=======
+/**
+ * The documents of this repository that a source makes a path to, read from its syntax and not as `scripts/tests.ts`
+ * reads it: the value of each path put together from texts, `import.meta`, constants, also those of another file, and
+ * what the callers in the file give a parameter.
+ */
+function documentsNamed(api: API, root: string): (file: string) => string[] {
+  type Declared = { value?: Node; parameter?: Node; imported?: [file: string, name: string] }
+  const sources = new Map<string, { source: SourceFile; paths: Node[]; calls: Map<string, CallExpression[]>; declared: Map<Node, Map<string, Declared>> }>()
+  const parse = (file: string) => {
+    const known = sources.get(file)
+    if (known) return known
+    const source = api.createSourceFileFromFile(file).sourceFile
+    const paths: Node[] = []
+    const calls = new Map<string, CallExpression[]>()
+    const declared = new Map<Node, Map<string, Declared>>()
+    const visit = (node: Node, scope: Node) => {
+      if (isCallExpression(node) || isNewExpression(node) || isTemplateExpression(node) || isBinaryExpression(node)) paths.push(node)
+      if (isCallExpression(node) && isIdentifier(node.expression)) calls.set(node.expression.text, [...(calls.get(node.expression.text) ?? []), node])
+      const declare = (name: Node, what: Declared) => {
+        if (isIdentifier(name)) declared.set(scope, (declared.get(scope) ?? new Map<string, Declared>()).set(name.text, what))
+      }
+      if (isVariableDeclaration(node)) declare(node.name, { value: node.initializer })
+      else if (isParameterDeclaration(node) && isFunctionLikeDeclaration(node.parent)) declare(node.name, { parameter: node })
+      else if (isBindingElement(node) && node.name) declare(node.name, {})
+      else if (isImportSpecifier(node)) {
+        const from = node.parent.parent.parent
+        if (isImportDeclaration(from) && isStringLiteralLikeNode(from.moduleSpecifier) && from.moduleSpecifier.text.startsWith('.')) {
+          declare(node.name, { imported: [resolve(dirname(file), from.moduleSpecifier.text), (node.propertyName ?? node.name).text] })
+        }
+      }
+      const inside = isBlock(node) || isFunctionLikeDeclaration(node) ? node : scope
+      node.forEachChild((child) => {
+        visit(child, inside)
+      })
+    }
+    visit(source, source)
+    const parsed = { source, paths, calls, declared }
+    sources.set(file, parsed)
+    return parsed
+  }
+
+  const open = new Set<Node>()
+  /** Each text that an expression can be, none when it is not known. A `file:` URL counts as its path. */
+  const values = (file: string, node: Node | undefined): string[] => {
+    if (!node || open.has(node)) return []
+    open.add(node)
+    try {
+      return [...new Set(valuesOf(file, node))]
+    } finally {
+      open.delete(node)
+    }
+  }
+  const combined = (file: string, parts: readonly Node[]) =>
+    parts.reduce<string[][]>((all, part) => all.flatMap((before) => values(file, part).map((one) => [...before, one])), [[]])
+  const identified = (file: string, node: Identifier): string[] => {
+    const { source, calls, declared } = parse(file)
+    for (let scope: Node = node; ; scope = scope.parent) {
+      const found = declared.get(scope)?.get(node.text)
+      if (found?.imported) {
+        const [from, name] = found.imported
+        return existsSync(from) ? values(from, parse(from).declared.get(parse(from).source)?.get(name)?.value) : []
+      }
+      if (found?.parameter) {
+        const called = scope as Node & { name?: Node; parameters: readonly Node[] }
+        const name = called.name ?? (isVariableDeclaration(scope.parent) ? scope.parent.name : undefined)
+        const at = called.parameters.indexOf(found.parameter)
+        return !name || !isIdentifier(name) ? [] : (calls.get(name.text) ?? []).flatMap((one) => values(file, one.arguments[at]))
+      }
+      if (found) return values(file, found.value)
+      if (scope === source) return []
+    }
+  }
+  const valuesOf = (file: string, node: Node): string[] => {
+    if (isStringLiteralLikeNode(node)) return [node.text]
+    if (isIdentifier(node)) return identified(file, node)
+    if (isParenthesizedExpression(node) || isAsExpression(node) || isNonNullExpression(node)) return values(file, node.expression)
+    if (isTemplateExpression(node))
+      return combined(
+        file,
+        node.templateSpans.map((span) => span.expression),
+      ).map((parts) => node.head.text + parts.map((part, at) => part + node.templateSpans[at]!.literal.text).join(''))
+    if (isBinaryExpression(node))
+      return node.operatorToken.kind === SyntaxKind.PlusToken ? combined(file, [node.left, node.right]).map((parts) => parts.join('')) : []
+    if (isPropertyAccessExpression(node)) {
+      if (node.expression.kind === SyntaxKind.MetaProperty)
+        return node.name.text === 'dirname' ? [dirname(file)] : ['filename', 'url'].includes(node.name.text) ? [file] : []
+      return ['href', 'pathname'].includes(node.name.text) ? values(file, node.expression) : []
+    }
+    if (isNewExpression(node))
+      return combined(file, node.arguments ?? []).flatMap(([path, base]) =>
+        path === undefined || base === undefined ? [] : [resolve(base.endsWith('/') ? base : dirname(base), path)],
+      )
+    if (!isCallExpression(node)) return []
+    const name = isIdentifier(node.expression) ? node.expression.text : isPropertyAccessExpression(node.expression) ? node.expression.name.text : ''
+    if (/^join/.test(name))
+      return combined(file, node.arguments)
+        .filter((parts) => parts.length > 0)
+        .map((parts) => join(...parts))
+    if (/^resolve/.test(name)) return combined(file, node.arguments).map((parts) => resolve(root, ...parts))
+    if (name === 'dirname') return values(file, node.arguments[0]).map(dirname)
+    return ['fileURLToPath', 'pathToFileURL', 'realpathSync', 'String'].includes(name) ? values(file, node.arguments[0]) : []
+  }
+
+  return (file) => {
+    if (!/\.(?:ts|mjs|js)$/.test(file) || !readFileSync(join(root, file), 'utf8').includes('.md')) return []
+    const path = join(root, file)
+    const found = parse(path).paths.flatMap((node) => {
+      const reads = isCallExpression(node) && /(?:^|\.)readFile(?:Sync)?$/.test(node.expression.getText())
+      return [...values(path, node).filter((one) => one.startsWith(sep)), ...(reads ? values(path, node.arguments[0]).map((one) => resolve(root, one)) : [])]
+    })
+    return [...new Set(found)].filter((one) => one.endsWith('.md') && one.startsWith(root + sep) && existsSync(one)).map((one) => relative(root, one))
+  }
+}
+
+test('each page that install.sh names is there, with the heading', () => {
+  const system = resolve(packages, '..')
+  const named = [...readFileSync(join(system, 'install.sh'), 'utf8').matchAll(/(?:\$GUIDE|%s|docs\/operations)\/([a-z-]+\.md)(?:#([a-z-]+))?/g)]
+  assert.ok(named.length >= 10, 'the links are found')
+  const missing = named.flatMap(([link, page, heading]) => {
+    const path = join(system, 'docs/operations', page!)
+    const headings = existsSync(path) ? [...readFileSync(path, 'utf8').matchAll(/^#+ (.+)$/gm)].map(([, text]) => text!.toLowerCase().replaceAll(' ', '-')) : []
+    return existsSync(path) && (!heading || headings.includes(heading)) ? [] : [link]
+  })
+  assert.deepEqual(missing, [])
+})
+
+test('a test file that reads a document of this repository is chosen when that document changes', (t) => {
+  const root = resolve(packages, '..')
+  const api = new API()
+  t.after(() => api.close())
+  const named = documentsNamed(api, root)
+  const known = new Map<string, string[]>()
+  const documents = (file: string) => known.get(file) ?? known.set(file, named(file)).get(file)!
+  // What is read in each of these ways is found, so that an empty answer below says something.
+  for (const [file, document] of [
+    ['packages/ui/tests/approve.test.ts', 'packages/ui/docs/merge-command.md'],
+    ['packages/host/tests/layers.test.ts', 'packages/README.md'],
+    ['packages/website/tests/muse.test.ts', '.agents/shared/AGENTS.md'],
+    ['packages/mcp/tests/mcp.test.ts', 'packages/mcp/skills/intent/SKILL.md'],
+    ['packages/work/src/shared.ts', '.agents/shared/AGENTS.md'],
+  ] as const)
+    assert.ok(documents(file).includes(document), `${file} reads ${document}`)
+
+  const unseen = testFiles()
+    .filter((test) => !EVERYTHING.includes(test))
+    .flatMap((test) => {
+      const reach = reached(test)
+      return [...reach]
+        .filter((file) => existsSync(join(root, file)))
+        .flatMap((file) =>
+          documents(file)
+            .filter((document) => !reach.has(document))
+            .map((document) => `${test} reads ${document}${file === test ? '' : ` through ${file}`}`),
+        )
+    })
+  assert.deepEqual(unseen, [], 'the choice of scripts/tests.ts does not see that a test reads a document: name it in ALSO')
+
+  // Read by no path that stands in a source: what the skills of a Coordinator name with a heading, the files of a directory, and the skills that a Workflow gives.
+  const skills = ['intent', 'system'].map((name) => readFileSync(join(packages, 'mcp', 'skills', name, 'SKILL.md'), 'utf8'))
+  const places = skills.flatMap((skill) => [...skill.matchAll(/`([^`\s]+\.md)`,\s+"/g)].map(([, path]) => path!))
+  const workflows = join(packages, 'work', 'workflows')
+  const given = readdirSync(workflows)
+    .flatMap((name) => [...readFileSync(join(workflows, name), 'utf8').matchAll(/^ +skills: \[(.+)\]$/gm)])
+    .flatMap(([, names]) => names!.split(', '))
+    .map((name) => `.agents/skills/${name}/SKILL.md`)
+  assert.ok(places.length > 0 && given.length > 0)
+  for (const [test, read] of [
+    ['packages/mcp/tests/mcp.test.ts', places],
+    ['packages/gate/tests/workflow.test.ts', ['.github/pull_request_template.md']],
+    ['packages/work/tests/rounds.test.ts', given],
+  ] as const) {
+    for (const document of read) assert.ok(reached(test).has(document), `${test} reads ${document}, which the choice does not see: name it in ALSO`)
+  }
+})
+
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 test('the tests of `pnpm check` are those that the documents can reach when only documents differ from origin/dev, and every test otherwise', (t) => {
   const system = resolve(packages, '..')
   const { scripts } = JSON.parse(readFileSync(join(system, 'package.json'), 'utf8')) as { scripts: Record<string, string> }

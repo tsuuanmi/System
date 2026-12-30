@@ -1,11 +1,10 @@
 ---
-summary: How to write a quotation, read the result of its check, and see why words were not found
+summary: How to write a quotation that a program can check
 covers: [packages/verification/src/citations.ts, packages/verification/src/index.ts]
-related: ["[[packages/verification/docs/open-a-page]]", "[[packages/work/README]]"]
 ---
 # Citations
 
-Part of [verification](../README.md). The check shows that the words are on the page. It does not judge whether the claim follows from them.
+What to do with the result: [Read a citation check](../../../docs/operations/read-a-citation-check.md).
 
 ## Write a quotation
 
@@ -20,6 +19,7 @@ Source: https://example.org/page
 - `Source:` follows after at most one empty line. Quotations share the `Source:` after the last, unless prose or a second empty line parts them.
 - A closed code fence holds no quotation, unless it is the whole text or its quotation has a `Source:` with an address.
 - One check reads at most 40 quotations and 20 addresses.
+<<<<<<< HEAD
 
 ## The three Workers
 
@@ -57,3 +57,5 @@ A match does not begin or end inside a word or a number: `5% of patients` is not
 A passage that is absent as written is looked for again without a pair of double quotation marks around it, its `<br>` tags, and its closing punctuation where the page too has a mark or a break.
 
 All passages of one check share one bound on searching. What is not decided within it is `not opened`.
+=======
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8

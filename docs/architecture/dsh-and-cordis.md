@@ -1,6 +1,5 @@
 ---
 summary: How a fact about DSH or Cordis is found in the installed packages, their traps and known faults, and how a stack version is raised
-related: ["[[docs/architecture/system-architecture]]", "[[docs/architecture/built-on]]"]
 ---
 # DSH and Cordis, as installed
 
@@ -46,4 +45,4 @@ Make a patch when the first thing that meets the fault is built, and prove the f
 
 ## Raise a version
 
-Change the catalog, install, and run the [checks of a change](../../.agents/skills/development/SKILL.md#4-fast-checks-then-the-check). Read the diff of each package's `README.md` and `lib/types/` for what System calls, and look at the traps and faults above again: what the new version removes is deleted here in the same change.
+Change the catalog, install, and run the [checks of a change](../../.agents/skills/development/SKILL.md#2-fast-checks-then-the-check). Read the diff of each package's `README.md` and `lib/types/` for what System calls, and look at the traps and faults above again: what the new version removes is deleted here in the same change.

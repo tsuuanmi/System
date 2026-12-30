@@ -1,11 +1,10 @@
 ---
 summary: What the notes of a project hold, when they are written, and how the operator is asked
 covers: [packages/ui/src/asked.ts]
-related: ["[[docs/operations/begin-project-notes]]", "[[docs/operations/list-of-the-work]]", "[[docs/operations/answer-how-system-is-doing]]"]
 ---
 # Keep a project's notes
 
-Coordinators of any client share the files in `projects/<name>/` of the Host home ([begin them](begin-project-notes.md)). Read them first, check what they call in flight against [`status`](../../packages/api/docs/status.md), and write them as the work moves: a session can end without warning, and a new one must be able to continue from them alone.
+Coordinators of any client share the files in `projects/<name>/` of the Host home ([begin them](begin-project-notes.md)). Read them first, check what they call in flight against `status`, and write them as the work moves: a session can end without warning, and a new one must be able to continue from them alone.
 
 ## The notes
 

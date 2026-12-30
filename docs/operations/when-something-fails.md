@@ -18,13 +18,26 @@ First ask `system host status`, and read the Host's log: `journalctl --user -u s
 
 ## An update
 
-Most failures leave `current` and the Host as they were. Mend [what the message names](../../packages/host/docs/update.md#when-it-fails) and run the update again.
+Most failures leave `current` and the Host as they were. Mend what the message names and run the update again.
 
 | `system update` | Cause and fix |
 | --- | --- |
 | Exits 1 after a restart | The Host did not come up and was put back on the release before, if there was one. **Before you call the release bad, look in the log for a start that was only slow**: it shows no error between its start and its stop |
 | Says that the Host is not the unit, or runs from a checkout | It switched and restarted nothing. Restart the Host yourself; for one from a checkout, stop it and [write the unit](run-the-host.md#write-the-unit-again) |
 | "is not what the commit holds" | Often a git older than 2.31 |
+
+## A device does not get through
+
+| What you see | What to do |
+| --- | --- |
+| `000`, or no connection | Turn Tailscale on and check [the policy](tailscale.md#the-policy-of-the-network). **Coordinator:** check that the Host runs, the lines `mcp: …` of its log and `settings.reason` in `system host status` |
+| `000` on the Host's machine itself | In userspace networking its programs do not reach the address: use [`system mcp`](connect-a-coordinator.md) |
+| `401` | The token is wrong, or its entry is past its day or gone. Take the SHA-256 with `printf %s`: `echo` adds a newline |
+| No `work_submit` | The entry is `read-only`. If the operator wants more, hide private files first ([steps 1 to 3](connect-with-an-ssh-key.md#before-a-key-that-submits)), then set `mode: submit` |
+| `the settings of this Host do not list the machine` | Check the entry's name, mode and day. `disabled: true` on the `machines` row refuses every device that submits: take it off only on the operator's word |
+| `the settings of this Host cannot be read`, or a changed entry has no effect | No device can submit, and the server keeps its old entries, **so one you took out still reads**. Mend what `settings.reason` says |
+| `has 3 Works that have not ended` | Wait, or set a higher `works` if the operator agrees. A limit in the `machines` row holds too |
+| `Not logged in`, from Claude Code on macOS over SSH | In the same session run `security unlock-keychain ~/Library/Keychains/login.keychain-db`; else sign in again |
 
 ## From a checkout
 

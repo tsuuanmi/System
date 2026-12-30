@@ -1,10 +1,10 @@
 ---
-summary: What a review reads and gives, and which Account may write it
+summary: How a review of a pull request is asked for
 covers: [packages/work/workflows/review.yml]
-related: ["[[packages/gate/README]]"]
 ---
 # Review a pull request
 
+<<<<<<< HEAD
 Code: `admitReview` and `writersIn` in `src/index.ts`, `findingsOf` in `src/publish.ts`. A Coordinator [submits a `review`](../../../docs/operations/work-and-clients.md#ask-for-a-review) with `reviews`, the ID of a Work or a repair whose pull request is open; a `development` Work [asks for the same step itself](development.md).
 
 The Host pins the head and its merge base: the review is about that head, whatever is pushed later. The reviewer gets a worktree there, its Task, the Memory, and one Artifact with the commits, the Check, and for the Work and each pushed repair the Task, the reports and the Verdict, within [the limits of a repair's record](repairs.md#what-the-worker-is-given).
@@ -35,3 +35,6 @@ Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds
 - `always-asked` is `none`, or those of `credentials`, `permissions`, `merge-rule`, `check`, `ci` and `dependency` that the change touches, separated by a comma and a space. [The gate](../../gate/docs/conditions.md#the-review) reads them.
 
 A review that `succeeded` brings [the comment](pull-request-text.md#the-comment-on-reviews-and-repairs) up to date; a failed one is published nowhere. When the update fails, `work.publish` tries again. A review is no Verdict, and the Host approves nothing.
+=======
+Code: `admitReview` and `writersIn` in `src/index.ts`. A Coordinator [submits a `review`](../../../docs/operations/work-and-clients.md#ask-for-a-review) with `reviews`, the ID of a Work or a repair whose pull request is open; a `development` Work [asks for the same step itself](../workflows/development.yml).
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8

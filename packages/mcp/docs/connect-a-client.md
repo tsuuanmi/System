@@ -1,11 +1,12 @@
 ---
 summary: How a client starts the MCP server on stdio, what each mode offers, and which skills go with it
 covers: [packages/mcp/bin/mcp.ts]
-related: ["[[packages/mcp/README]]", "[[docs/operations/setup]]", "[[packages/api/README]]"]
+<<<<<<< HEAD
+related: ["[[packages/mcp/README]]", "[[docs/operations/connect-a-coordinator]]", "[[packages/api/README]]"]
+=======
+>>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Connect a client
-
-Part of [mcp](../README.md).
 
 ## Register it
 
@@ -27,7 +28,7 @@ claude mcp add system --env SYSTEM_HOME=/path/to/home -- node /absolute/path/to/
 
 A tool that a mode leaves out does not exist for the client. A mistyped option ends the server with exit 2: it never serves every tool.
 
-**A mode limits a client only where the client cannot choose the command**, as with the [forced command of a key](../../../docs/operations/connect-with-an-ssh-key.md). `--submit` sends the machine's name with every request, and the Host holds that machine to [its operations](../../api/docs/call-an-operation.md#a-session-on-another-machine).
+**A mode limits a client only where the client cannot choose the command**, as with the [forced command of a key](../../../docs/operations/connect-with-an-ssh-key.md). `--submit` sends the machine's name with every request, and the Host holds that machine to [its operations](../../host/docs/other-machines.md).
 
 ## The skills
 

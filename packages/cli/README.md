@@ -1,7 +1,6 @@
 ---
 summary: The command line of a Host - how `system <operation>` turns flags into parameters, and what it refuses to send
 covers: [packages/cli/src/index.ts, packages/cli/bin/system.ts]
-related: ["[[packages/api/README]]", "[[packages/mcp/README]]", "[[docs/operations/work-and-clients]]"]
 ---
 # cli
 
@@ -12,7 +11,7 @@ The command-line route to a Host: `system <operation>` runs one operation of the
 1. `work submit` or `work.submit` names an operation. `system help` lists them, and `system help work.submit` its parameters.
 2. Each flag becomes a parameter, by its type in the schema.
 3. The Host is asked through the socket in its home.
-4. Only the result goes to stdout, messages go to stderr. The [exit status](../api/docs/failures.md#exit-statuses) says how it ended.
+4. Only the result goes to stdout, messages go to stderr. The [exit status](src/index.ts) says how it ended.
 
 `work wait` repeats step 3 up to its `--limit` ([Wait for the end](../../docs/operations/submit-and-follow.md#wait-for-the-end)).
 
@@ -48,13 +47,3 @@ In YAML a space and `#` begin a comment, which would not reach the Host. So a pl
 | `SYSTEM_HOME` | `~/.system` | The environment variable that names the Host home, where the socket is. The installed `system` sets it to [its own home](../host/docs/host-home.md), whatever the shell has |
 
 In the repository, run `pnpm system ...`.
-
-## Code
-
-| Path | Holds | Held by |
-| --- | --- | --- |
-| `src/index.ts`, `bin/system.ts` | From the arguments to the exit status; the entry | `tests/cli.test.ts`; `tests/sync.test.ts` compares the answers with those of the MCP server |
-
-## Connected
-
-Called by the operator, scripts, and sessions without the MCP server. The fields of a Task: [each Workflow](../../docs/operations/write-a-task.md#the-fields-of-each-workflow).

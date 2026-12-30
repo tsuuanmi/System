@@ -1,6 +1,11 @@
 ---
+<<<<<<< HEAD
 summary: The dashboard - one page that shows how System is doing
 covers: [packages/ui/src/text.ts]
+=======
+summary: The dashboard - one page that shows how System is doing, and a command that merges what you approve
+covers: [packages/ui/src/text.ts, packages/ui/src/learning.ts, packages/ui/src/names.ts, packages/ui/src/operations.ts, packages/ui/src/page/script/answer.js, packages/ui/src/page/script/looks.js, packages/ui/src/page/script/operations.js, packages/ui/src/page/script/report.js, packages/ui/src/page/script/research.js, packages/ui/src/page/script/schedules.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/task-dialog.js, packages/ui/src/page/script/task-rows.js, packages/ui/src/page/script/tasks.js, packages/ui/src/page/script/works.js, packages/ui/src/page/style/answer.css, packages/ui/src/page/style/operations.css, packages/ui/src/page/style/report.css, packages/ui/src/page/style/research.css]
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 ---
 # ui
 
@@ -26,11 +31,15 @@ It shows how System is doing. When set up for it, it also labels Accounts and si
 | You want to | Read |
 | --- | --- |
 | Write a question, or hide emails | [What it shows](docs/what-it-shows.md) |
+<<<<<<< HEAD
 | Know what a cost means | [Tasks](docs/tasks.md) |
 | Mend a refused Question | [Research](docs/research.md) |
 | Write the file of a product | [Operations](docs/operations-page.md) |
 | Write a report | [The files of learning](docs/files-of-learning.md) |
 | Label an Account | [Names](docs/names.md) |
+=======
+| Run the Changelog's command | [Changelog](docs/changelog.md) |
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 | Sign one in | [Store a login](docs/store-a-login.md) |
 | Read the row's log | [The row](docs/settings.md) |
 | See who can press | [Who can reach it](docs/who-can-reach-it.md) |
@@ -48,11 +57,17 @@ Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open t
 | `serve.https` | none | The port of the address, needed with `serve` |
 | `serve.command` | `[tailscale]` | `tailscale` and its options, as a list |
 | `port` | a free one with `serve` | The port of 127.0.0.1. Needed without `serve` |
+<<<<<<< HEAD
 | `names` | `ui/names.json` | The [names file](docs/names.md), a path from the Host home |
 | `schedules` | `false` | `true`: shows [Schedules, Questions and reports](docs/research.md). Needs `serve` |
+=======
+| `names` | `ui/names.json` | The [names file](src/names.ts), a path from the Host home |
+| `schedules` | `false` | `true`: [edit Schedules](docs/change-schedules.md). Needs `serve` |
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 | `logins` | `false` | `true`: [store a website login](docs/store-a-login.md). Needs `serve` |
 
 Without `allow`, `port` and `serve` the row starts nothing. With a config that does not fit a Host does not boot; a running one keeps its page and says why in `host.status`.
+<<<<<<< HEAD
 
 ## Code
 
@@ -69,3 +84,5 @@ Without `allow`, `port` and `serve` the row starts nothing. With a config that d
 ## Connected
 
 It calls [api](../api/README.md) and [website](../website/README.md). Its files: [host](../host/docs/host-home.md). Who merges: [why](../../docs/architecture/work-and-pull-request.md).
+=======
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8

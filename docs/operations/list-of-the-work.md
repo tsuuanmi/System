@@ -1,7 +1,6 @@
 ---
-summary: The fields of an item in the list of the work, how its state follows, and how the list is changed
+summary: The fields of an item in the list of the work, what ends a wait by itself, and how the list is changed
 covers: [packages/host/src/todo.ts, packages/host/src/todo-edit.ts]
-related: ["[[docs/operations/coordinator-notes]]", "[[packages/api/docs/work-list]]"]
 ---
 # Keep the list of the work
 
@@ -20,6 +19,7 @@ related: ["[[docs/operations/coordinator-notes]]", "[[packages/api/docs/work-lis
 - `found`: the day System found the fault in itself, written by a program.
 - `note`: free text, which `status` does not show.
 
+<<<<<<< HEAD
 Only the first three are required. Another field, a missing one or an `id` used twice makes the whole list `unknown`. An [older release](what-closes-the-way-back.md) refuses a list that holds `found`. Quote a text that holds `: ` or ` #`, or begins with a mark such as `[` or `#`.
 
 ## The state
@@ -36,6 +36,28 @@ To an item belong the Project's Works with the key `<item id>/<number>`, those i
 ### Finished research
 
 An item that holds nothing but answers is done when its last Work ended, if that succeeded and did not stay unpublished. None of its Works may run, change a repository or review a pull request, and the Host has to hold every Work that `works` names. It has no pull request, `more`, `doing` or `waiting`.
+=======
+Only the first three are required. Another field, a missing one or an `id` used twice makes the whole list `unknown`. Quote a text that holds `: ` or ` #`, or begins with a mark such as `[` or `#`.
+
+## A wait that ends by itself
+
+`until` is a list, and the wait ends once all of it has come. An empty list ends nothing: `waiting` then holds.
+
+| Entry | Has come |
+| --- | --- |
+| A day, such as `2027-01-08` | When it has begun in the time zone of the Host |
+| A pull request, such as `"#688"`, of the repository the Project publishes to | When it is merged |
+| A Work ID | When it succeeded and its result is not still being published |
+| The `id` of another item | When that is done |
+
+From then on the text of `waiting` no longer counts either. `done` ends such a wait too. An entry with the form of a day or of a Work ID is never read as an `id`.
+
+`because` names what is missing, first what can never come: change `until` then.
+
+## The state
+
+The Host derives **waiting**, **done**, **in progress**, **to do** or `unknown`, and `because` says why. To an item belong the Project's Works with the key `<item id>/<number>`, those in `works`, their repairs and reviews, their pull requests and those in `pulls`. `unknown` means that the git host did not answer. A pull request closed without a merge keeps its item from being done: set `done`, or take it out of `pulls`.
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 
 ## Change the list
 
@@ -46,6 +68,10 @@ system todo add --project <name> --id csv-export --title "Exports open in a spre
 system todo change --project <name> --id csv-export --waiting "" --before <another id>
 ```
 
+<<<<<<< HEAD
 An empty value removes a field, `--remove true` the item; `works` and `pulls` are given whole ([the operations](../../packages/api/docs/work-list.md#change-the-list)).
+=======
+An empty value removes a field, `--remove true` the item; `works`, `pulls` and `until` are given whole.
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 
 **A comment touching an item moves and is deleted with it, and one inside it is lost with a changed field.** Put an empty line around a comment about several items. Edit by hand only what the call refuses.

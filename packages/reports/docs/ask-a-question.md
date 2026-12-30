@@ -1,11 +1,10 @@
 ---
 summary: When a Question is asked or held back, which Question a result belongs to, and why one is not written
 covers: [packages/reports/src/index.ts]
-related: ["[[packages/schedule/README]]", "[[packages/research/README]]"]
 ---
 # Ask a Question
 
-Part of [reports](../README.md). The Questions are the `research` Tasks in `<Host home>/projects/<project>/schedules/<schedule>/`, by [the rule of `schedule`](../../schedule/docs/a-firing.md#questions). A Schedule of that name asks from the same directory in turn, but need not exist.
+The Questions are the `research` Tasks in `<Host home>/projects/<project>/schedules/<schedule>/`, by [the rule of `schedule`](../../schedule/docs/a-firing.md#questions). A Schedule of that name asks from the same directory in turn, but need not exist.
 
 A file `<topic>--<question>.yml`, both in lowercase letters, digits and single hyphens, belongs to that Topic: a new file adds a Question, and a Topic with it. Any other name belongs to the Topic named as the Schedule.
 

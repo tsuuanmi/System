@@ -1,7 +1,6 @@
 ---
 summary: How to submit a Work once, wait for it, find it after a lost answer, and reopen it
 covers: [packages/api/src/socket.ts, packages/cli/src/index.ts]
-related: ["[[packages/api/README]]", "[[packages/cli/README]]"]
 ---
 # Submit and follow a Work
 
@@ -42,7 +41,7 @@ After 30 seconds `work.submit` fails with `not_answering`, or with `not_connecte
 | Has a `key`; or names no repository and no pull request (`research`, `brainstorm`); or its `ref` is a full commit ID | **Send exactly the same request again.** It stays one Work, and the answer is its ID |
 | Any other | **Do not send it again:** if its `HEAD`, branch or reviewed pull request moved, that starts a second Work. Find the Work |
 
-**Find the Work**, also when the request sent again is refused or late, in `work_list` by its title and its Task, which `work_show` names and `artifact_read` reads. A busy Host can take a while: look again. If it stays absent, ask the operator. Never submit a changed Task or a new `key` to get a Work back.
+**Find the Work**, also when the request sent again is refused or late, in `work_list` by its title and its Task, which `work_show` names and `artifact_read` reads. A busy Host can take a while: look again. If it stays absent, ask the operator. Never submit a changed Task or a new `key` to get a Work back. Before you repeat anything with an outside effect, look at the receiving system.
 
 ## Run a recorded Task again
 
@@ -52,8 +51,8 @@ After 30 seconds `work.submit` fails with `not_answering`, or with `not_connecte
 
 Read `work_show` with the Work ID.
 
-- Running or waiting: follow this ID, also [after a Host stop](recovery-and-releases.md#after-a-host-stop), or [cancel it](cancel-a-work.md). Do not submit the Task again.
-- `succeeded`: [prove the result](work-and-clients.md#prove-the-result). A Verdict covers only the candidate and Check it names.
+- Running or waiting: follow this ID, also [after a Host stop](../../packages/work/docs/after-a-restart.md#the-step-that-was-stopped), or [cancel it](../../packages/work/docs/after-a-restart.md#cancel-a-work). Do not submit the Task again.
+- `succeeded`: [prove the result](work-and-clients.md#prove-the-result). A Verdict covers only the candidate and Check it names; a skipped or unavailable Check is not a pass.
 - `failed`: [find the cause](after-a-failure.md). `cancelled`: submit it again only when it is wanted after all.
 - The Host cannot be reached: say **not connected**. Do not infer the state or start a new Work to recover the old one.
 

@@ -1,29 +1,26 @@
 ---
 summary: What each git call sets, which hooks still run, and what a power cut can lose
 covers: [packages/git/src/index.ts]
-related: ["[[packages/git/docs/worktrees]]", "[[packages/runtime/README]]"]
 ---
 # Call git
 
-Part of [git](../README.md). `git()` runs git in one directory, in an environment made of `PATH`, `HOME` and settings of its own, as the author `System`.
-
 ## Hooks and signing
-
-Every call turns off the hooks of the hooks directory (`core.hooksPath`), the hooks that a configuration names (`hook.<event>.enabled`) and signing. It also sets `core.safecrlf=false`: a capture takes a file whose line ends would not come back as they are, with those that git gives it.
 
 **What still runs:**
 
 - A hook that a configuration names, with a git that runs such hooks and does not know `hook.<event>.enabled`, such as 2.54.0. There each can be turned off only by its own name.
 - The hooks of a repository on this machine that receives a push.
-- Filter drivers and credential helpers of the configuration ([what the Host starts](../../runtime/docs/process-namespace.md)).
+- Filter drivers and credential helpers of the configuration ([outside the namespace](../../runtime/docs/confinement.md#the-process-namespace)).
+
+The push of the Host runs no `pre-push` hook, so **new Git LFS content does not reach the remote**. Do not give a `development` Work a change of files with the filter `lfs`.
 
 ## What is flushed to the disk
 
 A record of System can name a commit, so the commit must be on the disk before the record is. By itself git flushes no loose object and no ref. Two settings (`FLUSHED`) win over every configuration file: `core.fsync=committed` flushes the objects and refs that git writes, and `core.fsyncMethod=batch` keeps that fast.
 
-**A Worker's own git gets them too**, [through its environment](../../runtime/docs/confinement.md), because git does not write again, and so does not flush, an object that the repository has.
+**A Worker's own git gets them too**, through its environment, because git does not write again, and so does not flush, an object that the repository has.
 
-**A stopped Attempt is captured with `flush: false`**, at a cancel and when a later Host settles it. A cancel has only [seconds](../../runtime/docs/run-an-attempt.md), and a lost capture is worse than a power cut soon after it.
+**A stopped Attempt is captured with `flush: false`**, at a cancel and when a later Host settles it. A cancel has only seconds, and a lost capture is worse than a power cut soon after it.
 
 ### What is not covered
 

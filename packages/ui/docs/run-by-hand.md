@@ -4,7 +4,7 @@ covers: [packages/ui/bin/ui.ts, packages/ui/src/listen.ts]
 ---
 # Run it by hand
 
-Part of [ui](../README.md). It runs from a checkout or an [install](../../../docs/operations/install.md), and prints its address:
+It runs from a checkout or an [install](../../../docs/operations/install.md), and prints its address:
 
 ```sh
 node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--names <file>] [--schedules] [--logins] [-- <command> ...]
@@ -15,8 +15,14 @@ node packages/ui/bin/ui.ts [--port <n> | --socket <path>] [--allow <login>] [--n
 | `--port` | The port of 127.0.0.1, default 8787; 0 takes a free one |
 | `--socket` | [A Unix socket](#over-a-socket) in place of a port. Needs `--allow` |
 | `--allow` | The one login that is answered, or `SYSTEM_UI_ALLOW`, which other users cannot list. **Without it any user of the machine can read the page** |
+<<<<<<< HEAD
 | `--names` | The [names file](names.md) |
 | `--schedules` | Show the [Schedules, Questions and reports](research.md) of `SYSTEM_HOME`. Needs `--socket` and `--allow` ([why](who-can-reach-it.md#why-they-need-serve-or-a-socket)), and no command |
+=======
+| `--names` | The [names file](../src/names.ts), with emails that whoever reads the page can read |
+| `--approve` | Ignored, with one line that says so |
+| `--schedules` | [Edit the Schedules](change-schedules.md) of `SYSTEM_HOME`. Needs `--socket` and `--allow` ([why](who-can-reach-it.md#why-editing-needs-serve-or-a-socket)), and no command |
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 | `--logins` | [Store a website login](store-a-login.md) in `SYSTEM_HOME`. Needs what `--schedules` needs |
 | `-- <command>` | Reads through this command, which speaks MCP on stdio, not the Host of `SYSTEM_HOME` (default `~/.system`) |
 

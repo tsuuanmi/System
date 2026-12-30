@@ -1,6 +1,5 @@
 ---
 summary: Give the Host's machine a tested SSH connection to another machine, and take it back
-related: ["[[docs/operations/tailscale]]"]
 ---
 # Add another machine
 
@@ -100,7 +99,7 @@ Only the purpose the operator named. **A provider's login** needs the operator's
 ## On a Mac
 
 - **With FileVault on** (`fdesetup status`) it is away after each restart until a person types a password that unlocks its disk. The account `system` cannot. The operator decides whether to accept that; never advise against FileVault.
-- **One that sleeps is away too**: the operator sets it not to. A serving Host [holds off idle sleep only](../../packages/host/docs/launchd.md#a-mac-stays-awake).
+- **One that sleeps is away too**: the operator sets it not to. A serving Host [holds off idle sleep only](../../packages/runtime/docs/confinement-on-macos.md#the-host-under-launchd).
 - **It takes no Checks or Attempts of another Host**, only website turns, and none of Muse.
 - **A Host on it is [a trial, not supported](install-on-macos.md)**, unproven with a real Account, a night or x86_64.
 

@@ -1,4 +1,5 @@
 ---
+<<<<<<< HEAD
 summary: What an answer of the gate rests on that its lines do not say - which review counts, what the run of check covers, what is asked
 covers: [packages/gate/src/index.ts, packages/gate/src/changes.ts, packages/gate/src/rule.ts]
 related: ["[[packages/gate/docs/what-it-cannot-tell]]", "[[packages/work/README]]"]
@@ -23,6 +24,16 @@ What a review of any head names is asked, but for the kind `check`, which the re
 ## The run of `check`
 
 It covers the join while the head holds the newest `dev`, or `dev` has since changed no package that the pull request changes and nothing that all packages share. A run tests GitHub's [merge of the head into the base](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) as it was then, also when it is run again. `actions/checkout` writes that merge to the log of the job:
+=======
+summary: Which commit of dev the check tested
+covers: [packages/gate/src/index.ts, packages/gate/src/changes.ts]
+---
+# What an answer needs
+
+## The commit of `dev` that `check` tested
+
+A run tests GitHub's [merge of the head into the base](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) as it was then, also when a finished run is run again. `actions/checkout` writes that merge to the log of the job:
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 
 ```text
 <time>Z HEAD is now at <commit> Merge <head> into <base>
@@ -30,6 +41,7 @@ It covers the join while the head holds the newest `dev`, or `dev` has since cha
 
 To read `<base>` yourself, look only between the first `##[group]Run actions/checkout@<version>` and the next `##[group]Run `: code of the repository writes the later parts and could forge the line. GitHub removes old logs, and `gh` has to know the flag `--allow-escape-sequences`.
 
+<<<<<<< HEAD
 ## A repair whose push failed
 
 It holds the merge while the head is the commit it started from. No timer repeats the push: run the command that the line names. When the refusal lasts, submit a new repair, or merge by hand without that commit.
@@ -40,3 +52,6 @@ The files are `FILES` and the parts `PARTS` in `src/rule.ts`. A part is a sectio
 
 - **A script** is asked about. One joins `SCRIPTS` there only while no workflow, `package.json`, other script or source names it, and no test file with a rule of its own imports it.
 - **A skipped test** is asked about when a new line begins with the call, as in `test.skip(`. Any other line that names a skip is for the review to count.
+=======
+When the head does not hold the newest `dev` and the log gives no such commit, the answer is `not-yet`. GitHub removes old logs, and `gh` has to know the flag `--allow-escape-sequences`.
+>>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
