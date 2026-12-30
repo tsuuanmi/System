@@ -86,21 +86,32 @@ function setEnv(t: TestContext, key: string, value: string) {
 }
 
 /**
- * Sees each process that is started. `page` gives another script to run in place of the page, `env` another environment
- * to a page, and `line` is called in place of each listener of what a page writes, with the process and the listener.
+ * Sees each process that is started. `page` gives another script to run in place of the page, `program` another program
+ * than Node to run it, `env` another environment to a page, and `line` is called in place of each listener of what a page writes, with the process and the listener.
  */
 function starting(
   t: TestContext,
-  { page, env, line }: { page?: string; env?: (pairs: string[]) => string[]; line?: (child: ChildProcess, pass: () => void) => void } = {},
+  {
+    page,
+    program,
+    env,
+    line,
+  }: {
+    page?: string
+    program?: () => string | undefined
+    env?: (pairs: string[]) => string[]
+    line?: (child: ChildProcess, pass: () => void) => void
+  } = {},
 ) {
-  type Spawn = (this: ChildProcess, options: { args: string[]; envPairs: string[] }) => unknown
+  type Spawn = (this: ChildProcess, options: { file: string; args: string[]; envPairs: string[] }) => unknown
   const proto = ChildProcess.prototype as unknown as { spawn: Spawn }
   const original = proto.spawn
   const seen: { args: string[]; envPairs: string[]; child: ChildProcess }[] = []
-  t.mock.method(proto, 'spawn', function (this: ChildProcess, options: { args: string[]; envPairs: string[] }) {
+  t.mock.method(proto, 'spawn', function (this: ChildProcess, options: { file: string; args: string[]; envPairs: string[] }) {
     const isPage = options.args[1]!.endsWith(join('bin', 'ui.ts'))
     seen.push({ args: options.args, envPairs: options.envPairs, child: this })
     if (isPage && page) options.args = [options.args[0]!, page, ...options.args.slice(2)]
+    if (isPage) options.file = program?.() ?? options.file
     if (isPage && env) options.envPairs = env(options.envPairs)
     const result = original.call(this, options)
     if (isPage && line) {
@@ -291,6 +302,27 @@ test('a command that ends by itself or is not there leaves the page running, and
   const gone = join(home, 'no', 'tailscale')
   mount({ allow: LOGIN, serve: { https: 8443, command: [gone] } })
   await until('the program is said to be missing', () => said().includes(`there is no program ${gone}`))
+  assert.equal(pages().length, 2)
+})
+
+test('a page that cannot be started, or whose first line is not its address, is said and does not end the Host; the first is tried again', {
+  timeout: 300_000,
+}, async (t) => {
+  const { pause } = clock(t)
+  const { home, mount, pages, said } = site(t)
+  const script = join(home, 'page.mjs')
+  writeFileSync(script, "process.stdout.write('ui: hello\\n'); setInterval(() => {}, 60_000)")
+  let program: string | undefined = join(home, 'no-node')
+  const seen = starting(t, { page: script, program: () => program })
+  mount({ port: 8787, allow: LOGIN })
+  await until('the start is said to fail', () => /^ui: the page does not run.*ENOENT/m.test(said()))
+  program = undefined
+  await pause()
+  await until('the page is started again', () => seen.pages()[1])
+  await until('the page is ended', () => !lives(seen.pages()[1]!.child.pid!))
+  mount({ port: 8787, allow: LOGIN })
+  await until('the line is refused', () => /^ui: the page does not run.*its first line is not its address$/m.test(said()))
+  assert.equal(pages().length, 0)
 })
 
 test('the first line of a page that is read after its row was disposed, or after the page ended, starts no command', { timeout: 300_000 }, async (t) => {

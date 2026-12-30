@@ -53,7 +53,7 @@ async function page(t: TestContext, table?: (client: number, server: number) => 
         .on('error', () => resolve('closed'))
         .end()
     })
-  return { ask, port }
+  return { ask, port, server }
 }
 
 test('a port with a login to allow answers its own user, as the real /proc/net/tcp names it', linux, async (t) => {
@@ -101,15 +101,37 @@ test('a connection that is not from 127.0.0.1 is refused, and another system tha
   assert.equal(await (await page(t, () => HEADING, { allow: undefined })).ask({}), 200, 'without a login to allow')
 })
 
-test('a read of the file that fails answers no one, also a connection whose line it had given', linux, async () => {
-  const own = ownConnections(
-    'unused',
-    7,
-    () =>
-      (async function* () {
-        yield line(1, 80, 7)
-        throw new Error('the read fails')
-      })() as never,
-  )
-  assert.equal(await own({ remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket), false)
+test('a read that fails, or that names another user or no socket, answers no one, and nothing is looked for again', linux, async () => {
+  const socket = { remoteAddress: '127.0.0.1', localAddress: '127.0.0.1', remotePort: 1, localPort: 80 } as Socket
+  for (const [given, fails] of [
+    [line(1, 80, 7), true],
+    [line(1, 80, 8), false],
+    [line(1, 80, 7, 0), false],
+  ] as const) {
+    let reads = 0
+    // A later read would give a line of the own user.
+    const own = ownConnections(
+      'unused',
+      7,
+      () =>
+        (async function* () {
+          yield reads++ > 0 ? line(1, 80, 7) : given
+          if (fails && reads === 1) throw new Error('the read fails')
+        })() as never,
+    )
+    assert.deepEqual([await own(socket), reads], [false, 1], given)
+  }
+})
+
+test('a connection that is lost while its user is looked up does not end the page, and the server never takes it', linux, async (t) => {
+  let lines = HEADING
+  const { ask, server } = await page(t, (c, s) => (lines += line(c, s, process.getuid!())))
+  let lost: (Socket & { parser?: unknown }) | undefined
+  // After the guard, which by then reads the file. As the system reports a connection that was reset: an error on a
+  // socket that the server has not taken yet.
+  server.once('connection', (socket: Socket) => (lost = socket).destroy(new Error('reset')))
+  assert.equal(await ask(), 'closed')
+  // Answered only after the lost one was decided.
+  assert.equal(await ask(), 200)
+  assert.equal(lost!.parser, undefined, 'a lost connection is not given to the server, which would keep it')
 })
