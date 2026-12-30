@@ -2,7 +2,7 @@
 .it {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--s5);
 }
 .it > .dot,
 .card > .dot {

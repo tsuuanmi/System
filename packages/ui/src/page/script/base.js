@@ -82,7 +82,10 @@ const z = (o) => new Intl.DateTimeFormat('en-GB', o),
     z({ day: 'numeric', month: 'short', year: new Date(t).getFullYear() === clock().getFullYear() ? undefined : 'numeric' }).format(
       new Date(t),
     ),
-  till = (t) => (!t ? 'at an unknown time' : dm(t) === dm(clock()) ? hm(t) : hm(t) + ', ' + dm(t)),
+  moment = (t) => hm(t) + ', ' + dm(t),
+  // The hour of a time of today, else its day, or its day too.
+  dayOr = (t) => (dm(t) === dm(clock()) ? hm(t) : dm(t)),
+  till = (t) => (!t ? 'at an unknown time' : dm(t) === dm(clock()) ? hm(t) : moment(t)),
   n = (c, w) => `${c} ${w}${c === 1 ? '' : 's'}`,
   lasts = (ms) => {
     const m = Math.max(1, Math.round(ms / 6e4))

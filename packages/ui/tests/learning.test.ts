@@ -35,14 +35,15 @@ function site(t: { after(run: () => void): void }) {
   return { home, put }
 }
 
-test('the Topics of every Project are given with their insights and note, also with a field that is not known, and no other file', (t) => {
+test('the Topics of every Project are given with their insights, note and times, also with a field that is not known, and no other file', (t) => {
   const { home, put } = site(t)
   assert.deepEqual(readLearning(home), { topics: [], refused: [], more: [] }, 'a home without projects')
   put(topic({ later: 1, insights: [insight({ later: 1, learned: 'One\u202e way' }), insight({ do: 'Set one.' })] }))
   put('[', '.retries.yml.tmp')
-  put(topic({ topic: 'tax', title: 'Tax', insights: [], answers: ['w-00000000000000a1', 'w-00000000000000a2'] }), 'tax.yml', 'library')
+  const passed = { looked: '2026-01-15T09:00:30+01:00', next: '2026-01-16T08:00Z' }
+  put(topic({ topic: 'tax', title: 'Tax', insights: [], answers: ['w-00000000000000a1', 'w-00000000000000a2'], ...passed }), 'tax.yml', 'library')
   // One that only names a Topic, also with the answers that belong to it: at most 500.
-  put({ topic: 'bare', title: 'Bare' }, 'bare.yml', 'library')
+  put({ topic: 'bare', title: 'Bare', ...passed }, 'bare.yml', 'library')
   const most = Array.from({ length: 500 }, (_, n) => `w-${String(n).padStart(16, '0')}`)
   put({ topic: 'full', title: 'Full', answers: most }, 'full.yml', 'library')
   mkdirSync(join(home, 'projects', 'empty'))
@@ -50,14 +51,24 @@ test('the Topics of every Project are given with their insights and note, also w
     refused: [],
     more: [],
     topics: [
-      { project: 'library', topic: 'bare', title: 'Bare', note: '', insights: [], answers: [] },
+      { project: 'library', topic: 'bare', title: 'Bare', note: '', insights: [], answers: [], ...passed },
       { project: 'library', topic: 'full', title: 'Full', note: '', insights: [], answers: most },
-      { project: 'library', topic: 'tax', title: 'Tax', note: '# Retries\n', insights: [], answers: ['w-00000000000000a1', 'w-00000000000000a2'] },
+      {
+        project: 'library',
+        topic: 'tax',
+        title: 'Tax',
+        updated: '2026-01-14T08:00:00Z',
+        ...passed,
+        note: '# Retries\n',
+        insights: [],
+        answers: ['w-00000000000000a1', 'w-00000000000000a2'],
+      },
       // What turns the direction of writing is taken out.
       {
         project: 'shop',
         topic: 'retries',
         title: 'Retries',
+        updated: '2026-01-14T08:00:00Z',
         note: '# Retries\n',
         insights: [insight({ learned: 'One way' }), insight({ do: 'Set one.' })],
         answers: [],
@@ -78,6 +89,13 @@ test('a file of learning that cannot be used is left out whole and named with wh
     [topic({ topic: 'secret' }), 'topic is not the name of the file'],
     [topic({ title: ' ' }), 'title is no text'],
     [topic({ updated: 'secret' }), 'updated is no time'],
+    ...['looked', 'next'].flatMap((key) =>
+      ['secret', '2026-01-14', null].flatMap((value): [object, string][] => [
+        [topic({ [key]: value }), `${key} is no time`],
+        // Also in a file that only names a Topic.
+        [{ topic: 'retries', title: 'Retries', [key]: value }, `${key} is no time`],
+      ]),
+    ),
     [topic({ work: 'secret' }), 'work is no Work ID'],
     [topic({ note: 3 }), 'note is no text'],
     [topic({ insights: 'secret' }), 'insights is no list of at most 3'],

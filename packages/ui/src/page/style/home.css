@@ -3,28 +3,28 @@ section[id] {
   scroll-margin-top: 16px;
 }
 .home section > h2 {
-  margin-top: 36px;
+  margin-top: var(--s9);
 }
 .home .lane > section:first-child > h2 {
-  margin-top: 4px;
+  margin-top: var(--s2);
 }
 
 /* What was chosen: whose it is, its short name, when it began, then its text. */
 .who {
-  margin-bottom: 10px;
+  margin-bottom: var(--s4);
 }
 .home .pane > * {
   max-width: 760px;
 }
 .home .pane > :is(.note, div) {
-  margin-bottom: 22px;
+  margin-bottom: var(--s7);
 }
 
 /* Quiet, at the end. */
 [data-hide] {
-  margin-left: -12px;
-  padding: 6px 12px;
-  border-color: #0000;
+  margin-left: calc(-1 * var(--s5));
+  padding: var(--s3) var(--s5);
+  border-color: var(--clear);
   background: none;
   color: var(--dim);
 }

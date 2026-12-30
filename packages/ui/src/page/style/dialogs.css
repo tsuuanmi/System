@@ -8,28 +8,26 @@
 }
 
 .prs {
-  margin: 4px 0;
-  padding-left: 18px;
+  margin: var(--s2) 0;
+  padding-left: var(--s6);
 }
 dialog {
   overflow-wrap: anywhere;
-}
-dialog {
-  --x: 22px;
+  --x: var(--s7);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--r3);
   background: var(--bg);
   color: var(--ink);
   width: min(760px, calc(100vw - 32px));
-  padding: 0 var(--x) 22px;
+  padding: 0 var(--x) var(--s7);
   max-height: 88vh;
   overflow: hidden auto;
 }
 dialog::backdrop {
-  background: #0007;
+  background: var(--shade);
 }
 dialog h2 {
-  margin-top: 22px;
+  margin-top: var(--s7);
 }
 
 /* The heading of a dialog and the button that closes it, at its right, stay in sight while the rest scrolls. */
@@ -45,13 +43,9 @@ dialog > h2:first-child {
   position: sticky;
   top: 0;
   z-index: 1;
-  margin: 0 calc(-1 * var(--x)) 10px;
-  padding: 18px calc(56px + var(--x)) 12px var(--x);
+  margin: 0 calc(-1 * var(--x)) var(--s4);
+  padding: var(--s6) calc(var(--s10) + var(--x)) var(--s5) var(--x);
   max-width: none;
-  font:
-    400 var(--title) / 1.3 Georgia,
-    serif;
-  color: var(--ink);
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   max-height: 30dvh;
@@ -68,5 +62,5 @@ dialog > .end2 {
   margin: 0;
 }
 dialog > .end2 button {
-  margin-top: 8px;
+  margin-top: var(--s4);
 }

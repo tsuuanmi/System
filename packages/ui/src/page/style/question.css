@@ -1,8 +1,8 @@
 /* A link among its words has its 44 px without moving the lines apart. */
 :is(#dlg, .home) .say a[href] {
   display: inline;
-  padding: 14px 5px;
-  margin: 0 -5px;
+  padding: var(--tap) var(--s3);
+  margin: 0 calc(-1 * var(--s3));
 }
 
 .rw {
