@@ -3073,7 +3073,9 @@ syncBuiltinESMExports()`
     declare({})
     mkdirSync(join(home, 'projects', 'repo', 'schedules', name), { recursive: true })
     const ask = (goal: string) => writeFileSync(join(home, 'projects', 'repo', 'schedules', name, '1.yml'), JSON.stringify({ title: 'What is new?', goal }))
-    ask('Say what is new.')
+    // Its Work succeeds: the Schedule asks the Question of a failed one again at its next turn, in a Work of its own.
+    const answered = `FAKE ${JSON.stringify({ mode: 'text', text: 'Nothing.' })}`
+    ask(`Say what is new.\n${answered}`)
     // Due already, so the Schedule fires as soon as a Host serves.
     mkdirSync(join(home, 'schedules'))
     writeFileSync(join(home, 'schedules', `${name}.json`), JSON.stringify({ next: 0, at, nextAt: '2026-01-01T00:00:00.000Z' }))
@@ -3094,7 +3096,7 @@ syncBuiltinESMExports()`
     host.kill('SIGTERM')
     await exited(host)
     await running.next()
-    ask('Say what is new since then.')
+    ask(`Say what is new since then.\n${answered}`)
     declare({ tier: 'economy' })
     const { path } = JSON.parse(await running.goOn()) as { path: string }
 
@@ -3475,7 +3477,7 @@ fs.chmodSync = (...args) => {
     assert.deepEqual(storedRecord(home, id), before, 'what is stored is not rewritten')
   })
 
-  test('a backup refuses a damaged attachment, a damaged store, a second run of its home or into its destination, a disk without links and a destination that is not closed to others or in the home, keeps the newest n, and removes only what it made', {
+  test('a backup refuses a damaged attachment, a damaged store, a second run of its home or into its destination, a disk without modes or links and a destination that is not closed to others or in the home, keeps the newest n, and removes only what it made', {
     timeout: 300_000,
   }, async (t) => {
     const { dir, home, repo } = site(t)
@@ -3556,17 +3558,24 @@ fs.chmodSync = (...args) => {
       await lock.release()
     }
     const before = tree(to)
-    const unlinked = `import fs from 'node:fs'
+    // A disk that keeps no modes, on which others could read the copy, and one without links.
+    for (const change of [
+      `fs.mkdirSync = (path, ...rest) => { mkdirSync(path, ...rest); if (path.includes('partial')) fs.chmodSync(path, 0o755) }`,
+      `fs.linkSync = () => { throw Object.assign(new Error('EPERM: link'), { code: 'EPERM', syscall: 'link' }) }`,
+    ]) {
+      const odd = `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-fs.linkSync = () => { throw Object.assign(new Error('EPERM: link'), { code: 'EPERM', syscall: 'link' }) }
+const { mkdirSync } = fs
+${change}
 syncBuiltinESMExports()`
-    const unfit = await execute(
-      process.execPath,
-      ['--import', `data:text/javascript,${encodeURIComponent(unlinked)}`, launcher, 'backup', '--to', to],
-      environment(home),
-    )
-    assert.deepEqual([unfit.status, unfit.stdout, tree(to)], [1, '', before], unfit.stderr)
-    assert.match(unfit.stderr, /^host backup: the disk of .* does not keep .*: name a directory on another disk with --to.*\n$/)
+      const unfit = await execute(
+        process.execPath,
+        ['--import', `data:text/javascript,${encodeURIComponent(odd)}`, launcher, 'backup', '--to', to],
+        environment(home),
+      )
+      assert.deepEqual([unfit.status, unfit.stdout, tree(to)], [1, '', before], unfit.stderr)
+      assert.match(unfit.stderr, /^host backup: the disk of .* does not keep .*: name a directory on another disk with --to.*\n$/)
+    }
 
     const store = (sql: string) => inStore(home, (database) => database.exec(sql))
     const file = join(home, attachment(text))

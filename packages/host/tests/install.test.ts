@@ -899,6 +899,22 @@ test('for a worker the operator makes an account that the key of the Host opens,
     readFileSync(m.rule, 'utf8'),
     `abi <abi/4.0>,\ninclude <tunables/global>\nprofile system-worker-bwrap ${m.own} flags=(unconfined) {\n  userns,\n}\n`,
   )
+  // The look misses a copy without its profile and one of an older bubblewrap, and a run mends both, also a profile that is not loaded.
+  rmSync(m.rule)
+  assert.equal((await run(['--check'])).status, 1)
+  rmSync(m.loaded)
+  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# updated\n`)
+  assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
+  assert.ok(existsSync(m.rule) && existsSync(m.loaded))
+  assert.equal((await run(['--check'])).status, 0)
+  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# again\n`)
+  assert.equal((await run(['--check'])).status, 1)
+  // An account that was made again has another group, which cannot run the copy.
+  assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
+  inGroup(userInfo().gid + 1)
+  assert.equal((await run(['--check'])).status, 1)
+  inGroup(userInfo().gid)
+
   // Another key goes on a line of its own, and root touches nothing in the home that the account may have made a link.
   writeFileSync(authorized, PUBLIC_KEY)
   const second = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIother other-machine'
@@ -914,6 +930,12 @@ test('for a worker the operator makes an account that the key of the Host opens,
     asRoot.filter((command) => command.includes(home)),
     [],
   )
+  // Where the bubblewrap of the system may do it already, no copy is made.
+  rmSync(m.own)
+  m.standIn('bwrap')
+  assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
+  assert.equal(existsSync(m.own), false)
+
   // Somebody else's account of that name is not touched.
   m.standIn('getent', `echo 'worker-account:x:1:1:System Administrator:${home}:/bin/bash'`)
   assert.match((await run()).stderr, /that this script did not make/)
@@ -959,6 +981,9 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   assert.deepEqual(installs(m), [{ cwd: work, args: ['pnpm', 'install', '--frozen-lockfile'] }])
   assert.doesNotMatch(m.called(), /^sudo/m)
   assert.equal((await worker('--check', '--to', right)).status, 0)
+  writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# updated\n`)
+  assert.match((await worker('--check', '--to', right)).stdout, /^missing  .* is a copy of the system's bubblewrap/m)
+  assert.equal(spawnSync('cp', ['-p', m.system, m.own]).status, 0)
   // A branch is that of the origin, also once it has moved.
   writeFileSync(join(m.origin, 'later'), '')
   git(m.origin, 'add', '--all')
@@ -984,7 +1009,16 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   const built = await worker('--git', '2.55')
   assert.equal(built.status, 1)
   assert.match(built.stderr, /checksum of the downloaded git differs/)
+  assert.match((await worker('--git', '2.54')).stderr, /builds 2\.55\.1 only/)
   assert.doesNotMatch(m.called(), /^make/m)
+
+  // One that somebody put there is taken, in its own directory on PATH.
+  const own = join(m.user, 'system-worker', 'git', 'bin')
+  mkdirSync(own, { recursive: true })
+  writeFileSync(join(own, 'git'), `#!/bin/sh\n[ "$1" != --version ] || { echo 'git version 2.54.1'; exit; }\nexec /usr/bin/git "$@"\n`)
+  chmodSync(join(own, 'git'), 0o755)
+  assert.equal((await worker('--git', '2.54', '--to', right)).status, 0)
+  assert.ok(readFileSync(join(m.user, 'system-worker', 'tools', 'node'), 'utf8').includes(`/tools/bin:${own}:`))
 })
 
 test('a script cut before its last line changes and calls nothing', async (t) => {

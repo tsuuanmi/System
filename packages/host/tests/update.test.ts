@@ -20,7 +20,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { createServer, type AddressInfo } from 'node:net'
+import { createServer, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -598,9 +598,14 @@ syncBuiltinESMExports()`
     timeout: 300_000,
   }, async (t) => {
     const s = site(t)
-    const silent = createServer((socket) => void socket.on('error', () => {}).resume())
+    // git that is killed at its limit leaves the program that asks the remote, which ends when its connection does.
+    const open = new Set<Socket>()
+    const silent = createServer((socket) => void open.add(socket.on('error', () => {}).resume()))
     await new Promise<void>((listening) => silent.listen(0, '127.0.0.1', listening))
-    t.after(() => silent.close())
+    t.after(() => {
+      silent.close()
+      for (const socket of open) socket.destroy()
+    })
     const url = `http://127.0.0.1:${(silent.address() as AddressInfo).port}/system`
     git(join(s.home, 'source'), 'remote', 'set-url', 'origin', url)
     const [root, fresh] = [join(s.home, '..', 'code'), join(s.home, '..', 'fresh')]
