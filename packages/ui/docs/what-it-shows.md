@@ -6,7 +6,7 @@ covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/work
 
 ## Home
 
-It has what waits for you, and below it your Accounts by Provider with the quota of each, and the release. What runs is on [Tasks](#tasks). The list shows the Accounts to sign in, and what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project.
+It has what waits for you, and below it your Accounts by Provider with the quota of each, and the release. On a computer they stand at the top while the list is empty. What runs is on [Tasks](#tasks). The list shows the Accounts to sign in, and what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project.
 
 - `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press; where that sentence is too long for a heading, the whole text.
 - `#41` in a question can be of another repository than the page takes it for: read in the dialog which one its link opens.
@@ -15,10 +15,10 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 
 ### Accounts
 
-- An Account of Claude or Codex has a line for each window that it reports: **5 hours** and **Week**, with the percent used and when the window begins again. Another window has a line only where it is fuller than both.
+- An Account that a command signs in, such as one of Claude, Codex or Antigravity, has a line for each of the windows **5 hours** and **Week** that it reports, with the percent used and when the window begins again. Another window has a line only where it is fuller than both.
 - `~` stands before a percent that was read over an hour ago, or whose Account no longer tells its quota; "Read 07:00" says when. A window that has begun again since that reading says "has reset" and has no percent.
 - **Paused** means that only a time stops the Account: it works again then by itself. The time stands there only where no line below says it.
-- An Account of a website is its name, with why it does no work now. The rest stands in its dialog.
+- An Account of a website that reports no window is its name, with why it does no work now. The rest stands in its dialog.
 
 ## Tasks
 
@@ -28,4 +28,4 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 
 ## Research
 
-**Questions** has those of all Topics: what is asked now, and what comes under its day. It leaves out a Question of which no time to come is known. Where the page could not read all of them it says so, and the number in its row ends in "+" or is missing.
+**Questions** has those of all Topics: what is asked now, and what comes under its day. It leaves out a Question of which no time to come is known. Where some to come may be missing, the page says so. The number in its row is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
