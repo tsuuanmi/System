@@ -37,7 +37,7 @@ The block behind the text begins with `Citation check` and gives the verdict, th
 - `fail`: a quotation is absent on an opened page that can prove it.
 - `no verdict`: none is absent, but there is no quotation, or one is without a source, [not opened](open-a-page.md#not-opened) or beyond the limits.
 
-`[<step id>:<n>]` is the label of a passage: `n` counts all passages of the text from 1. A quotation is found when each of its passages is. The nearest words of the page may follow an absent one.
+`[<step id>:<n>]` is the label of a passage: `n` counts all passages of the text from 1. A quotation is found when each of its passages is.
 
 ## What `citations.quote` does with a label
 

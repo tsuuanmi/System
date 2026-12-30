@@ -47,7 +47,6 @@ Row `schedule`, field `schedules`: a list, `[]` by default. Each entry:
 | `workflow` | required | The Workflow of each Work |
 | `at` | required | The [calendar expression](docs/calendar.md), in the machine's time zone |
 | `tier` | none | `economy`, `standard` or `frontier` |
-| `round` | none | A positive whole number, written into each Task |
 | `reports` | none | How many reports each Work asks for: [limits](../work/docs/research.md) |
 | `paused` | `false` | `true`: it stays listed and [asks nothing](docs/a-firing.md#an-edit-of-the-settings) |
 

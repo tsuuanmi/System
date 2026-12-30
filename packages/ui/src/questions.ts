@@ -93,7 +93,7 @@ export function keyTwice(document: ReturnType<typeof parsed>['document']): boole
  * What a `.yml` entry is, by the rule of the Host (`questionEntries` of `@system/api/questions`), which reads whatever it
  * is given; the page reads no file over 1 MiB and follows no link out of `within`.
  */
-async function question(within: string, path: string, round: boolean): Promise<Read> {
+async function question(within: string, path: string): Promise<Read> {
   try {
     const out = lstatSync(path).isSymbolicLink() && !(await realpath(path)).startsWith(within + sep)
     // Asked before it is opened: reading a pipe would wait for a writer.
@@ -106,7 +106,6 @@ async function question(within: string, path: string, round: boolean): Promise<R
     if (keyTwice(document)) return { why: 'is not YAML that can be read: DUPLICATE_KEY' }
     if (!isMap(task)) return { why: 'is not a YAML map' }
     if (typeof task.title !== 'string' || !task.title.trim()) return { why: 'has no title that is text' }
-    if (round && 'round' in task) return { why: "holds round beside the Schedule's round" }
     return { title: task.title, task }
   } catch (error) {
     return { why: error instanceof Refused ? error.message.trim() : `could not be read (${codeOf(error)})` }
@@ -120,7 +119,7 @@ const topicOf = (file: string, schedule: string) => /^([a-z0-9]+(?:-[a-z0-9]+)*)
 function refusal(entry: Record<string, unknown>, task: Record<string, unknown>): string | undefined {
   const declared = workflows[entry.workflow as string]?.task
   if (declared === undefined) return 'the Schedule names no Workflow'
-  return taskErrors(entry.round === undefined ? task : { ...task, round: String(entry.round) }, declared).join('; ') || undefined
+  return taskErrors(task, declared).join('; ') || undefined
 }
 
 export function createQuestions(schedules: Schedules) {
@@ -140,11 +139,11 @@ export function createQuestions(schedules: Schedules) {
   }
 
   /** The files of a directory, at most `MOST_LISTED` of them, and how many more there are. */
-  async function listed(within: string, directory: string | undefined, round: boolean): Promise<[Listed[], number]> {
+  async function listed(within: string, directory: string | undefined): Promise<[Listed[], number]> {
     const files = ymls(directory)
     const found: Listed[] = []
     for (const file of files.slice(0, MOST_LISTED)) {
-      const one = await question(within, join(directory!, file), round)
+      const one = await question(within, join(directory!, file))
       found.push({ file, ...('title' in one ? { title: shown(one.title)! } : { why: one.why }) })
     }
     return [found, files.length - found.length]
@@ -194,7 +193,7 @@ export function createQuestions(schedules: Schedules) {
       // The place of the first that the Host refuses at admission: it asks that one again each time, and none after it.
       let stop = Infinity
       for (const file of order.slice(0, MOST_LISTED)) {
-        const one = await question(within, join(directory!, file), entry.round !== undefined)
+        const one = await question(within, join(directory!, file))
         const topic = topicOf(file, name)
         if ('title' in one) {
           const why = stop === Infinity ? refusal(entry, one.task) : undefined
@@ -231,9 +230,8 @@ export function createQuestions(schedules: Schedules) {
     const entry = schedules.entries().find((one) => one.name === name)
     if (!entry) throw refused('the settings have no Schedule of this name')
     const { within, directory } = folder(entry)
-    const round = entry.round !== undefined
-    const [questions, more] = await listed(within, directory, round)
-    const [resting, restingMore] = await listed(within, directory && below(directory, 'retired'), round)
+    const [questions, more] = await listed(within, directory)
+    const [resting, restingMore] = await listed(within, directory && below(directory, 'retired'))
     return { questions, resting, ...(more ? { more } : {}), ...(restingMore ? { restingMore } : {}) }
   }
 

@@ -70,7 +70,7 @@ export const nameOf = ({ repository, number }: Pull) => `${repository}#${number}
 /** A Work whose result is still being published runs, as `host.status` counts it. */
 export const runs = ({ view, publishing }: Work) => view.status === 'running' || publishing
 
-/** The pull request a Work published, or repairs. A review and a research round post a comment on one that is not theirs. */
+/** The pull request a Work published, or repairs. A review, and a stored research Work that posted its result, has a comment on one that is not its own. */
 function pullOf({ view: { repository, publication }, events: [first] }: Work): Pull[] {
   if (first?.type === 'admitted' && first.repair) return [{ repository: first.repair.repository, number: first.repair.number }]
   if (repository === undefined || publication?.repository === undefined || publication.number === undefined) return []

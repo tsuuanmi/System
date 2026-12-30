@@ -222,9 +222,7 @@ export function createOperations({ home, work, calendar, status, parseQuestion }
       renameSync(from.path, to.path)
       return { path: to.path, resting: resting! }
     }
-    const { round } = entry
-    if (round !== undefined && 'round' in task) throw refused("the Task holds round beside the Schedule's round")
-    const errors = taskErrors(round === undefined ? task : { ...task, round: String(round) }, workflows[entry.workflow]!.task)
+    const errors = taskErrors(task, workflows[entry.workflow]!.task)
     if (errors.length) throw refused(errors.join('; '))
     if (fileOf(directory(home, entry, true), file)?.mode !== undefined) throw refused(`${file} rests: wake it first, or take another name`)
     const { path, mode } = fileOf(directory(home, entry, false, true), file)!

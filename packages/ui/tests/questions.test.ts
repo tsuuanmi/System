@@ -57,7 +57,7 @@ async function site(t: TestContext, settings = SETTINGS, elapses?: Calendar) {
 }
 
 test('the list gives the Questions in the order they are asked, what is none with why, and the resting ones, at most 200 of them', linux, async (t) => {
-  const { home, dir, put, list } = await site(t, SETTINGS.replace('at: daily }', 'at: daily, round: 7 }'))
+  const { home, dir, put, list } = await site(t)
   assert.deepEqual(await list('weekly'), { questions: [], resting: [] })
   put('b.yml', 'title: <b>second</b>\n')
   put('B.yml', 'title: first\n')
@@ -100,10 +100,6 @@ test('the list gives the Questions in the order they are asked, what is none wit
     host.filter((file) => file !== 'e.yml' && file !== 'j.yml'),
   )
 
-  // The other Schedule has a round.
-  put('a.yml', 'title: a\nround: 3\n', 'sorting')
-  assert.deepEqual((await list('sorting')).questions, [{ file: 'a.yml', why: "holds round beside the Schedule's round" }])
-  rmSync(join(dir('sorting'), 'a.yml'))
   for (let n = 0; n < 1000; n++) put(`q${String(n).padStart(4, '0')}.yml`, undefined, 'sorting')
   const { questions, more } = await list('sorting')
   assert.deepEqual([questions.length, more, questions.at(-1).file], [200, 800, 'q0199.yml'], 'very many files do not hold up the list')
