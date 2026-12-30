@@ -113,6 +113,7 @@ Source: https://source.test/end!`),
     ['\n- ~~~md\n> a\n\n```\n> b\n```\n~~~\n\n', ['a']],
     ['````\n```md\n> a\n```\n````', ['a']],
     [`Text.\n\n- ~~~md\n${sourced}\n  ~~~\n\n~~~\n> b\n~~~`, ['a']],
+    ['Text.\n```\n> a\nmore\nSource: http://s.test/a\n```', ['a']],
   ] as const)
     assert.deepEqual(
       readQuotations(text).flatMap((q) => q.passages),
@@ -536,9 +537,9 @@ test('a passage is found only where the page says it, and a page that shows no t
     // Where a `pre` of the page as served begins and ends: none is in a comment or a script.
     [
       html,
-      '<!--><pre>Losses 3   5 now</pre><!-- <pre> --><script>x = "<pre>Costs 3   5 there"</script><pre>a </prefix> Deaths 3   5 now\rBirths 3\r5 now\fMen 3\f5 now</pre>',
+      '<!--><pre>Losses 3   5 now</pre><!---><pre>Gains 3   5 now</pre><!-- <pre> --><script>x = "<pre>Costs 3   5 there"</script><pre>a </prefix> Deaths 3   5 now\rBirths 3\r5 now\fMen 3\f5 now</pre>',
       ['Costs 35 there', 'Deaths 3 5 now'],
-      ['Losses 35 now', 'Deaths 35 now', 'Births 35 now', 'Men 35 now'],
+      ['Losses 35 now', 'Gains 35 now', 'Deaths 35 now', 'Births 35 now', 'Men 35 now'],
     ],
     // What stands apart on the page without a space in its source, and where an element begins or ends; within one text a passage cannot begin.
     [
@@ -876,6 +877,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       assert.equal(hits - before, requests)
       const fails = worker === gate && verdict === 'fail'
       assert.deepEqual([result.status, result.reason], fails ? ['failed', `${counts} First ${line}`] : ['succeeded', undefined])
+      assert.deepEqual([result.usage, result.model, result.quota], [undefined, undefined, undefined])
     }
   // Labels count the passages of all quotations. A line holds the first words of its passage, and nothing of the page, however near its words are.
   const wide = 'Words across tags & entities. Case matters. “Curly”—dash. A mapping’s [keys] are “unique”. Middle text.'
