@@ -117,14 +117,11 @@ const topicOf = (T, hash = location.hash) => {
     } catch {}
 }
 
-// `dotted` is where the rows have the dot of a Project in the line of their words.
-const moreOf = (k, c, dotted) =>
-  c > 0 ? `<p class="gap${dotted ? ' dotted' : ''}"><button data-more="${e(k)}">Show ${c} more</button></p>` : ''
+const moreOf = (k, c) => (c > 0 ? `<p class="gap"><button data-more="${e(k)}">Show ${c} more</button></p>` : '')
 
-// A heading of level `h` with what it heads, which the style puts beside it where the pane has the room.
+// A heading of level `h` with what it heads.
 const headedBy = (h, name, html) => {
-  const head = name.startsWith('<') ? name : `<${h} class="hh">${name}</${h}>`
-  return `<section>${head}${html && `<div>${html}</div>`}</section>`
+  return `<section><${h} class="hh">${name}</${h}>${html && `<div>${html}</div>`}</section>`
 }
 
 // These insights, the newest first, under a heading for each day.

@@ -66,6 +66,8 @@ addEventListener(
   (v) => {
     const g = v.target.dataset?.note
     if (g) S.open[g] = v.target.open
+    // The rows of a fold have their height once it is open.
+    bars()
   },
   true,
 )
@@ -175,6 +177,7 @@ const seek = (v) => {
   const { count, found } = tasks(chosen())
   $('count').textContent = count
   $('found').innerHTML = found
+  bars()
 }
 
 addEventListener('input', (v) => {

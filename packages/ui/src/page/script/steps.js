@@ -1,5 +1,5 @@
-// What the dialog shows, what stands beside the list of Tasks, and the Work chosen on Home: a task by its Project and ID, or a Work;
-// how many of its changes are shown, and the Works that were read. Another page leaves the last two as they are.
+// What the dialog shows and what stands beside the list of Tasks: a task by its Project and ID, how many of its changes are shown, and the
+// Works that were read. Another page leaves the second as it is.
 let T, P
 // `attest` and `engineering` are no Workflows of this release: their labels are for the Works of them that a Host has stored.
 const KIND = {
@@ -49,7 +49,7 @@ const dur = (ms) =>
         : `${Math.floor(Math.round(ms / 6e4) / 60)} h ${Math.round(ms / 6e4) % 60} min`
 
 // A number of tokens in three figures: 773K, 10.2M.
-const count = (v) => new Intl.NumberFormat('en-GB', { notation: 'compact', maximumSignificantDigits: 3 }).format(v),
+const count = (v) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 }).format(v),
   out0 = (u, t) => (link(u) ? `<a href="${e(u)}">${t}</a>` : t)
 
 // `claude-opus-5-6` is Opus 5.6; any other name of a model stands as it was recorded.
@@ -64,8 +64,10 @@ const usd = (v) =>
 let onDay = '',
   rounds = {}
 const FIGURES = ['Model', 'Account', 'Time', 'Tokens in', 'Cached', 'Tokens out', 'Cost'],
+  // The hour of a step, with the day where that is another.
+  hourOf = (t) => (dm(t) === onDay ? hm(t) : moment(t)),
   oneLine = (name, [kind, says], at, figures) =>
-    `<div class="line"><span><span class="sn">${e(name)}</span>${says ? ` <span class="st${kind && ' ' + kind}">${e(says)}</span>` : ''}${at ? ` <span class="d">${dm(at) === onDay ? hm(at) : moment(at)}</span>` : ''}</span>${FIGURES.map((_, i) => `<span class="f">${e(figures[i] ?? '')}</span>`).join('')}</div>`,
+    `<div class="line"><span><span class="sn">${e(name)}</span>${says ? ` <span class="st${kind && ' ' + kind}">${e(says)}</span>` : ''}${at ? ` <span class="d">${hourOf(at)}</span>` : ''}</span>${FIGURES.map((_, i) => `<span class="f">${e(figures[i] ?? '')}</span>`).join('')}</div>`,
   summed = (L, put) => {
     const known = L.filter((v) => v !== undefined)
     return known.length ? put(known.reduce((a, b) => a + b)) + (known.length < L.length ? '+' : '') : L.length ? '–' : ''
@@ -127,7 +129,7 @@ const stepCame = (s) => {
   const last = s.attempts.at(-1),
     state = s.state === 'running' && last?.status === 'not confirmed stopped' ? last.status : s.state,
     many = s.tries > 1 && tries(s.tries),
-    since = state === 'running' && last?.startedAt && 'since ' + moment(last.startedAt),
+    since = state === 'running' && last?.startedAt && 'since ' + hourOf(last.startedAt),
     says = state === 'pending' ? (last ? 'not finished' : 'not begun') : since || word(state, s.kind === 'check'),
     [kind, came] = cameOf(state, says, judged(s))
   // A step of a Worker that ended well needs no word for it.
@@ -138,9 +140,8 @@ const stepCame = (s) => {
 const COLUMNS = /\(([^()|]+(?: \| [^()|]+)+)\)/,
   barred = (t) =>
     COLUMNS.test(t) && !t.replace(COLUMNS, '').includes(' | ') ? [] : t.replace(/^\s*(?:[-*]|\d+[.)]|Rows:) /, '').split(' | '),
-  // Whether these lines are a table of their own: two or more in a row, those of two cells with their bar outside of code.
-  gridded = (rows, L) =>
-    rows.length > 1 && (rows[0].length > 2 || L.slice(0, rows.length).every((t) => t.replace(/`[^`]*`/g, '').includes(' | '))),
+  // Whether these lines are a table of their own: two or more in a row, with more than one bar each. One bar alone stands in prose too.
+  gridded = (rows) => rows.length > 1 && rows[0].length > 2,
   // Whether a line goes on with the one before it, which its writer broke at the width of a file.
   goesOn = (before, t) => before?.length >= 60 && !/^#/.test(before) && /^[\p{L}\p{N}`(]/u.test(t) && !/^\d+[.)] /.test(t)
 
@@ -178,7 +179,7 @@ const textHtml = (text) => {
     const before = plain.findLast((x) => x.trim()) ?? '',
       named = COLUMNS.exec(before)?.[1].split(' | '),
       fits = !!rows.length && named?.length === rows[0].length
-    if (!fits && !gridded(rows, all.slice(i))) {
+    if (!fits && !gridded(rows)) {
       if (open[i] && open[i - 1] && goesOn(plain.at(-1), all[i])) plain.push(`${plain.pop()} ${all[i]}`)
       else plain.push(all[i])
       continue
@@ -204,7 +205,7 @@ const textHtml = (text) => {
 // What a Worker said, without a heading above it or the words that only name what was read: whole, its first paragraph, with the list
 // that this ends in, and its first sentence.
 const REVIEWED =
-    /^(?:[\w-]+ )*(?:(?:re-)?review(?:ed)?|reading)(?: of)?(?: the)? (?:pull request |PR )?#?\d+(?: at (?:commit |(?:its )?head ?)?(?:`?[0-9a-f]{7,40}`?)?)?(?:[:,.]| and|$) *|^\w+ conversation \w+(?:-\w+)*$/i,
+    /^(?:[\w-]+ )*(?:(?:re-)?review(?:ed)?|reading)(?: of)?(?: the)? (?:pull request |PR )?#?\d+(?: at (?:commit |(?:its )?head ?)?(?:`?[0-9a-f]{7,40}`?)?)?(?:[:,.]| and|$) *|^\w+ conversation \w+(?:-\w+)*\.?$/i,
   letters = (t) => t.replace(/\s/g, '').length,
   heard0 = (said = '') =>
     cap1(
@@ -217,9 +218,13 @@ const REVIEWED =
     const [first, next] = heard0(said).split(/\n[^\S\n]*\n+/)
     return first.endsWith(':') && next ? `${first}\n\n${next}` : first
   },
-  // The first two sentences of a text in Markdown, which open to the rest where that is more than a few words.
+  // The first two sentences of a text in Markdown, which open to the rest where that is more than a few words. Where they end in a list
+  // that a colon announces, they have all of it.
+  LISTED = /^[^]*?:[^\S\n]*\n\s*(?:[-*]|\d+[.)]) [^]*?(?=\n\s*\n(?!\s*(?:[-*]|\d+[.)]) |[^\S\n]{2})|$)/,
   lead = (key, text) => {
-    const [, two] = /^((?:[^]*?[.?!](?=\s+["'(*`]*[\p{Lu}\p{N}])){2})/u.exec(text) || []
+    const [begins] = /^(?:[^]*?(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.?!](?=\s+["'(*`]*[\p{Lu}\p{N}])){2}/u.exec(text) || [],
+      [listed] = LISTED.exec(text) || [],
+      two = begins && listed && begins.length > listed.search(/:[^\S\n]*\n\s*(?:[-*]|\d+[.)]) /) ? listed : begins
     return !two || letters(text) - letters(two) < 60
       ? textHtml(text)
       : fold(key, `<div class="lead">${marked(two)}</div>`, textHtml(text.slice(two.length).trim()))
@@ -294,7 +299,7 @@ const stepRow = (w, s, heard) => {
     note = (t) => dim(t && !why.startsWith(t.replace(/\.$/, '')) && !(why.endsWith('…') && t.startsWith(why.slice(0, -1))) && t),
     triesHtml = L.map((a, i) => {
       const lost = a.status === 'lost',
-        [kind, came] = cameOf(a.status, lost && a.endedAt ? 'lost, found at ' + moment(a.endedAt) : word(a.status, s.kind === 'check'), a),
+        [kind, came] = cameOf(a.status, lost && a.endedAt ? 'lost, found at ' + hourOf(a.endedAt) : word(a.status, s.kind === 'check'), a),
         say = a === last ? note : dim
       return (
         (one ? '' : oneLine(`Try ${(s.earlier || 0) + i + 1}`, [kind, cap1(came)], a.startedAt, figuresOf(s, a))) +
@@ -306,7 +311,7 @@ const stepRow = (w, s, heard) => {
       (s.reason !== last?.reason ? note(s.reason && cap1(because(s.reason))) : '') +
       dim(s.earlier && s.earlier + ' earlier Attempts not shown.') +
       triesHtml +
-      (said.replace(/\.$/, '') !== first ? textHtml(said) : ''),
+      (said.replace(/\s+/g, ' ').replace(/\.$/, '') !== first ? textHtml(said) : ''),
     row = oneLine(roundOf(w, s), [kind, says], began, figuresOf(s)) + (first && `<div class="first">${inline(anon(first))}</div>`)
   return `<li${kind && ` class="${kind}"`}>${inside ? fold(`step ${w.id} ${s.id}`, row, inside) : row}${why && `<p class="bad">${inline(why)}</p>`}</li>`
 }
@@ -358,7 +363,6 @@ const stateOf = (X, info, w, x) => {
       x.admittedAt && 'began ' + moment(x.admittedAt),
       x.took !== undefined && 'took ' + dur(x.took),
       x.kind.toLowerCase() !== x.workflow && x.workflow,
-      info.id,
     ]
       .filter(Boolean)
       .join(', '),
@@ -387,7 +391,7 @@ const chainHtml = (X, chain, prs) => {
   const [first] = chain,
     read = chain.filter(({ w }) => w?.steps),
     began = read.flatMap(({ w }) => w.steps.flatMap((s) => s.attempts.map((a) => a.startedAt))).find(Boolean),
-    goal = first.w?.asked?.goal.trim().split(/\n\s*\n/)[0],
+    goal = first.w?.asked?.goal.trim(),
     changed =
       first.x.workflow === 'development' &&
       opening(first.w?.steps?.find((s) => s.id === 'implement' && s.state === 'succeeded')?.attempts.at(-1)?.said),

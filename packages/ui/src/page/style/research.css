@@ -31,7 +31,7 @@
   display: block;
 }
 
-/* The parts of a Topic, with the buttons of its Schedules beside "Questions". */
+/* The headings of the parts of a Topic. */
 .hh {
   margin: var(--s7) 0 var(--s2);
 }

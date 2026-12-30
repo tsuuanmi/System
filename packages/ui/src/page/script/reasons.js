@@ -56,8 +56,7 @@ const ST = { headroom: 'Quota left', blind: 'Quota not known', over: 'Out of quo
     ['deepseek-website', 'DeepSeek'],
     ['kimi-website', 'Kimi'],
     ['muse-website', 'Muse'],
-  ],
-  CI = { failing: 'CI failed' }
+  ]
 
 // What an operation gives, in the words that say why it was not read.
 const OPS = {

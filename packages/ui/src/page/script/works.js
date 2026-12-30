@@ -9,7 +9,7 @@ const left = () => (D.runningLeft ? `<p class="d gap">${n(D.runningLeft, 'runnin
 
 // The running Works that no task holds, the newest first.
 const loose = () => {
-  const held = new Set(D.tasks.flatMap((t) => (t.works || []).map((w) => w.id)))
+  const held = new Set(D.tasks.flatMap((t) => t.runs))
   return D.running.filter((w) => mine(w) && !held.has(w.id)).sort((a, b) => b.since.localeCompare(a.since))
 }
 

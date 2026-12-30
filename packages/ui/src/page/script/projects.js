@@ -6,7 +6,6 @@ const projectNames = () => {
     ...D.tasks,
     ...D.asked,
     ...D.running,
-    ...D.ended.done,
     ...D.results,
     ...plans(),
     ...(D.learning?.topics || []),

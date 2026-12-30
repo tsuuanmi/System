@@ -21,7 +21,7 @@ import { readLearning } from './learning.ts'
 import { readOperations } from './operations.ts'
 import { read, readAnswer, readWorks, type Session } from './read.ts'
 import { createQuestions } from './questions.ts'
-import { Refused, type Schedules } from './schedules.ts'
+import type { Schedules } from './schedules.ts'
 import type { View } from './view.ts'
 
 export interface Options {
@@ -107,32 +107,16 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
    * Those of the Works named in `works`, at most `WORKS`, that the last good view lists for a task; none for any other
    * query. Presses that ask for the same Works while they are read share that read.
    */
-  const item = (query: string | undefined) =>
-    some(query, ['project', 'item'], (view, params) => {
-      const task = view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
-      return task && (task.works ?? [])
-    })
-  /** The Works of the row of failed Works that holds the Work `work`, or that Work where it runs or is a published change, in the same way. */
-  const failed = (query: string | undefined) =>
-    some(query, ['work'], (view, params) => {
-      const asked = params.get('work')
-      const one = [...view.running, ...view.ended.done.filter(({ workflow, url }) => workflow === 'development' && url)].find(({ id }) => id === asked)
-      return view.failures.rows.find((row) => row.works.some(({ id }) => id === asked))?.works ?? (one && [one])
-    })
-  const some = async (
-    query: string | undefined,
-    keys: string[],
-    listed: (view: View, params: URLSearchParams) => { id: string; title?: string | undefined }[] | undefined,
-  ) => {
+  const item = async (query: string | undefined) => {
     const params = new URLSearchParams(query)
     const named = new Set(params.get('works')?.split(',').filter(Boolean))
-    if ([...params.keys()].some((key) => !['works', ...keys].includes(key)) || !named.size || named.size > WORKS) return
+    if ([...params.keys()].some((key) => !['works', 'project', 'item'].includes(key)) || !named.size || named.size > WORKS) return
     if (!good) await view()
     // Without a view it is not known whether the task is listed.
     if (!good) return { failed: error ?? 'System was not read' }
-    const all = listed(good.view, params)
-    if (!all) return
-    const asked = all.filter(({ id }) => named.has(id))
+    const task = good.view.tasks.find((one) => one.project === params.get('project') && one.id === params.get('item'))
+    if (!task) return
+    const asked = (task.works ?? []).filter(({ id }) => named.has(id))
     const key = asked.map(({ id }) => id).join()
     let shown = details.get(key)
     if (!shown && asked.length)
@@ -160,7 +144,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     if (good) good.began = -Infinity
   }
   /** The Accounts are those of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, item, failed, answer, written })
+  return Object.assign(view, { accounts: () => good?.view.accounts, item, answer, written })
 }
 
 /**
@@ -215,7 +199,7 @@ const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
 const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
 
 /** The routes that the log names; any other could hold what somebody typed, or the path of the page. */
-const ROUTES = ['/', '/view.json', '/questions.json', '/item.json', '/failed.json', '/answer.json', '/label', '/login', ...HOME_SCREEN.keys()]
+const ROUTES = ['/', '/view.json', '/item.json', '/answer.json', '/label', '/login', ...HOME_SCREEN.keys()]
 
 /**
  * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
@@ -305,13 +289,7 @@ export function createUi(options: Options): Server {
         },
       ])
     }
-    if (questions && path === '/questions.json') {
-      const listed = await questions
-        .list(new URLSearchParams(query).get('schedule'))
-        .catch((error: unknown) => ({ failed: error instanceof Refused ? error.message : 'the Questions could not be read' }))
-      return json([200, listed])
-    }
-    const route = path === '/item.json' ? view.item : path === '/failed.json' ? view.failed : path === '/answer.json' ? view.answer : undefined
+    const route = path === '/item.json' ? view.item : path === '/answer.json' ? view.answer : undefined
     if (route) {
       const answer = await route(query)
       if (answer) return send(200, 'application/json', JSON.stringify(answer))

@@ -45,10 +45,10 @@ const wholeName = (t) => {
 // The words that an opened question begins with, with a capital as its row has, also after marks. An address stays as it is.
 const headOf = (t) => anon(t).replace(/^(?!\W*https?:)[\s*_~#>"'“(\[]*\p{Ll}/u, (m) => m.toUpperCase())
 
-// What a row says of a thing: the first sentence of its name. Its two lines cut what they do not hold.
+// What a row says of a thing: the first sentence of its name, as much as two lines can hold. `bars` cuts what these do not.
 const brief = (t) => {
   const s = unmarked(t)
     .trim()
     .replace(/(?:\b(?:pull request|PR) )?https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)(?![\d/]|\?\w)/gi, 'PR $1')
-  return cap1(oneSentence(s.replace(COMMIT, ''))) || t
+  return cap1(short(oneSentence(s.replace(COMMIT, '')), 300)) || t
 }

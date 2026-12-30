@@ -35,15 +35,6 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.tag {
-  display: inline-block;
-  background: var(--on);
-  border-radius: var(--r1);
-  padding: 1px var(--s3);
-  font-size: var(--small);
-  margin: var(--s2) var(--s2) 0 0;
-  overflow-wrap: anywhere;
-}
 
 table {
   width: 100%;
@@ -341,10 +332,6 @@ textarea:disabled {
 .steps .st {
   font-size: var(--small);
   white-space: normal;
-}
-/* What a container holds has no first line for its neighbour, so the heading beside it stands at the top. */
-.behind > section:has(.went) {
-  align-items: start;
 }
 /* The line of a step and the sentence below it open to the rest, which begins with that sentence. */
 .behind summary:has(> .lead, > .line) {

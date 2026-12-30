@@ -86,7 +86,7 @@
     .pane > :is(h2:first-child, .who + h2) {
       margin: 0 0 var(--s5);
     }
-    /* Home: the list, beside it what was chosen, and quota and System below that, or in a column of their own where there is room. */
+    /* Home: the list, beside it what was chosen, and quota and the release below that, or in a column of their own where there is room. */
     .cols.home {
       grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr);
     }

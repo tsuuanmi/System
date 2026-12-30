@@ -17,28 +17,25 @@ const sought = () => flatly(S.find).split(/\s+/).filter(Boolean),
     return L.every((w) => all.includes(w))
   }
 
-// The step that runs now of a task, by its Works or, where the page does not have them, by the reason; and whether its last Work
-// failed, which without them the reason begins with.
-const RUNS = RegExp('(?:^|; )' + IDS + ' runs?(?=$|;|…)'),
+// The step of a running Work, and that of a task of which one runs; and whether the last Work of a task failed, which without its Works
+// the reason begins with.
+const stepAt = (w) => (w?.atCheck ? 'At the Check' : w?.step ? stepName(w.step) : w?.waiting ? 'Waiting' : 'Running'),
   stepOf = (t) => {
-    const ids = t.works
-      ? t.works.filter((w) => w.status === 'running').map((w) => w.id)
-      : (t.column === 'progress' && RUNS.exec(t.because)?.[1].split(', ')) || []
-    if (!ids.length) return
-    const r = D.running.find((r) => ids.includes(r.id) && r.step)
-    return !r ? 'Running' : r.atCheck ? 'At the Check' : stepName(r.step)
+    const L = D.running.filter((r) => t.runs.includes(r.id))
+    return t.runs.length ? stepAt(L.find((r) => r.step) ?? L[0]) : ''
   },
   lastFailed = (t) =>
     t.column !== 'done' &&
     (t.works?.length ? t.works[0].status === 'failed' : /^its last Work w-[0-9a-f]{16} failed(?=$|;|…)/.test(t.because))
 
-// The one fact of a row, the first that holds, with its kind: of one that is done its day. A `when` in other words than a day is none.
+// The one fact of a row, the first that holds, with its kind: the step that runs, and of one that is done its day. A `when` in other words
+// than a day is none.
 const factOf = (t) => {
-  if (t.column === 'done') return t.doneAt && ['', dayOf(t.doneAt)]
   const open = stillOpen(t),
     step = stepOf(t)
-  if (open.some((p) => p.seen?.checks === 'failing')) return ['failed', CI.failing]
   if (step) return ['runs', step]
+  if (t.column === 'done') return t.doneAt && ['', dayOf(t.doneAt)]
+  if (open.some((p) => p.seen?.checks === 'failing')) return ['failed', 'CI failed']
   if (lastFailed(t)) return ['failed', 'Failed']
   if (open.length) return ['pull', 'PR ' + open[0].number]
   if (/^(before|after)-\d\d-\d\d$/.test(t.when)) return ['due', cap(t.when)]
@@ -48,9 +45,9 @@ const factOf = (t) => {
 const mark = (s) => (s ? `<span class="st ${s[0]}">${e(s[1])}</span>` : '')
 // The sign of a task that stands in the group In progress though nothing is known to move it.
 const SIGNS = { stalled: ['failed', 'Stalled'], unknown: ['unknown', 'Not known'] },
-  // Of one whose pull requests are all merged nothing is stuck.
-  landed = (t) => t.column === 'stalled' && t.prs?.length > 0 && t.prs.every((p) => p.state === 'merged'),
+  // Nothing is stuck where all pull requests are merged and nothing further is linked.
+  landed = (t) => t.column === 'stalled' && !lastFailed(t) && t.prs?.length > 0 && t.prs.every((p) => p.state === 'merged'),
   sign = (t) => mark(landed(t) ? ['', 'Merged'] : own(SIGNS, t.column)),
   ends = (t) => (sign(t) ? `<span class="ends">${sign(t)}${mark(factOf(t))}</span>` : mark(factOf(t)))
 const taskRow = (t) =>
-  `<a class="card"${tip(t.title)} href="${to0(t)}"${beside() && P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${dot(t.project)}<span class="t">${e(wholeName(t.title))}</span>${ends(t)}</a>`
+  `<a class="card"${tip(t.title)} href="${to0(t)}"${beside() && P?.project === t.project && P.id === t.id ? ' aria-current="true"' : ''}>${dot(t.project)}<span data-fit="" class="t">${e(wholeName(t.title))}</span>${ends(t)}</a>`

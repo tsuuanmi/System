@@ -1,5 +1,5 @@
 // Whether a repository is one that the Host lists.
-const ours = (r) => D.pullsLeft.listed.some((x) => x.toLowerCase() === r.toLowerCase())
+const ours = (r) => D.repositories.some((x) => x.toLowerCase() === r.toLowerCase())
 
 // The address of a pull request, and `owner/name#41` or "PR 41". That of a repository of the Host reads "PR 404": a link in a
 // dialog, and text in a row, which is a button. Of the words, those are links that name one of `L`.

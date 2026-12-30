@@ -124,7 +124,8 @@ const paperOf = (t) => {
     before,
     box: together(box),
     inBox,
-    rest: sections(together(rest)).replace(/<hr>(?=(<\/div><\/section>)?<section>)/g, '<hr class="over">'),
+    // A line across before a heading parts nothing that the heading does not.
+    rest: sections(together(rest)).replace(/<hr>(?=(<\/div><\/section>)?<section>)/g, ''),
     minutes: Math.max(1, Math.round(words / 220)),
     sources: texts.map(([k, text]) => ({ k, seen: cites.has(k), ...sourceOf(text) })),
   }

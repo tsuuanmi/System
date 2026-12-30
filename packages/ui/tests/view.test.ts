@@ -1,7 +1,6 @@
 /** The rules that turn the answers of a Host into what the page shows, on made-up answers that fit `@system/api`. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { stateOf } from '../../host/src/todo.ts'
 import { view, type Answers } from '../src/view.ts'
 import { detail } from '../src/work.ts'
 import { AT, FAILED, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
@@ -230,11 +229,10 @@ test('a running Work with a running Attempt has its step and Workers, and only o
   assert.equal(runningLeft, 3)
 })
 
-test('a Schedule has the title and Project of its last Work in work.list, and without them only its name', () => {
+test('a Schedule has the Project of its last Work in work.list, and without it only its name', () => {
   assert.deepEqual(made().schedules, [
     {
       name: 'shop-formats',
-      title: 'Which CSV dialects do spreadsheets read?',
       project: 'shop',
       nextAt: '2026-01-15T12:00:00.000Z',
       last: 'running',
@@ -261,54 +259,12 @@ test('an Account status reports as signed out since a time needs a sign-in, what
   assert.equal(accounts[0].state, 'signed-out')
 })
 
-test('the page gets the Host, the ended Works, the asked, the results and the open pull requests', () => {
+test('the page gets the Host, the asked, the results and the open pull requests', () => {
   const all = made()
   assert.equal(all.at, AT)
   assert.deepEqual(all.host, { ready: true, release: 'aaaaaaa', problems: [] })
   assert.deepEqual(all.asked, [{ project: 'shop', note: 'keep the old import command?', changedAt: '2026-01-15T08:40:00.000Z' }])
   assert.deepEqual(all.signedOut, [{ account: 'gemini-website/2', since: '2026-01-15T03:00:00.000Z' }])
-  assert.deepEqual(all.ended, {
-    since: '2026-01-14T09:00:00.000Z',
-    succeeded: 37,
-    failed: 2,
-    notPublished: 1,
-    reasons: [{ reason: 'the Check failed on a commit', count: 2 }],
-    done: [{ id: 'w-0000000000000006', workflow: 'development', at: '2026-01-15T05:00:00.000Z' }],
-    // The Works of Schedules that no answer tells apart.
-    scheduled: 34,
-  })
-  // Off that count go the three that another answer says published no change: 21, 22 and the result. As many as `status`
-  // left out may be among these, and are not of a Schedule.
-  const told = (id: number, more: object = {}) => ({
-    id: `w-00000000000000${String(id).padStart(2, '0')}`,
-    workflow: 'review',
-    status: 'succeeded',
-    admittedAt: AT,
-    ...more,
-  })
-  const works = [
-    told(21),
-    told(22),
-    told(6),
-    told(23, { workflow: 'development' }),
-    told(24, { workflow: undefined }),
-    told(25, { status: 'failed' }),
-    told(26, { admittedAt: '2026-01-14T08:00:00.000Z' }),
-  ]
-  const dated = researchList()
-  dated.results[0]!.endedAt = AT
-  for (const [omitted, scheduled] of [
-    [0, 31],
-    [1, 32],
-    [9, 34],
-  ]) {
-    assert.equal(
-      made({ works: { result: { works } as any }, research: { result: dated } }, (answer) => {
-        answer.ended.latest.omitted = omitted
-      }).ended.scheduled,
-      scheduled,
-    )
-  }
   assert.deepEqual(all.results, [
     {
       id: 'w-0000000000000005',
@@ -554,10 +510,10 @@ test('any other operation that fails leaves its part empty and adds one line to 
   }
   const unlisted = made({ works: { failed: 'no' } })
   assert.deepEqual(
-    unlisted.schedules.map((one: any) => [one.name, one.title, one.project]),
+    unlisted.schedules.map((one: any) => [one.name, one.project]),
     [
-      ['shop-formats', undefined, undefined],
-      ['library-search', undefined, undefined],
+      ['shop-formats', undefined],
+      ['library-search', undefined],
     ],
   )
   assert.deepEqual(unlisted.unknown, ['work.list: no'])
@@ -600,10 +556,10 @@ test('a Project has every item of todo.list with what it was made of; where that
           { number: 9, unknown: 'no destination' },
         ],
       }),
-      listItem('b', { found: '2026-01-14', doneAt: AT }),
+      listItem('b', { doneAt: AT }),
     ],
   }
-  const { tasks, tasksLeft, doneEarlier, unknown, foundUnknown } = made(
+  const { tasks, tasksLeft, doneEarlier, unknown } = made(
     {
       lists: [
         ['shop', { result: whole }],
@@ -629,57 +585,23 @@ test('a Project has every item of todo.list with what it was made of; where that
   assert.equal(tasks[0].works[0].title, 'The import skips empty lines')
   assert.equal(tasks[2].works, undefined)
   assert.deepEqual(
-    tasks.map(({ found, doneAt }: any) => [found, doneAt]),
+    tasks.map(({ doneAt, runs }: any) => [doneAt, runs]),
     [
-      [undefined, undefined],
-      ['2026-01-14', AT],
-      [undefined, undefined],
+      [undefined, [FAILED]],
+      [AT, []],
+      [undefined, []],
     ],
   )
-  assert.equal(foundUnknown, true)
   assert.deepEqual(tasksLeft, { library: 7 })
   assert.deepEqual(doneEarlier, { shop: 2, library: 3 })
   assert.ok(unknown.includes('todo.list library: unknown operation todo.list'), unknown.join())
-  // A file that went bad between the two reads: what status gave stays, and System says why.
+  // A file that went bad between the two reads: what status gave stays, and `unknown` says why.
   const bad = made({ lists: [['shop', { result: { project: 'shop', unknown: 'TODO.yml is not YAML' } }]] }, twoProjects)
   assert.deepEqual([bad.tasks.map((task: any) => task.id), bad.tasksLeft], [['s1', 'l1'], { shop: 7, library: 7 }])
   assert.ok(bad.unknown.includes('todo.list shop: TODO.yml is not YAML'), bad.unknown.join())
-  // What a program found in System is known only when every list was read whole.
-  const both = (more: object = {}, change: (answer: any) => void = () => {}) => {
-    const { foundUnknown } = made(
-      {
-        lists: [
-          ['shop', { result: whole }],
-          ['library', { result: { project: 'library', items: [], ...more } }],
-        ],
-      },
-      (answer) => {
-        twoProjects(answer)
-        change(answer)
-      },
-    )
-    return foundUnknown
-  }
-  assert.equal(both(), undefined)
-  for (const change of [
-    (answer: any) => {
-      answer.todo.omitted = 1
-    },
-    (answer: any) => {
-      answer.todo.unknown = 'EACCES'
-    },
-    (answer: any) => {
-      answer.todo.items.push({ project: 'garden', unknown: 'TODO.yml is not YAML' })
-    },
-  ])
-    assert.equal(both({}, change), true, String(change))
-  assert.equal(bad.foundUnknown, true)
-  // A Host that does not know the operation refuses a list with the field, so nothing is hidden there.
-  const older = made({ lists: [['shop', { failed: 'unknown operation', missing: true }]] }, twoProjects)
-  assert.equal(older.foundUnknown, undefined)
 })
 
-test('a task whose running Work has a Worker the page does not know is not without one', () => {
+test('a task has its running Works, also one that status left out, and the Workers of those that are known', () => {
   const work = (id: string) => [{ id, workflow: 'development', status: 'running' as const }]
   const { tasks } = made(
     {
@@ -711,13 +633,13 @@ test('a task whose running Work has a Worker the page does not know is not witho
     },
   )
   assert.deepEqual(
-    tasks.map((task: any) => [task.id, task.unsure ?? false, task.workers]),
+    tasks.map((task: any) => [task.id, task.runs, task.workers]),
     [
-      ['unread', true, []],
-      ['left-out', true, []],
-      ['waits', false, []],
-      ['named', false, ['codex/1']],
-      ['none', false, []],
+      ['unread', [RUNNING], []],
+      ['left-out', [SECOND], []],
+      ['waits', [FAILED], []],
+      ['named', ['w-0000000000000009'], ['codex/1']],
+      ['none', [], []],
     ],
   )
 })
@@ -1258,74 +1180,6 @@ test('a Project is whole from todo.list, without a list file, or from a status l
   assert.deepEqual(tasksWhole, ['listed', 'bare', 'all'])
 })
 
-/**
- * What the page says became of a failed or unpublished Work whose task is done on `done`: `because` is what the Host's
- * own `stateOf` says of an item whose last Work it is, and `endedAt` is absent where `status` does not name the Work.
- * `failedAt` is when its publication failed, else when it ended; `mergedAt` is that of a pull request of the item. With
- * `later` the item has a later Work, which succeeded: another change, or a review of that Work.
- */
-function settledBy(
-  done: string,
-  how: 'failed' | 'not-published',
-  endedAt?: string,
-  { failedAt, mergedAt, later }: { failedAt?: string; mergedAt?: string; later?: 'change' | 'review' } = {},
-): string | undefined {
-  const status = how === 'failed' ? ('failed' as const) : ('succeeded' as const)
-  const at = endedAt ?? '2026-01-13T05:00:00.000Z'
-  const work = {
-    view: { id: FAILED, status, ...(how === 'failed' ? {} : { publication: { attempts: [{ outcome: 'failed', at: failedAt ?? at }] } }) },
-    events: [
-      { type: 'admitted', key: 'by-hand', at },
-      { type: 'terminal', at },
-    ],
-    publishing: false,
-  }
-  const item = { id: 'a', title: 'A', when: 'now', works: [FAILED], done }
-  const after = later ? [{ view: { id: SECOND, status: 'succeeded' }, events: [], publishing: false }] : []
-  const pulls = mergedAt === undefined ? [] : [{ repository: 'example/shop', number: 12 }]
-  const stated = stateOf(item, { works: [work, ...after] as never, pulls }, 'example/shop', () => ({ state: 'merged', mergedAt }) as never)
-  const { failures } = made(
-    {
-      works: {
-        result: { works: [{ id: FAILED, status, title: 'A', workflow: 'development', project: 'shop', admittedAt: '2026-01-13T05:00:00.000Z' }] } as never,
-      },
-      lists: [
-        [
-          'shop',
-          {
-            result: {
-              project: 'shop',
-              items: [
-                listItem('a', {
-                  state: stated.state,
-                  because: stated.because,
-                  byHand: stated.byHand,
-                  pulls: pulls.map((pull) => ({ ...pull, state: 'merged' })),
-                  works: [
-                    ...after.map(({ view }) => ({
-                      id: view.id,
-                      status: 'succeeded' as const,
-                      ...(later === 'review' ? { workflow: 'review', reviews: FAILED } : { workflow: 'development' }),
-                    })),
-                    { id: FAILED, workflow: 'development', status },
-                  ],
-                }),
-              ],
-            },
-          },
-        ],
-      ],
-    },
-    (answer) => {
-      answer.ended.since = '2026-01-12T00:00:00.000Z'
-      answer.ended.failures.items = []
-      answer.ended.latest.items = endedAt === undefined ? [] : [{ id: FAILED, workflow: 'development', project: 'shop', status: how, endedAt }]
-    },
-  )
-  assert.equal(failures.rows.length, 1)
-  return failures.rows[0].later
-}
-
 test('with only the status, a waiting task rests on words written by hand, whatever its words look like', () => {
   const { tasks } = made({}, (answer) => {
     answer.todo.items[0].list.items = [
@@ -1338,69 +1192,4 @@ test('with only the status, a waiting task rests on words written by hand, whate
     tasks.map(({ byHand }: any) => byHand),
     [true, true, undefined],
   )
-})
-
-test('a cancelled Work is no failed one and no success of its title', () => {
-  const works = [
-    { id: SECOND, status: 'cancelled' },
-    { id: FAILED, status: 'failed' },
-  ].map((one, n) => ({ ...one, title: 'A', workflow: 'development', project: 'shop', admittedAt: `2026-01-15T0${7 - n}:00:00.000Z` }))
-  const { failures } = made({ works: { result: { works } as never } }, (answer) => {
-    answer.ended.latest.items = works.map(({ id, status }) => ({ id, status, workflow: 'development', project: 'shop', endedAt: AT }))
-  })
-  assert.deepEqual(
-    failures.rows.map(({ id, status, later }: any) => [id, status, later]),
-    [[FAILED, 'failed', undefined]],
-  )
-})
-
-/** Runs `run` with the process in the time zone `zone`. */
-function inZone(zone: string, run: () => void): void {
-  const before = process.env.TZ
-  process.env.TZ = zone
-  try {
-    run()
-  } finally {
-    if (before === undefined) delete process.env.TZ
-    else process.env.TZ = before
-  }
-}
-
-test('a done task does not settle the last Work of its item that ended on that very day, failed or not published, as the Host words it', () => {
-  inZone('UTC', () => {
-    for (const how of ['failed', 'not-published'] as const) {
-      assert.equal(settledBy('2026-01-15', how, '2026-01-15T06:00:00.000Z'), undefined, how)
-    }
-    assert.equal(settledBy('2026-01-16', 'failed', '2026-01-15T06:00:00.000Z'), 'done')
-  })
-})
-
-test('a day of the list settles no unpublished Work, whose publication may have failed after it; a merged pull request does for the last Work of its item', () => {
-  inZone('UTC', () => {
-    // Ended on the 13th, its task done on the 14th, the publication failed on the 15th: the Host does not tell the last.
-    const failedAt = '2026-01-15T06:00:00.000Z'
-    assert.equal(settledBy('2026-01-14', 'not-published', '2026-01-13T06:00:00.000Z', { failedAt }), undefined)
-    assert.equal(settledBy('2026-01-14', 'not-published', '2026-01-13T06:00:00.000Z', { failedAt, mergedAt: '2026-01-16T06:00:00.000Z' }), 'done')
-    // The Host compares only the last Work of the item with the merge. Of an earlier one it does not say which came first.
-    assert.equal(
-      settledBy('2026-01-14', 'not-published', '2026-01-13T06:00:00.000Z', { failedAt, mergedAt: '2026-01-14T06:00:00.000Z', later: 'change' }),
-      undefined,
-    )
-    // A review of it is no later Work of the item.
-    assert.equal(
-      settledBy('2026-01-14', 'not-published', '2026-01-13T06:00:00.000Z', { failedAt, mergedAt: '2026-01-16T06:00:00.000Z', later: 'review' }),
-      'done',
-    )
-  })
-})
-
-test('a done task with a day settles no Work whose end time the Host did not give', () => {
-  assert.equal(settledBy('2026-01-15', 'failed'), undefined)
-})
-
-test('the day a Work ended is the day in the time zone of the Host', () => {
-  // 01:00 on the 15th there.
-  inZone('Asia/Ho_Chi_Minh', () => assert.equal(settledBy('2026-01-15', 'failed', '2026-01-14T18:00:00.000Z'), undefined))
-  // 18:00 on the 14th there.
-  inZone('America/Los_Angeles', () => assert.equal(settledBy('2026-01-15', 'failed', '2026-01-15T02:00:00.000Z'), 'done'))
 })

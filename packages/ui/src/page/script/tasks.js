@@ -63,17 +63,17 @@ const stand = () => {
 
 // A group folds at its heading. It shows 8 of its rows, and the rest on a press.
 const MOST = 8
-const groupOfRows = ({ k, name, open, says, dotted }, count, rows, end = '') => {
+const groupOfRows = ({ k, name, open, says }, count, rows, end = '') => {
   const note = 'group ' + k
   return `<details class="g" id="col-${k}" data-note="${note}"${(S.open[note] ?? open) ? ' open' : ''}><summary><h2>${name}${count ? ` <span class="d">${count}</span>` : ''}</h2></summary>${says ? dim(says) : ''}${rows
     .slice(0, S.more[k] ? rows.length : MOST)
-    .join('')}${moreOf(k, S.more[k] ? 0 : rows.length - MOST, dotted)}${end}</details>`
+    .join('')}${moreOf(k, S.more[k] ? 0 : rows.length - MOST)}${end}</details>`
 }
 
 // A running Work that no task holds, and its step. One that reads a pull request is named after that.
 const looseRow = (w) => {
   const name = w.reads?.title || w.title || w.id
-  return `<div class="card"${tip(name)}>${dot(w.project)}<span class="t">${e(brief(name))}</span><span class="ends">${mark(['runs', w.step ? stepName(w.step) : 'Waiting'])}${mark(w.reads && ['', 'PR ' + w.reads.number])}</span></div>`
+  return `<div class="card"${tip(name)}>${dot(w.project)}<span data-fit="" class="t">${e(brief(name))}</span><span class="ends">${mark(['runs', stepAt(w)])}${mark(w.reads && ['', 'PR ' + w.reads.number])}</span></div>`
 }
 
 // The list, and the parts of it that change while a task is looked for.
@@ -95,7 +95,9 @@ const tasks = (p) => {
       (D.listsUnknown ? bad('The task lists are not known.') : ''),
     apart = typed.length ? [] : loose(),
     groups = inGroups(L)
-  if (apart.length && groups[0]?.k !== 'running') groups.unshift({ k: 'running', name: 'Running', open: true, tasks: [] })
+  // Where every running Work that is known is of another Project, those that were left out are still said.
+  if (!typed.length && (apart.length || D.runningLeft) && groups[0]?.k !== 'running')
+    groups.unshift({ k: 'running', name: 'Running', open: true, tasks: [] })
   const found =
     (groups
       .map((g) =>

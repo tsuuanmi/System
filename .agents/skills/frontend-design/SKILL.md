@@ -48,15 +48,15 @@ picks. A fault repaired within a layout needs no choice.
 - **The rest opens in layers:** the row, then on a press its details, beside the list or in a dialog (from below on a phone), then a
   page of its own where there is much to read. Each layer adds: of the one before it says again only the name.
 - **Many things** stand in one list down the page, in groups that say what the reader does with them (waits for you, runs, done),
-  each with its count and folded where it can wait. A table is a second view, for who wants to sort.
-- **A text to read**, such as a synthesis of research, is the opposite of a list: open from the start, at reading width, with its
+  each with its count and folded where it can wait.
+- **A text to read**, such as a synthesis of research, is the opposite of a list: open from the start, with its
   headings to jump by and the source of a citation one press away and all its sources open below it. What else it was made from
-  stands behind it. A wide pane is filled by its contents and by setting each heading beside its text, not by longer lines.
+  stands behind it. A heading stands above its text, which is as wide as its column.
 - **An opened thing** says its facts once, a small dim word above each value, then what happened in one line each. IDs, models
   and figures stand in one table behind a press; what failed is open.
 - **Room:** on a computer a page fills the window and does not outgrow it: a rail of the pages, a head, and columns that reach
-  the bottom edge and each scroll by themselves. A pane is no card: it has no border and no ground. A line of text ends before
-  100 characters, and what a finger presses is at least 44 px high.
+  the bottom edge and each scroll by themselves. A pane is no card: it has no border and no ground. What a finger
+  presses is at least 44 px high.
 - **A line, a border or a number** says something of the content, or is left out: room parts two rows as well as a line
   does, with more of it between groups than between rows. A soft ground shows the row under the
   pointer and the chosen one. Movement only shows what a press did.

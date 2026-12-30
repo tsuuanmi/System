@@ -149,23 +149,19 @@ const taskHtml = (X) => {
   return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2><div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${says && `<p class="d stands">${says}${t.byHand ? ' Written by hand.' : ''}</p>`}${works}${worksAt(X)}`
 }
 
-// Written again, the dialog keeps its place, the focus and the cursor in a field.
+// Written again, the dialog keeps its place and the focus.
 const rewrite = (h) => {
   const d = $('dlg'),
     at = d.scrollTop,
     frames = [...d.querySelectorAll('.frame[id]')].map((x) => [x.id, x.scrollLeft]),
-    x = document.activeElement,
-    f = key(x),
-    caret = x?.id === 'num' ? [x.selectionStart, x.selectionEnd] : undefined
+    f = key(document.activeElement)
   d.innerHTML = h + CLOSE
   const t = d.querySelector('h2')
   t.id = 'dh'
   t.tabIndex = -1
   d.scrollTop = at
   for (const [id, x] of frames) Object.assign(d.querySelector('#' + id) || {}, { scrollLeft: x })
-  const back = f && d.querySelector(f)
-  back?.focus({ preventScroll: true })
-  if (caret) back?.setSelectionRange?.(...caret)
+  if (f) d.querySelector(f)?.focus({ preventScroll: true })
 }
 const paint = (first) => (first ? show : rewrite)(taskHtml(T))
 
@@ -190,7 +186,6 @@ const readWorks = async (mine, again) => {
   mine.busy = true
   mine.failed = ''
   mine.again = again
-  if (again) mine.at = undefined
   repaint(mine)
   const path = `item.json?project=${encodeURIComponent(mine.project)}&item=${encodeURIComponent(mine.id)}`
   try {
