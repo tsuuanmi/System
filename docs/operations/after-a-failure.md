@@ -3,11 +3,11 @@ summary: How to find why a Work failed, and how to go on from the change a faile
 ---
 # After a failure
 
-Once a Work has ended `failed`, not while it is `running`:
+Once a Work has ended `failed`:
 
 1. **Find the cause** in `system work show --work <id>`: `reason`, then the failed step's Attempt (its report and `log`), then the `stdout` and `stderr` of `check`.
 2. **Change what caused it**, and read any [kept change](#read-a-kept-change).
-3. **Submit again.** To retry the same request at the same commit, give a new `key`: without one it returns the same Work.
+3. **Submit again.** The same request at the same commit needs a new `key`.
 
 ## When a change is kept
 
@@ -27,9 +27,8 @@ The reason says `its files stay in <root>/<attempt>/work`, which may be the only
 
 ## Read a kept change
 
-1. In `work_show`, read the Attempt's reason, its report, if any, and `change.commit`.
-2. In the approved repository, run `git show <commit>`. A `Left-Out` line in its message names what the capture missed, the first three paths at most.
-3. Write a Task that names the failed Work and what remains, and submit it from the kept commit:
+1. In the approved repository, run `git show <commit>`. A `Left-Out` line in its message names what the capture missed, the first three paths at most.
+2. Write a Task that names the failed Work and what remains, and submit it from the kept commit:
 
    ```sh
    system work submit --repository <repository> --task <task.yml> --ref <commit>

@@ -40,7 +40,7 @@ In `<Host home>/cordis.patch.yml`, set the row's whole configuration:
 
 The running Host applies the edit within seconds. It worked when `system host status` lists the Schedule with a `nextAt`. A refused edit leaves the active Schedules running, and `settings.reason` there names the refusal. Then [commit the files](keep-the-host-home-in-git.md).
 
-The operations [`schedule.change` and `question.change`](../../packages/api/docs/schedules.md) do the same without an editor, by MCP or the command line.
+Without an editor: [`schedule.change` and `question.change`](../../packages/api/docs/schedules.md).
 
 ### Read its status
 
@@ -50,10 +50,9 @@ The operations [`schedule.change` and `question.change`](../../packages/api/docs
 | --- | --- |
 | `overrun` | Inspect `work`. Narrow the Question or widen the cadence |
 | `missed` | Check the service logs, and keep the Host serving at due times |
-| `failing` | Inspect `work` and any `reason`. Correct the Question or the setup |
+| `failing`, or another `reason` | Correct the Question or the setup |
 | Admission is refused | Correct what the reason names. No later Question is asked until this one is admitted or its file is moved out of the directory. A refused retry is different: it is dropped, and the next Firing goes on |
 | An admission has no certain receipt | Keep the state file, and do not change the Schedule's `project` meanwhile, which can drop the request |
-| Another `reason` | Correct what it names; [what a Firing does](../../packages/schedule/README.md#how-it-works) |
 
 ### Pause or remove it
 

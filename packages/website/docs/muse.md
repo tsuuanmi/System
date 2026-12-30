@@ -4,7 +4,7 @@ covers: [packages/website/src/providers/muse/index.ts]
 ---
 # Muse
 
-The row reaches [muse.ai](https://muse.ai/), a personal agent, through the command [muse-cli](https://github.com/nikships/muse-cli). [Install it](../../../docs/operations/add-an-account.md#a-muse-account).
+The row reaches [muse.ai](https://muse.ai/) through [muse-cli](https://github.com/nikships/muse-cli). [Install it](../../../docs/operations/add-an-account.md#a-muse-account).
 
 **Muse acts on the apps that the Account has connected. An Account for System has none.**
 

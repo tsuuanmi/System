@@ -5,20 +5,13 @@ summary: What to read for the thing you want to do
 
 | You want to | Read |
 | --- | --- |
-| Know what System is for | [Purpose](requirements/purpose.md), [Philosophy](requirements/philosophy.md) |
-| See how the parts work together | [System architecture](architecture/system-architecture.md) |
-| Know which package holds what, and what it may import | [Packages](../packages/README.md), [the layers](../packages/README.md#layers) |
-| Change a package | [Packages](../packages/README.md), then its README |
+| Know what System builds, what a pass shows and when a release is stable | [Requirements](requirements/requirements.md) |
+| Know who may do what, who merges and what may start without asking | [Authority](architecture/authority.md) |
+| Know what is on today, what the Check runs, and the traps of the framework | [The Development phase](architecture/development-phase.md) |
+| Know which package holds what, is built on what and may import what | [Packages](../packages/README.md) |
 | Install, set up, update or repair a Host | [Operations](operations/README.md) |
 | Give System work, follow it and merge it | [Work and clients](operations/work-and-clients.md) |
 | Find a file of the Host home | [The Host home](../packages/host/docs/host-home.md) |
-| Know why a Task, its evidence and its pull request are as they are | [Work, evidence and the pull request](architecture/work-and-pull-request.md) |
-| Know who may do what, also on another machine | [Authority and isolation](architecture/authority.md) |
-| Know why Workers and Accounts are chosen as they are | [Workers and Accounts](architecture/workers.md) |
-| Know what may start without asking | [The findings loop](architecture/findings-loop.md) |
-| Know what is on today, and what the Check runs | [The Development phase](architecture/development-phase.md) |
-| Know when a result or a release is good | [What a pass is](requirements/pass.md), [Stable release qualification](requirements/stability.md) |
-| Know what is reused from others | [What each package is built on](../packages/README.md); [how a fact about the framework is found](architecture/dsh-and-cordis.md) |
 | See what was found out, with sources | [Research](research/README.md) |
 | Write or change a document | [Write documents](governance/documentation.md) |
 | Look up a word | [Glossary](../GLOSSARY.md) |

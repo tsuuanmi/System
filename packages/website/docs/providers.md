@@ -12,7 +12,7 @@ Ported from [AGX](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c58
 
 ## ChatGPT
 
-**Turnstile and `so` are not answered.** The website asks for them too; this package never computes, solves, forges or replays them. The website may enforce them at any time: a turn it refuses for that is `signed-out`. Only then is a browser that holds the session a candidate, and it needs the Operator's decision first.
+**Turnstile and `so` are not answered.** The website asks for them too; this package never computes, solves, forges or replays them. The website may enforce them at any time: a turn it refuses for that is `signed-out`. A browser that holds the session needs the Operator's decision first.
 
 **A blocked account.** An error that says the account is blocked is `signed-out` and [pauses the provider](../../work/docs/routing.md#who-may-take-a-step). The provider is **not** paused when the block is the answer to a call before the turn, which is not read, or comes from a turn on [another machine](other-machine.md), which does not carry it back.
 

@@ -3,17 +3,11 @@ summary: One safe git call, exact commits kept, worktrees made and removed, and 
 ---
 # git
 
-A library for exact Git identity, on the `git` executable. A worktree is not a Sandbox. No function here pushes, merges or publishes; a caller can do so with `git()`.
+A worktree is not a Sandbox. No function here pushes, merges or publishes; a caller can do so with `git()`.
 
 ## How it works
 
-1. `snapshot` turns a ref into its exact commit and tree.
-2. `pin` keeps a commit under `refs/system/artifacts/`, so that garbage collection cannot drop what a record names.
-3. `addWorktree` makes a worktree at a commit, where a Worker or a Check runs.
-4. `captureTree` makes one commit of what is in it, and `createBranch` gives that a branch.
-5. `removeWorktree` takes the worktree away.
-
-Each runs git through `git()`, which [sets what git may do](docs/call-git.md).
+`snapshot` turns a ref into its commit and tree. `pin` keeps a commit under `refs/system/artifacts/`, safe from garbage collection. `captureTree` makes one commit of what is in a worktree, and `createBranch` gives it a branch. Each runs git through `git()`, which [sets what git may do](docs/call-git.md).
 
 ## Contract
 
@@ -23,7 +17,6 @@ Each runs git through `git()`, which [sets what git may do](docs/call-git.md).
 - The objects and refs that a call writes are flushed to the disk, except with `flush: false` and in [the cases not covered](docs/call-git.md#what-is-not-covered).
 - A capture leaves the worktree's index as it is, and runs nothing that a Worker configured in the worktree's git directory.
 - A branch is never moved. `createBranch` fails when the branch is at another commit.
-- The functions that read the registrations of worktrees take turns in a repository.
 
 ## Find what you need
 

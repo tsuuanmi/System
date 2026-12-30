@@ -4,7 +4,7 @@ covers: [packages/runtime/src/index.ts, packages/runtime/src/claude-code.ts, pac
 ---
 # Confinement
 
-**With the sandbox off, the default, a command can read and write whatever the operator can**, the Host home and the logins included. `sandbox: true` turns on the CLI's own sandbox for commands: [the steps, and what each can then reach](../../../docs/operations/turn-on-the-sandbox.md). On Linux; see [Antigravity](antigravity.md#one-run) and [macOS](confinement-on-macos.md).
+**With the sandbox off, the default, a command can read and write whatever the operator can**, the Host home and the logins included. `sandbox: true` turns on the CLI's own sandbox for commands: [the steps, and what each can then reach](../../../docs/operations/turn-on-the-sandbox.md). This page is about Linux; [macOS](confinement-on-macos.md) differs.
 
 ## With the sandbox on or off
 

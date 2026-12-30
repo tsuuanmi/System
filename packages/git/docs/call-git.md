@@ -16,11 +16,11 @@ The push of the Host runs no `pre-push` hook, so **new Git LFS content does not 
 
 ## What is flushed to the disk
 
-A record of System can name a commit, so the commit must be on the disk before the record is. By itself git flushes no loose object and no ref. Two settings (`FLUSHED`) win over every configuration file: `core.fsync=committed` flushes the objects and refs that git writes, and `core.fsyncMethod=batch` keeps that fast.
+A record of System can name a commit, so the commit must be on the disk before the record is. Two settings (`FLUSHED`) see to that, over every configuration file.
 
 **A Worker's own git gets them too**, through its environment, because git does not write again, and so does not flush, an object that the repository has.
 
-**A stopped Attempt is captured with `flush: false`**, at a cancel and when a later Host settles it. A cancel has only seconds, and a lost capture is worse than a power cut soon after it.
+**A stopped Attempt is captured with `flush: false`**, at a cancel and when a later Host settles it.
 
 ### What is not covered
 

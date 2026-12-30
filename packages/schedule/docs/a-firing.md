@@ -8,7 +8,7 @@ covers: [packages/schedule/src/index.ts, packages/api/src/questions.ts]
 
 They are in `<Host home>/projects/<project>/schedules/<name>/`. **An entry is a Question when its name ends in `.yml` and it is a file, or a link to one, that holds a YAML map with a `title` that is text and not blank.** Any other `.yml` entry is refused; an entry without that ending is ignored. Admission checks the rest of the Task.
 
-Each Firing reads all files afresh and asks the first by filename after the last admitted one, starting again after the last. It passes over a refused entry; the `reason` names its path and fault. When no Question is left, nothing is admitted.
+Each Firing reads all files afresh and asks the first by filename after the last admitted one, starting again after the last. It passes over a refused entry; the `reason` names its path and fault.
 
 ## An edit of the settings
 

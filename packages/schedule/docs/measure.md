@@ -11,8 +11,6 @@ SYSTEM_HOME=<Host home> SYSTEM_SINCE=<ISO time> SYSTEM_UNTIL=<ISO time> node pac
 node packages/schedule/bin/faults.ts    # without SYSTEM_HOME: it boots scratch Hosts
 ```
 
-The last line of stdout is one JSON object: for each limit a `value` and its `source`, or `unknown` with the reason. The first command changes nothing in the home.
-
 | Limit | At most | What it is |
 | --- | --- | --- |
 | `unanswered` | 2 % | Ended Questions whose first Work failed and whose retry failed or never existed |
@@ -27,13 +25,13 @@ The last line of stdout is one JSON object: for each limit a `value` and its `so
 
 ## Growth
 
-It counts the whole size of every file whose status changed since the window began, so one made, linked, written or given other rights, but for those made after it ended, and a file with several names once. **Measure soon after the window ends, on the home the Host served and not on a copy**, whose files are all new.
+It counts the whole size of every file whose status changed since the window began, but for those made after it ended, and a file with several names once. **Measure soon after the window ends, on the home the Host served and not on a copy**, whose files are all new.
 
 ## The faults
 
 The command boots real Hosts on scratch homes under `TMPDIR`, with a stand-in for a Provider's CLI: no real Account, no network. It needs Linux, for `/proc`, and refuses when `SYSTEM_HOME` is set. It can run beside a serving Host.
 
-It kills a Host three times while a Worker hangs, lets every run of the CLI fail, and lets every Account run out of quota. When stopped it ends its Hosts and Workers and deletes its directories; only after SIGKILL may a directory stay.
+After a SIGKILL one of its directories may stay.
 
 - `recovery` leaves out the wait of a service manager and the size of a serving home.
 - `lost-or-twice` does not see a due time that was refused, or passed while no Host ran.

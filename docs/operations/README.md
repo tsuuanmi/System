@@ -3,8 +3,6 @@ summary: Which guide to read for a task on a machine
 ---
 # Operations
 
-Each page answers one task. They describe the intended way; what was not tried says so.
-
 ## Install and set up
 
 - [Install the Host](install.md), or [on a Mac](install-on-macos.md); [work on System itself](install.md#from-a-checkout)
@@ -26,7 +24,6 @@ Each page answers one task. They describe the intended way; what was not tried s
 - [Ask for research](ask-for-research.md), and [read its citation check](ask-for-research.md#read-the-answer)
 - [Judge a running system](judge-a-running-system.md)
 - [Declare a Schedule](execution-and-portability.md), and [see how one is doing](execution-and-portability.md#read-its-status)
-- [Turn research into notes](research-notes.md)
 
 ## Coordinate a project
 
@@ -36,8 +33,8 @@ Each page answers one task. They describe the intended way; what was not tried s
 ## Update, back up and recover
 
 - [When something fails](when-something-fails.md): messages and symptoms
-- [Update and go back](update.md), [what closes the way back](what-closes-the-way-back.md), [go back with a backup](update.md#go-back-with-a-backup)
-- [Rehearse a release](rehearse-a-release.md), [open a copy of the store](rehearse-a-release.md#open-a-copy-of-the-store), [remake the previous store](rehearse-a-release.md#remake-the-store-of-the-previous-release)
+- [Update and go back](update.md), also [with a backup](update.md#go-back-with-a-backup)
+- [Rehearse a release](rehearse-a-release.md)
 - [Back up every day](back-up.md), [restore a backup](restore-a-backup.md), [keep the Host home in Git](keep-the-host-home-in-git.md)
 - [Move the Host to another machine](move-the-host.md)
 
@@ -45,6 +42,6 @@ Each page answers one task. They describe the intended way; what was not tried s
 
 - [Add another machine](add-a-machine.md) that carries out steps
 - [Join your devices with Tailscale](tailscale.md), then [MCP over the tailnet](mcp-over-tailnet.md); or [an SSH key](connect-with-an-ssh-key.md)
-- [Renew or take back a device's access](mcp-over-tailnet.md#renew-one), and [take a device away or check what is open](check-what-is-open.md)
+- [Take a device away, or check what is open](check-what-is-open.md)
 - [Use a machine with private data](private-data.md)
 - [Reopen Remote Control](reopen-remote-control.md) after an update of the agent

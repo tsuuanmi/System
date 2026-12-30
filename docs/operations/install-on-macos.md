@@ -8,7 +8,7 @@ A trial, not supported: [what was tried](add-a-machine.md#on-a-mac). launchd kee
 
 ## Install
 
-Run [`install.sh`](install.md#with-one-command). It writes `system-host.plist` in the Host home, and `sudo` commands show a copy and load it after your `y`. Where they do not run, it prints them in one line: an administrator runs that, then you run `install.sh` again.
+Run [`install.sh`](install.md#with-one-command). It shows a copy of `system-host.plist` and loads it after your `y`. Without `sudo` it prints one line for an administrator to run; then run `install.sh` again.
 
 ## What to look for in a property list
 
@@ -38,4 +38,4 @@ For another `PATH`, or a new Node, which [goes into the launcher first](run-the-
 
 1. An administrator removes the job, as in the table. The Host stays stopped until step 3.
 2. The Host's user runs `install.sh` again. It changes nothing and prints the commands that write the list, show a copy and load it after a `y`.
-3. That user runs them in a shell whose `PATH` finds `git`, Node 24 and the CLI of each Worker. Without `sudo`, the run stops at the long `sudo` line, and an administrator runs that line from any account. It worked when `system host status` answers.
+3. That user runs them in a shell whose `PATH` finds `git`, Node 24 and the CLI of each Worker. Without `sudo`, the run stops at the long `sudo` line, and an administrator runs that line from any account.

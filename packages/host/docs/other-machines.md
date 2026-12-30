@@ -4,8 +4,6 @@ covers: [packages/host/src/machines.ts]
 ---
 # Other machines
 
-Two rows say from which other machines a session may submit Works:
-
 | Way | Set it in |
 | --- | --- |
 | [A token](../../../docs/operations/mcp-over-tailnet.md) | A `submit` entry of the [row `mcp`](../../mcp/docs/serve-devices.md), until the end of its last day |

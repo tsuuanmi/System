@@ -3,8 +3,6 @@ summary: Which package owns what and is built on what, what each may import, and
 ---
 # Packages
 
-Each README says how its package works, what must stay true and where its code is; its `docs/` has the detail ([the format](../docs/governance/documentation.md#the-format)).
-
 | Package | Owns | Built on |
 | --- | --- | --- |
 | [`api`](api/README.md) | The client contract: one table of typed operations, their errors and receipts | zod; `node:net` |
@@ -26,8 +24,6 @@ Each README says how its package works, what must stay true and where its code i
 
 The skills `test` and `verify` began as files of `github.com/tsuuanmi/craft` at `dc257bc60e65957dd6aa5bc31db3f61258e8bf90`, which has no license file and the same author.
 
-Which rows are on: [the Development phase](../docs/architecture/development-phase.md).
-
 ## Layers
 
 A package imports only itself and the names in code in the last column. A name allows every entry of that package, a name with a path only that entry. [`host/tests/layers.test.ts`](host/tests/layers.test.ts) reads this table and fails the Check on any other import, or a package that is missing here.
@@ -48,15 +44,9 @@ A package imports only itself and the names in code in the last column. A name a
 
 A contract, such as the table of `api`, imports no client SDK, provider or storage. The table covers `src` and `bin`, not tests. A type-only import is allowed from any package. A relative import that leaves its package counts as one of the package it reaches.
 
-## The end-to-end test
-
-[`host/tests/work.test.ts`](host/tests/work.test.ts) carries a Work through everything that is real: a served Host in a temporary home, both client routes, the Work controller, the Worker adapter, the Check runner and git. Stand-ins replace the agents and `gh`. The real agents run in [`runtime/tests/real-cli.test.ts`](runtime/tests/real-cli.test.ts), on request.
-
 ## Add a package
 
-Its name is one lowercase word for the responsibility it owns, not a provider, platform or transport. A new package needs an ownership, dependency, distribution or trust boundary of its own, and states its contract as types and, where data crosses a process or is stored, as a schema that is checked at run time.
-
-A missing capability is reported at admission, or the Work is held with evidence: no implementation is swapped silently.
+Its name is one lowercase word for the responsibility it owns. It needs an ownership, dependency, distribution or trust boundary of its own, and a schema checked at run time where data crosses a process or is stored.
 
 ## Before a deferred part is added
 

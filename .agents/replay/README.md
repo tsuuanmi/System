@@ -1,8 +1,8 @@
 # The replay set
 
-Recorded `development` Tasks, run again as a [Replay](../../GLOSSARY.md), a Work that is never published, to rehearse a release or to compare Workers when their instructions or model change.
+Recorded `development` Tasks, run again as a [Replay](../../GLOSSARY.md) to compare Workers when their instructions or model change.
 
-Each has its base commit, its difficulty, and whether its first Work needed a repair.
+Each has its base commit, its difficulty, and whether its first Work needed a repair. Ten matched Tasks with three runs a side are a pilot: a claim that one side is better needs a sample size calculated from their variation.
 
 - [`keep-a-blocked-change`](keep-a-blocked-change.yml): `301131ed4a89654bea32b20953240eb0be0899d9`, hard, not known
 - [`rehearse-a-release`](rehearse-a-release.yml): `301131ed4a89654bea32b20953240eb0be0899d9`, easy, yes

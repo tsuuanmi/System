@@ -4,7 +4,7 @@ covers: [packages/mcp/src/gateway.ts, packages/mcp/bin/gateway.ts]
 ---
 # Ask a model
 
-For a machine that runs a language model and no Host. A device that holds private notes asks that model about them over MCP; the question does not pass through the Host's machine.
+A device that holds private notes asks the model of another machine about them over MCP, not through the Host's machine.
 
 ## Run it
 
@@ -49,4 +49,4 @@ A fault begins with `busy` (no answer from the model server, or another question
 
 ## The log
 
-Each call is one line of JSON on stdout, without the text, a token or a hash. A request refused with 401 leaves none. What the model server keeps is its own matter.
+Each call is one line of JSON on stdout, without the text, a token or a hash. A request refused with 401 leaves none.

@@ -28,7 +28,7 @@ A Check goes to the first machine in `machines` with a free place, else to the H
    ```
 
    It puts the checkout into `~/.system/worker`, and Node and, where the system's differs, a git of the Host's major and minor version into `~/system-worker`; it builds 2.55 only, and says so for another. It tries the program for Checks and prints the entry. `--check` only looks. Run it again when the Host moves to a release with another protocol: until then its Checks run on the Host's machine.
-3. Install what the Check itself uses. By hand instead of step 2: `git`, `bwrap`, coreutils, a Node of the Host's major version, and in a clone `PATH=<directory>:$PATH corepack pnpm install --frozen-lockfile`, with the directory of the real Node.
+3. Install what the Check itself uses.
 4. Where the machine ends the processes of a user who logs out, run `loginctl enable-linger <user>`.
 5. Try it as the user of the Host. Leave `sandbox` out when it is off, and put the machine's `readable` in when it has one:
 
@@ -41,9 +41,9 @@ A Check goes to the first machine in `machines` with a free place, else to the H
    `unable` in the answer says why no Check can run there. Compare the versions with the Host's yourself.
 6. Add the entry to the row and restart the Host.
 
-A Check there gets the directory of `node` and the `PATH` of a command over SSH, not of a login shell: `ssh checks@builder.example 'command -v git'` shows which git that has.
+A Check there gets the directory of `node` and the `PATH` of a command over SSH, not of a login shell.
 
-`checks` does not bound processors: for that let `node` name an executable `#!/bin/sh` script, by an absolute path, that runs `exec taskset -c 0-15 /home/checks/system-worker/tools/node "$@"`. With the sandbox off, clean its `/tmp` yourself. After a restart of the Host, a machine that did not hear the stop can run more than `checks` for a while.
+`checks` does not bound processors: for that let `node` name an executable `#!/bin/sh` script, by an absolute path, that runs `exec taskset -c 0-15 /home/checks/system-worker/tools/node "$@"`. With the sandbox off, clean its `/tmp` yourself.
 
 ## When a machine is silent
 
@@ -63,7 +63,7 @@ The Check runs there in [the same containment](containment.md), built from that 
 
 The Host sends commits, the command and `env` of the row, so **a secret in `env` goes along**. No login, home or other variable of the Host does.
 
-`~/.system-checks` there keeps commits in `repositories`. They grow, and can be deleted while no Check runs. A later Check removes what a lost one left. Files that cannot be deleted change no result: the Host names them on its stderr, and you delete them there.
+`~/.system-checks` there keeps commits in `repositories`. They grow, and can be deleted while no Check runs. A later Check removes what a lost one left.
 
 Raise `PROTOCOL` in `src/protocol.ts` with each change to a request or an answer, to what one means, or to how the program runs a Check.
 

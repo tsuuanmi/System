@@ -4,13 +4,11 @@ covers: [packages/research/src/index.ts]
 ---
 # research
 
-Keeps what each `research` Work and each scheduled `brainstorm` found, and what became of it. It removes raw text that is no longer needed. It starts no Work and judges no finding.
+For each `research` Work and each scheduled `brainstorm`. It starts no Work and judges no finding.
 
 ## How it works
 
-1. A client asks for a result. The row reads its fields off the Work and keeps them once it has ended.
-2. Once a result was used or set aside, a client [marks](docs/results.md#the-mark) it with `research.change`. One without a mark is overdue after `overdueDays`.
-3. `research.cleanable` says which [raw text may go](docs/cleaning.md); `research.clean` removes it once the operator allows it.
+A client asks for a result; the row reads it off the Work and keeps it once the Work has ended. A client [marks](docs/results.md#the-mark) what became of it with `research.change`. `research.cleanable` says which [raw text may go](docs/cleaning.md); `research.clean` removes it once the operator allows it.
 
 ## Contract
 

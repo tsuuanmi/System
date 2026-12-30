@@ -3,7 +3,7 @@ summary: How to move the Host with its store to another machine, and how to give
 ---
 # Move the Host to another machine
 
-A move is a [restore](restore-a-backup.md) on the new machine. **Only one Host may serve the store.** Nothing stops two copies from each continuing the Works and firing the Schedules.
+**Only one Host may serve the store.** Nothing stops two copies from each continuing the Works and firing the Schedules.
 
 **First, on the new machine:** the [Host](install.md), at the old Host's release or a newer one, and the old one's time zone, in which a Schedule's `at` is read.
 

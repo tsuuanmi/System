@@ -6,7 +6,7 @@ covers: [packages/host/src/home.ts]
 
 The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: the Host closes one that is open to others and refuses one of another user.
 
-**Delete nothing marked "No".** What is not named here is yours, such as [your own `.git`](../../../docs/operations/keep-the-host-home-in-git.md): the Host leaves it alone. A backup holds [a few of these](backup.md) alone.
+**Delete nothing marked "No".** What is not named here is yours, such as [your own `.git`](../../../docs/operations/keep-the-host-home-in-git.md). A backup holds [a few of these](backup.md) alone.
 
 | Entry | May it go |
 | --- | --- |
@@ -49,7 +49,7 @@ The Host writes only when a client asks: `TODO.yml` when it changes the list, ke
 - `TODO.yml` and `HANDOFF.md` for `status`;
 - `project.yml`, `learning/` and the names in `schedules/` for `project.list`.
 
-It does not read `operations/<product>.yml`, the limits of a product in use ([its form](../../ui/src/operations.ts)): a program outside the Host writes it, for the dashboard. The [other notes](../../../docs/operations/coordinator-notes.md) it leaves alone.
+It does not read `operations/<product>.yml`, which the dashboard shows ([its form](../../ui/src/operations.ts)).
 
 ## Outside the Host home
 
@@ -59,9 +59,6 @@ It does not read `operations/<product>.yml`, the limits of a product in use ([it
 | `<home>-replaced/`, `<home>-backups/` | What a [restore](../../../docs/operations/restore-a-backup.md) set aside, and backups of an earlier release |
 | The [`root`](../../runtime/docs/settings.md#both-rows) of a Runtime row | The files of each Attempt: outside, so that the whole home can be denied to a Worker |
 | The repositories of the workspaces | [Branches of Works](../../git/README.md), and `refs/system/` for the commits that records name |
-| Your own logins, token files and client settings, and Tailscale's state | Used where they are, with [links to the skills](../../../docs/operations/connect-a-coordinator.md#the-skills) |
 | `~/.ssh/system-machine` | Reaches [another machine](../../../docs/operations/add-a-machine.md). **This private key has no passphrase: it is a login** |
-| `~/.ssh/authorized_keys` | A line for each [device](../../../docs/operations/connect-with-an-ssh-key.md), bound to one command |
 | Another machine | An account `system`, with `~/.system-workers`, `~/.system-checks` and `~/system-worker`: programs that Attempts run |
-| `/etc/apparmor.d/system-bwrap`, on Ubuntu | [Allows `bwrap`](../../../docs/operations/when-something-fails.md#allow-bubblewrap-its-namespaces-on-ubuntu-2404), and any program through it, to make namespaces |
-| `/usr/local/libexec/system/` and `/etc/apparmor.d/system-worker-bwrap`, on an Ubuntu worker | [The bubblewrap of the account](../../../docs/operations/when-something-fails.md#the-bubblewrap-of-a-workers-account) |
+| `/etc/apparmor.d/system-*` and `/usr/local/libexec/system/`, on Ubuntu | [What lets `bwrap` make namespaces](../../../docs/operations/when-something-fails.md#allow-bubblewrap-its-namespaces-on-ubuntu-2404) |

@@ -123,6 +123,12 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
     ['a section that is missing', readme, README.replace('## Contract\n', ''), `${readme}: no section Contract`],
     ['a README over its length', readme, README + 'word '.repeat(700), `${readme}: 7`],
     ['a page over its length', page, RUN + 'word '.repeat(900), `${page}: 9`],
+    [
+      'the page of the merge over its length',
+      'docs/operations/work-and-clients.md',
+      `---\nsummary: Merge\n---\n${'word '.repeat(901)}`,
+      'docs/operations/work-and-clients.md: 901 words, at most 900',
+    ],
   ]
   const kept: Record<string, string> = { 'AGENTS.md': '# Agents\n', 'docs/use.md': '---\nsummary: Use it\n---\n# Use\n', [readme]: README, [page]: RUN }
   for (const [what, path, text, fault] of faults) {

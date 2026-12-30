@@ -7,5 +7,5 @@ covers: [packages/ui/src/logins.ts, packages/ui/src/page/script/login.js]
 It needs the setting `logins`, or `--logins` by hand, and is for the Accounts of `muse-website`, `chatgpt-website` and `gemini-website` that the settings of the Host home list.
 
 1. Open the Account. On a computer, press "Paste a new login" beside its row of Home first. For an Account that works, unfold "Sign in again".
-2. [Copy the login](../../website/docs/sign-in.md#copy-a-login), paste it and press Check. Each press empties the field.
+2. [Copy the login](../../../docs/operations/add-an-account.md#copy-a-website-login), paste it and press Check. Each press empties the field.
 3. Read the line under it. "Signed in. The next Work uses it." needs no restart.

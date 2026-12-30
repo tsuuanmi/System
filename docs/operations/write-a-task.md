@@ -6,7 +6,7 @@ covers: [packages/work/src/task.ts]
 
 The repository is [approved](add-a-project.md) and holds nothing sensitive, and the work is committed: a Worker starts from `ref`, by default `HEAD`, and sees nothing uncommitted. A Task from the operator's own words goes through the skill [`intent`](../../packages/mcp/skills/intent/SKILL.md).
 
-The Worker does not see your conversation. It has the Task, the Project's Memory and, where the Workflow reads a repository, a checkout. Write down what else it needs.
+The Worker has only the Task, the Project's Memory and, where the Workflow reads a repository, a checkout.
 
 ```yaml
 title: The export command writes CSV
@@ -22,8 +22,7 @@ acceptance:
 
 - `goal` says what must be true and why; `constraints` say what must stay and what is out of scope.
 - **Check in the code what the Task says about the code**, and name the file and line.
-- **Do not contradict what the [Host tells every Worker](../../packages/runtime/README.md)**: where it works and what it runs.
-- **Nothing that may not be published:** the Task is published with the pull request ([what that rules out](../architecture/work-and-pull-request.md#the-task)).
+- **Nothing that may not be published:** the pull request shows the whole Task. The Memory of a Project is never put in one.
 - **`branch`** names the purpose, such as `feat/csv-export`. A repair gives none.
 - **Quote a YAML text that holds ` #`, or write it as a block with `|`**: the rest is a comment otherwise.
 
@@ -31,14 +30,13 @@ acceptance:
 
 - **The Worker can show it by itself**, with evidence a reader can open: a test, a file and line, a command and its output. One it cannot show is `blocked` and fails the Work. Only what the Check itself runs is reported as `check`.
 - **What only the Host or you can establish is no criterion:** the Check Verdict, a merge, a deployment, a run against the real git host or a real agent CLI.
-- **One thing each.**
 - **Behaviour names its entry point, the action and the observed result.** The entry point is a command, an MCP tool or a Host operation, not an internal function.
 - **A document:** the criterion names the code or test that holds each new statement.
 - **Four more cases each get a criterion with what the reader sees**, shown by a run: the action fails or is cancelled halfway; the input is malformed; there is more than the answer can hold; something else changes the same thing meanwhile, arrives out of order or was left by an earlier run. When one cannot happen, say why in the Task.
 
 ## A repair
 
-The Task names the review and what to do about it. The Worker gets the reviews and the record of the earlier Works; what was found another way stands in the Task, with how it was seen.
+The Worker gets the reviews and the record of the earlier Works; what was found another way stands in the Task, with how it was seen.
 
 ## The fields of each Workflow
 
@@ -54,4 +52,3 @@ The Task names the review and what to do about it. The Worker gets the reviews a
 Submit `development`, `investigate` and `operations` with `repository` and maybe `ref`, `review` with neither, `research` with `project` and maybe `topic`, and `brainstorm` maybe with `project`.
 
 - `decides`: what the answer would change. `evidence`: what counts as an answer.
-- `case`: the ID of `cases/<id>.yml`, or [its path](judge-a-running-system.md).

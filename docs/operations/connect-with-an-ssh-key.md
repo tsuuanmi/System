@@ -10,7 +10,7 @@ summary: Read a Host or submit to it from another device over SSH, and take the 
 **Its Work publishes without a question**: a pull request with its Task in it, or a comment on one, in a repository that may be public. And **what a Worker or a Check can read, the device can read** in the results and logs, and what a session reads goes to the provider of its client. Before the key is live:
 
 1. [Turn the sandbox on](turn-on-the-sandbox.md), for the Checks too. Without it a command reads and writes whatever you can.
-2. Name each private file and directory in `denyRead` of the [`claude-code` row](../../packages/runtime/docs/settings.md). The rest of the disk stays readable.
+2. Name each private file and directory in `denyRead` of the [`claude-code` row](../../packages/runtime/docs/settings.md).
 3. Name the same paths in [`denyRead`](../../packages/runtime/docs/confinement.md#hide-paths-with-denyread) of the `codex` row. It hides them only with `sandbox: true`. If you cannot set that, disable the row (`disabled: true`, at the next restart) for as long as the key is live.
 4. Name the machine in `cordis.patch.yml` of the Host home: lower-case letters, digits and single hyphens, at most 40 characters.
 
@@ -22,8 +22,6 @@ summary: Read a Host or submit to it from another device over SSH, and take the 
    ```
 
 ## Steps
-
-Not tried: registering the server in the three clients over SSH from another machine.
 
 For a key that submits, write `system_submit` for `system_read`, `system-submit` for `system-read` and for the server's name, and `--submit laptop` for `--read-only`.
 
@@ -49,7 +47,7 @@ For a key that submits, write `system_submit` for `system_read`, `system-submit`
 
    It limits this key only, not another login of the device. Your login shell must print nothing on such a start.
 
-4. **Connect once by hand**, to accept the Host's key. A key with a passphrase goes into the `ssh-agent`.
+4. **Connect once by hand**, to accept the Host's key.
 
    ```sh
    ssh -T -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host </dev/null

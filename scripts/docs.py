@@ -21,8 +21,8 @@ SECTIONS = ["How it works", "Contract", "Find what you need", "Settings"]
 REQUIRED = ["How it works", "Contract"]
 FIELDS = {"summary", "covers", "id", "status", "date"}
 README_WORDS, PAGE_WORDS = 700, 900
-# Records keep their whole reasoning, and `gate` reads the merge rule from sections of the last one.
-ANY_LENGTH = re.compile(r"docs/research/|docs/operations/work-and-clients\.md$")
+# Records keep their whole reasoning.
+ANY_LENGTH = re.compile(r"docs/research/")
 PAGE = re.compile(r"docs/.+\.md$|packages/README\.md$|packages/[^/]+/(README|docs/.+)\.md$")
 SOURCE = re.compile(r"packages/[^/]+/(src|bin|workflows)/")
 # A bare target holds what is escaped, and parentheses in pairs, here to a depth of 32, as GitHub's own reader does.

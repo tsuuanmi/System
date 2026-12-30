@@ -4,8 +4,6 @@ covers: [packages/verification/src/citations.ts, packages/verification/src/index
 ---
 # Citations
 
-What to do with the result: [Read a citation check](../../../docs/operations/ask-for-research.md#read-the-answer).
-
 ## Write a quotation
 
 ```markdown

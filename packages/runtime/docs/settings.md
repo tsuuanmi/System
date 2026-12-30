@@ -6,17 +6,7 @@ covers: [packages/runtime/src/claude-code.ts, packages/runtime/src/codex.ts]
 
 The row `antigravity` has [its own](antigravity.md#set-it-up).
 
-```yaml
-- id: claude-code
-  name: '@system/runtime/claude-code'
-  config:
-    accounts:
-      - ref: claude-code/2
-        tokenRef: CLAUDE_CODE_OAUTH_TOKEN_2
-        models: { economy: haiku, standard: sonnet, frontier: opus }
-```
-
-Every field of a row is optional. An unknown or wrong one stops the row. **A patch replaces the whole config of a row**, so it carries every field the row should have.
+An unknown or wrong one stops the row. **A patch replaces the whole config of a row**, so it carries every field the row should have.
 
 Without an Account, `claude-code` registers `claude-code/1` on the operator's own login, for `develop.implement`, and `codex` no Worker.
 
@@ -61,7 +51,7 @@ Without an Account, `claude-code` registers `claude-code/1` on the operator's ow
 | --- | --- | --- |
 | `tokenRef` | required | The name of the credential with the token. Refused [on macOS with the sandbox on](confinement-on-macos.md) |
 | `configDir` | `accounts/<ref>` in the Host home | The CLI's directory for this login. A relative path is taken from `accounts` there |
-| `sessionDays` | none | How many days the CLI keeps its session files. **It then deletes older ones for good**: transcripts, logs, file history, shell snapshots, to-do lists and its backups. Not for a `configDir` a person also works in. Without it System sets nothing; the repository's own settings still count |
+| `sessionDays` | none | How many days the CLI keeps its session files. **It then deletes older ones for good**: transcripts, logs, file history, shell snapshots, to-do lists and its backups. Not for a `configDir` a person also works in. |
 | `machine` | none | The entry of `machines` where its Attempts run, or a list in the order they are tried |
 
 ## Only an Account of `codex`

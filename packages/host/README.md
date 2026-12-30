@@ -4,17 +4,9 @@ covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/hos
 ---
 # host
 
-Boots the rows of the Profile into one process, the Host, and answers its clients. It also prints the unit that keeps the Host running, updates the install and backs up the home.
-
 ## How it works
 
-1. `bin/host.ts` closes the [Host home](docs/host-home.md) to other users and takes its lock `Host`.
-2. It boots [`cordis.yml`](cordis.yml), the Profile, with the operator's [`cordis.patch.yml`](docs/settings.md) over it.
-3. The Host is ready when no enabled row is `not mounted`.
-4. `host serve` starts the Schedules, the dashboard and the MCP server, then listens on `host.sock`.
-5. Each request goes to an operation of the [client contract](../api/README.md), which asks the service of a row.
-6. The Host follows the settings file. [Some edits apply at once](docs/settings.md#what-applies-when).
-7. On SIGTERM it cancels what runs, records the outcome and exits.
+`bin/host.ts` closes the [Host home](docs/host-home.md) to other users, takes its lock and boots [`cordis.yml`](cordis.yml), the Profile, with the operator's [`cordis.patch.yml`](docs/settings.md) over it. The Host is ready when no enabled row is `not mounted`. `host serve` then starts the Schedules, the dashboard and the MCP server and listens on `host.sock`. It follows the settings file. On SIGTERM it cancels what runs, records the outcome and exits.
 
 ## Contract
 

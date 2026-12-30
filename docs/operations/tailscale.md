@@ -3,13 +3,11 @@ summary: Join the Host's machine and your devices with Tailscale so that nobody 
 ---
 # Join your devices with Tailscale
 
-Without `sudo`, **and on every shared machine**, install it without administrator rights. Then set the policy and run [the check](check-what-is-open.md#the-check).
+Without `sudo`, **and on every shared machine**, install it without administrator rights, or every account there could reach your devices. Then set the policy and run [the check](check-what-is-open.md#the-check).
 
 ## Install with administrator rights
 
 **Operator:** install the [package](https://tailscale.com/download), run `sudo tailscale up` and sign in. Sign each other device in to the same network.
-
-On a shared machine every account could then reach your other devices.
 
 ## Install without them
 

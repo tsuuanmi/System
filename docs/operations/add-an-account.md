@@ -1,35 +1,37 @@
 ---
-summary: How to give Workers a login of their own, store it unseen, choose its steps, see how it stands and renew it
+summary: How to copy a login, store it unseen, choose the steps of its Account, see how it stands and whose it is, and renew it
+covers: [packages/website/src/secrets.ts, packages/website/src/login.ts]
 ---
 # Add an Account
 
-**No login value is ever shown, typed on a command line or put in a chat.**
-
-An Account is one login of one person and keeps its number and credential name when renewed; a new Account takes the next number never used. It is an entry under the one `accounts:` of `cordis.patch.yml`: a second patch of the row replaces the first.
+**No login value is ever shown, typed on a command line or put in a chat.** A new one takes the next number never used, as an entry under the one `accounts:` of its row in `cordis.patch.yml`.
 
 ## Steps
 
-The operator can [renew a website login on the dashboard](../../packages/ui/docs/store-a-login.md) alone. Otherwise:
-
-1. The Coordinator asks kind, number and email.
-2. The operator signs in: [Claude Code](#a-claude-code-account), [Codex](#a-codex-account), or a website, [Muse](#a-muse-account) too, in [a private window of its own](../../packages/website/docs/sign-in.md#copy-a-login).
-3. The operator copies the value and sends it from their computer, here for Muse Account 2 (`wl-paste` on Linux). In a Host home under Git, `git check-ignore accounts/x` must first print the path.
+1. The operator gets the login: [a website](#copy-a-website-login), [Claude Code](#a-claude-code-account) or [Codex](#a-codex-account).
+2. A website login goes [on the dashboard](../../packages/ui/docs/store-a-login.md) where that is on. Else the operator sends the value from their computer, here for Muse Account 2 (`wl-paste` on Linux). In a Host home under Git, `git check-ignore accounts/x` must first print the path.
 
    ```sh
    N=2; ssh <host> "mkdir -p -m 700 ~/.system/accounts; rm -f ~/.system/accounts/muse$N-login.txt"
    pbpaste | ssh <host> "umask 077; cat > ~/.system/accounts/muse$N-login.txt; grep -c hatch_sess ~/.system/accounts/muse$N-login.txt"
    ```
 
-   `0` means that the wrong value arrived. For ChatGPT count `cf_clearance`, for Gemini `__Secure-1PSID`; a token by `wc -c <`.
-4. **One login, one Account.** The Coordinator [compares](../../packages/website/docs/sign-in.md#see-whose-login-it-is), or asks whose login it is. One that another Account holds is not stored.
-5. [Store it](#store-a-sent-login), or not. **Then delete the file at once.**
-6. List a new Account, and [look](#look).
+   `0` means the wrong value. For ChatGPT count `cf_clearance`, for Gemini `__Secure-1PSID`; a token by `wc -c <`.
+3. **One login, one Account:** ask whose it is. One that another Account holds is not stored.
+4. [Store it](#store-a-sent-login), or not. **Then delete the file.**
+5. List a new Account, and [look](#look).
 
-**Stop and tell the operator** when a login is refused or an Account stays `signed-out`. When a login value was pasted into the chat or printed, do not repeat it, and ask them to end that session and sign in again.
+**Stop and tell the operator** when a login is refused or an Account stays `signed-out`. When a value was pasted into the chat or printed, do not repeat it, and ask them to end that session and sign in again.
+
+### Copy a website login
+
+1. Close every private window, since open ones share a session. Open one and sign in with one account.
+2. Copy the complete Cookie header, without `Cookie:`, of a request to `gemini.google.com`, `chatgpt.com` or `muse.ai`; for ChatGPT also the User-Agent, for `userAgent`.
+3. Close the window at once, **without signing out**, which would end the session.
 
 ### Store a sent login
 
-On the Host's machine, with [Node 24 on `PATH`](install.md#with-one-command), and the file and credential name in the first line. **Nothing else may write `.credentials.yaml` while it runs.** A client that may not read it leaves this to the operator.
+On the Host's machine, with [Node 24 on `PATH`](install.md#with-one-command). The first line names the file and the credential. **Nothing else may write `.credentials.yaml` while it runs.**
 
 ```sh
 node - ~/.system/accounts/muse2-login.txt MUSE_WEBSITE_COOKIES_2 <<'EOF'
@@ -55,26 +57,22 @@ EOF
 
 ## Choose which steps it takes
 
-An Account takes only the steps that its `capabilities` name, by default `develop.implement` for a coding agent, `brainstorm.idea` for a website, on Gemini also `brainstorm.synthesis`. Name all: `capabilities: [develop.implement, review.finding]`.
+Only those that its `capabilities` name, by default `develop.implement` for a coding agent, `brainstorm.idea` for a website, on Gemini also `brainstorm.synthesis`. Name all: `capabilities: [develop.implement, review.finding]`. The others are `research.investigate`, `research.synthesis`, `investigate.report` and `operations.report`.
 
-- `review.finding`: on two Accounts, or one that never writes. Without it a `development` Work with `pullRequest` is refused.
-- `brainstorm.idea`, `brainstorm.synthesis`; `research.investigate`, `research.synthesis`: [research](ask-for-research.md).
-- `investigate.report`: a question about a repository.
-- `operations.report`: the report on [a running system](judge-a-running-system.md).
+`review.finding` goes on two Accounts, or one that never writes. Without it a `development` Work with `pullRequest` is refused.
 
 ## Look
 
-The Host applies an edit within seconds; else `settings.reason` of `system host status` says why. `system worker list` names the state of each Worker: `headroom` and `blind`, without a reading of its quota, take steps; `over` and `resting` wait until a time; `signed-out` [needs a login](#renew-a-login); `paused` follows a [block of another Account](../../packages/work/docs/routing.md#who-may-take-a-step).
+`settings.reason` of `system host status` names a refused edit.
 
-`quotaCeilingPercent` keeps a part for you ([fields](../../packages/runtime/docs/settings.md#an-account-of-either-row)).
+- `system worker list`: `headroom` and `blind`, without a reading of its quota, take steps; `over` and `resting` wait until a time; `signed-out` needs a login; `paused` follows a [block of another Account](../../packages/work/docs/routing.md#who-may-take-a-step).
+- `system account list` asks each website whose login it is, without a turn, and warns of two Accounts with one login and of another email than the declared one. Muse is not asked. The emails stay out of anything public.
 
-## Take one out
+## Renew a login, or take one out
+
+Store the new value under the same name, or sign in into the same directory. The next step uses it, unless the Account has [another mark than `signed-out`](../../packages/host/docs/settings.md#marks-of-an-account). A website session can end within hours.
 
 **An Attempt that ran when its Host was killed is settled only while its Account is listed**: when `unconfirmed` in `system host status` names one, put the Account back. For one on your own login, the row must list none, or `claude-code/1`.
-
-## Renew a login
-
-Store the new value under the same name, or sign in into the same directory. The next step uses it, unless the Account has [another mark than `signed-out`](../../packages/host/docs/settings.md#marks-of-an-account).
 
 ## A Claude Code Account
 
@@ -110,7 +108,7 @@ mkdir -p -m 700 "$home" "$home/accounts/codex/1"
 CODEX_HOME="$home/accounts/codex/1" codex login --device-auth
 ```
 
-**Use each login in one place**: the CLI renews it, so a copy of `auth.json` stops working. A Coordinator [links the file](connect-codex.md#share-the-login-of-an-account).
+**Never copy `auth.json`**: the CLI renews it, and a copy stops working. A Coordinator [links the file](connect-codex.md#share-the-login-of-an-account).
 
 ## A Muse Account
 

@@ -3,13 +3,11 @@ summary: How to give a client the tools and skills of System
 ---
 # Connect a Coordinator
 
-A Coordinator is a session of a client on the Host's machine. Each client needs the MCP server of an [installed Host](install.md), [the skills](#the-skills) and a setting that makes it ask before a command. It worked when the client lists the tools of `system` and `status` answers. Then [begin the notes](begin-project-notes.md) in each project.
-
-See also [Codex](connect-codex.md) and [other devices](mcp-over-tailnet.md).
+Each client needs the MCP server of an [installed Host](install.md), [the skills](#the-skills) and a setting that makes it ask before a command. It worked when the client lists the tools of `system` and `status` answers. Then [begin the notes](begin-project-notes.md) in each project.
 
 ## The skills
 
-Each update of `~/.system` links them where the clients look, and leaves what is yours there. Where a repository has a skill of its own with one of these names, the client decides which of the two a session follows.
+Each update of `~/.system` links them where the clients look, and leaves what is yours there.
 
 - **You installed a client later:** `system update --to "$(basename "$(readlink ~/.system/current)")"` makes its links, without a move to another release.
 - **The Host home is another:** make each link: `mkdir -p ~/.agents/skills && ln -s <Host home>/current/packages/mcp/skills/system ~/.agents/skills/system`.
@@ -44,7 +42,7 @@ To be asked before a command, put this in `~/.claude/settings.json` ([permission
 
 ### Your own login
 
-Your sessions and `claude remote-control` use it, and stop when it ends. **It has two end dates, and using it extends neither**: sign in again before the earlier one, with `claude auth login`. `claude auth status` prints `loginExpiresAt`, and your email: keep the output out of anything public. A token of `claude setup-token` cannot serve Remote Control. A Worker on this login that is marked `signed-out` stays so until its rest ends or the Host restarts.
+`claude remote-control` uses it. **It has two end dates, and using it extends neither**: sign in again before the earlier one, with `claude auth login`. `claude auth status` prints `loginExpiresAt`, and your email: keep the output out of anything public. A token of `claude setup-token` cannot serve Remote Control. A Worker on this login that is marked `signed-out` stays so until its rest ends or the Host restarts.
 
 ## An unattended session
 

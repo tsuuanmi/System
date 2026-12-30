@@ -4,31 +4,27 @@ covers: [packages/website/src/errors.ts, packages/website/src/answer.ts, package
 ---
 # website
 
-Gives the Host text Workers that spend the subscription or free quota of a signed-in website. Each provider has a row, and each Account listed in it a Worker. The package has no browser, paid API or sign-in.
+Each provider has a row, and each Account listed in it a Worker. The package has no browser, paid API or sign-in.
 
 ## How it works
 
-1. `work` gives a text step to a Worker. A step that changes a repository is refused before any website is asked.
-2. The row reads the Account's login anew and builds the prompt.
-3. The provider's code opens a new conversation and sends the prompt once, from the Host or [another machine](docs/other-machine.md).
-4. It reads the answer until the website says that the turn is complete, and deletes a chat that the website would keep.
-5. The row redacts the login and returns the text, or the [kind of failure](src/errors.ts).
+The row reads the Account's login anew, and the provider's code opens a new conversation and sends the prompt once, from the Host or [another machine](docs/other-machine.md). It reads the answer until the website says that the turn is complete, deletes a chat of its own that the website would keep, and no other, and returns the text or the [kind of failure](src/errors.ts).
 
 ## Contract
 
 - A text whose send is uncertain is never sent again by the Worker. Only [Gemini's explicit XSRF refusal](docs/providers.md#gemini) is tried once more.
-- No login or token is in a result, a reason or a log, and the row writes no email address there.
+- No login or token is in a result, a reason or a log, and the row writes no email address there. Redacted are the whole credential, each cookie value of 20 characters or more, what the turn learned, and such a value of a JSON field named `token`, `…_token` or `…Token`. **A shorter cookie value is not redacted.**
 - No security challenge is answered: no Turnstile, `so`, WAF, JavaScript or attestation. Only the proof-of-work of the web client is computed.
 - A Worker never chooses, creates or signs in an Account.
 - An Account runs at most `maxConcurrentAttempts` Attempts. Only a turn [on another machine](docs/other-machine.md#more-turns-than-the-limit) can outlast its Attempt.
-- Only the websites of these three rows are allowed ([why](../../docs/architecture/workers.md#website-workers)).
+- Only the websites of these three rows are allowed ([why](../../docs/architecture/authority.md#website-workers)).
 
 ## Find what you need
 
 | You want to | Read |
 | --- | --- |
 | List an Account, choose a mode, set a limit | [Settings](docs/settings.md) |
-| Copy a login, see whose it is | [Sign in](docs/sign-in.md) |
+| Copy a login, see whose it is | [Add an Account](../../docs/operations/add-an-account.md) |
 | Run an Account's turns from another machine | [Turns on another machine](docs/other-machine.md) |
 | Change or repair one provider | [Gemini, ChatGPT](docs/providers.md), [Muse](docs/muse.md) |
 

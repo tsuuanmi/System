@@ -37,6 +37,5 @@ Each command runs in a launchd job in place of the process namespace, and can si
 [Load, stop and change the job](../../../docs/operations/install-on-macos.md). Its keys are those that `system unit` prints; run that without `sudo`.
 
 - launchd starts the Host again every 5 seconds, also after exit 2 (usage) and 3 (another Host): read `logs/host.err.log`.
-- "Could not be confirmed on the new release" means that launchd's last answer is unknown, not that the Host failed.
 - `caffeinate` holds off idle sleep, but not a sleep that a person asks for or a closed lid.
 - **Do not delete a `*.lock` of the home while it is held**: the next process would lock a new one.

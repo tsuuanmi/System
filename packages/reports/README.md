@@ -3,14 +3,11 @@ summary: Asks each research Question never asked and carries the results into pr
 ---
 # reports
 
-One command, for a timer, that carries the results of research Topics into private repositories on GitHub, with one pull request a Topic. It is a client of the running Host and holds no state.
+One command, for a timer. It is a client of the running Host and holds no state.
 
 ## How it works
 
-1. It reads `<Host home>/reports.yml`, the files of [Questions](docs/ask-a-question.md) that its entries name, and the `research` Works of those Projects.
-2. It submits each Question that was never asked, and does not wait for its result.
-3. It gives each finished result [to a Question](docs/ask-a-question.md#match-a-result-to-its-question).
-4. It [writes what the repository lacks](docs/files-it-writes.md) as one commit on [the Topic's branch](docs/files-it-writes.md#branches-and-pull-requests), and opens a pull request where none is open.
+It reads `<Host home>/reports.yml`, the files of [Questions](docs/ask-a-question.md) that its entries name, and the `research` Works of those Projects. It submits each Question never asked, without waiting, gives each finished result [to a Question](docs/ask-a-question.md#match-a-result-to-its-question), and [writes what the repository lacks](docs/files-it-writes.md) as one commit on [the Topic's branch](docs/files-it-writes.md#branches-and-pull-requests).
 
 ## Contract
 
@@ -19,13 +16,13 @@ One command, for a timer, that carries the results of research Topics into priva
 - It never forces a push, deletes a branch, or merges, closes or approves a pull request.
 - It mentions nobody: a pull request's text is fixed words with the Topic's name. GitHub still tells people who watch the repository.
 - Text that a person wrote outside its markers stays as it is.
-- A fault of one Question, Topic or entry is named, and the others are still carried. A lost Host ends the run.
+- A fault of one Question, Topic or entry is named, and the others are still carried.
 
 ## Find what you need
 
 | You want to | Read |
 | --- | --- |
-| Set up the timer, or know what a run costs | [Run it](docs/run-it.md) |
+| Set up the timer | [Run it](docs/run-it.md) |
 | Add a Question, or see why it was not asked or its result not written | [Ask a Question](docs/ask-a-question.md) |
 | Write on a page, mend a refused file, or merge, close or delete a branch | [The files it writes](docs/files-it-writes.md) |
 

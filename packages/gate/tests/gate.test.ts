@@ -451,7 +451,7 @@ const PARTS: [string, string, string[]][] = [
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
   [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
-  [RULE, 'docs/architecture/work-and-pull-request.md', ['Review and merge', 'Who acts']],
+  [RULE, 'docs/architecture/authority.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
   [
@@ -532,7 +532,7 @@ describe('what the change itself asks', () => {
 
   test('another part of such a file, a file that is not listed, and an edited test are not asked', () => {
     const others: [string, string[]][] = [
-      ['docs/architecture/work-and-pull-request.md', ['The Task', 'The evidence']],
+      ['docs/architecture/authority.md', ['Other machines', 'The findings loop']],
       ['docs/architecture/development-phase.md', ['The condition']],
       ['.agents/project.md', ['Where tests live', 'Evidence map']],
       ['.agents/skills/orchestration/SKILL.md', ['1. Take over', '2. Choose who does it', '7. Hand over']],

@@ -4,7 +4,7 @@ covers: [packages/verification/src/operations.ts, packages/verification/src/inde
 ---
 # Operations cases
 
-A case says which limits a running system must keep, and how they are measured. The Workflow [`operations`](../../work/docs/workflows.md#operations) runs it.
+The Workflow [`operations`](../../work/docs/workflows.md#operations) runs it.
 
 ## The case
 

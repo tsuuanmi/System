@@ -4,7 +4,7 @@ covers: [packages/merge/src/index.ts, packages/merge/src/programs.ts, packages/m
 ---
 # What a run does
 
-- With `--merge` it holds a lock of the repository: two runs in one network namespace of a machine never merge at once. A merge made in another way or on another machine is not held.
+- With `--merge` it holds a lock of the repository: two runs in one network namespace of a machine never merge at once.
 - It joins none while another pull request waits for its run of `check` after a join. When that run never comes, put `hold` on that one or close it.
 
 ## What it prints
@@ -26,7 +26,7 @@ The exit status is 1 when something was not read or judged, the list was cut at 
 
 The comment is written before the merge. A later run that finds it for the present head writes nothing for that pull request and says `wait`, whatever the gate answers. A comment is also left when the label `hold`, a red `dev` or another change stopped the merge after it. A Coordinator then merges it by hand, pushes a new head or joins `dev` into it, or deletes the comment, after which the same head is tried again.
 
-Only a comment by the program's own account or by an owner, member or collaborator of the repository counts. An edit of its first line or of the words that name the head acts as a deletion.
+Only a comment by the program's own account or by an owner, member or collaborator of the repository counts.
 
 ## Time limits
 
@@ -34,7 +34,7 @@ The wait for the lock and each run of the gate take at most 120 seconds, `git` 3
 
 ## Run it from a timer
 
-The Host does not install these units of systemd. Write them by hand, with a `PATH` that finds `node`, `gh` and `git`:
+Write these units by hand, with a `PATH` that finds `node`, `gh` and `git`:
 
 ```ini
 # ~/.config/systemd/user/system-merge.service
@@ -51,13 +51,7 @@ OnCalendar=*:0/5
 WantedBy=timers.target
 ```
 
-Start it and read its lines:
-
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now system-merge.timer
-journalctl --user -u system-merge
-```
+Start it with `systemctl --user daemon-reload` and `systemctl --user enable --now system-merge.timer`; its lines are in `journalctl --user -u system-merge`.
 
 ### Turn merging on and off
 

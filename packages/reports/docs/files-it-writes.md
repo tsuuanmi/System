@@ -22,7 +22,7 @@ The command owns what is between these two lines and nothing else:
 <!-- /system:results 3f9a0c12be47 -->
 ```
 
-A file without them gets them at its end. **To choose the place on a page, write the two lines there yourself**, with any one word of letters and digits in both. The line `system:written` inside them tells the next run what the repository holds.
+A file without them gets them at its end. **To choose the place on a page, write the two lines there yourself**, with any one word of letters and digits in both.
 
 ## A refused file
 
@@ -40,4 +40,3 @@ A Topic's branches are a series: `research/<topic>`, then `research/<topic>.2`, 
 
 - **After you change `base`**, delete a branch of the last kind first: it is continued whatever base it was started from. While a pull request that targets another base is open, nothing is written for its Topic.
 - A person's text on a finished branch is not carried to the next.
-- A pull request closed or merged in the moment of a write still gets the commit.

@@ -4,17 +4,14 @@ covers: [packages/mcp/src/index.ts]
 ---
 # mcp
 
-The MCP route to a Host: a server with one tool for each operation of the client contract in [`api`](../api/README.md). Beside it stands a program for [a model on a machine without a Host](docs/ask-a-model.md).
+The MCP route to a Host: a server with one tool for each operation of the client contract in [`api`](../api/README.md).
 
 ## How it works
 
-1. A client starts `system mcp` on stdio, or sends its requests [over HTTP](docs/serve-devices.md) from another device.
-2. `createServer` registers a tool for each operation that the [mode](docs/connect-a-client.md#modes) serves, and gives `instructions` on when and how to use System.
-3. A call goes to the Host through the socket in the Host home.
+A client starts `system mcp` on stdio, or sends its requests [over HTTP](docs/serve-devices.md). `createServer` registers a tool for each operation that the [mode](docs/connect-a-client.md#modes) serves, and a call goes to the Host through the socket in the Host home.
 
 ## Contract
 
-- It offers the same operations as the [command line](../cli/README.md).
 - No tool asks for a confirmation or an Approval.
 - The server passes on fields and texts it does not know: a session keeps it while the Host is updated.
 - The `instructions` are the home of the choice of a Workflow, which comes first: Claude Code cuts them [after 4,096 characters](https://code.claude.com/docs/en/mcp.md).

@@ -11,7 +11,7 @@ What to do about each is in [step 6 of the `orchestration` skill](../../../.agen
 - Whether the operator gave a standing yes, refused this pull request, or has a correction noted in `HANDOFF.md`.
 - Whether a release or a step on the installed Host goes with the merge.
 - Whether the operator approved deleting the feature of a deleted test. The answer stays `ask`, and the merge is made by hand.
-- Whether it is a pull request of the [findings loop](../../../docs/architecture/findings-loop.md).
+- Whether it is a pull request of the [findings loop](../../../docs/architecture/authority.md#the-findings-loop).
 
 ## GitHub and `dev`
 

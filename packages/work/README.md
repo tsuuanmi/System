@@ -4,19 +4,11 @@ covers: [packages/work/src/report.ts, packages/work/src/pull-requests.ts, packag
 ---
 # work
 
-The Work Controller and its ledger. Workers and the Check runner are other rows, which register here.
-
 ## How it works
 
-1. **Admission** pins the Task, the Memory, the Workflow, the commit and the Check in the first event of the record.
-2. **The lane**, one loop, starts each move of an unfinished Work that can start now.
-3. **A Worker step** goes to the Account that routing picks, and gives one commit or a text.
-4. **The Check** runs on that commit.
-5. **After a pass** the Host makes a branch, and a draft pull request where the workspace names a destination.
-6. **A review** follows there, and at most two repairs.
-7. **The end** is recorded. The next Host goes on from the events. A write to the ledger that fails is made again: free the disk before you stop the Host.
+Admission pins the Task, the Memory, the Workflow, the commit and the Check in the first event of the record. The lane, one loop, starts each move of an unfinished Work that can start now: a step on the Account that routing picks, the Check on its commit, after a pass a branch and a draft pull request, a review there and at most two repairs. The next Host goes on from the events. A write to the ledger that fails is made again: free the disk before you stop the Host.
 
-There are no approvals or holds. Only a [Schedule](../schedule/docs/a-firing.md) tries a failed Task again.
+Only a [Schedule](../schedule/docs/a-firing.md) tries a failed Task again.
 
 ## Contract
 

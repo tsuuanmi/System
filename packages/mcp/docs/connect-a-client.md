@@ -28,7 +28,4 @@ A tool that a mode leaves out does not exist for the client. A mistyped option e
 
 ## The skills
 
-Two skills ship with each release for a Coordinator, [on the Host's machine](../../../docs/operations/connect-a-coordinator.md) or [on another device](../../../docs/operations/mcp-over-tailnet.md#register-the-client). A Worker in this repository is not offered them.
-
-- **`system`**: for each job the document that says how.
-- **`intent`**: from what the operator said to a Task they recognise. Its method is learned from [`grilling`](https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md) (MIT); the text is System's own.
+`system` and `intent` ship with each release for [a Coordinator](../../../docs/operations/connect-a-coordinator.md#the-skills). The method of `intent` is learned from [`grilling`](https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md) (MIT); the text is System's own.

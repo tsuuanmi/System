@@ -3,7 +3,7 @@ summary: Give a device of your tailnet System's MCP tools, renew or take back it
 ---
 # Use System's MCP tools from a device of your tailnet
 
-A client on another computer of your Tailscale network reaches the Host at one HTTPS address, with a token of its own. The **Coordinator** acts on the Host's machine, the **operator** on the device. `laptop` and `8444` are examples.
+The **Coordinator** acts on the Host's machine, the **operator** on the device. `laptop` and `8444` are examples.
 
 ## What you need first
 
@@ -28,7 +28,7 @@ A client on another computer of your Tailscale network reaches the Host at one H
    T=$(cat "${SYSTEM_HOME:-$HOME/.system}/mcp/token")
    ```
 
-   Give the Coordinator only the line `sha256:…` that is printed: the token goes into no chat. Keep this terminal open for `T`.
+   Give the Coordinator only the printed line `sha256:…`, never the token. Keep this terminal open for `T`.
 
 2. **Coordinator.** Add the entry to `~/.system/cordis.patch.yml`, in place of a `[]` that stands there:
 
@@ -49,7 +49,7 @@ A client on another computer of your Tailscale network reaches the Host at one H
 
 **Operator**, in the terminal of step 1. Use another name where a client has a server named `system` already.
 
-- **Claude Code** asks a script for the header, so its settings hold no token. The script of step 1, run again with `--url https://<host>.<tailnet>.ts.net:8444/mcp`, prints the command filled in. Remove it with `claude mcp remove --scope user system`:
+- **Claude Code** asks a script for the header, so its settings hold no token. The script of step 1 with `--url <address>` prints the command filled in. Remove it with `claude mcp remove --scope user system`:
 
   ```sh
   claude mcp add-json --scope user system '{"type":"http","url":"https://<host>.<tailnet>.ts.net:8444/mcp","headersHelper":"<home>/.system/mcp/headers.sh"}'
@@ -70,8 +70,6 @@ A client on another computer of your Tailscale network reaches the Host at one H
 
 **While a command with the token in it runs, other users of the device can read it.** Have each client [ask before a tool that writes](connect-a-coordinator.md). An unattended session stops there: [allow only the tools it needs](connect-a-coordinator.md#an-unattended-session).
 
-The device can also have [System's skills](connect-a-coordinator.md#on-a-device-without-a-host).
-
 ## Try it
 
 The last line must be `200`, and without the `Authorization` header `401`.
@@ -90,10 +88,9 @@ Then ask for `status` in the client. Anything else: [When a device does not get 
 
 1. calls `status` and picks a Project with a work list ([make one](list-of-the-work.md#change-the-list) on the Host's machine, or add a Project for research with `project_add`);
 2. picks an item of it, or adds one with `todo_add`;
-3. calls `work_submit` once, with the `key` `<item>/<n>` and, without a repository, its `project` ([Submit once](submit-and-follow.md));
-4. follows it with `work_wait` and reads it with `work_show`.
+3. calls `work_submit` once, with the `key` `<item>/<n>` and, without a repository, its `project`, and [follows it](submit-and-follow.md).
 
-A repository is a full path on the Host's machine, and the Worker sees no file of the device. **With a [`research`](ask-for-research.md) Work the Project's Memory can reach outside websites**: choose a Project where that is allowed.
+A repository is a full path on the Host's machine. **With a [`research`](ask-for-research.md) Work the Project's Memory can reach outside websites**: choose a Project where that is allowed.
 
 ## Renew one
 

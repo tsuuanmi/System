@@ -4,14 +4,14 @@ covers: [packages/host/src/scratch.ts]
 ---
 # A scratch Host
 
-It serves the code it is run from beside the installed Host, which it does not touch, to try a change or [rehearse a release](../../../docs/operations/rehearse-a-release.md).
+It serves the code it is run from beside the installed Host, to try a change or [rehearse a release](../../../docs/operations/rehearse-a-release.md).
 
 ```sh
 pnpm --silent host scratch --accounts <ref>[,<ref>...] [--works <n>]
 SYSTEM_HOME=<home> pnpm --silent system status    # ask it
 ```
 
-It prints its `home`, `repository` and `attempts`, reads the installed settings and differs in this:
+It reads the installed settings and differs in this:
 
 | Part | On the scratch Host |
 | --- | --- |

@@ -3,13 +3,13 @@ summary: Give the Host's machine a tested SSH connection to another machine, and
 ---
 # Add another machine
 
-The result is an account `system` on the other machine without administrator rights, which the Host's user enters over SSH with one key and a pinned host key. To only read this Host or submit to it, use [a token](mcp-over-tailnet.md).
+To only read this Host or submit to it, use [a token](mcp-over-tailnet.md).
 
 **Operator** steps run at the other machine with `sudo`. The Coordinator does the rest as the Host's user and gives the operator each command filled in, never the private key. No password goes into a chat or file.
 
 ## Before you start
 
-- Both machines are in one [Tailscale network](tailscale.md), and a Linux machine runs `sshd`.
+- Both machines are in one [Tailscale network](tailscale.md); a Linux machine runs `sshd`.
 - `id system` on the other machine says `no such user`. Otherwise stop.
 - [A Mac](#on-a-mac) has limits.
 
@@ -86,15 +86,11 @@ machine dseditgroup -o checkmember -m system admin      # Mac
 
 It worked when `id -un` says `system`, `sudo` fails with another status than 255 (`ssh` itself failing), `id -nG` names no `sudo`, `admin` or `wheel`, and `dseditgroup` says `no`. **Otherwise stop: the account may have administrator rights.** After `Host key verification failed` go back to step 4; never turn the check off.
 
-Note the machine and its purpose in the [project's notes](coordinator-notes.md), never in the repository.
-
 ## What comes next
 
 Only the purpose the operator named. **A provider's login** needs the operator's own word, for each Account.
 
-- On Linux [install System there](../../packages/verification/docs/other-machines.md#set-up-a-machine), without `sudo`, then Checks or [Attempts](../../packages/runtime/docs/other-machines.md#set-up-a-machine), with which the Account's token goes there.
-- [Website turns](../../packages/website/docs/other-machine.md).
-- [A Host of its own](install.md#with-one-command), or [yours, moved](move-the-host.md).
+On Linux [Checks](../../packages/verification/docs/other-machines.md#set-up-a-machine) or [Attempts](../../packages/runtime/docs/other-machines.md#set-up-a-machine), with which the Account's token goes there; [website turns](../../packages/website/docs/other-machine.md); or [your Host, moved](move-the-host.md).
 
 ## On a Mac
 

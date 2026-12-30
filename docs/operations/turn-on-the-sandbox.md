@@ -3,7 +3,7 @@ summary: How to confine the commands of Workers and the Checks, and what each ca
 ---
 # Turn the sandbox on or off
 
-The sandbox confines the commands of the Workers of the rows `claude-code` and `codex`, and the Checks. It is off by default. One line of `cordis.patch.yml` turns it on or off for all three: the `checks` row, which stands first, names its value `&sandbox`, and the others repeat it.
+The sandbox confines the commands of the Workers of the rows `claude-code` and `codex`, and the Checks. It is off by default. One line of `cordis.patch.yml`, `sandbox: &sandbox true`, turns it on for all three.
 
 ## Turn it on
 

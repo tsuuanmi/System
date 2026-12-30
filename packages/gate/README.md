@@ -4,8 +4,6 @@ covers: [packages/gate/bin/gate.ts]
 ---
 # gate
 
-One command that says whether a pull request into `dev` meets the merge rule, so whether a Coordinator may merge it without asking the operator. It **merges nothing**.
-
 ## How it works
 
 Run it in a checkout whose `origin` is the repository on `github.com`:
@@ -15,10 +13,6 @@ node ~/.system/current/packages/gate/bin/gate.ts <pull request number>
 ```
 
 It needs `git` 2.38 or later, a `gh` whose account may read the repository, and the serving Host that holds the `review` Works.
-
-1. It reads the pull request, its checks and its review threads from GitHub, the change from git, and the reviews and repairs from the Host.
-2. It holds them to the merge rule, and prints what is met, or what is missing or asked.
-3. It prints the answer, the head it read and one line for each reason.
 
 | Answer | Exit status | Means | Lines |
 | --- | --- | --- | --- |

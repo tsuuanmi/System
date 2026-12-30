@@ -4,16 +4,9 @@ covers: [packages/verification/src/index.ts, packages/verification/src/page-text
 ---
 # verification
 
-Runs a repository's one Check on one exact commit and reports what happened. The Work Controller turns the report into a Verdict.
-
 ## How it works
 
-1. `work` asks for a Check, and the runner takes the first [other machine](docs/other-machines.md) with a free place, else the Host's own.
-2. It checks the commit out into a new worktree in a scratch directory.
-3. It tries the containment, or the process namespace alone, on a command that does nothing.
-4. The Check runs under its time limit, and the worktree goes.
-
-Quotations and cases are steps of a [Workflow](../work/README.md), run by the Workers of the row `verifiers`, which use no model.
+The runner takes the first [other machine](docs/other-machines.md) with a free place, else the Host's own. It checks the commit out into a new worktree, tries the containment on a command that does nothing, and runs the Check under its time limit. Quotations and cases are steps of a [Workflow](../work/README.md), run by the Workers of the row `verifiers`, which use no model.
 
 ## Contract
 

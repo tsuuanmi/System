@@ -19,7 +19,7 @@ covers: [packages/host/src/scratch.ts, packages/host/tests/fixtures/previous-rel
    | One prose Work, if enabled | Each step on a Worker that offers it |
    | For websites, one `research` Work, with an Account of each and one for `research.synthesis` | Each `report` `succeeded`, a passage `found`. A website at `quota` is not tested |
 
-3. See that `system worker list` there shows no Claude Code or Codex Account as `blind` and, on Linux while a Work runs, that `systemctl --user list-units 'dsh-subprocess-<pid>-*'` shows a scope. Note the models and program versions in [`HANDOFF.md`](coordinator-notes.md).
+3. See that `system worker list` there shows no Claude Code or Codex Account as `blind` and, on Linux while a Work runs, that `systemctl --user list-units 'dsh-subprocess-<pid>-*'` shows a scope.
 4. Send SIGTERM to its `pid`. After a SIGKILL, delete its `system-scratch-*` directory and its `attempts` yourself. A scope still shown runs on.
 
 **When the update path changed**, run this in the worktree. **Never use the installed `system update`**: it moves the installed Host whatever `SYSTEM_HOME` says. Both commits must be on `origin`. Only a last line `updated and went back` is a pass; your settings and the unit's restart are not tried.
@@ -39,7 +39,7 @@ covers: [packages/host/src/scratch.ts, packages/host/tests/fixtures/previous-rel
 
 ## Open a copy of the store
 
-The boot trial of an update uses an empty store. **A Host continues the unfinished Works of its store and publishes succeeded ones**, on a copy a second time. So copy only while `works.running` is 0, no Schedule has a `reason` or is due, and you submit nothing.
+**A Host continues the unfinished Works of its store and publishes succeeded ones**, on a copy a second time. So copy only while `works.running` is 0, no Schedule has a `reason` or is due, and you submit nothing.
 
 1. With Node 24; it prints `<copy-home>`, which only you can read:
 
@@ -61,7 +61,7 @@ When it exits with `does not match its schema`, do not release the commit. Attac
 2. Write its `cordis.patch.yml` as above, and a `gh` that fails, or GitHub is asked for invented pull requests with your login: `mkdir <store>/bin && printf '#!/bin/sh\nexit 1\n' > <store>/bin/gh && chmod +x <store>/bin/gh`.
 3. In a worktree at the installed release, serve it with `PATH="<store>/bin:$PATH" SYSTEM_HOME=<store> pnpm host serve`. It passes when `work show` shows each Work, a pull request as `unknown`. Stop it and remove `<store>`.
 
-When it exits with `does not match its schema`, only [a backup](update.md#go-back-with-a-backup) leads back: tell the operator before the update. It tries neither settings nor every kind of record: read [what closes the way back](what-closes-the-way-back.md).
+When it exits with `does not match its schema`, only [a backup](update.md#go-back-with-a-backup) leads back: tell the operator before the update. It tries neither settings nor every kind of record: read [what closes it](update.md#what-closes-the-way-back).
 
 ## Remake the store of the previous release
 

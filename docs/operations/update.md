@@ -1,44 +1,41 @@
 ---
-summary: How to move an installed Host to a newer or an earlier release, also with a backup, and what the update does by itself
+summary: How to move an installed Host to a newer or an earlier release, what closes the way back, and how to go back with a backup
 covers: [packages/host/src/release.ts]
 ---
 # Update and go back
 
 `system update` moves an [installed Host](install.md) to another release and never reads or rewrites the store or the unit file.
 
-## Before an update
-
-- **Note the release that runs**, `root` of `system host status`: it is the way back.
-- **Submit nothing** between the backup below and the update, and see that no Schedule does. That backup is the only way back once the new release wrote a record that the older one [cannot read](what-closes-the-way-back.md).
-- **A patch for a row that the new release does not have**, such as `- id: evolution` in `cordis.patch.yml`, changes nothing, and `settings.reason` of `system host status` says `patch: entry "evolution" not found` until you take it out.
-
 ## Update
 
-Run this once `works.running` of `system host status` is 0. For a Host home other than `~/.system`, set `SYSTEM_HOME` in this shell first.
+1. Note the release that runs, `root` of `system host status`: it is the way back.
+2. Submit nothing, and see that no Schedule does, until the update is done: the backup below is the only way back once the new release wrote a record that the older one [cannot read](#what-closes-the-way-back).
+3. At `works.running` 0, with `SYSTEM_HOME` set for another home than `~/.system`:
 
-```sh
-# Where a restore looks, and apart from the daily backups, which are pruned:
-home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd)
-# To the head of origin/main; `update --to <commit or branch>` names another release:
-system backup --to "$home/backups/before-update" && system update
-```
+   ```sh
+   # Where a restore looks, and apart from the daily backups, which are pruned:
+   home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd)
+   # To the head of origin/main; `update --to <commit or branch>` names another release:
+   system backup --to "$home/backups/before-update" && system update
+   ```
 
-**When the backup is refused as inside the Host home**, the release that runs is one that writes beside it: name `"$home-backups/before-update"`, where a restore looks too.
+   When the backup is refused as inside the Host home, name `"$home-backups/before-update"`.
 
-**It worked** when `system host status` is `ready` and its `root` ends in the `release` that the update printed. Restart yourself a Host that no `system-host` unit or job runs. Else see [When something fails](when-something-fails.md#an-update).
+**It worked** when `system host status` is `ready` and its `root` ends in the `release` that the update printed. Restart yourself a Host that no `system-host` unit or job runs. Else see [When something fails](when-something-fails.md#an-update). A patch for a row that the new release does not have changes nothing, but `settings.reason` names it until you take it out.
 
-## What it does
+The update boots the new release once on a copy of your settings, waits until no Work is unfinished, **without a limit and with no way to force it**, then switches `current` and restarts the Host. When the Host does not come up within five minutes, it goes back by itself; **interrupted after the switch, it does not**, and neither does the next run. It keeps this release and the one before.
 
-1. It boots the new release once on a copy of your settings.
-2. It waits until the Host has no unfinished Work, **without a limit and with no way to force it**.
-3. It switches `current` and restarts the Host. When the Host does not come up within five minutes, it goes back by itself.
-4. It updates the [links to the skills](connect-a-coordinator.md#the-skills) and keeps this release and the one before.
+## What closes the way back
 
-**Interrupted after the switch**, it does not go back, and neither does the next run.
+An update converts no store: go back no further than a release that reads what the store holds. `git grep <name> <release> -- <file>` shows what a release knows.
+
+- **Records.** A release whose `record.ts` names `storedRecordSchema` keeps an unknown field of a Work record; an older one refuses the record. Every release refuses an unknown event type, an unknown value of a known field, a missing required field, and an Artifact record with an unknown field, also when the Works have ended. The boot trial does not catch it: the Host exits 1 and logs `does not match its schema`. An update that restarted nothing does not go back by itself.
+- **Settings.** A row refuses a setting it does not know. **Add one that only the newer release knows after the update, and take it out before going back**: added before, it also breaks the automatic way back.
+- **Works of [`operations`](judge-a-running-system.md)**, for a release without `packages/work/workflows/operations.yml`, which calls it `engineering`. Let them end before updating from such a release or going back to one, and first name both `engineering.report` and `operations.report` in the [`capabilities`](add-an-account.md#choose-which-steps-it-takes) of each Account that writes its report.
 
 ## Go back
 
-First read all of [what closes the way back](what-closes-the-way-back.md): settings to take out, and Works to let end. Make no new backup: it could remove the one from before the update. While the Host answers, `system update --to <commit>` is enough. When it does not, stop it first, or the update changes nothing ([on a Mac](install-on-macos.md#run-it)):
+First take out those settings and let those Works end. Make no new backup: it could remove the one from before the update. While the Host answers, `system update --to <commit>` is enough. When it does not, stop it first, or the update changes nothing ([on a Mac](install-on-macos.md#run-it)):
 
 ```sh
 systemctl --user stop system-host
@@ -46,13 +43,11 @@ system update --to <commit>    # `no Host answers` and `"restarted":false` are e
 systemctl --user start system-host
 ```
 
-`<commit>` is the release you noted. Else take `release` in the `backup.json` of the backup from before the update, or try the others in `~/.system/releases`, the newest first.
-
-After a release, follow [its steps](../../.agents/skills/release/SKILL.md#6-go-back).
+`<commit>` is the release you noted, else `release` in the `backup.json` of the backup from before the update, or one of `~/.system/releases`, the newest first. After a release, follow [its steps](../../.agents/skills/release/SKILL.md#6-go-back).
 
 ### Go back with a backup
 
-Only when the older release does not come up because it [cannot read the store](what-closes-the-way-back.md#records-in-the-store). **You give up every Work that came after the backup**, which must be one that release made or reads. Submit nothing until the last step is done.
+Only when the older release does not come up because it cannot read the store. **You give up every Work that came after the backup**, which must be one that release made or reads. Submit nothing until the last step is done.
 
 1. Stop [what submits](move-the-host.md#empty-and-stop-the-old-host), then [the Host and the backup timer](restore-a-backup.md#1-stop-the-host).
 2. `system update --to <commit>`.
@@ -71,10 +66,10 @@ Only when the older release does not come up because it [cannot read the store](
 
 ## Move the other machines
 
-After each update, and after going back, move the checkout of System on each machine that runs [Checks](../../packages/verification/docs/other-machines.md), [Attempts](../../packages/runtime/docs/other-machines.md) or [website turns](../../packages/website/docs/other-machine.md) to the release the Host now runs, while no Attempt runs there:
+After each update, and after going back, move the checkout of System on each machine that runs Checks, Attempts or website turns to the release the Host now runs, while no Attempt runs there. Until then the old code runs there, or website turns fail.
 
 ```sh
 ssh <ssh> 'cd <checkout> && git fetch --quiet origin && git checkout --quiet --detach <commit> && PATH=<directory of its node and corepack>:$PATH corepack pnpm install --frozen-lockfile'
 ```
 
-Where `install.sh` set the machine up, run [it](../../packages/verification/docs/other-machines.md#set-up-a-machine) there again with `--to <commit>` instead. Leave its `~/.system-workers` as it is. Until then the old code runs there, or website turns fail.
+Where `install.sh` set the machine up, run [it](../../packages/verification/docs/other-machines.md#set-up-a-machine) there again with `--to <commit>` instead. Leave its `~/.system-workers` as it is.

@@ -30,7 +30,7 @@ An operator's `cordis.patch.yml` replaces the whole `config` of a row:
 | `ref` | required | `<row id>/<number>`, from 1. Never give a number to a different Account |
 | `cookiesRef` | required | Name of the credential with the complete Cookie header |
 | `userAgent` | required | ChatGPT only: the User-Agent of the browser that gave the cookies. Another one fails as `signed-out` |
-| `email` | none | The email you sign this Account in with, which [`account list`](sign-in.md#see-whose-login-it-is) compares |
+| `email` | none | The email you sign this Account in with, which [`account list`](../../../docs/operations/add-an-account.md#look) compares |
 | `capabilities` | `brainstorm.idea`; Gemini also `brainstorm.synthesis` | Steps the Account takes |
 | `standby` | none | Capabilities it offers only when no regular Worker is left ([routing](../../work/docs/routing.md)). One in both lists is refused |
 | `models` | `standard`: the default mode | A mode for each tier: `economy`, `standard`, `frontier`. A mapped tier adds the capability `tier.<tier>` |
@@ -48,5 +48,3 @@ An operator's `cordis.patch.yml` replaces the whole `config` of a row:
 | `chatgpt-website` | `auto` (the website chooses), or the slug of a Chat model with an optional `:min`, `:standard`, `:extended`, `:xhigh`, `:max` or `:ultra` | `auto` |
 
 A ChatGPT slug that ends in `-wm` is refused: such a turn spends the Account's Codex quota.
-
-An Account can list the steps of [research](../../../docs/operations/ask-for-research.md). That does not prove that the website searches well or that its quotations can be checked.

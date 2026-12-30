@@ -21,13 +21,13 @@ What a review of any head names is asked, but for the kind `check`, which the re
 
 ## The run of `check`
 
-It covers the join while the head holds the newest `dev`, or `dev` has since changed no package that the pull request changes and nothing that all packages share. A run tests GitHub's [merge of the head into the base](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request) as it was then, also when it is run again. `actions/checkout` writes that merge to the log of the job:
+It covers the join while the head holds the newest `dev`, or `dev` has since changed no package that the pull request changes and nothing that all packages share. A run tests the merge of the head into the base as it was then, also when it is run again. `actions/checkout` writes that merge to the log of the job:
 
 ```text
 <time>Z HEAD is now at <commit> Merge <head> into <base>
 ```
 
-To read `<base>` yourself, look only between the first `##[group]Run actions/checkout@<version>` and the next `##[group]Run `: code of the repository writes the later parts and could forge the line. GitHub removes old logs, and `gh` has to know the flag `--allow-escape-sequences`.
+To read `<base>` yourself, look only between the first `##[group]Run actions/checkout@<version>` and the next `##[group]Run `: code of the repository writes the later parts and could forge the line. `gh` has to know the flag `--allow-escape-sequences`.
 
 ## A repair whose push failed
 
