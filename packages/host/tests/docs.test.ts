@@ -72,61 +72,53 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
 
   const readme = 'packages/count/README.md'
   const page = 'packages/count/docs/run.md'
-  const faults: [string, string, string, string][] = [
-    ['a broken link, also outside the pages', 'AGENTS.md', '[gone](gone.md)\n', 'AGENTS.md: broken link gone.md'],
-    ['a heading that is not there', 'AGENTS.md', '[no](docs/use.md#no)\n', 'AGENTS.md: no such heading docs/use.md#no'],
-    ['a heading that is only in a comment', 'AGENTS.md', '<!--\n# No\n-->\n[no](#no)\n', 'AGENTS.md: no such heading #no'],
-    ['an anchor that is only in a comment', 'AGENTS.md', '<!-- <a id="no"></a> -->\n[no](#no)\n', 'AGENTS.md: no such heading #no'],
-    ['a heading that only the end of a comment makes', 'AGENTS.md', '<!-- a --># No\n\n[no](#no)\n', 'AGENTS.md: no such heading #no'],
-    ['an anchor that is only in a code span', 'AGENTS.md', '``<a id="no"></a>``\n[no](#no)\n', 'AGENTS.md: no such heading #no'],
-    ['a broken link with nested parentheses', 'AGENTS.md', '[gone](gone(a(b(c(d(e(f)))))).md)\n', 'AGENTS.md: broken link gone(a(b(c(d(e(f)))))).md'],
-    ['a broken link with a space', 'AGENTS.md', '[gone](<my gone.md>)\n', 'AGENTS.md: broken link my gone.md'],
-    ['a broken link between spaces', 'AGENTS.md', '[gone]( gone.md )\n', 'AGENTS.md: broken link gone.md'],
-    ['a broken link with a title', 'AGENTS.md', "[gone](gone.md 'Gone')\n", 'AGENTS.md: broken link gone.md'],
-    ['a broken link with a title in parentheses', 'AGENTS.md', '[gone](gone.md (Gone))\n', 'AGENTS.md: broken link gone.md'],
-    ['no summary', 'docs/use.md', '# Use\n', 'docs/use.md: no `summary`'],
-    ['`covers` of nothing', page, RUN.replace('run.ts', '*.ts, packages/count/src/gone.ts'), `${page}: \`covers\` names no file: packages/count/src/gone.ts`],
-    ['`covers` of a whole directory', page, RUN.replace('run.ts', '*'), `${page}: \`covers\` names files, not a whole directory: packages/count/src/*`],
+  // One row for each kind of fault, in every form that the reader of Markdown tells apart.
+  const faults: [path: string, text: string, ...faults: string[]][] = [
     [
-      'a field over several lines',
-      page,
-      RUN.replace('covers: [packages/count/src/run.ts]', 'covers:\n  - packages/count/src/run.ts'),
-      `${page}: a field is \`name: value\``,
+      'AGENTS.md',
+      `[1](1.md) [2](2(a(b(c(d(e(f)))))).md) [3](<my 3.md>) [4]( 4.md ) [5](5.md 'Gone') [6](6.md (Gone))\n`,
+      ...['1.md', '2(a(b(c(d(e(f)))))).md', 'my 3.md', '4.md', '5.md', '6.md'].map((gone) => `AGENTS.md: broken link ${gone}`),
     ],
-    ['a field given twice', page, RUN.replace('covers:', 'covers: [README.md]\ncovers:'), `${page}: the field \`covers\` stands twice`],
+    ['AGENTS.md', '[no](docs/use.md#no)\n', 'AGENTS.md: no such heading docs/use.md#no'],
+    // What is only in a comment, follows one on its line or is only in a code span makes no heading.
     [
-      'a field given twice beside one named `twice`',
+      'AGENTS.md',
+      '<!--\n# One\n-->\n<!-- <a id="two"></a> -->\n<!-- a --># Three\n\n``<a id="four"></a>``\n[1](#one) [2](#two) [3](#three) [4](#four)\n',
+      ...['one', 'two', 'three', 'four'].map((hidden) => `AGENTS.md: no such heading #${hidden}`),
+    ],
+    ['docs/use.md', '# Use\n', 'docs/use.md: no `summary`'],
+    [
+      page,
+      RUN.replace('run.ts', '*.ts, packages/count/src/gone.ts, packages/count/src/*'),
+      `${page}: \`covers\` names no file: packages/count/src/gone.ts`,
+      `${page}: \`covers\` names files, not a whole directory: packages/count/src/*`,
+    ],
+    [page, RUN.replace('covers: [packages/count/src/run.ts]', 'covers:\n  - packages/count/src/run.ts'), `${page}: a field is \`name: value\``],
+    [
       page,
       RUN.replace('covers:', 'covers: [README.md]\ncovers:').replace('run.ts]', 'run.ts]\ntwice: []'),
       `${page}: the field \`covers\` stands twice`,
+      `${page}: no page has a field \`twice\``,
     ],
-    ['a field that no page has', 'docs/use.md', '---\nsummary: Use it\nrelated: [a.ts]\n---\n# Use\n', 'docs/use.md: no page has a field `related`'],
-    ['a source file of no page', 'packages/count/src/new.ts', 'export {}\n', 'packages/count/src/new.ts: no page has it in `covers`'],
-    [
-      'a page without a link from its README',
-      'packages/count/docs/lone.md',
-      '---\nsummary: Lone\n---\n',
-      'packages/count/docs/lone.md: no link from packages/count/README.md',
-    ],
-    ['a page without a link in `docs`', 'docs/lone.md', '---\nsummary: Lone\n---\n', 'docs/lone.md: no link from docs/README.md'],
-    ['a link that is only in a code span', readme, README.replace('[Run](docs/run.md)', '`[Run](docs/run.md)`'), `${page}: no link from ${readme}`],
-    [
-      'a record without its ID',
-      'docs/research/RES-0001-a.md',
-      '---\nsummary: A\nid: RES-0002\nstatus: active\n---\n',
-      'docs/research/RES-0001-a.md: a record has `id: RES-0001`',
-    ],
-    ['a setting that the source has not', readme, README.replace('`limit`', '`most`'), `${readme}: the setting \`most\` is not in the source`],
-    ['a section of its files', readme, README + '\n## Code\n', `${readme}: its sections are not How it works, Contract`],
-    ['a section of its links', readme, README + '\n## Connected\n', `${readme}: its sections are not How it works, Contract`],
-    ['sections in another order', readme, README.replace('## Contract', '## Rows'), `${readme}: its sections are not How it works, Contract`],
-    ['a section that is missing', readme, README.replace('## Contract\n', ''), `${readme}: no section Contract`],
+    ['packages/count/src/new.ts', 'export {}\n', 'packages/count/src/new.ts: no page has it in `covers`'],
+    ['packages/count/docs/lone.md', '---\nsummary: Lone\n---\n', 'packages/count/docs/lone.md: no link from packages/count/README.md'],
+    ['docs/lone.md', '---\nsummary: Lone\n---\n', 'docs/lone.md: no link from docs/README.md'],
+    [readme, README.replace('[Run](docs/run.md)', '`[Run](docs/run.md)`'), `${page}: no link from ${readme}`],
+    ['docs/research/RES-0001-a.md', '---\nsummary: A\nid: RES-0002\nstatus: active\n---\n', 'docs/research/RES-0001-a.md: a record has `id: RES-0001`'],
+    [readme, README.replace('`limit`', '`most`'), `${readme}: the setting \`most\` is not in the source`],
+    [readme, README.replace('## Contract', '## Code'), `${readme}: its sections are not How it works, Contract`, `${readme}: no section Contract`],
+    [readme, README.replace('How it works\n\n## Contract', 'Contract\n\n## How it works'), `${readme}: its sections are not How it works, Contract`],
   ]
   const kept: Record<string, string> = { 'AGENTS.md': '# Agents\n', 'docs/use.md': '---\nsummary: Use it\n---\n# Use\n', [readme]: README, [page]: RUN }
-  for (const [what, path, text, fault] of faults) {
+  for (const [path, text, ...expected] of faults) {
     write(path, text)
     const { status, stderr } = run(['check'])
-    assert.ok(status === 1 && stderr.split('\n').some((line) => line.startsWith(fault)), `${what}: ${stderr}`)
+    assert.equal(status, 1, text)
+    for (const fault of expected)
+      assert.ok(
+        stderr.split('\n').some((line) => line.startsWith(fault)),
+        `${fault}: ${stderr}`,
+      )
     if (path in kept) write(path, kept[path]!)
     else rmSync(join(root, path))
   }
@@ -136,24 +128,23 @@ test('`check` succeeds on a sound tree and names each fault of another', { timeo
     assert.ok(status === 1 && stderr.split('\n').includes(`${path}: missing`), `${path}: ${stderr}`)
     write(path, text)
   }
-  write('docs/README.md', '---\nsummary: Where to start\n---\n# Documents\n\n[Use]( use.md )\n')
-  write(readme, README.replace('## Contract\n', `## Contract\n${'word '.repeat(2000)}\n`))
-  write(page, RUN + 'word '.repeat(2000))
-  assert.equal(run(['check']).status, 0, 'a link between spaces leads to its page, and no number of words is a fault')
   const record = '---\nsummary: A\nid: RES-0001\nstatus: active\n---\n'
   write('docs/research/RES-0001-a.md', record)
   write('docs/research/RES-0001-b.md', record)
   assert.match(run(['check']).stderr, /^docs\/research\/RES-0001-b\.md: RES-0001 is the ID of docs\/research\/RES-0001-a\.md$/m)
   assert.match(run(['check', 'docs/research/RES-0001-a.md']).stderr, /RES-0001 is the ID of/, 'also of the first, asked for alone')
   rmSync(join(root, 'docs/research'), { recursive: true })
-  write('AGENTS.md', '# Agents\n\n[Count](packages/count/count(1).txt) [again](packages/count/count\\(1\\).txt)\n')
+
+  // No fault: a link between spaces, any number of words, parentheses in the name of a file, a tag that begins before a backtick, a call.
+  write('docs/README.md', '---\nsummary: Where to start\n---\n# Documents\n\n[Use]( use.md )\n')
+  write(readme, README.replace('## Contract\n', `## Contract\n${'word '.repeat(2000)}\n`))
+  write(page, RUN + 'word '.repeat(2000))
   write('packages/count/count(1).txt', '1\n')
-  assert.equal(run(['check']).status, 0, 'a link holds the parentheses of its file')
-  write('AGENTS.md', '# Agents\n\n<a id="a`b`c"></a>\n[there](#a%60b%60c)\n')
-  assert.equal(run(['check']).status, 0, 'a tag that begins before a backtick is no code')
-  write('AGENTS.md', '# Agents\n\nCall f[0](a, b).\n')
-  assert.equal(run(['check', '.']).status, 0, 'a call is no link, and `.` is the whole tree')
-  assert.equal(run(['check', './docs/use.md']).status, 0)
+  write(
+    'AGENTS.md',
+    '# Agents\n\n[Count](packages/count/count(1).txt) [again](packages/count/count\\(1\\).txt)\n\n<a id="a`b`c"></a>\n[there](#a%60b%60c)\n\nCall f[0](a, b).\n',
+  )
+  for (const paths of [[], ['.'], ['./docs/use.md']]) assert.partialDeepStrictEqual(run(['check', ...paths]), { status: 0, stderr: '' })
   assert.equal(run(['check', 'nowhere/']).status, 2)
 })
 
