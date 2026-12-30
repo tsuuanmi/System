@@ -1,10 +1,6 @@
 ---
 summary: How to run the command from a timer, what a run says, what it costs, and what private text it can carry
 covers: [packages/reports/bin/reports.ts]
-<<<<<<< HEAD
-related: ["[[packages/reports/README]]"]
-=======
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Run it
 

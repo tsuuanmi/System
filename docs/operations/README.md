@@ -20,9 +20,9 @@ Each page answers one task. They describe the intended way; what was not tried s
 
 ## Give System work
 
-- [Use System through a client](work-and-clients.md): the way of a Work to `dev`, with the merge rule
+- [Use System through a client](work-and-clients.md): the way of a Work to `dev`; when it may be merged is in the [`orchestration` skill](../../.agents/skills/orchestration/SKILL.md#6-merge)
 - [Write a Task](write-a-task.md), [submit and follow a Work](submit-and-follow.md)
-- [Cancel a Work](../../packages/work/docs/after-a-restart.md#cancel-a-work), or go on [after a failure](after-a-failure.md)
+- [Cancel a Work](submit-and-follow.md#cancel-a-work), or go on [after a failure](after-a-failure.md)
 - [Ask for research](ask-for-research.md), and [read its citation check](ask-for-research.md#read-the-answer)
 - [Judge a running system](judge-a-running-system.md)
 - [Declare a Schedule](execution-and-portability.md), and [see how one is doing](execution-and-portability.md#read-its-status)

@@ -1,9 +1,5 @@
 ---
 summary: Why every kind of Worker stands behind one contract, who chooses the Account, and the rules for website Workers
-<<<<<<< HEAD
-related: ["[[packages/runtime/README]]", "[[packages/website/README]]", "[[packages/work/docs/routing]]"]
-=======
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Workers and Accounts
 

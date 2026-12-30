@@ -1,20 +1,9 @@
 ---
 summary: When a Gemini turn is sent again, what ChatGPT asks that is not answered, and where the protocols come from
 covers: [packages/website/src/providers/gemini/index.ts, packages/website/src/providers/gemini/http.ts, packages/website/src/providers/gemini/protocol.ts, packages/website/src/providers/chatgpt/index.ts, packages/website/src/providers/chatgpt/http.ts, packages/website/src/providers/chatgpt/protocol.ts]
-<<<<<<< HEAD
-related: ["[[docs/architecture/workers]]"]
 ---
 # Providers
 
-Part of [website](../README.md).
-
-**Use no old image of the `LLM-Red-Team` clients** under [Kimi-Free-API](https://github.com/xiaoY233/Kimi-Free-API), [Qwen-Free-API](https://github.com/xiaoY233/Qwen-Free-API) and [DeepSeek-Free-API](https://github.com/xiaoY233/DeepSeek-Free-API): their authors warn that it held malicious code after a supply-chain attack.
-
-=======
----
-# Providers
-
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ## Gemini
 
 **The one retry.** An HTTP 400 that names the XSRF token was refused before the website took the text. The token is refreshed and the same body sent once more.

@@ -4,15 +4,7 @@ covers: [packages/runtime/src/index.ts, packages/runtime/src/claude-code.ts, pac
 ---
 # Confinement
 
-<<<<<<< HEAD
-Part of [runtime](../README.md). The CLI's own sandbox for commands is **off by default** ([the Development phase](../../../docs/architecture/development-phase.md#what-is-on-and-off)). `sandbox: true` on the row turns it on.
-
-**With the sandbox off a command can read and write whatever the operator can**, the Host home and the login files included, and reach the network. Use only approved workspaces that hold nothing sensitive.
-
-This page is about `claude-code` and `codex` on Linux. See also [Antigravity](antigravity.md#one-run) and [macOS](confinement-on-macos.md).
-=======
-**With the sandbox off, the default, a command can read and write whatever the operator can**, the Host home and the logins included. `sandbox: true` turns on the CLI's own sandbox for commands: [the steps, and what each can then reach](../../../docs/operations/turn-on-the-sandbox.md). On Linux; see [Antigravity](antigravity.md#what-a-run-can-reach) and [macOS](confinement-on-macos.md).
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
+**With the sandbox off, the default, a command can read and write whatever the operator can**, the Host home and the logins included. `sandbox: true` turns on the CLI's own sandbox for commands: [the steps, and what each can then reach](../../../docs/operations/turn-on-the-sandbox.md). On Linux; see [Antigravity](antigravity.md#one-run) and [macOS](confinement-on-macos.md).
 
 ## With the sandbox on or off
 
@@ -30,11 +22,7 @@ A command sees and signals only the processes of its own Attempt. **It is no fil
 
 ## The logins that are hidden
 
-<<<<<<< HEAD
-With the sandbox on:
-=======
 With the sandbox on: the login directory of every listed Account, `~/.claude/.credentials.json`, `~/.codex/auth.json`, `~/.gemini/antigravity-cli/antigravity-oauth-token`, `~/.ssh` and `~/.config/gh`. **Any other login goes in `denyRead`.** Not hidden:
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 
 - one in `allowWrite` or `commandHome`: a command can rename a directory around it;
 - one with `*?[]{}\` in its path, which the CLI reads as a pattern;

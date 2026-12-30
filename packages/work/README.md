@@ -35,7 +35,6 @@ There are no approvals or holds. Only a [Schedule](../schedule/docs/a-firing.md)
 - [Workflows](docs/workflows.md): their files
 - [Submit a repair](docs/repairs.md)
 - [Ask for a review](docs/review.md)
-- [A research round](docs/research.md)
 - [Publish](docs/publish.md): what refuses it
 
 ## Settings

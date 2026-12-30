@@ -1,11 +1,6 @@
 ---
-<<<<<<< HEAD
-summary: What confines a Worker on a Mac, where the login must be, and what a command can still read there
-related: ["[[packages/work/README]]", "[[packages/runtime/docs/confinement]]", "[[packages/runtime/docs/process-namespace]]", "[[docs/operations/install-on-macos]]"]
-=======
 summary: What confines Workers and Checks on a Mac, what they can still reach there, and how launchd keeps the Host
 covers: [packages/work/src/macos.ts, packages/work/bin/macos-namespace.ts, packages/verification/src/contain.ts, packages/host/src/awake.ts]
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # On macOS
 

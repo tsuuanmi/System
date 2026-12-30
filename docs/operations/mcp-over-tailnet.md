@@ -1,10 +1,5 @@
 ---
-<<<<<<< HEAD
 summary: Give a device of your tailnet System's MCP tools, renew or take back its token, and what to do when it does not get through
-related: ["[[docs/operations/check-what-is-open]]"]
-=======
-summary: Give a device of your tailnet System's MCP tools
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Use System's MCP tools from a device of your tailnet
 

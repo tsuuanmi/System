@@ -1,10 +1,6 @@
 ---
 summary: How to ask a question of the web or of a repository, and read the answer
 covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml]
-<<<<<<< HEAD
-related: ["[[packages/verification/docs/citations]]", "[[packages/reports/README]]"]
-=======
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Ask for research
 
@@ -63,20 +59,6 @@ Open `result` of `work_show` with `artifact_read`, or a `research` result with `
 - Mark a `research` result with `research_change` within two days: `repository` when its conclusions went into a repository, `findings` when they went into a Topic's [findings list](../../.agents/skills/research/schedules.md#keep-the-findings-list). `note` links what came of it; a later mark replaces the note.
 - **Never call `research_clean` with `delete`** unless the operator asked for it.
 
-<<<<<<< HEAD
 ## Results in a repository of your own
 
 To read many Topics as files in a private repository that is no workspace, list it in [`reports.yml`](../../packages/reports/README.md) in the Host home, name the Questions `<topic>--<question>.yml` and run the [`reports` command](../../packages/reports/docs/run-it.md) from a timer. Merge its pull requests yourself, and edit them only outside the markers.
-=======
-## Follow a round
-
-A Round is one pull request that collects the research on one Topic. The workspace needs a `pullRequest` destination.
-
-1. Open any pull request to the workspace's base.
-2. Give its number as `round`, with `project`, in the [Schedule](execution-and-portability.md#declare-it) or the Task.
-3. Read the comment the Host posts when a Work succeeds. `system artifact read --artifact <id>` opens what it names.
-
-**The comment is public where the pull request is.** No comment came: if the pull request was closed, reopen it and run `system work publish --work <id>`.
-
-To collect many Topics as files in a private repository: the [`reports` command](../../packages/reports/README.md).
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8

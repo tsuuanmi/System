@@ -6,7 +6,7 @@ covers: [packages/work/src/workflows.ts, packages/work/workflows/brainstorm.yml,
 
 Code: `src/workflows.ts`. A Workflow is a file `workflows/<id>.yml`.
 
-[`development`](../workflows/development.yml) is the default. [`review`](review.md), [the two of research](research.md) and [`operations`](#operations) have their own text; `brainstorm` gives two independent proposals, then a synthesis.
+[`development`](../workflows/development.yml) is the default. [`review`](review.md), [the two of research](../../../docs/operations/ask-for-research.md) and [`operations`](#operations) have their own text; `brainstorm` gives two independent proposals, then a synthesis.
 
 ## The file
 
@@ -34,7 +34,7 @@ steps:
 
 Either every step gives a text and there is no Check, or the steps make a change and the only text is a review after a Check.
 
-A Work pins the whole definition, so a changed or deleted file reaches only later admissions: a stored Work of a Workflow that is gone is read, and goes on. One is only read: a `research` whose steps name a `provider`, up to version 7, [ends](failures.md) where a step is left to do. The Host reads every file as it starts, and **one that is refused stops the start**.
+A Work pins the whole definition, so a changed or deleted file reaches only later admissions: a stored Work of a Workflow that is gone is read, and goes on. One is only read: a `research` whose steps name a `provider`, up to version 7, ends where a step is left to do. The Host reads every file as it starts, and **one that is refused stops the start**.
 
 ## `operations`
 

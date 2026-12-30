@@ -1,10 +1,6 @@
 ---
 summary: How to serve a commit on a temporary home and repository, and what differs from the installed Host
 covers: [packages/host/src/scratch.ts]
-<<<<<<< HEAD
-related: ["[[docs/operations/rehearse-a-release]]"]
-=======
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # A scratch Host
 

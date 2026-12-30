@@ -3,10 +3,6 @@ id: RES-0019
 status: active
 date: 2026-12-26
 summary: What the release candidate of 2027-01-01 will claim, how it is judged and what is not proven yet, written before its window starts; it holds no result of the candidate.
-<<<<<<< HEAD
-related: ["[[docs/requirements/stability]]", "[[docs/requirements/pass]]", "[[docs/architecture/development-phase]]"]
-=======
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 
 # Release candidate of 1 January 2027
@@ -42,7 +38,7 @@ This record is the scope that gate 1 asks for, decided by the operator. The meth
 | Installation | [Install the Host](../operations/install.md) |
 | Update and way back | [Update and go back](../operations/update.md) |
 | Approval | [Record an operator's answer](../operations/work-and-clients.md#record-an-operators-answer) |
-| Diagnosis | [When something fails](../operations/when-something-fails.md) and [after a restart](../../packages/work/docs/after-a-restart.md) |
+| Diagnosis | [When something fails](../operations/when-something-fails.md) and [after a restart](../operations/run-the-host.md#what-a-restart-does-to-running-works) |
 
 The claim is that of a release candidate, not of a stable release. Of unattended operation, which
 gate 2 lets a candidate claim only when it was tested, it covers no more than what the case measures

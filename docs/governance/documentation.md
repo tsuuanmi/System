@@ -23,36 +23,7 @@ One fact has one home; elsewhere there is a link. Where a document and the code 
 
 ## The format
 
-<<<<<<< HEAD
-`python3 scripts/docs.py check` holds it and names each fault: the sections of a package's README and their order, the fields of a page, its length and its links. A page answers one question, its `summary`, and is named for the task; `settings.md`, `failures.md` and `after-a-restart.md` mean the same in every package. `covers` names the source files it describes.
-=======
-At most 700 words, with these sections in this order.
-
-| Section | It tells | |
-| --- | --- | --- |
-| Name and 1 to 3 sentences | What the package does | always |
-| `How it works` | The way through it, in at most 7 steps or one diagram | always |
-| `Contract` | What must still be true after a change, in at most 7 lines | always |
-| `Find what you need` | A task, and the page for it | with a `docs` directory |
-| `Settings` | What can be set, and its default | when there are any |
-
-A page in `packages/<name>/docs/` or under `docs/` answers one question, is named for the task (`ask-a-question.md`) and has at most 900 words. `settings.md` means the same in every package. Two have no limit: research, and [Work and clients](../operations/work-and-clients.md), whose headings the gate reads.
-
-## The fields of a page
-
-```yaml
----
-summary: What a contained Check can reach
-covers: [packages/verification/src/checks.ts]
----
-```
-
-- `summary`: the question the page answers, in one line. `git grep '^summary:' -- '*.md'` is the map of all pages.
-- `covers`: the source files the page describes, by name. The README names those that no other page does.
-- A research record also has `id`, `status` and `date`.
-
-In the text a link is Markdown, `[work](../work/README.md)`. Fence code, never indent it.
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
+`python3 scripts/docs.py check` holds it and names each fault: the sections of a package's README and their order, the fields of a page, its length and its links. A page answers one question, its `summary`, and is named for the task; `settings.md` means the same in every package. `covers` names the source files it describes.
 
 ## Write short
 
@@ -72,22 +43,4 @@ A choice that is hard to undo stands on the page of its subject in `docs/archite
 
 ## Check a change
 
-<<<<<<< HEAD
 The [commands and the waiver](../../.agents/skills/docs/SKILL.md#3-check). Whether each sentence is true, the reason of a waiver is real and the fact is told once is for the reviewer.
-=======
-```sh
-python3 scripts/docs.py trace packages/verification/src/checks.ts   # before: which pages describe this file
-python3 scripts/docs.py check                                       # after: the format, the links, the names
-python3 scripts/docs.py impact origin/dev                           # after the commit: which pages to read again
-```
-
-`check` refuses a missing entry page, a page without a `summary` or a link from its README, a broken link or heading, a source file that no page covers, a file or setting that the code no longer has, sections out of order, and a page over its length. `impact` runs in CI on every pull request. When a page it names is still true, say why in a commit, on one line:
-
-```text
-Docs-Unchanged: packages/verification/docs/containment.md — the change renames a private function
-```
-
-`impact` reads the body of the pull request too. So a Worker puts the line in the `reason` of its report. A repair does not rewrite the body: for it, the Coordinator adds the line there.
-
-Whether each sentence is true of the code, the reason of a waiver is real and the fact is told once is for the reviewer.
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc

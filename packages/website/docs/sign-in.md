@@ -1,18 +1,10 @@
 ---
 summary: Copy a website login for the Host, and see which email it belongs to
 covers: [packages/website/src/secrets.ts, packages/website/src/login.ts]
-<<<<<<< HEAD
-related: ["[[docs/operations/add-an-account]]", "[[packages/website/docs/settings]]"]
 ---
 # Sign in
 
-Part of [website](../README.md). The whole order of work: [Add an Account](../../../docs/operations/add-an-account.md#steps). System never signs in, and changes no stored login by itself.
-=======
----
-# Sign in
-
-The whole order of work: [Sign in an Account](../../../docs/operations/sign-in-an-account.md). System never signs in, and changes no stored login by itself.
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
+The whole order of work: [Add an Account](../../../docs/operations/add-an-account.md#steps). System never signs in, and changes no stored login by itself.
 
 ## Copy a login
 

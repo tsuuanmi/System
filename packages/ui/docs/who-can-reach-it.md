@@ -22,19 +22,7 @@ On Linux a port with a login to allow answers only connections that the page's o
 
 On another system there is no guard: any process of any user can connect and send the login, and is kept out only by the path that `serve` gives. A page on a port there writes nothing.
 
-<<<<<<< HEAD
-## What the server answers
-
-A request without the allowed login gets 403, and with `serve` one without the path. **Without a login to allow, any user of the machine can read the page.** On a port `Host` must be `localhost`, `127.0.0.1` or, with a login, end in `.ts.net`, so that no website reads the page through your browser.
-
-A write needs a login to allow, the origin of the address and the token that this start of the page gives in `/view.json`.
-
-The server gives the last good view at once. It reads the Host again when asked after 4.5 minutes, when a page is opened, on the round arrow, after a new login, and every 5 minutes [while a new login waits](store-a-login.md#until-the-host-has-used-it). Reads run one at a time, and begin at least 15 seconds apart but for those after a new login.
-
 ## Why they need `serve` or a socket
-=======
-## Why editing needs `serve` or a socket
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 
 An address that outlives the page can be taken over: another user of the machine listens on the port and serves a page of the same origin, whose script lives on when the real page is back, and reads what you paste. With `serve` this is left:
 

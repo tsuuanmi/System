@@ -30,19 +30,3 @@ Each runs git through `git()`, which [sets what git may do](docs/call-git.md).
 | You want to | Read |
 | --- | --- |
 | Know which hooks can still run, or what a power cut can lose | [Call git](docs/call-git.md) |
-<<<<<<< HEAD
-| Add, capture or remove a worktree, or see what a failure leaves | [Worktrees](docs/worktrees.md) |
-
-## Code
-
-| Path | Holds | Held by |
-| --- | --- | --- |
-| `src/index.ts` | Every function; each says what it does | `tests/git.test.ts` |
-
-Test it: `node --test packages/git/tests/git.test.ts`.
-
-## Connected
-
-Called by [runtime](../runtime/README.md), [verification](../verification/README.md), [work](../work/README.md), [host](../host/README.md) and [gate](../gate/README.md).
-=======
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8

@@ -1,10 +1,6 @@
 ---
 summary: Answers a text step through a signed-in website - Gemini, ChatGPT or Muse
 covers: [packages/website/src/errors.ts, packages/website/src/answer.ts, packages/website/src/prompt.ts, packages/website/src/transport.ts]
-<<<<<<< HEAD
-related: ["[[packages/work/README]]", "[[docs/architecture/workers]]"]
-=======
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # website
 
@@ -39,25 +35,3 @@ Gives the Host text Workers that spend the subscription or free quota of a signe
 ## Settings
 
 Three rows, `<provider>-website`. Each registers no Worker until an Account is listed: [Settings](docs/settings.md).
-<<<<<<< HEAD
-
-## Code
-
-| Path | Holds | Held by |
-| --- | --- | --- |
-| `src/row.ts` | What every row shares | `tests/gemini.test.ts`, `tests/contract.test.ts` |
-| `src/prompt.ts`, `src/transport.ts` | The prompt, and how `fetch` is called | `tests/gemini.test.ts` |
-| `src/errors.ts` | The kinds of failure | The test of each provider |
-| `src/answer.ts` | Which answer is no report | `tests/muse.test.ts` |
-| `src/login.ts` | A pasted login: its cookies, and whose it is | `../ui/tests/logins.test.ts` |
-| `src/secrets.ts` | What is redacted | `tests/chatgpt.test.ts`, `tests/gemini.test.ts` |
-| `src/remote.ts`, `bin/website-machine.ts` | Turns on another machine | `tests/machine.test.ts` |
-| `src/providers/` | For each provider a directory | The test named for it |
-
-Test it: `node --test packages/website/tests/*.test.ts packages/host/tests/boot.test.ts`. They use local stand-ins, so a live website may still fail. No scheduled probe tells when a changed website or an expired login stops a Worker.
-
-## Connected
-
-Called by [work](../work/README.md), which owns routing and records, and by the [dashboard](../ui/README.md) to check a login; the [host](../host/README.md) loads the rows. It imports no Host code. The risk to an Account: [website Workers](../../docs/architecture/workers.md#website-workers).
-=======
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc

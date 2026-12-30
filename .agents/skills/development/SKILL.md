@@ -30,17 +30,5 @@ on its own `SYSTEM_HOME` ([evidence map](../../project.md#evidence-map)). Never 
 
 ## 3. The pull request
 
-<<<<<<< HEAD
-Update the home of every fact the change moves ([`docs`](../docs/SKILL.md)).
-
-## 6. Push and report
-
-[`verify`](../verify/SKILL.md) each claim. In a Work, do not push or open a pull request. A session outside a Work pushes and
-opens one pull request to `dev`, after the [template](../../../.github/pull_request_template.md), with the tests you ran and the
-finished table of cases. Merging is
-[no part of this](../../../docs/operations/work-and-clients.md#from-a-work-to-dev).
-=======
 A session outside a Work opens one to `dev`, after the [template](../../../.github/pull_request_template.md), with the tests you
-ran and the finished table of cases. A change the operator will notice also has the line `Changelog: <sentence>` ("A line for
-the operator" in [Write a Task](../../../docs/operations/write-a-task.md)).
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
+ran and the finished table of cases.

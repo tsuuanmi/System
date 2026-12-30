@@ -1,10 +1,5 @@
 ---
-<<<<<<< HEAD
-summary: Declare a Schedule, write and try its Questions, know what a Firing does, pause it and remove it
-related: ["[[docs/operations/schedule-status]]", "[[docs/architecture/system-architecture]]"]
-=======
-summary: Declare a Schedule, write and try its Questions, read how it is doing, and remove it
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
+summary: Declare a Schedule, write and try its Questions, read how it is doing, pause it and remove it
 ---
 # Schedules
 
@@ -62,12 +57,6 @@ The operations [`schedule.change` and `question.change`](../../packages/api/docs
 
 ### Pause or remove it
 
-<<<<<<< HEAD
 `paused: true` in its entry keeps it listed and asks nothing; without it, the Schedule waits for its next time. **Take `paused` out before you [go back](../../packages/schedule/README.md#going-back) to a release that does not know it.**
 
-To remove it, delete its entry, and write `schedules: []` when none is left: an empty `schedules:` is refused, and the Schedule goes on firing. It is gone when `system host status` no longer lists it.
-=======
-**Keep the state file** `<Host home>/schedules/<name>.json`: without it a Schedule of that name begins again with its first Question.
-
-Delete its entry, and write `schedules: []` when none is left: an empty `schedules:` is refused, and the Schedule goes on firing. It is gone when `system host status` no longer lists it.
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
+To remove it, delete its entry, and write `schedules: []` when none is left: an empty `schedules:` is refused, and the Schedule goes on firing. It is gone when `system host status` no longer lists it. **Keep the state file** `<Host home>/schedules/<name>.json`: without it a Schedule of that name begins again with its first Question.

@@ -1,10 +1,5 @@
 ---
-<<<<<<< HEAD
 summary: Merges the pull requests into dev that need no question, drafts too, one a run, or joins dev into one
-related: ["[[packages/gate/README]]", "[[docs/architecture/work-and-pull-request]]"]
-=======
-summary: Merges the ready pull requests into dev that need no question, one a run, or joins dev into one
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 ---
 # merge
 
@@ -40,24 +35,3 @@ node ~/.system/current/packages/merge/bin/merge.ts [--merge] <checkout>
 | Keep a pull request back | [The label `hold`](docs/drafts-and-hold.md#the-label-hold) |
 | Read its lines, or free a pull request it tried | [What a run does](docs/what-a-run-does.md) |
 | Start it, turn merging on or off, or stop it | [Run it from a timer](docs/what-a-run-does.md#run-it-from-a-timer) |
-<<<<<<< HEAD
-
-## Code
-
-| Path | Holds |
-| --- | --- |
-| `bin/merge.ts` | The command |
-| `src/index.ts` | One run, with its lines and time limits |
-| `src/works.ts` | Whether the Works of a draft have ended, and a review succeeded |
-| `src/squash.ts` | One merge: comment, ready mark, merge call, and the way back |
-| `src/programs.ts` | The processes it starts, the lock, what GitHub and the gate say |
-
-`tests/merge.test.ts` holds all of them.
-
-Test it: `node --test packages/merge/tests/*.test.ts`.
-
-## Connected
-
-It runs the [gate](../gate/README.md) and asks the Host through [api](../api/README.md). Why: [Work and pull request](../../docs/architecture/work-and-pull-request.md).
-=======
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8

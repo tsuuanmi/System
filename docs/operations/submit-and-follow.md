@@ -51,9 +51,15 @@ After 30 seconds `work.submit` fails with `not_answering`, or with `not_connecte
 
 Read `work_show` with the Work ID.
 
-- Running or waiting: follow this ID, also [after a Host stop](../../packages/work/docs/after-a-restart.md#the-step-that-was-stopped), or [cancel it](../../packages/work/docs/after-a-restart.md#cancel-a-work). Do not submit the Task again.
+- Running or waiting: follow this ID, also [after a Host stop](run-the-host.md#what-a-restart-does-to-running-works), or [cancel it](#cancel-a-work). Do not submit the Task again.
 - `succeeded`: [prove the result](work-and-clients.md#prove-the-result). A Verdict covers only the candidate and Check it names; a skipped or unavailable Check is not a pass.
 - `failed`: [find the cause](after-a-failure.md). `cancelled`: submit it again only when it is wanted after all.
 - The Host cannot be reached: say **not connected**. Do not infer the state or start a new Work to recover the old one.
 
 **Hand over** the repository, the Work ID, the last event sequence you saw and the current Artifact and Verdict, and tell the operator what changed and what they must decide. **Take over** by naming each Work in flight, each pull request and what it waits for. A handover transfers no authorization: only a [recorded answer](work-and-clients.md#record-an-operators-answer) holds, for its subject alone.
+
+## Cancel a Work
+
+`system work cancel --work <id>`, or `work_cancel`; one that comes after the end stops nothing. A repair or review that is a Work of its own goes on: cancel it by its own ID. To start the same Task again, give a new `key`: the old one finds the cancelled Work.
+
+The branch, the pull request and a kept change stay: close the pull request yourself. A killed Host can leave a branch or a pull request that the record does not name: look for them.

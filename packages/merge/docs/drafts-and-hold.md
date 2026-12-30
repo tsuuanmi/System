@@ -1,15 +1,12 @@
 ---
 summary: When the merge program merges a draft, and how the label hold keeps a pull request back from it
 covers: [packages/merge/src/squash.ts, packages/merge/src/works.ts]
-related: ["[[packages/merge/docs/what-a-run-does]]", "[[packages/gate/docs/what-it-cannot-tell]]"]
 ---
 # Drafts and the label `hold`
 
-Part of [merge](../README.md).
-
 ## Drafts
 
-The Host opens pull requests as drafts. When the gate answers `merge` for one, or only the join is missing, the program asks the Host for its Works. It waits while the Work that opened it, a repair or a review of it runs, and when the Host does not answer. It finds that Work by the [name of the branch](../../work/docs/how-a-work-moves.md#branch-names), and the record has to say that it opened this pull request. One that the Host only found there, also its own after a lost answer of the git host, counts as opened by no Work.
+The Host opens pull requests as drafts. When the gate answers `merge` for one, or only the join is missing, the program asks the Host for its Works. It waits while the Work that opened it, a repair or a review of it runs, and when the Host does not answer. It finds that Work by the name of the branch, and the record has to say that it opened this pull request. One that the Host only found there, also its own after a lost answer of the git host, counts as opened by no Work.
 
 **A draft that no Work of this Host opened, or of which no review succeeded, waits** until a Coordinator marks it ready. The gate asks no review of ordinary documents, so without this nobody may have read it. A review succeeded when the Work that opened the draft did, with the review in it, or a `review` Work of the pull request did, whatever head it read. One that is marked ready is not held to its Works, **also what is pushed later**.
 

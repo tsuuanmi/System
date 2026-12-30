@@ -7,24 +7,6 @@ Each README says how its package works, what must stay true and where its code i
 
 | Package | Owns | Built on |
 | --- | --- | --- |
-<<<<<<< HEAD
-| [`api`](api/README.md) | The client contract: one table of typed operations, their errors and receipts | None |
-| [`artifacts`](artifacts/README.md) | Immutable Artifacts: their identity, content and origin | `artifacts` |
-| [`cli`](cli/README.md) | The command `system`, made from the table of `api` | None |
-| [`gate`](gate/README.md) | Saying whether a pull request into `dev` meets the merge rule. It merges nothing | None |
-| [`git`](git/README.md) | Exact Git identity, snapshots and worktrees | None |
-| [`host`](host/README.md) | Starting, serving and stopping a Host, its home, its install and its update | `machines`; it also loads the Profile |
-| [`mcp`](mcp/README.md) | The MCP way to a Host, on stdio and over HTTP | `mcp`, which runs the HTTP server beside the Host |
-| [`merge`](merge/README.md) | One pass over the open pull requests, drafts too: merging what the gate allows | None |
-| [`reports`](reports/README.md) | Research results as pull requests in private repositories | None |
-| [`research`](research/README.md) | The stored results of research, the marks of what became of them, and the removal of raw text | `research` |
-| [`runtime`](runtime/README.md) | Attempts of the Workers with a command line | `claude-code` and `codex`; `antigravity` is not in the Profile |
-| [`schedule`](schedule/README.md) | Declared Schedules and their Questions | `schedule` |
-| [`ui`](ui/README.md) | The dashboard | `ui`, which runs the page beside the Host |
-| [`verification`](verification/README.md) | The Check, the check of quotations, and the limits of a case | `checks` and `verifiers` |
-| [`website`](website/README.md) | Attempts through a website session | One for each website; no Worker without an Account |
-| [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger | `work` |
-=======
 | [`api`](api/README.md) | The client contract: one table of typed operations, their errors and receipts | zod; `node:net` |
 | [`artifacts`](artifacts/README.md) | Immutable Artifacts: their identity, content and origin | DSH attachments and storage, SQLite |
 | [`cli`](cli/README.md) | The command `system`, made from the table of `api` | zod, `yaml` |
@@ -32,16 +14,15 @@ Each README says how its package works, what must stay true and where its code i
 | [`git`](git/README.md) | Exact Git identity, snapshots and worktrees | `git` |
 | [`host`](host/README.md) | Starting, serving and stopping a Host, its home, its install and its update | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis), DSH |
 | [`mcp`](mcp/README.md) | The MCP way to a Host, on stdio and over HTTP | [Official MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) |
-| [`merge`](merge/README.md) | One pass over the ready pull requests: merging what the gate allows | `gh`, `git`, a systemd timer |
+| [`merge`](merge/README.md) | One pass over the open pull requests, drafts too: merging what the gate allows | `gate`, `gh`, `git`, a systemd timer |
 | [`reports`](reports/README.md) | Research results as pull requests in private repositories | `gh`, `yaml`, zod |
 | [`research`](research/README.md) | The stored results of research, the marks of what became of them, and the removal of raw text | DSH storage, zod |
 | [`runtime`](runtime/README.md) | Attempts of the Workers with a command line | Claude Code, Codex, Antigravity CLIs; DSH; `git` |
 | [`schedule`](schedule/README.md) | Declared Schedules and their Questions | Cordis, `yaml`, `systemd-analyze` on Linux |
-| [`ui`](ui/README.md) | The dashboard, and the command that merges what the operator approved | `node:http`, MCP SDK, `yaml`, `gh`, `git` |
+| [`ui`](ui/README.md) | The dashboard | `node:http`, MCP SDK, `yaml` |
 | [`verification`](verification/README.md) | The Check, the check of quotations, and the limits of a case | [bubblewrap](https://github.com/containers/bubblewrap) or `sandbox-exec`; `git`, OpenSSH, Poppler, `undici` |
 | [`website`](website/README.md) | Attempts through a website session | [AGX](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) (MIT) for [Gemini](website/docs/providers.md#gemini), [chat2api](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) (MIT) for [ChatGPT](website/docs/providers.md#chatgpt), [muse-cli](https://github.com/nikships/muse-cli) (MIT) for Muse |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger | DSH storage, zod, `yaml`, `git`, OpenSSH |
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 
 The skills `test` and `verify` began as files of `github.com/tsuuanmi/craft` at `dc257bc60e65957dd6aa5bc31db3f61258e8bf90`, which has no license file and the same author.
 
@@ -65,7 +46,7 @@ A package imports only itself and the names in code in the last column. A name a
 | A client that reads a change | `gate` | `api`, `git` and the GitHub reader, `reports/github` |
 | A client that merges what the gate allows | `merge` | `api` |
 
-The table covers `src` and `bin`, not tests. A type-only import is allowed from any package. A relative import that leaves its package counts as one of the package it reaches.
+A contract, such as the table of `api`, imports no client SDK, provider or storage. The table covers `src` and `bin`, not tests. A type-only import is allowed from any package. A relative import that leaves its package counts as one of the package it reaches.
 
 ## The end-to-end test
 
@@ -75,12 +56,9 @@ The table covers `src` and `bin`, not tests. A type-only import is allowed from 
 
 Its name is one lowercase word for the responsibility it owns, not a provider, platform or transport. A new package needs an ownership, dependency, distribution or trust boundary of its own, and states its contract as types and, where data crosses a process or is stored, as a schema that is checked at run time.
 
+A missing capability is reported at admission, or the Work is held with evidence: no implementation is swapped silently.
+
 ## Before a deferred part is added
 
-<<<<<<< HEAD
 - **A browser transport for a website Worker:** [the condition](website/docs/providers.md#chatgpt).
-- **A release distributed another way** than [the install](host/docs/update.md): the exact release and a compatible way back are tested first. Going back switches code and never rewrites records.
-=======
-- **A browser transport for a website Worker:** [the condition](../docs/research/RES-0018-free-research-websites.md#what-live-turns-showed).
 - **A release distributed another way** than [the install](../docs/operations/update.md): the exact release and a compatible way back are tested first. Going back switches code and never rewrites records.
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc

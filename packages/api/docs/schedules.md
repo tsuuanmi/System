@@ -1,10 +1,9 @@
 ---
 summary: List, make, change, pause and delete a Schedule and its Questions by an operation
-related: ["[[packages/schedule/README]]", "[[docs/operations/execution-and-portability]]"]
 ---
 # Schedules and Questions
 
-Part of [api](../README.md). `schedule.list` gives each entry of the [settings](../../schedule/README.md#settings), of one `project` or of all, with `paused`, its next time and its Questions, of very many only the first, with `omitted` for how many more there are. The Host takes a change over within seconds, and the next time lags until then. **A pause that is taken back before that changes nothing:** what waited is still asked. A session on [another machine](call-an-operation.md#a-session-on-another-machine) may only list.
+`schedule.list` gives each entry of the [settings](../../schedule/README.md#settings), of one `project` or of all, with `paused`, its next time and its Questions, of very many only the first, with `omitted` for how many more there are. The Host takes a change over within seconds, and the next time lags until then. **A pause that is taken back before that changes nothing:** what waited is still asked. A session on [another machine](../../../docs/operations/mcp-over-tailnet.md) may only list.
 
 ```sh
 system schedule change --project shop --name weekly --workflow research --at 'Mon *-*-* 08:00:00'

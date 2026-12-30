@@ -1,9 +1,5 @@
 ---
 summary: What a Coordinator, a Worker and candidate code may not do, what holds that, who may grant an Approval, and the rules for effects, releases and other machines
-<<<<<<< HEAD
-related: ["[[docs/architecture/development-phase]]", "[[docs/requirements/stability]]"]
-=======
->>>>>>> 04d38eabad5eb2fe03519eed81dac32c589c28cc
 ---
 # Authority and isolation
 
@@ -26,7 +22,6 @@ Only the Operator. A Coordinator, a Worker, a Schedule and a client can at most 
 | What is approved | How the Operator approves | Who acts on it |
 | --- | --- | --- |
 | A merge into `dev`, or a batch of them | An answer to a Coordinator, or a standing rule, [recorded](../operations/work-and-clients.md#record-an-operators-answer) | The Coordinator or, under a standing rule, the [merge program](../../packages/merge/README.md) |
-| A merge of exactly one head | A request to the [merge command](../../packages/ui/docs/merge-command.md) | That command |
 | A release, or a step on the installed Host | An answer to a Coordinator | The Coordinator, or the Operator |
 
 In the [Development phase](development-phase.md) these are rules, not barriers: a process with the Operator's access on the Host's machine could run the merge command.
@@ -39,13 +34,8 @@ Not built: an executor for other effects, operations that approve, and a record 
 
 ## Integration and release
 
-<<<<<<< HEAD
 - Only the candidate that passed is integrated. When the integration branch moved, the [gate](../../packages/gate/docs/conditions.md#the-run-of-check) says whether the run still counts.
 - The Check's command is the Operator's setting outside the checkout, pinned at admission. What the command runs comes from the candidate: a change of tests or scripts is for the reviews and the [listed files](../../packages/gate/docs/conditions.md#what-is-asked) to catch.
-=======
-- Only the candidate that passed is integrated. When the integration branch moved, the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) says whether the run still counts.
-- The Check's command is the Operator's setting outside the checkout, pinned at admission. What the command runs comes from the candidate: a change of tests or scripts is for the reviews and the [listed files](../../packages/gate/src/rule.ts) to catch.
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
 - A release is a decision of its own about one fixed commit whose Check passed. It names the release to go back to. Checks after the install are a stage of their own and no permission to run a candidate's code against production.
 - A Host takes a release only through its [update](../operations/update.md).
 

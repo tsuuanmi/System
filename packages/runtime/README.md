@@ -10,13 +10,8 @@ Runs an agent CLI for one Attempt of a Worker, in a worktree at the pinned base 
 
 1. `work` gives a Worker a request. Each row has one Worker for each Account.
 2. The Runtime makes a worktree, or an empty directory for a text step that reads no repository.
-<<<<<<< HEAD
-3. It writes the settings of this run and starts the CLI in a [process namespace](docs/process-namespace.md), the prompt on stdin.
-4. The CLI ends with its answer, or is stopped.
-=======
 3. It writes the settings of this run and starts the CLI in a [process namespace](docs/confinement.md#the-process-namespace), the prompt on stdin.
-4. The CLI ends with a structured result, or is stopped.
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
+4. The CLI ends with its answer, or is stopped.
 5. The files of a change step are captured as one commit. A text is returned.
 6. What still runs of the Attempt is ended, and its directory goes.
 7. The result is `succeeded`, `failed` or `cancelled`, with a reason. `unavailable` in it lets `work` ask another Worker.
@@ -48,29 +43,4 @@ The fields are in [Settings](docs/settings.md).
 | --- | --- |
 | `claude-code` | One Worker on the operator's own login |
 | `codex` | None |
-<<<<<<< HEAD
 | `antigravity`, for the synthesis of a research only | None. The Profile does not name [this row](docs/antigravity.md#set-it-up) |
-
-## Code
-
-| Path | Holds | Held by |
-| --- | --- | --- |
-| `src/index.ts` | What the rows share | `tests/contract.test.ts` |
-| `src/prompt.ts` | The prompt | `tests/claude-code.test.ts`, `tests/codex.test.ts` |
-| `src/claude-code.ts`, `src/codex.ts`, `src/antigravity.ts` | One row each | The test of the same name |
-| `src/vendor-text.ts` | The one place where the wording of a CLI is read | The tests of the rows |
-| `src/remote.ts` | Attempts on other machines | `tests/remote.test.ts` |
-| `src/machine-protocol.ts`, `bin/worker-machine.ts` | The requests, and the program there | `tests/worker-machine.test.ts` |
-
-The tests use stand-ins for the CLIs and `ssh`. When the version of a CLI changes, try its row with the real one. For Claude Code:
-
-```sh
-SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts # costs money, needs the login
-```
-
-## Connected
-
-Called by [work](../work/README.md). Captures are made by [git](../git/README.md). [What it is built on](../../docs/architecture/built-on.md). [Why the sandbox is off by default](../../docs/architecture/development-phase.md#what-is-on-and-off).
-=======
-| `antigravity`, for reviews only | None. The Profile does not name [this row](docs/antigravity.md#set-it-up) |
->>>>>>> 2d508ac17e1c80ce107360ccbf72576d1383aee8
