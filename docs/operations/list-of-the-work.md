@@ -10,7 +10,7 @@ covers: [packages/host/src/todo.ts, packages/host/src/todo-edit.ts]
 
 - `id`: a lower-case slug, unique in the file. Works are linked by it, so keep it.
 - `title`: the result of the work, on one line of about 50 characters, such as "Exports open in a spreadsheet". The rest goes into `note`.
-- `when`: a slug of your choice, such as `now`. One that begins with `after-` stands under Later on the dashboard.
+- `when`: a slug of your choice, such as `now`. One that begins with `after-` puts an item that waits or is to do under Later on the dashboard.
 - `works`, `pulls`: Work IDs that no key brings to the item, and numbers of pull requests that no Work of it made, in the repository the Project publishes to.
 - `waiting`: the question or cause it waits for. Remove it when that ends.
 - `doing`: work by hand that the Host cannot see, and since when. Remove it when that ends.

@@ -485,10 +485,10 @@ list_what_is_left() {
   else printf -- '- Install Claude Code (https://code.claude.com/docs/en/setup) and sign in: claude\n'; fi
   if PATH=$GIVEN_PATH command -v gh >/dev/null; then printf -- '- Sign in to GitHub, if you have not: gh auth login\n'
   else printf -- '- Install gh (https://cli.github.com) and sign in: gh auth login\n'; fi
-  printf -- '- Add Accounts: %s/add-an-account.md\n' "$GUIDE"
-  printf -- '- Approve your first workspace: %s/add-a-project.md\n' "$GUIDE"
-  printf -- '- Connect a Coordinator: %s/connect-a-coordinator.md\n' "$GUIDE"
-  printf -- '- Back up every day: %s/back-up.md\n' "$GUIDE"
+  printf '%s\n' "- Add Accounts: $GUIDE/add-an-account.md"
+  printf '%s\n' "- Approve your first workspace: $GUIDE/add-a-project.md"
+  printf '%s\n' "- Connect a Coordinator: $GUIDE/connect-a-coordinator.md"
+  printf '%s\n' "- Back up every day: $GUIDE/back-up.md"
   [[ :$GIVEN_PATH: == *":$HOME/.local/bin:"* ]] ||
     printf -- '- Put ~/.local/bin on your PATH: export PATH="$HOME/.local/bin:$PATH" in your shell profile\n'
   [[ $(PATH=$GIVEN_PATH node --version 2>/dev/null) == v"${NODE_VERSION%%.*}".* ]] ||

@@ -195,9 +195,9 @@ test('each address of a page that install.sh prints leads to a page and heading 
   const system = resolve(packages, '..')
   const script = readFileSync(join(system, 'install.sh'), 'utf8')
   const guide = /^GUIDE=(\S+)$/m.exec(script)![1]!
-  const words = script.replaceAll(/\$GUIDE|%s(?=\/)/g, guide).match(/[^\s"'()]*\.md[^\s"'();,]*/g)!
+  const words = script.replaceAll('$GUIDE', guide).match(/[^\s"'()]*\.md[^\s"'();,]*/g)!
   const missing = words.filter((word) => {
-    const [page, heading] = word.replace(/[.:]$/, '').replace(/\\n$/, '').replace('https://github.com/tsuuanmi/System/blob/main/', '').split('#')
+    const [page, heading] = word.replace(/[.:]$/, '').replace('https://github.com/tsuuanmi/System/blob/main/', '').split('#')
     const text = existsSync(join(system, page!)) ? readFileSync(join(system, page!), 'utf8') : undefined
     const headings = text?.match(/^#+ .+$/gm)?.map((line) => line.replace(/^#+ /, '').toLowerCase().replaceAll(' ', '-'))
     return !headings || (heading !== undefined && !headings.includes(heading))

@@ -528,6 +528,9 @@ describe('what the change itself asks', () => {
     for (const [kind, path, names] of PARTS) expected[kind]!.push(...names.map((name) => `${path} (${name})`))
     for (const paths of Object.values(expected)) paths.sort()
     assert.deepEqual(touched(asksOf(base, change)), expected)
+    const page = 'docs/architecture/authority.md'
+    for (const name of ['Other machines', 'The findings loop'])
+      assert.deepEqual(asksOf({ [page]: source(page) }, { [page]: edited(source(page), name) }), [], name)
   })
 
   test('a named part that was removed or renamed', () => {

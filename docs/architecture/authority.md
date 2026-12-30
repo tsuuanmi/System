@@ -1,5 +1,5 @@
 ---
-summary: What nobody but the Operator may do, who reviews and merges, and the grants and accepted risks of other machines, website Workers and the findings loop
+summary: What nobody but the Operator may do, who reviews and merges, and which risks are accepted
 ---
 # Authority
 
@@ -19,7 +19,7 @@ Most of this is [no barrier yet](development-phase.md).
 ## Review and merge
 
 - **A review is made on a login that wrote none of the change**, and one is enough, for the head it read and what the [gate](../../packages/gate/docs/conditions.md#the-review) lets follow. The reviewer says whether a fault is older than the change.
-- An agent's comment begins with its role and model: one without that line is the Operator's. A session puts its own review there.
+- An agent's comment begins with its role and model; any other is the Operator's. A session puts its own review there.
 - **The Host never merges.** A Coordinator does, or the [merge program](../../packages/merge/README.md) where the gate answers `merge`; [a draft](../../packages/merge/docs/drafts-and-hold.md#drafts) only once its Works have ended and a review succeeded. The label `hold` keeps one from it.
 - The git host protects `dev`, for administrators too: the required check passes and every conversation is resolved.
 
@@ -29,14 +29,14 @@ A Coordinator submits Works and merges. A Worker never pushes or submits a Work,
 
 ## Other machines
 
-Another machine schedules nothing. While it is silent the step is not given out again and what it holds stays taken; a late result is not read. The Operator names the machine on an Account and the repository on the machine. An Attempt is sent again only under its own ID, and only that machine's answer ends it. Two exceptions:
+Another machine schedules nothing. The Operator names the machine on an Account and the repository on the machine. The Host records machine and Attempt ID before the first send, and resends only under that ID. Only that machine's answer ends the Attempt, also after a restart; while it is silent the step and what it holds stay taken. Only the first result is read. Except:
 
 - **A Check** runs again on the Host's machine. Only a pass is taken from elsewhere, with the Host's major and minor version of git and major of Node.
-- **A website turn** only writes a text: its Account is free at once, while the lost turn may last the row's time limit and 15 seconds. Accepted: a second turn and a lost quota.
+- **A website turn** only writes a text: its Account is free at once, while the lost turn may last the row's time limit and 15 seconds. Accepted: a second turn, lost quota.
 
 ## Website Workers
 
-Only the rows of [`website`](../../packages/website/README.md) and its [check of a pasted login](../../packages/ui/docs/store-a-login.md) use a private protocol, within [its contract](../../packages/website/README.md#contract). **The Operator accepts that this may break a provider's terms and that an Account may be restricted.** An Account that another person may still open gets only Tasks that hold nothing private, and no kind of work depends on it alone. No program checks this.
+Only the rows of [`website`](../../packages/website/README.md) and its [check of a pasted login](../../packages/ui/docs/store-a-login.md) use a private protocol, within [its contract](../../packages/website/README.md#contract). **The Operator accepts that this may break a provider's terms and that an Account may be restricted.** An Account that another person may still open gets only Tasks with nothing private, and no kind of work depends on it alone. No program checks this.
 
 ## The findings loop
 
