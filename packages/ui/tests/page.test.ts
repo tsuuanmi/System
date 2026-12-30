@@ -10888,6 +10888,13 @@ test('the page has four pages, each at its address; #system and #health open Hom
   const at = await page(shown)
   // Each with its heading: that of Home says what waits.
   const headings = { Home: '3 things for you', Research: 'Research', Tasks: 'Tasks', Operations: 'Operations' }
+  const pages = Object.keys(headings)
+  for (const bar of ['nav', 'tabs'])
+    assert.deepEqual(
+      [...at.byId(bar).innerHTML.matchAll(/<\/svg>(?:<span[^>]*>)?([^<]+)/g)].map(([, name]) => name),
+      pages,
+      bar,
+    )
   for (const [name, heading] of Object.entries(headings)) {
     at(`#${name.toLowerCase()}`)
     assert.deepEqual(where(at).slice(0, 2), [`#${name.toLowerCase()}`, name.toLowerCase()])
