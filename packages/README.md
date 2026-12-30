@@ -47,8 +47,3 @@ A contract, such as the table of `api`, imports no client SDK, provider or stora
 ## Add a package
 
 Its name is one lowercase word for the responsibility it owns. It needs an ownership, dependency, distribution or trust boundary of its own, and a schema checked at run time where data crosses a process or is stored.
-
-## Before a deferred part is added
-
-- **A browser transport for a website Worker:** [the condition](website/docs/providers.md#chatgpt).
-- **A release distributed another way** than [the install](../docs/operations/update.md): the exact release and a compatible way back are tested first. Going back switches code and never rewrites records.

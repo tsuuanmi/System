@@ -61,11 +61,7 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
    - the Schedules, when one is due before step 8 is done or shows no `nextAt` in `system host status`: set them aside as
      [steps 2 and 10 of a move](../../../docs/operations/move-the-host.md) do. One whose time passes fires once when back.
 4. At `works.running` 0, `system backup --to <Host home>/backups/before-update`, where no daily backup removes it: it can be the
-   only way back. A release that refuses this as inside the Host home gets `<Host home>-backups/before-update`. When it fails
-   because an attachment is missing, on a release without `research.clean` after a cleaning, make it with
-   `pnpm --silent host backup` and the same `--to`,
-   [from a checkout of the newer release](../../../docs/operations/update.md#what-closes-the-way-back). Note the `path` it prints in
-   `HANDOFF.md`. **When it fails otherwise, or this one fails too, do not update**: go to step 9.
+   only way back. Note the `path` it prints in `HANDOFF.md`. **When it fails, do not update**: go to step 9.
 5. Directly after it, `system update --to <commit>`.
 6. Wait for `ready: true` in `system host status`, also after an update that went back. When no Host answers within some
    minutes, [go back](#6-go-back). After an update that stayed, when

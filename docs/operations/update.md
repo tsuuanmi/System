@@ -19,20 +19,18 @@ covers: [packages/host/src/release.ts]
    system backup --to "$home/backups/before-update" && system update
    ```
 
-   When the backup is refused as inside the Host home, name `"$home-backups/before-update"`.
-
 **It worked** when `system host status` is `ready` and its `root` ends in the `release` that the update printed. Restart a Host without a `system-host` unit or job yourself. Else see [When something fails](when-something-fails.md#an-update).
 
 The update boots the new release once on a copy of your settings, waits until no Work is unfinished, **without limit or a way to force it**, then switches `current` and restarts the Host. When the Host does not come up within five minutes, it goes back by itself; **interrupted after the switch, neither it nor the next run does**. It keeps this release and the one before.
 
 ## What closes the way back
 
-An update converts no store: go back no further than a release that reads what the store holds. This list is for release `b1704367` and later. **For an older one first do what `git show b1704367:docs/operations/what-closes-the-way-back.md` says, run in a checkout of System.**
+An older release must read what the store holds. **Go back no further than release `b1704367`.**
 
-- **Records.** A release whose `record.ts` names `storedRecordSchema` passes over an unknown field of a Work record and keeps it at its next write, so what it must not pass over gets a new event type; an older one refuses the record. Every release refuses an unknown event type, an unknown value of a known field, a missing required field, and an Artifact record with an unknown field, also when the Works have ended. The boot trial does not catch it: the Host exits 1 and logs `does not match its schema`. An update that restarted nothing does not go back.
+- **Records.** A release passes over an unknown field of a Work record and keeps it at its next write, so what it must not pass over gets a new event type. It refuses an unknown event type, an unknown value of a known field, a missing required field, and an Artifact record with an unknown field, also when the Works have ended. The boot trial does not catch it: the Host exits 1 and logs `does not match its schema`. An update that restarted nothing does not go back.
 - **Settings.** A row refuses a setting or value it does not know. **Add one that only the newer release knows after the update, and take it out before going back**: added before, it also breaks the automatic way back.
-- **Works of [`operations`](judge-a-running-system.md)**, for a release without `packages/work/workflows/operations.yml`, which calls it `engineering`. Let them end before updating from such a release or going back to one, and first name both `engineering.report` and `operations.report` in the [`capabilities`](add-an-account.md#choose-which-steps-it-takes) of each Account that writes its report.
-- **The merge program** of a release without `packages/merge/docs/drafts-and-hold.md` ignores the label `hold`, and leaves drafts alone: make what you hold back a draft.
+- **Works of [`operations`](judge-a-running-system.md)**, which release `b1704367` calls `engineering`. Let them end before updating from it or going back to it, and first name both `engineering.report` and `operations.report` in the [`capabilities`](add-an-account.md#choose-which-steps-it-takes) of each Account that writes its report.
+- **The merge program** of release `b1704367` ignores the label `hold`, and leaves drafts alone: make what you hold back a draft.
 
 ## Go back
 
