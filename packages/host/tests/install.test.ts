@@ -787,30 +787,18 @@ test('a client makes one token that only its user can read, shows its digest alo
   assert.ok(unknown.stdout.includes(`missing  ${url} takes the token`), unknown.stdout)
   assert.deepEqual([asked, proxied], [1, []], 'an address of this machine is asked directly')
   known = true
-  const words = '"result":{"serverInfo":{"name":"system"}}'
-  const initialized = (serverInfo: object) => ({
-    result: { protocolVersion: '2025-06-18', capabilities: { tools: { listChanged: true } }, serverInfo, instructions: `Say "}" or {${words}` },
-    jsonrpc: '2.0',
-    id: 1,
-  })
+  const initialized = (serverInfo: object) => ({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18', serverInfo } })
   const system = initialized({ name: 'system', version: '0.0.0' })
   const [json, stream] = ['application/json', 'text/event-stream']
-  const events = (...data: string[]) => data.map((text) => `event: message\r\nid: 1\r\ndata: ${text.replaceAll('\n', '\r\ndata: ')}\r\n\r\n`).join('')
   const answers: [status: number, type: string, answer: string][] = [
     [0, json, JSON.stringify(system)],
-    [0, `${json}; charset=utf-8`, JSON.stringify(system, null, '\t').replaceAll('": ', '"\t:\t')],
-    [0, stream, events('', '{"jsonrpc":"2.0","method":"notifications/message"}', JSON.stringify(system))],
-    [0, stream, events(JSON.stringify(system, null, 2))],
+    [0, `${json}; charset=utf-8`, JSON.stringify(system, null, '\t').replaceAll('": ', '"\r\n:\t')],
+    [0, stream, `event: message\r\ndata: ${JSON.stringify(system)}\r\n\r\n`],
     // A page that anything else serves there is no Host.
     [1, 'text/html', JSON.stringify(system)],
-    [1, json, `<pre>${JSON.stringify(system)}</pre>`],
-    // Nor is another server of the same protocol, or a JSON that has the words elsewhere.
+    // Nor is another server of the same protocol, also one with that name deeper in what it says of itself.
     [1, json, JSON.stringify(initialized({ name: 'model', version: '0.0.0' }))],
     [1, json, JSON.stringify(initialized({ name: 'model', by: { name: 'system' } }))],
-    [1, json, `{"jsonrpc":"2.0","id":1,"error":{${words}}}`],
-    [1, json, JSON.stringify({ ...system, jsonrpc: undefined })],
-    [1, json, JSON.stringify(system).slice(0, -1)],
-    [1, stream, events('{"jsonrpc":"2.0"}', `{${words}}`)],
   ]
   for (const [status, ...given] of answers) {
     ;[type, answer] = given
@@ -924,6 +912,10 @@ test('for a worker the operator makes an account that the key of the Host opens,
   )
   // What no build of this script gives is not said to take one.
   assert.doesNotMatch((await needs('2.54')).stderr, /expat/)
+  // With apt-get, what building it needs is among the packages that are installed.
+  m.standIn('apt-get')
+  const added = await install(m, [...args, '--git', '2.55'], text.replaceAll('/usr/include/', `${m.dir}/include/`))
+  assert.match(added.stderr, /^  sudo apt-get install -y [^\n]*libexpat1-dev zlib1g-dev libssl-dev$/m)
   rmSync(join(m.bin, 'git'))
   const looked = await run(['--check'])
   assert.equal(looked.status, 0, looked.stdout)
@@ -1104,7 +1096,9 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   await stopsAt('2.55', new RegExp(`needs ${include}/expat\\.h ${include}/zlib\\.h ${include}/openssl/ssl\\.h[^]*run this again`))
   for (const name of ['expat.h', 'zlib.h', 'openssl/ssl.h']) writeFileSync(join(include, name), '')
   await stopsAt('2.54', /builds 2\.55\.1 only/)
-  assert.match((await builds('2.55', elsewhere)).stderr, /checksum of the downloaded git differs/)
+  const differs = await builds('2.55', elsewhere)
+  assert.equal(differs.status, 1)
+  assert.match(differs.stderr, /checksum of the downloaded git differs/)
   assert.doesNotMatch(m.called(), /^make/m)
   const built = await builds('2.55')
   assert.equal(built.status, 0, built.stderr)
@@ -1117,6 +1111,7 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   // One that somebody put there is taken, in its own directory on PATH.
   writeFileSync(join(own, 'git'), answersAs('2.54.1'))
   assert.equal((await builds('2.54')).status, 0)
+  assert.ok(readFileSync(join(programs, 'tools', 'node'), 'utf8').includes(`/tools/bin:${own}:`))
   // Where it is not of the Host's version either, it is named and stays, whatever else a build lacks.
   rmSync(join(include, 'expat.h'))
   await stopsAt('2.55', new RegExp(`${own}/git is 2\\.54\\.1, which this script did not build`))

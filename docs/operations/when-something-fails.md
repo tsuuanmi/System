@@ -50,6 +50,7 @@ No package updates the copy. After an update of bubblewrap `--check` in the acco
 ```sh
 sudo apparmor_parser -R /etc/apparmor.d/system-worker-bwrap
 sudo rm /etc/apparmor.d/system-worker-bwrap /usr/local/libexec/system/bwrap
+sudo rm -f /etc/apparmor.d/.system-worker-bwrap.new
 sudo rmdir /usr/local/libexec/system
 ```
 

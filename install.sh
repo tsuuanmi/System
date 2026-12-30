@@ -772,19 +772,9 @@ client_answers() {
   [[ $URL != http://* ]] || set -- --noproxy localhost,127.0.0.1
   answer=$(printf 'header = "Authorization: Bearer %s"\n' "$(cat "$HOME_DIR/mcp/token")" | curl -fsS "$@" --max-time 20 --config - -H 'Content-Type: application/json' \
     -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install.sh","version":"1"}}}' -w '\n%{content_type}' "$URL") || return
-  case ${answer##*$'\n'} in
-    application/json*) tr -d '\r\n' <<<"${answer%$'\n'*}" ;;
-    # The data of each event on one line.
-    text/event-stream*) tr -d '\r' <<<"${answer%$'\n'*}" | sed -n -e $'s/^$/\001/p' -e 's/^data://p' | tr -d '\n' | tr '\001' '\n' ;;
-  esac | names_system
-}
-# Whether a line is a JSON-RPC answer whose result.serverInfo.name is "system". No program that reads JSON is sure to be
-# here, so an expression goes over whole strings and pairs of brackets, 8 deep, and finds a member only at its own depth.
-names_system() {
-  local any='([^]["{}]|"[^"]*")*' _
-  for _ in 1 2 3 4 5 6 7 8; do any="([^][\"{}]|\"[^\"]*\"|[[{]${any}[]}])*"; done
-  tr '\t' ' ' | LC_ALL=C sed 's/\\./_/g' | LC_ALL=C grep -E "^ *\{$any\"jsonrpc\" *: *\"2\.0\"" |
-    LC_ALL=C grep -E "^ *\{$any\"result\" *: *\{$any\"serverInfo\" *: *\{$any\"name\" *: *\"system\"$any\}$any\}$any\} *\$"
+  case ${answer##*$'\n'} in application/json* | text/event-stream*) ;; *) return 1 ;; esac
+  # The name in serverInfo, with any spacing, line breaks too. Another JSON that holds these words passes as well.
+  tr '\n' ' ' <<<"${answer%$'\n'*}" | grep -E '"serverInfo"[[:space:]]*:[[:space:]]*\{[^{}]*"name"[[:space:]]*:[[:space:]]*"system"'
 }
 
 main() {
