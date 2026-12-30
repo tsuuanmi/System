@@ -34,21 +34,8 @@ const STOPPED = /^(?:its last Work w-[0-9a-f]{16} (?:failed|was cancelled)|the r
 /** A further part of such a reason that tells of nothing that goes on. */
 const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged)$/
 
-/** One thing of `until` that has not come, as the Host says it. */
-const LACKS =
-  /\d{4}-\d\d-\d\d has not begun|#\d+ is (?:open|closed without a merge|unknown: .*)|w-[0-9a-f]{16} (?:runs|failed|was cancelled)|the Host holds no Work w-[0-9a-f]{16}|the list has no item \S+|the item \S+ (?:is not done \(.*|can never be done: .*|and this one wait for each other)/
-    .source
-/** A reason that ends with such a thing, or with one and the beginning of the next where `status` cut it. The words of `waiting` stand before them, and end a reason only without `until`. */
-const AWAITED = RegExp(`(?:^|; )(?:${LACKS})(?: and \\d+ more|;? ?…|; (?:(?:[#\\d]|w-|the )[^;]*|w|t|th|the)…)?$`)
-
-/**
- * The words of a reason that tell what is the item's own: what stands before the wait where that ends with a thing of `until`,
- * else all. Beside a Work that runs the wait begins with words of the Host, or after the "…" where `status` cut them.
- */
-const ownWords = (state: string, because: string) => {
-  const at = state === 'waiting' ? 0 : because.search(/; the list says it waits for: |…; /)
-  return at >= 0 && AWAITED.test(because.slice(at).replace(/^; the list says it waits for: /, '')) ? because.slice(0, at) : because
-}
+/** Before what the list says an item waits for, where a reason has it behind other parts: somebody's words, which name nothing of the item's own. */
+const WAITS = /; (?:the list says it waits for|else waiting): /
 
 /** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
 const SPOKEN =
@@ -287,11 +274,14 @@ export function view(answers: Answers) {
       const { id, title, when, state, because } = item
       // Only `todo.list` gives these; an item of `status` has none.
       const { works: made, pulls: own, byHand, found, doneAt } = item as Partial<ListItem>
-      const words = ownWords(state, because)
+      const words = because.split(WAITS)[0]!
       const named = words.match(/w-[0-9a-f]{16}/g) ?? []
+      // No Work of a waiting item runs, so one that its words name is another's.
       const busy = made
         ? made.filter((work) => work.status === 'running').map((work) => work.id)
-        : named.filter((work) => runningBy.has(work) || (left && /\bruns?\b/.test(words)))
+        : state === 'waiting'
+          ? []
+          : named.filter((work) => runningBy.has(work) || (left && /\bruns?\b/.test(words)))
       // A Work that was not read one by one, or that `status` left out, may have a Worker the page does not know.
       const unsure = busy.some((work) => {
         const one = runningBy.get(work)
@@ -318,10 +308,8 @@ export function view(answers: Answers) {
         because,
         found,
         doneAt,
-        // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`. False is one that
-        // waits for what `until` names.
-        byHand:
-          !made && state === 'waiting' ? !AWAITED.test(because) : (made ? byHand !== undefined : /^done on [^,]+, says the list/.test(because)) || undefined,
+        // Words of the list, not of a Work or a pull request. `status` does not say which state rests on `doing`.
+        byHand: (made ? byHand !== undefined : state === 'waiting' || /^done on [^,]+, says the list/.test(because)) || undefined,
         column:
           when.startsWith('after-') && (state === 'waiting' || state === 'to do')
             ? ('later' as const)
@@ -334,7 +322,7 @@ export function view(answers: Answers) {
                   : ('progress' as const),
         workers: [
           ...new Set(
-            [...(made ? [] : named), ...busy].flatMap(
+            [...(made || state === 'waiting' ? [] : named), ...busy].flatMap(
               (work) => runningBy.get(work)?.workers ?? shown.get(work)?.running.flatMap(({ worker }) => worker ?? []) ?? [],
             ),
           ),

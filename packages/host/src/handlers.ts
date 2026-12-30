@@ -24,8 +24,8 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
   }
   const research = () => mounted('research')
   /** The answer of a write of the work list: another device reads it, so no text of the item shows an email. The file keeps them. */
-  const stated = async (project: string, { item, items, ...edited }: Edited) => {
-    const whole = { ...item, ...(await itemState(work.facts(), project, item, items)) }
+  const stated = async (project: string, { item, ...edited }: Edited) => {
+    const whole = { ...item, ...(await itemState(work.facts(), project, item)) }
     return {
       ...edited,
       item: Object.fromEntries(Object.entries(whole).map(([key, value]) => [key, typeof value === 'string' ? withoutEmails(value) : value])) as typeof whole,

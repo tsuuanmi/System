@@ -34,6 +34,7 @@ test('a wrong field is named by the number of its entry, never by what the file 
     [{ 'codex/1': {}, Secret: 'Secret' }, 'entry 2 is not an object'],
     [{ Secret: { Secret: 1 } }, 'entry 1 has a field that is not label, email or resets'],
     [{ Secret: { label: 7 } }, 'entry 1: label is not text'],
+    [{ Secret: { email: ['Secret'] } }, 'entry 1: email is not text'],
     [{ Secret: { resets: 'Secret' } }, 'entry 1: resets is not a list'],
     [{ Secret: { resets: ['Secret'] } }, 'entry 1: a reset is not an object'],
     [{ Secret: { resets: [{ Secret: 1 }] } }, 'entry 1: a reset has a field that is not name or until'],

@@ -10,7 +10,6 @@
  * `--schedules` shows the Schedules and Questions of the Host home, and needs `--socket` and `--allow`: by hand, the address of a port can stay when the page has ended, and another
  * user of the machine then serve a page of the same origin. On a port it is taken only with a channel.
  * `--logins` lets the page store the login of a website Account, and needs what `--schedules` needs.
- * `--approve` is taken with any value, said to be ignored, and does nothing.
  */
 import type { AddressInfo } from 'node:net'
 import { resolve } from 'node:path'
@@ -41,12 +40,11 @@ function options(argv: string[]): {
         socket: { type: 'string' },
         allow: { type: 'string' },
         names: { type: 'string' },
-        approve: { type: 'string' },
         schedules: { type: 'boolean' },
         logins: { type: 'boolean' },
       },
     })
-    const { port = String(PORT), socket, allow = process.env.SYSTEM_UI_ALLOW, names, approve } = values
+    const { port = String(PORT), socket, allow = process.env.SYSTEM_UI_ALLOW, names } = values
     if (socket !== undefined && values.port !== undefined) throw new Error('give --socket or --port, not both')
     if (socket === '') throw new Error('--socket needs a path')
     if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error('a port is a number from 0 to 65535')
@@ -66,8 +64,6 @@ function options(argv: string[]): {
       if (socket === undefined && !process.send)
         throw new Error(`--${option} needs --socket and --allow: the address of a port can stay when the page has ended, for another user to serve`)
     }
-    if (approve !== undefined)
-      process.stderr.write('ui: --approve is ignored: the dashboard merges no pull request, and an approval kept in ui/approvals.json is not carried out\n')
     return {
       ...(values.schedules ? { schedules: true } : {}),
       ...(values.logins ? { logins: true } : {}),

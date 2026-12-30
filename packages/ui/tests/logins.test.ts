@@ -373,6 +373,8 @@ test('the command with --logins checks one login at a time, and leaves none on d
     [byPort, 'ipc', (child: ChildProcess) => child.kill('SIGUSR2'), 1],
     [byPort, 'ipc', (child: ChildProcess) => child.disconnect(), 0],
   ] as const) {
+    // Over a port a login is stored only on Linux.
+    if (where === byPort && process.platform !== 'linux') continue
     const child = await start(where, channel)
     await slow()
     end(child)
