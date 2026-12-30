@@ -7,31 +7,28 @@ const reserve = (a) => {
   return a.state === 'over' && L.length > 0 && L.every((w) => w.used < 100)
 }
 
+// How it stands, in the words of Home: nothing where it takes Works and its quota is known.
 const state = (a) => {
   if (a.saved) return `New sign-in saved at ${till(a.saved)}`
-  const past = a.until && new Date(a.until) < clock()
-  return (
-    (reserve(a) ? 'Kept in reserve' : ST[a.state] || cap(a.state)) +
-    (a.signedOutSince ? ', seen ' + ago(a.signedOutSince) + ' ago' : a.until && !past ? ' until ' + till(a.until) : '')
-  )
+  if (a.state === 'signed-out') return gone(a.ref)
+  const [stops, until] = halted(a),
+    read = a.windows.find(live)?.readAt
+  if (stops || until) return cap1(stops ?? 'paused') + (until ? ' until ' + till(until) : '')
+  return a.state !== 'blind' ? '' : read ? 'Quota read at ' + till(read) : 'Quota not known'
 }
 
 const ready = (a) => a.state === 'headroom' || a.state === 'blind'
 
-// What Home calls an Account: its label, or "Claude 2" for claude-code/2.
-const COMMAND = /^(?:(claude)-code|(codex))\//,
-  title = (r) => own(D.labels, r) ?? r.replace(COMMAND, (_, a, b) => cap1(a || b) + ' ')
-
-// What an Account to sign in is called, in its row and where it is open: the same, or "Muse 1" for muse-website/1 by the Provider that
-// the quota lists it under.
-const signName = (r) => {
+// The Accounts that a command signs in.
+const COMMAND = /^(?:claude-code|codex)\//,
+  // What an Account is called on every page: its label, or "Muse 1" for muse-website/1 by the Provider that the quota lists it under.
+  title = (r) => {
     const [, place, nth] = /^([^/]+)\/(.+)$/.exec(r) || []
-    return title(r) !== r || !place ? title(r) : `${own(Object.fromEntries(GR), place) ?? cap(place)} ${nth}`
-  },
-  heads = (r) => (out().includes(r) ? signName(r) : title(r))
+    return own(D.labels, r) ?? (place ? `${own(Object.fromEntries(GR), place) ?? cap(place)} ${nth}` : r)
+  }
 
 // The ref, where another name stands above it, and the email.
-const ids = (a, name = title(a.ref)) => [name !== a.ref && a.ref, a.email].filter(Boolean).join(', ')
+const ids = (a) => [title(a.ref) !== a.ref && a.ref, a.email].filter(Boolean).join(', ')
 const row = (name, under, bar, at) =>
   `<div class="use"><span>${e(name)}${under
     .filter(Boolean)
@@ -88,13 +85,14 @@ const resets = (a, sub) => {
 const accHtml = (r, pane) => {
   const a = D.accounts.find((x) => x.ref === r),
     sub = (t) => `<h2>${t}</h2>`,
-    name = heads(r),
-    who = ids(a || { ref: r }, name),
+    name = title(r),
+    who = ids(a || { ref: r }),
     top = pane && paneHead('', e(`Sign in ${name}`), gone(r)) + dim(who) + loginLink(r)
   if (!a)
     return `${top || `${sub(e(name))}${dim(who)}<p class="bad">${gone(r)}</p>${loginHtml(r)}`}${D.accountsUnknown ? `<p class="d gap">The Accounts are not known.</p>` : ''}`
   const most = fuller(a),
     old = dated(a),
+    says = state(a),
     L = a.windows.filter(live).sort((x, y) => (y === most) - (x === most))
-  return `${top || `${sub(e(name))}${dim(who)}${a.state === 'headroom' && !a.saved ? '' : `<p class="${a.state === 'signed-out' && !a.saved ? 'bad' : 'd'}">${e(a.state === 'blind' && L.length && !a.saved ? 'Quota read at ' + till(L[0].readAt) : state(a))}</p>`}${loginHtml(r)}`}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : 'Gives no number'))}${L.length ? sub('Quota') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}`
+  return `${top || `${sub(e(name))}${dim(who)}${a.state === 'signed-out' && !a.saved ? bad(says) : dim(says)}${loginHtml(r)}`}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : a.state === 'headroom' && 'Gives no number'))}${L.length ? sub('Quota') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}`
 }

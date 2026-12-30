@@ -55,7 +55,7 @@ const halted = (a) =>
         ? ['at its ceiling', lowers(a)]
         : ready(a)
           ? []
-          : [(ST[a.state] || cap(a.state)).toLowerCase()]
+          : [a.state === 'over' ? 'out of quota' : cap(a.state).toLowerCase()]
 
 // A window in its line: its name, a meter, the percent and when it begins again. "~" stands before a number that is old, and one that has
 // reset since the reading has none.
@@ -88,15 +88,14 @@ const quotaRow = (a) => {
     ]
       .filter(Boolean)
       .join(', ')
-  return `<button class="q${two ? ' two' : ''}" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}"><span class="nm"><span class="t">${e(signName(a.ref))}</span>${why ? `<span class="${a.state === 'signed-out' ? 'bad' : 'd'}">${e(cap1(why))}</span>` : ''}</span>${shown.length ? `<span>${shown.map((w) => windowRow(w, old)).join('')}</span>` : ''}</button>`
+  return `<button class="q${two ? ' two' : ''}" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}"><span class="nm"><span class="t">${e(title(a.ref))}</span>${why ? `<span class="${a.state === 'signed-out' ? 'bad' : 'd'}">${e(cap1(why))}</span>` : ''}</span>${shown.length ? `<span>${shown.map((w) => windowRow(w, old)).join('')}</span>` : ''}</button>`
 }
 
 // The Accounts by their Provider, each a column: Claude, Codex, the websites, then any other.
 const quota = () => {
   const at = (a) => a.ref.split('/')[0],
-    known = [['claude-code', 'Claude'], ['codex', 'Codex'], ...GR],
-    others = [...new Set(D.accounts.map(at))].filter((k) => !known.some(([x]) => x === k)).map((k) => [k, cap(k)]),
-    columns = [...known, ...others]
+    others = [...new Set(D.accounts.map(at))].filter((k) => !GR.some(([x]) => x === k)).map((k) => [k, cap(k)]),
+    columns = [...GR, ...others]
       .map(([k, name]) => [name, D.accounts.filter((a) => at(a) === k).sort((a, b) => order(a.ref, b.ref))])
       .filter(([, L]) => L.length)
       .map(

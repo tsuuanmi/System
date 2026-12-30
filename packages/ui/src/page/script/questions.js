@@ -46,17 +46,18 @@ const short = (t, most) =>
 
 // Two that begin alike differ in the rest, and two that are the same in their place in the list.
 const askId = (a) => {
-  const k = (x) => `ask ${x.project} ${[x.at || x.said, x.recommend, x.rest, x.question || x.note].join(' ')}`,
+  const k = (x) => `ask ${x.project} ${[x.at || x.said, x.recommend, x.whole ?? x.rest, x.question || x.note].join(' ')}`,
     nth = D.asked.filter((x) => k(x) === k(a)).indexOf(a)
   return k(a) + (nth > 0 ? ` ${nth + 1}` : '')
 }
 
 // A row of Home that opens something: the dot of its Project, its name and one fact. `whole` is what the name was made from.
 const item = (id, data, project, name, fact, whole = name, now = false) =>
-  `<button class="it" id="${e(id)}" data-${data}${tip(whole)}${now ? ' aria-current="true"' : ''}>${dot(project)}<span><span data-fit="" class="t">${e(name)}</span></span>${fact ? `<span class="st">${e(fact)}</span>` : ''}</button>`
+  `<button class="it" id="${e(id)}" data-${data}${tip(whole)}${now ? ' aria-current="true"' : ''}>${rowDot(project)}<span><span data-fit="" class="t">${e(name)}</span></span>${fact ? `<span class="st">${e(fact)}</span>` : ''}</button>`
 
 // What a row is named after: the question, or else the note from its first word. The server has ended most cut texts with "…" already.
-const says0 = (a) => a.question || [a.note, a.rest].filter(Boolean).join(' ') + (a.cut && !(a.rest || a.note).endsWith('…') ? ' …' : '')
+const says0 = (a) =>
+  a.question || a.whole || [a.note, a.rest].filter(Boolean).join(' ') + (a.cut && !(a.rest || a.note).endsWith('…') ? ' …' : '')
 
 // Its fact is how long ago it was asked.
 const askRow = (a, at) => {
@@ -82,11 +83,11 @@ const askedAt = (a) => {
 }
 
 // A question that is opened, in a dialog or beside the list: whose it is, the whole of it and when it was asked, then what is recommended
-// and the rest.
+// and the rest, or the whole text where its first sentence was cut. A line of a list in it begins with a dot.
 const askPane = (a) => {
   const L = a.linked || [],
     say = (t) => prose(t, L),
-    note = (t) => (t ? `<div class="note say">${say(t)}</div>` : ''),
+    note = (t) => (t ? `<div class="note say">${say(t.replace(/^(\s*)- /gm, '$1• '))}</div>` : ''),
     listed = L.map((y) => D.pulls.find((x) => x.repository === y.repository && x.number === y.number)).filter(Boolean)
-  return `${paneHead(whose(a.project), `<span class="say">${say(headOf(a.question || a.note))}</span>`, cap1(askedAt(a)))}${a.recommend ? `<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>` : ''}${a.recommendCut ? '<p class="d">The recommendation was cut.</p>' : ''}${note(a.options)}${note(a.rest)}${a.cut ? '<p class="d">There is more in this Project’s notes than is shown here.</p>' : ''}${listed.map((p) => `<div><p>${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p></div>`).join('')}<p class="d">You answer in your chat with the Coordinator.</p>`
+  return `${paneHead(whose(a.project), `<span class="say">${say(headOf(a.question || a.note))}</span>`, cap1(askedAt(a)))}${a.recommend ? `<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>` : ''}${a.recommendCut ? '<p class="d">The recommendation was cut.</p>' : ''}${note(a.options)}${note(a.whole ?? a.rest)}${a.cut ? '<p class="d">There is more in this Project’s notes than is shown here.</p>' : ''}${listed.map((p) => `<div><p>${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p></div>`).join('')}<p class="d">You answer in your chat with the Coordinator.</p>`
 }
