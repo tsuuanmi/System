@@ -31,8 +31,16 @@ addEventListener('pointerdown', () => {
   document.documentElement.classList.remove('tab')
 })
 
-// What scrolls moves the mark in the contents.
-for (const k of ['scroll', 'resize']) addEventListener(k, spot, true)
+// What scrolls moves the mark in the contents, and the end of the line of Projects.
+for (const k of ['scroll', 'resize'])
+  addEventListener(
+    k,
+    () => {
+      spot()
+      fade()
+    },
+    true,
+  )
 
 addEventListener('keydown', (v) => {
   // With another key held it is the browser's or the system's, and in a field Enter and space write.

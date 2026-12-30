@@ -54,7 +54,7 @@ const signRow = (r, at) => {
     'signin-' + r,
     `sign="${e(r)}"`,
     '',
-    `Sign in ${signName(r)}`,
+    `Sign in ${title(r)}`,
     since ? ago(since) + ' ago' : '',
     undefined,
     at?.kind === 'sign' && at.key === r,

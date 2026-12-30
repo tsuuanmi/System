@@ -160,6 +160,9 @@ main h1 {
   background: var(--on);
   color: var(--ink);
 }
+#pj.cut {
+  mask-image: linear-gradient(to right, var(--ink) calc(100% - var(--s10)), var(--clear));
+}
 .dot {
   flex: none;
   display: inline-block;
