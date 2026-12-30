@@ -522,33 +522,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const logins = new Set([...barred, ...workers.filter((worker) => barred.includes(worker.ref)).map(login)])
     return workers.filter((worker) => offers(worker, required) && !logins.has(login(worker)) && !passed.has(providerOf(worker.ref)))
   }
-  /**
-   * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
-   * read from the Work's own Attempts. A running or succeeded Attempt takes its provider: steps that run at once
-   * pass over each other's. Empty when every provider that offers all the step asks for is taken or `refused` its text.
-   * A lane's first step follows `lanePasses`.
-   */
-  const takenFrom = (
-    work: WorkState,
-    move: Extract<Move, { kind: 'worker' }>,
-    refused: ReadonlyMap<string, string>,
-    at: number,
-  ): ReadonlyMap<string, string> => {
-    // A repair goes to who wrote the change, and any Account that wrote none of it may read each round.
-    if (work.rounds) return new Map()
-    const others = otherLanes(work, move.step)
-    if (others) return lanePasses(work, move, others, refused, at)
-    const taken = new Map<string, string>()
-    const own = work.admitted.workflow.steps.find((step) => step.id === move.step)
-    work.admitted.workflow.steps.forEach((definition, index) => {
-      if (definition.kind !== 'worker' || definition.id === move.step || own?.kind !== 'worker' || definition.capability !== own.capability) return
-      const last = work.view.steps[index]?.attempts.at(-1)
-      if (last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') && !taken.has(providerOf(last.worker)))
-        taken.set(providerOf(last.worker), definition.id)
-    })
-    const free = workers.some((worker) => offers(worker, move.capabilities) && !taken.has(providerOf(worker.ref)) && !refused.has(providerOf(worker.ref)))
-    return free ? taken : new Map()
-  }
   /** When a step is the first of a lane: the first step of each other lane of its pool. */
   const otherLanes = (work: WorkState, step: string): WorkView['steps'] | undefined => {
     const lanes = lanesOf(work.admitted.workflow)
@@ -602,7 +575,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return new Map()
   }
   /**
-   * The providers a step does not go to, each with why: those taken from it, and those that refused its text as too long,
+   * The providers a step does not go to, each with why: for a lane those of the others, and those that refused its text as too long,
    * whose every Account has the same limit.
    */
   const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, at: number): ReadonlyMap<string, string> => {
@@ -612,8 +585,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         .attempts.filter((attempt) => attempt.unavailable === 'too-long')
         .map((attempt) => [providerOf(attempt.worker!), `the text is too long for ${providerOf(attempt.worker!)}, as ${attempt.worker} said`]),
     )
+    const others = otherLanes(work, move.step)
     return new Map([
-      ...[...takenFrom(work, move, refused, at)].map(([provider, step]) => [provider, `the provider that answered ${step}`] as const),
+      ...[...(others ? lanePasses(work, move, others, refused, at) : [])].map(([provider, step]) => [provider, `the provider that answered ${step}`] as const),
       ...refused,
     ])
   }

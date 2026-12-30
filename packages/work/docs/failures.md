@@ -8,7 +8,6 @@ related: ["[[packages/work/docs/routing]]"]
 Code: `movesOf` in `src/record.ts`. The `reason` in `work.show` says why a Work ended. What a Coordinator does next is in [After a failure](../../../docs/operations/after-a-failure.md).
 
 - `no Worker is left for ...`: every Account is spent, away for too long, or [may not take it](routing.md#when-no-worker-is-left).
-- `this Host does not go on with a research whose steps name a provider`: it was admitted under version 7 of `research` or before. Ask the question again.
 - `invalid structured final result: ...`: [the report](run-an-attempt.md#the-report).
 - `the Check gave no Verdict: ...`: [it could not run](../../verification/docs/run-a-check.md#why-it-stopped), or was stopped twice.
 - `the Host stopped while the Attempt was running`: a second stop [of the same step](after-a-restart.md#the-step-that-was-stopped).

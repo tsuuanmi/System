@@ -3749,155 +3749,21 @@ test('the newest reading of an Account routes, whichever Attempt ends last, and 
   remove()
 })
 
-test('steps of one Work that ask for the same capability are answered by Workers of different providers, with no fallback to the provider that answered the other', {
-  timeout: 300_000,
-}, async (t) => {
-  await ctx.fiber.dispose()
-  await start(2)
-  t.after(async () => {
-    await ctx.fiber.dispose()
-    await start()
-  })
-  const both = ['brainstorm.idea', 'brainstorm.synthesis']
-  const fleet = (refs: string[], capabilities = both) => {
-    const removes = refs.map((ref) => registerWorker(ref, capabilities))
-    return () => removes.forEach((remove) => remove())
-  }
-  const asked: [string, string][] = []
-  let used: Record<string, number> = {}
-  const reading = (ref: string) => ({
-    observedAt: new Date().toISOString(),
-    windows: { five_hour: { percentUsed: used[ref] ?? 0, resetsAt: new Date(Date.now() + 3_600_000).toISOString() } },
-  })
-  const text = async (request: WorkerRequest, ref: string): Promise<WorkerResult> => (
-    asked.push([request.step, ref]), { status: 'succeeded', text: `Text of ${request.step}.`, quota: reading(ref) }
-  )
-  behave.worker = text
-  const brainstorm = (goal: string) => work.submit({ task: { title: 'Idea', goal }, workflow: 'brainstorm' }).then((receipt) => finished(receipt.work))
-  const answered = (view: WorkView) => view.steps.map((step) => step.attempts.map((attempt) => [attempt.worker, attempt.status, attempt.unavailable]))
-  const provider = (view: WorkView, step: number) => view.steps[step]!.attempts.at(-1)!.worker!.split('/')[0]
-
-  // Three Workers of one provider and two of another: whatever the headroom and the last use, the ideas differ.
-  const first = fleet(['a/1', 'a/2', 'a/3', 'b/1', 'b/2'])
-  for (const [a, b] of [
-    [10, 50],
-    [50, 10],
-    [30, 30],
-  ] as const) {
-    used = { 'a/1': a, 'a/2': a, 'a/3': a, 'b/1': b, 'b/2': b }
-    const view = await brainstorm(`Different providers ${a} ${b}.`)
-    assert.equal(view.status, 'succeeded', view.reason)
-    assert.notEqual(provider(view, 0), provider(view, 1), `idea-a and idea-b of headroom ${a}/${b} come from two providers`)
-  }
-  first()
-
-  // A step whose capability no other step asks for may come from the provider of an idea.
-  const partial = [registerWorker('p/1', both), registerWorker('q/1', ['brainstorm.idea'])]
-  used = {}
-  const mixed = await brainstorm('Synthesis from an idea provider.')
-  assert.equal(mixed.status, 'succeeded', mixed.reason)
-  assert.deepEqual([...new Set([provider(mixed, 0), provider(mixed, 1)])].sort(), ['p', 'q'])
-  assert.equal(provider(mixed, 2), 'p')
-  partial.forEach((remove) => remove())
-
-  // A step's capability, not another's, passes a provider over: the provider with the most headroom answers an idea and then the synthesis.
-  const three = [registerWorker('x/1', both), registerWorker('y/1', ['brainstorm.idea']), registerWorker('z/1', ['brainstorm.synthesis'])]
-  used = { 'x/1': 0, 'y/1': 10, 'z/1': 50 }
-  asked.length = 0
-  const other = await brainstorm('Another capability.')
-  assert.equal(other.status, 'succeeded', other.reason)
-  assert.deepEqual(
-    asked.map(([step, ref]) => [step, ref]).filter(([step]) => step !== 'idea-b'),
-    [
-      ['idea-a', 'x/1'],
-      ['synthesis', 'x/1'],
-    ],
-  )
-  three.forEach((remove) => remove())
-
-  // A provider whose Workers lack the Work's tier is not another provider: both ideas are answered by the one that has it.
-  const tiers = [registerWorker('k/1', [...both, 'tier.economy']), registerWorker('k/2', [...both, 'tier.economy']), registerWorker('l/1', both)]
-  const tiered = await work
-    .submit({ task: { title: 'Idea', goal: 'Tier.' }, workflow: 'brainstorm', tier: 'economy' })
-    .then((receipt) => finished(receipt.work))
-  assert.equal(tiered.status, 'succeeded', tiered.reason)
-  assert.deepEqual([provider(tiered, 0), provider(tiered, 1)], ['k', 'k'])
-  tiers.forEach((remove) => remove())
-
-  // One provider alone offers the capability: both ideas are answered by it.
-  const alone = fleet(['r/1', 'r/2'])
-  const single = await brainstorm('One provider only.')
-  assert.equal(single.status, 'succeeded', single.reason)
-  assert.deepEqual([provider(single, 0), provider(single, 1)], ['r', 'r'])
-  alone()
-
-  // No fallback: the other provider is out of quota past the hour or signed out, and the Work fails without asking the first.
-  const dead = fleet(['m/1', 'm/2', 'n/1', 'n/2'])
+test('both ideas of a brainstorm can come from one provider: neither waits for another one nor fails when that one is spent', async (t) => {
+  t.after(registerWorker('m/1', ['brainstorm.idea', 'brainstorm.synthesis']))
+  t.after(registerWorker('n/1', ['brainstorm.idea']))
   behave.worker = async (request, ref) =>
-    ref === 'n/1'
-      ? {
-          status: 'failed',
-          reason: 'out of quota',
-          unavailable: 'quota',
-          quota: {
-            observedAt: new Date().toISOString(),
-            windows: { five_hour: { percentUsed: 100, resetsAt: new Date(Date.now() + 2 * 3_600_000).toISOString() } },
-          },
-        }
-      : ref === 'n/2'
-        ? { status: 'failed', reason: 'signed out', unavailable: 'signed-out' }
-        : text(request, ref)
-  asked.length = 0
-  const failed = await brainstorm('No fallback.')
-  assert.equal(failed.status, 'failed')
-  assert.equal(
-    failed.reason,
-    'step idea-b failed: no Worker is left for brainstorm.idea: m/1 (the provider that answered idea-a), m/2 (the provider that answered idea-a), n/1 (out of quota), n/2 (signed out)',
-  )
+    ref === 'n/1' ? { status: 'failed', reason: 'signed out', unavailable: 'signed-out' } : { status: 'succeeded', text: `Text of ${request.step}.` }
+  const view = await finished((await work.submit({ task: { title: 'Idea', goal: 'One provider is left.' }, workflow: 'brainstorm' })).work)
+  assert.equal(view.status, 'succeeded', view.reason)
   assert.deepEqual(
-    asked.filter(([step, ref]) => step === 'idea-b' && ref.startsWith('m/')),
-    [],
+    view.steps.map((step) => step.attempts.at(-1)!.worker),
+    ['m/1', 'm/1', 'm/1'],
   )
-  dead()
-
-  // A step routed again after its Worker ended unavailable still goes to another provider than the other idea's.
-  const again = fleet(['s/1', 's/2', 't/1', 't/2'])
-  behave.worker = async (request, ref) => (ref === 't/1' ? { status: 'failed', reason: 'out of quota', unavailable: 'quota' } : text(request, ref))
-  const moved = await brainstorm('Routed again.')
-  assert.equal(moved.status, 'succeeded', moved.reason)
-  assert.deepEqual(
-    answered(moved)
-      .slice(0, 2)
-      .map((list) => list.map((one) => one[0])),
-    [['s/1'], ['t/1', 't/2']],
+  assert.ok(
+    view.steps.some((step) => step.attempts.some((attempt) => attempt.worker === 'n/1')),
+    'the other provider was asked',
   )
-  again()
-
-  // The only free Worker of the other provider is busy: the step waits for it, and says which.
-  const pair = fleet(['u/1', 'v/1'])
-  let held = ''
-  let release = () => {}
-  const gate = new Promise<void>((open) => {
-    release = open
-  })
-  behave.worker = async (request, ref) =>
-    request.step === 'idea-b' && request.work === held ? (asked.push([request.step, ref]), gate.then(() => text(request, ref))) : text(request, ref)
-  const heldWork = await work.submit({ task: { title: 'Idea', goal: 'Holding v/1.' }, workflow: 'brainstorm' })
-  held = heldWork.work
-  await until(() => seen.worker.some((request) => request.work === held && request.step === 'idea-b'))
-  const waiting = await work.submit({ task: { title: 'Idea', goal: 'Waiting for v/1.' }, workflow: 'brainstorm' })
-  await until(() => seen.worker.some((request) => request.work === waiting.work && request.step === 'idea-a'))
-  await until(() => /v\/1/.test(work.show(waiting.work)?.waiting ?? ''))
-  assert.equal(
-    seen.worker.some((request) => request.work === waiting.work && request.step === 'idea-b'),
-    false,
-    'idea-b is not given to the provider that answered idea-a',
-  )
-  release()
-  const [one, two] = await Promise.all([finished(held), finished(waiting.work)])
-  assert.deepEqual([one.status, two.status], ['succeeded', 'succeeded'])
-  assert.equal(provider(two, 1), 'v')
-  pair()
 })
 
 test('a stand-by Worker takes a step only when no regular Worker is left for it', { timeout: 300_000 }, async (t) => {
@@ -4054,19 +3920,6 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
   }
   again.forEach((remove) => remove())
 
-  // Two steps with one capability still go to two providers, so the stand-by answers the second.
-  behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
-  const ideas = [
-    registerWorker('first/1', ['brainstorm.idea', 'brainstorm.synthesis']),
-    registerWorker('second/1', ['other'], ['brainstorm.idea', 'brainstorm.synthesis']),
-  ]
-  const brainstorm = await finished((await work.submit({ task: { title: 'Idea', goal: 'Stand by.' }, workflow: 'brainstorm' })).work)
-  assert.deepEqual(
-    brainstorm.steps.map((step) => step.attempts.map((attempt) => attempt.worker)),
-    [['first/1'], ['second/1'], ['first/1']],
-    brainstorm.reason,
-  )
-  ideas.forEach((remove) => remove())
   // A provider that refused the text is no unused provider: the second idea goes to one that has an idea.
   behave.worker = async (request, ref) => (ref === 'second/1' ? refuse() : { status: 'succeeded', text: `Text of ${request.step}.` })
   const refused = ['first/1', 'first/2', 'second/1'].map((ref) => registerWorker(ref, ['brainstorm.idea', 'brainstorm.synthesis']))
@@ -5470,60 +5323,26 @@ test('a stored research whose Task had a round, of version 7 or later, is listed
   for (const record of records) assert.deepEqual(workTable().get(record.id), record, 'the store is not rewritten')
 })
 
-test('an unfinished research of version 7 asks no Worker more and ends with its reason, and one whose steps are all done ends as it did', async (t) => {
+test('a stored research of version 7 whose steps are all done ends as it did, and its end publishes nothing', async (t) => {
+  const id = 'w-0000000000000074'
   const steps = olderResearch(7).steps.map((step) => step.id)
-  const dropped = { type: 'abandoned', at: olderAt, step: 'pages-c.report', reason: 'no Worker is left' }
-  const half = await olderEvents('w-0000000000000073', 7, ['pages-a.report', 'pages-a.citations'])
-  const whole = await olderEvents(
-    'w-0000000000000074',
+  const done = await olderEvents(
+    id,
     7,
     steps.filter((step) => !step.startsWith('pages-c')),
   )
-  // Its Host stopped while the next report was written, and a third report was still to be asked for.
-  const lost = { type: 'dispatched', at: olderAt, step: 'pages-b.report', attempt: 'w-0000000000000073.pages-b.report.1', worker: 'pages-b/1' }
-  await workTable().put('w-0000000000000073', { id: 'w-0000000000000073', events: [...half, lost] } as never)
-  await workTable().put('w-0000000000000074', { id: 'w-0000000000000074', events: [...whole, dropped] } as never)
+  const dropped = { type: 'abandoned', at: olderAt, step: 'pages-c.report', reason: 'no Worker is left' }
+  await workTable().put(id, { id, events: [...done, dropped] } as never)
   await ctx.fiber.dispose()
   const said = t.mock.method(process.stderr, 'write')
-  await start(3)
-  t.after(async () => {
-    await ctx.fiber.dispose()
-    await start()
-  })
-  seen.worker.length = 0
-  behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}` })
-  let held: string | undefined
-  // One of another provider and those of the providers that the steps name.
-  for (const ref of ['pages-d/1', 'pages-c/1']) registerWorker(ref, ['research.investigate'])
-  work.registerWorker({
-    ref: 'pages-b/1',
-    runtime: 'fake',
-    capabilities: ['research.investigate'],
-    settle: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      held = work.show('w-0000000000000073')!.status
-      return true
-    },
-    run: async (request) => {
-      seen.worker.push(request)
-      return behave.worker(request, 'pages-b/1')
-    },
-  })
-  registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.gate'])
-  const [ended, done] = [await finished('w-0000000000000073'), await finished('w-0000000000000074')]
-  assert.equal(held, 'running', 'it does not end before the stopped Attempt is settled')
-  assert.deepEqual(seen.worker, [])
-  assert.deepEqual([ended.status, ended.reason], ['failed', 'this Host does not go on with a research whose steps name a provider: ask the question again'])
-  assert.deepEqual(
-    ended.steps.find((step) => step.id === 'pages-b.report')!.attempts.map((one) => one.status),
-    ['lost'],
-  )
-  assert.deepEqual([done.status, done.reason], ['succeeded', 'the pool reports went on without pages-c'])
+  await start()
+  const { status, reason } = await finished(id)
+  assert.deepEqual([status, reason], ['succeeded', 'the pool reports went on without pages-c'])
   // It names a destination. This refusal comes after that of a try which its end had made.
-  await assert.rejects(work.publish(done.id), refused(/^no finished candidate/))
-  assert.deepEqual(work.show(done.id)!.publication!.attempts, [])
+  await assert.rejects(work.publish(id), refused(/^no finished candidate/))
+  assert.deepEqual(work.show(id)!.publication!.attempts, [])
   assert.deepEqual(
-    said.mock.calls.map((one) => String(one.arguments[0])).filter((line) => line.includes(done.id)),
+    said.mock.calls.map((one) => String(one.arguments[0])).filter((line) => line.includes(id)),
     [],
     'its end tries to publish nothing',
   )

@@ -31,7 +31,7 @@ A row refuses a setting it does not know. The boot trial then names the row, and
 - `works` of a device in `mcp`: an older release refuses the row with it. Without it that release refuses a device that submits, until `names` of the `machines` row lists the device.
 - The [`antigravity` row](../../packages/runtime/docs/antigravity.md), for a release without `packages/runtime/src/antigravity.ts`.
 - `sandbox: true` together with `machines` on `checks`, for a release without commit `e2edf62`: take out one of the two.
-- A list in `accounts[].machine` of `claude-code`, for a release whose `packages/runtime/src/remote.ts` does not name `attempts`: write one name, and take `attempts` out of each entry of `machines`.
+- A list in `accounts[].machine` of `claude-code`, for a release whose `packages/runtime/src/remote.ts` does not name `namesOf`: write one name.
 - `reports: 1` on a Schedule, for a release whose `packages/work/workflows/research.yml` has a `version` below 13. One below 8 refuses any number.
 - `faultsRepeatable` in an [operations case](../../packages/verification/docs/operations.md), for a release without commit `60ef75d`: it measures nothing. Submit at a commit whose case lacks the field.
 

@@ -330,7 +330,7 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     assert.equal(status.root, realpathSync(resolve(import.meta.dirname, '..', '..', '..')), 'the Host reports the checkout it runs from')
   })
 
-  /** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second runs here; after `share` a Host that starts has both on one place there. */
+  /** A Host whose first Account has its Attempts on another machine, `builder`, a home of its own on this one. The second runs here; after `share` a Host that starts has both there. */
   function builder(t: TestContext) {
     const { dir, home, repo } = site(t, [], 3)
     const [there, out, root] = ['there', 'out', 'there-root'].map((name) => join(dir, name)) as [string, string, string]
@@ -360,7 +360,6 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     write()
     const share = () => {
       settings[1].config.accounts[1].machine = ['builder']
-      settings[1].config.machines[0].attempts = 1
       write()
     }
     const reach = (faults: object = {}) => writeFileSync(join(home, 'bin', 'builder.json'), JSON.stringify({ home: there, faults }))
@@ -378,7 +377,7 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     return { home, repo, there, root, pids, tokens, reach, asked, share }
   }
 
-  test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its place there stays taken, its files are kept, and a later Work is carried there; a cancelled Work ends only once a machine that did not answer says that nothing is left; after a stop of the Host or the end of the runner another Worker goes on from the files', {
+  test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, its files are kept, and a later Work is carried there; a cancelled Work ends only once a machine that did not answer says that nothing is left; after a stop of the Host or the end of the runner another Worker goes on from the files', {
     timeout: 300_000,
     skip: process.platform !== 'linux' && 'Attempts on another machine need Linux',
   }, async (t) => {
@@ -432,7 +431,7 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     assert.equal((await call(socketPath(home), 'work.show', { work })).steps[0]!.attempts.length, 1, 'a second Attempt began')
     assert.notDeepEqual(matching(pids), [], 'the Attempt still runs there')
     const beside = await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Run beside it.', adds) })).work)
-    assert.equal(await ranWhere(beside), "[this Attempt ran on the Host's machine, because the machine builder did not take it: all its places (1) are taken]")
+    assert.equal(await ranWhere(beside), "[this Attempt ran on the Host's machine, because the machine builder did not take it: it could not be reached]")
     reach()
     const settled = await finished(home, work)
     assert.equal(settled.status, 'succeeded', settled.reason)
