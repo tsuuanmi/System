@@ -174,3 +174,99 @@
   white-space: normal;
   vertical-align: top;
 }
+
+.steps > li {
+  padding: 0;
+}
+.steps > li::before,
+.steps > li:not(:last-child)::after,
+.steps:not(:last-child) > li::after {
+  content: none;
+}
+.went .line,
+.went .line:where(.x) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.5rem 3.6rem;
+  gap: var(--s5);
+}
+.went .line > .f:nth-child(n) {
+  grid-area: auto;
+  display: block;
+  text-align: end;
+}
+.went .line > .f:nth-child(n)::after {
+  content: none;
+}
+.went .line > :first-child {
+  grid-column: auto;
+}
+.steps summary {
+  margin-inline: calc(-1 * var(--s4));
+  padding: var(--s3) var(--s4) !important;
+  border-radius: var(--r1);
+}
+.steps summary:hover {
+  background: var(--on);
+}
+.steps details > :not(summary) {
+  margin-left: var(--s6);
+}
+.steps details[open] {
+  padding-bottom: var(--s5);
+}
+.steps li > .line {
+  padding: var(--s3) 0;
+}
+.steps p.bad {
+  margin: 0 0 var(--s4);
+}
+.behind > details > summary {
+  font-size: var(--body);
+}
+.behind > details > summary b {
+  color: var(--ink);
+  font-weight: var(--strong);
+  margin-right: var(--s4);
+}
+
+.behind {
+  --word: 1.6rem;
+}
+.proof .st {
+  font-size: var(--small);
+}
+.proof summary:has(.bad) {
+  grid-template-columns: 4rem minmax(0, 1fr);
+}
+.steps summary {
+  margin-inline: calc(-1 * var(--s5));
+  padding-inline: var(--s5) !important;
+}
+.behind > details {
+  margin-top: var(--s8);
+}
+.behind > details > summary {
+  margin-bottom: var(--s2);
+}
+#view .behind > details,
+.behind > details {
+  margin-top: var(--s8);
+}
+.step > summary > .k,
+.step::before {
+  display: none;
+}
+#view .step > summary {
+  margin-inline: calc(-1 * var(--s5));
+  padding-inline: var(--s5);
+}
+.held {
+  margin: var(--s1) 0 var(--s8) var(--s6);
+}
+.held .steps {
+  margin: 0;
+  padding: 0;
+}
+.held .went .steps {
+  margin-left: 0;
+}

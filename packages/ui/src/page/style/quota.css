@@ -21,3 +21,84 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
+
+.qh {
+  display: flex;
+  align-items: center;
+  gap: var(--s6);
+  margin-bottom: var(--s4);
+}
+.qh h2 {
+  margin: 0;
+  flex: 1;
+}
+.qs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s6) var(--s9);
+}
+.pv {
+  flex: 1 1 110px;
+  min-width: 0;
+}
+.pv.two {
+  flex: 3 1 330px;
+}
+.pv h3 {
+  margin: 0 0 var(--s2);
+  font-size: var(--body);
+}
+.q {
+  display: block;
+  padding-block: var(--s2);
+}
+.q .nm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s4);
+  align-items: baseline;
+  justify-content: space-between;
+}
+.q .nm > :last-child:not(.t) {
+  font-size: var(--small);
+}
+.q.two {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s5);
+  padding-block: var(--s3);
+}
+.q.two .nm {
+  display: block;
+}
+.q.two .nm > span {
+  display: block;
+}
+.q .w {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr) 3em 5.6em;
+  align-items: center;
+  gap: var(--s4);
+  font-size: var(--small);
+  line-height: 1.6;
+}
+.q .w > :last-child {
+  text-align: end;
+  white-space: nowrap;
+}
+.qh > .d {
+  font-size: var(--small);
+}
+.q .bad {
+  font-weight: var(--plain);
+}
+.pv h3 {
+  color: var(--ink);
+  font-weight: var(--strong);
+}
+@media not all and (pointer: coarse) {
+  #view .pv .q {
+    min-height: 26px;
+  }
+}

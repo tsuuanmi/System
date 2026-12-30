@@ -58,22 +58,44 @@ const halted = (a) =>
           ? (ST[a.state] || cap(a.state)).toLowerCase()
           : ''
 
-// One line: the name, with why it does no work now below it, a meter and the percent of the fullest window. Only one that is signed out
-// has the colour of a fault: every other comes back by itself. "~" stands before a number that is old.
-const quotaRow = (a) => {
-  const [top] = a.windows.filter(live).sort((x, y) => y.used - x.used),
-    old = dated(a),
-    ends = expiring(a),
-    out = a.state === 'signed-out',
-    why = [halted(a) || (top ? '' : 'quota not known'), old && 'read ' + again(old), ends && 'reset expires ' + again(ends)]
-      .filter(Boolean)
-      .join(', '),
-    used = top && Math.round(top.used)
-  return `<button class="q" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}"><span class="nm">${e(title(a.ref))}${why ? `<br><span class="${out ? 'bad' : 'd'}">${e(cap1(why))}</span>` : ''}</span>${top ? `<span class="meter"><i data-w="${used}"></i></span>` : '<span></span>'}<span class="st">${top ? `${old ? '~' : ''}${used}%` : '–'}</span></button>`
+// The windows of an Account, each a line: its name, a meter, the percent and when it begins again.
+const windowRow = (w, name, old) => {
+  const used = w && live(w) ? Math.round(w.used) : 0
+  return `<span class="w"><span class="d">${name}</span><span class="meter"><i data-w="${used}"></i></span><span class="st">${w ? `${old ? '~' : ''}${used}%` : '–'}</span><span class="d">${w?.resetsAt && live(w) ? again(w.resetsAt) : ''}</span></span>`
 }
 
+// An Account: its name with why it does no work now, and beside it a line for the window that runs and one for the week. One of a
+// website has no quota that is known, and is its name with that alone.
+const quotaRow = (a) => {
+  const old = dated(a),
+    ends = expiring(a),
+    two = COMMAND.test(a.ref),
+    why = [
+      two && halted(a) ? halted(a).replace(/(, )?back .*$/, '') || 'paused' : halted(a),
+      two && !a.windows.length && !halted(a) && 'quota not known',
+      old && 'read ' + again(old),
+      ends && 'reset expires ' + again(ends),
+    ]
+      .filter(Boolean)
+      .join(', '),
+    of = (name) => a.windows.find((w) => w.name === name),
+    name = `<span class="nm"><span class="t">${e(signName(a.ref))}</span>${why ? `<span class="${a.state === 'signed-out' ? 'bad' : 'd'}">${e(cap1(why))}</span>` : ''}</span>`
+  return `<button class="q${two ? ' two' : ''}" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}">${name}${two ? `<span class="ws">${windowRow(of('five_hour'), '5 hours', old)}${windowRow(of('seven_day'), 'Week', old)}</span>` : ''}</button>`
+}
+
+// The Accounts by their Provider, each a column: first those with a quota, then the websites.
 const quota = () => {
-  const L = D.accounts.filter((a) => COMMAND.test(a.ref)),
+  const at = (a) => a.ref.split('/')[0],
+    names = Object.fromEntries([['claude-code', 'Claude'], ['codex', 'Codex'], ...GR]),
+    all = [...new Set([...Object.keys(names), ...D.accounts.map(at)])].filter((k) => D.accounts.some((a) => at(a) === k)),
     unknown = D.accountsUnknown ? none(`The quota is not known.`) : D.accounts.length ? '' : none('No account is ready.')
-  return `<h2>Quota used</h2>${unknown || [...L.filter(able), ...L.filter((a) => !able(a))].map(quotaRow).join('') + (others().length ? `<button class="it" id="others" data-others="1"><span class="t">${othersName()}</span></button>` : '')}`
+  return `<div class="qh"><h2>Accounts</h2><span class="d">Release ${e(D.host.release)}</span></div>${
+    unknown ||
+    `<div class="qs">${all
+      .map((k) => {
+        const L = D.accounts.filter((a) => at(a) === k).sort((a, b) => a.ref.localeCompare(b.ref, 'en', { numeric: true }))
+        return `<section class="pv${COMMAND.test(L[0].ref) ? ' two' : ''}"><h3>${e(own(names, k) ?? cap(k))}</h3>${L.map(quotaRow).join('')}</section>`
+      })
+      .join('')}</div>`
+  }`
 }

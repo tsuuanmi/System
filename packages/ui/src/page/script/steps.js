@@ -67,7 +67,18 @@ const FIGURES = ['Model', 'Account', 'Time', 'Tokens in', 'Cached', 'Tokens out'
   // The hour of a step, with the day where that is another.
   hourOf = (t) => (dm(t) === onDay ? hm(t) : moment(t)),
   oneLine = (name, [kind, says], at, figures) =>
-    `<div class="line"><span><span class="sn">${e(name)}</span>${says ? ` <span class="st${kind && ' ' + kind}">${e(says)}</span>` : ''}${at ? ` <span class="d">${hourOf(at)}</span>` : ''}</span>${FIGURES.map((_, i) => `<span class="f">${e(figures[i] ?? '')}</span>`).join('')}</div>`,
+    `<div class="line"><span><span class="sn">${e(name)}</span>${says ? ` <span class="st${kind && ' ' + kind}">${e(says)}</span>` : ''}</span><span class="f">${e(figures[2] ?? '')}</span><span class="f">${e(figures[6] ?? '')}</span></div>`,
+  // Who did a step and when, and what it read and wrote: below its line once that is open.
+  usedOf = (at, [who, where, , given, cached, got]) =>
+    dim(
+      [
+        at && hourOf(at),
+        who && who !== '–' ? who + (where ? ' on ' + where : '') : where,
+        given && given !== '–' && `${given} tokens in${cached && cached !== '–' ? ` (${cached} cached)` : ''}, ${got} out`,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    ),
   summed = (L, put) => {
     const known = L.filter((v) => v !== undefined)
     return known.length ? put(known.reduce((a, b) => a + b)) + (known.length < L.length ? '+' : '') : L.length ? '–' : ''
@@ -249,17 +260,15 @@ const evidence = (chain) => {
     key = 'crit ' + chain[0].id
   return fold(
     key,
-    `Evidence: ${left ? cameOf('succeeded', '', { criteria: L, criteriaLeft: left })[1] : `${L.filter((c) => c.status === 'met').length} of ${L.length} met`}`,
+    `<b>Evidence</b> <span class="d">${left ? cameOf('succeeded', '', { criteria: L, criteriaLeft: left })[1] : `${L.filter((c) => c.status === 'met').length} of ${L.length} met`}</span>`,
     `<div class="proof">${L.map((c) =>
       fold(
         `${key} ${c.id}`,
-        `<span class="st${unmet(c) ? ' bad' : ''}">${own({ met: 'Met', check: 'Check' }, c.status) ?? 'Not met'}</span><span class="need">${inline(anon(own(needs, c.id) ?? c.id))}</span>`,
+        `<span class="st${unmet(c) ? ' bad' : ''}">${own({ met: '✓', check: '✓' }, c.status) ?? 'Not met'}</span><span class="need">${inline(anon(own(needs, c.id) ?? c.id))}</span>`,
         textHtml(anon(c.evidence)),
         unmet(c),
       ),
-    ).join('')}</div>` +
-      dim(left && `${left} more ${left === 1 ? 'criterion' : 'criteria'}`) +
-      dim(chain.map(({ w }) => w.id).join(', ')),
+    ).join('')}</div>` + dim(left && `${left} more ${left === 1 ? 'criterion' : 'criteria'}`),
     L.some(unmet),
   )
 }
@@ -304,17 +313,21 @@ const stepRow = (w, s, heard) => {
         [kind, came] = cameOf(a.status, lost && a.endedAt ? 'lost, found at ' + hourOf(a.endedAt) : word(a.status, s.kind === 'check'), a),
         say = a === last ? note : dim
       return (
-        (one ? '' : oneLine(`Try ${(s.earlier || 0) + i + 1}`, [kind, cap1(came)], a.startedAt, figuresOf(s, a))) +
+        (one
+          ? ''
+          : oneLine(`Try ${(s.earlier || 0) + i + 1}`, [kind, cap1(came)], a.startedAt, figuresOf(s, a)) +
+            usedOf(a.startedAt, figuresOf(s, a))) +
         say(wasOff(a)) +
         say(a.reason && cap1(because(a.reason)))
       )
     }).join(''),
     inside =
+      (s.tries < 2 ? usedOf(began, figuresOf(s)) : '') +
       (s.reason !== last?.reason ? note(s.reason && cap1(because(s.reason))) : '') +
       dim(s.earlier && s.earlier + ' earlier Attempts not shown.') +
       triesHtml +
-      (unnamed(said).replace(/\s+/g, ' ').replace(/\.$/, '') !== first ? textHtml(said.trim()) : ''),
-    row = oneLine(roundOf(w, s), [kind, says], began, figuresOf(s)) + (first && `<div class="first">${inline(anon(first))}</div>`)
+      (said.trim() && !heard ? textHtml(unnamed(said)) : heard && said ? textHtml(unnamed(said)) : ''),
+    row = oneLine(roundOf(w, s), [kind, says], began, figuresOf(s)) + ''
   return `<li${kind && ` class="${kind}"`}>${inside ? fold(`step ${w.id} ${s.id}`, row, inside) : row}${why && `<p class="bad">${inline(why)}</p>`}</li>`
 }
 
@@ -398,13 +411,11 @@ const chainHtml = (X, chain, prs) => {
       first.x.workflow === 'development' &&
       opening(first.w?.steps?.find((s) => s.id === 'implement' && s.state === 'succeeded')?.attempts.at(-1)?.said),
     day = began ? dm(began) : '',
-    heads = `<div class="line heads"><span></span>${FIGURES.map((h) => `<span class="f">${h}</span>`).join('')}</div>`,
     works = ((onDay = day), chain).map(
       ({ info, w, x }) => (w?.steps ? `<ol class="steps">${stepRows(w, x, changed && w === first.w)}</ol>` : '') + stateOf(X, info, w, x),
-    ),
-    links = published(read, prs)
+    )
   return `<div class="behind">${about('Why', goal && lead('why ' + first.id, goal))}${about('What changed', changed && lead('what ' + first.id, changed))}${about(
     `How it went${day && `<span class="on">${day}</span>`}`,
-    `<div class="went">${read.length ? heads : ''}${works.join('')}${links && `<ol class="steps">${links}</ol>`}</div>`,
+    `<div class="went">${works.join('')}</div>`,
   )}${evidence(read)}</div>`
 }

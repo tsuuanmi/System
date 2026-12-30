@@ -8,7 +8,7 @@ const GROUPS = [
   ['waiting', 'Waiting', false, 'Starts by hand once the thing named is there.'],
   ['todo', 'To do', true],
   ['later', 'Later', false, 'Put aside on purpose, not planned yet.'],
-  ['done', 'Done', false],
+  ['done', 'Done', false, 'Listed tasks, the last 7 days.'],
 ]
 
 // The pull requests of a task that are open: by its list, or without that by the list of the open ones, which `seen` is of.

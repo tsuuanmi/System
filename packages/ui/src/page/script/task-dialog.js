@@ -136,7 +136,8 @@ const taskHtml = (X) => {
     stood = (waitsFor(t) ? `Waits for you, ${state.toLowerCase()}` : state) + (done ? doneOn(t) : ''),
     sums = sumOf((all || []).slice(0, X.want).flatMap((chain) => chain.map((c) => c.w || {})))
       .filter(Boolean)
-      .join(', '),
+      .join(', ')
+      .replace(/\$\S+$/, '$& at API prices'),
     facts = [
       own(SIGNS, t.column) && !landed(t) ? `<span class="bad">${stood}</span>` : stood,
       still.join(', ') + (last && !done ? (prs.length === 1 ? ' ' : ', the last ') + dayOf(last) : ''),
@@ -144,9 +145,8 @@ const taskHtml = (X) => {
       e(t.workers.map(called).join(', ')),
       /^(before|after)-/.test(t.when) && !done && 'Due ' + e(cap(t.when).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())),
       sums && (total > X.want ? `Last ${X.want} changes: ` : '') + sums,
-      e(t.id),
     ].filter(Boolean)
-  return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2><div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${says && `<p class="d stands">${says}${t.byHand ? ' Written by hand.' : ''}</p>`}${works}${worksAt(X)}`
+  return `<h2><span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}</h2><div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${says && `<p class="d stands">${says}${t.byHand ? ' Written by hand.' : ''}</p>`}${works}`
 }
 
 // Written again, the dialog keeps its place and the focus.

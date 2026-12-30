@@ -107,7 +107,8 @@ const tree = () => {
 // one that is not there. "?new" is what is new, on a phone, where it is a page of its own.
 const topicTo = (t, part) => `#research?topic=${encodeURIComponent(t.project)}/${encodeURIComponent(t.id)}${part ? '&part=' + part : ''}`,
   TOPIC = /^#research\?topic=([^/&]*)\/([^&]*)(?:&part=(\w*))?$/,
-  NEW = '#research?new'
+  NEW = '#research?new',
+  ASKS = '#research?questions'
 const topicOf = (T, hash = location.hash) => {
   const m = TOPIC.exec(hash)
   if (m)
@@ -372,6 +373,41 @@ const untold = () =>
   (D.unknown.some((x) => x.startsWith('research.list: ')) ? '<p class="d gap">The answers are not known.</p>' : '') +
   (D.resultsMore ? '<p class="d gap">Older answers of research are not read.</p>' : '')
 
+// Every Question that is being asked, and those to come under the day of each: its hour, its title and its Topic.
+const plannedAll = () =>
+  plans()
+    .flatMap((s) =>
+      (s.turn?.questions || []).filter((q) => comes(s, q)).map((q) => ({ ...q, project: s.project || '', topic: q.topic ?? s.name })),
+    )
+    .filter(mine)
+    .sort((a, b) => new Date(a.at) - new Date(b.at))
+const runningAll = () => D.results.filter((r) => r.status === 'running' && mine(r))
+const askLine = (at, name, project, topic) =>
+  `<a class="it an full nw ask" href="${e(topicTo({ project, id: topic }))}"><span class="d hr">${at}</span><span><span class="t">${e(bare(name))}</span><span class="d">${e(topicName(project, topic))}</span></span></a>`
+const topicName = (project, id) => D.learning?.topics.find((t) => t.project === project && t.topic === id)?.title || titleOf(project, id)
+const questions = (h) => {
+  const runs = runningAll(),
+    L = plannedAll()
+  return (
+    headedBy(
+      h,
+      'Being asked now',
+      runs.length ? runs.map((r) => askLine(hm(r.at), r.title || r.id, r.project, r.topic)).join('') : none('None at this moment.'),
+    ) +
+    [...new Set(L.map((q) => dm(q.at)))]
+      .map((day) =>
+        headedBy(
+          h,
+          day === dm(clock()) ? 'Today' : day,
+          L.filter((q) => dm(q.at) === day)
+            .map((q) => askLine(hm(q.at), q.title || q.file, q.project, q.topic))
+            .join(''),
+        ),
+      )
+      .join('')
+  )
+}
+
 const research = () => {
   const T = tree(),
     t = topicOf(T),
@@ -380,10 +416,12 @@ const research = () => {
   paper = t?.note.trim() ? paperOf(t) : undefined
   if (t && !wide())
     return `${back}<h1>${e(t.title)}</h1><div class="cols">${lane((part ? `lane-${part[0]}-` : 'lane-topic-') + t.key, t.title, `<p class="d">${whose(t.project, 'No project')}</p>${said()}${topicHtml(t, '', 'h2', part)}${untold()}`)}</div>`
+  if (!t && !wide() && location.hash === ASKS)
+    return `${back}<h1>Questions</h1><div class="cols">${lane('lane-asks', 'Questions', questions('h2'))}</div>`
   if (!t && !wide() && location.hash === NEW)
     return `${back}<h1>What is new</h1><div class="cols">${lane('lane-new', 'What is new', news('h2'))}</div>`
   const top = `<div class="top"><h1>Research</h1></div>`,
-    fresh = `<a class="it one" id="new" href="${wide() ? '#research' : NEW}"${t || !wide() ? '' : ' aria-current="true"'}><span><span class="t">What is new</span><span class="d">${insights().length || (D.learning && !unlearned() ? 0 : '')}</span></span></a>`,
+    fresh = `<a class="it one" id="new" href="${wide() ? '#research' : NEW}"${t || !wide() || location.hash === ASKS ? '' : ' aria-current="true"'}><span><span class="t">What is new</span><span class="d">${insights().length || (D.learning && !unlearned() ? 0 : '')}</span></span></a><a class="it one" id="asks" href="${ASKS}"${location.hash === ASKS ? ' aria-current="true"' : ''}><span><span class="t">Questions</span><span class="d">${runningAll().length ? runningAll().length + ' now, ' : ''}${plannedAll().length} to come</span></span></a>`,
     // Without the Project of a file its line stands by itself.
     list = lane(
       'lane-topics',
@@ -396,6 +434,8 @@ const research = () => {
         untold(),
     )
   if (!wide()) return `${top}<div class="cols">${list}</div>`
+  if (!t && location.hash === ASKS)
+    return `${top}<div class="cols res">${list}${lane('lane-asks', 'Questions', `<div class="behind"><h2 id="mid" tabindex="-1">Questions</h2>${questions('h3')}</div>`, ' pane')}</div>`
   if (!t)
     return `${top}<div class="cols res">${list}${lane('lane-new', 'What is new', `<div class="behind"><h2 id="mid" tabindex="-1">What is new</h2>${news('h3')}</div>`, ' pane')}</div>`
   // The contents have a column of their own where the window has the room.

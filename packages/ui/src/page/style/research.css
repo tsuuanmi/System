@@ -113,3 +113,28 @@ h4.hh {
 .beh .d {
   margin-left: auto;
 }
+
+.ask {
+  align-items: baseline;
+}
+.ask .hr {
+  flex: none;
+  width: 3em;
+}
+.it.ask > span:first-of-type {
+  flex: none;
+}
+.it.ask > span:last-of-type {
+  flex: 1;
+  display: flex;
+  gap: var(--s5);
+  align-items: baseline;
+}
+.it.ask > span:last-of-type .t {
+  flex: 1;
+}
+@media (max-width: 820px) {
+  .it.ask > span:last-of-type {
+    display: block;
+  }
+}
