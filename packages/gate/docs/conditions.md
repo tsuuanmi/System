@@ -38,5 +38,5 @@ It holds the merge while the head is the commit it started from. No timer repeat
 
 The files are `FILES` and the parts `PARTS` in `src/rule.ts`. A part is a section of a document with those under it, a declaration of a source, or a key of a `package.json`. It counts when its text changes, or when it is added, removed or renamed; the comment above a declaration does not.
 
-- **A script** is asked about. One joins `SCRIPTS` there only while no workflow, `package.json`, other script or source names it, and no test file with a rule of its own imports it.
+- **A script** in `scripts/` is asked about.
 - **A skipped test** is asked about when a new line begins with the call, as in `test.skip(`. Any other line that names a skip is for the review to count.

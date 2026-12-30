@@ -559,7 +559,6 @@ describe('what the change itself asks', () => {
         { ...BASE, ...base, 'packages/api/tests/kept.test.ts': kept },
         {
           ...change,
-          'scripts/reopen-remote-control.sh': 'new\n',
           'packages/runtime/src/codex.ts': 'new\n',
           'packages/api/tests/a.test.ts': "test('a', () => { assert.equal(a, 2) })\n",
           'packages/api/tests/kept.test.ts': `test('new', () => { assert.ok(2) })\n${kept}`,

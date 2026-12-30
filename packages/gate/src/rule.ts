@@ -36,15 +36,9 @@ export function outdating(paths: string[], since: string[]): string[] {
 const CI = 'CI or what `pnpm check` runs'
 const RULE = 'the merge rule'
 
-/**
- * The scripts that neither CI nor `pnpm check` runs, but a test that runs one as the thing it tests; `workflow.test.ts` holds
- * the list to that. `scripts/tests.ts` is none of them: a test file with a rule of its own imports it, so its code runs beside that rule.
- */
-export const SCRIPTS = ['scripts/reopen-remote-control.sh']
-
 /** The files that the operator is asked about whenever they change, by what they hold. */
-const FILES: [string, { test(path: string): boolean }][] = [
-  [CI, { test: (path) => !SCRIPTS.includes(path) && /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|\.nvmrc$)/.test(path) }],
+const FILES: [string, RegExp][] = [
+  [CI, /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|\.nvmrc$)/],
   [
     RULE,
     /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/peer|bin\/guard)\.ts$|packages\/work\/workflows\/review\.yml$)/,

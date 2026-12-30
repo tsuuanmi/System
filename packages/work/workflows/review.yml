@@ -1,6 +1,6 @@
 # An independent reading of a pull request: a Worker that did not write the change reads it at its head and says whether the evidence holds. The Host names it with its short findings in the one comment on the pull request's reviews; it merges nothing and blocks nothing.
 id: review
-version: 11
+version: 12
 task:
   title: { kind: line, required: true }
   reviews: { kind: line, required: true }
@@ -31,4 +31,4 @@ steps:
       Near the end write the short part, which a program reads: the line `Short findings:` alone, then one line for each of your findings and nothing else, `- important: <file>:<line>: <what is wrong>` or `- minor: <file>:<line>: <what is wrong>`, each at most 200 characters, or the one line `- none`. No code fence, no heading, no line broken in two, and without the list of older faults. It repeats what you wrote above and replaces none of it.
       End your text with one last line right after it, alone and in exactly this form, which a program reads: `Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
       `important` is the number of your important findings, without the list of older faults. `tests-weakened` is the number of tests in that list.
-      `always-asked` names each of these that the change touches, separated by a comma and a space: `credentials` (logins or credentials: a change of how a login is obtained, stored, read, sent, renewed, shown or hidden; in doubt, name it), `permissions` (permissions, the sandbox of a Worker included), `merge-rule` (the rule that says who may merge, or what keeps a reviewer independent), `check` (code that runs or contains the Check), `ci` (CI, what says which commands the Check runs, or a file under scripts/, but for one that the repository lists as run by neither CI nor the Check), `dependency` (a new dependency, a raised version or an allowed install script). It is `none` when the change touches none of them.
+      `always-asked` names each of these that the change touches, separated by a comma and a space: `credentials` (logins or credentials: a change of how a login is obtained, stored, read, sent, renewed, shown or hidden; in doubt, name it), `permissions` (permissions, the sandbox of a Worker included), `merge-rule` (the rule that says who may merge, or what keeps a reviewer independent), `check` (code that runs or contains the Check), `ci` (CI, what says which commands the Check runs, or a file under scripts/), `dependency` (a new dependency, a raised version or an allowed install script). It is `none` when the change touches none of them.
