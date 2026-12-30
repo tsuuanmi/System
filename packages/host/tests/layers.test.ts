@@ -90,8 +90,10 @@ test('the choice of the tests of a change still reaches what no import shows, an
   assert.ok(reaches('host/tests/work', 'docs/operations/turn-on-the-sandbox.md'), 'a document that the test reads')
   assert.ok(reaches('work/tests/work', 'packages/work/workflows/development.yml'))
   assert.ok(reaches('ui/tests/page', 'packages/ui/src/page/script/base.js'), 'a file of the page, which `page.ts` names')
-  for (const file of ['shared/AGENTS.md', 'skills/test/SKILL.md', 'skills/verify/SKILL.md'])
-    assert.ok(reaches('host/tests/work', `.agents/${file}`), `the text of ${file}, which the Host gives a Worker`)
+  for (const file of ['shared/AGENTS.md', 'skills/test/SKILL.md', 'skills/verify/SKILL.md']) {
+    for (const from of ['host/tests/work', 'work/tests/rounds'])
+      assert.ok(reaches(from, `.agents/${file}`), `${from}: the text of ${file}, which the Host gives a Worker`)
+  }
   assert.ok(!reaches('work/tests/rounds', '.agents/skills/release/SKILL.md'), 'a skill that no step names')
   assert.ok(!reaches('work/tests/work', 'packages/ui/src/page/index.html'), 'a choice of everything is no choice')
 })
@@ -163,13 +165,18 @@ f('.', '../data/after-one.txt')
   write('packages/a/tests/new.test.ts')
 
   const run = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [join(root, 'scripts', 'tests.ts'), ...args], { cwd, encoding: 'utf8' })
+  const chosen = (cwd: string, ...args: string[]) => {
+    const { status, stdout, stderr } = run(cwd, ...args)
+    assert.equal(status, 0, stderr)
+    return stdout
+  }
   /** The whole paths, one to a line: what `node --test` is given. */
   const lines = (...names: string[]) => names.map((name) => `packages/${name.replace('/', '/tests/')}.test.ts\n`).join('')
-  assert.equal(run(root).stdout, lines('a/committed', 'a/new', 'a/uncommitted', 'work/flows'))
-  assert.equal(run(join(root, 'packages/a/src'), 'committed.ts').stdout, lines('a/committed'), 'a named file, from where it is named')
-  for (const file of only) assert.equal(run(root, `packages/${file}`).stdout, lines('a/entry'), file)
-  assert.equal(run(root, 'packages/c/package.json').stdout, lines('a/gone', 'a/lost'), 'the exports of a package, for an import that they no longer serve')
-  assert.equal(run(root, 'package.json').stdout.trim().split('\n').length, 8, 'a file that can change every test')
+  assert.equal(chosen(root), lines('a/committed', 'a/new', 'a/uncommitted', 'work/flows'))
+  assert.equal(chosen(join(root, 'packages/a/src'), 'committed.ts'), lines('a/committed'), 'a named file, from where it is named')
+  for (const file of only) assert.equal(chosen(root, `packages/${file}`), lines('a/entry'), file)
+  assert.equal(chosen(root, 'packages/c/package.json'), lines('a/gone', 'a/lost'), 'the exports of a package, for an import that they no longer serve')
+  assert.equal(chosen(root, 'package.json').trim().split('\n').length, 8, 'a file that can change every test')
   const unknown = run(root, 'packages/a/src/deep.ts', 'packages/a/src/nowhere.ts')
   assert.deepEqual([unknown.status, unknown.stdout], [1, ''])
   assert.match(unknown.stderr, /nowhere\.ts/)
@@ -216,7 +223,7 @@ if (guide.includes('killed')) process.kill(process.ppid, 'SIGKILL')
 
   const { NODE_TEST_CONTEXT: _, NODE_DISABLE_COMPILE_CACHE: _off, ...env } = process.env
   /** Holds what the last part of the Check ran and said of it after `change` of the base, and gives its output. */
-  const after = (change: () => void, status: number, ran: string[], said: RegExp) => {
+  const after = (change: () => void, status: number, ran: string[] | undefined, said: RegExp) => {
     git('reset', '--quiet', '--hard', base)
     git('clean', '--quiet', '-fd')
     git('update-ref', 'refs/remotes/origin/dev', later)
@@ -226,7 +233,8 @@ if (guide.includes('killed')) process.kill(process.ppid, 'SIGKILL')
     // A Check keeps the end of a long output.
     assert.match(lines.at(-1)!, said, `the last line, after the output of the tests: ${run.stdout}${run.stderr}`)
     assert.equal(lines.at(-1), lines[0], 'the line before the tests and the one after them')
-    assert.deepEqual([run.status, [...run.stdout.matchAll(/ran (\w+)/g)].map(([, name]) => name).sort()], [status, ran], run.stdout + run.stderr)
+    assert.equal(run.status, status, run.stdout + run.stderr)
+    if (ran) assert.deepEqual([...run.stdout.matchAll(/ran (\w+)/g)].map(([, name]) => name).sort(), ran, run.stdout + run.stderr)
     return run.stdout
   }
   const guide = (text: string) => write('docs/guide.md', `${text}\n`)
@@ -235,8 +243,8 @@ if (guide.includes('killed')) process.kill(process.ppid, 'SIGKILL')
   const several = () => (guide('changed'), commit(), write('docs/new.md'), rmSync(join(root, 'docs/unread.md')))
   assert.ok(after(several, 0, ['guide'], choice).includes(join(root, 'node_modules')), 'the compile cache is that of `pnpm test`')
   after(() => guide('red'), 1, ['guide'], choice)
-  // A signal ends the run of the tests before it prints what they said.
-  after(() => guide('killed'), 1, [], choice)
+  // A signal ends the run of the tests, before or after it prints what they said.
+  after(() => guide('killed'), 1, undefined, choice)
 
   const every: [change: () => void, why: RegExp, status?: number][] = [
     [() => (guide('red'), write('packages/a/src/new.ts')), /: packages\/a\/src\/new\.ts differs/, 1],

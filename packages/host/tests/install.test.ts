@@ -425,15 +425,19 @@ test('a run that was cut short is finished by the next without a second update, 
   assert.equal(readFileSync(join(m.home, aside, 'theirs'), 'utf8'), "the person's work\n")
   assert.ok(ended.stderr.includes(`${source} has no origin/main, so it was renamed to ${join(m.home, aside)}\n`), ended.stderr)
 
-  // It ended between the release and the launcher, and the home has a store. With a git too old for the update that writes
-  // the launcher it says so. With another it names the command, which works in a shell that has no corepack, and runs nothing.
+  // It ended between the release and the launcher. With a git too old for the update that writes the launcher it says so,
+  // and neither runs that update nor names its command.
   const store = join(m.home, 'state.sqlite')
   rmSync(launcher(m))
-  writeFileSync(store, 'store')
   m.standIn('git', `[ "$1" != --version ] || { echo 'git version 2.25.1'; exit 0; }\nexec '${realGit}' "$@"`)
-  const old = stopped(await install(m), /needs git 2\.31 or later, and this is git 2\.25\.1/)
-  assert.doesNotMatch(old.stderr, /^PATH=/m)
+  for (const served of [false, true]) {
+    if (served) writeFileSync(store, 'store')
+    const old = stopped(await install(m), /needs git 2\.31 or later, and this is git 2\.25\.1/)
+    assert.doesNotMatch(old.stderr, /^PATH=/m)
+    assert.equal(existsSync(launcher(m)), false)
+  }
   newGit()
+  // With a store it runs nothing and names the command, which works in a shell that has no corepack.
   symlinkSync(join(fixtures, 'corepack'), join(m.home, 'node', `v${NODE_VERSION}`, 'bin', 'corepack'))
   const stored = await install(m)
   assert.equal(stored.status, 1, stored.stderr)
@@ -668,6 +672,7 @@ test('the sudo commands are printed, and run only on a terminal after y', { time
     yes.output,
     /still cannot make a process namespace[^]*\/etc\/apparmor\.d\/system-bwrap was written[^]*sudo apparmor_parser -R \/etc\/apparmor\.d\/system-bwrap && sudo rm \/etc\/apparmor\.d\/system-bwrap/,
   )
+  assert.doesNotMatch(yes.output, /when-something-fails/)
   assert.deepEqual(bySudo(m).sort(), ['apparmor_parser -r /etc/apparmor.d/system-bwrap', 'tee /etc/apparmor.d/system-bwrap'])
 
   // Neither git nor bubblewrap: PATH holds only what the checks need.
@@ -730,7 +735,7 @@ test('a client makes one token that only its user can read, shows its digest alo
   const proxied: string[] = []
   const proxy = createServer((request, response) => {
     proxied.push(request.url!)
-    response.end()
+    response.writeHead(502).end()
   })
     .on('connect', (request, socket) => {
       proxied.push(request.url!)
@@ -821,7 +826,9 @@ test('for a worker the operator makes an account that the key of the Host opens,
   const run = (extra: string[] = []) => install(m, [...args, ...extra], text)
 
   assert.equal((await run(['--check'])).status, 1)
-  assert.doesNotMatch(m.called(), /^sudo/m)
+  // Without a terminal the account is not made: its command is printed.
+  stopped(await run(), /^  sudo useradd .* --password '\*' --user-group worker-account$/m)
+  assert.deepEqual(bySudo(m), [])
 
   // A name that stands where the new profile is written is no way for root to another file.
   const fresh = join(m.dir, '.system-worker-bwrap.new')
@@ -1033,7 +1040,12 @@ test('in its account a worker gets Node and the System of the commit asked for, 
   assert.equal((await builds('2.54')).status, 0)
   // Where it is not of the Host's version either, it is named and stays, whatever else a build lacks.
   rmSync(join(include, 'expat.h'))
-  await stopsAt('2.55', new RegExp(`${own}/git is 2\\.54\\.1, which this script did not build`))
+  const theirs = new RegExp(`${own}/git is 2\\.54\\.1, which this script did not build`)
+  await stopsAt('2.55', theirs)
+  // So is one without the sum that the script leaves beside its own, also where it could be built over.
+  writeFileSync(join(include, 'expat.h'), '')
+  rmSync(join(own, '..', 'built-by-install.sh'))
+  await stopsAt('2.55', theirs)
 })
 
 test('a script cut before its last line changes and calls nothing', async (t) => {
