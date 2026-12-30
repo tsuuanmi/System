@@ -12,9 +12,6 @@ export interface Change {
   after?: string
 }
 
-/** The kinds of the line that need clean reviews by two Accounts. The operator is asked about each other one. */
-export const TWICE = ['check']
-
 export const isTest = (path: string): boolean => /^packages\/[^/]+\/tests\/|\.test\.ts$/.test(path)
 
 /** The lines added or deleted outside tests and documents. */
@@ -49,8 +46,8 @@ const RULE = 'the merge rule'
 const UNRUN = 'a script that neither CI nor `pnpm check` runs'
 const JUDGES = 'what judges Research or Operations, or a skill'
 
-/** What needs reviews by two Accounts. The operator is asked about each other kind but `JUDGES`, which needs one review. */
-const REREAD = new Set([CHECK, LOGINS, PERMISSIONS, UNRUN])
+/** What a review of the head settles. The operator is asked about each other kind. */
+const REVIEWED = new Set([CHECK, LOGINS, PERMISSIONS, UNRUN, JUDGES])
 
 /**
  * The scripts that neither CI nor `pnpm check` runs, but a test that runs one as the thing it tests; `workflow.test.ts` holds
@@ -401,22 +398,19 @@ function touches(changes: Change[], wanted: (kind: string) => boolean): string[]
   return [...touched].filter(([kind]) => wanted(kind)).map(([kind, what]) => `the change touches ${kind}: ${what.join('; ')}`)
 }
 
-/** Every reason the change itself gives for reviews of its head by two Accounts, whatever its size. */
-export const rereads = (changes: Change[]): string[] => touches(changes, (kind) => REREAD.has(kind))
-
-/** Those of them that are logins, for which fewer reviews count. */
-export const logins = (changes: Change[]): string[] => touches(changes, (kind) => kind === LOGINS)
-
-/** Every reason the change itself gives for one review of its head, whatever its size: what it touches, or that it is of tests alone. */
+/** Every reason the change itself gives for a review of its head, whatever its size: what it touches, or that it is of tests alone. */
 export function judging(changes: Change[]): string[] {
   const tests = size(changes) ? [] : changes.filter(({ path }) => isTest(path)).map(({ path }) => path)
   return [
-    ...touches(changes, (kind) => kind === JUDGES),
+    ...touches(changes, (kind) => REVIEWED.has(kind)),
     ...(tests.length ? [`the change has 0 lines outside tests and documents, and changes tests: ${tests.join('; ')}`] : []),
   ]
 }
 
-/** Every reason the change itself gives for one review of its head that names no weakened test, whatever its size. */
+/** Those of them that are logins, for which fewer reviews count. */
+export const logins = (changes: Change[]): string[] => touches(changes, (kind) => kind === LOGINS)
+
+/** Every reason the change itself gives for a review of its head that names no weakened test, whatever its size. */
 export const recounts = (changes: Change[]): string[] =>
   changes
     .filter(({ path }) => isTest(path))
@@ -431,9 +425,12 @@ export const guards = (changes: Change[]): string[] => changes.filter(({ path })
 /** Every reason the change itself gives to ask the operator. */
 export function asks(changes: Change[]): string[] {
   return [
-    ...touches(changes, (kind) => !REREAD.has(kind) && kind !== JUDGES),
+    ...touches(changes, (kind) => !REVIEWED.has(kind)),
     ...changes.flatMap(dependencies),
     ...changes.filter(({ added }) => added === undefined).map(({ path }) => `${path} is binary, so what changed in it cannot be read`),
     ...changes.filter(({ path }) => isTest(path)).flatMap((change) => weakened(change).ask),
   ]
 }
+
+/** Whether the changes are of documents alone, and none gives a reason to ask or for a review. */
+export const ordinary = (changes: Change[]): boolean => changes.every(({ path }) => path.endsWith('.md')) && !asks(changes).length && !judging(changes).length

@@ -27,7 +27,7 @@ Part of [gate](../README.md). What to do about each is in [step 6 of the `orches
 - An `investigate` Work that counts as the review of a pull request that no Work owns.
 - Whether an important finding is disputed. Only a new head closes one here; on the operator's answer the Coordinator merges by hand.
 - Who wrote a commit without the trailer `Attempt:`.
-- The login behind a Worker: two rows of one login count as two Accounts.
+- The login behind a Worker: a writer's other row of one login counts as another Account.
 
 ## The change
 
