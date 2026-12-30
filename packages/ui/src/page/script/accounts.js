@@ -19,13 +19,11 @@ const state = (a) => {
 
 const ready = (a) => a.state === 'headroom' || a.state === 'blind'
 
-// The Accounts that a command signs in.
-const COMMAND = /^(?:claude-code|codex)\//,
-  // What an Account is called on every page: its label, or "Muse 1" for muse-website/1 by the Provider that the quota lists it under.
-  title = (r) => {
-    const [, place, nth] = /^([^/]+)\/(.+)$/.exec(r) || []
-    return own(D.labels, r) ?? (place ? `${own(Object.fromEntries(GR), place) ?? cap(place)} ${nth}` : r)
-  }
+// What an Account is called on every page: its label, or "Muse 1" for muse-website/1 by the Provider that the quota lists it under.
+const title = (r) => {
+  const [, place, nth] = /^([^/]+)\/(.+)$/.exec(r) || []
+  return own(D.labels, r) ?? (place ? `${own(Object.fromEntries(GR), place) ?? cap(place)} ${nth}` : r)
+}
 
 // The ref, where another name stands above it, and the email.
 const ids = (a) => [title(a.ref) !== a.ref && a.ref, a.email].filter(Boolean).join(', ')

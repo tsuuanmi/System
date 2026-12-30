@@ -88,6 +88,13 @@
       grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr);
       grid-template-rows: minmax(0, 1fr) auto;
     }
+    /* Nothing waits: the quota stands at the top, without the empty columns. */
+    .cols.home.idle {
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+    .idle > .lane:not(#lane-system) {
+      display: none;
+    }
     .home .pane {
       padding: var(--s7) var(--s10) var(--s9);
     }
