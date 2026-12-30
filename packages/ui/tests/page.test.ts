@@ -3757,7 +3757,7 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
   assert.match(declared('.ends'), /display:flex;flex-wrap:wrap;.*max-width:50%;height:1\.35em;overflow:hidden/)
   // What Waiting and Later mean is a line below their heading, so it folds with them; no other place says it.
   const lines = {
-    waiting: 'Starts by itself or by you once the thing named is there.',
+    waiting: 'Starts by hand once the thing named is there.',
     later: 'Put aside on purpose, not planned yet.',
   }
   // It is as far from the first row as from the heading: in the wide layout, on a phone and under a finger.

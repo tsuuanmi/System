@@ -143,7 +143,7 @@ const idOf = (map: YAMLMap) => map.get('id')
 /** One field on lines of its own, the first without the spaces before it. `short` keeps a text of several lines on one. */
 function field(key: string, value: unknown, indent: number, eol: string, short = false): string {
   const text = Array.isArray(value)
-    ? `${key}: [${value.map((one) => stringify(one).trimEnd()).join(', ')}]`
+    ? `${key}: [${value.join(', ')}]`
     : stringify(
         { [key]: value },
         {

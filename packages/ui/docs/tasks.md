@@ -11,7 +11,7 @@ Part of [ui](../README.md). Every item of the work lists, but those done over 7 
 | --- | --- |
 | Waits for you | A task with an open pull request that an item asked of the operator in the same Project names |
 | In progress | First what a Work, an open pull request or the list says goes on. Then, with the sign "Stalled", what nothing moves that the page can see, and with "Not known" what could not be checked |
-| Waiting | What starts by itself or by you once the thing it names is there |
+| Waiting | What starts by hand once the thing it names is there |
 | To do | What can begin |
 | Later | Waiting or to do, and its [`when`](../../../docs/operations/list-of-the-work.md) begins with `after-` |
 | Done | What is finished |
