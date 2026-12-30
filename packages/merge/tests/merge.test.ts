@@ -651,6 +651,7 @@ describe('drafts and the label `hold`', LINUX, () => {
         ['a later version', [none(16)], ['comment 7', 'ready 7', 'merge 7']],
         ['from before', [none(14)], []],
         ['it failed', [none(15, { status: 'failed' })], []],
+        ['its review did not succeed', [none(15, { steps: [...steps('implement', 'check'), { ...steps('review')[0]!, state: 'failed' }] })], []],
         ['a repair runs', [none(15), work(1, { status: 'running', repairs: id(7) })], []],
       ],
       async ([, works, writes]) => {

@@ -1184,8 +1184,8 @@ describe('the command', () => {
     await answers(here, 'not-yet', unread)
     here.review({ head: openedBy(here, { review: 'two' }, 'found') })
     await answers(here, 'not-yet', /missing: .* asks for two reviews/)
-    // A branch that names no Work.
-    openedBy(here, { review: 'none' })
+    // A branch that names no Work. Its files are its own: with those of the call before, one second could give both one commit, which has a review.
+    openedBy(here, { review: 'none' }, 'opened', { 'packages/api/src/e.ts': 'e\n' })
     here.github.pull.head.ref = 'feat/topic'
     await answers(here, 'not-yet', /missing: .* read /)
     // A text that the Host cannot give is a failed read, which gives no answer.

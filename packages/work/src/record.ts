@@ -308,7 +308,7 @@ export const storedRecordSchema = z.custom<WorkRecord>().superRefine((record, ct
 type StepView = WorkView['steps'][number]
 type AttemptView = StepView['attempts'][number]
 
-/** What the rounds of a pull request have come to: see `withRounds`. */
+/** What the rounds of a pull request have come to: see `withRounds`. A Work whose Task asks for no review has the first alone, its change. */
 export interface Rounds {
   /** The steps whose result is on the pull request, and the last tries that failed for the one that is not. */
   published: Set<string>
@@ -325,7 +325,7 @@ export interface Rounds {
 }
 
 export interface WorkState {
-  /** Only for a Work whose Workflow reviews its change. */
+  /** Only for a Work that `endsPublished`. */
   rounds?: Rounds
   admitted: Admitted
   /** Whether a client asked for the end of the Work. */
@@ -352,6 +352,12 @@ const short = (commit: string) => commit.slice(0, 12)
 const isText = (step: Workflow['steps'][number] | undefined): boolean => step?.kind === 'worker' && step.produces === 'text'
 /** Whether a Work goes on through the review of its change: its Workflow has a step that reads it. */
 export const hasRounds = ({ steps }: Workflow): boolean => steps.some(isText) && steps.some((step) => step.kind === 'check')
+/**
+ * Whether a Work ends only once its result is on the pull request: one that has its change reviewed, and one whose Task could
+ * ask for that and asked for no review. A repair, and a Work whose Task had no such field, is published after its end.
+ */
+const endsPublished = ({ workflow, destination, repair }: Admitted): boolean =>
+  hasRounds(workflow) || (destination !== undefined && repair === undefined && workflow.task?.review !== undefined)
 /** Whether a stored Work is one of the Workflow `diff-review`, which this release cannot run: its readers had the diff of a pull request and no repository. Its record has the fields of a review, and it is none. */
 export const readsDiff = ({ review, workflow }: Admitted): boolean => review !== undefined && workflow.id === 'diff-review'
 /** Whether a step repairs what a review of the same Work found. */
@@ -366,9 +372,9 @@ export function fold(stored: WorkRecord): WorkState {
   const { record } = known(stored)
   const [first, ...later] = record.events
   const steps: StepView[] = first.workflow.steps.map((step) => ({ id: step.id, kind: step.kind, state: 'pending', attempts: [] }))
-  const rounds: Rounds | undefined = hasRounds(first.workflow) ? { published: new Set() } : undefined
+  const rounds: Rounds | undefined = endsPublished(first) ? { published: new Set() } : undefined
   // The steps of a round are part of the Work once the review before them asks for a repair.
-  let reached = rounds ? first.workflow.steps.findIndex(isText) + 1 : steps.length
+  let reached = hasRounds(first.workflow) ? first.workflow.steps.findIndex(isText) + 1 : steps.length
   const view: WorkView = {
     id: record.id,
     status: 'running',

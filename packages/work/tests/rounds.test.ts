@@ -10,12 +10,14 @@ import type { Worker, WorkerRequest, WorkerResult } from '../src/index.ts'
 import { workflows } from '../src/workflows.ts'
 import { SUMMARY } from '../src/publish.ts'
 import {
+  behave,
   change,
   ctx,
   finished,
   gitHost,
   github,
   listPage,
+  nextSerial,
   publication,
   read,
   refused,
@@ -387,19 +389,62 @@ test('a development Work ends with a clean review, is repaired by its writer, en
   })
 })
 
-test('a Work whose Task asks for no review ends succeeded with its Check and its draft, also where nobody could review, and any other level has the steps of a review', {
+test('a Work whose Task asks for no review ends succeeded only once its draft is open, also where nobody could review, is published again like any other, and another level has the steps of a review', {
   timeout: 300_000,
 }, async (t) => {
   await gitHost(t, false)
-  const asks = (review?: string) => submit({ task: { ...taskObject(`Ask for ${review} review.`), ...(review === undefined ? {} : { review }) } })
+  const asks = (review?: string) =>
+    submit({ task: { ...taskObject(`Ask for ${review} review: ${nextSerial()}.`), ...(review === undefined ? {} : { review }) } })
   for (const level of [undefined, 'one', 'two']) await assert.rejects(asks(level), refused(/^no Worker with review\.finding is ready/), level)
-  const view = await publication((await asks('none')).work)
+  // It has not ended before the draft is there: the end is all that is waited for.
+  const view = await finished((await asks('none')).work)
   assert.deepEqual([view.status, view.check?.verdict], ['succeeded', 'pass'], view.reason)
   assert.deepEqual(
     view.steps.map(({ id }) => id),
     ['implement', 'check'],
   )
-  assert.deepEqual([view.publication!.attempts.map(({ outcome }) => outcome), pr(view).isDraft], [['opened'], true])
+  assert.deepEqual(
+    view.publication!.attempts.map(({ outcome }) => outcome),
+    ['opened'],
+  )
+  assert.equal(pr(view).isDraft, true)
+
+  // A repair of it is published after its end, as every repair is: its try names no step.
+  const adds = behave.worker
+  behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base!, 'repair.txt'), report })
+  const repair = await submit({ ref: undefined, task: { ...taskObject('Repair it.'), repairs: view.id } })
+  const ended = await finished(repair.work)
+  behave.worker = adds
+  assert.equal(ended.status, 'succeeded', ended.reason)
+  const repaired = await publication(repair.work)
+  assert.deepEqual([repaired.status, repaired.publication!.attempts.map(({ outcome, step }) => [outcome, step])], ['succeeded', [['found', undefined]]])
+
+  // The git host is away for the first try, then for good; then the Worker's statement holds a login value, which no try mends.
+  const clock = heldClock(t)
+  const mode = (mode?: string) => setGithub((s) => void (mode === undefined ? delete s.mode : (s.mode = mode)))
+  mode('unreachable')
+  const { work: once } = await asks('none')
+  assert.ok(await soon(() => failedTries(once, 'implement') > 0 || work.show(once)!.status !== 'running', 120))
+  assert.equal(work.show(once)!.status, 'running')
+  assert.match(work.show(once)!.waiting ?? '', /to publish again what step implement gave: could not reach github\.com$/)
+  mode()
+  clock.ahead(10 * 60_000)
+  wakeLane()
+  const mended = await finished(once)
+  assert.deepEqual([mended.status, mended.publication!.attempts.map(({ outcome }) => outcome)], ['succeeded', ['failed', 'opened']], mended.reason)
+  mode('unreachable')
+  const lost = await finished((await asks('none')).work)
+  mode()
+  assert.deepEqual([lost.status, failedTries(lost.id, 'implement')], ['failed', 3])
+  assert.match(lost.reason!, /step implement could not be put on the pull request in 3 tries: could not reach github\.com$/)
+  // By hand it is published all the same, and stays failed.
+  assert.deepEqual([(await work.publish(lost.id)).publication!.attempts.at(-1)!.outcome, work.show(lost.id)!.status], ['opened', 'failed'])
+  const secret = 'made-up-login-value-in-a-title-123456'
+  const drop = registerLogin('holder/1', () => [secret])
+  const kept = await finished((await submit({ task: { ...taskObject('Hold it.'), title: `Use ${secret}`, review: 'none' } })).work)
+  drop()
+  assert.deepEqual([kept.status, failedTries(kept.id, 'implement'), kept.publication!.number], ['failed', 1, undefined], kept.reason)
+  assert.ok(!kept.reason!.includes(secret))
 
   t.after(registerWorker('reader/1', ['review.finding']))
   for (const level of [undefined, 'one', 'two']) {
@@ -852,17 +897,20 @@ test('a change whose pull request was opened and merged, and whose branch was de
   // A file of its own: two Works that make the same change can have one commit, and the merge of one would hold the head of the other.
   const own = (request: WorkerRequest) => first(request, `${request.work}.txt`)
   const [taken, open, gone, there] = [await send({ first }), await send({ first }), await send({ first: own }), await send({ first: own })]
-  await soon(() => [taken, open, gone, there].every((id) => failedTries(id, 'implement') === 1), 90)
+  const unread = await send({ first: own }, { task: { ...taskObject('Ask for no review of what is merged at once.'), review: 'none' } })
+  await soon(() => [taken, open, gone, there, unread].every((id) => failedTries(id, 'implement') === 1), 90)
   await mergeAndDelete(taken)
   await mergeAndDelete(gone, undefined, 'merge commit')
   await merge(there, undefined, 'merge commit')
+  await merge(unread, undefined, 'merge commit')
   await git(github().remote, ['update-ref', '-d', `refs/heads/system/${open}`])
   setGithub((s) => {
     delete s.mode
   })
   clock.ahead(10 * 60_000)
   wakeLane()
-  const [one, other] = [await finished(taken), await finished(open)]
+  const [one, other, asked] = [await finished(taken), await finished(open), await finished(unread)]
+  assert.deepEqual([asked.status, failedTries(unread, 'implement')], ['succeeded', 1], `asks for no review: ${asked.reason}`)
   assert.deepEqual([one.status, failedTries(taken, 'implement'), requests(taken, 'review').length], ['succeeded', 1, 1], one.reason)
   assert.match(one.reason!, /was merged when its review was published$/)
   assert.equal(other.status, 'failed')
