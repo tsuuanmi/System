@@ -93,7 +93,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 13 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 14 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -130,8 +130,8 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   )
   assert.match(
     seen.worker[0]!.stepInstructions ?? '',
-    /^Before you change anything, read the skills of the repository whose description fits your Task.*, and follow them\. Where a skill says otherwise, everything else you were told wins\b.*\nWrite the test first.*\nIn the `evidence` of each criterion, give its rows of the finished table of cases, one line a row: the rule or step, the case, the test that holds it[^.]*turned that test red[^.]*why no test holds it[^.]*a row of no criterion goes to the nearest one\. What a skill asks the report to hold goes there too\. In `reason`, say in a few sentences what changed and what the reader should know\./,
-    'what the Workflow says of the step reaches the Worker with the Task: its skills, its test, then the table in the evidence and a short reason',
+    /^Before you change anything, read the skills of the repository whose description fits your Task.*, and follow them\. Where a skill says otherwise, everything else you were told wins\b.*\nWrite the test first.*\nIn the `evidence` of each criterion, name the test of each behaviour and what turned it red[^.]*why no test holds it\. What a skill asks the report to hold goes there too\. In `reason`, say in a few sentences what changed and what the reader should know\./,
+    'what the Workflow says of the step reaches the Worker with the Task: its skills, its test, then what turned each test red and a short reason',
   )
   assert.deepEqual(
     seen.check.map(({ work: id, attempt, subject, check }) => ({ id, attempt, subject, check })),

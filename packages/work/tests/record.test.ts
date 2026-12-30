@@ -353,7 +353,7 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
     ['brainstorm', 'development', 'investigate', 'operations', 'research', 'review'],
     'the Workflows distributed with the Host are the files of the package',
   )
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 14, 12])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 14, 13])
   for (const [workflow, step] of [
     ['development', 'implement'],
     ['research', 'synthesis'],
