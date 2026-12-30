@@ -911,6 +911,7 @@ test('for a worker the operator makes an account that the key of the Host opens,
   assert.match(failed.output, /this failed: sudo apparmor_parser/)
   assert.doesNotMatch(failed.output, /The account is ready/)
   writeFileSync(join(m.bin, 'sudo'), works)
+  rmSync(m.rule)
   writeFileSync(m.system, `${readFileSync(m.system, 'utf8')}# updated\n`)
   assert.equal((await onTerminal(m, 'y', text, args)).status, 0)
   assert.ok(existsSync(m.rule) && existsSync(m.loaded))
