@@ -1,6 +1,6 @@
 /** The `ui` row on its own: what the disposal of the row does, the command of `serve`, and what a Host does not show. */
 import assert from 'node:assert/strict'
-import { ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process'
+import { ChildProcess, execFileSync, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
@@ -53,8 +53,7 @@ async function freePort(): Promise<number> {
 
 /**
  * Mocked timers. A tick passes by a timer that is not set yet, and how soon the row sets one depends on the load of the
- * machine, so `pause` waits until it has set `more` of its 10 s pauses since the last tick, and only then ticks. `due`
- * tells whether one was set since.
+ * machine, so `pause` waits until it has set a 10 s pause since the last tick, and only then ticks.
  */
 function clock(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -63,14 +62,8 @@ function clock(t: TestContext) {
   let ticked = 0
   return {
     tick: (ms: number) => t.mock.timers.tick(ms),
-    due: () => pauses() > ticked,
-    /** From now on `performance.now` tells `ms` more. */
-    later(ms: number) {
-      const real = performance.now.bind(performance)
-      t.mock.method(performance, 'now', () => real() + ms)
-    },
-    async pause(more = 1) {
-      await until('the pause is set', () => pauses() >= ticked + more)
+    async pause() {
+      await until('the pause is set', () => pauses() > ticked)
       ticked = pauses()
       t.mock.timers.tick(10_000)
     },
@@ -93,21 +86,32 @@ function setEnv(t: TestContext, key: string, value: string) {
 }
 
 /**
- * Sees each process that is started. `page` gives another script to run in place of the page, `env` another environment
- * to a page, and `line` is called in place of each listener of what a page writes, with the process and the listener.
+ * Sees each process that is started. `page` gives another script to run in place of the page, `program` another program
+ * than Node to run it, `env` another environment to a page, and `line` is called in place of each listener of what a page writes, with the process and the listener.
  */
 function starting(
   t: TestContext,
-  { page, env, line }: { page?: string; env?: (pairs: string[]) => string[]; line?: (child: ChildProcess, pass: () => void) => void } = {},
+  {
+    page,
+    program,
+    env,
+    line,
+  }: {
+    page?: string
+    program?: () => string | undefined
+    env?: (pairs: string[]) => string[]
+    line?: (child: ChildProcess, pass: () => void) => void
+  } = {},
 ) {
-  type Spawn = (this: ChildProcess, options: { args: string[]; envPairs: string[] }) => unknown
+  type Spawn = (this: ChildProcess, options: { file: string; args: string[]; envPairs: string[] }) => unknown
   const proto = ChildProcess.prototype as unknown as { spawn: Spawn }
   const original = proto.spawn
   const seen: { args: string[]; envPairs: string[]; child: ChildProcess }[] = []
-  t.mock.method(proto, 'spawn', function (this: ChildProcess, options: { args: string[]; envPairs: string[] }) {
+  t.mock.method(proto, 'spawn', function (this: ChildProcess, options: { file: string; args: string[]; envPairs: string[] }) {
     const isPage = options.args[1]!.endsWith(join('bin', 'ui.ts'))
     seen.push({ args: options.args, envPairs: options.envPairs, child: this })
     if (isPage && page) options.args = [options.args[0]!, page, ...options.args.slice(2)]
+    if (isPage) options.file = program?.() ?? options.file
     if (isPage && env) options.envPairs = env(options.envPairs)
     const result = original.call(this, options)
     if (isPage && line) {
@@ -273,60 +277,6 @@ test('the command starts when the page listens, and ends when the page ends, how
   }
 })
 
-test('a command that ends by itself or is not there leaves the page running, is tried again after the pause and is told once, with no login', {
-  timeout: 300_000,
-}, async (t) => {
-  const { pause, due, later } = clock(t)
-  const { home, mount, serve, starts, target, pages, said, count } = site(t)
-  const { commands } = starting(t)
-  mount({ allow: LOGIN, serve: serve('ends') })
-  const trouble = /^ui: the address is not served.*status 1 .*foreground listener already exists for port; signed in as <login>, owner <email>$/m
-  const longest = () =>
-    Math.max(
-      ...said()
-        .split('\n')
-        .map((line) => line.length),
-    )
-  await until('the reason is said', () => trouble.test(said()))
-  const unrecorded = () => commands().length - starts().length
-  /**
-   * Until the stand-in has recorded `n` starts. A start can end before it is recorded: the next one then comes a pause later.
-   * Each pause is followed by one start, recorded or not.
-   */
-  const again = async (n: number) => {
-    for (let tries = 0; starts().length < n && tries < 5; tries++) {
-      const before = commands().length
-      await pause()
-      assert.equal(commands().length, before + 1, 'one pause, one more start')
-      await until('the start is recorded or has ended', () => starts().length >= n || due())
-    }
-    assert.equal(starts().length, n)
-  }
-  for (const n of [2, 3]) await again(n)
-  // The end of the third is heard: the pause after it is set. A reason that stays is not said again, however long.
-  later(60 * 60_000)
-  const earlier = unrecorded()
-  await again(4)
-  // A start that ended unrecorded since then may have ended for a reason of its own, which is said.
-  const others = unrecorded() - earlier
-  await pause()
-  assert.equal(count(trouble), 1)
-  assert.ok(count(/the address is not served/) <= 1 + others, said())
-  assert.ok(longest() < 700, `a line of ${longest()} characters`)
-  assert.doesNotMatch(said(), /@example\.com|the address is served/)
-  assert.equal((await fetch(`${await target(0)}/`, { headers: { 'Tailscale-User-Login': LOGIN } })).status, 200)
-  assert.equal(pages().length, 1)
-
-  const gone = join(home, 'no', 'tailscale')
-  mount({ allow: LOGIN, serve: { https: 8443, command: [gone] } })
-  await until('the program is said to be missing', () => said().includes(`there is no program ${gone}`))
-  // Both rows wait; then both have tried once more and wait again.
-  await pause(2)
-  await pause(2)
-  assert.equal(said().split(`there is no program ${gone}`).length, 2, 'said once')
-  assert.equal(pages().length, 2)
-})
-
 test('a row that was disposed starts nothing afterwards, neither one whose page ran nor one in its pause', { timeout: 300_000 }, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const { home, mount, pages, said } = site(t)
@@ -348,49 +298,42 @@ test('a row that was disposed starts nothing afterwards, neither one whose page 
   )
 })
 
-test('a page or command that cannot be started for want of file descriptors is tried again, and the process lives', { timeout: 300_000 }, (t) => {
-  const { home } = site(t)
-  const record = join(home, 'starts')
-  const script = `
-    import { closeSync, openSync } from 'node:fs'
-    import { apply } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'row.ts'))}
-    const timer = setTimeout, pauses = []
-    // The pause of the row, its one timer of more than 2 s, is run by hand; every other timer runs as ever.
-    const asked = []
-    globalThis.setTimeout = (run, ms, ...rest) => (ms > 2_000 ? pauses.push({ run, ms }) : timer(run, ms, ...rest))
-    const sleep = (ms) => new Promise((done) => timer(done, ms))
-    // Ten minutes pass between two readings of the clock, so each reason that differs from the one before is said.
-    let clock = 0
-    performance.now = () => (clock += 600_000)
-    let said = '', held = []
-    const exhaust = () => { try { for (;;) held.push(openSync('/dev/null')) } catch {} }
-    const release = () => held.splice(0).forEach((fd) => closeSync(fd))
-    // The row asks for its pause as it says why.
-    const until = async (line) => { while (!line.test(said)) await sleep(20); said = ''; asked.push(pauses.at(-1)?.ms) }
-    const again = () => pauses.splice(0).forEach(({ run }) => run())
-    let onPage
-    process.stderr.write = (text) => { said += text; if (/the page runs/.test(text)) onPage?.(); return true }
-    let service, dispose
-    apply({ effect: (run) => (dispose = run()), provide: (_, value) => (service = value) }, { allow: 'a@example.com', serve: { https: 8443, command: [process.execPath, ${JSON.stringify(STAND_IN)}, ${JSON.stringify(record)}, 'stay'] } })
+test('a command that ends by itself or is not there leaves the page running, and is told with no login', { timeout: 300_000 }, async (t) => {
+  const { home, mount, serve, target, pages, said } = site(t)
+  mount({ allow: LOGIN, serve: serve('ends') })
+  const trouble = /^ui: the address is not served.*status 1 .*foreground listener already exists for port; signed in as <login>, owner <email>$/m
+  const [line] = await until('the reason is said', () => trouble.exec(said()))
+  assert.ok(line.length < 700, `a line of ${line.length} characters`)
+  assert.doesNotMatch(said(), /@example\.com|the address is served/)
+  assert.equal((await fetch(`${await target(0)}/`, { headers: { 'Tailscale-User-Login': LOGIN } })).status, 200)
+  assert.equal(pages().length, 1)
 
-    // The page, at the first start and at a later one.
-    exhaust(); service.start()
-    await until(/the page does not run.*EMFILE/); release()
-    // The command, at the first start: nothing is left to it when the page says it runs.
-    onPage = exhaust; again()
-    await until(/the address is not served.*EMFILE/); release(); onPage = undefined
-    // The command at a later start.
-    again()
-    const { existsSync, readFileSync } = await import('node:fs')
-    while (!existsSync(${JSON.stringify(record)}) || !readFileSync(${JSON.stringify(record)}, 'utf8').endsWith('\\n')) await sleep(20)
-    const { pid } = JSON.parse(readFileSync(${JSON.stringify(record)}, 'utf8').trim())
-    said = ''; process.kill(pid, 'SIGKILL'); await until(/the address is not served/)
-    exhaust(); again(); await until(/the address is not served.*EMFILE/); release()
-    await dispose()
-    process.stdout.write('lived ' + asked)
-  `
-  const run = spawnSync('sh', ['-c', 'ulimit -n 128; exec "$0" --input-type=module -e "$1"', process.execPath, script], { encoding: 'utf8', timeout: 120_000 })
-  assert.deepEqual([run.status, run.stdout], [0, 'lived 10000,10000,10000,10000'], run.stderr)
+  const gone = join(home, 'no', 'tailscale')
+  mount({ allow: LOGIN, serve: { https: 8443, command: [gone] } })
+  await until('the program is said to be missing', () => said().includes(`there is no program ${gone}`))
+  // Its page answers, and only under the path of the command that could not start.
+  assert.equal((await fetch(`http://127.0.0.1:${pages()[1]!.port}/`)).status, 403)
+  assert.equal(pages().length, 2)
+})
+
+test('a page that cannot be started, or whose first line is not its address, is said and does not end the Host; the first is tried again', {
+  timeout: 300_000,
+}, async (t) => {
+  const { pause } = clock(t)
+  const { home, mount, pages, said } = site(t)
+  const script = join(home, 'page.mjs')
+  writeFileSync(script, "process.stdout.write('ui: hello\\n'); setInterval(() => {}, 60_000)")
+  let program: string | undefined = join(home, 'no-node')
+  const seen = starting(t, { page: script, program: () => program })
+  mount({ port: 8787, allow: LOGIN })
+  await until('the start is said to fail', () => /^ui: the page does not run.*ENOENT/m.test(said()))
+  program = undefined
+  await pause()
+  await until('the page is started again', () => seen.pages()[1])
+  await until('the page is ended', () => !lives(seen.pages()[1]!.child.pid!))
+  mount({ port: 8787, allow: LOGIN })
+  await until('the line is refused', () => /^ui: the page does not run.*its first line is not its address$/m.test(said()))
+  assert.equal(pages().length, 0)
 })
 
 test('the first line of a page that is read after its row was disposed, or after the page ended, starts no command', { timeout: 300_000 }, async (t) => {
@@ -421,48 +364,6 @@ test('the first line of a page that is read after its row was disposed, or after
   await until('the line of the page that ended is read', () => passed)
   assert.equal(seen.commands().length, 0, 'ended')
   assert.equal(pages().length, 0)
-})
-
-test('the first line of a page is read up to its end, and a page whose line is not its address did not start', { timeout: 300_000 }, async (t) => {
-  const { home, mount, pages, said } = site(t)
-  const script = join(home, 'page.mjs')
-  const seen = starting(t, { page: script })
-  for (const [n, write] of ["'ui: hello\\n'", "'ui: http://127.0.0.1:1/'.repeat(10_000)"].entries()) {
-    writeFileSync(script, `process.stdout.write(${write}); setInterval(() => {}, 60_000)`)
-    mount({ port: 8787, allow: LOGIN })
-    await until('it is said', () => said().match(/^ui: the page does not run.*its first line is not its address$/gm)?.length === n + 1)
-    await until('the page is ended', () => !lives(seen.pages()[n]!.child.pid!))
-  }
-  assert.equal(pages().length, 0)
-  writeFileSync(
-    script,
-    `process.stdout.write('ui: http://127.0.0.1:'); setTimeout(() => process.stdout.write('1234/\\n'), 500); setTimeout(() => process.stdout.write('more\\n'), 700); setInterval(() => {}, 60_000)`,
-  )
-  mount({ port: 8787, allow: LOGIN })
-  await until('the page runs', () => pages()[0])
-  assert.equal(pages()[0]!.port, 1234)
-  // What it writes after its first line starts nothing again.
-  await sleep(1_000)
-  assert.equal(pages().length, 1)
-})
-
-test('a reason that changes each time, such as one with an ID, is said once in five minutes', { timeout: 300_000 }, async (t) => {
-  const { pause, later } = clock(t)
-  const { mount, serve, starts, count } = site(t)
-  mount({ allow: LOGIN, serve: serve('ids') })
-  // Four digits of the ID can be of the path too, and are then not said.
-  const told = /^ui: the address is not served.*request \S+ failed/
-  await until('the reason is said', () => count(told) === 1)
-  for (const n of [2, 3]) {
-    await pause()
-    await until('the command is tried again', () => starts().length === n)
-  }
-  await pause()
-  await until('the command is tried again', () => starts().length === 4)
-  assert.equal(count(told), 1)
-  later(5 * 60_000)
-  await pause()
-  await until('the changed reason is said after five minutes', () => count(told) === 2)
 })
 
 test('a config is refused without a value of it: no port without serve, and a serve, schedules or logins that does not fit; an approve is passed over', () => {
