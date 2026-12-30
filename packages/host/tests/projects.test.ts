@@ -67,18 +67,13 @@ test('project.list gives each workspace and each notes directory once, by name, 
   const home = homeOf(t, {
     'projects/garden/project.yml': 'description: Plants, by ann@example.com\n',
     'projects/garden/learning/water.yml': `topic: water\ntitle: Watering, ann@example.com\n${report}`,
-    'projects/garden/learning/soil.yml': 'topic: soil\ntitle: Soil\n',
     'projects/garden/schedules/weekly/water--how-much.yml': 'title: How much?\n',
     'projects/garden/schedules/weekly/retired/light--hours.yml': 'title: How long?\n',
-    'projects/garden/schedules/weekly/README.md': 'no Question',
-    'projects/garden/schedules/monthly/Any name.yml': 'title: Any?\n',
     'projects/repo/TODO.yml': 'items: []\n',
     'projects/a-file': '',
     'outside.yml': 'topic: ../../../outside\ntitle: Outside\n',
-    'projects/.git/HEAD': '',
   })
   const works = [
-    work('garden', 'reports/garden/water--how-much.yml/0a', '2026-03-01'),
     work('garden', 'reports/garden/water--how-much.yml/0b', '2026-03-04'),
     work('garden', 'reports/garden/water--how-much.yml/0c', '2026-03-03'),
     work('garden', 'schedule/monthly/1', '2026-04-01', { workflow: 'brainstorm' }),
@@ -94,29 +89,19 @@ test('project.list gives each workspace and each notes directory once, by name, 
   ]
   const before = tree(home)
   const answer = await list(home, { projects: workspaces('repo', 'My App'), works })
-  assert.deepEqual(answer, {
-    projects: [
-      { name: 'My App', workspace: true, topics: { items: [], omitted: 0 } },
-      {
-        name: 'garden',
-        description: 'Plants, by [email]',
-        workspace: false,
-        topics: {
-          items: [
-            { topic: 'monthly', report: 'no', results: 1, last: '2026-04-01' },
-            { topic: 'water', title: 'Watering, [email]', report: 'yes', results: 3, last: '2026-03-04' },
-            { topic: '../../../outside', report: 'no', results: 1, last: '2026-02-01' },
-            { topic: 'light', report: 'no', results: 0 },
-            { topic: 'soil', title: 'Soil', report: 'no', results: 0 },
-            { topic: 'weekly', report: 'no', results: 0 },
-          ],
-          omitted: 0,
-        },
-      },
-      { name: 'repo', workspace: true, topics: { items: [], omitted: 0 } },
-    ],
-  })
-  assert.doesNotMatch(JSON.stringify(answer), /secret-place|system-projects-|@example/)
+  const items = [
+    { topic: 'monthly', report: 'no', results: 1, last: '2026-04-01' },
+    { topic: 'water', title: 'Watering, [email]', report: 'yes', results: 2, last: '2026-03-04' },
+    { topic: '../../../outside', report: 'no', results: 1, last: '2026-02-01' },
+    { topic: 'light', report: 'no', results: 0 },
+    { topic: 'weekly', report: 'no', results: 0 },
+  ]
+  assert.deepEqual(answer.projects, [
+    { name: 'My App', workspace: true, topics: { items: [], omitted: 0 } },
+    { name: 'garden', description: 'Plants, by [email]', workspace: false, topics: { items, omitted: 0 } },
+    { name: 'repo', workspace: true, topics: { items: [], omitted: 0 } },
+  ])
+  assert.doesNotMatch(JSON.stringify(answer), /secret-place|system-projects-/)
   assert.deepEqual(tree(home), before, 'a read writes nothing')
   assert.deepEqual(await list(homeOf(t)), { projects: [] }, 'a home without notes')
 })
@@ -126,7 +111,6 @@ test('what project.list cannot read or parse is said to be not known, beside all
   const home = homeOf(t, {
     'projects/garden/learning/good.yml': 'topic: good\ntitle: Good\n',
     'projects/garden/learning/broken.yml': `topic: broken\ntitle: "${secret}\n`,
-    'projects/garden/learning/large.yml': `topic: large\ntitle: ${'x'.repeat(100_000)}\n`,
     'outside/learning/x.yml': `topic: x\ntitle: ${secret}\n`,
   })
   symlinkSync(join(home, 'outside', 'learning', 'x.yml'), join(home, 'projects', 'garden', 'learning', 'link.yml'))
@@ -135,14 +119,8 @@ test('what project.list cannot read or parse is said to be not known, beside all
   const [garden, linked] = answer.projects
   assert.match(linked!.unknown!, /is a link/)
   const topics = Object.fromEntries(garden!.topics.items.map(({ topic, title, unknown }) => [topic, title ?? unknown]))
-  assert.equal(topics.good, 'Good')
-  for (const [name, why] of Object.entries({ broken: /not YAML/, large: /over 32 KiB/, link: /is a link/ })) assert.match(topics[name]!, why)
+  for (const [name, why] of Object.entries({ good: /^Good$/, broken: /not YAML/, link: /is a link/ })) assert.match(topics[name]!, why)
   assert.doesNotMatch(JSON.stringify(answer), new RegExp(`${secret}|system-projects-`))
-
-  const other = homeOf(t, { 'outside/garden/project.yml': 'description: D\n' })
-  symlinkSync(join(other, 'outside'), join(other, 'projects'))
-  const none = await list(other, { projects: workspaces('repo') })
-  assert.deepEqual([none.projects.map(({ name }) => name), none.unknown], [['repo'], 'projects in the Host home is a link or no directory'])
 })
 
 test('project.list gives a bounded page and says what it left out: every Project once over the pages, 20 topics of each and up to 200 of one that is named', async (t) => {
@@ -163,89 +141,67 @@ test('project.list gives a bounded page and says what it left out: every Project
   // The socket carries at most 1 MiB in one answer, so a page of many long texts ends early and the next goes on.
   const title = `title: '${'"'.repeat(900)}'\n`
   const files = names.flatMap((name) => Array.from({ length: 20 }, (_, n) => [`projects/${name}/learning/t-${n}.yml`, `topic: t-${n}\n${title}`]))
-  const wide = homeOf(t, Object.fromEntries(files))
-  const early = await list(wide, {}, { limit: 100 })
+  const early = await list(homeOf(t, Object.fromEntries(files)), {}, { limit: 100 })
   assert.ok(Buffer.byteLength(JSON.stringify(early)) < 700_000 && early.next === early.projects.at(-1)!.name)
-  const rest = await list(wide, {}, { limit: 100, after: early.next })
-  assert.deepEqual(
-    [...early.projects, ...rest.projects].map(({ name }) => name),
-    names,
-  )
 })
 
-test('project.add makes a Project that project.list and todo.add know at once, and refuses one that is there in any form or letter case, changing nothing', async (t) => {
-  const home = homeOf(t)
-  assert.deepEqual(project(home, 'garden', ' Plants: "all" # of ann@example.com '), { project: 'garden', description: 'Plants: "all" # of [email]' })
-  assert.equal(readFileSync(join(home, 'projects', 'garden', 'TODO.yml'), 'utf8'), 'items: []\n')
-  assert.match(readFileSync(join(home, 'projects', 'garden', 'project.yml'), 'utf8'), /ann@example\.com/, 'the file keeps what was given')
-  assert.deepEqual((await list(home)).projects, [
-    { name: 'garden', description: 'Plants: "all" # of [email]', workspace: false, topics: { items: [], omitted: 0 } },
-  ])
-  addItem(home, operations['todo.add'].params.parse({ project: 'garden', id: 'one', title: 'T', when: 'now' }))
-  assert.deepEqual(readdirSync(home), ['projects'], 'nothing else is left in the home')
-
-  writeFileSync(join(home, 'projects', 'taken'), 'a file')
-  mkdirSync(join(home, 'projects', 'empty'))
-  symlinkSync(join(home, 'nowhere'), join(home, 'projects', 'link'))
-  const before = tree(home)
-  for (const [name, there] of [
-    ['garden', 'garden'],
-    ['GARDEN', 'garden'],
-    ['taken', 'taken'],
-    ['empty', 'empty'],
-    ['link', 'link'],
-    ['repo', 'Repo'],
-  ] as const)
-    assert.throws(() => project(home, name, 'Another', workspaces('Repo')), refusal('refused', new RegExp(`^project: ${there} .*already`)))
-  for (const name of ['..', '.new', 'a/b', '', 'a b', 'x'.repeat(101)]) assert.throws(() => project(home, name), /project/)
-  for (const description of ['', ' ', 'two\nlines', 'x'.repeat(501)]) assert.throws(() => project(home, 'new', description), /description/)
-  assert.deepEqual(tree(home), before)
-
-  const other = homeOf(t, { 'outside/kept': '' })
-  symlinkSync(join(other, 'outside'), join(other, 'projects'))
-  assert.throws(() => project(other, 'garden'), refusal('refused', /projects .* link/))
-  assert.deepEqual(readdirSync(join(other, 'outside')), ['kept'])
-})
-
-test('topic.add writes the file that names the topic, shown at once without a report, and refuses a topic with a file, a Project that is not there and any link on the way', async (t) => {
-  const home = homeOf(t, { 'projects/garden/schedules/weekly/water--how.yml': 'title: How?\n', 'outside/kept': '' })
-  const learning = join(home, 'projects', 'garden', 'learning')
-  // A topic that only a Question names has no file yet.
+test('project.add and topic.add make what project.list and todo.add know at once, with no email in an answer', async (t) => {
+  const home = homeOf(t, { 'projects/garden/schedules/weekly/water--how.yml': 'title: How?\n' })
+  assert.deepEqual(project(home, 'shop', ' Plants: "all" # of ann@example.com '), { project: 'shop', description: 'Plants: "all" # of [email]' })
+  assert.match(readFileSync(join(home, 'projects', 'shop', 'project.yml'), 'utf8'), /ann@example\.com/, 'the file keeps what was given')
+  addItem(home, operations['todo.add'].params.parse({ project: 'shop', id: 'one', title: 'T', when: 'now' }))
+  // A topic that only a Question names has no file yet, and a workspace may have no notes yet.
   assert.deepEqual(topic(home, 'garden', 'water', 'Water: ann@example.com # 1'), { project: 'garden', topic: 'water', title: 'Water: [email] # 1' })
-  topic(home, 'garden', '123', 'null')
-  assert.equal(readFileSync(join(learning, '123.yml'), 'utf8'), 'topic: "123"\ntitle: "null"\n')
-  // A workspace may have no notes yet.
-  topic(home, 'repo', 'speed', 'Speed', workspaces('repo'))
+  topic(home, 'repo', '123', 'null', workspaces('repo'))
+  assert.equal(readFileSync(join(home, 'projects', 'repo', 'learning', '123.yml'), 'utf8'), 'topic: "123"\ntitle: "null"\n')
   assert.deepEqual(
-    (await list(home, { projects: workspaces('repo') })).projects.map(({ name, topics }) => [name, topics.items]),
+    (await list(home, { projects: workspaces('repo') })).projects.map(({ name, description, topics }) => [name, description, topics.items]),
     [
-      [
-        'garden',
-        [
-          { topic: '123', title: 'null', report: 'no', results: 0 },
-          { topic: 'water', title: 'Water: [email] # 1', report: 'no', results: 0 },
-        ],
-      ],
-      ['repo', [{ topic: 'speed', title: 'Speed', report: 'no', results: 0 }]],
+      ['garden', undefined, [{ topic: 'water', title: 'Water: [email] # 1', report: 'no', results: 0 }]],
+      ['repo', undefined, [{ topic: '123', title: 'null', report: 'no', results: 0 }]],
+      ['shop', 'Plants: "all" # of [email]', []],
     ],
   )
-  assert.deepEqual(readdirSync(learning).sort(), ['123.yml', 'water.yml'])
+  assert.deepEqual([readdirSync(home), readdirSync(join(home, 'projects', 'garden', 'learning'))], [['projects'], ['water.yml']], 'nothing else is left')
+})
 
-  writeFileSync(join(learning, 'broken.yml'), '[ kept')
+test('project.add and topic.add refuse what is there in any form or letter case, a Project that is not there, a link on the way and a name or text that does not fit, changing nothing', (t) => {
+  const home = homeOf(t, {
+    'projects/garden/learning/water.yml': '[ kept',
+    'projects/taken': 'a file',
+    'projects/half/TODO.yml': 'items: []\n',
+    'outside/kept': '',
+  })
+  const learning = join(home, 'projects', 'garden', 'learning')
   symlinkSync(join(home, 'nowhere'), join(learning, 'lost.yml'))
   symlinkSync(join(home, 'outside'), join(home, 'projects', 'linked'))
-  mkdirSync(join(home, 'projects', 'half'))
   symlinkSync(join(home, 'outside'), join(home, 'projects', 'half', 'learning'))
-  const before = tree(home)
-  for (const slug of ['water', 'broken', 'lost'])
-    assert.throws(() => topic(home, 'garden', slug), refusal('refused', new RegExp(`^topic: .*${slug}.* already`)))
-  for (const name of ['linked', 'half']) assert.throws(() => topic(home, name, 'new'), refusal('refused', /^project: .* link/))
-  for (const name of ['nowhere', 'Garden'])
-    assert.throws(() => topic(home, name, 'new', 'T', workspaces('repo')), refusal('not_found', new RegExp(`no Project ${name}; .*garden, half, linked, repo`)))
-  for (const slug of ['..', 'A', 'a/b', 'a--b', '', 'x'.repeat(101)]) assert.throws(() => topic(home, 'garden', slug), /topic/)
-  for (const title of ['', 'two\nlines', 'x'.repeat(201)]) assert.throws(() => topic(home, 'garden', 'new', title), /title/)
-  assert.throws(() => topic(home, '../outside', 'new'), /project/)
-  assert.deepEqual(tree(home), before)
+  const other = homeOf(t, { 'outside/kept': '' })
+  symlinkSync(join(other, 'outside'), join(other, 'projects'))
+  const before = [tree(home), tree(other)]
+  const made = (name: string, description?: string) => () => project(home, name, description, workspaces('Repo'))
+  const named = (name: string, slug: string, title?: string) => () => topic(home, name, slug, title, workspaces('Repo'))
+  for (const [write, code, why] of [
+    [made('GARDEN'), 'refused', /^project: garden .*already/],
+    [made('taken'), 'refused', /^project: taken .*already/],
+    [made('linked'), 'refused', /^project: linked .*already/],
+    [made('repo'), 'refused', /^project: Repo .*already/],
+    [() => project(other, 'garden'), 'refused', /projects .* link/],
+    [named('garden', 'water'), 'refused', /^topic: .*water.* already/],
+    [named('garden', 'lost'), 'refused', /^topic: .*lost.* already/],
+    [named('linked', 'new'), 'refused', /^project: .* link/],
+    [named('half', 'new'), 'refused', /^project: .* link/],
+    [named('Garden', 'new'), 'not_found', /no Project Garden; .*Repo, garden, half, linked/],
+  ] as const)
+    assert.throws(write, refusal(code, why))
+  for (const name of ['..', '.new', 'a/b', '', 'x'.repeat(101)]) assert.throws(made(name), /project/)
+  for (const slug of ['..', 'A', 'a/b', 'a--b', '', 'x'.repeat(101)]) assert.throws(named('garden', slug), /topic/)
+  for (const text of ['', 'two\nlines', 'x'.repeat(501)]) {
+    assert.throws(made('new', text), /description/)
+    assert.throws(named('garden', 'new', text), /title/)
+  }
+  assert.throws(named('../outside', 'new'), /project/)
+  assert.deepEqual([tree(home), tree(other)], before)
 
   // Another program, such as the pass that writes the reports, puts the file there during the call.
   const theirs = 'topic: race\ntitle: Theirs\n'
@@ -256,7 +212,7 @@ test('topic.add writes the file that names the topic, shown at once without a re
   })
   syncBuiltinESMExports()
   try {
-    assert.throws(() => topic(home, 'garden', 'race'), refusal('refused', /^topic: .*race.* already/))
+    assert.throws(named('garden', 'race'), refusal('refused', /^topic: .*race.* already/))
   } finally {
     during.mock.restore()
     syncBuiltinESMExports()

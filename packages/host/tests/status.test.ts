@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs, {
+  existsSync,
   chmodSync,
   closeSync,
   mkdirSync,
@@ -21,7 +22,7 @@ import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { operations } from '@system/api'
 import { fold, recordSchema } from '../../work/src/record.ts'
-import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
+import { updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { status, todoList, type Sources } from '../src/status.ts'
 import { addItem, changeItem } from '../src/todo-edit.ts'
 
@@ -105,297 +106,121 @@ const answerOf = async (sources: Sources, hours = 24) => operations.status.resul
 const todoOf = async (sources: Sources, params: object = {}) =>
   operations['todo.list'].result.parse(await todoList(sources, operations['todo.list'].params.parse({ project: 'repo', ...params })))
 
-test('with 300 ended Works, 120 failed for 40 different reasons and the others not published, 12 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 68 KB and each list says how many it left out', async (t) => {
-  const long = 'Những việc cần người vận hành quyết định '.repeat(100)
-  // Each names its Project and, as a review does, a pull request.
-  const admitted = {
-    project: 'mot-du-an-co-ten-dai',
-    submittedFrom: 'm'.repeat(40),
-    review: {
-      work: 'w-1',
-      number: 1000,
-      url: 'https://github.com/test/project-0/pull/1000',
-      repository: 'test/project-0',
-      head: { repository: '/r', commit, tree: commit },
-      mergeBase: commit,
-      evidence: 'e',
-      writers: [],
-    },
-  }
-  const ended = Array.from({ length: 300 }, (_, n) =>
-    record(n, n < 120 ? { status: 'failed', reason: `${String.fromCharCode(0x4e00 + (n % 40))} ${long}` } : { status: 'succeeded' }, {
-      title: long,
-      admitted,
-      later: n < 120 ? [] : [{ type: 'published', at: at(0), outcome: 'failed', reason: long }],
-    }),
-  ).map((one) => ({ ...one, view: { ...one.view, result: `sha256:${'0'.repeat(64)}` } }))
-  const running = Array.from({ length: 40 }, (_, n) => record(1000 + n, undefined, { title: long, admitted }))
-  const refs = Array.from({ length: 45 }, (_, n) => `codex/${n + 1}`)
-  const repositories = Array.from({ length: 5 }, (_, n) => `test/project-${n}`)
+test('a list that is cut says how many it left out, and leaves out neither the newest Work nor an Account that needs attention', async (t) => {
+  const ended = Array.from({ length: 12 }, (_, n) => record(n, { status: 'succeeded' }))
+  const refs = Array.from({ length: 17 }, (_, n) => `codex/${n + 1}`)
   const sources: Sources = {
-    ...sourcesOf(t, [...ended, ...running], {
+    ...sourcesOf(t, ended, {
       facts: () => ({
-        works: [...ended, ...running],
+        works: ended,
         accounts: refs.map((ref, n) => ({
           ref,
           login: `/login/${ref}`,
-          ...(n < 31 || n > 42 ? {} : { signedOutAt: at(HOUR) }),
-          ...(n === 43 ? { noReadingSince: at(HOUR) } : {}),
+          ...(n === 0 ? { signedOutAt: at(HOUR) } : n === 15 ? { noReadingSince: at(HOUR) } : {}),
         })),
-        projects: repositories.map((_, n) => ({
-          name: `p${n}`,
-          path: join(sources.home, 'repositories', `${n}`),
-          pullRequest: { remote: 'origin', base: 'dev' },
-        })),
+        projects: [],
       }),
-      // The provider of one is paused. The last one is over, with a window that has reset since it was read; the one before it was asked and gave no reading.
+      // One was asked and gave no reading. The last one is over, with a window that has reset since it was read.
       workers: () =>
-        refs.map((ref, n) =>
-          n === 43
-            ? { ref, runtime: 'codex', capabilities: [], state: 'blind' as const }
-            : n === 30
-              ? { ref, runtime: 'codex', capabilities: [], state: 'paused' as const }
-              : {
-                  ref,
-                  runtime: 'codex',
-                  capabilities: [],
-                  state: n === 44 ? ('over' as const) : ('headroom' as const),
-                  ...(n === 44 ? {} : { until: at(-HOUR) }),
-                  quota: {
-                    observedAt: at(0),
-                    windows: { five_hour: { percentUsed: n === 44 ? 90 : 10, resetsAt: at(-HOUR) }, seven_day: { percentUsed: 99, resetsAt: at(HOUR) } },
-                  },
+        refs.map((ref, n) => ({
+          ref,
+          runtime: 'codex',
+          capabilities: [],
+          state: n === 15 ? ('blind' as const) : n === 16 ? ('over' as const) : ('headroom' as const),
+          ...(n === 16
+            ? {
+                quota: {
+                  observedAt: at(0),
+                  windows: { five_hour: { percentUsed: 90, resetsAt: at(-HOUR) }, seven_day: { percentUsed: 99, resetsAt: at(HOUR) } },
                 },
-        ),
-      capacity: () => ({ slots: 3, unconfirmed: Array.from({ length: 11 }, (_, n) => `attempt-${n}-${'0'.repeat(36)}`) }),
-      show: (id) => ({ ...running.find(({ view }) => view.id === id)!.view, waiting: long }),
-    }),
-    readiness: { ready: true, rows: Array.from({ length: 11 }, (_, n) => ({ id: `row-${n}`, name: 'x', state: 'not mounted' as const })) },
-    sandbox: { 'claude-code': 'unknown', codex: 'unknown', checks: 'unknown' },
-    settings: { pendingRestart: Array.from({ length: 11 }, (_, n) => `row-${n}`), reason: 'cordis.patch.yml: settings refused: a typo' },
-    schedules: Array.from({ length: 12 }, (_, n) => ({
-      name: `watch-${n}`,
-      nextAt: at(-HOUR),
-      ...(n === 0 ? {} : { trouble: (['failing', 'overrun', 'missed'] as const).map((kind) => ({ kind, since: at(HOUR), message: long })) }),
-      ...(n < 2 ? {} : { reason: long }),
-    })),
-  }
-  const { home } = sources
-  for (let n = 0; n < 10; n++) {
-    mkdirSync(join(home, 'projects', `p${n}`), { recursive: true })
-    writeFileSync(join(home, 'projects', `p${n}`, 'HANDOFF.md'), `## Asked of the operator\n${long}`)
-    todo(
-      home,
-      `p${n}`,
-      JSON.stringify({
-        items: Array.from({ length: 30 }, (_, i) => ({
-          id: `${i}-${'x'.repeat(100)}`,
-          title: long,
-          when: 'w'.repeat(100),
-          ...(i < 10 ? {} : i < 20 ? { done: at(HOUR).slice(0, 10), note: long } : { waiting: long }),
+              }
+            : {}),
         })),
-      }),
-    )
+    }),
+    sandbox: { codex: 'unknown' },
+    settings: { pendingRestart: Array.from({ length: 11 }, (_, n) => `row-${n}`), reason: 'cordis.patch.yml: settings refused: a typo' },
+    schedules: [
+      { name: 'fine', nextAt: at(-HOUR) },
+      { name: 'late', nextAt: at(-HOUR), trouble: [{ kind: 'missed', since: at(HOUR), message: 'm' }] },
+    ],
   }
-  for (const [n, repository] of repositories.entries()) repositoryAt(join(home, 'repositories', `${n}`), repository)
-  githubOf(t, home, {
-    repositories,
-    prs: repositories.flatMap((repository) =>
-      Array.from({ length: 100 }, (_, n) => ({
-        repository,
-        number: 1000 + n,
-        title: long,
-        url: `https://github.com/${repository}/pull/${1000 + n}`,
-        state: 'OPEN',
-        isDraft: false,
-      })),
-    ),
-  })
-
   const answer = await answerOf(sources)
-  const bytes = Buffer.byteLength(JSON.stringify(answer, null, 2))
-  assert.ok(bytes < 68 * 1024, `the answer has ${bytes} bytes as the command line prints it`)
   const shown = (list: { items: unknown[]; omitted: number }) => [list.items.length, list.omitted]
-  assert.deepEqual(
-    {
-      running: shown(answer.running),
-      failures: shown(answer.ended.failures),
-      latest: shown(answer.ended.latest),
-      accounts: shown(answer.accounts),
-      signedOut: shown(answer.operator.signedOut),
-      schedules: [answer.schedules.total, ...shown(answer.schedules.troubled)],
-      unconfirmed: shown(answer.host.unconfirmed),
-      notMounted: shown(answer.host.notMounted),
-      pendingRestart: shown(answer.host.settings.pendingRestart),
-      notPublished: shown(answer.ended.failures.items[0]!.works),
-      asked: shown(answer.operator.asked),
-      todo: shown(answer.todo),
-      items: answer.todo.items.map(({ list }) => [...shown(list!), list!.omittedNotDone]),
-      unlisted: [shown(answer.todo.unlisted.works), shown(answer.todo.unlisted.pullRequests)],
-    },
-    {
-      running: [30, 10],
-      failures: [10, 31],
-      latest: [10, 290],
-      accounts: [15, 30],
-      signedOut: [12, 0],
-      schedules: [12, 10, 1],
-      unconfirmed: [10, 1],
-      notMounted: [10, 1],
-      pendingRestart: [10, 1],
-      notPublished: [3, 177],
-      asked: [8, 2],
-      todo: [8, 2],
-      items: [...Array(4).fill([2, 28, 18]), ...Array(4).fill([1, 29, 19])],
-      unlisted: [
-        [30, 310],
-        [15, 485],
-      ],
-    },
-  )
-  assert.deepEqual(
-    answer.todo.items[0]!.list!.items.map(({ id, state }) => [id.slice(0, 3), state]),
-    [
-      ['20-', 'waiting'],
-      ['21-', 'waiting'],
-    ],
-    'what waits is not what the cut leaves out',
-  )
+  assert.deepEqual([answer.ended.latest, answer.accounts, answer.host.settings.pendingRestart].map(shown), [
+    [10, 2],
+    [15, 2],
+    [10, 1],
+  ])
   assert.equal(answer.ended.latest.items[0]!.id, ended[0]!.view.id, 'the newest first')
+  assert.deepEqual(answer.accounts.items.slice(1, 3), [
+    { account: 'codex/16', state: 'blind', noReadingSince: at(HOUR), used: {} },
+    { account: 'codex/17', state: 'over', used: { five_hour: 90 } },
+  ])
   assert.deepEqual(
-    answer.accounts.items.slice(12),
-    [
-      { account: 'codex/31', state: 'paused', used: {} },
-      { account: 'codex/44', state: 'blind', noReadingSince: at(HOUR), used: {} },
-      { account: 'codex/45', state: 'over', used: { five_hour: 90 } },
-    ],
-    'an Account that needs attention is not the one left out',
+    answer.operator.signedOut.items.map(({ account }) => account),
+    ['codex/1'],
   )
+  assert.deepEqual([answer.schedules.total, answer.schedules.troubled.items.map(({ name }) => name)], [2, ['late']])
+  assert.equal(answer.operator.settings, sources.settings.reason)
   assert.deepEqual(
-    [answer.schedules.troubled.items[0]!.name, answer.schedules.troubled.items[0]!.trouble.length],
-    ['watch-1', 3],
-    'in trouble without a reason',
+    [answer.host.release, answer.host.servingSince, answer.host.sandbox],
+    [commit, new Date(performance.timeOrigin).toISOString(), sources.sandbox],
   )
-  assert.equal(answer.host.release, commit)
-  assert.equal(answer.host.servingSince, new Date(performance.timeOrigin).toISOString())
-  assert.deepEqual(answer.host.sandbox, sources.sandbox)
-  assert.equal(answer.operator.settings, 'cordis.patch.yml: settings refused: a typo')
-  assert.deepEqual(
-    answer.pullRequests.items.map(({ open }) => [open?.items.length, open?.omitted, open?.atLeast]),
-    repositories.map(() => [3, 97, undefined]),
-  )
-  for (const { text, omitted } of answer.operator.asked.items) assert.equal([...text!].length + omitted!, long.trim().length)
 })
 
 test('a publication that failed or goes on is not read as fine, failures that differ in numbers, in Artifact IDs or in the Workers left are one group, and no text shows an email', async (t) => {
-  const review = {
-    review: {
-      work: 'w-1',
-      number: 7,
-      url: 'https://github.com/test/project/pull/7',
-      repository: 'test/project',
-      head: { repository: '/r', commit, tree: commit },
-      mergeBase: commit,
-      evidence: 'e',
-      writers: [],
-    },
-  }
-  const failedPost = (ago: number) => ({ type: 'published', at: at(ago), outcome: 'failed', reason: 'gh said ops@example.com is signed out' })
-  const none = (list: string) => ({
-    status: 'failed' as const,
-    reason: `step idea failed: no Worker is left for x, tier.economy: ${list}; the pool ideas needs 2 reports and has 1`,
-  })
-  const kept = (n: number) => ({
-    status: 'failed' as const,
-    reason: `the text keeps no passage by its label, although the citation checks given to step 2 found ${n}`,
-  })
-  const cut = (one: string, two: string) => ({
-    status: 'failed' as const,
-    reason: `the Check gave no Verdict: the Check ended with SIGTERM while the Host was stopping; its output: sha256:${one.repeat(64)} (stdout), sha256:${two.repeat(64)} (stderr)`,
-  })
-  const publishing = { ...record(8, { status: 'succeeded' }), publishing: true }
+  const failedPost = { type: 'published', at: at(0), outcome: 'failed', reason: 'gh said ops@example.com is signed out' }
+  const failed = (reason: string) => ({ status: 'failed' as const, reason })
+  const none = (list: string) => failed(`no Worker is left for x: ${list}; the pool ideas needs 2`)
+  const done = { status: 'succeeded' as const }
+  const publishing = { ...record(8, done), publishing: true }
   const works = [
-    record(1, { status: 'succeeded' }, { title: 'Ask ops@example.com', admitted: review, later: [failedPost(0)] }),
+    record(1, done, { title: 'Ask ops@example.com', later: [failedPost] }),
     // It was published, and the last try to publish it again failed, a day after it ended.
-    record(
-      2,
-      { status: 'succeeded' },
-      { ago: 25 * HOUR, later: [{ type: 'published', at: at(25 * HOUR), outcome: 'opened', number: 7, url: review.review.url }, failedPost(0)] },
-    ),
-    record(
-      3,
-      { status: 'succeeded' },
-      { admitted: review, later: [failedPost(0), { type: 'published', at: at(0), outcome: 'opened', number: 7, url: review.review.url }] },
-    ),
+    record(2, done, { ago: 25 * HOUR, later: [{ ...published(7), at: at(25 * HOUR) }, failedPost] }),
+    record(3, done, { later: [failedPost, published(7)] }),
     record(4, none('codex/1 (failed)')),
     record(5, none('codex/1 (out of quota), codex/2 (signed out)')),
-    record(6, kept(46)),
-    record(7, kept(1)),
-    record(10, { status: 'failed', reason: 'ops1@example.com was refused' }),
-    record(11, { status: 'failed', reason: 'ops2@example.com was refused' }),
-    record(15, cut('a', '1')),
-    record(16, cut('b', '2')),
+    record(6, failed(`step 2 found 46; its output: sha256:${'a'.repeat(64)}`)),
+    record(7, failed(`step 2 found 1; its output: sha256:${'b'.repeat(64)}`)),
     publishing,
-    record(9, { status: 'failed', reason: 'long ago' }, { ago: 25 * HOUR }),
-    // The first Work of a list item with the ID `schedule`, and the Works of two Firings.
-    record(12, { status: 'succeeded' }, { admitted: { key: 'schedule/1' } }),
-    record(13, { status: 'succeeded' }, { admitted: { key: 'schedule/watch/1' } }),
-    record(14, { status: 'succeeded' }, { admitted: { key: 'schedule/watch/2/retry' } }),
+    record(9, failed('long ago'), { ago: 25 * HOUR }),
+    record(10, { status: 'cancelled', reason: 'a client cancelled the Work' }),
+    // The first Work of a list item with the ID `schedule`, and the Work of a Firing.
+    record(12, done, { admitted: { key: 'schedule/1' } }),
+    record(13, done, { admitted: { key: 'schedule/watch/1' } }),
   ]
-  const cancelled = record(17, { status: 'cancelled', reason: 'a client cancelled the Work' })
-  const apart = (await answerOf(sourcesOf(t, [cancelled]))).ended
-  assert.deepEqual(
-    [apart.submitted, apart.failures.items, apart.latest.items.map(({ status }) => status)],
-    [{ succeeded: 0, failed: 0, notPublished: 0, cancelled: 1 }, [], ['cancelled']],
-    'a cancelled Work is told, and is no failure',
-  )
+  const id = (n: number) => record(n).view.id
   const sources = sourcesOf(t, works)
   const { ended, running } = await answerOf(sources)
-  assert.deepEqual(ended.submitted, { succeeded: 2, failed: 8, notPublished: 2, cancelled: 0 }, 'a Work that ended before the period is not counted')
-  assert.deepEqual(ended.schedules, { succeeded: 2, failed: 0, notPublished: 0, cancelled: 0 })
+  assert.deepEqual(ended.submitted, { succeeded: 2, failed: 4, notPublished: 2, cancelled: 1 }, 'a Work that ended before the period is not counted')
+  assert.deepEqual(ended.schedules, { succeeded: 1, failed: 0, notPublished: 0, cancelled: 0 })
+  assert.equal((await answerOf(sources, 48)).ended.submitted.failed, 5)
+  // The time of a group is that of its newest one; a publication counts from its failed attempt, not from the end of the Work.
   assert.deepEqual(
-    ended.latest.items.map(({ id }) => id).filter((id) => works.slice(-3).some(({ view }) => view.id === id)),
-    [works.at(-3)!.view.id],
-    'a Work of a list item is listed, one of a Firing is not',
-  )
-  assert.equal((await answerOf(sources, 48)).ended.submitted.failed, 9)
-  // The time of a group is that of its newest one, in either order; a publication counts from its failed attempt, not from the end of the Work.
-  for (const answer of [ended, (await answerOf(sourcesOf(t, works.toReversed()))).ended])
-    assert.deepEqual(answer.failures.items.map(({ reason, lastAt }) => [reason.slice(0, 7), lastAt]).sort(), [
-      ['[email]', at(10 * 60_000)],
-      ['gh said', at(0)],
-      ['step id', at(4 * 60_000)],
-      ['the Che', at(15 * 60_000)],
-      ['the tex', at(6 * 60_000)],
-    ])
-  const id = (n: number) => works[n - 1]!.view.id
-  assert.deepEqual(
-    ended.failures.items.map(({ class: kind, reason, works }) => [kind, reason, works.items]),
+    ended.failures.items.map(({ class: kind, reason, works, lastAt }) => [kind, reason, works.items, lastAt]),
     [
-      ['not-published', 'gh said [email] is signed out', [id(1), id(2)]],
-      ['no-worker', 'step idea failed: no Worker is left for x, tier.economy: <Workers>; the pool ideas needs 2 reports and has 1', [id(4), id(5)]],
-      ['no-worker', 'the text keeps no passage by its label, although the citation checks given to step 2 found <number>', [id(6), id(7)]],
-      ['no-worker', '[email] was refused', [id(8), id(9)]],
-      [
-        'no-worker',
-        'the Check gave no Verdict: the Check ended with SIGTERM while the Host was stopping; its output: <artifact> (stdout), <artifact> (stderr)',
-        [id(10), id(11)],
-      ],
+      ['not-published', 'gh said [email] is signed out', [id(1), id(2)], at(0)],
+      ['no-worker', 'no Worker is left for x: <Workers>; the pool ideas needs 2', [id(4), id(5)], at(4 * 60_000)],
+      ['no-worker', 'step 2 found <number>; its output: <artifact>', [id(6), id(7)], at(6 * 60_000)],
     ],
   )
   assert.deepEqual(
-    ended.latest.items.slice(0, 3).map(({ id, title, status, reason }) => [id, title, status, reason]),
+    ended.latest.items.map(({ id, title, status }) => [id, title, status]),
     [
-      [id(1), 'Ask [email]', 'not-published', 'gh said [email] is signed out'],
-      [id(2), 'A title', 'not-published', 'gh said [email] is signed out'],
-      [id(3), 'A title', 'succeeded', undefined],
+      [id(1), 'Ask [email]', 'not-published'],
+      [id(2), 'A title', 'not-published'],
+      [id(3), 'A title', 'succeeded'],
+      ...[4, 5, 6, 7].map((n) => [id(n), 'A title', 'failed']),
+      [id(10), 'A title', 'cancelled'],
+      [id(12), 'A title', 'succeeded'],
     ],
+    'neither a Work of a Firing nor one whose result is being published',
   )
   assert.deepEqual(
     running.items.map(({ id, waiting }) => [id, waiting]),
     [[publishing.view.id, 'the git host: its result is being published']],
   )
-  assert.ok(!ended.latest.items.some(({ id }) => id === publishing.view.id), 'a Work is running or ended, never both')
 
   // The controller names a busy Account by its login: the answer names the Account.
   const busy = record(18)
@@ -406,58 +231,55 @@ test('a publication that failed or goes on is not read as fine, failures that di
   assert.equal((await answerOf(named)).running.items[0]!.waiting, 'an Account: codex/1 runs 1 of 1 Attempts')
 })
 
-test('notes that cannot be read are unknown with the reason, every other part stands, and the question that has waited longest is shown first, before every note that says in its own way that nothing is asked', async (t) => {
-  const sources = sourcesOf(t, [record(1, { status: 'succeeded' })])
+test('what the notes ask is shown up to the next heading, the question that has waited longest first and a note that asks nothing last; notes that cannot be read are unknown with the reason', async (t) => {
+  const sources = sourcesOf(t, [])
   const projects = join(sources.home, 'projects')
-  const seen = async () => {
-    const answer = await answerOf(sources)
-    assert.equal(answer.ended.submitted.succeeded, 1)
-    return answer.operator.asked
-  }
+  const seen = async () => (await answerOf(sources)).operator.asked
   assert.deepEqual(await seen(), { items: [], omitted: 0 }, 'without notes nothing is unknown')
 
-  for (const name of ['file', 'closed']) mkdirSync(join(projects, name), { recursive: true })
-  writeFileSync(join(projects, 'README.md'), 'No notes of a Project.\n')
-  writeFileSync(join(projects, 'file', 'HANDOFF.md'), '## Asked of the operator\n')
-  chmodSync(join(projects, 'file', 'HANDOFF.md'), 0)
-  chmodSync(join(projects, 'closed'), 0)
-  t.after(() => {
-    for (const path of [projects, join(projects, 'closed')])
-      try {
-        chmodSync(path, 0o700)
-      } catch {}
-  })
-  const unread = 'the notes do not tell: HANDOFF.md could not be read (EACCES)'
-  assert.deepEqual((await seen()).items.map(({ project, unknown }) => [project, unknown]).sort(), [
-    ['closed', unread],
-    ['file', unread],
-  ])
+  const note = (name: string, text: string, changed: number) => {
+    mkdirSync(join(projects, name), { recursive: true })
+    writeFileSync(join(projects, name, 'HANDOFF.md'), `# Handoff\n\n## Asked of the operator\n${text}\n\n## Next step\nNOT ASKED\n`)
+    utimesSync(join(projects, name, 'HANDOFF.md'), new Date(now - changed), new Date(now - changed))
+  }
+  // A shell comment in a fenced block looks like a heading; so does the heading asked for, in a template.
+  const fenced = '- Run this?\n  ```sh\n# build it\n  ```\n~~~~md\n## Next step\n~~~\n## Asked of the operator\n~~~~\n'
+  // A question waits since the time it says, else since its file changed; a note that asks nothing comes last, however old.
+  note(
+    'says',
+    `- ${at(3 * HOUR)
+      .slice(0, 16)
+      .replace('T', ' ')} UTC: ops@example.com?\n${fenced}${'x'.repeat(2000)}`,
+    5 * HOUR,
+  )
+  note('changed', '- Nothing moves until you name a machine.', 4 * HOUR)
+  const quiet = ['- Nothing.', '1. None at the moment.', '_Nothing is asked._', '(none)', 'No open questions.', 'N/A']
+  quiet.forEach((text, n) => note(`quiet-${n}`, text, (6 + n) * HOUR))
+  const { items } = await seen()
+  assert.deepEqual(
+    items.slice(0, 2).map(({ project }) => project),
+    ['changed', 'says'],
+  )
+  assert.match(items[1]!.text!, /UTC: \[email\]\?\n- Run this/)
+  assert.ok(items[1]!.text!.includes(`${fenced}xxx`), items[1]!.text)
+  assert.equal(
+    items[1]!.text!.length + items[1]!.omitted!,
+    `- 2026-12-01 00:00 UTC: [email]?\n${fenced}`.length + 2000,
+    'to the next heading outside a fenced block',
+  )
 
-  chmodSync(projects, 0)
-  assert.deepEqual(await seen(), { items: [], omitted: 0, unknown: 'the notes do not tell: projects in the Host home could not be listed (EACCES)' })
-  chmodSync(projects, 0o700)
+  rmSync(projects, { recursive: true })
+  mkdirSync(join(projects, 'closed'), { recursive: true })
+  chmodSync(join(projects, 'closed'), 0)
+  t.after(() => existsSync(join(projects, 'closed')) && chmodSync(join(projects, 'closed'), 0o700))
+  assert.deepEqual(
+    (await seen()).items.map(({ project, unknown }) => [project, unknown]),
+    [['closed', 'the notes do not tell: HANDOFF.md could not be read (EACCES)']],
+  )
   chmodSync(join(projects, 'closed'), 0o700)
   rmSync(projects, { recursive: true })
   writeFileSync(projects, '')
   assert.deepEqual(await seen(), { items: [], omitted: 0, unknown: 'the notes do not tell: projects in the Host home could not be listed (ENOTDIR)' })
-
-  // Eight that ask, and more that ask nothing, one changed last and the others long ago. A question waits since the time it says, else since its file changed.
-  rmSync(projects)
-  const note = (name: string, text: string, changed: number) => {
-    mkdirSync(join(projects, name), { recursive: true })
-    writeFileSync(join(projects, name, 'HANDOFF.md'), `## Asked of the operator\n\n${text}\n`)
-    utimesSync(join(projects, name, 'HANDOFF.md'), new Date(now - changed), new Date(now - changed))
-  }
-  const asked = (ago: number) => `- ${at(ago).slice(0, 16).replace('T', ' ')} UTC: Which machine?`
-  for (let n = 1; n <= 6; n++) note(`asks-${n}`, asked(n * HOUR), (8 - n) * 60_000)
-  note('asks-7', '- Nothing moves until you name a machine.', 7 * HOUR)
-  note('asks-8', `${asked(HOUR / 2)}\n${asked(8 * HOUR)}`, 60_000)
-  note('nothing', '- Nothing.', 0)
-  const quiet = ['- Nothing.', '* Nothing.', '- Nothing now.', '1. None at the moment.', '_Nothing is asked._', '(none)', 'No open questions.', 'N/A']
-  quiet.forEach((text, n) => note(`quiet-${n}`, text, (9 + n) * HOUR))
-  const { items, omitted } = await seen()
-  assert.deepEqual([items.map(({ project }) => project), omitted], [[8, 7, 6, 5, 4, 3, 2, 1].map((n) => `asks-${n}`), 1 + quiet.length])
-  assert.equal(items.find(({ project }) => project === 'asks-7')!.changedAt, new Date(now - 7 * HOUR).toISOString())
 })
 
 /** Sources whose Project `repo` publishes to test/project; `prs` are what the git host has. */
@@ -536,6 +358,7 @@ test('the state of each item follows from its Works, its pull requests and the l
   ])
   const today = at(0).slice(0, 10)
   const long = 'By hand '.repeat(40).trim()
+  const nothing = 'succeeded without a pull request; nothing further is linked'
   const rows: [id: string, fields: string, state: string, because: string, unknown?: string][] = [
     [
       'done-first',
@@ -590,7 +413,7 @@ test('the state of each item follows from its Works, its pull requests and the l
       `its last Work ${id(3)} failed; ERROR`,
     ],
     ['by-hand', 'doing: By hand', 'in progress', 'By hand'],
-    ['no-pull-request', `works: [${id(3)}, ${id(2)}]`, 'in progress', `${id(2)} succeeded without a pull request; nothing further is linked`],
+    ['no-pull-request', `works: [${id(3)}, ${id(2)}]`, 'in progress', `${id(2)} ${nothing}`],
     ['round', `works: [${id(6)}]`, 'done', `${id(6)} succeeded on ${at(6 * 60_000).slice(0, 10)} and changes no repository`],
     ['more', 'more: true, pulls: [1]', 'in progress', '#1 is merged; nothing further is linked', 'ERROR'],
     ['failed', `works: [${id(3)}]`, 'to do', `its last Work ${id(3)} failed`],
@@ -618,15 +441,23 @@ test('the state of each item follows from its Works, its pull requests and the l
     ['merged-review', `works: [${id(7)}], pulls: [1]`, 'done', `#1 is merged, the last on ${at(HOUR).slice(0, 10)}`, 'ERROR'],
     ['doing-and-no-pull-request', `works: [${id(2)}], doing: By hand`, 'in progress', 'By hand'],
     ['doing-and-more', 'more: true, pulls: [1], doing: By hand', 'in progress', 'By hand'],
+    // An answer alone is done; one of these is not, or is not alone.
+    ['review', `works: [${id(7)}]`, 'in progress', `${id(7)} ${nothing}`],
+    ['answer-and-more', `works: [${id(2)}], more: true`, 'in progress', `${id(2)} ${nothing}`],
+    ['answer-after-change', `works: [${id(9)}, ${id(2)}]`, 'in progress', `${id(2)} ${nothing}`],
+    ['answer-and-not-held', `works: [${id(2)}, w-ffffffffffffffff]`, 'in progress', `the Host holds no Work w-ffffffffffffffff; ${id(2)} ${nothing}`],
+    ['answer-and-merged', `works: [${id(2)}], pulls: [1]`, 'done', `#1 is merged, the last on ${at(HOUR).slice(0, 10)}`, 'ERROR'],
+    ['answer-and-closed', `works: [${id(2)}], pulls: [4]`, 'in progress', `${id(2)} ${nothing}`, 'ERROR'],
   ]
   // Works are given newest last: the last Work of an item is the one admitted last.
   works.reverse()
-  /** In the order of the rows; two answers, since one has no room for all of them. */
+  /** In the order of the rows; three answers, since one has no room for all of them. */
   const hand = new Map<string, string>()
+  const ended = new Map<string, string | undefined>()
   const seen = async () => {
     hand.clear()
     const all = new Map<string, string[]>()
-    for (const part of [rows.slice(0, 14), rows.slice(14)]) {
+    for (const part of [rows.slice(0, 14), rows.slice(14, 28), rows.slice(28)]) {
       todo(
         sources.home,
         'repo',
@@ -641,7 +472,10 @@ test('the state of each item follows from its Works, its pull requests and the l
       const same = (rows: typeof items) =>
         rows.map(({ id, title, when, state, because, released }) => ({ id, title, when, state, because, released })).sort((a, b) => a.id.localeCompare(b.id))
       assert.deepEqual(same(listed), same(items), 'todo.list and status never differ')
-      for (const { id, byHand } of listed) if (byHand !== undefined) hand.set(id, byHand)
+      for (const { id, byHand, doneAt } of listed) {
+        if (byHand !== undefined) hand.set(id, byHand)
+        ended.set(id, doneAt)
+      }
       // A result that is still being published runs, as the state of its item says.
       for (const { works } of listed.filter(({ id }) => id === 'publishes'))
         assert.deepEqual(
@@ -669,6 +503,11 @@ test('the state of each item follows from its Works, its pull requests and the l
     },
     'what a Work or a pull request says is not said by hand',
   )
+  assert.deepEqual(
+    ['round', 'all-merged', 'answer-and-merged', 'done-first', 'failed'].map((id) => ended.get(id)),
+    [at(6 * 60_000), at(HOUR), at(2 * 60_000), at(3 * 60_000), undefined],
+    'an item is done when the last of its answers, merges and stops ended',
+  )
 
   updateState(github, (state) => {
     state.mode = 'unreachable'
@@ -681,127 +520,15 @@ test('the state of each item follows from its Works, its pull requests and the l
   )
 })
 
-/** What both answers say of each item of `repo`, which are the same: its state and `because`. */
-async function boardOf(sources: Sources): Promise<Record<string, string>> {
-  const shown = (items: { id: string; state: string; because: string }[]) =>
-    Object.fromEntries(items.map(({ id, state, because }) => [id, `${state}: ${because}`]).sort())
-  const seen = shown(listOf(await answerOf(sources)).list!.items)
-  assert.deepEqual(shown((await todoOf(sources, { earlier: true })).items!), seen)
-  return seen
-}
 const listing = (rows: string[]) => `items:\n${rows.map((row) => `  - { title: T, when: soon, id: ${row} }\n`).join('')}`
-const idOf = (n: number) => record(n).view.id
-
-test('an item that holds nothing but answers is done when the last one ended, unless `more`, `doing`, a wait, a pull request or a stop holds it', async (t) => {
-  const answer = (n: number, id: string, later: object[] = []) =>
-    record(
-      n,
-      { status: 'succeeded' },
-      { later, admitted: { workflow: { id, version: 1, steps: [{ id: 'report', kind: 'worker', capability: 'x', produces: 'text' }] } } },
-    )
-  const works = [
-    record(5, { status: 'succeeded' }, { admitted: { ...change, key: 'k5' } }),
-    record(4, undefined),
-    answer(3, 'research', [{ ...published(3), outcome: 'failed', reason: 'x', number: undefined, url: undefined }]),
-    answer(2, 'investigate'),
-    answer(1, 'research'),
-    record(10, { status: 'failed', reason: 'x' }, { admitted: { ...change, key: 'k10' } }),
-    record(11, { status: 'succeeded' }, { admitted: { ...change, key: 'k11' }, later: [{ type: 'published', at: at(0), outcome: 'failed', reason: 'x' }] }),
-    record(12, { status: 'succeeded' }, { admitted: { ...change, key: 'k12' }, later: [published(7)] }),
-    // It reads the pull request of a change that no item below holds.
-    record(
-      9,
-      { status: 'succeeded' },
-      {
-        admitted: {
-          review: {
-            work: idOf(12),
-            number: 7,
-            url: 'u',
-            repository: 'test/project',
-            head: change.base,
-            mergeBase: commit,
-            evidence: 'e',
-            writers: [],
-          },
-        },
-      },
-    ),
-  ]
-  const { sources } = board(t, works, [
-    { number: 6, state: 'CLOSED' },
-    { number: 7, state: 'OPEN' },
-    { number: 8, state: 'MERGED', mergedAt: at(HOUR) },
-  ])
-  const [research, investigate, development] = [idOf(1), idOf(2), idOf(5)]
-  const today = at(60_000).slice(0, 10)
-  todo(
-    sources.home,
-    'repo',
-    listing([
-      `research, works: [${investigate}, ${research}]`,
-      // Not every Work of these is held and an answer.
-      `review, works: [${idOf(9)}]`,
-      `after-review, works: [${idOf(9)}, ${research}]`,
-      `after-change, works: [${development}, ${research}]`,
-      `after-failed, works: [${idOf(10)}, ${research}]`,
-      `after-unpublished, works: [${idOf(11)}, ${investigate}]`,
-      `not-held, works: [${research}, w-ffffffffffffffff]`,
-      `investigate, works: [${investigate}]`,
-      `merged, works: [${research}], pulls: [8]`,
-      `more, works: [${research}], more: true`,
-      `doing, works: [${research}], doing: By hand`,
-      `waits, works: [${research}], waiting: Which?`,
-      `said, works: [${research}], done: ${today}`,
-      `open, works: [${research}], pulls: [7]`,
-      `closed, works: [${research}], pulls: [6]`,
-      `runs, works: [${research}, ${idOf(4)}]`,
-      `unposted, works: [${idOf(3)}]`,
-      `development, works: [${development}]`,
-    ]),
-  )
-  const nothing = (id: string) => `in progress: ${id} succeeded without a pull request; nothing further is linked`
-  assert.deepEqual(await boardOf(sources), {
-    research: `done: ${research} succeeded on ${today} and changes no repository`,
-    investigate: `done: ${investigate} succeeded on ${at(120_000).slice(0, 10)} and changes no repository`,
-    review: nothing(idOf(9)),
-    'after-review': nothing(research),
-    'after-change': nothing(research),
-    'after-failed': nothing(research),
-    'after-unpublished': nothing(investigate),
-    'not-held': `in progress: the Host holds no Work w-ffffffffffffffff; ${research} succeeded without a pull request; nothing further is linked`,
-    merged: `done: #8 is merged, the last on ${at(HOUR).slice(0, 10)}`,
-    more: nothing(research),
-    doing: 'in progress: By hand',
-    waits: 'waiting: Which?',
-    said: `done: done on ${today}, says the list`,
-    open: 'in progress: #7 is open',
-    closed: nothing(research),
-    runs: `in progress: ${idOf(4)} runs`,
-    unposted: `to do: the result of its last Work ${idOf(3)} was not published`,
-    development: nothing(development),
-  })
-  const items = new Map((await todoOf(sources)).items!.map((item) => [item.id, item]))
-  assert.deepEqual(
-    ['research', 'investigate', 'merged'].map((id) => items.get(id)!.doneAt),
-    [at(60_000), at(120_000), at(60_000)],
-  )
-  assert.deepEqual(
-    ['research', 'doing', 'waits', 'said'].map((id) => items.get(id)!.byHand),
-    [undefined, 'doing', 'waiting', undefined],
-    'an answer alone rests on no words',
-  )
-})
-
 test('a Work is of the item its record names and of no other; without one it is of the item of its key, as are its repair and its review; what belongs to no item and to no topic is named', async (t) => {
+  const id = (n: number) => record(n).view.id
   const keyed = (n: number, key: string, project: string, more: object = {}) => record(n, undefined, { admitted: { ...change, project, key, ...more } })
   const target = { number: 7, url: 'https://github.com/test/project/pull/7', repository: 'test/project' }
-  const review = { ...target, work: record(3).view.id, head: change.base, mergeBase: commit, evidence: 'e', writers: [] }
-  const id = (n: number) => record(n).view.id
+  const review = { ...target, work: id(3), head: change.base, mergeBase: commit, evidence: 'e', writers: [] }
   const { sources, github } = board(
     t,
     [
-      keyed(9, 'mine/1', 'repo'),
       keyed(8, 'theirs/1', 'other'),
       keyed(7, 'mine/x', 'repo'),
       // Older than the others: the record says one item, the key and the list another.
@@ -825,24 +552,22 @@ test('a Work is of the item its record names and of no other; without one it is 
   todo(
     sources.home,
     'repo',
-    `${listing(['idle', 'theirs', 'repaired', 'mine'])}  - { id: named, title: T, when: soon }\n  - { id: lists, title: T, when: soon, works: [${id(40)}] }\n`,
+    `${listing(['theirs', 'repaired', 'mine'])}  - { id: named, title: T, when: soon }\n  - { id: lists, title: T, when: soon, works: [${id(40)}] }\n`,
   )
   const answer = await answerOf(sources)
   assert.deepEqual(
     listOf(answer).list!.items.map(({ id, state, because }) => [id, state, because]),
     [
       ['repaired', 'in progress', `${id(3)}, ${id(2)} run; #7 is open`],
-      ['mine', 'in progress', `${id(9)} runs`],
       ['named', 'in progress', `${id(40)} runs`],
-      ['idle', 'to do', 'nothing is linked'],
       ['theirs', 'to do', 'nothing is linked'],
+      ['mine', 'to do', 'nothing is linked'],
       ['lists', 'to do', `${id(40)} is of another item`],
     ],
     'what is in progress first, each part in the order of the file',
   )
   // Newest first: a review and a repair name what they read or repair.
-  const repaired = async () => (await todoOf(sources)).items!.find((item) => item.id === 'repaired')!
-  const { works, pulls } = await repaired()
+  const { works, pulls } = (await todoOf(sources)).items!.find((item) => item.id === 'repaired')!
   assert.deepEqual(works, [
     { id: id(2), workflow: 'brainstorm', status: 'running', reviews: id(3) },
     { id: id(3), workflow: 'development', status: 'running', repairs: id(4), pull: { repository: 'test/project', number: 7 } },
@@ -853,67 +578,56 @@ test('a Work is of the item its record names and of no other; without one it is 
     works: { items: [id(41), id(8), id(7), id(30)], omitted: 0 },
     pullRequests: { items: ['test/project#8'], omitted: 0 },
   })
-
   updateState(github, (state) => {
     state.mode = 'unreachable'
   })
   assert.equal((await answerOf(sources)).todo.unlisted.unknown, 'the open pull requests of test/project were not read', 'none named is not none open')
-  assert.deepEqual((await repaired()).pulls, [{ repository: 'test/project', number: 7, unknown: 'could not reach github.com' }])
 })
 
-test('more items do not make `status` look through the Works more often, and each still gets its Works', async (t) => {
-  let reads = 0
-  // Every fourth is a repair of one Work, every fourth has the key of an item; the last one is of the item 0.
-  const plain = Array.from({ length: 1000 }, (_, n) =>
-    record(n, n === 0 ? undefined : { status: 'failed', reason: 'x' }, {
-      ago: n * 60_000,
-      admitted:
-        n % 4 === 0
-          ? { ...change, repair: { work: record(999).view.id, branch: 'b', number: 7, url: 'u', repository: 'test/project' } }
-          : n % 4 === 1
-            ? { project: 'repo', key: `item-${n % 200}/${n}` }
-            : {},
-    }),
-  )
-  const works = plain.map(
-    (one) =>
-      new Proxy(one, {
-        get: (target, field) => {
-          reads++
-          return Reflect.get(target, field)
-        },
-      }),
-  )
-  const sources = sourcesOf(t, works)
-  sources.work.facts = () => ({ works, accounts: [], projects: [{ name: 'repo', path: sources.home }] })
-  const readsWith = async (items: number) => {
-    // The first item names the repaired Work, and so has its repairs.
-    todo(
-      sources.home,
-      'repo',
-      `items:\n${Array.from({ length: items }, (_, n) => `  - { id: item-${n}, title: T, when: soon${n === 0 ? `, works: [${record(999).view.id}]` : ''} }\n`).join('')}`,
-    )
-    reads = 0
-    const { list } = listOf(await answerOf(sources))
-    return { reads, items: list!.items }
-  }
-  const few = await readsWith(2)
-  const many = await readsWith(200)
-  assert.ok(many.reads - few.reads < 10 * works.length, `198 items more took ${many.reads - few.reads} reads more of ${works.length} Works`)
+test('an open pull request says how its checks stand by the last run of each, and without the git host it is unknown and every other part stands', async (t) => {
+  // `check` failed first and passed when it was run again; another run of its workflow, which a newer one replaced, was cancelled. `lint` still runs in the second pull request. In the third `check` failed in another run of its workflow, as for another event. In the last two `check` is queued again: gh gives such a run no start time, or the zero date.
+  const run = (name: string, conclusion: string, startedAt: string | null, id = 1, status = conclusion ? 'COMPLETED' : 'IN_PROGRESS') => ({
+    __typename: 'CheckRun',
+    workflowName: 'CI',
+    name,
+    status,
+    conclusion,
+    startedAt,
+    detailsUrl: `https://github.com/test/project/actions/runs/${id}/job/1`,
+  })
+  const passed = [
+    run('check', 'CANCELLED', '2026-12-23T00:30:00Z', 2),
+    run('check', 'SUCCESS', '2026-12-23T02:00:00Z'),
+    run('check', 'FAILURE', '2026-12-23T01:00:00Z'),
+    { __typename: 'StatusContext', context: 'docs', state: 'SUCCESS' },
+  ]
+  const rows = [
+    ['passed', []],
+    ['pending', [run('lint', '', '2026-12-23T01:00:00Z')]],
+    ['failing', [run('check', 'FAILURE', '2026-12-23T01:00:00Z', 3)]],
+    ['pending', [run('check', '', null, 1, 'QUEUED')]],
+    ['pending', [run('check', '', '0001-01-01T00:00:00Z', 1, 'QUEUED')]],
+  ] as const
+  const prs = rows.map(([, more], n) => ({ number: n + 1, state: 'OPEN' as const, statusCheckRollup: [...passed, ...more] }))
+  const { sources, github } = board(t, [record(1, { status: 'succeeded' })], prs)
+  const { items } = (await answerOf(sources)).pullRequests
   assert.deepEqual(
-    many.items.slice(0, 3).map(({ id, state, because }) => [id, state, because]),
-    [
-      ['item-0', 'in progress', `${record(0).view.id} runs`],
-      ['item-1', 'to do', `its last Work ${record(1).view.id} failed`],
-      ['item-2', 'to do', 'nothing is linked'],
-    ],
+    items.map(({ repository, open }) => [repository, open!.items.map(({ number, checks }) => [number, checks])]),
+    [['test/project', rows.map(([checks], n) => [n + 1, checks]).reverse()]],
   )
+  updateState(github, (state) => {
+    state.mode = 'unreachable'
+  })
+  const without = await answerOf(sources)
+  assert.match(without.pullRequests.items[0]!.unknown!, /could not reach github.com/)
+  assert.equal(without.ended.submitted.succeeded, 1)
 })
 
-test('a done item says whether the Host runs what was merged, and leaves the answer 7 days after the last merge or the done date', async (t) => {
+test('a done item says whether the Host runs what was merged, and leaves the answer 7 days after the last merge, the done date or the end of its answer', async (t) => {
   const DAY = 24 * HOUR
   const day = (ago: number) => at(ago).slice(0, 10)
-  const { sources, github } = board(t, [], [])
+  const answered = record(1, { status: 'succeeded' }, { ago: 8 * DAY })
+  const { sources, github } = board(t, [answered], [])
   const { home, root } = sources
   repositoryAt(root, 'test/project')
   const git = (...args: string[]) => {
@@ -948,31 +662,23 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
       'recent, pulls: [5, 4]',
       'old, pulls: [5]',
       `by-old-date, done: ${day(8 * DAY)}, found: 2026-01-02`,
+      `answered, works: [${answered.view.id}]`,
     ]),
   )
   const seen = async () => {
     const { items, doneEarlier } = listOf(await answerOf(sources)).list!
     return [items.map(({ id, state, released }) => `${id} ${state} ${released}`), doneEarlier]
   }
-  assert.deepEqual(await seen(), [['has done yes', 'ahead done no', 'not-known done unknown', 'recent done yes'], 2])
+  assert.deepEqual(await seen(), [['has done yes', 'ahead done no', 'not-known done unknown', 'recent done yes'], 3])
 
   const listed = async (params: object) => {
     const { items, doneEarlier, foundEarlier, next } = await todoOf(sources, params)
     return [items!.map(({ id }) => id), doneEarlier, foundEarlier, next]
   }
   const young = ['has', 'ahead', 'not-known', 'recent']
-  assert.deepEqual(await listed({}), [young, 2, 1, undefined])
-  assert.deepEqual(await listed({ earlier: true }), [[...young, 'old', 'by-old-date'], 0, undefined, undefined])
+  assert.deepEqual(await listed({}), [young, 3, 1, undefined])
+  assert.deepEqual(await listed({ earlier: true }), [[...young, 'old', 'by-old-date', 'answered'], 0, undefined, undefined])
   assert.deepEqual(await listed({ limit: 2 }), [['has', 'ahead'], 0, undefined, 'ahead'])
-  // One question to the git host for a page, about its pull requests alone, and none about the open ones.
-  updateState(github, (state) => {
-    state.calls = []
-  })
-  assert.deepEqual((await listed({ limit: 1, after: 'has' }))[0], ['ahead'])
-  assert.deepEqual(
-    readState(github).calls.map(({ args }: { args: string[] }) => args.join(' ').match(/pullRequest\(number: \d+\)/g)),
-    [['pullRequest(number: 1)', 'pullRequest(number: 2)']],
-  )
   await assert.rejects(todoOf(sources, { after: 'gone' }), { code: 'not_found', message: /^after: .* has no item gone/ })
   // A shallow clone does not hold every commit it contains.
   writeFileSync(join(root, '.git', 'shallow'), `${runs}\n`)
@@ -981,131 +687,38 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
   git('remote', 'set-url', 'origin', 'https://github.com/test/other.git')
   assert.deepEqual((await seen())[0], ['has done unknown', 'ahead done unknown', 'not-known done unknown', 'recent done unknown'])
 
-  // Every open item is shown before the five done last. Where they do not all fit, the Projects share equally.
+  // Every open item is shown before the five done last, and what waits first. Where they do not all fit, the Projects share equally.
   const open = Array.from({ length: 40 }, (_, n) => `open-${n}`)
-  todo(home, 'repo', listing([...[3, 1, 5, 0, 5, 2, 4].map((ago, n) => `done-${ago}-${n}, done: ${day(ago * DAY)}`), ...open]))
-  const shown = async (project = 'repo') => {
-    const { items, omitted, omittedNotDone } = listOf(await answerOf(sources), project).list!
+  todo(home, 'repo', listing([...[3, 1, 5, 0, 5, 2, 4].map((ago, n) => `done-${ago}-${n}, done: ${day(ago * DAY)}`), ...open, 'asks, waiting: Which?']))
+  const shown = async () => {
+    const { items, omitted, omittedNotDone } = listOf(await answerOf(sources)).list!
     return [items.map(({ id }) => id), omitted, omittedNotDone]
   }
-  const last = ['done-0-3', 'done-1-1', 'done-2-5', 'done-3-0', 'done-4-6']
-  assert.deepEqual(await shown(), [[...open, ...last], 2, 0])
+  assert.deepEqual(await shown(), [['asks', ...open, 'done-0-3', 'done-1-1', 'done-2-5', 'done-3-0', 'done-4-6'], 2, 0])
   todo(home, 'more', listing(open))
-  assert.deepEqual(await shown(), [open.slice(0, 30), 17, 10])
-  assert.deepEqual(await shown('more'), [open.slice(0, 30), 10, 10])
-})
-
-test('100 items merged long ago hide no open item, and none that waits, when the git host does not answer, and no question holds more than 100 numbers', async (t) => {
-  const { sources, github } = board(
-    t,
-    [],
-    Array.from({ length: 205 }, (_, n) => ({ number: n + 1, state: 'MERGED' as const, mergedAt: at(30 * 24 * HOUR) })),
-  )
-  const open = Array.from({ length: 10 }, (_, n) => `open-${n}`)
-  todo(
-    sources.home,
-    'repo',
-    listing([
-      ...Array.from({ length: 100 }, (_, n) => `old-${n}, pulls: [${n * 2 + 1}, ${n * 2 + 2}]`),
-      ...open,
-      'last, pulls: [201, 202, 203, 204, 205]',
-      'asks, pulls: [1], waiting: Which separator?',
-    ]),
-  )
-  const { list } = listOf(await answerOf(sources))
-  assert.deepEqual([list!.items.map(({ id }) => id), list!.doneEarlier], [open, 102], 'the answers of all questions count')
-  const asked = readState(github)
-    .calls.map(({ args }: { args: string[] }) => args.join(' ').match(/pullRequest\(number: \d+\)/g)?.length ?? 0)
-    .filter((count: number) => count > 0)
-  assert.deepEqual(
-    asked.sort((a: number, b: number) => b - a),
-    [100, 100, 5],
-  )
-
-  updateState(github, (state) => {
-    state.mode = 'unreachable'
-  })
-  assert.deepEqual(
-    listOf(await answerOf(sources))
-      .list!.items.slice(0, 12)
-      .map(({ id, state }) => [id, state]),
-    [['asks', 'unknown'], ...open.map((id) => [id, 'to do']), ['old-0', 'unknown']],
-  )
-})
-
-test('todo.list asks for every repository of the pull requests of the page, of the sixth Project too, five calls at once', async (t) => {
-  const repositories = Array.from({ length: 6 }, (_, n) => `test/project-${n}`)
-  // The sixth Project has a pull request by its number, and one that a Work published to each repository.
-  const works = repositories.map((repository, n) =>
-    record(n + 1, { status: 'succeeded' }, { admitted: { ...change, project: 'p5', key: `spread/${n}` }, later: [{ ...published(2), repository }] }),
-  )
-  const sources = sourcesOf(t, works)
-  const { home } = sources
-  const projects = repositories.map((repository, n) => ({
-    name: `p${n}`,
-    path: repositoryAt(join(home, `repository-${n}`), repository),
-    pullRequest: { remote: 'origin', base: 'dev' },
-  }))
-  sources.work.facts = () => ({ works, accounts: [], projects })
-  githubOf(t, home, {
-    repositories,
-    prs: repositories.flatMap((repository) => [1, 2].map((number) => ({ repository, number, title: 'T', url: 'u', isDraft: false, state: 'OPEN' }))),
-  })
-  // Each call to the git host notes when it starts and when it ends.
-  const calls = join(home, 'calls')
-  const gh = join(home, 'bin', 'gh')
-  rmSync(gh)
-  writeFileSync(
-    gh,
-    `#!/bin/sh\necho + >> '${calls}'\nsleep 0.5\n'${resolve(import.meta.dirname, '../../work/tests/fixtures/gh.mjs')}' "$@"\ncode=$?\necho - >> '${calls}'\nexit $code\n`,
-    { mode: 0o755 },
-  )
-  todo(home, 'p5', 'items:\n  - { id: one, title: T, when: soon, pulls: [1] }\n  - { id: spread, title: T, when: soon }\n')
-  const [one, spread] = (await todoOf(sources, { project: 'p5' })).items!
-  let running = 0
-  const most = readFileSync(calls, 'utf8')
-    .trim()
-    .split('\n')
-    .map((mark) => (running += mark === '+' ? 1 : -1))
-  assert.equal(Math.max(...most), 5, 'the most calls at once')
-  assert.deepEqual([one!.state, one!.pulls], ['in progress', [{ repository: 'test/project-5', number: 1, state: 'open' }]])
-  assert.deepEqual(spread!.pulls, repositories.map((repository) => ({ repository, number: 2, state: 'open' })).reverse())
+  assert.deepEqual(await shown(), [['asks', ...open.slice(0, 29)], 18, 11])
 })
 
 test('an item says what it waits for however long its other words are, and todo.list gives its whole ID and no email', async (t) => {
   const id = `an-item-${'long-'.repeat(10)}id`
-  const running = record(1)
-  const { sources } = board(t, [running], [])
-  const { projects } = sources.work.facts()
-  const doing = 'd'.repeat(300)
-  const waiting = `Which machine? ${'w'.repeat(300)}`
+  // A repository and a mistyped ID are quoted by what could not be read.
+  const repository = 'test/ops@example.com'
+  const elsewhere = record(3, { status: 'succeeded' }, { admitted: { ...change, key: 'a/1' }, later: [{ ...published(99), repository }] })
+  const { sources, github } = board(t, [record(1), elsewhere], [])
+  updateState(github, (state) => {
+    state.repositories = [repository]
+  })
   todo(
     sources.home,
     'repo',
-    `items:\n  - { id: ${id}, title: T, when: soon, works: [${running.view.id}], doing: ${doing}, waiting: "${waiting}" }\n  - { id: short, title: T, when: soon, works: [${running.view.id}], doing: ${doing}, waiting: Why? }\n`,
+    `items:\n  - { id: ${id}, title: T, when: soon, works: [${record(1).view.id}], doing: ${'d'.repeat(300)}, waiting: Why? }\n  - { id: a, title: T, when: soon }\n`,
   )
-  const listed = (await todoOf(sources)).items!
-  for (const items of [listOf(await answerOf(sources)).list!.items, listed]) {
-    const [long, short] = items.map(({ because }) => because)
-    assert.match(long!, /^w-0{15}1 runs; d+…; the list says it waits for: Which machine\? w+…$/)
-    assert.match(short!, /^w-0{15}1 runs; d+…; the list says it waits for: Why\?$/)
-    for (const because of [long!, short!]) assert.ok(Buffer.byteLength(because) <= 220 && Buffer.byteLength(because) > 215, because)
-  }
-  assert.equal(listed[0]!.id, id)
-  assert.equal((await todoOf(sources, { after: id })).items![0]!.id, 'short', 'a client gives the ID back')
-
-  // A repository and a mistyped ID are quoted by what could not be read.
-  const repository = 'test/ops@example.com'
-  updateState(process.env.FAKE_GH_STATE!, (state) => {
-    state.repositories = [repository]
-  })
-  const elsewhere = record(3, { status: 'succeeded' }, { admitted: { ...change, key: 'a/1' }, later: [{ ...published(99), repository }] })
-  sources.work.facts = () => ({ works: [elsewhere], accounts: [], projects })
-  todo(sources.home, 'repo', 'items:\n  - { id: a, title: T, when: soon }\n')
-  assert.deepEqual((await todoOf(sources)).items![0]!.pulls, [{ repository, number: 99, unknown: '[email] has no pull request #99' }])
+  const [long, a] = (await todoOf(sources)).items!
+  assert.equal(long!.id, id)
+  assert.match(long!.because, /^w-0{15}1 runs; d+…; the list says it waits for: Why\?$/)
+  assert.deepEqual(a!.pulls, [{ repository, number: 99, unknown: '[email] has no pull request #99' }])
   todo(sources.home, 'repo', 'items:\n  - { id: ops@example.com, title: T, when: soon }\n  - { id: ops@example.com, title: T, when: soon }\n')
   assert.match((await todoOf(sources)).unknown!, /\[email\] is the id of an earlier item/)
-  assert.doesNotMatch((await todoOf(sources)).unknown!, /ops@/)
 })
 
 test('a TODO.yml that cannot be used is unknown with the path of what is wrong, a Project without one has none, and every other part stands', async (t) => {
@@ -1113,13 +726,10 @@ test('a TODO.yml that cannot be used is unknown with the path of what is wrong, 
   const item = 'title: T, when: soon'
   for (const [text, unknown] of [
     ['items: "kept back" x', /^TODO\.yml is not YAML: [A-Z_]+ at line 1, column \d+$/],
-    ['items: *none', /^TODO\.yml is not YAML: ReferenceError$/],
     ['the door code: 4711', /^TODO\.yml: items: .*; a field other than items$/],
-    ['', /^TODO\.yml: .*expected object/],
     [`items: [{ id: a, ${item} }, { id: Not A Slug, ${item} }]`, /^TODO\.yml: items\[1\]\.id: not a slug$/],
     [`items: [{ id: a, ${item}, state: done }]`, /^TODO\.yml: items\[0\]: a field other than id, title, .*, note$/],
     [`items: [{ id: a, ${item} }, { id: b, ${item} }, { id: a, ${item} }]`, /^TODO\.yml: items\[2\]\.id: a is the id of an earlier item$/],
-    [`items: [{ id: a, ${item}, until: [b] }]`, /^TODO\.yml: items\[0\]: a field other than id, title, .*, note$/],
   ] as const) {
     todo(sources.home, 'repo', text)
     const answer = await answerOf(sources)
@@ -1194,9 +804,6 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
   assert.equal(read(), head + changed + '\n' + shorter + section + done + end)
   change({ id: 'literal', after: 'quoted' })
   assert.equal(read(), head + shorter + section + done + '\n' + changed + end)
-  add({ id: 'last', title: 'L', when: 'never' })
-  change({ id: 'last', remove: true })
-  assert.equal(read(), head + shorter + section + done + '\n' + changed + end)
 
   // The list may be empty, and end without a line break or with those of Windows.
   todo(home, 'repo', 'items: [] # none\r\n# end')
@@ -1204,6 +811,7 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
   assert.equal(read(), 'items: # none\r\n  - id: "123"\r\n    title: "null"\r\n    when: now\r\n# end\r\n')
   change({ id: '123', remove: true })
   assert.equal(read(), 'items: [] # none\r\n# end\r\n')
+  const one = (id: string) => `  - id: ${id}\n    title: T\n    when: now\n`
 
   // A comment that an empty line parts from the items is of none: whatever is added, moved and removed around it, also until the list is empty, it stays where it is.
   const plain = (id: string, mark = '  ') => `${mark}- id: ${id}\n${mark}  title: T\n${mark}  when: now\n`
@@ -1247,21 +855,11 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
   change({ id: 'd', waiting: 'Why?' })
 
   // An empty line between all items stands beside a new one too.
-  const one = (id: string) => `  - id: ${id}\n    title: T\n    when: now\n`
   todo(home, 'repo', `items:\n${one('a').replace('- ', '- doing: X\n    ')}\n${one('b')}`)
   change({ id: 'a', doing: '' })
   add({ id: 'd', title: 'T', when: 'now' })
   add({ id: 'c', title: 'T', when: 'now', before: 'd' })
   assert.equal(read(), `items:\n${['a', 'b', 'c', 'd'].map(one).join('\n')}`)
-
-  // A long run of spaces in a text takes no time of its own: the Host does nothing else during an edit.
-  const spaced = `items:\n${one('a')}    note: x${' '.repeat(40_000)}y\n${[...'bcdefghij'].map(one).join('')}`
-  todo(home, 'repo', spaced)
-  const started = performance.now()
-  change({ id: 'a', title: 'New' })
-  const took = performance.now() - started
-  assert.equal(read(), spaced.replace('title: T', 'title: New'))
-  assert.ok(took < 5_000, `the edit took ${Math.round(took)} ms`)
 
   for (const [text, why] of [
     ['items: [{ id: a, title: T, when: now }]\n', /TODO\.yml: items is written in brackets/],

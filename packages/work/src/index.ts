@@ -2291,8 +2291,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           'project: a research needs the Project it is for: call project.list and give one that fits, or add one with project.add when none does, then send this request again',
         )
       const named = repair?.work ?? review?.work
-      const take = client?.place(project, named === undefined ? undefined : state(named)?.admitted.item)
       const machine = client?.machine
+      if (machine && project === undefined)
+        throw new ApiError(
+          'refused',
+          'project: a Work from another machine names the Project it is for; give project with the name of one, then send this request again',
+        )
+      const take = client?.place(project, named === undefined ? undefined : state(named)?.admitted.item)
       if (machine) {
         // In turn: the Work of an admission before this one is recorded, so two cannot both take the last place.
         const open = running()

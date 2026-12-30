@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { after, describe, test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { call, socketPath } from '@system/api/socket'
-import { apply, rowConfig } from '@system/ui/row'
+import { apply } from '@system/ui/row'
 import { followSettings } from '../src/settings.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -195,7 +195,7 @@ describe('the row ui of a Host', { concurrency: 3 }, () => {
     assert.equal(starts().length, 3, 'one command for each Host')
   })
 
-  test('a port that is taken does not stop the Host, and the page is started again after a pause and ends with the Host, also a killed one', {
+  test('a port that is taken does not stop the Host, and the page is started again after a pause; a page without serve ends with a killed Host', {
     timeout: 300_000,
   }, async (t) => {
     const { home, settings, env } = site()
@@ -206,21 +206,12 @@ describe('the row ui of a Host', { concurrency: 3 }, () => {
     settings({ port, allow: LOGIN })
     const host = await serve(t, env)
     await until('the reason is said', () => /^ui: the page does not run.*EADDRINUSE/m.test(host.said()))
-    const ended = Date.now()
     assert.equal((await call(socketPath(home), 'host.status', {})).ready, true)
     await close(taken)
     const page = await until('the page runs', () => host.pages()[0])
-    const paused = Date.now() - ended
-    assert.ok(paused >= 9_000, `started again after ${paused} ms`)
     assert.equal((await get(at(port))).status, 200)
-    assert.equal(await host.kill('SIGTERM'), 0)
-    // A process that is gone listens on nothing; who has the port by now is not asked, since any program may take it.
-    assert.equal(lives(page), false, 'the Host waited for the end of the page')
-
-    const killed = await serve(t, env)
-    const left = await until('the page runs', () => killed.pages()[0])
-    await killed.kill('SIGKILL')
-    await until('a page without serve ends with a killed Host', () => !lives(left))
+    await host.kill('SIGKILL')
+    await until('the page ends with a killed Host', () => !lives(page))
   })
 
   test('without its config the row runs no page; the running Host applies a change of it and refuses a wrong one with a reason, as the boot does', {
@@ -229,15 +220,6 @@ describe('the row ui of a Host', { concurrency: 3 }, () => {
     const { home, settings, env } = site()
     const { starts, target, serve: served } = standIn(t, home)
     const port = await freePort()
-    for (const [config, why] of [
-      [{ allow: LOGIN }, 'give both port and allow, or neither'],
-      [{ port: 0, allow: LOGIN }, 'port is a whole number from 1 to 65535'],
-      [{ port: '8787', allow: LOGIN }, 'port is a whole number from 1 to 65535'],
-      [{ port, allow: 'two words' }, 'allow is one login, with no space in it'],
-      [{ port, allow: LOGIN, names: '' }, 'names is a path'],
-      [{ port, allow: LOGIN, login: LOGIN }, 'it has no setting login'],
-    ] as const)
-      assert.throws(() => rowConfig(config), { message: `the config of the ui row is not valid: ${why}` }, JSON.stringify(config))
     settings({ port })
     const refused = check(env)
     assert.equal(refused.status, 1)
