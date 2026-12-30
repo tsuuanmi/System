@@ -128,11 +128,14 @@ namespace_works() {
   "${space[@]}" ${2:+"${space[@]}"} /bin/sh -c '"$@"; exit $?' system-command /bin/true </dev/null
 }
 
-# Install the packages given that are missing, by the command each one brings: <command>=<package>.
+# Install the packages given that are missing, by the command or the file each one brings: <command>=<package>.
 missing_packages() {
-  local pair
+  local pair name
   MISSING=()
-  for pair in "$@"; do command -v "${pair%%=*}" >/dev/null || MISSING+=("${pair#*=}"); done
+  for pair in "$@"; do
+    name=${pair%%=*}
+    command -v "$name" >/dev/null || [[ $name == /* && -e $name ]] || MISSING+=("${pair#*=}")
+  done
 }
 need_commands() {
   missing_packages "$@"
@@ -533,7 +536,8 @@ git_fits() { [[ -z $GIT ]] || [[ $(minor_of "$(git_version "${1:-git}")") == "$(
 
 # Ubuntu lets no program make namespaces inside one another, which a sandboxed command does, and from 25.04 on ships a
 # profile for /usr/bin/bwrap that allows one alone. That one stays as it is: the account gets a copy, under a profile of
-# its own. The profile is moved into its place whole, and the copy comes last. No package updates the copy.
+# its own. The copy comes last, and no package updates it. The profile is written anew beside its place, under a name with a
+# dot, which AppArmor does not load, and moved there in one step.
 # Both directories are named: a parent that install makes by itself has the operator's umask, which may shut the account out.
 needs_copy() { restricted && ! namespace_works "$APPARMOR_BWRAP" nested >/dev/null 2>&1; }
 copy_is_current() {
@@ -542,21 +546,18 @@ copy_is_current() {
 bwrap_for_worker() { ! needs_copy || copy_is_current; }
 account_there() { [[ $(getent passwd "$ACCOUNT" | cut -d: -f5) =~ ^System,*$ ]]; }
 
-# Whether the account can build the git that --git names, with the packages the operator's part installs.
-git_builds() { [[ $(minor_of "$GIT_BUILD") == "$(minor_of "$GIT")" ]] && command -v apt-get >/dev/null; }
+# What building git takes, with the packages of apt-get.
+GIT_NEEDS=(make=make cc=gcc msgfmt=gettext curl-config=libcurl4-openssl-dev
+  /usr/include/expat.h=libexpat1-dev /usr/include/zlib.h=zlib1g-dev /usr/include/openssl/ssl.h=libssl-dev)
+# Whether the git that --git names is the one this script builds. MISSING is then what the build lacks here.
+git_builds() { [[ $(minor_of "$GIT_BUILD") == "$(minor_of "$GIT")" ]] && missing_packages "${GIT_NEEDS[@]%%=*}"; }
 
 # The operator's part of a worker: everything that needs sudo, and nothing else.
 worker_packages() {
   local xz=xz-utils
   command -v apt-get >/dev/null || xz=xz
   PACKAGES=(git=git bwrap=bubblewrap socat=socat curl=curl xz=$xz)
-  if ! git_fits && git_builds; then
-    PACKAGES+=(make=make cc=gcc msgfmt=gettext curl-config=libcurl4-openssl-dev)
-    # No command shows that these are there: their files do.
-    [[ -e /usr/include/expat.h ]] || PACKAGES+=(expat.h=libexpat1-dev)
-    [[ -e /usr/include/zlib.h ]] || PACKAGES+=(zlib.h=zlib1g-dev)
-    [[ -e /usr/include/openssl/ssl.h ]] || PACKAGES+=(ssl.h=libssl-dev)
-  fi
+  if ! git_fits && git_builds && command -v apt-get >/dev/null; then PACKAGES+=("${GIT_NEEDS[@]}"); fi
 }
 packages_there() { worker_packages; missing_packages "${PACKAGES[@]}"; [[ ${#MISSING[@]} -eq 0 ]]; }
 # Commands for root that do no harm when they are run again, so without a y the rest goes on and says that they are open.
@@ -567,12 +568,18 @@ worker_step() {
   [[ $status == 0 ]] || LEFT=' once the commands above were run'
 }
 worker_account() {
-  local key_file
+  local key_file found fresh=${PROFILE%/*}/.${PROFILE##*/}.new
   LEFT=''
+  # Before anything is installed, what this script cannot bring.
+  if ! git_fits; then
+    found=$(git_version git) || found='not there yet'
+    if ! git_builds; then say "the Host's git is $(minor_of "$GIT"), the one here is $found, and this script builds $GIT_BUILD only: unless the packages bring that version, put it at ~$ACCOUNT/system-worker/git."
+    elif [[ ${#MISSING[@]} -gt 0 ]] && ! command -v apt-get >/dev/null; then
+      say "the Host's git is $(minor_of "$GIT"), and the one here is $found: unless the packages bring that version, put it at ~$ACCOUNT/system-worker/git, or install what building $GIT_BUILD there needs: ${MISSING[*]}"
+    fi
+  fi
   worker_packages
   need_commands "${PACKAGES[@]}"
-  git_fits || git_builds ||
-    say "git here is $(git_version git), and this script builds $GIT_BUILD only, with packages that it installs with apt-get: put a git $(minor_of "$GIT") at ~$ACCOUNT/system-worker/git, or for $GIT_BUILD install those packages yourself."
   if account_there; then say "the account $ACCOUNT is there."
   elif id "$ACCOUNT" >/dev/null 2>&1; then die "an account $ACCOUNT is there that this script did not make, so nothing was changed."
   else
@@ -585,8 +592,8 @@ worker_account() {
   if needs_copy; then
     say "AppArmor lets no program make namespaces inside one another here. With the next commands a copy of $APPARMOR_BWRAP may, which only the group of the account can run; the restriction stays on for every other program. Run again they make the same."
     worker_step "sudo install -d -m 0755 ${OWN_BWRAP%/*/*} ${OWN_BWRAP%/*}" \
-      "printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-worker-bwrap $OWN_BWRAP flags=(unconfined) {' '  userns,' '}' | sudo tee ${OWN_BWRAP%/*}/profile >/dev/null" \
-      "sudo mv ${OWN_BWRAP%/*}/profile $PROFILE" \
+      "sudo rm -f $fresh && printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-worker-bwrap $OWN_BWRAP flags=(unconfined) {' '  userns,' '}' | sudo tee $fresh >/dev/null" \
+      "sudo mv -T $fresh $PROFILE" \
       "sudo apparmor_parser -r $PROFILE" \
       "sudo install -p -o root -g $(id -g "$ACCOUNT") -m 0750 $APPARMOR_BWRAP $OWN_BWRAP"
   fi
@@ -609,6 +616,7 @@ link_tools() {
 # The rest of a worker, in the account itself: no sudo. Run again with another commit it moves the checkout.
 worker_install() {
   local work=$HOME_DIR/worker tools=$PROGRAMS/tools/bin commit why own_git clone
+  git_fits || git_fits "$PROGRAMS/git/bin/git" || can_build_git
   mkdir -p "$HOME_DIR" "$PROGRAMS"
   chmod 700 "$HOME_DIR" "$PROGRAMS"
   rm -f "$PROGRAMS/ready"
@@ -662,11 +670,21 @@ EOF
 # The directory of the git that was built or put there, with a colon after it, where it is to go first.
 own_git_path() { [[ ! -x $PROGRAMS/git/bin/git ]] || { [[ -n $GIT ]] && git_fits; } || printf '%s:' "$PROGRAMS/git/bin"; }
 
+# Before anything is changed: stop where git cannot be built, or where somebody else put one. Beside its own the script
+# leaves the sum of it, so a program that was put in its place is not taken for it.
+can_build_git() {
+  local own=$PROGRAMS/git
+  [[ ! -e $own && ! -L $own ]] || (cd "$own" && sha256sum --check --status built-by-install.sh) 2>/dev/null ||
+    die "$own/bin/git is $(git_version "$own/bin/git" || echo 'no git that runs'), which this script did not build, so it stays and nothing was changed: put a git $(minor_of "$GIT") there, or move $own away, and run this again."
+  git_builds ||
+    die "the git here is $(git_version git), and this script builds $GIT_BUILD only: install a git $(minor_of "$GIT") at $PROGRAMS/git and run this again."
+  [[ ${#MISSING[@]} -eq 0 ]] ||
+    die "the git here is $(git_version git), and building $GIT_BUILD needs ${MISSING[*]}: whoever administers this machine installs that, or a git $(minor_of "$GIT") goes to $PROGRAMS/git. Nothing was changed: then run this again."
+}
+
 build_git() {
   local build made
   ! git_fits "$PROGRAMS/git/bin/git" || return 0
-  [[ $(minor_of "$GIT_BUILD") == "$(minor_of "$GIT")" ]] ||
-    die "the git here is $(git_version git), and this script builds $GIT_BUILD only: install a git $(minor_of "$GIT") at $PROGRAMS/git and run this again."
   build=$(mktemp -d)
   made=$(mktemp -d "$PROGRAMS/.git.XXXXXX")
   TEMPORARY+=("$build" "$made")
@@ -676,6 +694,7 @@ build_git() {
   tar -xf "$build/git.tar.xz" -C "$build"
   make -C "$build/git-$GIT_BUILD" -j4 prefix="$PROGRAMS/git" NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_RUST=1 DESTDIR="$made" all install </dev/null >"$build/log" 2>&1 ||
     { tail -n 20 "$build/log" >&2; die "git could not be built."; }
+  (cd "$made$PROGRAMS/git" && sha256sum bin/git >built-by-install.sh)
   # Put into its place in one step, so that no half of one is ever used.
   rm -rf -- "$PROGRAMS/git"
   mv "$made$PROGRAMS/git" "$PROGRAMS/git"
@@ -695,7 +714,7 @@ check_worker() {
   PATH=$PROGRAMS/tools/bin:$(own_git_path)$node:$PATH
   look 'bubblewrap, with a namespace inside another' 'the operator runs the script with --key, and then it is linked here' namespace_works bwrap nested
   ! needs_copy || look "$OWN_BWRAP is a copy of the system's bubblewrap" 'the operator runs the script with --key' copy_is_current
-  look "git${GIT:+ $(minor_of "$GIT")}" 'the script builds it' git_fits
+  look "git${GIT:+ $(minor_of "$GIT")}" 'the script builds it, or says why it cannot' git_fits
   look "System in $HOME_DIR/worker${TO:+ at $TO}, which answered as a Host asks" 'the script puts it there' worker_at
 }
 # The commit that --to names: a branch is that of the origin.
@@ -744,14 +763,18 @@ check_client() {
   if [[ -n $URL ]]; then look "$URL takes the token" 'the Host does not know it yet, or is not reached' client_answers; fi
 }
 prints_header() { [[ $("$HOME_DIR/mcp/headers.sh") == *"Bearer $(cat "$HOME_DIR/mcp/token")"* ]]; }
-# Whether a Host answers there, and no other page or server. The token goes to curl on its standard input, so no other user reads it
-# among the arguments.
+# Whether a Host answers there: it tells apart a web page or a server that answers otherwise, not every other JSON.
+# The token goes to curl on its standard input, so no other user reads it among the arguments.
 client_answers() {
+  local answer
   # An http address is one of this machine, which no proxy of the environment reaches.
   set --
   [[ $URL != http://* ]] || set -- --noproxy localhost,127.0.0.1
-  printf 'header = "Authorization: Bearer %s"\n' "$(cat "$HOME_DIR/mcp/token")" | curl -fsS "$@" --max-time 20 --config - -H 'Content-Type: application/json' \
-    -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install.sh","version":"1"}}}' "$URL" | grep '"serverInfo":{"name":"system"'
+  answer=$(printf 'header = "Authorization: Bearer %s"\n' "$(cat "$HOME_DIR/mcp/token")" | curl -fsS "$@" --max-time 20 --config - -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"install.sh","version":"1"}}}' -w '\n%{content_type}' "$URL") || return
+  case ${answer##*$'\n'} in application/json* | text/event-stream*) ;; *) return 1 ;; esac
+  # The name in serverInfo, with any spacing, line breaks too. Another JSON that holds these words passes as well.
+  tr '\n' ' ' <<<"${answer%$'\n'*}" | grep -E '"serverInfo"[[:space:]]*:[[:space:]]*\{[^{}]*"name"[[:space:]]*:[[:space:]]*"system"'
 }
 
 main() {

@@ -57,5 +57,9 @@ After an update of bubblewrap the operator's command makes the copy again. To un
 
 ```sh
 sudo apparmor_parser -R /etc/apparmor.d/system-worker-bwrap
-sudo rm -r /etc/apparmor.d/system-worker-bwrap /usr/local/libexec/system
+sudo rm /etc/apparmor.d/system-worker-bwrap /usr/local/libexec/system/bwrap
+sudo rm -f /etc/apparmor.d/.system-worker-bwrap.new
+sudo rmdir /usr/local/libexec/system
 ```
+
+`rmdir` refuses a directory that holds something else: leave it.
