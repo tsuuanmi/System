@@ -530,7 +530,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       },
     }
   }
-  async function submit(entry: (typeof entries)[number]): Promise<void> {
+  /** Send the pending request; `again` when it was on disk before this turn, so that it may have made a Work already. */
+  async function submit(entry: (typeof entries)[number], again = false): Promise<void> {
     const { plan, state } = entry
     const pending = state.pending!
     const key = `schedule/${plan.name}/${pending.firing}${pending.retry ? '/retry' : ''}`
@@ -548,8 +549,9 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       }
     } catch (error) {
       const refusal = error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')
-      // Admitted before the Host stopped, and refused now: the key is used, so the Firing keeps its Work.
-      if (!refusal || !io.work.show(work)) {
+      // Admitted before without a receipt, and refused now: the Firing keeps its Work. At the first try a Work under the key
+      // is of another request, as after a restore, and this Question was not asked.
+      if (!refusal || !again || !io.work.show(work)) {
         if (own) delete state.nextAt
         if (refusal) {
           delete state.pending
@@ -606,7 +608,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         const { pending } = state
         const due = pending.due ?? (unanswered(state) ? state.nextAt : undefined)
         if (!pending.retry && due !== undefined && missed(due)) pending.missedAt = due
-        await submit(entry)
+        await submit(entry, true)
       }
       if (stopped) return
       outcome(entry)

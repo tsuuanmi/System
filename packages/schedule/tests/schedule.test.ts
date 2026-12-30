@@ -708,6 +708,40 @@ test('an uncertain admission resumes its saved request and key after restart; a 
     ],
     'the next Firing has the next number',
   )
+  // So does a retry, which is followed and not counted as failed.
+  lost = true
+  await kept.end(row, [...kept.works.keys()].at(-1)!, 'failed')
+  const halted = kept.saved()
+  assert.equal(halted.pending.retry, true)
+  halted.pending.request.task.round = '7'
+  writeFileSync(kept.state, JSON.stringify(halted))
+  row = await kept.begin()
+  const { last: retried, trouble } = row.status()[0]!
+  assert.deepEqual([retried, trouble], [{ work: workIdOf('schedule/nightly/1/retry'), status: 'running', retry: true }, undefined])
+
+  // After a restore the number can be that of a Work which another request made: the Question was never asked, and stays the next.
+  const restored = harness(t)
+  row = await restored.begin()
+  const id = workIdOf('schedule/nightly/0')
+  restored.works.set(id, { ...kept.works.get(work!)!, id })
+  restored.answer(() => {
+    throw new ApiError('refused', 'already admitted for a different request')
+  })
+  for (const [now, following] of [
+    ['03', '06'],
+    ['06', '09'],
+  ] as const) {
+    await restored.turn(row, now, following)
+    const { next, lastQuestion, pending: left } = restored.saved()
+    assert.deepEqual([next, lastQuestion, left, row.status()[0]!.reason], [0, undefined, undefined, 'already admitted for a different request'], now)
+  }
+  restored.answer()
+  await restored.turn(row, '09', '12')
+  assert.deepEqual(
+    restored.submitted.map(({ key, task }) => [key, task.title]),
+    Array(3).fill(['schedule/nightly/0', 'a']),
+    'it is asked until the Host takes it',
+  )
 })
 
 test('a Schedule moved to another Project sends nothing more to the old one, and keeps a Work it already admitted', async (t) => {
