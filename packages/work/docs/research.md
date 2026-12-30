@@ -1,11 +1,11 @@
 ---
-summary: What the two research Workflows give, and how a round is posted
+summary: What the two research Workflows give, step by step
 covers: [packages/work/workflows/research.yml, packages/work/workflows/investigate.yml]
 related: ["[[packages/work/docs/workflows]]"]
 ---
 # Research
 
-Code: `workflows/`, `postRound` in `src/publish.ts`. How to ask and how to read the answer is in [Ask for research](../../../docs/operations/ask-for-research.md).
+Code: `workflows/`. How to ask and how to read the answer is in [Ask for research](../../../docs/operations/ask-for-research.md).
 
 - `research` answers from sources outside the project. A program checks its quotations.
 - `investigate` answers from the files of the repository at the pinned commit. Nobody checks its quotations.
@@ -26,9 +26,3 @@ Code: `workflows/`, `postRound` in `src/publish.ts`. How to ask and how to read 
 3. One line, `Evidence: <n> of <m> found`, about the points that `evidence` asks for. Where some are missing, `; missing: ` and their names follow, with `;` between two. An empty line follows.
 
 Of `research` the Host reads them as [fields](../../api/docs/research-results.md).
-
-## A round
-
-A `research` Task with `round`, the number of a pull request, has its result posted there as one comment. It needs a `project` that is a workspace and names a [`pullRequest`](../README.md#settings). A replay needs neither, and it and a failed Work post nothing.
-
-The comment begins with `System Host: research Work <id>`, by which the Host finds it again, so none is posted twice. Paths under the home or the temporary directory and whole lines of the Memory [are replaced](pull-request-text.md#paths-and-the-memory), a [login value](publish.md#what-refuses-it) refuses it, and it notifies nobody. When the pull request is not open the publication is `failed`; `work.publish` tries again.

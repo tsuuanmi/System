@@ -67,7 +67,7 @@ test('pull requests, repairs, accepted outcomes and time to merge come from the 
       publication: { attempts: [], number: 1 },
       steps: [worker({ usage: usage(50) })],
     }),
-    // A research Work that posted to a round: a destination and a number, and no candidate. It is counted under its Workflow and holds no pull request.
+    // A stored research Work that posted its result on a pull request: a destination and a number, and no candidate. It is counted under its Workflow and holds no pull request.
     view('Q', {
       workflow: { id: 'research', version: 4 },
       publication: {

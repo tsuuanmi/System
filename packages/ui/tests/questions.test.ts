@@ -301,9 +301,9 @@ test('an added Question is a new file after the others, that holds the brief and
     ['at-once.yml'],
   )
   rmSync(join(dir(), 'at-once.yml'))
-  // Also of a new Schedule whose directory holds it, with a round that the page's own list refuses.
+  // Also of a new Schedule whose directory holds it.
   mkdirSync(dir('retries'), { recursive: true })
-  writeFileSync(join(dir('retries'), 'older.yml'), `${admitted('Held')}round: 3\n`)
+  writeFileSync(join(dir('retries'), 'older.yml'), admitted('Held'))
   assert.equal((await press(fresh({ title: 'Held' }))).body.refused, sameTitle('retries'))
   assert.deepEqual(readdirSync(dir('retries')), ['older.yml'])
   assert.equal(settingsText(), SETTINGS)
@@ -512,7 +512,7 @@ test(
 )
 
 test('the list gives the Questions in the order they are asked, what is none with why, and the resting ones, at most 200 of them', linux, async (t) => {
-  const { home, dir, put, list } = await site(t, SETTINGS.replace('at: daily }', 'at: daily, round: 7 }'))
+  const { home, dir, put, list } = await site(t)
   assert.deepEqual(await list('weekly'), { questions: [], resting: [] })
   put('b.yml', 'title: <b>second</b>\n')
   put('B.yml', 'title: first\n')
@@ -555,10 +555,6 @@ test('the list gives the Questions in the order they are asked, what is none wit
     host.filter((file) => file !== 'e.yml' && file !== 'j.yml'),
   )
 
-  // The other Schedule has a round.
-  put('a.yml', 'title: a\nround: 3\n', 'sorting')
-  assert.deepEqual((await list('sorting')).questions, [{ file: 'a.yml', why: "holds round beside the Schedule's round" }])
-  rmSync(join(dir('sorting'), 'a.yml'))
   for (let n = 0; n < 1000; n++) put(`q${String(n).padStart(4, '0')}.yml`, undefined, 'sorting')
   const { questions, more } = await list('sorting')
   assert.deepEqual([questions.length, more, questions.at(-1).file], [200, 800, 'q0199.yml'], 'very many files do not hold up the list')
@@ -1006,26 +1002,15 @@ test('a Question rests only beside one that the Host would admit for the Workflo
   assert.match((await rest()).body.refused, /the last Question of a Schedule cannot rest/)
   put('b.yml')
   assert.equal((await rest()).status, 200)
-  // The round of the Schedule is part of what is admitted.
-  const sorting = await site(t, SETTINGS.replace('at: weekly   # on Monday\n', 'at: weekly\n        round: 7\n'))
-  sorting.put('a.yml')
-  sorting.put('b.yml')
-  assert.equal((await sorting.press({ do: 'rest', name: 'weekly', file: 'a.yml' })).status, 200)
-  // A Task of `brainstorm` has other fields than one of `research`, and no round.
-  const brief = 'title: t\ngoal: g\n'
-  for (const [round, taken] of [
-    ['', 200],
-    ['\n        round: 7', 422],
-  ] as const) {
-    const other = await site(
-      t,
-      SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', `workflow: brainstorm\n        at: weekly${round}\n`),
-    )
-    other.put('a.yml')
-    other.put('b.yml')
-    const move = () => other.press({ do: 'rest', name: 'weekly', file: 'a.yml' })
-    assert.equal((await move()).status, 422, 'a brief of research is none of brainstorm')
-    other.put('c.yml', brief)
-    assert.equal((await move()).status, taken, round)
-  }
+  // A Task of `brainstorm` has other fields than one of `research`. The Host passes over a round of the Schedule.
+  const other = await site(
+    t,
+    SETTINGS.replace('workflow: research\n        at: weekly   # on Monday\n', 'workflow: brainstorm\n        at: weekly\n        round: 7\n'),
+  )
+  other.put('a.yml')
+  other.put('b.yml')
+  const move = () => other.press({ do: 'rest', name: 'weekly', file: 'a.yml' })
+  assert.equal((await move()).status, 422, 'a brief of research is none of brainstorm')
+  other.put('c.yml', 'title: t\ngoal: g\n')
+  assert.equal((await move()).status, 200)
 })

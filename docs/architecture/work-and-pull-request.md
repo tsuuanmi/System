@@ -44,7 +44,6 @@ A Workflow is a file whose resolved form each Work pins ([format](../../packages
 - **A repair adds a commit to the same pull request.** It is a step of the Work, or a Task that names the Work.
 - **One comment of the Host** names each review and repair, and says whether the newest head is clean. The Host acts on no comment and changes none but its own.
 - **There is no milestone branch.** One Work is one pull request, merged by squash.
-- **Research on a round** is posted to one pull request that a Coordinator opened, which is never merged for it.
 
 ## Review and merge
 

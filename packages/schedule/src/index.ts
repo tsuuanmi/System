@@ -506,10 +506,9 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const refusals: string[] = []
     let refusedCount = 0
     for await (const entry of questionEntries(directory, parseQuestion)) {
-      const refusal = entry.refusal ?? (plan.round !== undefined && 'round' in entry.task ? "holds round beside the Schedule's round" : undefined)
-      if (refusal !== undefined) {
-        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${refusal}`)
-      } else if (entry.refusal === undefined) {
+      if (entry.refusal !== undefined) {
+        if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${entry.refusal}`)
+      } else {
         first ??= entry
         if (state.lastQuestion === undefined || entry.file > state.lastQuestion) next ??= entry
       }
@@ -526,7 +525,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         project: plan.project,
         ...(plan.tier === undefined ? {} : { tier: plan.tier }),
         ...(plan.reports === undefined ? {} : { reports: plan.reports }),
-        task: { ...task, ...(plan.round === undefined ? {} : { round: String(plan.round) }) },
+        task,
       },
     }
   }
@@ -913,6 +912,7 @@ declare module '@deepseek-ai/cordis' {
 
 /** One Host runs in a process, and the row is applied again at each edit of its config. */
 const host: Serving = { turns: new Map() }
+let roundTold = false
 
 export function apply(ctx: Context, config: unknown): void {
   const service = createSchedules(config, {
@@ -922,6 +922,11 @@ export function apply(ctx: Context, config: unknown): void {
     calendar: machineCalendar(process.platform, Date.now),
     host,
   })
+  const named = ((config as { schedules: Record<string, unknown>[] } | undefined)?.schedules ?? []).filter((one) => 'round' in one).map((one) => one.name)
+  if (named.length && !roundTold) {
+    roundTold = true
+    process.stderr.write(`schedule: the field round of ${named.join(', ')} is passed over: remove it from the settings\n`)
+  }
   ctx.provide('schedule', service)
   ctx.effect(() => () => service.stop(), 'Schedules')
 }
