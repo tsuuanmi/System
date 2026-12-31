@@ -7,6 +7,7 @@ import { call, socketPath } from '@system/api/socket'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Input, type OperationName, type Params, type Receipt, type Result, type WorkView } from '@system/api'
@@ -1740,7 +1741,12 @@ test('a real Host fires a due Schedule with its number of reports, one that read
   assert.ok(notes.source?.repository.startsWith(join(realpathSync(home), 'folders', 'F-')), notes.source?.repository)
   // Its answer is a file in the folder that its workspace names. The Work of the workspace without one, which ended before, has none.
   for (const end = performance.now() + 60_000; !notes.publication && performance.now() < end; await delay(50)) notes = await ask('work.show', { work: ofNotes })
-  const file = `${notes.updatedAt.slice(0, 10)} Scheduled research.md`
+  // The day is that of the recorded end, which no answer gives: the try to publish is a later event.
+  const store = new DatabaseSync(join(home, 'state.sqlite'), { readOnly: true })
+  const { value } = store.prepare('SELECT value FROM u_system_work_work WHERE key = ?').get(ofNotes)!
+  store.close()
+  const { at: ended } = (JSON.parse(String(value)) as { events: { type: string; at: string }[] }).events.find(({ type }) => type === 'terminal')!
+  const file = `${ended.slice(0, 10)} Scheduled research.md`
   assert.deepEqual([notes.publication?.file, notes.publication?.reason], [join(results, file), undefined])
   assert.deepEqual([readdirSync(results), readFileSync(join(results, file), 'utf8')], [[file], 'A report.'])
   const { status, publication } = await ask('work.show', { work: reading.id })

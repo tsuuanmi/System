@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { beforeEach, test } from 'node:test'
 import type { WorkView } from '@system/api'
 import { status } from '../../host/src/status.ts'
-import { workIdOf, type Client } from '../src/index.ts'
+import type { Client } from '../src/index.ts'
 import type { WorkRecord } from '../src/record.ts'
 import {
   behave,
@@ -113,7 +113,9 @@ test('the answer is one file named by the day and the title, whatever the title 
     // With the ID the name still fits.
     const second = await ask(title, { key: `second ${title}` })
     await tried(second)
-    assert.deepEqual(readdirSync(folder).sort(), [file, `${dayOf(second)} ${name} ${second}.md`].sort())
+    // One that ended on the next day finds the name without the ID free.
+    const other = dayOf(second) === dayOf(id) ? `${name} ${second}` : name
+    assert.deepEqual(readdirSync(folder).sort(), [file, `${dayOf(second)} ${other}.md`].sort())
     for (const made of readdirSync(folder)) rmSync(join(folder, made))
   }
   assert.deepEqual(readdirSync(join(folder, '..')), ['answers'])
@@ -121,17 +123,20 @@ test('the answer is one file named by the day and the title, whatever the title 
 
 test('a file that is there keeps its bytes and time, and Works of one title that end together each leave theirs', async () => {
   says('The same answer')
-  const day = new Date().toISOString().slice(0, 10)
-  const own = join(folder, `${day} Taken.md`)
-  writeFileSync(own, 'Mine')
-  symlinkSync(join(folder, '..', 'nowhere'), join(folder, `${day} Link.md`))
-  const before = lstatSync(own, { bigint: true })
-  const taken = await ask('Taken')
-  assert.equal((await tried(taken)).publication!.file, join(folder, `${day} Taken ${taken}.md`))
-  const after = lstatSync(own, { bigint: true })
-  assert.deepEqual([text(`${day} Taken.md`), after.mtimeNs, after.ctimeNs, after.ino], ['Mine', before.mtimeNs, before.ctimeNs, before.ino])
-  const linked = await ask('Link')
-  assert.equal((await tried(linked)).publication!.file, join(folder, `${day} Link ${linked}.md`))
+  // The name has the day on which the Work ended, so it is taken once that is recorded: the folder is away until then.
+  const away = `${folder}-away`
+  renameSync(folder, away)
+  const [taken, linked, full] = [await ask('Taken'), await ask('Link'), await ask('Full')]
+  for (const id of [taken, linked, full]) assert.match((await tried(id)).publication!.reason!, /ENOENT/)
+  renameSync(away, folder)
+  const own = `${dayOf(taken)} Taken.md`
+  writeFileSync(join(folder, own), 'Mine')
+  symlinkSync(join(folder, '..', 'nowhere'), join(folder, `${dayOf(linked)} Link.md`))
+  const before = lstatSync(join(folder, own), { bigint: true })
+  assert.equal((await work.publish(taken)).publication!.file, join(folder, `${dayOf(taken)} Taken ${taken}.md`))
+  const after = lstatSync(join(folder, own), { bigint: true })
+  assert.deepEqual([text(own), after.mtimeNs, after.ctimeNs, after.ino], ['Mine', before.mtimeNs, before.ctimeNs, before.ino])
+  assert.equal((await work.publish(linked)).publication!.file, join(folder, `${dayOf(linked)} Link ${linked}.md`))
   assert.equal(existsSync(join(folder, '..', 'nowhere')), false, 'nothing is written through a link')
 
   // Both answers are held until both are asked for, so both Works end in one turn.
@@ -144,24 +149,28 @@ test('a file that is there keeps its bytes and time, and Works of one title that
   const files = await Promise.all(both.map(async (id) => (await tried(id)).publication!.file!))
   extra()
   assert.equal(new Set(files).size, 2)
-  assert.ok(files.includes(join(folder, `${day} Twin.md`)))
+  assert.ok(files.includes(join(folder, `${dayOf(both[0]!)} Twin.md`)))
   for (const file of files) assert.equal(readFileSync(file, 'utf8'), 'The same answer')
   assert.deepEqual(
     readdirSync(folder).filter((name) => name.startsWith('.')),
     [],
   )
   // Both names taken: neither is written over, and the try says so.
-  const taking = [`${day} Full.md`, `${day} Full ${workIdOf('full')}.md`]
+  const taking = [`${dayOf(full)} Full.md`, `${dayOf(full)} Full ${full}.md`]
   for (const name of taking) writeFileSync(join(folder, name), 'Mine')
   const there = readdirSync(folder)
-  assert.match((await tried(await ask('Full', { key: 'full' }))).publication!.reason!, /^each name for the file is taken/)
+  assert.match((await work.publish(full)).publication!.reason!, /^each name for the file is taken/)
   assert.deepEqual([taking.map(text), readdirSync(folder)], [['Mine', 'Mine'], there])
 })
 
-test('a Host killed around the record of the file leaves one file, and a recorded one is never written again', async (t) => {
+test('a Host killed around the record of the file leaves one file in the folder of the admission, and a recorded one is never written again', async (t) => {
   says('The answer')
   const aside = join(folder, '..', 'aside')
   mkdirSync(aside)
+  // An earlier Work has its file in the folder, and its record says so: each start looks for hidden names there.
+  const early = await ask('Earlier')
+  await tried(early)
+  const beside = `${dayOf(early)} Earlier.md`
   const failures = { published: 1_000_000 }
   failWrites(t, failures)
   const id = await ask('Killed')
@@ -193,7 +202,7 @@ test('a Host killed around the record of the file leaves one file, and a recorde
   await killed(left, unrecorded)
   const { publication } = await tried(id)
   assert.deepEqual([publication!.file, publication!.attempts.map(({ outcome }) => outcome)], [join(folder, name), ['found']])
-  assert.deepEqual(readdirSync(folder), [name])
+  assert.deepEqual(readdirSync(folder).sort(), [beside, name].sort())
 
   // The person moved it before the next start: it is the one beside the folder.
   await killed(
@@ -201,10 +210,10 @@ test('a Host killed around the record of the file leaves one file, and a recorde
     unrecorded,
   )
   await tried(id)
-  assert.deepEqual(readdirSync(folder), [], 'it was put there, and is elsewhere now')
+  assert.deepEqual(readdirSync(folder), [beside], 'it was put there, and is elsewhere now')
 
   // Killed while it wrote: what is halfway has no visible name, and the next Host makes the file whole.
-  const hidden = left.filter((entry) => entry !== name)
+  const hidden = left.filter((entry) => entry !== name && entry !== beside)
   assert.equal(hidden.length, 1)
   rmSync(join(aside, name))
   rmSync(join(aside, hidden[0]!))
@@ -213,14 +222,17 @@ test('a Host killed around the record of the file leaves one file, and a recorde
   rmSync(folder, { recursive: true })
   mkdirSync(folder)
   renameSync(join(aside, 'part'), join(folder, hidden[0]!))
-  await start(undefined, [{ path: read, name: 'Read', check: CHECK, results: folder }], false, undefined, 'reader/1', ['investigate.report'], false)
+  // The settings name another folder by now, and the Work keeps the one of its admission.
+  const elsewhere = join(folder, '..', 'elsewhere')
+  mkdirSync(elsewhere)
+  await start(undefined, [{ path: read, name: 'Read', check: CHECK, results: elsewhere }], false, undefined, 'reader/1', ['investigate.report'], false)
   await ctx.storageDomain
     .get('system_work')!
     .table('work')
     .put(id, unrecorded as never)
   work.rowsMounted()
-  await tried(id)
-  assert.deepEqual([readdirSync(folder), text(name)], [[name], 'The answer'])
+  assert.equal((await tried(id)).publication!.file, join(folder, name))
+  assert.deepEqual([readdirSync(folder), text(name), readdirSync(elsewhere)], [[name], 'The answer', []])
 
   // Killed right after the record: the next start takes away what only the Host made, and writes nothing again.
   for (const change of [
