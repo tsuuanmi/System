@@ -1,19 +1,23 @@
 /**
  * The rounds of the Topics of a Project that is given to the Host: a round sends the Questions that wait, takes in those that somebody
- * else asked under the Topic, and ends its part once every answer is there. `flow.yml` of the Project says that the Host does it, and
- * `state/<topic>.json` is what is remembered of a Topic. This is the one reader and writer of both, and the one writer of `events.jsonl`.
+ * else asked under the Topic, and once every answer is there has it judged by a Work and carries that answer out (`judge.ts`). `flow.yml`
+ * of the Project says that the Host does it, and `state/<topic>.json` is what is remembered of a Topic. This is the one reader and
+ * writer of both, the one writer of `events.jsonl`, and the one of the Host that changes an outline.
  * Its caller gives it the Works. It reads and writes files in turn, so it runs in a thread of its own (`turn.ts`).
  */
 import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Result } from '@system/api'
 import { pairOf } from '@system/api/questions'
+import { Document, visit } from 'yaml'
 import { z } from 'zod'
-import { below, codeOf, isMap, parsed, read, Refused, refused, ymls } from './files.ts'
+import { gathered, type Answer, type Gathered } from './answers.ts'
+import { below, codeOf, isMap, MOST_FILE, parsed, read, Refused, refused, ymls } from './files.ts'
 import { createInbox } from './inbox.ts'
-import { eachProject, isDay, isPlain, isText, isTime, listOf, mapOf, needed, textOf } from './learning.ts'
+import { changesOf, judgeable, judgementTask, outcomeOf, placesOf, type Changes, type Outline } from './judge.ts'
+import { eachProject, isDay, isPlain, isText, isTime, listOf, mapOf, needed, outlineOf, textOf } from './learning.ts'
 import { privateIn, wordsOf, type Names } from './private.ts'
-import { eventLine, keyOf, lackOf, planOf, taskOf, textsOf, type Asked, type Plan } from './question.ts'
+import { eventLine, judgedKeyOf, keyOf, lackOf, planOf, taskOf, textsOf, type Asked, type Plan } from './question.ts'
 import type { Row } from './results.ts'
 
 const HOUR_MS = 3_600_000
@@ -26,7 +30,34 @@ const BEFORE = 12
 const MOST_STATE = 64 * 1024 * 1024
 /** How much of the end of `events.jsonl` is looked at for a line that a stop of the Host left without its place in the state. */
 const TAIL = 1024 * 1024
+/** How often a judgement is asked for in a row, and how long a round then waits until it is asked for again. */
+const JUDGEMENTS = 2
+const AGAIN_MS = 24 * HOUR_MS
 
+/** The judgement of a round that has its answers: what was taken out of them, and the Work that is asked for now. */
+interface Judging extends Gathered {
+  /** Which one of the round it is. */
+  try: number
+  /** The Works whose answers were read. */
+  read: string[]
+  key?: string
+  task?: Record<string, unknown>
+  /** Where it runs: what a second submission has to repeat. */
+  repository?: string
+  commit?: string
+  work?: string
+  /** Why the last answer was not taken. */
+  why?: string
+  /** When the last try of a row was refused. */
+  failed?: string
+}
+/** What is still to be done of a judgement that is in the state. Each part can be done twice. */
+interface After {
+  events: string[]
+  /** The Works to be marked as handled. */
+  read: string[]
+  outline: Changes
+}
 interface Round {
   n: number
   began: string
@@ -35,6 +66,12 @@ interface Round {
   answered?: string
   /** When it was judged. */
   ended?: unknown
+  judging?: Judging
+  after?: After
+  /** The Work whose judgement was carried out, how many claims came, and those that do not stand. */
+  review?: string
+  came?: number
+  dropped?: unknown[]
 }
 export interface State {
   rounds: Round[]
@@ -44,6 +81,8 @@ export interface State {
   /** By point, how often it was asked without an answer. */
   tries: Record<string, unknown>
   reported: unknown
+  sources?: Record<string, string>
+  judged?: Record<string, Record<string, unknown>>
 }
 const text = z.string()
 const time = text.refine((value) => !Number.isNaN(Date.parse(value)))
@@ -56,13 +95,47 @@ const question = z.looseObject({
   at: time.optional(),
   status: text.optional(),
   task: z.record(text, z.unknown()).optional(),
+  pages: z.array(text).optional(),
+})
+const map = z.record(text, z.looseObject({}))
+const judging = z.looseObject({
+  try: z.int().positive(),
+  claims: map,
+  proposals: map,
+  closed: z.array(text),
+  read: z.array(text),
+  key: text.optional(),
+  task: z.record(text, z.unknown()).optional(),
+  repository: text.optional(),
+  commit: text.optional(),
+  work: text.optional(),
+  why: text.optional(),
+  failed: time.optional(),
+})
+const after = z.looseObject({
+  events: z.array(text),
+  read: z.array(text),
+  outline: z.looseObject({ fields: z.array(z.looseObject({ key: text })), points: z.array(z.looseObject({})), amendments: z.array(z.unknown()) }),
 })
 const stateSchema = z.looseObject({
-  rounds: z.array(z.looseObject({ n: z.int().nonnegative(), began: text, answered: time.optional(), questions: z.array(question) })).optional(),
-  claims: z.record(text, z.looseObject({})).optional(),
+  rounds: z
+    .array(
+      z.looseObject({
+        n: z.int().nonnegative(),
+        began: text,
+        answered: time.optional(),
+        questions: z.array(question),
+        judging: judging.optional(),
+        after: after.optional(),
+      }),
+    )
+    .optional(),
+  claims: map.optional(),
   closed: z.array(text).optional(),
   waiting: z.array(z.looseObject({})).optional(),
   tries: z.record(text, z.unknown()).optional(),
+  sources: z.record(text, text).optional(),
+  judged: map.optional(),
 })
 
 /** What the Host gives a turn. */
@@ -77,6 +150,23 @@ export interface Host {
   task(id: string): Promise<{ title: string; goal: string; context?: string } | undefined>
   /** Admits the Work of this key, or finds it. `refused` is why the Host takes none now. */
   submit(order: Order): Promise<{ work: string } | { refused: string }>
+  /** Where a judgement runs, or what is missing for one. */
+  place(): Promise<{ repository: string; commit: string } | { missing: string }>
+  /** Admits the judgement of this key, or finds it, as `submit` does. */
+  judge(order: JudgeOrder): Promise<{ work: string } | { refused: string }>
+  /** What an Artifact says, or nothing where it cannot be read. */
+  text(artifact: string): Promise<string | undefined>
+  /** The answers of the website Workers of a research, each with its citation check; one that cannot be read is not among them. */
+  reports(work: string): Promise<Answer['reports']>
+  /** Marks the results as handled, but for one that has a mark. */
+  mark(order: { works: string[]; note: string }): Promise<{ refused?: string }>
+}
+export interface JudgeOrder {
+  key: string
+  topic: string
+  repository: string
+  commit: string
+  task: Record<string, unknown>
 }
 export interface Order {
   key: string
@@ -128,25 +218,71 @@ function writeState(research: string, topic: string, contents: string): void {
   renameSync(`${path}.tmp`, path)
 }
 
-/** Adds one line for a Question of a round, but where the end of the file has it: a stop can come between this and the state. */
-function record(research: string, topic: string, at: string, { direction, ...what }: Record<string, unknown> & { work: string }): void {
-  const path = join(research, 'events.jsonl')
+/** The end of `events.jsonl`, by lines. */
+function tailOf(path: string): string {
   const stat = lstatSync(path, { throwIfNoEntry: false })
   if (stat && !stat.isFile()) throw refused('events.jsonl is a link or no file')
-  let tail = ''
-  if (stat?.size) {
-    const part = Buffer.alloc(Math.min(stat.size, TAIL))
-    const fd = openSync(path, 'r')
-    try {
-      tail = part.toString('utf8', 0, readSync(fd, part, 0, part.length, stat.size - part.length))
-    } finally {
-      closeSync(fd)
-    }
+  if (!stat?.size) return ''
+  const part = Buffer.alloc(Math.min(stat.size, TAIL))
+  const fd = openSync(path, 'r')
+  try {
+    return part.toString('utf8', 0, readSync(fd, part, 0, part.length, stat.size - part.length))
+  } finally {
+    closeSync(fd)
   }
-  const marks = ['"kind": "question"', `"topic": ${JSON.stringify(topic)}`, `"work": ${JSON.stringify(what.work)}`]
-  if (tail.split('\n').some((one) => marks.every((mark) => one.includes(mark)))) return
+}
+/** Adds these lines, but those that the end of the file has: a stop can come between this and the state. */
+function append(research: string, lines: readonly string[], isThere: (line: string, there: ReadonlySet<string>) => boolean): void {
+  const path = join(research, 'events.jsonl')
+  const tail = tailOf(path)
+  const there = new Set(tail.split('\n'))
+  const news = lines.filter((one) => !isThere(one, there))
   // A line that a stop cut off stays by itself.
-  appendFileSync(path, `${tail === '' || tail.endsWith('\n') ? '' : '\n'}${eventLine(at, 'question', { direction, topic, ...what })}`)
+  if (news.length) appendFileSync(path, `${tail === '' || tail.endsWith('\n') ? '' : '\n'}${news.join('')}`)
+}
+/** Adds the line for a Question of a round, which is known by its Work. */
+function record(research: string, topic: string, at: string, { direction, ...what }: Record<string, unknown> & { work: string }): void {
+  const marks = ['"kind": "question"', `"topic": ${JSON.stringify(topic)}`, `"work": ${JSON.stringify(what.work)}`]
+  append(research, [eventLine(at, 'question', { direction, topic, ...what })], (_, there) =>
+    [...there].some((one) => marks.every((mark) => one.includes(mark))),
+  )
+}
+
+/** Sets in the outline what a judgement changed, in the document as it stands now, with all else in it. The file is written whole. */
+function writeOutline(research: string, topic: string, changes: Changes): void {
+  const path = join(research, 'topics', `${topic}.yml`)
+  const contents = outlineWith(outlineBytes(research, topic), changes)
+  if (contents === undefined) return
+  writeFileSync(`${path}.tmp`, contents)
+  renameSync(`${path}.tmp`, path)
+}
+function outlineBytes(research: string, topic: string): Buffer {
+  const path = join(below(research, 'topics') ?? research, `${topic}.yml`)
+  const found = lstatSync(path, { throwIfNoEntry: false })?.isFile() ? read(path, 'the outline') : undefined
+  if (!found) throw refused('the outline is gone, or a link')
+  return found.bytes
+}
+/** The text of an outline with the changes, or nothing where it has them. One that the readers of the outline could not take is refused. */
+function outlineWith(bytes: Buffer, changes: Changes): string | undefined {
+  const { document: found, value } = parsed(bytes.toString(), 'the outline')
+  if (!isMap(value)) throw refused('the outline is not a YAML map')
+  let linked = false
+  visit(found, { Alias: () => ((linked = true), visit.BREAK) })
+  // A node that stands in two places is written out in each, so that a change of the one leaves the other.
+  const document = linked ? new Document(value, { aliasDuplicateObjects: false }) : found
+  const places = placesOf(judgeable(value), changes)
+  if (!places.length) return undefined
+  for (const { path, value } of places) value === undefined ? document.deleteIn(path) : document.setIn(path, document.createNode(value))
+  // In quotes, for another reader of YAML can take a day or a `no` without them for something else. What stood there keeps its form.
+  const contents = document.toString({ lineWidth: 0, defaultStringType: 'QUOTE_DOUBLE', defaultKeyType: 'PLAIN' })
+  if (Buffer.byteLength(contents) > MOST_FILE) throw refused(`the outline would be over ${MOST_FILE / 1024 / 1024} MiB`)
+  outlineOf('', mapOfText(contents), 'x.yml')
+  return contents
+}
+function mapOfText(contents: string): Record<string, unknown> {
+  const { value } = parsed(contents, 'the outline')
+  if (!isMap(value)) throw refused('the outline is not a YAML map')
+  return value
 }
 
 /** The moment of a day or time of a file. One without a zone is in UTC. */
@@ -160,7 +296,11 @@ interface Topic {
   projects: string
   research: string
   outline: Record<string, unknown>
+  /** The outline as it was read. */
+  written: Buffer
   direction: string
+  /** What the file of the direction holds. */
+  aims: Record<string, unknown>
   plan: Plan
   words: string[]
   state: State
@@ -209,7 +349,8 @@ async function resultsUnder({ project, topic, projects, outline }: Topic, host: 
   return [...found.values()].sort((a, b) => Date.parse(b.admittedAt) - Date.parse(a.admittedAt))
 }
 
-const rests = (n: number) => `round ${n} has its answers, and is not judged: until it is, nothing more is asked`
+const rests = (n: number, why?: string) =>
+  `round ${n} has its answers, and is not judged${why === undefined ? '' : ` (${why})`}: until it is, nothing more is asked`
 
 /** Takes the Topic one step on. The answer is why it stands still, or nothing while a round runs. */
 async function step(found: Topic, aDay: number, host: Host): Promise<string | undefined> {
@@ -275,10 +416,134 @@ async function step(found: Topic, aDay: number, host: Host): Promise<string | un
     return round
   }
 
+  /** Does what a judgement that is in the state still leaves to do. The outline comes last: it can end the Topic. */
+  const finish = async (round: Round): Promise<string> => {
+    const { events, read, outline: changes } = round.after!
+    append(research, events, (one, there) => there.has(one.trimEnd()))
+    if (read.length) {
+      const marked = await host.mark({ works: read, note: `read by the Host for the judgement of round ${round.n} of the Topic ${topic}` })
+      if (marked.refused !== undefined) throw refused(`round ${round.n} is judged, but its results could not be marked as handled: ${marked.refused}`)
+    }
+    writeOutline(research, topic, changes)
+    delete round.after
+    keep()
+    return `round ${round.n} is judged: the next look goes on from there`
+  }
+  /** Has the round judged, one step a look: the answer is why it stands still, or nothing while the Work runs. */
+  const judge = async (round: Round): Promise<string | undefined> => {
+    let one = round.judging
+    const failed = (why: string | undefined, again: number) =>
+      rests(round.n, `${why}; it is asked for again from ${new Date(again).toISOString().slice(0, 16)}Z on`)
+    if (one?.failed !== undefined) {
+      const again = Date.parse(one.failed) + AGAIN_MS
+      if (host.now() < again) return failed(one.why, again)
+    }
+    if (one?.work !== undefined && one.failed === undefined) {
+      const work = await host.work(one.work)
+      if (work?.status === 'running') return undefined
+      if (work) {
+        const answer = work.status === 'succeeded' && work.result !== undefined ? await host.text(work.result) : ''
+        if (answer === undefined) throw refused(rests(round.n, 'the answer of the judgement cannot be read'))
+        const why = carryOut(round, one, one.work, work.status === 'succeeded' ? answer : undefined)
+        if (why === undefined) return finish(round)
+        const { claims, proposals, closed, read } = one
+        one = { try: one.try, claims, proposals, closed, read, why }
+        round.judging = one
+        if (one.try % JUDGEMENTS === 0) {
+          one.failed = now()
+          keep()
+          return failed(why, Date.parse(one.failed) + AGAIN_MS)
+        }
+        one.try++
+      }
+      // A Host that holds no such Work never had the answer: it is asked for by the same key.
+      else delete one.work
+    }
+    if (one?.repository === undefined || one.commit === undefined || one.failed !== undefined) {
+      const place = await host.place()
+      if ('missing' in place) return rests(round.n, place.missing)
+      if (one?.task !== undefined && one.failed === undefined) Object.assign(one, place)
+      else {
+        const goesOn = one?.failed === undefined ? one : undefined
+        const outlined = judgeable(outline)
+        // One that the page could not show would refuse each judgement.
+        outlineOf(project, outline, `${topic}.yml`)
+        const { claims, proposals, closed, read, why } = goesOn ?? { ...(await gather(round)), why: undefined }
+        const task = judgementTask(outlined, found.aims, state, { claims, proposals }, questions(), now().slice(0, 10), why)
+        const nth = goesOn?.try ?? (one?.try ?? 0) + 1
+        const key = judgedKeyOf(project, topic, round.n, nth, task)
+        one = { try: nth, claims, proposals, closed, read, ...(why === undefined ? {} : { why }), key, task, ...place }
+        round.judging = one
+      }
+    }
+    // The request is on disk before the Work is asked for.
+    keep()
+    const { key, task, repository, commit } = one as Required<Judging>
+    const receipt = await host.judge({ key, topic, repository, commit, task })
+    if ('refused' in receipt) {
+      // None was admitted, so it may be asked for at the place that the settings name by then.
+      delete one.repository
+      keep()
+      return rests(round.n, `the Host did not take the judgement: ${receipt.refused}`)
+    }
+    one.work = receipt.work
+    keep()
+    return undefined
+  }
+  /** What the answers of the round say. A result that cannot be read now is not taken for none. */
+  const gather = async (round: Round): Promise<Gathered & { read: string[] }> => {
+    const answers = new Map<Asked, Answer>()
+    for (const one of round.questions) {
+      if (one.status !== 'succeeded' || one.work === undefined || one.result === undefined) continue
+      const result = await host.text(one.result)
+      if (result === undefined) throw refused(rests(round.n, 'a result of it cannot be read'))
+      answers.set(one, { result, reports: await host.reports(one.work) })
+    }
+    const last = Math.max(0, ...Object.keys(state.claims).map((key) => Number(/^C(\d{1,9})$/.exec(key)?.[1] ?? 0)))
+    return { ...gathered(round.questions, answers, last, now().slice(0, 10)), read: [...new Set([...answers.keys()].map(({ work }) => work!))] }
+  }
+  /** Writes what the answer makes of the round into the state, or says why it is not taken. */
+  const carryOut = (round: Round, { read, ...one }: Judging, work: string, answer: string | undefined): string | undefined => {
+    if (answer === undefined) return `${work} không xong`
+    const before = judgeable(outline)
+    let outcome: ReturnType<typeof outcomeOf<State>>
+    let changes: Changes
+    try {
+      outcome = outcomeOf(answer, {
+        state,
+        outline: before,
+        gathered: one,
+        round: round.questions,
+        asked: questions(),
+        topic,
+        n: round.n,
+        work,
+        today: now().slice(0, 10),
+        isPrivate,
+      })
+      changes = changesOf(before, outcome.outline as Outline)
+      outlineWith(found.written, changes)
+    } catch (error) {
+      if (error instanceof Refused) return error.message.trim()
+      throw error
+    }
+    if (!outlineBytes(research, topic).equals(found.written))
+      throw refused('the outline was changed by another writer during the look: the next look judges with it')
+    const at = now()
+    const { claims, closed, waiting, tries, sources, judged } = outcome.state
+    Object.assign(state, { claims, closed, waiting, tries, sources, judged })
+    Object.assign(round, { review: work, ...outcome.round, ended: at })
+    delete round.judging
+    round.after = { events: outcome.events.map(({ kind, what }) => eventLine(at, kind, what)), read, outline: changes }
+    keep()
+    return undefined
+  }
+
   let round = state.rounds.at(-1)
+  if (round?.after) return finish(round)
   if (round?.ended) round = undefined
   if (round) await follow(round)
-  if (round?.answered) return rests(round.n)
+  if (round?.answered) return judge(round)
 
   // What somebody else asked. A hand waits for no round, and a Schedule for one or for some hours: one judgement for all.
   const since = textOf(outline.since, 'since')
@@ -338,7 +603,17 @@ async function step(found: Topic, aDay: number, host: Host): Promise<string | un
   if (running.length && host.now() - Math.max(...running.map(({ at }) => Date.parse(at ?? ''))) < HOURS * HOUR_MS) return undefined
   round.answered = now()
   keep()
-  return rests(round.n)
+  return judge(round)
+}
+
+/** Whether a judgement that is in the state still has something to do. */
+function isUnfinished(research: string, topic: string): boolean {
+  try {
+    return readState(research, topic).state.rounds.at(-1)?.after !== undefined
+  } catch {
+    // Of a Topic that is done, nobody has to mend it.
+    return false
+  }
 }
 
 /** Reads a Topic, or says why it stands still. */
@@ -350,8 +625,11 @@ function topicOf(home: string, projects: string, project: string, research: stri
       throw refused(`${what} cannot be used: ${whyOf(error)}`)
     }
   }
+  // The bytes first: where the file changes in between, they are not those that stand there when it is written.
+  const written = of('the outline', () => outlineBytes(research, topic))
   const outline = of('the outline', () => mapOf(join(research, 'topics', `${topic}.yml`)) ?? {})
-  if (outline.state !== 'active') return 'the state of its outline is not active'
+  // A judgement that ends the Topic may have been stopped right after it said so.
+  if (outline.state !== 'active' && !(outline.state === 'done' && isUnfinished(research, topic))) return 'the state of its outline is not active'
   const direction = of('the outline', () => needed(outline.direction, 'direction'))
   // Before the direction is read: a press that is carried out in between is in the direction by then.
   let waits: string | undefined
@@ -371,7 +649,7 @@ function topicOf(home: string, projects: string, project: string, research: stri
   const words = of('its direction', () => wordsOf(found.private))
   const plan = of('the outline or its direction', () => planOf(outline, found))
   const { state, bytes } = of('the state file', () => readState(research, topic))
-  return { project, topic, projects, research, outline, direction, plan, words, state, bytes }
+  return { project, topic, projects, research, outline, written, direction, aims: found, plan, words, state, bytes }
 }
 
 const whyOf = (error: unknown) => (error instanceof Refused ? error.message.trim() : `a file could not be read or written (${codeOf(error)})`)
@@ -426,6 +704,9 @@ export function shownFlow(home: string, project: string, topic: string, stands: 
     return { stands: `the state file cannot be used: ${whyOf(error)}` }
   }
   const round = state.rounds.at(-1)
+  const judged = state.rounds.findLast(({ review }) => isText(review))
+  const { judging } = round ?? {}
+  const isJudged = judging?.work !== undefined && judging.failed === undefined
   return {
     ...(round
       ? {
@@ -442,8 +723,12 @@ export function shownFlow(home: string, project: string, topic: string, stands: 
           },
         }
       : {}),
+    ...(isJudged ? { judging: { round: round!.n, try: judging.try, work: judging.work! } } : {}),
+    ...(judged
+      ? { judged: { round: judged.n, work: judged.review!, claims: judged.came ?? 0, stand: (judged.came ?? 0) - (judged.dropped?.length ?? 0) } }
+      : {}),
     waiting: state.waiting.length,
     // The state is newer than the end of the turn that wrote it.
-    ...(round?.answered !== undefined && !round.ended ? { stands: rests(round.n) } : stands === undefined ? {} : { stands }),
+    ...(stands !== undefined ? { stands } : round?.answered !== undefined && !round.ended && !isJudged ? { stands: rests(round.n) } : {}),
   }
 }

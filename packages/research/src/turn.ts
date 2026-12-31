@@ -5,14 +5,15 @@ import type { Names } from './private.ts'
 import { turn, type Host } from './rounds.ts'
 
 /** What the thread asks of the Host. */
-export type Call = { [N in 'results' | 'work' | 'task' | 'submit']: { name: N; given: Parameters<Host[N]>[0] } }['results' | 'work' | 'task' | 'submit']
+type Name = Exclude<keyof Host, 'now' | 'names'>
+export type Call = { [N in Name]: { name: N; given: Parameters<Host[N]>[0] } }[Name]
 export interface Data {
   home: string
   names: Names
 }
 export type Said = Call | { stands: Awaited<ReturnType<typeof turn>> }
 
-async function ask<N extends Call['name']>(name: N, given: Parameters<Host[N]>[0]): Promise<Awaited<ReturnType<Host[N]>>> {
+async function ask<N extends Name>(name: N, given: Parameters<Host[N]>[0]): Promise<Awaited<ReturnType<Host[N]>>> {
   const answered = once(parentPort!, 'message')
   parentPort!.postMessage({ name, given })
   const [answer] = await answered
@@ -27,5 +28,10 @@ const stands = await turn(home, {
   work: (id) => ask('work', id),
   task: (id) => ask('task', id),
   submit: (order) => ask('submit', order),
+  place: () => ask('place', undefined),
+  judge: (order) => ask('judge', order),
+  text: (artifact) => ask('text', artifact),
+  reports: (work) => ask('reports', work),
+  mark: (order) => ask('mark', order),
 })
 parentPort!.postMessage({ stands } satisfies Said)

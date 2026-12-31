@@ -1,111 +1,12 @@
 /** The rules of a round, over files of a home of its own, with a clock and Works that the test holds. The real Host is in `flow.test.ts`. */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import { stringify } from 'yaml'
-import { temporaryHome } from '../../host/tests/support/process.ts'
 import { privateIn } from '../src/private.ts'
 import type { Asked } from '../src/question.ts'
-import type { Row } from '../src/results.ts'
-import { shownFlow, turn, type Host, type Order, type State } from '../src/rounds.ts'
+import { shownFlow, turn, type Host } from '../src/rounds.ts'
+import { DIRECTION, EMPTY, NAMES, OUTLINE, site, START, waits } from './support/site.ts'
 
-const HOUR = 3_600_000
-const START = '2026-12-31T04:49:00Z'
-const NAMES = { machine: ['tidebox'], user: ['keeper'], home: '/srv/keeper', accounts: ['reader/7'] }
-const OUTLINE = {
-  title: 'Tide tables',
-  direction: 'tides',
-  state: 'active',
-  serves: 'In bảng nào.',
-  serves_en: 'Which  table\nto print.',
-  since: '2026-12-30T00:00:00Z',
-  accept: ['a page of the office', 'a printed almanac'],
-  points: [
-    { id: 'P1', ask: 'Which tables are there?', state: 'partly', answer: 'One a year.' },
-    { id: 'P2', ask: 'Bảng có đúng không?', ask_en: 'Is a table right?', state: 'answered', answer: 'Within ten minutes.' },
-    { id: 'P3', ask: 'Who prints it?', state: 'open' },
-  ],
-}
-const DIRECTION = { title: 'Tides', goal: 'Know the tides.', state: 'approved', reject: ['a forum'] }
-const waits = (n: number, more: object = {}) => ({
-  point: 'P1',
-  title: `Table ${n}?`,
-  goal: `Open page ${n}.`,
-  decides: 'Which table the reader uses.',
-  evidence: 'The page.',
-  from: `N${n}`,
-  ...more,
-})
-const EMPTY = { rounds: [], claims: {}, closed: [], waiting: [], tries: {}, reported: null }
-
-/** The Project `garden`, given to the Host, with the Topic `tables`. */
-function site() {
-  const home = temporaryHome('system-rounds-')
-  const file = (path: string) => join(home, 'projects/garden', path)
-  const put = (path: string, value: unknown) => {
-    mkdirSync(dirname(file(path)), { recursive: true })
-    writeFileSync(file(path), typeof value === 'string' ? value : path.endsWith('.json') ? JSON.stringify(value) : stringify(value))
-  }
-  put('research/flow.yml', { by: 'host' })
-  put('research/directions/tides.yml', DIRECTION)
-  put('research/topics/tables.yml', OUTLINE)
-  let now = Date.parse(START)
-  const rows: (Row & { result?: string; task: { title: string; goal: string; context?: string } })[] = []
-  const orders: Order[] = []
-  const id = () => `w-${String(rows.length + 1).padStart(16, '0')}`
-  /** A Work that somebody else asked. */
-  const other = (key: string, admittedAt: string, status: string, title: string, context = '') => {
-    const scheduled = key.startsWith('schedule/')
-    const row = { work: id(), key, topic: scheduled ? key.split('/')[1]! : 'tables', scheduled, status, admittedAt, ...(scheduled ? { title } : {}) }
-    rows.push({ ...row, task: { title, goal: `Goal of ${title}`, context } })
-    return row.work
-  }
-  const host: Host = {
-    now: () => now,
-    names: NAMES,
-    results: async (project) => (project === 'garden' ? structuredClone(rows).sort((a, b) => (a.admittedAt < b.admittedAt ? 1 : -1)) : []),
-    async work(work) {
-      const row = rows.find((one) => one.work === work)
-      return row && { status: row.status, ...(row.result === undefined ? {} : { result: row.result }) }
-    },
-    task: async (work) => rows.find((one) => one.work === work)?.task,
-    async submit(order) {
-      const there = rows.find(({ key }) => key === order.key)
-      if (there) return { work: there.work }
-      orders.push(structuredClone(order))
-      const admittedAt = new Date(now).toISOString()
-      const { title, goal } = order.task as { title: string; goal: string }
-      rows.push({ work: id(), key: order.key, topic: order.topic, scheduled: false, status: 'running', admittedAt, task: { title, goal } })
-      return { work: rows.at(-1)!.work }
-    },
-  }
-  const path = file('research/state/tables.json')
-  return {
-    home,
-    file,
-    put,
-    rows,
-    orders,
-    host,
-    other,
-    path,
-    state: () => JSON.parse(readFileSync(path, 'utf8')) as State,
-    begin: (state: object) => put('research/state/tables.json', { ...EMPTY, ...state }),
-    events: () =>
-      existsSync(file('research/events.jsonl'))
-        ? readFileSync(file('research/events.jsonl'), 'utf8')
-            .trim()
-            .split('\n')
-            .map((one) => JSON.parse(one))
-        : [],
-    look: async (topic = 'tables') => (await turn(home, host)).get(`garden/${topic}`),
-    at: (hours: number) => (now = Date.parse(START) + hours * HOUR),
-    end: (status = 'succeeded') => {
-      for (const row of rows) if (row.status === 'running') Object.assign(row, { status, result: `sha256:${row.work}` })
-    },
-  }
-}
 const titles = (asked: { title: string }[] | undefined) => asked?.map(({ title }) => title)
 
 // The texts, the keys and the ID of the event are what the rules give when they are carried out in Python.

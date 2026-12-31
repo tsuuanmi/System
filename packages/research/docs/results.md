@@ -14,7 +14,7 @@ covers: [packages/research/src/results.ts]
 | `repository` | A change to a repository came of it |
 | `dropped` | Nothing in it is of use |
 
-A session on [another machine](../../host/docs/other-machines.md#what-a-machine-may-mark) may mark too. The mark does not say who made it.
+A session on [another machine](../../host/docs/other-machines.md#what-a-machine-may-mark) may mark too. The Host marks the results of a round that it [had judged](judgement.md#what-follows-from-an-answer), but for one that has a mark. The mark does not say who made it.
 
 ## The note
 

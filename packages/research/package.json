@@ -15,6 +15,7 @@
     "@deepseek-ai/dsh-storage-domain": "catalog:",
     "@system/api": "workspace:*",
     "@system/artifacts": "workspace:*",
+    "@system/git": "workspace:*",
     "@system/verification": "workspace:*",
     "@system/work": "workspace:*",
     "yaml": "catalog:",

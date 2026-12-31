@@ -31,6 +31,10 @@ export interface Asked {
   at?: string
   status?: string
   result?: string
+  /** What came of it, once its round was read: in one line, the Workers that answered, and the pages that they name. */
+  gave?: string
+  workers?: string[]
+  pages?: string[]
 }
 interface Claim {
   point?: unknown
@@ -59,21 +63,32 @@ export interface Plan {
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 /** One line: each run of white space is one space. */
 export const line = (text: string) => text.trim().replace(/\s+/g, ' ')
+/** The words of a text alone, for a comparison: lower case, with one space for all that is no letter, digit or `_`. */
+export const flat = (text: string) =>
+  text
+    .replace(/[^\p{L}\p{N}_]+/gu, ' ')
+    .trim()
+    .toLowerCase()
+/** The first of these, by characters and not by halves of one. */
+export const first = (text: string, most: number) => [...text.slice(0, 2 * most)].slice(0, most).join('')
 /** As the text of a file in the operator's language stands beside an English one, which a Worker reads where it is there. */
-const english = (of: Fields, key: string, what: string) => line(textOf(of[`${key}_en`], `${key}_en${what}`) ?? needed(of[key], `${key}${what}`))
+export const english = (of: Fields, key: string, what: string) => line(textOf(of[`${key}_en`], `${key}_en${what}`) ?? needed(of[key], `${key}${what}`))
+
+/** The texts under a key of the outline, else of its direction, in one line. */
+export function severalOf(outline: Fields, direction: Fields, key: string, otherwise: string): string {
+  for (const [value, of] of [
+    [outline[key], 'the outline'],
+    [direction[key], 'the direction'],
+  ] as const) {
+    const texts = isText(value) ? [value] : listOf(value, `${key} of ${of}`, needed)
+    if (texts.length) return texts.join('; ')
+  }
+  return otherwise
+}
 
 /** Reads what a Task needs, or throws what is wrong with the outline or the direction. */
 export function planOf(outline: Fields, direction: Fields): Plan {
-  const several = (key: string, otherwise: string) => {
-    for (const [value, of] of [
-      [outline[key], 'the outline'],
-      [direction[key], 'the direction'],
-    ] as const) {
-      const texts = isText(value) ? [value] : listOf(value, `${key} of ${of}`, needed)
-      if (texts.length) return texts.join('; ')
-    }
-    return otherwise
-  }
+  const several = (key: string, otherwise: string) => severalOf(outline, direction, key, otherwise)
   return {
     goal: english(direction, 'goal', ' of the direction'),
     title: needed(outline.title, 'title of the outline'),
@@ -93,10 +108,10 @@ export function planOf(outline: Fields, direction: Fields): Plan {
 }
 
 /** The host of an address, without `www.`. */
-function site(address: string): string {
+export function site(address: string): string {
   return URL.canParse(address) ? new URL(address).hostname.replace(/^www\./, '') : ''
 }
-const said = (value: unknown) => (typeof value === 'string' ? value : '')
+export const said = (value: unknown) => (typeof value === 'string' ? value : '')
 /** As many whole lines as fit, by characters and not by halves of one. */
 function cut(lines: readonly string[], most: number): string {
   const kept: string[] = []
@@ -118,7 +133,7 @@ export function lackOf(question: Asked): string | undefined {
 function attachmentOf(plan: Plan, claims: readonly Claim[], question: Asked, isPrivate: (text: string) => boolean): string {
   if (claims.length < MANY || Number.parseInt(sha256(question.title).at(-1)!, 16) % 2) return ''
   const answer = plan.points.find(({ id }) => id === question.point)?.answer
-  const parts = claims.map((one) => `- ${said(one.says)}\n  > ${[...said(one.quote).slice(0, 2 * QUOTED)].slice(0, QUOTED).join('')}\n  ${said(one.source)}`)
+  const parts = claims.map((one) => `- ${said(one.says)}\n  > ${first(said(one.quote), QUOTED)}\n  ${said(one.source)}`)
   const text = `Our answer now: ${answer === undefined ? 'none yet' : line(answer)}\n${cut(parts, ATTACHED)}`
   return isPrivate(text) ? '' : text
 }
@@ -187,8 +202,12 @@ export function textsOf(task: Record<string, unknown>): string {
 
 /** Plain values as JSON the way Python writes it, `ascii` with every other character escaped. */
 export function dumped(value: Record<string, unknown> | string[], ascii = false): string {
-  const one = (plain: unknown) =>
-    ascii ? JSON.stringify(plain).replace(/[^\x20-\x7e]/g, (half) => `\\u${half.charCodeAt(0).toString(16).padStart(4, '0')}`) : JSON.stringify(plain)
+  const one = (plain: unknown): string =>
+    Array.isArray(plain)
+      ? dumped(plain, ascii)
+      : ascii
+        ? JSON.stringify(plain).replace(/[^\x20-\x7e]/g, (half) => `\\u${half.charCodeAt(0).toString(16).padStart(4, '0')}`)
+        : JSON.stringify(plain)
   if (Array.isArray(value)) return `[${value.map(one).join(', ')}]`
   return `{${Object.entries(value)
     .map(([key, plain]) => `${one(key)}: ${one(plain)}`)
@@ -198,9 +217,12 @@ export function dumped(value: Record<string, unknown> | string[], ascii = false)
 /** The key of the Work of a Question: the same Question under the same Topic is the same Work. */
 export const keyOf = (project: string, topic: string, { title, goal }: Pick<Asked, 'title' | 'goal'>) =>
   `flow/${project}/${topic}/${sha256(dumped([title, goal], true)).slice(0, 16)}`
+const sortedOf = (of: Fields): Fields => Object.fromEntries(Object.entries(of).sort(([a], [b]) => (a < b ? -1 : 1)))
+/** The key of the Work of a judgement: each try of a round is a Work of its own. */
+export const judgedKeyOf = (project: string, topic: string, round: number, nth: number, task: Fields) =>
+  `flow/${project}/${topic}/review-${round}/${nth}/${sha256(dumped(sortedOf(task), true)).slice(0, 16)}`
 
 /** The line of `events.jsonl` for one thing that happened. Its ID is made of the rest. */
 export function eventLine(at: string, kind: string, what: Record<string, unknown>): string {
-  const sorted = Object.fromEntries(Object.entries(what).sort(([a], [b]) => (a < b ? -1 : 1)))
-  return `${dumped({ id: `e-${sha256(`${at}${kind}${dumped(sorted)}`).slice(0, 16)}`, at, kind, ...what })}\n`
+  return `${dumped({ id: `e-${sha256(`${at}${kind}${dumped(sortedOf(what))}`).slice(0, 16)}`, at, kind, ...what })}\n`
 }
