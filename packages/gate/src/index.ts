@@ -510,7 +510,7 @@ async function judge(number: number): Promise<Answer> {
     const uncounted = said.filter((review) => !counts(review)).map((review) => `${named(review)} by ${review.account}`)
     const lacks = counted.length
       ? `the Task of Work ${opener} asks for two reviews, and the second is missing`
-      : 'a review by an Account that wrote no part of the change is needed'
+      : `a review by an Account that ${newest ? 'did not write the newest change' : 'wrote no part of the change'} is needed`
     missing.push(`${lacks}${uncounted.length ? `; not counted: ${uncounted.join(', ')}` : ''}`)
   }
   if (unheld.length && !spared) missing.push(`who wrote a part of the change is not known: this Host does not hold the Work ${unheld.join(', ')}`)

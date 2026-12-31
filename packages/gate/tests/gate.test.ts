@@ -1035,7 +1035,7 @@ describe('the command', () => {
     await answers(here, 'merge', ...none)
     here.works.delete(own)
     here.review({ worker: 'codex/3', head, text: line(0, 1, 'none') })
-    await answers(here, 'not-yet', /missing: a review by an Account that wrote no part/, /ask: .* names 1 test/)
+    await answers(here, 'not-yet', /missing: a review by an Account that did not write the newest change/, /ask: .* names 1 test/)
     here.works.clear()
     here.review({ head })
     await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000001$/)
@@ -1284,7 +1284,7 @@ describe('the command', () => {
     development(here, id, 'codex/3', {
       steps: [step('implement', 'worker', 'codex/2', 'codex/3'), step('check', 'check'), step('review', 'worker', 'codex/1')],
     })
-    const lacks = (why: string) => new RegExp(`missing: a review by an Account that wrote no part of the change is needed; not counted: ${why}$`)
+    const lacks = (why: string) => new RegExp(`missing: a review by an Account that did not write the newest change is needed; not counted: ${why}$`)
     for (const writer of ['codex/2', 'codex/3']) {
       // The Account that wrote the text is asked for, not the one of a first Attempt that was lost.
       const wrote = here.review({ worker: writer, lost: 'codex/1', head: code })
@@ -1322,11 +1322,11 @@ describe('the command', () => {
       { id: `${repair}.implement.3`, status: 'succeeded' as const, worker: 'codex/3', startedFrom: kept.commit },
     ]
     development(here, repair, 'codex/3', { steps: [{ id: 'implement', kind: 'worker', state: 'succeeded', attempts }] })
-    const lacks = (id: string, worker: string) =>
-      new RegExp(`missing: a review by an Account that wrote no part of the change is needed; not counted: the review Work ${id} by ${worker}$`)
-    const refused = async (worker: string, at: string) => {
+    const lacks = (id: string, worker: string, which = 'did not write the newest change') =>
+      new RegExp(`missing: a review by an Account that ${which} is needed; not counted: the review Work ${id} by ${worker}$`)
+    const refused = async (worker: string, at: string, which?: string) => {
       const id = here.review({ worker, head: at })
-      await answers(here, 'not-yet', lacks(id, worker))
+      await answers(here, 'not-yet', lacks(id, worker, which))
       here.works.delete(id)
     }
     for (const worker of ['codex/2', 'codex/3']) await refused(worker, head)
@@ -1358,14 +1358,14 @@ describe('the command', () => {
     ]) {
       here.push(next)
       here.github.logs = { 2: checkedOut(next, tipOf(here.remote, 'dev')!) }
-      await refused('codex/1', next)
+      await refused('codex/1', next, 'wrote no part of the change')
     }
     // The record of who wrote it names no Account.
     here.push(head)
     here.github.logs = { 2: checkedOut(head, here.base) }
     const { worker: _, ...nameless } = attempts[2]!
     development(here, repair, 'codex/3', { steps: [{ id: 'implement', kind: 'worker', state: 'succeeded', attempts: [...attempts.slice(0, 2), nameless] }] })
-    await refused('codex/1', head)
+    await refused('codex/1', head, 'wrote no part of the change')
   })
 
   it('tests that moved, and lines that name a skip but begin with none, are `merge` with one review that names no weakened test, and any other reason still asks', {
@@ -1529,7 +1529,11 @@ describe('the command', () => {
     const [wrote, , reads] = here.works.get(id)!.steps
     wrote!.attempts[0]!.worker = 'codex/1'
     reads!.attempts.unshift({ id: `${id}.review.0`, status: 'lost', worker: 'codex/2' })
-    await answers(here, 'not-yet', /missing: a review by an Account that wrote no part .*; not counted: the review Attempt \S+\.review\.1 by codex\/1$/)
+    await answers(
+      here,
+      'not-yet',
+      /missing: a review by an Account that did not write the newest change is needed; not counted: the review Attempt \S+\.review\.1 by codex\/1$/,
+    )
     own(head, 'running')
     await answers(here, 'not-yet', /missing: the review of Work w-00000000000000aa is still running, or a repair after it/)
     // It pushed its commit, and the answer that names the pull request was lost, or no try to open one is recorded yet.

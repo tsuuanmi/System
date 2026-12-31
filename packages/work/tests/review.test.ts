@@ -133,7 +133,10 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.equal(request.base!.commit, human.commit)
   assert.equal('check' in request, false)
   assert.match(request.instructions, /context:\nLook at the tests\./)
-  assert.match(request.stepInstructions!, /^You review a pull request you did not write/)
+  assert.match(
+    request.stepInstructions!,
+    /^You review a pull request whose newest change you did not write, at its head\. Your Account may have written an older part/,
+  )
   for (const part of [
     `#${number}`,
     original.publication!.url!,
