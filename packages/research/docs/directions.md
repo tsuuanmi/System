@@ -33,7 +33,7 @@ system research say --project shop --kind feedback --topic retries --text 'Short
 system research say --project shop --kind direction --goal 'Why do orders get lost?'
 ```
 
-`takes` of a direction or result says what it takes in its state. `seen` stands for its title and state: when one of them changed since the read, the call is refused. Read it again and ask the operator again.
+`takes` of a direction or result says what it takes in its state. `seen` stands for its title and state, and for the goal of a direction or the reason and level of a result: when one of these changed since the read, the call is refused, also where the change is in a part that was cut or in an email. For its other fields, such as `measure` and `feedback`, it does not stand. Read it again and ask the operator again.
 
 It writes [the file of a press](../../ui/docs/answer-research.md#the-file-of-a-press) with `by: session`, and is refused where a press is: for what is not there, an answer that the kind of result does not take, a text that is empty or over 1,000 characters, and with 50 files waiting in the Project. Then nothing is written. The Project needs its folder `research/`.
 

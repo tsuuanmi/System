@@ -554,6 +554,70 @@ test(
   },
 )
 
+test(
+  'words about a direction whose title or goal, or a result whose text, reason or level, was rewritten since it was read are refused, and nothing is written',
+  LIMIT,
+  async (t) => {
+    const { put, ask, files, seen } = await site(t)
+    const cheap = { title: 'Cheaper runs', goal: 'Spend less.', state: 'proposed' }
+    const o2 = result('O2', 'development')
+    // Longer than what the file of a word holds of a title, and than what a session is given of a text.
+    const long = 'x'.repeat(5000)
+    const { level: _, ...without } = o2
+    for (const [before, after] of [
+      [cheap, { ...cheap, goal: 'Spend more.' }],
+      [{ ...cheap, goal: undefined }, cheap],
+      // A session is given `[email]` for both.
+      [
+        { ...cheap, goal: 'Ask ann@example.com.' },
+        { ...cheap, goal: 'Ask bob@example.com.' },
+      ],
+      [
+        { ...cheap, goal: `${long}a` },
+        { ...cheap, goal: `${long}b` },
+      ],
+      [
+        { ...cheap, title: `${long}a` },
+        { ...cheap, title: `${long}b` },
+      ],
+    ]) {
+      put('research/directions/cheap.yml', before)
+      const about = { project: 'shop', direction: 'cheap', seen: (await seen()).get('cheap')! }
+      put('research/directions/cheap.yml', after)
+      for (const said of [{ kind: 'approve' }, { kind: 'pause' }, { kind: 'feedback', text: 'Good.' }] as const)
+        await assert.rejects(
+          ask('research.say', { ...about, ...said }),
+          refusal('refused', /^seen: the state, the title or goal of a direction, .*changed/),
+          JSON.stringify(after).slice(-60),
+        )
+    }
+    for (const [before, after] of [
+      [o2, { ...o2, why: 'Another reason.' }],
+      [o2, { ...o2, level: 'high' }],
+      [o2, { ...o2, state: 'later' }],
+      [without, o2],
+      [
+        { ...o2, why: `${long}a` },
+        { ...o2, why: `${long}b` },
+      ],
+      [
+        { ...o2, what: `${long}a` },
+        { ...o2, what: `${long}b` },
+      ],
+    ]) {
+      put('research/outcomes.yml', [before])
+      const answer = { project: 'shop', kind: 'answer', topic: 'retries', result: 'O2', said: 'approved', seen: (await seen()).get('O2')! } as const
+      put('research/outcomes.yml', [after])
+      await assert.rejects(
+        ask('research.say', answer),
+        refusal('refused', /^seen: the state, .* or the what, why or level of a result changed/),
+        JSON.stringify(after).slice(-60),
+      )
+    }
+    assert.deepEqual(files(), [])
+  },
+)
+
 test('a session on another device is refused each of these operations, and the Host answers others while it reads large files', LIMIT, async (t) => {
   const { home, put, ask, files } = await site(t)
   for (const [operation, params] of [
