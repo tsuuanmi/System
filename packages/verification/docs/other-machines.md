@@ -33,7 +33,7 @@ A Check goes to the first machine in `machines` with a free place, else to the H
 5. Try it as the user of the Host. Leave `sandbox` out when it is off, and put the machine's `readable` in when it has one:
 
    ```sh
-   echo '{"request":"hello","protocol":4,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
+   echo '{"request":"hello","protocol":5,"repository":"try","sandbox":{"network":true,"readable":[]}}' |
      ssh -o BatchMode=yes -o StrictHostKeyChecking=yes checks@builder.example \
      /home/checks/system-worker/tools/node /home/checks/.system/worker/packages/verification/bin/check-machine.ts
    ```

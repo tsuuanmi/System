@@ -3,7 +3,7 @@
  * the Attempt, so that a later Host finds and removes what a killed one left. A command can write there, so nothing in it
  * says where the Host runs git: the caller names the repository.
  */
-import { addWorktree, git, GitError, inTurn } from '@system/git'
+import { addWorktree, git, GitError, type GitOptions, inTurn } from '@system/git'
 import { ATTEMPT_ENV, endProcesses, settleAttempt } from '@system/work/processes'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -51,13 +51,45 @@ const GIT_MS = 30_000
 /** A backstop for `chmod`, which takes a second or two for 100,000 files. */
 const CHMOD_MS = 5 * 60_000
 
-/** The environment of the git calls of an Attempt: its mark, and no replacement refs, which would change what the pinned commit holds. */
-export const gitEnv = (attempt: string) => ({ [ATTEMPT_ENV]: attempt, GIT_NO_REPLACE_OBJECTS: '1' })
+/**
+ * The environment of the git calls of an Attempt: its mark, no replacement refs, which would change what the pinned commit holds,
+ * and no fetch of an object that a partial clone lacks.
+ */
+export const gitEnv = (attempt: string) => ({ [ATTEMPT_ENV]: attempt, GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' })
+
+/** The objects of `commit` that `repository`, whose own checkout is sparse, lacks. None where the checkout is not sparse. */
+async function lackedBy(repository: string, commit: string, env: Record<string, string>, options: GitOptions): Promise<Set<string>> {
+  const sparse = await git(repository, ['config', '--type=bool', '--default=false', '--get', 'core.sparseCheckout'], env, options)
+  if (sparse !== 'true\n') return new Set()
+  const objects = await git(repository, ['rev-list', '--objects', '--no-walk', '--missing=print', commit, '--'], env, options)
+  return new Set(objects.split('\n').flatMap((line) => (line.startsWith('?') ? [line.slice(1)] : [])))
+}
+
+/** Put the files that a sparse `worktree` leaves out there, but for those of the objects `lacked`, and count these. */
+async function fill(worktree: string, lacked: Set<string>, env: Record<string, string>, options: GitOptions): Promise<number> {
+  const there: string[] = []
+  let count = 0
+  // `S <mode> <object> <stage>`, a tab and the path, which git quotes and reads again.
+  for (const line of (await git(worktree, ['-c', 'core.quotePath=true', 'ls-files', '-t', '--stage'], env, options)).split('\n')) {
+    if (!line.startsWith('S ')) continue
+    if (lacked.has(line.split(' ', 3)[2]!)) count++
+    else there.push(`${line.slice(line.indexOf('\t') + 1)}\n`)
+  }
+  if (there.length > 0) {
+    const input = there.join('')
+    await git(worktree, ['update-index', '--no-skip-worktree', '--stdin'], env, { ...options, input })
+    await git(worktree, ['checkout-index', '--quiet', '--index', '--stdin'], env, { ...options, input })
+  }
+  return count
+}
 
 /**
  * Check `commit` out at `worktree`, in the scratch directory of the Attempt, whole also where the repository's own checkout is
  * sparse. An abort and `limitMs` end git, and here also what it started, such as a filter; an abort rejects with the reason
  * of `signal`.
+ *
+ * With `partial`, a file that the sparse checkout leaves out and whose content the repository lacks is not there, and the answer
+ * is how many these are. Any other file that it lacks fails the checkout.
  */
 export async function checkOut(
   repository: string,
@@ -66,9 +98,14 @@ export async function checkOut(
   attempt: string,
   signal: AbortSignal,
   limitMs = CHECKOUT_MS,
-): Promise<void> {
+  partial = false,
+): Promise<number> {
+  const env = gitEnv(attempt)
+  const options = { signal, timeoutMs: limitMs }
   try {
-    await addWorktree(repository, worktree, commit, gitEnv(attempt), { signal, timeoutMs: limitMs, whole: true })
+    const lacked = partial ? await lackedBy(repository, commit, env, options) : new Set<string>()
+    await addWorktree(repository, worktree, commit, env, { ...options, whole: lacked.size === 0 })
+    return lacked.size === 0 ? 0 : await fill(worktree, lacked, env, options)
   } catch (error) {
     await endProcesses(attempt)
     signal.throwIfAborted()

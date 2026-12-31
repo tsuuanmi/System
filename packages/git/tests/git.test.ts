@@ -459,6 +459,26 @@ test("a capture takes each edit and deletion inside the worktree's own sparse ch
   )
   assert.equal(await captured(undefined, (work) => sparse(work, 'set', '--no-cone', '/none/')), '', 'nothing but what is left out')
 
+  const replaced = /b is in the place of a directory of which the sparse checkout of .* leaves out 2 files/
+  const theirs = scratch(t)
+  writeFileSync(join(theirs, 'two.txt'), 'theirs\n')
+  const file = (work: string) => writeFileSync(join(work, 'b'), 'mine\n')
+  const link = (to: string) => (work: string) => symlinkSync(to, join(work, 'b'))
+  for (const [what, put] of [
+    ['a file', file],
+    ['a link to nothing', link('nowhere')],
+    ['a link to a directory with a file of the same name', link(theirs)],
+  ] as const) {
+    await assert.rejects(captured('a', put), replaced, what)
+    const commits = async (work: string) => (put(work), await git(work, ['add', 'b']), await git(work, ['commit', '--quiet', '-m', 'b']))
+    await assert.rejects(captured('a', commits), replaced, `${what}, committed`)
+  }
+  assert.equal(
+    await captured('a', async (work) => (await sparse(work, 'add', 'b'), rmSync(join(work, 'b'), { recursive: true }), file(work))),
+    `A b D ${odd} D b/two.txt`,
+    'a file in the place of a directory that is there',
+  )
+
   const unsure = (path: string) => new RegExp(`cannot be told whether ${path} was deleted or is left out by the sparse checkout`)
   const patterns = async (work: string) => own(work, 'info/sparse-checkout')
   await assert.rejects(

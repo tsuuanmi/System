@@ -8,11 +8,13 @@ A repository can show only some of its files (`git sparse-checkout`), as a parti
 
 ## Add
 
-`addWorktree` gives the worktree the sparse checkout of the repository, so it has the files that this leaves in and no other. With `whole`, as for a Check, it gets every file.
+`addWorktree` gives the worktree the sparse checkout of the repository, so it has the files that this leaves in and no other. With `whole` it gets every file.
 
-No call fetches an object that a partial clone lacks. **So a `whole` worktree of a clone that lacks a file fails**, and with it a Check there. This needs git 2.45 or later: an older one fetches the object.
+No call fetches an object that a partial clone lacks. That holds for the Worker's git too, whose environment has `GIT_NO_LAZY_FETCH`: `git show` of a file whose content the clone lacks fails. It is a precaution, as a Worker can unset the variable, and needs git 2.45 or later: an older one fetches the object.
 
-**An Attempt on [another machine](../../runtime/docs/other-machines.md) gets every file of the base**: the sparse checkout is not sent.
+**So a `whole` worktree of a clone that lacks a file fails.** A Check there [runs without the files that are left out and lacking, and says so](../../verification/README.md#contract).
+
+**An Attempt on [another machine](../../runtime/docs/other-machines.md) gets every file of the base**: the sparse checkout is not sent. A commit of a clone that lacks one of its files cannot be sent there, so its Attempts and Checks run on the Host's machine.
 
 ## Capture
 
@@ -24,4 +26,8 @@ No call fetches an object that a partial clone lacks. **So a `whole` worktree of
 | Neither leaves it out, or the sparse checkout has ended | It is deleted |
 | They disagree, or the patterns are gone while the sparse checkout is on | None: the capture fails and names the file |
 
-The last is so after the index was removed, or after `git update-index --skip-worktree` by hand. While a file is left out, a capture needs git 2.41 or later.
+The last is so after the index was removed, or after `git update-index --skip-worktree` by hand.
+
+**A file, a link or a repository in the place of a directory with files that are left out fails the capture**, which names it: the commit could not hold both. One that git ignores is not captured and changes nothing.
+
+While a file is left out, a capture needs git 2.41 or later.

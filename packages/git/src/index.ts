@@ -488,7 +488,8 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
  *
  * No sparse checkout is in force here. A file that is in the worktree is captured wherever it is; of one that is not there, the
  * worktree's own index and patterns say whether it was left out, and keeps what that index holds, or was deleted. Where they
- * disagree, or the patterns are gone while the sparse checkout is on, the capture fails.
+ * disagree, or the patterns are gone while the sparse checkout is on, the capture fails, as it does where something else is in the
+ * place of a directory with files that are left out.
  *
  * With `flush` false git is not told to flush what it writes.
  */
@@ -633,8 +634,27 @@ export async function captureTree(
     const left = new Set([...(await addAll([])), ...unseen(listed.stderr)])
     let tree = (await inside(['write-tree'])).trim()
     if (tree !== baseTree) {
+      const changed = (await inside(['diff-tree', '-r', '--ignore-submodules=none', baseTree!, tree])).split('\n').filter(Boolean)
+      // A file, a link or a repository takes the place of all that the index holds under its path, also of what is left out there.
+      const gone = (line: string) => line.split(' ', 2)[1] === '000000'
+      const put = new Set(changed.filter((line) => !gone(line)).map((line) => readable(pathOf(line))))
+      const above = (path: string) => {
+        const parts = readable(path).split('/')
+        return parts.map((_, end) => parts.slice(0, end).join('/')).find((directory) => put.has(directory))
+      }
+      const under = [...new Set([...changed.filter(gone).map(pathOf), ...(marked?.keys() ?? [])])].filter((path) => above(path) !== undefined)
+      if (under.length > 0) {
+        marked ??= await readMarked()
+        const on = await inForce()
+        const known = patterns === undefined ? undefined : await outside(patterns, under)
+        const lost = under.filter((path) => (on || marked!.has(path)) && (known === undefined || known.has(path)))
+        if (lost.length > 0)
+          throw new Error(
+            `${above(lost[0]!)} is in the place of a directory of which the sparse checkout of ${worktree} leaves out ${lost.length} file${lost.length > 1 ? 's' : ''}, which would count as deleted`,
+          )
+      }
       // A link at a commit that the base has too, as of a submodule that moved, is none to a commit that nobody has. `.gitmodules` cannot hide one.
-      const links = (await inside(['diff-tree', '-r', '--ignore-submodules=none', baseTree!, tree])).split('\n').flatMap((line) => {
+      const links = changed.flatMap((line) => {
         const [before, after, from, to] = line.slice(1).split('\t')[0]!.split(' ')
         return before === GITLINK || after === GITLINK ? [{ before, after, from, to, path: pathOf(line) }] : []
       })

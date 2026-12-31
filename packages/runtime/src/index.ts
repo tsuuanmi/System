@@ -1012,8 +1012,8 @@ const KEEP = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ']
 
 /**
  * The environment of a Worker: nothing of the Host's own but `KEEP`, the commit identity of System, the
- * settings by which its git flushes what it stores, and a `GIT_SSH_COMMAND` that refuses. A precaution against accident, not
- * a guarantee: a Worker that unsets the variables gets past it. `HOME` is the real home in this slice (docs/confinement.md).
+ * settings by which its git flushes what it stores, a `GIT_SSH_COMMAND` that refuses, and no fetch of an object that a partial
+ * clone lacks, such as a file that its sparse checkout leaves out. A precaution against accident, not a guarantee: a Worker that unsets the variables gets past it. `HOME` is the real home in this slice (docs/confinement.md).
  */
 export function workerEnv(): Record<string, string> {
   const env: Record<string, string> = {}
@@ -1024,5 +1024,5 @@ export function workerEnv(): Record<string, string> {
   const settings = Object.entries(FLUSHED)
   env.GIT_CONFIG_COUNT = `${settings.length}`
   for (const [at, [name, value]] of settings.entries()) Object.assign(env, { [`GIT_CONFIG_KEY_${at}`]: name, [`GIT_CONFIG_VALUE_${at}`]: value })
-  return { ...env, GIT_SSH_COMMAND: GIT_SSH_REFUSAL, ...IDENTITY }
+  return { ...env, GIT_SSH_COMMAND: GIT_SSH_REFUSAL, GIT_NO_LAZY_FETCH: '1', ...IDENTITY }
 }

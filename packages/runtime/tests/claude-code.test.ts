@@ -359,6 +359,7 @@ it('the CLI is given the Task on stdin, none of the Host environment, and settin
     'LC_ALL',
     'TZ',
     'GIT_SSH_COMMAND',
+    'GIT_NO_LAZY_FETCH',
     'GIT_AUTHOR_NAME',
     'GIT_AUTHOR_EMAIL',
     'GIT_COMMITTER_NAME',

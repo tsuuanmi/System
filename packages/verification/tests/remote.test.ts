@@ -331,7 +331,20 @@ it(
         .split('\n')
         .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
     )
-    const own = ['PATH', 'HOME', 'LANG', 'CI', 'SYSTEM_CHECK_NAME', 'SYSTEM_ATTEMPT', 'GIT_NO_REPLACE_OBJECTS', 'PWD', 'SHLVL', '_', 'OLDPWD']
+    const own = [
+      'PATH',
+      'HOME',
+      'LANG',
+      'CI',
+      'SYSTEM_CHECK_NAME',
+      'SYSTEM_ATTEMPT',
+      'GIT_NO_REPLACE_OBJECTS',
+      'GIT_NO_LAZY_FETCH',
+      'PWD',
+      'SHLVL',
+      '_',
+      'OLDPWD',
+    ]
     assert.deepEqual(
       Object.keys(env).filter((key) => !own.includes(key)),
       ['EXTRA'],
@@ -479,7 +492,7 @@ it('a machine that is away, cannot run a Check or gives no clean answer leads to
   // The last field: the result is one of this Check, so what the command printed there is kept.
   const cases: [string, Faults, RegExp, true?][] = [
     ['away', { hello: 'down' }, /^other: it could not be reached$/],
-    ['another protocol', { hello: { patch: { protocol: 3 } } }, /speaks protocol 3, and this Host 4$/],
+    ['another protocol', { hello: { patch: { protocol: 3 } } }, /speaks protocol 3, and this Host 5$/],
     ['another platform', { hello: { patch: { platform: 'plan9-mips' } } }, /is plan9-mips, and this Host linux-/],
     ['another git', { hello: { patch: { git: 'git version 1.9.5' } } }, /has git 1\.9\.5, and this Host \d+\.\d+/],
     ['another Node', { hello: { patch: { node: 'v1.2.3' } } }, /has Node v1\.2\.3, and this Host v\d+\./],
@@ -591,7 +604,7 @@ it(
       [
         'the earlier protocol',
         { faults: { hello: { answer: '{"refused":"the request is not valid: : Unrecognized key: \\"sandbox\\""}' } } },
-        /^other: it does not take the hello of protocol 4: the request is not valid/,
+        /^other: it does not take the hello of protocol 5: the request is not valid/,
       ],
     ]
     for (const [name, { path: there, readable, faults }, why] of cases) {

@@ -21,7 +21,7 @@ import { CHECKOUT_MS, checkOut, discardScratch, gitEnv, makeScratch, settleScrat
 export const name = 'checks'
 export const inject = ['work', 'subprocess']
 
-const RESERVED = ['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', ATTEMPT_ENV]
+const RESERVED = ['HOME', 'PATH', 'CI', 'GIT_NO_REPLACE_OBJECTS', 'GIT_NO_LAZY_FETCH', ATTEMPT_ENV]
 const paths = z.array(absolute).optional()
 
 /** What the operator may set on the row. Every field is optional. */
@@ -79,6 +79,9 @@ const CLOCKS = {
   drainMs: 6_000,
 }
 const TAIL = 16 * 1024
+/** What the output of a Check says when files of the commit were not there. */
+const lacks = (count: number) =>
+  `System: the commit was checked without the ${count} file${count === 1 ? '' : 's'} that the workspace leaves out (git sparse-checkout) and whose content its clone lacks`
 /** The longest a timer of Node lasts. A stored Work may have a limit beyond it, which the settings refuse. */
 const TIMER_MS = 2 ** 31 - 1
 
@@ -353,7 +356,7 @@ export function checkRunner(config: ChecksConfig, deps: CheckRunnerDeps): Checke
       if (temporary !== undefined) mkdirSync(temporary)
       // Held open: what was written into it is still known when the command deleted its scratch directory.
       mark = openSync(begun, 'wx')
-      await checkOut(subject.repository, worktree, subject.commit, request.attempt, signal, clocks.checkoutMs)
+      const lacking = await checkOut(subject.repository, worktree, subject.commit, request.attempt, signal, clocks.checkoutMs, true)
       const commit = (await git(worktree, ['rev-parse', 'HEAD'], attemptEnv)).trim()
       if (commit !== subject.commit) throw new Error(`checked out ${commit}, not ${subject.commit}`)
       const common = resolve(worktree, (await git(worktree, ['rev-parse', '--git-common-dir'], attemptEnv)).trim())
@@ -414,7 +417,8 @@ export function checkRunner(config: ChecksConfig, deps: CheckRunnerDeps): Checke
         timedOut: backstop.aborted || outcome.exitCode === 124,
         durationMs: Math.max(0, Math.round(performance.now() - started)),
         stdout: handle.collected.stdout?.readFrom(0).text ?? '',
-        stderr,
+        // Last, where a cut of a long output takes nothing.
+        stderr: lacking === 0 ? stderr : `${stderr}${stderr === '' || stderr.endsWith('\n') ? '' : '\n'}${lacks(lacking)}\n`,
       }
     } finally {
       if (mark !== undefined) closeSync(mark)

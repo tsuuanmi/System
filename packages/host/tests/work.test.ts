@@ -325,7 +325,7 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     assert.equal(status.root, realpathSync(resolve(import.meta.dirname, '..', '..', '..')), 'the Host reports the checkout it runs from')
   })
 
-  test('a development Work on a sparse repository gives its Worker the files of that checkout alone, and ends with a commit that differs from its base only by the change', {
+  test('a development Work on a partial clone gives its Worker the files of the sparse checkout alone, ends with a commit that differs from its base only by the change and a Verdict that says what was left out, and nothing is fetched', {
     timeout: 300_000,
   }, async (t) => {
     const { dir, home, repo } = site(t)
@@ -335,16 +335,39 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     }
     git(repo, 'add', '--all')
     git(repo, 'commit', '--quiet', '-m', 'directories')
-    git(repo, 'sparse-checkout', 'set', 'in')
+    git(repo, 'config', 'uploadpack.allowFilter', 'true')
+    const origin = join(dir, 'origin')
+    renameSync(repo, origin)
+    git(dir, 'clone', '--quiet', '--no-checkout', '--filter=blob:none', `file://${origin}`, repo)
+    // These two fetch the files of the checkout, also where the tests run in a Check, which fetches nothing.
+    for (const args of [
+      ['sparse-checkout', 'set', 'in'],
+      ['checkout', '--quiet', 'main'],
+    ])
+      assert.equal(spawnSync('git', args, { cwd: repo, env: { ...process.env, GIT_NO_LAZY_FETCH: '0' } }).status, 0)
+    const hidden = `?${git(origin, 'rev-parse', 'HEAD:out/hidden.txt')}`
+    const lacks = () =>
+      git(repo, 'rev-list', '--objects', '--all', '--missing=print')
+        .split('\n')
+        .filter((line) => line.startsWith('?'))
+    assert.deepEqual(lacks(), [hidden])
     const base = git(repo, 'rev-parse', 'HEAD')
     await serve(t, home)
     const out = join(dir, 'seen.json')
+    const ran = join(dir, 'ran')
     const files = { 'in/sum.mjs': adds.files['sum.mjs'], 'in/sum.test.mjs': TEST }
-    const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', { ...adds, files, out }) })
+    const plan = { ...adds, files, out, run: ['git', 'show', 'HEAD:out/hidden.txt'], ran }
+    const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', plan) })
     const view = await finished(home, work)
+    assert.deepEqual([readFileSync(ran, 'utf8'), lacks()], ['128', [hidden]], "the Worker's own git shows no file that is left out, and fetches none")
     assert.equal(view.status, 'succeeded', view.reason)
     assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).entries.sort(), ['.git', 'README.md', 'in'])
     assert.equal(git(repo, 'diff', '--name-status', '--no-renames', base, branchOf(repo, work)), 'A\tin/sum.mjs\nA\tin/sum.test.mjs')
+    assert.deepEqual([view.check?.verdict, view.check?.subject], ['pass', view.candidate?.commit])
+    assert.match(
+      (await call(socketPath(home), 'artifact.read', { artifact: view.check!.stderr! })).text,
+      /^System: the commit was checked without the 1 file that the workspace leaves out/m,
+    )
   })
 
   test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, then another Worker goes on from its files, and nothing of it, nor a token, is left there', {
