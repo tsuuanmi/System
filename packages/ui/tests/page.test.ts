@@ -615,8 +615,8 @@ test('no text of a Project, a task, a Worker, a person or an answer is read as H
       await at.settle()
       const html = at.byId('view').innerHTML
       see(html + at.byId('pj').innerHTML + at.byId('nav').innerHTML + at.dialog().innerHTML, hash)
-      for (const [, kind, key] of html.matchAll(/<button [^>]*data-(wait|sign|acc|answer|insight)="([^"]*)"/g)) {
-        see(at.press({ [kind!]: plain(key!) }) + at.byId('whole').innerHTML, `${hash} ${kind}`)
+      for (const [, kind, key] of html.matchAll(/<button [^>]*data-(wait|sign|quota|answer|insight)="([^"]*)"/g)) {
+        see(at.press({ [kind!]: plain(key!) }) + at.byId('view').innerHTML + at.byId('whole').innerHTML, `${hash} ${kind}`)
         await at.settle()
         see(at.dialog().innerHTML + at.byId('whole').innerHTML, `${hash} ${kind}`)
         at.dialog().close()
@@ -789,16 +789,22 @@ test('Research says every topic, question, answer and insight in its place, and 
       == What is new
       ## What is new
       ### 14 Jan
-      Use <i> twice Retries <i>
+      #### [shop] Retries <i>
+      Use <i> twice
       ### 12 Jan
-      Lesson 5 Tax
+      #### [library] Tax
+      Lesson 5
       ### 2 Jan
-      Lesson 1 Retries <i>
-      Lesson 4 Tax
+      #### [shop] Retries <i>
+      Lesson 1
+      #### [library] Tax
+      Lesson 4
       ### 1 Jan
-      Lesson 6 Tax
+      #### [library] Tax
+      Lesson 6
       ### 30 Dec 2025
-      Lesson 3 Retries <i>
+      #### [shop] Retries <i>
+      Lesson 3
       What else was learned is not known.
       ! library/bad<i>.yml is left out: is not a YAML map
       ! 2 files of shop/learning are not read.
@@ -812,15 +818,22 @@ test('Research says every topic, question, answer and insight in its place, and 
       # Questions
       == Questions
       ## Being asked now
-      08:40 How long do shops wait? Retries <i>
-      Wed 23:10 Who <i> rounds? Tax
+      ### [shop] Retries <i>
+      08:40 How long do shops wait?
+      ### [library] Tax
+      Wed 23:10 Who <i> rounds?
       ## Today
-      09:30 Retry when? Retries <i>
-      10:00 Which <b>tax? Tax
-      11:00 <i>Gamma Formats
+      ### [shop] Retries <i>
+      09:30 Retry when?
+      ### [library] Tax
+      10:00 Which <b>tax?
+      ### [shop] Formats
+      11:00 <i>Gamma
       ## 16 Jan
-      08:00 Which rate? Tax
-      13:00 formats--big.yml: is over 1 MiB Formats
+      ### [library] Tax
+      08:00 Which rate?
+      ### [shop] Formats
+      13:00 formats--big.yml: is over 1 MiB
       A question that fails is asked again, and those after it come later.
       Which others come is not known.
       often: 5 more questions not read.
@@ -1120,13 +1133,37 @@ const learning = (note = '') => ({
   more: [] as { project: string; count: number }[],
 })
 
-test('a press on an insight or a question leads to its topic, and going back to the row that was pressed', async () => {
-  const at = await page(researched())
+test('under a day and "Being asked now" each topic stands once, over its insights or its questions with their hours; a press on it leads to it, and going back to the heading that was pressed, and a press on an insight says why and its source', async () => {
+  const at = await page(
+    researched((view) => {
+      // In the data an insight of another day stands between the two of the day, and by their hours the questions of the two topics alternate.
+      for (const topic of view.learning.topics) topic.insights[2].since = '2026-01-02'
+      view.results.push({ ...view.results.find((r: any) => r.id === ref(26)), id: ref(40), title: 'How often?', at: '2026-01-14T22:00:00.000Z' })
+      view.settings.turns[0].questions[1].topic = 'retries'
+    }),
+  )
+  const part = (hash: string, name: string) => /^<\/h2><div>([\s\S]*?)<\/div><\/section>/.exec(at(hash).split(`<h2 class="hh">${name}`)[1]!)![1]!
+  const [retries, tax] = [topicAt('shop', 'retries'), topicAt('library', 'tax')]
+  for (const [hash, name, lines] of [
+    ['#research?new', '2 Jan', ['### [shop] Retries <i>', 'Lesson 1', 'Lesson 3', '### [library] Tax', 'Lesson 4', 'Lesson 6']],
+    [
+      '#research?questions',
+      'Being asked now',
+      ['### [shop] Retries <i>', '08:40 How long do shops wait?', 'Wed 22:00 How often?', '### [library] Tax', 'Wed 23:10 Who <i> rounds?'],
+    ],
+    ['#research?questions', 'Today', ['### [shop] Retries <i>', '09:30 Retry when?', '11:00 <i>Gamma', '### [library] Tax', '10:00 Which <b>tax?']],
+  ] as const) {
+    assert.deepEqual(seen(part(hash, name)), lines)
+    // The heading alone is a link.
+    assert.deepEqual(
+      [...part(hash, name).matchAll(/<a [^>]*href="([^"]*)"/g)].map(([, to]) => plain(to!)),
+      [retries, tax],
+    )
+  }
   const did: string[] = []
-  const tax = topicAt('library', 'tax')
   for (const [row, list, pressed] of [
-    ['new', '#research?new', 'insight-library/tax/1'],
-    ['questions', '#research?questions', `asked-${ref(27)}`],
+    ['new', '#research?new', 'of-2026-01-12-library/tax'],
+    ['questions', '#research?questions', 'of-now-library/tax'],
   ] as const) {
     for (const id of [row, pressed]) Object.assign(at.byId(id), { focus: () => did.push(id) })
     at.go('#research')
@@ -1141,6 +1178,22 @@ test('a press on an insight or a question leads to its topic, and going back to 
     assert.deepEqual([at.location.hash, did.splice(0)], [list, [pressed]])
     at.history.back()
     assert.deepEqual([at.location.hash, did.splice(0)], ['#research', [row]])
+  }
+  for (const phone of [true, false]) {
+    at.turn(phone)
+    at(phone ? '#research?new' : '#research')
+    pressRow(at, 'insight-library/tax/1')
+    reads(
+      at.dialog().innerHTML,
+      `
+      ## Lesson 5
+      Tax · library · 12 Jan
+      Why: Reason 5
+      Source: https://example.com/5
+    `,
+    )
+    assert.match(at.dialog().innerHTML, /<a href="https:\/\/example\.com\/5"/)
+    at.dialog().close()
   }
 })
 
@@ -1719,7 +1772,7 @@ test('a topic has an address: it is there after a reload, back leaves it, one th
   assert.equal(other.scrolls() - before, 0)
   // From anywhere else, as from "What is new", it goes to the heading of what is shown.
   Object.assign(other.byId('mid'), { focus: () => did.push('mid') })
-  other.focus({ tagName: 'A', id: 'insight-shop/retries/1', dataset: {}, getAttribute: () => hash, closest: () => null })
+  other.focus({ tagName: 'A', id: 'of-2026-01-14-shop/retries', dataset: {}, getAttribute: () => hash, closest: () => null })
   other.go(hash)
   assert.equal(did.at(-1), 'mid')
 })
@@ -2442,6 +2495,59 @@ test('a running Work that no item of a list holds is a task of its own, whose ro
     await at.settle()
     reads(at.dialog().innerHTML, '## Task\nThis task is not in the list.')
   }
+})
+
+test('the running questions that Research shows are one line at the end of the running tasks, counted with them; one that Research does not have keeps its row, and one that an item holds is that item', async () => {
+  const asks = (n: number, project: string) => ({
+    id: ref(n),
+    title: `Question ${n}?`,
+    workflow: 'research',
+    project,
+    admittedAt: `2026-01-15T08:0${n}:00.000Z`,
+  })
+  const answer = (n: number, project: string) => ({ ...researchList().results[0]!, work: ref(n), title: `Question ${n}?`, project, status: 'running' })
+  const view = (items: object[], running: object[], results: object[] | undefined, omitted = 0) =>
+    lists(items, { research: results ? { result: { results } as any } : { failed: 'gone' } }, (one) => (one.running = { items: running, omitted }))
+  const all = [asks(1, 'shop'), asks(2, 'library'), asks(3, 'shop'), asks(4, 'shop'), asks(5, 'shop')]
+  const known = [answer(1, 'shop'), answer(2, 'library'), answer(3, 'shop'), answer(5, 'shop')]
+  const held = item('Held', { state: 'in progress', works: [oneWork(5, 'running', { workflow: 'research' })] })
+  const idle = item('Idle')
+  const [head, todo] = ['# Tasks\n== Tasks\n', '\n- To do 1\n  [shop] Idle']
+  for (const [shown, says, project] of [
+    [
+      view([held, idle], all, known, 1),
+      `- Running 5\n  [shop] Held Running\n  [shop] Question 4? Running\n  3 research questions Research ›\n  1 running Work not shown.${todo}`,
+    ],
+    [view([held, idle], all, known), `- Running 4\n  [shop] Held Running\n  [shop] Question 4? Running\n  2 research questions Research ›${todo}`, 'shop'],
+    [view([held, idle], all, known), '- Running 1\n  1 research question Research ›', 'library'],
+    [view([idle], [asks(1, 'shop')], known.slice(0, 1)), `- Running 1\n  1 research question Research ›${todo}`],
+    // An answer that ended is asked no more, whatever still runs; and with the answers not read each is a row.
+    [view([], [asks(1, 'shop')], [{ ...answer(1, 'shop'), status: 'succeeded' }]), '- Running 1\n  [shop] Question 1? Running'],
+    [view([], all.slice(0, 2), undefined), '- Running 2\n  [library] Question 2? Running\n  [shop] Question 1? Running'],
+  ] as [any, string, string?][]) {
+    const at = await page(shown)
+    if (project) at.press({ project })
+    reads(at('#tasks'), head + says, says)
+  }
+  // The line leads to where they stand. By its address one opens as any task does.
+  const work = shownWork(1, [['ask', 'running', [['running', 'codex/1']]]], (one) => (one.status = 'running'), 'Question 1?')
+  const read = { item: async () => ({ status: 200, body: { works: [work] } }) }
+  const one = await page(view([idle], [asks(1, 'shop')], known.slice(0, 1)), read)
+  one.go('#tasks')
+  assert.match(one.byId('view').innerHTML, /<a class="it near" href="#research\?questions">/)
+  one.go(`#tasks?task=shop/${ref(1)}`)
+  await one.settle()
+  assert.match(text(one.dialog().innerHTML), /^shop Question 1\? In progress .*How it went /)
+  // Beside the list the first row stands, and with no row there is no second column.
+  one.dialog().close()
+  one.turn(false)
+  assert.match(text(paneOf(one.byId('view').innerHTML)), /^shop Idle /)
+  one.go(`#tasks?task=shop/${ref(1)}`)
+  assert.match(text(paneOf(one.byId('view').innerHTML)), /^shop Question 1\? /)
+  const none = await page(view([], [asks(1, 'shop')], known.slice(0, 1)))
+  none.turn(false)
+  assert.doesNotMatch(none('#tasks'), /lane pane|cols two/)
+  assert.match(text(none('#tasks')), /^Tasks Running 1 1 research question Research ›$/)
 })
 
 /** What an opened task says between its name and its Works: its facts, in their one line, and its sentence, if it has one. */
@@ -3869,6 +3975,12 @@ test('the frame: from 821 px on the page is as high as the window and each colum
   assert.equal(declared('.cols.home.idle', wideLayout), 'grid-template-rows:minmax(0,1fr)')
   assert.equal(declared('.idle>#lane-system', wideLayout), 'max-height:none;border-top:0')
   assert.equal(declared('.idle>.lane:not(#lane-system)', wideLayout), 'display:none')
+  // What stands closer than the rows of a list on a computer has 44 px on a phone and for a finger: no rule for it weighs more than those there.
+  const heads = [...STYLE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , set]) => /min-height:26px/.test(set!)).map(([, head]) => head!.trim())
+  assert.deepEqual(heads, ['.q,.near,:where(.under)>.it', '.pv summary'])
+  const finger = STYLE.lastIndexOf('@media(pointer:coarse){')
+  for (const rules of [STYLE.slice(STYLE.lastIndexOf(`@media${PHONE}{`), STYLE.indexOf(`@media ${WIDE}{`)), STYLE.slice(finger)])
+    assert.match(rules, /\.it,\.q,[^{}]*summary\{min-height:44px\}/)
   const at = await page(projects())
   for (const [hash, wide] of [
     ['', 3],
@@ -3882,19 +3994,13 @@ test('the frame: from 821 px on the page is as high as the window and each colum
     }
 })
 
-test('in a narrow column the topic of an insight or a question and the facts of a change stand below their words, by the width of the column and not of the window', () => {
+test('in a narrow column the facts of a change stand below their words, by the width of the column and not of the window', () => {
   const held = (condition: string) => {
     const from = STYLE.indexOf(`@container (${condition}){`)
     assert.ok(from > 0, condition)
     return STYLE.slice(from).split('}}')[0]! + '}'
   }
   const inside = (condition: string) => held(condition).slice(held(condition).indexOf('{') + 1)
-  assert.equal(declared('#lane-new'), 'container-type:inline-size')
-  assert.equal(declared('#lane-questions'), 'container-type:inline-size')
-  const topic = inside('max-width:600px')
-  assert.equal(declared('#view .nw>span:first-of-type:not(.t)', topic), 'display:block')
-  assert.equal(declared('#view .ask>span:first-of-type:not(.t)', topic), 'display:grid;row-gap:0')
-  assert.equal(declared('#view .nw .t+.d', topic), 'max-width:none;margin-left:0')
   for (const one of ['.two>.pane', 'dialog']) assert.match(declared(one), /(^|;)container-type:inline-size/)
   const change = inside('max-width:560px')
   assert.match(declared('.step>summary', change), /flex-wrap:wrap/)
@@ -4110,7 +4216,7 @@ const win = (percentUsed: number, resetsAt = '2026-01-18T02:00:00.000Z') => ({ p
 const usual = (hours: number, week: number) => ({ five_hour: win(hours, '2026-01-15T11:00:00.000Z'), seven_day: win(week) })
 const quotaRows = (html: string) =>
   new Map(
-    [...html.matchAll(/<button (class="q(?: two)?" id="quota-[^"]*" data-acc="([^"]*)"[^>]*)>([\s\S]*?)<\/button>/g)].map(([, tag, ref, row]) => [
+    [...html.matchAll(/<button (class="q(?: two)?" id="quota-[^"]*" data-quota="([^"]*)"[^>]*)>([\s\S]*?)<\/button>/g)].map(([, tag, ref, row]) => [
       ref!,
       { tag: tag!, html: row!, text: text(row!) },
     ]),
@@ -4300,6 +4406,56 @@ test('the quota has a column for the first Provider that a command signs in, one
     assert.deepEqual(quotaColumns(few()), columns)
   }
   assert.equal(declared('.pv>section+section'), 'margin-top:16px')
+  // Three or more of a website that have nothing to say are one line, which opens to them and stays so over a read.
+  const works = (provider: string, count: number) => Array.from({ length: count }, (_, n) => account(`${provider}/${n + 1}`, 'headroom'))
+  const [three, two, four] = [works('muse-website', 3), works('kimi-website', 2), works('claude-code', 4)]
+  const ten = works('gemini-website', 10).map((one, n) => (n === 3 ? { ...one, state: 'signed-out' } : one))
+  const shown = made(quiet, { workers: { result: { workers: [...ten, ...three, ...two, ...four] } as any } })
+  const folds = await page(shown)
+  for (const phone of [true, false]) {
+    folds.turn(phone)
+    for (const open of [false, true]) {
+      folds.emit('toggle', { dataset: { note: 'ready gemini-website' }, open })
+      folds.press({ now: '1' })
+      await folds.settle()
+      reads(
+        folds
+          .byId('view')
+          .innerHTML.split('id="lane-system"')[1]!
+          .replace(/^[^>]*>/, ''),
+        `
+        ## Accounts
+        Release aaaaaaa
+        ### Claude
+        Claude 1 Quota not known
+        Claude 2 Quota not known
+        Claude 3 Quota not known
+        Claude 4 Quota not known
+        ### Gemini
+        Gemini 4 ! Signed out
+        ${open ? '-' : '+'} 9 ready
+          Gemini 1
+          Gemini 2
+          Gemini 3
+          Gemini 5
+          Gemini 6
+          Gemini 7
+          Gemini 8
+          Gemini 9
+          Gemini 10
+        ### Kimi
+        Kimi 1
+        Kimi 2
+        ### Muse
+        + 3 ready
+          Muse 1
+          Muse 2
+          Muse 3
+      `,
+        `${phone} ${open}`,
+      )
+    }
+  }
 })
 
 /** The dots of a text of the page: the name that each says, and its colour. */
@@ -4606,7 +4762,7 @@ test('no style limits the width of a text or a report, no line parts the columns
   )
   const having = (which: RegExp) => [...new Set(rules.filter(([, one]) => which.test(one)).map(([heads]) => heads))].sort()
   // What has a widest size is the fact at the right of a row, a field and a dialog.
-  assert.deepEqual(having(/^max-(?:width|inline-size):/), ['#view .it .t+.d', '#view .nw .t+.d', '.card>.st', '.ends', '.field textarea', '.it>.st', 'dialog'])
+  assert.deepEqual(having(/^max-(?:width|inline-size):/), ['#view .it .t+.d', '.card>.st', '.ends', '.field textarea', '.it>.st', 'dialog'])
   assert.deepEqual(having(/^inline-size:|^width:(?:min|clamp)\(/), ['dialog'])
   // `#lane-system` has the line above the Accounts of Home.
   assert.deepEqual(having(/^border(?:-(?:top|right|bottom|left|width|block|inline)(?:-\w+)?)?:(?!0$)/), [
@@ -5098,6 +5254,73 @@ test('what stands beside the list of Home stays there over a read, also where a 
   pressRow(at, 'signin-codex/2')
   await read(view([newer!, older!]), 'Sign in Codex 2')
   await read(view([newer!, older!], false), 'Paint it?')
+})
+
+test('a press on an Account of Home opens it beside the list, with its row marked, and it stays there over a read until it is gone; on a phone and with an empty list it opens as a dialog', async () => {
+  const [muse, claude] = ['muse-website/1', 'claude-code/1']
+  const quota = { ...account(claude, 'over', usual(9, 92), { until: '2026-01-17T12:39:00.000Z' }), quotaCeilingPercent: 90 }
+  const view = (refs: object[], waits = true) =>
+    busy((answer) => (waits || quiet(answer), (answer.operator.signedOut.items = [])), {
+      workers: { result: { workers: refs } as any },
+      ...names({ [claude]: { label: 'Night work', email: 'night@example.com' } }),
+    })
+  const both = [quota, account(muse, 'headroom')]
+  const shown: any = { ...view(both), logins: 'made-up' }
+  const at = await page(shown)
+  const pane = () => paneOf(at.byId('view').innerHTML)
+  const read = async (next: object) => {
+    Object.assign(shown, next)
+    at.press({ now: '1' })
+    await at.settle()
+  }
+  const night = `
+    ## Night work
+    claude-code/1, night@example.com
+    Paused until 12:39, 17 Jan
+    ## Quota
+    5-hour limit Resets 11:00 System stops at 90% 9% used
+    Weekly limit Resets 02:00, 18 Jan System stops at 90% 92% used
+  `
+  at.turn(false)
+  const [first] = waitingIds(at)
+  assert.deepEqual(marked(at), [first])
+  pressRow(at, `quota-${claude}`)
+  // A newer question does not take its place, nor does a read.
+  for (const next of [{}, { asked: [{ project: 'shop', question: 'Newer?', at: AT }, ...shown.asked] }]) {
+    await read(next)
+    reads(pane(), night)
+    assert.deepEqual([marked(at), at.dialog().open], [[`quota-${claude}`], false])
+  }
+  // A press on the list puts that back.
+  pressRow(at, first!)
+  assert.deepEqual([marked(at), headings(pane())], [[first], ['2 Raise the limit of the export <b>now</b>?']])
+  // What is typed would go with a read, so the field stands in the dialog alone.
+  pressRow(at, `quota-${muse}`)
+  assert.equal(text(pane()), 'Muse 1 muse-website/1 Paste a new login Gives no number')
+  assert.doesNotMatch(pane(), /<textarea|data-login|id="lform"/)
+  const [, acc] = /<button data-acc="([^"]*)">Paste a new login</.exec(pane())!
+  assert.match(at.press({ acc: acc! }), /<textarea id="login" data-ref="muse-website\/1"/)
+  assert.equal(at.dialog().open, true)
+  at.dialog().close()
+  // Gone from the Accounts, it leaves its place to what waits.
+  await read(view([quota]))
+  assert.deepEqual(marked(at), [first])
+
+  // Without a second column it opens as a dialog, and nothing is marked.
+  await read(view(both))
+  const asDialog = (where: string) => {
+    pressRow(at, `quota-${claude}`)
+    assert.deepEqual([at.dialog().open, marked(at)], [true, []], where)
+    reads(at.dialog().innerHTML, night, where)
+    at.dialog().close()
+  }
+  at.turn(true)
+  asDialog('a phone')
+  at.turn(false)
+  pressRow(at, `quota-${muse}`)
+  await read(view(both, false))
+  assert.match(at.byId('view').innerHTML, /<div class="cols home idle">/)
+  asDialog('an empty list')
 })
 
 test('the task beside the list of Tasks stays while Home is looked at and is read once, also where its answer comes meanwhile', async () => {

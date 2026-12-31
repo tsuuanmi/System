@@ -9,7 +9,7 @@ const outside = (a) => {
 addEventListener('click', (v) => {
   const a = v.target.closest('a')
   outside(a)
-  if (/^(insight|asked|comes)-/.test(a?.id)) came = a.id
+  if (/^of-/.test(a?.id)) came = a.id
   const to = a?.getAttribute('href') || ''
   followed = /\?task=/.test(to) ? key(a) : undefined
   const t = v.target.closest('button')
@@ -63,7 +63,7 @@ addEventListener(
 )
 
 let last = location.hash,
-  // The row that was pressed under "What is new" or "Questions".
+  // The heading of a Topic that was pressed under "What is new" or "Questions".
   came
 
 // The task in the address goes out of it: with the entry of the history that its link made, or `here` in its place.

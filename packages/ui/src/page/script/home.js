@@ -64,8 +64,8 @@ const signRow = (r, at) => {
 // The questions that wait, in the order of the notes; the Accounts to sign in come after them.
 const questionsNow = () => D.asked.filter((a) => mine(a))
 
-// What stands in the pane: what was chosen, else the first that waits, which stays while it is in the list, whatever a read brings
-// before it.
+// What stands in the pane: what was chosen, a row of the list or an Account, else the first that waits, which stays while it is in the
+// list, whatever a read brings before it.
 const atNow = () => {
   const at = S.at
   if (at?.kind === 'wait') {
@@ -73,6 +73,7 @@ const atNow = () => {
     if (a && mine(a)) return { ...at, a }
   }
   if (at?.kind === 'sign' && out().includes(at.key)) return at
+  if (at?.kind === 'acc' && D.accounts.some((a) => a.ref === at.key)) return at
   const L = [...questionsNow().map((a) => ({ kind: 'wait', key: askId(a), a })), ...out().map((key) => ({ kind: 'sign', key }))],
     id = (x) => `${x.kind} ${x.key}`,
     now = L.find((x) => id(x) === S.first) || L[0]
@@ -89,21 +90,25 @@ const pick = (at) => {
 const paneHead = (who, name, when) =>
   `${who ? `<p class="who d">${who}</p>` : ''}<h2>${name}</h2>${when ? `<p class="d">${e(when)}</p>` : ''}`
 
-const paneHtml = (at) => (!at ? '' : at.kind === 'wait' ? askPane(at.a) : accHtml(at.key, true))
+const paneHtml = (at) => (!at ? '' : at.kind === 'wait' ? askPane(at.a) : accHtml(at.key, at.kind))
+
+// The list: what is wrong, the questions and the sign-ins, with `at` marked.
+const homeList = (at) =>
+  wrong() +
+  questionsNow()
+    .map((a) => askRow(a, at))
+    .join('') +
+  out()
+    .map((r) => signRow(r, at))
+    .join('')
 
 const home = () => {
-  const at = wide() ? atNow() : undefined,
-    list =
-      wrong() +
-      questionsNow()
-        .map((a) => askRow(a, at))
-        .join('') +
-      out()
-        .map((r) => signRow(r, at))
-        .join(''),
+  const now = wide() ? atNow() : undefined,
+    list = homeList(now),
     // With nothing in the list nothing is opened beside it either: in the wide layout the Accounts stand at the top then.
+    at = list ? now : undefined,
     top = `<h1>${waits()}</h1><div class="cols home${wide() && !list ? ' idle' : ''}">${lane('lane-list', 'What waits for you', list)}`,
-    last = () => lane('lane-system', 'Quota and release', quota())
+    last = () => lane('lane-system', 'Quota and release', quota(at))
   if (!wide()) return `${top}${last()}</div>`
   const k = at ? `${at.kind}-${at.key}` : 'none'
   return `${top}${lane('lane-' + k, 'What was chosen', paneHtml(at), ' pane')}${last()}</div>`

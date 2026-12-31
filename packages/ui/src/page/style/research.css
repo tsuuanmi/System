@@ -67,10 +67,25 @@ h4.hh {
   scroll-margin-top: 100px;
 }
 
-/* What is new: a sentence, with its Topic at its right. */
-.nw {
-  padding-block: var(--s4);
-  line-height: 1.55;
+/* A Topic over its insights or its questions, which begin where its name does. */
+.tp {
+  margin: 0;
+  font-size: var(--small);
+  font-weight: var(--plain);
+  color: var(--dim);
+}
+.under {
+  margin: 0 0 var(--s4) calc(var(--dot) + var(--s5));
+}
+
+/* A question: its hour, and beside that its title. */
+.hq {
+  display: grid;
+  grid-template-columns: minmax(3em, auto) minmax(0, 1fr);
+  column-gap: var(--s5);
+  align-items: baseline;
+  padding-block: var(--s2);
+  overflow-wrap: anywhere;
 }
 
 /* The contents of a report, and the parts behind it with their numbers. */
@@ -105,19 +120,4 @@ h4.hh {
 }
 .beh .d {
   margin-left: auto;
-}
-
-/* A question of any Topic: its hour, and beside that its title with its Topic. */
-.ask > span {
-  display: grid;
-  grid-template-columns: minmax(3em, auto) minmax(0, 1fr);
-  column-gap: var(--s5);
-  align-items: baseline;
-}
-.ask .hr {
-  flex: none;
-  min-width: 3em;
-}
-.ask .t + .d {
-  grid-column: 2;
 }

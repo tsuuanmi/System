@@ -134,6 +134,13 @@ textarea:disabled {
   text-decoration: none;
   line-height: 1.35;
 }
+/* One that stands as close to the next as the Accounts do. */
+.q,
+.near,
+:where(.under) > .it {
+  min-height: 26px;
+  padding-block: var(--s2);
+}
 .it:hover,
 .q:hover,
 .card:hover,
