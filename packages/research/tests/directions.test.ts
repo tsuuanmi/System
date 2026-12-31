@@ -585,7 +585,11 @@ test(
       const about = { project: 'shop', direction: 'cheap', seen: (await seen()).get('cheap')! }
       put('research/directions/cheap.yml', after)
       for (const said of [{ kind: 'approve' }, { kind: 'pause' }, { kind: 'feedback', text: 'Good.' }] as const)
-        await assert.rejects(ask('research.say', { ...about, ...said }), refusal('refused', /^seen: .*title.*state.*goal/), JSON.stringify(after).slice(-60))
+        await assert.rejects(
+          ask('research.say', { ...about, ...said }),
+          refusal('refused', /^seen: the state, the title or goal of a direction, .*changed/),
+          JSON.stringify(after).slice(-60),
+        )
     }
     for (const [before, after] of [
       [o2, { ...o2, why: 'Another reason.' }],
@@ -604,7 +608,11 @@ test(
       put('research/outcomes.yml', [before])
       const answer = { project: 'shop', kind: 'answer', topic: 'retries', result: 'O2', said: 'approved', seen: (await seen()).get('O2')! } as const
       put('research/outcomes.yml', [after])
-      await assert.rejects(ask('research.say', answer), refusal('refused', /^seen: .*reason.*level/), JSON.stringify(after).slice(-60))
+      await assert.rejects(
+        ask('research.say', answer),
+        refusal('refused', /^seen: the state, .* or the what, why or level of a result changed/),
+        JSON.stringify(after).slice(-60),
+      )
     }
     assert.deepEqual(files(), [])
   },

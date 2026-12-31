@@ -225,7 +225,7 @@ function refusalOf(refusal: Refusal): Extract<Answered, { code: string }> {
     takes: ['refused', 'kind: the direction does not take that in its state; takes of it in direction_list says what'],
     changed: [
       'refused',
-      'seen: the title or state, the goal of a direction, or the reason or level of a result changed since it was read. Read it again, tell the operator what it says now, and ask again',
+      'seen: the state, the title or goal of a direction, or the what, why or level of a result changed since it was read. Read it again, tell the operator what it says now, and ask again',
     ],
     empty: ['refused', 'the words of the operator are empty'],
     long: ['refused', `the words of the operator are longer than ${MOST_TEXT.toLocaleString('en')} characters: ask them for a shorter text`],
