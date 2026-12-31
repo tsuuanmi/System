@@ -2,7 +2,10 @@
 const insights = () =>
   (D.learning?.topics || [])
     .filter(mine)
-    .flatMap((t) => t.insights.map((x, i) => ({ ...x, topic: t, key: `${t.project}/${t.topic}/${i}` })))
+    .flatMap((t) => {
+      const of = { key: `${t.project}/${t.topic}`, project: t.project, id: t.topic, title: t.title }
+      return t.insights.map((x, i) => ({ ...x, t: of, key: `${of.key}/${i}` }))
+    })
     .sort((a, b) => b.since.localeCompare(a.since))
 
 // What a Topic without a title is called: its ID in words, without the name of the Project in front. Answers of no Topic stand together.
@@ -72,7 +75,7 @@ const tree = () => {
     const { title, note, answers: named, updated, looked, next: nextLook } = t
     Object.assign(at(t.project, t.topic), { title, note, named, updated, looked, nextLook })
   }
-  for (const x of insights()) at(x.topic.project, x.topic.topic).insights.push(x)
+  for (const x of insights()) at(x.t.project, x.t.id).insights.push(x)
   for (const s of schedules) for (const id of topicsOf(s)) at(s.project, id).schedules.push(s)
   for (const r of D.results) at(...placed(r)).answers.push(r)
   for (const x of [...(D.learning?.refused || []), ...(D.learning?.more || [])]) if (x.project) of(x.project)
@@ -103,41 +106,50 @@ const topicOf = (T, hash = location.hash) => {
 
 const moreOf = (k, c) => (c > 0 ? `<p class="gap"><button data-more="${e(k)}">Show ${c} more</button></p>` : '')
 
+const below = (h) => 'h' + (+h[1] + 1)
+
 // A heading of level `h` with what it heads.
 const headedBy = (h, name, html) => {
   return `<section><${h} class="hh">${name}</${h}>${html && `<div>${html}</div>`}</section>`
 }
 
-// These insights, the newest first, under a heading for each day.
-const byDay = (L, h, row) =>
+// These insights, the newest first, under a heading for each day, with what `rows` makes of those of a day.
+const byDay = (L, h, rows) =>
   [...new Set(L.map((x) => x.since))]
     .map((day) =>
       headedBy(
         h,
         dayOf(day),
-        L.filter((x) => x.since === day)
-          .map(row)
-          .join(''),
+        rows(
+          L.filter((x) => x.since === day),
+          day,
+        ),
       ),
     )
     .join('')
 
-// An insight of a Topic, whole. A press says why, what to do and its source.
+// These insights or questions under their Topics `t`, in the order in which the Topics first come: each once, as a heading below one of
+// level `h` that leads to it. `part` is the day or what else they stand under.
+const byTopic = (L, h, part, row) =>
+  [...new Set(L.map((x) => x.t.key))]
+    .map((k) => {
+      const of = L.filter((x) => x.t.key === k),
+        { t } = of[0]
+      return `<${below(h)} class="tp"><a class="near it" id="${e(`of-${part}-${k}`)}" href="${e(topicTo(t))}">${rowDot(t.project)}<span class="t">${e(t.title)}</span></a></${below(h)}><div class="under">${of.map(row).join('')}</div>`
+    })
+    .join('')
+
+// An insight, whole. A press says why, what to do and its source.
 const insightRow = (x) =>
   `<button class="it an full" id="insight-${e(x.key)}" data-insight="${e(x.key)}"><span><span class="t">${e(bare(x.learned))}</span></span></button>`
 
 // Why some of what was learned is not known.
 const unlearned = () => leftOut((x) => !x.project || mine(x))
 
-// All insights as sentences, under days of level `h`; a press opens the Topic. Then what is not known, and why.
+// All insights as sentences, under days of level `h` and there under their Topics. Then what is not known, and why.
 const news = (h) => {
   if (!D.learning) return none('What was learned is not known: this page does not read it.')
-  const rows = byDay(
-      insights(),
-      h,
-      (x) =>
-        `<a class="it an full nw" id="insight-${e(x.key)}" href="${e(topicTo({ project: x.topic.project, id: x.topic.topic }))}"><span><span class="t">${e(bare(x.learned))}</span><span class="d">${e(x.topic.title)}</span></span></a>`,
-    ),
+  const rows = byDay(insights(), h, (L, day) => byTopic(L, h, day, insightRow)),
     unread = unlearned()
   return (
     rows + (unread ? none(`What ${rows ? 'else ' : ''}was learned is not known.`) + unread : rows ? '' : none('Nothing was learned yet.'))
@@ -145,7 +157,7 @@ const news = (h) => {
 }
 
 const insightHtml = (x) =>
-  `<h2>${e(bare(x.learned))}</h2><p class="d">${e([x.topic.title, x.topic.project, dayOf(x.since)].join(' · '))}</p>${[
+  `<h2>${e(bare(x.learned))}</h2><p class="d">${e([x.t.title, x.t.project, dayOf(x.since)].join(' · '))}</p>${[
     ['Why', e(anon(x.why))],
     ['What to do', x.do && e(anon(x.do))],
     ['Source', link(x.source) && `<a href="${e(x.source)}">${e(x.source)}</a>`],
@@ -286,7 +298,7 @@ const BEHIND = [
     'Learned',
     (t) => t.insights.length,
     (t) => unreadOf(t),
-    (t, h) => (t.insights.length ? headedBy(h, 'Learned', '') + byDay(t.insights, 'h' + (+h[1] + 1), insightRow) : ''),
+    (t, h) => (t.insights.length ? headedBy(h, 'Learned', '') + byDay(t.insights, below(h), (L) => L.map(insightRow).join('')) : ''),
     'Nothing was learned yet.',
   ],
 ]
@@ -365,9 +377,7 @@ const untold = () =>
 // Of these Topics the answers that run, the newest first, and the Questions to come, the soonest first.
 const asksNow = (T) =>
     T.flatMap(([, L]) => L)
-      .flatMap((t) =>
-        t.answers.filter((r) => r.status === 'running').map((r) => ({ id: 'asked-' + r.id, at: r.at, name: r.title || r.id, t })),
-      )
+      .flatMap((t) => t.answers.filter((r) => r.status === 'running').map((r) => ({ work: r.id, at: r.at, name: r.title || r.id, t })))
       .sort((a, b) => new Date(b.at) - new Date(a.at)),
   asksNext = (T) =>
     T.flatMap(([, L]) => L)
@@ -376,7 +386,6 @@ const asksNow = (T) =>
           heldBy(t, s, 'questions')
             .filter((q) => comes(s, q))
             .map((q) => ({
-              id: `comes-${t.project}/${s.name}/${q.title || q.file}`,
               at: q.at,
               name: q.title || `${q.file}: ${q.why}`,
               later: q.i > 0,
@@ -415,27 +424,27 @@ const unplanned = () =>
   // Whether a question to come may be missing.
   unsure = () => !D.settings || !!D.settings.failed || !!D.schedulesUnknown || !!unplanned()
 
-// A question of any Topic: its hour, its title and its Topic, which a press opens.
-const askLine = (hour, { id, name, t }) =>
-  `<a class="it an full nw ask" id="${e(id)}" href="${e(topicTo(t))}"><span><span class="d hr">${hour}</span><span class="t">${e(bare(name))}</span><span class="d">${e(t.title)}</span></span></a>`
-
-// Every question that is asked now, and those to come under their days, of level `h`; then what is not known of them.
+// Every question that is asked now, and those to come under their days, of level `h`, each with its hour under its Topic; then what is not
+// known of them.
 const questions = (T, h) => {
   const now = asksNow(T),
     next = asksNext(T),
     day = (q) => dm(q.at),
-    today = dm(clock())
-  return `${headedBy(h, 'Being asked now', now.map((q) => askLine(day(q) === today ? hm(q.at) : again(q.at), q)).join('') || none(unheard() ? 'Not known.' : 'None at this moment.'))}${[
+    today = dm(clock()),
+    under = (L, part, hour) =>
+      byTopic(L, h, part, (q) => `<p class="hq"><span class="d">${hour(q)}</span><span>${e(bare(q.name))}</span></p>`)
+  return `${headedBy(h, 'Being asked now', under(now, 'now', (q) => again(q.at)) || none(unheard() ? 'Not known.' : 'None at this moment.'))}${[
     ...new Set(next.map(day)),
   ]
     .map((d) =>
       headedBy(
         h,
         d === today ? 'Today' : d,
-        next
-          .filter((q) => day(q) === d)
-          .map((q) => askLine(hm(q.at), q))
-          .join(''),
+        under(
+          next.filter((q) => day(q) === d),
+          d,
+          (q) => hm(q.at),
+        ),
       ),
     )
     .join('')}${dim(next.some((q) => q.later) && 'A question that fails is asked again, and those after it come later.')}${

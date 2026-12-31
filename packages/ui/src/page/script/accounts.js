@@ -78,19 +78,24 @@ const resets = (a, sub) => {
     : ''
 }
 
-// The dialog of an Account. One that only `status` names, as signed out, has no more than that. The pane of Home, which shows one to
-// sign in, leaves the fields to the dialog.
+// The dialog of an Account. One that only `status` names, as signed out, has no more than that. The pane of Home, where `pane` says whether
+// it is one to sign in ("sign") or one that was pressed among the Accounts ("acc"), leaves the fields to the dialog.
 const accHtml = (r, pane) => {
   const a = D.accounts.find((x) => x.ref === r),
     sub = (t) => `<h2>${t}</h2>`,
     name = title(r),
     who = ids(a || { ref: r }),
-    top = pane && paneHead('', e(`Sign in ${name}`), gone(r)) + dim(who) + loginLink(r)
-  if (!a)
-    return `${top || `${sub(e(name))}${dim(who)}<p class="bad">${gone(r)}</p>${loginHtml(r)}`}${D.accountsUnknown ? `<p class="d gap">The Accounts are not known.</p>` : ''}`
+    says = a ? state(a) : gone(r),
+    top =
+      pane === 'sign'
+        ? paneHead('', e(`Sign in ${name}`), gone(r)) + dim(who) + loginLink(r)
+        : sub(e(name)) +
+          dim(who) +
+          (!a || (a.state === 'signed-out' && !a.saved) ? bad(says) : dim(says)) +
+          (pane ? loginLink(r) : loginHtml(r))
+  if (!a) return `${top}${D.accountsUnknown ? `<p class="d gap">The Accounts are not known.</p>` : ''}`
   const most = fuller(a),
     old = dated(a),
-    says = state(a),
     L = a.windows.filter(live).sort((x, y) => (y === most) - (x === most))
-  return `${top || `${sub(e(name))}${dim(who)}${a.state === 'signed-out' && !a.saved ? bad(says) : dim(says)}${loginHtml(r)}`}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : a.state === 'headroom' && 'Gives no number'))}${L.length ? sub('Quota') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}`
+  return `${top}${dim(!L.length && ready(a) && (a.windows.length ? 'Reset since the last reading' : a.state === 'headroom' && 'Gives no number'))}${L.length ? sub('Quota') + L.map((w) => meter({ ...w, blind: old, ceiling: a.ceiling })).join('') : ''}${resets(a, sub)}`
 }
