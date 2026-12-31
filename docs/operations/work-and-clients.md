@@ -35,7 +35,7 @@ The Host opens a draft of the candidate that passed, has it reviewed unless the 
 2. **Post your own review**, signed so, with what ran for real and each test deleted, skipped, loosened or isolated.
 3. **Repair** what is left, once the Work has ended. It pushes to the same branch, never by force. Before you ask for a review of the new head, wait until `publication.attempts` has an entry that did not fail.
 4. **[Start CI](#start-ci)** when only its run is missing, and wait for it.
-5. **Merge**, or leave it to the [merge program](../../packages/merge/README.md), when the gate answers `merge` and [nothing else holds it back](../../.agents/skills/orchestration/SKILL.md#6-merge), or the operator said yes: squash-merge. When GitHub refused, make it a draft again. Delete the branch only after `gh pr view <number> --json state` says `MERGED`: an open pull request without its branch is closed.
+5. **Merge**, or leave it to the [merge program](../../packages/merge/README.md), when the gate answers `merge` and [nothing else holds it back](../../.agents/skills/orchestration/SKILL.md#6-merge), or the operator said yes: squash-merge. When GitHub refused, make it a draft again; before the next try, mark it ready, which [starts CI](#start-ci) anew, and wait for it. Delete the branch only after `gh pr view <number> --json state` says `MERGED`: an open pull request without its branch is closed.
 
 ### Start CI
 
