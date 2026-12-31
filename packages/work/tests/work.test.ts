@@ -157,7 +157,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.ok(view.project)
 })
 
-it('what the commit an Attempt starts from has of its own is not given by the Host, wherever the repository keeps it', async () => {
+it('a skill that the commit an Attempt starts from has of its own is not given by the Host, wherever the repository keeps it', async () => {
   const dir = join(scratch, 'own')
   await git(stranger, ['worktree', 'add', '--quiet', '--detach', dir])
   /** Which texts of System the Worker of a commit with these files is told; a value that starts with `->` is a link. */
@@ -182,7 +182,7 @@ it('what the commit an Attempt starts from has of its own is not given by the Ho
   assert.deepEqual(await told({ '.claude/skills/test/SKILL.md': own }), [common, verify])
   assert.deepEqual(await told({ 'tools/test/SKILL.md': own, '.claude/skills/test': '->../../tools/test' }), [common, verify], 'through a link in the commit')
   assert.deepEqual(await told({ '.claude/skills/test': '->../../gone' }), [common, test, verify], 'a link to nothing is no skill')
-  assert.deepEqual(await told({ '.agents/shared/AGENTS.md': own }), [test, verify])
+  assert.deepEqual(await told({ '.agents/shared/AGENTS.md': own }), [common, test, verify], 'the common instructions are given whatever the commit has')
   behave.worker = async (request) =>
     request.kept === undefined
       ? { status: 'failed', timedOut: true, reason: 'the time limit', change: await change(request.base!, '.agents/skills/test/SKILL.md', own) }
