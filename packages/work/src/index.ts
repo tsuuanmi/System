@@ -87,7 +87,7 @@ import {
   type Entry,
 } from './publish.ts'
 import { NO_WORKER, report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
-import { pullRequestStates } from './pull-requests.ts'
+import { heldPullRequests, pullRequestStates } from './pull-requests.ts'
 import { sharedText } from './shared.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, shownStatus, unmetCriteria, type Task } from './task.ts'
 
@@ -446,6 +446,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const waiters = new Map<string, Set<() => void>>()
   /** The Works whose last write failed: that is said once, not at each retry. */
   const unwritten = new Set<string>()
+  const shownPullRequests = heldPullRequests()
+  /** The next show of the Work reads its pull request afresh. */
+  const dropPullRequest = (id: string): void => {
+    const { repository, number } = state(id)?.view.publication ?? {}
+    if (repository !== undefined && number !== undefined) shownPullRequests.drop(repository, number)
+  }
   const append = async (id: string, event: Exclude<WorkEvent, Admitted>): Promise<void> => {
     mustFit(laterEvent, event)
     try {
@@ -464,6 +470,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       // A pause ends with the last entry of its repository that leaves so. A move not tried for another reason keeps it.
       if (![...stalled.values()].some((other) => other.repository === left.repository)) paused.delete(left.repository)
     }
+    if (event.type === 'published') dropPullRequest(id)
     if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
   }
   const add = async (record: WorkRecord): Promise<void> => {
@@ -2666,7 +2673,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (!view?.publication?.number) return view
     const publication = { ...view.publication }
     try {
-      const pr = await readPullRequest(publication.repository!, publication.number!)
+      const pr = await shownPullRequests.read(publication.repository!, publication.number!)
       publication.state = pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : pr.isDraft ? 'draft' : 'open'
     } catch (error) {
       publication.state = 'unknown'
@@ -2703,7 +2710,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         (step !== undefined && writes(work, step) ? work.rounds.integrated !== candidate!.commit : integration.state !== 'done')
       )
         return Promise.reject(new ApiError('refused', UNFINISHED))
-      return Promise.resolve(active ?? (step === undefined ? undefined : publishStep(work, step))).then(async () => (await inspect(id))!)
+      return Promise.resolve(active ?? (step === undefined ? undefined : publishStep(work, step))).then(async () => {
+        // Also where nothing was left to publish.
+        dropPullRequest(id)
+        return (await inspect(id))!
+      })
     }
     if (active) return active as Promise<WorkView>
     const { view, admitted } = work
