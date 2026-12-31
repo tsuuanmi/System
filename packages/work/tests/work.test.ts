@@ -4018,6 +4018,8 @@ test('an investigation by its Project reads that workspace at its present HEAD, 
     { path: folder, files: ['*.md'] },
     { path: beside, files: ['*'], name: 'uncommitted' },
     { path: within, files: ['*'] },
+    // No repository of its own: read by its Project it would give all of the one it lies in.
+    { path: within, name: 'below', check: CHECK },
     // Behind the folder of the same path: a request by the path is for the repository.
     { path: beside, name: 'committed', check: CHECK },
     // The same repository under another name: a Work keeps the one it was asked for.
@@ -4121,6 +4123,7 @@ test('an investigation by its Project reads that workspace at its present HEAD, 
     ],
     [{ workflow: 'operations', repository: folder, task: judge }, /and operations runs commands of what it reads/],
     [{ workflow: 'investigate', project: 'Notes', ref: 'HEAD', task }, /ref: the workspace Notes is a folder/],
+    [{ workflow: 'investigate', project: 'below', task }, /^the repository .*\/repo is not a workspace of this Host/],
   ] as [Parameters<typeof work.submit>[0], RegExp][])
     await assert.rejects(work.submit(asked), refused(reason), String(reason))
   renameSync(folder, `${folder}-moved`)

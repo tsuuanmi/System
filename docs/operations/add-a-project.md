@@ -53,7 +53,7 @@ An entry with `files` names a plain folder, such as notes that nobody commits. `
 - `files` holds git pathspecs (`pathspec` in `git help glossary`): `*.md` matches at any depth, `plans` all of that directory, and `':!drafts'` takes away.
 - **Left out, without a word:** links, and each file or directory whose name begins with a dot. Ignore rules leave nothing out.
 - A git repository can be named too. Its uncommitted files are read, and its commits are not. One inside the folder is read as any directory.
-- The Host writes nothing in the folder. Each Work reads [a copy of its own](../../packages/work/docs/submit-a-work.md#a-folder), which goes once the Work has ended.
+- The Host writes nothing in the folder. Each Work reads a copy of its own: [how long it stays](../../packages/work/docs/submit-a-work.md#a-folder).
 - Take the entry out [before you go back](../../packages/work/README.md#going-back) to a release that does not know `files`.
 
 ## 3. Try the settings
