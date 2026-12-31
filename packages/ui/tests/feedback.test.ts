@@ -254,7 +254,7 @@ test(
 )
 
 test('a press that waits stands in its answer and in each view as if it was done, and one that was taken only as the files then say', linux, async (t) => {
-  const { press, view, files, take, put, inbox } = await site(t)
+  const { press, view, files, held, take, put, inbox } = await site(t)
   const parts = ({ learning, feedback: { token: _, ...feedback } }: any) => ({
     states: Object.fromEntries([
       ...learning.research.directions.map((d: any) => [d.direction, d.state]),
@@ -303,14 +303,19 @@ test('a press that waits stands in its answer and in each view as if it was done
     { project: 'shop', file: 'research/inbox/link.json', why: 'is a link or no file' },
     { project: 'shop', file: 'research/inbox/other.json', why: 'is no press of the page' },
   ])
-  // Where one of the folders of those that were taken cannot be read, what waits still stands, and that is told.
+  // Where one of the folders of those that were taken cannot be read, what waits still stands, and that is told, also beside a refused press.
+  await press({ kind: 'pause', direction: 'orders', ...shown(ORDERS, 'Pause') })
+  take(files().find((one) => held(one).direction === 'orders')!, 'refused')
   await press(APPROVE)
   for (const part of ['taken', 'refused']) {
     rmSync(join(inbox, part), { recursive: true, force: true })
     symlinkSync(inbox, join(inbox, part))
     const { learning } = await view()
     assert.equal(learning.research.directions[0].state, 'approved', part)
-    assert.ok(part === 'taken' || learning.research.refused.some((one: any) => one.file === 'research/inbox/refused' && /is a link/.test(one.why)), part)
+    assert.ok(
+      learning.research.refused.some((one: any) => one.file === `research/inbox/${part}` && /is a link/.test(one.why)),
+      part,
+    )
   }
 })
 
@@ -340,6 +345,17 @@ test(
     await press(APPROVE)
     assert.deepEqual(await told(), [...goals, ...rest])
     take(files()[0]!, 'done')
+    assert.deepEqual(await told(), [...goals, ...rest])
+    // While those that were taken cannot be read it is not known which refusals a later press ended, so none is told, but that is.
+    renameSync(join(inbox, 'taken'), join(inbox, 'away'))
+    symlinkSync(inbox, join(inbox, 'taken'))
+    assert.deepEqual(await told(), [])
+    assert.deepEqual(
+      (await view()).learning.research.refused.map((one: any) => one.file),
+      ['research/inbox/taken'],
+    )
+    rmSync(join(inbox, 'taken'))
+    renameSync(join(inbox, 'away'), join(inbox, 'taken'))
     assert.deepEqual(await told(), [...goals, ...rest])
     await press({ kind: 'direction', goal: 'Third' })
     assert.deepEqual(await told(), rest)

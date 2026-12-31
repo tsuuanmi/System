@@ -3,7 +3,8 @@
  * press is one file `<home>/projects/<project>/research/inbox/<id>.json`, and nothing else is written. A program outside the Host
  * looks there every 20 minutes, does what the file says and moves it to `inbox/taken/` or `inbox/refused/` with `taken` added. Until
  * then the page is given what is there as if it was done, so that a press shows at once and after a reload. A press that the
- * program refused is told for a week or until a later one about the same thing, without the reason of the file.
+ * program refused is told for a week or until a later one about the same thing, without the reason of the file. While
+ * `inbox/taken/` cannot be read none is told, but that is.
  */
 import { randomBytes } from 'node:crypto'
 import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -160,13 +161,17 @@ export function createFeedback(home: string, { now = Date.now }: { now?: () => n
           for (const { press } of waiting) apply(project, press, learning, feedback)
           // Where one of these cannot be read, that is told, and what waits stands all the same.
           const within = (part: string) => {
-            let found: ReturnType<typeof pressesIn> = []
+            let found: ReturnType<typeof pressesIn> | undefined
             const path = `research/inbox/${part}`
             tried(left, project, path, () => void (found = pressesIn(left, project, below(inbox, part), path, since)))
             return found
           }
           const no = within('refused')
-          const all = no.length ? [...waiting, ...within('taken'), ...no] : []
+          if (!no?.length) return
+          const did = within('taken')
+          // Not known: which of the refusals a later press ended.
+          if (!did) return
+          const all = [...waiting, ...did, ...no]
           for (const { press, taken } of no) {
             if (taken === undefined || Date.parse(taken) < since) continue
             const about = aboutOf(press)

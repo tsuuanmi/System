@@ -116,12 +116,14 @@ const LEVELS = ['high', 'moderate', 'low', 'very low'],
       .join('')
   }
 
-// What came of the report of a Topic, first what is still proposed; then why some of it is not known. Nothing where there is none.
+// What came of the report of a Topic, first what is still proposed; then why some of it, or of what was answered, is not known. Nothing where
+// there is none.
 const resultsHtml = (t) => {
   if (!t.id) return ''
   const L = inPlace([...t.results.filter((r) => r.state === 'proposed'), ...t.results.filter((r) => r.state !== 'proposed')])
       .map((r) => resultHtml(r))
       .join(''),
-    left = unstudied(t.project, 'research/outcomes.yml')
-  return (L || (left && none('Not known.'))) + left
+    left = unstudied(t.project, 'research/outcomes.yml'),
+    presses = leftOut((x) => x.project === t.project && /^research\/inbox(\/|$)/.test(x.file), { refused: studied().refused })
+  return (L || (left && none('Not known.'))) + left + presses
 }

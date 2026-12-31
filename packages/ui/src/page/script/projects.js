@@ -12,7 +12,7 @@ const projectNames = () => {
     ...studied().directions,
     ...studied().outlines,
     ...(D.feedback?.starting || []),
-    ...refusedGoals(),
+    ...refusals(),
     ...(D.operations?.products || []),
   ]
   return [...new Set([...D.projects, ...things.map((x) => x.project)])].filter(Boolean).sort(order)
