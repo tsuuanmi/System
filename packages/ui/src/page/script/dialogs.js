@@ -64,7 +64,8 @@ const act = {
     show(accHtml(r))
     shownAcc = r
   },
-  insight: (k) => show(insightHtml(insights().find((x) => x.key === k))),
+  insight: (k) => show(insightHtml(taught().find((x) => x.key === k))),
+  point: (k) => show(pointHtml(k)),
   // A press in the contents leads to its heading, also from a part behind the report.
   head: (k) => {
     aim = { k, of: paper.key }

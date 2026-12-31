@@ -39,6 +39,8 @@ const SCRIPT = [
   'page/script/tasks.js',
   'page/script/accounts.js',
   'page/script/schedules.js',
+  'page/script/outline.js',
+  'page/script/directions.js',
   'page/script/research.js',
   'page/script/answer.js',
   'page/script/report.js',

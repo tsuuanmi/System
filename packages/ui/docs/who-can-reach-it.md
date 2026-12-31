@@ -6,7 +6,7 @@ covers: [packages/ui/src/peer.ts, packages/ui/src/server.ts, packages/ui/src/rea
 
 Read this before you turn on `schedules` or `logins`. These can read the page and press on it:
 
-- **Every process of the page's user.** On the port of the row it first needs [the path](settings.md#the-path). These include the Workers of the Host while their sandbox is off, and its Checks, also a sandboxed one without [`network: false`](../../verification/README.md). **With `schedules`, code under review can then read the Questions and reports of every Project.**
+- **Every process of the page's user.** On the port of the row it first needs [the path](settings.md#the-path). These include the Workers of the Host while their sandbox is off, and its Checks, also a sandboxed one without [`network: false`](../../verification/README.md). **With `schedules`, code under review can then read the Questions, the reports and the directions of research of every Project.**
 - **`tailscaled` run as that user,** and what it passes on. In userspace networking a device of your tailnet reaches every port of 127.0.0.1 with headers of its choosing, where your tailnet's access rules let it; with `serve` it also needs the path. A SOCKS5 or HTTP proxy of such a `tailscaled` lets other users act on your tailnet as this machine: run none on a shared machine.
 - **Root,** and whoever holds a device signed in to the allowed login, or controls that account or the tailnet.
 

@@ -381,12 +381,10 @@ const waiting = (html: string) =>
   }))
 /** The dialogs of the questions of Home, in the order of their rows. */
 const sheets = (at: Awaited<ReturnType<typeof page>>) => waiting(at()).flatMap(({ wait }) => (wait === undefined ? [] : [at.press({ wait: wait as string })]))
-/** The Projects of Research, each with the lines of its Topics as they stand. */
-const groups = (html: string) =>
-  [...html.matchAll(/<section class="proj"><h2>([\s\S]*?)<\/h2><section id="[^"]*">([\s\S]*?)<\/section>/g)].map(([, name, rows]) => [
-    text(name!),
-    ...[...rows!.matchAll(/<a class="it an one"[^>]*>([\s\S]*?)<\/a>/g)].map(([, row]) => text(row!)),
-  ])
+/** The rows of the Topics that a page of Research shows, as they stand. */
+const topicRows = (html: string) => [...html.matchAll(/<a class="it an one" id="topic-[^>]*>([\s\S]*?)<\/a>/g)].map(([, row]) => text(row!))
+/** The address of the page of the Topics of no direction. */
+const otherAt = (project: string) => `#research?other=${encodeURIComponent(project)}`
 /** The address of a Topic. */
 const topicAt = (project: string, topic: string) => `#research?topic=${encodeURIComponent(project)}/${encodeURIComponent(topic)}`
 /** The pane of the wide layout. */
@@ -574,15 +572,16 @@ test('where a question or a sign-in may be hidden, Home does not say that nothin
 
 test('no text of a Project, a task, a Worker, a person or an answer is read as HTML, wherever it stands, and only an https address is a link', async () => {
   const names =
-    'title because waiting reason text note rest learned why do source conclusion email label failed goal said evidence name message project account last'
+    'title because waiting reason text note rest learned why do source conclusion email label failed goal said evidence name message project account last ask answer missing whyLevel what measure'
   const texts = new Set(names.split(' '))
-  /** The same with a tag in front of every text of these names. */
+  /** The same with a tag in front of every text of these names, also of each in a list. */
   const bad = (x: any, key = ''): any => {
     if (typeof x === 'string') return texts.has(key) ? `<img alt="${key}">${x}` : x
     if (Array.isArray(x)) return x.map((one) => bad(one, key))
     return x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([name, one]) => [name, bad(one, name)])) : x
   }
   const view = researched()
+  view.learning.research = directed()
   Object.assign(view.pulls[0], { url: 'javascript:alert(1)' })
   Object.assign(view.asked[0], { at: AT, question: '<img alt="question">Keep "all"?', recommend: '<img alt="recommend">Yes', rest: 'x' })
   view.labels = { 'codex/1': '<img alt="label">x' }
@@ -611,15 +610,18 @@ test('no text of a Project, a task, a Worker, a person or an answer is read as H
   }
   for (const phone of [true, false]) {
     at.turn(phone)
-    const topics = [...at('#research').matchAll(/href="(#research\?topic=[^"]*)"/g)].map(([, to]) => plain(to!)).flatMap((to) => [to, `${to}&part=learned`])
+    const linked = (hash: string, kind: string) =>
+      [...at(hash).matchAll(new RegExp(`<a class="it an one"[^>]* href="(#research\\?(?:${kind})=[^"]*)"`, 'g'))].map(([, to]) => plain(to!))
+    const places = linked('#research', 'direction|other')
+    const topics = places.flatMap((to) => linked(to, 'topic')).flatMap((to) => [to, `${to}&part=learned`, `${to}&part=outline`])
     const tasks = [...at('#tasks').matchAll(/href="(#tasks\?task=[^"]*)"/g)].map(([, to]) => plain(to!))
-    assert.ok(topics.length > 5 && tasks.length > 1)
-    for (const hash of ['', '#system', '#tasks', '#research', '#research?new', '#research?questions', ...topics, ...tasks]) {
+    assert.ok(places.length > 3 && topics.length > 5 && tasks.length > 1)
+    for (const hash of ['', '#system', '#tasks', '#research', '#research?new', '#research?questions', ...places, ...topics, ...tasks]) {
       at(hash)
       await at.settle()
       const html = at.byId('view').innerHTML
       see(html + at.byId('pj').innerHTML + at.byId('nav').innerHTML + at.dialog().innerHTML, hash)
-      for (const [, kind, key] of html.matchAll(/<button [^>]*data-(wait|sign|quota|answer|insight)="([^"]*)"/g)) {
+      for (const [, kind, key] of html.matchAll(/<button [^>]*data-(wait|sign|quota|answer|insight|point)="([^"]*)"/g)) {
         see(at.press({ [kind!]: plain(key!) }) + at.byId('view').innerHTML + at.byId('whole').innerHTML, `${hash} ${kind}`)
         await at.settle()
         see(at.dialog().innerHTML + at.byId('whole').innerHTML, `${hash} ${kind}`)
@@ -628,7 +630,8 @@ test('no text of a Project, a task, a Worker, a person or an answer is read as H
     }
   }
   const shown = new Set([...plain(all).matchAll(/<img alt="(\w+)">/g)].map(([, name]) => name))
-  const said = 'title because waiting reason note rest learned why do conclusion label email goal said evidence project question recommend need text failed'
+  const said =
+    'title because waiting reason note rest learned why do conclusion label email goal said evidence project question recommend need text failed ask answer missing whyLevel what measure'
   assert.deepEqual(
     said.split(' ').filter((name) => !shown.has(name)),
     [],
@@ -773,23 +776,15 @@ test('Research says every topic, question, answer and insight in its place, and 
       > What is new 6
       Schedule 2 now
       ## library
-      Tax 11 Jan
-      Odd questions not read
+      Topics 2+
       ! library/bad<i>.yml is left out: is not a YAML map
       ## My Shop
-      Runs 07:05
+      Topics 1
       ## shop
-      Formats 05:00 ! In trouble
-      Retries <i> 05:00 ! In trouble
-      Old 6 Jan
-      Older 5 Jan
-      Oldest 4 Jan
-      Ancient 3 Jan
-      Show 1 more
+      Topics 7+ ! In trouble
       ! 2 files of shop/learning are not read.
       ## No project
-      Held ! In trouble
-      Other answers 05:00
+      Topics 2 ! In trouble
       == What is new
       ## What is new
       ### 14 Jan
@@ -848,10 +843,51 @@ test('Research says every topic, question, answer and insight in its place, and 
     `,
     ],
     [
-      topicAt('shop', 'formats'),
+      otherAt('shop'),
       true,
       `
       Research
+      # Topics
+      == Topics
+      shop
+      Formats 05:00 ! In trouble
+      Retries <i> 05:00 ! In trouble
+      Old 6 Jan
+      Older 5 Jan
+      Oldest 4 Jan
+      Ancient 3 Jan
+      Five
+    `,
+    ],
+    [
+      otherAt('library'),
+      true,
+      `
+      Research
+      # Topics
+      == Topics
+      library
+      Tax 11 Jan
+      Odd questions not read
+    `,
+    ],
+    [
+      otherAt(''),
+      true,
+      `
+      Research
+      # Topics
+      == Topics
+      No project
+      Held ! In trouble
+      Other answers 05:00
+    `,
+    ],
+    [
+      topicAt('shop', 'formats'),
+      true,
+      `
+      Topics
       # Formats
       == Formats
       shop
@@ -884,7 +920,7 @@ test('Research says every topic, question, answer and insight in its place, and 
       topicAt('shop', 'retries'),
       true,
       `
-      Research
+      Topics
       # Retries <i>
       == Retries <i>
       shop
@@ -912,7 +948,7 @@ test('Research says every topic, question, answer and insight in its place, and 
       topicAt('library', 'tax'),
       true,
       `
-      Research
+      Topics
       # Tax
       == Tax
       library
@@ -925,7 +961,7 @@ test('Research says every topic, question, answer and insight in its place, and 
       topicAt('library', 'odd'),
       true,
       `
-      Research
+      Topics
       # Odd
       == Odd
       library
@@ -939,7 +975,7 @@ test('Research says every topic, question, answer and insight in its place, and 
       topicAt('shop', 'five'),
       true,
       `
-      Research
+      Topics
       # Five
       == Five
       shop
@@ -956,7 +992,7 @@ test('Research says every topic, question, answer and insight in its place, and 
       topicAt('', 'held'),
       true,
       `
-      Research
+      Topics
       # Held
       == Held
       No project
@@ -972,7 +1008,7 @@ test('Research says every topic, question, answer and insight in its place, and 
     const html = at(hash)
     reads(html, lines, hash)
     // Nothing in Research changes a Schedule or a Question.
-    assert.deepEqual([...html.matchAll(/<(?:input|select|textarea|form)\b|<button (?![^>]*data-(?:more|answer|insight)=)[^>]*>/g)].flat(), [], hash)
+    assert.deepEqual([...html.matchAll(/<(?:input|select|textarea|form)\b|<button (?![^>]*data-(?:more|answer|insight|point)=)[^>]*>/g)].flat(), [], hash)
   }
   // On a phone the list is the page. What is new and the questions, which stand beside it in a wide window, are pages of their own.
   for (const [wide, phone] of [
@@ -993,8 +1029,6 @@ test('Research says every topic, question, answer and insight in its place, and 
   at(topicAt('shop', 'formats'))
   at.press({ more: 'answers shop/formats' })
   assert.match(text(at.byId('view').innerHTML), / Answer 22 7 days ago Cancelled Learned /)
-  at.press({ more: 'topics shop' })
-  assert.match(text(at('#research')), / Oldest 4 Jan Ancient 3 Jan Five (?!Show)/)
   at.passTo('2026-01-15T12:00:00.000Z')
   assert.match(text(at(topicAt('shop', 'formats'))), /big\.yml is over 1 MiB about Fri 13:00 <i>Gamma Delta /)
   at.passTo(AT)
@@ -1137,6 +1171,413 @@ const learning = (note = '') => ({
   more: [] as { project: string; count: number }[],
 })
 
+/** What `research/` of the Projects holds: directions of each state, an outline with every state of a point, and results. */
+const directed = (change: (research: any) => void = () => {}) => {
+  const point = (ask: string, state: string, more: object = {}) => ({ ask, state, whyLevel: [], sources: [], ...more })
+  const result = (what: string, state: string, more: object = {}) => ({
+    project: 'shop',
+    topic: 'retries',
+    kind: 'insight',
+    what,
+    state,
+    at: '2026-01-10',
+    ...more,
+  })
+  const research: any = {
+    directions: [
+      {
+        project: 'shop',
+        direction: 'cheap',
+        title: 'Cheaper runs',
+        goal: 'Pay less for each run.',
+        state: 'proposed',
+        topics: ['shop/old'],
+        feedback: [],
+      },
+      {
+        project: 'shop',
+        direction: 'orders',
+        title: 'Fewer <i>lost orders',
+        goal: 'Lose no order <b>.',
+        state: 'approved',
+        approved: '2025-12-31',
+        topics: ['library/tax', 'shop/older', 'shop/old'],
+        feedback: [
+          { at: '2026-01-02', text: 'Keep it <u>small.' },
+          { at: '2026-01-09T08:00:00Z', text: 'Good so far.' },
+        ],
+      },
+    ],
+    outlines: [
+      {
+        project: 'shop',
+        topic: 'retries',
+        title: 'Outline of retries',
+        direction: 'orders',
+        points: [
+          point('How <i>long?', 'answered', {
+            answer: 'A <b>minute.',
+            level: 'low',
+            whyLevel: ['One <i>source.', 'No trial.'],
+            missing: 'A <u>trial.',
+            // One that is no https address is not shown, whatever gave it.
+            sources: ['https://example.com/a?b=1', 'javascript:alert(3)', 'https://example.org/c'],
+          }),
+          point('How often?', 'partly', { answer: 'Twice.', level: 'unknown' }),
+          point('Who waits?', 'partly'),
+          point('Why?', 'open'),
+          point('What <i>else?', 'not-found', { missing: 'All.' }),
+          point('And then?', 'unknown'),
+        ],
+        amendments: [{ at: '2026-01-08', what: 'Why? is <i>new', why: 'It was <b>asked.' }],
+      },
+      // Only its outline tells of this one, which names the direction itself.
+      {
+        project: 'shop',
+        topic: 'fresh',
+        title: 'Fresh start',
+        direction: 'cheap',
+        points: [point('First?', 'open'), point('Second?', 'open')],
+        amendments: [],
+      },
+    ],
+    results: [
+      result('Was used', 'used', { at: '2026-01-13', level: 'unknown', kind: 'unknown' }),
+      result('Set a <i>limit', 'proposed', { kind: 'development', why: 'It <b>holds.', measure: 'Lost <u>orders', level: 'low' }),
+      result('Known later', 'unknown'),
+      result('Start it', 'proposed', { topic: 'fresh', kind: 'operations' }),
+    ],
+    left: [],
+    refused: [],
+    more: [],
+  }
+  change(research)
+  return research
+}
+/** The Research of `researched` with directions, and what else is changed. */
+const withDirections = (change?: (research: any) => void, note = '') =>
+  researched((view) => {
+    view.learning.research = directed(change)
+    view.learning.more = []
+    view.learning.topics[0].note = note
+  })
+const directionAt = (project: string, direction: string) => `#research?direction=${encodeURIComponent(project)}/${encodeURIComponent(direction)}`
+/** The list of Research as a page says it. */
+const listOf = (html: string) => {
+  const lines = seen(html.split('<div class="lane pane"')[0]!)
+  return lines.slice(lines.findIndex((line) => line.startsWith('Schedule ')))
+}
+
+test('the list of Research has the directions of each Project and one row for its other Topics, a sign where one of their Topics has a fault, and on a computer below the open one alone its Topics', async () => {
+  const at = await page(withDirections())
+  const [orders, cheap, others] = ['Fewer <i>lost orders 3 topics ! In trouble', 'Cheaper runs Proposed', 'Other topics 4 ! In trouble']
+  const [retries, tax, older] = ['Retries <i> 05:00 1 answered, 2 partly, 1 open, 1 not found, 1 not known ! In trouble', 'Tax 11 Jan', 'Older 5 Jan']
+  const listed = (rows: readonly string[]) => [
+    'Schedule 2 now',
+    '## library',
+    'Topics 1+',
+    '! library/bad<i>.yml is left out: is not a YAML map',
+    '## My Shop',
+    'Topics 1',
+    '## shop',
+    ...rows,
+    '## No project',
+    'Topics 2 ! In trouble',
+  ]
+  const closed = [orders, cheap, others]
+  at.turn(true)
+  assert.deepEqual(listOf(at('#research')), listed(closed))
+  at.turn(false)
+  for (const [hash, rows] of [
+    ['#research', closed],
+    ['#research?new', closed],
+    [directionAt('shop', 'orders'), [`> ${orders}`, retries, tax, older, cheap, others]],
+    // A Topic of another Project, under the direction that takes it over.
+    [topicAt('library', 'tax'), [orders, retries, `> ${tax}`, older, cheap, others]],
+    [`${topicAt('shop', 'fresh')}&part=outline`, [orders, cheap, 'Old 6 Jan', '> Fresh start 2 open', others]],
+    [otherAt('shop'), [orders, cheap, `> ${others}`, 'Formats 05:00 ! In trouble', 'Oldest 4 Jan', 'Ancient 3 Jan', 'Five']],
+  ] as const)
+    assert.deepEqual(listOf(at(hash)), listed(rows), hash)
+  // The rows of its Topics are set in, and no ID stands twice where they stand in both columns.
+  const html = at(directionAt('shop', 'orders'))
+  assert.match(html, /id="direction-shop\/orders"[\s\S]*?<\/a><div class="under"><a class="it an one" id="topic-/)
+  const ids = [...html.matchAll(/ id="([^"]*)"/g)].map(([, id]) => id)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.doesNotMatch(html, /data-more/)
+  // Shown alone, a Project has its directions with the Topics of others, and a Topic whose direction is not shown stands among its own.
+  at('#research')
+  at.press({ project: 'shop' })
+  assert.deepEqual(listOf(at('#research')), ['Schedule 1 now', '## shop', ...closed])
+  assert.ok(listOf(at(topicAt('library', 'tax'))).includes(`> ${tax}`))
+  at('#research')
+  at.press({ project: 'library' })
+  assert.deepEqual(listOf(at('#research')).slice(0, 3), ['Schedule 1 now', '## library', 'Topics 2+'])
+})
+test('a direction has a page with its state, its goal, its Topics and what was said about it, and the Topics of none have one with their rows alone; on a phone each leads back to its row', async () => {
+  const at = await page(withDirections())
+  const orders = (h: string) => `
+      shop · approved 31 Dec 2025
+      Lose no order <b>.
+      ${h} Topics
+      Retries <i> 05:00 1 answered, 2 partly, 1 open, 1 not found, 1 not known ! In trouble
+      Tax 11 Jan
+      Older 5 Jan
+      ${h} Feedback
+      Good so far.
+      9 Jan
+      Keep it <u>small.
+      2 Jan
+  `
+  const cheap = (h: string) => `
+      shop · proposed
+      Pay less for each run.
+      ${h} Topics
+      Old 6 Jan
+      Fresh start 2 open
+  `
+  const others = () => `
+      shop
+      Formats 05:00 ! In trouble
+      Oldest 4 Jan
+      Ancient 3 Jan
+      Five
+  `
+  for (const [hash, title, lines] of [
+    [directionAt('shop', 'orders'), 'Fewer <i>lost orders', orders],
+    [directionAt('shop', 'cheap'), 'Cheaper runs', cheap],
+    [otherAt('shop'), 'Other topics', others],
+  ] as const) {
+    at.turn(true)
+    reads(at(hash), `      Research\n      # ${title}\n      == ${title}\n${lines('##')}`, hash)
+    assert.equal(at.byId('pj').innerHTML, '', 'it names its Project itself')
+    at.turn(false)
+    const html = at(hash)
+    assert.deepEqual(seen(paneOf(html)), seenAs(`      ## ${title}\n${lines('###')}`), hash)
+    assert.match(html, new RegExp(`<div class="lane pane" id="lane-(direction|other)-[^"]*" role="region" aria-label="${title.split(' ')[0]}`))
+    noSkip(html, hash)
+    // A reload shows it too, and so does coming back from another page.
+    at.go(hash)
+    byBar(at, 'Home')
+    byBar(at, 'Research')
+    assert.equal(at.location.hash, hash)
+  }
+  // Each way back on a phone, by its link and by the history, with the focus on the row that was pressed.
+  const did: string[] = []
+  for (const [place, row, name, topic] of [
+    [directionAt('shop', 'orders'), 'direction-shop/orders', 'Fewer <i>lost orders', 'library/tax'],
+    [otherAt('shop'), 'other-shop', 'Other topics', 'shop/formats'],
+  ] as const) {
+    const [project, id] = topic.split('/') as [string, string]
+    const phone = await page(withDirections(), { hash: '#research' })
+    const back = () => {
+      const [, to, says] = /^<p class="back"><a href="([^"]*)">([\s\S]*?)<\/a>/.exec(phone.byId('view').innerHTML)!
+      return [plain(to!), text(says!)]
+    }
+    pressRow(phone, row)
+    assert.deepEqual([phone.location.hash, back()], [place, ['#research', 'Research']])
+    pressRow(phone, `topic-${topic}`)
+    assert.deepEqual([phone.location.hash, back()], [topicAt(project, id), [place, name]])
+    phone.go(`${topicAt(project, id)}&part=learned`)
+    assert.deepEqual(back(), [place, name])
+    for (const one of [row, `topic-${topic}`]) Object.assign(phone.byId(one), { focus: () => did.push(one) })
+    phone.go(place)
+    assert.deepEqual(did.splice(0), [`topic-${topic}`])
+    phone.go('#research')
+    assert.deepEqual(did.splice(0), [row])
+  }
+  // A state that is not known, a day that is not there, a pause, and a direction without anything.
+  const bare = { project: 'shop', direction: 'bare', title: 'Bare', goal: '', topics: [], feedback: [] }
+  for (const [more, list, says] of [
+    [{ state: 'unknown' }, 'Bare 0 topics', 'shop · state not known'],
+    [{ state: 'approved' }, 'Bare 0 topics', 'shop · approved'],
+    [{ state: 'paused', approved: '2026-01-02' }, 'Bare Paused', 'shop · paused'],
+  ] as const) {
+    const one = await page(withDirections((research) => (research.directions = [{ ...bare, ...more }])))
+    assert.ok(listOf(one('#research')).includes(list), list)
+    assert.equal(text(one(directionAt('shop', 'bare'))), `Research Bare ${says} Topics No topic yet.`)
+  }
+  for (const gone of ['direction=shop/gone', 'direction=shop', 'direction=%/x', 'other=gone', 'other=%'])
+    assert.match(text((await page(withDirections(), { hash: `#research?${gone}` })).byId('view').innerHTML), /^Research What is new 6 /, gone)
+})
+
+test('a Topic with an outline shows each point with its state and the changes to it, before its questions and behind its report; a point with an answer opens to the answer, its evidence, what is missing and its sources', async () => {
+  const hash = topicAt('shop', 'retries')
+  const outline = `
+      ## Outline
+      How <i>long? Answered
+      How often? Partly
+      Who waits?
+      Partly
+      Why?
+      Open
+      What <i>else?
+      Not found
+      And then?
+      Not known
+      ### Changes
+      Why? is <i>new
+      It was <b>asked.
+      8 Jan
+  `
+  const at = await page(withDirections(), { hash })
+  const lines = seen(at(hash))
+  const from = lines.indexOf('## Outline')
+  assert.deepEqual(lines.slice(from, lines.indexOf('## Questions')), seenAs(outline))
+  assert.ok(from > 0 && from < lines.indexOf('## Questions'))
+  noSkip(at(hash), hash)
+  // Only a point with an answer is pressed.
+  assert.deepEqual(
+    [...at(hash).matchAll(/data-point="([^"]*)"/g)].map(([, key]) => key),
+    ['shop/retries/0', 'shop/retries/1'],
+  )
+  pressRow(at, 'point-shop/retries/0')
+  reads(
+    at.dialog().innerHTML,
+    `
+    ## How <i>long?
+    Retries <i> · shop · Answered
+    Answer: A <b>minute.
+    Evidence: Low
+    One <i>source.
+    No trial.
+    Missing: A <u>trial.
+    Sources:
+    https://example.com/a?b=1
+    https://example.org/c
+  `,
+  )
+  assert.match(at.dialog().innerHTML, /<a href="https:\/\/example\.org\/c">https:\/\/example\.org\/c<\/a>/)
+  assert.equal(text(at.press({ point: 'shop/retries/1' })), 'How often? Retries <i> · shop · Partly Answer: Twice. Evidence: Not known')
+  at.dialog().close()
+  // Behind a report it is the first part, with its number and an address.
+  const report = await page(withDirections(undefined, NOTE), { hash })
+  assert.match(text(report(hash).split('<div class="beh"')[1]!), /Outline 6 Questions 1\+ Answers 1 Learned 3$/)
+  const part = seen(report(`${hash}&part=outline`))
+  assert.deepEqual(part.slice(part.indexOf('## Outline')), seenAs(outline))
+  // One that has only an outline is there with its title and its points, and one without an outline has no such part.
+  assert.match(
+    text(at(topicAt('shop', 'fresh'))),
+    /^Cheaper runs Fresh start shop No report yet\. Results Operations Start it Outline First\? Open Second\? Open$/,
+  )
+  assert.doesNotMatch(text(at(topicAt('shop', 'formats'))), /Outline|Results/)
+  const none = await page(withDirections((research) => Object.assign(research.outlines[1], { points: [] })))
+  assert.match(text(none(topicAt('shop', 'fresh'))), / Outline No points yet\.$/)
+  assert.ok(topicRows(none(directionAt('shop', 'cheap'))).includes('Fresh start No points yet'))
+})
+
+test('what came of a report stands at its end under "Results", which the contents lead to, and without a report in its place, first what is still proposed', async () => {
+  const hash = topicAt('shop', 'retries')
+  const results = `
+      Development, evidence low
+      Set a <i>limit
+      It <b>holds.
+      Lost <u>orders
+      Kind not known, evidence not known
+      Was used
+      Used
+      Insight
+      Known later
+      State not known
+  `
+  for (const phone of [true, false]) {
+    const at = await page(withDirections(undefined, NOTE), { hash })
+    at.turn(phone, 1440)
+    const html = at(hash)
+    const h = phone ? 2 : 3
+    const [, own] = html.split(new RegExp(`(?=<h${h} id="head-5" class="s2" tabindex="-1">Results</h${h}>)`))
+    const lines = seen(own!.split('<section id="sources"')[0]!)
+    assert.deepEqual(lines, [`${'#'.repeat(h)} Results`, ...seenAs(results)])
+    noSkip(html, hash)
+    // It is the last of the contents, and a press there leads to it.
+    assert.equal([...html.matchAll(/data-head="(\d)">([^<]*)</g)].map(([, n, name]) => `${n} ${name}`).at(-1), '5 Results')
+    const did: string[] = []
+    Object.assign(at.byId('head-5'), { focus: () => did.push('results') })
+    at.press({ head: '5' })
+    assert.deepEqual(did, ['results'])
+    // The measure and the kind are small and dim, and what is to be done is strong.
+    for (const part of ['<p class="d">Development, evidence low</p>', '<b>Set a &#60;i&#62;limit</b>', '<p class="d">Lost &#60;u&#62;orders</p>'])
+      assert.ok(html.includes(part), part)
+  }
+  const bare = seen((await page(withDirections()))(hash))
+  assert.deepEqual(bare.slice(bare.indexOf('No report yet.'), bare.indexOf('## Outline')), ['No report yet.', '## Results', ...seenAs(results)])
+})
+
+test('what of a direction, an outline or the results was not read is told as not known, with why, on the list, on a direction and on a Topic', async () => {
+  const why = 'title is no <b>text'
+  const file = (name: string, project = 'shop') => ({ project, file: `research/${name}`, why })
+  const [orders, retries, formats] = [directionAt('shop', 'orders'), topicAt('shop', 'retries'), topicAt('shop', 'formats')]
+  const left = (name: string) => `shop/research/${name} is left out: ${why}`
+  for (const [change, hash, says, never] of [
+    // The Topics of a direction that was not read stand among the others, and none is told as having no direction.
+    [
+      (research) => ((research.directions = []), research.refused.push(file('directions/orders.yml'))),
+      '#research',
+      `shop Other topics 8 In trouble ${left('directions/orders.yml')}`,
+    ],
+    [
+      (research) => ((research.directions = []), research.more.push({ project: 'shop', part: 'research/directions', count: 1 })),
+      '#research',
+      '1 file of shop/research/directions is not read.',
+    ],
+    // An outline that was not read has the sign in the row of its Topic, and may be of any direction.
+    [
+      (research) => (research.outlines.shift(), research.refused.push(file('topics/retries.yml'))),
+      '#research',
+      'Fewer <i>lost orders 2+ topics Cheaper runs Proposed Other topics 5 Outline not read, in trouble',
+      'left out: title',
+    ],
+    [
+      (research) => (research.outlines.shift(), research.refused.push(file('topics/retries.yml'))),
+      otherAt('shop'),
+      'Retries <i> 05:00 Outline not read, in trouble',
+    ],
+    [
+      (research) => (research.outlines.shift(), research.refused.push(file('topics/retries.yml'))),
+      retries,
+      `Outline Not known. ${left('topics/retries.yml')} Questions`,
+    ],
+    [
+      (research) => (research.outlines.shift(), research.refused.push(file('topics/retries.yml'))),
+      orders,
+      `Older 5 Jan ${left('topics/retries.yml')} Feedback`,
+    ],
+    [(research) => research.refused.push(file('topics/lost.yml')), '#research', left('topics/lost.yml')],
+    [
+      (research) => (Object.assign(research, { outlines: [] }), Object.assign(research.directions[1], { topics: [] }), research.refused.push(file('topics'))),
+      '#research',
+      'Fewer <i>lost orders Topics not known',
+    ],
+    [
+      (research) => (Object.assign(research, { outlines: [] }), Object.assign(research.directions[1], { topics: [] }), research.refused.push(file('topics'))),
+      orders,
+      `Topics Not known. ${left('topics')} Feedback`,
+      'No topic yet',
+    ],
+    [(research) => research.refused.push(file('topics')), formats, `Outline Not known. ${left('topics')}`],
+    [
+      (research) => research.more.push({ project: 'shop', part: 'research/topics', count: 2 }),
+      formats,
+      'Outline Not known. 2 files of shop/research/topics are not read.',
+    ],
+    [(research) => research.refused.push(file('topics', 'library')), formats, 'Formats', 'Outline'],
+    // Results that were not read may be of each Topic of the Project.
+    [(research) => ((research.results = []), research.refused.push(file('outcomes.yml'))), retries, `Results Not known. ${left('outcomes.yml')} Outline`],
+    [(research) => research.left.push({ project: 'shop', count: 2 }), retries, 'State not known 2 results of shop/research/outcomes.yml are left out. Outline'],
+    [(research) => research.left.push({ project: 'shop', count: 1 }), '#research', '1 result of shop/research/outcomes.yml is left out.'],
+    [(research) => research.left.push({ project: 'library', count: 1 }), formats, 'Formats', 'Results'],
+    [
+      (research) => Object.assign(research, { directions: [], outlines: [], results: [], refused: [{ project: 'shop', file: 'research', why }] }),
+      '#research',
+      `shop Other topics 7+ In trouble shop/research is left out: ${why}`,
+    ],
+  ] as [(research: any) => void, string, string, string?][]) {
+    const at = await page(withDirections(change))
+    const shown = text(at(hash))
+    assert.ok(shown.includes(says), `${says}: ${shown}`)
+    if (never) assert.ok(!shown.includes(never), `${never}: ${shown}`)
+  }
+})
+
 test('under a day and "Being asked now" each topic stands once, over its insights or its questions with their hours; a press on it leads to it, and going back to the heading that was pressed, and a press on an insight says why and its source', async () => {
   const at = await page(
     researched((view) => {
@@ -1222,7 +1663,7 @@ test('the topics of a Project stand by the time in their rows, the newest first 
     ]
     view.settings.turns = turns
     const at = await page(view)
-    const listed = groups(at('#research')).flat()
+    const listed = topicRows(at(otherAt('shop')))
     assert.deepEqual(
       listed.filter((row) => /^(Alpha|Five)/.test(row)),
       rows,
@@ -1250,8 +1691,12 @@ test('the topics of a Project stand by the time in their rows, the newest first 
     { ...answer, id: ref(1), project: 'shop', topic: 'answered', at: '2026-01-14T12:00:00.000Z' },
     { ...answer, id: ref(2), project: 'shop', topic: 'Older', at: '2026-01-15T08:30:00.000Z' },
   ]
-  assert.deepEqual(groups((await page(view))('#research')), [
-    ['shop', 'Newer 14 Jan', 'Answered 14 Jan No schedule', 'Middle 14 Jan', 'Older 13 Jan', 'Bare No schedule'],
+  assert.deepEqual(topicRows((await page(view))(otherAt('shop'))), [
+    'Newer 14 Jan',
+    'Answered 14 Jan No schedule',
+    'Middle 14 Jan',
+    'Older 13 Jan',
+    'Bare No schedule',
   ])
 })
 
@@ -1298,9 +1743,7 @@ test('below its name each topic says how often it is asked: its share of the Sch
     more: [],
   }
   const at = await page(view)
-  at('#research')
-  at.press({ more: 'topics shop' })
-  const html = at('#research')
+  const html = at(otherAt('shop')) + at(otherAt('library'))
   /** The name of each topic, what stands at the right of it and what stands below. */
   const rows = [
     ...html.matchAll(
@@ -1347,6 +1790,7 @@ test('below its name each topic says how often it is asked: its share of the Sch
   assert.match(declared('.one>span:first-of-type'), /flex-wrap:wrap/)
   assert.equal(declared('.one .t'), 'flex:1')
   assert.equal(declared('.one .d+.d'), 'flex:0 0 100%')
+  assert.equal(declared('.an.one .d'), 'white-space:normal')
 })
 
 /** The report of the topic `retries` of the Project shop in a window of this width, with this note. */
@@ -1424,7 +1868,7 @@ test('a topic opens as its report: a line with its times and the minutes, a box 
   noSkip(shown(), 'report')
   at.turn(true)
   noSkip(shown(), 'report on a phone')
-  assert.match(text(at(hash)), /^Research Retries <i> shop Updated 07:30, 14 Jan · 1 min to read Conclusion /)
+  assert.match(text(at(hash)), /^Topics Retries <i> shop Updated 07:30, 14 Jan · 1 min to read Conclusion /)
   // A line across before a heading is not drawn there: the heading parts the two.
   assert.match(
     bodyOf((await reported('> [!a]\n> B\n\n---\n## C\nD\n\n---\nd\n\n---\n## E\nF\n\n---')).shown()),
@@ -1745,7 +2189,7 @@ test('a topic with a title of 40,000 characters of short parts with colons is dr
   held.topics[0]!.title = `${'ab: '.repeat(10_000)}The end of it`
   const at = await page({ ...scheduled(), learning: held })
   // Its row has what two lines can hold, to the end of a word, so that the page does not cut 10,000 words one by one.
-  const row = text(/<a class="it an one" id="topic-shop\/retries"[^>]*>([\s\S]*?)<\/a>/.exec(at('#research'))![1]!)
+  const row = text(/<a class="it an one" id="topic-shop\/retries"[^>]*>([\s\S]*?)<\/a>/.exec(at(otherAt('shop')))![1]!)
   assert.match(row, /^Ab(: ab){40,80}…/)
 })
 
@@ -1830,14 +2274,14 @@ test('a topic has an address: it is there after a reload, back leaves it, one th
   )
   for (const gone of ['shop/gone', 'gone/retries', 'shop', '%/x', 'shop/%'])
     assert.match(text((await page(view, { hash: `#research?topic=${gone}` })).byId('view').innerHTML), /^Research What is new 6 /, gone)
-  // On a phone the way back is to its row.
+  // On a phone the way back is to the row that leads to it.
   const other = await page(view, { hash: '#research' })
   const did: string[] = []
   const heading = { focus: () => did.push('h1') }
   other.byId('view').querySelector = (selector: string) => (selector === 'h1' ? heading : null)
   other.go(hash)
   assert.deepEqual([shows(other), did.splice(0)], ['1 Retries <i>', ['h1']])
-  Object.assign(other.byId('topic-shop/retries'), { scrollIntoView: () => did.push('seen'), focus: () => did.push('row') })
+  Object.assign(other.byId('other-shop'), { scrollIntoView: () => did.push('seen'), focus: () => did.push('row') })
   other.history.back()
   assert.deepEqual([other.location.hash, shows(other), did.splice(0)], ['#research', '1 Research', ['seen', 'row']])
   // A topic that is a page has no bar of the Projects above it, over a read too; the list and every page of a computer have.
@@ -1850,7 +2294,7 @@ test('a topic has an address: it is there after a reload, back leaves it, one th
     other.press({ now: '1' })
     await other.settle()
     assert.deepEqual(bar(), [], open)
-    assert.match(text(other.byId('view').innerHTML), /^Research Retries <i> shop /)
+    assert.match(text(other.byId('view').innerHTML), /^Topics Retries <i> shop /)
     other.turn(false)
     assert.deepEqual(bar(), every)
     other.turn(false, 820)
@@ -1859,6 +2303,7 @@ test('a topic has an address: it is there after a reload, back leaves it, one th
     assert.deepEqual(bar(), every)
   }
   did.splice(0)
+  Object.assign(other.byId('topic-shop/retries'), { focus: () => did.push('row') })
   // On a computer the focus stays on the row, and the window is left where it is: only the columns scroll.
   other.turn(false)
   other.byId('view').querySelector = (selector: string) => (selector === 'h1' ? heading : { focus: () => did.push(selector) })
@@ -2022,12 +2467,13 @@ test('what could not be read reads "not known", never none and never 0, with why
     // The report and the insights of a topic whose file was left out, which has a sign in the list in place of that line.
     [
       left({ refused: [bad] }),
-      'Retries Report not read, in trouble',
+      'shop Topics 8 Report not read, in trouble',
       retries,
       'The report is not known. shop/retries.yml is left out: title is no <b>text',
       'No report',
     ],
-    [left({ refused: [bad] }), 'Retries Report not read, in trouble', '#research', 'What is new 3', 'left out'],
+    [left({ refused: [bad] }), 'shop Topics 8 Report not read, in trouble', '#research', 'What is new 3', 'left out'],
+    [left({ refused: [bad] }), 'shop Topics 8 Report not read, in trouble', otherAt('shop'), 'Retries Report not read, in trouble', 'left out'],
     [left({ refused: [projects] }), 'projects is left out', retries, 'The report is not known. projects is left out: could not be read (EACCES)', 'No report'],
     [left({ more }), '2 files of shop/learning are not read.', retries, 'Learned Not known.', 'No report'],
     [left({ refused: [{ ...bad, project: 'library' }] }), 'library/retries.yml is left out', retries, 'No report yet.', 'Learned Not known'],
@@ -3847,8 +4293,8 @@ test('a pull request that passes the gate and waits for its merge stands in the 
   const [asked] = sheets(at)
   assert.ok(asked!.includes(link), asked)
   assert.deepEqual(asked!.match(/<button[^>]*>/g), ['<button class="round" data-close="1" aria-label="Close">'])
-  // Nothing else of the page knows the way to a merge.
-  assert.doesNotMatch(SOURCE, /approve|data-(?:review|merge)/i)
+  // Nothing else of the page knows the way to a merge; that a direction of research is approved is a word of its file.
+  assert.doesNotMatch(SOURCE, /approve(?!d\b)|data-(?:review|merge)/i)
 })
 
 test('closing a dialog puts the focus on what opened it, also a link that got no focus from the press and with a new view in between, and else on the heading', async () => {

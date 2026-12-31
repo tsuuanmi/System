@@ -126,6 +126,7 @@ test('the answer of the page holds the products beside what was learned, also wh
   t.after(() => void ui.close())
   const answer = await fetch(`http://127.0.0.1:${(ui.address() as AddressInfo).port}/view.json`)
   const { operations, learning } = (await answer.json()) as any
-  assert.deepEqual([answer.status, learning], [200, { topics: [], refused: [], more: [] }])
+  const research = { directions: [], outlines: [], results: [], left: [], refused: [], more: [] }
+  assert.deepEqual([answer.status, learning], [200, { topics: [], refused: [], more: [], research }])
   assert.deepEqual([operations?.products.map((one: any) => one.title), operations?.refused.map((one: any) => one.file)], [['Example'], ['bad.yml']])
 })

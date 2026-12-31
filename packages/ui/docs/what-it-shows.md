@@ -1,5 +1,5 @@
 ---
-summary: How Home reads a question of the notes, and what Tasks and Research count
+summary: How Home reads a question of the notes, what Tasks counts, and what Research shows from which files
 covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/names.js, packages/ui/src/page/script/projects.js]
 ---
 # What it shows
@@ -31,7 +31,17 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 
 **What is new** has the insights of all Topics under their days, and **Schedule** what is asked now and what comes under its day. Under each of these a Topic stands once, as a link to it, over what belongs to it. Schedule leaves out a Question of which no time to come is known. Where some to come may be missing, the page says so. The number in its row is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
 
-The small line below the name of a Topic says how often it is asked, worked out from the calendars of its Schedules as they are now:
+Below them each Project has its directions, and a direction leads to its Topics:
+
+- The small line of a direction is the number of its Topics, or **Proposed** or **Paused**. **Other topics** are those of no direction, called **Topics** where the Project has none. A sign says what is wrong with one of the Topics behind the row.
+- A Topic is of the direction that its outline names, else of one that lists it, also one of another Project. With a Project chosen, it stands among the other topics of its own Project while that direction is not shown.
+- The page of a direction has its state, its goal, its Topics and, under **Feedback**, what you said about it. On a computer the Topics of the row that is open stand below it in the list too.
+
+A Topic with an outline has the part **Outline**: its points with their states, and what was changed in it. A point with an answer opens to the answer, the level of evidence with why, what is missing and the sources. **Results** at the end of a report, or in its place where there is none, is what came of it: first what is still proposed, which has no word at its right.
+
+These are files that a program outside the Host writes into `projects/<project>/research/` of the Host home, and that the page only reads: `directions/<direction>.yml`, `topics/<topic>.yml` and `outcomes.yml` ([their form](../src/learning.ts)). A file that cannot be used is left out whole, and of `outcomes.yml` the single entry. The page then says so: "2+ topics" where a direction may have more, **Not known** in place of a part, and why. Fields that are not shown, such as `private` of a direction, are not given to the page.
+
+The small line below the name of a Topic says how far its outline is, such as "1 answered, 7 partly". Without an outline it says how often the Topic is asked, worked out from the calendars of its Schedules as they are now:
 
 - It is the share of the Topic: with 16 Questions asked hourly, one that has two of them says "Every 8 h". Several Questions on one day of a calendar that asks on six days a week or fewer count as one time, so five hours each Monday and Thursday are "Twice a week".
 - **Paused** means that each Schedule with a Question of the Topic is paused, and **No schedule** that none has one.
