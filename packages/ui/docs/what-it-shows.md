@@ -1,5 +1,5 @@
 ---
-summary: How Home reads a question of the notes, what Tasks counts, and what Research shows from which files
+summary: How Home reads a question of the notes, what Tasks counts, and what Operations and Research show from which files
 covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/names.js, packages/ui/src/page/script/projects.js]
 ---
 # What it shows
@@ -27,6 +27,12 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 - **Done** counts the tasks that a list says were done in the last 7 days, not the Works that ended.
 - **An opened task** has Why, What changed, How it went with a line for each step, and Evidence with the criteria that are not met first. Where the Task cannot be read, or is longer than the 64 KiB of one read, Why is missing and a criterion has its ID.
 
+## Operations
+
+A product has its limits, those that are missed first, and beside them, or below where there is no room, its short lists: **Where tasks stopped**, **Spent for each $1 of writing**, the highest first, and then lists of its own, in the order and with the words of its file. A list without rows is not there.
+
+A program outside the Host writes the file, `projects/<project>/operations/<product>.yml` of the Host home ([its form](../src/operations.ts)), and the page only reads it. A file that cannot be used is left out whole, and the page says why.
+
 ## Research
 
 **What is new** has the insights of all Topics under their days, and **Schedule** what is asked now and what comes under its day. Under each of these a Topic stands once, as a link to it, over what belongs to it. Schedule leaves out a Question of which no time to come is known. Where some to come may be missing, the page says so. The number in its row is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
@@ -40,7 +46,7 @@ Below them each Project has its directions, and a direction leads to its Topics:
 
 A Topic with an outline has the part **Outline**: its points with their states, and what was changed in it. A point with an answer opens to the answer, the level of evidence with why, what is missing and the sources, each a link with the name of its site. **Results** at the end of a report, or in its place where there is none, is what came of it: first what is still proposed, which has no word at its right. Here and in For you the results stay in their order until you leave the page: one that you answered stays in its place, and one that comes meanwhile stands below the others.
 
-These are files that a program outside the Host writes into `projects/<project>/research/` of the Host home, and that the page changes in no case: `directions/<direction>.yml`, `topics/<topic>.yml` and `outcomes.yml` ([their form](../../research/src/learning.ts)). A file that cannot be used is left out whole, and of `outcomes.yml` the single entry. A Topic ID that is not made of lowercase letters and digits with single hyphens between them is left out too, and counted. The page then says so, on the list, on the page of a direction and on that of the other topics: "2+ topics" where a direction may have more, **Not known** in place of a part, and why. Fields that are not shown, such as `private` of a direction, are not given to the page.
+These are files that a program outside the Host writes into `projects/<project>/research/` of the Host home, and that the page changes in no case: `directions/<direction>.yml`, `topics/<topic>.yml` and `outcomes.yml` ([their form](../../research/src/learning.ts)). The page does not show the [rounds](../../research/docs/rounds.md) that the Host asks. A file that cannot be used is left out whole, and of `outcomes.yml` the single entry. A Topic ID that is not made of lowercase letters and digits with single hyphens between them is left out too, and counted. The page then says so, on the list, on the page of a direction and on that of the other topics: "2+ topics" where a direction may have more, **Not known** in place of a part, and why. Fields that are not shown, such as `private` of a direction, are not given to the page.
 
 The small line below the name of a Topic says how far its outline is, such as "1 answered, 7 partly". Without an outline it says how often the Topic is asked, worked out from the calendars of its Schedules as they are now:
 

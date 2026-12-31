@@ -37,6 +37,6 @@ A workspace [with `files`](../../../docs/operations/add-a-project.md#add-a-folde
 
 ## From another machine
 
-A session on [another machine](../../host/docs/other-machines.md) is held to more: it must have fewer unfinished Works than its limit, and a Work without a Project, some Workflows and a `key` that begins with `schedule/` or `reports/` are refused: Schedules and the command `reports` make those.
+A session on [another machine](../../host/docs/other-machines.md) is held to more: it must have fewer unfinished Works than its limit, and a Work without a Project, some Workflows and a `key` that begins with `schedule/`, `reports/` or `flow/` are refused: Schedules, the command `reports` and the [rounds of a Topic](../../research/docs/rounds.md) make those.
 
 The record names the machine as `submittedFrom`; no published text does. A release that does not know the field [refuses the record](../../../docs/operations/update.md).

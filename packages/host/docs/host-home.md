@@ -42,13 +42,13 @@ Of one product or system:
 
 ## The files of a Project
 
-The Host writes only when a client asks: what the operator said on research, and a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
+The Host writes when a client asks: what the operator said on research, and a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`. Unasked it writes only for a Project whose `research/flow.yml` says `by: host`: `research/state/` and `research/events.jsonl`, for the [rounds of its Topics](../../research/docs/rounds.md). It reads:
 
 - `memory.md` at admission, for [the Workers that get it](../../../docs/operations/add-a-project.md#give-it-its-memory);
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;
 - `handoff.md` for `status`;
 - `project.yml`, `learning/` and the names in `schedules/` for `project.list`;
-- `research/` and `learning/` for a session that asks for the [directions of research](../../research/docs/directions.md).
+- `research/` and `learning/` for a session that asks for the [directions of research](../../research/docs/directions.md), and `research/` and the names and Questions in `schedules/` for these rounds.
 
 It does not read `operations/<product>.yml`, which the dashboard shows ([its form](../../ui/src/operations.ts)), nor a `TODO.yml`: the work list is in the store.
 

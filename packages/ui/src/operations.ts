@@ -9,6 +9,8 @@ import { eachFile, isDay, isText, isTime, straight, type Unread } from '@system/
 const MOST_MEASURES = 50
 const MOST_STOPS = 20
 const MOST_KINDS = 20
+const MOST_LISTS = 10
+const MOST_ROWS = 20
 const MOST_DAYS = 400
 
 /** It has either `min` or `max`. A value of null is not known. */
@@ -35,6 +37,8 @@ export interface Product {
   stops: { title: string; count: number }[]
   /** For each kind of work: all that its tasks cost, divided by what the first writing of the merged ones cost. */
   perWriting?: { title: string; value: number }[]
+  /** Lists of its own, shown in the order and with the words of the file. */
+  lists?: { title: string; rows: { title: string; value: string }[] }[]
 }
 export interface Operations extends Unread {
   products: Product[]
@@ -50,6 +54,10 @@ const isStops = (value: unknown): value is Product['stops'] =>
   value.every((one) => isMap(one) && isText(one.title) && isNumber(one.count) && one.count >= 0 && one.count % 1 === 0)
 const isPerWriting = (value: unknown): value is NonNullable<Product['perWriting']> =>
   Array.isArray(value) && value.length <= MOST_KINDS && value.every((one) => isMap(one) && isText(one.title) && isNumber(one.value) && one.value >= 0)
+const isRows = (value: unknown): value is NonNullable<Product['lists']>[number]['rows'] =>
+  Array.isArray(value) && value.length <= MOST_ROWS && value.every((one) => isMap(one) && isText(one.title) && isText(one.value))
+const isLists = (value: unknown): value is NonNullable<Product['lists']> =>
+  Array.isArray(value) && value.length <= MOST_LISTS && value.every((one) => isMap(one) && isText(one.title) && isRows(one.rows))
 
 function measureOf(value: unknown, nth: string): Measure {
   if (!isMap(value)) throw refused(`${nth} is no map`)
@@ -77,7 +85,7 @@ function measureOf(value: unknown, nth: string): Measure {
 }
 
 function productOf(value: Record<string, unknown>, file: string): Omit<Product, 'project'> {
-  const { product, title, updated, next, failed, measures, stops = [], perWriting } = value
+  const { product, title, updated, next, failed, measures, stops = [], perWriting, lists } = value
   if (typeof product !== 'string' || `${product}.yml` !== file) throw refused('product is not the name of the file')
   if (!isText(title)) throw refused('title is no text')
   if (!isTime(updated)) throw refused('updated is no time')
@@ -89,6 +97,8 @@ function productOf(value: Record<string, unknown>, file: string): Omit<Product, 
   if (new Set(limits.map(({ id }) => id)).size < limits.length) throw refused('an id of measures is there twice')
   if (!isStops(stops)) throw refused(`stops is no list of at most ${MOST_STOPS} titles with a whole number of 0 or more`)
   if (perWriting !== undefined && !isPerWriting(perWriting)) throw refused(`perWriting is no list of at most ${MOST_KINDS} titles with a number of 0 or more`)
+  if (lists !== undefined && !isLists(lists))
+    throw refused(`lists is no list of at most ${MOST_LISTS} titles, each with at most ${MOST_ROWS} rows of a title and a text`)
   return {
     product,
     title: straight(title),
@@ -98,6 +108,12 @@ function productOf(value: Record<string, unknown>, file: string): Omit<Product, 
     measures: limits,
     stops: stops.map(({ title, count }) => ({ title: straight(title), count })),
     ...(perWriting && { perWriting: perWriting.map(({ title, value }) => ({ title: straight(title), value })) }),
+    ...(lists && {
+      lists: lists.map(({ title, rows }) => ({
+        title: straight(title),
+        rows: rows.map((row) => ({ title: straight(row.title), value: straight(row.value) })),
+      })),
+    }),
   }
 }
 

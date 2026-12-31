@@ -1,7 +1,8 @@
 /**
  * The `research` row: provides `ctx.research`, the stored results of `research` Works, the mark of what became of each,
  * the cleaning of raw text, and the directions of research with what the operator says of them (`directions.ts`). What a
- * result says is read off the Work once and kept in the storage domain `system_research`; the Work and its final text stay the evidence. The row starts no Work and publishes nothing.
+ * result says is read off the Work once and kept in the storage domain `system_research`; the Work and its final text stay the evidence. This row starts no Work
+ * and publishes nothing; the row `research-flow` (`flow.ts`) asks the Questions of a Topic.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,6 +14,7 @@ import { recordedPullRequestStates, type Facts } from '@system/work'
 import { z } from 'zod'
 import { choose, endedAt, type Chosen } from './clean.ts'
 import type { Asked } from './directions.ts'
+import type {} from './flow.ts'
 import { listResearch, researchWork, showResearch, topicResults, type Fields, type Handled, type Store, type TopicResults } from './results.ts'
 import { inThread } from './thread.ts'
 
@@ -150,6 +152,12 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     return done
   }
 
+  /** Why the Host asks nothing under the Topic now, where it is given the Project. */
+  const stands = (project: string, topic: string) => {
+    const flow = ctx.get('researchFlow')
+    return flow ? flow.stands(project, topic) : 'the row research-flow is not mounted, so nothing is asked'
+  }
+
   ctx.provide('research', {
     async directions(params, signal) {
       if (params.project !== undefined) requireProject(params.project)
@@ -157,7 +165,7 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     },
     async topic(params, signal) {
       requireProject(params.project)
-      return inOneThread({ read: 'topic', params }, signal)
+      return inOneThread({ read: 'topic', params, stands: stands(params.project, params.topic) }, signal)
     },
     async say(params, scheduled, signal) {
       const { project } = params

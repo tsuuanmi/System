@@ -3,7 +3,8 @@
  * writer of it, for the dashboard and for the operation `research.say`. Each word is one file
  * `<home>/projects/<project>/research/inbox/<id>.json`, called a press, and nothing else is kept. A program outside the Host
  * looks there every 20 minutes, does what the file says and moves it to `inbox/taken/` or `inbox/refused/` with `taken` added. Until
- * then what is read is given as if it was done, so that a press shows at once and after a reload. A press that the
+ * then what is read is given as if it was done, so that a press shows at once and after a reload, and the rounds (`rounds.ts`) follow an
+ * approval or a pause. A press that the
  * program refused is told for a week or until a later one about the same thing, without the reason of the file. While
  * `inbox/taken/` cannot be read none is told, but that is.
  */
@@ -118,6 +119,9 @@ function pressOf(value: unknown): { press: Press; taken?: string } {
   return { press: { id, at, ...act(), ...words }, ...(isMap(taken) && isTime(taken.at) ? { taken: taken.at } : {}) }
 }
 
+/** The state of a direction once the press on it is carried out. */
+const STATE = { approve: 'approved', pause: 'paused' }
+
 /** What a press is about, by which a later one is told from one about another thing: what is said of a direction is not its state. */
 const aboutOf = (press: Press) =>
   press.kind === 'direction'
@@ -177,8 +181,17 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
     const direction = research.directions.find((one) => one.project === project && one.direction === press.direction)
     if (!direction) return
     if (press.kind === 'feedback') direction.feedback.push({ at: press.at, text: press.text })
-    else if (press.kind === 'approve') Object.assign(direction, { state: 'approved', approved: press.at })
-    else direction.state = 'paused'
+    else Object.assign(direction, { state: STATE[press.kind] }, press.kind === 'approve' ? { approved: press.at } : {})
+  }
+
+  /** The state that the presses which wait give a direction, or nothing where none does. Throws where one cannot be read: it may be a pause. */
+  function waitingState(project: string, research: string, direction: string): string | undefined {
+    const left: Learning['refused'] = []
+    let state: string | undefined
+    for (const { press } of pressesIn(left, project, below(research, 'inbox'), 'research/inbox'))
+      if ((press.kind === 'approve' || press.kind === 'pause') && press.direction === direction) state = STATE[press.kind]
+    if (left[0]) throw refused(left[0].why)
+    return state
   }
 
   /** What the files of the Host home say, or those of the Project `only`, with the presses that wait as if they were done. */
@@ -329,6 +342,7 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
 
   return {
     shown,
+    waitingState,
     /** Keeps what was said as one file, whose ID is the answer, or says why nothing was written. */
     async press(body: Record<string, unknown>, named: () => Promise<Set<string>>, stood: Stood): Promise<{ id: string } | Refusal> {
       const found = await asked(body, named, stood)

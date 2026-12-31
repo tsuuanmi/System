@@ -23,8 +23,8 @@ interface Read {
   path: string
   bytes: Buffer
 }
-/** What a file holds, or nothing when there is none. */
-export function read(path: string, what: string): Read | undefined {
+/** What a file holds, or nothing when there is none. `most`: the bytes that it may have. */
+export function read(path: string, what: string, most = MOST_FILE): Read | undefined {
   let fd: number | undefined
   try {
     const real = realpathSync(path)
@@ -32,7 +32,7 @@ export function read(path: string, what: string): Read | undefined {
     fd = openSync(real, constants.O_RDONLY | constants.O_NONBLOCK)
     const stat = fstatSync(fd)
     if (!stat.isFile()) throw refused(`${what} is not a file`)
-    if (stat.size > MOST_FILE) throw refused(`${what} is over 1 MiB`)
+    if (stat.size > most) throw refused(`${what} is over ${most / 1024 / 1024} MiB`)
     const bytes = readFileSync(fd)
     if (!isUtf8(bytes)) throw refused(`${what} is not UTF-8`)
     return { path: real, bytes }

@@ -86,7 +86,7 @@ const productHtml = (p, h) => {
     ),
     list = (name, L) =>
       L.length
-        ? `<${h} class="hh">${name}</${h}>${L.map(([title, value]) => `<div class="li qq"><div>${e(title)}</div><span class="d">${value}</span></div>`).join('')}`
+        ? `<${h} class="hh">${e(name)}</${h}>${L.map(([title, value]) => `<div class="li qq"><div>${e(title)}</div><span class="d">${value}</span></div>`).join('')}`
         : '',
     stops = section(
       'stops',
@@ -97,7 +97,15 @@ const productHtml = (p, h) => {
         list(
           'Spent for each $1 of writing',
           [...(p.perWriting || [])].sort((a, b) => b.value - a.value).map((k) => [k.title, inUnit(k.value, 'USD')]),
-        ),
+        ) +
+        (p.lists || [])
+          .map((l) =>
+            list(
+              l.title,
+              l.rows.map((r) => [r.title, e(r.value)]),
+            ),
+          )
+          .join(''),
     )
   return `<p class="${colour}">${when}</p>${limits && stops ? `<div class="halves">${limits}${stops}</div>` : limits + stops}`
 }

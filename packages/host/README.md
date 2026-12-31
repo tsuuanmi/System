@@ -6,7 +6,7 @@ covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/hos
 
 ## How it works
 
-`bin/host.ts` closes the [Host home](docs/host-home.md) to other users, takes its lock and boots [`cordis.yml`](cordis.yml), the Profile, with the operator's [`cordis.patch.yml`](docs/settings.md) over it. The Host is ready when no enabled row is `not mounted`. `host serve` then starts the Schedules, the dashboard and the MCP server and listens on `host.sock`. It follows the settings file. On SIGTERM it cancels what runs, records the outcome and exits.
+`bin/host.ts` closes the [Host home](docs/host-home.md) to other users, takes its lock and boots [`cordis.yml`](cordis.yml), the Profile, with the operator's [`cordis.patch.yml`](docs/settings.md) over it. The Host is ready when no enabled row is `not mounted`. `host serve` then starts the Schedules, the [rounds of Topics](../research/docs/rounds.md), the dashboard and the MCP server and listens on `host.sock`. It follows the settings file. On SIGTERM it cancels what runs, records the outcome and exits.
 
 ## Contract
 

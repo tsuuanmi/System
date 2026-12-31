@@ -12,6 +12,7 @@
 | Memory | Facts about a Project on one Host that stay true and do not belong in its repository, such as where a tool is on that machine. |
 | Work | One durable run of a Task. |
 | Topic | A set of Questions that serve one decision or watch one thing a Project depends on. |
+| Round, of a Topic | The Questions of a Topic that are asked together and judged once all are answered ([rounds](packages/research/docs/rounds.md)). |
 | Schedule | A Topic's Questions, or those of several Topics, asked in order at a declared cadence, for one Project. |
 | Firing, Question | One turn of a Schedule; one Task file of it. |
 | Attempt | One execution of a step by a Worker or Verifier. |

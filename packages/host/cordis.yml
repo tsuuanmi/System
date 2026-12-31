@@ -41,6 +41,9 @@
 # The stored results of research, and what cleaning may remove. Nothing is removed until the operator sets `delete: true`.
 - id: research
   name: '@system/research'
+# The rounds of Questions of a Topic. It asks nothing for a Project whose `research/flow.yml` does not say `by: host`.
+- id: research-flow
+  name: '@system/research/flow'
 - id: claude-code
   name: '@system/runtime/claude-code'
 # No Account listed, no Worker: it never uses the operator's own Codex login.

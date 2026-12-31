@@ -2186,10 +2186,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   const admit = async (params: Params<'work.submit'>, client?: Client): Promise<Receipt> => {
     if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
-    if (client?.machine && /^(schedule|reports)\//.test(params.key ?? ''))
+    if (client?.machine && /^(schedule|reports|flow)\//.test(params.key ?? ''))
       throw new ApiError(
         'refused',
-        'key: a key that begins with schedule/ or reports/ is one that a program of the Host makes, and no other machine may give it; give another key, or none, then send this request again',
+        'key: a key that begins with schedule/, reports/ or flow/ is one that a program of the Host makes, and no other machine may give it; give another key, or none, then send this request again',
       )
     const declared = workflows[params.workflow]
     if (!declared) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)

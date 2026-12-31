@@ -8,6 +8,7 @@ import type { Artifacts } from '@system/artifacts'
 import { linesOf, quotationsAt } from '@system/verification/quotations'
 import { scheduleKey, type Facts } from '@system/work'
 import { told } from '@system/work/report'
+import { composed } from './private.ts'
 
 type Work = Facts['works'][number]
 type Shown = Result<'research.show'>
@@ -292,15 +293,8 @@ async function fieldsOf(work: Work, artifacts: Texts, store: Store): Promise<Fie
   return fields
 }
 
-/** More marks in a row than words have. To put them in order takes time that grows with the square of their number. */
-const MARKS = /(\p{M}{31,})/u
-/** A text as a search compares it: in lower case and one Unicode form, but for such a row of marks, which stays as written. */
-const searched = (text: string) =>
-  text
-    .split(MARKS)
-    .map((part, i) => (i % 2 ? part : part.normalize('NFC')))
-    .join('')
-    .toLowerCase()
+/** A text as a search compares it: in lower case and one Unicode form. */
+const searched = (text: string) => composed(text).toLowerCase()
 
 const newestFirst = ({ view: a }: Work, { view: b }: Work) =>
   a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
@@ -338,6 +332,30 @@ export function topicResults(works: readonly Work[]): TopicResults {
     topics.set(topic, { results: results + (status === 'succeeded' ? 1 : 0), ...(latest === '' ? {} : { last: latest }) })
   }
   return projects
+}
+
+/** A result as the rounds of a Topic look for it, newest first. `scheduled`: a Schedule asked for it. The title is told of these alone, which no topic names. */
+export interface Row {
+  work: string
+  key: string
+  topic?: string
+  scheduled: boolean
+  status: string
+  admittedAt: string
+  title?: string
+}
+/** The results of a Project, which `research.list` has too. `titleOf` gives the title of a Work. */
+export async function rowsOf(works: readonly Work[], project: string, titleOf: (work: Work) => Promise<string | undefined>): Promise<Row[]> {
+  const rows: Row[] = []
+  for (const work of works.filter((one) => one.view.project === project && one.view.replay === undefined && isResult(one)).sort(newestFirst)) {
+    const key = admission(work)?.key ?? ''
+    const topic = topicOf(work)
+    const scheduled = scheduleKey({ key }) !== null
+    const title = scheduled ? await titleOf(work) : undefined
+    const { id, status, admittedAt } = work.view
+    rows.push({ work: id, key, ...(topic === undefined ? {} : { topic }), scheduled, status, admittedAt, ...(title === undefined ? {} : { title }) })
+  }
+  return rows
 }
 
 export async function listResearch(

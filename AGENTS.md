@@ -34,6 +34,8 @@ A correction a Worker needed twice goes into this file, a skill or a document by
 
 Follow the [reuse order](docs/requirements/requirements.md#reuse-order). For an unfamiliar or complex feature, research existing open-source projects first. Code taken from another project keeps its source, revision and license ([built on](packages/README.md)), and is proven with one end-to-end run through the real Host.
 
+New logic lives once, in the package that owns it, and is offered as an operation, never as a program beside the Host for what System can hold ([Logic has one home](docs/requirements/requirements.md#logic-has-one-home)).
+
 ## Boundaries
 
 - Development Work stays in this repository and in workspaces the operator approved as holding no sensitive data ([why](docs/architecture/development-phase.md#what-is-on-and-off)).
