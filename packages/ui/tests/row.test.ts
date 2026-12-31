@@ -241,11 +241,15 @@ test('the command starts when the page listens, and ends when the page ends, how
 })
 
 test('a command that ends by itself or is not there leaves the page running, and is told with no login', { timeout: 300_000 }, async (t) => {
+  // The clock stands until the command has ended, however long that takes: no command is said to serve for being slow.
+  const { tick } = clock(t)
   const { home, mount, serve, target, pages, said } = site(t)
   mount({ allow: LOGIN, serve: serve('ends') })
   const trouble = /^ui: the address is not served.*status 1 .*foreground listener already exists for port; signed in as <login>, owner <email>$/m
   const [line] = await until('the reason is said', () => trouble.exec(said()))
   assert.ok(line.length < 700, `a line of ${line.length} characters`)
+  // Nor is it said to serve once the time has passed after which a command that runs is said to.
+  tick(2_000)
   assert.doesNotMatch(said(), /@example\.com|the address is served/)
   assert.equal((await fetch(`${await target(0)}/`, { headers: { 'Tailscale-User-Login': LOGIN } })).status, 200)
   assert.equal(pages().length, 1)
