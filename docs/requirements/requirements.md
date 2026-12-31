@@ -25,6 +25,10 @@ Split a task only for independent parts, other expertise, access or checks, or a
 
 A correction needed twice becomes an instruction, and one broken again a check by a program. A part is added when a named Work failed for want of it, or it removes an [Operator act](../../GLOSSARY.md). Harm without a way back is prevented first.
 
+## Logic has one home
+
+New logic lives once, in the package that owns it, and is offered as an operation of [the table in `packages/api`](../../packages/api/README.md), so that MCP, the command line, the dashboard and the Schedules all use the same; no program beside the Host is added for what System can hold. The packages of System use `packages/api` as their typed client, and any other program asks the Host through the command line or MCP: where it lacks an operation, that operation is added. An SDK is made only when a program in another repository needs something that neither can give, such as following events as they come or bringing its own Worker, and that need came up twice.
+
 ## What a result must show
 
 | Work | An accepted result |
