@@ -52,19 +52,21 @@ of the Schedules.
 ### Workers and their versions
 
 Gate 1 asks for the exact model ID and CLI version of each Worker, and for the date on which a
-website was tested, which is to come. A row whose Worker does not take part says so before the start and
+website was tested. A row whose Worker does not take part says so before the start and
 needs nothing else. Where a website gives no exact model ID, its field says that.
 
 | Worker | Takes part | Exact model ID | CLI version, or date tested |
 | --- | --- | --- | --- |
 | Claude Code | Yes | `claude-opus-5-6` for `frontier`, `claude-sonnet-5-6` for `standard` | 2.1.358 |
 | Codex | From 5 January 2027, when its quota returns | `gpt-6.2-sol` for `frontier` and `standard`, `gpt-6-luna` for `economy` | 0.171.0 |
-| Gemini website | Yes | The website gives no exact ID | to come |
-| ChatGPT website | Yes | The website gives no exact ID; it is asked for `gpt-6-thinking:extended` | to come |
-| Muse website | Yes | The website gives no exact ID | to come |
-| Antigravity | Only as a stand-by that writes syntheses of public research | `gemini-4-neon-high` | No version was given for this candidate, so gate 1 lacks it. The test stand-in behaves as `agy` 1.6.6 ([`fake-agy.mjs`](../../packages/runtime/tests/fixtures/fake-agy.mjs)), which does not show what runs |
+| Gemini website | Yes | The website gives no exact ID | Tested 2026-12-31 |
+| ChatGPT website | Yes | The website gives no exact ID; it is asked for `gpt-6-thinking:extended` | Tested 2026-12-31 |
+| Muse website | Yes | The website gives no exact ID | Tested 2026-12-31 |
+| Antigravity | Only as a stand-by that writes syntheses of public research | `gemini-4-neon-high` | 1.6.6, read on 2026-12-31. This CLI updates itself, last on 2026-12-30, and its updates are not switched off: the version of each Attempt is to be read again at the end of the window |
 | Kimi website | No | | |
 | DeepSeek website | No | | |
+
+The test of each website Worker is a real Attempt of it that succeeded, on the candidate or the release before it.
 
 Updates of both CLIs, of Claude Code and Codex, are switched off until the end of 8 January 2027.
 
@@ -122,11 +124,11 @@ Each test is named by the beginning of its title. **"Not shown"** marks a part t
 
 | Case | Test, or what would show it |
 | --- | --- |
-| Stop just before, or just after, the Host records a finished step | `packages/host/tests/work.test.ts`: "a Host killed just before or just after the record of a finished step or of the outcome of the Check …"; between the push and the opening of a pull request, "the Host publishes once the Check passed, repairs once and recovers between push and opening …". A stop inside a review or repair step, `packages/work/tests/rounds.test.ts`: "a Host stopped in the review and in the repair goes on …". A Host killed in the write of the outcome of a review step: not shown |
-| Stop while a Check runs | The same file: "a stop cuts a running Check, which runs again at the next start …" (SIGTERM), and "a command of an Attempt and of a Check that kills by name …" (the Host is killed, and the Check runs again). A Check on another machine, `packages/verification/tests/remote.test.ts`: "an abort stops the Check elsewhere; after a restart the settlement does too …", which stops the runner, not a whole Host. A Host killed under such a Check: not shown |
-| Read the records of the previous release | The same file: "a Host opens the store and the settings of the previous release …", with `packages/host/tests/store.test.ts`, "the store of the previous release holds every type of event …". [What they do not show](../operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) is shown by [opening a copy of the store](../operations/rehearse-a-release.md#open-a-copy-of-the-store) with the candidate |
+| Stop just before, or just after, the Host records a finished step | `packages/host/tests/work.test.ts`: "a Host killed just before or just after the record of a finished step or of the outcome of the Check …"; between the push and the opening of a pull request, "the Host publishes once the Check passed, repairs once and recovers between push and opening …". A clean stop, not a kill, inside a review or repair step, `packages/work/tests/rounds.test.ts`: "a Host stopped in the review and in the repair goes on …". A Host killed around the record of the outcome of a review or repair step, of an integration or of a publication: not shown |
+| Stop while a Check runs | `packages/host/tests/work.test.ts`: "a stop cuts a running Check, which runs again at the next start …" (SIGTERM), and "a command of an Attempt and of a Check that kills by name …" (the Host is killed, and the Check runs again). A Check on another machine, `packages/verification/tests/remote.test.ts`: "an abort stops the Check elsewhere; after a restart the settlement does too …", which stops the runner, not a whole Host. A Host killed under such a Check: not shown |
+| Read the records of the previous release | `packages/host/tests/work.test.ts`: "a Host opens the store and the settings of the previous release …", with `packages/host/tests/store.test.ts`, "the store of the previous release holds every type of event …". [What they do not show](../operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) is shown by [opening a copy of the store](../operations/rehearse-a-release.md#open-a-copy-of-the-store) with the candidate |
 | Interrupt an update, or make one fail after its switch | `packages/host/tests/update.test.ts`, with stand-ins: "an update that is ended during its boot trial …" and, for a release that does not serve after the switch, "an update that fails before its switch changes nothing …". An update killed after its restart and run again: the test of the next row |
-| Go back while a Work is unfinished, then update again: it waits | The same file: "an update waits for the running Works … and --to goes back, also with a Work unfinished while the Host is stopped …", where a stand-in says that a Work runs. With real releases, the [rehearsed way back](../operations/rehearse-a-release.md#rehearse-the-way-back) reads the records; that the update forward waits there: not shown |
+| Go back while a Work is unfinished, then update again: it waits | `packages/host/tests/update.test.ts`: "an update waits for the running Works … and --to goes back, also with a Work unfinished while the Host is stopped …", where a stand-in says that a Work runs. With real releases, the [rehearsed way back](../operations/rehearse-a-release.md#rehearse-the-way-back) reads the records; that the update forward waits there: not shown |
 | Move the branch during a release or a merge | A merge, `packages/merge/tests/merge.test.ts`: "what changed after the answer of the gate is not merged, nor joined …", "what changed after the comment or the mark stops the merge …" and "a merge that GitHub clearly refused is told so …" (the head moves); for `dev`, "`dev` that is no longer green after the comment or the mark stops the merge …". A repair whose branch moved, `packages/work/tests/publishing.test.ts`: "publishing renders the pinned Task and inert Worker statements …". `dev` moving to a commit whose check is green after the gate answered: not shown. A release: the move of `main` is made by hand, not shown |
 | Lose the answer to a push | `packages/work/tests/publishing.test.ts`: in "a publication records what became of its push and its pull request", "a push of a repair that arrived and never answers ends at the time limit …". For the first push of a Work, a Host killed after it: "the Host publishes once the Check passed …" of the first row. A first push that never answers: not shown. The push of `main` in a release is made by hand: not shown |
 | Deliver the same request twice | `packages/work/tests/work.test.ts`: "the same request finds its Work instead of admitting another …" |
