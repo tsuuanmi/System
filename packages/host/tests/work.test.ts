@@ -2364,7 +2364,8 @@ syncBuiltinESMExports()`
     await serve(t, home)
     const stopped = (await call(socketPath(home), 'work.show', { work: last })).steps[0]!.attempts[0]!
     assert.equal(stopped.status, 'cancelled')
-    assert.equal(git(repo, 'show', `${stopped.change!.commit}:half.txt`), 'interrupted edit', 'the cancelled Attempt keeps what its Worker had written')
+    assert.ok(stopped.change, stopped.reason)
+    assert.equal(git(repo, 'show', `${stopped.change.commit}:half.txt`), 'interrupted edit', 'the cancelled Attempt keeps what its Worker had written')
   })
 
   test('a cancelled Work leaves no process of a CLI that ignores the first signal, and work wait tells how it ended', { timeout: 300_000 }, async (t) => {
