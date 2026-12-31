@@ -19,6 +19,10 @@ const show = (h) => {
 const act = {
   now: () => load(true),
   login,
+  send,
+  change,
+  into,
+  begin: () => show(beginHtml()),
   project: (p) => {
     S.project = S.project === p ? '' : p
     // A task of another Project does not stay beside the list of this one.

@@ -32,5 +32,6 @@ The markup states the two colours of the browser's own bar, which no name reache
 
 - **Two layouts, one edge.** `LIST` in `script/state.js` holds the windows of the one column, and `wide.css` is the rest. Change both together. `BROAD` there says from which width the contents of a report have a column.
 - **A column** is made by `lane` in `script/parts.js`. It has an ID, by which `draw` keeps its place, and in the wide layout a tab stop. Its line of focus is thin and there only after Tab: `tab` on the root element says so, as `ptr` says that a pointer was used, which takes every ring away until Tab, or until Enter or space outside a field. Home has a third one under the other two, as high as it needs and at most 45% of the window; with an empty list it stands alone (`idle`), without the line above it and with the whole height below the heading, and scrolls where that is not enough. A column is positioned, so what is positioned in it scrolls with it and does not make the window longer.
+- **A field in a column** is made by `draftField` in `script/feedback.js`: `draw` writes the page anew, so the field names what it holds in `data-draft`, `S.draft` keeps that, and `draw` puts the place of writing back.
 
 `page.test.ts` limits the words of Home, and reads the frame, the standard and the contrast in the style. No test uses a browser.

@@ -33,6 +33,22 @@
   margin-left: auto;
 }
 
+/* A direction that is starting leads nowhere yet. */
+.still:hover {
+  background: none;
+}
+.new {
+  margin-bottom: var(--s4);
+}
+.kept {
+  margin: var(--s4) 0 var(--s5);
+}
+
+/* What came of a report, with its answers below it. */
+.came + .came {
+  margin-top: var(--s5);
+}
+
 /* How far an outline is takes a second line rather than being cut. */
 .an.one .d {
   white-space: normal;

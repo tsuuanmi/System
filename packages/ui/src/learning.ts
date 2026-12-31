@@ -5,7 +5,7 @@
  *
  * Beside them the files of `<home>/projects/<project>/research/`, which a program outside the Host writes: `directions/<direction>.yml`,
  * `topics/<topic>.yml` with the outline of a Topic, and `outcomes.yml`, the list of what came of the reports. Of that list an entry
- * that cannot be used is left out by itself and counted. Only what the page shows is given: a direction can hold what is private.
+ * that cannot be used is left out by itself and counted, and so is a Topic of a direction whose ID is no plain one. Only what the page shows is given: a direction can hold what is private.
  */
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
@@ -53,9 +53,14 @@ interface Direction {
   state: string
   /** The day on which it was approved. */
   approved?: string
-  /** The Topics it takes over, each as `<project>/<topic>`. */
+  /** The Topics it takes over, each as `<project>/<topic>`, and how many are left out because their ID is no plain one. */
   topics: string[]
-  feedback: { at: string; text: string }[]
+  left?: number
+  feedback: Said[]
+}
+interface Said {
+  at: string
+  text: string
 }
 interface Point {
   ask: string
@@ -73,8 +78,12 @@ interface Outline {
   direction?: string
   points: Point[]
   amendments: { at: string; what: string; why: string }[]
+  /** What was said about the Topic, where anything was. */
+  feedback?: Said[]
 }
 interface Result {
+  /** What a press names it by. It has none where the file gives none that is plain, or gives it twice. */
+  id?: string
   project: string
   topic: string
   kind: string
@@ -86,7 +95,7 @@ interface Result {
   at: string
 }
 /** `left`: how many results of a Project are left out. A `file` is a path from the Project, and so is `part`, the directory of the files past the limit. */
-interface Research {
+export interface Research {
   directions: Direction[]
   outlines: Outline[]
   results: Result[]
@@ -104,6 +113,8 @@ export const isDay = (value: unknown) =>
   typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value)
 export const isTime = (value: unknown): value is string =>
   typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) && !Number.isNaN(Date.parse(value))
+/** The ID of a Topic, as the Host takes it. Any other could keep the page from making an address of it. */
+export const isPlain = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)
 const isWork = (value: unknown): value is string => typeof value === 'string' && /^w-[0-9a-f]{16}$/.test(value)
 const isAddress = (value: unknown) => typeof value === 'string' && /^https:\/\/[^\s<>"]+$/.test(value) && URL.canParse(value)
 /** What turns the direction of writing could hide an email, or the end of an address. */
@@ -163,7 +174,7 @@ function topicOf(value: Record<string, unknown>, file: string): Omit<Topic, 'pro
 }
 
 /** Runs `run`; what it cannot use is noted as this file. */
-function tried(refused: Unread['refused'], project: string, file: string, run: () => void) {
+export function tried(refused: Unread['refused'], project: string, file: string, run: () => void) {
   try {
     run()
   } catch (error) {
@@ -172,7 +183,7 @@ function tried(refused: Unread['refused'], project: string, file: string, run: (
 }
 
 /** Gives `take` the directory of each Project of the Host home. */
-function eachProject(home: string, refused: Unread['refused'], take: (project: string, directory: string) => void) {
+export function eachProject(home: string, refused: Unread['refused'], take: (project: string, directory: string) => void) {
   tried(refused, '', 'projects', () => {
     const projects = below(realpathSync(home), 'projects')
     if (projects === undefined) return
@@ -245,9 +256,18 @@ const mapsOf = <One>(value: unknown, what: string, take: (one: Record<string, un
 /** The field under this name, or nothing where there is no text. */
 const some = <Key extends string>(key: Key, text: string | undefined) => (text === undefined ? {} : { [key]: text }) as { [K in Key]?: string }
 
+const saidOf = (value: unknown) => mapsOf(value, 'feedback', ({ at, text }, of): Said => ({ at: whenOf(at, `at${of}`), text: needed(text, `text${of}`) }))
+
 function directionOf(project: string, value: Record<string, unknown>, file: string): Direction {
   const { title, goal, state, approved, topics, feedback } = value
   if (approved !== undefined && approved !== null && !isMap(approved)) throw refused('approved is no map')
+  const named = listOf(topics, 'topics', (one, nth) => {
+    const topic = needed(one, nth)
+    const key = topic.includes('/') ? topic : `${project}/${topic}`
+    if (!/^[^/]+\/[^/]+$/.test(key)) throw refused(`${nth} names no Topic`)
+    return key
+  })
+  const plain = named.filter((key) => key.isWellFormed() && isPlain(key.slice(key.indexOf('/') + 1)))
   return {
     project,
     direction: file.slice(0, -'.yml'.length),
@@ -255,21 +275,20 @@ function directionOf(project: string, value: Record<string, unknown>, file: stri
     goal: textOf(goal, 'goal') ?? '',
     state: wordOf(state, ['proposed', 'approved', 'paused'], 'state'),
     ...(approved ? { approved: whenOf(approved.at, 'at of approved') } : {}),
-    topics: listOf(topics, 'topics', (one, nth) => {
-      const topic = needed(one, nth)
-      const key = topic.includes('/') ? topic : `${project}/${topic}`
-      if (!/^[^/]+\/[^/]+$/.test(key)) throw refused(`${nth} names no Topic`)
-      return key
-    }),
-    feedback: mapsOf(feedback, 'feedback', ({ at, text }, of) => ({ at: whenOf(at, `at${of}`), text: needed(text, `text${of}`) })),
+    topics: plain,
+    ...(plain.length < named.length ? { left: named.length - plain.length } : {}),
+    feedback: saidOf(feedback),
   }
 }
 
 function outlineOf(project: string, value: Record<string, unknown>, file: string): Outline {
-  const { title, direction, points, amendments } = value
+  const { title, direction, points, amendments, feedback } = value
+  const topic = file.slice(0, -'.yml'.length)
+  if (!isPlain(topic)) throw refused('the name of the file is no plain Topic ID')
+  const said = saidOf(feedback)
   return {
     project,
-    topic: file.slice(0, -'.yml'.length),
+    topic,
     title: needed(title, 'title'),
     ...some('direction', textOf(direction, 'direction')),
     points: mapsOf(points, 'points', (one, of) => ({
@@ -289,16 +308,18 @@ function outlineOf(project: string, value: Record<string, unknown>, file: string
       what: needed(what, `what${of}`),
       why: needed(why, `why${of}`),
     })),
+    ...(said.length ? { feedback: said } : {}),
   }
 }
 
 /** An entry of `outcomes.yml`, or nothing for one that cannot be used. */
 function resultOf(project: string, value: unknown): Result | undefined {
-  if (!isMap(value)) return undefined
+  if (!isMap(value) || !isPlain(value.topic)) return undefined
   try {
     return {
+      ...(typeof value.id === 'string' && /^[\w-]{1,100}$/.test(value.id) ? { id: value.id } : {}),
       project,
-      topic: needed(value.topic, 'topic'),
+      topic: value.topic,
       kind: wordOf(value.kind, ['development', 'insight', 'operations'], 'kind'),
       what: needed(value.what, 'what'),
       ...some('why', textOf(value.why, 'why')),
@@ -336,6 +357,9 @@ function readResearch(home: string): Research {
           .flatMap((one) => resultOf(project, one) ?? [])
           .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
           .slice(0, MOST_ENTRIES)
+        const twice = new Set<Result>()
+        for (const one of results) if (results.some((other) => other !== one && other.id === one.id && other.topic === one.topic)) twice.add(one)
+        for (const one of twice) delete one.id
         found.results.push(...results)
         if (results.length < all.length) found.left.push({ project, count: all.length - results.length })
       })

@@ -6,11 +6,41 @@ const hidden = () =>
   D.askedMore?.length ||
   D.asked.some((a) => a.cut && mine(a)) ||
   D.signedOutLeft ||
+  answersUnread() ||
   D.error ||
   late()
 
+// The directions and the results that wait for the operator: what each is called, where it leads and what it is.
+const answersNow = () => [
+    ...studied()
+      .directions.filter((d) => d.state === 'proposed' && mine(d))
+      .map((d) => ({ ...d, id: `direction-${d.project}/${d.direction}`, name: d.title, to: directionTo(d), fact: 'Direction' })),
+    ...studied()
+      .results.filter((r) => waitsNow(r) && mine(r))
+      .map((r, i) => ({
+        project: r.project,
+        id: `result-${r.project}/${r.topic}/${r.id ?? '#' + i}`,
+        name: r.what,
+        to: topicTo({ project: r.project, id: r.topic }),
+        fact: WAITS[r.kind],
+        bring: r.id && `result-${resultKey(r)}`,
+      })),
+  ],
+  // Whether one of these may be in what was not read.
+  answersUnread = () => {
+    const { refused, more, left } = studied(),
+      of = (x) => !x.project || mine(x)
+    return (
+      left.some(of) ||
+      more.some((x) => of(x) && x.part === 'research/directions') ||
+      refused.some((x) => of(x) && /^(projects|research|research\/(directions(\/.*)?|outcomes\.yml))$/.test(x.file))
+    )
+  },
+  answerNowRow = (x) =>
+    `<a class="it" id="wait-${e(x.id)}" href="${e(x.to)}"${x.bring ? ` data-bring="${e(x.bring)}"` : ''}${tip(x.name)}>${rowDot(x.project)}<span><span data-fit="" class="t">${e(brief(x.name))}</span></span><span class="st">${x.fact}</span></a>`
+
 const waits = () => {
-  const c = questionsNow().length + out().length
+  const c = questionsNow().length + out().length + answersNow().length
   return c ? `${n(c, 'thing')} for you` : hidden() ? 'Not known what waits' : 'Nothing waits for you'
 }
 
@@ -26,6 +56,7 @@ const wrong = () => {
     D.askedLeft && `The notes of ${n(D.askedLeft, 'more Project')} are not shown`,
     D.askedMore?.length && `The notes of ${D.askedMore.join(', ')} hold more than is shown`,
     D.signedOutLeft && `${n(D.signedOutLeft, 'more sign-in')} not shown`,
+    answersUnread() && 'Some directions or results of research were not read',
   ].filter(Boolean)
   return (
     (D.host.ready ? '' : bad('The Host is not ready.')) +
@@ -92,7 +123,7 @@ const paneHead = (who, name, when) =>
 
 const paneHtml = (at) => (!at ? '' : at.kind === 'wait' ? askPane(at.a) : accHtml(at.key, at.kind))
 
-// The list: what is wrong, the questions and the sign-ins, with `at` marked.
+// The list: what is wrong, the questions, the sign-ins and what waits on Research, with `at` marked.
 const homeList = (at) =>
   wrong() +
   questionsNow()
@@ -100,7 +131,8 @@ const homeList = (at) =>
     .join('') +
   out()
     .map((r) => signRow(r, at))
-    .join('')
+    .join('') +
+  answersNow().map(answerNowRow).join('')
 
 const home = () => {
   const now = wide() ? atNow() : undefined,

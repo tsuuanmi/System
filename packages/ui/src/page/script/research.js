@@ -90,7 +90,16 @@ const forest = () => {
     of(d.project)
     for (const k of d.topics) at(k.slice(0, k.indexOf('/')), k.slice(k.indexOf('/') + 1))
   }
-  for (const x of [...(D.learning?.refused || []), ...(D.learning?.more || []), ...refused, ...more, ...left]) if (x.project) of(x.project)
+  for (const x of [
+    ...(D.learning?.refused || []),
+    ...(D.learning?.more || []),
+    ...refused,
+    ...more,
+    ...left,
+    ...(D.feedback?.starting || []),
+    ...refusedGoals(),
+  ])
+    if (x.project) of(x.project)
   for (const t of all.values()) {
     const answered = t.answers.filter((r) => r.status !== 'running').map((r) => +new Date(r.at))
     t.at = t.note.trim() ? +new Date(t.updated) || 0 : Math.max(0, ...answered)
@@ -332,9 +341,10 @@ const behind = (t, now) =>
 const topicHtml = (t, title, h, part, broad) => {
   const unread = unreadOf(t),
     came = resultsHtml(t),
+    said = topicFeedback(t),
     empty = (name, says) => headedBy(h, name, none(says))
   if (!t.note.trim())
-    return `<div class="behind">${title}<p class="empty">${unread || !D.learning ? 'The report is not known.' : 'No report yet.'}</p>${unread}${came && headedBy(h, 'Results', came)}${partsOf(
+    return `<div class="behind">${title}<p class="empty">${unread || !D.learning ? 'The report is not known.' : 'No report yet.'}</p>${unread}${came && headedBy(h, 'Results', came)}${said && headedBy(h, 'Feedback', said)}${partsOf(
       t,
     )
       .map(([k, name, , open, html]) => html(t, h) || (k !== 'questions' && open(t) ? empty(name, 'Not known.') : ''))
@@ -518,7 +528,7 @@ const research = () => {
   if (t && !wide())
     return `${backTo(x.to, brief(x.title))}<h1>${e(t.title)}</h1><div class="cols">${lane(topicLane, t.title, `<p class="d">${whose(t.project, 'No project')}</p>${said()}${topicHtml(t, '', 'h2', part)}${untold()}`)}</div>`
   if (x && !wide())
-    return `${back}<h1>${e(x.title)}</h1><div class="cols">${lane('lane-' + x.row, x.title, `<div class="behind">${placeHtml(x, 'h2')}</div>${untold()}`)}</div>`
+    return `${back}<h1>${e(x.title)}</h1><div class="cols">${lane('lane-' + x.row, x.title, `<div class="behind">${placeHtml(P, x, 'h2')}</div>${untold()}`)}</div>`
   if (asks && !wide())
     return `${back}<h1>Schedule</h1><div class="cols">${lane('lane-questions', 'Schedule', said() + questions(T, 'h2') + untold())}</div>`
   if (!x && !wide() && location.hash === NEW)
@@ -530,6 +540,7 @@ const research = () => {
       'lane-topics',
       'Topics',
       said() +
+        newButton() +
         fresh +
         (T.some(([p]) => !p) ? '' : leftOut((x) => !x.project)) +
         projects(P, at) +
@@ -539,7 +550,7 @@ const research = () => {
   if (!wide()) return `${top}<div class="cols">${list}</div>`
   if (!t) {
     const [id, name, html] = x
-      ? ['lane-' + x.row, x.title, placeHtml(x, 'h3')]
+      ? ['lane-' + x.row, x.title, placeHtml(P, x, 'h3')]
       : asks
         ? ['lane-questions', 'Schedule', questions(T, 'h3')]
         : ['lane-new', 'What is new', news('h3')]

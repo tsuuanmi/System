@@ -117,7 +117,8 @@ const paperOf = (t) => {
       .split(/\s+/)
       .filter((x) => /[\p{L}\p{N}]/u.test(x)).length,
     texts = [...feet.values()],
-    came = resultsHtml(t)
+    came = resultsHtml(t),
+    said = topicFeedback(t)
   // A mark in the text of a footnote stays as it is written.
   feet = new Map()
   // What came of the report is its last heading of the contents.
@@ -132,6 +133,7 @@ const paperOf = (t) => {
     came:
       came &&
       `<section><h${note.base + 1} id="head-${note.heads.length}" class="s2" tabindex="-1">Results</h${note.base + 1}><div>${came}</div></section>`,
+    said: said && `<section><h${note.base + 1} class="s2">Feedback</h${note.base + 1}><div>${said}</div></section>`,
     minutes: Math.max(1, Math.round(words / 220)),
     sources: texts.map(([k, text]) => ({ k, seen: cites.has(k), ...sourceOf(text) })),
   }
@@ -167,7 +169,7 @@ const reportHtml = (t, title, broad) =>
     .map((s) => bad(trouble(s) && (t.schedules.length > 1 ? `${s.name}: ` : '') + trouble(s)))
     .join(
       '',
-    )}${paper.before}${paper.box}${broad || !paper.heads.length ? '' : `<nav class="toc" aria-label="Contents">${fold('contents ' + t.key, 'Contents', contents())}</nav>`}${paper.rest}${paper.came}${paper.sources.length ? sourcesHtml() : ''}${broad || !isAsked(t) ? '' : behind(t)}</article>`
+    )}${paper.before}${paper.box}${broad || !paper.heads.length ? '' : `<nav class="toc" aria-label="Contents">${fold('contents ' + t.key, 'Contents', contents())}</nav>`}${paper.rest}${paper.came}${paper.said}${paper.sources.length ? sourcesHtml() : ''}${broad || !isAsked(t) ? '' : behind(t)}</article>`
 
 // The heading that is being read is marked in the contents: the last one that reached the top of what scrolls, or the one that was
 // pressed until the place changes, since a heading near the end may not reach the top.

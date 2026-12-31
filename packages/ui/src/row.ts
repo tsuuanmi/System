@@ -22,6 +22,8 @@ export interface Config {
   schedules?: true
   /** Whether the page takes a pasted login of a website Account and stores it. */
   logins?: true
+  /** Whether the page keeps what the operator answers on Research, with `schedules` alone. */
+  feedback?: true
   serve?: Serve
 }
 
@@ -45,7 +47,9 @@ export function rowConfig(raw: unknown): Config | undefined {
   const refuse = (why: string) => new Error(`the config of the ui row is not valid: ${why}`)
   const config = raw ?? {}
   if (!isSettings(config)) throw refuse('it is no list of settings')
-  const unknown = Object.keys(config).filter((key) => !['port', 'allow', 'names', 'serve', 'approve', 'changelog', 'schedules', 'logins'].includes(key))
+  const unknown = Object.keys(config).filter(
+    (key) => !['port', 'allow', 'names', 'serve', 'approve', 'changelog', 'schedules', 'logins', 'feedback'].includes(key),
+  )
   if (unknown.length > 0) throw refuse(`it has no setting ${unknown.join(', ')}`)
   const { port, allow, names = join('ui', 'names.json'), serve } = config
   if (typeof names !== 'string' || names === '' || names.includes('\0')) throw refuse('names is a path')
@@ -54,12 +58,13 @@ export function rowConfig(raw: unknown): Config | undefined {
   if (port !== undefined && !isPort(port)) throw refuse('port is a whole number from 1 to 65535')
   if (port !== undefined && port < firstOwnPort()) throw refuse('port is one that only root can take')
   if (allow !== undefined && !(typeof allow === 'string' && /^[^\s\p{Cc}]+$/u.test(allow))) throw refuse('allow is one login, with no space in it')
-  const given = (['schedules', 'logins'] as const).filter((key) => {
+  const given = (['schedules', 'logins', 'feedback'] as const).filter((key) => {
     const { [key]: on = false } = config
     if (typeof on !== 'boolean') throw refuse(`${key} is true or false`)
     if (on && allow === undefined) throw refuse(`${key} needs allow`)
     // Another user could serve a page of the same origin on a port that nothing of ours listens on, and its script would live on.
     if (on && serve === undefined) throw refuse(`${key} needs serve, with which the address goes when the page goes`)
+    if (on && key === 'feedback' && config.schedules !== true) throw refuse('feedback needs schedules, which shows what it answers')
     return on
   })
   if (port === undefined && allow === undefined && serve === undefined) return undefined
@@ -88,7 +93,7 @@ function makeNames(path: string): void {
 }
 
 /** The page of `config`, as `keepBeside` starts it. */
-function page({ port, allow, names, serve, schedules, logins }: Config): Kept {
+function page({ port, allow, names, serve, schedules, logins, feedback }: Config): Kept {
   return {
     row: 'ui',
     what: 'page',
@@ -110,7 +115,13 @@ function page({ port, allow, names, serve, schedules, logins }: Config): Kept {
           if (['HOME', 'PATH', 'LANG', 'SSH_AUTH_SOCK'].includes(key) || key.startsWith('MUSE_')) env[key] = value
       return spawn(
         process.execPath,
-        [UI, '--port', String(port ?? 0), '--names', names, ...(schedules ? ['--schedules'] : []), ...(logins ? ['--logins'] : [])],
+        [
+          UI,
+          ...['--port', String(port ?? 0), '--names', names],
+          ...(schedules ? ['--schedules'] : []),
+          ...(logins ? ['--logins'] : []),
+          ...(feedback ? ['--feedback'] : []),
+        ],
         { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true },
       )
     },

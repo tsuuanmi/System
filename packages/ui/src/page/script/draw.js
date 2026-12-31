@@ -39,7 +39,8 @@ const draw = () => {
   const f = key(document.activeElement),
     side = document.activeElement?.closest?.('aside'),
     bar = document.activeElement?.closest?.('#tabs'),
-    head = document.activeElement?.closest?.('#pj')
+    head = document.activeElement?.closest?.('#pj'),
+    { tagName, selectionStart, selectionEnd } = document.activeElement || {}
   let r = view0()
   if (!D?.at) {
     $('nav').innerHTML = $('pj').innerHTML = ''
@@ -81,6 +82,8 @@ const draw = () => {
   if (back) {
     if (back.tagName === 'H1') back.tabIndex = -1
     back.focus({ preventScroll: true })
+    // The place in a field where the operator writes.
+    if (tagName === 'TEXTAREA') back.setSelectionRange?.(selectionStart, selectionEnd)
   }
   sync()
   if (want) bring()

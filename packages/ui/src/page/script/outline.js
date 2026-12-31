@@ -77,7 +77,7 @@ const pointHtml = (k) => {
       (p.level || p.whyLevel.length) && cap1(p.level && p.level !== 'unknown' ? p.level : 'not known') + listed(p.whyLevel.map(asText)),
     ],
     ['Missing', asText(p.missing)],
-    ['Sources', p.sources.length && listed(p.sources.filter(link).map((x) => `<a href="${e(x)}">${e(x)}</a>`))],
+    ['Sources', p.sources.length && listed(p.sources.filter(link).map((x) => `<a href="${e(x)}"${tip(x)}>${e(siteOf(x))}</a>`))],
   ]
     .map(([name, html]) => (html ? `<div class="note say gap"><b>${name}:</b> ${html}</div>` : ''))
     .join('')}`
@@ -89,11 +89,12 @@ const resultsHtml = (t) => {
   const L = t.results
       .filter((r) => r.state === 'proposed')
       .concat(t.results.filter((r) => r.state !== 'proposed'))
-      .map((r) =>
-        factRow(
-          `<p class="d">${[r.kind === 'unknown' ? 'Kind not known' : cap1(r.kind), provenSays(r.level)].filter(Boolean).join(', ')}</p><p><b>${asText(r.what)}</b></p>${r.why ? `<p>${asText(r.why)}</p>` : ''}${r.measure ? `<p class="d">${asText(r.measure)}</p>` : ''}`,
-          r.state === 'proposed' ? '' : r.state === 'unknown' ? 'State not known' : cap1(r.state),
-        ),
+      .map(
+        (r) =>
+          `<div class="came"${r.id ? ` id="result-${e(resultKey(r))}" tabindex="-1"` : ''}>${factRow(
+            `<p class="d">${[r.kind === 'unknown' ? 'Kind not known' : cap1(r.kind), provenSays(r.level)].filter(Boolean).join(', ')}</p><p><b>${asText(r.what)}</b></p>${r.why ? `<p>${asText(r.why)}</p>` : ''}${r.measure ? `<p class="d">${asText(r.measure)}</p>` : ''}`,
+            r.state === 'proposed' ? '' : r.state === 'unknown' ? 'State not known' : cap1(r.state),
+          )}${resultButtons(r)}</div>`,
       )
       .join(''),
     left = unstudied(t.project, 'research/outcomes.yml')

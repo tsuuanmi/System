@@ -10,6 +10,8 @@ addEventListener('click', (v) => {
   const a = v.target.closest('a')
   outside(a)
   if (/^of-/.test(a?.id)) came = a.id
+  // A row of Home that leads to one thing of a page.
+  if (a?.dataset?.bring) want = a.dataset.bring
   const to = a?.getAttribute('href') || ''
   followed = /\?task=/.test(to) ? key(a) : undefined
   const t = v.target.closest('button')
@@ -22,6 +24,11 @@ addEventListener('click', (v) => {
       dims()
       return
     }
+})
+
+addEventListener('input', (v) => {
+  const k = v.target.dataset?.draft
+  if (k) S.draft[k] = v.target.value
 })
 
 // The ring of focus is for the keyboard: a press of a mouse or finger takes it away, and the next key that moves the

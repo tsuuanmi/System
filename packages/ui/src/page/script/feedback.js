@@ -1,0 +1,205 @@
+// What the operator answers on Research: the buttons and fields, each only where the view has `feedback`, and the press that sends one.
+// A press is named by what it does and to what: `approve`, `pause` or `direction` (feedback) with the key of a direction, `topic`
+// (feedback) with that of a Topic, an answer with the Topic and the ID of a result, or `start`.
+const takes = (project) => !!D.feedback?.projects.includes(project),
+  // An ID of a Topic that the server takes.
+  isPlain = (id) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)
+
+const DEVELOPMENT = { approved: 'Approve', later: 'Later', dropped: 'Drop' },
+  ANSWERS = { insight: { used: 'Use', dropped: 'Drop' }, development: DEVELOPMENT, operations: DEVELOPMENT },
+  // The name of what waits for the operator; an insight does not.
+  WAITS = { development: 'Development', operations: 'Operations' },
+  waitsNow = (r) => r.state === 'proposed' && !!own(WAITS, r.kind)
+
+const sendButton = (press, words, look) =>
+    `<button${look ? ` class="${look}"` : ''} id="send-${e(press)}" data-send="${e(press)}">${words}</button>`,
+  buttonRow = (html) => `<p class="row gap">${html}</p>`,
+  // A field of what is typed: that stays until it was sent, over a read and from page to page. A browser leaves out the first line end.
+  draftField = (id, k, more) => `<textarea id="${e(id)}" data-draft="${e(k)}"${more}>\n${e(S.draft[k])}</textarea>`
+
+// What became of the last press, at the thing it was about.
+const toldAt = (thing) => (S.told?.thing === thing ? `<p class="${S.told.bad ? 'bad' : 'd'}" role="status">${e(S.told.text)}</p>` : '')
+
+// That the program refused a press, with the text that was sent: `word` is that of the button.
+const REFUSED = 'or ask the Coordinator in your chat.',
+  refusedAt = (is, word) =>
+    (D.feedback?.refused || [])
+      .filter(is)
+      .map((x) => bad(`“${word(x)}” was not carried out. Press it again, ${REFUSED}`) + (x.text ? `<p class="note">${e(x.text)}</p>` : ''))
+      .join('')
+
+// The buttons of a direction, by its state.
+const directionButtons = (d) =>
+  refusedAt(
+    (x) => x.project === d.project && x.direction === d.direction && x.kind !== 'feedback',
+    (x) => (x.kind === 'approve' ? 'Approve' : d.state === 'proposed' ? 'Not now' : 'Pause'),
+  ) +
+  toldAt(d.key) +
+  (!takes(d.project) || d.state === 'unknown'
+    ? ''
+    : buttonRow(
+        d.state === 'approved'
+          ? sendButton('pause ' + d.key, 'Pause', 'quiet')
+          : sendButton('approve ' + d.key, 'Approve', 'fill') + (d.state === 'proposed' ? sendButton('pause ' + d.key, 'Not now') : ''),
+      ))
+
+// The field of a direction or a Topic (`kind`), above what was said before.
+const feedbackHtml = (kind, x, said) => {
+  const k = `${kind} ${x.key}`,
+    id = x.direction ?? x.id
+  return (
+    refusedAt(
+      (y) => y.project === x.project && y.kind === 'feedback' && y[kind] === id,
+      () => 'Send',
+    ) +
+    (takes(x.project) && (kind === 'direction' || isPlain(id))
+      ? `<div class="field">${draftField('say-' + k, k, ' aria-label="Feedback" rows="2"')}</div>${buttonRow(sendButton(k, 'Send'))}${toldAt(k)}`
+      : '') +
+    [...said]
+      .sort((a, b) => new Date(b.at) - new Date(a.at))
+      .map((f) => factRow(asText(f.text), dayOf(f.at)))
+      .join('')
+  )
+}
+const topicFeedback = (t) =>
+  feedbackHtml('topic', t, [
+    ...(t.outline?.feedback || []),
+    ...(D.feedback?.said || []).filter((x) => x.project === t.project && x.topic === t.id),
+  ])
+
+// Below a result: its answers while it is proposed or after a press on Change, else that one.
+const resultKey = (r) => `${r.project}/${r.topic}/${r.id}`
+const resultButtons = (r) => {
+  const k = resultKey(r),
+    answers = own(ANSWERS, r.kind)
+  if (!r.id) return ''
+  const no = refusedAt(
+    (x) => x.project === r.project && x.topic === r.topic && x.outcome === r.id,
+    (x) => own(answers || {}, x.said) ?? 'Answer',
+  )
+  if (!takes(r.project) || !answers || ['done', 'unknown'].includes(r.state)) return no
+  return `${no}${toldAt(k)}${buttonRow(
+    r.state === 'proposed' || S.change === k
+      ? Object.entries(answers)
+          .map(([said, word]) => sendButton(`${said} ${k}`, word, said === 'approved' ? 'fill' : ''))
+          .join('')
+      : `<button class="quiet" id="change-${e(k)}" data-change="${e(k)}">Change</button>`,
+  )}`
+}
+
+// A new direction: its button at the top of the list, and in the list of its Project the row until the program made it, or the text of
+// one that was refused.
+const newButton = () =>
+  D.feedback?.projects.length ? `<p class="new"><button id="begin" data-begin="1">New direction</button></p>${toldAt('start')}` : ''
+const refusedGoals = () => (D.feedback?.refused || []).filter((x) => x.kind === 'direction')
+const startingRows = (project) =>
+  (D.feedback?.starting || [])
+    .filter((x) => x.project === project)
+    .map(
+      (x) =>
+        `<div class="it an one still" id="starting-${e(x.id)}"${tip(x.goal)}><span><span data-fit="" class="t">${e(brief(x.goal))}</span><span class="d"></span><span class="d">Starting</span></span></div>`,
+    )
+    .join('') +
+  refusedGoals()
+    .filter((x) => x.project === project)
+    .map(
+      (x) =>
+        `<div class="kept">${bad(`This direction was not started. Copy your text to start it again, ${REFUSED}`)}<p class="note">${e(x.goal)}</p></div>`,
+    )
+    .join('')
+
+const intoNow = () => [S.into, chosen(), D.feedback.projects.length === 1 && D.feedback.projects[0]].find((p) => p && takes(p))
+const beginHtml = () =>
+  `<h2>New direction</h2><div class="row choice" role="group" aria-label="Project">${D.feedback.projects
+    .map((p) => `<button data-into="${e(p)}" aria-pressed="${p === intoNow()}">${whose(p)}</button>`)
+    .join(
+      '',
+    )}</div><p class="field"><label for="goal">What do you want to find out?</label>${draftField('goal', 'start', ' rows="4"')}</p><p class="row gap"><button data-send="start">Start</button></p><p id="lsaid" class="d" role="status"></p>`
+const into = (p) => {
+  S.into = p
+  for (const b of document.querySelectorAll('button[data-into]')) b.setAttribute('aria-pressed', b.dataset.into === p)
+}
+
+// What a press asks for and what stood there, as the page shows it; `thing` is where its outcome is told, and `draft` its field.
+const pressOf = (press) => {
+  if (press === 'start')
+    return {
+      thing: press,
+      draft: press,
+      body: {
+        project: intoNow(),
+        kind: 'direction',
+        goal: S.draft.start ?? '',
+        shown: { title: 'New direction', words: 'Start', state: '' },
+      },
+    }
+  const [, verb, project, id] = /^(\w+) ([^/]*)\/(.*)$/.exec(press),
+    key = `${project}/${id}`,
+    // As much of a title as the server keeps.
+    shown = (title, words, state) => ({ title: title.slice(0, 300), words, state }),
+    feedback = { kind: 'feedback', text: S.draft[press] ?? '' }
+  if (verb === 'topic') {
+    const t = forest()
+      .flatMap(([, L]) => L)
+      .find((x) => x.key === key)
+    return {
+      thing: press,
+      draft: press,
+      body: { project, ...feedback, topic: id, shown: shown(t.title, 'Send', t.outline ? farOf(t.outline).slice(0, 300) : '') },
+    }
+  }
+  const d = studied().directions.find((x) => x.project === project && x.direction === id)
+  if (verb === 'direction')
+    return { thing: press, draft: press, body: { project, ...feedback, direction: id, shown: shown(d.title, 'Send', d.state) } }
+  if (verb === 'approve' || verb === 'pause') {
+    const words = verb === 'approve' ? 'Approve' : d.state === 'proposed' ? 'Not now' : 'Pause'
+    return { thing: key, body: { project, kind: verb, direction: id, shown: shown(d.title, words, d.state) } }
+  }
+  const r = studied().results.find((x) => x.id && resultKey(x) === key)
+  return {
+    thing: key,
+    body: { project, kind: 'answer', outcome: r.id, topic: r.topic, said: verb, shown: shown(r.what, ANSWERS[r.kind][verb], r.state) },
+  }
+}
+
+const send = async (press) => {
+  if (sending) return $('dlg').open && tell(STILL)
+  const { thing, draft, body } = pressOf(press),
+    own0 = $('dlg').open,
+    mine = turn,
+    // In the dialog of the press while that is open, else at its thing.
+    say = (text, bad) => {
+      if (own0 && here(mine)) return tell(text, bad)
+      S.told = { thing, text, bad }
+      draw()
+    }
+  if (!body.project) return say('Choose a Project, then press Start again.', true)
+  const sent = once(() => written('feedback', { token: D.feedback.token, ...body }))
+  if (!own0) say(SENDING)
+  const a = await sent
+  if (a.why) {
+    say(
+      a.unknown ? `It is not known whether this was kept: ${a.why}. See whether it stands here before you press again.` : cap1(a.why),
+      true,
+    )
+    return load()
+  }
+  // What was typed since is not of this press.
+  if (draft && S.draft[draft] === body[press === 'start' ? 'goal' : 'text']) delete S.draft[draft]
+  S.told = S.change = undefined
+  D = { ...D, tag: undefined, learning: a.learning, feedback: a.feedback }
+  if (own0 && here(mine)) $('dlg').close()
+  const from = document.activeElement?.id
+  draw()
+  // The button that was pressed is gone: the focus goes to the one in its place, or to the heading.
+  if (!own0 && from && !$(from)) ($('change-' + thing) || $('mid') || $('view').querySelector('h1'))?.focus?.({ preventScroll: true })
+  // A view that was asked for before the press does not have it.
+  load()
+}
+
+const change = (k) => {
+  S.change = k
+  draw()
+  const r = studied().results.find((x) => x.id && resultKey(x) === k)
+  $(`send-${Object.keys(ANSWERS[r.kind])[0]} ${k}`)?.focus?.({ preventScroll: true })
+}
