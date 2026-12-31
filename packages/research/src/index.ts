@@ -143,7 +143,7 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   /** One thread at a time: each may take much memory, and no two words are written at once. */
   function inOneThread<T>(asked: Asked, signal?: AbortSignal): Promise<T> {
     const done = reading.then(() => {
-      if (signal?.aborted) throw new ApiError('refused', 'its caller did not wait for it, so nothing was done')
+      if (signal?.aborted) throw new ApiError('refused', 'the call was ended before its turn, so nothing was done')
       return inThread(hostHome(), asked, stopping.signal)
     }) as Promise<T>
     reading = done.catch(() => {})
