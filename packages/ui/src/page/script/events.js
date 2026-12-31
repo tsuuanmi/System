@@ -63,7 +63,7 @@ addEventListener(
 )
 
 let last = location.hash,
-  // The heading of a Topic that was pressed under "What is new" or "Questions".
+  // The heading of a Topic that was pressed under "What is new" or "Schedule".
   came
 
 // The task in the address goes out of it: with the entry of the history that its link made, or `here` in its place.
