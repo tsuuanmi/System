@@ -2,8 +2,8 @@
  * The install in the Host home and its one command, `host update`: a clone of the repository (`source/`), one detached
  * worktree per release (`releases/<commit>/`), the symlink `current` that a Host start runs, and the launcher
  * `bin/system`. An update switches `current` to a release only when that release boots, and switches back when the Host
- * does not come up on it. It changes code, and the links to its skills in the home directory: the store, the attachments and the
- * Accounts are never touched.
+ * does not come up on it. It changes code, and the links to its skills and common instructions in the home directory: the store,
+ * the attachments and the Accounts are never touched.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import {
@@ -204,10 +204,12 @@ function linkSkills(home: string, release: string): void {
         : []),
       ...steps.flatMap((step) => step.skills ?? []).map((name) => join('.agents', 'skills', name)),
     ]
-    const clients = ['.agents', '.claude', join('.gemini', 'config')].filter((client) => client === '.agents' || existsSync(join(user, client)))
+    const there = (client: string) => client === '.agents' || existsSync(join(user, client))
+    // Where each client reads instructions for every project; `.agents` is the place that names no client.
+    const instructed = [['.agents'], ['.claude', 'rules'], ['.codex'], [join('.gemini', 'config')]] as [string, string?][]
     for (const [dir, sources] of [
-      [join(user, '.agents'), [join('.agents', 'shared', 'AGENTS.md')]],
-      ...clients.map((client) => [join(user, client, 'skills'), skills]),
+      ...instructed.filter(([client]) => there(client)).map(([client, dir = '']) => [join(user, client, dir), [join('.agents', 'shared', 'AGENTS.md')]]),
+      ...['.agents', '.claude', join('.gemini', 'config')].filter(there).map((client) => [join(user, client, 'skills'), skills]),
     ] as [string, string[]][]) {
       try {
         for (const name of existsSync(dir) ? readdirSync(dir) : []) {
