@@ -97,7 +97,7 @@ const forest = () => {
     ...more,
     ...left,
     ...(D.feedback?.starting || []),
-    ...refusedGoals(),
+    ...refusals(),
   ])
     if (x.project) of(x.project)
   for (const t of all.values()) {

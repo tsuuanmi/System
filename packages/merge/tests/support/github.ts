@@ -20,7 +20,7 @@ const fail = (why: string): never => {
 
 /**
  * The `state` has the `repository`, the runs of `check` on `dev`, the `pulls` by number, the steps that `fail` with what they
- * say, the step whose answer is `lost` after its change was made, the step that does `hang`, and how many reads of a merged pull
+ * say, only the first time with `once`, the step whose answer is `lost` after its change was made, the step that does `hang`, and how many reads of a merged pull
  * request (`unread`) or of any (`blind`) fail. `after` has what changes of the state itself once a step was answered. A pull request has what someone else does to it as a step arrives (`before`), once it was
  * answered (`on`) or as it fails (`failing`). A test may change all of it between two runs. `real` hands what the command
  * itself does not ask to the `gh` of the gate's own tests.
@@ -61,7 +61,8 @@ export function github(dir: string, state: any) {
   }
 
   const { repository } = state
-  const at = (oid: string): any => Object.values<any>(state.pulls).find((one) => one.headRefOid === oid) ?? fail('no such commit (HTTP 404)')
+  const headed = (oid: string): any => Object.values<any>(state.pulls).find((one) => one.headRefOid === oid)
+  const at = (oid: string): any => headed(oid) ?? fail('no such commit (HTTP 404)')
   // The fields that `list` and `view` ask for, and no other.
   const view = (pull: any, fields: string) => Object.fromEntries(fields.split(',').map((name) => [name, pull[name]]))
   /** The calls the command makes. Any other is refused, and counts as a write. */
@@ -114,7 +115,14 @@ export function github(dir: string, state: any) {
     [
       'checks',
       RegExp(`^api --method GET repos/${repository}/commits/([0-9a-f]{40})/check-runs\\?check_name=check&filter=all&per_page=100$`),
-      (oid) => ({ check_runs: at(oid).checks }),
+      // A commit that a push replaced is still known.
+      (oid) => ({ check_runs: headed(oid)?.checks ?? [] }),
+    ],
+    // The runs of every workflow on a head, `check` or not.
+    [
+      'workflows',
+      RegExp(`^api --method GET repos/${repository}/actions/runs\\?head_sha=([0-9a-f]{40})&per_page=100$`),
+      (oid) => ({ workflow_runs: headed(oid)?.workflows ?? [] }),
     ],
     ['commit', RegExp(`^api --method GET repos/${repository}/git/commits/([0-9a-f]{40})$`), (oid) => ({ parents: at(oid).parents })],
     [
@@ -135,8 +143,14 @@ export function github(dir: string, state: any) {
       'ready',
       RegExp(`^pr ready (\\d+) --repo ${repository}$`),
       (number) => {
-        if (state.pulls[number].isDraft) state.pulls[number].marks++
-        state.pulls[number].isDraft = false
+        const pull = state.pulls[number]
+        // The mark of a draft starts CI on a head that has none.
+        if (pull.isDraft && !pull.checks.length) {
+          pull.checks = [{ id: 1, name: 'check', status: 'queued', conclusion: null, check_suite: { id: 1 } }]
+          pull.gate = { answer: 'not-yet', reasons: ['missing: the check `check` is queued'] }
+        }
+        if (pull.isDraft) pull.marks++
+        pull.isDraft = false
       },
     ],
     // One ID a line, as the `--jq` of the call gives them.
@@ -178,7 +192,7 @@ export function github(dir: string, state: any) {
         if (pull.conflict) fail('gh: merge conflict between base and head (HTTP 422)')
         // The merge commit, on which CI has not begun.
         Object.assign(pull, { headRefOid: 'f'.repeat(38) + number.padStart(2, '0'), parents: [{}, {}], checks: [] })
-        pull.gate = { answer: 'not-yet', reasons: ['missing: the check `check` did not run on the head'] }
+        pull.gate = { answer: 'not-yet', reasons: [`missing: the check \`check\` did not run on ${pull.headRefOid}`] }
       },
     ],
   ]
@@ -200,9 +214,11 @@ export function github(dir: string, state: any) {
     }
     const pull = state.pulls[subject]
     Object.assign(pull ?? {}, pull?.before?.[step])
-    if (state.fail?.[step]) {
+    const why = state.fail?.[step]
+    if (why) {
       Object.assign(pull ?? {}, pull?.failing?.[step])
-      fail(state.fail[step])
+      if (state.once) state.fail = {}
+      fail(why)
     }
     // As `gh` does of one that is no draft: it succeeds, changes nothing and says so.
     const err = step === 'ready' && !pull.isDraft ? `! Pull request ${repository}#${subject} is already "ready for review"\n` : ''

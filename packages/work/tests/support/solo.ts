@@ -6,6 +6,7 @@
  * of the file, so two such tests share no more than two test files do: the machine.
  */
 import { spawn } from 'node:child_process'
+import { writeSync } from 'node:fs'
 import { test, type TestContext, type TestOptions } from 'node:test'
 
 type Run = (t: TestContext) => unknown
@@ -15,7 +16,7 @@ const directory = process.cwd()
 // What a test starts is not to take itself for such a process.
 delete process.env.SYSTEM_TEST_SOLO
 const later = setTimeout
-/** How long such a process may last once its test has ended, its hooks included. One that something keeps longer fails. */
+/** How long such a process may last once its test has ended, its hooks included. One that something keeps longer is ended, fails and says so. */
 const LEAVES_MS = 60_000
 /** With a choice of tests, only the chosen are to start. */
 const chosen = process.execArgv.some((arg) => /^--test-(?:name-pattern|skip-pattern|only)\b/.test(arg))
@@ -81,8 +82,21 @@ export function soloFrom(file: string, most: number) {
     if (alone !== undefined) {
       if (name === alone)
         test(name, options, async (t) => {
-          t.after(() => void later(() => process.exit(1), LEAVES_MS).unref())
-          await run(t)
+          let ended = 'had not ended'
+          // The runner has printed nothing of the test while its hooks go on.
+          const leave = () => {
+            const kept = `solo.ts ended the process of "${name}": something still kept it ${LEAVES_MS / 1000} s after its test had ended`
+            writeSync(2, `${kept} (${process.getActiveResourcesInfo().join(', ')}). The test itself ${ended}\n`)
+            process.exit(1)
+          }
+          t.after(() => void later(leave, LEAVES_MS).unref())
+          try {
+            await run(t)
+          } catch (error) {
+            ended = `had failed: ${error instanceof Error ? error.stack : String(error)}`
+            throw error
+          }
+          ended = 'had passed'
           process.send!('passed')
         })
       return

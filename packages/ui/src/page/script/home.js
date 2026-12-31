@@ -30,6 +30,8 @@ const answersNow = () => {
       refused.some((x) => of(x) && /^(projects|research|research\/(directions(\/.*)?|outcomes\.yml))$/.test(x.file))
     )
   },
+  // Whether `inbox/` or a press that waits there was not read: that hides nothing, but what was answered may stand here again.
+  pressUnread = () => studied().refused.some((x) => mine(x) && /^research\/inbox(\/[^/]*\.json)?$/.test(x.file)),
   answerNowRow = (x) =>
     `<a class="it" id="wait-${e(x.row)}" href="${e(x.to)}"${tip(x.title)}>${rowDot(x.project)}<span><span data-fit="" class="t">${e(brief(x.title))}</span></span><span class="st">${x.fact}</span></a>`
 
@@ -55,6 +57,7 @@ const wrong = () => {
   return (
     (D.host.ready ? '' : bad('The Host is not ready.')) +
     D.host.problems.map((x) => bad(cap1(times(x)))).join('') +
+    (pressUnread() ? bad('Some of your answers on Research were not read, and stand here as not given.') : '') +
     (hidden() && L.length ? fold('unread', 'Something more may wait', L.map(dim).join('')) : '')
   )
 }
