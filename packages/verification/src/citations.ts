@@ -91,9 +91,9 @@ const blockTags = (
 const border = '\ud800'
 /**
  * Stands in a text for a tag of a superscript, a subscript or a reference mark: no passage joins two digits across it. A
- * zero-width space stands for any other tag within a line. A passage can begin and end at both.
+ * zero-width space stands for any other tag within a line. A passage can begin and end at both. `pdfText` puts it between two digits only.
  */
-const raised = '\u206a'
+export const raised = '\u206a'
 const markOf = (name = '') => (/^(?:su[bp]|xref)$/.test(name) ? raised : '\u200b')
 /** A text with one mark for those side by side, and no zero-width space at a space. */
 const tidyMarks = (text: string) =>
@@ -295,15 +295,15 @@ function jsonStrings(body: string): string {
   return strings.join(`\n${border}`)
 }
 const xmlEntities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
-/** A page of an XML type with its entities decoded, once: those that XML itself knows. */
-const xmlText = (body: string) =>
-  plainText(
-    body.replace(/&(?:(amp|lt|gt|quot|apos)|#(?:x([\da-f]{1,8})|(\d{1,8})));/gi, (all, name?: string, hex?: string, decimal?: string) => {
-      if (name) return xmlEntities[name] ?? all
-      const code = hex ? parseInt(hex, 16) : Number(decimal)
-      return code > 0x10ffff ? all : String.fromCodePoint(code)
-    }),
-  )
+/** A text with its entities decoded, once: those that XML itself knows. */
+export const decodeEntities = (text: string) =>
+  text.replace(/&(?:(amp|lt|gt|quot|apos)|#(?:x([\da-f]{1,8})|(\d{1,8})));/gi, (all, name?: string, hex?: string, decimal?: string) => {
+    if (name) return xmlEntities[name] ?? all
+    const code = hex ? parseInt(hex, 16) : Number(decimal)
+    return code > 0x10ffff ? all : String.fromCodePoint(code)
+  })
+/** The words of a page of an XML type. */
+const xmlText = (body: string) => plainText(decodeEntities(body))
 /**
  * The tags of a paper, in JATS, that format words inside a sentence. Every other tag stays in the text, so that no passage
  * is found across it: it can part two paragraphs or cells, or stand for what the text lacks, such as an image or a formula.
