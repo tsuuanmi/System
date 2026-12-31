@@ -22,6 +22,8 @@ const LINE = 1000
 const OUTDATED = new RegExp(`^missing: the run of \`check\` tested the join with ${BASE} [0-9a-f]{40}, which is out of date: `)
 /** The gate's line for a head on which `check` did not run. */
 const unrun = (head: string) => `missing: the check \`check\` did not run on ${head}`
+/** The line it adds for such a head once `dev` moved. The run of `check` that is missing mends it too. */
+const BEHIND = new RegExp(`^missing: the head does not hold the newest ${BASE} [0-9a-f]{40}, and no run of \`check\` that succeeded on it covers the join$`)
 
 interface Listed {
   number: number
@@ -141,8 +143,8 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
     if (why) return why
     if ((stop = await github.red())) return stop
     const starts = begun !== undefined
-    const [run] = starts ? await github.checks(head, `#${number}`) : []
-    if (run) return `\`check\` is ${run.status} on the head since it was judged`
+    const status = starts ? ((await github.checks(head, `#${number}`))[0]?.status ?? (await github.going(head, `#${number}`))) : undefined
+    if (status) return `\`check\` is ${status} on the head since it was judged`
     const pull = await github.view(number)
     return changed(pull, judged) ?? (starts && draft && !pull.isDraft ? 'someone marked it ready since it was judged' : undefined)
   }
@@ -200,9 +202,12 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
           if (['main', BASE].includes(branch)) tell(number, head, 'wait', `not joined: its head branch is ${branch}, which only merges write to; ${why}`)
           else stale.push({ number, url, head, draft, branch, why })
         } else {
+          const others = missing.filter((one) => one !== unrun(head))
+          // `dev` may move after a run that left a ready one a draft: without the mark that is still due it would stay one.
+          const due = draft && others.length === 1 && BEHIND.test(others[0]!) && (await said(number, startedHead(head)))
           const judged = { number, url, head, draft, branch }
           lacking.push(judged)
-          if (missing.length === 1 && missing[0] === unrun(head)) unstarted.push({ judged, why })
+          if (others.length < missing.length && (!others.length || due)) unstarted.push({ judged, why })
           else tell(number, head, 'wait', why)
         }
       } else if (!reasons.length || !reasons.every((one) => one.startsWith('met: '))) throw new Error('the gate answers merge with reasons that do not say so')

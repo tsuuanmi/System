@@ -20,5 +20,5 @@ export async function start(github: Reader, judged: Judged, begun: boolean, comm
   if (no) return no
   const undone = await mark(github, number, true)
   const why = undone.failure ?? (await still({ ...judged, draft: true }).catch((error: Error) => error.message)) ?? (await mark(github, number)).failure
-  return why && `${why}; it may be a draft now, which a later run marks ready while its head is ${head}`
+  return why && `${why}; it may be a draft now, which a later run marks ready while its head is ${head} and it lacks nothing but CI`
 }

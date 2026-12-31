@@ -45,6 +45,8 @@ const unrun = (number: number, ...more: string[]) => ({
   gate: { answer: 'not-yet', reasons: [`missing: the check \`check\` did not run on ${head(number)}`, ...more] },
   checks: [],
 })
+/** The second line of the gate for such a head once `dev` moved. */
+const BEHIND = `missing: the head does not hold the newest dev ${'e'.repeat(40)}, and no run of \`check\` that succeeded on it covers the join`
 /** What the list says of a head that moved between it and the gate. */
 const MOVED = { headRefOid: 'b'.repeat(40) }
 /** Its head is a join with `dev`, on which `check` still runs. */
@@ -300,6 +302,12 @@ describe('without --merge', { concurrency: 4 }, () => {
       of((await here.dry({ entry: BIN })).lines, 7),
       /^wait: the gate answers not-yet: missing: the check `check` did not run .*; missing: the head does not hold/,
     )
+    // But for a draft that a run left so.
+    const { isDraft, comments } = here.state.pulls[7]
+    const begun = `**Merge program (\`packages/merge\`)**\n\nto start CI for head \`${own}\``
+    Object.assign(here.state.pulls[7], { isDraft: true, comments: [{ body: begun, viewerDidAuthor: true, authorAssociation: 'OWNER' }] })
+    assert.match(of((await here.dry({ entry: BIN })).lines, 7), /^start: the gate answers not-yet: missing: .*; missing: the head does not hold/)
+    Object.assign(here.state.pulls[7], { isDraft, comments })
     git(remote, ['update-ref', 'refs/heads/dev', tested])
     assert.match(of((await here.dry({ entry: BIN })).lines, 7), /^start: the gate answers not-yet: missing: the check `check` did not run on [0-9a-f]{40}$/)
   })
@@ -859,7 +867,7 @@ describe('the start of CI', LINUX, () => {
 
   test('one that is ready is made a draft and ready again after a comment for its head, and when a call fails the line says so and the next run repairs it', async (t) => {
     const all = ['comment 7', 'undo 7', 'ready 7']
-    const later = /it may be a draft now, which a later run marks ready while its head is a+7$/
+    const later = /it may be a draft now, which a later run marks ready while its head is a+7 and it lacks nothing but CI$/
     // What the first run says and writes, whether it leaves a draft, and what both runs wrote.
     const cases: [string, object, RegExp, string[], boolean, string[]][] = [
       ['nothing fails', {}, /^started: /, all, false, all],
@@ -875,6 +883,14 @@ describe('the start of CI', LINUX, () => {
         [...all, 'ready 7'],
       ],
       ['no read after the undo', { after: { undo: { blind: 1 } } }, RegExp(`^wait: not started: .*no view; ${later.source}`), all.slice(0, 2), true, all],
+      [
+        '`dev` red after the undo',
+        { after: { undo: { dev: run('queued') } } },
+        RegExp(`^wait: not started: \`check\` on dev is queued; ${later.source}`),
+        all.slice(0, 2),
+        true,
+        all,
+      ],
       [
         'the undo fails',
         { fail: { undo: 'no undo' } },
@@ -892,13 +908,18 @@ describe('the start of CI', LINUX, () => {
         ['comment 7', ...all],
       ],
     ]
-    await rows(cases, async ([, state, told, writes, isDraft, both]) => {
+    // One that is left a draft is repaired also when `dev` moved since, for which the gate has a second line.
+    const moved = cases
+      .filter(([, , , , isDraft]) => isDraft)
+      .map((one) => [`${one[0]}, and \`dev\` moves`, ...one.slice(1), true] as unknown as [...typeof one, boolean])
+    await rows<[...(typeof cases)[number], boolean?]>([...cases, ...moved], async ([, state, told, writes, isDraft, both, moves]) => {
       // No Work of the Host opened it.
       const here = site(t, { 7: unrun(7, ASK) }, state)
       const got = await here.act()
       assert.match(of(got.lines, 7), told)
       assert.deepEqual([got.status, here.writes, here.state.pulls[7].isDraft], [told.source.startsWith('^started') ? 0 : 1, writes, isDraft])
-      Object.assign(here.state, { fail: {}, lost: undefined, after: {} })
+      Object.assign(here.state, { fail: {}, lost: undefined, after: {}, dev: GREEN })
+      if (moves) here.state.pulls[7].gate = unrun(7, BEHIND, ASK).gate
       await here.act()
       assert.deepEqual([here.writes, here.state.pulls[7].isDraft, here.state.pulls[7].checks.length], [both, false, 1])
     })
@@ -927,6 +948,18 @@ describe('the start of CI', LINUX, () => {
       ['the head moved as the Works are read', own, /the head is now b{40}/, { onShow: { headRefOid: OTHER } }],
       ['`check` is queued', as({ checks: run('queued') }), /`check` is queued on the head/],
       ['`check` is in progress on a ready one', as({ checks: run('in_progress') }, unrun(7)), /`check` is in_progress on the head/],
+      // Before its first job, and between two jobs, only the workflow tells that it runs.
+      [
+        'the workflow is queued',
+        as({
+          workflows: [
+            { name: 'docs', status: 'completed' },
+            { name: 'check', status: 'queued' },
+          ],
+        }),
+        /`check` is queued on the head/,
+      ],
+      ['the workflow of a ready one', as({ workflows: [{ name: 'check', status: 'in_progress' }] }, unrun(7)), /`check` is in_progress on the head/],
       ['marked by someone else', as({ isDraft: false }), /marked it ready/],
       ['a red `dev`', own, /`check` on dev ended failure/, { dev: run('completed', 'failure') }],
       ['`dev` red as the Works are read', own, /`check` on dev is queued/, { after: { show: { dev: run('queued') } } }],
@@ -938,6 +971,12 @@ describe('the start of CI', LINUX, () => {
       ['moved after the undo', { ...unrun(7), on: { undo: { headRefOid: OTHER } } }, /the head is now b{40}; it may be/, {}, ['comment 7', 'undo 7']],
       // The comment of a run that was cut short frees a draft of the need for a Work and a review, and of nothing else.
       ['cut short, its Work runs', { ...own, ...mended('OWNER') }, /still runs/, running],
+      ['cut short, with another line', { ...own, ...unrun(7, BEHIND, 'missing: a conversation is open'), ...mended('OWNER') }, /conversation is open$/],
+      ['cut short, with only another line', { ...own, ...unrun(7, 'missing: a conversation is open'), ...mended('OWNER') }, /conversation is open$/],
+      ['cut short, with that line alone', { ...own, gate: { answer: 'not-yet', reasons: [BEHIND] }, ...mended('OWNER') }, /covers the join$/],
+      ['behind `dev`, never begun', { ...own, ...unrun(7, BEHIND) }, /covers the join$/],
+      ['behind `dev`, begun and ready', { ...unrun(7, BEHIND), ...mended('OWNER') }, /covers the join$/],
+      ['a comment of a stranger, behind `dev`', { ...own, ...unrun(7, BEHIND), ...mended('NONE') }, /covers the join$/],
       ['a comment of a stranger', { ...own, ...mended('NONE') }, /no Work of this Host/, { works: [] }],
       ['a comment for another head', { ...own, ...mended('OWNER', OTHER) }, /no Work of this Host/, { works: [] }],
     ]
@@ -947,7 +986,11 @@ describe('the start of CI', LINUX, () => {
       assert.deepEqual(here.writes, writes)
     })
     // Its head is a join, so it holds back another until its CI ended, as a ready one does.
-    const cut = site(t, { 7: { ...own, ...mended('OWNER'), parents: [{}, {}] }, 9: stale })
+    const ended = [
+      { name: 'check', status: 'completed' },
+      { name: 'macos', status: 'in_progress' },
+    ]
+    const cut = site(t, { 7: { ...own, workflows: ended, ...mended('OWNER'), parents: [{}, {}] }, 9: stale })
     const { lines } = await cut.act()
     assert.match(of(lines, 7), /^started: /)
     assert.match(of(lines, 9), /^wait: #7 was joined with dev and waits for its CI/)

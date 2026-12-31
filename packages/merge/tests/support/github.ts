@@ -117,6 +117,12 @@ export function github(dir: string, state: any) {
       // A commit that a push replaced is still known.
       (oid) => ({ check_runs: Object.values<any>(state.pulls).find((one) => one.headRefOid === oid)?.checks ?? [] }),
     ],
+    // The runs of every workflow on a head, `check` or not.
+    [
+      'workflows',
+      RegExp(`^api --method GET repos/${repository}/actions/runs\\?head_sha=([0-9a-f]{40})&per_page=100$`),
+      (oid) => ({ workflow_runs: Object.values<any>(state.pulls).find((one) => one.headRefOid === oid)?.workflows ?? [] }),
+    ],
     ['commit', RegExp(`^api --method GET repos/${repository}/git/commits/([0-9a-f]{40})$`), (oid) => ({ parents: at(oid).parents })],
     [
       'comment',

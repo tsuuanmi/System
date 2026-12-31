@@ -16,9 +16,10 @@ When a merge did not go through, the draft is made a draft again. It stays ready
 
 When the only `missing:` line of the gate says that `check` did not run on the head, the program marks the draft ready, which starts each workflow that runs at `ready_for_review`. It does so with `ask:` lines too, so that the operator is asked about a head with its CI. One that is ready already it makes a draft and then ready again.
 
-- **A draft** is marked only when it [may be merged](#drafts). **The label `hold`, another repository, another base and a `dev` that is not green** keep any back. Nothing is started once a run of `check` is on the head, nor in a run that merged.
+- **A draft** is marked only when it [may be merged](#drafts). **The label `hold`, another repository, another base and a `dev` that is not green** keep any back. Nothing is started once a run of `check` is on the head or its workflow is queued or runs, nor in a run that merged.
 - **A head without a run that does not hold the newest `dev`** has a second `missing:` line, so nothing is started: [join `dev` into it](../../../docs/operations/work-and-clients.md#join-the-newest-dev).
-- **Before it makes a ready one a draft** it writes a comment for that head. When the second step fails, the line says so, and a later run that finds the comment marks it ready, also without a Work that opened it or a review. When the head moved in between, mark it ready yourself.
+- **Before it makes a ready one a draft** it writes a comment for that head. When the second step fails, the line says so, and a later run that finds the comment marks it ready, also without a Work that opened it or a review, and also when `dev` moved since. While the gate has any other `missing:` line it stays a draft. When the head moved in between, mark it ready yourself.
+- **To make a draft of one with such a comment** and keep it so, put `hold` on it: without a run of `check` on that head the program takes the draft for its own.
 - **When no run of `check` comes**, each run of the program starts it again: put `hold` on it.
 
 **This mark stays**, since a new mark at the merge would start CI again. So a later head of the same pull request is one of a ready one: the program no longer waits for its Works. The gate still holds it while a repair or a review of it runs, and asks for [a review of the new head](../../gate/docs/conditions.md#the-review) where one is needed.
