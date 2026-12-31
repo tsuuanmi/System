@@ -1,5 +1,5 @@
 ---
-summary: How to approve a repository on the Host, and how to take it off again
+summary: How to approve a repository or a folder on the Host, and how to take it off again
 ---
 # Add a Project
 
@@ -35,10 +35,26 @@ Edit `cordis.patch.yml` in the Host home. **A patch's `config` replaces the whol
 | `path` | Required. Absolute path of the repository |
 | `name` | Name of the Project and of its directory in `projects/` of the Host home: letters, digits, `.`, `_` and `-`, no leading dot, unique on the Host. Default: the last segment of `path` |
 | `pullRequest` | A git remote with a GitHub URL, and the destination branch. It needs `git` that can push and a signed-in `gh`. Without it a passed Work keeps a local branch, and `review` and `repairs` are refused |
-| `check.name`, `check.run` | Required. The name recorded with the Verdict, and the shell command |
+| `files` | Only for [a folder that is read](#add-a-folder-that-is-only-read) |
+| `check.name`, `check.run` | Required without `files`. The name recorded with the Verdict, and the shell command |
 | `check.timeoutSeconds` | A whole number up to 2147463; default 600 |
 
 **Choose the Check.** Take the repository's own, or else the smallest command that fails when the project is broken. It gets a fresh checkout without ignored folders, so it installs what it needs.
+
+### Add a folder that is only read
+
+An entry with `files` names a plain folder, such as notes that nobody commits. `investigate` reads its present files, by hand or [by a Schedule](execution-and-portability.md#schedule-as-a-coordinator), and `development` is refused there:
+
+```yaml
+      - path: /home/me/notes
+        files: ['*.md']
+```
+
+- `files` holds git pathspecs (`pathspec` in `git help glossary`): `*.md` matches at any depth, `plans` all of that directory, and `':!drafts'` takes away.
+- **Left out, without a word:** links, and each file or directory whose name begins with a dot. Ignore rules leave nothing out.
+- A git repository can be named too. Its uncommitted files are read, and its commits are not. One inside the folder is read as any directory.
+- The Host writes nothing in the folder. [It reads a copy](../../packages/work/docs/submit-a-work.md#a-folder), which it keeps.
+- Take the entry out [before you go back](../../packages/work/README.md#going-back) to a release that does not know `files`.
 
 ## 3. Try the settings
 
@@ -56,7 +72,7 @@ It worked when it prints `"ready": true`; otherwise stderr names the fault. **Me
 
 ## 4. Restart
 
-A restart interrupts running Attempts. Submit nothing, wait until `works.running` of `system host status` is 0, and [restart](run-the-host.md). It worked when `settings.pendingRestart` names no row. Then carry one small `development` Work, which tries the Check and publishing.
+A restart interrupts running Attempts. Submit nothing, wait until `works.running` of `system host status` is 0, and [restart](run-the-host.md). It worked when `settings.pendingRestart` names no row. Then carry one small `development` Work, which tries the Check and publishing, or for a folder one `investigate`.
 
 ## Give it its Memory
 
@@ -71,4 +87,4 @@ This deletes nothing, and the operator approves it. In this order:
 3. Delete its entry from `workspaces`. After the last one write `workspaces: []`: an empty `workspaces:` is refused.
 4. [Try the settings](#3-try-the-settings), then [restart](#4-restart).
 
-The Host then refuses Works in its repository and reviews of this Project, unless another entry has its path or name. Its Works, Artifacts and `projects/<name>/` stay.
+The Host then refuses Works in its repository and reviews of this Project, unless another entry has its path or name. Its Works, Artifacts and `projects/<name>/` stay, and of a folder [the copy](../../packages/work/docs/submit-a-work.md#a-folder).

@@ -1,11 +1,27 @@
 /**
  * The git operations System runs: one safe `git` call (no hooks, no signing, no prompt), an exact commit pinned from a
- * ref, a detached worktree added and removed, a worktree captured as one exact commit, and a branch created once.
+ * ref, a detached worktree added and removed, a worktree captured as one exact commit, the files of a plain folder as a
+ * commit, and a branch created once.
  * Callers also use git() for explicit remote fetches and pushes.
  */
 import { execFile } from 'node:child_process'
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from 'node:fs'
-import { lstat, realpath } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { lstat, readdir, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import { promisify } from 'node:util'
@@ -586,4 +602,112 @@ export async function createBranch(repository: string, name: string, commit: str
   if ((await resolve(repository, ref)) === commit) return
   // An empty old value means the ref must not exist yet.
   await git(repository, ['update-ref', ref, commit, ''])
+}
+
+/** The bytes of files as they are, whatever attributes the machine or the folder gives them: these come before every other. */
+const AS_IT_IS = '* -text -ident -filter !working-tree-encoding\n'
+/** The same commit for the same files, so that a request sent again finds its Work. */
+const TIMELESS = { GIT_AUTHOR_DATE: '@0 +0000', GIT_COMMITTER_DATE: '@0 +0000' }
+/** An object ID for an index that is only asked for names; the object need not be there. */
+const NO_CONTENT = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'
+/** How often a folder is read that changes meanwhile. */
+const READS = 3
+
+/** A path as git reads it on a line, whatever its bytes. */
+const quoted = (path: Buffer) => `"${Array.from(path, (byte) => `\\${byte.toString(8).padStart(3, '0')}`).join('')}"`
+
+/** The files in `folder` at any depth, but for links and what a name with a dot in front holds. It throws for a directory that cannot be read. */
+async function filesIn(folder: string): Promise<Buffer[]> {
+  const files: Buffer[] = []
+  const directories = [Buffer.alloc(0)]
+  for (const directory of directories)
+    for (const entry of await readdir(Buffer.concat([Buffer.from(`${folder}/`), directory]), { withFileTypes: true, encoding: 'buffer' })) {
+      if (entry.name.toString('latin1').startsWith('.')) continue
+      const path = Buffer.concat([directory, entry.name])
+      if (entry.isDirectory()) directories.push(Buffer.concat([path, Buffer.from('/')]))
+      else if (entry.isFile()) files.push(path)
+    }
+  return files
+}
+
+/** Makes the bare repository at `path` that only its owner can open, unless it is there. It gets its name once it is whole. */
+async function privateRepository(path: string): Promise<void> {
+  if (existsSync(path)) return
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  const made = `${path}.${randomUUID()}.new`
+  try {
+    mkdirSync(made, { mode: 0o700 })
+    await git(made, ['init', '--bare', '--quiet', '--object-format=sha1', '--template='])
+    // On macOS git would give the names of files another form than they have.
+    await git(made, ['config', 'core.precomposeUnicode', 'false'])
+    mkdirSync(join(made, 'info'), { recursive: true })
+    writeFileSync(join(made, 'info', 'attributes'), AS_IT_IS)
+    renameSync(made, path)
+  } catch (error) {
+    // Another call can have been first.
+    if (!existsSync(path)) throw error
+  } finally {
+    rmSync(made, { recursive: true, force: true })
+  }
+}
+
+/**
+ * The files of `folder` that match one of the git pathspecs `patterns`, as they are now, as one commit without a parent in the
+ * bare repository at `repository`, which is made when it is not there. Links and names with a dot in front are left out at any
+ * depth; a repository inside the folder is read as any directory. The commit has the bytes of each file, whatever attributes and
+ * ignore rules say, and the names as they are stored; a pattern matches a name with its accents composed or decomposed.
+ *
+ * Nothing is written or locked in the folder, and no git looks for a repository there. In the repository no ref is made: none
+ * holds the text of a file that is gone, and no lock of an ended call is met. Each call has an index of its own.
+ *
+ * It throws, with the folder and the cause, when the folder is not whole to be read, when nothing matches, and when the files
+ * change each time they are read.
+ */
+export async function snapshotFolder(folder: string, patterns: readonly string[], repository: string): Promise<GitTree> {
+  const scratch = mkdtempSync(join(tmpdir(), 'system-index-'))
+  try {
+    await privateRepository(repository)
+    const store = realpathSync(repository)
+    const top = realpathSync(folder)
+    const inside = (index: string, args: string[], input?: string) =>
+      git(
+        top,
+        ['-c', 'core.quotePath=true', '-c', 'core.splitIndex=false', ...args],
+        { ...TIMELESS, GIT_DIR: store, GIT_WORK_TREE: top, GIT_INDEX_FILE: join(scratch, index) },
+        { input },
+      )
+    const read = async (turn: number): Promise<string> => {
+      const names = `names-${turn}`
+      const index = `files-${turn}`
+      await inside(names, ['update-index', '--index-info'], lines((await filesIn(top)).map((path) => `100644 ${NO_CONTENT}\t${quoted(path)}`)))
+      const forms = [...new Set(patterns.flatMap((pattern) => [pattern, pattern.normalize('NFC'), pattern.normalize('NFD')]))]
+      const paths = (await inside(names, ['ls-files', '--', ...forms])).split('\n').filter(Boolean)
+      if (paths.length === 0) throw new Error(`no file in it matches ${patterns.join(', ')}`)
+      const state = () =>
+        Promise.all(
+          paths.map(async (path) => {
+            const found = await lstat(at(top, path), { bigint: true })
+            return found.isFile() ? `${found.dev} ${found.ino} ${found.size} ${found.mtimeNs} ${found.ctimeNs}` : undefined
+          }),
+        )
+      const before = await state()
+      await inside(index, ['update-index', '--add', '--stdin'], lines(paths))
+      const after = await state()
+      const changed = paths.find((_, n) => before[n] === undefined || before[n] !== after[n])
+      if (changed !== undefined) throw new Error(`${readable(changed)} changed while it was read`)
+      return (await inside(index, ['write-tree'])).trim()
+    }
+    let tree: string | undefined
+    for (let turn = 1; tree === undefined; turn++)
+      tree = await read(turn).catch((error: unknown) => {
+        if (turn === READS) throw error
+        return undefined
+      })
+    const commit = (await inside('none', ['commit-tree', tree, '-m', 'The files of a folder'])).trim()
+    return { repository: store, commit, tree }
+  } catch (error) {
+    throw new Error(`the folder ${folder} could not be read: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
 }

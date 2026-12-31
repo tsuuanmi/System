@@ -1,10 +1,10 @@
 /** The schedule row with controlled time, real Question files and durable state. */
 import assert from 'node:assert/strict'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { call, socketPath } from '@system/api/socket'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -1640,7 +1640,9 @@ test('the row the Host makes anew at an edit keeps the time the Host serves from
   assert.deepEqual([h.submitted.length, again.status()[0]!.trouble], [1, undefined])
 })
 
-test('a real Host fires a due Schedule with its number of reports and reports its due times', { timeout: 300_000 }, async (t) => {
+test('a real Host fires a due Schedule with its number of reports, one that reads the repository of its Project and one that reads a folder, and reports its due times', {
+  timeout: 300_000,
+}, async (t) => {
   let child: ChildProcess | undefined
   // Registered before the removals of what the Host uses: hooks run in the order they were registered.
   t.after(async () => {
@@ -1661,12 +1663,49 @@ test('a real Host fires a due Schedule with its number of reports and reports it
   const question = `title: Scheduled research\ndecides: A course\nevidence: Pages\ngoal: 'FAKE {"mode":"text","text":"A report."}'\n`
   for (const name of ['a', 'c']) writeFileSync(join(home, 'projects', 'P', 'schedules', 'nightly', `${name}.yml`), question)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })
-  const account = { ref: 'claude-code/1', tokenRef: 'TEST', capabilities: ['research.investigate', 'research.synthesis'] }
+  // The other two name a workspace, and nothing in their settings says where that is.
+  for (const [project, name] of [
+    ['R', 'reading'],
+    ['F', 'notes'],
+  ] as const) {
+    writeFileSync(join(home, 'schedules', `${name}.json`), JSON.stringify({ next: 0, at, nextAt: '2000-01-01T00:00:00.000Z' }))
+    const questions = join(home, 'projects', project, 'schedules', name)
+    mkdirSync(questions, { recursive: true })
+    writeFileSync(join(questions, 'a.yml'), question)
+  }
+  const folder = mkdtempSync(join(tmpdir(), 'system-schedule-notes-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  writeFileSync(join(folder, 'a.md'), 'A note')
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'system-schedule-repo-')))
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', repo, '-c', 'user.name=T', '-c', 'user.email=t@localhost', '-c', 'commit.gpgSign=false', ...args], { encoding: 'utf8' }).trim()
+  git('init', '--quiet')
+  git('commit', '--quiet', '--allow-empty', '-m', 'first')
+  const account = { ref: 'claude-code/1', tokenRef: 'TEST', capabilities: ['research.investigate', 'research.synthesis', 'investigate.report'] }
   const command = resolve(import.meta.dirname, '../../runtime/tests/fixtures/fake-claude.mjs')
   const rows = [
-    { id: 'work', config: { workspaces: [{ name: 'P', path: home, check: { name: 'unused', run: 'node --test' } }] } },
+    {
+      id: 'work',
+      config: {
+        workspaces: [
+          { name: 'P', path: home, check: { name: 'unused', run: 'node --test' } },
+          { name: 'R', path: repo, check: { name: 'unused', run: 'node --test' } },
+          { name: 'F', path: folder, files: ['*.md'] },
+        ],
+      },
+    },
     { id: 'claude-code', config: { command, root: attempts, accounts: [account] } },
-    { id: 'schedule', config: { schedules: [{ name: 'nightly', project: 'P', workflow: 'research', at, reports: 1 }] } },
+    {
+      id: 'schedule',
+      config: {
+        schedules: [
+          { name: 'nightly', project: 'P', workflow: 'research', at, reports: 1 },
+          { name: 'reading', project: 'R', workflow: 'investigate', at },
+          { name: 'notes', project: 'F', workflow: 'investigate', at },
+        ],
+      },
+    },
   ]
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(rows))
   child = spawn(process.execPath, [resolve(import.meta.dirname, '../../host/bin/host.ts'), 'serve'], {
@@ -1680,11 +1719,22 @@ test('a real Host fires a due Schedule with its number of reports and reports it
     once(child, 'exit', { signal: t.signal }).then(([code]) => assert.fail(`Host exited ${code}: ${stderr}`)),
   ])
   const ask = <N extends OperationName>(name: N, params: Input<N>) => call(socketPath(home), name, params)
-  let schedule: Result<'host.status'>['schedules'][number] | undefined
-  // A Firing that is refused gives its reason, which ends the wait as well as a Work does.
-  for (const end = performance.now() + 120_000; !schedule?.last && !schedule?.reason && performance.now() < end; await delay(50))
-    schedule = (await ask('host.status', {})).schedules[0]
-  assert.ok(schedule?.last, `the due Schedule fires: ${JSON.stringify(schedule)} ${stderr}`)
+  const fired = async (name: string) => {
+    let schedule: Result<'host.status'>['schedules'][number] | undefined
+    // A Firing that is refused gives its reason, which ends the wait as well as a Work does.
+    for (const end = performance.now() + 120_000; !schedule?.last && !schedule?.reason && performance.now() < end; await delay(50))
+      schedule = (await ask('host.status', {})).schedules.find((one) => one.name === name)
+    assert.ok(schedule?.last, `the due Schedule fires: ${JSON.stringify(schedule)} ${stderr}`)
+    return { last: schedule.last }
+  }
+  const schedule = await fired('nightly')
+  const reading = await ask('work.show', { work: (await fired('reading')).last.work })
+  assert.deepEqual([reading.project, reading.source?.repository, reading.source?.commit], ['R', repo, git('rev-parse', 'HEAD')])
+  const { work: ofNotes } = (await fired('notes')).last
+  let notes = await ask('work.show', { work: ofNotes })
+  for (const end = performance.now() + 120_000; notes.status === 'running' && performance.now() < end; await delay(50))
+    notes = await ask('work.show', { work: ofNotes })
+  assert.deepEqual([notes.status, notes.reason, notes.source?.repository], ['succeeded', undefined, join(realpathSync(home), 'folders', 'F.git')])
   const { steps } = await ask('work.show', { work: schedule.last.work })
   assert.equal(steps.filter((step) => step.id.endsWith('.report')).length, 1, 'the Firing asks for the number of its settings')
   const { dueTimes } = await ask('work.report', { since: '1999-12-31', until: '2000-01-02' })

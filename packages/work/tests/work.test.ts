@@ -4,7 +4,20 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
@@ -32,6 +45,7 @@ import {
   stranger,
   unapproved,
   thirdRepo,
+  repository,
   CHECK,
   ctx,
   work,
@@ -236,7 +250,7 @@ test("a Project's Memory is pinned at admission, bounded, and given to every Att
   rmSync(file, { recursive: true })
 })
 
-test('workspace names, incomplete pull request destinations and a limit of the Check longer than a timer lasts are refused when the row starts', async () => {
+test('workspace names, incomplete pull request destinations, a missing Check, patterns that lead out of a folder and a limit of the Check longer than a timer lasts are refused when the row starts', async () => {
   const other = join(scratch, 'elsewhere', 'repo')
   const written: string[] = []
   const write = process.stderr.write
@@ -247,6 +261,14 @@ test('workspace names, incomplete pull request destinations and a limit of the C
     [[{ ...own, pullRequest: { remote: 'origin' } }], /pullRequest/],
     // One second more than the timer of a Check lasts.
     [[{ ...own, check: { ...CHECK, timeoutSeconds: 2_147_464 } }], /timeoutSeconds/],
+    [[{ path: repo }], /check: required, but for a folder with files[^]*workspaces\[0\]\.check/],
+    [[{ path: repo, files: [] }], /workspaces\[0\]\.files/],
+    [[{ path: repo, files: [''] }], /workspaces\[0\]\.files\[0\]/],
+    [[{ path: repo, files: ['*.md'], pullRequest: { remote: 'origin', base: 'dev' } }], /workspaces\[0\]\.pullRequest/],
+    ...['../*.md', 'a/../../b.md', '/etc/*.md', ':(glob)../*.md', ':!../x', ':/../x', '..'].map((pattern) => [
+      [{ path: repo, files: ['*.md', pattern] }],
+      /files: a pattern stays in the folder[^]*workspaces\[0\]\.files\[1\]/,
+    ]),
   ] as [unknown[], RegExp][]) {
     // A row that fails to start is logged and provides nothing.
     written.length = 0
@@ -3207,6 +3229,11 @@ test('a submission that does not fit is refused with the reason, and nothing is 
     [investigate({ repository: unapproved }), /is not a workspace of this Host/],
     [investigate({ ref: 'no-such-ref' }), /ref no-such-ref names no commit/],
     [investigate({ project: 'named' }), /project cannot be given together with repository/],
+    [
+      investigate({ repository: undefined, project: 'absent' }),
+      /the Project absent is not a workspace of this Host, and investigate reads .*workspaces in the work row.*; there are: named/,
+    ],
+    [{ ...develop({}), repository: undefined, project: 'named' }, /^repository is required for the Workflow development$/],
     [investigate({ task: idea }), /decides: missing; evidence: missing/],
   ] as [Parameters<typeof work.submit>[0], RegExp][])
     await assert.rejects(work.submit(asked), refused(reason), String(reason))
@@ -3970,6 +3997,117 @@ test('an investigation of the default ref pins HEAD, and has no candidate and no
   const done = await finished((await work.submit({ workflow: 'investigate', repository: repo, task })).work)
   assert.equal(done.status, 'succeeded', done.reason)
   assert.deepEqual([done.source!.commit, done.publication, done.base, seen.worker.at(-1)!.base!.commit], [await head(), undefined, undefined, await head()])
+})
+
+test('an investigation by its Project reads that workspace at its present HEAD, and one of a folder the files that match as they are at each admission', async (t) => {
+  t.after(registerWorker('checkout/1', ['investigate.report']))
+  const folder = join(scratch, 'Notes')
+  const beside = join(scratch, 'beside')
+  mkdirSync(join(folder, 'deep'), { recursive: true })
+  await repository(beside)
+  writeFileSync(join(folder, 'a.md'), 'first')
+  writeFileSync(join(folder, 'deep', 'b.md'), 'gone soon')
+  writeFileSync(join(folder, 'c.txt'), 'text')
+  await ctx.fiber.dispose()
+  await start(undefined, [
+    { path: folder, files: ['*.md'] },
+    { path: beside, files: ['*'], name: 'uncommitted' },
+    // Behind the folder of the same path: a request by the path is for the repository.
+    { path: beside, name: 'committed', check: CHECK },
+    // The same repository under another name: a Work keeps the one it was asked for.
+    { path: repo, name: 'other', check: CHECK },
+  ])
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    await start()
+  })
+  registerWorker('checkout/1', ['investigate.report'])
+  behave.worker = async ({ base }) => {
+    const path = join(realpathSync(mkdtempSync(join(scratch, 'attempt-'))), 'work')
+    await addWorktree(base!.repository, path, base!.commit)
+    const found = (readdirSync(path, { recursive: true }) as string[]).filter((name) => name !== '.git' && statSync(join(path, name)).isFile()).sort()
+    const text = JSON.stringify(found.map((name) => [name, readFileSync(join(path, name), 'utf8')]))
+    await removeWorktree(base!.repository, path)
+    return { status: 'succeeded', text }
+  }
+  const task = { title: 'Question', goal: 'Read files', decides: 'Choose a course', evidence: 'A passage' }
+  const ask = async (over: Partial<Input<'work.submit'>>) => {
+    const receipt = await work.submit({ workflow: 'investigate', task, ...over })
+    const view = await finished(receipt.work)
+    assert.equal(view.status, 'succeeded', view.reason)
+    return { ...receipt, project: view.project, source: view.source!, files: JSON.parse((await read(view.result))!) }
+  }
+
+  for (const project of ['named', 'other']) {
+    const by = await ask({ project })
+    assert.deepEqual([by.project, by.source.commit, by.source.repository], [project, await head(), repo])
+    assert.equal((await ask({ project })).work, by.work, 'the same request finds its Work')
+  }
+
+  const one = await ask({ project: 'Notes' })
+  assert.deepEqual(
+    [one.project, one.files],
+    [
+      'Notes',
+      [
+        ['a.md', 'first'],
+        ['deep/b.md', 'gone soon'],
+      ],
+    ],
+  )
+  assert.equal(one.source.repository, join(home, 'folders', 'Notes.git'))
+  assert.equal((await ask({ project: 'Notes' })).duplicate, true, 'the same request of the same files finds its Work')
+  writeFileSync(join(folder, 'a.md'), 'second')
+  rmSync(join(folder, 'deep', 'b.md'))
+  const two = await ask({ project: 'Notes' })
+  assert.deepEqual([two.duplicate, two.files], [false, [['a.md', 'second']]])
+  // A path names the folder too.
+  assert.deepEqual((await ask({ repository: folder })).files, [['a.md', 'second']])
+  writeFileSync(join(beside, 'new.txt'), 'untracked')
+  const byPath = await ask({ repository: beside })
+  assert.deepEqual([byPath.project, byPath.files], ['committed', [['tracked.txt', 'one\n']]])
+  const both = await ask({ project: 'uncommitted' })
+  assert.deepEqual(
+    [both.project, both.files],
+    [
+      'uncommitted',
+      [
+        ['new.txt', 'untracked'],
+        ['tracked.txt', 'one\n'],
+      ],
+    ],
+  )
+
+  // Two Works of each change nothing in the folder, nor in the git directory of one that has an edit staged and another not.
+  writeFileSync(join(beside, 'tracked.txt'), 'staged')
+  await git(beside, ['add', 'tracked.txt'])
+  writeFileSync(join(beside, 'tracked.txt'), 'edited')
+  const stateOf = (top: string) =>
+    ['', ...(readdirSync(top, { recursive: true }) as string[]).sort()].map((name) => {
+      const found = statSync(join(top, name), { bigint: true })
+      return [name, found.mode, found.mtimeNs, found.ctimeNs, found.isFile() ? readFileSync(join(top, name), 'latin1') : '']
+    })
+  for (const [project, top] of [
+    ['Notes', folder],
+    ['uncommitted', beside],
+  ] as const) {
+    const before = stateOf(top)
+    for (const title of ['Before', 'After']) assert.equal((await ask({ project, task: { ...task, title } })).duplicate, false)
+    assert.deepEqual(stateOf(top), before, project)
+  }
+  assert.equal(await git(beside, ['status', '--porcelain']), 'MM tracked.txt\n?? new.txt\n')
+
+  const count = work.counts().total
+  const why = /the workspace Notes is a folder that is only read \(files\), so development cannot change it/
+  for (const [asked, reason] of [
+    [{ workflow: 'development', repository: folder, task: taskObject('Change it.') }, why],
+    [{ workflow: 'development', project: 'Notes', task: taskObject('Change it.') }, why],
+    [{ workflow: 'investigate', project: 'Notes', ref: 'HEAD', task }, /ref: the workspace Notes is a folder/],
+  ] as [Parameters<typeof work.submit>[0], RegExp][])
+    await assert.rejects(work.submit(asked), refused(reason), String(reason))
+  renameSync(folder, `${folder}-moved`)
+  await assert.rejects(work.submit({ workflow: 'investigate', project: 'Notes', task }), refused(/the folder .*Notes could not be read: ENOENT/))
+  assert.equal(work.counts().total, count)
 })
 
 test('work.list gives the newest 50 Works and what to pass for the next ones, and following it gives each Work once though one is admitted in between', async () => {
