@@ -275,20 +275,15 @@ const MAX_WAIT_SECONDS = 31_536_000
 
 const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operation<P, R>): Operation<P, R> => definition
 
+/** What Attempts used, summed, and beside it how many of them did not report it. */
+const spent = { inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count }
+const notReported = { attemptsWithoutUsage: count, attemptsWithoutCost: count }
 /** What the Attempts that the Works of one Workflow took used. */
-const workflowSpent = z
-  .object({
-    workflow: z.string(),
-    works: count,
-    attempts: count,
-    inputTokens: count,
-    outputTokens: count,
-    costUsd: z.number().nonnegative(),
-    durationMs: count,
-    attemptsWithoutUsage: count,
-    attemptsWithoutCost: count,
-  })
-  .strict()
+const workflowSpent = z.object({ workflow: z.string(), works: count, attempts: count, ...spent, ...notReported }).strict()
+/** What `count` outcomes took. */
+const outcomeCost = z.object({ count, ...spent, attempts: count, ...notReported }).strict()
+const statusCount = z.object({ succeeded: count, failed: count, cancelled: count.optional(), running: count }).strict()
+const durations = z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict()
 
 /** A declared Schedule's next time and last admitted Work, including a retry. */
 const scheduleView = z
@@ -359,7 +354,32 @@ export const todoFields = {
   found: z.iso.date().optional(),
   note: z.string().optional(),
 }
+/** The fields that one change of an item set, each without its form: a stored change of another form is still read. */
+export const todoSet = z
+  .object({
+    title: z.string(),
+    when: z.string(),
+    works: z.array(z.string()),
+    pulls: z.array(z.number()),
+    waiting: z.string(),
+    doing: z.string(),
+    more: z.boolean(),
+    done: z.string(),
+    found: z.string(),
+    note: z.string(),
+  })
+  .partial()
+  .strict()
 const todoState = z.enum(['to do', 'in progress', 'waiting', 'done', 'unknown'])
+/** What `status` and `todo.list` both say of an item. */
+const todoView = {
+  id,
+  title: z.string(),
+  when: z.string(),
+  state: todoState,
+  because: z.string(),
+  released: z.enum(['yes', 'no', 'unknown']).optional(),
+}
 /** What both writes of the list take beside `project` and `id`. An empty value stands for a field the item does not have. */
 const todoParams = {
   works: todoFields.works.describe(
@@ -385,6 +405,11 @@ const place = (more: string) => ({
 })
 const onePlace = ({ before, after }: { before?: string | undefined; after?: string | undefined }) => before === undefined || after === undefined
 const twoPlaces = { path: ['after'], error: 'give before or after, not both' }
+const since = time
+  .optional()
+  .describe(
+    'Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).',
+  )
 const project = projectName.describe('The Project: the name of its directory under projects/ in the Host home.')
 /** Where a result went: into the findings, into a repository by a change, or nowhere because nothing in it is of use. */
 const handledTo = z.enum(['findings', 'repository', 'dropped'])
@@ -598,18 +623,7 @@ export const operations = {
             .object({
               project: z.string(),
               /** What waits or is in progress first, with what is unknown and else waits, then what is to do, then what else is unknown, each in the order of the list, then what is done, the last done first. `omittedNotDone` of the `omitted` items are not done. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
-              list: cutList(
-                z
-                  .object({
-                    id,
-                    title: z.string(),
-                    when: z.string(),
-                    state: todoState,
-                    because: z.string(),
-                    released: z.enum(['yes', 'no', 'unknown']).optional(),
-                  })
-                  .strict(),
-              ).extend({ omittedNotDone: count, doneEarlier: count }),
+              list: cutList(z.object(todoView).strict()).extend({ omittedNotDone: count, doneEarlier: count }),
             })
             .strict(),
         ).extend({
@@ -735,12 +749,7 @@ export const operations = {
         items: z.array(
           z
             .object({
-              id,
-              title: z.string(),
-              when: z.string(),
-              state: todoState,
-              because: z.string(),
-              released: z.enum(['yes', 'no', 'unknown']).optional(),
+              ...todoView,
               byHand: z.enum(['waiting', 'doing', 'done']).optional(),
               /** The day System found it by itself, as the list has it. */
               found: todoFields.found,
@@ -802,22 +811,7 @@ export const operations = {
             .object({
               at: z.string(),
               machine: z.string().optional(),
-              set: z
-                .object({
-                  title: z.string(),
-                  when: z.string(),
-                  works: z.array(z.string()),
-                  pulls: z.array(z.number()),
-                  waiting: z.string(),
-                  doing: z.string(),
-                  more: z.boolean(),
-                  done: z.string(),
-                  found: z.string(),
-                  note: z.string(),
-                })
-                .partial()
-                .strict()
-                .optional(),
+              set: todoSet.optional(),
               /** Where the change put the item: directly after this other one, or before all. Neither when it did not move it. */
               after: id.optional(),
               first: z.literal(true).optional(),
@@ -1096,11 +1090,7 @@ export const operations = {
           .describe(
             'yes: only results marked as handled. no: only those that succeeded and are not marked. overdue: of these, the ones that have waited too long.',
           ),
-        since: time
-          .optional()
-          .describe(
-            'Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).',
-          ),
+        since,
         until: time.optional().describe('Include Works admitted before this time, written as since is.'),
         text: z
           .string()
@@ -1211,11 +1201,7 @@ export const operations = {
     read: true,
     params: z
       .object({
-        since: time
-          .optional()
-          .describe(
-            'Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).',
-          ),
+        since,
         until: time
           .optional()
           .describe(
@@ -1237,7 +1223,7 @@ export const operations = {
               failedPendingQuestions: count,
               retries: count,
               running: count,
-              duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
+              duration: durations,
               /** The failed Works of the Schedule in the period, retries included, counted by the classes of `failures`; absent from a Host that does not report them. */
               failures: z.record(z.string(), count).optional(),
               /** Those of class `other`, counted by the ID of the failed step that ended the Work, or `(no failed step)`; absent from a Host that does not report them. */
@@ -1278,12 +1264,12 @@ export const operations = {
               .strict(),
           )
           .optional(),
-        scheduleDuration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
+        scheduleDuration: durations,
         works: z
           .object({
             total: count,
             byWorkflow: z.record(z.string(), count),
-            byStatus: z.object({ succeeded: count, failed: count, cancelled: count.optional(), running: count }).strict(),
+            byStatus: statusCount,
           })
           .strict(),
         pullRequests: z
@@ -1301,18 +1287,7 @@ export const operations = {
             unknown: z.array(z.object({ reason: z.string(), count, works: z.array(id) }).strict()),
           })
           .strict(),
-        acceptedOutcomes: z
-          .object({
-            count,
-            inputTokens: count,
-            outputTokens: count,
-            costUsd: z.number().nonnegative(),
-            durationMs: count,
-            attempts: count,
-            attemptsWithoutUsage: count,
-            attemptsWithoutCost: count,
-          })
-          .strict(),
+        acceptedOutcomes: outcomeCost,
         /**
          * The failed Works by class, those of class `other` by reason too, with a name such as `<number>` where reasons differ
          * only there. `works` holds the first 20 of `count`, which is absent from a Host that does not report it. Of more than
@@ -1350,22 +1325,11 @@ export const operations = {
             .object({
               label: slug,
               works: count,
-              byStatus: z.object({ succeeded: count, failed: count, cancelled: count.optional(), running: count }).strict(),
+              byStatus: statusCount,
               failed: z.array(id),
               criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
               checksPassed: count,
-              cost: z
-                .object({
-                  count,
-                  inputTokens: count,
-                  outputTokens: count,
-                  costUsd: z.number().nonnegative(),
-                  durationMs: count,
-                  attempts: count,
-                  attemptsWithoutUsage: count,
-                  attemptsWithoutCost: count,
-                })
-                .strict(),
+              cost: outcomeCost,
             })
             .strict(),
         ),

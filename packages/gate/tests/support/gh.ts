@@ -1,23 +1,22 @@
 /** The stand-in `gh api` of the gate: the reads the command makes, from a state and a bare repository. It refuses a write, as a test of a reader must. */
 import { execFileSync } from 'node:child_process'
-import { closeSync, constants, mkdirSync, openSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
-import { Socket } from 'node:net'
+import { symlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
+import { answerCalls, writeGh } from '../../../reports/tests/support/calls.ts'
 import { tipOf } from '../../../reports/tests/support/remote.ts'
 
-interface Answer {
+interface Said {
   out?: string
   err?: string
   status: number
 }
 
 /** What `gh` says to one call and ends with. It throws at a call that no reader makes. */
-export function gh(args: string[], input: () => string, state: any): Answer {
+export function gh(args: string[], input: () => string, state: any): Said {
   if (args[0] !== 'api' || args[1] !== '--method') throw new Error(`unexpected gh ${args.join(' ')}`)
   const [method, address] = [args[2]!, args[3]!]
-  const answer = (value: unknown): Answer => ({ out: JSON.stringify(value), status: 0 })
-  const fail = (err: string): Answer => ({ err, status: 1 })
+  const answer = (value: unknown): Said => ({ out: JSON.stringify(value), status: 0 })
+  const fail = (err: string): Said => ({ err, status: 1 })
   const missing = () => fail('gh: \u001b[31mNot Found (HTTP 404)\n')
   const allowed = args.includes('--allow-escape-sequences')
   if (allowed && !state.allows) return fail('unknown flag: --allow-escape-sequences\n')
@@ -69,48 +68,12 @@ const found = () =>
 export function standIn(bin: string, state: object) {
   for (const [name, path] of found()) symlinkSync(path, join(bin, name))
   const calls = join(bin, 'calls')
-  mkdirSync(calls)
-  execFileSync('mkfifo', [join(calls, 'new')])
-  // The files of a call are named by its process, whose ID an earlier call may have had. Its pipe comes first, held open for both ends, so that no answer comes before its reader.
-  writeFileSync(
-    join(bin, 'gh'),
-    `#!/bin/sh
-call='${calls}'/$$
-rm -f "$call" && mkfifo "$call" && exec 3<>"$call" || exit 1
-printf '%s\\0' "$@" > "$call.args"
-case " $* " in *' --input '*) cat > "$call.in";; esac
-echo "$$" > '${calls}/new'
-read -r status <&3
-cat "$call.out"
-cat "$call.err" >&2
-exit "$status"
-`,
-    { mode: 0o755 },
-  )
+  writeGh(join(bin, 'gh'), calls)
   const made: string[] = []
-  // Open for both ends, so that it does not end between two calls.
-  const heard = new Socket({ fd: openSync(join(calls, 'new'), constants.O_RDWR | constants.O_NONBLOCK), readable: true, writable: false })
-  createInterface({ input: heard }).on('line', (pid) => {
-    const call = join(calls, pid)
-    let answer: Answer
-    try {
-      const args = readFileSync(`${call}.args`, 'utf8').split('\0').slice(0, -1)
-      // Written down before it is judged, so that one that is refused is known too.
-      made.push(args.join(' '))
-      answer = gh(args, () => readFileSync(`${call}.in`, 'utf8'), state)
-    } catch (error) {
-      answer = { err: `${(error as Error).stack}\n`, status: 1 }
-    }
-    writeFileSync(`${call}.out`, answer.out ?? '')
-    writeFileSync(`${call}.err`, answer.err ?? '')
-    try {
-      const reply = openSync(call, constants.O_WRONLY | constants.O_NONBLOCK)
-      writeFileSync(reply, `${answer.status}\n`)
-      closeSync(reply)
-    } catch (error) {
-      // The command ended this call: nobody reads.
-      if ((error as NodeJS.ErrnoException).code !== 'ENXIO') throw error
-    }
+  const heard = answerCalls(calls, ({ args, input }) => {
+    // Written down before it is judged, so that one that is refused is known too.
+    made.push(args.join(' '))
+    return gh(args, input, state)
   })
   return { /** Every call, each with its arguments. */ made, close: () => heard.destroy() }
 }

@@ -3,38 +3,20 @@
  * each call over and gives back the answer, so a call starts no Node program. While that process is held, no call is answered.
  */
 import { execFileSync } from 'node:child_process'
-import { closeSync, constants, mkdirSync, openSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
-import { Socket } from 'node:net'
+import { mkdirSync, readFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
+import { answerCalls, writeGh, type Answer, type Call } from '../../../reports/tests/support/calls.ts'
 
 const GATE_GH = join(import.meta.dirname, '..', '..', '..', 'gate', 'tests', 'fixtures', 'gh.ts')
-/**
- * The files of a call are named by its process, whose ID an earlier call may have had. Its pipe comes first, held open for
- * both ends, so that no answer comes before its reader.
- */
-const GH = `#!/bin/sh
-call="$CALLS/$$"
-rm -f "$call" && mkfifo "$call" && exec 3<>"$call" || exit 1
-printf '%s\\0' "$PPID" "$GH_PROMPT_DISABLED" "$@" > "$call.args"
-case "$*" in *' --body-file -') cat > "$call.in";; esac
-echo "$$" > "$CALLS/new"
-read -r status <&3
-[ "$status" = real ] && exec '${process.execPath}' '${GATE_GH}' "$@"
-cat "$call.out"
-cat "$call.err" >&2
-exit "$status"
-`
 const where = (program: string) => execFileSync('/bin/sh', ['-c', `command -v ${program}`], { encoding: 'utf8' }).trim()
 const PROGRAMS = Object.fromEntries(['git', 'mkfifo', 'cat', 'rm'].map((name) => [name, where(name)]))
 export const GIT = PROGRAMS.git!
 
-/** What a call ends with: its failure, or its output and status. */
+/** The failure of a call. */
 class Failed extends Error {}
 const fail = (why: string): never => {
   throw new Failed(why)
 }
-type Answer = { out?: string; err?: string; status: number | 'real' }
 
 /**
  * The `state` has the `repository`, the runs of `check` on `dev`, the `pulls` by number, the steps that `fail` with what they
@@ -46,10 +28,8 @@ type Answer = { out?: string; err?: string; status: number | 'real' }
 export function github(dir: string, state: any) {
   const [bin, calls] = [join(dir, 'bin'), join(dir, 'calls')]
   mkdirSync(bin)
-  mkdirSync(calls)
-  writeFileSync(join(bin, 'gh'), GH, { mode: 0o755 })
+  writeGh(join(bin, 'gh'), calls, { env: ['PPID', 'GH_PROMPT_DISABLED'], real: `'${process.execPath}' '${GATE_GH}'` })
   for (const [name, path] of Object.entries(PROGRAMS)) symlinkSync(path, join(bin, name))
-  execFileSync(PROGRAMS.mkfifo!, [join(calls, 'new')])
   const gates: number[] = []
   const writes: string[] = []
   const pids: number[] = []
@@ -202,9 +182,7 @@ export function github(dir: string, state: any) {
       },
     ],
   ]
-  const answer = async (call: string): Promise<Answer> => {
-    const [parent = '', prompt, ...args] = readFileSync(`${call}.args`, 'utf8').split('\0').slice(0, -1)
-    const pid = Number(call.slice(calls.length + 1))
+  const answer = async ({ given: [parent, prompt], args, pid, input }: Call): Promise<Answer> => {
     if (args[0] === 'gate') return gate(args[1]!, [Number(parent), pid])
     const line = args.join(' ')
     const [step, form, act] = steps.find(([, one]) => one.test(line)) ?? []
@@ -228,31 +206,17 @@ export function github(dir: string, state: any) {
     }
     // As `gh` does of one that is no draft: it succeeds, changes nothing and says so.
     const err = step === 'ready' && !pull.isDraft ? `! Pull request ${repository}#${subject} is already "ready for review"\n` : ''
-    const found = act!(subject, head, step === 'comment' ? readFileSync(`${call}.in`, 'utf8') : words)
+    const found = act!(subject, head, step === 'comment' ? input() : words)
     Object.assign(pull ?? {}, pull?.on?.[step])
     Object.assign(state, state.after?.[step])
     if (state.lost === step) fail('the answer was lost')
     return { out: typeof found === 'string' ? found : found === undefined ? '' : JSON.stringify(found), err, status: 0 }
   }
-  // Open for both ends, so that it does not end between two calls.
-  const heard = new Socket({ fd: openSync(join(calls, 'new'), constants.O_RDWR | constants.O_NONBLOCK), readable: true, writable: false })
-  createInterface({ input: heard }).on('line', async (pid) => {
-    const call = join(calls, pid)
-    const {
-      out = '',
-      err = '',
-      status,
-    } = await answer(call).catch((error: Error): Answer => ({ err: `${error instanceof Failed ? error.message : error.stack}\n`, status: 1 }))
-    try {
-      writeFileSync(`${call}.out`, out)
-      writeFileSync(`${call}.err`, err)
-      const reply = openSync(call, constants.O_WRONLY | constants.O_NONBLOCK)
-      writeFileSync(reply, `${status}\n`)
-      closeSync(reply)
-    } catch {
-      // The command ended this call, or the test is over.
-    }
-  })
+  const told = (error: Error): Answer => {
+    if (!(error instanceof Failed)) throw error
+    return { err: `${error.message}\n`, status: 1 }
+  }
+  const heard = answerCalls(calls, (call) => answer(call).catch(told), 2)
   return {
     env: { PATH: bin, CALLS: calls },
     /** The pull requests the gate was asked about, the calls that are no read the command makes, and the processes that hang. */

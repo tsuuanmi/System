@@ -30,6 +30,7 @@ import { inRelease, launcherText, ready, unitLauncher, type UpdateInput } from '
 import { serviceFor } from '../src/service.ts'
 import { unitText } from '../src/unit.ts'
 import { commit, git } from './fixtures/origin.ts'
+import { lives } from './support/wait.ts'
 
 const fixtures = resolve(import.meta.dirname, 'fixtures')
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -328,7 +329,7 @@ describe('system update', { concurrency: 4 }, () => {
     assert.deepEqual(linked(s.dir), { ...links(s, places.slice(1), ['system', 'test', 'verify']), ...mine })
   })
 
-  test('an update waits for the running Works, then restarts the Host on the new release, also one that went away and came back meanwhile, and fails when it stays away; older releases are pruned, and --to goes back and is followed by an update forward', {
+  test('an update waits for the running Works, then restarts the Host on the new release, also one that went away and came back meanwhile, and fails when it stays away; older releases are pruned, and --to goes back, also with a Work unfinished while the Host is stopped, and is followed by an update forward', {
     timeout: 300_000,
     skip: systemd,
   }, async (t) => {
@@ -389,6 +390,20 @@ describe('system update', { concurrency: 4 }, () => {
     assert.deepEqual(JSON.parse(done.stdout), { release: second, previous: s.first, restarted: true })
     assert.equal((await ask(s.home)).root, root(second), 'the Host answers from the new release')
     assert.notEqual(pid(s.home), serving)
+
+    // Back with the Host stopped, so nothing waits for its unfinished Work; once a Host answers again, the way forward does.
+    writeFileSync(join(s.home, 'running'), '1')
+    process.kill(pid(s.home), 'SIGKILL')
+    const wayBack = await update(s, '--to', s.first).done
+    assert.equal(wayBack.status, 0, wayBack.stderr)
+    assert.deepEqual(JSON.parse(wayBack.stdout), { release: s.first, previous: second, restarted: false })
+    assert.equal(current(s.home), `releases/${s.first}`, 'back on the first release')
+    await startHost(s, true)
+    const forward = await waiting(100)
+    writeFileSync(join(s.home, 'running'), '0')
+    const arrived = await forward.done
+    assert.deepEqual(JSON.parse(arrived.stdout), { release: second, previous: s.first, restarted: true }, arrived.stderr)
+    assert.equal((await ask(s.home)).root, root(second), 'the Host answers from the second release again')
 
     const third = commit(s.origin)
     // A step that takes `current` away, even for a moment, fails.
@@ -524,13 +539,6 @@ syncBuiltinESMExports()`
     readdirSync(dir)
       .filter((name) => name.startsWith('system-trial-'))
       .sort()
-  const alive = (id: number) => {
-    try {
-      return process.kill(id, 0)
-    } catch {
-      return false
-    }
-  }
 
   test('an update that is ended during its boot trial leaves no copy of the settings, and the next one removes what a killed update left but nothing in use', {
     timeout: 300_000,
@@ -568,8 +576,8 @@ syncBuiltinESMExports()`
       run.child.kill(signal)
       await run.done
       assert.equal(run.child.signalCode, signal, run.stderr())
-      assert.equal(alive(run.check), false, `${signal}: the trial has ended too`)
-      assert.ok(alive(run.sleeper), `${signal}: what the trial left behind is not waited for`)
+      assert.equal(lives(run.check), false, `${signal}: the trial has ended too`)
+      assert.ok(lives(run.sleeper), `${signal}: what the trial left behind is not waited for`)
       assert.deepEqual(trials(home), [], signal)
       assert.equal(current(s.home), `releases/${s.first}`, `${signal}: current is not switched`)
     }
@@ -577,7 +585,7 @@ syncBuiltinESMExports()`
     const killed = await begun()
     killed.child.kill('SIGKILL')
     await killed.done
-    await until('the killed trial to end', () => !alive(killed.check))
+    await until('the killed trial to end', () => !lives(killed.check))
     assert.deepEqual(trials(home), [killed.name])
     // A killed update can leave its boot running: only the lock of that Host is on the trial.
     const left = mkdtempSync(join(home, 'system-trial-'))

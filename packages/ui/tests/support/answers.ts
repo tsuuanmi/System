@@ -64,7 +64,7 @@ export const status = (change: (answer: any) => void = () => {}): Result<'status
       asked: {
         items: [
           { project: 'shop', changedAt: '2026-01-15T08:40:00.000Z', text: 'keep the old import command?', omitted: 0 },
-          { project: 'library', unknown: 'the notes do not tell: there is no HANDOFF.md' },
+          { project: 'library', unknown: 'the notes do not tell: there is no handoff.md' },
         ],
         omitted: 0,
       },

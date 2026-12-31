@@ -36,6 +36,8 @@ import { workflows } from '@system/work/workflows'
 import { acquireLock, defaultPlatform } from '../src/lock.ts'
 import { limitWorks, prepareScratch } from '../src/scratch.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
+import { serveHost, type Serving } from './support/process.ts'
+import { until } from './support/wait.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 const commandLine = resolve(import.meta.dirname, '..', '..', 'cli', 'bin', 'system.ts')
@@ -145,35 +147,25 @@ async function serve(
   heard: (line: string) => void = () => {},
   node: string[] = [],
 ): Promise<ChildProcess & { said(): string }> {
-  const child = spawn(process.execPath, [...node, launcher, ...command], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
-  let stderr = ''
-  child.stderr.on('data', (chunk) => (stderr += chunk))
-  t.after(async () => {
-    if (child.exitCode !== null || child.signalCode !== null) return
-    child.kill('SIGTERM')
-    const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
-    try {
-      await exited(child)
-    } finally {
-      clearTimeout(timer)
-    }
-  })
-  await new Promise<void>((ready, fail) => {
-    const timer = setTimeout(() => fail(new Error(`the Host did not start: ${stderr}`)), 120_000)
-    child.stdout.once('data', (chunk) => (clearTimeout(timer), heard(String(chunk)), ready()))
-    child.once('exit', (code) => (clearTimeout(timer), fail(new Error(`the Host exited with ${code}: ${stderr}`))))
-  })
-  return Object.assign(child, { said: () => stderr })
+  const ended = ({ child }: Serving) =>
+    t.after(async () => {
+      if (child.exitCode !== null || child.signalCode !== null) return
+      child.kill('SIGTERM')
+      const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
+      try {
+        await exited(child)
+      } finally {
+        clearTimeout(timer)
+      }
+    })
+  const { child, output } = await serveHost(environment(home), ended, { args: command, node })
+  heard(output.stdout)
+  return Object.assign(child, { said: () => output.stderr })
 }
 
 /** The processes whose command line matches, as the machine sees them: a process of an Attempt knows itself by another ID. */
 const matching = (pattern: string) => spawnSync('pgrep', ['-f', '--', pattern], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean)
 
-/** Wait until `holds`; `what` says what did not happen in that time. */
-async function until(holds: () => unknown, what: string | (() => unknown), limit = 120_000): Promise<void> {
-  for (const end = Date.now() + limit; !(await holds()); await new Promise((wake) => setTimeout(wake, 50)))
-    if (Date.now() > end) assert.fail(`not within ${limit} ms: ${typeof what === 'string' ? what : await what()}`)
-}
 const appears = (file: string, limit = 60_000) => until(() => existsSync(file), `${file} appears`, limit)
 
 async function finished(home: string, work: string): Promise<Result<'work.show'>> {
@@ -477,7 +469,7 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     assert.equal((await finished(home, next.work)).status, 'succeeded')
   })
 
-  test('a Host killed just before or just after the record of a finished step ends the Work once with one pull request, and only a step without its outcome runs again', {
+  test('a Host killed just before or just after the record of a finished step or of the outcome of the Check ends the Work once with one pull request, and only a step without its outcome runs again', {
     timeout: 300_000,
   }, async (t) => {
     const { dir, home, repo } = site(
@@ -492,22 +484,22 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     )
     writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  WRITER_TOO: another\n  READER: a-third\n', { mode: 0o600 })
     const ran = join(dir, 'ran')
-    // The Host ends itself in the very write that adds the outcome of the finished step to the record of the Work.
-    const killedAt = (point: 'before' | 'after') =>
+    // The Host ends itself in the very write that adds this outcome to the record of the Work.
+    const killedAt = (point: 'before' | 'after', event: 'observed implement' | 'verified check') =>
       serve(t, home, ['serve'], undefined, [
         '--import',
         `data:text/javascript,${encodeURIComponent(`import { StatementSync } from 'node:sqlite'
 const { run } = StatementSync.prototype
 StatementSync.prototype.run = function (...values) {
   const last = String(values[1]).startsWith('{') && JSON.parse(values[1]).events?.at(-1)
-  const outcome = last && last.type === 'observed' && last.step === 'implement' && last.status === 'succeeded'
+  const outcome = last && last.type + ' ' + last.step === '${event}'
   if (outcome && '${point}' === 'before') process.kill(process.pid, 'SIGKILL')
   const written = run.apply(this, values)
   if (outcome) process.kill(process.pid, 'SIGKILL')
   return written
 }`)}`,
       ])
-    const first = await killedAt('before')
+    const first = await killedAt('before', 'observed implement')
     const { work } = await call(socketPath(home), 'work.submit', {
       repository: repo,
       task: task('Add sum with a test.', { ...adds, run: ['sh', '-c', `echo ran >> '${ran}'`], ran: join(dir, 'status') }),
@@ -518,28 +510,29 @@ StatementSync.prototype.run = function (...values) {
     const recorded = ['admitted', 'dispatched implement']
     assert.deepEqual(types(), recorded, 'killed before the record')
     // The step has no outcome, so the next Host runs it again, and is killed just after that outcome is recorded.
-    const second = await killedAt('after')
+    const second = await killedAt('after', 'observed implement')
     await exited(second)
     assert.equal(second.signalCode, 'SIGKILL', second.said())
     recorded.push('attempt-lost implement', 'dispatched implement', 'observed implement')
     assert.deepEqual(types(), recorded, 'killed after the record')
+    // The same around the outcome of the Check.
+    const third = await killedAt('before', 'verified check')
+    await exited(third)
+    assert.equal(third.signalCode, 'SIGKILL', third.said())
+    recorded.push('dispatched check')
+    assert.deepEqual(types(), recorded, 'killed before the record of the Check')
+    const fourth = await killedAt('after', 'verified check')
+    await exited(fourth)
+    assert.equal(fourth.signalCode, 'SIGKILL', fourth.said())
+    recorded.push('attempt-lost check', 'dispatched check', 'verified check')
+    assert.deepEqual(types(), recorded, 'killed after the record of the Check')
 
     await serve(t, home)
     const view = await finished(home, work)
     assert.equal(view.status, 'succeeded', view.reason)
     assert.deepEqual(
       types(),
-      [
-        ...recorded,
-        'dispatched check',
-        'verified check',
-        'integrated',
-        'published implement',
-        'dispatched review',
-        'observed review',
-        'published review',
-        'terminal',
-      ],
+      [...recorded, 'integrated', 'published implement', 'dispatched review', 'observed review', 'published review', 'terminal'],
       'a step with its outcome does not run again',
     )
     assert.equal(readFileSync(ran, 'utf8'), 'ran\n'.repeat(2), 'the Worker ran once for each Attempt of the record')
@@ -626,6 +619,16 @@ StatementSync.prototype.run = function (...values) {
     for (const work of works) {
       const view = await finished(home, work)
       assert.deepEqual([view.status, view.check?.verdict], ['succeeded', 'pass'], view.reason)
+      if (work !== works[0]) continue
+      const stopped = 'the Host stopped while the Attempt was running'
+      assert.deepEqual(
+        view.steps.map((step) => [step.id, ...step.attempts.map((attempt) => [attempt.status, attempt.reason])]),
+        [
+          ['implement', ['succeeded', undefined]],
+          ['check', ['lost', stopped], ['succeeded', undefined]],
+        ],
+        'the cut Check is beside the one that passed, and the Worker did not run again',
+      )
     }
     assert.deepEqual(matching(name), [], 'what a command left running ended with it')
     assert.deepEqual(

@@ -1,30 +1,22 @@
 /** The `ui` row of a real Host, booted by the launcher in a home of its own: the page it runs beside the Host. */
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo, type Server } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { after, describe, test, type TestContext } from 'node:test'
+import { describe, test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { call, socketPath } from '@system/api/socket'
 import { apply } from '@system/ui/row'
 import { followSettings } from '../src/settings.ts'
+import { launcher, serveHost, temporaryHome } from './support/process.ts'
+import { lives, until } from './support/wait.ts'
 
-const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 const LOGIN = 'a@example.com'
 const SECRET = 'invented-secret-of-the-host'
 
-/**
- * The directories go after all tests. A test's clean-ups run in the order they were asked for: one that removed the directory
- * of a Host that still writes there would fail, the Host would not be ended, and this file would never end.
- */
-const dirs: string[] = []
-after(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })))
-
 function site() {
-  const home = mkdtempSync(join(tmpdir(), 'system-host-ui-'))
-  dirs.push(home)
+  const home = temporaryHome('system-host-ui-')
   const settings = (config?: object) => writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(config === undefined ? [] : [{ id: 'ui', config }]))
   const { DSH_HOME: _dsh, ...rest } = process.env
   return { home, settings, env: { ...rest, SYSTEM_HOME: home, INVENTED_TOKEN: SECRET } }
@@ -32,18 +24,10 @@ function site() {
 
 /** A Host that serves: what it has said so far, and its end. `detached` gives it a process group, as a terminal does. */
 async function serve(t: TestContext, env: NodeJS.ProcessEnv, detached = false) {
-  const child = spawn(process.execPath, [launcher, 'serve'], { env, stdio: ['ignore', 'pipe', 'pipe'], detached })
-  const exited = new Promise<number | null>((done) => child.once('exit', done))
-  t.after(() => (child.kill('SIGKILL'), exited))
-  let said = ''
-  child.stderr.setEncoding('utf8').on('data', (text) => (said += text))
-  await new Promise<void>((listening, failed) => {
-    child.stdout.once('data', () => listening())
-    void exited.then((code) => failed(new Error(`the Host ended with ${code}: ${said}`)))
-  })
+  const { child, output, exited } = await serveHost(env, (host) => t.after(() => (host.child.kill('SIGKILL'), host.exited)), { detached })
   /** The process of each page the Host said it runs, the latest last. */
-  const pages = () => [...said.matchAll(/^ui: the page runs at .*, process (\d+)$/gm)].map((match) => Number(match[1]))
-  return { said: () => said, pages, pid: child.pid!, kill: (signal: NodeJS.Signals) => (child.kill(signal), exited) }
+  const pages = () => [...output.stderr.matchAll(/^ui: the page runs at .*, process (\d+)$/gm)].map((match) => Number(match[1]))
+  return { said: () => output.stderr, pages, pid: child.pid!, kill: (signal: NodeJS.Signals) => (child.kill(signal), exited) }
 }
 
 /** What the row says of a page that cannot start three times in a row, mounted in this process, where its pause takes no time. */
@@ -60,18 +44,9 @@ async function saidOfStarts(t: TestContext, home: string, port: number) {
   let stop = async () => {}
   apply({ effect: (run) => (stop = run()), provide: (_name, value) => (start = () => value.start()) }, { port, allow: LOGIN })
   start()
-  await until('three starts failed', () => pauses >= 3).finally(stop)
+  await until(() => pauses >= 3, 'three starts failed').finally(stop)
   for (const { mock } of mocks) mock.restore()
   return said
-}
-
-/** Waits until `ready` gives a value. */
-async function until<T>(what: string, ready: () => T | Promise<T>, ms = 120_000): Promise<NonNullable<T>> {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) {
-    const value = await ready()
-    if (value) return value
-  }
-  throw new Error(`not in ${ms} ms: ${what}`)
 }
 
 const listen = (port: number) =>
@@ -86,14 +61,6 @@ async function freePort(): Promise<number> {
   const { port } = server.address() as AddressInfo
   await close(server)
   return port
-}
-const lives = (pid: number) => {
-  try {
-    // A process that ended and was not yet waited for is gone too.
-    return process.platform === 'linux' ? !/^\d+ \(.*\) Z/s.test(readFileSync(`/proc/${pid}/stat`, 'utf8')) : process.kill(pid, 0)
-  } catch {
-    return false
-  }
 }
 const get = (address: string) => fetch(address, { headers: { 'Tailscale-User-Login': LOGIN } })
 const at = (port: number) => `http://127.0.0.1:${port}/`
@@ -125,11 +92,11 @@ function standIn(t: TestContext, home: string) {
   })
   /** The target that the start `n` of the command was given: the page of `host` answers under it alone. */
   const target = async (host: Awaited<ReturnType<typeof serve>>, n: number) => {
-    const start = await until('the command runs', () => starts()[n])
+    const start = await until(() => starts()[n], 'the command runs')
     // The command can run before the line of the Host has arrived here.
     const port = await until(
-      'the Host says where the page runs',
       () => [...host.said().matchAll(/^ui: the page runs at http:\/\/127\.0\.0\.1:(\d+)\//gm)].at(-1)?.[1],
+      'the Host says where the page runs',
     )
     assert.deepEqual([start.listens, start.args.slice(0, -1)], [true, ['serve', '--https=8443']], 'the command runs while the page listens')
     assert.match(start.args.at(-1)!, new RegExp(`^http://127\\.0\\.0\\.1:${port}/[0-9a-f]{32}$`))
@@ -171,7 +138,7 @@ describe('the row ui of a Host', { concurrency: 3 }, () => {
     }
     writeFileSync(names, '{"claude-code/1": {"label": "Night work"}}')
 
-    const ended = (n: number, what: string) => until(`no command stays ${what}`, () => !lives(starts()[n]!.pid))
+    const ended = (n: number, what: string) => until(() => !lives(starts()[n]!.pid), `no command stays ${what}`)
     // Ctrl-C in a terminal: the signal reaches the group of the Host.
     process.kill(-host.pid, 'SIGINT')
     assert.equal(await host.kill('SIGCONT'), 0)
@@ -189,7 +156,7 @@ describe('the row ui of a Host', { concurrency: 3 }, () => {
       process.kill(host.pid, 'SIGKILL')
       if (n === 2) process.kill(left, 'SIGKILL')
       await ended(n, what)
-      await until(`no page stays ${what}`, () => !lives(left))
+      await until(() => !lives(left), `no page stays ${what}`)
     }
     assert.match(readFileSync(names, 'utf8'), /Night work/, 'a names file that is there is left as it is')
     assert.equal(starts().length, 3, 'one command for each Host')
@@ -205,13 +172,13 @@ describe('the row ui of a Host', { concurrency: 3 }, () => {
     assert.match(await saidOfStarts(t, home, port), /^ui: the page does not run.*EADDRINUSE.*\n$/, 'one reason is said once')
     settings({ port, allow: LOGIN })
     const host = await serve(t, env)
-    await until('the reason is said', () => /^ui: the page does not run.*EADDRINUSE/m.test(host.said()))
+    await until(() => /^ui: the page does not run.*EADDRINUSE/m.test(host.said()), 'the reason is said')
     assert.equal((await call(socketPath(home), 'host.status', {})).ready, true)
     await close(taken)
-    const page = await until('the page runs', () => host.pages()[0])
+    const page = await until(() => host.pages()[0], 'the page runs')
     assert.equal((await get(at(port))).status, 200)
     await host.kill('SIGKILL')
-    await until('the page ends with a killed Host', () => !lives(page))
+    await until(() => !lives(page), 'the page ends with a killed Host')
   })
 
   test('without its config the row runs no page; the running Host applies a change of it and refuses a wrong one with a reason, as the boot does', {
@@ -239,19 +206,19 @@ describe('the row ui of a Host', { concurrency: 3 }, () => {
     assert.equal((await get(`${under}/`)).status, 200)
 
     settings({ port })
-    const said = await until('the config is refused', reason)
+    const said = await until(reason, 'the config is refused')
     assert.match(said, /ui settings refused: the config of the ui row is not valid: give both port and allow/)
     assert.equal((await get(`${under}/`)).status, 200, 'the page runs as before')
 
     settings({ port, allow: LOGIN, names: 'elsewhere/names.json' })
-    await until('the new page runs', () => host.pages()[1])
+    await until(() => host.pages()[1], 'the new page runs')
     assert.equal((await get(at(port))).status, 200)
     assert.equal(lives(first), false, 'the page of the config before is gone')
-    await until('no command stays after serve is taken away', () => !lives(starts()[0]!.pid))
+    await until(() => !lives(starts()[0]!.pid), 'no command stays after serve is taken away')
     assert.equal(existsSync(join(home, 'elsewhere', 'names.json')), true, 'the names file of the config')
 
     settings()
-    await until('the page ends', () => !lives(host.pages()[1]!))
+    await until(() => !lives(host.pages()[1]!), 'the page ends')
     assert.equal(await host.kill('SIGTERM'), 0)
     assert.equal(starts().length, 1, 'one command for the one config with serve')
   })
@@ -269,7 +236,7 @@ describe('the row ui of a Host', { concurrency: 3 }, () => {
     const follow = followSettings(ctx as never, resolve(import.meta.dirname, '..', 'cordis.yml'), join(home, 'cordis.patch.yml'), [], [], reconcile as never)
     t.after(() => follow.stop())
     settings({ port: 8787, allow: LOGIN })
-    await until('the change is refused', () => follow.status().reason)
+    await until(() => follow.status().reason, 'the change is refused')
     assert.deepEqual([calls, starts], [2, 1])
   })
 })

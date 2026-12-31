@@ -45,7 +45,7 @@ The Host writes only when a client asks: a new Project or topic when it adds one
 
 - `memory.md` at admission, for every Worker;
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;
-- `HANDOFF.md` for `status`;
+- `handoff.md` for `status`;
 - `project.yml`, `learning/` and the names in `schedules/` for `project.list`.
 
 It does not read `operations/<product>.yml`, which the dashboard shows ([its form](../../ui/src/operations.ts)), nor a `TODO.yml`: the work list is in the store.

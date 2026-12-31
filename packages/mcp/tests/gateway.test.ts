@@ -9,7 +9,7 @@ import { connect, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { until } from '../../host/tests/support/wait.ts'
 import { settingsOf } from '../src/gateway.ts'
 import { INITIALIZE, post, type Form } from './support/client.ts'
 
@@ -52,14 +52,6 @@ function start(t: TestContext, settings: unknown, env: NodeJS.ProcessEnv = {}) {
   return { home, file, child, wrote, closed }
 }
 
-async function until<T>(what: string, ready: () => T | undefined, ms = 60_000): Promise<NonNullable<T>> {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) {
-    const value = ready()
-    if (value) return value
-  }
-  throw new Error(`not in ${ms} ms: ${what}`)
-}
-
 type Answer = (response: ServerResponse) => void
 const json =
   (status: number, body: unknown): Answer =>
@@ -93,7 +85,7 @@ async function site(t: TestContext, devices: object[] = [device('laptop')], env?
   }
   t.after(stop)
   const program = start(t, { listen: { address: '127.0.0.1', port: 0 }, model: `http://127.0.0.1:${(llama.address() as AddressInfo).port}`, devices }, env)
-  const port = await until('the program listens', () => /^gateway: listens on port (\d+)$/m.exec(program.wrote.err)?.[1])
+  const port = await until(() => /^gateway: listens on port (\d+)$/m.exec(program.wrote.err)?.[1], 'the program listens')
   const url = `http://127.0.0.1:${port}/mcp`
   const ask = async (token: string | undefined = TOKENS.laptop, question: unknown = QUESTION, signal?: AbortSignal, form?: Form) => {
     const { status, message } = await post(url, token, 'tools/call', { name: 'model_ask', arguments: question }, signal, form)
@@ -243,12 +235,12 @@ test('a fault is busy, too_long or failed, in a text of its own that repeats not
   assert.equal(message!.error.code, -32602)
   assert.doesNotMatch(text, /invented/)
   assert.equal(model.asked.length, before)
-  await until('a line for each call before it', () => lines().length >= before + 5)
+  await until(() => lines().length >= before + 5, 'a line for each call before it')
   assert.equal(lines().length, before + 5)
 
   model.answer = () => {}
   const first = ask()
-  const { response } = await until('the first question is asked', () => model.asked[before])
+  const { response } = await until(() => model.asked[before], 'the first question is asked')
   await fault('it works on a question of another device', 'busy', TOKENS.tablet)
   assert.equal(model.asked.length, before + 1)
   json(200, completion('late'))(response)
@@ -271,21 +263,21 @@ test('the request to the model server ends when the client goes away and at the 
         model.asked.length = 0
         const client = new AbortController()
         const asked = ask(TOKENS.laptop, QUESTION, client.signal, form).catch(() => undefined)
-        const { response } = await until('the question is asked', () => model.asked[0])
+        const { response } = await until(() => model.asked[0], 'the question is asked')
         let closed = false
         response.once('close', () => (closed = true))
         if (end === 'gone') client.abort()
         else child.kill('SIGUSR2')
-        await until(`the request to the model server ends: ${form}, ${end}`, () => closed)
+        await until(() => closed, `the request to the model server ends: ${form}, ${end}`)
         const { result } = (await asked) ?? {}
         if (end === 'failed') assert.match(result.content[0].text, /^failed: /)
         model.answer = answers
-        await until('the end is written', () => lines().at(-1)?.outcome === end)
+        await until(() => lines().at(-1)?.outcome === end, 'the end is written')
         const next = (await ask(TOKENS.laptop, QUESTION, undefined, form)).result
         assert.equal(next.structuredContent?.text, 'invented-answer', `${form}, ${end}`)
         // The SDK names the server in an answer to the stateless form alone: the request was taken as what it is sent for.
         assert.equal(next._meta?.['io.modelcontextprotocol/serverInfo']?.name, form === '2025' ? undefined : 'model')
-        await until('the answer is written', () => lines().at(-1)?.outcome === 'answered')
+        await until(() => lines().at(-1)?.outcome === 'answered', 'the answer is written')
       }
 })
 
@@ -299,7 +291,7 @@ test('the program writes a line for each question with sizes and the outcome, an
   model.answer = refused(500, 'server_error')
   await ask()
   await ask(TOKENS.laptop, { ...QUESTION, system: 1 })
-  await until('four lines', () => lines().length >= 4)
+  await until(() => lines().length >= 4, 'four lines')
   const sizes = { name: 'laptop', tool: 'model_ask', system: 15, prompt: 15 }
   assert.deepEqual(
     lines().map(({ time, seconds, ...rest }) => {
