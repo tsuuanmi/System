@@ -294,3 +294,30 @@ test('a week lost what the last reading before its reset left: unknown when that
   // A week is of the period it ended in: an early reset ends it when it is seen.
   assert.deepEqual(weeks(at(11), at(17)), none)
 })
+
+test('of two readings of one week taken within the seconds its reset moves the more used is told, and a lower one taken later replaces it', () => {
+  const at = (day: number, time = '00:00:00') => `2026-12-${String(day).padStart(2, '0')}T${time}.000Z`
+  const read = (observedAt: string, percentUsed: number, resetsAt: string): Reading => ({
+    ref: 'a/1',
+    observedAt,
+    windows: { seven_day: { percentUsed, resetsAt } },
+  })
+  // Dated before the week it names began, so the time it was taken is estimated from the reset.
+  const estimated = (percentUsed: number, resetsAt: string): Reading => ({ ...read(at(9, '20:00:00'), percentUsed, resetsAt), attempt: 'unended' })
+  const cases: [name: string, readings: Reading[], told: number][] = [
+    ['the lower names the later reset', [estimated(60, at(17)), estimated(55, at(17, '00:00:20'))], 60],
+    ['the higher names the later reset', [estimated(55, at(17)), estimated(60, at(17, '00:00:20'))], 60],
+    ['as far apart as the reset moves', [estimated(60, at(17)), estimated(55, at(17, '00:01:00'))], 60],
+    ['a lower one a second further apart', [estimated(60, at(17)), estimated(55, at(17, '00:01:01'))], 55],
+    ['a lower one of a day later', [read(at(12), 60, at(17)), read(at(13), 55, at(17))], 55],
+    ['near the one that replaced an older one', [read(at(12), 50, at(17)), read(at(13), 60, at(17)), read(at(13, '00:00:30'), 55, at(17))], 60],
+    ['near the first use of a week that had not started', [read(at(9), 0, at(16)), read(at(10), 5, at(17)), read(at(10, '00:00:30'), 4, at(17))], 5],
+    ['later than the one told, near one passed over', [60, 58, 57].map((used, i) => read(at(13, `00:0${i}:00`), used, at(17))), 57],
+  ]
+  const told = (readings: Reading[]) =>
+    weeksOf({ readings, accounts: [], endOf: () => undefined, from: -Infinity, to: Infinity, now: Date.parse(at(18)) }).map(({ percentUsed }) => percentUsed)
+  assert.deepEqual(
+    cases.map(([name, readings]) => [name, told(readings), told(readings.toReversed())]),
+    cases.map(([name, , used]) => [name, [used], [used]]),
+  )
+})

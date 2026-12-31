@@ -278,6 +278,53 @@ test('notes under the old name are not read or renamed: the answer is unknown, w
   assert.deepEqual(readdirSync(directory), ['HANDOFF.md'])
 })
 
+test('the Host part says when the health check last ran, nothing without its file, and that the time is not known when the file does not tell it', async (t) => {
+  const sources = sourcesOf(t, [])
+  const file = join(sources.home, 'health-check.json')
+  const seen = async () => (await answerOf(sources)).host
+  assert.equal('healthCheck' in (await seen()), false, 'without the file the field is left out')
+
+  // Long ago, and with a field that a later check may add: the age is not judged.
+  writeFileSync(file, '{ "at": "2020-02-03T04:05:06Z", "faults": 0 }\n')
+  assert.deepEqual((await seen()).healthCheck, { at: '2020-02-03T04:05:06.000Z' })
+  // As `date -u -Iseconds` and Python's `isoformat` write UTC; another offset names its moment as well.
+  for (const at of ['2020-02-03T04:05:06+00:00', '2020-02-03T04:05:06.000000+00:00', '2020-02-03T11:05:06+07:00']) {
+    writeFileSync(file, JSON.stringify({ at }))
+    assert.deepEqual((await seen()).healthCheck, { at: '2020-02-03T04:05:06.000Z' }, at)
+  }
+
+  const unknown = (why: string) => ({ unknown: `when the health check last ran is not known: health-check.json ${why}` })
+  const noTime = unknown('holds no time with its zone as "at"')
+  for (const text of [
+    '',
+    '{ "at": "2026-',
+    'null',
+    '[]',
+    '{}',
+    '{ "at": 1 }',
+    '{ "at": "ops@example.com" }',
+    '{ "at": "2026-02-30T00:00:00Z" }',
+    '{ "at": "2026-02-03T04:05:06" }',
+    '{ "at": "2026-02-03T04:05:06+99:99" }',
+  ]) {
+    writeFileSync(file, text)
+    assert.deepEqual((await seen()).healthCheck, noTime, text)
+  }
+  writeFileSync(file, `{ "at": "2020-02-03T04:05:06Z" }${' '.repeat(4096)}`)
+  assert.deepEqual((await seen()).healthCheck, unknown('is over 4 KiB'))
+
+  rmSync(file)
+  symlinkSync('nowhere', file)
+  assert.deepEqual((await seen()).healthCheck, unknown('could not be read (ELOOP)'))
+  rmSync(file)
+  mkdirSync(file)
+  assert.deepEqual((await seen()).healthCheck, unknown('is not a file'))
+  rmSync(file, { recursive: true })
+  // Opening a named pipe to read it would wait for a writer, and the Host with it.
+  assert.equal(spawnSync('mkfifo', [file]).status, 0)
+  assert.deepEqual((await seen()).healthCheck, unknown('is not a file'))
+})
+
 /** Sources whose Project `repo` publishes to test/project; `prs` are what the git host has. */
 function board(
   t: TestContext,
