@@ -11,7 +11,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { cookieOf, endLoginChecks, NoLogin, SITES, whose, type Row, type Whose } from '@system/website/login'
 import { sameEmail } from '@system/work/accounts'
 import { isMap } from 'yaml'
-import { parsed, read, Refused, refused } from './schedules.ts'
+import { parsed, read, Refused, refused } from '@system/research/files'
 import { restOf, type View } from './view.ts'
 
 /** How long one check may take, with the questions to the other Accounts. The page waits a little longer. */

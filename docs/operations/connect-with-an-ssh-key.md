@@ -64,7 +64,7 @@ For a key that submits, write `system_submit` for `system_read`, `system-submit`
 
    Have the client [ask before a tool that writes](connect-a-coordinator.md).
 
-6. **Look at the tools the client lists.** `work_publish`, `work_cancel`, `research_clean` and `account_list` must be missing; without `--submit` also `work_submit`, `todo_add`, `todo_change`, `project_add`, `topic_add` and `research_change`. If it lists more, [revoke the key](#revoke-a-key) first, then look at its command.
+6. **Look at the tools the client lists.** `work_publish`, `work_cancel`, `research_clean`, `account_list`, `direction_list`, `topic_show` and `research_say` must be missing; without `--submit` also `work_submit`, `todo_add`, `todo_change`, `project_add`, `topic_add` and `research_change`. If it lists more, [revoke the key](#revoke-a-key) first, then look at its command.
 
 ## Take back a key that submits
 

@@ -24,7 +24,7 @@ It needs the setting `feedback`, or `--feedback` by hand, beside `schedules`. Fi
 
 ## The file of a press
 
-Each press is one file `projects/<project>/research/inbox/<id>.json` in the Host home, at mode 0600. It appears whole, replaces none and is not changed by the page afterwards:
+Each press is one file `projects/<project>/research/inbox/<id>.json` in the Host home, at mode 0600. It appears whole, replaces none and is not changed by the page afterwards. A session leaves the same file with [`research.say`](../../research/docs/directions.md), with `by: session`:
 
 ```json
 {
@@ -44,6 +44,6 @@ Each press is one file `projects/<project>/research/inbox/<id>.json` in the Host
 | `feedback` | `direction` or `topic`, and `text` |
 | `answer` | `outcome`, the ID of the result, its `topic`, and `said`: `used`, `dropped`, `approved` or `later` |
 
-`shown` is what stood there when it was pressed: the title, up to 300 characters, the words on the button and the state. The state of a Topic says how far its outline is.
+`shown` is what stood there when it was pressed: the title, up to 300 characters, the words on the button and the state. The state of a Topic says how far its outline is, and is empty in a file of a session.
 
-A program outside the Host takes the files. It moves each under the same name to `inbox/taken/` or `inbox/refused/`, with `taken` added: `at`, `result` (`done` or `refused`) and `why`. Without such a program the presses wait, and with 50 waiting in a Project the page takes no more there.
+A program outside the Host takes the files. It moves each under the same name to `inbox/taken/` or `inbox/refused/`, with `taken` added: `at`, `result` (`done` or `refused`) and `why`. Without such a program the presses wait, and with 50 waiting in a Project neither the page nor a session leaves more there.

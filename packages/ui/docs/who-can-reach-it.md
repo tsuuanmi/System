@@ -18,7 +18,7 @@ What such a press can do is [bounded by the check](../src/logins.ts): it shows n
 
 ## Who can answer Research
 
-Without `feedback`, whoever can write the files of `research/` of a Project in the Host home. **With it, also everyone who can read the page and press on it**, by the same guards as a login: the HTTPS origin of the address and the token of this start of the page. A file says `by: dashboard`, not which of these pressed.
+Without `feedback`, whoever can write the files of `research/` of a Project in the Host home. **With it, also everyone who can read the page and press on it**, by the same guards as a login: the HTTPS origin of the address and the token of this start of the page. A file says `by: dashboard`, not which of these pressed. With or without it, a session on the Host's machine can leave one with [`research.say`](../../research/docs/directions.md), which says `by: session`.
 
 Such a press approves a direction, starts a new one or answers a result, and the program that takes the files acts on it. It changes no file that is there, and at most 50 wait in a Project.
 

@@ -1,6 +1,6 @@
 /** Over records made here: what cleaning chooses and when the row removes it, when a result is listed as overdue, how marks are written, how kept fields of a result are read again, and which Projects are known. */
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -325,4 +325,14 @@ test('a Project that nothing tells of is not found, and one that is a workspace,
   await assert.rejects(research.list({ project: 'gardn', limit: 20 }), { code: 'not_found', message: 'project: this Host knows no Project gardn' })
   for (const project of ['garden', 'notes', 'orchard']) await research.list({ project, limit: 20 })
   assert.equal((await research.list({ limit: 20 })).results.length, 1)
+})
+
+test('a Topic that only a result of the Host names takes what the operator said of it', async (t) => {
+  const named = work('schedule/tides/1')
+  Object.assign(named.view, { project: 'garden' })
+  const { research, home } = await row(t, [named], [], {})
+  mkdirSync(join(home, 'projects/garden/research'), { recursive: true })
+  const said = (topic: string) => research.say({ project: 'garden', kind: 'feedback', topic, text: 'Good.' }, [])
+  await assert.rejects(said('waves'), /^ApiError: topic: /)
+  assert.ok(existsSync(join(home, (await said('tides')).file)))
 })

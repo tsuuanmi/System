@@ -41,14 +41,17 @@ Of one product or system:
 
 ## The files of a Project
 
-The Host writes only when a client asks: a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
+The Host writes only when a client asks: what the operator said on research, and a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
 
 - `memory.md` at admission, for [the Workers that get it](../../../docs/operations/add-a-project.md#give-it-its-memory);
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;
 - `handoff.md` for `status`;
-- `project.yml`, `learning/` and the names in `schedules/` for `project.list`.
+- `project.yml`, `learning/` and the names in `schedules/` for `project.list`;
+- `research/` and `learning/` for a session that asks for the [directions of research](../../research/docs/directions.md).
 
-It does not read `operations/<product>.yml`, which the dashboard shows ([its form](../../ui/src/operations.ts)), nor `research/`, which the dashboard shows too ([its form](../../ui/src/learning.ts)). There, with its setting `feedback`, the dashboard leaves [a file for each press](../../ui/docs/answer-research.md#the-file-of-a-press) in `inbox/`, which waits for a program outside the Host: delete none that waits. Nor does the Host read a `TODO.yml`: the work list is in the store.
+It does not read `operations/<product>.yml`, which the dashboard shows ([its form](../../ui/src/operations.ts)), nor a `TODO.yml`: the work list is in the store.
+
+The dashboard shows `research/` too ([its form](../../research/src/learning.ts)). There the dashboard, with its setting `feedback`, and the Host, for `research.say`, leave [a file for each thing the operator said](../../ui/docs/answer-research.md#the-file-of-a-press) in `inbox/`, which waits for a program outside the Host: delete none that waits.
 
 ## Outside the Host home
 
