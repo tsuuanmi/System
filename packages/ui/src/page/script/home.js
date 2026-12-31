@@ -6,11 +6,37 @@ const hidden = () =>
   D.askedMore?.length ||
   D.asked.some((a) => a.cut && mine(a)) ||
   D.signedOutLeft ||
+  answersUnread() ||
   D.error ||
   late()
 
+// What waits on Research, a row for each page that it stands on: each proposed direction, then each other one and the Topics of none of a
+// Project with the number of their results that wait.
+const answersNow = () => {
+    const L = places().flatMap(([, L]) => L),
+      proposed = (x) => x.state === 'proposed'
+    return [
+      ...L.filter(proposed).map((x) => ({ ...x, fact: 'Direction' })),
+      ...L.filter((x) => !proposed(x) && waitingOf(x.topics)).map((x) => ({ ...x, fact: waitingOf(x.topics) + ' to review' })),
+    ]
+  },
+  // Whether one of these may be in what was not read.
+  answersUnread = () => {
+    const { refused, more, left } = studied(),
+      of = (x) => !x.project || mine(x)
+    return (
+      left.some(of) ||
+      more.some((x) => of(x) && x.part === 'research/directions') ||
+      refused.some((x) => of(x) && /^(projects|research|research\/(directions(\/.*)?|outcomes\.yml))$/.test(x.file))
+    )
+  },
+  // Whether `inbox/` or a press that waits there was not read: that hides nothing, but what was answered may stand here again.
+  pressUnread = () => studied().refused.some((x) => mine(x) && /^research\/inbox(\/[^/]*\.json)?$/.test(x.file)),
+  answerNowRow = (x) =>
+    `<a class="it" id="wait-${e(x.row)}" href="${e(x.to)}"${tip(x.title)}>${rowDot(x.project)}<span><span data-fit="" class="t">${e(brief(x.title))}</span></span><span class="st">${x.fact}</span></a>`
+
 const waits = () => {
-  const c = questionsNow().length + out().length
+  const c = questionsNow().length + out().length + answersNow().length
   return c ? `${n(c, 'thing')} for you` : hidden() ? 'Not known what waits' : 'Nothing waits for you'
 }
 
@@ -26,10 +52,12 @@ const wrong = () => {
     D.askedLeft && `The notes of ${n(D.askedLeft, 'more Project')} are not shown`,
     D.askedMore?.length && `The notes of ${D.askedMore.join(', ')} hold more than is shown`,
     D.signedOutLeft && `${n(D.signedOutLeft, 'more sign-in')} not shown`,
+    answersUnread() && 'Some directions or results of research were not read',
   ].filter(Boolean)
   return (
     (D.host.ready ? '' : bad('The Host is not ready.')) +
     D.host.problems.map((x) => bad(cap1(times(x)))).join('') +
+    (pressUnread() ? bad('Some of your answers on Research were not read, and stand here as not given.') : '') +
     (hidden() && L.length ? fold('unread', 'Something more may wait', L.map(dim).join('')) : '')
   )
 }
@@ -81,6 +109,9 @@ const atNow = () => {
   return now
 }
 
+// Whether only what waits on Research is in the list. That leads away and has nothing to show beside it, so the Accounts stand there.
+const only = () => !atNow() && answersNow().length > 0
+
 const pick = (at) => {
   S.at = at
   if (wide()) draw()
@@ -92,7 +123,7 @@ const paneHead = (who, name, when) =>
 
 const paneHtml = (at) => (!at ? '' : at.kind === 'wait' ? askPane(at.a) : accHtml(at.key, at.kind))
 
-// The list: what is wrong, the questions and the sign-ins, with `at` marked.
+// The list: what is wrong, the questions, the sign-ins and what waits on Research, with `at` marked.
 const homeList = (at) =>
   wrong() +
   questionsNow()
@@ -100,16 +131,18 @@ const homeList = (at) =>
     .join('') +
   out()
     .map((r) => signRow(r, at))
-    .join('')
+    .join('') +
+  answersNow().map(answerNowRow).join('')
 
 const home = () => {
   const now = wide() ? atNow() : undefined,
     list = homeList(now),
     // With nothing in the list nothing is opened beside it either: in the wide layout the Accounts stand at the top then.
     at = list ? now : undefined,
-    top = `<h1>${waits()}</h1><div class="cols home${wide() && !list ? ' idle' : ''}">${lane('lane-list', 'What waits for you', list)}`,
+    alone = wide() && only(),
+    top = `<h1>${waits()}</h1><div class="cols home${alone ? ' only' : wide() && !list ? ' idle' : ''}">${lane('lane-list', 'What waits for you', list)}`,
     last = () => lane('lane-system', 'Quota and release', quota(at))
-  if (!wide()) return `${top}${last()}</div>`
+  if (!wide() || alone) return `${top}${last()}</div>`
   const k = at ? `${at.kind}-${at.key}` : 'none'
   return `${top}${lane('lane-' + k, 'What was chosen', paneHtml(at), ' pane')}${last()}</div>`
 }

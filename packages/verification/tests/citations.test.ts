@@ -4,13 +4,16 @@ import { createHash, randomInt } from 'node:crypto'
 import dns from 'node:dns/promises'
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { syncBuiltinESMExports } from 'node:module'
+import net, { type AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
+import timers, { setTimeout as sleep } from 'node:timers/promises'
+import tls from 'node:tls'
 import { test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import type { Worker as Thread } from 'node:worker_threads'
+import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib'
 import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import type { Worker, WorkerRequest } from '@system/work'
@@ -396,6 +399,313 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   const connections = () => new Promise<number>((done, fail) => server.getConnections((error, count) => (error ? fail(error) : done(count))))
   for (let i = 0; i < 200 && (await connections()); i++) await sleep(100)
   assert.equal(await connections(), 0, 'no connection stays open, also of a body that was not read to its end')
+})
+
+test('a page that arrives compressed is read within the same limits', { timeout: 120_000 }, async (t) => {
+  const words = 'The café is open on Sundays.'
+  const limit = 8 * 1024 * 1024
+  const member = gzipSync(Buffer.alloc(1024 * 1024, 'x'))
+  const pages: Record<string, [encoding: string | string[], body: Buffer]> = {
+    '/gzip': ['gzip', gzipSync(words)],
+    '/br': ['br', brotliCompressSync(words)],
+    '/deflate': ['Deflate', deflateSync(words)],
+    '/full': ['gzip', gzipSync(Buffer.alloc(limit, 'x'))],
+    '/over': ['br', brotliCompressSync(Buffer.alloc(limit + 1, 'x'))],
+    '/other': ['zstd', Buffer.from(words)],
+    '/two': ['gzip, br', brotliCompressSync(gzipSync(words))],
+    '/two-headers': [['gzip', 'br'], brotliCompressSync(gzipSync(words))],
+    '/damaged': ['gzip', Buffer.from(words)],
+    '/cut': ['gzip', gzipSync(words).subarray(0, -9)],
+  }
+  let closed = false
+  const { port } = await serve(t, (req, res) => {
+    assert.equal(req.headers['accept-encoding'], 'identity')
+    res.setHeader('content-type', 'text/plain; charset=utf-8')
+    if (req.url === '/broken') {
+      res.writeHead(200, { 'content-encoding': 'gzip', 'content-length': 1000 }).write(gzipSync(words).subarray(0, 12), () => res.destroy())
+      return
+    }
+    const [, behind] = req.url!.split('/behind')
+    if (behind) {
+      // More bytes behind the end of the compressed text, and a response that stays open.
+      const [encoding, body] = pages[behind]!
+      const more = encoding === 'gzip' ? '\0' : '\n'
+      return res.setHeader('content-encoding', encoding).write(Buffer.concat([body, Buffer.from(more)]), () => res.write(more))
+    }
+    if (req.url === '/endless') {
+      res.setHeader('content-encoding', 'gzip')
+      res.on('close', () => {
+        closed = true
+      })
+      const more = () => {
+        if (!closed) res.write(member, () => setImmediate(more))
+      }
+      return more()
+    }
+    const [encoding, body] = pages[req.url!]!
+    res.setHeader('content-encoding', encoding).end(body)
+  })
+  const open = (path: string) => openPage(`http://page.test:${port}${path}`, new AbortController().signal, async () => '127.0.0.1')
+  for (const path of ['/gzip', '/br', '/deflate']) assert.deepEqual(await open(path), { body: words, text: words }, path)
+  for (const path of ['/gzip', '/br', '/deflate']) assert.deepEqual(await open(`/behind${path}`), { body: words, text: words }, `bytes behind ${path}`)
+  const full = await open('/full')
+  assert.equal('text' in full && full.text.length, limit, 'a decoded text of the largest size')
+  // The second body never ends: an answer shows that it was given up while it was decoded.
+  for (const path of ['/over', '/endless']) assert.deepEqual(await open(path), { reason: 'page too large' }, path)
+  for (let i = 0; i < 200 && !closed; i++) await sleep(20)
+  assert.ok(closed, 'the connection of a page that was given up is closed')
+  for (const path of ['/other', '/two', '/two-headers', '/damaged', '/cut']) assert.deepEqual(await open(path), { reason: 'encoded body' }, path)
+  assert.deepEqual(await open('/broken'), { reason: 'request failed' }, 'a connection that breaks is no fault of the encoding')
+})
+
+const paperSites = ['pmc.ncbi.nlm.nih.gov', 'www.ncbi.nlm.nih.gov', 'eutils.ncbi.nlm.nih.gov']
+const paperService = paperSites[2]!
+const paperXml = (body: string) => `<?xml version="1.0"  ?>
+<!DOCTYPE pmc-articleset PUBLIC "-//NLM//DTD ARTICLE SET 2.0//EN" "https://dtd.nlm.nih.gov/ncbi/pmc/articleset/nlm-articleset-2.0.dtd">
+<pmc-articleset><article article-type="research-article"><front><article-meta><abstract><p>Words of the abstract.</p></abstract></article-meta></front>${body}</article></pmc-articleset>`
+const sharedPaper = paperXml('<body><sec><title>Results</title><p>Sleep improved in both groups &amp; stayed so.</p></sec></body><back/>')
+
+/**
+ * One server on this machine in place of every site, reached through the code that connects to port 443 of each: only the
+ * encryption is left out. `requests` are the paths asked of the service, and `sent` the times at which the program opened
+ * a connection to it, however long the request is on its way.
+ */
+async function servePapers(t: TestContext, answer: (host: string, path: string, response: ServerResponse) => unknown) {
+  const requests: string[] = []
+  const sent: number[] = []
+  const { port } = await serve(t, (req, res) => {
+    // The name with a full stop at its end is the same site.
+    const host = req.headers.host!.replace(/\.$/, '')
+    assert.deepEqual([req.headers['user-agent'], req.headers.from], ['System-citations/1', undefined])
+    if (host === paperService) requests.push(req.url!)
+    res.setHeader('content-type', host === paperService ? 'text/xml; charset=UTF-8' : 'text/html; charset=utf-8')
+    answer(host, req.url!, res)
+  })
+  t.mock.method(tls, 'connect', (options: tls.ConnectionOptions) => {
+    assert.equal(Number(options.port), 443)
+    if (options.host!.replace(/\.$/, '') === paperService) sent.push(performance.now())
+    const socket = net.connect({ ...options, port } as net.NetConnectOpts)
+    socket.once('connect', () => socket.emit('secureConnect'))
+    return socket
+  })
+  return { requests, sent }
+}
+const browserWall = '<body>Checking your browser before accessing pmc.ncbi.nlm.nih.gov ...</body>'
+
+test('a paper of PubMed Central behind a browser check is read from the service for programs, and nothing else is', { timeout: 60_000 }, async (t) => {
+  const papers: Record<string, string | ((response: ServerResponse) => unknown)> = {
+    1: sharedPaper,
+    // A longer paper is read in a thread.
+    2: sharedPaper.replace('<back/>', `<back>${'<ref>Reference.</ref>'.repeat(5000)}</back>`),
+    3: paperXml('<!--The publisher of this article does not allow downloading of the full text in XML form.--><back><p>Words of the back.</p></back>'),
+    4: paperXml('<!-- <body><p>Words.</p></body> --><back/>'),
+    5: paperXml('<body /><back><p>Words of the back.</p></back>'),
+    6: paperXml('<body><sec id="s1"/></body><back><p>Words of the back.</p></back>'),
+    7: (response) => response.writeHead(429).end('{"error":"API rate limit exceeded"}'),
+    8: (response) => response.setHeader('content-type', 'text/html').end(sharedPaper),
+    9: (response) => response.writeHead(302, { location: 'https://pmc.ncbi.nlm.nih.gov/open' }).end(),
+    10: (response) => response.destroy(),
+    11: sharedPaper + ' '.repeat(8 * 1024 * 1024),
+  }
+  const { requests } = await servePapers(t, (host, path, res) => {
+    if (host === paperService) {
+      const paper = papers[/^\/entrez\/eutils\/efetch\.fcgi\?db=pmc&id=(\d+)$/.exec(path)![1]!]!
+      return typeof paper === 'string' ? res.end(paper) : paper(res)
+    }
+    if (path === '/pmc/articles/PMC2/') return res.writeHead(301, { location: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC2/' }).end()
+    if (path === '/articles/PMC1/away') return res.writeHead(302, { location: 'https://other.test/articles/PMC1/' }).end()
+    res.end(path === '/open' || path === '/articles/PMC99/' ? '<body>Sleep improved in one group.</body>' : browserWall)
+  })
+  const resolved: string[] = []
+  let refused = ''
+  const gate = citationWorkers(async (host) => {
+    resolved.push(host)
+    if (host === refused) throw new Error('not public')
+    return '127.0.0.1'
+  })[1]!
+  const [pmc, www] = paperSites.map((host) => `https://${host}`)
+  const check = async (address: string) =>
+    (await gate.run(workerRequest(`> Sleep improved in both groups & stayed so.\n>\n> Navigation of the site.\nSource: ${address}`))).text!
+  for (const [address, number] of [
+    [`${pmc}/articles/PMC1/`, 1],
+    [`${pmc}/articles/PMC1`, 1],
+    [`${pmc}/articles/PMC2/#results`, 2],
+    [`${www}/pmc/articles/PMC1/?report=reader`, 1],
+    [`${www}/pmc/articles/PMC2/`, 2],
+  ] as const) {
+    const text = await check(address)
+    assert.ok(
+      text.includes(`no verdict
+1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source.
+- found: [report:1] "Sleep improved in both groups & stayed so."
+- not opened: ${address} (words not in the text that PubMed Central gives to programs)
+`),
+      text,
+    )
+    assert.deepEqual(requests.splice(0), [`/entrez/eutils/efetch.fcgi?db=pmc&id=${number}`])
+    assert.equal(resolved.at(-1), paperService, 'the address of the service is resolved and checked as any other')
+  }
+  for (const number of [3, 4, 5, 6, 7, 8, 9, 10]) {
+    const address = `${pmc}/articles/PMC${number}/`
+    const text = await check(address)
+    assert.ok(text.includes(`\n- not opened: ${address} (browser check)\n`), `${number}: ${text}`)
+    assert.equal(requests.splice(0).length, 1, `${number}`)
+  }
+  assert.match(await check(`${pmc}/articles/PMC11/`), /\(page too large\)/)
+  requests.length = 0
+  refused = paperService
+  assert.match(await check(`${pmc}/articles/PMC1/`), /\(browser check\)/)
+  refused = ''
+  assert.match(await check(`${pmc}/articles/PMC99/`), /1 not found, 0 not opened/, 'a page that opens is read as it is')
+  for (const address of [
+    `${pmc}/search/PMC1/`,
+    `${pmc}/articles/PMC1x/`,
+    `${pmc}/pmc/articles/PMC1/`,
+    `${www}/articles/PMC1/`,
+    `${pmc}/articles/PMC1/away`,
+    `${pmc}/articles/PMC1/bin/supplement-1.html`,
+    `${pmc}/articles/PMC1/table/T9/`,
+    'https://other.test/articles/PMC1/',
+    'https://pmc.ncbi.nlm.nih.gov.other.test/articles/PMC1/',
+  ]) {
+    resolved.length = 0
+    assert.match(await check(address), /\(browser check\)/, address)
+    assert.ok(!resolved.includes(paperService), address)
+  }
+  assert.deepEqual(requests, [])
+})
+
+test('a passage of a paper is found across the formatting inside a sentence, and never across two parts of the paper', { timeout: 60_000 }, async (t) => {
+  const paper = paperXml(
+    '<body><sec><title>Results</title><p>Growth of <italic>Escherichia coli</italic> slowed in both groups [<xref ref-type="bibr" rid="B1">1</xref>].</p>' +
+      '<p>Counts in <bold>all wells</bold><sup><italic>a</italic></sup> &lt;italic&gt; fell twice.</p><p>Later they rose by <inline-formula><tex-math>x</tex-math></inline-formula> percent <inline-graphic/> daily.</p>' +
+      '<table><tr><td><bold>Dose</bold></td><td><bold>Rate</bold></td></tr></table></sec></body><back/>',
+  )
+  // The second is read in a thread.
+  const papers = [paper, paper.replace('<back/>', `<back>${'<ref>Reference.</ref>'.repeat(5000)}</back>`)]
+  await servePapers(t, (host, path, res) => {
+    if (host === 'other.test') return res.setHeader('content-type', 'text/xml').end(paper)
+    res.end(host === paperService ? papers[Number(path.at(-1))] : browserWall)
+  })
+  const gate = citationWorkers(async () => '127.0.0.1')[1]!
+  const found = [
+    'Growth of Escherichia coli slowed',
+    'slowed in both groups [1].',
+    // The mark behind a word is no part of it.
+    'Counts in all wells',
+    'wellsa <italic> fell twice.',
+  ]
+  const apart = [
+    'ResultsGrowth of Escherichia',
+    'twice.Later they rose',
+    'DoseRate',
+    'Later they rose by x percent',
+    'percent daily.',
+    'Growth of Escherichia coli stopped',
+  ]
+  for (const number of papers.keys()) {
+    const address = `https://pmc.ncbi.nlm.nih.gov/articles/PMC${number}/`
+    const { text } = await gate.run(workerRequest(`${[...found, ...apart].map((passage) => `> ${passage}`).join('\n>\n')}\nSource: ${address}`))
+    assert.deepEqual(
+      text!.split('\n').filter((line) => /^- |^\d+ quotations/.test(line)),
+      [
+        '1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source.',
+        ...found.map((passage, i) => `- found: [report:${i + 1}] "${passage}"`),
+        `- not opened: ${address} (words not in the text that PubMed Central gives to programs)`,
+      ],
+    )
+  }
+  const other = await gate.run(workerRequest(`> ${found[0]}\nSource: https://other.test/paper.xml`))
+  assert.match(other.text!, /1 quotations: 0 found, 1 not found, 0 not opened/, 'another page of an XML type keeps its tags')
+})
+
+test('all checks together send the service of PubMed Central at most three requests a second, and a wait for a turn can end', {
+  timeout: 60_000,
+}, async (t) => {
+  const { requests, sent } = await servePapers(t, (host, _path, res) => {
+    if (host === 'moved.test') return res.writeHead(302, { location: `https://${paperService}/moved` }).end()
+    res.end(host === paperService ? sharedPaper : browserWall)
+  })
+  // The clock moves only in `send`, to the end of the next wait; the time limit of a page stays real. It starts behind each turn that an earlier test took.
+  let now = Math.ceil(performance.now()) + 1000
+  t.mock.method(performance, 'now', () => now)
+  const waits = new Set<{ until: number; wake: () => void }>()
+  const timer = t.mock.method(timers, 'setTimeout', async (ms: number, _value?: unknown, { signal }: { signal?: AbortSignal } = {}) => {
+    signal?.throwIfAborted()
+    await new Promise<void>((wake, end) => {
+      const wait = { until: now + ms, wake }
+      waits.add(wait)
+      signal?.addEventListener('abort', () => {
+        waits.delete(wait)
+        end(signal.reason)
+      })
+    })
+  })
+  // The program imports its timer by name, which follows the mock only after this.
+  syncBuiltinESMExports()
+  t.after(() => {
+    timer.mock.restore()
+    syncBuiltinESMExports()
+  })
+  /** Lets the program go on. It throws after the time limit of the test, which alone does not end a loop. */
+  const settle = async () => {
+    t.signal.throwIfAborted()
+    await new Promise<void>((done) => setImmediate(done))
+  }
+  let asked = 0
+  const local: ResolveAddress = async (host) => {
+    if (host.replace(/\.$/, '') === paperService) asked++
+    return '127.0.0.1'
+  }
+  /**
+   * Runs what sends `count` requests to the service. Time stands still until the program is at the turn of each, and again
+   * when all are sent. A run that ends with fewer fails.
+   */
+  const send = async <T>(count: number, run: () => Promise<T>): Promise<T> => {
+    asked = requests.length = sent.length = 0
+    let ended = false
+    const done = run().finally(() => (ended = true))
+    while (asked < count && !ended) await settle()
+    await settle()
+    for (; sent.length < count && !ended; await settle()) {
+      if (waits.size) now = Math.min(...[...waits].map(({ until }) => until))
+      for (const wait of waits) if (wait.until <= now && waits.delete(wait)) wait.wake()
+    }
+    const result = await done
+    assert.deepEqual([requests.length, sent.length], [count, count], 'each request is sent, and has its time')
+    return result
+  }
+  const gate = citationWorkers(local)[1]!
+  const addresses = [
+    ...[1, 2, 3, 4, 5].map((number) => `https://pmc.ncbi.nlm.nih.gov/articles/PMC${number}/`),
+    // The service itself can be cited, or be where a redirect leads.
+    `https://${paperService}/cited`,
+    `https://${paperService}./cited`,
+    'https://moved.test/',
+  ]
+  const texts = await send(addresses.length, () =>
+    Promise.all(addresses.map((address) => gate.run(workerRequest(`> Words of the abstract.\nSource: ${address}`)))),
+  )
+  for (const { text } of texts) assert.match(text!, /1 found/)
+  for (let i = 3; i < sent.length; i++) assert.ok(sent[i]! - sent[i - 3]! >= 1000, `${sent.map((at) => Math.round(at - sent[0]!))}`)
+
+  const paper = 'https://pmc.ncbi.nlm.nih.gov/articles/PMC1/'
+  const open = () => openPage(paper, new AbortController().signal, local)
+  assert.ok('text' in (await send(1, open)))
+  requests.length = sent.length = 0
+  // Time stands still, so that no second turn ever comes: only the end of the wait ends the page.
+  for (const reason of ['cancelled', 'timed out']) {
+    const [attempt, limit] = [new AbortController(), new AbortController()]
+    const timed = t.mock.method(AbortSignal, 'timeout', () => limit.signal)
+    const waiting: ResolveAddress = async (host) => {
+      if (host === paperService) void settle().then(() => (reason === 'cancelled' ? attempt : limit).abort())
+      return '127.0.0.1'
+    }
+    assert.deepEqual(await openPage(paper, attempt.signal, waiting), { reason })
+    timed.mock.restore()
+  }
+  assert.deepEqual([requests, sent], [[], []], 'a wait that ended sends nothing')
+  assert.ok('text' in (await send(1, open)), 'the next check gets its turn')
 })
 
 /** Serves on this machine until the test ends. */

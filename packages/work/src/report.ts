@@ -220,6 +220,21 @@ function schedulesOf(input: ReportInput): Report['schedules'] {
 /** A Worker, a provider or a person wrote these texts, so an email in one is taken out. */
 export const withoutEmails = (text: string) => text.replace(/[^\s@<>()"'`,;:]{1,64}@[^\s@<>()"'`,;:]{1,255}\.[A-Za-z]{2,}/g, '[email]')
 
+/** The most bytes of the free texts that one answer gives whole: the socket carries at most 1 MiB in one answer. */
+const MOST_TEXT = 100 * 1024
+
+/** A free text that a client wrote, as an answer gives it: without emails, and cut where one answer could not carry it and the others of its kind, `sharing` in all. */
+export function told(whole: string, sharing = 1): string {
+  const most = Math.floor(MOST_TEXT / sharing)
+  const said = withoutEmails(whole)
+  if (Buffer.byteLength(said) <= most) return said
+  // A character that is cut in two at the end is left out.
+  return `${Buffer.from(said)
+    .subarray(0, most)
+    .toString()
+    .replace(/\uFFFD+$/, '')}…`
+}
+
 /** Why a Work failed, with what differs between two Works that failed for one reason taken out. */
 const sameReason = (reason: string) =>
   // Before a number in one is taken out, which would hide it from the pattern.

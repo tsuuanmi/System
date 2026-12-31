@@ -1,5 +1,5 @@
 // The buttons that send. One press is sent at a time: until its answer they are dim.
-const SENDS = 'button[data-login]',
+const SENDS = 'button[data-login],button[data-send]',
   SENDING = 'Sending…',
   STILL = 'The press before is still being sent. Press again after its answer.',
   dims = () => {

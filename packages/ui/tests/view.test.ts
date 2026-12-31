@@ -235,10 +235,27 @@ test('a running Work has its step and the Workers at work, and what it waits for
 })
 
 test('an Account that status reports as signed out needs a sign-in, whatever state its Worker has', () => {
+  const [first] = workerList().workers
   const { accounts } = made({}, (answer) => {
     answer.accounts.items = [{ account: 'claude-code/1', state: 'headroom', signedOutSince: AT, used: {} }]
   })
   assert.equal(accounts[0].state, 'signed-out')
+  // One that only the sign-ins it asks for name, and one that nothing names.
+  const named = made(
+    { workers: { result: { workers: ['headroom', 'blind', 'blind'].map((state, n) => ({ ...first!, ref: `muse-website/${n + 1}`, state })) } as any } },
+    (answer) => {
+      answer.accounts.items = []
+      answer.operator.signedOut.items = [{ account: 'muse-website/1', since: AT }, { account: 'muse-website/2' }]
+    },
+  )
+  assert.deepEqual(
+    named.accounts.map(({ ref, state }: any) => [ref, state]),
+    [
+      ['muse-website/1', 'signed-out'],
+      ['muse-website/2', 'signed-out'],
+      ['muse-website/3', 'blind'],
+    ],
+  )
 })
 
 test('only the key of an Account of System gives a label', () => {

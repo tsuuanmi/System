@@ -187,6 +187,12 @@ export async function reader(setup: Setup, progress: Progress) {
     const runs = found.check_runs.filter((one) => one.name === CHECK).sort((a, b) => a.id - b.id)
     return [...new Map(runs.map((one) => [one.check_suite.id, one])).values()]
   }
+  /** The status of a run of the workflow `check` on a head that goes: before its first job and between two, no check tells of it. */
+  const going = async (head: string, name: string): Promise<string | undefined> => {
+    const asked = ['api', '--method', 'GET', `repos/${repository}/actions/runs?head_sha=${head}&per_page=100`]
+    const found = JSON.parse(await gh(`the read of the workflows on ${name}`, asked)) as { workflow_runs: { name: string; status: string }[] }
+    return found.workflow_runs.find((one) => one.name === CHECK && GOING.includes(one.status))?.status
+  }
   /** Why nothing may be merged into `dev` now: `check` has not succeeded on its newest commit. */
   const red = async (): Promise<string | undefined> => {
     const newest = await checks(`heads/${BASE}`, BASE)
@@ -196,7 +202,7 @@ export async function reader(setup: Setup, progress: Progress) {
     const found = open.find(({ status }) => !GOING.includes(status)) ?? open[0]
     return found && `\`${CHECK}\` on ${BASE} ${found.status === 'completed' ? `ended ${found.conclusion}` : `is ${found.status}`}`
   }
-  return { repository, call, gh, view, gate, checks, red }
+  return { repository, call, gh, view, gate, checks, going, red }
 }
 
 export type Reader = Awaited<ReturnType<typeof reader>>

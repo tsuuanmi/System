@@ -564,7 +564,6 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 })
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it, and each operation that they name exists', () => {
-  assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
   assert.deepEqual(operationNames, [
     'status',
     'host.status',

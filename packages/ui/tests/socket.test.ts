@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, request as httpRequest, type OutgoingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -143,6 +143,7 @@ test('the program refuses --socket with --port, without a path and without --all
         [['--socket', path, '--allow', LOGIN, '--port', '0'], /ui ended with 2: ui: give --socket or --port, not both/],
         [['--socket', '', '--allow', LOGIN], /ui ended with 2: ui: --socket needs a path/],
         [['--socket', path], /ui ended with 2: ui: --socket needs --allow: .*no login/],
+        [['--socket', path, '--allow', LOGIN, '--feedback'], /ui ended with 2: ui: --feedback needs --schedules/],
         [['--approve', 'x'], /ui ended with 2: ui: Unknown option '--approve'/],
         [['--', 'ssh', 'system-host'], /ui ended with 2: ui: Unexpected argument 'ssh'/],
       ] as const
@@ -172,6 +173,20 @@ test('--socket answers the allowed login alone, leaves a live page alone and rep
   await command(t, home, args)
   assert.equal((await over(path, '/', READER)).status, 200, 'the page that took its place')
 })
+test('with --schedules and --feedback a page on a socket keeps a press as a file of its Host home', { timeout: 300_000 }, async (t) => {
+  const { home } = await host(t)
+  const research = join(home, 'projects', 'shop', 'research')
+  mkdirSync(research, { recursive: true })
+  const path = join(closed(t), 'ui.sock')
+  await command(t, home, ['--socket', path, '--allow', LOGIN, '--schedules', '--feedback'])
+  const { token } = JSON.parse((await over(path, '/view.json', READER)).body).feedback
+  const headers = { ...READER, Origin: `https://${PAGE}`, 'content-type': 'application/json' }
+  const answer = await over(path, '/feedback', headers, 'POST', JSON.stringify({ token, project: 'shop', kind: 'direction', goal: 'Why?' }))
+  assert.equal(answer.status, 200, answer.body)
+  const [name, ...more] = readdirSync(join(research, 'inbox'))
+  assert.deepEqual([JSON.parse(readFileSync(join(research, 'inbox', name!), 'utf8')).goal, more], ['Why?', []])
+})
+
 test('without a login to allow no page takes a login of a website, on a port or on a socket, and the view gives no token', async (t) => {
   const { home } = await host(t)
   const logins = { shown: (view: object) => view, waits: () => false, press: () => assert.fail('it was pressed'), stop: async () => {} } as unknown as Logins

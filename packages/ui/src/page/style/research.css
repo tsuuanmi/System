@@ -15,15 +15,43 @@
   overflow-wrap: anywhere;
 }
 
-/* A row of the list: its short name, and at the right its day or number. */
+/* A row of the list: its short name, at the right of its first line its day or number, and below it how often a Topic is asked. */
 .one > span:first-of-type {
   display: flex;
-  gap: var(--s5);
+  flex-wrap: wrap;
+  column-gap: var(--s5);
   align-items: baseline;
+}
+.one .t {
+  flex: 1;
+}
+.one .d + .d {
+  flex: 0 0 100%;
 }
 .one .t + .d {
   flex: none;
   margin-left: auto;
+}
+
+/* A direction that is starting leads nowhere yet. */
+.still:hover {
+  background: none;
+}
+.new {
+  margin-bottom: var(--s4);
+}
+.kept {
+  margin: var(--s4) 0 var(--s5);
+}
+
+/* What came of a report, with its answers below it. */
+.came + .came {
+  margin-top: var(--s5);
+}
+
+/* How far an outline is takes a second line rather than being cut. */
+.an.one .d {
+  white-space: normal;
 }
 
 /* An insight that is read whole. */
@@ -48,6 +76,11 @@ h4.hh {
 }
 .qq > div:first-child {
   flex: 1;
+}
+
+/* A line of words with its day or state beside the first of them. */
+.fact {
+  align-items: baseline;
 }
 
 /* What the middle shows in place of a report: parts under headings of their own. */

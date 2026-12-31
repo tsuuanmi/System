@@ -1,5 +1,5 @@
 ---
-summary: How sessions on other machines are allowed to submit Works, and what they may not do
+summary: How sessions on other machines are allowed to submit Works and mark research results, and what they may not do
 covers: [packages/host/src/machines.ts]
 ---
 # Other machines
@@ -27,6 +27,10 @@ Both rows are read at each request that names a machine, also over an open conne
 - Every machine is refused while the settings file cannot be read, while the config of either row does not fit, and while `machines` has `disabled: true`.
 - The entries of an `mcp` row with `disabled: true` allow nothing.
 - A request without a name is not limited: whoever reaches the socket is the Host's own user.
+
+## What a machine may mark
+
+A research result, with `research.change`, by the rules of the Host's own clients. [Its note](../../research/docs/results.md#the-note) is shown without emails. Deleting raw text with `research.clean` stays on the Host's machine.
 
 ## What a machine may not submit
 

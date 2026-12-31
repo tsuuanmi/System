@@ -90,7 +90,7 @@ Then ask for `status` in the client. Anything else: [When a device does not get 
 2. picks an item of its work list, a new id for one, or a topic ([which](submit-and-follow.md#what-it-is-for));
 3. calls `work_submit` once, with that `item` or `topic`, or neither for a review or a repair, a `key` of its own and, without a repository, its `project`, and [follows it](submit-and-follow.md).
 
-A repository is a full path on the Host's machine. **With a [`research`](ask-for-research.md) Work the Project's Memory can reach outside websites**: choose a Project where that is allowed.
+A repository is a full path on the Host's machine. **The Task of a [`research`](ask-for-research.md) or `brainstorm` Work can reach outside websites.**
 
 ## Renew one
 
@@ -105,5 +105,5 @@ Decide again each month. **Coordinator:** change `until`. For a new token the **
 ## What a token may and may not do
 
 - **Both modes** read `status`, Works with their Tasks, logs and results, research, Projects with their topics, and work lists. What is read goes to the provider of the client.
-- **`submit`** also submits Works, but none of the Workflow `operations` ([why](../../packages/host/docs/other-machines.md)), adds and changes items of a work list, and adds Projects for research and topics. **Its Work can [publish without a question](connect-with-an-ssh-key.md#before-a-key-that-submits).**
-- **Neither** publishes a Work again, cancels one, lists the Accounts, changes settings, merges or releases.
+- **`submit`** also submits Works, but none of the Workflow `operations` ([why](../../packages/host/docs/other-machines.md)), adds and changes items of a work list, adds Projects for research and topics, and [marks research results](ask-for-research.md#afterwards). **Its Work can [publish without a question](connect-with-an-ssh-key.md#before-a-key-that-submits).**
+- **Neither** publishes a Work again, cancels one, deletes raw text with `research_clean`, which stays on the Host's machine, lists the Accounts, changes settings, merges or releases.

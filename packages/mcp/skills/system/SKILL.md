@@ -27,13 +27,13 @@ Follow `docs/operations/answer-how-system-is-doing.md`. This submits and merges 
 - Ideas, or a choice from what is known: a `brainstorm` Work.
 - The same question over time: a Schedule, or a Question in one. Ask the operator first (`.agents/skills/research/schedules.md`).
 
-Give each `research` the `project` its answer is for, without which it is refused, and a `topic`, a lower-case slug such as `retry-methods`. Call `project_list` first and use those that fit; add one for research with `project_add` or `topic_add` only when none does.
+Before the first `research` or `investigate` of a session, read `docs/operations/ask-for-research.md`: which tool serves which step, what a good question holds, how to read the answer and what to do afterwards.
 
 A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets. Ask in general terms.
 
 ## What may a Task say?
 
-- A `research` or `brainstorm` Task can go to outside websites: the same limits hold. With `project`, its Memory goes along.
+- A `research` or `brainstorm` Task can go to outside websites: the same limits hold. A website gets no Memory of the Project: write what the answer needs into the Task.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
 - No Work reads or changes a repository with sensitive data: do that work without System and ask for no approval of it. A question in general terms that names nothing of it is allowed.
