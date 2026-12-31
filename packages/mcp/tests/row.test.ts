@@ -90,6 +90,8 @@ test('a device with its token gets the tools, instructions and answers of its mo
     ['work_submit', { task, key: 'item/1' }],
     ['work_publish', { work: 'work:1' }],
     ['account_list', {}],
+    ['notes_show', { project: 'garden' }],
+    ['notes_add', { project: 'garden', text: 'T', by: 'operator', from: 'Codex' }],
   ]
   for (const [name, args] of [
     ['phone', ['--read-only']],
@@ -105,6 +107,7 @@ test('a device with its token gets the tools, instructions and answers of its mo
       const asked = reached.splice(0)
       const here = await ask('tools/call', { name: tool, arguments: input })
       assert.deepEqual([here.result, here.error, reached.splice(0)], [over.result, over.error, asked], `${name} ${tool}`)
+      if (tool.startsWith('notes_')) assert.deepEqual([/not found/.test(JSON.stringify(here)), asked], [true, []], `${name} ${tool}`)
       if (name === 'laptop' && tool === 'work_submit') assert.deepEqual(asked, [['work.submit', 'laptop']])
     }
   }

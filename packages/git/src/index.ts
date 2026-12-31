@@ -1,7 +1,7 @@
 /**
  * The git operations System runs: one safe `git` call (no hooks, no signing, no prompt), an exact commit pinned from a
  * ref, a detached worktree added and removed, a worktree captured as one exact commit, the files of a plain folder as a
- * commit, and a branch created once.
+ * commit, a branch created once, and one file committed.
  * Callers also use git() for explicit remote fetches and pushes.
  */
 import { execFile } from 'node:child_process'
@@ -22,6 +22,7 @@ import {
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
@@ -117,6 +118,10 @@ export class GitError extends Error {
   /** Whether the call wrote more than its `maxBytes`. */
   get tooLarge(): boolean {
     return this.exitCode === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+  }
+  /** Whether another git holds a lock that the call needs, or left it behind. */
+  get locked(): boolean {
+    return /\.lock': File exists/.test(this.stderr)
   }
   constructor(message: string, exitCode: number | string | undefined, stdout: string, stderr: string) {
     super(message)
@@ -600,6 +605,69 @@ export async function createBranch(repository: string, name: string, commit: str
   if ((await resolve(repository, ref)) === commit) return
   // An empty old value means the ref must not exist yet.
   await git(repository, ['update-ref', ref, commit, ''])
+}
+
+/** The repository whose top directory is `top`, and no other: git alone would go on to one that `top` lies in. */
+const placeOf = (top: string) => ({ GIT_DIR: join(top, '.git'), GIT_WORK_TREE: top })
+
+/** What the last commit of the repository at `top` has of the file `path`. A GitError where it has none. */
+export const committedFile = (top: string, path: string, options: GitOptions): Promise<string> =>
+  git(top, ['cat-file', 'blob', `HEAD:${path}`], placeOf(top), options)
+
+/** A backstop for one call of `commitFile`: a git that is killed halfway leaves its lock behind. */
+const COMMIT_MS = 60_000
+/** How long it waits before it asks again for a lock. */
+const AGAIN_MS = 200
+
+/**
+ * What git keeps in its directory while a merge, revert, cherry-pick or rebase is under way, also one whose changes only wait
+ * for a commit. A commit made meanwhile would end that state or become a part of it.
+ */
+const UNFINISHED = ['MERGE_HEAD', 'REVERT_HEAD', 'CHERRY_PICK_HEAD', 'MERGE_MSG', 'SQUASH_MSG', 'sequencer', 'rebase-merge', 'rebase-apply']
+
+/**
+ * Why `commitFile` left a file: git ignores it, its own `conflict` is not resolved, a merge or the like is `unfinished`, HEAD is
+ * `detached`, it lies in a repository `elsewhere`, or a mark in the index keeps its changes `hidden`.
+ */
+export type NotCommitted = 'ignored' | 'conflict' | 'unfinished' | 'detached' | 'elsewhere' | 'hidden'
+
+/**
+ * Commit the file `path` of the repository at `top` as it is now, tracked before or not, on the branch that is checked out, and
+ * no other file: what is staged or changed elsewhere stays so. A lock of another git is waited for until the time `until`, in
+ * milliseconds. Nothing is given when the last commit has the file as it is, and else why it was left. It starts no garbage
+ * collection.
+ */
+export async function commitFile(top: string, path: string, message: string, until: number): Promise<NotCommitted | undefined> {
+  const run = (...args: string[]) => git(top, ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args], placeOf(top), { timeoutMs: COMMIT_MS })
+  const call = (...args: string[]) => run(...args, '--', path)
+  for (;;) {
+    try {
+      const state = await call('status', '--porcelain', '--untracked-files=all', '--ignored')
+      if (state === '') {
+        const listed = await call('ls-files', '-v')
+        return listed.startsWith('H ') ? undefined : listed === '' ? 'elsewhere' : 'hidden'
+      }
+      if (state.startsWith('!!')) return 'ignored'
+      // `commit --only` would take the file with its marks of the conflict. A `stash pop` leaves one without any of UNFINISHED.
+      if (/^(?:U|.U|AA|DD)/.test(state)) return 'conflict'
+      const places = (await run('rev-parse', ...UNFINISHED.flatMap((name) => ['--git-path', name]))).split('\n').filter(Boolean)
+      if (places.some((place) => existsSync(resolvePath(top, place)))) return 'unfinished'
+      if ((await run('branch', '--show-current')) === '') return 'detached'
+      // `commit` takes no path that the index does not know.
+      const fresh = state.startsWith('??')
+      if (fresh) await call('add')
+      try {
+        await call('commit', '--quiet', '--only', '-m', message)
+      } catch (error) {
+        if (fresh) await call('rm', '--cached', '--force', '--quiet').catch(() => {})
+        throw error
+      }
+      return undefined
+    } catch (error) {
+      if (!(error instanceof GitError && error.locked) || Date.now() + AGAIN_MS > until) throw error
+      await sleep(AGAIN_MS)
+    }
+  }
 }
 
 /** The bytes of files as they are, whatever attributes the machine or the folder gives them: these come before every other. */

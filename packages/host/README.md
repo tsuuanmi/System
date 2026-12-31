@@ -24,6 +24,7 @@ covers: [packages/host/src/index.ts, packages/host/src/handlers.ts, packages/hos
 | --- | --- |
 | Know a file of the home, and whether it may go | [The Host home](docs/host-home.md) |
 | Change a setting, or clear the mark of an Account | [Settings](docs/settings.md) |
+| Read the notes of a Project, or add to them, through the Host | [Keep a project's notes](../../docs/operations/coordinator-notes.md#read-and-add-through-system) |
 | Let a session on another machine submit Works | [Other machines](docs/other-machines.md) |
 | Keep the Host on macOS | [On macOS](../runtime/docs/confinement-on-macos.md#the-host-under-launchd) |
 | Copy what the Host knows, or mend a Schedule after a restore | [Backup](docs/backup.md) |
