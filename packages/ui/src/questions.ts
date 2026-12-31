@@ -2,17 +2,15 @@
  * The Questions as the page shows them: the files of `<home>/projects/<project>/schedules/<name>/`. Nothing here writes. The
  * Project and name come from an entry of the settings.
  */
-import { accessSync, constants, existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs'
+import { accessSync, constants, lstatSync, realpathSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
+import { below, codeOf, isMap, keyTwice, MOST_FILE, MOST_LISTED, parsed, read, refused, Refused, ymls } from '@system/research/files'
 import { validateSchedules } from '@system/schedule/declaration'
 import { taskErrors } from '@system/work/task'
 import { workflows } from '@system/work/workflows'
-import { isScalar, visit } from 'yaml'
-import { codeOf, MOST_FILE, parsed, read, refused, Refused, shown, type Schedules } from './schedules.ts'
+import { shown, type Schedules } from './schedules.ts'
 
-/** The most files of one Schedule the page is given; the rest are counted. */
-export const MOST_LISTED = 200
 /** `unread`: a file the page does not read and the Host asks. */
 type Read = { title: string; task: Record<string, unknown> } | { why: string; unread?: true }
 type Asked = { topic: string } & ({ title: string; why?: string } | { file: string; why: string })
@@ -33,30 +31,6 @@ export type Turn = { name: string } & (
       resting: number
     }
 )
-export const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-
-/** The names that end in `.yml`, in the order the Host asks them; none without a directory. */
-export const ymls = (directory: string | undefined) =>
-  directory === undefined
-    ? []
-    : readdirSync(directory)
-        .filter((file) => file.endsWith('.yml'))
-        .sort()
-
-/** A directory below one that is checked. It is no link: only the directory of a Schedule may be one, to a place below `within`. */
-export function below(parent: string, part: string, within?: string): string | undefined {
-  const path = join(parent, part)
-  const found = lstatSync(path, { throwIfNoEntry: false })
-  if (!found) return undefined
-  if (found.isDirectory()) return path
-  // One to nothing is said as any other that leads nowhere it may.
-  if (found.isSymbolicLink() && within !== undefined && existsSync(path)) {
-    const real = realpathSync(path)
-    if (real.startsWith(within + sep) && lstatSync(real).isDirectory()) return real
-  }
-  throw refused(`the directory ${part} is a link to another place, or no directory`)
-}
-
 /** The directory as `below` gives it, or nothing for an entry that is none the page reads or may open. */
 function readable(parent: string, part: string): string | undefined {
   try {
@@ -67,20 +41,6 @@ function readable(parent: string, part: string): string | undefined {
     if (error instanceof Refused || codeOf(error) === 'EACCES') return undefined
     throw error
   }
-}
-
-/** Whether a map of the document holds a key twice, which the Host refuses. */
-export function keyTwice(document: ReturnType<typeof parsed>['document']): boolean {
-  let twice = false
-  visit(document, {
-    Map(_, map) {
-      const keys = map.items.flatMap(({ key }) => (isScalar(key) ? [key.value] : []))
-      if (new Set(keys).size === keys.length) return
-      twice = true
-      return visit.BREAK
-    },
-  })
-  return twice
 }
 
 /**

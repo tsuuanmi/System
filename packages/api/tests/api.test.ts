@@ -7,7 +7,17 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { z } from 'zod'
-import { ApiError, operationNames, operations, perform, type Handlers, type Result } from '../src/index.ts'
+import {
+  ApiError,
+  machineOperations,
+  operationNames,
+  operations,
+  perform,
+  readOnlyOperations,
+  type Handlers,
+  type Operation,
+  type Result,
+} from '../src/index.ts'
 import { call, request, serve, socketPath } from '../src/socket.ts'
 
 const SHA = 'a'.repeat(40)
@@ -74,6 +84,15 @@ function handlers(seen: unknown[] = []): Handlers {
       throw new ApiError('refused', 'not asked here')
     },
     'research.change': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'direction.list': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'topic.show': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
+    'research.say': () => {
       throw new ApiError('refused', 'not asked here')
     },
     'research.cleanable': () => {
@@ -586,6 +605,9 @@ test('every operation has a summary and object parameters, so a tool and a comma
     'research.list',
     'research.show',
     'research.change',
+    'direction.list',
+    'topic.show',
+    'research.say',
     'research.cleanable',
     'research.clean',
     'work.report',
@@ -607,6 +629,16 @@ test('every operation has a summary and object parameters, so a tool and a comma
       name,
     )
   }
+})
+
+test('a session on another device may ask for no operation that is local, and those are the Accounts and what is read and said of the directions of research', () => {
+  const local = operationNames.filter((name) => (operations[name] as Operation).local)
+  assert.deepEqual(local, ['direction.list', 'topic.show', 'research.say', 'account.list'])
+  for (const names of [readOnlyOperations, machineOperations])
+    assert.deepEqual(
+      local.filter((name) => names.includes(name)),
+      [],
+    )
 })
 
 test('a disconnected caller and a stop each release the handler in flight, and the stop does not wait out its grace; a caller lost in the middle of its answer ends nothing', {
