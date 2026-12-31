@@ -5,7 +5,7 @@
  */
 import { parentPort, workerData } from 'node:worker_threads'
 import type { Params, Result } from '@system/api'
-import { createInbox, directionTakes, MOST_TEXT, MOST_WAITING, resultTakes, seenOf, type Refusal, type Stood } from './inbox.ts'
+import { createInbox, directionTakes, MOST_TEXT, MOST_WAITING, resultTakes, seenOf, thingOf, type Refusal, type Stood } from './inbox.ts'
 import type { Learning } from './learning.ts'
 
 /** What is asked of the thread; `named` are the Topics, as `<project>/<topic>`, that only the Host knows. */
@@ -139,7 +139,7 @@ function directions(home: string, { project, waiting, after, limit }: Params<'di
       // As the page counts them: an insight can be answered and waits for nobody.
       ...(one.state === 'proposed' && ['development', 'operations'].includes(one.kind) ? { waits: true as const } : {}),
       takes: Object.keys(resultTakes(one)),
-      ...(one.id === undefined ? {} : { seen: seenOf({ title: one.what, state: one.state }) }),
+      ...(one.id === undefined ? {} : { seen: seenOf(thingOf(one)) }),
     })),
   ].filter((one) => !waiting || one.waits)
   const { items, next } = paged(all, after, limit)
@@ -223,7 +223,10 @@ function refusalOf(refusal: Refusal): Extract<Answered, { code: string }> {
     answer: ['refused', 'said: this result does not take that answer in its state; takes of it in direction_list says which'],
     kind: ['refused', 'kind: there is no such kind'],
     takes: ['refused', 'kind: the direction does not take that in its state; takes of it in direction_list says what'],
-    changed: ['refused', 'seen: its title or state changed since it was read. Read it again, tell the operator what it says now, and ask again'],
+    changed: [
+      'refused',
+      'seen: the title or state, the goal of a direction, or the reason or level of a result changed since it was read. Read it again, tell the operator what it says now, and ask again',
+    ],
     empty: ['refused', 'the words of the operator are empty'],
     long: ['refused', `the words of the operator are longer than ${MOST_TEXT.toLocaleString('en')} characters: ask them for a shorter text`],
     full: ['refused', `${MOST_WAITING} words of this Project wait to be taken: try again once they were taken, within 20 minutes as a rule`],
