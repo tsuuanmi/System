@@ -34,7 +34,8 @@ const researchSteps = `Steps of a research:
 3. work_submit: one question a Work, about three points at most; submit several Works together.
 4. work_wait for each.
 5. research_show: read the answer and which points are missing.
-6. Tell the operator what was concluded and what was not found.`
+6. Tell the operator what was concluded and what was not found.
+7. research_change: mark it, with a note of where that went.`
 
 /**
  * What a session of any repository knows of System before it looks for a tool. Claude Code shows only the first 4096
@@ -46,7 +47,6 @@ A Task of research or brainstorm can go to outside websites: put nothing private
 Works are durable. A repository change runs in a worktree, and the Check runs on the exact result.
 ${taskShape} Memory stays separate.
 ${researchSteps}
-7. research_change: mark it, with a note of where that went.
 Submit a Work once and keep its ID. Without a key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch starts a new Work, as does a new key.
 When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the Accounts, the open pull requests and what waits for them. unknown there means not known, never that nothing waits.
 To see a Work again, use work_show; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
@@ -65,7 +65,7 @@ ${reading}`
 
 /** The instructions of the mode of another machine. */
 const submitInstructions = `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the id of each item, and what waits for the operator. unknown there means not known, never that nothing waits. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know.
-You can read, submit a Work with work_submit, keep the work list with todo_add and todo_change, and add a Project for research or a topic with project_add and topic_add. You cannot publish or cancel a Work, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
+You can read, submit a Work with work_submit, keep the work list with todo_add and todo_change, add a Project for research or a topic with project_add and topic_add, and mark a research result with research_change. You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
 
 Give each work_submit as item the id of the item in the list of the Work's Project that it is for, or for research, investigate and brainstorm a topic instead; a review and a repair take neither. A brainstorm names its project too. A new id adds the item: itemAdded in the receipt says so, and shows a mistyped id. Give a key of your own too, such as <item>/<n>. If the key belongs to a different request, take another. After a lost or late answer send exactly the same request again, with the same key: it returns the same Work.
 Only a few Works of this device may be unfinished at once; the refusal names them: follow them with work_wait. If the Host says that its settings do not list this machine, say so and stop.
@@ -75,7 +75,6 @@ ${choosing}
 A Task of research or brainstorm can go to outside websites: put nothing private in it.
 ${taskShape}
 ${researchSteps}
-You cannot mark a result as handled: give the operator its Work ID, for a session on the Host's machine to mark.
 candidate is the commit the Worker produced; check.verdict is the Check Verdict for it. A pass is not a verified result, and a report is the Worker's statement. Read a result, a Task or a log with artifact_read.`
 
 /** The name an MCP client sees: `work.submit` is `work_submit`. */
