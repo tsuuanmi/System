@@ -1,5 +1,6 @@
 /** A Topic that is given to the Host, on a real Host in a home of its own with a stand-in Worker. The rules of a turn, one by one, are in `rounds.test.ts`. */
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, hostname, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -28,7 +29,14 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   const outside = realpathSync(temporaryHome('system-flow-work-'))
   const gate = join(outside, 'gate')
   // From the worktree of an Attempt, `attempts/<attempt>/work`: a path of this machine in the Task could hold the name of its user.
-  const plan = { mode: 'text', text: 'A report.', run: ['sh', '-c', 'while [ ! -e ../../../gate ]; do sleep 0.1; done'], ran: '../../../ran' }
+  const plan = {
+    mode: 'text',
+    text: 'A report.',
+    run: ['sh', '-c', 'while [ ! -e ../../../gate ]; do sleep 0.1; done'],
+    ran: '../../../ran',
+    // The IDs of a Work and its Attempts come from its Task, and a Host stops processes by them: another run of this test has its own.
+    unique: randomBytes(8).toString('hex'),
+  }
   const task = (n: number) => ({
     title: `Which tide table is number ${n}?`,
     goal: `Open the page of the harbour office.\nFAKE ${JSON.stringify(plan)}`,
