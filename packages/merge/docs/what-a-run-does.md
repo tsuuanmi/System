@@ -5,7 +5,7 @@ covers: [packages/merge/src/index.ts, packages/merge/src/programs.ts, packages/m
 # What a run does
 
 - With `--merge` it holds a lock of the repository: two runs in one network namespace of a machine never merge at once.
-- It joins none while another pull request waits for its run of `check` after a join. When that run never comes, put `hold` on that one or close it.
+- A pull request that was joined holds back the join of another only while `check` is queued or runs on its head, was started there in the same run, or cannot be read.
 
 ## What it prints
 

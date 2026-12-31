@@ -45,6 +45,11 @@ const unrun = (number: number, ...more: string[]) => ({
   gate: { answer: 'not-yet', reasons: [`missing: the check \`check\` did not run on ${head(number)}`, ...more] },
   checks: [],
 })
+/** The workflows of a head on which no run of `check` goes: one that ended, and another workflow. */
+const ENDED = [
+  { name: 'check', status: 'completed' },
+  { name: 'macos', status: 'in_progress' },
+]
 /** The second line of the gate for such a head once `dev` moved. */
 const BEHIND = `missing: the head does not hold the newest dev ${'e'.repeat(40)}, and no run of \`check\` that succeeded on it covers the join`
 /** What the list says of a head that moved between it and the gate. */
@@ -477,6 +482,8 @@ describe('with --merge', LINUX, () => {
   })
 
   test('only the lowest one that lacks nothing but the join and that GitHub does not refuse is joined, at its head, and none while a joined one waits for its CI', async (t) => {
+    // Its head is a join on which no run of `check` goes, and a review is missing too, so none is started.
+    const idle = (number: number) => ({ ...unrun(number, ...lacks.gate.reasons), parents: [{}, {}], workflows: ENDED })
     const here = site(t, {
       // A run that ended, a head that is no join, and a pull request of another repository hold nothing.
       1: { ...joined, checks: run('completed', 'failure') },
@@ -489,7 +496,23 @@ describe('with --merge', LINUX, () => {
       8: { ...stale, conflict: true },
       9: { ...stale, listed: MOVED },
       10: stale,
+      11: idle(11),
     })
+    // A run holds, also one that only the workflow tells of, and so does a workflow that cannot be read.
+    const goes: [object, RegExp, object?][] = [
+      [{ checks: run('queued') }, /^wait: #1 was joined/],
+      [{ checks: run('in_progress') }, /^wait: #1 was joined/],
+      [{ workflows: [...ENDED, { name: 'check', status: 'queued' }] }, /^wait: #1 was joined/],
+      [{ workflows: [...ENDED, { name: 'check', status: 'in_progress' }] }, /^wait: #1 was joined/],
+      [{}, /^wait: whether #1 was joined .*could not reach/, { fail: { workflows: 'could not reach github.com' } }],
+    ]
+    await Promise.all(
+      goes.map(async ([pull, why, state]) => {
+        const one = site(t, { 1: { ...idle(1), ...pull }, 10: stale }, state)
+        assert.match(of((await one.act()).lines, 10), why, JSON.stringify(pull))
+        assert.deepEqual(one.writes, [])
+      }),
+    )
     // One that the gate could not judge still holds, and so does one whose head cannot be read.
     const unjudged = site(t, { 1: { ...joined, gate: { fails: 'no Host answers' } }, 10: stale })
     const unread = site(t, { 1: joined, 10: stale }, { fail: { commit: 'could not reach github.com' } })
@@ -948,12 +971,10 @@ describe('the start of CI', LINUX, () => {
       assert.match(of((await here.act()).lines, 7), RegExp(`^(wait|ask): .*${why.source}`))
       assert.deepEqual(here.writes, writes)
     })
-    // Neither a run of `check` that ended nor another workflow holds the start back. Its head is a join, so it holds back another join.
-    const ended = [
-      { name: 'check', status: 'completed' },
-      { name: 'macos', status: 'in_progress' },
-    ]
-    const joins = site(t, { 7: { ...own, workflows: ended, parents: [{}, {}] }, 9: stale }, { works: [opener(7)] })
+    // Neither a run of `check` that ended nor another workflow holds the start back. Its head is a join, so it holds back another join,
+    // also while nothing tells of the run that was just started.
+    const joins = site(t, { 7: { ...own, workflows: ENDED, parents: [{}, {}], on: { ready: { checks: [] } } }, 9: stale }, { works: [opener(7)] })
+    assert.match(of((await joins.dry()).lines, 9), /^wait: #7 was joined/)
     const { lines } = await joins.act()
     assert.match(of(lines, 7), /^started: /)
     assert.match(of(lines, 9), /^wait: #7 was joined with dev and waits for its CI/)
