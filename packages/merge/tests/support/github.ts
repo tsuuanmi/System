@@ -114,7 +114,8 @@ export function github(dir: string, state: any) {
     [
       'checks',
       RegExp(`^api --method GET repos/${repository}/commits/([0-9a-f]{40})/check-runs\\?check_name=check&filter=all&per_page=100$`),
-      (oid) => ({ check_runs: at(oid).checks }),
+      // A commit that a push replaced is still known.
+      (oid) => ({ check_runs: Object.values<any>(state.pulls).find((one) => one.headRefOid === oid)?.checks ?? [] }),
     ],
     ['commit', RegExp(`^api --method GET repos/${repository}/git/commits/([0-9a-f]{40})$`), (oid) => ({ parents: at(oid).parents })],
     [
@@ -135,8 +136,14 @@ export function github(dir: string, state: any) {
       'ready',
       RegExp(`^pr ready (\\d+) --repo ${repository}$`),
       (number) => {
-        if (state.pulls[number].isDraft) state.pulls[number].marks++
-        state.pulls[number].isDraft = false
+        const pull = state.pulls[number]
+        // The mark of a draft starts CI on a head that has none.
+        if (pull.isDraft && !pull.checks.length) {
+          pull.checks = [{ id: 1, name: 'check', status: 'queued', conclusion: null, check_suite: { id: 1 } }]
+          pull.gate = { answer: 'not-yet', reasons: ['missing: the check `check` is queued'] }
+        }
+        if (pull.isDraft) pull.marks++
+        pull.isDraft = false
       },
     ],
     // One ID a line, as the `--jq` of the call gives them.
@@ -178,7 +185,7 @@ export function github(dir: string, state: any) {
         if (pull.conflict) fail('gh: merge conflict between base and head (HTTP 422)')
         // The merge commit, on which CI has not begun.
         Object.assign(pull, { headRefOid: 'f'.repeat(38) + number.padStart(2, '0'), parents: [{}, {}], checks: [] })
-        pull.gate = { answer: 'not-yet', reasons: ['missing: the check `check` did not run on the head'] }
+        pull.gate = { answer: 'not-yet', reasons: [`missing: the check \`check\` did not run on ${pull.headRefOid}`] }
       },
     ],
   ]

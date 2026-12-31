@@ -14,9 +14,10 @@ const ask = async <N extends OperationName>(name: N, params: Input<N>): Promise<
  * Why a draft is left alone: no Work of this Host opened it, that Work, a repair or a review of it still runs, or no review of
  * it succeeded, its Work's own or a `review` Work, though its Task did not ask for none: the gate asks none for ordinary
  * documents. The branch that the Host makes names the Work, and its record has to say that it opened the pull request: one that
- * it only found there is `found`, and a try with a `comment` opened that comment.
+ * it only found there is `found`, and a try with a `comment` opened that comment. One that was `ready` before this program made
+ * it a draft needs neither that Work nor a review, as a ready one does not.
  */
-export async function atWork(url: string, branch: string): Promise<string | undefined> {
+export async function atWork(url: string, branch: string, ready = false): Promise<string | undefined> {
   const here = (address?: string) => address?.toLowerCase() === url.toLowerCase()
   const name = workNamed(branch)
   const rows = await everyWork((params) => ask('work.list', params))
@@ -30,12 +31,12 @@ export async function atWork(url: string, branch: string): Promise<string | unde
     const reads = steps.filter((_, at) => steps[at - 1]?.kind === 'check')
     reviewed = status === 'succeeded' && (reads.some(({ state }) => state === 'succeeded') || (!reads.length && workflow.version >= LEVELS))
   }
-  if (!opener) return 'no Work of this Host opened it, so a Coordinator marks it ready'
+  if (!opener && !ready) return 'no Work of this Host opened it, so a Coordinator marks it ready'
   for (const { id } of rows.filter(({ status }) => status === 'running')) {
     const { repairs, reviews } = await ask('work.show', { work: id })
     // A review names the Work that was read, which may be a repair, so the address tells it.
-    if ([id, repairs].includes(opener) || here(reviews?.url)) return `the Work ${id} of it still runs`
+    if ((opener && [id, repairs].includes(opener)) || here(reviews?.url)) return `the Work ${id} of it still runs`
   }
   reviewed ||= rows.some(({ status, workflow, reviews }) => status === 'succeeded' && workflow === 'review' && here(reviews?.url))
-  return reviewed ? undefined : 'no review of it succeeded, so a Coordinator marks it ready'
+  return reviewed || ready ? undefined : 'no review of it succeeded, so a Coordinator marks it ready'
 }

@@ -29,6 +29,45 @@ export function changed(pull: Pull, { head, draft }: Judged): string | undefined
   return heldBy(pull.labels)
 }
 
+/** Write the comment, or say why it is not seen to be written, and with `unsent` what was not done for that. */
+export async function record({ repository, gh }: Reader, number: number, comment: string, unsent: string): Promise<string | undefined> {
+  const written = Date.now()
+  try {
+    await gh('gh pr comment', ['pr', 'comment', String(number), '--repo', repository, '--body-file', '-'], comment)
+  } catch (error) {
+    const failure = `${unsent}: ${(error as Error).message}`
+    if (error instanceof NotStarted) return failure
+    // The reply may be lost after the comment was written. An hour back, for a clock that differs from GitHub's. One
+    // page: the first 100 comments changed since then.
+    const since = new Date(written - 3_600_000).toISOString()
+    try {
+      const found = JSON.parse(
+        await gh('the read of the comments', ['api', '--method', 'GET', `repos/${repository}/issues/${number}/comments?per_page=100&since=${since}`]),
+      ) as { body: string }[]
+      if (!found.some(({ body }) => body.replace(/\r\n/g, '\n').trim() === comment.trim())) return `the comment was not seen to be written, so ${failure}`
+    } catch (unread) {
+      return `whether the comment was written is not known, so ${failure}; ${(unread as Error).message}`
+    }
+  }
+  return undefined
+}
+
+/**
+ * Mark it ready, or with `undo` make it a draft. `sent`: this program may have changed it, and did not find it ready.
+ * `failure`: the call failed, and GitHub, read after it, does not show the change.
+ */
+export async function mark({ repository, call, view }: Reader, number: number, undo = false): Promise<{ sent: boolean; failure?: string }> {
+  const more = undo ? ['--undo'] : []
+  try {
+    const { err } = await call(['gh pr ready', ...more].join(' '), ['pr', 'ready', String(number), '--repo', repository, ...more])
+    return { sent: !ALREADY.test(err) }
+  } catch (error) {
+    // The reply may be lost after the change was made.
+    const after = await view(number).catch(() => undefined)
+    return { sent: !(error instanceof NotStarted), ...(after?.isDraft === undo ? {} : { failure: (error as Error).message }) }
+  }
+}
+
 /** `ok`: it is merged as it was judged. `merged` is `unknown` when it can still go through, or GitHub could not be asked. */
 export interface Outcome {
   ok: boolean
@@ -37,7 +76,8 @@ export interface Outcome {
 }
 
 /** Merge exactly the judged head. The caller holds the lock and has just looked at the pull request. */
-export async function squash({ repository, call, gh, view, red }: Reader, judged: Judged, comment: string): Promise<Outcome> {
+export async function squash(github: Reader, judged: Judged, comment: string): Promise<Outcome> {
+  const { repository, gh, view, red } = github
   const { number, head } = judged
   const of = [String(number), '--repo', repository]
   /** Whether this run made the draft ready: not when `gh` found it so. */
@@ -81,47 +121,19 @@ export async function squash({ repository, call, gh, view, red }: Reader, judged
   }
   let before = 0
 
-  /** Write the comment, or say why it is not seen to be written. */
-  const record = async (): Promise<string | undefined> => {
-    const written = Date.now()
-    try {
-      await gh('gh pr comment', ['pr', 'comment', ...of, '--body-file', '-'], comment)
-    } catch (error) {
-      const failure = `no merge was sent: ${(error as Error).message}`
-      if (error instanceof NotStarted) return failure
-      // The reply may be lost after the comment was written. An hour back, for a clock that differs from GitHub's. One
-      // page: the first 100 comments changed since then.
-      const since = new Date(written - 3_600_000).toISOString()
-      try {
-        const found = JSON.parse(
-          await gh('the read of the comments', ['api', '--method', 'GET', `repos/${repository}/issues/${number}/comments?per_page=100&since=${since}`]),
-        ) as { body: string }[]
-        if (!found.some(({ body }) => body.replace(/\r\n/g, '\n').trim() === comment.trim())) return `the comment was not seen to be written, so ${failure}`
-      } catch (unread) {
-        return `whether the comment was written is not known, so ${failure}; ${(unread as Error).message}`
-      }
-    }
-    return undefined
-  }
-
   const carry = async (): Promise<Outcome> => {
     // Before the merge call, so that no merge is without its record, and a later run knows the head for a tried one.
-    const unwritten = await record()
+    const unwritten = await record(github, number, comment, 'no merge was sent')
     if (unwritten) return stopped(unwritten)
     if (judged.draft) before = await marks(Infinity)
     let { pull, stop } = await still()
     if (stop) return stop
     if (pull.isDraft) {
-      try {
-        marked = !ALREADY.test((await call('gh pr ready', ['pr', 'ready', ...of])).err)
-      } catch (error) {
-        // The reply may be lost after the change was made.
-        marked = !(error instanceof NotStarted)
-        const after = await view(number).catch(() => undefined)
-        if (!after || after.isDraft) return stopped((error as Error).message)
-      }
+      const { sent: changes, failure } = await mark(github, number)
+      marked = changes
+      if (failure) return stopped(failure)
       // Right before the merge: only the head is a condition of the call.
-      ;({ stop } = await still())
+      stop = (await still()).stop
       if (stop) return stop
     }
 

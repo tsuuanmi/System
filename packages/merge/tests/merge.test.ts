@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -40,6 +40,11 @@ const merges = { gate: { answer: 'merge', reasons: MET } }
 const stale = { gate: { answer: 'not-yet', reasons: [OUTDATED, 'ask: the operator decides'] } }
 const asks = { gate: { answer: 'ask', reasons: ['ask: the operator decides'] } }
 const lacks = { gate: { answer: 'not-yet', reasons: ['missing: no review Work has read this pull request'] } }
+/** Its head has no run of `check`, and it lacks nothing else but, where given, the operator's answer. */
+const unrun = (number: number, ...more: string[]) => ({
+  gate: { answer: 'not-yet', reasons: [`missing: the check \`check\` did not run on ${head(number)}`, ...more] },
+  checks: [],
+})
 /** What the list says of a head that moved between it and the gate. */
 const MOVED = { headRefOid: 'b'.repeat(40) }
 /** Its head is a join with `dev`, on which `check` still runs. */
@@ -286,6 +291,17 @@ describe('without --merge', { concurrency: 4 }, () => {
     const got = await here.dry({ entry: BIN })
     assert.match(of(got.lines, 7), new RegExp(`^join: the gate answers not-yet: missing: .*${tested}`))
     assert.equal(got.status, 0)
+
+    // Without a run: the one line starts CI, and the second line of a head that is behind `dev` does not.
+    const data = JSON.parse(readFileSync(join(here.dir, 'gate.json'), 'utf8'))
+    writeFileSync(join(here.dir, 'gate.json'), JSON.stringify({ ...data, checks: [] }))
+    here.state.pulls[7].checks = []
+    assert.match(
+      of((await here.dry({ entry: BIN })).lines, 7),
+      /^wait: the gate answers not-yet: missing: the check `check` did not run .*; missing: the head does not hold/,
+    )
+    git(remote, ['update-ref', 'refs/heads/dev', tested])
+    assert.match(of((await here.dry({ entry: BIN })).lines, 7), /^start: the gate answers not-yet: missing: the check `check` did not run on [0-9a-f]{40}$/)
   })
 })
 
@@ -490,7 +506,8 @@ describe('with --merge', LINUX, () => {
     assert.deepEqual([last!.status, lost.writes], [1, ['join 5']])
     const second = await here.act()
     assert.match(of(second.lines, 10), /^wait: #9 was joined with dev and waits for its CI/)
-    assert.deepEqual(here.writes, ['join 8', 'join 9'])
+    // CI is started on the head that the join made.
+    assert.deepEqual(here.writes, ['join 8', 'join 9', 'comment 9', 'undo 9', 'ready 9'])
   })
 
   test('while `check` on dev is red, runs, did not run or cannot be read, nothing is merged and nothing joined', async (t) => {
@@ -815,6 +832,126 @@ describe('drafts and the label `hold`', LINUX, () => {
       assert.match(of(got.lines, 7), /^wait: .*the label `hold` keeps it back/)
       assert.deepEqual([here.writes, here.state.pulls[7].state, here.state.pulls[7].isDraft], [writes, 'OPEN', isDraft])
     })
+  })
+})
+
+describe('the start of CI', LINUX, () => {
+  const ASK = 'ask: the operator decides'
+
+  test('each draft that lacks only the run of `check`, also with `ask:` lines, is marked ready once, beside a join and never before a merge', async (t) => {
+    const pulls = { 7: { ...unrun(7), ...draft(7) }, 8: { ...unrun(8, ASK), ...draft(8) } }
+    const works = [opener(7), opener(8)]
+    const [here, beside, merging] = [site(t, pulls, { works }), site(t, { ...pulls, 9: stale }, { works }), site(t, { ...pulls, 9: merges }, { works })]
+    const dry = await here.dry()
+    for (const number of [7, 8]) assert.match(of(dry.lines, number), /^start: the gate answers not-yet: missing: the check `check` did not run/)
+    assert.deepEqual([dry.status, here.writes], [0, []])
+    const [got, { lines }, first] = await Promise.all([here.act(), beside.act(), merging.act()])
+    for (const number of [7, 8]) assert.match(of(got.lines, number), /^started: the gate answers not-yet: missing: the check `check` did not run/)
+    assert.deepEqual([got.status, here.writes, here.state.pulls[7].isDraft], [0, ['ready 7', 'ready 8'], false])
+    assert.match(of(lines, 9), /^joined: /)
+    assert.deepEqual(beside.writes, ['ready 7', 'ready 8', 'join 9'])
+    // The merge puts such a run out of date.
+    for (const number of [7, 8]) assert.match(of(first.lines, number), /^wait: #9 was merged/)
+    assert.deepEqual(merging.writes, ['comment 9', 'merge 9'])
+    assert.match(of((await here.act()).lines, 7), /^wait: .*`check` is queued/)
+    assert.deepEqual(here.writes, ['ready 7', 'ready 8'])
+  })
+
+  test('one that is ready is made a draft and ready again after a comment for its head, and when a call fails the line says so and the next run repairs it', async (t) => {
+    const all = ['comment 7', 'undo 7', 'ready 7']
+    const later = /it may be a draft now, which a later run marks ready while its head is a+7$/
+    // What the first run says and writes, whether it leaves a draft, and what both runs wrote.
+    const cases: [string, object, RegExp, string[], boolean, string[]][] = [
+      ['nothing fails', {}, /^started: /, all, false, all],
+      ['the reply of the undo is lost', { lost: 'undo' }, /^started: /, all, false, all],
+      ['the reply of the mark is lost', { lost: 'ready' }, /^started: /, all, false, all],
+      ['the reply of the comment is lost', { lost: 'comment' }, /^started: /, all, false, all],
+      [
+        'the mark fails',
+        { fail: { ready: 'no mark' } },
+        RegExp(`^wait: not started: gh pr ready failed: no mark; ${later.source}`),
+        all,
+        true,
+        [...all, 'ready 7'],
+      ],
+      ['no read after the undo', { after: { undo: { blind: 1 } } }, RegExp(`^wait: not started: .*no view; ${later.source}`), all.slice(0, 2), true, all],
+      [
+        'the undo fails',
+        { fail: { undo: 'no undo' } },
+        /^wait: not started: gh pr ready --undo failed: no undo/,
+        all.slice(0, 2),
+        false,
+        [...all.slice(0, 2), 'undo 7', 'ready 7'],
+      ],
+      [
+        'the comment fails',
+        { fail: { comment: 'no comment' } },
+        /^wait: not started: .*so nothing was changed: .*no comment$/,
+        all.slice(0, 1),
+        false,
+        ['comment 7', ...all],
+      ],
+    ]
+    await rows(cases, async ([, state, told, writes, isDraft, both]) => {
+      // No Work of the Host opened it.
+      const here = site(t, { 7: unrun(7, ASK) }, state)
+      const got = await here.act()
+      assert.match(of(got.lines, 7), told)
+      assert.deepEqual([got.status, here.writes, here.state.pulls[7].isDraft], [told.source.startsWith('^started') ? 0 : 1, writes, isDraft])
+      Object.assign(here.state, { fail: {}, lost: undefined, after: {} })
+      await here.act()
+      assert.deepEqual([here.writes, here.state.pulls[7].isDraft, here.state.pulls[7].checks.length], [both, false, 1])
+    })
+  })
+
+  test('nothing is started with another line, for one that is kept back, that changed or that runs, for a draft that may not be merged, or on a red `dev`', async (t) => {
+    const OTHER = 'b'.repeat(40)
+    const own = { ...unrun(7), ...draft(7) }
+    const as = (after: object, pull: object = own) => ({ ...pull, gate: { ...unrun(7).gate, after } })
+    const running = { works: [opener(7, { status: 'running' })] }
+    const mended = (association: string, of = head(7)) => ({
+      comments: [{ body: `**Merge program (\`packages/merge\`)**\n\nto start CI for head \`${of}\``, viewerDidAuthor: false, authorAssociation: association }],
+    })
+    const cases: [string, object, RegExp, object?, string[]?][] = [
+      ['another line', { ...unrun(7, 'missing: no review'), ...draft(7) }, /no review$/],
+      ['the line of another head', { ...own, gate: unrun(8).gate }, /did not run/],
+      ['held', { ...own, ...HOLD }, /`hold`/],
+      ['held as the gate runs', as(HOLD), /`hold`/],
+      ['held as the Works are read', own, /`hold`/, { onShow: HOLD }],
+      ['another repository', { ...own, isCrossRepository: true }, /another repository/],
+      ['another base', { ...own, baseRefName: 'main' }, /goes into main/],
+      ['its Work runs', own, /still runs/, running],
+      ['no Work opened it', own, /no Work of this Host/, { works: [] }],
+      ['not reviewed', own, /no review of it succeeded/, { works: [opener(7, { status: 'failed' })] }],
+      ['the head moved', as({ headRefOid: OTHER }), /the head is now b{40}/],
+      ['the head moved as the Works are read', own, /the head is now b{40}/, { onShow: { headRefOid: OTHER } }],
+      ['`check` is queued', as({ checks: run('queued') }), /`check` is queued on the head/],
+      ['`check` is in progress on a ready one', as({ checks: run('in_progress') }, unrun(7)), /`check` is in_progress on the head/],
+      ['marked by someone else', as({ isDraft: false }), /marked it ready/],
+      ['a red `dev`', own, /`check` on dev ended failure/, { dev: run('completed', 'failure') }],
+      ['`dev` red as the Works are read', own, /`check` on dev is queued/, { after: { show: { dev: run('queued') } } }],
+      // Between the writes of one that is ready.
+      ['held after the comment', { ...unrun(7), on: { comment: HOLD } }, /`hold`/, {}, ['comment 7']],
+      ['moved after the comment', { ...unrun(7), on: { comment: { headRefOid: OTHER } } }, /the head is now b{40}/, {}, ['comment 7']],
+      ['a red `dev` after the comment', unrun(7), /`check` on dev is queued/, { after: { comment: { dev: run('queued') } } }, ['comment 7']],
+      ['held after the undo', { ...unrun(7), on: { undo: HOLD } }, /`hold` keeps it back; it may be a draft now/, {}, ['comment 7', 'undo 7']],
+      ['moved after the undo', { ...unrun(7), on: { undo: { headRefOid: OTHER } } }, /the head is now b{40}; it may be/, {}, ['comment 7', 'undo 7']],
+      // The comment of a run that was cut short frees a draft of the need for a Work and a review, and of nothing else.
+      ['cut short, its Work runs', { ...own, ...mended('OWNER') }, /still runs/, running],
+      ['a comment of a stranger', { ...own, ...mended('NONE') }, /no Work of this Host/, { works: [] }],
+      ['a comment for another head', { ...own, ...mended('OWNER', OTHER) }, /no Work of this Host/, { works: [] }],
+    ]
+    await rows(cases, async ([, pull, why, state, writes = []]) => {
+      const here = site(t, { 7: pull }, { works: [opener(7)], ...state })
+      assert.match(of((await here.act()).lines, 7), RegExp(`^(wait|ask): .*${why.source}`))
+      assert.deepEqual(here.writes, writes)
+    })
+    // Its head is a join, so it holds back another until its CI ended, as a ready one does.
+    const cut = site(t, { 7: { ...own, ...mended('OWNER'), parents: [{}, {}] }, 9: stale })
+    const { lines } = await cut.act()
+    assert.match(of(lines, 7), /^started: /)
+    assert.match(of(lines, 9), /^wait: #7 was joined with dev and waits for its CI/)
+    assert.deepEqual(cut.writes, ['ready 7'])
   })
 })
 
