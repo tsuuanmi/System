@@ -4,9 +4,8 @@
  * Host, only the mark of its Attempt, by which the next Host finds one that a killed Host left. Its time, its output and
  * the memory of each of its processes are bounded. The PDF reaches it on its standard input.
  */
-import { execFile, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { realpathSync } from 'node:fs'
-import { addAbortSignal } from 'node:stream'
 import { ATTEMPT_ENV } from '@system/work/processes'
 import { decodeEntities, plainText, raised } from './citations.ts'
 import { resolveBwrap } from './contain.ts'
@@ -96,42 +95,71 @@ export async function pdfText(
     '/',
     '--unshare-all',
     '--die-with-parent',
-    '--new-session',
-    // The time is counted inside: bubblewrap can outlive a stop that comes while it starts.
+    // The time is counted inside, so it also ends the program that a killed Host left. It does not end a bubblewrap stuck in its start.
     '/bin/sh',
     '-c',
     `ulimit -v 1048576 && exec timeout -s KILL ${seconds} /pdftotext -enc UTF-8 ${options}- -`,
   ]
+  /** Start a reading. `stop`, which the signal calls too, ends every process of it. */
+  const start = (options: string, seconds: number) => {
+    // While it starts, the child of bubblewrap is not yet bound to end with its parent, and can wait for ever for one that was
+    // killed. So bubblewrap leads a session and process group of its own, which is killed whole. `--new-session` would take
+    // the child out of the group before it is bound.
+    const child = spawn(bwrap, contained(options, seconds), { env, detached: true })
+    const stop = () => {
+      // Once the leader has been waited for, its number can be that of another group.
+      if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
+        try {
+          process.kill(-child.pid, 'SIGKILL')
+        } catch {
+          /* It has ended. */
+        }
+      }
+      child.stdout.destroy()
+      child.stderr.destroy()
+    }
+    child.on('error', () => {})
+    // A program that ends before it has read everything closes the pipe.
+    child.stdin.on('error', () => {}).end(pdf)
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    limits.signal.addEventListener('abort', stop, { once: true })
+    child.on('close', () => limits.signal.removeEventListener('abort', stop))
+    return { child, stop }
+  }
+  if (limits.signal.aborted) return { reason: 'unreadable PDF' }
   const started = performance.now()
   const output = await new Promise<string | undefined>((resolve) => {
-    const child = execFile(
-      bwrap,
-      contained('', limits.seconds),
-      {
-        env,
-        signal: limits.signal,
-        killSignal: 'SIGKILL',
-        maxBuffer: limits.characters,
-      },
+    const { child, stop } = start('', limits.seconds)
+    let text = ''
+    let size = 0
+    let errors = ''
+    child.stdout.on('data', (chunk: string) => {
+      text += chunk
+      size += Buffer.byteLength(chunk)
+      if (size > limits.characters) stop()
+    })
+    child.stderr.on('data', (chunk: string) => {
+      errors += chunk
+      if (errors.length > limits.characters) stop()
+    })
+    child.on('close', (code) => {
+      if (code === 0 && !limits.signal.aborted && size <= limits.characters) resolve(text)
       // 126: the program cannot be executed. 127: it, or a library of it, is not there.
-      (error, stdout, stderr) => resolve(!error ? stdout : error.code === 126 || error.code === 127 || stderr.startsWith('bwrap: ') ? undefined : ''),
-    )
-    // A program that ends before it has read everything closes the pipe.
-    child.stdin!.on('error', () => {}).end(pdf)
+      else resolve(code === 126 || code === 127 || errors.startsWith('bwrap: ') ? undefined : '')
+    })
   })
   if (output === undefined) return { reason: 'no PDF reader' }
   if (!output) return { reason: 'unreadable PDF' }
   // Both runs share the time.
-  const left = Math.max(0.01, limits.seconds - (performance.now() - started) / 1000)
-  const child = spawn(bwrap, contained('-bbox-layout ', left), { env, stdio: ['pipe', 'pipe', 'ignore'] })
-  child.on('error', () => {})
-  child.stdin.on('error', () => {}).end(pdf)
+  const { child, stop } = start('-bbox-layout ', Math.max(0.01, limits.seconds - (performance.now() - started) / 1000))
+  child.stderr.resume()
   let marked: string
   try {
     // With its box a word takes about 100 characters, whatever its length. The boxes are read as they come and not kept.
-    marked = await markRaised(output, addAbortSignal(limits.signal, child.stdout.setEncoding('utf8')), 8 * limits.characters)
+    marked = await markRaised(output, child.stdout, 8 * limits.characters)
   } finally {
-    child.kill('SIGKILL')
+    stop()
   }
   const text = plainText(marked)
   return text ? { text } : { reason: 'unreadable PDF' }

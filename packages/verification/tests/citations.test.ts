@@ -881,10 +881,37 @@ esac
   assert.ok(Date.now() - from < 30_000, 'the boxes have a bound of time and of length, and a stop is not waited out')
   const hang = (signal: AbortSignal, seconds: number) => pdfText(Buffer.from('hanging'), { signal, seconds, characters: 100 })
   assert.deepEqual(await hang(new AbortController().signal, 1), { reason: 'unreadable PDF' }, 'a conversion that takes too long')
-  // bubblewrap can outlive a stop that comes while it starts: what it then starts has the time limit still.
+  const words = (characters: number) => pdfText(Buffer.from('words'), { signal: new AbortController().signal, seconds: 20, characters })
+  assert.deepEqual(await words(24), { text: 'Words over\ntwo\nlines.' }, 'as much text as the limit')
+  assert.deepEqual(await words(23), { reason: 'unreadable PDF' }, 'one character more')
+  // Stops while bubblewrap starts and after it, with a time limit too long to end what one leaves.
+  const stopped = `stopped-${randomInt(1e6, 1e7)}`
+  const ofStopped = () =>
+    readdirSync('/proc').filter((pid) => {
+      try {
+        return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`SYSTEM_ATTEMPT=${stopped}`)
+      } catch {
+        return false
+      }
+    })
+  t.after(() => {
+    for (const pid of ofStopped()) process.kill(Number(pid), 'SIGKILL')
+  })
+  const stop = (after: number) => pdfText(Buffer.from('hanging'), { signal: AbortSignal.timeout(after), seconds: 600, characters: 100_000, attempt: stopped })
+  const noneLeft = async (what: string) => {
+    for (let i = 0; i < 100 && ofStopped().length; i++) await sleep(100)
+    assert.deepEqual(ofStopped(), [], what)
+  }
   const started = Date.now()
-  await Promise.all([10, 30, 60, 90, 120, 200].map((after) => hang(AbortSignal.timeout(after), 5)))
+  await Promise.all([hang(AbortSignal.abort(), 5), ...[10, 30, 60, 90, 120, 200].map((after) => stop(after))])
   assert.ok(Date.now() - started < 4000, 'a stop is not waited out')
+  const delays = Array.from({ length: 189 }, (_, i) => i % 21)
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      for (let after = delays.pop(); after !== undefined; after = delays.pop()) assert.deepEqual(await stop(after), { reason: 'unreadable PDF' })
+    }),
+  )
+  await noneLeft('a stop within 20 ms leaves no process')
   const running = () =>
     readdirSync('/proc').filter((pid) => {
       try {
@@ -895,7 +922,8 @@ esac
     })
   for (let i = 0; i < 200 && running().length; i++) await sleep(100)
   assert.deepEqual(running(), [])
-  // A Host killed while bubblewrap starts leaves the program until its time limit: the next Host ends it before it answers.
+  // A Host killed while bubblewrap starts can leave the program until its time limit, or a stuck bubblewrap for ever: the next Host
+  // ends what carries the mark of the Attempt before it answers.
   const gate = citationWorkers(resolve)[1]!
   for (const kind of ['hanging', 'raised-slow']) {
     const abandoned = `left-${randomInt(1e6, 1e7)}`
@@ -906,6 +934,17 @@ esac
     assert.deepEqual(running(), [], `no process of a settled Attempt is alive: ${kind}`)
     await left
   }
+  // A stand-in for a bubblewrap whose child is not yet bound to its end: each way to stop a reading ends the child too.
+  const starting = (then: string) => writeFileSync(join(directory, 'bwrap'), `#!/bin/sh\nsleep ${hanging} &\n${then}\nwait\n`, { mode: 0o755 })
+  starting('')
+  assert.deepEqual(await stop(300), { reason: 'unreadable PDF' })
+  await noneLeft('a stop of the conversion')
+  starting("head -c 200000 /dev/zero | tr '\\0' x")
+  assert.deepEqual(await stop(20_000), { reason: 'unreadable PDF' })
+  await noneLeft('more text than the limit')
+  starting('case "$*" in *-bbox-layout*) ;; *) kill $!; echo Words; exit ;; esac')
+  assert.deepEqual(await stop(1000), { text: 'Words' })
+  await noneLeft('a stop of the reading of the boxes')
   // A bubblewrap that cannot make its namespaces is no fault of the PDF.
   writeFileSync(join(directory, 'bwrap'), '#!/bin/sh\necho "bwrap: No permissions to create new namespace" >&2; exit 1\n', { mode: 0o755 })
   assert.deepEqual(await open('words'), { reason: 'no PDF reader' })
