@@ -33,6 +33,17 @@ export function outdating(paths: string[], since: string[]): string[] {
   ].sort()
 }
 
+/**
+ * Where two changes meet: each package both change, each file all packages share when the other change has a package or such
+ * a file, and each other file that both change.
+ */
+export function meeting(ours: string[], theirs: string[]): string[] {
+  const inPackages = (paths: string[]) => paths.filter((path) => SHARED.test(path) || packageOf(path))
+  const [own, other] = [inPackages(ours), inPackages(theirs)]
+  const met = own.length && other.length ? [...outdating(own, other), ...outdating(other, own)] : []
+  return [...new Set([...met, ...ours.filter((path) => !packageOf(path) && theirs.includes(path))])].sort()
+}
+
 const CI = 'CI or what `pnpm check` runs'
 const RULE = 'the merge rule'
 

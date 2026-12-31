@@ -9,11 +9,13 @@ import { attemptsIn, evidenceOf, leftOver, newestAttempt, workNamed, wroteWith, 
 import { git, GitError, toplevel } from '@system/git'
 import { Repository } from '@system/reports/github'
 import { changesOf, type Run } from './changes.ts'
-import { asks, ordinary, outdating } from './rule.ts'
+import { asks, meeting, ordinary, outdating } from './rule.ts'
 
 /** The exit status of each answer. A failure, which gives none, is 1. */
 const STATUS = { merge: 0, 'not-yet': 3, ask: 4 } as const
 const BASE = 'dev'
+/** The label of a merged pull request that turned out to have carried an important fault. */
+const FAULT = 'late-fault'
 /** The first version of the Workflow `review` whose line tells CI from `check`. */
 const APART = 6
 /** The Workflow whose Task can repair the change of an earlier Work. */
@@ -28,6 +30,10 @@ const pullRequest = z.object({
   head: z.object({ sha, ref: z.string() }),
   base: z.object({ ref: z.string() }),
 })
+/** GitHub lists pull requests among the issues. */
+const issues = z.array(z.object({ number: z.number().int(), pull_request: z.object({}).optional() }))
+const earlier = pullRequest.extend({ merged_at: z.string().nullable(), changed_files: z.number().int() })
+const files = z.array(z.object({ filename: z.string(), previous_filename: z.string().optional() }))
 const checkRuns = z.object({ check_runs: z.array(z.object({ id: z.number().int(), name: z.string(), status: z.string(), conclusion: z.string().nullable() })) })
 const statuses = z.object({ statuses: z.array(z.object({ context: z.string(), state: z.string() })) })
 const threads = z.object({
@@ -164,6 +170,31 @@ async function levelOf(url: string, branch: string, rows: Row[]): Promise<{ leve
     return { level: status === 'succeeded' && here.some(({ outcome, comment }) => outcome === 'opened' && !comment) ? 'none' : 'one', opener: id }
   }
   return { level: 'one' }
+}
+
+/**
+ * Why a change of these files needs a review though its Task asks for none: each pull request with the label FAULT that was
+ * merged into `dev`, whose Task asked for none too, and where the two changes meet.
+ */
+async function faultsOf(repository: Repository, paths: string[], rows: Row[]): Promise<string[]> {
+  const found: string[] = []
+  const labelled = await repository.pages(`issues?labels=${FAULT}&state=closed&`, (answer) => issues.parse(answer))
+  for (const { number, pull_request } of labelled) {
+    if (!pull_request) continue
+    const pull = earlier.parse(await repository.read(`pulls/${number}`))
+    if (pull.merged_at === null || pull.base.ref !== BASE || (await levelOf(pull.html_url, pull.head.ref, rows)).level !== 'none') continue
+    const changed = await repository.pages(`pulls/${number}/files?`, (answer) => files.parse(answer))
+    // GitHub ends the list of a very large change early, without a word.
+    if (changed.length < pull.changed_files)
+      throw new Error(`GitHub lists ${changed.length} of the ${pull.changed_files} files of pull request #${number}, which has the label ${FAULT}`)
+    const where = meeting(
+      paths,
+      changed.flatMap(({ filename, previous_filename }) => [filename, ...(previous_filename === undefined ? [] : [previous_filename])]),
+    )
+    if (where.length)
+      found.push(`a review is needed: pull request #${number}, merged without one and labelled \`${FAULT}\`, meets this one in ${where.join(', ')}`)
+  }
+  return found
 }
 
 /** The Works that the commits of a pull request name. */
@@ -459,7 +490,7 @@ async function judge(number: number): Promise<Answer> {
 
   const { red, check } = await checked(repository, head)
   const rows = await everyWork((params) => askHost('work.list', params))
-  const { level, opener, runs } = await levelOf(pull.html_url, pull.head.ref, rows)
+  const { level: asked, opener, runs } = await levelOf(pull.html_url, pull.head.ref, rows)
   const { found, join, heads, changes, conflicts, messages, last } = await fetched(checkout, [head, dev], async (run) => {
     const messages = await run('log', '--format=%B', `${dev}..${head}`)
     const found = [...(await reviewsOf(pull.html_url, rows)), ...(await insideOf(pull.html_url, messages, rows))]
@@ -482,6 +513,17 @@ async function judge(number: number): Promise<Answer> {
       ),
     }
   })
+
+  // Ordinary documents alone need no review at `one` either.
+  const faults =
+    asked === 'none' && !ordinary(changes)
+      ? await faultsOf(
+          repository,
+          changes.map(({ path }) => path),
+          rows,
+        )
+      : []
+  const level = faults.length ? 'one' : asked
 
   const met: string[] = []
   const missing: string[] = []
@@ -550,6 +592,7 @@ async function judge(number: number): Promise<Answer> {
       : `a review by an Account that ${newest ? 'did not write the newest change' : 'wrote no part of the change'} is needed`
     missing.push(`${lacks}${uncounted.length ? `; not counted: ${uncounted.join(', ')}` : ''}`)
   }
+  if (!enough) missing.push(...faults)
   if (unheld.length && !spared) missing.push(`who wrote a part of the change is not known: this Host does not hold the Work ${unheld.join(', ')}`)
   // Whether an Account that wrote nothing had quota then is not known here, so a reader is told.
   const older = counted
