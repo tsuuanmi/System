@@ -182,6 +182,8 @@ export interface Entry {
   head: string
   /** Of a review. */
   found?: Findings
+  /** Of a review: its Account wrote an older part of the change. */
+  older?: boolean
   /** Makes a finding fit to publish. Without it no finding of this review is shown. */
   clean?: (text: string) => string
 }
@@ -219,9 +221,9 @@ export function summaryBody(entries: readonly Entry[], head: string | undefined)
 
   const works: string[] = []
   let room = WORKS_ROOM
-  for (const { work, head: at, found } of entries.toReversed()) {
+  for (const { work, head: at, found, older } of entries.toReversed()) {
     const numbers = found?.numbers
-    const line = `- ${found ? 'Review' : 'Repair'} \`${work}\`, head \`${at.slice(0, 12)}\`${!found ? '' : numbers ? `: important ${numbers.important}, minor ${numbers.minor}, tests weakened ${numbers.weakened}` : ': numbers unknown'}`
+    const line = `- ${found ? 'Review' : 'Repair'} \`${work}\`, head \`${at.slice(0, 12)}\`${!found ? '' : numbers ? `: important ${numbers.important}, minor ${numbers.minor}, tests weakened ${numbers.weakened}` : ': numbers unknown'}${older ? '; its Account wrote an older part of the change' : ''}`
     room -= line.length + 1
     if (room < 0) break
     works.unshift(line)

@@ -38,10 +38,32 @@ export function gh(args: string[], input: () => string, state: any): Said {
     const at = Number(new URLSearchParams(query).get('page') ?? 1)
     return all.slice((at - 1) * 100, at * 100)
   }
+  if (state.refuses && address.includes(state.refuses)) return fail('gh: Bad Gateway (HTTP 502)\n')
   const under = `repos/${state.repository}/`
   if (!path!.startsWith(under)) return missing()
   const rest = path!.slice(under.length)
   if (rest === `pulls/${state.pull.number}`) return answer(state.pull)
+  // As GitHub does, it lists the open ones unless the query says otherwise, and pull requests among the issues.
+  if (rest === 'issues') {
+    const asked = new URLSearchParams(query)
+    const [wanted, label] = [asked.get('state') ?? 'open', asked.get('labels')]
+    const some = state.issues.filter((one: any) => (wanted === 'all' || one.state === wanted) && (!label || one.labels.includes(label)))
+    return answer(
+      page<any>(some).map(({ number, state, labels, merged_at, html_url }) => ({
+        number,
+        state,
+        labels: labels.map((name: string) => ({ name })),
+        ...(html_url ? { pull_request: { html_url, merged_at } } : {}),
+      })),
+    )
+  }
+  const [, other, list] = /^pulls\/(\d+)(\/files)?$/.exec(rest) ?? []
+  const pull = other && state.issues.find((one: any) => one.html_url && one.number === Number(other))
+  if (pull) {
+    const { files, labels, ...rest } = pull
+    if (list) return answer(page(files))
+    return answer({ changed_files: files.length, ...rest, labels: labels.map((name: string) => ({ name })) })
+  }
   if (rest === 'git/ref/heads/dev') return answer({ object: { sha: state.dev ?? tipOf(state.remote, 'dev') } })
   if (rest === `commits/${state.pull.head.sha}/check-runs`) return answer({ total_count: state.checks.length, check_runs: page(state.checks) })
   if (rest === `commits/${state.pull.head.sha}/status`) return answer({ total_count: state.statuses.length, statuses: page(state.statuses) })

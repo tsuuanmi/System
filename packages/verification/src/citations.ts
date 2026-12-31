@@ -89,6 +89,18 @@ const blockTags = (
  * one, so no passage is found across it.
  */
 const border = '\ud800'
+/**
+ * Stands in a text for a tag of a superscript, a subscript or a reference mark: no passage joins two digits across it. A
+ * zero-width space stands for any other tag within a line. A passage can begin and end at both.
+ */
+const raised = '\u206a'
+const markOf = (name = '') => (/^(?:su[bp]|xref)$/.test(name) ? raised : '\u200b')
+/** A text with one mark for those side by side, and no zero-width space at a space. */
+const tidyMarks = (text: string) =>
+  text
+    .replace(/\u200b+/g, '\u200b')
+    .replace(/(?:\u200b?\u206a)+\u200b?/g, raised)
+    .replace(/(?<!\S)\u200b|\u200b(?!\S)/g, '')
 /** What is read of a node of the HTML parser. */
 interface HtmlNode {
   type: string
@@ -169,8 +181,8 @@ function survey(first: HtmlNode | null) {
 }
 
 /**
- * The words of an HTML page. A line break stands where a block or a table cell ends. A zero-width space stands where
- * another element begins or ends with no space there: a passage can begin and end at it.
+ * The words of an HTML page. A line break stands where a block or a table cell ends. The mark of `markOf` stands
+ * where another element begins or ends.
  * The parser gets a vertical tab for a line break: its own line breaks take too much memory. In a `pre` it gets one for
  * each line break of the text, two form feeds for a tab and one for any other space. Two side by side part columns: a tab here.
  * A `pre` within one takes its builder: with one for each, a text would walk through those of all the `pre` around it.
@@ -191,10 +203,10 @@ function pageText(body: string): HtmlText {
     }
     walk(nodes as typeof elem.children, builder)
   }
-  const text = convert(body, {
+  const converted = convert(body, {
     wordwrap: false,
     baseElements: { selectors: ['*'] },
-    // Without the zero-width space, which is the mark here.
+    // Without the zero-width space, which is a mark here.
     whitespaceCharacters: ' \t\r\n\f',
     selectors: [
       ...blockTags.map((selector) => ({ selector, format: 'apart' })),
@@ -208,9 +220,9 @@ function pageText(body: string): HtmlText {
       },
       between: (elem, walk, builder) => {
         if (!read) return page(elem, walk, builder, {})
-        builder.addLiteral('\u200b')
+        builder.addLiteral(markOf(elem.name))
         walk(elem.children, builder)
-        builder.addLiteral('\u200b')
+        builder.addLiteral(markOf(elem.name))
       },
       title: (elem, walk, builder) => {
         if (!read) return page(elem, walk, builder, {})
@@ -244,8 +256,7 @@ function pageText(body: string): HtmlText {
     },
     limits: { maxInputLength: element.length + pageSizeLimit, maxBaseElements: 1 },
   })
-    .replace(/\u200b+/g, '\u200b')
-    .replace(/(?<!\S)\u200b|\u200b(?!\S)/g, '')
+  const text = tidyMarks(converted)
     .replace(/\f{2,}/g, '\t')
     .replace(/[^\S\v\t]+/g, ' ')
     .replace(/[ \t]?\v[ \t\v]*/g, '\n')
@@ -296,12 +307,22 @@ const xmlText = (body: string) =>
 /**
  * The tags of a paper, in JATS, that format words inside a sentence. Every other tag stays in the text, so that no passage
  * is found across it: it can part two paragraphs or cells, or stand for what the text lacks, such as an image or a formula.
+ * With each tag come the words up to the next one, and the start of the closing tag that ends its element there.
  */
 const inlineTag =
-  /<\/?(?:bold|italic|monospace|overline|roman|sans-serif|sc|strike|underline|sub|sup|styled-content|named-content|fixed-case|abbrev|xref|ext-link|uri|email|inline-supplementary-material)(?:[\s/][^<>]*)?>/g
+  /<(\/?)(bold|italic|monospace|overline|roman|sans-serif|sc|strike|underline|sub|sup|styled-content|named-content|fixed-case|abbrev|xref|ext-link|uri|email|inline-supplementary-material)(?:[\s/][^<>]*)?>(?=([^<]*)(<\/\2[\s>])?)/g
+/** An element of a paper that formats nothing but spaces. An empty `sub` or `sup` can stand for a mark that the text lacks. */
+const formattedSpace = /<(bold|italic|monospace|overline|roman|sans-serif|sc|strike|underline)(?:\s[^<>]*)?>((?:\s|&#(?:x0*[aA]0|0*160);)+)<\/\1\s*>/g
+/** An opening tag stays in the text when its element has no words, as it stands for what the text lacks. */
+const withoutInline = (xml: string) =>
+  xml
+    .replace(formattedSpace, '$2')
+    .replace(inlineTag, (tag, slash: string, name: string, words: string, end?: string) =>
+      !slash && (tag.endsWith('/>') || (end && !xmlText(words))) ? tag : markOf(name),
+    )
 /**
- * The text of a paper as `xmlText` reads it, with a zero-width space for each `inlineTag`, as in `pageText`: a passage can
- * begin and end at it. '' when its first `body` element is missing or holds no words.
+ * The text of a paper as `xmlText` reads it, with the mark of each tag that `withoutInline` takes out, as in `pageText`.
+ * '' when its first `body` element is missing or holds no words.
  */
 function paperText(xml: string): string {
   const shown = xml.replace(/<!--[^]*?(?:-->|$)/g, '')
@@ -309,7 +330,7 @@ function paperText(xml: string): string {
   if (start < 0) return ''
   const end = shown.indexOf('</body', start)
   const words = shown.slice(start, end < 0 ? undefined : end).replace(/<[^<>]*>/g, '')
-  return /\S/.test(words) ? xmlText(xml.replace(inlineTag, '\u200b')) : ''
+  return /\S/.test(words) ? tidyMarks(xmlText(withoutInline(xml))) : ''
 }
 /** What reads a page, here or in the thread. */
 export const readers = { pageText, jsonStrings, xmlText, paperText }
@@ -399,7 +420,7 @@ const dropped = /[\s`*|[\]\p{Cf}]+|\u034f(?=\p{M})/gu
 
 /**
  * A text as it is matched: `flat` is `whole` without what is dropped. Of `places`, `at` has the place in `whole` of each
- * character of `flat`, and `parted`, in order, each digit of `flat` that a line break, a tab or a pipe parts from the digit before it.
+ * character of `flat`, and `parted`, in order, each digit of `flat` that a line break, a tab, a pipe or `raised` parts from the digit before it.
  */
 interface Normal {
   whole: string
@@ -422,7 +443,7 @@ function normalize(text: string): Normal {
       for (const { 0: gap, index } of whole.matchAll(dropped)) {
         while (i < index) at[n++] = i++
         i += gap.length
-        if (/[\n\t|]/.test(gap) && /^\p{Nd}{2}$/u.test(flat.slice(Math.max(0, n - 1), n + 1))) parted.push(n)
+        if (/[\n\t|\u206a]/.test(gap) && /^\p{Nd}{2}$/u.test(flat.slice(Math.max(0, n - 1), n + 1))) parted.push(n)
       }
       while (n < at.length) at[n++] = i++
       return (known = { at, parted })
@@ -454,15 +475,15 @@ function unclosed(passage: Normal): Normal[] {
   return flat === passage.flat ? [] : [{ ...passage, flat }].filter(hasWord)
 }
 /** What stands behind a passage whose closing marks are set aside. It never reads all 50 characters of a side, so that `$` is the end of the text. */
-const closing = /^\p{Cf}{0,9}(?:(?:[.,;:…]\p{Cf}?){1,20}(?:\s|$)|\s{0,39}(?:[\n\v\f\r]|$))/u
+const closing = /^\p{Cf}{0,9}(?:(?:[.,;:…]\p{Cf}?){1,20}(?:\s|$)|[\s\u206a]{0,39}(?:[\n\v\f\r]|$))/u
 
 /** Scripts that write no space between words: there an edge within a run of letters is no edge within a word. */
 const unspaced =
   /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Bopo}\p{scx=Yiii}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}\p{scx=Tibt}\p{scx=Lana}\p{scx=Talu}\p{scx=Java}\p{scx=Bali}]/u
 /** The letter before a passage can end an escape of JSON, a script or an address, such as the one of a line break; `\x` and `%` count for a mark or a space. */
 const escapeEnd = /\\(?:[bfnrt]|u[0-9a-fA-F]{4})$|(?:\\x|%)(?:[0-2][0-9a-f]|3[a-f]|40|5[b-f]|60|7[b-f])$/i
-/** What shows nothing and ends no word, unlike the zero-width space. */
-const invisible = /(?!\u200b)\p{Cf}/gu
+/** What shows nothing and ends no word, unlike the marks of `markOf`. */
+const invisible = /(?![\u200b\u206a])\p{Cf}/gu
 
 /** What stands before a place in a text and what stands after it. */
 type Sides = [before: string, after: string]
@@ -570,7 +591,7 @@ function* placesOf(text: string, passage: string): Generator<number, undefined> 
 const searchLimit = 160 * pageSizeLimit
 /**
  * Whether the text says the passage: with whole words and numbers at its edges, and with no digits side by side that a
- * line break, a tab or a pipe parts in the text. Undefined when `search` has nothing left before that is known. `closedIn` are
+ * line break, a tab, a pipe or `raised` parts in the text. Undefined when `search` has nothing left before that is known. `closedIn` are
  * texts with the `flat` of this one, in each of which `closing` must stand behind the passage.
  */
 function says(text: Normal, passage: Normal, search: { left: number }, sides = sidesIn(text.whole), closedIn: Normal[] = []): boolean | undefined {
@@ -587,7 +608,11 @@ function says(text: Normal, passage: Normal, search: { left: number }, sides = s
       if (parted[middle]! > from) high = middle
       else low = middle + 1
     }
-    for (; parted[low]! < from + flat.length; low++) if (own[parted[low]! - from] === own[parted[low]! - from - 1]! + 1) return true
+    for (; parted[low]! < from + flat.length; low++) {
+      const n = parted[low]! - from
+      // A sign of Markdown between them, such as that of bold, parts nothing.
+      if (!/[\s|[\]]/.test(passage.whole.slice(own[n - 1]! + 1, own[n]))) return true
+    }
     return false
   }
   while (search.left > 0) {
@@ -617,7 +642,7 @@ const needsJavaScript =
   /\b(?:enable|activate|allow|turn on|requires?|needs?) (?:JavaScript|JS)\b|\b(?:JavaScript|JS) (?:is|must be|has to be|needs to be) (?:currently )?(?:disabled|enabled|not enabled|required|turned off|turned on)\b/i
 
 /** A page text without the marks of its reader. */
-const unmarked = (text: string) => text.replace(/\u200b|\ud800\n|\n?\ud800$/g, '')
+const unmarked = (text: string) => text.replace(/[\u200b\u206a]|\ud800\n|\n?\ud800$/g, '').trim()
 
 /** Whether all that an HTML page shows is its title, which it does without a `body` tag, beside a script. */
 function onlyTitle(body: string, words: string): boolean {

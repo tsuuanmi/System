@@ -12,7 +12,7 @@ import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { evidenceOf } from '@system/api/evidence'
+import { attemptsIn, evidenceOf, leftOver, newestAttempt, wroteWith } from '@system/api/evidence'
 import {
   ApiError,
   projectName as projectNameSchema,
@@ -529,8 +529,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const standsBy = (worker: Worker, required: readonly string[]): boolean => required.some((capability) => !worker.capabilities.includes(capability))
   /**
    * The Workers with every capability, less those of a passed-over provider and those whose login is barred, or is the one that
-   * a barred ref has now: a review never goes to an Account that wrote the change, nor to one that shares its login, and an
-   * Account keeps its ref when the operator changes its login setting.
+   * a barred ref has now: who is barred from a review is so with each Account that shares its login, and an Account keeps its
+   * ref when the operator changes its login setting.
    */
   const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] => {
     const logins = new Set([...barred, ...workers.filter((worker) => barred.includes(worker.ref)).map(login)])
@@ -559,12 +559,19 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           }),
       ),
     )
-  /** The logins and refs that may not take a step: those that wrote the change under review, and the logins of the other lanes. */
-  const barredFor = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): string[] => [
-    ...(work.admitted.review?.writers ?? []),
-    ...(work.rounds && move.produces === 'text' ? [...(work.rounds.writers ?? []), ...gaveNone(work, move.step)] : []),
-    ...laneLogins(work, move.step).keys(),
-  ]
+  /** The logins and refs that wrote the change a step reviews, and of them those of its newest change when that is known. */
+  const wroteFor = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): { writers?: string[]; newest?: string[] | undefined } =>
+    work.admitted.review ?? (move.produces === 'text' ? work.rounds : undefined) ?? {}
+  /**
+   * The logins and refs that may not take a step: those that wrote the change under review, those that gave no review of it, and
+   * the logins of the other lanes. When no Account that wrote nothing can take the review, now or once it is idle, only those of the newest change are left of the writers.
+   */
+  const barredFor = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, at: number): string[] => {
+    const { writers = [], newest } = wroteFor(work, move)
+    const others = [...(work.rounds && move.produces === 'text' ? gaveNone(work, move.step) : []), ...laneLogins(work, move.step).keys()]
+    const someoneElse = () => candidates(work, move, [...writers, ...others], passedOver(work, move, at), at).length > 0
+    return [...(newest === undefined || someoneElse() ? writers : newest), ...others]
+  }
   /**
    * Prefer an unused provider among regular Accounts before considering stand-bys. Wait for its busy Account only
    * while fewer than two providers write or wrote reports; after that prefer an idle Account of an unused provider.
@@ -582,7 +589,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         return last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') ? [[providerOf(last.worker), id] as const] : []
       }),
     )
-    const barred = barredFor(work, move)
+    const barred = barredFor(work, move, at)
     const fresh = candidates(work, move, barred, new Map([...taken, ...refused]), at).find((worker) => taken.size < 2 || !busy(worker))
     const [any] = candidates(work, move, barred, refused, at)
     if (fresh && any && (!standsBy(fresh, move.capabilities) || standsBy(any, move.capabilities))) return taken
@@ -656,7 +663,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   /** The untried Workers a step may go to whose return is known, the first one back first. */
   const returns = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, from: number): { worker: Worker; at: number }[] =>
-    capable(move.capabilities, barredFor(work, move), passedOver(work, move, from))
+    capable(move.capabilities, barredFor(work, move, from), passedOver(work, move, from))
       .filter((worker) => !move.tried.includes(worker.ref))
       .flatMap((worker) => {
         const at = returnOf(worker, from)
@@ -707,7 +714,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (inPool(work.admitted.workflow, move.step)) return undefined
     const own = writerFor(work, move, at)
     if (own) return own.back === undefined ? undefined : { ref: own.worker.ref, step: move.step, at: own.back, wrote: true }
-    if (candidates(work, move, barredFor(work, move), passedOver(work, move, at), at).length > 0) return undefined
+    if (candidates(work, move, barredFor(work, move, at), passedOver(work, move, at), at).length > 0) return undefined
     const [first] = returns(work, move, at)
     return first && first.at <= readyAt(work, move.step) + RETURN_MS ? { ref: first.worker.ref, step: move.step, at: first.at } : undefined
   }
@@ -731,7 +738,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   /** The untried idle Workers a step may go to that are over their ceiling or rest: an answer can bring one back before its known return. */
   const away = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, at: number): Worker[] =>
-    capable(move.capabilities, barredFor(work, move), passedOver(work, move, at)).filter(
+    capable(move.capabilities, barredFor(work, move, at), passedOver(work, move, at)).filter(
       (worker) => !move.tried.includes(worker.ref) && !busy(worker) && ['over', 'resting'].includes(rank([worker], at).states[worker.ref]!.state),
     )
   /**
@@ -1345,7 +1352,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const blocked = (work: WorkState, move: Move, at: number): ReturnType<typeof closed> => {
     const shut = closed(work, move, at)
     if (shut || move.kind !== 'worker' || writerFor(work, move, at)) return shut
-    const barred = barredFor(work, move)
+    const barred = barredFor(work, move, at)
     const passed = passedOver(work, move, at)
     const eligible = capable(move.capabilities, barred, passed).filter((worker) => !move.tried.includes(worker.ref))
     const best = candidates(work, move, barred, passed, at)
@@ -1561,7 +1568,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             }
           }
           if (move.kind === 'worker') {
-            const barred = barredFor(work, move)
+            const barred = barredFor(work, move, at)
             const before = workers
             // A lane passes over by what the readings say, so all it may go to are read first.
             const idle = capable(move.capabilities, barred, otherLanes(work, move.step) ? undefined : passedOver(work, move, at)).filter(
@@ -1598,7 +1605,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
                 await append(id, { type: 'terminal', at: now(), status: 'failed', reason: taken })
                 return true
               }
-              await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
+              const older = capable(move.capabilities, wroteFor(work, move).writers).includes(worker) ? {} : { older: true as const }
+              await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker), ...older })
               const last = writer && changeBefore(work, move)
               launch(
                 work,
@@ -1806,11 +1814,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return undefined
   }
 
+  /** The dispatch of an Attempt, as the record has it. */
+  const dispatchOf = (work: WorkState, attempt: string) =>
+    table
+      .get(work.view.id)!
+      .events.filter((event) => event.type === 'dispatched')
+      .findLast((event) => event.attempt === attempt)
   /** The login that made an Attempt: the one of its dispatch, or its Worker when the record names no login. */
-  const loginOf = (work: WorkState, attempt: Attempt): string | undefined => {
-    const dispatch = table.get(work.view.id)!.events.findLast((event) => event.type === 'dispatched' && event.attempt === attempt.id)
-    return (dispatch?.type === 'dispatched' ? dispatch.login : undefined) ?? attempt.worker
-  }
+  const loginOf = (work: WorkState, attempt: Attempt): string | undefined => dispatchOf(work, attempt.id)?.login ?? attempt.worker
   /**
    * The logins and the refs of the Workers that made an Attempt of a change of a Work, less each Attempt whose recorded end names the commit it was
    * given as its change: only that proves it left nothing.
@@ -1832,12 +1843,29 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     )
   }
 
-  /** The logins and refs that wrote a part of a pull request: those of these Works on it, and of each earlier Work that a commit of it names, from whose commit a Work can go on. */
-  const writersIn = async (works: readonly WorkState[], repository: string, mergeBase: string, head: string): Promise<string[]> => {
-    const messages = await git(repository, ['log', '--format=%B', `${mergeBase}..${head}`])
-    const named = new Set([...messages.matchAll(/^Attempt: (w-[0-9a-f]+)\.\S+$/gm)].map(([, id]) => id!))
-    const authors = [...named].flatMap((id) => state(id) ?? [])
-    return [...new Set([...works, ...authors].flatMap(writersOf))]
+  /**
+   * The logins and refs that wrote a part of a pull request: those of `works`, the first Work of it and its repairs, and of
+   * each earlier Work that a commit of it names, from whose commit a Work can go on. In `newest` are those of its newest
+   * change, with those that left a change in `works` which no commit of it names, when each such Attempt is known with its login.
+   */
+  const writersIn = async (
+    works: readonly WorkState[],
+    repository: string,
+    mergeBase: string,
+    head: string,
+  ): Promise<{ writers: string[]; newest?: string[] }> => {
+    const named = attemptsIn(await git(repository, ['log', '--format=%B', `${mergeBase}..${head}`]))
+    const authors = [...new Set(named.values())].flatMap((id) => state(id) ?? [])
+    const last = await newestAttempt((...args) => git(repository, args), mergeBase, head)
+    const made = last && state(last.work)
+    const logins = made && wroteWith(made.view.steps, last.attempt)?.map(({ id }) => dispatchOf(made, id))
+    logins?.push(...works.flatMap((work) => leftOver(work.view.steps, named).map(({ id }) => dispatchOf(work, id))))
+    return {
+      writers: [...new Set([...works, ...authors].flatMap(writersOf))],
+      ...(logins?.every((one) => one?.login !== undefined)
+        ? { newest: [...new Set(logins.flatMap((one) => [one!.login, one!.worker].filter((name) => name !== undefined)))] }
+        : {}),
+    }
   }
 
   /** Whether a step makes a change, and no text. */
@@ -2127,12 +2155,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return refuse(`the head of the pull request ${pr.url} could not be fetched: ${message(error)}`)
     }
     const chain = chainOf(root)
-    const writers = await writersIn(chain, root.admitted.repository, found.mergeBase, found.head.commit).catch((error: unknown) =>
+    const wrote = await writersIn(chain, root.admitted.repository, found.mergeBase, found.head.commit).catch((error: unknown) =>
       refuse(`the commits of the pull request ${pr.url} could not be read: ${message(error)}`),
     )
     const evidence = evidenceFor(named, pr, found.head.commit, found.mergeBase, root.admitted.check, await reportsOn(chain.filter(landed), refuse))
     return {
-      review: { work: named, number, url: pr.url, repository: target, head: found.head, mergeBase: found.mergeBase, evidence: '', writers },
+      review: { work: named, number, url: pr.url, repository: target, head: found.head, mergeBase: found.mergeBase, evidence: '', ...wrote },
       evidence,
     }
   }
@@ -2469,7 +2497,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         () => '',
       )
       const found = findingsOf(text)
-      const entry: Entry = { work: name, head: at, found }
+      // The review is that of the last Attempt of its step.
+      const reader = (work.view.steps.find(({ id }) => id === step) ?? work.view.steps.at(-1)!).attempts.at(-1)!
+      const entry: Entry = { work: name, head: at, found, older: dispatchOf(work, reader.id)?.older === true }
       if (entry.head === head && found.important.length) {
         try {
           entry.clean = await fitFindings(work.view.id, text, guard)
@@ -2647,8 +2677,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
                   work.admitted.check,
                   await reportsOn([work], missing),
                 )
-                const writers = await writersIn([work], work.admitted.repository!, mergeBase, head.commit)
-                outcome = { ...outcome, writers, evidence: (await artifacts.putText({ kind: 'review-evidence', text, work: id })).id }
+                const wrote = await writersIn([work], work.admitted.repository!, mergeBase, head.commit)
+                outcome = { ...outcome, ...wrote, evidence: (await artifacts.putText({ kind: 'review-evidence', text, work: id })).id }
               }
             }
           }

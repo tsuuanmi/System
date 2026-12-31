@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./files": "./src/files.ts",
+    "./inbox": "./src/inbox.ts",
+    "./learning": "./src/learning.ts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
@@ -13,6 +16,7 @@
     "@system/artifacts": "workspace:*",
     "@system/verification": "workspace:*",
     "@system/work": "workspace:*",
+    "yaml": "catalog:",
     "zod": "catalog:"
   }
 }

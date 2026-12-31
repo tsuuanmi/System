@@ -18,7 +18,7 @@ Most of this is [no barrier yet](development-phase.md).
 
 ## Review and merge
 
-- **A review is made on a login that wrote none of the change**, and holds for the head it read and what the [gate](../../packages/gate/docs/conditions.md#the-review) lets follow. The reviewer says whether a fault is older than the change.
+- **Whoever wrote the newest change never reviews it. An Account that wrote an older part reviews only when none that wrote nothing can, now or once it is idle.** A review holds for the head it read and what the [gate](../../packages/gate/docs/conditions.md#the-review) lets follow. The reviewer says whether a fault is older than the change.
 - An agent's comment begins with its role and model; any other is the Operator's. A session puts its own review there.
 - **The Host never merges.** A Coordinator does, or the [merge program](../../packages/merge/README.md) where the gate answers `merge`; [a draft](../../packages/merge/docs/drafts-and-hold.md#drafts) only once its Works have ended. The label `hold` keeps one from it.
 - The git host protects `dev`, for administrators too: the required check passes and every conversation is resolved.
@@ -40,13 +40,14 @@ Only the rows of [`website`](../../packages/website/README.md) and its [check of
 
 ## The findings loop
 
-Unasked, a Coordinator's program outside the Host may submit unlimited `development` Works for faults of System's repository, whose **drafts** are opened, checked, reviewed and repaired at most twice. Only a Coordinator submits a fault twice.
+Unasked, a Coordinator's program outside the Host may submit unlimited `development` Works for faults of System's repository, whose **drafts** are opened, checked and reviewed, and get at most two repairs. Only a Coordinator submits a fault twice.
 
 - **Sources,** ordered by failure frequency: Work failures recorded at least twice in three days; minor findings of merged pull requests' last reviews; and one repository part a Worker reads daily.
-- **One qualifies** when a second Worker saw it happen at the pinned commit **and** shows it in the newest code by file and line; one only read is a Coordinator's.
+- **A fault qualifies** when a second Worker saw it happen at the pinned commit **and** shows it in the newest code by file and line; one only read is a Coordinator's.
 - That Worker writes the Task: what it saw and, as first criterion, a test that fails before the change for the named cause, else the Work stops. It quotes only the Host's record and code, naming outside sources by Work ID.
-- Before the change it waits for every open pull request sharing a file, and once its own is open only for earlier ones. It changes no file another running loop Work changes.
+- Before the change it waits for every open pull request that shares a file, and once its own is open only for those opened earlier. It changes no file that another running Work of the loop changes.
 - It marks none ready, merges none, closes none. Each draft gets an independent review, and `hold` until its Work ended and a Coordinator read it. It names System as author.
+- **Once the last ten ended Works of the loop pass** (at least 7 merged, each merged one judged after its merge, at most 1 with its fault still there), its new drafts get no `hold` for a reading. One with a known fault is still held, and one already held keeps the label until a Coordinator takes it off. When a later ten do not pass, new drafts are held again and open drafts of the loop that had no `hold` get it.
 - **Never under the grant, asked first:** logins, permissions, CI, the Check and what runs or contains it, a new dependency, a raised version, an install script, a test deleted, skipped, loosened or isolated, a release, the installed Host, its settings, `docs/architecture/`, `docs/requirements/`, the merge rule and these limits. Such a finding goes to `propose` with its reason.
-- **After a merge** another Worker runs the case at the merged commit and its parent. Host-record faults are also counted 3 days before the Work and 3 once a release with the change serves. Helped, not helped or unclear is kept with that release.
-- **It stops** until the Operator answers, at a broken limit or after two in a row, or four of the last ten, were dropped or unhelpful; a switch ends it. Dropped includes Works without pull requests. Its Works count apart from System's task measures.
+- **After a merge** another Worker runs the case at the merged commit and its parent. Host-record faults are also counted 3 days before the Work and 3 once a release with the change serves. The answer, kept with that release, is helped, helped in part, not helped or unclear. Helped in part: the fault itself is gone, and what got worse harms less, and less often, than the fault did. What is left is judged like any other fault and gets a Task only when worth a repair. A change whose fault still comes, or that made something worse by as much, did not help. A loop pull request may take back or narrow an unhelpful or harmful change of the loop.
+- **It stops** until the Operator answers, at a broken limit or after two in a row, or four of the last ten, were dropped or unhelpful; helped in part and unclear do not count to the stop. A switch ends it. Dropped includes Works without pull requests. Its Works count apart from System's task measures.

@@ -1,6 +1,6 @@
-# An independent reading of a pull request: a Worker that did not write the change reads it at its head and says whether the evidence holds. The Host names it with its short findings in the one comment on the pull request's reviews; it merges nothing and blocks nothing.
+# An independent reading of a pull request: a Worker that did not write its newest change reads it at its head and says whether the evidence holds. The Host names it with its short findings in the one comment on the pull request's reviews; it merges nothing and blocks nothing.
 id: review
-version: 13
+version: 14
 task:
   title: { kind: line, required: true }
   reviews: { kind: line, required: true }
@@ -12,7 +12,7 @@ steps:
     produces: text
     repository: read
     instructions: |
-      You review a pull request you did not write, at its head. The Evidence below holds the Task of the change, the reports of the Workers that made it and the head, merge base and Check command.
+      You review a pull request whose newest change you did not write, at its head. Your Account may have written an older part of it: judge every part as strictly as if others wrote it. The Evidence below holds the Task of the change, the reports of the Workers that made it and the head, merge base and Check command.
       Read the Task, then the change and the code it touches (what calls it, what it calls and the tests of both), then the reports (the Evidence names the command that shows the change). Never take a report's word: open what it names.
       For each acceptance criterion of the Task, open what its evidence names and say whether the evidence holds, does not hold or cannot be told, and why.
       Name each rule of the architecture the repository has written down (what belongs where, where a fact lives) that the change touches and that no test already proves, and say `broken`, `kept` or `cannot be judged from what was read` for each, with the document and line you judged it against (a passage that only describes or proposes is no rule, and a passage that requires or forbids is one whatever the status of its document, and a rule the change itself rewrites is judged as it stood before and the rewriting is named); where the repository has written none, say so.

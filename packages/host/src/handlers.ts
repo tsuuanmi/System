@@ -1,6 +1,7 @@
 /** The client contract carried out by a booted Host: each operation of `@system/api` answered from the rows' services. */
 import type { Context } from '@deepseek-ai/cordis'
 import { ApiError, type Handlers, type Result } from '@system/api'
+import { pairOf } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import type {} from '@system/artifacts'
 import type {} from '@system/work'
@@ -29,6 +30,21 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
   const mounted = mountedOf(ctx)
   const research = () => mounted('research')
   const tasks = () => mounted('tasks')
+  /** The topics that the Schedules of a Project name; none where these cannot be read, as for the dashboard. */
+  const scheduled = async (project: string) => {
+    const schedule = ctx.get('schedule')
+    if (!schedule) return []
+    let listed: Result<'schedule.list'>
+    try {
+      listed = await schedule.operations['schedule.list']({ project })
+    } catch {
+      return []
+    }
+    return listed.schedules.flatMap(({ name, questions }) => {
+      const asked = questions.filter(({ resting }) => !resting)
+      return asked.length ? asked.map(({ file }) => pairOf(file)?.topic ?? name) : [name]
+    })
+  }
   return {
     status: ({ hours }) =>
       status(
@@ -76,6 +92,10 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'research.list': (params) => research().list(params),
     'research.show': ({ work: id }) => research().show(id),
     'research.change': (params) => research().change(params),
+    'direction.list': (params, signal) => research().directions(params, signal),
+    'topic.show': (params, signal) => research().topic(params, signal),
+    'research.say': async (params, signal) =>
+      research().say(params, params.kind === 'feedback' && params.topic !== undefined ? await scheduled(params.project) : [], signal),
     'research.cleanable': () => research().clean({ delete: false, limit: 0 }),
     'research.clean': async (params) => {
       if (!params.delete) return research().clean(params)

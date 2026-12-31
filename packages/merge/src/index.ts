@@ -231,6 +231,8 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
     }
   }
 
+  /** Those whose CI this run started, or would start: nothing may tell of it yet. */
+  const started = new Set<number>()
   // A merge goes before a start and a join, which it could put out of date.
   for (const { why, ...judged } of unstarted) {
     const { number, head } = judged
@@ -243,6 +245,7 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
       const no = await against(judged, true)
       const failure = no || !acts ? undefined : await start(github, judged)
       if (failure) throw new Error(failure)
+      if (!no) started.add(number)
       tell(number, head, no ? 'wait' : acts ? 'started' : 'start', no ? `${no}; ${why}` : why)
     } catch (error) {
       tell(number, head, 'wait', `not started: ${failed(error)}`)
@@ -259,7 +262,8 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
         }
         if (parents.length < 2) continue
         const runs = await github.checks(head, `#${number}`)
-        if (runs.length && runs.every(({ status }) => status === 'completed')) continue
+        const waits = runs.length ? runs.some(({ status }) => status !== 'completed') : started.has(number) || (await github.going(head, `#${number}`))
+        if (!waits) continue
         // One that would not be merged after its CI either holds nothing back.
         if (judged.draft && (await works(judged))) continue
         stop = `#${number} was joined with ${BASE} and waits for its CI`
