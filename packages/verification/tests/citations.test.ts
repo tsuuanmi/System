@@ -555,6 +555,7 @@ test('a paper of PubMed Central behind a browser check is read from the service 
   requests.length = 0
   refused = paperService
   assert.match(await check(`${pmc}/articles/PMC1/`), /\(browser check\)/)
+  refused = ''
   assert.match(await check(`${pmc}/articles/PMC99/`), /1 not found, 0 not opened/, 'a page that opens is read as it is')
   for (const address of [
     `${pmc}/search/PMC1/`,
@@ -562,6 +563,8 @@ test('a paper of PubMed Central behind a browser check is read from the service 
     `${pmc}/pmc/articles/PMC1/`,
     `${www}/articles/PMC1/`,
     `${pmc}/articles/PMC1/away`,
+    `${pmc}/articles/PMC1/bin/supplement-1.html`,
+    `${pmc}/articles/PMC1/table/T9/`,
     'https://other.test/articles/PMC1/',
     'https://pmc.ncbi.nlm.nih.gov.other.test/articles/PMC1/',
   ]) {
