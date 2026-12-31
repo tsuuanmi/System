@@ -34,6 +34,8 @@ Without an Account, `claude-code` registers `claude-code/1` on the operator's ow
 | `allowNestedNamespaces` | `false` | With the sandbox on: commands may make user namespaces, as bubblewrap does. Refused on macOS |
 | `machines` | `[]` | [Other machines](other-machines.md) that run Attempts. Refused on macOS |
 
+No field sets the prompt cache: the CLI of the step `review` is started with `CLAUDE_CODE_PROMPT_CACHE_TTL=5m`, which CLI 2.1.242 or later reads, because the turns of a review nearly always follow each other within five minutes and a five-minute cache costs less to write than one of an hour. Every other step keeps the CLI's own default: its commands can take longer than five minutes, and a short cache would be lost and written again.
+
 ## An Account of either row
 
 | Field | Default | Meaning |

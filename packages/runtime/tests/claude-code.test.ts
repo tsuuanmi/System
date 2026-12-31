@@ -2608,6 +2608,11 @@ test(
     assert.ok(read.entries.includes('README.md'), 'a file of the head is there to read')
     assert.equal(read.git, true)
     assert.equal(read.cwd, join(root, `${WORK}.review.1`, 'work'))
+    assert.deepEqual(
+      [read.env.CLAUDE_CODE_PROMPT_CACHE_TTL, observed.env.CLAUDE_CODE_PROMPT_CACHE_TTL],
+      ['5m', undefined],
+      'the step review alone has the short prompt cache',
+    )
     assert.match(read.prompt, new RegExp(`git checkout of commit ${reviewing.base.commit}; what you change there is thrown away`))
     assert.match(
       read.prompt,
