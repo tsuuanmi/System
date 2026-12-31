@@ -19,7 +19,7 @@ import { commitTree, git, tipOf, treeOn } from '../../reports/tests/support/remo
 import { soloFrom } from '../../work/tests/support/solo.ts'
 import { workflows } from '../../work/src/workflows.ts'
 import { run as command } from '../src/index.ts'
-import { asks, isRead } from '../src/rule.ts'
+import { asks, isRead, meeting } from '../src/rule.ts'
 import { standIn } from './support/gh.ts'
 
 /** `run` changes the directory and the environment of the process: the slowest tests have each their own. */
@@ -197,6 +197,10 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     allows: true,
     /** What `gh` says is the tip of `dev`, when it is not that of the remote. */
     dev: undefined as string | undefined,
+    /** The other pull requests, and the issues, which have no address here. */
+    issues: [] as object[],
+    /** A part of the address of each read that GitHub refuses. */
+    refuses: undefined as string | undefined,
   }
   const hub = standIn(bin, github)
   /** Makes a commit the head of the pull request. */
@@ -354,6 +358,8 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     head,
     remote,
     github,
+    /** Every call of `gh`. */
+    made: hub.made,
     push,
     review,
     works,
@@ -670,6 +676,23 @@ describe('what the change itself asks', () => {
   test('each change of what is installed, or how, is asked, and a version that the lock file has is not', () =>
     rows(dependencies, (_, change, ...reasons) => gives(asksOf(BASE, change), reasons)))
 })
+
+test('two changes meet in each package both change, in a file all packages share when both change a package or such a file, and in a file of no package that both change', () =>
+  rows<[string, string[], string[], string[]]>(
+    [
+      ['one package', ['packages/api/src/a.ts', 'packages/api/src/b.ts'], ['packages/api/README.md', 'packages/git/src/a.ts'], ['packages/api']],
+      ['two packages', ['packages/api/src/a.ts'], ['packages/git/src/a.ts'], []],
+      ['a shared file of the other', ['packages/api/src/a.ts'], ['tsconfig.json'], ['tsconfig.json']],
+      ['a shared file of this one', ['scripts/new.sh'], ['packages/git/src/a.ts'], ['scripts/new.sh']],
+      ['a shared file of each', ['package.json'], ['.github/a.yml'], ['.github/a.yml', 'package.json']],
+      ['a file of no package that both change', ['install.sh', 'packages/api/src/a.ts'], ['install.sh'], ['install.sh']],
+      ['another file of no package', ['install.sh'], ['biome.md', '.agents/skills/test/SKILL.md'], []],
+      ['a file of no package and a package', ['install.sh'], ['packages/api/src/a.ts'], []],
+      ['a file of no package and a shared file, on either side', ['install.sh'], ['package.json'], []],
+      ['a shared file and a file of no package', ['package.json'], ['install.sh'], []],
+    ],
+    (_, ours, theirs, found) => assert.deepEqual(meeting(ours, theirs), found),
+  ))
 
 // One after another: a run has the directory and the environment of this process, and the setup runs `git` synchronously, which would keep the stand-ins of another test from answering in time.
 describe('the command', () => {
@@ -1077,14 +1100,14 @@ describe('the command', () => {
     return repaired(here, opener, files)
   }
   const unread = /missing: no review Work that succeeded has read this pull request$/
+  const spared = [/met: /, /met: /, /met: /, new RegExp(`met: no review is needed: the Task of Work ${opener} asks for none$`)]
 
   it('a Task that asks for no review is `merge` without one and says so, and what a review names all the same, or the change itself, is held or asked', {
     timeout: LIMIT,
   }, async (t) => {
     const here = await site(t, { reviews: [] })
-    const none = [/met: /, /met: /, /met: /, new RegExp(`met: no review is needed: the Task of Work ${opener} asks for none$`)]
     const head = openedBy(here, { review: 'none' })
-    await answers(here, 'merge', ...none)
+    await answers(here, 'merge', ...spared)
     const again = '2026-12-02T00:00:00.000Z'
     for (const [found, ...reasons] of [
       [{ text: line(1, 0, 'none') }, /missing: .* names 1 important/],
@@ -1107,6 +1130,124 @@ describe('the command', () => {
     const rule = await site(t, { reviews: [] })
     openedBy(rule, { review: 'none' }, 'opened', { 'packages/gate/src/new.ts': 'new\n' })
     await answers(rule, 'ask', /ask: the change touches the merge rule/)
+  })
+
+  const faulty = `w-${'d'.repeat(16)}`
+  /** Another pull request, merged into `dev` with the label, that a Work whose Task says `review` opened and that changed these files. */
+  const late = (
+    here: Site,
+    { files = ['packages/api/src/z.ts'], review = 'none', ...more }: { files?: string[]; review?: string; [key: string]: unknown } = {},
+  ) => {
+    const url = 'https://github.com/example/system/pull/5'
+    here.artifacts.set(`task-${faulty}`, JSON.stringify({ review }))
+    development(here, faulty, 'claude-code/1', {
+      publication: { number: 5, url, attempts: [{ at: '2026-11-01T00:00:00.000Z', outcome: 'opened', number: 5, url }] },
+    })
+    return {
+      number: 5,
+      state: 'closed',
+      html_url: url,
+      merged_at: '2026-11-02T00:00:00Z',
+      head: { sha: 'e'.repeat(40), ref: `fix/early-w${'d'.repeat(8)}` },
+      base: { ref: 'dev' },
+      labels: ['late-fault'],
+      files: files.map((filename) => ({ filename, status: 'modified' })),
+      ...more,
+    }
+  }
+  const braked = (where: string) =>
+    new RegExp(`missing: a review is needed: pull request #5, merged without one and labelled \`late-fault\`, meets this one in ${where}$`)
+
+  it('a merged change that nobody read and that is labelled `late-fault` puts one review back for its packages, until that review or the end of the label', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const here = await site(t, { reviews: [] })
+    const head = openedBy(here, { review: 'none' })
+    await answers(here, 'merge', ...spared)
+    const fault = late(here)
+    here.github.issues = [fault]
+    const brake = braked('packages/api')
+    await answers(here, 'not-yet', unread, brake)
+    // The writer of the change gives none that counts.
+    const wrote = here.review({ head, worker: 'claude-code/1' })
+    await answers(here, 'not-yet', /missing: a review by an Account that did not write the newest change is needed/, brake)
+    here.works.delete(wrote)
+    const found = here.review({ head, text: line(1, 0, 'none') })
+    await answers(here, 'not-yet', /missing: .* names 1 important/)
+    here.works.delete(found)
+    const clean = here.review({ head })
+    await answers(here, 'merge', ...four)
+    here.works.delete(clean)
+    await answers(here, 'not-yet', unread, brake)
+    here.github.issues = [{ ...fault, labels: ['bug'] }]
+    await answers(here, 'merge', ...spared)
+  })
+
+  it('the label puts no review back elsewhere, for ordinary documents, or from a change that was reviewed or not merged into dev', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const here = await site(t, { reviews: [] })
+    openedBy(here, { review: 'none' })
+    const row = async (name: string, more: Parameters<typeof late>[1], ...reasons: RegExp[]) => {
+      here.github.issues = [late(here, more)]
+      await rows([[name]], () => answers(here, reasons.length ? 'not-yet' : 'merge', ...(reasons.length ? reasons : spared)))
+    }
+    await row('the same package', {}, unread, braked('packages/api'))
+    await row('another package', { files: ['packages/git/src/a.ts'] })
+    await row('one review', { review: 'one' })
+    await row('two reviews', { review: 'two' })
+    await row('closed without a merge', { merged_at: null })
+    await row('merged into another branch', { base: { ref: 'main' } })
+    // GitHub gives a moved file once, with both its paths.
+    const filename = 'packages/git/src/z.ts'
+    here.github.issues = [{ ...late(here), files: [{ filename, status: 'renamed', previous_filename: 'packages/api/src/z.ts' }] }]
+    await answers(here, 'not-yet', unread, braked('packages/api'))
+    await row('a file that all packages share', { files: ['tsconfig.json'] }, unread, braked('tsconfig.json'))
+    const pages = await site(t, { change: { 'docs/a.md': 'a\n' }, reviews: [] })
+    openedBy(pages, { review: 'none' }, 'opened', { 'packages/api/README.md': 'api\n' })
+    pages.github.issues = [late(pages, { files: ['packages/api/README.md', 'docs/a.md', 'package.json'] })]
+    await answers(pages, 'merge', ...spared)
+    assert.ok(!pages.made.some((call) => call.includes('issues')), 'the label decides nothing for them, so it is not read')
+  })
+
+  it('every labelled pull request and every file of one is read, and when GitHub refuses or cuts a list there is no answer', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const here = await site(t, { reviews: [] })
+    openedBy(here, { review: 'none' })
+    const elsewhere = Array.from({ length: 100 }, (_, at) => `packages/git/src/${at}.ts`)
+    const fault = late(here, { files: [...elsewhere, 'packages/api/src/z.ts'] })
+    // The first page of the list holds issues alone, which are no pull requests.
+    here.github.issues = [...elsewhere.map((_, at) => ({ number: 100 + at, state: 'closed', labels: ['late-fault'] })), fault]
+    await answers(here, 'not-yet', unread, braked('packages/api'))
+    const failed = async (more: Partial<typeof here.github>, why: RegExp) => {
+      const got = await here.apart(more).run()
+      assert.deepEqual([got.status, got.out], [1, ''], got.err)
+      assert.match(got.err, why)
+    }
+    for (const refuses of ['issues?', 'per_page=100&page=2', 'pulls/5', 'pulls/5/files', 'pulls/5/files?per_page=100&page=2'])
+      await failed({ refuses }, /HTTP 502/)
+    // GitHub lists no more than 3000 files of one.
+    await failed({ issues: [{ ...fault, changed_files: 102 }] }, /lists 101 of the 102 files of pull request #5/)
+  })
+
+  it('labelled pull requests are asked for only when the Task asks for no review', { timeout: LIMIT }, async (t) => {
+    const here = await site(t, { reviews: [] })
+    here.github.issues = [late(here)]
+    for (const [review, asked] of [
+      ['one', false],
+      ['two', false],
+      ['none', true],
+    ] as const) {
+      openedBy(here, { review })
+      here.made.length = 0
+      await here.run()
+      assert.equal(
+        here.made.some((call) => /issues|pulls\/5/.test(call)),
+        asked,
+        review,
+      )
+    }
   })
 
   it('a Task that asks for two reviews is `merge` only with two that count and name nothing important, also for ordinary documents', {

@@ -8,7 +8,7 @@ A line `missing:` or `ask:` names what is wrong.
 
 ## The review
 
-**The Task of the Work that opened the pull request says [how many reviews](../../../docs/operations/write-a-task.md#how-many-reviews) its head needs**, after later commits too. It is one when this Host holds no such Work, and instead of `none` unless that Work succeeded and opened the pull request itself; while one that asks for `none` runs, the answer is `not-yet`. At `none`, and for ordinary documents alone but at `two`, none is needed while no review named anything or lacks its last line. A document (`*.md`) is ordinary unless it is a skill (`.agents/skills/`, `.claude/`, `packages/mcp/skills/`), stands in the `tests/` of a package, or gives a reason to ask. A review counts when:
+**The Task of the Work that opened the pull request says [how many reviews](../../../docs/operations/write-a-task.md#how-many-reviews) its head needs**, after later commits too. It is one when this Host holds no such Work, and instead of `none` unless that Work succeeded and opened the pull request itself; while one that asks for `none` runs, the answer is `not-yet`. At `none`, and for ordinary documents alone but at `two`, none is needed while no review named anything or lacks its last line; [the label `late-fault`](#the-label-late-fault) can turn `none` into one. A document (`*.md`) is ordinary unless it is a skill (`.agents/skills/`, `.claude/`, `packages/mcp/skills/`), stands in the `tests/` of a package, or gives a reason to ask. A review counts when:
 
 - it is a `review` Work that succeeded, or the review step of a `development` Work that a commit of the pull request names;
 - its text ends with the [fixed line](../../work/workflows/review.yml), and **a finding counts only in exactly the form asked for there**;
@@ -18,6 +18,25 @@ A line `missing:` or `ask:` names what is wrong.
 **An important finding, or a missing last line, holds the merge until a later review that counts.** Over such merges and edits the finding still counts: a review closes it only when it read a later edit of documents and was asked for after the earlier one ended. Any other commit makes a new head, which needs a review of its own: the finding is then no longer named, so give it to that review in its `context`.
 
 What a review of any head names is asked, but for the kind `check`, which the review settles. In a line from before version 6 of the Workflow, `check` can mean CI and is asked.
+
+### The label `late-fault`
+
+It marks a merged pull request that turned out to have carried an important fault. **While it is on one that was merged into `dev` and whose Task asked for `none`, a further change with `none` that meets it needs one review**, and a `missing:` line names the pull request and where they meet. Whether its Task asked for `none` is told as above, so one whose Work this Host does not hold puts no review back. Two changes meet in:
+
+- a package both change;
+- a file that all packages share and one of them changes, when the other changes a package or such a file. These are `SHARED` in `src/rule.ts`;
+- any other file outside a package that both change.
+
+Ordinary documents alone still need none. The label is read at each run of the gate for a Task with `none`, unless only ordinary documents change. When the labelled pull requests or their files cannot be read whole, there is no answer; GitHub lists at most 3000 files of one.
+
+Whoever confirms the fault puts the label on. **It comes off only on the operator's word**:
+
+```sh
+gh pr edit <number> --add-label late-fault
+gh pr edit <number> --remove-label late-fault
+```
+
+The repository needs the label once: `gh label create late-fault`.
 
 ## The run of `check`
 
