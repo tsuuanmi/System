@@ -1,0 +1,234 @@
+/// The page Home: what waits for the operator, and beside it the Accounts.
+namespace dashboard
+
+/// A view this old tells how System was, not how it is.
+pub fn is_late(p: Page) -> bool { p.c.now - ms_or0(txt(p.v.at)) > 600000 }
+
+/// Whether a direction or a result of research may be in what was not read.
+priv fn answers_unread(p: Page) -> bool {
+    for x in p.research.left { if x.project.len() == 0 || mine(p, x.project) { return true } }
+    for x in p.research.more { if (x.project.len() == 0 || mine(p, x.project)) && (txt(x.part)) == "research/directions" { return true } }
+    for x in p.research.refused {
+        if x.project.len() > 0 && !mine(p, x.project) { continue }
+        for name in ["projects", "research", "research/directions", "research/outcomes.yml"] { if x.file == name { return true } }
+        if x.file.starts_with("research/directions/") { return true }
+    }
+    false
+}
+/// Whether `inbox/` or a press that waits there was not read: that hides nothing, but what was answered may stand here again.
+priv fn presses_unread(p: Page) -> bool {
+    for x in p.research.refused {
+        if !mine(p, x.project) || !x.file.starts_with("research/inbox") { continue }
+        let rest: view str = x.file["research/inbox".len()..x.file.len()]
+        if rest.len() == 0 || (rest.starts_with("/") && rest.ends_with(".json") && !(rest[1..rest.len()]).contains("/")) { return true }
+    }
+    false
+}
+
+/// What may hide a question or a sign-in: what was left out or not read, and what came since a view that is old.
+priv fn hides(p: Page) -> bool {
+    p.v.asked_left > 0 || has(p.v.asked_unknown) || p.v.asked_unread.len() > 0 || p.v.asked_more.len() > 0 || p.v.signed_out_left > 0
+        || p.v.asked.any({ x => x.cut && mine(p, x.project) }) || answers_unread(p) || p.error.len() > 0 || is_late(p)
+}
+
+/// What waits on Research, a row for each page that it stands on: each proposed direction, then each other one and the Topics of none
+/// of a Project with the number of their results that wait.
+priv struct Waiting { spot: u64, fact: str }
+priv fn answers_now(p: Page) -> Vec<Waiting> {
+    let out: Vec<Waiting> = []
+    let rest: Vec<Waiting> = []
+    for r in p.m.places {
+        for i in r.all {
+            let proposed = if p.m.spots[i].direction is .Some(d) { p.research.directions[d].state == "proposed" } else { false }
+            if proposed {
+                out.push(Waiting { spot: i, fact: "Direction" })
+                continue
+            }
+            let c = waiting_of(p, p.m.spots[i].topics)
+            if c > 0 { rest.push(Waiting { spot: i, fact: "$c to review" }) }
+        }
+    }
+    out.append_move(rest)
+    out
+}
+priv fn answer_now_row(p: Page, x: Waiting) -> str {
+    let s = p.m.spots[x.spot]
+    "<a class=\"it\"${attr("id", "wait-${s.row}")}${attr("href", s.to)}${tip(s.title)}>${row_dot(p, s.project)}<span><span data-fit=\"\" class=\"t\">${esc(brief(s.title))}</span></span><span class=\"st\">${x.fact}</span></a>"
+}
+
+/// A line of what was not read begins with the operation that failed: it is named as the page names it.
+const OPERATIONS: [(str, str); 6] = [("host.status", "Schedules"), ("worker.list", "Accounts"), ("research.list", "Answers of research"), ("work.list", "Lists of Works"), ("work.show", "Steps of a Work"), ("todo.list", "Whole task lists")]
+priv fn unread_line(p: Page, t: str) -> str {
+    for x in OPERATIONS {
+        if !t.starts_with(x.0) { continue }
+        let from = x.0.len()
+        if from + 1 >= t.len() || t.byte(from) != ' ' || one_of(":,", t.byte(from + 1)) { return "${x.1}${t[from..t.len()]}" }
+        let end = from + 1
+        while end < t.len() && !one_of(":,", t.byte(end)) { end += 1 }
+        let id = "${t[from + 1..end]}"
+        let name = id.clone()
+        for r in p.v.running { if r.id == id && has(r.title) { name = txt(r.title) } }
+        return "${x.1} ($name)${t[end..t.len()]}"
+    }
+    "$t"
+}
+
+/// What is wrong with the Host, and what was not read, where that may hide something that waits.
+priv fn wrong(p: Page, mut w: Draw) -> str {
+    let out = if p.v.host.ready { "" } else { bad("The Host is not ready.") }
+    for x in p.v.host.problems { out.push(bad(cap1(times(p.c, x)))) }
+    if presses_unread(p) { out.push(bad("Some of your answers on Research were not read, and stand here as not given.")) }
+    if !hides(p) { return out }
+    let lines = ""
+    for x in p.v.unknown { lines.push(dim(unread_line(p, x))) }
+    if has(p.v.names_failed) { lines.push(dim("The names could not be read: ${txt(p.v.names_failed)}")) }
+    if p.v.asked_left > 0 { lines.push(dim("The notes of ${count(p.v.asked_left, "more Project")} are not shown")) }
+    if p.v.asked_more.len() > 0 { lines.push(dim("The notes of ${std.text.join(p.v.asked_more, ", ")} hold more than is shown")) }
+    if p.v.signed_out_left > 0 { lines.push(dim("${count(p.v.signed_out_left, "more sign-in")} not shown")) }
+    if answers_unread(p) { lines.push(dim("Some directions or results of research were not read")) }
+    if lines.len() > 0 { out.push(fold(p, mut w, "unread", "Something more may wait", lines, false)) }
+    out
+}
+
+/// What a row is named after: the question, or else the note from its first word. The server has ended most cut texts with "…" already.
+priv fn question_of(a: Asked) -> str {
+    if has(a.question) { return txt(a.question) }
+    if has(a.whole) { return txt(a.whole) }
+    let last = either(a.rest, a.note)
+    "${joined([txt(a.note), txt(a.rest)], " ")}${if a.cut && !last.ends_with("…") { " …" } else { "" }}"
+}
+/// How long ago it was asked, or else its notes changed; nothing for a date that is no day or is still to come.
+priv fn age_of(p: Page, a: Asked) -> str {
+    let at = if has(a.at) || has(a.said) { txt(a.at) } else { txt(a.changed_at) }
+    if at.len() > 0 { return "${ago(p.c, at)} ago" }
+    let day = first_of(txt(a.said), 10)
+    if day.len() != 10 || day_in(day) is .None { return "" }
+    let since = p.c.now - ms_or0(day)
+    if since < 0 { return "" }
+    let days = since / 86400000
+    if days == 0 { "today" } else { "${count(days, "day")} ago" }
+}
+/// The same where it is opened, which says what the age is of, and a date without a time that can be read as it is written.
+priv fn asked_at(p: Page, a: Asked) -> str {
+    let age = age_of(p, a)
+    if has(a.at) { return "asked $age" }
+    if has(a.said) { return "asked ${if age.len() > 0 { "$age, " } else { "" }}on ${txt(a.said)}" }
+    if age.len() > 0 { "notes changed $age" } else { "" }
+}
+priv fn dotted(t: str) -> str {
+    let out: Vec<str> = []
+    for line in t.split_views("\n") {
+        let at = line.len() - line.trim_start_view().len()
+        out.push(if line.matches_at(at, "- ") { "${line[0..at]}• ${line[at + 2..line.len()]}" } else { "$line" })
+    }
+    std.text.join(out, "\n")
+}
+/// A question that is opened, in a dialog or beside the list: whose it is, the whole of it and when it was asked, then what is
+/// recommended and the rest, or the whole text where its first sentence was cut. A line of a list in it begins with a dot.
+pub fn ask_pane(p: Page, a: Asked) -> str {
+    let out = pane_head(whose(p, a.project, ""), "<span class=\"say\">${prose(p, head_of(either(a.question, a.note)), a.linked)}</span>", cap1(asked_at(p, a)))
+    if has(a.recommend) { out.push("<div class=\"note say\"><b>Recommended:</b> ${prose(p, txt(a.recommend), a.linked)}</div>") }
+    if a.recommend_cut { out.push("<p class=\"d\">The recommendation was cut.</p>") }
+    for t in [txt(a.options), given(a.whole, a.rest)] { if t.len() > 0 { out.push("<div class=\"note say\">${prose(p, dotted(t), a.linked)}</div>") } }
+    if a.cut { out.push("<p class=\"d\">There is more in this Project’s notes than is shown here.</p>") }
+    for y in a.linked {
+        let .Some(i) = p.v.pulls.find_index({ x => x.repository == y.repository && x.number == y.number }) else { continue }
+        let x = p.v.pulls[i]
+        out.push("<div><p>${esc(bare(x.title))}</p><p class=\"d say\">${esc(x.repository)} ${pr_link(x.url, "PR ${x.number}")}</p></div>")
+    }
+    "$out<p class=\"d\">You answer in your chat with the Coordinator.</p>"
+}
+
+/// What stands in the pane: what was chosen, a row of the list or an Account, else the first that waits, which stays while it is in the
+/// list, whatever a read brings before it.
+pub fn at_now(mut p: Page) -> Option<Place0> {
+    if p.s.at is .Some(at) {
+        let there = match at.kind {
+            "wait" => asked_as(p, at.key) is .Some(_)
+            "sign" => signed_out(p).contains(at.key)
+            _ => account_of(p, at.key) is .Some(_)
+        }
+        if there { return .Some(Place0 { kind: at.kind.clone(), key: at.key.clone() }) }
+    }
+    let first: Option<Place0> = .None
+    for i in 0..p.v.asked.len() {
+        if !mine(p, p.v.asked[i].project) { continue }
+        let one = Place0 { kind: "wait", key: p.m.asks[i].clone() }
+        if "wait ${one.key}" == p.s.first { return .Some(one) }
+        if first is .None { first = .Some(one) }
+    }
+    for id in signed_out(p) {
+        if "sign $id" == p.s.first { return .Some(Place0 { kind: "sign", key: id.clone() }) }
+        if first is .None { first = .Some(Place0 { kind: "sign", key: id.clone() }) }
+    }
+    p.s.first = if first is .Some(x) { "${x.kind} ${x.key}" } else { "" }
+    first
+}
+/// The question of this name, where it is one of a Project that is shown.
+priv fn asked_as(p: Page, key: str) -> Option<u64> {
+    let .Some(i) = p.m.asks.find_index({ x => x == key }) else { return .None }
+    if mine(p, p.v.asked[i].project) { .Some(i) } else { .None }
+}
+
+/// The list: what is wrong, the questions in the order of the notes, the sign-ins and what waits on Research, with `at` marked.
+priv fn home_list(p: Page, mut w: Draw, at: Option<Place0>) -> str {
+    let kind: str = if at is .Some(x) { x.kind.clone() } else { "" }
+    let key: str = if at is .Some(x) { x.key.clone() } else { "" }
+    let out = wrong(p, mut w)
+    for i in 0..p.v.asked.len() {
+        let a = p.v.asked[i]
+        if !mine(p, a.project) { continue }
+        let id = p.m.asks[i]
+        let name = question_of(a)
+        out.push(item(p, id, "wait", id, a.project, brief(name), age_of(p, a), flat(p, name), kind == "wait" && key == id))
+    }
+    for id in signed_out(p) {
+        let since = signed_out_at(p, id)
+        let name = "Sign in ${account_name(p, id)}"
+        out.push(item(p, "signin-$id", "sign", id, "", name, if since.len() > 0 { "${ago(p.c, since)} ago" } else { "" }, name, kind == "sign" && key == id))
+    }
+    for x in answers_now(p) { out.push(answer_now_row(p, x)) }
+    out
+}
+
+priv fn waits(p: Page) -> str {
+    let c = answers_now(p).len() + signed_out(p).len()
+    for x in p.v.asked { if mine(p, x.project) { c += 1 } }
+    if c > 0 { "${many(c, "thing")} for you" } else if hides(p) { "Not known what waits" } else { "Nothing waits for you" }
+}
+
+/// Whether an Account that is pressed is shown in the pane: in the wide layout, where something is in the list, unless that is only what
+/// waits on Research. That leads away and has nothing to show beside it, so the Accounts stand there.
+pub fn has_pane(p: Page, at: Option<Place0>) -> bool {
+    let w = new_draw()
+    p.w.wide && home_list(p, mut w, .None).len() > 0 && (at is .Some(_) || answers_now(p).len() == 0)
+}
+
+pub fn home(p: Page, mut w: Draw, now: Option<Place0>) -> str {
+    let list = home_list(p, mut w, now)
+    let alone = p.w.wide && now is .None && answers_now(p).len() > 0
+    let look = if alone { " only" } else if p.w.wide && list.len() == 0 { " idle" } else { "" }
+    let out = "<h1>${waits(p)}</h1><div class=\"cols home$look\">${lane(p, mut w, "lane-list", "What waits for you", list, "")}"
+    let key = ""
+    if p.w.wide && !alone {
+        let id = "none"
+        let html = ""
+        // With nothing in the list nothing is opened beside it either: in the wide layout the Accounts stand at the top then.
+        if list.len() > 0 {
+            if now is .Some(at) {
+                id = "${at.kind}-${at.key}"
+                if at.kind == "wait" {
+                    if asked_as(p, at.key) is .Some(i) { html = ask_pane(p, p.v.asked[i]) }
+                } else {
+                    if at.kind == "acc" { key = at.key.clone() }
+                    html = account_html(p, mut w, at.key, at.kind)
+                }
+            }
+        }
+        out.push(lane(p, mut w, "lane-$id", "What was chosen", html, " pane"))
+    }
+    let accounts = quota(p, mut w, key)
+    out.push(lane(p, mut w, "lane-system", "Quota and release", accounts, ""))
+    out.push("</div>")
+    out
+}

@@ -1,0 +1,630 @@
+/// The Works of a task: the changes, each with its reviews and repairs, and how the steps of each went.
+namespace dashboard
+
+/// The names of the Workflows. `attest` and `engineering` are none of this release: their names are for the Works of them that a Host
+/// has stored.
+const KINDS: [(str, str); 9] = [("development", "Development"), ("review", "Review"), ("diff-review", "Reading of the diff"), ("research", "Research"), ("brainstorm", "Proposals"), ("investigate", "Investigation"), ("attest", "Check of a report"), ("operations", "Measurement"), ("engineering", "Measurement")]
+const STEPS: [(str, str); 13] = [("implement", "Writing"), ("check", "Check"), ("review", "Review"), ("report", "Report"), ("citations", "Check of the citations"), ("synthesis", "Synthesis"), ("quotations", "Quotations"), ("attest", "Checking the claims"), ("measure", "Measuring"), ("faults", "Trying faults"), ("verdict", "Judging the limits"), ("idea-a", "Proposal A"), ("idea-b", "Proposal B")]
+const ENDS: [(str, str); 4] = [("running", "Running"), ("succeeded", "Succeeded"), ("failed", "Failed"), ("cancelled", "Cancelled")]
+priv fn name_in(list: [(str, str)], key: str) -> str {
+    for x in list { if x.0 == key { return "${x.1}" } }
+    ""
+}
+
+/// `check`, `review` or `repair` with the number after it, or 0, where the name of a step is that.
+priv fn round_in(id: str) -> Option<(str, i64)> {
+    for name in ["check", "review", "repair"] {
+        if id == name { return .Some(("$name", 0)) }
+        if id.starts_with(name) && id.byte(name.len()) == '-' && digits_end(id, name.len() + 1) == id.len() && id.len() > name.len() + 1 {
+            return .Some(("$name", number_of(id[name.len() + 1..id.len()])))
+        }
+    }
+    .None
+}
+/// The rounds of a step count from 2 after the first, which has the name alone: `check` and `check-1` are Check and Check 2, `repair-1`
+/// is Repair.
+pub fn step_name(id: str) -> str {
+    let from: u64 = 0
+    let nth = ""
+    let word = run_end(id, 0, "")
+    if word > 0 && word < id.len() && id.byte(word) == '-' {
+        let end = digits_end(id, word + 1)
+        if end > word + 1 && end + 1 < id.len() && id.byte(end) == '.' {
+            nth = " ${id[word + 1..end]}"
+            from = end + 1
+        }
+    }
+    let one = "${id[from..id.len()]}"
+    if round_in(one) is .Some(x) {
+        if one.contains("-") {
+            let round = if x.0 == "repair" { x.1 } else { x.1 + 1 }
+            return "${cap1(x.0)}${if round > 1 { " $round" } else { "" }}$nth"
+        }
+    }
+    let known = name_in(STEPS, one)
+    "${if known.len() > 0 { known } else { cap(one) }}$nth"
+}
+
+/// How long something took.
+priv fn dur(ms: f64) -> str {
+    if ms < 60000.0 { return "${std.num.max(1, whole(ms / 1000.0))} s" }
+    let min = whole(ms / 60000.0)
+    if ms < 3600000.0 { "$min min" } else { "${min / 60} h ${min % 60} min" }
+}
+/// A number of tokens in three figures: 773K, 10.2M.
+priv fn tokens(v: f64) -> str {
+    let x = v
+    let unit: u64 = 0
+    while true {
+        let fine: f64 = if x < 9.995 { 100.0 } else if x < 99.95 { 10.0 } else { 1.0 }
+        let r = std.f64.floor(x * fine + 0.5) / fine
+        if r < 1000.0 || unit == 4 { return "${num(r)}${["", "K", "M", "B", "T"][unit]}" }
+        x = x / 1000.0
+        unit += 1
+    }
+    ""
+}
+/// `claude-opus-5-6` is Opus 5.6; any other name of a model stands as it was recorded.
+priv fn model_name(m: str) -> str {
+    if !m.starts_with("claude-") { return "$m" }
+    let at: u64 = 7
+    while at < m.len() && m.byte(at) >= 'a' && m.byte(at) <= 'z' { at += 1 }
+    if at == 7 || at == m.len() || m.byte(at) != '-' { return "$m" }
+    let end = digits_end(m, at + 1)
+    if end == at + 1 || end == m.len() || m.byte(end) != '-' { return "$m" }
+    let last = digits_end(m, end + 1)
+    if last != m.len() || last == end + 1 || last > end + 3 { return "$m" }
+    "${cap1(m[7..at])} ${m[at + 1..end]}.${m[end + 1..last]}"
+}
+priv fn usd(v: f64) -> str {
+    if v > 0.0 && v < 0.005 { return "under $$0.01" }
+    let t = ""
+    std.text.push_f64(mut t, v, 2)
+    let out = "$$"
+    let point = t.find(".") ?? t.len()
+    for i in 0..t.len() {
+        if i > 0 && i < point && (point - i) % 3 == 0 { out.push(",") }
+        std.text.push_byte(mut out, t.byte(i))
+    }
+    out
+}
+
+/// A sum of figures that some may lack: a sum that lacks one ends in "+", and of none it is nothing.
+priv struct Sum { total: f64 = 0.0, known: u64 = 0, all: u64 = 0 }
+priv fn add(mut s: Sum, v: Option<f64>) {
+    s.all += 1
+    if v is .Some(x) {
+        s.total += x
+        s.known += 1
+    }
+}
+priv fn summed(s: Sum, put: fn(f64) -> str) -> str { if s.known == 0 { "" } else { "${put(s.total)}${if s.known < s.all { "+" } else { "" }}" } }
+/// The figure of a whole step, which the dashboard counted over all its tries, also those that are not shown.
+priv fn add_step(mut s: Sum, v: Option<f64>, lack: i64) {
+    if v is .Some(_) { add(mut s, v) }
+    if lack != 0 { add(mut s, .None) }
+}
+
+/// The Works of a task as one of them is known: what the list says of it, and what was read of it once that is there. The list is
+/// read again and a Work once: an end that the list tells is the newer state.
+priv struct Known { id: str, status: str, kind: str, workflow: str, title: str, began: str, took: Option<f64>, repairs: bool, stale: bool }
+/// The Work of this ID as it was read, where that did not fail.
+priv fn read_of(r: Reader, id: str) -> Option<view Work> {
+    let .Some(work) = r.full.get_view(id) else { return .None }
+    if has(work.failed) { .None } else { .Some(work) }
+}
+priv fn known_of(r: Reader, info: Made) -> Known {
+    let out = Known {
+        id: info.id.clone(), status: info.status.clone(), kind: "", workflow: info.workflow.clone(), title: txt(info.title), began: txt(info.at),
+        took: .None, repairs: has(info.repairs), stale: false,
+    }
+    let reviews = has(info.reviews)
+    if read_of(r, info.id) is .Some(work) {
+        out.stale = work.status == "running" && info.status != "running"
+        if info.status == "running" { out.status = work.status.clone() }
+        out.workflow = work.workflow.clone()
+        if work.title is .Some(t) { out.title = "$t" }
+        if work.admitted_at is .Some(t) { out.began = "$t" }
+        out.took = work.took
+        out.repairs = out.repairs || has(work.repairs)
+        reviews = reviews || has(work.reviews)
+    }
+    let kind = name_in(KINDS, out.workflow)
+    out.kind = if reviews { if kind.len() > 0 { kind } else { "Review" } } else if out.repairs { "Repair" } else if kind.len() > 0 { kind } else { cap(out.workflow) }
+    out
+}
+
+/// The pull request of a change, as the list or its Works name it, with its state where it is one of `prs`. Of two with its number, in
+/// two repositories, it is the one with its address.
+priv struct Its { number: i64, told: bool, state: str }
+priv fn pull_of(r: Reader, made: Vec<Made>, chain: Vec<u64>, prs: Vec<TaskPull>) -> Option<Its> {
+    for back in 0..chain.len() {
+        let info = made[chain[chain.len() - 1 - back]]
+        let number: i64 = 0
+        let url = ""
+        if info.pull is .Some(x) {
+            number = x.number
+            url = txt(x.url)
+        } else if read_of(r, info.id) is .Some(work) {
+            number = work.pr ?? 0
+            if work.published is .Some(x) { url = txt(x.url) }
+        }
+        if number == 0 { continue }
+        let same: Vec<u64> = []
+        for i in 0..prs.len() { if prs[i].number == number { same.push(i) } }
+        for i in same {
+            if same.len() > 1 && (url.len() == 0 || !std.text.eq_ignore_ascii_case(txt(prs[i].url), url)) { continue }
+            return .Some(Its { number, told: true, state: txt(prs[i].state) })
+        }
+        return .Some(Its { number, told: false, state: "" })
+    }
+    .None
+}
+
+/// These Works, the newest first, as changes: each with its reviews and repairs, from the first to the last. What still runs comes
+/// first, then what has an open one of the pull requests `prs`.
+pub fn chains_of(r: Reader, made: Vec<Made>, prs: Vec<TaskPull>) -> Vec<Vec<u64>> {
+    let by: Map<str, u64> = Map.new()
+    for i in 0..made.len() { by.insert(made[i].id.clone(), i) }
+    let roots: Vec<u64> = []
+    let found: Vec<Vec<u64>> = []
+    for back in 0..made.len() {
+        let one = made.len() - 1 - back
+        let root = one
+        let seen: Vec<u64> = []
+        while true {
+            let info = made[root]
+            let of = either(info.reviews, info.repairs)
+            if of.len() == 0 { if r.full.get_view(info.id) is .Some(work) { of = either(work.reviews, work.repairs) } }
+            let .Some(next) = by.get_cloned(of) else { break }
+            if seen.contains(next) { break }
+            seen.push(next)
+            root = next
+        }
+        let at = roots.find_index({ x => x == root }) ?? roots.len()
+        if at == roots.len() {
+            roots.push(root)
+            found.push([])
+        }
+        if one == root {
+            let whole_chain: Vec<u64> = [one]
+            for i in found[at] { whole_chain.push(i) }
+            found[at] = whole_chain
+        } else {
+            found[at].push(one)
+        }
+    }
+    found.reverse()
+    let ranked: Vec<(i64, Vec<u64>)> = []
+    for chain in move found {
+        let rank: i64 = if chain.any({ i => made[i].status == "running" }) { 0 } else if (if pull_of(r, made, chain, prs) is .Some(x) { x.state == "open" } else { false }) { 1 } else { 2 }
+        ranked.push((rank, chain))
+    }
+    ranked.sort_by({ a, b => compare(a.0, b.0) })
+    let out: Vec<Vec<u64>> = []
+    for x in move ranked { out.push(x.1) }
+    out
+}
+/// The Works of the changes that are shown and were not read yet, or all of them.
+pub fn wanted(p: Page, r: Reader, again: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(i) = p.v.tasks.find_index({ x => x.project == r.project && x.id == r.id }) else { return out }
+    let t = p.v.tasks[i]
+    let .Some(made) = t.works else { return out }
+    let chains = chains_of(r, made, t.prs ?? t.pulls)
+    for k in 0..std.num.min(chains.len(), r.want) { for m in chains[k] { if again || !r.full.contains(made[m].id) { out.push(made[m].id.clone()) } } }
+    out
+}
+
+/// When the last step of a change ended, else when its last Work began.
+priv fn last_of(r: Reader, made: Vec<Made>, chain: Vec<u64>) -> str {
+    let last = ""
+    for i in chain {
+        let began = txt(made[i].at)
+        if read_of(r, made[i].id) is .Some(work) {
+            if began.len() == 0 { began = txt(work.admitted_at) }
+            for s in work.steps { for a in s.attempts { if std.text.cmp(txt(a.ended_at), last) == .Greater { last = txt(a.ended_at) } } }
+        }
+        if std.text.cmp(began, last) == .Greater { last = began }
+    }
+    last
+}
+
+/// The time and cost of these changes together, once a step of one has ended.
+pub fn figures_of_chains(r: Reader, made: Vec<Made>, chains: Vec<Vec<u64>>, shown: u64) -> (str, str) {
+    let time = Sum {}
+    let cost = Sum {}
+    let some = false
+    for k in 0..shown {
+        for i in chains[k] {
+            let .Some(work) = r.full.get_view(made[i].id) else {
+                add(mut time, .None)
+                add(mut cost, .None)
+                continue
+            }
+            if has(work.failed) {
+                some = true
+                add(mut time, .None)
+                add(mut cost, .None)
+                continue
+            }
+            for s in work.steps {
+                if s.ms is .None && s.untimed == 0 && s.uncosted == 0 { continue }
+                some = true
+                add_step(mut time, s.ms, s.untimed)
+                add_step(mut cost, s.cost, s.uncosted)
+            }
+        }
+    }
+    if some { (summed(time, dur), summed(cost, usd)) } else { ("", "") }
+}
+
+/// One change alone stands open. Of more each is a row that opens, the first open where it still goes on. `said` is the title above
+/// them and `prs` are the pull requests there.
+pub fn work_rows(p: Page, mut w: Draw, r: Reader, made: Vec<Made>, chains: Vec<Vec<u64>>, shown: u64, said: str, prs: Vec<TaskPull>, dialog: bool) -> str {
+    if shown == 1 { return chain_html(p, mut w, r, made, chains[0], prs, dialog) }
+    let out = ""
+    for k in 0..shown {
+        let chain = chains[k]
+        let x = known_of(r, made[chain[0]])
+        let pull = pull_of(r, made, chain, prs)
+        let state = if pull is .Some(its) { its.state.clone() } else { "" }
+        let status = ""
+        for i in chain { if status != "running" { status = known_of(r, made[i]).status } }
+        let on = state == "open" || status == "running"
+        let over = state == "merged" || state == "closed"
+        let kind = if over { "" } else if status == "running" { "runs" } else if status == "failed" { "failed" } else { "" }
+        let named_so = x.title.len() > 0 && whole_name(x.title) != whole_name(said)
+        let ended = name_in(ENDS, status)
+        let first = if pull is .Some(its) { joined(["PR ${its.number}", its.state.clone()], " ") } else if named_so { x.kind.clone() } else { "" }
+        let second: str = if over || status == "succeeded" { "" } else if kind.len() > 0 { kind.clone() } else if ended.len() > 0 { ended.lower() } else { status.lower() }
+        let figures = figures_of_chains(r, made, [chain.clone()], 1)
+        let at = last_of(r, made, chain)
+        let html = chain_html(p, mut w, r, made, chain, [], dialog)
+        out.push("<details class=\"work step\"${attr("data-note", "work ${x.id}")}${if is_open(p, mut w, "work ${x.id}", on && k == 0) { " open" } else { "" }}><summary><span class=\"n\">${esc(if named_so { whole_name(bare(x.title)) } else { x.kind.clone() })}</span>${mark(kind, joined([first, second], ", "))}<span class=\"f\">${figures.0}</span><span class=\"f\">${figures.1}</span><span class=\"f at\">${if at.len() > 0 { moment(p.c, ms_or0(at)) } else { "" }}</span></summary><div class=\"held\">$html</div></details>")
+    }
+    out
+}
+
+/// The hour of a step, with the day where that is another than the heading above says.
+priv fn hour_of(p: Page, w: Draw, t: str) -> str {
+    let at = ms_or0(t)
+    if dm(p.c, at) == w.day { hm(p.c, at) } else { moment(p.c, at) }
+}
+/// The figures of a step, or of one try of it. A figure that a Worker did not give is left out.
+priv struct Figures { who: str = "", place: str = "", time: str = "", given: str = "", cached: str = "", got: str = "", cost: str = "" }
+priv fn figures_of(p: Page, s: Step, one: Option<u64>) -> Figures {
+    let from: u64 = one ?? 0
+    let to = if one is .Some(i) { i + 1 } else { s.attempts.len() }
+    if to == 0 { return Figures {} }
+    let last = s.attempts[to - 1]
+    let host = s.kind == "check" || last.program
+    let given = Sum {}
+    let cached = Sum {}
+    let got = Sum {}
+    let time = Sum {}
+    let cost = Sum {}
+    for i in from..to {
+        let a = s.attempts[i]
+        if a.status == "running" || a.status == UNSTOPPED { continue }
+        add(mut given, a.input)
+        add(mut cached, a.cached)
+        add(mut got, a.output)
+        if one is .Some(_) {
+            add(mut time, a.ms)
+            add(mut cost, a.cost)
+        }
+    }
+    if one is .None {
+        if s.earlier != 0 && given.all > 0 {
+            add(mut given, .None)
+            add(mut cached, .None)
+            add(mut got, .None)
+        }
+        add_step(mut time, s.ms, s.untimed)
+        add_step(mut cost, s.cost, s.uncosted)
+    }
+    let who = txt(last.worker)
+    let place = if host { "Host${if last.program { ", ${called(p, who)}" } else { "" }}" } else if who.len() > 0 { account_name(p, who) } else { "" }
+    let out = Figures { who: model_name(txt(last.model)), place, time: summed(time, dur) }
+    if !host {
+        out.given = summed(given, tokens)
+        out.cached = summed(cached, tokens)
+        out.got = summed(got, tokens)
+        out.cost = summed(cost, usd)
+    }
+    out
+}
+const UNSTOPPED: str = "not confirmed stopped"
+
+/// A line of an opened Work: a name and what came of it, then its time and its cost.
+priv fn one_line(name: str, came: (str, str), f: Figures) -> str {
+    "<div class=\"line\"><span><span class=\"sn\">${esc(name)}</span>${if came.1.len() > 0 { " <span class=\"st${if came.0.len() > 0 { " ${came.0}" } else { "" }}\">${esc(came.1)}</span>" } else { "" }}</span><span class=\"f\">${esc(f.time)}</span><span class=\"f\">${esc(f.cost)}</span></div>"
+}
+/// When a step or a try began, who did it, and what it read and wrote: below its line once that is open.
+priv fn used_of(p: Page, w: Draw, at: str, f: Figures) -> str {
+    let read = joined([
+        if f.given.len() > 0 { "${f.given} in" } else { "" },
+        if f.cached.len() > 0 { "${f.cached} cached" } else { "" },
+        if f.got.len() > 0 { "${f.got} out" } else { "" },
+    ], ", ")
+    dim(dots([if at.len() > 0 { "Began ${hour_of(p, w, at)}" } else { "" }, joined([f.who.clone(), f.place.clone()], " on "), if read.len() > 0 { "Tokens $read" } else { "" }]))
+}
+
+priv fn is_unmet(c: Criterion) -> bool { c.status != "met" && c.status != "check" }
+priv fn word_of(state: str, check: bool) -> str { if state != "succeeded" { "$state" } else if check { "passed" } else { "done" } }
+/// What came of a step or of one of its tries: its criteria, of which `left` are not shown, else its state in words. While it runs only
+/// that is said.
+priv fn came_of(state: str, says: str, criteria: Vec<Criterion>, left: i64) -> (str, str) {
+    let running = state == "running"
+    let no = !running && criteria.any({ c => is_unmet(c) })
+    let kind = if state == "failed" || no { "failed" } else if running { "runs" } else { "" }
+    if running || criteria.len() == 0 { return (kind, "$says") }
+    let met = criteria.count({ c => c.status == "met" })
+    let check = criteria.count({ c => c.status == "check" })
+    // Where some were left out, those that are shown are not told as all.
+    (kind, joined([
+        "$met${if left != 0 { "" } else { " of ${criteria.len()}" }} met",
+        if left != 0 && no { "${criteria.count({ c => is_unmet(c) })} not met" } else { "" },
+        if check > 0 { "$check left to the Check" } else { "" },
+        if left != 0 { "$left not shown" } else { "" },
+        if state != "succeeded" && !(state == "failed" && no) { "$says" } else { "" },
+    ], ", "))
+}
+/// The last try of a step that has criteria.
+priv fn judged(s: Step) -> Option<view Try> {
+    for back in 0..s.attempts.len() {
+        let i = s.attempts.len() - 1 - back
+        if s.attempts[i].criteria.len() > 0 { return s.attempts.get_view(i) }
+    }
+    .None
+}
+priv fn step_came(p: Page, w: Draw, s: Step) -> (str, str) {
+    let n = s.attempts.len()
+    let state = s.state.clone()
+    let since = ""
+    if n > 0 {
+        if state == "running" && s.attempts[n - 1].status == UNSTOPPED { state = UNSTOPPED }
+        if state == "running" && has(s.attempts[n - 1].started_at) { since = "since ${hour_of(p, w, txt(s.attempts[n - 1].started_at))}" }
+    }
+    let says = if state == "pending" { if n > 0 { "not finished" } else { "not begun" } } else if since.len() > 0 { since } else { word_of(state, s.kind == "check") }
+    let came = if judged(s) is .Some(a) { came_of(state, says, a.criteria, a.criteria_left) } else { came_of(state, says, [], 0) }
+    // A step of a Worker that ended well needs no word for it.
+    let told = came.0.len() > 0 || state != "succeeded" || s.kind == "check"
+    (came.0, dots([if s.tries > 1 { "${s.tries} tries" } else { "" }, if told { came.1 } else { "" }]))
+}
+
+priv fn was_off(p: Page, a: Try) -> str { if has(a.unavailable) { cap1(because(p, "the Worker could not take it: ${txt(a.unavailable)}")) } else { "" } }
+/// Why a Work ended without its result is said at the step it names, else at the last that failed, else below the steps.
+priv fn broke_at(work: Work) -> Option<u64> {
+    let reason = txt(work.reason)
+    let last: Option<u64> = .None
+    let id = ""
+    if reason.starts_with("step ") {
+        let end = std.text.next_word(reason, 5).1
+        if reason.matches_at(end, " failed: ") { id = "${reason[5..end]}" }
+    }
+    for i in 0..work.steps.len() {
+        if work.steps[i].state != "failed" { continue }
+        if work.steps[i].id == id { return .Some(i) }
+        last = .Some(i)
+    }
+    last
+}
+/// A sentence for each part.
+priv fn ended_by(p: Page, work: Work) -> str {
+    if !has(work.reason) { return "" }
+    let t = because(p, txt(work.reason))
+    let from: u64 = 0
+    if t.starts_with("step ") {
+        let end = std.text.next_word(t, 5).1
+        if t.matches_at(end, " failed: ") { from = end + 9 }
+    }
+    let note = "; the comment on it is "
+    let out: Vec<str> = []
+    let rest = "${t[from..t.len()]}"
+    let at = rest.find(note) ?? rest.len()
+    if at < rest.len() { rest = "${rest[0..at]}${rest[std.text.next_word(rest, at + note.len()).1..rest.len()]}" }
+    for x in rest.split_views("; ") { out.push("${cap1(x)}${if is_ended(x) { "" } else { "." }}") }
+    std.text.join(out, " ")
+}
+/// The name of a step in its change: the rounds of writing, Check, review and repair count over all its Works.
+priv fn round_of(mut w: Draw, repairs: bool, s: Step) -> str {
+    let kind = if repairs && s.id == "implement" { "repair" } else if round_in(s.id) is .Some(x) { x.0 } else { "" }
+    if kind.len() == 0 { return step_name(s.id) }
+    let n = (w.rounds.get_cloned(kind) ?? 0) + 1
+    w.rounds.insert(kind.clone(), n)
+    "${cap(kind)}${if n > 1 { " $n" } else { "" }}"
+}
+/// What stands above it already is not said again.
+priv fn unless_said(why: str, t: str) -> str {
+    if t.len() == 0 { return "" }
+    let bare0: view str = if t.ends_with(".") { t[0..t.len() - 1] } else { t[0..t.len()] }
+    if why.starts_with(bare0) || (why.ends_with("…") && t.starts_with(why[0..why.len() - 3])) { "" } else { dim(t) }
+}
+/// A step in its line, which opens to the rest: when it began, by whom, its tokens, its tries and what its Worker said, whole. Why it
+/// failed stands below it without a press.
+priv fn step_row(p: Page, mut w: Draw, work: Work, x: Known, at: u64) -> str {
+    let s = work.steps[at]
+    let n = s.attempts.len()
+    let check = s.kind == "check"
+    let why = ""
+    if s.state == "failed" || (s.state == "pending" && n > 0) {
+        if broke_at(work) is .Some(i) { if i == at { why = ended_by(p, work) } }
+        if why.len() == 0 { why = cap1(because(p, if has(s.reason) { txt(s.reason) } else if n > 0 { txt(s.attempts[n - 1].reason) } else { "" })) }
+        if why.len() == 0 && n > 0 { why = was_off(p, s.attempts[n - 1]) }
+    }
+    let one = s.tries < 2 && (n == 0 || s.state == "running" || s.attempts[n - 1].status == s.state)
+    let figures = figures_of(p, s, .None)
+    let inside = ""
+    // The line of one that runs says since when.
+    if one || s.tries > 1 { inside.push(used_of(p, w, if n > 0 && !(one && s.state == "running") { txt(s.attempts[0].started_at) } else { "" }, figures)) }
+    let same = if n > 0 { (txt(s.reason)) == txt(s.attempts[n - 1].reason) } else { !has(s.reason) }
+    if !same && has(s.reason) { inside.push(unless_said(why, cap1(because(p, txt(s.reason))))) }
+    if s.earlier != 0 { inside.push(dim("${s.earlier} earlier Attempts not shown.")) }
+    for i in 0..n {
+        let a = s.attempts[i]
+        if !one {
+            let says = if a.status == "lost" && has(a.ended_at) { "lost, found at ${hour_of(p, w, txt(a.ended_at))}" } else { word_of(a.status, check) }
+            let came = came_of(a.status, says, a.criteria, a.criteria_left)
+            let f = figures_of(p, s, .Some(i))
+            inside.push(one_line("Try ${s.earlier + i.to_i64() + 1}", (came.0, cap1(came.1)), f))
+            inside.push(used_of(p, w, txt(a.started_at), f))
+        }
+        let off = was_off(p, a)
+        let reason = if has(a.reason) { cap1(because(p, txt(a.reason))) } else { "" }
+        if i + 1 == n {
+            inside.push(unless_said(why, off))
+            inside.push(unless_said(why, reason))
+        } else {
+            inside.push(dim(off))
+            inside.push(dim(reason))
+        }
+    }
+    if s.state == "succeeded" && n > 0 {
+        let said = txt(s.attempts[n - 1].said)
+        if trimmed(said).len() > 0 { inside.push(text_html(mut w, "${trimmed(said)}")) }
+    }
+    let row = one_line(round_of(mut w, x.repairs, s), step_came(p, w, s), figures)
+    let html = if inside.len() > 0 { fold(p, mut w, "step ${work.id} ${s.id}", row, inside, false) } else { row }
+    "<li>$html${if why.len() > 0 { "<p class=\"bad\">${inline(mut w, why)}</p>" } else { "" }}</li>"
+}
+
+/// Why the steps of a Work are not there, or what became of it: nothing where all is well.
+priv fn state_of(p: Page, r: Reader, work: Option<view Work>, x: Known, dialog: bool) -> str {
+    let button = if dialog { "" } else { " <button data-older=\"again\">Read again</button>" }
+    let .Some(one) = work else {
+        if r.busy { return "<p class=\"d\">Reading its steps…</p>" }
+        return "${without_steps(p, x)}${if r.failed.len() > 0 { "" } else { "<p class=\"d\">Its steps were not read${if dialog { ": open the task again" } else { "" }}.$button</p>" }}"
+    }
+    if has(one.failed) { return "${without_steps(p, x)}${bad("Its steps could not be read: ${txt(one.failed)}.")}" }
+    let out = ""
+    if broke_at(one) is .None {
+        // An end that no step tells: a Work that was cancelled, or failed after its steps, or is in no list any more.
+        let ended = name_in(ENDS, x.status)
+        let says = joined([if x.status == "running" || x.status == "succeeded" { "" } else { "${if ended.len() > 0 { ended } else { x.status.clone() }}." }, ended_by(p, one)], " ")
+        if says.len() > 0 { out.push("<p class=\"${if x.status == "failed" { "bad" } else { "d" }}\">${esc(says)}</p>") }
+    }
+    if x.stale {
+        out.push("<p class=\"d\">Its steps were read while it ran${if dialog { ": open the task again to read its end" } else { "" }}.$button</p>")
+    } else if has(one.waiting) && !one.steps.any({ s => s.state == "running" }) {
+        out.push(dim("Waiting for ${because(p, txt(one.waiting))}"))
+    }
+    out
+}
+/// What is known without the steps.
+priv fn without_steps(p: Page, x: Known) -> str {
+    let ended = name_in(ENDS, x.status)
+    dim(joined([
+        if ended.len() > 0 { ended } else { x.status.clone() },
+        if x.began.len() > 0 { "began ${moment(p.c, ms_or0(x.began))}" } else { "" },
+        if x.took is .Some(ms) { "took ${dur(ms)}" } else { "" },
+        if x.kind.lower() != x.workflow { x.workflow.clone() } else { "" },
+    ], ", "))
+}
+
+priv fn about(name: str, html: str) -> str { if html.len() > 0 { "<section><h3 class=\"hh\">$name</h3><div>$html</div></section>" } else { "" } }
+
+/// A change with its reviews and repairs, or another Work alone: why, what changed, how it went, and behind a press the evidence.
+/// `prs` are the pull requests that stand above it.
+priv fn chain_html(p: Page, mut w: Draw, r: Reader, made: Vec<Made>, chain: Vec<u64>, prs: Vec<TaskPull>, dialog: bool) -> str {
+    let first = made[chain[0]]
+    w.change = "${if dialog { "dlg-" } else { "" }}${first.id}"
+    w.grids = 0
+    w.rounds = Map.new()
+    w.day = ""
+    for i in chain {
+        let .Some(work) = read_of(r, made[i].id) else { continue }
+        for s in work.steps { for a in s.attempts { if w.day.len() == 0 && has(a.started_at) { w.day = dm(p.c, ms_or0(txt(a.started_at))) } } }
+    }
+    let went = ""
+    let some = false
+    for i in chain {
+        let x = known_of(r, made[i])
+        if read_of(r, made[i].id) is .Some(work) {
+            some = true
+            went.push("<ol class=\"steps\">")
+            // One that never began is left out once the Work has ended.
+            for k in 0..work.steps.len() { if x.status == "running" || work.steps[k].state != "pending" || work.steps[k].attempts.len() > 0 { went.push(step_row(p, mut w, work, x, k)) } }
+            went.push("</ol>")
+        }
+        went.push(state_of(p, r, r.full.get_view(made[i].id), x, dialog))
+    }
+    let out = "<div class=\"behind\">"
+    let day = w.day.clone()
+    if read_of(r, first.id) is .Some(work) {
+        if work.asked is .Some(asked) { if trimmed(asked.goal).len() > 0 { out.push(about("Why", lead_html(p, mut w, "why ${first.id}", "${trimmed(asked.goal)}"))) } }
+        if known_of(r, first).workflow == "development" {
+            if work.steps.find_index({ s => s.id == "implement" && s.state == "succeeded" }) is .Some(k) {
+                let n = work.steps[k].attempts.len()
+                let changed = if n > 0 { opening(txt(work.steps[k].attempts[n - 1].said)) } else { "" }
+                if changed.len() > 0 { out.push(about("What changed", lead_html(p, mut w, "what ${first.id}", changed))) }
+            }
+        }
+    }
+    went.push(unsaid(p, r, made, chain, prs))
+    out.push(about("How it went${if day.len() > 0 { "<span class=\"on\">$day</span>" } else { "" }}", went))
+    if some { out.push(evidence(p, mut w, r, made, chain)) }
+    "$out</div>"
+}
+
+/// What stands below the steps of a change: its pull request, but not one of those that stand above it, and why the last result was
+/// not published.
+priv fn unsaid(p: Page, r: Reader, made: Vec<Made>, chain: Vec<u64>, prs: Vec<TaskPull>) -> str {
+    let number: i64 = 0
+    let url: Option<str> = .None
+    let why = ""
+    let read: Vec<u64> = []
+    for i in chain {
+        let .Some(work) = read_of(r, made[i].id) else { continue }
+        read.push(i)
+        let one = work.pr ?? 0
+        if one != 0 {
+            if one != number { url = .None }
+            number = one
+            if work.published is .Some(x) { url = x.url.clone() }
+        }
+        if work.published is .Some(_) { why = "" }
+        if has(work.not_published) { why = txt(work.not_published) }
+    }
+    let told = if pull_of(r, made, read, prs) is .Some(x) { x.told } else { false }
+    "${if number != 0 && !told { "<p>${pr_link(url, "PR $number")}</p>" } else { "" }}${if why.len() > 0 { bad("Not published: ${times(p.c, why)}") } else { "" }}"
+}
+
+/// The criteria of a change, each with what its newest report says of it; those that are not met come first, open. One is known by its
+/// requirement, or by its ID where the Task was not read: a repair can give an ID of the change to another requirement.
+priv struct Proof { need: str, id: str, status: str, evidence: str }
+priv fn evidence(p: Page, mut w: Draw, r: Reader, made: Vec<Made>, chain: Vec<u64>) -> str {
+    let all: Vec<Proof> = []
+    let left: i64 = 0
+    for i in chain {
+        let .Some(work) = read_of(r, made[i].id) else { continue }
+        for s in work.steps {
+            let .Some(a) = judged(s) else { continue }
+            for c in a.criteria {
+                let need = c.id.clone()
+                if work.asked is .Some(asked) { if asked.needs.get_cloned(c.id) is .Some(t) { need = t } }
+                let one = Proof { need, id: c.id.clone(), status: c.status.clone(), evidence: c.evidence.clone() }
+                if all.find_index({ x => x.need == one.need }) is .Some(k) { all[k] = one } else { all.push(one) }
+            }
+            if a.criteria_left != 0 { left = a.criteria_left }
+        }
+    }
+    if all.len() == 0 { return "" }
+    let key = "crit ${made[chain[0]].id}"
+    let criteria: Vec<Criterion> = all.map({ x => Criterion { id: x.id.clone(), status: x.status.clone() } })
+    let no = criteria.any({ c => is_unmet(c) })
+    let rows = ""
+    for first in [true, false] {
+        for i in 0..all.len() {
+            let x = all[i]
+            if is_unmet(criteria[i]) != first { continue }
+            let sign = if first { "<span class=\"st bad\">Not met</span>" } else if x.status == "met" { "<span class=\"st\" role=\"img\" aria-label=\"Met\" title=\"Met\">✓</span>" } else { "<span class=\"st\">Check</span>" }
+            let need = inline(mut w, anon(x.need))
+            let html = text_html(mut w, anon(x.evidence))
+            rows.push(fold(p, mut w, "$key ${x.need}", "$sign<span class=\"need\">$need</span>", html, first))
+        }
+    }
+    let met = if left != 0 { came_of("succeeded", "", criteria, left).1 } else { "${criteria.count({ c => c.status == "met" })} of ${criteria.len()} met" }
+    fold(p, mut w, key, "<h3>Evidence <span class=\"d\">$met</span></h3>", "<div class=\"proof\">$rows</div>${if left != 0 { dim("$left more ${if left == 1 { "criterion" } else { "criteria" }}") } else { "" }}", no)
+}

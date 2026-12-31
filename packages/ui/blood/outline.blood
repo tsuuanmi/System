@@ -1,0 +1,141 @@
+/// The outline of a Topic, a few points to answer, and what came of its report.
+namespace dashboard
+
+pub const OUTLINES: str = "research/topics"
+/// Why the outline of a Topic is not known.
+pub fn unlined(p: Page, t: Topic) -> str { if t.outline is .Some(_) || t.project.len() == 0 || t.id.len() == 0 { "" } else { unstudied(p, t.project, OUTLINES, t.id) } }
+
+const POINTS: [(str, str); 5] = [("answered", "answered"), ("partly", "partly"), ("open", "open"), ("not-found", "not found"), ("unknown", "not known")]
+priv fn point_word(state: str) -> str {
+    for x in POINTS { if x.0 == state { return cap1(x.1) } }
+    "undefined"
+}
+/// How far an outline is: how many of its points have each state.
+pub fn far_of(o: Outline) -> str {
+    let out: Vec<str> = []
+    for x in POINTS {
+        let c = o.points.count({ y => y.state == x.0 })
+        if c > 0 { out.push("$c ${x.1}") }
+    }
+    if out.len() == 0 { "No points yet" } else { joined(out, ", ") }
+}
+/// The points, of which one with an answer opens to it, then the changes to the outline.
+pub fn outline_html(p: Page, t: Topic, h: str) -> str {
+    let .Some(o) = outline_of(p, t) else {
+        let unread = unlined(p, t)
+        return if unread.len() > 0 { headed_by(h, "Outline", "${none("Not known.")}$unread") } else { "" }
+    }
+    let rows = ""
+    for i in 0..o.points.len() {
+        let x = o.points[i]
+        let word = point_word(x.state)
+        rows.push(if has(x.answer) { "<button class=\"it full\"${attr("id", "point-${t.key}/$i")}${attr("data-point", "${t.key}/$i")}><span><span class=\"t\">${as_text(x.ask)}</span></span><span class=\"st\">$word</span></button>" } else { fact_row(as_text(x.ask), word) })
+    }
+    let out = headed_by(h, "Outline", if rows.len() > 0 { rows } else { none("No points yet.") })
+    if o.amendments.len() > 0 {
+        let changes = ""
+        for x in o.amendments { changes.push(fact_row("${as_text(x.what)}<p class=\"d\">${as_text(x.why)}</p>", day_of(p.c, x.at))) }
+        out.push(headed_by(below(h), "Changes", changes))
+    }
+    out
+}
+
+priv fn noted_line(name: str, html: str) -> str { if html.len() > 0 { "<div class=\"note say gap\"><b>$name:</b> $html</div>" } else { "" } }
+priv fn listed_html(xs: Vec<str>) -> str {
+    let out = ""
+    for x in xs { out.push("<li>$x</li>") }
+    "<ul class=\"sum\">$out</ul>"
+}
+/// A point that was pressed: what is known of it. Its name is the key of its Topic with its number.
+pub fn point_html(p: Page, key: str) -> str {
+    let at = key.rfind("/") ?? 0
+    let name = "${key[0..at]}"
+    let .Some(i) = p.m.topics.find_index({ x => x.key == name }) else { return "" }
+    let t = p.m.topics[i]
+    let .Some(o) = outline_of(p, t) else { return "" }
+    let .Some(x) = o.points.get_view(number_of(key[at + 1..key.len()]).to_u64()) else { return "" }
+    let level = txt(x.level)
+    let sources: Vec<str> = []
+    for u in x.sources { if u.starts_with("https://") { sources.push("<a${attr("href", u)}${tip(u)}>${esc(site_of(u))}</a>") } }
+    let why: Vec<str> = x.why_level.map({ y => as_text(y) })
+    let evidence = if level.len() > 0 || why.len() > 0 { "${cap1(if level.len() > 0 && level != "unknown" { level } else { "not known" })}${listed_html(why)}" } else { "" }
+    "<h2>${as_text(x.ask)}</h2><p class=\"d\">${esc(std.text.join([t.title.clone(), t.project.clone(), point_word(x.state)], " · "))}</p>${noted_line("Answer", as_text(txt(x.answer)))}${noted_line("Evidence", evidence)}${noted_line("Missing", as_text(txt(x.missing)))}${noted_line("Sources", if x.sources.len() > 0 { listed_html(sources) } else { "" })}"
+}
+
+/// These results in the order in which the page that is open first showed them, what came since below them, so that nothing moves under
+/// a finger. `kept` holds that order until the page is left.
+priv fn kept_as(r: Came) -> str { "${r.project}/${r.topic}/${if r.id is .Some(id) { "$id" } else { "#${r.what}" }}" }
+priv fn in_place(p: Page, mut w: Draw, list: Vec<u64>) -> Vec<u64> {
+    let before: Vec<(u64, u64)> = []
+    let after: Vec<u64> = []
+    for i in list {
+        let name = kept_as(p.research.results[i])
+        if w.kept.find_index({ x => x == name }) is .Some(at) { before.push((at, i)) } else { after.push(i) }
+    }
+    before.sort_by({ a, b => a.0.cmp(b.0) })
+    let out: Vec<u64> = []
+    for x in before { out.push(x.1) }
+    for i in after {
+        out.push(i)
+        add_once(mut w.kept, kept_as(p.research.results[i]))
+    }
+    out
+}
+/// A result with its answers, and its Topic where the page is not that of the Topic.
+priv fn result_html(p: Page, r: Came, of: Option<u64>) -> str {
+    let key = result_key(r)
+    let from = ""
+    if of is .Some(i) {
+        let t = p.m.topics[i]
+        from = "<p class=\"tp\"><a class=\"near it\"${if has(r.id) { attr("id", "from-$key") } else { "" }}${attr("href", topic_to(t, ""))}><span class=\"t\">${esc(bare(t.title))}</span></a></p>"
+    }
+    let level = txt(r.level)
+    let kind = joined([if r.kind == "unknown" { "Kind not known" } else { cap1(r.kind) }, if level.len() == 0 { "" } else if level == "unknown" { "evidence not known" } else { "evidence $level" }], ", ")
+    let html = "<p class=\"d\">$kind</p><p><b>${as_text(r.what)}</b></p>${if has(r.why) { "<p>${as_text(txt(r.why))}</p>" } else { "" }}${if has(r.measure) { "<p class=\"d\">${as_text(txt(r.measure))}</p>" } else { "" }}"
+    let state = match r.state {
+        "proposed" => ""
+        "unknown" => "State not known"
+        _ => cap1(r.state)
+    }
+    "<div class=\"came\"${if has(r.id) { attr("id", "result-$key") } else { "" }}>$from${fact_row(html, state)}${result_buttons(p, r)}</div>"
+}
+priv fn rank_of_result(r: Came) -> i64 {
+    let level: i64 = match r.level ?? "" {
+        "high" => 1
+        "moderate" => 2
+        "low" => 3
+        "very low" => 4
+        _ => 9
+    }
+    level + if r.kind == "insight" { 10 } else { 0 }
+}
+/// The results of these Topics that can be answered, and those answered since the page was opened: the best evidence first, an insight
+/// last.
+pub fn for_you(p: Page, mut w: Draw, topics: Vec<u64>) -> str {
+    let all: Vec<u64> = []
+    let of: Map<u64, u64> = Map.new()
+    for t in topics {
+        for i in p.m.topics[t].results {
+            let r = p.research.results[i]
+            if !takes_answer(r) && !w.kept.contains(kept_as(r)) { continue }
+            all.push(i)
+            of.insert(i, t)
+        }
+    }
+    all.sort_by({ a, b => compare(rank_of_result(p.research.results[a]), rank_of_result(p.research.results[b])) })
+    let out = ""
+    for i in in_place(p, mut w, all) { out.push(result_html(p, p.research.results[i], of.get_cloned(i))) }
+    out
+}
+/// What came of the report of a Topic, first what is still proposed; then why some of it, or of what was answered, is not known.
+/// Nothing where there is none.
+pub fn results_html(p: Page, mut w: Draw, t: Topic) -> str {
+    if t.id.len() == 0 { return "" }
+    let list: Vec<u64> = []
+    for first in [true, false] { for i in t.results { if (p.research.results[i].state == "proposed") == first { list.push(i) } } }
+    let rows = ""
+    for i in in_place(p, mut w, list) { rows.push(result_html(p, p.research.results[i], .None)) }
+    let left = unstudied(p, t.project, "research/outcomes.yml", "")
+    let presses = left_out(p.research.refused, [], [], { x => x.project == t.project && (x.file == "research/inbox" || x.file.starts_with("research/inbox/")) })
+    "${if rows.len() > 0 { rows } else if left.len() > 0 { none("Not known.") } else { "" }}$left$presses"
+}

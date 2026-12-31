@@ -1,0 +1,32 @@
+/// What was left out or not read, with why, as the page tells it.
+namespace dashboard
+
+pub fn dim(t: str) -> str { if t.len() > 0 { "<p class=\"d\">${esc(t)}</p>" } else { "" } }
+pub fn bad(t: str) -> str { if t.len() > 0 { "<p class=\"bad\">${esc(t)}</p>" } else { "" } }
+pub fn none(html: str) -> str { "<p class=\"empty d\">$html</p>" }
+
+const OUTCOMES: str = "research/outcomes.yml"
+
+/// The files that are left out of these, with why, how many more of a Project were not read, and how many of its results are left out, as
+/// far as `is` holds for them. `is` is given the file, or the part of a Project.
+pub fn left_out(refused: Vec<Unread>, more: Vec<Unread>, left: Vec<Unread>, is: (Unread) -> bool) -> str {
+    let out = ""
+    for x in refused { if is(x) { out.push(bad("${joined([x.project.clone(), x.file.clone()], "/")} is left out: ${x.why}")) } }
+    for x in more { if is(x) { out.push(bad("${many(x.count.to_u64(), "file")} of ${x.project}/${x.part ?? "learning"} ${if x.count == 1 { "is" } else { "are" }} not read.")) } }
+    for x in left {
+        if is(Unread { project: x.project.clone(), file: OUTCOMES, part: .None }) { out.push(bad("${many(x.count.to_u64(), "result")} of ${x.project}/$OUTCOMES ${if x.count == 1 { "is" } else { "are" }} left out.")) }
+    }
+    out
+}
+pub fn left_of_learning(p: Page, is: (Unread) -> bool) -> str { left_out(p.learning.refused, p.learning.more, [], is) }
+pub fn left_of_research(p: Page, is: (Unread) -> bool) -> str { left_out(p.research.refused, p.research.more, p.research.left, is) }
+
+/// Why a part of `research/` of a Project was not read, `of` one Topic where it is named, or may not have been: nothing where it was.
+pub fn unstudied(p: Page, project: str, part: str, of: str) -> str {
+    left_of_research(p, { x =>
+        if x.project.len() == 0 { true }
+        else if x.project != project { false }
+        else if x.part is .Some(name) { name == part }
+        else { x.file == "research" || x.file == part || (if of.len() == 0 { x.file.starts_with("$part/") } else { x.file == "$part/$of.yml" }) }
+    })
+}

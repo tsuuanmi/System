@@ -1,0 +1,150 @@
+/// The page Operations: the products that are in use, and whether each keeps its limits.
+namespace dashboard
+
+priv fn is_broken(m: Measure) -> bool {
+    let .Some(v) = m.value else { return false }
+    if m.min is .Some(least) { v < least } else if m.max is .Some(most) { v > most } else { false }
+}
+priv fn broken_of(x: Product) -> u64 { x.measures.count({ m => is_broken(m) }) }
+priv fn product_key(x: Product) -> str { "${x.project}/${x.product}" }
+priv fn product_to(x: Product) -> str { "#operations?product=${encoded(x.project)}/${encoded(x.product)}" }
+
+/// The products that are shown, those with a broken limit first; and the one of the address.
+priv fn products(p: Page) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..p.products.products.len() { if mine(p, p.products.products[i].project) { out.push(i) } }
+    out.sort_by({ a, b => compare_products(p.products.products[a], p.products.products[b]) })
+    out
+}
+priv fn compare_products(a: Product, b: Product) -> Ordering {
+    if (broken_of(a) > 0) != (broken_of(b) > 0) { return if broken_of(a) > 0 { .Less } else { .Greater } }
+    by_name(a.title, b.title, true)
+}
+pub fn product_at(p: Page, hash: str) -> Option<u64> {
+    if !hash.starts_with("#operations?product=") { return .None }
+    p.products.products.find_index({ x => mine(p, x.project) && product_to(x) == hash })
+}
+pub fn product_row_id(p: Page, i: u64) -> str { "product-${product_key(p.products.products[i])}" }
+
+/// When a product was measured, and in the colour of a fault that the latest measurement failed or that one was missed: it is over an
+/// hour late, or without a time for the next the numbers are older than 26 hours.
+priv struct Measured { missed: bool, says: str }
+priv fn measured(p: Page, x: Product) -> Measured {
+    let at = till(p.c, x.updated)
+    if has(x.failed) { return Measured { missed: true, says: "The measurement at ${till(p.c, txt(x.failed))} failed. These numbers are from $at" } }
+    if !has(x.next) {
+        let old = p.c.now - ms_or0(x.updated) > 93600000
+        return Measured { missed: old, says: "${if old { "Not measured since" } else { "Measured at" }} $at" }
+    }
+    let next = till(p.c, txt(x.next))
+    if p.c.now - ms_or0(txt(x.next)) > 3600000 { return Measured { missed: true, says: "The measurement due at $next was missed. These numbers are from $at" } }
+    Measured { missed: false, says: "Measured at $at, next at $next" }
+}
+priv fn keeps(p: Page, x: Product) -> str {
+    if (measured(p, x)).missed { return mark("bad", "Not measured") }
+    let all = x.measures.len()
+    let broken = broken_of(x)
+    if broken > 0 { return mark("bad", "$broken of $all missed") }
+    let open = x.measures.count({ m => m.value is .None })
+    mark("", if open > 0 { "$open not known" } else if all > 0 { "All $all met" } else { "No limits" })
+}
+priv fn product_row(p: Page, x: Product, now: bool) -> str {
+    "<a class=\"it\"${attr("id", "product-${product_key(x)}")}${attr("href", product_to(x))}${tip(x.title)}${current(now)}>${dot(p, x.project)}<span class=\"t\">${esc(x.title)}</span>${keeps(p, x)}</a>"
+}
+/// The files that are left out, with why.
+priv fn unread_products(p: Page) -> str {
+    let out = ""
+    for x in p.products.refused { if x.project.len() == 0 || mine(p, x.project) { out.push(bad("${joined([x.project.clone(), x.file.clone()], "/")} is left out: ${x.why}")) } }
+    for x in p.products.more { if x.project.len() == 0 || mine(p, x.project) { out.push(bad("${count(x.count, "file")} of ${x.project}/operations ${if x.count == 1 { "is" } else { "are" }} not read.")) } }
+    out
+}
+
+priv fn in_unit(v: f64, unit: str) -> str { esc(if unit == "USD" { "$$${num(v)}" } else if unit == "%" { "${num(v)}%" } else { joined([num(v), "$unit"], " ") }) }
+/// The values of up to the last 14 days, the last one of a day that is there twice, where there is more than one to compare.
+priv fn lately(p: Page, m: Measure) -> str {
+    let days: Map<str, Option<f64>> = Map.new()
+    for x in m.history { if x.len() > 1 { days.insert(x[0].word.clone(), x[1].number) } }
+    let names = days.keys()
+    names.sort()
+    let from = if names.len() > 14 { names.len() - 14 } else { 0 }
+    let out: Vec<str> = []
+    let known: u64 = 0
+    for i in from..names.len() {
+        let v = days.get_cloned(names[i]) ?? .None
+        if v is .Some(_) { known += 1 }
+        out.push("${day_of(p.c, names[i])}: ${if v is .Some(x) { num(x) } else { "not known" }}")
+    }
+    if known > 1 { "<p class=\"d\">${dots(out)}</p>" } else { "" }
+}
+/// A limit: its title, its value and what it may be. Opened it says what is counted, and names the task that mends it.
+priv fn limit_row(p: Page, mut w: Draw, x: Product, m: Measure) -> str {
+    let inside = dim(txt(m.how))
+    if m.value is .None && has(m.why) { inside.push(dim("Not known: ${txt(m.why)}")) }
+    inside.push(lately(p, m))
+    for t in p.v.tasks {
+        if t.project != x.project || t.id != "broken-limit-${m.id}" { continue }
+        inside.push("<p><a${attr("href", task_to(t.project, t.id))}>${esc(whole_name(t.title))}</a></p>")
+        break
+    }
+    if inside.len() == 0 { inside = none("Nothing more is known.") }
+    let value = if m.value is .Some(v) { in_unit(v, m.unit) } else { "not known" }
+    let limit = m.min ?? m.max ?? 0.0
+    fold(p, mut w, "limit ${product_key(x)}/${m.id}", "<span class=\"t\">${esc(m.title)}</span><span class=\"v${if is_broken(m) { " bad" } else { "" }}\">$value</span><span class=\"v d\">${if m.min is .None { "at most" } else { "at least" }} ${in_unit(limit, m.unit)}</span>", inside, false)
+}
+priv fn list_of(name: str, h: str, rows: Vec<(str, str)>) -> str {
+    if rows.len() == 0 { return "" }
+    let out = "<$h class=\"hh\">${esc(name)}</$h>"
+    for x in rows { out.push("<div class=\"li qq\"><div>${esc(x.0)}</div><span class=\"d\">${x.1}</span></div>") }
+    out
+}
+/// What stands under the title of a product; `h` is the level of a heading there.
+priv fn product_html(p: Page, mut w: Draw, x: Product, h: str) -> str {
+    let when = measured(p, x)
+    let limits = ""
+    for rank in 0..3 {
+        for m in x.measures {
+            let its: u64 = if is_broken(m) { 0 } else if m.value is .None { 1 } else { 2 }
+            if its == rank { limits.push(limit_row(p, mut w, x, m)) }
+        }
+    }
+    let stops = list_of("Where tasks stopped", h, x.stops.map({ y => (y.title.clone(), "${y.count}") }))
+    let spent = x.per_writing.clone()
+    spent.sort_by({ a, b => if a.value > b.value { .Less } else if a.value < b.value { .Greater } else { .Equal } })
+    stops.push(list_of("Spent for each $$1 of writing", h, spent.map({ y => (y.title.clone(), in_unit(y.value, "USD")) })))
+    for y in x.lists { stops.push(list_of(y.title, h, y.rows.map({ z => (z.title.clone(), esc(z.value)) }))) }
+    if limits.len() > 0 { limits = "<section class=\"limits\">$limits</section>" }
+    if stops.len() > 0 { stops = "<section class=\"stops\">$stops</section>" }
+    let both = limits.len() > 0 && stops.len() > 0
+    "<p class=\"${if when.missed { "bad" } else { "d" }}\">${when.says}</p>${if both { "<div class=\"halves\">" } else { "" }}$limits$stops${if both { "</div>" } else { "" }}"
+}
+
+pub fn operations(p: Page, mut w: Draw) -> str {
+    let all = products(p)
+    let chosen0 = product_at(p, p.w.hash)
+    if chosen0 is .None && p.w.wide && all.len() > 0 { chosen0 = .Some(all[0]) }
+    let files = unread_products(p)
+    // One product alone needs no list beside it.
+    if all.len() == 1 && files.len() == 0 {
+        let x = p.products.products[all[0]]
+        let html = product_html(p, mut w, x, "h3")
+        return "<h1>Operations</h1><div class=\"cols\">${lane(p, mut w, "lane-product-${product_key(x)}", x.title, "<h2 id=\"mid\" tabindex=\"-1\">${dot(p, x.project)}${esc(x.title)}</h2>$html", " pane")}</div>"
+    }
+    if !p.w.wide { if chosen0 is .Some(i) {
+        let x = p.products.products[i]
+        let html = product_html(p, mut w, x, "h2")
+        let of = if x.title.lower() == x.project.lower() { "" } else { "<p class=\"d\">${whose(p, x.project, "")}</p>" }
+        return "<p class=\"back\"><a href=\"#operations\">${svg("back")}Operations</a></p><h1>${esc(x.title)}</h1><div class=\"cols\">${lane(p, mut w, "lane-product-${product_key(x)}", x.title, "$of$html", "")}</div>"
+    } }
+    let list = "$files"
+    if !p.has_products { list.push(none("What is measured is not known: this page does not read it.")) }
+    else if p.products.products.len() == 0 && files.len() == 0 { list.push(none("No product is measured yet.")) }
+    for i in all { list.push(product_row(p, p.products.products[i], if chosen0 is .Some(k) { k == i } else { false })) }
+    let out = "<h1>Operations</h1><div class=\"cols${if chosen0 is .Some(_) { " res" } else { "" }}\">${lane(p, mut w, "lane-products", "Products", list, "")}"
+    if chosen0 is .Some(i) {
+        let x = p.products.products[i]
+        let html = product_html(p, mut w, x, "h3")
+        out.push(lane(p, mut w, "lane-product-${product_key(x)}", x.title, "<h2 id=\"mid\" tabindex=\"-1\">${esc(x.title)}</h2>$html", " pane"))
+    }
+    out.push("</div>")
+    out
+}

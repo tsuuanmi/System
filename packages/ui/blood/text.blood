@@ -1,0 +1,164 @@
+/// Words as HTML, and the small rules for names and numbers.
+namespace dashboard
+
+/// A text inside HTML, also in an attribute.
+pub fn push_esc(mut out: str, t: str) {
+    let from: u64 = 0
+    for i in 0..t.len() {
+        let with = match t.byte(i) {
+            '&' => "&#38;"
+            '<' => "&#60;"
+            '>' => "&#62;"
+            '"' => "&#34;"
+            '\'' => "&#39;"
+            _ => ""
+        }
+        if with.len() > 0 {
+            out.push(t[from..i])
+            out.push(with)
+            from = i + 1
+        }
+    }
+    out.push(t[from..t.len()])
+}
+
+pub fn esc(t: str) -> str {
+    let out = std.text.with_capacity(t.len() + 16)
+    push_esc(mut out, t)
+    out
+}
+
+pub fn is_space(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13) }
+pub fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+/// A letter, a digit or "_", as `\w` has them.
+pub fn is_word(b: u8) -> bool { is_digit(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' }
+
+/// A text that may not be there, or nothing.
+pub fn txt(t: Option<str>) -> str { match t { .Some(said) => "$said", .None => "" } }
+
+/// The text with its first letter as a capital.
+pub fn cap1(t: str) -> str {
+    if t.len() == 0 { return "" }
+    let first = std.text.decode_char(t, 0)
+    "${std.text.upper(t[0..first.len])}${t[first.len..t.len()]}"
+}
+
+/// "1 task", "2 tasks".
+pub fn many(c: u64, w: str) -> str { if c == 1 { "1 $w" } else { "$c ${w}s" } }
+
+/// These joined by `by`, without the empty ones.
+pub fn joined(xs: Vec<str>, by: str) -> str {
+    let out = ""
+    for x in xs {
+        if x.len() == 0 { continue }
+        if out.len() > 0 { out.push(by) }
+        out.push(x)
+    }
+    out
+}
+
+/// How many bytes the white space at `i` has, also one of those beyond ASCII, such as the space that does not break a line, or 0.
+pub fn gap_at(t: str, i: u64) -> u64 {
+    let b = t.byte(i)
+    if b < 128 { return if is_space(b) { 1 } else { 0 } }
+    if b == 0xC2 { return if t.byte(i + 1) == 0xA0 { 2 } else { 0 } }
+    if b < 0xE1 || b > 0xEF || i + 2 >= t.len() { return 0 }
+    let c = std.text.scalar_at(t, i)
+    if c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF { 3 } else { 0 }
+}
+/// Runs of white space as one space, with none at the ends.
+pub fn squeezed(t: str) -> str {
+    let out = std.text.with_capacity(t.len())
+    let gap = false
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        let wide = gap_at(t, i)
+        if wide > 0 {
+            if i > from { out.push(t[from..i]) }
+            from = i + wide
+            gap = true
+            i += wide
+            continue
+        }
+        if gap {
+            if out.len() > 0 { out.push(" ") }
+            gap = false
+        }
+        i += 1
+    }
+    out.push(t[from..t.len()])
+    out
+}
+/// Without the white space at its ends.
+pub fn trimmed(t: str) -> view str {
+    let from: u64 = 0
+    while from < t.len() && gap_at(t, from) > 0 { from += gap_at(t, from) }
+    let end = from
+    let i = from
+    while i < t.len() {
+        let wide = gap_at(t, i)
+        if wide == 0 { i += 1 } else { i += wide }
+        if wide == 0 { end = i }
+    }
+    t[from..end]
+}
+
+test "white space beyond ASCII is white space" {
+    assert squeezed("\u{A0} a\u{202F}\u{A0} b ừ \u{A0}") == "a b ừ" && trimmed("\u{3000}a  b\u{A0}\n") == "a  b" && trimmed(" \u{A0}") == ""
+}
+
+/// A part of an address, as `encodeURIComponent` writes it.
+pub fn encoded(t: str) -> str {
+    let out = ""
+    for i in 0..t.len() {
+        let b = t.byte(i)
+        if is_word(b) || b == '-' || b == '.' || b == '!' || b == '~' || b == '*' || b == '\'' || b == '(' || b == ')' {
+            out.push(t[i..i + 1])
+        } else {
+            out.push("%")
+            std.text.push_hex_u64_upper(mut out, b.to_u64(), 2)
+        }
+    }
+    out
+}
+
+/// The part read back; nothing where it is none.
+pub fn decoded(t: str) -> Option<str> {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < t.len() {
+        let b = t.byte(i)
+        if b == '%' {
+            if i + 3 > t.len() { return .None }
+            let .Some(hi) = hex(t.byte(i + 1)) else { return .None }
+            let .Some(lo) = hex(t.byte(i + 2)) else { return .None }
+            out.push_byte(hi * 16 + lo)
+            i += 3
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    try out.to_str()
+}
+
+priv fn hex(b: u8) -> Option<u8> {
+    if is_digit(b) { return .Some(b - '0') }
+    if b >= 'a' && b <= 'f' { return .Some(b - 'a' + 10) }
+    if b >= 'A' && b <= 'F' { return .Some(b - 'A' + 10) }
+    .None
+}
+
+test "every sign of HTML is escaped" {
+    assert esc("<a href=\"x\">Tom & 'Đ'</a>") == "&#60;a href=&#34;x&#34;&#62;Tom &#38; &#39;Đ&#39;&#60;/a&#62;"
+}
+test "the first letter becomes a capital, also with an accent" {
+    assert cap1("đơn hàng") == "Đơn hàng" && cap1("") == "" && cap1("a") == "A"
+}
+test "a part of an address is written and read back" {
+    assert encoded("a b/ợ") == "a%20b%2F%E1%BB%A3"
+    assert decoded("a%20b%2F%E1%BB%A3") is .Some("a b/ợ")
+    assert decoded("%E1") is .None && decoded("%x") is .None
+}
+test "white space is squeezed" { assert squeezed("  a \n b ") == "a b" && squeezed("") == "" }

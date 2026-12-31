@@ -5,6 +5,7 @@ import { createContext, Script } from 'node:vm'
 import { readPage } from '../src/page.ts'
 import { view } from '../src/view.ts'
 import { AT, hostStatus, researchList, status, workerList, workList } from './support/answers.ts'
+import { answered, FOR_PROGRAM, isProgram } from './support/program.ts'
 
 process.env.TZ = 'UTC'
 const PROGRAM = new Script(/<script>([\s\S]*?)<\/script>/.exec(readPage())![1]!)
@@ -71,6 +72,7 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, t
   const listeners = new Map<string, (event?: object) => void>()
   const location = { hash }
   const context = createContext({
+    ...FOR_PROGRAM,
     location,
     NOW: AT,
     // A browser can lack the rest of `Intl`, such as `ListFormat`.
@@ -89,7 +91,7 @@ async function open(operations: unknown, { hash = '#operations', width = 1280, t
       visibilityState: 'visible',
     },
     addEventListener: (name: string, listener: () => void) => listeners.set(name, listener),
-    fetch: async (url: string) => ({ ok: url.startsWith('view.json'), status: 404, json: async () => JSON.parse(JSON.stringify(shown)) }),
+    fetch: async (url: string) => (isProgram(url) || url.startsWith('view.json') ? answered(200, shown) : answered(404, null)),
     setInterval() {},
     setTimeout() {},
     clearTimeout() {},

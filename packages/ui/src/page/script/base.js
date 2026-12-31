@@ -1,8 +1,23 @@
+// What only a browser has: the document, the requests, the timers and the history. What the page says, and what was chosen on it, is in
+// the program of `blood/`, which gives HTML.
 const $ = (i) => document.getElementById(i),
-  e = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt() + ';'),
-  link = (u) => (/^https:\/\//.test(u || '') ? u : '')
+  clock = () => new Date()
 
-let D,
+// Where the page is one column; every other window has the wide layout, as the style has it. A window that changes from one to the other is drawn anew.
+const LIST = matchMedia('(max-width:820px),(max-height:500px) and (pointer:coarse)')
+LIST.addEventListener('change', () => draw())
+const wide = () => !LIST.matches
+
+// Where the report of a Topic has its contents in a column beside it.
+const BROAD = matchMedia('(min-width:1320px)')
+BROAD.addEventListener('change', () => draw())
+
+// The facts of the view that the program holds: when it was read, its tag, what went wrong, whether the server reads, and what a press sends.
+let F = {},
+  // The task whose dialog is open and the one beside the list, by the numbers of what reads their Works; and the report that is drawn.
+  T,
+  P,
+  paper,
   asking = 0,
   inflight = false,
   reading = false,
@@ -11,6 +26,7 @@ let D,
   shownAcc,
   shownAsk,
   sending = false,
+  settling,
   followed,
   turn = 0,
   opener,
@@ -19,36 +35,14 @@ let D,
   fresh,
   away
 
-const clock = () => new Date()
-const z = (o) => new Intl.DateTimeFormat('en-GB', o),
-  hm = (t) => z({ hour: '2-digit', minute: '2-digit' }).format(new Date(t)),
-  dm = (t) =>
-    z({ day: 'numeric', month: 'short', year: new Date(t).getFullYear() === clock().getFullYear() ? undefined : 'numeric' }).format(
-      new Date(t),
-    ),
-  moment = (t) => hm(t) + ', ' + dm(t),
-  // The day of a time, or a day alone, which is the same day wherever the page is read.
-  noon = (d) => d + 'T12:00',
-  dayOf = (t) => dm(t.length > 10 ? t : noon(t)),
-  // The hour of a time of today, else its day, or its day too.
-  dayOr = (t) => (dm(t) === dm(clock()) ? hm(t) : dm(t)),
-  till = (t) => (!t ? 'at an unknown time' : dm(t) === dm(clock()) ? hm(t) : moment(t)),
-  n = (c, w) => `${c} ${w}${c === 1 ? '' : 's'}`,
-  lasts = (ms) => {
-    const m = Math.max(1, Math.round(ms / 6e4))
-    return m < 60 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'
-  },
-  ago = (t) => lasts(clock() - new Date(t))
-
-// An ISO time in a text of the Host is said as every time of the page is.
-const times = (t) =>
-  String(t).replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)/g, (m) => (isNaN(new Date(m)) ? m : till(m)))
-
-const cap = (s) => {
-  const m = /^(before|after)-(\d\d)-(\d\d)$/.exec(s || '')
-  return m
-    ? `${m[1] === 'before' ? 'Before' : 'After'} ${+m[3]} ${z({ month: 'short' }).format(new Date(2000, m[2] - 1))}`
-    : s
-      ? s[0].toUpperCase() + s.slice(1).replace(/[-_]/g, ' ')
-      : ''
+// The address is the view and, after "?task=", the Project and ID of the task whose dialog is open.
+const view0 = (h = location.hash) => h.slice(1).split('?')[0] || 'home'
+const named0 = () => {
+  const m = /\?task=([^/]*)\/(.*)$/.exec(location.hash)
+  if (m)
+    try {
+      return [decodeURIComponent(m[1]), decodeURIComponent(m[2])]
+    } catch {}
 }
+// Whether a task stands beside the list and not in a dialog.
+const beside = () => wide() && view0() === 'tasks'

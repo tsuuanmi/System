@@ -1,6 +1,6 @@
 ---
 summary: How Home reads a question of the notes, what Tasks counts, and what Operations and Research show from which files
-covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/names.js, packages/ui/src/page/script/projects.js]
+covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/blood/view.blood, packages/ui/blood/page.blood, packages/ui/blood/home.blood, packages/ui/blood/accounts.blood, packages/ui/blood/parts.blood, packages/ui/blood/reasons.blood, packages/ui/blood/words.blood, packages/ui/blood/prose.blood, packages/ui/blood/order.blood, packages/ui/blood/time.blood, packages/ui/blood/text.blood, packages/ui/blood/unread.blood]
 ---
 # What it shows
 

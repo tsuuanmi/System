@@ -2,17 +2,19 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { request as httpRequest, ServerResponse, type IncomingHttpHeaders, type OutgoingHttpHeaders } from 'node:http'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { get, request as httpRequest, ServerResponse, type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http'
 import { connect, type AddressInfo } from 'node:net'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { ApiError, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { hostSession, read, readAnswer, type Session } from '../src/read.ts'
+import { BUILT_OF, sourcesHash } from '../src/program.ts'
 import { createUi, type Options } from '../src/server.ts'
 import { hostStatus, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
 
@@ -332,7 +334,7 @@ test('with a login to allow, only a request with that login is answered, on ever
   assert.equal((await ask(open, '/', { 'Tailscale-User-Login': 'a@example.com' })).status, 403, 'a login where none is allowed')
 })
 
-test("every answer allows only the page's own script and style and requests to its own origin, and is not stored", async (t) => {
+test("every answer allows only the page's own script, program and style and requests to its own origin, and is not stored", async (t) => {
   const { home } = await host(t)
   const port = await server(t, home)
   const page = await ask(port, '/')
@@ -343,11 +345,13 @@ test("every answer allows only the page's own script and style and requests to i
       .update(rest[0]!.slice(1, rest[0]!.indexOf(`</${tag}>`)))
       .digest('base64')}'`
   }
-  const policy = `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  const policy = `default-src 'none'; script-src ${hash('script')} 'wasm-unsafe-eval'; style-src ${hash('style')}; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
   // A style attribute, and anything loaded from elsewhere, is what that policy refuses.
-  // The two links of the home screen are of this origin; nothing else is loaded.
+  // The two links of the home screen and that of the program are of this origin; nothing else is loaded.
   assert.doesNotMatch(
-    page.body.replace('<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">', ''),
+    page.body
+      .replace('<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">', '')
+      .replace(/<link rel="preload" as="fetch" href="program\.wasm\?[0-9a-f]{16}" crossorigin>/, ''),
     /\sstyle="|<link|<img|src=|@import|url\(/,
   )
   const answers = [
@@ -363,6 +367,40 @@ test("every answer allows only the page's own script and style and requests to i
   )
   for (const { headers } of answers)
     assert.deepEqual([headers['content-security-policy'], headers['cache-control'], headers['x-content-type-options']], [policy, 'no-store', 'nosniff'])
+})
+
+test('the program of the page is that of its sources, and a browser keeps it at an address that is its own', async (t) => {
+  // After a change of a file in `blood/`: `node packages/ui/bin/build.ts`.
+  assert.equal(JSON.parse(readFileSync(BUILT_OF, 'utf8')).sources, sourcesHash())
+  const { home } = await host(t)
+  const port = await server(t, home)
+  const [, url] = /const PROGRAM = '([^']*)'/.exec((await ask(port, '/')).body)!
+  const whole = await ask(port, `/${url}`)
+  assert.deepEqual([whole.status, whole.headers['content-type'], whole.headers['content-encoding']], [200, 'application/wasm', undefined])
+  assert.match(whole.headers['cache-control']!, /immutable/)
+  const short = await ask(port, `/${url}`, { 'accept-encoding': 'gzip, br' })
+  assert.deepEqual([short.status, short.headers['content-encoding']], [200, 'br'])
+  assert.ok(short.body.length < whole.body.length)
+  // An older page asks for a program that is gone; it must not get another one.
+  assert.equal((await ask(port, '/program.wasm?0')).status, 404)
+})
+
+test('a text goes compressed to a client that takes it so, and as it is to any other', async (t) => {
+  const { home } = await host(t)
+  const port = await server(t, home)
+  const plain = (await ask(port, '/')).body
+  for (const [takes, coding, open] of [
+    ['gzip, deflate, br', 'br', brotliDecompressSync],
+    ['gzip', 'gzip', gunzipSync],
+    ['br;q=0, gzip', 'gzip', gunzipSync],
+    ['identity', undefined, (bytes: Buffer) => bytes],
+  ] as const) {
+    const response = await new Promise<IncomingMessage>((resolve) => get({ port, path: '/', headers: { 'accept-encoding': takes } }, resolve))
+    const chunks: Buffer[] = []
+    for await (const chunk of response) chunks.push(chunk as Buffer)
+    assert.equal(response.headers['content-encoding'], coding, takes)
+    assert.equal(open(Buffer.concat(chunks)).toString(), plain, takes)
+  }
 })
 
 const item = (id: string, more: object = {}) => ({

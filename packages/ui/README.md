@@ -1,6 +1,6 @@
 ---
 summary: The dashboard - one page that shows how System is doing
-covers: [packages/ui/src/text.ts, packages/ui/src/names.ts, packages/ui/src/operations.ts, packages/ui/src/questions.ts, packages/ui/src/schedules.ts, packages/ui/src/page/script/answer.js, packages/ui/src/page/script/directions.js, packages/ui/src/page/script/operations.js, packages/ui/src/page/script/outline.js, packages/ui/src/page/script/press.js, packages/ui/src/page/script/report.js, packages/ui/src/page/script/research.js, packages/ui/src/page/script/schedules.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/task-dialog.js, packages/ui/src/page/script/task-rows.js, packages/ui/src/page/script/tasks.js, packages/ui/src/page/script/works.js, packages/ui/src/page/style/answer.css, packages/ui/src/page/style/operations.css, packages/ui/src/page/style/report.css, packages/ui/src/page/style/research.css]
+covers: [packages/ui/src/text.ts, packages/ui/src/names.ts, packages/ui/src/operations.ts, packages/ui/src/questions.ts, packages/ui/src/schedules.ts, packages/ui/src/page/style/answer.css, packages/ui/src/page/style/operations.css, packages/ui/src/page/style/report.css, packages/ui/src/page/style/research.css, packages/ui/blood/operations.blood, packages/ui/blood/tasks.blood, packages/ui/blood/steps.blood, packages/ui/blood/research.blood, packages/ui/blood/outline.blood, packages/ui/blood/report.blood, packages/ui/blood/marks.blood, packages/ui/blood/said.blood]
 ---
 # ui
 

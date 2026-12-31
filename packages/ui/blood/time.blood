@@ -1,0 +1,230 @@
+/// Times as the page says them, on the clock of its reader.
+namespace dashboard
+
+/// From `from` on, in milliseconds, the clock of the reader is `ahead` minutes ahead of UTC.
+@derive(std.Json)
+pub struct Zone { from: i64, ahead: i64 }
+
+/// Now, and the clock of the reader.
+@derive(std.Json)
+pub struct Clock { now: i64, zones: Vec<Zone> }
+
+@derive(Copy, Eq)
+pub struct Day { y: i64, m: i64, d: i64 }
+
+const MIN: i64 = 60000
+const DAY: i64 = 86400000
+
+const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec"]
+const WEEK: [str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"]
+
+priv fn days_of(at: Day) -> i64 {
+    let y = if at.m <= 2 { at.y - 1 } else { at.y }
+    let era = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe = y - era * 400
+    let mp = (at.m + 9) % 12
+    let doy = (153 * mp + 2) / 5 + at.d - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+priv fn day_at(days: i64) -> Day {
+    let z = days + 719468
+    let era = (if z >= 0 { z } else { z - 146096 }) / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    Day { y: yoe + era * 400 + (if m <= 2 { 1 } else { 0 }), m, d: doy - (153 * mp + 2) / 5 + 1 }
+}
+priv fn floor_div(a: i64, b: i64) -> i64 { if a >= 0 { a / b } else { -((b - 1 - a) / b) } }
+
+priv fn digits(t: str, from: u64, count: u64) -> Option<i64> {
+    if from + count > t.len() { return .None }
+    let n: i64 = 0
+    for i in from..from + count {
+        if !is_digit(t.byte(i)) { return .None }
+        n = n * 10 + (t.byte(i) - '0').to_i64()
+    }
+    .Some(n)
+}
+
+/// A day such as 2026-01-15 that the calendar has.
+pub fn day_in(t: str) -> Option<Day> {
+    let .Some(y) = digits(t, 0, 4) else { return .None }
+    let .Some(m) = digits(t, 5, 2) else { return .None }
+    let .Some(d) = digits(t, 8, 2) else { return .None }
+    if t.byte(4) != '-' || t.byte(7) != '-' || m < 1 || m > 12 || d < 1 { return .None }
+    let at = Day { y, m, d }
+    if day_at(days_of(at)) == at { .Some(at) } else { .None }
+}
+
+/// The milliseconds of an ISO time; a day alone is its midnight in UTC.
+pub fn ms_of(t: str) -> Option<i64> {
+    let .Some(day) = day_in(t) else { return .None }
+    let ms = days_of(day) * DAY
+    if t.len() == 10 { return .Some(ms) }
+    if t.byte(10) != 'T' { return .None }
+    let .Some(h) = digits(t, 11, 2) else { return .None }
+    let .Some(m) = digits(t, 14, 2) else { return .None }
+    if t.byte(13) != ':' || h > 24 || m > 59 { return .None }
+    ms += (h * 60 + m) * MIN
+    let i: u64 = 16
+    if i < t.len() && t.byte(i) == ':' {
+        let .Some(s) = digits(t, 17, 2) else { return .None }
+        if s > 59 { return .None }
+        ms += s * 1000
+        i = 19
+        if i < t.len() && t.byte(i) == '.' {
+            i += 1
+            let unit: i64 = 100
+            while i < t.len() && is_digit(t.byte(i)) {
+                ms += (t.byte(i) - '0').to_i64() * unit
+                unit = unit / 10
+                i += 1
+            }
+        }
+    }
+    if i + 1 == t.len() && t.byte(i) == 'Z' { return .Some(ms) }
+    if i + 6 != t.len() || t.byte(i + 3) != ':' { return .None }
+    let .Some(oh) = digits(t, i + 1, 2) else { return .None }
+    let .Some(om) = digits(t, i + 4, 2) else { return .None }
+    match t.byte(i) {
+        '+' => .Some(ms - (oh * 60 + om) * MIN)
+        '-' => .Some(ms + (oh * 60 + om) * MIN)
+        _ => .None
+    }
+}
+/// The same, with 0 for a text that is no time.
+pub fn ms_or0(t: str) -> i64 { ms_of(t) ?? 0 }
+
+priv fn local(c: Clock, ms: i64) -> i64 {
+    let ahead: i64 = 0
+    for i in 0..c.zones.len() {
+        if i == 0 || c.zones[i].from <= ms { ahead = c.zones[i].ahead }
+    }
+    ms + ahead * MIN
+}
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// 09:05
+pub fn hm(c: Clock, ms: i64) -> str {
+    let at = local(c, ms)
+    let min = floor_div(at - floor_div(at, DAY) * DAY, MIN)
+    "${two(min / 60)}:${two(min % 60)}"
+}
+priv fn said_day(c: Clock, at: Day) -> str {
+    let said = "${at.d} ${MONTHS[(at.m - 1).to_u64()]}"
+    if at.y != day_at(floor_div(local(c, c.now), DAY)).y { said.push(" ${at.y}") }
+    said
+}
+/// 15 Jan, with the year where it is another
+pub fn dm(c: Clock, ms: i64) -> str { said_day(c, day_at(floor_div(local(c, ms), DAY))) }
+pub fn moment(c: Clock, ms: i64) -> str { "${hm(c, ms)}, ${dm(c, ms)}" }
+pub fn is_today(c: Clock, ms: i64) -> bool { floor_div(local(c, ms), DAY) == floor_div(local(c, c.now), DAY) }
+
+pub fn month_name(m: u64) -> str { MONTHS[m - 1] }
+
+/// The day of a time, or a day alone, which is the same day wherever the page is read.
+pub fn day_of(c: Clock, t: str) -> str {
+    if t.len() > 10 { return dm(c, ms_or0(t)) }
+    match day_in(t) {
+        .Some(at) => said_day(c, at)
+        .None => ""
+    }
+}
+/// The hour of a time of today, else its day; `till` has its hour then too.
+pub fn day_or(c: Clock, ms: i64) -> str { if is_today(c, ms) { hm(c, ms) } else { dm(c, ms) } }
+pub fn till(c: Clock, t: str) -> str {
+    let .Some(ms) = ms_of(t) else { return "at an unknown time" }
+    if is_today(c, ms) { hm(c, ms) } else { moment(c, ms) }
+}
+
+/// `a / b` to the nearest whole number, a half upwards.
+pub fn rounded(a: i64, b: i64) -> i64 { floor_div(2 * a + b, 2 * b) }
+
+pub fn lasts(ms: i64) -> str {
+    let m = std.num.max(1, rounded(ms, MIN))
+    if m < 60 { "$m min" } else if m < 2880 { "${rounded(m, 60)} h" } else { "${rounded(m, 1440)} days" }
+}
+pub fn ago(c: Clock, t: str) -> str { lasts(c.now - ms_or0(t)) }
+
+/// A time today, a day at most six days away, else a date.
+pub fn again(c: Clock, t: str) -> str { again_at(c, ms_or0(t)) }
+pub fn again_at(c: Clock, ms: i64) -> str {
+    if is_today(c, ms) { return hm(c, ms) }
+    let far = if ms > c.now { ms - c.now } else { c.now - ms }
+    if far >= 6 * DAY { return dm(c, ms) }
+    let days = floor_div(local(c, ms), DAY)
+    "${WEEK[(days - floor_div(days, 7) * 7).to_u64()]} ${hm(c, ms)}"
+}
+/// The same, always with the time of day.
+pub fn soon(c: Clock, t: str) -> str {
+    let day = again(c, t)
+    let time = hm(c, ms_or0(t))
+    if day.ends_with(time) { day } else { "$day $time" }
+}
+
+/// An ISO time in a text of the Host is said as every time of the page is.
+pub fn times(c: Clock, t: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i + 17 <= t.len() {
+        if !is_digit(t.byte(i)) || (i > 0 && is_word(t.byte(i - 1))) {
+            i += 1
+            continue
+        }
+        let end = time_end(t, i)
+        if end == 0 || ms_of(t[i..end]) is .None {
+            i += 1
+            continue
+        }
+        out.push(t[from..i])
+        out.push(till(c, t[i..end]))
+        from = end
+        i = end
+    }
+    out.push(t[from..t.len()])
+    out
+}
+/// Where the time that begins at `i` ends, with its zone; 0 where there is none.
+priv fn time_end(t: str, i: u64) -> u64 {
+    if digits(t, i, 4) is .None || digits(t, i + 11, 2) is .None || t.byte(i + 10) != 'T' || t.byte(i + 13) != ':' || digits(t, i + 14, 2) is .None { return 0 }
+    let at = i + 16
+    if at < t.len() && t.byte(at) == ':' && digits(t, at + 1, 2) is .Some(_) {
+        at += 3
+        if at + 1 < t.len() && t.byte(at) == '.' && is_digit(t.byte(at + 1)) {
+            at += 1
+            while at < t.len() && is_digit(t.byte(at)) { at += 1 }
+        }
+    }
+    if at < t.len() && t.byte(at) == 'Z' { return at + 1 }
+    if at + 6 <= t.len() && (t.byte(at) == '+' || t.byte(at) == '-') && digits(t, at + 1, 2) is .Some(_) && t.byte(at + 3) == ':' && digits(t, at + 4, 2) is .Some(_) { return at + 6 }
+    0
+}
+
+priv fn saigon() -> Clock { Clock { now: ms_or0("2026-01-15T09:00:00.000Z"), zones: [Zone { from: 0, ahead: 420 }] } }
+
+test "a time is read, and said on the clock of the reader" {
+    let c = saigon()
+    assert ms_of("1970-01-02T00:00:00.500Z") is .Some(86400500)
+    assert ms_of("2026-01-15T16:00:00+07:00") is .Some(1768467600000)
+    assert ms_of("2026-02-30T00:00:00Z") is .None && ms_of("soon") is .None && ms_of("") is .None
+    assert till(c, "2026-01-15T07:05:00Z") == "14:05"
+    assert till(c, "2026-01-15T17:05:00Z") == "00:05, 16 Jan"
+    assert till(c, "2025-12-31T01:00:00Z") == "08:00, 31 Dec 2025"
+    assert again(c, "2026-01-17T11:00:00Z") == "Sat 18:00" && again(c, "2026-01-29T11:00:00Z") == "29 Jan"
+    assert soon(c, "2026-01-29T11:00:00Z") == "29 Jan 18:00"
+    assert day_of(c, "2026-01-02") == "2 Jan"
+}
+test "how long ago" {
+    let c = saigon()
+    assert ago(c, "2026-01-15T08:59:50Z") == "1 min" && ago(c, "2026-01-15T07:29:00Z") == "2 h" && ago(c, "2026-01-12T09:00:00Z") == "3 days"
+}
+test "the clock changes in summer" {
+    let c = Clock { now: ms_or0("2026-06-01T00:00:00Z"), zones: [Zone { from: 0, ahead: 60 }, Zone { from: ms_or0("2026-03-29T01:00:00Z"), ahead: 120 }] }
+    assert hm(c, ms_or0("2026-03-29T00:59:00Z")) == "01:59" && hm(c, ms_or0("2026-03-29T01:00:00Z")) == "03:00"
+}
+test "times in a text of the Host" {
+    assert times(saigon(), "due 2026-01-15T07:00:00.000Z, not 2026-99-99T00:00Z") == "due 14:00, not 2026-99-99T00:00Z"
+}

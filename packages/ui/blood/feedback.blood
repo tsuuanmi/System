@@ -1,0 +1,236 @@
+/// What the operator answers on Research: the buttons and fields, each only where the view has `feedback`, and the press that sends one.
+/// A press is named by what it does and to what: `approve`, `pause` or `direction` (feedback) with the key of a direction, `topic`
+/// (feedback) with that of a Topic, an answer with the Topic and the ID of a result, or `start`.
+namespace dashboard
+
+priv fn takes(p: Page, project: str) -> bool { p.feedback.projects.contains(project) }
+/// An ID of a Topic that the server takes.
+priv fn is_plain(id: str) -> bool {
+    if id.len() == 0 || id.byte(0) == '-' || id.byte(id.len() - 1) == '-' || id.contains("--") { return false }
+    for i in 0..id.len() {
+        let b = id.byte(i)
+        if !is_digit(b) && !(b >= 'a' && b <= 'z') && b != '-' { return false }
+    }
+    true
+}
+
+/// The answers that a result of a kind takes, each with the word of its button.
+priv fn answers_of(kind: str) -> Vec<(str, str)> {
+    match kind {
+        "insight" => [("used", "Use"), ("dropped", "Drop")]
+        "development" | "operations" => [("approved", "Approve"), ("later", "Later"), ("dropped", "Drop")]
+        _ => []
+    }
+}
+/// The number of the results of these Topics that wait for the operator, as a row says it. An insight does not.
+pub fn waiting_of(p: Page, topics: Vec<u64>) -> u64 {
+    let c: u64 = 0
+    for i in topics { for k in p.m.topics[i].results { if waits_now(p.research.results[k]) { c += 1 } } }
+    c
+}
+priv fn waits_now(r: Came) -> bool { r.state == "proposed" && (r.kind == "development" || r.kind == "operations") }
+pub fn wait_says(c: u64) -> str { if c > 0 { "$c for you" } else { "" } }
+pub fn takes_answer(r: Came) -> bool { r.state == "proposed" && (answers_of(r.kind)).len() > 0 }
+
+priv fn send_button(press: str, words: str, look: str) -> str {
+    "<button${if look.len() > 0 { " class=\"$look\"" } else { "" }}${attr("id", "send-$press")}${attr("data-send", press)}>$words</button>"
+}
+priv fn button_row(html: str) -> str { "<p class=\"row gap\">$html</p>" }
+/// A field of what is typed: that stays until it was sent, over a read and from page to page. A browser leaves out the first line end.
+priv fn draft_field(p: Page, id: str, key: str, more: str) -> str {
+    "<textarea${attr("id", id)}${attr("data-draft", key)}$more>\n${esc(p.s.draft.get_cloned(key) ?? "")}</textarea>"
+}
+/// What became of the last press, at the thing it was about.
+priv fn told_at(p: Page, thing: str) -> str {
+    let .Some(x) = p.s.told else { return "" }
+    if x.thing != thing { return "" }
+    "<p class=\"${if x.bad { "bad" } else { "d" }}\" role=\"status\">${esc(x.text)}</p>"
+}
+
+const REFUSED: str = "or ask the Coordinator in your chat."
+/// That the program refused a press, by the words that stood on its button, with the text that was sent.
+priv fn words_of(x: Refusal) -> str { if has(x.words) { "“${txt(x.words)}”" } else { "A press" } }
+priv fn sent_text(x: Refusal) -> str { if has(x.text) { "<p class=\"note\">${esc(txt(x.text))}</p>" } else { "" } }
+priv fn refused_at(p: Page, is: (Refusal) -> bool) -> str {
+    let out = ""
+    for x in p.feedback.refused { if is(x) { out.push("${bad("${words_of(x)} was not carried out. Press it again, $REFUSED")}${sent_text(x)}") } }
+    out
+}
+/// Those of a Project whose thing is not on the page, so that nothing else tells them.
+priv fn lost_refusals(p: Page, project: str) -> str {
+    let out = ""
+    for x in p.feedback.refused {
+        if x.project != project || x.kind == "direction" { continue }
+        let topic = txt(x.topic)
+        let there = if has(x.direction) {
+            p.research.directions.any({ d => d.project == project && d.direction == txt(x.direction) })
+        } else if has(x.outcome) {
+            p.research.results.any({ r => r.project == project && r.topic == topic && (txt(r.id)) == txt(x.outcome) })
+        } else {
+            p.m.topics.any({ t => t.project == project && t.id == topic })
+        }
+        if there { continue }
+        let kind = if has(x.direction) { "the direction" } else if has(x.outcome) { "a result of" } else { "the topic" }
+        let name = "$kind “${title_of(project, given(x.direction, x.topic))}”"
+        out.push("<div class=\"kept\">${bad("${words_of(x)} for $name was not carried out, and it is not on the page now. Ask the Coordinator in your chat.")}${sent_text(x)}</div>")
+    }
+    out
+}
+
+/// The buttons of a direction, by its state.
+pub fn direction_buttons(p: Page, d: Direction) -> str {
+    let key = "${d.project}/${d.direction}"
+    let out = "${refused_at(p, { x => x.project == d.project && (txt(x.direction)) == d.direction && x.kind != "feedback" })}${told_at(p, key)}"
+    if !takes(p, d.project) || d.state == "unknown" { return out }
+    let pause = "pause $key"
+    let buttons = if d.state == "approved" {
+        send_button(pause, "Pause", "quiet")
+    } else {
+        "${send_button("approve $key", "Approve", "fill")}${if d.state == "proposed" { send_button(pause, "Not now", "") } else { "" }}"
+    }
+    "$out${button_row(buttons)}"
+}
+
+/// The field of a direction or a Topic (`kind`), above what was said before.
+priv fn feedback_html(p: Page, kind: str, key: str, project: str, id: str, move said: Vec<(i64, str)>) -> str {
+    let press = "$kind $key"
+    let direction = kind == "direction"
+    let out = refused_at(p, { y => id.len() > 0 && y.project == project && y.kind == "feedback" && (if direction { txt(y.direction) } else { txt(y.topic) }) == id })
+    if takes(p, project) && (direction || is_plain(id)) {
+        out.push("<div class=\"field\">${draft_field(p, "say-$press", press, " aria-label=\"Feedback\" rows=\"2\"")}</div>${button_row(send_button(press, "Send", ""))}${told_at(p, press)}")
+    }
+    said.sort_by({ a, b => compare(b.0, a.0) })
+    for x in said { out.push(x.1) }
+    out
+}
+priv fn said_row(p: Page, x: Said) -> (i64, str) { (ms_or0(x.at), fact_row(as_text(x.text), day_of(p.c, x.at))) }
+pub fn direction_feedback(p: Page, d: Direction) -> str {
+    let said: Vec<(i64, str)> = []
+    for x in d.feedback { said.push(said_row(p, x)) }
+    feedback_html(p, "direction", "${d.project}/${d.direction}", d.project, d.direction, said)
+}
+pub fn topic_feedback(p: Page, t: Topic) -> str {
+    let said: Vec<(i64, str)> = []
+    if outline_of(p, t) is .Some(o) { for x in o.feedback { said.push(said_row(p, x)) } }
+    for x in p.feedback.said { if x.project == t.project && x.topic == t.id { said.push(said_row(p, x)) } }
+    feedback_html(p, "topic", t.key, t.project, t.id, said)
+}
+
+pub fn result_key(r: Came) -> str { "${r.project}/${r.topic}/${txt(r.id)}" }
+/// Below a result: its answers while it is proposed or after a press on Change, else that one. What became of a press, also of one that
+/// the program refused, stands under them, so that no button moves.
+pub fn result_buttons(p: Page, r: Came) -> str {
+    if !has(r.id) { return "" }
+    let key = result_key(r)
+    let answers = answers_of(r.kind)
+    let no = refused_at(p, { x => x.project == r.project && (txt(x.topic)) == r.topic && (txt(x.outcome)) == txt(r.id) })
+    if !takes(p, r.project) || answers.len() == 0 || r.state == "done" || r.state == "unknown" { return no }
+    let buttons = ""
+    if r.state == "proposed" || p.s.change == key {
+        for x in answers { buttons.push(send_button("${x.0} $key", x.1, if x.0 == "approved" { "fill" } else { "" })) }
+    } else {
+        buttons = "<button class=\"quiet\"${attr("id", "change-$key")}${attr("data-change", key)}>Change</button>"
+    }
+    "${button_row(buttons)}$no${told_at(p, key)}"
+}
+/// The button that has the focus once the answers of a result are back.
+pub fn first_button(p: Page, key: str) -> str {
+    for r in p.research.results { if has(r.id) && result_key(r) == key { for x in answers_of(r.kind) { return "send-${x.0} $key" } } }
+    ""
+}
+
+/// A new direction: its button at the top of the list, and in the list of its Project the row until the program made it, or the text of
+/// one that was refused.
+pub fn new_button(p: Page) -> str {
+    if p.feedback.projects.len() == 0 { "" } else { "<p class=\"new\"><button id=\"begin\" data-begin=\"1\">New direction</button></p>${told_at(p, "start")}" }
+}
+pub fn starting_rows(p: Page, project: str) -> str {
+    let out = ""
+    for x in p.feedback.starting {
+        if x.project == project { out.push("<div class=\"it an one still\"${attr("id", "starting-${x.id}")}${tip(x.goal)}><span><span data-fit=\"\" class=\"t\">${esc(brief(x.goal))}</span><span class=\"d\"></span><span class=\"d\">Starting</span></span></div>") }
+    }
+    for x in p.feedback.refused {
+        if x.kind == "direction" && x.project == project { out.push("<div class=\"kept\">${bad("This direction was not started. Copy your text to start it again, $REFUSED")}<p class=\"note\">${esc(txt(x.goal))}</p></div>") }
+    }
+    "$out${lost_refusals(p, project)}"
+}
+
+priv fn into_now(p: Page) -> str {
+    if takes(p, p.s.into) { p.s.into.clone() } else if p.feedback.projects.len() == 1 { p.feedback.projects[0].clone() } else { "" }
+}
+pub fn begin_html(p: Page) -> str {
+    let buttons = ""
+    for x in p.feedback.projects { buttons.push("<button${attr("data-into", x)} aria-pressed=\"${x == into_now(p)}\">${whose(p, x, "")}</button>") }
+    "<h2>New direction</h2><div class=\"row choice\" role=\"group\" aria-label=\"Project\">$buttons</div><p class=\"field\"><label for=\"goal\">What do you want to find out?</label>${draft_field(p, "goal", "start", " rows=\"4\"")}</p><p class=\"row gap\"><button data-send=\"start\">Start</button></p><p id=\"lsaid\" class=\"d\" role=\"status\"></p>"
+}
+
+/// What a press asks for and what stood there, as the page shows it.
+@derive(std.Json)
+pub struct Shown { title: str, words: str, state: str }
+@derive(std.Json)
+pub struct Asks {
+    token: str
+    project: str
+    kind: str
+    goal: Option<str>
+    text: Option<str>
+    direction: Option<str>
+    topic: Option<str>
+    outcome: Option<str>
+    said: Option<str>
+    shown: Shown
+}
+/// `thing` is where its outcome is told, and `draft` its field.
+@derive(std.Json)
+pub struct Press { thing: str, draft: str = "", body: Asks }
+
+/// As much of a title as the server keeps.
+priv fn shown_as(title: str, words: str, state: str) -> Shown { Shown { title: "${first_of(title, 300)}", words: "$words", state: "$state" } }
+priv fn ask_of(p: Page, project: str, kind: str, move shown: Shown) -> Asks {
+    Asks { token: p.feedback.token.clone(), project: "$project", kind: "$kind", goal: .None, text: .None, direction: .None, topic: .None, outcome: .None, said: .None, shown }
+}
+/// What was on the page when it was pressed may be gone: then nothing is sent.
+pub fn press_of(p: Page, press: str) -> Option<Press> {
+    let draft = p.s.draft.get_cloned(press) ?? ""
+    if press == "start" {
+        let body = ask_of(p, into_now(p), "direction", shown_as("New direction", "Start", ""))
+        body.goal = .Some(draft)
+        return .Some(Press { thing: "$press", draft: "$press", body })
+    }
+    let at = press.find(" ") ?? press.len()
+    if at == press.len() { return .None }
+    let verb = "${press[0..at]}"
+    let key = "${press[at + 1..press.len()]}"
+    if verb == "topic" {
+        let .Some(i) = p.m.topics.find_index({ x => x.key == key }) else { return .None }
+        let t = p.m.topics[i]
+        let far = if outline_of(p, t) is .Some(o) { first_of(far_of(o), 300) } else { "" }
+        let body = ask_of(p, t.project, "feedback", shown_as(t.title, "Send", far))
+        body.text = .Some(draft)
+        body.topic = .Some(t.id.clone())
+        return .Some(Press { thing: "$press", draft: "$press", body })
+    }
+    if verb == "direction" || verb == "approve" || verb == "pause" {
+        let .Some(i) = p.research.directions.find_index({ x => "${x.project}/${x.direction}" == key }) else { return .None }
+        let d = p.research.directions[i]
+        if verb == "direction" {
+            let body = ask_of(p, d.project, "feedback", shown_as(d.title, "Send", d.state))
+            body.text = .Some(draft)
+            body.direction = .Some(d.direction.clone())
+            return .Some(Press { thing: "$press", draft: "$press", body })
+        }
+        let words = if verb == "approve" { "Approve" } else if d.state == "proposed" { "Not now" } else { "Pause" }
+        let body = ask_of(p, d.project, verb, shown_as(d.title, words, d.state))
+        body.direction = .Some(d.direction.clone())
+        return .Some(Press { thing: key, body })
+    }
+    let .Some(i) = p.research.results.find_index({ x => has(x.id) && result_key(x) == key }) else { return .None }
+    let r = p.research.results[i]
+    let word = ""
+    for x in answers_of(r.kind) { if x.0 == verb { word = "${x.1}" } }
+    let body = ask_of(p, r.project, "answer", shown_as(r.what, word, r.state))
+    body.outcome = r.id.clone()
+    body.topic = .Some(r.topic.clone())
+    body.said = .Some(verb)
+    .Some(Press { thing: key, body })
+}

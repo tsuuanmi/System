@@ -6,13 +6,15 @@
 <meta name="apple-mobile-web-app-title" content="System">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" as="fetch" href="PROGRAM_URL" crossorigin>
 <style>
 /* style: the files that ../page.ts names */
 </style></head><body>
 <aside id="nav" aria-label="Main"></aside>
-<main><p id="sync" class="d"></p><p id="old" role="status" hidden></p><div id="pj" role="group" aria-label="Projects"></div><button id="now" class="round" data-now="1" aria-label="Read again" title="Read again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2-5l2 2"/><path d="M19 4v5h-5"/></svg></button><div id="view"></div></main>
+<main><p id="sync" class="d"></p><p id="old" role="status" hidden></p><div id="pj" role="group" aria-label="Projects"></div><button id="now" class="round" data-now="1" aria-label="Read again" title="Read again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2-5l2 2"/><path d="M19 4v5h-5"/></svg></button><div id="view"><h1>Reading System</h1><div class="cols"><div class="lane"><p class="empty d">The first read can take a minute.</p></div></div></div></main>
 <nav id="tabs" aria-label="Pages"></nav>
 <dialog id="dlg" aria-labelledby="dh"></dialog>
 <script>{
+const PROGRAM = 'PROGRAM_URL'
 /* script: the files that ../page.ts names */
 }</script></body></html>

@@ -1,0 +1,126 @@
+/// The parts that more than one page is made of. Each gives HTML; `Draw` gathers what the page keeps of a drawing.
+namespace dashboard
+
+/// What is being drawn, and what of it stays.
+pub struct Draw {
+    /// The IDs of what scrolls: each keeps its place over a drawing.
+    lanes: Vec<str> = []
+    /// The folds that are open until a press closes them.
+    opened: Vec<str> = []
+    kept: Vec<str> = []
+    /// The row that comes into view.
+    bring: str = ""
+    /// The report that is shown: its Topic, its address, its headings, and whether the first stands in its box.
+    paper: Paper = Paper {}
+    /// The change whose text is drawn, its tables so far, the rounds of its steps by their kind, and the day in its heading.
+    change: str = ""
+    grids: u64 = 0
+    rounds: Map<str, u64>
+    day: str = ""
+    /// Of the text that is drawn: its footnotes, how many marks each has so far, and whether it is a report.
+    feet: Vec<Foot> = []
+    noted: bool = false
+}
+pub struct Heading { level: u64, words: str }
+pub struct Foot { name: str, text: str, marks: u64 = 0 }
+pub struct Paper { key: str = "", to: str = "", heads: Vec<Heading> = [], in_box: bool = false }
+
+pub fn new_draw() -> Draw { Draw { rounds: Map.new() } }
+/// One of a page, which goes on with the order that its results had.
+pub fn draw_of(p: Page) -> Draw { Draw { rounds: Map.new(), kept: p.s.kept.clone() } }
+
+pub fn attr(name: str, value: str) -> str { " $name=\"${esc(value)}\"" }
+/// The mark of the row that is chosen.
+pub fn current(now: bool) -> str { if now { " aria-current=\"true\"" } else { "" } }
+
+/// An address, where it is one that a link may lead to.
+pub fn is_link(u: Option<str>) -> bool { if u is .Some(t) { t.starts_with("https://") } else { false } }
+
+/// Where a path of 24 x 24 is an icon.
+pub fn svg(name: str) -> str {
+    let paths = match name {
+        "home" => "<path d=\"M4 11l8-7 8 7\"/><path d=\"M6 10v10h12V10\"/>"
+        "tasks" => "<path d=\"M9 6h11M9 12h11M9 18h11\"/><path d=\"M4 6h1M4 12h1M4 18h1\"/>"
+        "research" => "<path d=\"M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14\"/><path d=\"M16 16l4 4\"/>"
+        "operations" => "<path d=\"M5 18a9 9 0 1 1 14 0\"/><path d=\"M12 13l4-4\"/>"
+        "close" => "<path d=\"M6 6l12 12M18 6L6 18\"/>"
+        _ => "<path d=\"M15 5l-7 7 7 7\"/>"
+    }
+    "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\">$paths</svg>"
+}
+
+/// The dot of a Project, in one of eight colours by its place among the names; the row of a thing of none keeps the room.
+pub fn colour_of(p: Page, project: str) -> Option<u64> {
+    let .Some(i) = p.m.names.find_index({ x => x == project }) else { return .None }
+    .Some(i % 8 + 1)
+}
+pub fn dot(p: Page, project: str) -> str {
+    let .Some(c) = colour_of(p, project) else { return "" }
+    "<i class=\"dot p$c\" role=\"img\"${attr("aria-label", project)}${attr("title", project)}></i>"
+}
+pub fn row_dot(p: Page, project: str) -> str {
+    let one = dot(p, project)
+    if one.len() > 0 { one } else { "<i class=\"dot\"></i>" }
+}
+/// The dot with the name, in a line of words.
+pub fn whose(p: Page, project: str, none: str) -> str {
+    if project.len() == 0 { return "$none" }
+    if colour_of(p, project) is .Some(c) { "<i class=\"dot p$c\"></i>${esc(project)}" } else { esc(project) }
+}
+
+/// How a thing stands, a word at the right of its row: only one that runs or failed has a colour.
+pub fn mark(kind: str, word: str) -> str { "<span class=\"st $kind\">${esc(word)}</span>" }
+
+/// A column of the page. In the wide layout it scrolls by itself, so the keyboard stops at it.
+pub fn lane(p: Page, mut w: Draw, id: str, name: str, html: str, more: str) -> str {
+    w.lanes.push("$id")
+    "<div class=\"lane$more\"${attr("id", id)} role=\"region\"${attr("aria-label", name)}${if p.w.wide { " tabindex=\"0\"" } else { "" }}>$html</div>"
+}
+
+/// A fold, which stays as it was left and is `open` until then.
+pub fn is_open(p: Page, mut w: Draw, key: str, open: bool) -> bool {
+    if p.s.open.get_cloned(key) is .Some(known) { return known }
+    if open { w.opened.push("$key") }
+    open
+}
+pub fn fold(p: Page, mut w: Draw, key: str, name: str, html: str, open: bool) -> str {
+    "<details${attr("data-note", key)}${if is_open(p, mut w, key, open) { " open" } else { "" }}><summary>$name</summary>$html</details>"
+}
+pub fn more_of(key: str, count: u64) -> str { if count > 0 { "<p class=\"gap\"><button${attr("data-more", key)}>Show $count more</button></p>" } else { "" } }
+
+pub fn below(h: str) -> str { "h${number_of(h[1..2]) + 1}" }
+/// A heading of level `h` with what it heads.
+pub fn headed_by(h: str, name: str, html: str) -> str { "<section><$h class=\"hh\">$name</$h>${if html.len() > 0 { "<div>$html</div>" } else { "" }}</section>" }
+
+/// A row of Home that opens something: the dot of its Project, its name and one fact. `whole` is what the name was made from.
+pub fn item(p: Page, id: str, data: str, key: str, project: str, name: str, fact: str, whole: str, now: bool) -> str {
+    "<button class=\"it\"${attr("id", id)}${attr("data-$data", key)}${tip(whole)}${current(now)}>${row_dot(p, project)}<span><span data-fit=\"\" class=\"t\">${esc(name)}</span></span>${if fact.len() > 0 { "<span class=\"st\">${esc(fact)}</span>" } else { "" }}</button>"
+}
+/// A line of words with a small fact at its right.
+pub fn fact_row(html: str, fact: str) -> str { "<div class=\"li qq fact\"><div>$html</div><span class=\"d\">$fact</span></div>" }
+/// So many of what is counted by the server.
+pub fn count(c: i64, w: str) -> str { if c == 1 { "1 $w" } else { "$c ${w}s" } }
+pub fn dots(xs: Vec<str>) -> str { joined(xs, " · ") }
+pub fn has(t: Option<str>) -> bool { if t is .Some(said) { said.len() > 0 } else { false } }
+/// The first of two that is there, also where it says nothing.
+pub fn given(a: Option<str>, b: Option<str>) -> str { if a is .Some(t) { "$t" } else { txt(b) } }
+/// The first of two that says something.
+pub fn either(a: Option<str>, b: Option<str>) -> str { if has(a) { txt(a) } else { txt(b) } }
+pub fn some_of(t: str) -> Vec<str> { if t.len() > 0 { ["$t"] } else { [] } }
+pub fn as_text(t: str) -> str { esc(anon(t)) }
+
+/// Whose it is, its whole name, as HTML, and when it began: what stands above the text of the pane.
+pub fn pane_head(who: str, name: str, at: str) -> str {
+    "${if who.len() > 0 { "<p class=\"who d\">$who</p>" } else { "" }}<h2>$name</h2>${dim(at)}"
+}
+
+pub fn pr(p: TaskPull) -> str { pr_link(p.url, "PR ${p.number}") }
+pub fn pr_link(url: Option<str>, words: str) -> str { if is_link(url) { "<a${attr("href", txt(url))}>$words</a>" } else { "$words" } }
+
+/// A number as the page writes it, and one to the nearest whole.
+pub fn num(x: f64) -> str {
+    let t = ""
+    std.text.push_f64_shortest_compact(mut t, x)
+    t
+}
+pub fn whole(x: f64) -> i64 { std.f64.to_i64(std.f64.floor(x + 0.5)) }

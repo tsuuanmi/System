@@ -1,0 +1,703 @@
+/// The page of Research: the directions of each Project with their Topics, and beside them the report of one, what is new, or the
+/// questions to come.
+namespace dashboard
+
+pub const NEW: str = "#research?new"
+pub const ASKS: str = "#research?questions"
+/// What the sign of a fault in a row says, as many of these as hold.
+const FAULTS: [str; 3] = ["report not read", "outline not read", "in trouble"]
+
+/// The address of a Topic, with a part behind its report where that is shown.
+pub fn topic_to(t: Topic, part: str) -> str { "#research?topic=${encoded(t.project)}/${encoded(t.id)}${if part.len() > 0 { "&part=$part" } else { "" }}" }
+/// What an address names: a Topic with the place that has it, or a place alone. "&part=<part>" is a part behind the report. "?new" is
+/// what is new, on a phone, where it is a page of its own, and "?questions" the questions of all Topics that are asked now and to come.
+pub struct Seen { topic: Option<u64>, spot: Option<u64>, part: str }
+pub fn open_in(p: Page, hash: str) -> Seen {
+    let out = Seen { topic: .None, spot: .None, part: "" }
+    let front = "#research?"
+    if !hash.starts_with(front) { return out }
+    let eq = hash.find("=") ?? hash.len()
+    if eq == hash.len() { return out }
+    let kind = "${hash[front.len()..eq]}"
+    let rest = "${hash[eq + 1..hash.len()]}"
+    if kind == "topic" {
+        let at = rest.find("&") ?? rest.len()
+        if at < rest.len() {
+            if !rest.matches_at(at, "&part=") || run_end(rest, at + 6, "") != rest.len() { return out }
+            out.part = "${rest[at + 6..rest.len()]}"
+            rest = "${rest[0..at]}"
+        }
+    } else if (kind != "direction" && kind != "other") || rest.contains("&") {
+        return out
+    }
+    let slash = rest.find("/") ?? rest.len()
+    if kind != "other" && slash == rest.len() && kind == "topic" { return out }
+    let .Some(project) = decoded(rest[0..slash]) else { return out }
+    let id = ""
+    if slash < rest.len() {
+        let .Some(said) = decoded(rest[slash + 1..rest.len()]) else { return out }
+        id = said
+    }
+    let key = "$project/$id"
+    let row = if kind == "other" { "other-$project" } else { "direction-$key" }
+    for r in p.m.places {
+        for i in r.all {
+            if kind != "topic" {
+                if p.m.spots[i].row == row {
+                    out.spot = .Some(i)
+                    return out
+                }
+                continue
+            }
+            for t in p.m.spots[i].topics {
+                if p.m.topics[t].key == key {
+                    out.topic = .Some(t)
+                    out.spot = .Some(i)
+                    return out
+                }
+            }
+        }
+    }
+    out
+}
+
+/// An insight or a question with the Topic that it stands under.
+priv struct Under { key: str, project: str, title: str, to: str, html: str }
+/// These under their Topics, in the order in which the Topics first come: each once, as a heading below one of level `h` that leads to
+/// it. `part` is the day or what else they stand under.
+priv fn by_topic(p: Page, list: Vec<Under>, h: str, part: str) -> str {
+    let out = ""
+    let done: Vec<str> = []
+    for x in list {
+        if done.contains(x.key) { continue }
+        done.push(x.key.clone())
+        let rows = ""
+        for y in list { if y.key == x.key { rows.push(y.html) } }
+        out.push("<${below(h)} class=\"tp\"><a class=\"near it\"${attr("id", "of-$part-${x.key}")}${attr("href", x.to)}>${row_dot(p, x.project)}<span class=\"t\">${esc(x.title)}</span></a></${below(h)}><div class=\"under\">$rows</div>")
+    }
+    out
+}
+
+/// An insight, whole. A press says why, what to do and its source.
+priv fn insight_row(p: Page, x: Taught) -> str {
+    "<button class=\"it an full\"${attr("id", "insight-${x.key}")}${attr("data-insight", x.key)}><span><span class=\"t\">${esc(bare(insight_of(p, x).learned))}</span></span></button>"
+}
+/// Why some of what was learned is not known.
+priv fn unlearned(p: Page) -> str { left_of_learning(p, { x => x.project.len() == 0 || mine(p, x.project) }) }
+/// All insights as sentences, the newest first, under days of level `h` and there under their Topics. Then what is not known, and why.
+priv fn news(p: Page, h: str) -> str {
+    if !p.has_learning { return none("What was learned is not known: this page does not read it.") }
+    let rows = ""
+    let i: u64 = 0
+    while i < p.m.taught.len() {
+        let day = insight_of(p, p.m.taught[i]).since.clone()
+        let list: Vec<Under> = []
+        while i < p.m.taught.len() && insight_of(p, p.m.taught[i]).since == day {
+            let x = p.m.taught[i]
+            i += 1
+            if !mine(p, x.project) { continue }
+            let t = p.learning.topics[x.lesson]
+            list.push(Under { key: "${t.project}/${t.topic}", project: t.project.clone(), title: t.title.clone(), to: "#research?topic=${encoded(t.project)}/${encoded(t.topic)}", html: insight_row(p, x) })
+        }
+        if list.len() > 0 { rows.push(headed_by(h, day_of(p.c, day), by_topic(p, list, h, day))) }
+    }
+    let unread = unlearned(p)
+    if unread.len() > 0 { return "$rows${none("What ${if rows.len() > 0 { "else " } else { "" }}was learned is not known.")}$unread" }
+    if rows.len() > 0 { rows } else { none("Nothing was learned yet.") }
+}
+pub fn insight_html(p: Page, key: str) -> str {
+    let .Some(i) = p.m.taught.find_index({ x => x.key == key }) else { return "" }
+    let x = insight_of(p, p.m.taught[i])
+    let t = p.learning.topics[p.m.taught[i].lesson]
+    let source = if x.source.starts_with("https://") { "<a${attr("href", x.source)}>${esc(x.source)}</a>" } else { "" }
+    let out = "<h2>${esc(bare(x.learned))}</h2><p class=\"d\">${esc(std.text.join([t.title.clone(), t.project.clone(), day_of(p.c, x.since)], " · "))}</p>"
+    for y in [("Why", as_text(x.why)), ("What to do", as_text(txt(x.next))), ("Source", source)] { if y.1.len() > 0 { out.push("<p class=\"note say gap\"><b>${y.0}:</b> ${y.1}</p>") } }
+    out
+}
+
+/// Why the settings are not known, and what the Host says of an edit it refused.
+priv fn settings_said(p: Page) -> str {
+    if !p.has_settings { return "" }
+    let out = bad(txt(p.settings.failed))
+    for x in p.v.host.problems { if x.starts_with("an edit of the settings") { out.push(bad(x)) } }
+    out
+}
+
+/// What is wrong with a Schedule, as the Host says it.
+pub fn trouble_of(p: Page, s: Plan) -> str { dots(s.trouble.map({ x => run_words(p.c, x) })) }
+/// When a Schedule asks next, as far as it is still to come.
+priv fn is_ahead(p: Page, s: Plan) -> bool { if s.next_at is .Some(t) { ms_or0(t) >= p.c.now } else { false } }
+priv fn next_says(p: Page, s: Plan) -> str {
+    if s.paused { return "Paused" }
+    if s.unread && !p.v.schedules_unknown { return "Not read by the Host yet" }
+    if s.next_at is .Some(t) { "${if is_ahead(p, s) { "Next at " } else { "Was due at " }}${till(p.c, t)}" } else { "Next time not known" }
+}
+priv fn comes(p: Page, s: Plan, q: Question) -> bool { if s.unread { return false }
+    if q.at is .Some(t) { ms_or0(t) >= p.c.now } else { false } }
+priv fn prefixed(name: str, t: str) -> str { if name.len() > 0 { "$name: $t" } else { "$t" } }
+/// Why the Questions of a Schedule are not known, and how many more it has. With its name where more than one is meant.
+priv fn unread_of_turn(p: Page, s: Plan, name: str) -> str {
+    let .Some(t) = turn_of(p, s) else { return dim(prefixed(name, "Its questions are not known.")) }
+    "${if has(t.failed) { bad(prefixed(name, "The questions are not shown: ${txt(t.failed)}.")) } else { "" }}${if t.more != 0 { dim(prefixed(name, "${count(t.more, "more question")} not read.")) } else { "" }}"
+}
+/// What there is to say of a Schedule beside its Questions. `open` is whether another may have a question of the Topic.
+priv fn schedule_says(p: Page, s: Plan, name: str, open: bool) -> str {
+    let due = next_says(p, s)
+    if s.last == "running" {
+        due = "Asking now"
+    } else if turn_of(p, s) is .Some(t) {
+        if t.questions is .Some(list) {
+            if is_ahead(p, s) && !s.unread && list.any({ q => comes(p, s, q) }) { due = "" }
+            else if list.len() == 0 && t.refused.len() == 0 { due = "${if open { "Questions not known" } else { "No question yet" }}. $due" }
+        }
+    }
+    let wrong = trouble_of(p, s)
+    "${if wrong.len() > 0 { bad(prefixed(name, wrong)) } else { "" }}${if due.len() > 0 { dim(prefixed(name, due)) } else { "" }}${unread_of_turn(p, s, name)}"
+}
+
+/// The Questions of a Topic that a Schedule asks, by their places, and how many of its Questions are refused.
+priv fn held_by(p: Page, t: Topic, s: Plan) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if turn_of(p, s) is .Some(x) { if x.questions is .Some(list) { for i in 0..list.len() { if topic_named(s, list[i]) == t.id { out.push(i) } } } }
+    out
+}
+priv fn question_at(p: Page, s: Plan, i: u64) -> Option<view Question> {
+    let .Some(x) = turn_of(p, s) else { return .None }
+    let .Some(list) = x.questions else { return .None }
+    list.get_view(i)
+}
+priv fn refused_by(p: Page, t: Topic, s: Plan) -> u64 { if turn_of(p, s) is .Some(x) { x.refused.count({ q => topic_named(s, q) == t.id }) } else { 0 } }
+
+/// Whether the answers could not be read, and whether one may be one that was not.
+priv fn has_no_answers(p: Page) -> bool { p.v.unknown.any({ x => x.starts_with("research.list: ") }) }
+/// Whether a question of the Topic may be one that was not read: of settings that failed, or of a Schedule of its Project, since only
+/// the name of its file tells the Topic. A Schedule without a Project may be of any.
+priv fn is_unasked(p: Page, t: Topic) -> bool {
+    if !p.has_settings || has(p.settings.failed) { return true }
+    for i in t.schedules { if p.m.plans[i].turn is .None { return true } }
+    for s in p.m.plans {
+        if s.project.len() > 0 && s.project != t.project { continue }
+        if turn_of(p, s) is .Some(x) { if has(x.failed) || x.more != 0 { return true } } else if !s.entry { return true }
+    }
+    false
+}
+
+/// The whole title of a question or an answer in its open Topic; what two lines do not hold ends in "…".
+priv fn whole_of(t: str, more: str) -> str { "<span data-fit=\"\" class=\"t\"$more>${esc(bare(t))}</span>" }
+priv struct Row0 { at: i64, html: str }
+priv fn questions_of(p: Page, t: Topic, h: str) -> str {
+    let out = ""
+    let no = ""
+    let rows: Vec<Row0> = []
+    let open = is_unasked(p, t)
+    for i in t.schedules {
+        let s = p.m.plans[i]
+        out.push(schedule_says(p, s, if t.schedules.len() > 1 || (topics_of(p, s)).len() > 1 { s.name.clone() } else { "" }, open))
+        for k in held_by(p, t, s) {
+            let .Some(q) = question_at(p, s, k) else { continue }
+            let title = either(q.title, q.file)
+            let soon0 = comes(p, s, q)
+            // One that is asked again after a failure moves the others, so their times are "about".
+            let when = if soon0 { "${if k > 0 { "about " } else { "" }}${soon(p.c, txt(q.at))}" } else { "" }
+            rows.push(Row0 { at: if soon0 { ms_or0(txt(q.at)) } else { 8000000000000000 }, html: "<div class=\"li qq\"><div>${whole_of(title, tip(title))}${bad(txt(q.why))}</div><span class=\"d\">$when</span></div>" })
+        }
+        if turn_of(p, s) is .Some(x) { for q in x.refused { if topic_named(s, q) == t.id { no.push(bad("${txt(q.file)} is not asked: ${txt(q.why)}")) } } }
+    }
+    rows.sort_by({ a, b => compare(a.at, b.at) })
+    for x in rows { out.push(x.html) }
+    headed_by(h, "Questions", "$out$no")
+}
+
+pub fn answer_title(r: Answer) -> str { if has(r.title) { txt(r.title) } else { r.id.clone() } }
+/// An answer: its title, then when it was asked, with a sign where it failed, was cancelled or found nothing.
+priv fn answer_row(p: Page, r: Answer) -> str {
+    let title = answer_title(r)
+    let found = if r.points is .Some(x) { x.found } else { 1 }
+    let sign = if r.status == "failed" { mark("failed", "Failed") } else if r.status == "cancelled" { mark("stalled", "Cancelled") } else if found == 0 || (txt(r.evidence)) == "not found" { mark("nothing", "Found nothing") } else { "" }
+    "<button class=\"it an\"${attr("id", "answer-${r.id}")}${attr("data-answer", r.id)}${tip(title)}><span>${whole_of(title, "")}<span class=\"d\">${ago(p.c, r.at)} ago</span></span>$sign</button>"
+}
+pub fn answer_says(p: Page, r: Answer) -> str {
+    let all: Vec<str> = [txt(r.project)]
+    if r.status == "succeeded" {
+        all.push(txt(r.outcome))
+        if r.points is .Some(x) { all.push("${x.found} of ${x.asked} points found") }
+        if has(r.evidence) { all.push("evidence ${txt(r.evidence)}") }
+    } else {
+        all.push(r.status.clone())
+    }
+    all.push("asked at ${till(p.c, r.at)}")
+    joined(all, ", ")
+}
+priv fn answers_html(p: Page, mut w: Draw, t: Topic, h: str) -> str {
+    let runs = ""
+    let c: u64 = 0
+    let list: Vec<u64> = []
+    for i in t.answers {
+        let r = p.v.results[i]
+        if r.status == "running" {
+            c += 1
+            let title = answer_title(r)
+            runs.push("<li${tip(title)}>${whole_of(title, "")}</li>")
+        } else {
+            list.push(i)
+        }
+    }
+    list.sort_by({ a, b => compare(ms_or0(p.v.results[b].at), ms_or0(p.v.results[a].at)) })
+    let key = "answers ${t.key}"
+    let most = if p.s.more.contains(key) { list.len() } else { std.num.min(list.len(), 5) }
+    let rows = ""
+    for i in 0..most { rows.push(answer_row(p, p.v.results[list[i]])) }
+    let front = if c > 0 { fold(p, mut w, "asking ${t.key}", "$c still running", "<ul class=\"sum\">$runs</ul>", false) } else { "" }
+    headed_by(h, "Answers", "$front<section${attr("id", "col-$key")}>$rows</section>${more_of(key, list.len() - most)}")
+}
+priv fn learned_html(p: Page, t: Topic, h: str) -> str {
+    let out = headed_by(h, "Learned", "")
+    let i: u64 = 0
+    while i < t.insights.len() {
+        let day = insight_of(p, p.m.taught[t.insights[i]]).since.clone()
+        let rows = ""
+        while i < t.insights.len() && insight_of(p, p.m.taught[t.insights[i]]).since == day {
+            rows.push(insight_row(p, p.m.taught[t.insights[i]]))
+            i += 1
+        }
+        out.push(headed_by(below(h), day_of(p.c, day), rows))
+    }
+    out
+}
+
+/// The parts behind the report of a Topic: the outline where it has one or may have one, its questions, its answers and what they taught.
+const PARTS: [(str, str, str); 4] = [("outline", "Outline", ""), ("questions", "Questions", "No question yet."), ("answers", "Answers", "No answer yet."), ("learned", "Learned", "Nothing was learned yet.")]
+priv fn parts_behind(p: Page, t: Topic) -> Vec<u64> { if t.outline is .Some(_) || (unlined(p, t)).len() > 0 { [0, 1, 2, 3] } else { [1, 2, 3] } }
+/// How many it has, as far as that is known.
+priv fn part_count(p: Page, t: Topic, part: u64) -> u64 {
+    match part {
+        0 => if outline_of(p, t) is .Some(o) { o.points.len() } else { 0 }
+        1 => {
+            let c: u64 = 0
+            for i in t.schedules { c += (held_by(p, t, p.m.plans[i])).len() + refused_by(p, t, p.m.plans[i]) }
+            c
+        }
+        2 => t.answers.count({ i => p.v.results[i].status != "running" })
+        _ => t.insights.len()
+    }
+}
+/// Whether there may be more of it than is known.
+priv fn part_open(p: Page, t: Topic, part: u64) -> bool {
+    match part {
+        0 => t.outline is .None
+        1 => is_unasked(p, t)
+        2 => p.v.results_more || has_no_answers(p)
+        _ => (unread_of(p, t)).len() > 0
+    }
+}
+/// What stands there, under a heading of level `h`: nothing where there is none.
+priv fn part_html(p: Page, mut w: Draw, t: Topic, part: u64, h: str) -> str {
+    match part {
+        0 => outline_html(p, t, h)
+        1 => if t.schedules.len() > 0 { questions_of(p, t, h) } else { "" }
+        2 => if t.answers.len() > 0 { answers_html(p, mut w, t, h) } else { "" }
+        _ => if t.insights.len() > 0 { learned_html(p, t, h) } else { "" }
+    }
+}
+/// Whether anything asks the topic: else its report is written elsewhere. An answer that its file names may be one that was not read.
+pub fn is_asked(p: Page, t: Topic) -> bool {
+    let kept = if lesson_of(p, t) is .Some(x) { x.answers.len() > 0 } else { false }
+    kept || t.outline is .Some(_) || t.schedules.len() > 0 || t.answers.len() > 0 || t.insights.len() > 0 || is_unasked(p, t) || (unlined(p, t)).len() > 0
+}
+pub fn behind(p: Page, t: Topic, now: str) -> str {
+    let out = ""
+    for i in parts_behind(p, t) {
+        let c = part_count(p, t, i)
+        let says = if !part_open(p, t, i) { "$c" } else if c > 0 { "$c+" } else { "" }
+        out.push("<a${attr("href", topic_to(t, PARTS[i].0))}${current(PARTS[i].0 == now)}>${PARTS[i].1}<span class=\"d\">$says</span></a>")
+    }
+    "<div class=\"beh\" role=\"group\" aria-label=\"Behind the report\">$out</div>"
+}
+
+/// What the middle shows of a Topic, `title` its heading there: its report, a part behind it, or without a report all the parts. A part
+/// with nothing in it has only its heading and says so, unless that is not known.
+priv fn topic_html(p: Page, mut w: Draw, t: Topic, r: Option<Report>, title: str, h: str, part: Option<u64>, broad: bool) -> str {
+    if r is .Some(report) {
+        let .Some(i) = part else { return report_html(p, mut w, t, report, title, broad) }
+        let html = part_html(p, mut w, t, i, h)
+        if html.len() == 0 { html = headed_by(h, PARTS[i].1, none(if part_open(p, t, i) { "Not known." } else { PARTS[i].2 })) }
+        return "<div class=\"behind\">$title<p><a class=\"rep\"${attr("href", topic_to(t, ""))}>${svg("back")}Report</a></p>$html</div>"
+    }
+    let unread = unread_of(p, t)
+    let came = results_html(p, mut w, t)
+    let said = topic_feedback(p, t)
+    let out = "<div class=\"behind\">$title<p class=\"empty\">${if unread.len() > 0 || !p.has_learning { "The report is not known." } else { "No report yet." }}</p>$unread"
+    if came.len() > 0 { out.push(headed_by(h, "Results", came)) }
+    if said.len() > 0 { out.push(headed_by(h, "Feedback", said)) }
+    for i in parts_behind(p, t) {
+        let html = part_html(p, mut w, t, i, h)
+        if html.len() == 0 && i != 1 && part_open(p, t, i) { html = headed_by(h, PARTS[i].1, none("Not known.")) }
+        out.push(html)
+    }
+    out.push("</div>")
+    out
+}
+
+/// Whether a file of learning that was left out is that of the Topic.
+pub fn is_file_of(t: Topic, x: Unread) -> bool { t.id.len() > 0 && x.project == t.project && x.file == "${t.id}.yml" }
+priv fn faults_of(p: Page, t: Topic) -> [bool; 3] {
+    [
+        p.learning.refused.any({ x => is_file_of(t, x) }),
+        p.research.refused.any({ x => x.project == t.project && x.file == "$OUTLINES/${t.id}.yml" }),
+        t.schedules.any({ i => p.m.plans[i].trouble.len() > 0 }),
+    ]
+}
+priv fn faults_say(p: Page, topics: Vec<u64>) -> str {
+    let all: [bool; 3] = [false, false, false]
+    for i in topics {
+        let one = faults_of(p, p.m.topics[i])
+        for k in 0..3 { if one[k] { all[k] = true } }
+    }
+    let out: Vec<str> = []
+    for k in 0..3 { if all[k] { out.push(FAULTS[k].clone()) } }
+    cap1(joined(out, ", "))
+}
+
+/// How often a Topic is asked, by its share of the Questions of its Schedules, whose turns come on so many days of a week. Nothing where
+/// that is not known, for what has no Topic, and for a report that is written elsewhere, whose file says of no look at new results.
+priv fn rhythm(p: Page, t: Topic) -> str {
+    if t.id.len() == 0 || is_unasked(p, t) { return "" }
+    if t.noted { if lesson_of(p, t) is .Some(x) { if !has(x.looked) { return "" } } }
+    let some = false
+    let runs = false
+    let known = true
+    let times0: f64 = 0.0
+    // Several questions of one day are one time of asking.
+    let days: f64 = 0.0
+    for i in t.schedules {
+        let s = p.m.plans[i]
+        let c = (held_by(p, t, s)).len()
+        if c == 0 { continue }
+        some = true
+        if s.paused { continue }
+        runs = true
+        let weekly: Option<Weekly> = if turn_of(p, s) is .Some(x) { x.weekly } else { .None }
+        let .Some(turns) = weekly else {
+            known = false
+            continue
+        }
+        let one = c.to_f64() * turns.each
+        times0 += one
+        days += std.f64.min(one, turns.days)
+    }
+    if !runs { return if some { "Paused" } else { "No schedule" } }
+    if !known { return "" }
+    let hours = 168.0 / times0
+    if days > 6.0 { return if hours < 2.0 { "Hourly" } else if hours < 21.0 { "Every ${whole(hours)} h" } else { "Daily" } }
+    if days * 1.5 <= 1.0 { return "Every ${whole(1.0 / days)} weeks" }
+    match whole(days) {
+        1 => "Weekly"
+        2 => "Twice a week"
+        _ => "${whole(days)} times a week"
+    }
+}
+
+/// A row of the list that leads to a page: its short name, at the right a day or a number, below it a small line, and the sign of a fault.
+priv fn link_row(id: str, to: str, title: str, now: bool, right: str, under: str, wrong: str) -> str {
+    "<a class=\"it an one\"${attr("id", id)}${attr("href", to)}${tip(title)}${current(now)}><span><span data-fit=\"\" class=\"t\">${esc(brief(title))}</span><span class=\"d\">$right</span>${if under.len() > 0 { "<span class=\"d\">$under</span>" } else { "" }}</span>${if wrong.len() > 0 { mark("failed", wrong) } else { "" }}</a>"
+}
+/// The row of a Topic, with how many of its results wait, else its time, and below its name how far its outline is, or without one how
+/// often it is asked. It says so where the Questions of a Schedule of it could not be read.
+priv fn topic_row(p: Page, i: u64, now: bool, front: str) -> str {
+    let t = p.m.topics[i]
+    let unread = t.schedules.any({ k => if turn_of(p, p.m.plans[k]) is .Some(x) { has(x.failed) } else { false } })
+    let right = joined([wait_says(waiting_of(p, [i])), if unread { "questions not read" } else { "" }], ", ")
+    if right.len() == 0 && t.at != 0 { right = day_or(p.c, t.at) }
+    link_row("${front}topic-${t.key}", topic_to(t, ""), t.title, now, right, if outline_of(p, t) is .Some(o) { far_of(o) } else { rhythm(p, t) }, faults_say(p, [i]))
+}
+
+/// Why the file of a Topic was not read, or may be one that was not: nothing where it was, or where there is none.
+priv fn unread_of(p: Page, t: Topic) -> str {
+    if t.project.len() == 0 || t.id.len() == 0 || t.lesson is .Some(_) { return "" }
+    left_of_learning(p, { x => if x.project == t.project { x.file.len() == 0 || x.file == "learning" || x.file == "${t.id}.yml" } else { x.project.len() == 0 } })
+}
+/// What is not known of the questions and of the answers, which may be of any Topic.
+priv fn untold(p: Page) -> str {
+    "${if p.v.schedules_unknown { "<p class=\"d gap\">The schedules are not known.</p>" } else { "" }}${if has_no_answers(p) { "<p class=\"d gap\">The answers are not known.</p>" } else { "" }}${if p.v.results_more { "<p class=\"d gap\">Older answers of research are not read.</p>" } else { "" }}"
+}
+
+/// A question that is asked now, or one to come, which others may delay.
+priv struct Ask { at: i64, name: str, topic: u64, later: bool }
+priv fn asks_now(p: Page) -> Vec<Ask> {
+    let out: Vec<Ask> = []
+    for r in p.m.forest {
+        if !mine(p, r.project) { continue }
+        for i in r.all { for k in p.m.topics[i].answers {
+            let x = p.v.results[k]
+            if x.status == "running" { out.push(Ask { at: ms_or0(x.at), name: answer_title(x), topic: i, later: false }) }
+        } }
+    }
+    out.sort_by({ a, b => compare(b.at, a.at) })
+    out
+}
+priv fn asks_next(p: Page) -> Vec<Ask> {
+    let out: Vec<Ask> = []
+    for r in p.m.forest {
+        if !mine(p, r.project) { continue }
+        for i in r.all {
+            let t = p.m.topics[i]
+            for n in t.schedules {
+                let s = p.m.plans[n]
+                for k in held_by(p, t, s) {
+                    let .Some(q) = question_at(p, s, k) else { continue }
+                    if !comes(p, s, q) { continue }
+                    out.push(Ask { at: ms_or0(txt(q.at)), name: if has(q.title) { txt(q.title) } else { "${txt(q.file)}: ${txt(q.why)}" }, topic: i, later: k > 0 })
+                }
+            }
+        }
+    }
+    out.sort_by({ a, b => compare(a.at, b.at) })
+    out
+}
+/// Whether a question that is asked now may be missing. `status` names the running Works or says how many it left out, so older answers
+/// that were not read are no reason.
+priv fn is_unheard(p: Page) -> bool {
+    if p.v.running_left > 0 || has_no_answers(p) { return true }
+    p.v.running.any({ x => x.workflow == "research" && !p.v.results.any({ r => r.id == x.id }) })
+}
+/// What is not known of the Questions that a Schedule asks next, of those shown and those that may be of any Project: which they are, or
+/// when they come. None comes of one that is paused, nor of one whose first Question the Host refuses.
+priv fn unplanned(p: Page) -> str {
+    let out = ""
+    for s in p.m.plans {
+        if s.paused || (s.project.len() > 0 && !mine(p, s.project)) { continue }
+        out.push(unread_of_turn(p, s, s.name))
+        let turns: u64 = 0
+        let timeless: u64 = 0
+        let known = false
+        if turn_of(p, s) is .Some(t) {
+            if t.questions is .Some(list) {
+                known = true
+                for q in list {
+                    if has(q.why) && !has(q.file) { break }
+                    turns += 1
+                    if !comes(p, s, q) { timeless += 1 }
+                }
+            }
+        }
+        if !known || (timeless > 0 && timeless == turns) { out.push(dim(prefixed(s.name, next_says(p, s)))) }
+        else if timeless > 0 { out.push(dim(prefixed(s.name, "when ${many(timeless, "more question")} ${if timeless == 1 { "comes" } else { "come" }} is not known."))) }
+    }
+    out
+}
+/// Whether a question to come may be missing.
+priv fn is_unsure(p: Page) -> bool { !p.has_settings || has(p.settings.failed) || p.v.schedules_unknown || (unplanned(p)).len() > 0 }
+
+priv fn under_topic(p: Page, x: Ask, hour: str) -> Under {
+    let t = p.m.topics[x.topic]
+    Under { key: t.key.clone(), project: t.project.clone(), title: t.title.clone(), to: topic_to(t, ""), html: "<p class=\"hq\"><span class=\"d\">$hour</span><span>${esc(bare(x.name))}</span></p>" }
+}
+/// Every question that is asked now, and those to come under their days, of level `h`, each with its hour under its Topic; then what is
+/// not known of them.
+priv fn questions(p: Page, h: str) -> str {
+    let now: Vec<Under> = []
+    for x in asks_now(p) { now.push(under_topic(p, x, again_at(p.c, x.at))) }
+    let asked = by_topic(p, now, h, "now")
+    let out = headed_by(h, "Being asked now", if asked.len() > 0 { asked } else { none(if is_unheard(p) { "Not known." } else { "None at this moment." }) })
+    let next = asks_next(p)
+    let i: u64 = 0
+    while i < next.len() {
+        let day = dm(p.c, next[i].at)
+        let list: Vec<Under> = []
+        while i < next.len() && dm(p.c, next[i].at) == day {
+            list.push(under_topic(p, next[i], hm(p.c, next[i].at)))
+            i += 1
+        }
+        out.push(headed_by(h, if day == dm(p.c, p.c.now) { "Today" } else { day }, by_topic(p, list, h, day)))
+    }
+    if next.any({ x => x.later }) { out.push(dim("A question that fails is asked again, and those after it come later.")) }
+    if is_unsure(p) { out.push("${none("Which ${if next.len() > 0 { "others" } else { "questions" }} come is not known.")}${unplanned(p)}") }
+    else if next.len() == 0 { out.push(none("No question is to come.")) }
+    out
+}
+/// How many are asked now, else how many are to come, "+" where there may be more.
+priv fn asks_say(p: Page) -> str {
+    let now = (asks_now(p)).len()
+    if now > 0 { return "$now${if is_unheard(p) { "+" } else { "" }} now" }
+    let next = (asks_next(p)).len()
+    let more = is_unsure(p)
+    if next > 0 || !more { "$next${if more { "+" } else { "" }} to come" } else { "" }
+}
+
+pub fn research(p: Page, mut w: Draw) -> str {
+    let at = open_in(p, p.w.hash)
+    let wide = p.w.wide
+    let asks = at.spot is .None && p.w.hash == ASKS
+    if at.topic is .Some(i) { return topic_page(p, mut w, at, p.m.topics[i], i) }
+    let fresh = at.spot is .None && !asks
+    if !wide {
+        let back = "<p class=\"back\"><a href=\"#research\">${svg("back")}Research</a></p>"
+        if at.spot is .Some(k) {
+            let x = p.m.spots[k]
+            let html = spot_html(p, mut w, x, "h2")
+            return "$back<h1>${esc(x.title)}</h1><div class=\"cols\">${lane(p, mut w, "lane-${x.row}", x.title, "<div class=\"behind\">$html</div>${untold(p)}", "")}</div>"
+        }
+        if asks { return "$back<h1>Schedule</h1><div class=\"cols\">${lane(p, mut w, "lane-questions", "Schedule", "${settings_said(p)}${questions(p, "h2")}${untold(p)}", "")}</div>" }
+        if p.w.hash == NEW { return "$back<h1>What is new</h1><div class=\"cols\">${lane(p, mut w, "lane-new", "What is new", news(p, "h2"), "")}</div>" }
+        return "<div class=\"top\"><h1>Research</h1></div><div class=\"cols\">${list_html(p, mut w, at, asks, false)}</div>"
+    }
+    let id = "lane-new"
+    let name = "What is new"
+    let html = ""
+    if at.spot is .Some(k) {
+        id = "lane-${p.m.spots[k].row}"
+        name = p.m.spots[k].title.clone()
+        html = spot_html(p, mut w, p.m.spots[k], "h3")
+    } else if asks {
+        id = "lane-questions"
+        name = "Schedule"
+        html = questions(p, "h3")
+    } else {
+        html = news(p, "h3")
+    }
+    let list = list_html(p, mut w, at, asks, fresh)
+    "<div class=\"top\"><h1>Research</h1></div><div class=\"cols res\">$list${lane(p, mut w, id, name, "<div class=\"behind\"><h2 id=\"mid\" tabindex=\"-1\">${esc(name)}</h2>$html</div>", " pane")}</div>"
+}
+priv fn topic_page(p: Page, mut w: Draw, at: Seen, t: Topic, i: u64) -> str {
+    let report: Option<Report> = .None
+    let part: Option<u64> = .None
+    if t.noted {
+        let came = results_html(p, mut w, t)
+        report = .Some(report_of(p, mut w, t, came))
+        for k in parts_behind(p, t) { if PARTS[k].0 == at.part { part = .Some(k) } }
+    }
+    let id = "${if part is .Some(k) { "lane-${PARTS[k].0}-" } else { "lane-topic-" }}${t.key}"
+    if !p.w.wide {
+        let back = if at.spot is .Some(k) { "<p class=\"back\"><a${attr("href", p.m.spots[k].to)}>${svg("back")}${esc(brief(p.m.spots[k].title))}</a></p>" } else { "" }
+        let html = topic_html(p, mut w, t, report, "", "h2", part, false)
+        return "$back<h1>${esc(t.title)}</h1><div class=\"cols\">${lane(p, mut w, id, t.title, "<p class=\"d\">${whose(p, t.project, "No project")}</p>${settings_said(p)}$html${untold(p)}", "")}</div>"
+    }
+    // The contents have a column of their own where the window has the room.
+    let broad = p.w.broad && w.paper.heads.len() > 0
+    let list = list_html(p, mut w, at, false, false)
+    let html = topic_html(p, mut w, t, report, "<h2 id=\"mid\" tabindex=\"-1\">${esc(t.title)}</h2>", "h3", part, broad)
+    let out = "<div class=\"top\"><h1>Research</h1></div><div class=\"cols res${if broad { " broad" } else { "" }}\">$list${lane(p, mut w, id, t.title, html, " pane")}"
+    if broad {
+        let side = "<nav class=\"toc\" aria-label=\"Contents\">${contents(w)}</nav>${if is_asked(p, t) { behind(p, t, if part is .Some(k) { PARTS[k].0 } else { "" }) } else { "" }}"
+        out.push(lane(p, mut w, "lane-contents-${t.key}", "Contents", side, ""))
+    }
+    out.push("</div>")
+    out
+}
+/// The list of the page. `fresh` is whether what is new stands beside it.
+priv fn list_html(p: Page, mut w: Draw, at: Seen, asks: bool, fresh: bool) -> str {
+    let c = p.m.taught.count({ x => mine(p, x.project) })
+    let known = p.has_learning && (unlearned(p)).len() == 0
+    let html = "${settings_said(p)}${new_button(p)}<a class=\"it one\" id=\"new\" href=\"${if p.w.wide { "#research" } else { NEW }}\"${current(fresh)}><span><span class=\"t\">What is new</span><span class=\"d\">${if c > 0 || known { "$c" } else { "" }}</span></span></a><a class=\"it one\" id=\"questions\" href=\"$ASKS\"${current(asks)}><span><span class=\"t\">Schedule</span><span class=\"d\">${asks_say(p)}</span></span></a>"
+    let some = false
+    let none0 = false
+    for r in p.m.forest {
+        if !mine(p, r.project) { continue }
+        some = true
+        if r.project.len() == 0 { none0 = true }
+    }
+    // Without the Project of a file its line stands by itself.
+    if !none0 { html.push(left_of_learning(p, { x => x.project.len() == 0 })) }
+    html.push(projects_html(p, at))
+    let rest = untold(p)
+    if !some && rest.len() == 0 { html.push(none("No topic yet.")) }
+    lane(p, mut w, "lane-topics", "Topics", "$html$rest", "")
+}
+
+/// Each Project with its places; the one that is open beside the list, or whose Topic is, has its Topics below it. Then the files of the
+/// Project that are not used and that no row stands for.
+priv fn projects_html(p: Page, at: Seen) -> str {
+    let out = ""
+    for r in p.m.places {
+        let rows = starting_rows(p, r.project)
+        for i in r.all {
+            let now = if at.spot is .Some(k) { k == i } else { false }
+            rows.push(spot_row(p, p.m.spots[i], now && at.topic is .None))
+            if !now { continue }
+            rows.push("<div class=\"under\">")
+            for t in p.m.spots[i].topics { rows.push(topic_row(p, t, if at.topic is .Some(k) { k == t } else { false }, "")) }
+            rows.push("</div>")
+        }
+        let lines = unread_in(p, r.project, false)
+        if rows.len() > 0 || lines.len() > 0 { out.push("<section class=\"proj\"><h2>${whose(p, r.project, "No project")}</h2><section>$rows</section>$lines</section>") }
+    }
+    out
+}
+/// The files of a Project that are not used and that no row stands for, of the outlines also the others where `all`.
+priv fn unread_in(p: Page, project: str, all: bool) -> str {
+    let files: Set<str> = Set.new()
+    for r in p.m.places { for i in r.all { for k in p.m.spots[i].topics { if p.m.topics[k].project == project && p.m.topics[k].id.len() > 0 { files.insert("${p.m.topics[k].id}.yml") } } } }
+    let out = left_of_learning(p, { x => x.project == project && !files.contains(x.file) })
+    let front = "$OUTLINES/"
+    out.push(left_of_research(p, { x => x.project == project && (all || !(x.file.starts_with(front) && files.contains(x.file[front.len()..x.file.len()]))) }))
+    out
+}
+
+/// Whether a Topic may be missing among these: one whose outline was not read may be of a direction, and one of which nothing was read is
+/// in no place.
+priv fn may_lack(p: Page, x: Spot, f: Unread) -> bool {
+    if f.project.len() == 0 { return true }
+    if f.project != x.project { return false }
+    if f.file == "learning" || f.file == "research" || f.file == OUTLINES { return true }
+    let front = "$OUTLINES/"
+    if f.file.starts_with(front) { return !is_known(p, x, f.project, f.file[front.len()..f.file.len()]) }
+    x.direction is .None && !f.file.contains("/") && !is_known(p, x, f.project, f.file)
+}
+priv fn is_known(p: Page, x: Spot, project: str, file: str) -> bool {
+    let key = "$project/${file[0..std.num.max(file.len(), 4) - 4]}"
+    if x.direction is .Some(_) { x.topics.any({ i => p.m.topics[i].key == key }) } else { p.m.topics.any({ t => t.key == key }) }
+}
+priv fn lacks(p: Page, x: Spot) -> bool {
+    if x.direction is .Some(d) { if p.research.directions[d].left != 0 { return true } }
+    if p.research.refused.any({ f => may_lack(p, x, f) }) || p.research.more.any({ f => f.project == x.project && (txt(f.part)) == OUTLINES }) { return true }
+    x.direction is .None && (p.learning.refused.any({ f => may_lack(p, x, f) }) || p.learning.more.any({ f => f.project == x.project }))
+}
+priv fn count_of_spot(p: Page, x: Spot) -> str {
+    let c = x.topics.len()
+    let more = lacks(p, x)
+    if x.direction is .None { return "$c${if more { "+" } else { "" }}" }
+    if !more { many(c, "topic") } else if c > 0 { "$c+ topics" } else { "Topics not known" }
+}
+/// The row of a direction, or of the Topics of none, with the sign of what is wrong with one of its Topics. That of a direction says how
+/// many results of its Topics wait.
+priv fn spot_row(p: Page, x: Spot, now: bool) -> str {
+    let right = ""
+    let under = ""
+    if x.direction is .Some(d) {
+        right = wait_says(waiting_of(p, x.topics))
+        under = match p.research.directions[d].state {
+            "proposed" => "Proposed"
+            "paused" => "Paused"
+            _ => count_of_spot(p, x)
+        }
+    } else {
+        right = count_of_spot(p, x)
+    }
+    link_row(x.row, x.to, x.title, now, right, under, faults_say(p, x.topics))
+}
+/// What stands under the title of a direction, `h` the level of a heading there; of the Topics of none only what waits and their rows.
+/// Beside the list, where these rows stand too, theirs have an ID of their own.
+priv fn spot_html(p: Page, mut w: Draw, x: Spot, h: str) -> str {
+    let answers = for_you(p, mut w, x.topics)
+    if answers.len() > 0 { answers = headed_by(h, "For you", answers) }
+    let rows = ""
+    for i in x.topics { rows.push(topic_row(p, i, false, if p.w.wide { "in-" } else { "" })) }
+    let of = whose(p, x.project, "No project")
+    let .Some(k) = x.direction else {
+        let unread = unread_in(p, x.project, false)
+        return "<p class=\"d\">$of</p>${if answers.len() > 0 { "$answers${headed_by(h, "Topics", "$rows$unread")}" } else { "<div class=\"gap\">$rows</div>$unread" }}"
+    }
+    let d = p.research.directions[k]
+    let unread = "${if d.left != 0 { bad("${count(d.left, "topic")} ${if d.left == 1 { "is left out: its ID is not plain." } else { "are left out: their IDs are not plain." }}") } else { "" }}${unread_in(p, x.project, true)}"
+    let feedback = direction_feedback(p, d)
+    let said = match d.state {
+        "approved" => if has(d.approved) { "approved ${day_of(p.c, txt(d.approved))}" } else { "approved" }
+        "proposed" => "proposed"
+        "paused" => "paused"
+        "unknown" => "state not known"
+        _ => ""
+    }
+    let goal = if d.goal.len() > 0 { "<p class=\"note gap\">${as_text(d.goal)}</p>" } else { "" }
+    let topics = headed_by(h, "Topics", "${if rows.len() > 0 { rows } else { none(if lacks(p, x) { "Not known." } else { "No topic yet." }) }}$unread")
+    "<p class=\"d\">${dots([of, said])}</p>$goal${direction_buttons(p, d)}$answers$topics${if feedback.len() > 0 { headed_by(h, "Feedback", feedback) } else { "" }}"
+}

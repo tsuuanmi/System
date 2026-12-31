@@ -21,7 +21,7 @@ SECTIONS = ["How it works", "Contract", "Find what you need", "Settings"]
 REQUIRED = ["How it works", "Contract"]
 FIELDS = {"summary", "covers", "id", "status", "date"}
 PAGE = re.compile(r"docs/.+\.md$|packages/README\.md$|packages/[^/]+/(README|docs/.+)\.md$")
-SOURCE = re.compile(r"packages/[^/]+/(src|bin|workflows)/")
+SOURCE = re.compile(r"packages/[^/]+/(src|bin|blood|workflows)/")
 # A bare target holds what is escaped, and parentheses in pairs, here to a depth of 32, as GitHub's own reader does.
 BARE = r"(?:\\.|[^()\s\\])"
 for _ in range(32):

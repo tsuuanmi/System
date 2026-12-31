@@ -6,6 +6,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readProgram } from './program.ts'
 
 const STYLE = [
   'page/style/standard.css',
@@ -28,42 +29,18 @@ const STYLE = [
 ]
 const SCRIPT = [
   'page/script/base.js',
-  'page/script/reasons.js',
-  'page/script/state.js',
-  'page/script/names.js',
-  'page/script/projects.js',
-  'page/script/task-rows.js',
-  'page/script/parts.js',
-  'page/script/works.js',
-  'page/script/questions.js',
-  'page/script/tasks.js',
-  'page/script/accounts.js',
-  'page/script/schedules.js',
-  'page/script/outline.js',
-  'page/script/directions.js',
-  'page/script/research.js',
-  'page/script/answer.js',
-  'page/script/report.js',
-  'page/script/icons.js',
-  'page/script/home.js',
-  'page/script/operations.js',
-  'page/script/quota.js',
-  'page/script/pages.js',
-  'page/script/draw.js',
   'page/script/read.js',
+  'page/script/program.js',
+  'page/script/draw.js',
   'page/script/press.js',
-  'page/script/login.js',
-  'page/script/feedback.js',
-  'page/script/steps.js',
-  'page/script/task-dialog.js',
   'page/script/dialogs.js',
   'page/script/events.js',
 ]
 
 const fromDisk = (file: string) => readFileSync(join(import.meta.dirname, file), 'utf8')
 
-/** The page, from the files that `read` gives by their paths from this folder. */
-export function readPage(read: (file: string) => string = fromDisk): string {
+/** The page, from the files that `read` gives by their paths from this folder, with the address of its program. */
+export function readPage(read: (file: string) => string = fromDisk, program: string = readProgram().url): string {
   /** The files, each to the end of its last line, so that none runs into the next. */
   const joined = (files: string[]) =>
     files
@@ -76,5 +53,5 @@ export function readPage(read: (file: string) => string = fromDisk): string {
     // By a function: in a text `$&` would mean what was found.
     return page.replace(place, () => joined(files))
   }
-  return put(put(read('page/index.html'), 'style', STYLE), 'script', SCRIPT)
+  return put(put(read('page/index.html'), 'style', STYLE), 'script', SCRIPT).replaceAll('PROGRAM_URL', program)
 }

@@ -1,0 +1,360 @@
+/// The page of Tasks: one list in groups with the chosen task beside it.
+namespace dashboard
+
+/// The columns of the Host in their order.
+const COLUMNS: [(str, str); 7] = [("progress", "In progress"), ("stalled", "Stalled"), ("unknown", "Not known"), ("waiting", "Waiting"), ("todo", "To do"), ("later", "Later"), ("done", "Done")]
+/// A group shows so many of its rows, and the rest on a press.
+const MOST: u64 = 8
+
+/// A group of tasks: whether it is open until a press folds it, and a line that says what it means. `asks` is how many of the running
+/// Works Research shows as asked now: these are no rows.
+pub struct Group { key: str, name: str, open: bool, says: str, tasks: Vec<u64> = [], asks: u64 = 0 }
+
+/// The page of the address, and the address of a task on Tasks.
+pub fn view_of(hash: str) -> str {
+    let from: u64 = if hash.starts_with("#") { 1 } else { 0 }
+    let end = hash.find("?") ?? hash.len()
+    if end > from { "${hash[from..end]}" } else { "home" }
+}
+/// The Project and ID of the task that an address names.
+pub fn named_in(hash: str) -> Option<(str, str)> {
+    let at = hash.find("?task=") ?? hash.len()
+    if at == hash.len() { return .None }
+    let rest: view str = hash[at + 6..hash.len()]
+    let slash = rest.find("/") ?? rest.len()
+    if slash == rest.len() { return .None }
+    let .Some(project) = decoded(rest[0..slash]) else { return .None }
+    let .Some(id) = decoded(rest[slash + 1..rest.len()]) else { return .None }
+    .Some((project, id))
+}
+pub fn task_to(project: str, id: str) -> str { "#tasks?task=${encoded(project)}/${encoded(id)}" }
+/// In the wide layout a task stands beside the list.
+pub fn is_beside(p: Page) -> bool { p.w.wide && view_of(p.w.hash) == "tasks" }
+
+/// The pull requests of a task that are open: by its list, or without that by the list of the open ones.
+priv struct Open { number: i64, repository: str, failing: bool }
+priv fn still_open(p: Page, t: Task) -> Vec<Open> {
+    let out: Vec<Open> = []
+    if t.prs is .Some(list) { open_in_list(p, list, mut out) } else { open_in_list(p, t.pulls, mut out) }
+    out
+}
+priv fn open_in_list(p: Page, list: Vec<TaskPull>, mut out: Vec<Open>) {
+    for x in list {
+        let url = txt(x.url)
+        let seen: Option<u64> = if url.len() > 0 { p.v.pulls.find_index({ y => (txt(y.url)) == url }) } else { .None }
+        let state = txt(x.state)
+        if state != "open" && (state.len() > 0 || seen is .None) { continue }
+        if seen is .Some(i) {
+            out.push(Open { number: x.number, repository: p.v.pulls[i].repository.clone(), failing: (txt(p.v.pulls[i].checks)) == "failing" })
+        } else {
+            let repository = ""
+            if url.starts_with("https://github.com/") {
+                let end = url.find("/pull/") ?? 0
+                if end > 19 { repository = "${url[19..end]}" }
+            }
+            out.push(Open { number: x.number, repository, failing: false })
+        }
+    }
+}
+/// Whether something asked of the operator in the same Project names one of them. A running Work of no item is one that runs, whatever
+/// it reads.
+priv fn waits_for(p: Page, t: Task) -> bool {
+    if t.unlisted { return false }
+    for a in p.v.asked {
+        if a.project != t.project || a.linked.len() == 0 { continue }
+        for x in still_open(p, t) { for y in a.linked { if x.number == y.number && std.text.eq_ignore_ascii_case(x.repository, y.repository) { return true } } }
+    }
+    false
+}
+
+/// The step of a running Work, and that of a task of which one runs.
+priv fn step_of(p: Page, t: Task) -> str {
+    if t.runs.len() == 0 { return "" }
+    let found: Option<u64> = .None
+    for i in 0..p.v.running.len() {
+        if !t.runs.contains(p.v.running[i].id) { continue }
+        if has(p.v.running[i].step) {
+            found = .Some(i)
+            break
+        }
+        if found is .None { found = .Some(i) }
+    }
+    let .Some(i) = found else { return "Running" }
+    let r = p.v.running[i]
+    if r.at_check { "At the Check" } else if has(r.step) { step_name(txt(r.step)) } else if has(r.waiting) { "Waiting" } else { "Running" }
+}
+/// Whether the last Work of a task failed, which without its Works the reason begins with.
+priv fn last_failed(t: Task) -> bool {
+    if t.column == "done" { return false }
+    if t.works is .Some(works) { if works.len() > 0 { return works[0].status == "failed" } }
+    let front = "its last Work "
+    if !t.because.starts_with(front) || !work_at(t.because, front.len()) { return false }
+    let end = front.len() + 18
+    if !t.because.matches_at(end, " failed") { return false }
+    let to = end + 7
+    to == t.because.len() || t.because.byte(to) == ';' || t.because.matches_at(to, "…")
+}
+/// Nothing is stuck where all pull requests are merged and nothing further is linked. After a last Work that failed, was cancelled or
+/// was not published the reason says that in its place, but not after a review that failed.
+pub fn is_landed(t: Task) -> bool {
+    if t.column != "stalled" || !t.because.ends_with(FURTHER) || last_failed(t) { return false }
+    let .Some(prs) = t.prs else { return false }
+    prs.len() > 0 && prs.all({ x => (txt(x.state)) == "merged" })
+}
+/// A task that stands in the group In progress though nothing is known to move it.
+priv fn has_sign(t: Task) -> bool { t.column == "stalled" || t.column == "unknown" }
+
+/// The one fact of a row, the first that holds: the step that runs, and of one that is done its day. A `when` in other words than a day
+/// is none.
+priv fn fact_of(p: Page, t: Task) -> str {
+    let step = step_of(p, t)
+    if step.len() > 0 { return mark("runs", step) }
+    if t.column == "done" { return if has(t.done_at) { mark("", day_of(p.c, txt(t.done_at))) } else { "" } }
+    let open = still_open(p, t)
+    if open.any({ x => x.failing }) { return mark("failed", "CI failed") }
+    if last_failed(t) { return mark("failed", "Failed") }
+    if open.len() > 0 { return mark("pull", "PR ${open[0].number}") }
+    if day_word(t.due) is .Some(day) { mark("due", day) } else { "" }
+}
+/// A running Work of no item says beside its step which pull request it reads.
+priv fn ends_html(p: Page, t: Task) -> str {
+    let sign = if is_landed(t) { mark("", "Merged") } else if t.column == "stalled" { mark("failed", "Stalled") } else if t.column == "unknown" { mark("unknown", "Not known") } else { "" }
+    let fact = fact_of(p, t)
+    let reads = (t.reads ?? 0) != 0
+    if reads { fact.push(mark("", "PR ${t.reads ?? 0}")) }
+    if sign.len() > 0 || reads { "<span class=\"ends\">$sign$fact</span>" } else { fact }
+}
+priv fn task_row(p: Page, t: Task, now: bool) -> str {
+    "<a class=\"card\"${tip(t.title)}${attr("href", task_to(t.project, t.id))}${current(now)}>${row_dot(p, t.project)}<span data-fit=\"\" class=\"t\">${esc(whole_name(t.title))}</span>${ends_html(p, t)}</a>"
+}
+
+/// The groups that have a task of the Projects that are shown, each with its tasks in the order of their columns, so that those with a
+/// sign come after those that move. Of those that are done the newest is first. A running Work of no item, whose ID is that of its
+/// task, is no row where Research shows it as asked now.
+pub fn groups_of(p: Page) -> Vec<Group> {
+    let all: Vec<Group> = [
+        Group { key: "running", name: "Running", open: true, says: "" },
+        Group { key: "waits", name: "Waits for you", open: true, says: "" },
+        Group { key: "progress", name: "In progress", open: true, says: "" },
+        Group { key: "waiting", name: "Waiting", open: false, says: "Cannot start yet: each says what it waits for." },
+        Group { key: "todo", name: "To do", open: true, says: "" },
+        Group { key: "later", name: "Later", open: false, says: "Put aside on purpose." },
+        Group { key: "done", name: "Done", open: false, says: "The last 7 days." },
+    ]
+    let asked: Set<str> = Set.new()
+    for r in p.m.forest {
+        if !mine(p, r.project) { continue }
+        for i in r.all { for k in p.m.topics[i].answers { if p.v.results[k].status == "running" { asked.insert(p.v.results[k].id.clone()) } } }
+    }
+    for column in COLUMNS {
+        let list: Vec<u64> = []
+        for i in 0..p.v.tasks.len() {
+            let t = p.v.tasks[i]
+            if t.column != column.0 || !mine(p, t.project) { continue }
+            if asked.contains(t.id) { all[0].asks += 1 } else { list.push(i) }
+        }
+        if column.0 == "done" { list.sort_by({ a, b => std.text.cmp(txt(p.v.tasks[b].done_at), txt(p.v.tasks[a].done_at)) }) }
+        for i in list {
+            let t = p.v.tasks[i]
+            let key: str = if waits_for(p, t) { "waits" } else if t.runs.len() > 0 { "running" } else if has_sign(t) { "progress" } else { t.column.clone() }
+            for g in mut all { if g.key == key { g.tasks.push(i) } }
+        }
+    }
+    let out: Vec<Group> = []
+    for g in move all { if g.tasks.len() > 0 || g.asks > 0 { out.push(g) } }
+    out
+}
+
+/// The task beside the list: the one of the address, or until one is chosen the first of the list. It stays while it is in the list,
+/// whatever a read brings before it.
+pub fn stand(mut p: Page, groups: Vec<Group>) {
+    if !is_beside(p) { return }
+    if named_in(p.w.hash) is .Some(k) {
+        if !is_reading(p.s.beside, k.0, k.1) { p.s.beside = .Some(new_reader(mut p, k.0, k.1)) }
+        set_auto(mut p, false)
+        return
+    }
+    let first: Option<u64> = .None
+    for g in groups {
+        for i in g.tasks {
+            if first is .None { first = .Some(i) }
+            if is_auto(p) && is_reading(p.s.beside, p.v.tasks[i].project, p.v.tasks[i].id) { return }
+        }
+    }
+    let .Some(i) = first else {
+        p.s.beside = .None
+        return
+    }
+    if !is_reading(p.s.beside, p.v.tasks[i].project, p.v.tasks[i].id) {
+        let project = p.v.tasks[i].project.clone()
+        let id = p.v.tasks[i].id.clone()
+        p.s.beside = .Some(new_reader(mut p, project, id))
+    }
+    set_auto(mut p, true)
+}
+priv fn is_reading(x: Option<Reader>, project: str, id: str) -> bool { if x is .Some(r) { r.project == project && r.id == id } else { false } }
+priv fn is_auto(p: Page) -> bool { if p.s.beside is .Some(r) { r.auto } else { false } }
+priv fn set_auto(mut p: Page, auto: bool) {
+    if p.s.beside.take() is .Some(r) {
+        let one = r
+        one.auto = auto
+        p.s.beside = .Some(one)
+    }
+}
+/// Each reader has a number, by which an answer finds the one that asked for it.
+pub fn new_reader(mut p: Page, project: str, id: str) -> Reader {
+    p.s.readers += 1
+    reader(p.s.readers, project, id)
+}
+
+/// A task that the address names is seen in the list: its group opens, with all its rows where it is not among the first, and its row
+/// comes into view. This is done once for a task, so a group that is folded by hand after that stays folded.
+pub fn lead_to(mut p: Page, mut w: Draw, groups: Vec<Group>) {
+    let .Some(k) = named_in(p.w.hash) else {
+        p.s.led = ""
+        return
+    }
+    let to = task_to(k.0, k.1)
+    if to == p.s.led { return }
+    p.s.led = ""
+    for g in groups {
+        let .Some(at) = g.tasks.find_index({ i => p.v.tasks[i].project == k.0 && p.v.tasks[i].id == k.1 }) else { continue }
+        p.s.led = "$to"
+        w.bring = "$to"
+        p.s.open.insert("group ${g.key}", true)
+        if at >= MOST { add_once(mut p.s.more, g.key.clone()) }
+    }
+}
+
+/// A group folds at its heading.
+priv fn group_html(p: Page, g: Group, end: str) -> str {
+    let note = "group ${g.key}"
+    let c = g.tasks.len() + g.asks
+    let all = p.s.more.contains(g.key)
+    let rows = ""
+    for i in 0..g.tasks.len() {
+        if !all && i >= MOST { break }
+        let t = p.v.tasks[g.tasks[i]]
+        rows.push(task_row(p, t, is_beside(p) && is_reading(p.s.beside, t.project, t.id)))
+    }
+    let left = if all || g.tasks.len() <= MOST { 0 } else { g.tasks.len() - MOST }
+    "<details class=\"g\" id=\"col-${g.key}\" data-note=\"$note\"${if p.s.open.get_cloned(note) ?? g.open { " open" } else { "" }}><summary><h2>${g.name}${if c > 0 { " <span class=\"d\">$c</span>" } else { "" }}</h2></summary>${dim(g.says)}$rows${more_of(g.key, left)}$end</details>"
+}
+priv fn sum_of_counts(p: Page, counts: Map<str, i64>) -> i64 {
+    let one = chosen(p)
+    if one.len() > 0 { return counts.get_cloned(one) ?? 0 }
+    let c: i64 = 0
+    for x in p.v.projects { c += counts.get_cloned(x) ?? 0 }
+    c
+}
+priv fn tasks_list(p: Page, groups: Vec<Group>) -> str {
+    let cut = sum_of_counts(p, p.v.tasks_left)
+    let unread = if cut > 0 { "<p class=\"d gap\">$cut more tasks not shown.</p>" } else { "" }
+    if p.v.lists_left > 0 { unread.push(dim("The task lists of ${count(p.v.lists_left, "more Project")} are not shown.")) }
+    if p.v.lists_unknown { unread.push(bad("The task lists are not known.")) }
+    // What `status` left out may be of any Project, so then none is not said.
+    let left = if p.v.running_left > 0 { "<p class=\"d gap\">${count(p.v.running_left, "running Work")} not shown.</p>" } else { "" }
+    let out = ""
+    if left.len() > 0 && (groups.len() == 0 || groups[0].key != "running") { out.push(group_html(p, Group { key: "running", name: "Running", open: true, says: "" }, left)) }
+    let early = sum_of_counts(p, p.v.done_earlier)
+    for g in groups {
+        let end = if g.key == "running" {
+            let asks = if g.asks > 0 { "<a class=\"it near\" href=\"$ASKS\"><i class=\"dot\"></i><span class=\"t\">${many(g.asks, "research question")}</span><span class=\"st\">Research ›</span></a>" } else { "" }
+            "$asks$left"
+        } else if g.key == "done" && early > 0 {
+            "<p class=\"d gap\">${count(early, "older task")} ${if early == 1 { "is" } else { "are" }} not shown.</p>"
+        } else {
+            ""
+        }
+        out.push(group_html(p, g, end))
+    }
+    if out.len() == 0 && unread.len() == 0 { return none("No task here.") }
+    "$out$unread"
+}
+
+pub fn tasks_page(p: Page, mut w: Draw, groups: Vec<Group>) -> str {
+    let one = is_beside(p) && p.s.beside is .Some(_)
+    let out = "<h1>Tasks</h1><div class=\"cols${if one { " two" } else { "" }}\">${lane(p, mut w, "lane-tasks", "Tasks", tasks_list(p, groups), "")}"
+    if one {
+        if p.s.beside is .Some(r) {
+            let html = task_html(p, mut w, r, false)
+            out.push(lane(p, mut w, "lane-task-${r.project}/${r.id}", "The chosen task", html, " pane"))
+        }
+    }
+    "$out</div>"
+}
+
+/// What the page names a column.
+priv fn column_name(key: str) -> str {
+    for x in COLUMNS { if x.0 == key { return "${x.1}" } }
+    "undefined"
+}
+priv fn is_over(state: Option<str>) -> bool { if state is .Some(s) { s == "merged" || s == "closed" } else { false } }
+
+/// A task, in its dialog and beside the list: its Project and whole name, why it stands there, its facts, and its Works in order.
+pub fn task_html(p: Page, mut w: Draw, r: Reader, dialog: bool) -> str {
+    let .Some(at) = p.v.tasks.find_index({ x => x.project == r.project && x.id == r.id }) else { return no_task(p, r) }
+    let t = p.v.tasks[at]
+    let list: Vec<TaskPull> = t.prs ?? t.pulls
+    let still: Vec<str> = []
+    let over: Vec<str> = []
+    // Of more than five, those that are over are one fold.
+    for x in list {
+        let html = pr(x)
+        if t.prs is .Some(_) { html.push(" ${if has(x.state) { esc(txt(x.state)) } else { "state not known: ${esc(txt(x.unknown))}" }}") }
+        if list.len() > 5 && t.prs is .Some(_) && is_over(x.state) { over.push(html) } else { still.push(html) }
+    }
+    let no_works: Vec<Made> = []
+    let chains = chains_of(r, t.works ?? no_works, list)
+    let total = chains.len()
+    let shown = std.num.min(total, r.want)
+    let works = ""
+    if t.works is .Some(made) {
+        if total == 0 {
+            works = "<p class=\"d\">${if t.because.contains("the Host holds no Work w-") { "The Host no longer holds the Works this task names." } else { "No steps recorded." }}</p>"
+        } else {
+            works = "<div>${work_rows(p, mut w, r, made, chains, shown, t.title, list, dialog)}</div>${rest_of(r, total)}"
+        }
+    } else {
+        works = "<p class=\"d\">The Works are not known: the Host gave no whole list of this Project.</p>"
+    }
+    let state = if is_landed(t) { "Merged" } else { column_name(t.column) }
+    let said = standing(t)
+    let done = t.column == "done"
+    let stood = if waits_for(p, t) { "Waits for you, ${state.lower()}" } else { state.clone() }
+    if done && has(t.done_at) {
+        // A list that was written by hand has the day alone.
+        let day = txt(t.done_at)
+        stood.push(" ${if day.len() > 10 { moment(p.c, ms_or0(day)) } else { day_of(p.c, day) }}")
+    }
+    let facts = "<div>${if has_sign(t) && !is_landed(t) { "<span class=\"bad\">$stood</span>" } else { stood }}</div>"
+    let pulls = joined(still, ", ")
+    if said.last.len() > 0 && !done { pulls.push("${if list.len() == 1 { " " } else { ", the last " }}${day_of(p.c, said.last)}") }
+    if pulls.len() > 0 { facts.push("<div>$pulls</div>") }
+    if over.len() > 0 {
+        let rows = ""
+        for x in over { rows.push("<li>$x</li>") }
+        facts.push("<div>${fold(p, mut w, "prs ${t.project} ${t.id}", "${over.len()} merged or closed", "<ul class=\"prs\">$rows</ul>", false)}</div>")
+    }
+    if (t.due.starts_with("before-") || t.due.starts_with("after-")) && !done { facts.push("<div>Due ${esc(uncapped(cap(t.due)))}</div>") }
+    let sums = figures_of_chains(r, t.works ?? no_works, chains, shown)
+    let both = joined([sums.0.clone(), sums.1.clone()], ", ")
+    if sums.1.len() > 0 { both.push(" at API prices") }
+    if both.len() > 0 { facts.push("<div>${if total > r.want { "Last ${r.want} changes: " } else { "" }}$both</div>") }
+    "<h2><span class=\"d who\">${whose(p, t.project, "")}</span>${esc(whole_name(t.title))}</h2><div class=\"d facts\">$facts</div>${if said.says.len() > 0 { "<p class=\"d stands\">${said.says}</p>" } else { "" }}$works"
+}
+priv fn uncapped(t: str) -> str { if t.len() > 1 && is_lower(char_at(t, 1)) { "${std.text.lower(t[0..1])}${t[1..t.len()]}" } else { "$t" } }
+
+/// Not in a list that was read whole, or of a Project that no list could be of. `status` cuts a long ID and ends it with "…", so the
+/// open task may be that one.
+priv fn no_task(p: Page, r: Reader) -> str {
+    let cut = p.v.tasks.any({ x => x.project == r.project && x.id.ends_with("…") && r.id.starts_with(x.id[0..x.id.len() - 3]) })
+    let known = p.v.tasks_whole.contains(r.project) || (!p.v.lists_unknown && p.v.lists_left == 0 && !p.v.projects.contains(r.project))
+    "<h2>Task</h2><p class=\"d\">${if !cut && known { "This task is not in the list." } else { "The task list is not known, so this task cannot be shown." }}</p>"
+}
+/// What stands beside a list of changes: that they are read, why they were not, and the button for more.
+priv fn rest_of(r: Reader, total: u64) -> str {
+    if r.busy { return "<p class=\"d gap\" role=\"status\">Reading the Works…</p>${if r.failed.len() > 0 { bad("The Works could not be read: ${r.failed}.") } else { "" }}" }
+    if r.failed.len() > 0 { return "${bad("The Works could not be read: ${r.failed}.")}<p class=\"gap\"><button data-older=\"1\">Read again</button></p>" }
+    if total > r.want { "<p class=\"gap\"><button data-older=\"1\">Show older (${total - r.want} more)</button></p>" } else { "" }
+}

@@ -1,0 +1,317 @@
+/// The text of a Worker, drawn from its Markdown, and how much of it stands open.
+namespace dashboard
+
+/// The names of columns, which stand in brackets in the words before a table: "(name | state)". Where they begin and end.
+priv fn columns_at(t: str) -> Option<(u64, u64)> {
+    for i in 0..t.len() {
+        if t.byte(i) != '(' { continue }
+        let end = i + 1
+        while end < t.len() && !one_of("()", t.byte(end)) { end += 1 }
+        if end == t.len() || t.byte(end) != ')' { continue }
+        let n: u64 = 0
+        let good = true
+        let inner = "${t[i + 1..end]}"
+        for x in inner.split_views(" | ") {
+            n += 1
+            if x.len() == 0 || x.contains("|") { good = false }
+        }
+        if good && n > 1 { return .Some((i, end + 1)) }
+    }
+    .None
+}
+priv fn columns_of(t: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(x) = columns_at(t) else { return out }
+    let inner = "${t[x.0 + 1..x.1 - 1]}"
+    for y in inner.split_views(" | ") { out.push("$y") }
+    out
+}
+priv fn without_columns(t: str) -> str { if columns_at(t) is .Some(x) { "${t[0..x.0]}${t[x.1..t.len()]}" } else { "$t" } }
+
+/// The cells of a line that a Worker wrote with bars; the names of columns make none.
+priv fn barred(t: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if columns_at(t) is .Some(_) { if !(without_columns(t)).contains(" | ") { return out } }
+    let at = spaces_end(t, 0)
+    let from: u64 = 0
+    if t.matches_at(at, "- ") || t.matches_at(at, "* ") { from = at + 2 }
+    else if t.matches_at(at, "Rows: ") { from = at + 6 }
+    else {
+        let end = digits_end(t, at)
+        if end > at && (t.matches_at(end, ". ") || t.matches_at(end, ") ")) { from = end + 2 }
+    }
+    let rest = "${t[from..t.len()]}"
+    for x in rest.split_views(" | ") { out.push("$x") }
+    out
+}
+/// Whether a line goes on with the one before it, which its writer broke at the width of a file.
+priv fn goes_on(before: str, t: str) -> bool {
+    if length(before) < 60 || before.starts_with("#") || t.len() == 0 { return false }
+    let c = char_at(t, 0)
+    if !is_letter(c) && !is_figure(c) && c != '`' && c != '(' { return false }
+    let end = digits_end(t, 0)
+    !(end > 0 && (t.matches_at(end, ". ") || t.matches_at(end, ") ")))
+}
+/// `draw` keeps the place of each frame by its ID.
+priv fn grid_frame(mut w: Draw, html: str) -> str {
+    w.grids += 1
+    let id = "frame-${w.change}-${w.grids}"
+    w.lanes.push(id.clone())
+    "<div class=\"frame\" id=\"$id\" role=\"region\" aria-label=\"Table ${w.grids}\" tabindex=\"0\">$html</div>"
+}
+priv fn flush(mut w: Draw, mut out: str, mut words: Vec<str>) {
+    if words.any({ x => trimmed(x).len() > 0 }) { out.push("<div class=\"whole\">${marked(mut w, std.text.join(words, "\n"))}</div>") }
+    words = []
+}
+
+/// Each table is in a frame. Lines with bars alone are a table too: its head is what the words before it have in brackets, else its
+/// first line where that has short cells, else empty.
+pub fn text_html(mut w: Draw, text: str) -> str {
+    let all = lines_of(text)
+    let open = outside_code(all)
+    let out = ""
+    let words: Vec<str> = []
+    let i: u64 = 0
+    while i < all.len() {
+        if open[i] {
+            if table_at(all, i) is .Some(grid) {
+                flush(mut w, mut out, mut words)
+                let html = table_html(mut w, grid.head, grid.rows)
+                out.push(grid_frame(mut w, html))
+                i = grid.end
+                continue
+            }
+        }
+        let rows: Vec<Vec<str>> = []
+        while i + rows.len() < all.len() && open[i + rows.len()] {
+            let cells = barred(all[i + rows.len()])
+            let least: u64 = if rows.len() > 0 { if rows[0].len() > 2 { 2 } else { 1 } } else { 1 }
+            if cells.len() <= least { break }
+            rows.push(cells)
+        }
+        let names: Vec<str> = []
+        for back in 0..words.len() {
+            let x = words[words.len() - 1 - back]
+            if trimmed(x).len() == 0 { continue }
+            names = columns_of(x)
+            break
+        }
+        let fits = rows.len() > 0 && names.len() == rows[0].len()
+        // One bar alone stands in prose too.
+        let grid = rows.len() > 1 && rows[0].len() > 2
+        if !fits && !grid {
+            let n = words.len()
+            if n > 0 && i > 0 && open[i] && open[i - 1] && goes_on(words[n - 1], all[i]) { words[n - 1].push(" ${all[i]}") } else { words.push(all[i].clone()) }
+            i += 1
+            continue
+        }
+        i += rows.len()
+        while words.len() > 0 && trimmed(words[words.len() - 1]).len() == 0 { words.truncate(words.len() - 1) }
+        let head: Vec<str> = []
+        let from: u64 = 0
+        if fits {
+            head = names
+            let n = words.len() - 1
+            let front = without_columns(words[n])
+            let end = front.len()
+            while end > 0 && one_of(" :", front.byte(end - 1)) { end -= 1 }
+            words[n] = if end < front.len() { "${front[0..end]}:" } else { front }
+        } else if rows[0].all({ x => length(x) < 40 }) {
+            head = rows[0].clone()
+            from = 1
+        } else {
+            for _ in 0..rows[0].len() { head.push("") }
+        }
+        flush(mut w, mut out, mut words)
+        let html = table_html(mut w, head, rows.slice(from, rows.len()))
+        out.push(grid_frame(mut w, html))
+    }
+    flush(mut w, mut out, mut words)
+    out
+}
+
+const ADJECTIVES: [str; 13] = ["an ", "a ", "the ", "my ", "independent ", "adversarial ", "careful ", "full ", "final ", "second ", "third ", "code ", "security "]
+priv fn after(t: str, i: u64, word: str) -> u64 { if has_at(t, i, word) { i + word.len() } else { i } }
+/// Where words that only name what was read end: "Independent review of PR 41 at 1a2b3c4:". 0 where the text does not begin so.
+priv fn named_end(t: str) -> u64 {
+    let i: u64 = 0
+    while true {
+        let from = i
+        for x in ADJECTIVES { if i == from { i = after(t, i, x) } }
+        if i == from { break }
+    }
+    if has_at(t, i, "reading") { i += 7 } else {
+        i = after(t, i, "re-")
+        if !has_at(t, i, "review") { return 0 }
+        i = after(t, i + 6, "ed")
+    }
+    i = after(t, after(t, i, " of"), " the")
+    if i >= t.len() || t.byte(i) != ' ' { return 0 }
+    i += 1
+    let from = i
+    for x in ["pull request #", "pull request ", "pr #", "pr ", "#"] { if i == from { i = after(t, i, x) } }
+    let end = digits_end(t, i)
+    if i == from || end == i { return 0 }
+    // The commit after it, as much of it as there is before the mark that ends the name.
+    let ends: Vec<u64> = [end]
+    if has_at(t, end, " at ") {
+        let at = end + 4
+        let its = after(t, at, "its ")
+        for k in [at, after(t, at, "commit "), if has_at(t, its, "head") { its + 4 } else { at }, if has_at(t, its, "head ") { its + 5 } else { at }] {
+            ends.push(k)
+            let hex = if t.matches_at(k, "`") { k + 1 } else { k }
+            let to = hex
+            while to < t.len() && to < hex + 40 && is_hex(t.byte(to)) { to += 1 }
+            if to >= hex + 7 {
+                ends.push(to)
+                if t.matches_at(to, "`") { ends.push(to + 1) }
+            }
+        }
+    }
+    let best: u64 = 0
+    for k in ends {
+        let to: u64 = 0
+        if k < t.len() && one_of(":.", t.byte(k)) && (k + 1 == t.len() || is_blank_at(t, k + 1)) { to = k + 1 }
+        else if spaces_end(t, k) == t.len() || paragraph_end(t, k) > 0 { to = k }
+        if to > best { best = to }
+    }
+    if best == 0 { 0 } else { spaces_end(t, best) }
+}
+priv fn is_hex(b: u8) -> bool { is_digit(b) || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F') }
+/// Where a paragraph ends at `i`: the end of its line, one of white space alone, and what follows of these; or 0.
+priv fn paragraph_end(t: str, start: u64) -> u64 {
+    let i = line_blank(t, start)
+    if !t.matches_at(i, "\n") { return 0 }
+    i = line_blank(t, i + 1)
+    if t.matches_at(i, "\n") { i + 1 } else { 0 }
+}
+/// The end of the white space of this line.
+priv fn line_blank(t: str, start: u64) -> u64 {
+    let i = start
+    while i < t.len() && t.byte(i) != '\n' && is_blank_at(t, i) { i += std.text.scalar_len(t.byte(i)) }
+    i
+}
+/// "Codex conversation 0a1b-2c3d." alone says nothing.
+priv fn is_conversation(t: str) -> bool {
+    let end = run_end(t, 0, "")
+    if end == 0 || !has_at(t, end, " conversation ") { return false }
+    let i = end + 14
+    while true {
+        let to = run_end(t, i, "")
+        if to == i { return false }
+        if to == t.len() || (to + 1 == t.len() && t.byte(to) == '.') { return true }
+        if t.byte(to) != '-' { return false }
+        i = to + 1
+    }
+    false
+}
+/// What a Worker said without a heading above it or the words before it that only name what was read.
+priv fn heard(said: str) -> str {
+    let t: view str = trimmed(said)
+    if is_conversation(t) { return "" }
+    let u = cap1(t[named_end(t)..t.len()])
+    let i: u64 = 0
+    while true {
+        let k = i
+        while k < u.len() && u.byte(k) == '#' { k += 1 }
+        if k == i || k - i > 6 || !u.matches_at(k, " ") { break }
+        let end = u.find_from("\n", k) ?? u.len()
+        if end == u.len() { break }
+        while end < u.len() && u.byte(end) == '\n' { end += 1 }
+        i = end
+    }
+    cap1(u[i..u.len()])
+}
+/// Its first paragraph, with the list that this ends in.
+pub fn opening(said: str) -> str {
+    let t = heard(said)
+    let end = next_paragraph(t, 0)
+    if end.0 == t.len() { return t }
+    let first = "${t[0..end.0]}"
+    if !first.ends_with(":") { return first }
+    let next: view str = t[end.1..next_paragraph(t, end.1).0]
+    if next.len() > 0 { "$first\n\n$next" } else { first }
+}
+/// Where the paragraph that begins at `from` ends and the next one begins.
+priv fn next_paragraph(t: str, from: u64) -> (u64, u64) {
+    for i in from..t.len() {
+        if t.byte(i) != '\n' { continue }
+        let end = paragraph_end(t, i)
+        if end == 0 { continue }
+        while end < t.len() && t.byte(end) == '\n' { end += 1 }
+        return (i, end)
+    }
+    (t.len(), t.len())
+}
+
+priv fn letters(t: str) -> u64 {
+    let blank: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        if is_blank_at(t, i) { blank += 1 }
+        i += std.text.scalar_len(t.byte(i))
+    }
+    length(t) - blank
+}
+/// Where the first two sentences end, or 0.
+priv fn two_sentences(t: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..t.len() {
+        if !one_of(".?!", t.byte(i)) || is_short_form(t, i) { continue }
+        let k = spaces_end(t, i + 1)
+        if k == i + 1 { continue }
+        while k < t.len() && one_of("\"'(*`", t.byte(k)) { k += 1 }
+        if k == t.len() { continue }
+        let c = char_at(t, k)
+        if !is_upper(c) && !is_figure(c) { continue }
+        n += 1
+        if n == 2 { return i + 1 }
+    }
+    0
+}
+priv fn lists_at(t: str, start: u64) -> bool {
+    let i = spaces_end(t, start)
+    if t.matches_at(i, "- ") || t.matches_at(i, "* ") { return true }
+    let end = digits_end(t, i)
+    end > i && (t.matches_at(end, ". ") || t.matches_at(end, ") "))
+}
+/// The colon that announces a list, and where the list ends.
+priv fn listed(t: str) -> Option<(u64, u64)> {
+    for i in 0..t.len() {
+        if t.byte(i) != ':' { continue }
+        let end = line_blank(t, i + 1)
+        if !t.matches_at(end, "\n") || !lists_at(t, end + 1) { continue }
+        for k in end + 1..t.len() {
+            if t.byte(k) != '\n' { continue }
+            let to = spaces_end(t, k)
+            for j in k + 1..to {
+                if t.byte(j) == '\n' && !lists_at(t, j + 1) && !(j + 2 < t.len() && is_line_space(t, j + 1) && is_line_space(t, j + 2)) { return .Some((i, k)) }
+            }
+        }
+        return .Some((i, t.len()))
+    }
+    .None
+}
+priv fn is_line_space(t: str, i: u64) -> bool { t.byte(i) != '\n' && is_space(t.byte(i)) }
+/// As much of the beginning of a text as ends outside a block of code.
+priv fn uncut(text: str) -> str {
+    let all: Vec<str> = []
+    for x in text.split_views("\n") { all.push("$x") }
+    all.push("")
+    let open = outside_code(all)
+    let n = open.len()
+    if open[n - 1] { return "$text" }
+    while n > 0 && !open[n - 1] { n -= 1 }
+    std.text.join(all.slice(0, n), "\n")
+}
+/// The first two sentences of a text in Markdown, which open to the rest where that is more than a few words. Where they end in a list
+/// that a colon announces, they have all of it.
+pub fn lead_html(p: Page, mut w: Draw, key: str, text: str) -> str {
+    let most = two_sentences(text)
+    if most > 0 { if listed(text) is .Some(x) { if most > x.0 { most = x.1 } } }
+    let two = uncut(text[0..most])
+    if most == 0 || letters(text) - letters(two) < 60 { return text_html(mut w, text) }
+    let rest = text_html(mut w, "${trimmed(text[two.len()..text.len()])}")
+    let html = marked(mut w, two)
+    fold(p, mut w, key, "<div class=\"lead\">$html</div>", rest, false)
+}

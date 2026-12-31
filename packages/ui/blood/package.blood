@@ -1,0 +1,8 @@
+/// The page of the dashboard: it takes what the server read and the state of the page, and gives HTML.
+Package {
+    name: "dashboard"
+    version: "0.0.0"
+    toolchain: "0.0.28"
+    caps: []
+    ffi: Ffi { symbols: ["ui_*"] }
+}

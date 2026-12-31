@@ -1,0 +1,365 @@
+/// The Accounts: how each stands, its quota on Home and its dialog.
+namespace dashboard
+
+/// The Providers of Accounts, in their order on Home.
+const PROVIDERS: [(str, str); 8] = [("claude-code", "Claude"), ("codex", "Codex"), ("antigravity", "Antigravity"), ("gemini-website", "Gemini"), ("chatgpt-website", "ChatGPT"), ("deepseek-website", "DeepSeek"), ("kimi-website", "Kimi"), ("muse-website", "Muse")]
+const OLD: i64 = 3600000
+
+priv fn provider_name(place: str) -> Option<str> {
+    for x in PROVIDERS { if x.0 == place { return .Some("${x.1}") } }
+    .None
+}
+priv fn provider_of(id: str) -> str { id[0..id.find("/") ?? id.len()].clone() }
+
+/// What an Account is called on every page: its label, or "Muse 1" for muse-website/1.
+pub fn account_name(p: Page, id: str) -> str {
+    if p.v.labels.get_cloned(id) is .Some(label) { return label }
+    let at = id.find("/") ?? 0
+    if at == 0 || at + 1 == id.len() { return "$id" }
+    "${provider_name(id[0..at]) ?? cap(id[0..at])} ${id[at + 1..id.len()]}"
+}
+/// The name of an Account of a known Provider, else the label of a ref, or the ref.
+pub fn called(p: Page, id: str) -> str {
+    let at = id.find("/") ?? id.len()
+    if p.v.labels.contains(id) || (at + 1 < id.len() && digits_end(id, at + 1) == id.len() && provider_name(id[0..at]) is .Some(_)) { account_name(p, id) } else { "$id" }
+}
+/// A text that names Workers by their refs, with their names.
+pub fn named(p: Page, t: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        let slash = run_end(t, i, "-")
+        if slash == i || joins_before(t, i, "./-") {
+            i += 1
+            continue
+        }
+        let end = if slash < t.len() && t.byte(slash) == '/' { run_end(t, slash + 1, "-") } else { 0 }
+        if end > slash + 1 && !joins(t, end, "/-") {
+            out.push("${t[from..i]}${called(p, t[i..end])}")
+            from = end
+            i = end
+        } else {
+            i = slash
+        }
+    }
+    out.push(t[from..t.len()])
+    out
+}
+/// A reason of a Work, with its times, the names of its Workers and no ID of a Work.
+pub fn because(p: Page, t: str) -> str { anon(times(p.c, named(p, t))) }
+
+/// The Accounts to sign in.
+pub fn signed_out(p: Page) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in p.v.signed_out { add_once(mut out, x.account.clone()) }
+    for a in p.v.accounts { if a.state == "signed-out" { add_once(mut out, a.id.clone()) } }
+    out
+}
+pub fn account_of(p: Page, id: str) -> Option<u64> { p.v.accounts.find_index({ a => a.id == id }) }
+
+/// That an Account is signed out, and since when that is known.
+pub fn signed_out_at(p: Page, id: str) -> str {
+    for x in p.v.signed_out { if x.account == id && x.since is .Some(t) { return "$t" } }
+    for a in p.v.accounts { if a.id == id { return txt(a.signed_out_since) } }
+    ""
+}
+pub fn gone(p: Page, id: str) -> str {
+    let since = signed_out_at(p, id)
+    if since.len() > 0 { "Signed out, seen ${ago(p.c, since)} ago" } else { "Signed out" }
+}
+
+priv fn is_live(p: Page, w: Window) -> bool { if w.resets_at is .Some(t) { ms_or0(t) > p.c.now } else { true } }
+priv fn is_ready(a: Account) -> bool { a.state == "headroom" || a.state == "blind" }
+priv fn any_live(p: Page, a: Account) -> Option<u64> { a.windows.find_index({ x => is_live(p, x) }) }
+
+/// Over the ceiling of System with nothing used up. Judged by the windows that had not reset at the read: one that has reset since was
+/// in use then.
+priv fn is_reserve(p: Page, a: Account) -> bool {
+    if a.state != "over" { return false }
+    let read = ms_or0(txt(p.v.at))
+    let some = false
+    for w in a.windows {
+        if w.resets_at is .Some(t) { if ms_or0(t) <= read { continue } }
+        if w.used >= 100.0 { return false }
+        some = true
+    }
+    some
+}
+/// At the ceiling of System by its own reading, also where the Host does not say so yet.
+priv fn is_full(p: Page, a: Account) -> bool {
+    let .Some(most) = a.ceiling else { return false }
+    a.windows.find_index({ w => is_live(p, w) && w.used >= most }).is_some()
+}
+/// When the last of its windows that are at the ceiling resets, where each says so.
+priv fn lowers(p: Page, a: Account) -> str {
+    let last = ""
+    // Without a ceiling none is at it.
+    let .Some(most) = a.ceiling else { return "" }
+    for w in a.windows {
+        if !is_live(p, w) || w.used < most { continue }
+        let .Some(t) = w.resets_at else { return "" }
+        if last.len() == 0 || ms_or0(t) > ms_or0(last) { last = t.clone() }
+    }
+    last
+}
+
+/// Why an Account does no work now, which is nothing where only a time says so, and when it can again.
+priv struct Halt { stops: str = "", until: str = "" }
+priv fn halted(p: Page, a: Account) -> Halt {
+    if a.state == "signed-out" { return Halt { stops: "signed out" } }
+    let until = txt(a.until)
+    if !is_ready(a) && until.len() > 0 && ms_or0(until) > p.c.now { return Halt { until } }
+    if is_full(p, a) || is_reserve(p, a) { return Halt { stops: "at its ceiling", until: lowers(p, a) } }
+    if is_ready(a) { return Halt {} }
+    Halt { stops: if a.state == "over" { "out of quota" } else { std.text.lower(cap(a.state)) } }
+}
+
+/// How it stands: nothing where it takes Works and its quota is known.
+priv fn stands(p: Page, a: Account) -> str {
+    if a.saved is .Some(t) { return "New sign-in saved at ${till(p.c, t)}" }
+    if a.state == "signed-out" { return gone(p, a.id) }
+    let h = halted(p, a)
+    if h.stops.len() > 0 || h.until.len() > 0 {
+        return "${cap1(if h.stops.len() > 0 { h.stops } else { "paused" })}${if h.until.len() > 0 { " until ${till(p.c, h.until)}" } else { "" }}"
+    }
+    if a.state != "blind" { return "" }
+    if any_live(p, a) is .Some(i) { if a.windows[i].read_at is .Some(t) { return "Quota read at ${till(p.c, t)}" } }
+    "Quota not known"
+}
+
+/// When the shown numbers were read, where they are old or of an Account whose quota is not known.
+priv fn dated(p: Page, a: Account) -> str {
+    let .Some(i) = any_live(p, a) else { return "" }
+    let t = txt(a.windows[i].read_at)
+    if t.len() > 0 && (a.state == "blind" || ms_or0(txt(p.v.at)) - ms_or0(t) > OLD) { t } else { "" }
+}
+priv fn is_usual(name: str) -> bool { name == "five_hour" || name == "seven_day" }
+/// A window that is fuller than the two usual ones: it has a line of its own, and stands first in the dialog.
+priv fn fuller(p: Page, a: Account) -> Option<u64> {
+    let most: Option<u64> = .None
+    for i in 0..a.windows.len() {
+        let w = a.windows[i]
+        if is_usual(w.name) || !is_live(p, w) { continue }
+        if a.windows.find_index({ x => is_usual(x.name) && is_live(p, x) && x.used >= w.used }) is .Some(_) { continue }
+        if most is .Some(k) { if a.windows[k].used >= w.used { continue } }
+        most = .Some(i)
+    }
+    most
+}
+
+/// The free resets of a reading. It counts also the ones its Provider did not name, and says that a named one without an end does not
+/// expire. Those alike in name and expiry are one with their number.
+priv struct Free { name: str, until: str, lasts: bool, count: i64 }
+priv fn free_of(p: Page, a: Account) -> Vec<Free> {
+    let out: Vec<Free> = []
+    let .Some(r) = a.free_resets else { return out }
+    for x in r.known {
+        let until = txt(x.until)
+        if until.len() > 0 && ms_or0(until) <= p.c.now { continue }
+        let name = txt(x.name)
+        if out.find_index({ y => y.name == name && y.until == until }) is .Some(i) { out[i].count += 1 } else { out.push(Free { name, lasts: until.len() == 0, until, count: 1 }) }
+    }
+    let more = r.available - r.known.len().to_i64()
+    if more > 0 { out.push(Free { name: "", until: "", lasts: false, count: more }) }
+    out
+}
+/// The first of its limit resets to expire within 48 hours.
+priv fn expiring(p: Page, a: Account) -> str {
+    let first = ""
+    for x in free_of(p, a) {
+        if x.until.len() > 0 && ms_or0(x.until) - p.c.now <= 172800000 && (first.len() == 0 || ms_or0(x.until) < ms_or0(first)) { first = x.until.clone() }
+    }
+    first
+}
+
+priv fn use_row(name: str, under: Vec<str>, bar: str, at: str) -> str {
+    let small = ""
+    for x in under { if x.len() > 0 { small.push("<br><span class=\"d\">${esc(x)}</span>") } }
+    "<div class=\"use\"><span>${esc(name)}$small</span>$bar<span class=\"up\">$at</span></div>"
+}
+priv fn meter(p: Page, a: Account, w: Window, blind: bool) -> str {
+    let name = match w.name {
+        "five_hour" => "5-hour limit"
+        "seven_day" => "Weekly limit"
+        _ => cap(w.name)
+    }
+    let resets = if w.resets_at is .Some(t) { "resets ${till(p.c, t)}" } else { "" }
+    let read = if blind { "read at ${till(p.c, txt(w.read_at))}" } else { "" }
+    let used = whole(w.used)
+    let under: Vec<str> = [cap1(joined([resets, read], ", "))]
+    let stop = ""
+    if a.ceiling is .Some(most) {
+        under.push("System stops at ${num(most)}%")
+        stop = "<b data-c=\"${num(most)}\"></b>"
+    }
+    use_row(name, under, "<span class=\"meter\"><i data-w=\"$used\"></i>$stop</span>", "$used% used")
+}
+priv fn resets_html(p: Page, a: Account) -> str {
+    let out = ""
+    for x in free_of(p, a) {
+        let end = if x.until.len() > 0 { "expires ${till(p.c, x.until)}" } else if x.lasts { "does not expire" } else { "expiry not known" }
+        out.push(use_row(if x.name.len() > 0 { x.name } else { "Limit reset" }, [end], "", "${x.count} available"))
+    }
+    if out.len() > 0 { "<h2>Limit resets</h2>$out" } else { "" }
+}
+
+/// The sign-in of a website Account with a pasted cookie, where the server takes one.
+priv fn site_of_account(p: Page, id: str) -> str {
+    if p.v.logins is .None { return "" }
+    match provider_of(id) {
+        "muse-website" => "muse.ai"
+        "chatgpt-website" => "chatgpt.com"
+        "gemini-website" => "gemini.google.com"
+        _ => ""
+    }
+}
+/// The field is named to no browser and no keeper of passwords.
+priv fn login_html(p: Page, mut w: Draw, id: str) -> str {
+    let site = site_of_account(p, id)
+    if site.len() == 0 { return "" }
+    let form = "<p class=\"d\">Sign in at $site in a private window${if site == "chatgpt.com" { " of the usual browser" } else { "" }}. In its developer tools, under Network, copy a request to $site as cURL, or its Cookie header.</p><p class=\"d\">Then close that window without signing out.</p><p class=\"field\"><label for=\"login\">New login</label><textarea id=\"login\"${attr("data-ref", id)} rows=\"2\" autocomplete=\"off\" autocapitalize=\"off\" autocorrect=\"off\" spellcheck=\"false\" data-1p-ignore data-lpignore=\"true\"></textarea></p><p class=\"row gap\"><button${attr("data-login", id)}>Check</button></p>"
+    let html = if signed_out(p).contains(id) { form } else { fold(p, mut w, "login $id", "Sign in again", form, false) }
+    "<div id=\"lform\">$html</div><p id=\"lsaid\" class=\"d\" role=\"status\"></p>"
+}
+/// The pane of Home has no field: it is drawn anew with each reading, and what is typed would go.
+priv fn login_link(p: Page, id: str) -> str { if site_of_account(p, id).len() > 0 { "<p class=\"gap\"><button${attr("data-acc", id)}>Paste a new login</button></p>" } else { "" } }
+
+/// The dialog of an Account, or the pane of Home, where `pane` says whether it is one to sign in ("sign") or one that was pressed among
+/// the Accounts ("acc"). One that only `status` names, as signed out, has no more than that.
+pub fn account_html(p: Page, mut w: Draw, id: str, pane: str) -> str {
+    let found = account_of(p, id)
+    let name = account_name(p, id)
+    let who: Vec<str> = [if name != id { "$id" } else { "" }]
+    let says = gone(p, id)
+    let fault = true
+    if found is .Some(i) {
+        let a = p.v.accounts[i]
+        who.push(txt(a.email))
+        says = stands(p, a)
+        fault = a.state == "signed-out" && a.saved is .None
+    }
+    let under = dim(joined(who, ", "))
+    let top = if pane == "sign" {
+        "${pane_head("", esc("Sign in $name"), gone(p, id))}$under${login_link(p, id)}"
+    } else {
+        "<h2>${esc(name)}</h2>$under${if fault { bad(says) } else { dim(says) }}${if pane.len() > 0 { login_link(p, id) } else { login_html(p, mut w, id) }}"
+    }
+    let .Some(i) = found else { return "$top${if p.v.accounts_unknown { "<p class=\"d gap\">The Accounts are not known.</p>" } else { "" }}" }
+    let a = p.v.accounts[i]
+    let most = fuller(p, a)
+    let old = dated(p, a).len() > 0
+    let html = ""
+    if most is .Some(k) { html.push(meter(p, a, a.windows[k], old)) }
+    for k in 0..a.windows.len() { if is_live(p, a.windows[k]) && k != (most ?? a.windows.len()) { html.push(meter(p, a, a.windows[k], old)) } }
+    if html.len() > 0 { return "$top<h2>Quota</h2>$html${resets_html(p, a)}" }
+    let none = if !is_ready(a) { "" } else if a.windows.len() > 0 { "Reset since the last reading" } else if a.state == "headroom" { "Gives no number" } else { "" }
+    "$top${dim(none)}${resets_html(p, a)}"
+}
+
+/// A window in its line: its name, a meter, the percent and when it begins again. "~" stands before a number that is old, and one that
+/// has reset since the reading has none.
+priv fn window_row(p: Page, w: Window, old: bool) -> str {
+    let used = whole(w.used)
+    let name = match w.name {
+        "five_hour" => "5 hours"
+        "seven_day" => "Week"
+        _ => cap(w.name)
+    }
+    let rest = if is_live(p, w) {
+        "<span class=\"meter\"><i data-w=\"$used\"></i></span><span class=\"st\">${if old { "~" } else { "" }}$used%</span><span class=\"d\">${if w.resets_at is .Some(t) { again(p.c, t) } else { "" }}</span>"
+    } else {
+        "<span></span><span class=\"st\">–</span><span class=\"d\">has reset</span>"
+    }
+    "<span class=\"w\"><span class=\"d\">${esc(name)}</span>$rest</span>"
+}
+/// Whether a command signs it in: it tells windows, or its Provider is no website.
+priv fn is_commanded(a: Account) -> bool { a.windows.len() > 0 || !provider_of(a.id).ends_with("-website") }
+
+/// An Account: its name with why it does no work now. One that a command signs in has beside that a line for each of its two usual
+/// windows, and for another that is fuller. Only one that is signed out has the colour of a fault: every other comes back by itself.
+/// `works` is one of a website that has nothing but its name.
+priv struct Row { works: bool, html: str }
+priv fn quota_row(p: Page, a: Account, now: bool) -> Row {
+    let two = is_commanded(a)
+    let shown: Vec<u64> = []
+    if two {
+        for name in ["five_hour", "seven_day"] { if a.windows.find_index({ x => x.name == name }) is .Some(i) { shown.push(i) } }
+        if fuller(p, a) is .Some(i) { shown.push(i) }
+    }
+    let old = if two { dated(p, a) } else { "" }
+    let ends = expiring(p, a)
+    let h = halted(p, a)
+    // A line that says when its window begins again says when the Account comes back.
+    let back = if h.until.len() == 0 { "" } else { again(p.c, h.until) }
+    for i in shown { if is_live(p, a.windows[i]) && a.windows[i].resets_at is .Some(t) { if again(p.c, t) == back { back = "" } } }
+    let halts = h.stops.len() > 0 || h.until.len() > 0
+    let why = joined([
+        if h.stops.len() > 0 { h.stops.clone() } else if h.until.len() > 0 { "paused" } else { "" },
+        if back.len() > 0 { "back $back" } else { "" },
+        if a.saved is .Some(_) { stands(p, a) } else { "" },
+        if two && !halts && any_live(p, a) is .None { "quota not known" } else { "" },
+        if old.len() > 0 { "read ${again(p.c, old)}" } else { "" },
+        if ends.len() > 0 { "reset expires ${again(p.c, ends)}" } else { "" },
+    ], ", ")
+    let lines = ""
+    for i in shown { lines.push(window_row(p, a.windows[i], old.len() > 0)) }
+    let said = if why.len() > 0 { "<span class=\"${if a.state == "signed-out" { "bad" } else { "d" }}\">${esc(cap1(why))}</span>" } else { "" }
+    Row {
+        works: !two && why.len() == 0,
+        html: "<button class=\"q${if two { " two" } else { "" }}\"${attr("id", "quota-${a.id}")}${attr("data-quota", a.id)}${current(now)}><span class=\"nm\"><span class=\"t\">${esc(account_name(p, a.id))}</span>$said</span>${if lines.len() > 0 { "<span>$lines</span>" } else { "" }}</button>",
+    }
+}
+
+/// The Accounts of a Provider. Of a website, three or more that work are one line below the others, which opens to their rows.
+priv fn quota_rows(p: Page, mut w: Draw, list: Vec<u64>, at: str) -> str {
+    let out = ""
+    let ready = ""
+    let count: u64 = 0
+    let all = ""
+    for i in list {
+        let x = quota_row(p, p.v.accounts[i], at == p.v.accounts[i].id)
+        all.push(x.html)
+        if x.works {
+            count += 1
+            ready.push(x.html)
+        } else {
+            out.push(x.html)
+        }
+    }
+    if count > 2 { "$out${fold(p, mut w, "ready ${provider_of(p.v.accounts[list[0]].id)}", "$count ready", ready, false)}" } else { all }
+}
+priv struct Provider { name: str, list: Vec<u64>, told: bool }
+priv fn provider_html(p: Page, mut w: Draw, x: Provider, at: str) -> str { "<section><h3>${esc(x.name)}</h3>${quota_rows(p, mut w, x.list, at)}</section>" }
+
+/// The Accounts by their Provider, in the order of `PROVIDERS` with an unknown one last. The first that a command signs in has a column,
+/// all others of these stand below each other in the second, and each website has its own. `at` is the Account that stands in the pane.
+pub fn quota(p: Page, mut w: Draw, at: str) -> str {
+    let places: Vec<str> = []
+    for x in PROVIDERS { places.push("${x.0}") }
+    for a in p.v.accounts { add_once(mut places, provider_of(a.id)) }
+    let all: Vec<Provider> = []
+    for place in places {
+        let list: Vec<u64> = []
+        let told = false
+        for i in 0..p.v.accounts.len() {
+            if provider_of(p.v.accounts[i].id) != place { continue }
+            list.push(i)
+            if is_commanded(p.v.accounts[i]) { told = true }
+        }
+        if list.len() == 0 { continue }
+        list.sort_by({ a, b => by_name(p.v.accounts[a].id, p.v.accounts[b].id, true) })
+        all.push(Provider { name: provider_name(place) ?? cap(place), list, told })
+    }
+    let columns = ""
+    let second = ""
+    let sites = ""
+    for x in all {
+        let html = provider_html(p, mut w, x, at)
+        if !x.told { sites.push("<div class=\"pv\">$html</div>") } else if columns.len() == 0 { columns.push("<div class=\"pv two\">$html</div>") } else { second.push(html) }
+    }
+    if second.len() > 0 { columns.push("<div class=\"pv two\">$second</div>") }
+    columns.push(sites)
+    let html = if p.v.accounts_unknown { none("The quota is not known.") } else if columns.len() > 0 { "<div class=\"qs\">$columns</div>" } else { none("No account is ready.") }
+    "<div class=\"qh\"><h2>Accounts</h2><span class=\"d\">Release ${esc(p.v.host.release)}</span></div>$html"
+}

@@ -1,0 +1,461 @@
+/// What the server gives the page (`src/view.ts`, `src/work.ts`, `src/server.ts`), as far as the page reads it.
+namespace dashboard
+
+@derive(std.Json)
+pub struct Pull { repository: str = "", number: i64 = 0, title: str = "", url: Option<str>, checks: Option<str> }
+
+/// A pull request of a task, or one that its reason names as `named`.
+@derive(std.Json)
+pub struct TaskPull {
+    @std.Json(rename: "ref") named: str = ""
+    number: i64 = 0
+    state: Option<str>
+    unknown: Option<str>
+    url: Option<str>
+}
+
+@derive(std.Json)
+pub struct Linked { number: i64 = 0, url: Option<str> }
+
+/// A Work as the list of its task has it.
+@derive(std.Json)
+pub struct Made {
+    id: str
+    workflow: str = ""
+    status: str = ""
+    title: Option<str>
+    at: Option<str>
+    pull: Option<Linked>
+    reviews: Option<str>
+    repairs: Option<str>
+}
+
+@derive(std.Json)
+pub struct Task {
+    project: str = ""
+    id: str
+    title: str = ""
+    @std.Json(rename: "when") due: str = ""
+    because: str = ""
+    @std.Json(rename: "doneAt") done_at: Option<str>
+    column: str = ""
+    runs: Vec<str> = []
+    pulls: Vec<TaskPull> = []
+    prs: Option<Vec<TaskPull>>
+    works: Option<Vec<Made>>
+    unlisted: bool = false
+    reads: Option<i64>
+}
+
+@derive(std.Json)
+pub struct HostSays { ready: bool = false, release: str = "", problems: Vec<str> = [] }
+
+@derive(std.Json)
+pub struct Repo { repository: str = "", number: i64 = 0 }
+
+/// Something that the notes of a Project ask of the operator.
+@derive(std.Json)
+pub struct Asked {
+    project: str = ""
+    at: Option<str>
+    said: Option<str>
+    question: Option<str>
+    options: Option<str>
+    recommend: Option<str>
+    @std.Json(rename: "recommendCut") recommend_cut: bool = false
+    note: Option<str>
+    @std.Json(rename: "changedAt") changed_at: Option<str>
+    rest: Option<str>
+    whole: Option<str>
+    cut: bool = false
+    linked: Vec<Repo> = []
+}
+
+@derive(std.Json)
+pub struct Running {
+    id: str
+    project: Option<str>
+    title: Option<str>
+    workflow: str = ""
+    step: Option<str>
+    waiting: Option<str>
+    @std.Json(rename: "atCheck") at_check: bool = false
+}
+
+@derive(std.Json)
+pub struct Out0 { account: str, since: Option<str> }
+
+@derive(std.Json)
+pub struct Window {
+    name: str
+    used: f64 = 0.0
+    @std.Json(rename: "resetsAt") resets_at: Option<str>
+    @std.Json(rename: "readAt") read_at: Option<str>
+}
+
+@derive(std.Json)
+pub struct Reset { name: Option<str>, until: Option<str> }
+
+@derive(std.Json)
+pub struct Resets { available: i64 = 0, known: Vec<Reset> = [] }
+
+@derive(std.Json)
+pub struct Account {
+    @std.Json(rename: "ref") id: str
+    state: str = ""
+    until: Option<str>
+    @std.Json(rename: "signedOutSince") signed_out_since: Option<str>
+    email: Option<str>
+    @std.Json(rename: "freeResets") free_resets: Option<Resets>
+    ceiling: Option<f64>
+    windows: Vec<Window> = []
+    saved: Option<str>
+}
+
+/// A Schedule as the Host tells it.
+@derive(std.Json)
+pub struct Told {
+    name: str
+    project: Option<str>
+    paused: bool = false
+    @std.Json(rename: "nextAt") next_at: Option<str>
+    reason: Option<str>
+    last: Option<str>
+    troubles: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct Found { found: i64 = 0, asked: i64 = 0 }
+
+/// An answer of research.
+@derive(std.Json)
+pub struct Answer {
+    id: str
+    title: Option<str>
+    project: Option<str>
+    topic: Option<str>
+    at: str = ""
+    status: str = ""
+    outcome: Option<str>
+    points: Option<Found>
+    evidence: Option<str>
+    conclusion: Option<str>
+}
+
+@derive(std.Json)
+pub struct Entry { name: str, project: Option<str>, paused: bool = false }
+
+/// A Question of a Schedule: one that is asked has a title, else a file, and `why` says what is wrong with it.
+@derive(std.Json)
+pub struct Question { title: Option<str>, file: Option<str>, why: Option<str>, topic: Option<str>, at: Option<str> }
+
+@derive(std.Json)
+pub struct Weekly { each: f64 = 0.0, days: f64 = 0.0 }
+
+@derive(std.Json)
+pub struct Turn {
+    name: str
+    failed: Option<str>
+    @std.Json(rename: "nextAt") next_at: Option<str>
+    weekly: Option<Weekly>
+    questions: Option<Vec<Question>>
+    more: i64 = 0
+    refused: Vec<Question> = []
+}
+
+@derive(std.Json)
+pub struct Settings { entries: Vec<Entry> = [], turns: Vec<Turn> = [], failed: Option<str> }
+
+@derive(std.Json)
+pub struct Insight {
+    learned: str
+    why: str = ""
+    @std.Json(rename: "do") next: Option<str>
+    source: str = ""
+    since: str = ""
+}
+
+@derive(std.Json)
+pub struct Lesson {
+    project: str
+    topic: str
+    title: str = ""
+    note: str = ""
+    insights: Vec<Insight> = []
+    answers: Vec<str> = []
+    updated: Option<str>
+    looked: Option<str>
+    next: Option<str>
+}
+
+/// A file that is left out, how many of a part are not read (`count`), or how many results are left out.
+@derive(std.Json)
+pub struct Unread { project: str = "", file: str = "", why: str = "", part: Option<str>, count: i64 = 0 }
+
+@derive(std.Json)
+pub struct Said { at: str = "", text: str = "", project: str = "", topic: str = "" }
+
+@derive(std.Json)
+pub struct Direction {
+    project: str
+    direction: str
+    title: str = ""
+    goal: str = ""
+    state: str = ""
+    approved: Option<str>
+    topics: Vec<str> = []
+    left: i64 = 0
+    feedback: Vec<Said> = []
+}
+
+@derive(std.Json)
+pub struct Point {
+    ask: str
+    state: str = ""
+    answer: Option<str>
+    level: Option<str>
+    @std.Json(rename: "whyLevel") why_level: Vec<str> = []
+    missing: Option<str>
+    sources: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct Amendment { at: str = "", what: str = "", why: str = "" }
+
+@derive(std.Json)
+pub struct Outline {
+    project: str
+    topic: str
+    title: str = ""
+    direction: Option<str>
+    points: Vec<Point> = []
+    amendments: Vec<Amendment> = []
+    feedback: Vec<Said> = []
+}
+
+/// What came of a report.
+@derive(std.Json)
+pub struct Came {
+    id: Option<str>
+    project: str
+    topic: str
+    kind: str = ""
+    what: str = ""
+    why: Option<str>
+    measure: Option<str>
+    level: Option<str>
+    state: str = ""
+}
+
+@derive(std.Json)
+pub struct Studied {
+    directions: Vec<Direction> = []
+    outlines: Vec<Outline> = []
+    results: Vec<Came> = []
+    left: Vec<Unread> = []
+    refused: Vec<Unread> = []
+    more: Vec<Unread> = []
+}
+
+@derive(std.Json)
+pub struct Learning { topics: Vec<Lesson> = [], refused: Vec<Unread> = [], more: Vec<Unread> = [], research: Option<Studied> }
+
+@derive(std.Json)
+pub struct Starting { id: str = "", project: str = "", goal: str = "" }
+
+/// A press that the program refused.
+@derive(std.Json)
+pub struct Refusal {
+    project: str = ""
+    kind: str = ""
+    words: Option<str>
+    text: Option<str>
+    goal: Option<str>
+    direction: Option<str>
+    topic: Option<str>
+    outcome: Option<str>
+}
+
+@derive(std.Json)
+pub struct Feedback {
+    token: str = ""
+    projects: Vec<str> = []
+    starting: Vec<Starting> = []
+    said: Vec<Said> = []
+    refused: Vec<Refusal> = []
+}
+
+/// A word or a number of a list that has both; a number may be null.
+pub struct Cell { word: str = "", number: Option<f64> }
+impl std.Json for Cell {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) { std.Json.to_json(x.word, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Cell fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Cell fails { std.json.Bad } {
+        let start = std.json.skip_ws(bytes, at)
+        if start < bytes.len() && bytes[start] == '"' {
+            Cell { word: std.Json.from_json_at(bytes, mut at, depth)?, number: .None }
+        } else {
+            Cell { number: std.Json.from_json_at(bytes, mut at, depth)? }
+        }
+    }
+    fn absent() -> Cell fails { std.json.Bad } { Cell { number: .None } }
+}
+
+@derive(std.Json)
+pub struct Measure {
+    id: str
+    title: str = ""
+    unit: str = ""
+    min: Option<f64>
+    max: Option<f64>
+    value: Option<f64>
+    how: Option<str>
+    why: Option<str>
+    /// Pairs of a day and a value.
+    history: Vec<Vec<Cell>> = []
+}
+
+@derive(std.Json)
+pub struct Stop { title: str = "", count: i64 = 0 }
+
+@derive(std.Json)
+pub struct Spent { title: str = "", value: f64 = 0.0 }
+
+@derive(std.Json)
+pub struct Line { title: str = "", value: str = "" }
+
+@derive(std.Json)
+pub struct Lines { title: str = "", rows: Vec<Line> = [] }
+
+@derive(std.Json)
+pub struct Product {
+    project: str
+    product: str
+    title: str = ""
+    updated: str = ""
+    next: Option<str>
+    failed: Option<str>
+    measures: Vec<Measure> = []
+    stops: Vec<Stop> = []
+    @std.Json(rename: "perWriting") per_writing: Vec<Spent> = []
+    lists: Vec<Lines> = []
+}
+
+@derive(std.Json)
+pub struct Operations { products: Vec<Product> = [], refused: Vec<Unread> = [], more: Vec<Unread> = [] }
+
+@derive(std.Json)
+pub struct View {
+    at: Option<str>
+    host: HostSays = HostSays {}
+    projects: Vec<str> = []
+    asked: Vec<Asked> = []
+    @std.Json(rename: "askedLeft") asked_left: i64 = 0
+    @std.Json(rename: "askedUnknown") asked_unknown: Option<str>
+    @std.Json(rename: "askedUnread") asked_unread: Vec<str> = []
+    @std.Json(rename: "askedMore") asked_more: Vec<str> = []
+    @std.Json(rename: "signedOut") signed_out: Vec<Out0> = []
+    @std.Json(rename: "signedOutLeft") signed_out_left: i64 = 0
+    running: Vec<Running> = []
+    @std.Json(rename: "runningLeft") running_left: i64 = 0
+    tasks: Vec<Task> = []
+    @std.Json(rename: "tasksLeft", default: true) tasks_left: Map<str, i64>
+    @std.Json(rename: "doneEarlier", default: true) done_earlier: Map<str, i64>
+    @std.Json(rename: "tasksWhole") tasks_whole: Vec<str> = []
+    accounts: Vec<Account> = []
+    schedules: Vec<Told> = []
+    results: Vec<Answer> = []
+    @std.Json(rename: "resultsMore") results_more: bool = false
+    pulls: Vec<Pull> = []
+    repositories: Vec<str> = []
+    @std.Json(rename: "listsLeft") lists_left: i64 = 0
+    @std.Json(rename: "listsUnknown") lists_unknown: bool = false
+    @std.Json(rename: "schedulesUnknown") schedules_unknown: bool = false
+    @std.Json(default: true) labels: Map<str, str>
+    @std.Json(rename: "accountsUnknown") accounts_unknown: bool = false
+    @std.Json(rename: "namesFailed") names_failed: Option<str>
+    unknown: Vec<str> = []
+    settings: Option<Settings>
+    learning: Option<Learning>
+    feedback: Option<Feedback>
+    operations: Option<Operations>
+    logins: Option<str>
+    /// What the server says beside a view, or in its place where the page holds the very view: then `tag` is that of this one.
+    tag: Option<str>
+    error: Option<str>
+    reading: bool = false
+}
+
+@derive(std.Json)
+pub struct Criterion { id: str = "", status: str = "", evidence: str = "" }
+
+/// One Attempt of a step.
+@derive(std.Json)
+pub struct Try {
+    status: str = ""
+    worker: Option<str>
+    program: bool = false
+    model: Option<str>
+    unavailable: Option<str>
+    reason: Option<str>
+    said: Option<str>
+    @std.Json(rename: "startedAt") started_at: Option<str>
+    @std.Json(rename: "endedAt") ended_at: Option<str>
+    ms: Option<f64>
+    @std.Json(rename: "costUsd") cost: Option<f64>
+    @std.Json(rename: "inputTokens") input: Option<f64>
+    @std.Json(rename: "cacheReadTokens") cached: Option<f64>
+    @std.Json(rename: "outputTokens") output: Option<f64>
+    criteria: Vec<Criterion> = []
+    @std.Json(rename: "criteriaLeft") criteria_left: i64 = 0
+}
+
+@derive(std.Json)
+pub struct Step {
+    id: str
+    kind: str = ""
+    state: str = ""
+    reason: Option<str>
+    tries: i64 = 0
+    ms: Option<f64>
+    untimed: i64 = 0
+    @std.Json(rename: "costUsd") cost: Option<f64>
+    uncosted: i64 = 0
+    earlier: i64 = 0
+    attempts: Vec<Try> = []
+}
+
+@derive(std.Json)
+pub struct Wanted { goal: str = "", @std.Json(default: true) needs: Map<str, str> }
+
+/// One Work as the dialog of its task reads it; `failed` says why it could not be read.
+@derive(std.Json)
+pub struct Work {
+    id: str
+    failed: Option<str>
+    status: str = ""
+    workflow: str = ""
+    title: Option<str>
+    asked: Option<Wanted>
+    repairs: Option<str>
+    reviews: Option<str>
+    @std.Json(rename: "admittedAt") admitted_at: Option<str>
+    took: Option<f64>
+    reason: Option<str>
+    waiting: Option<str>
+    pr: Option<i64>
+    published: Option<Linked>
+    @std.Json(rename: "notPublished") not_published: Option<str>
+    steps: Vec<Step> = []
+}
+
+@derive(std.Json)
+pub struct Works { failed: Option<str>, works: Vec<Work> = [] }
+
+test "a view is read, with what is null, what the page does not know and what is left out" {
+    let v = std.json.decode<View>(r#"{"at":"2026-01-15T09:00:00Z","later":{"a":[1]},"labels":{"codex/1":"Mine"},"learning":{"topics":[{"project":"p","topic":"t","insights":[{"learned":"x","do":null}]}]},"operations":{"products":[{"project":"p","product":"q","measures":[{"id":"m","value":null,"max":2.5,"history":[["2026-01-01",1],["2026-01-02",null]]}]}]}}"#)?
+    assert v.labels.get_cloned("codex/1") is .Some("Mine") && v.settings is .None && v.tasks.len() == 0
+    let .Some(o) = v.operations else { fail std.Malformed { at: 0 } }
+    let m = o.products[0].measures[0]
+    assert m.value is .None && (m.max ?? 0.0) == 2.5 && m.history.len() == 2 && m.history[1][1].number is .None && m.history[1][0].word == "2026-01-02"
+}

@@ -1,0 +1,168 @@
+/// A text of a person or the Host with its addresses as links.
+namespace dashboard
+
+/// A pull request, by its address or by its name, or any other address, that begins at a place of a text.
+pub enum Named {
+    Pull { address: Address, end: u64 }
+    /// `owner/name#41`, whose repository ends at `repo`, or "PR 41", where `repo` is where it begins.
+    Number { repo: u64, number: u64, end: u64 }
+    Web { end: u64 }
+}
+
+priv fn ends_number(t: str, end: u64) -> bool { t.matches_at(end, "…") }
+
+/// What is named at `i`. `web`: also an address of no pull request.
+priv fn named_at(t: str, i: u64, web: bool) -> Option<Named> {
+    let b = t.byte(i)
+    if !is_word(b) && b != '.' && b != '-' { return .None }
+    if address_at(t, i) is .Some(a) {
+        let next: u8 = if a.end < t.len() { t.byte(a.end) } else { ' ' }
+        if next != '/' && next != '#' && !ends_number(t, a.end) && !asks_at(t, a.end) { return .Some(.Pull { address: a, end: a.end }) }
+    }
+    if !joins_before(t, i, "./#-") {
+        let slash = run_end(t, i, ".-")
+        if slash > i && slash < t.len() && t.byte(slash) == '/' {
+            let repo = run_end(t, slash + 1, ".-")
+            if repo > slash + 1 && repo < t.len() && t.byte(repo) == '#' {
+                let end = digits_end(t, repo + 1)
+                if end > repo + 1 && !ends_number(t, end) { return .Some(.Number { repo, number: repo + 1, end }) }
+            }
+        }
+    }
+    let word: u64 = if has_at(t, i, "pr ") { 3 } else if has_at(t, i, "pull request ") { 13 } else { 0 }
+    if word > 0 && is_edge(t, i) {
+        let from = if t.matches_at(i + word, "#") { i + word + 1 } else { i + word }
+        let end = digits_end(t, from)
+        let decimal = end + 1 < t.len() && t.byte(end) == '.' && is_digit(t.byte(end + 1))
+        if end > from && !ends_number(t, end) && !decimal { return .Some(.Number { repo: i, number: from, end }) }
+    }
+    if web && has_at(t, i, "https://") && !joins_before(t, i, "+.:/=?%@~-") {
+        let end = i + 8
+        while end < t.len() && !is_space(t.byte(end)) && !one_of("<>\"'", t.byte(end)) { end += 1 }
+        if end > i + 8 { return .Some(.Web { end }) }
+    }
+    .None
+}
+pub fn one_of(s: str, b: u8) -> bool {
+    for i in 0..s.len() { if s.byte(i) == b { return true } }
+    false
+}
+priv fn count_of(t: str, b: u8) -> u64 {
+    let n: u64 = 0
+    for i in 0..t.len() { if t.byte(i) == b { n += 1 } }
+    n
+}
+
+/// An address without the marks after it: those of a sentence, and a bracket that it did not open. The end of a cut one is not known.
+priv fn address_of(t: str) -> str {
+    let end = t.len()
+    while end > 8 {
+        let u: view str = t[0..end]
+        if u.ends_with("…") { return "" }
+        let last = before(u, end)
+        let b = u.byte(last)
+        let opens: u8 = match b {
+            ')' => '('
+            ']' => '['
+            '}' => '{'
+            _ => 0
+        }
+        if opens > 0 {
+            if count_of(u, b) <= count_of(u, opens) { break }
+        } else if !one_of(".,;:!?*`", b) && !u.ends_with("’") && !u.ends_with("”") && !u.ends_with("»") {
+            break
+        }
+        end = last
+    }
+    if end <= 8 { return "" }
+    let first = char_at(t, 8)
+    if first == '[' || is_letter(first) || is_figure(first) { "${t[0..end]}" } else { "" }
+}
+
+/// Whether a repository is one that the Host lists.
+priv fn is_ours(p: Page, repo: str) -> bool {
+    for x in p.v.repositories { if std.text.eq_ignore_ascii_case(x, repo) { return true } }
+    false
+}
+
+/// The text as HTML. That of a repository of the Host reads "PR 404". Of the words, those are links that name one of `linked`.
+pub fn prose(p: Page, said: str, linked: Vec<Repo>) -> str {
+    let t = anon(said)
+    let out = std.text.with_capacity(t.len() + 64)
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        let .Some(one) = named_at(t, i, true) else {
+            i += 1
+            continue
+        }
+        push_esc(mut out, t[from..i])
+        match one {
+            .Pull { address, end } => {
+                let u = esc(t[address.from..end])
+                if is_ours(p, t[address.repo..address.repo_end]) {
+                    out.push("<a href=\"$u\">PR ${t[address.number..end]}</a>")
+                } else {
+                    push_esc(mut out, t[i..address.from])
+                    out.push("<a href=\"$u\">$u</a>")
+                }
+                from = end
+            }
+            .Number { repo, number, end } => {
+                let n = number_of(t[number..end])
+                let found = linked.find_index({ x => x.number == n && (repo == i || std.text.eq_ignore_ascii_case(x.repository, t[i..repo])) })
+                if found is .Some(k) {
+                    out.push("<a href=\"https://github.com/${linked[k].repository}/pull/$n\">${esc(t[i..end])}</a>")
+                } else {
+                    push_esc(mut out, t[i..end])
+                }
+                from = end
+            }
+            .Web { end } => {
+                let u = address_of(t[i..end])
+                if u.len() > 0 { out.push("<a href=\"${esc(u)}\">${esc(u)}</a>") }
+                push_esc(mut out, t[i + u.len()..end])
+                from = end
+            }
+        }
+        i = from
+    }
+    push_esc(mut out, t[from..t.len()])
+    out
+}
+
+/// The text with "PR 404" for the address of one of a repository of the Host.
+pub fn flat(p: Page, t: str) -> str {
+    if !t.contains("/pull/") { return "$t" }
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        let .Some(one) = named_at(t, i, false) else {
+            i += 1
+            continue
+        }
+        match one {
+            .Pull { address, end } => {
+                if is_ours(p, t[address.repo..address.repo_end]) {
+                    out.push("${t[from..i]}PR ${t[address.number..end]}")
+                    from = end
+                }
+                i = end
+            }
+            .Number { end, .. } => { i = end }
+            .Web { end } => { i = end }
+        }
+    }
+    out.push(t[from..t.len()])
+    out
+}
+
+test "a pull request and an address in a text are links, without the marks after them" {
+    let p = new_page()
+    p.v.repositories = ["Own/repo"]
+    let linked: Vec<Repo> = [Repo { repository: "a/b", number: 7 }]
+    assert prose(p, "See (https://x.y/a_(b)), PR 7 & a/b#7, PR 8.", linked) == "See (<a href=\"https://x.y/a_(b)\">https://x.y/a_(b)</a>), <a href=\"https://github.com/a/b/pull/7\">PR 7</a> &#38; <a href=\"https://github.com/a/b/pull/7\">a/b#7</a>, PR 8."
+    assert prose(p, "PR https://github.com/own/repo/pull/12, https://a.b…", []) == "<a href=\"https://github.com/own/repo/pull/12\">PR 12</a>, https://a.b…"
+    assert flat(p, "at https://github.com/own/repo/pull/12.") == "at PR 12."
+}

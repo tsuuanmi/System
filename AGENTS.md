@@ -19,7 +19,7 @@ System is a durable work control plane. It is in its [Development phase](docs/ar
 - **Your report.** The proof that a test can fail is yours: say in the evidence of each criterion [which test holds each behaviour and what turned it red](.agents/skills/test/SKILL.md#2-think-of-the-cases-pick-a-slice-and-its-seam) and, for documents, [what the `docs` skill asks](.agents/skills/docs/SKILL.md#2-write). Keep the summary to a few sentences. Say which tests you ran.
 - **Scope.** Leave alone what a Task names as out of scope, even where it looks wrong, and say what you noticed.
 - Facts about the framework come from the installed version, never from memory ([how](docs/architecture/development-phase.md#dsh-and-cordis)).
-- Sources are TypeScript that Node runs directly: erasable syntax only, relative imports with the `.ts` extension, no build output.
+- Sources are TypeScript that Node runs directly: erasable syntax only, relative imports with the `.ts` extension, no build output. The one exception is [the program of the dashboard](packages/ui/docs/change-the-page.md#build-the-program), in Blood, whose built file is committed.
 - A stack version is chosen once, in the catalog of `pnpm-workspace.yaml`; a `package.json` says `catalog:`. A new dependency with an install script gets an explicit `allowBuilds` answer, `false` unless the script is needed. A row of the Profile (`packages/host/cordis.yml`) and its package are added together, and removed together.
 
 ## Coordinator notes

@@ -1,0 +1,101 @@
+/// Names in the order that a reader of any language expects.
+namespace dashboard
+
+/// The signs of ASCII before the digits, in their order; every other sign stands between them and the digits.
+const SIGNS: str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$"
+
+priv struct Key { letters: Vec<u32>, marks: Vec<u32>, capitals: Vec<bool> }
+
+priv fn key_of(t: str, numeric: bool) -> Key {
+    let k = Key { letters: [], marks: [], capitals: [] }
+    let i: u64 = 0
+    while i < t.len() {
+        let c = std.text.decode_char(t, i)
+        if c.c < 128 {
+            let b = t.byte(i)
+            if is_digit(b) {
+                let end = if numeric { digits_end(t, i) } else { i + 1 }
+                while i + 1 < end && t.byte(i) == '0' { i += 1 }
+                // A longer number is a greater one.
+                k.letters.push(2000 + (end - i).to_u32())
+                for at in i..end { k.letters.push(2000 + (t.byte(at) - '0').to_u32()) }
+                i = end
+                continue
+            }
+            let capital = b >= 'A' && b <= 'Z'
+            if capital || (b >= 'a' && b <= 'z') {
+                k.letters.push(3000 + std.text.ascii_lower(b).to_u32())
+            } else {
+                k.letters.push((SIGNS.find(t[i..i + 1]) ?? 90).to_u32())
+            }
+            k.marks.push(0)
+            k.capitals.push(capital)
+        } else {
+            push_letter(mut k, c.c)
+        }
+        i += c.len
+    }
+    k
+}
+
+/// A letter outside ASCII: its base, and its accents as marks.
+priv fn push_letter(mut k: Key, c: std.text.Char) {
+    let bases: Vec<std.text.Char> = [c]
+    let marks: u32 = 0
+    while true {
+        let last = bases[0]
+        if last == 0x111 || last == 0x110 {
+            marks = marks * 31 + 1
+            bases[0] = if last == 0x111 { 'd' } else { 'D' }
+            break
+        }
+        match std.text.decompose(last) {
+            .Some(.Pair(first, second)) => {
+                bases[0] = first
+                marks = (marks * 31 + second) % 60000001
+            }
+            .Some(.Single(one)) => { bases[0] = one }
+            .None => { break }
+        }
+    }
+    let c1: u32 = bases[0]
+    if std.text.combining_class(bases[0]) > 0 {
+        if k.marks.len() > 0 { k.marks[k.marks.len() - 1] = (k.marks[k.marks.len() - 1] * 31 + c1) % 60000001 }
+        return
+    }
+    let small = char_at(std.text.lower(std.text.from_scalar(c1)), 0)
+    let code: u32 = small
+    k.letters.push(if is_letter(small) { 3000 + code } else { 100 + code % 1800 })
+    k.marks.push(marks)
+    k.capitals.push(small != bases[0])
+}
+
+priv fn first_of_both(a: Vec<u32>, b: Vec<u32>) -> Ordering {
+    for i in 0..std.num.min(a.len(), b.len()) {
+        if a[i] != b[i] { return if a[i] < b[i] { .Less } else { .Greater } }
+    }
+    compare(a.len().to_i64(), b.len().to_i64())
+}
+
+pub fn compare(a: i64, b: i64) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// By letters without their case and accents, then by accents, then small letters first. `numeric` takes digits as numbers.
+pub fn by_name(a: str, b: str, numeric: bool) -> Ordering {
+    if a == b { return .Equal }
+    let x = key_of(a, numeric)
+    let y = key_of(b, numeric)
+    let first = first_of_both(x.letters, y.letters)
+    if !(first is .Equal) { return first }
+    let second = first_of_both(x.marks, y.marks)
+    if !(second is .Equal) { return second }
+    for i in 0..std.num.min(x.capitals.len(), y.capitals.len()) {
+        if x.capitals[i] != y.capitals[i] { return if y.capitals[i] { .Less } else { .Greater } }
+    }
+    .Equal
+}
+
+test "names stand in the order of a reader" {
+    let list: Vec<str> = ["b", "đông", "Item 10", "a", "ăn", "item 2", "Dong", "an", "é", "dong", "e", "z", "_x", "1"]
+    list.sort_by({ a, b => by_name(a, b, true) })
+    assert joined(list, " | ") == "_x | 1 | a | an | ăn | b | dong | Dong | đông | e | é | item 2 | Item 10 | z"
+}

@@ -11,6 +11,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
+import { brotliCompressSync, brotliDecompressSync, constants, gzipSync } from 'node:zlib'
 import type { Result } from '@system/api'
 import { readLearning } from '@system/research/learning'
 import { TOO_LONG, type FeedbackPresses } from './feedback.ts'
@@ -19,6 +20,7 @@ import { HOME_SCREEN } from './icons.ts'
 import { readNames } from './names.ts'
 import { readPage } from './page.ts'
 import { ownConnections } from './peer.ts'
+import { readProgram } from './program.ts'
 import { readOperations } from './operations.ts'
 import { read, readAnswer, readWorks, type Session } from './read.ts'
 import { createQuestions } from './questions.ts'
@@ -47,7 +49,7 @@ export interface Options {
   table?: string
 }
 
-type Send = (status: number, type: string, body: string | Buffer) => void
+type Send = (status: number, type: string, body: string | Buffer, more?: Record<string, string>) => void
 
 /** A view this old is read again when it is asked for. Under the 5 minutes after which the page asks again, so that a view that one ask read is read again by the next. */
 const STALE_MS = 4.5 * 60_000
@@ -186,13 +188,22 @@ async function bodyOf(request: IncomingMessage, most: number): Promise<string | 
 
 const same = (a: string, b: string) => Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
-/** The policy that lets the browser run the page's own script and style, load its manifest and icons and ask its own origin, and nothing else. */
+/** How a client takes a text shorter, the best first. */
+const codingOf = (request: IncomingMessage) => {
+  const takes = String(request.headers['accept-encoding'] ?? '')
+  return (['br', 'gzip'] as const).find((one) => new RegExp(`\\b${one}\\b(?!;q=0(?:$|[,\\s]))`).test(takes))
+}
+/** A text by that coding: fast, for one that is sent once. */
+const shorter = (text: string | Buffer, coding: 'br' | 'gzip') =>
+  coding === 'br' ? brotliCompressSync(text, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }) : gzipSync(text)
+
+/** The policy that lets the browser run the page's own script, program and style, load its manifest and icons and ask its own origin, and nothing else. */
 function policyOf(page: string): string {
   const hash = (tag: string) =>
     `'sha256-${createHash('sha256')
       .update(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(page)![1]!)
       .digest('base64')}'`
-  return `default-src 'none'; script-src ${hash('script')}; style-src ${hash('style')}; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  return `default-src 'none'; script-src ${hash('script')} 'wasm-unsafe-eval'; style-src ${hash('style')}; connect-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
 }
 
 /** A name of this machine by itself, and one that a tailnet gives. */
@@ -200,7 +211,7 @@ const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
 const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
 
 /** The routes that the log names; any other could hold what somebody typed, or the path of the page. */
-const ROUTES = ['/', '/view.json', '/item.json', '/answer.json', '/login', '/feedback', ...HOME_SCREEN.keys()]
+const ROUTES = ['/', '/view.json', '/item.json', '/answer.json', '/login', '/feedback', '/program.wasm', ...HOME_SCREEN.keys()]
 
 /**
  * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
@@ -215,7 +226,8 @@ function allowed({ headers }: IncomingMessage, allow: string | undefined, onPort
 }
 
 export function createUi(options: Options): Server {
-  const page = readPage()
+  const program = readProgram()
+  const page = readPage(undefined, program.url)
   const policy = policyOf(page)
   const view = keeper(options)
   const questions = options.schedules && createQuestions(options.schedules)
@@ -227,15 +239,20 @@ export function createUi(options: Options): Server {
   const mayWrite = () => options.allow !== undefined && (typeof server.address() === 'string' || guarded)
   const under = options.path === undefined ? '' : `/${options.path}`
   const server = createServer((request, response) => {
-    const send: Send = (status, type, body) => {
+    const send: Send = (status, type, body, more) => {
+      const isText = typeof body === 'string'
+      const coding = isText && body.length > 1000 ? codingOf(request) : undefined
       response.writeHead(status, {
-        'content-type': type === 'image/png' ? type : `${type}; charset=utf-8`,
+        'content-type': isText ? `${type}; charset=utf-8` : type,
+        ...(coding && { 'content-encoding': coding }),
+        vary: 'accept-encoding',
         'content-security-policy': policy,
         'cache-control': 'no-store',
         'x-content-type-options': 'nosniff',
         'referrer-policy': 'no-referrer',
+        ...more,
       })
-      response.end(body)
+      response.end(coding ? shorter(body, coding) : body)
     }
     // Without this an exception would end the process. Its message can hold a line of a file.
     answer(request, send).catch((error: unknown) => {
@@ -268,6 +285,12 @@ export function createUi(options: Options): Server {
     }
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
+    // Its address changes with it, so a browser asks for it once.
+    if (path === '/program.wasm' && url.endsWith(program.url)) {
+      const kept = { 'cache-control': 'private, max-age=31536000, immutable' }
+      const whole = codingOf(request) !== 'br'
+      return send(200, 'application/wasm', whole ? brotliDecompressSync(program.bytes) : program.bytes, whole ? kept : { ...kept, 'content-encoding': 'br' })
+    }
     const file = HOME_SCREEN.get(path!)
     if (file) return send(200, ...file())
     if (path === '/view.json') {

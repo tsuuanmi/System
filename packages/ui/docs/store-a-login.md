@@ -1,6 +1,6 @@
 ---
 summary: How to sign a website Account in again on the page
-covers: [packages/ui/src/logins.ts, packages/ui/src/page/script/login.js]
+covers: [packages/ui/src/logins.ts, packages/ui/blood/accounts.blood, packages/ui/src/page/script/press.js]
 ---
 # Store a login
 

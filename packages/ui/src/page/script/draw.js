@@ -14,6 +14,11 @@ const bars = () => {
   for (const i of document.querySelectorAll('i[data-w]')) i.style.width = i.dataset.w + '%'
   for (const i of document.querySelectorAll('b[data-c]')) i.style.left = i.dataset.c + '%'
 }
+// The line of Projects fades where more of them follow.
+const fade = () => {
+  const x = $('pj')
+  x.classList.toggle('cut', x.scrollWidth - x.clientWidth - x.scrollLeft >= 1)
+}
 
 const key = (x) => {
   if (!x || x === document.body) return
@@ -27,55 +32,56 @@ const key = (x) => {
   for (const k of ['project', 'more', 'older', 'acc', 'close']) if (k in x.dataset) return `[data-${k}="${CSS.escape(x.dataset[k])}"]`
 }
 
-const state0 = () => {
-  const said = D?.error
-  return `<h1>${said ? 'System was not read' : 'Reading System'}</h1><div class="cols">${lane('lane-first', 'The first read', `<p class="empty d">${said ? `System could not be read: ${e(said)}. The round arrow asks again.` : 'The first read can take a minute.'}</p>`)}</div>`
+// What stands in each place, so that only what changed is written, and the columns of the page, which scroll by themselves.
+const stood = new Map()
+let lanes = []
+const put = (id, html) => {
+  if (stood.get(id) === html) return
+  stood.set(id, html)
+  $(id).innerHTML = html
 }
 
-// What scrolls inside the page: its columns. Each stays where it was when the page is drawn again.
-const rolls = () => lanes.map($).filter(Boolean)
-
 const draw = () => {
+  if (!held) return
   const f = key(document.activeElement),
     side = document.activeElement?.closest?.('aside'),
     bar = document.activeElement?.closest?.('#tabs'),
     head = document.activeElement?.closest?.('#pj'),
-    { tagName, selectionStart, selectionEnd } = document.activeElement || {}
-  let r = view0()
-  if (!D?.at) {
-    $('nav').innerHTML = $('pj').innerHTML = ''
-    $('view').innerHTML = state0()
-    $('tabs').innerHTML = ''
-    document.title = 'System'
-    says()
-    $('old').hidden = true
-    return
-  }
-  if (!own(V, r)) r = 'home'
-  projectsNow = projectNames()
-  $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
-  // A Topic, a direction or a product that is a page of its own on a phone names its Project itself.
-  $('pj').innerHTML = !wide() && (r === 'research' ? openIn(places()).x : r === 'operations' && productAt()) ? '' : projectBar()
-  agedAs = late()
-  const at = rolls().map((x) => [x.id, x.scrollLeft, x.scrollTop])
-  lanes = []
+    { tagName, selectionStart, selectionEnd } = document.activeElement || {},
+    known = F.at
+  let now = { nav: '', bar: '', lanes: [] },
+    html
   try {
-    $('view').innerHTML = V[r]()
+    const all = tell('draw'),
+      end = all.indexOf('\n')
+    now = JSON.parse(all.slice(0, end))
+    html = all.slice(end + 1)
   } catch (x) {
-    $('view').innerHTML =
-      `<h1>This page could not be drawn</h1><div class="cols">${lane('lane-fault', 'What went wrong', `<p class="empty">${e(x.message)}</p>`)}</div>`
+    html = `<h1>This page could not be drawn</h1><div class="cols"><div class="lane"><p class="empty">${x.message.replace(/[&<>]/g, '')}</p></div></div>`
   }
-  document.title = ($('view').querySelector('h1')?.textContent || '') + ' · System'
+  const at = lanes
+    .map($)
+    .filter(Boolean)
+    .map((x) => [x.id, x.scrollLeft, x.scrollTop])
+  put('nav', now.nav)
+  put('tabs', now.nav)
+  put('pj', now.bar)
+  put('view', html)
+  lanes = now.lanes
+  paper = now.heads ? now : undefined
+  P = now.reader ? { nth: now.reader, begun: now.begun } : undefined
+  const title = known && $('view').querySelector('h1')?.textContent
+  document.title = (known ? (title || '') + ' · ' : '') + 'System'
   says()
   for (const [id, x, y] of at) Object.assign($(id) || {}, { scrollLeft: x, scrollTop: y })
   bars()
   dims()
   fade()
-  if (bringRow)
+  if (!F.at) return
+  if (now.bring)
     $('view')
-      .querySelector(`a[href="${CSS.escape(bringRow)}"]`)
+      .querySelector(`a[href="${CSS.escape(now.bring)}"]`)
       ?.scrollIntoView?.({ block: 'nearest' })
-  bringRow = undefined
   // The question stands beside the list of Home, with no dialog over it there.
   if (wide() && shownAsk && $('dlg').open) $('dlg').close()
   const back = f && (f[0] === '#' ? document : $(side ? 'nav' : bar ? 'tabs' : head ? 'pj' : 'view')).querySelector(f)
@@ -90,19 +96,32 @@ const draw = () => {
   spot()
 }
 
-// The time of the view is said while System is read: by this request, or by the server while it gives the last view. Its age is
-// said whenever it is old, also while a request for the next one has no answer.
+// The time of the view and its age. A view that became old is drawn anew.
 const says = () => {
-  if (D?.at && late() !== agedAs) return draw()
-  const on = reading || fresh || D?.reading
-  $('sync').textContent = (D?.at && on ? `Updated ${till(D.at)} · ` : '') + (on ? 'Reading…' : '')
-  if (!D?.at) return
-  const o = $('old'),
-    t = D.error
-      ? `System could not be read: ${D.error}. This is from ${till(D.at)}${agedAs ? `, ${ago(D.at)} old` : ''}.`
-      : agedAs
-        ? `This is ${ago(D.at)} old.`
-        : ''
-  o.hidden = !t
-  if (o.textContent !== t) o.textContent = t
+  const on = !!(reading || fresh)
+  if (!held) return void ($('sync').textContent = on ? 'Reading…' : '')
+  const { turned, sync, old } = ask('says', { flag: on })
+  if (turned) return draw()
+  $('sync').textContent = sync
+  $('old').hidden = !old
+  if ($('old').textContent !== old) $('old').textContent = old
+}
+
+// The heading that is read is marked in the contents: the last one whose place is at the top of what scrolls. After a press it is the one
+// pressed until the place changes, since a heading near the end may not reach the top.
+let aim
+const spot = () => {
+  if (!paper || !$('head-1')) return
+  const pane = wide() ? $('lane-topic-' + paper.key) : undefined,
+    y = (pane ?? document.scrollingElement)?.scrollTop,
+    edge = (pane?.getBoundingClientRect?.().top ?? 0) + 60
+  if (aim) aim.y ??= y
+  if (aim?.y !== y || aim?.of !== paper.key) aim = undefined
+  let now = paper.boxed ? 1 : 0
+  for (let i = 1; i <= paper.heads; i++) if ($('head-' + i)?.getBoundingClientRect?.().top <= edge) now = i
+  if (aim) now = +aim.k
+  for (let i = 1; i <= paper.heads; i++) {
+    const x = $('to-' + i)
+    if (x) x.ariaCurrent = i === now ? 'true' : null
+  }
 }

@@ -1,0 +1,231 @@
+/// Why a task stands where it does, as the Host says it: what the Host says before anybody's words is said again in the words of the page.
+namespace dashboard
+
+/// A list of Works in a text: some, and "and N more".
+pub struct Listed { end: u64, count: i64 }
+pub fn works_at(t: str, start: u64) -> Option<Listed> {
+    if !work_at(t, start) { return .None }
+    let end = start + WORK
+    let count: i64 = 1
+    while t.matches_at(end, ", ") && work_at(t, end + 2) {
+        end += 2 + WORK
+        count += 1
+    }
+    if t.matches_at(end, " and ") {
+        let from = end + 5
+        let to = digits_end(t, from)
+        if to > from && t.matches_at(to, " more") {
+            count += number_of(t[from..to])
+            end = to + 5
+        }
+    }
+    .Some(Listed { end, count })
+}
+/// The length of an ID of a Work.
+const WORK: u64 = 18
+priv fn is_dated(t: str) -> bool {
+    if t.len() == 0 { return false }
+    for i in 0..t.len() { if !is_digit(t.byte(i)) && t.byte(i) != '-' { return false } }
+    true
+}
+/// Whether the text ends at `i`, or `status` cut it there.
+priv fn stops_at(t: str, i: u64) -> bool { i == t.len() || (t[i..t.len()] == "…") || (t[i..t.len()] == ";…") }
+
+/// A list of Works that `status` cut inside: how many it named is not known.
+priv fn is_cut_list(t: str) -> bool {
+    if !t.ends_with("…") { return false }
+    let u: view str = t[0..t.len() - "…".len()]
+    let end = if u.ends_with(";") { u.len() - 1 } else { u.len() }
+    let i: u64 = 0
+    while i < end && (one_of("w0123456789abcdef, -", u.byte(i))) { i += 1 }
+    if i == end { return true }
+    if i < 2 || !u.matches_at(i - 2, " an") { return false }
+    let rest: view str = u[i + 1..end]
+    if rest.len() == 0 { return true }
+    if rest.byte(0) != 'd' { return false }
+    let k: u64 = 1
+    while k < rest.len() && (is_digit(rest.byte(k)) || rest.byte(k) == ' ') { k += 1 }
+    ("more").starts_with(rest[k..rest.len()])
+}
+
+/// A part of a reason in the words of the page, where the Host itself says it. An ID anywhere else is in words of the list.
+priv fn said_by_host(t: str) -> Option<str> {
+    if t.starts_with("done on ") && t.ends_with(", says the list") && t.len() > 23 && is_dated(t[8..t.len() - 15]) { return .Some("$t") }
+    let at = t.rfind(" merged, the last on ") ?? t.len()
+    if at < t.len() && is_dated(t[at + 21..t.len()]) { return .Some("$t") }
+    for front in ["its last Work ", "the result of its last Work "] {
+        if !t.starts_with(front) || !work_at(t, front.len()) { continue }
+        let rest: view str = t[front.len() + WORK..t.len()]
+        if rest == " failed" || rest == " was cancelled" || rest == " was not published" || (rest.ends_with("…") && !rest.contains(";")) {
+            return .Some("${front[0..front.len() - 1]}$rest")
+        }
+    }
+    let none = "the Host holds no Work "
+    if t.starts_with(none) {
+        if works_at(t, none.len()) is .Some(x) {
+            if stops_at(t, x.end) { return .Some("the Host no longer holds ${if x.count == 1 { "a Work" } else { "${x.count} Works" }} it names${t[x.end..t.len()]}") }
+        }
+        if is_cut_list(t[none.len()..t.len()]) { return .Some("the Host no longer holds Works it names") }
+    }
+    if works_at(t, 0) is .Some(x) {
+        if t.matches_at(x.end, " run") {
+            let end = if t.matches_at(x.end + 4, "s") { x.end + 5 } else { x.end + 4 }
+            if stops_at(t, end) { return .Some("${count(x.count, "Work")} run${if x.count == 1 { "s" } else { "" }}${t[end..t.len()]}") }
+        }
+    }
+    .None
+}
+
+/// The parts of the reason in the words of the page.
+priv fn plain(t: Task) -> Vec<str> {
+    let parts = parts_of(t)
+    for i in 0..parts.len() {
+        let .Some(said) = said_by_host(parts[i]) else { break }
+        parts[i] = said
+    }
+    let out: Vec<str> = []
+    for x in parts {
+        let s = ""
+        let from: u64 = 0
+        let i: u64 = 0
+        while i < x.len() {
+            if work_at(x, i) {
+                s.push("${x[from..i]}a Work")
+                i += WORK
+                from = i
+            } else {
+                i += 1
+            }
+        }
+        s.push(x[from..x.len()])
+        out.push(s)
+    }
+    let last = out.len() - 1
+    if out[last].ends_with(FURTHER) { out[last] = "${out[last][0..out[last].len() - FURTHER.len()]}the list does not say what comes next" }
+    out
+}
+pub const FURTHER: str = "nothing further is linked"
+priv fn parts_of(t: Task) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in t.because.split_views("; ") { out.push("$x") }
+    out
+}
+
+/// The words as HTML, with a link for each pull request that they name and the task knows.
+priv fn why(t: Task, says: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < says.len() {
+        if !joins_before(says, i, "./#-") {
+            let at = i
+            let slash = run_end(says, i, ".-")
+            if slash > i && slash < says.len() && says.byte(slash) == '/' {
+                let hash = run_end(says, slash + 1, ".-")
+                if hash > slash + 1 { at = hash }
+            }
+            if at < says.len() && says.byte(at) == '#' {
+                let end = digits_end(says, at + 1)
+                if end > at + 1 && !says.matches_at(end, "…") {
+                    let name = "${says[i..end]}"
+                    push_esc(mut out, says[from..i])
+                    let known = t.pulls.find_index({ x => x.named == name && is_link(x.url) })
+                    out.push(pr_link(if known is .Some(k) { t.pulls[k].url.clone() } else { .None }, esc(name)))
+                    from = end
+                    i = end
+                    continue
+                }
+            }
+        }
+        i += 1
+    }
+    push_esc(mut out, says[from..says.len()])
+    out
+}
+
+/// "a#1, b#2 and 3 more are merged, the last on 2026-01-05": what it names, its state and its day.
+priv struct Stands { names: Vec<str>, state: str, day: str }
+priv fn stands_of(t: str) -> Option<Stands> {
+    let end = t.len()
+    let day = ""
+    let at = t.rfind(", the last on ") ?? t.len()
+    if at < t.len() && is_dated(t[at + 14..t.len()]) {
+        day = "${t[at + 14..t.len()]}"
+        end = at
+    }
+    for state in ["open", "merged", "closed"] {
+        for verb in [" is ", " are "] {
+            if !(t[0..end]).ends_with("$verb$state") { continue }
+            let to = end - verb.len() - state.len()
+            let and = t[0..to].rfind(" and ") ?? to
+            if and < to && t[0..to].ends_with(" more") {
+                let k = digits_end(t, and + 5)
+                if k > and + 5 && k + 5 == to { to = and }
+            }
+            let names: Vec<str> = []
+            let listed = "${t[0..to]}"
+            for x in listed.split_views(", ") { names.push("$x") }
+            for x in names { if x.len() == 0 || std.text.next_word(x, 0).1 != x.len() { return .None } }
+            return .Some(Stands { names, state: "$state", day })
+        }
+    }
+    .None
+}
+/// Whether the facts of the task say this part too: that Works of it run, or that pull requests of it are open or merged.
+priv fn repeats(t: Task, part: str) -> bool {
+    if works_at(part, 0) is .Some(x) {
+        if part[x.end..part.len()] == " run" || part[x.end..part.len()] == " runs" {
+            let .Some(works) = t.works else { return false }
+            let i: u64 = 0
+            while work_at(part, i) {
+                let id: view str = part[i..i + WORK]
+                if works.find_index({ w => w.id == id }) is .None { return false }
+                i += WORK + 2
+            }
+            return true
+        }
+    }
+    let .Some(x) = stands_of(part) else { return false }
+    let .Some(prs) = t.prs else { return false }
+    for name in x.names {
+        let .Some(i) = t.pulls.find_index({ y => y.named == name }) else { return false }
+        let url = txt(t.pulls[i].url)
+        if url.len() == 0 || prs.find_index({ y => (txt(y.url)) == url && (txt(y.state)) == x.state }) is .None { return false }
+    }
+    true
+}
+
+/// Why a task stands there, in sentences: what no fact says, and all of a wait; and the day of the last merge. A name as
+/// `owner/name#41` stays as it is.
+pub struct Standing { last: str, says: str }
+pub fn standing(t: Task) -> Standing {
+    let parts = parts_of(t)
+    let wait = parts.len() + 1
+    if t.column == "waiting" || t.column == "later" || t.column == "unknown" { wait = 0 }
+    else if parts.find_index({ x => x.starts_with("the list says it waits for: ") }) is .Some(i) { wait = i }
+    let last = ""
+    let says: Vec<str> = []
+    let words = plain(t)
+    for i in 0..parts.len() {
+        let of = stands_of(parts[i])
+        let over = if of is .Some(x) { x.state != "open" } else { false }
+        let listed = has(t.done_at) && parts[i].starts_with("done on ") && parts[i].ends_with(", says the list")
+        let gone = (i < wait || (wait == 0 && over)) && (repeats(t, parts[i]) || listed)
+        if gone && last.len() == 0 { if of is .Some(x) { last = x.day.clone() } }
+        if !gone && words[i].len() > 0 { says.push(words[i].clone()) }
+    }
+    if t.column == "unknown" { if says.len() > 0 { says[0] = "could not be checked: ${says[0]}" } else { says.push("could not be checked: ") } }
+    let out = ""
+    for x in says {
+        if out.len() > 0 { out.push(" ") }
+        out.push("${begun(x)}${if is_ended(x) { "" } else { "." }}")
+    }
+    Standing { last, says: why(t, out) }
+}
+/// The first word with a capital, where it is a word alone.
+priv fn begun(t: str) -> str {
+    let end: u64 = 0
+    while end < t.len() && is_lower(char_at(t, end)) { end += std.text.scalar_len(t.byte(end)) }
+    if end > 0 && (end == t.len() || is_blank_at(t, end) || one_of(",.:", t.byte(end)) || t.matches_at(end, "…")) { cap1(t) } else { "$t" }
+}
+pub fn is_ended(t: str) -> bool { t.ends_with(".") || t.ends_with("!") || t.ends_with("?") || t.ends_with("…") }

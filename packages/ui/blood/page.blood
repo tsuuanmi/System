@@ -1,0 +1,518 @@
+/// All that the page knows: the view, what the reader chose, and what both make together.
+namespace dashboard
+
+/// What stands beside the list of Home: a question (`wait`), an Account to sign in (`sign`) or another Account (`acc`).
+@derive(Eq)
+pub struct Place0 { kind: str, key: str }
+
+/// A task that is open, with what was read of its Works: how many of its changes are shown, and why a read failed.
+pub struct Reader {
+    /// Its number, by which an answer finds it.
+    nth: u64
+    project: str
+    id: str
+    want: u64 = 10
+    full: Map<str, Work>
+    busy: bool = false
+    failed: str = ""
+    again: bool = false
+    begun: bool = false
+    /// The first of the list, until one is chosen.
+    auto: bool = false
+}
+pub fn reader(nth: u64, project: str, id: str) -> Reader { Reader { nth, project: "$project", id: "$id", full: Map.new() } }
+
+/// What became of the last press on Research, at the thing it was about.
+pub struct Outcome { thing: str, text: str, bad: bool }
+
+/// What was chosen, unfolded and typed.
+pub struct Chosen {
+    project: str = ""
+    open: Map<str, bool>
+    more: Vec<str> = []
+    at: Option<Place0>
+    /// What stands beside the list of Home by itself.
+    first: str = ""
+    /// The results of the page that is open, in the order in which they stand.
+    kept: Vec<str> = []
+    draft: Map<str, str>
+    into: str = ""
+    change: str = ""
+    told: Option<Outcome>
+    /// The task that a list was opened at.
+    led: str = ""
+    /// The task in the dialog, and the one beside the list.
+    dialog: Option<Reader>
+    beside: Option<Reader>
+    readers: u64 = 0
+}
+
+/// The window and the address, given with each request.
+@derive(std.Json)
+pub struct Window0 {
+    now: i64 = 0
+    zones: Vec<Zone> = []
+    hash: str = ""
+    wide: bool = false
+    broad: bool = false
+}
+
+/// A Schedule of the Host and of its settings, of which the settings name the Project.
+pub struct Plan {
+    name: str
+    project: str
+    entry: bool
+    paused: bool
+    unread: bool
+    next_at: Option<str>
+    last: str
+    /// What is wrong with it, as the Host says it.
+    trouble: Vec<str>
+    turn: Option<u64>
+}
+
+/// What the answers taught: `lesson` and `nth` say where it stands.
+pub struct Taught { lesson: u64, nth: u64, key: str, project: str, topic: str }
+
+/// A Topic with what belongs to it, by the places of these in the view and in `Model`.
+pub struct Topic {
+    key: str
+    project: str
+    id: str
+    title: str
+    lesson: Option<u64>
+    outline: Option<u64>
+    /// Whether it has a report.
+    noted: bool = false
+    insights: Vec<u64> = []
+    schedules: Vec<u64> = []
+    answers: Vec<u64> = []
+    results: Vec<u64> = []
+    /// The time in its row, or 0.
+    at: i64 = 0
+}
+
+/// A direction of research (`direction`), or the Topics of a Project that are of none.
+pub struct Spot {
+    direction: Option<u64>
+    key: str
+    project: str
+    title: str
+    topics: Vec<u64> = []
+    row: str
+    to: str
+}
+
+pub struct Region { project: str, all: Vec<u64> }
+
+pub struct Model {
+    plans: Vec<Plan> = []
+    taught: Vec<Taught> = []
+    topics: Vec<Topic> = []
+    /// The Projects by name, each with its Topics; what has no Project is the last.
+    forest: Vec<Region> = []
+    spots: Vec<Spot> = []
+    /// The Projects that are shown, each with its directions and then the Topics of none.
+    places: Vec<Region> = []
+    /// Every Project that a page may show, by name.
+    names: Vec<str> = []
+    /// What names each question of the notes: two that begin alike differ in the rest, and two that are the same in their place.
+    asks: Vec<str> = []
+}
+
+pub struct Page {
+    v: View
+    /// The parts that a server may not give, empty where it does not, and whether it does.
+    settings: Settings = Settings { failed: .None }
+    has_settings: bool = false
+    learning: Learning = Learning { research: .None }
+    has_learning: bool = false
+    research: Studied = Studied {}
+    feedback: Feedback = Feedback {}
+    has_feedback: bool = false
+    products: Operations = Operations {}
+    has_products: bool = false
+    /// Why System was not read, and whether the server reads it now.
+    error: str = ""
+    reading: bool = false
+    /// What the text of the last whole view made (`mark_of`), or 0 after a press changed something of it.
+    whole: u64 = 0
+    /// Whether the page was last drawn as of an old view, and the answer to the last request.
+    late: bool = false
+    out: str = ""
+    s: Chosen
+    w: Window0 = Window0 {}
+    c: Clock
+    m: Model = Model {}
+}
+
+pub fn new_page() -> Page {
+    Page {
+        v: std.json.decode<View>("{}") ?? View { at: .None, asked_unknown: .None, tasks_left: Map.new(), done_earlier: Map.new(), labels: Map.new(), names_failed: .None, settings: .None, learning: .None, feedback: .None, operations: .None, logins: .None, tag: .None, error: .None },
+        s: Chosen { open: Map.new(), at: .None, draft: Map.new(), told: .None, dialog: .None, beside: .None },
+        c: Clock { now: 0, zones: [] },
+    }
+}
+
+/// A new view takes the place of the one before.
+pub fn take_view(mut p: Page, move v: View) {
+    p.v = move v
+    take_settings(mut p)
+    take_answers(mut p)
+    let products = p.v.operations.take()
+    p.has_products = products.is_some()
+    p.products = products ?? Operations {}
+}
+priv fn take_settings(mut p: Page) {
+    let settings = p.v.settings.take()
+    p.has_settings = settings.is_some()
+    p.settings = settings ?? Settings { failed: .None }
+}
+/// What was learned, and what waits to be carried out: also the answer to a press on Research.
+pub fn take_answers(mut p: Page) {
+    let learning = p.v.learning.take()
+    p.has_learning = learning.is_some()
+    p.learning = learning ?? Learning { research: .None }
+    p.research = p.learning.research.take() ?? Studied {}
+    let feedback = p.v.feedback.take()
+    p.has_feedback = feedback.is_some()
+    p.feedback = feedback ?? Feedback {}
+}
+
+/// The Project that is chosen, and whether a thing of this one is shown.
+pub fn chosen(p: Page) -> str { if p.s.project.len() > 0 && p.m.names.contains(p.s.project) { p.s.project.clone() } else { "" } }
+pub fn mine(p: Page, project: str) -> bool { p.s.project.len() == 0 || p.s.project == project || !p.m.names.contains(p.s.project) }
+
+pub fn lesson_of(p: Page, t: Topic) -> Option<view Lesson> {
+    let .Some(i) = t.lesson else { return .None }
+    p.learning.topics.get_view(i)
+}
+pub fn outline_of(p: Page, t: Topic) -> Option<view Outline> {
+    let .Some(i) = t.outline else { return .None }
+    p.research.outlines.get_view(i)
+}
+pub fn turn_of(p: Page, s: Plan) -> Option<view Turn> {
+    let .Some(i) = s.turn else { return .None }
+    p.settings.turns.get_view(i)
+}
+
+/// All that the view and the chosen Project make: done once for a view and a press, not for each part of a page.
+pub fn remodel(mut p: Page) {
+    p.m = Model {}
+    p.m.plans = plans_of(p)
+    p.m.names = names_of(p)
+    p.m.taught = taught_of(p)
+    p.m.asks = asks_of(p)
+    plant(mut p)
+    place(mut p)
+}
+
+priv fn asks_of(p: Page) -> Vec<str> {
+    let seen: Map<str, u64> = Map.new()
+    let out: Vec<str> = []
+    for x in p.v.asked {
+        let at = if (txt(x.at)).len() > 0 { txt(x.at) } else { txt(x.said) }
+        let name = if (txt(x.question)).len() > 0 { txt(x.question) } else { txt(x.note) }
+        let key = "ask ${x.project} $at ${x.recommend ?? ""} ${x.whole ?? x.rest ?? ""} $name"
+        let nth = seen.get_cloned(key) ?? 0
+        seen.insert(key.clone(), nth + 1)
+        out.push(if nth > 0 { "$key ${nth + 1}" } else { key })
+    }
+    out
+}
+
+/// The Schedules. What the state file tells of the next time goes with the order of the Questions, and may be newer than what the
+/// Host said. While the Host does not tell its Schedules no next time is known. What went wrong before a pause is no trouble of one
+/// that is paused.
+priv fn plans_of(p: Page) -> Vec<Plan> {
+    let out: Vec<Plan> = []
+    for s in p.v.schedules {
+        let entry = p.settings.entries.find_index({ x => x.name == s.name })
+        let turn = turn_at(p, s.name)
+        let paused = if entry is .Some(i) { p.settings.entries[i].paused } else { s.paused }
+        let quiet = paused && p.has_settings
+        let trouble: Vec<str> = []
+        if !quiet {
+            if s.reason is .Some(r) { if r.len() > 0 { trouble.push(r.clone()) } }
+            if s.troubles.len() > 0 { trouble.push(s.troubles[0].clone()) } else if (txt(s.last)) == "failed" { trouble.push("The last question failed") }
+        }
+        let project = txt(s.project)
+        if entry is .Some(i) { project = if p.settings.entries[i].project is .Some(x) { "$x" } else { project } }
+        let next = s.next_at.clone()
+        if turn is .Some(i) { if p.settings.turns[i].next_at is .Some(t) { next = .Some(t.clone()) } }
+        out.push(Plan {
+            name: s.name.clone(), project, entry: entry.is_some(), paused, unread: false,
+            next_at: if quiet || (p.v.schedules_unknown && p.has_settings) { .None } else { next },
+            last: if quiet && (txt(s.last)) == "failed" { "" } else { txt(s.last) }, trouble, turn,
+        })
+    }
+    for x in p.settings.entries {
+        if p.v.schedules.find_index({ s => s.name == x.name }) is .Some(_) { continue }
+        let turn = turn_at(p, x.name)
+        let next: Option<str> = .None
+        if turn is .Some(i) { next = p.settings.turns[i].next_at.clone() }
+        out.push(Plan {
+            name: x.name.clone(), project: txt(x.project), entry: true, paused: x.paused, unread: true,
+            next_at: if x.paused || p.v.schedules_unknown { .None } else { next }, last: "", trouble: [], turn,
+        })
+    }
+    out
+}
+
+priv fn turn_at(p: Page, name: str) -> Option<u64> { p.settings.turns.find_index({ x => x.name == name }) }
+
+priv fn names_of(p: Page) -> Vec<str> {
+    let seen: Set<str> = Set.new()
+    for x in p.v.projects { seen.insert(x.clone()) }
+    for x in p.v.tasks { seen.insert(x.project.clone()) }
+    for x in p.v.asked { seen.insert(x.project.clone()) }
+    for x in p.v.running { seen.insert(txt(x.project)) }
+    for x in p.v.results { seen.insert(txt(x.project)) }
+    for x in p.m.plans { seen.insert(x.project.clone()) }
+    for x in p.learning.topics { seen.insert(x.project.clone()) }
+    for x in p.research.directions { seen.insert(x.project.clone()) }
+    for x in p.research.outlines { seen.insert(x.project.clone()) }
+    for x in p.feedback.starting { seen.insert(x.project.clone()) }
+    for x in p.feedback.refused { seen.insert(x.project.clone()) }
+    for x in p.products.products { seen.insert(x.project.clone()) }
+    let all: Vec<str> = []
+    for x in seen.items_view() { if x.len() > 0 { all.push(x.clone()) } }
+    all.sort_by({ a, b => by_name(a, b, true) })
+    all
+}
+
+/// What the answers taught, of every Topic, the newest first.
+priv fn taught_of(p: Page) -> Vec<Taught> {
+    let out: Vec<Taught> = []
+    for i in 0..p.learning.topics.len() {
+        let t = p.learning.topics[i]
+        for k in 0..t.insights.len() { out.push(Taught { lesson: i, nth: k, key: "${t.project}/${t.topic}/$k", project: t.project.clone(), topic: t.topic.clone() }) }
+    }
+    out.sort_by({ a, b => std.text.cmp(insight_of(p, b).since, insight_of(p, a).since) })
+    out
+}
+pub fn insight_of(p: Page, x: Taught) -> view Insight { p.learning.topics[x.lesson].insights[x.nth] }
+
+/// What a Topic without a title is called: its ID in words, without the name of the Project in front. Answers of no Topic stand together.
+pub fn title_of(project: str, id: str) -> str {
+    if id.len() == 0 { return "Other answers" }
+    let front = ""
+    for i in 0..project.len() {
+        let b = std.text.ascii_lower(project.byte(i))
+        if is_digit(b) || (b >= 'a' && b <= 'z') { std.text.push_byte(mut front, b) } else if !front.ends_with("-") { front.push("-") }
+    }
+    front.push("-")
+    let words: str = if id.starts_with(front) { id[front.len()..id.len()].clone() } else { id.clone() }
+    cap1(words.replace("-", " "))
+}
+
+/// The Topic of a Question: that which it names, else the one of the name of its Schedule.
+pub fn topic_named(s: Plan, q: Question) -> str { if q.topic is .Some(t) { "$t" } else { "${s.name}" } }
+
+/// The Questions of a Schedule by their Topics, also those that are not asked. One whose Questions are not known, or that has
+/// none, is of the Topic of its own name.
+pub fn topics_of(p: Page, s: Plan) -> Vec<str> {
+    let out: Vec<str> = []
+    if turn_of(p, s) is .Some(turn) {
+        if turn.questions is .Some(list) { for q in list { add_once(mut out, topic_named(s, q)) } }
+        for q in turn.refused { add_once(mut out, topic_named(s, q)) }
+    }
+    if out.len() == 0 { out.push(s.name.clone()) }
+    out
+}
+pub fn add_once(mut xs: Vec<str>, move x: str) { if !xs.contains(x) { xs.push(x) } }
+
+/// The Topic of this ID, which is made where there is none yet.
+priv fn topic_at(mut m: Model, mut by: Map<str, u64>, project: str, id: str) -> u64 {
+    let key = "$project/$id"
+    if by.get_cloned(key) is .Some(i) { return i }
+    let i = m.topics.len()
+    m.topics.push(Topic { key: key.clone(), project: "$project", id: "$id", title: title_of(project, id), lesson: .None, outline: .None })
+    by.insert(key, i)
+    let r = region_at(mut m, project)
+    m.forest[r].all.push(i)
+    i
+}
+priv fn region_at(mut m: Model, project: str) -> u64 {
+    if m.forest.find_index({ x => x.project == project }) is .Some(i) { return i }
+    m.forest.push(Region { project: "$project", all: [] })
+    m.forest.len() - 1
+}
+
+/// Where the answers belong: the Topic whose file names the Work of an answer, of its own Project where it has one, else that of the
+/// Question that is still asked, else what the Host says, unless that is a Schedule of its Project, or of any where it has none, whose
+/// Questions have Topics of their own. The Host cuts the title of an answer at 200 characters: Questions of several Topics that are the
+/// same up to there place none.
+priv struct Placer { named: Map<str, u64>, asked: Map<str, str>, split: Vec<u64> }
+
+priv fn placer_of(p: Page) -> Placer {
+    let out = Placer { named: Map.new(), asked: Map.new(), split: [] }
+    for i in 0..p.learning.topics.len() {
+        let t = p.learning.topics[i]
+        for id in t.answers {
+            out.named.insert(id.clone(), i)
+            out.named.insert("${t.project}/$id", i)
+        }
+    }
+    for i in 0..p.m.plans.len() {
+        let s = p.m.plans[i]
+        for t in topics_of(p, s) { if t != s.name && !out.split.contains(i) { out.split.push(i) } }
+        let .Some(turn) = turn_of(p, s) else { continue }
+        let .Some(list) = turn.questions else { continue }
+        for q in list {
+            let .Some(title) = q.title else { continue }
+            if title.len() == 0 { continue }
+            let key = "${s.project}\n${first_of(title, 200)}"
+            let topic = topic_named(s, q)
+            let same = (out.asked.get_cloned(key) ?? topic) == topic
+            out.asked.insert(key, if same { topic } else { "" })
+        }
+    }
+    out
+}
+priv fn placed(p: Page, by: Placer, r: Answer) -> (str, str) {
+    let project = txt(r.project)
+    let name = if project.len() > 0 { "$project/${r.id}" } else { r.id.clone() }
+    if by.named.get_cloned(name) is .Some(i) { return (p.learning.topics[i].project.clone(), p.learning.topics[i].topic.clone()) }
+    if project.len() > 0 && r.title is .Some(title) {
+        let topic = by.asked.get_cloned("$project\n${first_of(title, 200)}") ?? ""
+        if topic.len() > 0 { return (project, topic) }
+    }
+    let topic = txt(r.topic)
+    for i in by.split { if p.m.plans[i].name == topic && (project.len() == 0 || p.m.plans[i].project == project) { return (project, "") } }
+    (project, topic)
+}
+
+/// The Projects by name, each with its Topics and what belongs to them, by the time in their rows, the newest first: that of the
+/// report, or without one of the newest answer. What has no Topic is the last of its Project, and what has no Project the last of all. A
+/// Topic is there too where only a direction, an outline or a result names it.
+priv fn plant(mut p: Page) {
+    let m = std.mem.replace(mut p.m, Model {})
+    let by: Map<str, u64> = Map.new()
+    for i in 0..p.learning.topics.len() {
+        let t = p.learning.topics[i]
+        let at = topic_at(mut m, mut by, t.project, t.topic)
+        m.topics[at].title = t.title.clone()
+        m.topics[at].lesson = .Some(i)
+        m.topics[at].noted = trimmed(t.note).len() > 0
+    }
+    for i in 0..m.taught.len() {
+        let at = topic_at(mut m, mut by, m.taught[i].project.clone(), m.taught[i].topic.clone())
+        m.topics[at].insights.push(i)
+    }
+    p.m = move m
+    let of_plans: Vec<Vec<str>> = p.m.plans.map({ s => topics_of(p, s) })
+    let placer = placer_of(p)
+    let of_answers: Vec<(str, str)> = p.v.results.map({ r => placed(p, placer, r) })
+    m = std.mem.replace(mut p.m, Model {})
+    for i in 0..of_plans.len() {
+        for id in of_plans[i] {
+            let at = topic_at(mut m, mut by, m.plans[i].project.clone(), id)
+            m.topics[at].schedules.push(i)
+        }
+    }
+    for i in 0..of_answers.len() {
+        let at = topic_at(mut m, mut by, of_answers[i].0, of_answers[i].1)
+        m.topics[at].answers.push(i)
+    }
+    for i in 0..p.research.outlines.len() {
+        let o = p.research.outlines[i]
+        let at = topic_at(mut m, mut by, o.project, o.topic)
+        m.topics[at].outline = .Some(i)
+        if m.topics[at].lesson is .None { m.topics[at].title = o.title.clone() }
+    }
+    for i in 0..p.research.results.len() {
+        let at = topic_at(mut m, mut by, p.research.results[i].project, p.research.results[i].topic)
+        m.topics[at].results.push(i)
+    }
+    for d in p.research.directions {
+        let _ = region_at(mut m, d.project)
+        for k in d.topics {
+            let at = k.find("/") ?? k.len()
+            if at < k.len() { let _ = topic_at(mut m, mut by, k[0..at], k[at + 1..k.len()]) }
+        }
+    }
+    let told: Vec<str> = []
+    for x in p.learning.refused { told.push(x.project.clone()) }
+    for x in p.learning.more { told.push(x.project.clone()) }
+    for x in p.research.refused { told.push(x.project.clone()) }
+    for x in p.research.more { told.push(x.project.clone()) }
+    for x in p.research.left { told.push(x.project.clone()) }
+    for x in p.feedback.starting { told.push(x.project.clone()) }
+    for x in p.feedback.refused { told.push(x.project.clone()) }
+    for x in told { if x.len() > 0 { let _ = region_at(mut m, x) } }
+    for t in mut m.topics {
+        if t.noted {
+            if t.lesson is .Some(i) { t.at = ms_or0(txt(p.learning.topics[i].updated)) }
+        } else {
+            for i in t.answers {
+                let r = p.v.results[i]
+                if r.status != "running" { t.at = std.num.max(t.at, ms_or0(r.at)) }
+            }
+        }
+    }
+    let forest = std.mem.replace(mut m.forest, [])
+    for r in mut forest { r.all.sort_by({ a, b => newest(m.topics[a], m.topics[b]) }) }
+    forest.sort_by({ a, b => if a.project.len() == 0 { .Greater } else if b.project.len() == 0 { .Less } else { by_name(a.project, b.project, false) } })
+    m.forest = move forest
+    p.m = move m
+}
+
+pub fn newest(a: Topic, b: Topic) -> Ordering {
+    if (a.id.len() == 0) != (b.id.len() == 0) { return if a.id.len() == 0 { .Greater } else { .Less } }
+    if a.at != b.at { return compare(b.at, a.at) }
+    by_name(a.title, b.title, false)
+}
+
+/// Of two directions that take over a Topic it is of the one whose state comes first here.
+pub fn rank_of(d: Direction) -> i64 { match d.state { "approved" => 0, "unknown" => 1, "proposed" => 2, "paused" => 3, _ => -1 } }
+
+/// The list of Research: of each Project its directions, each with its Topics, then the Topics of none. A Topic is of the direction that
+/// its outline names, else of one that takes it over. Where that is of a Project that is not shown, it stands among those of none.
+priv fn place(mut p: Page) {
+    let spots: Vec<Spot> = []
+    let keys: Map<str, u64> = Map.new()
+    let list = p.research.directions
+    for i in 0..list.len() {
+        let d = list[i]
+        let key = "${d.project}/${d.direction}"
+        keys.insert(key.clone(), i)
+        spots.push(Spot {
+            direction: .Some(i), project: d.project.clone(), title: d.title.clone(), row: "direction-$key",
+            to: "#research?direction=${encoded(d.project)}/${encoded(d.direction)}", key,
+        })
+    }
+    let ranked: Vec<u64> = Vec.from_fn(list.len(), { i => i })
+    ranked.sort_by({ a, b => compare(rank_of(list[a]), rank_of(list[b])) })
+    let lists: Map<str, u64> = Map.new()
+    for i in ranked { for k in list[i].topics { if !lists.contains(k) { lists.insert(k.clone(), i) } } }
+    let places: Vec<Region> = []
+    for r in p.m.forest {
+        let all: Vec<u64> = []
+        for i in ranked { if list[i].project == r.project { all.push(i) } }
+        all.sort_by({ a, b => compare(rank_of(list[a]), rank_of(list[b])).then(by_name(list[a].title, list[b].title, true)) })
+        let rest: Vec<u64> = []
+        for i in r.all {
+            let t = p.m.topics[i]
+            let of: Option<u64> = .None
+            if outline_of(p, t) is .Some(o) { if o.direction is .Some(d) { of = keys.get_cloned("${r.project}/$d") } }
+            if of is .None { of = lists.get_cloned(t.key) }
+            let shown = if of is .Some(d) { mine(p, list[d].project) } else { false }
+            if shown { spots[of ?? 0].topics.push(i) } else { rest.push(i) }
+        }
+        if !mine(p, r.project) { continue }
+        if rest.len() > 0 {
+            let some = all.len() > 0 || (r.project.len() > 0 && unstudied(p, r.project, "research/directions", "").len() > 0)
+            all.push(spots.len())
+            spots.push(Spot {
+                direction: .None, key: r.project.clone(), project: r.project.clone(), title: if some { "Other topics" } else { "Topics" }, topics: rest,
+                row: "other-${r.project}", to: "#research?other=${encoded(r.project)}",
+            })
+        }
+        places.push(Region { project: r.project.clone(), all })
+    }
+    // A direction may have Topics of several Projects, so they are put in order once all are placed.
+    for x in mut spots { if x.direction is .Some(_) { x.topics.sort_by({ a, b => newest(p.m.topics[a], p.m.topics[b]) }) } }
+    p.m.spots = spots
+    p.m.places = places
+}

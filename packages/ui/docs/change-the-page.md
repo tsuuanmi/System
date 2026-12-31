@@ -1,16 +1,34 @@
 ---
 summary: Which file of the page holds what, and where a new rule or function goes
-covers: [packages/ui/src/page.ts, packages/ui/src/page/index.html, packages/ui/src/page/script/pages.js, packages/ui/src/page/script/events.js, packages/ui/src/page/style/standard.css, packages/ui/src/page/style/base.css, packages/ui/src/page/style/parts.css, packages/ui/src/page/style/dialogs.css, packages/ui/src/page/style/tasks.css, packages/ui/src/page/style/home.css, packages/ui/src/page/style/rows.css, packages/ui/src/page/style/system.css, packages/ui/src/page/style/quota.css, packages/ui/src/page/style/question.css, packages/ui/src/page/style/phone.css, packages/ui/src/page/style/wide.css, packages/ui/src/page/style/finger.css]
+covers: [packages/ui/src/page.ts, packages/ui/src/page/index.html, packages/ui/src/page/style/standard.css, packages/ui/src/page/style/base.css, packages/ui/src/page/style/parts.css, packages/ui/src/page/style/dialogs.css, packages/ui/src/page/style/tasks.css, packages/ui/src/page/style/home.css, packages/ui/src/page/style/rows.css, packages/ui/src/page/style/system.css, packages/ui/src/page/style/quota.css, packages/ui/src/page/style/question.css, packages/ui/src/page/style/phone.css, packages/ui/src/page/style/wide.css, packages/ui/src/page/style/finger.css, packages/ui/src/program.ts, packages/ui/bin/build.ts, packages/ui/src/page/program.json, packages/ui/src/page/program.wasm.br, packages/ui/blood/package.blood, packages/ui/blood/api.blood, packages/ui/src/page/script/base.js, packages/ui/src/page/script/program.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/events.js]
 ---
 # Change the page
 
-`src/page.ts` joins the page when the server starts: `src/page/index.html`, with the files of `style/` and `script/` in the order it names. The scripts are one scope. Each file has the name of its subject.
+What the page says and what was chosen on it is a program in `blood/`, written in [Blood](https://github.com/anomalyco/blood) and run as WebAssembly: a script asks it with a line of JSON, and it answers with HTML. The scripts hold what only a browser has: the document, the requests, the timers, the history and the focus.
+
+| Folder | Holds |
+| --- | --- |
+| `blood/` | The view as it is read (`view.blood`), what is made of it once (`page.blood`), a file for each page and each part, and what a script can ask (`api.blood`) |
+| `src/page/script/` | `program.js` loads the program and asks it; `draw.js` writes the page, `read.js` asks the server, `press.js` sends, `dialogs.js` and `events.js` take what is pressed |
+| `src/page/style/` | The style |
+
+`src/page.ts` joins `src/page/index.html` with the files of `style/` and `script/`, in the order it names, when the server starts. The scripts are one scope. A browser keeps the program until its address changes, which it does with the program.
 
 How a page looks and what it says follows the skill [`frontend-design`](../../../.agents/skills/frontend-design/SKILL.md): read it before you change either.
 
-- A new rule or function goes into the file of its subject. A new file is also named in `src/page.ts`.
+- A new rule or function goes into the file of its subject. A new style or script is also named in `src/page.ts`.
 - Of two rules that weigh the same the later one holds, so `phone.css`, `wide.css` and `finger.css` stay last.
 - What runs outside a function can use only what stands before it.
+
+## Build the program
+
+The built program is in the repository, compressed, so a Host, the Check and CI need no Blood. After a change in `blood/`:
+
+1. Have the Blood that `blood/package.blood` names, by [its own steps](https://github.com/anomalyco/blood#get-started), with Clang and `wasm-ld`, and its skill in the same repository. It is young: a new version can refuse what this one takes, so change the version by itself.
+2. In `packages/ui/blood`, run `blood check` and `blood test`.
+3. Run `node packages/ui/bin/build.ts`, and commit `src/page/program.wasm.br` and `src/page/program.json` with the sources. `server.test.ts` fails where the program is not of these sources.
+
+A Worker without Blood cannot build it, and says so in its report.
 
 `pnpm format` formats the styles and scripts too. Keep the empty lines, which `page.test.ts` reads. The lint leaves them out: each file is a part of one program, so a name used in another file looks unused.
 
@@ -30,9 +48,9 @@ The markup states the two colours of the browser's own bar, which no name reache
 
 ## The frame
 
-- **Two layouts, one edge.** `LIST` in `script/state.js` holds the windows of the one column, and `wide.css` is the rest. Change both together. `BROAD` there says from which width the contents of a report have a column.
-- **A column** is made by `lane` in `script/parts.js`. It has an ID, by which `draw` keeps its place, and in the wide layout a tab stop. Its line of focus is thin and there only after Tab: `tab` on the root element says so, as `ptr` says that a pointer was used, which takes every ring away until Tab, or until Enter or space outside a field. Home has a third one under the other two, as high as it needs and at most 45% of the window; with an empty list it stands alone (`idle`), without the line above it and with the whole height below the heading, and scrolls where that is not enough. While only rows of Research wait it stands beside the list in place of the pane (`only`). A column is positioned, so what is positioned in it scrolls with it and does not make the window longer.
-- **Results stay in place** by `inPlace` in `script/outline.js`: `S.kept` holds the order in which the open page first showed them, and a change of the address ends it.
-- **A field in a column** is made by `draftField` in `script/feedback.js`: `draw` writes the page anew, so the field names what it holds in `data-draft`, `S.draft` keeps that, and `draw` puts the place of writing back.
+- **Two layouts, one edge.** `LIST` in `script/base.js` holds the windows of the one column, and `wide.css` is the rest. Change both together. `BROAD` there says from which width the contents of a report have a column.
+- **A column** is made by `lane` in `blood/parts.blood`. It has an ID, by which `draw` keeps its place, and in the wide layout a tab stop. Its line of focus is thin and there only after Tab: `tab` on the root element says so, as `ptr` says that a pointer was used, which takes every ring away until Tab, or until Enter or space outside a field. Home has a third one under the other two, as high as it needs and at most 45% of the window; with an empty list it stands alone (`idle`), without the line above it and with the whole height below the heading, and scrolls where that is not enough. While only rows of Research wait it stands beside the list in place of the pane (`only`). A column is positioned, so what is positioned in it scrolls with it and does not make the window longer.
+- **Results stay in place** by `in_place` in `blood/outline.blood`: `kept` holds the order in which the open page first showed them, and a change of the address ends it.
+- **A field in a column** is made by `draft_field` in `blood/feedback.blood`: `draw` writes the page anew, so the field names what it holds in `data-draft`, the program keeps that, and `draw` puts the place of writing back.
 
 `page.test.ts` limits the words of Home, and reads the frame, the standard and the contrast in the style. No test uses a browser.

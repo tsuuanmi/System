@@ -1,0 +1,517 @@
+/// The names of things: a title without its marks, its first sentence, and a text of the Host for a reader.
+namespace dashboard
+
+/// Where the character before `i` begins.
+pub fn before(t: str, i: u64) -> u64 { t.floor_char_boundary(i - 1) }
+
+pub fn char_at(t: str, i: u64) -> std.text.Char { std.text.decode_char(t, i).c }
+
+/// Letters by their case: one that has another form in the other case has a case.
+pub fn is_upper(c: std.text.Char) -> bool {
+    if c < 128 { return c >= 'A' && c <= 'Z' }
+    let t = std.text.from_scalar(c)
+    std.text.lower(t) != t
+}
+pub fn is_lower(c: std.text.Char) -> bool {
+    if c < 128 { return c >= 'a' && c <= 'z' }
+    let t = std.text.from_scalar(c)
+    std.text.upper(t) != t
+}
+pub fn is_letter(c: std.text.Char) -> bool { std.text.is_alphabetic(c) }
+pub fn is_figure(c: std.text.Char) -> bool { std.text.is_alphanumeric(c) && !std.text.is_alphabetic(c) }
+
+/// Whether a word begins or ends at `i`.
+pub fn is_edge(t: str, i: u64) -> bool {
+    let left = i > 0 && is_word(t.byte(i - 1))
+    let right = i < t.len() && is_word(t.byte(i))
+    left != right
+}
+/// Whether one of `signs` or a letter, a digit or "_" stands just before or at `i`.
+pub fn joins(t: str, i: u64, signs: str) -> bool {
+    if i >= t.len() { return false }
+    let b = t.byte(i)
+    is_word(b) || (b < 128 && signs.contains(t[i..i + 1]))
+}
+pub fn joins_before(t: str, i: u64, signs: str) -> bool { i > 0 && joins(t, i - 1, signs) }
+
+/// Where a run of these signs, and of letters and digits, ends that begins at `i`.
+pub fn run_end(t: str, i: u64, signs: str) -> u64 {
+    let at = i
+    while joins(t, at, signs) { at += 1 }
+    at
+}
+pub fn digits_end(t: str, i: u64) -> u64 {
+    let at = i
+    while at < t.len() && is_digit(t.byte(at)) { at += 1 }
+    at
+}
+pub fn spaces_end(t: str, i: u64) -> u64 {
+    let at = i
+    while at < t.len() && is_space(t.byte(at)) { at += 1 }
+    at
+}
+/// Whether `what`, in small letters, stands at `i` in any case.
+pub fn has_at(t: str, i: u64, what: str) -> bool {
+    if i + what.len() > t.len() { return false }
+    for k in 0..what.len() {
+        if std.text.ascii_lower(t.byte(i + k)) != what.byte(k) { return false }
+    }
+    true
+}
+pub fn number_of(t: str) -> i64 { std.num.parse_i64(t) ?? 0 }
+
+/// Whether the ID of a Work, `w-` and 16 hexadecimal digits, begins at `i`.
+pub fn work_at(t: str, i: u64) -> bool {
+    if i + 18 > t.len() || t.byte(i) != 'w' || t.byte(i + 1) != '-' { return false }
+    for k in i + 2..i + 18 {
+        let b = t.byte(k)
+        if !is_digit(b) && !(b >= 'a' && b <= 'f') { return false }
+    }
+    true
+}
+pub fn has_work(t: str) -> bool {
+    let from: u64 = 0
+    while (try t.find_from("w-", from)).ok() is .Some(at) {
+        if work_at(t, at) { return true }
+        from = at + 1
+    }
+    false
+}
+
+const A_WORK: str = "a Work"
+
+/// Whether an option of a command, such as "--work ", ends just before `i`.
+priv fn after_option(t: str, i: u64) -> bool {
+    if i < 4 || t.byte(i - 1) != ' ' { return false }
+    let at = i - 1
+    while at > 0 && (is_word(t.byte(at - 1)) || t.byte(at - 1) == '-') { at -= 1 }
+    // "--" and one sign more, wherever in the run it begins.
+    let word: view str = t[at..i - 1]
+    let k = word.find("--") catch { _ => { return false } }
+    k + 2 < word.len()
+}
+
+/// The words with "a Work" for each ID that is no part of a path or a command.
+priv fn unnamed(mut out: str, t: str) {
+    let from: u64 = 0
+    let i: u64 = 0
+    while i + 18 <= t.len() {
+        let b = t.byte(i)
+        if b != 'w' && b != 'W' {
+            i += 1
+            continue
+        }
+        let id = if t.matches_at(i, "Work ") { i + 5 } else { i }
+        let end = id + 18
+        if !work_at(t, id) || joins_before(t, i, "./=-") || after_option(t, i) || joins(t, end, "/-") || (end + 1 < t.len() && t.byte(end) == '.' && is_word(t.byte(end + 1))) {
+            i += 1
+            continue
+        }
+        out.push(t[from..i])
+        out.push(A_WORK)
+        from = end
+        i = end
+    }
+    out.push(t[from..t.len()])
+}
+
+/// The runs of backticks of a text, each by where it begins and ends.
+pub fn ticks_of(t: str) -> Vec<(u64, u64)> {
+    let runs: Vec<(u64, u64)> = []
+    let i: u64 = 0
+    while i < t.len() {
+        if t.byte(i) != '`' {
+            i += 1
+            continue
+        }
+        let end = i
+        while end < t.len() && t.byte(end) == '`' { end += 1 }
+        runs.push((i, end))
+        i = end
+    }
+    runs
+}
+
+/// A text to read says "a Work" for the ID of one. An ID in a path stays, and in a command, which stands after an option or in backticks.
+pub fn anon(t: str) -> str {
+    if !has_work(t) { return "$t" }
+    let runs = ticks_of(t)
+    let out = std.text.with_capacity(t.len())
+    let from: u64 = 0
+    let k: u64 = 0
+    while k < runs.len() {
+        let (a, b) = runs[k]
+        unnamed(mut out, t[from..a])
+        from = b
+        // Code ends at the next run of the same length.
+        let end = k + 1
+        while end < runs.len() && runs[end].1 - runs[end].0 != b - a { end += 1 }
+        if end < runs.len() {
+            let (c, d) = runs[end]
+            let code: view str = t[b..c]
+            let id: u64 = if code.starts_with("Work ") { 5 } else { 0 }
+            if code.len() == id + 18 && work_at(code, id) { out.push(A_WORK) } else { out.push(t[a..d]) }
+            from = d
+            k = end
+        } else {
+            out.push(t[a..b])
+        }
+        k += 1
+    }
+    unnamed(mut out, t[from..t.len()])
+    // "the a Work" and "a a Work".
+    let said = std.text.with_capacity(out.len())
+    let at: u64 = 0
+    let i: u64 = 0
+    while i < out.len() {
+        let word: u64 = if has_at(out, i, "the a work") { 4 } else if has_at(out, i, "a a work") { 2 } else { 0 }
+        let end = i + word + 6
+        if word > 0 && is_edge(out, i) && is_edge(out, end) {
+            said.push(out[at..i])
+            said.push(if out.byte(i) < 'a' { "A Work" } else { A_WORK })
+            at = end
+            i = end
+        } else {
+            i += 1
+        }
+    }
+    said.push(out[at..out.len()])
+    said
+}
+
+/// A title is shown whole, without the backticks of its Markdown and the ID of a Work.
+pub fn bare(t: str) -> str { anon(t).replace("`", "") }
+pub fn tip(t: str) -> str { " title=\"${esc(squeezed(bare(t)))}\"" }
+
+/// Where a mark such as `**` that begins at `i` ends: what it holds is on one line, with no space at its ends and, where `lone`, without the mark.
+priv fn closed_at(t: str, i: u64, mark: str, lone: bool) -> u64 {
+    let from = i + mark.len()
+    if from >= t.len() || is_space(t.byte(from)) || (lone && t.byte(from) == mark.byte(0)) { return 0 }
+    let at = from + 1
+    while at + mark.len() <= t.len() {
+        let b = t.byte(at)
+        if b == '\n' { return 0 }
+        if t.matches_at(at, mark) && !is_space(t.byte(at - 1)) { return at }
+        if lone && b == mark.byte(0) { return 0 }
+        at += 1
+    }
+    0
+}
+
+/// The text with what stands between these marks alone. `lone` marks stand at the edges of words.
+priv fn without(t: str, mark: str, lone: bool, near: str) -> str {
+    if !t.contains(mark) { return "$t" }
+    let out = std.text.with_capacity(t.len())
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        if t.byte(i) == mark.byte(0) && t.matches_at(i, mark) && !(lone && joins_before(t, i, near)) {
+            let end = closed_at(t, i, mark, lone)
+            if end > 0 && !(lone && joins(t, end + mark.len(), near)) {
+                out.push(t[from..i])
+                out.push(t[i + mark.len()..end])
+                from = end + mark.len()
+                i = from
+                continue
+            }
+        }
+        i += 1
+    }
+    out.push(t[from..t.len()])
+    out
+}
+
+/// The names of links in place of the links, and of pictures.
+priv fn unlinked(t: str) -> str {
+    if !t.contains("](") { return "$t" }
+    let out = std.text.with_capacity(t.len())
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        let open = if t.byte(i) == '!' { i + 1 } else { i }
+        if open >= t.len() || t.byte(open) != '[' {
+            i += 1
+            continue
+        }
+        let shut = t.find_from("]", open) catch { _ => { break } }
+        let to = shut + 2
+        while to < t.len() && !is_space(t.byte(to)) && t.byte(to) != '(' && t.byte(to) != ')' { to += 1 }
+        if shut + 1 < t.len() && t.byte(shut + 1) == '(' && to < t.len() && t.byte(to) == ')' {
+            out.push(t[from..i])
+            out.push(t[open + 1..shut])
+            from = to + 1
+            i = from
+        } else {
+            i += 1
+        }
+    }
+    out.push(t[from..t.len()])
+    out
+}
+
+/// A text without the marks of Markdown; what stands in backticks is left as it is.
+pub fn unmarked(said: str) -> str {
+    let t = anon(said)
+    let runs = ticks_of(t)
+    let out = std.text.with_capacity(t.len())
+    let from: u64 = 0
+    let k: u64 = 0
+    while k <= runs.len() {
+        // Code goes from a run to the next one; two or more backticks that none follows are code with nothing in it.
+        let last = k == runs.len()
+        if !last && k + 1 == runs.len() && runs[k].1 - runs[k].0 < 2 {
+            k += 1
+            continue
+        }
+        let to = if last { t.len() } else { runs[k].0 }
+        let part = unlinked(t[from..to])
+        part = without(without(part, "**", false, ""), "~~", false, "")
+        part = without(part, "*", true, "*")
+        out.push(without(without(part, "__", true, ""), "_", true, ""))
+        if last { break }
+        if k + 1 < runs.len() {
+            out.push(t[runs[k].1..runs[k + 1].0])
+            from = runs[k + 1].1
+            k += 2
+        } else {
+            from = runs[k].1
+            k += 1
+        }
+    }
+    // The mark of a heading, a list or a quotation at the beginning.
+    let at = spaces_end(out, 0)
+    let begins: u64 = 0
+    loop {
+        let end = at
+        while end < out.len() && out.byte(end) == '#' && end - at < 6 { end += 1 }
+        if end == at && end < out.len() && out.byte(end) < 128 && "-*+>".contains(out[end..end + 1]) { end += 1 }
+        let next = spaces_end(out, end)
+        if end == at || next == end { break }
+        at = next
+        begins = next
+    }
+    out[begins..out.len()].clone()
+}
+
+/// Whether the words before `i` end in a short form such as "e.g", after which no sentence ends.
+pub fn is_short_form(t: str, i: u64) -> bool {
+    for form in ["e.g", "i.e", "etc", "vs", "cf"] {
+        if i >= form.len() && t.matches_at(i - form.len(), form) && is_edge(t, i - form.len()) { return true }
+    }
+    false
+}
+
+/// Without a full stop at its end.
+pub fn unstopped(t: str) -> str { if t.ends_with(".") && !t.ends_with("..") { "${t[0..t.len() - 1]}" } else { "$t" } }
+
+/// The first sentence. One ends where a capital or a digit follows, or with its paragraph.
+pub fn one_sentence(t: str) -> str {
+    let trimmed = t.trim()
+    let end = trimmed.len()
+    let from: u64 = 0
+    while (try trimmed.find_from("\n", from)).ok() is .Some(at) {
+        let next = spaces_end(trimmed, at)
+        if trimmed[at + 1..next].contains("\n") {
+            end = at
+            break
+        }
+        from = at + 1
+    }
+    let one = squeezed(trimmed[0..end])
+    for i in 0..one.len() {
+        let b = one.byte(i)
+        if (b != '.' && b != '?' && b != '!') || i + 2 >= one.len() || one.byte(i + 1) != ' ' || is_short_form(one, i) { continue }
+        let next = i + 2
+        let q = one.byte(next)
+        if q == '"' || q == '\'' || q == '(' { next += 1 }
+        if next < one.len() && (is_upper(char_at(one, next)) || is_figure(char_at(one, next))) { return unstopped(one[0..i + 1]) }
+    }
+    unstopped(one)
+}
+
+/// How long the beginning of a commit message is, such as "feat(ui): ".
+pub fn commit_len(t: str) -> u64 {
+    for kind in ["build", "chore", "ci", "docs", "feat", "fix", "perf", "refactor", "release", "research", "revert", "style", "test"] {
+        if !t.starts_with(kind) { continue }
+        let at = kind.len()
+        if at < t.len() && t.byte(at) == '(' {
+            let shut = t.find_from(")", at) catch { _ => { return 0 } }
+            if t[at + 1..shut].contains("(") { return 0 }
+            at = shut + 1
+        }
+        if at < t.len() && t.byte(at) == '!' { at += 1 }
+        if t.matches_at(at, ": ") { return at + 2 }
+    }
+    0
+}
+
+/// The whole name, which heads a thing where it is opened, without marks and a full stop at its end.
+pub fn whole_name(t: str) -> str {
+    let s = unstopped(squeezed(unmarked(t)))
+    if commit_len(s) > 0 { return s }
+    if s.len() > 0 { cap1(s) } else { "$t" }
+}
+
+/// How long a text is as the server counts it, which is in units of 16 bits.
+pub fn length(t: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..t.len() {
+        let b = t.byte(i)
+        if b < 128 || b >= 192 { n += if b >= 240 { 2 } else { 1 } }
+    }
+    n
+}
+/// The first `most` units of a text.
+pub fn first_of(t: str, most: u64) -> str {
+    if t.len() <= most { return "$t" }
+    let n: u64 = 0
+    for i in 0..t.len() {
+        let b = t.byte(i)
+        if b >= 128 && b < 192 { continue }
+        n += if b >= 240 { 2 } else { 1 }
+        if n > most { return t[0..i] }
+    }
+    "$t"
+}
+/// The text, cut at the end of a word: at most `most` letters.
+pub fn short(t: str, most: u64) -> str {
+    if t.len() <= most || length(t) <= most { return "$t" }
+    let cut = first_of(t, most + 1)
+    let is_gap: fn(u8) -> bool = { b => is_space(b) || b == ',' || b == ';' || b == ':' }
+    // The gap that has the last space, or the first gap where there is no space.
+    let at = cut.len()
+    while at > 0 && !is_space(cut.byte(at - 1)) { at -= 1 }
+    if at > 0 {
+        while at > 0 && is_gap(cut.byte(at - 1)) { at -= 1 }
+    } else {
+        while at < cut.len() && !is_gap(cut.byte(at)) { at += 1 }
+    }
+    "${first_of(cut[0..at], most)}…"
+}
+
+/// The words that an opened question begins with, with a capital as its row has, also after marks. An address stays as it is.
+pub fn head_of(said: str) -> str {
+    let t = anon(said)
+    let at: u64 = 0
+    while at < t.len() && !is_word(t.byte(at)) { at += 1 }
+    if t.matches_at(at, "http:") || t.matches_at(at, "https:") { return t }
+    at = 0
+    while at < t.len() {
+        let c = char_at(t, at)
+        if !(c < 128 && (is_space(t.byte(at)) || "*_~#>\"'([".contains(t[at..at + 1]))) && c != 0x201c { break }
+        at += if c == 0x201c { 3 } else { 1 }
+    }
+    if at < t.len() && is_lower(char_at(t, at)) { "${t[0..at]}${cap1(t[at..t.len()])}" } else { t }
+}
+
+/// The address of a pull request on GitHub that begins at `i`: where its repository begins and ends, its number, and where it ends.
+@derive(Copy)
+pub struct Address { from: u64, repo: u64, repo_end: u64, number: u64, end: u64 }
+
+pub fn address_at(t: str, i: u64) -> Option<Address> {
+    let from = if !is_edge(t, i) { i } else if has_at(t, i, "pr ") { i + 3 } else if has_at(t, i, "pull request ") { i + 13 } else { i }
+    if !has_at(t, from, "https://github.com/") { return .None }
+    let repo = from + 19
+    let slash = run_end(t, repo, ".-")
+    if slash == repo || slash >= t.len() || t.byte(slash) != '/' { return .None }
+    let repo_end = run_end(t, slash + 1, ".-")
+    if repo_end == slash + 1 || !has_at(t, repo_end, "/pull/") { return .None }
+    let number = repo_end + 6
+    let end = digits_end(t, number)
+    if end == number { return .None }
+    .Some(Address { from, repo, repo_end, number, end })
+}
+/// Whether a query with a word follows at `i`.
+pub fn asks_at(t: str, i: u64) -> bool { i + 1 < t.len() && t.byte(i) == '?' && is_word(t.byte(i + 1)) }
+
+/// What a row says of a thing: the first sentence of its name, as much as two lines can hold.
+pub fn brief(t: str) -> str {
+    let whole = unmarked(t)
+    let s = "${trimmed(whole)}"
+    if s.contains("/pull/") {
+        let out = ""
+        let from: u64 = 0
+        let i: u64 = 0
+        while i < s.len() {
+            if address_at(s, i) is .Some(a) {
+                if !(a.end < s.len() && s.byte(a.end) == '/') && !asks_at(s, a.end) {
+                    out.push("${s[from..i]}PR ${s[a.number..a.end]}")
+                    from = a.end
+                    i = a.end
+                    continue
+                }
+            }
+            i += 1
+        }
+        out.push(s[from..s.len()])
+        s = out
+    }
+    let said = cap1(short(one_sentence(s[commit_len(s)..s.len()]), 300))
+    if said.len() > 0 { said } else { "$t" }
+}
+
+/// "before-03-01" is "Before 1 Mar"; any other word begins with a capital and has spaces.
+pub fn cap(t: str) -> str {
+    if day_word(t) is .Some(said) { return said }
+    cap1(t).replace("-", " ").replace("_", " ")
+}
+/// The words of a `when` that is a day.
+pub fn day_word(t: str) -> Option<str> {
+    let at: u64 = if t.starts_with("before-") { 7 } else if t.starts_with("after-") { 6 } else { 0 }
+    if at == 0 || t.len() != at + 5 || t.byte(at + 2) != '-' || digits_end(t, at) != at + 2 || digits_end(t, at + 3) != at + 5 { return .None }
+    let month = std.num.parse_u64(t[at..at + 2]) ?? 0
+    if month < 1 || month > 12 { return .None }
+    .Some("${if at == 7 { "Before" } else { "After" }} ${number_of(t[at + 3..at + 5])} ${month_name(month)}")
+}
+
+/// The words of the Host with "run" for its word "firing", the times of the reader and no ID of a Work.
+pub fn run_words(c: Clock, said: str) -> str {
+    let t = anon(times(c, said))
+    let out = ""
+    let from: u64 = 0
+    for i in 0..t.len() {
+        if !has_at(t, i, "firing") || t.matches_at(i + 1, "IRING") || !is_edge(t, i) { continue }
+        let end = if t.matches_at(i + 6, "s") { i + 7 } else { i + 6 }
+        if !is_edge(t, end) { continue }
+        let begins = i == 0 || (i >= 2 && t.matches_at(i - 2, ". "))
+        out.push("${t[from..i]}${if begins { "Run" } else { "run" }}${t[i + 6..end]}")
+        from = end
+    }
+    out.push(t[from..t.len()])
+    out
+}
+
+const ID: str = "w-0123456789abcdef"
+
+test "the ID of a Work reads as a Work, and stays in a path and a command" {
+    assert anon("See $ID, and the Work $ID.") == "See a Work, and a Work."
+    assert anon("The Work $ID ran") == "A Work ran"
+    assert anon("runs/$ID/log and `system work show --work $ID`") == "runs/$ID/log and `system work show --work $ID`"
+    assert anon("system work show --work $ID") == "system work show --work $ID"
+    assert anon("`$ID` and ``Work $ID``") == "a Work and a Work"
+    assert anon("$ID.txt $ID. x$ID") == "$ID.txt a Work. x$ID"
+}
+test "a name loses the marks of Markdown but not what stands in backticks" {
+    assert unmarked("## **Bold** and *one* _two_ __three__ ~~four~~ [link](https://a.b/c) `a_b_c *x*`") == "Bold and one two three four link a_b_c *x*"
+    assert unmarked("snake_case_name 2*3*4 ` alone") == "snake_case_name 2*3*4 ` alone"
+    assert unmarked("- > # Deep") == "Deep"
+}
+test "a row has the first sentence of a name" {
+    assert brief("feat(ui): the button works. Then more.") == "The button works"
+    assert brief("Use e.g. Blood. it stays") == "Use e.g. Blood. it stays"
+    assert brief("See https://github.com/a/b/pull/12 first") == "See PR 12 first"
+    assert brief("đơn giản… 2 nữa.") == "Đơn giản… 2 nữa"
+    assert whole_name("fix: a thing.") == "fix: a thing" && whole_name("a **thing**. And.") == "A thing. And"
+    assert one_sentence("One\n \nTwo") == "One"
+}
+test "a text is cut at the end of a word" {
+    assert short("one two, three", 10) == "one two…" && short("abcdefghij", 5) == "abcde…"
+}
+test "what begins an opened question has a capital" {
+    assert head_of("**is it?**") == "**Is it?**" && head_of("https://a.b") == "https://a.b" && head_of("“ở đâu") == "“Ở đâu"
+}
+test "a day of the list, and the words of a Schedule" {
+    assert cap("before-03-01") == "Before 1 Mar" && cap("out-of_quota") == "Out of quota"
+    let c = Clock { now: 0, zones: [] }
+    assert run_words(c, "firing failed. Firings of the firing") == "Run failed. Runs of the run"
+}

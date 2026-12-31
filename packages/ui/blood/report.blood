@@ -1,0 +1,255 @@
+/// The report of a Topic: its note, with a box at the top, its contents, what came of it, and its sources behind small numbers.
+namespace dashboard
+
+/// The parts of the report as HTML, and how long it takes to read.
+pub struct Report { before: str, box: str, rest: str, came: str, said: str, minutes: i64, base: u64, sources: Vec<Source> }
+/// A footnote of the form `[title](https address), opened 2026-12-29`, with any word before the day, is a source with a title, a site
+/// and a day (`says`). One of another form keeps its text and its link. `seen` is whether the text has a mark of it.
+pub struct Source { to: str = "", title: str, says: str = "", seen: bool = false }
+
+priv fn source_of(p: Page, mut w: Draw, text: str) -> Source {
+    let t: view str = trimmed(text)
+    let end = if t.starts_with("[") { label_end(t, 0, true) } else { 0 }
+    let to = if end > 0 && t.matches_at(end + 1, "(") { target_end(t, end + 2) } else { 0 }
+    if to > 0 && t.matches_at(to + 1, ",") {
+        let stop = if t.ends_with(".") { t.len() - 1 } else { t.len() }
+        let from = spaces_end(t, to + 2)
+        if stop > from + 11 && is_day(t[stop - 10..stop]) && is_blank_at(t, stop - 11) && !holds_figure(t[from..stop - 10]) {
+            let u = freed(t[end + 2..to])
+            if u.starts_with("https://") { return Source { to: u, title: plainly(mut w, t[1..end]), says: "${esc(site_of(u))}, opened ${day_of(p.c, t[stop - 10..stop])}" } }
+        }
+    }
+    Source { title: inline(mut w, text) }
+}
+priv fn is_day(t: str) -> bool { t.len() == 10 && t.byte(4) == '-' && t.byte(7) == '-' && day_in(t) is .Some(_) }
+/// Whether a digit or a bracket stands in the words before a day, or none of them is there.
+priv fn holds_figure(t: str) -> bool {
+    if one_of("<>", t.byte(0)) { return true }
+    for i in 0..t.len() { if is_digit(t.byte(i)) || one_of("[]()<>", t.byte(i)) { return true } }
+    false
+}
+
+/// The lines without those that hold footnotes, which are gathered in their order. A line set in goes on with the footnote before it.
+priv fn without_notes(mut w: Draw, all: Vec<str>) -> Vec<str> {
+    let open = outside_code(all)
+    let out: Vec<str> = []
+    let on = false
+    for i in 0..all.len() {
+        let x = all[i]
+        if on && open[i] && x.len() - x.trim_start_view().len() > 1 && trimmed(x).len() > 0 {
+            let last = w.feet.len() - 1
+            w.feet[last].text.push(" ${trimmed(x)}")
+            continue
+        }
+        on = false
+        let end = if open[i] { foot_end(x, 0) } else { 0 }
+        if end > 0 && x.matches_at(end, ":") {
+            let name = "${x[2..end - 1]}"
+            if w.feet.find_index({ y => y.name == name }) is .None {
+                w.feet.push(Foot { name, text: "${x[spaces_end(x, end + 1)..x.len()]}" })
+                on = true
+                continue
+            }
+        }
+        out.push(x.clone())
+    }
+    out
+}
+
+priv fn is_call(t: str) -> bool { t.starts_with(">") && call_of(t[spaces_end(t, 1)..t.len()]) is .Some(_) }
+/// Where the box of a note begins and ends: a callout that the note begins with, else what stands under its first heading, else the
+/// words before that. Headings with nothing under them stand before the box.
+priv fn box_of(all: Vec<str>) -> (u64, u64) {
+    let open = outside_code(all)
+    let heads: Vec<bool> = []
+    for i in 0..all.len() { heads.push(open[i] && heading_len(trimmed(all[i])) > 0) }
+    let at: u64 = 0
+    let from: Option<u64> = .None
+    while at < all.len() && (heads[at] || trimmed(all[at]).len() == 0) {
+        if heads[at] { from = .Some(at) }
+        at += 1
+    }
+    if at == all.len() { return (0, 0) }
+    let end = at
+    if is_call(trimmed(all[at])) {
+        while end < all.len() && trimmed(all[end]).starts_with(">") { end += 1 }
+        return (at, end)
+    }
+    while end < all.len() && !heads[end] { end += 1 }
+    if from is .Some(i) { return (i, end) }
+    if end == all.len() { (0, 0) } else { (at, end) }
+}
+priv fn box_html(mut w: Draw, mut note: Note, move lines: Vec<str>) -> str {
+    if lines.len() == 0 { return "" }
+    let first: view str = trimmed(lines[0])
+    let call: Option<Call> = if first.starts_with(">") { call_of(first[spaces_end(first, 1)..first.len()]) } else { .None }
+    // A line across before the next heading parts nothing in a box.
+    let n = lines.len()
+    while n > 0 && (trimmed(lines[n - 1]).len() == 0 || is_rule(trimmed(lines[n - 1]))) { n -= 1 }
+    if n == 0 { return "" }
+    let .Some(x) = call else { return "<div class=\"top0\">${blocks(mut w, lines.slice(0, n), mut note)}</div>" }
+    let rest: Vec<str> = []
+    for i in 1..n {
+        let line = lines[i]
+        let at = spaces_end(line, 0)
+        if line.matches_at(at, ">") {
+            let k = if at + 1 < line.len() && is_blank_at(line, at + 1) { at + 2 } else { at + 1 }
+            rest.push("${line[k..line.len()]}")
+        } else {
+            rest.push(line.clone())
+        }
+    }
+    let name = inline(mut w, if x.title.len() > 0 { x.title.clone() } else { cap(x.word) })
+    "<div class=\"top0\"><p class=\"name\">$name</p>${blocks(mut w, rest, mut note)}</div>"
+}
+
+const CITE: str = "<button class=\"c\""
+/// A line never ends between a word, the marks after it and the sign that ends the sentence. A long word may still break.
+priv fn together(h: str) -> str {
+    let out = std.text.with_capacity(h.len() + 64)
+    let from: u64 = 0
+    while from < h.len() {
+        let at = h.find_from(CITE, from) ?? h.len()
+        if at == h.len() { break }
+        let start = at
+        while start > from && !one_of("<> \n\t", h.byte(start - 1)) { start -= 1 }
+        // The word may not go on before this, nor be a long one.
+        if (start > 0 && start == from && !one_of("<> \n\t", h.byte(start - 1))) || length(h[start..at]) > 24 || (start > 0 && h.byte(start - 1) == '<') { start = at }
+        let end = at
+        while h.matches_at(end, CITE) { end = (h.find_from("</button>", end) ?? h.len()) + 9 }
+        while end < h.len() && one_of(".,;:!?)", h.byte(end)) { end += 1 }
+        out.push(h[from..start])
+        out.push("<span class=\"keep\">${h[start..end]}</span>")
+        from = end
+    }
+    out.push(h[from..h.len()])
+    out
+}
+/// Where the next heading of the contents begins, or the end.
+priv fn head_from(h: str, start: u64) -> u64 {
+    let i = start
+    while i < h.len() {
+        i = h.find_from(" id=\"head-", i) ?? h.len()
+        if i < h.len() && i > 2 && h.matches_at(i - 3, "<h") && i - 3 >= start { return i - 3 }
+        i += 1
+    }
+    h.len()
+}
+/// Each heading of the contents with what stands under it, up to the next one. A line across before a heading parts nothing that the
+/// heading does not.
+priv fn sections(h: str) -> str {
+    let at = head_from(h, 0)
+    let first: view str = h[0..at]
+    let out = if at < h.len() { unruled(first) } else { "$first" }
+    while at < h.len() {
+        let end = (h.find_from("</h", at) ?? h.len()) + 5
+        let next = head_from(h, end)
+        let rest: view str = h[end..next]
+        let html = if next < h.len() { unruled(rest) } else { "$rest" }
+        out.push("<section>${h[at..end]}${if rest.len() > 0 { "<div>$html</div>" } else { "" }}</section>")
+        at = next
+    }
+    out
+}
+priv fn unruled(h: str) -> str { if h.ends_with("<hr>") { "${h[0..h.len() - 4]}" } else { "$h" } }
+
+/// The report of a Topic. What came of it is the last heading of its contents.
+pub fn report_of(p: Page, mut w: Draw, t: Topic, came: str) -> Report {
+    let note = Note { on: true, key: t.key.clone(), base: if p.w.wide { 2 } else { 1 } }
+    let text = if lesson_of(p, t) is .Some(x) { x.note.clone() } else { "" }
+    w.feet = []
+    w.noted = true
+    let all = without_notes(mut w, lines_of(anon(text)))
+    let place = box_of(all)
+    let before = blocks(mut w, all.slice(0, place.0), mut note)
+    let box = together(box_html(mut w, mut note, all.slice(place.0, place.1)))
+    w.paper = Paper { key: t.key.clone(), to: topic_to(t, ""), in_box: note.heads.len() > 0 }
+    let rest = sections(together(blocks(mut w, all.slice(place.1, all.len()), mut note)))
+    let words: i64 = 0
+    for x in all { words += words_in(unfooted(x)) }
+    let feet = std.mem.replace(mut w.feet, [])
+    // A mark in the text of a footnote stays as it is written.
+    let sources: Vec<Source> = []
+    for x in feet {
+        let one = source_of(p, mut w, x.text)
+        one.seen = x.marks > 0
+        sources.push(one)
+    }
+    let h = "h${note.base + 1}"
+    let results = ""
+    if came.len() > 0 {
+        note.heads.push(Heading { level: 2, words: "Results" })
+        results = "<section><$h id=\"head-${note.heads.len()}\" class=\"s2\" tabindex=\"-1\">Results</$h><div>$came</div></section>"
+    }
+    let said = topic_feedback(p, t)
+    w.noted = false
+    w.paper.heads = note.heads
+    Report {
+        before, box, rest, came: results, said: if said.len() > 0 { "<section><$h class=\"s2\">Feedback</$h><div>$said</div></section>" } else { "" },
+        minutes: std.num.max(1, whole(words.to_f64() / 220.0)), base: note.base, sources,
+    }
+}
+/// The words of a line: what white space parts, with a letter or a digit in it.
+priv fn words_in(t: str) -> i64 {
+    let n: i64 = 0
+    let on = false
+    let i: u64 = 0
+    while i < t.len() {
+        if is_blank_at(t, i) { on = false } else if !on && std.text.is_alphanumeric(char_at(t, i)) {
+            on = true
+            n += 1
+        }
+        i += std.text.scalar_len(t.byte(i))
+    }
+    n
+}
+
+pub fn contents(w: Draw) -> str {
+    let out = ""
+    for i in 0..w.paper.heads.len() {
+        let x = w.paper.heads[i]
+        out.push("<button${if x.level > 2 { " class=\"deep\"" } else { "" }} id=\"to-${i + 1}\" data-head=\"${i + 1}\">${x.words}</button>")
+    }
+    out
+}
+priv fn sources_html(r: Report) -> str {
+    if r.sources.len() == 0 { return "" }
+    let rows = ""
+    for i in 0..r.sources.len() {
+        let x = r.sources[i]
+        let n = i + 1
+        rows.push("<li id=\"source-$n\" tabindex=\"-1\"><span class=\"d\">$n</span><div>${if x.to.len() > 0 { "<a${attr("href", x.to)}>${x.title}</a><span class=\"d\">${x.says}</span>" } else { x.title.clone() }}</div>${if x.seen { "<button data-cite=\"$n\" aria-label=\"Back to the text of source $n\">To the text</button>" } else { "" }}</li>")
+    }
+    let h = "h${r.base + 1}"
+    "<section id=\"sources\" class=\"src\"><$h class=\"s2\">Sources <span class=\"d\">${r.sources.len()}</span></$h><ol>$rows</ol></section>"
+}
+/// When the report was written, when new results were last looked at where that was later, and when they are next where that is to come.
+priv fn when_html(p: Page, x: Lesson, minutes: i64) -> str {
+    let at = ms_or0(txt(x.updated))
+    let looked = ms_or0(txt(x.looked))
+    let next = ms_or0(txt(x.next))
+    let all: Vec<str> = ["Updated ${moment(p.c, at)}"]
+    if looked > at { all.push("Checked ${moment(p.c, looked)}") }
+    if next > p.c.now { all.push("Next check ${moment(p.c, next)}") }
+    all.push("$minutes min to read")
+    "<p class=\"d when\">${dots(all.map({ y => "<span class=\"keep\">$y</span>" }))}</p>"
+}
+/// `broad` where the contents and what stands behind the report have a column of their own.
+pub fn report_html(p: Page, mut w: Draw, t: Topic, r: Report, title: str, broad: bool) -> str {
+    let out = "<article class=\"whole report\">$title"
+    if lesson_of(p, t) is .Some(x) { out.push(when_html(p, x, r.minutes)) }
+    for i in t.schedules {
+        let s = p.m.plans[i]
+        let says = trouble_of(p, s)
+        if says.len() > 0 { out.push(bad("${if t.schedules.len() > 1 { "${s.name}: " } else { "" }}$says")) }
+    }
+    out.push("${r.before}${r.box}")
+    if !broad && w.paper.heads.len() > 0 {
+        let html = contents(w)
+        out.push("<nav class=\"toc\" aria-label=\"Contents\">${fold(p, mut w, "contents ${t.key}", "Contents", html, false)}</nav>")
+    }
+    out.push("${r.rest}${r.came}${r.said}${sources_html(r)}")
+    if !broad && is_asked(p, t) { out.push(behind(p, t, "")) }
+    out.push("</article>")
+    out
+}

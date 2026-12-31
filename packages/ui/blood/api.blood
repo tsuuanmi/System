@@ -1,0 +1,429 @@
+/// What the script of the page asks for, and what it is given: the page is one value here, and each request changes it, draws of it, or
+/// both. The script holds what only a browser has: the document, the requests, the timers and the history.
+namespace dashboard
+
+/// A request. `wish` names it; what it is about is in `key`, `value`, `flag` and `nth`, and the text of an answer of the server is beside it.
+@derive(std.Json)
+pub struct Wish {
+    wish: str
+    key: str = ""
+    value: str = ""
+    flag: bool = false
+    nth: u64 = 0
+    now: i64 = 0
+    zones: Vec<Zone> = []
+    hash: str = ""
+    wide: bool = false
+    broad: bool = false
+}
+
+/// The facts of the page that the script needs to send and to ask again.
+@derive(std.Json)
+priv struct Facts { at: str, tag: str, error: str, reading: bool, token: str, logins: str, same: bool }
+/// A page that was drawn: what goes around it, and what stays of it.
+@derive(std.Json)
+priv struct Drawn { nav: str, bar: str, lanes: Vec<str>, bring: str, key: str, to: str, heads: u64, boxed: bool, reader: u64, begun: bool }
+/// Whether the page is of an old view, when it was not before, what is said of its time, and of a view that is old or could not be read.
+@derive(std.Json)
+priv struct Says { turned: bool, sync: str, old: str }
+/// The Works that a reader asks for.
+@derive(std.Json)
+priv struct Reads { reader: u64, project: str, id: str, works: Vec<str> }
+@derive(std.Json)
+priv struct Learned { learning: Option<Learning>, feedback: Option<Feedback> }
+@derive(std.Json)
+priv struct Told0 { failed: Option<str>, reason: Option<str>, text: Option<str> }
+
+const NAV: [(str, str); 4] = [("home", "Home"), ("research", "Research"), ("tasks", "Tasks"), ("operations", "Operations")]
+
+/// The answer: a line of JSON, where there is one, and then the HTML.
+priv fn answer_to(mut p: Page, q: Wish, body: str) -> str {
+    p.c.now = q.now
+    if q.zones.len() > 0 { p.c.zones = q.zones.clone() }
+    // The results of a page keep their order until another is come to.
+    if q.hash != p.w.hash { p.s.kept = [] }
+    p.w = Window0 { hash: q.hash.clone(), wide: q.wide, broad: q.broad }
+    let none0 = ""
+    match q.wish {
+        "view" => std.json.encode(read_view(mut p, body, q.flag))
+        "lost" => {
+            let same = q.flag && p.error == q.value && !p.reading
+            p.error = q.value.clone()
+            p.reading = false
+            std.json.encode(facts(p, same))
+        }
+        "draw" => draw(mut p)
+        "says" => std.json.encode(says(p, q.flag))
+        "project" => {
+            p.s.project = if p.s.project == q.key { "" } else { q.key.clone() }
+            remodel(mut p)
+            p.s.project.clone()
+        }
+        "fold" => {
+            p.s.open.insert(q.key.clone(), q.flag)
+            none0
+        }
+        "more" => {
+            add_once(mut p.s.more, q.key.clone())
+            none0
+        }
+        "draft" => {
+            p.s.draft.insert(q.key.clone(), q.value.clone())
+            none0
+        }
+        "into" => {
+            p.s.into = q.key.clone()
+            none0
+        }
+        "pick" => {
+            p.s.at = .Some(Place0 { kind: q.key.clone(), key: q.value.clone() })
+            none0
+        }
+        "roomy" => {
+            let at: Option<Place0> = if p.w.wide { at_now(mut p) } else { .None }
+            if has_pane(p, at) { "yes" } else { none0 }
+        }
+        "wait" => if p.m.asks.find_index({ x => x == q.key }) is .Some(i) { ask_pane(p, p.v.asked[i]) } else { none0 }
+        "begin" => {
+            if chosen(p).len() > 0 { p.s.into = chosen(p) }
+            begin_html(p)
+        }
+        "acc" => {
+            let w = new_draw()
+            let html = account_html(p, mut w, q.key, "")
+            keep(mut p, w)
+            html
+        }
+        "insight" => insight_html(p, q.key)
+        "point" => point_html(p, q.key)
+        "answer" => {
+            let .Some(i) = p.v.results.find_index({ x => x.id == q.key }) else { return none0 }
+            let r = p.v.results[i]
+            "<h2>${esc(bare(answer_title(r)))}</h2><p class=\"d\">${esc(answer_says(p, r))}</p><div id=\"whole\" class=\"say whole gap\"></div>"
+        }
+        "whole" => whole_answer(p, q, body)
+        "task" => {
+            p.s.dialog = .Some(new_reader(mut p, q.key, q.value))
+            dialog(mut p)
+        }
+        "dialog" => dialog(mut p)
+        "read" => std.json.encode(reads(mut p, q))
+        "works" => take_works(mut p, q.nth, body)
+        "end" => {
+            on_reader(mut p, q.nth, { r =>
+                r.busy = false
+                r.failed = q.value.clone()
+            })
+            none0
+        }
+        "press" => if press_of(p, q.key) is .Some(x) { std.json.encode(x) } else { none0 }
+        "told" => {
+            p.s.told = .Some(Outcome { thing: q.key.clone(), text: q.value.clone(), bad: q.flag })
+            none0
+        }
+        "sent" => std.json.encode(sent(mut p, q, body))
+        "change" => {
+            p.s.change = q.key.clone()
+            first_button(p, q.key)
+        }
+        "login" => std.json.encode(signed_in(mut p, q))
+        "named" => named(p, q.key)
+        "left" => if is_there(p, q.key, q.value) { "yes" } else { none0 }
+        "leave" => back_to(p, q.key, q.value)
+        _ => none0
+    }
+}
+
+priv fn facts(p: Page, same: bool) -> Facts {
+    Facts { at: txt(p.v.at), tag: txt(p.v.tag), error: p.error.clone(), reading: p.reading, token: p.feedback.token.clone(), logins: txt(p.v.logins), same }
+}
+/// What tells one text from another.
+@overflow(wrap)
+priv fn mark_of(t: str) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for i in 0..t.len() { h = (h ^ t.byte(i).to_u64()) * 0x100000001b3 }
+    h
+}
+/// A view, or what is new beside the one that the page holds. `again` is whether nothing is to be drawn where nothing is new.
+priv fn read_view(mut p: Page, body: str, again: bool) -> Facts {
+    let v = std.json.decode<View>(body) catch { bad0 => {
+        p.error = "its view is not one: ${bad0.format()}"
+        p.reading = false
+        return facts(p, false)
+    } }
+    let error = txt(v.error)
+    let quiet = again && p.error == error && p.reading == v.reading
+    p.error = error
+    p.reading = v.reading
+    if v.at is .None && has(v.tag) && (txt(v.tag)) == txt(p.v.tag) { return facts(p, quiet) }
+    let whole = mark_of(body)
+    if whole == p.whole { return facts(p, quiet) }
+    p.whole = whole
+    take_view(mut p, v)
+    remodel(mut p)
+    // A Project that is gone is not chosen any more.
+    if p.v.at is .Some(_) && p.v.unknown.len() == 0 && !p.m.names.contains(p.s.project) { p.s.project = "" }
+    facts(p, false)
+}
+/// The answer to a press on Research has what the page learns from it. A view that was asked for before the press does not have it.
+priv fn sent(mut p: Page, q: Wish, body: str) -> Facts {
+    let got = std.json.decode<Learned>(body) catch { _ => { return facts(p, false) } }
+    // What was typed since is not of this press.
+    if (p.s.draft.get_cloned(q.key) ?? "") == q.value { let _ = p.s.draft.remove(q.key) }
+    p.s.told = .None
+    p.s.change = ""
+    p.whole = 0
+    p.v.tag = .None
+    p.v.learning = got.learning
+    p.v.feedback = got.feedback
+    take_answers(mut p)
+    remodel(mut p)
+    facts(p, false)
+}
+/// A new sign-in of an Account was saved: its quota is not known until the next view.
+priv fn signed_in(mut p: Page, q: Wish) -> Facts {
+    p.whole = 0
+    p.v.tag = .None
+    let rest: Vec<Out0> = []
+    for x in move std.mem.take(mut p.v.signed_out) { if x.account != q.key { rest.push(x) } }
+    p.v.signed_out = rest
+    for a in mut p.v.accounts {
+        if a.id != q.key { continue }
+        a.state = "blind"
+        a.until = .None
+        a.signed_out_since = .None
+        a.saved = .Some(q.value.clone())
+    }
+    facts(p, false)
+}
+
+/// What stays of a drawing: the folds that it opened.
+priv fn keep(mut p: Page, move w: Draw) { for k in move w.opened { p.s.open.insert(k, true) } }
+
+priv fn tabs(now: str) -> str {
+    let out = ""
+    for x in NAV { out.push("<a href=\"#${x.0}\"${if x.0 == now { " aria-current=\"page\"" } else { "" }}>${svg(x.0)}<span>${x.1}</span></a>") }
+    out
+}
+priv fn project_bar(p: Page) -> str {
+    let out = ""
+    let now = chosen(p)
+    for x in p.m.names { out.push("<button${attr("data-project", x)} aria-pressed=\"${x == now}\">${whose(p, x, "")}</button>") }
+    out
+}
+priv fn draw(mut p: Page) -> str {
+    let w = draw_of(p)
+    let out = Drawn { nav: "", bar: "", lanes: [], bring: "", key: "", to: "", heads: 0, boxed: false, reader: 0, begun: false }
+    let html = ""
+    if p.v.at is .None {
+        let failed = p.error.len() > 0
+        let text = if failed { "System could not be read: ${esc(p.error)}. The round arrow asks again." } else { "The first read can take a minute." }
+        html = "<h1>${if failed { "System was not read" } else { "Reading System" }}</h1><div class=\"cols\">${lane(p, mut w, "lane-first", "The first read", none(text), "")}</div>"
+    } else {
+        let page = view_of(p.w.hash)
+        let alone = false
+        match page {
+            "tasks" => {
+                let groups = groups_of(p)
+                stand(mut p, groups)
+                lead_to(mut p, mut w, groups)
+                html = tasks_page(p, mut w, groups)
+                if is_beside(p) { if p.s.beside is .Some(r) {
+                    out.reader = r.nth
+                    out.begun = r.begun
+                } }
+            }
+            "research" => {
+                alone = !p.w.wide && (open_in(p, p.w.hash)).spot is .Some(_)
+                html = research(p, mut w)
+            }
+            "operations" => {
+                alone = !p.w.wide && product_at(p, p.w.hash) is .Some(_)
+                html = operations(p, mut w)
+            }
+            _ => {
+                page = "home"
+                let at: Option<Place0> = if p.w.wide { at_now(mut p) } else { .None }
+                html = home(p, mut w, at)
+            }
+        }
+        out.nav = tabs(page)
+        // A Topic, a direction or a product that is a page of its own on a phone names its Project itself.
+        out.bar = if alone { "" } else { project_bar(p) }
+        p.late = is_late(p)
+    }
+    out.lanes = std.mem.replace(mut w.lanes, [])
+    out.bring = w.bring.clone()
+    out.key = w.paper.key.clone()
+    out.to = w.paper.to.clone()
+    out.heads = w.paper.heads.len()
+    out.boxed = w.paper.in_box
+    p.s.kept = std.mem.replace(mut w.kept, [])
+    keep(mut p, w)
+    "${std.json.encode(out)}\n$html"
+}
+
+/// The time of the view is said while System is read. Its age is said whenever it is old, also while a request for the next one has no
+/// answer.
+priv fn says(p: Page, asks: bool) -> Says {
+    let .Some(at) = p.v.at else { return Says { turned: false, sync: if asks || p.reading { "Reading…" } else { "" }, old: "" } }
+    let from = till(p.c, at)
+    let age = ago(p.c, at)
+    let old = if p.error.len() > 0 { "System could not be read: ${p.error}. This is from $from${if p.late { ", $age old" } else { "" }}." } else if p.late { "This is $age old." } else { "" }
+    Says { turned: is_late(p) != p.late, sync: if asks || p.reading { "Updated $from · Reading…" } else { "" }, old }
+}
+
+/// The text of an answer: until the whole of it is read, the conclusion that the list gives. What turns the direction of writing is
+/// taken out first: it could hide the end of an address.
+priv fn whole_answer(p: Page, q: Wish, body: str) -> str {
+    let w = new_draw()
+    let said = ""
+    for r in p.v.results { if r.id == q.key { said = txt(r.conclusion) } }
+    let known = marked(mut w, unturned(said))
+    if body.len() == 0 && q.value.len() == 0 { return "$known<p class=\"d\" role=\"status\">Reading the whole answer…</p>" }
+    let got = Told0 { failed: .Some(q.value.clone()), reason: .None, text: .None }
+    if body.len() > 0 { got = std.json.decode<Told0>(body) ?? Told0 { failed: .Some("the dashboard gave no answer"), reason: .None, text: .None } }
+    if has(got.failed) { return "$known${bad("The whole answer could not be read: ${unturned(txt(got.failed))}.")}<p><button${attr("data-reanswer", q.key)}>Try again</button></p>" }
+    let text = unturned(txt(got.text))
+    let why = unturned(txt(got.reason))
+    "${if why.len() > 0 { bad(because(p, why)) } else { "" }}${if trimmed(text).len() > 0 { marked(mut w, text) } else { dim("It has no text.") }}"
+}
+priv fn unturned(t: str) -> str {
+    let out = std.text.with_capacity(t.len())
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        let len = std.text.scalar_len(t.byte(i))
+        if len > 1 {
+            let c = std.text.scalar_at(t, i)
+            if c == 0x61C || c == 0x200E || c == 0x200F || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069) {
+                out.push(t[from..i])
+                from = i + len
+            }
+        }
+        i += len
+    }
+    out.push(t[from..t.len()])
+    out
+}
+
+/// The dialog of a task: the number of its reader, and the HTML.
+priv fn dialog(mut p: Page) -> str {
+    let w = new_draw()
+    let .Some(r) = p.s.dialog else { return "" }
+    let out = "${r.nth}\n${task_html(p, mut w, r, true)}"
+    keep(mut p, w)
+    out
+}
+/// Does this to the reader of that number, where one of the two has it.
+priv fn on_reader(mut p: Page, nth: u64, act: |mut Reader| -> ()) {
+    if p.s.dialog.take() is .Some(r) {
+        let one = r
+        if one.nth == nth { act(mut one) }
+        p.s.dialog = .Some(one)
+    }
+    if p.s.beside.take() is .Some(r) {
+        let one = r
+        if one.nth == nth { act(mut one) }
+        p.s.beside = .Some(one)
+    }
+}
+/// The Works of the changes that are shown are read, those not read yet or all of them again. With a press (`key`) on "older" ten more are
+/// shown; after a read that failed the same are read once more.
+priv fn reads(mut p: Page, q: Wish) -> Reads {
+    let out = Reads { reader: q.nth, project: "", id: "", works: [] }
+    let all = q.key == "again"
+    on_reader(mut p, q.nth, { r =>
+        r.begun = true
+        if q.key == "1" && !r.busy { if r.failed.len() > 0 { all = r.again } else { r.want += 10 } }
+        out.project = r.project.clone()
+        out.id = r.id.clone()
+    })
+    for mine0 in [true, false] {
+        if (if mine0 { p.s.dialog } else { p.s.beside }) is .Some(r) { if r.nth == q.nth && !r.busy { out.works = wanted(p, r, all) } }
+    }
+    if out.works.len() > 0 {
+        on_reader(mut p, q.nth, { r =>
+            r.busy = true
+            r.failed = ""
+            r.again = all
+        })
+    }
+    out
+}
+/// Why the dashboard could not read these Works, or nothing.
+priv fn take_works(mut p: Page, nth: u64, body: str) -> str {
+    let got = std.json.decode<Works>(body) catch { _ => { return "the dashboard gave no Works" } }
+    if has(got.failed) { return txt(got.failed) }
+    on_reader(mut p, nth, { r => for work in got.works { r.full.insert(work.id.clone(), work.clone()) } })
+    ""
+}
+
+/// Whether what an address names is still in the list of its page, so that the page can show it again.
+priv fn is_there(p: Page, page: str, to: str) -> bool {
+    if p.v.at is .None { return false }
+    if page == "tasks" {
+        let .Some(k) = named_in(to) else { return false }
+        return p.v.tasks.any({ t => mine(p, t.project) && t.project == k.0 && t.id == k.1 })
+    }
+    to == ASKS || product_at(p, to) is .Some(_) || (open_in(p, to)).spot is .Some(_)
+}
+/// On a phone the way back is to the row that was pressed: its ID, after a change of the address from `from`, or "=" where the place that is
+/// wanted stays. `came` is the link that was
+/// pressed last, such as the heading of a Topic under "What is new" or its name in "For you".
+priv fn back_to(p: Page, from: str, came: str) -> str {
+    if p.v.at is .None { return "" }
+    let hash = p.w.hash
+    if view_of(hash) == "operations" {
+        if product_at(p, hash) is .Some(_) { return "=" }
+        return if product_at(p, from) is .Some(i) { product_row_id(p, i) } else { "=" }
+    }
+    let left = open_in(p, from)
+    if hash == NEW || hash == ASKS { return if left.topic is .Some(_) { "$came" } else { "" } }
+    let now = open_in(p, hash)
+    if now.topic is .Some(_) { return "=" }
+    if now.spot is .Some(k) {
+        let .Some(i) = left.topic else { return "" }
+        if !p.m.spots[k].topics.contains(i) { return "" }
+        for r in p.m.topics[i].results { if takes_answer(p.research.results[r]) && "from-${result_key(p.research.results[r])}" == came { return "$came" } }
+        return "topic-${p.m.topics[i].key}"
+    }
+    if from == NEW { return "new" }
+    if from == ASKS { return "questions" }
+    if left.spot is .Some(k) { p.m.spots[k].row.clone() } else { "" }
+}
+
+/// Makes the page and gives its handle.
+@export("ui_new")
+pub fn ui_new() -> u64 { std.hot.box_new(new_page()) }
+
+/// Answers a request and gives the length of the answer, which `ui_read` copies.
+@export("ui_ask")
+pub fn ui_ask(page: u64, wish: [u8], body: [u8]) -> u32 {
+    std.hot.with_box_mut(page, { p =>
+        let text = std.text.from_utf8_lossy(wish)
+        let q = std.json.decode<Wish>(text) ?? Wish { wish: "" }
+        let out = answer_to(mut p, q, std.text.from_utf8_lossy(body))
+        p.out = out
+        p.out.len().to_u32()
+    })
+}
+@export("ui_read")
+pub fn ui_read(page: u64, mut out: [u8]) {
+    std.hot.with_box_mut(page, { mut p: Page =>
+        let t = std.bytes.of_str(p.out)
+        for i in 0..std.num.min(t.len(), out.len()) { out[i] = t[i] }
+        p.out = ""
+    })
+}
+/// Holds what is exported: only what this calls is in the built file.
+@export("ui_all")
+pub fn ui_all(flag: u32) -> u32 {
+    if flag == 1 {
+        let one: [u8; 1] = [0u8]
+        let page = ui_new()
+        let _ = ui_ask(page, one, one)
+        ui_read(page, mut one)
+    }
+    flag
+}

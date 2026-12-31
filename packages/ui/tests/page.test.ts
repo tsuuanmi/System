@@ -9,9 +9,11 @@ import { rowConfig } from '@system/work'
 import { createFeedback } from '../src/feedback.ts'
 import type { Named } from '../src/names.ts'
 import { readPage } from '../src/page.ts'
+import { SOURCES } from '../src/program.ts'
 import { view, type Answers } from '../src/view.ts'
 import { detail } from '../src/work.ts'
 import { AT, hostStatus, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
+import { answered, FOR_PROGRAM, isProgram } from './support/program.ts'
 
 process.env.TZ = 'UTC'
 const SERVED = readPage()
@@ -102,6 +104,8 @@ async function page(
     login = async (_body: any, _options?: object): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
     feedback = async (_body: any): Promise<{ status: number; body: object }> => ({ status: 404, body: {} }),
     standalone = false,
+    program = async () => answered(200, null),
+    Instance = WebAssembly.Instance as object,
     whole = async (_work: string | null): Promise<{ status?: number; body: object }> => ({ status: 404, body: {} }),
   } = {},
 ) {
@@ -189,6 +193,8 @@ async function page(
   /** The classes of the root element. */
   const root = new Set<string>()
   const context = createContext({
+    ...FOR_PROGRAM,
+    WebAssembly: { ...FOR_PROGRAM.WebAssembly, Instance },
     location,
     history,
     NOW: AT,
@@ -222,36 +228,38 @@ async function page(
     addEventListener: (name: string, listener: (event?: object) => void) => listeners.set(name, listener),
     // An answer to GET holds what there was when it was asked for.
     fetch: async (url: string, options?: { method?: string; body?: string; signal?: AbortSignal }) => {
+      if (isProgram(url)) return program()
       signals.push(options?.signal)
       if (url.startsWith('item.json')) {
         asked.push(url.slice(url.indexOf('?') + 1))
         const answer = await item(new URLSearchParams(url.slice(url.indexOf('?'))))
-        return { ok: answer.status === 200, status: answer.status, json: async () => JSON.parse(JSON.stringify(answer.body)) }
+        return answered(answer.status, answer.body)
       }
       if (url.startsWith('answer.json')) {
         const { status = 200, body } = await whole(new URLSearchParams(url.slice(url.indexOf('?'))).get('work'))
-        return { ok: status === 200, status, json: async () => JSON.parse(JSON.stringify(body)) }
+        return answered(status, body)
       }
       if (url === 'login') {
         const answer = await login(JSON.parse(options!.body!), options)
-        return { ok: answer.status === 200, status: answer.status, json: async () => answer.body }
+        return answered(answer.status, answer.body)
       }
       if (url === 'feedback') {
         const answer = await feedback(JSON.parse(options!.body!))
-        const body = JSON.stringify(answer.body)
-        return { ok: answer.status === 200, status: answer.status, json: async () => JSON.parse(body) }
+        return answered(answer.status, answer.body)
       }
       assert.notEqual(options?.method, 'POST', url)
       views.push(url)
       const { tag, reading, error } = shown as any
-      const then = JSON.stringify(tag && url.includes(`have=${tag}`) ? { tag, reading, error } : shown)
+      const then = answered(200, tag && url.includes(`have=${tag}`) ? { tag, reading, error } : shown)
       await gate.held
-      return { ok: true, json: async () => JSON.parse(then) }
+      return then
     },
     localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value) },
     setInterval: (run: () => void, ms: number) => void intervals.push({ run, ms }),
     scrollTo: () => void scrolls++,
-    setTimeout: (run: () => void, ms: number) => (ms === 90_000 ? (bounds.push(ms), limits.push(run)) : (delays.push(ms), timers.push(run)), run),
+    setTimeout: (run: () => void, ms: number) => (
+      ms === 60_000 ? undefined : ms === 90_000 ? (bounds.push(ms), limits.push(run)) : (delays.push(ms), timers.push(run)), run
+    ),
     clearTimeout: (run?: () => void) => {
       for (const all of [timers, limits]) if (run && all.includes(run)) all.splice(all.indexOf(run), 1)
     },
@@ -4951,15 +4959,19 @@ test('a pull request that passes the gate and waits for its merge stands in the 
   // Nothing else of the page knows the way to a merge; that a direction of research is approved is a word of its file. The file with
   // the answers of Research approves these, and knows no pull request.
   const files = (kept: (file: string) => boolean) =>
-    readPage((file) => (kept(file) || !file.endsWith('.js') ? readFileSync(join(import.meta.dirname, '..', 'src', file), 'utf8') : ''))
-  const answering = 'page/script/feedback.js'
+    SERVED +
+    readdirSync(SOURCES)
+      .filter(kept)
+      .map((file) => readFileSync(join(SOURCES, file), 'utf8'))
+      .join('')
+  const answering = 'feedback.blood'
   assert.doesNotMatch(
     files((file) => file !== answering),
     /approve(?!d\b)|data-(?:review|merge)/i,
   )
   assert.doesNotMatch(
     files((file) => file === answering),
-    /D\.pulls|data-(?:review|merge)/i,
+    /\bpulls\b|data-(?:review|merge)/i,
   )
 })
 
@@ -5160,7 +5172,44 @@ test('each file in the folder of the page is joined once, the styles into the st
     between('style').slice(-3),
     ['phone', 'wide', 'finger'].map((name) => `page/style/${name}.css`),
   )
-  assert.deepEqual(readdirSync(folder).sort(), ['index.html', 'script', 'style'])
+  assert.deepEqual(readdirSync(folder).sort(), ['index.html', 'program.json', 'program.wasm.br', 'script', 'style'])
+})
+
+test('a page whose program did not arrive says so, and asks for it again with the view', async () => {
+  let there = false
+  const at = await page(projects(), { program: async () => answered(there ? 200 : 502, null) })
+  await at.settle()
+  assert.equal(text(at.byId('view').innerHTML), 'System was not read The page could not be loaded: the dashboard answered 502. The round arrow asks again.')
+  assert.equal(at.byId('sync').textContent, '')
+  there = true
+  await at.later()
+  assert.match(at.byId('nav').innerHTML, /#research/)
+})
+
+test('a program that stops is started anew: the page says that it could not be drawn, and is whole after the next read', async () => {
+  let stops = 0
+  class Instance {
+    exports: Record<string, unknown>
+    constructor(module: WebAssembly.Module) {
+      const { exports } = new WebAssembly.Instance(module) as { exports: Record<string, (...a: unknown[]) => unknown> }
+      const memory = exports.memory as unknown as WebAssembly.Memory
+      this.exports = {
+        ...exports,
+        ui_ask: (...a: unknown[]) => {
+          const wish = new TextDecoder().decode(new Uint8Array(memory.buffer, a[1] as number, a[2] as number))
+          if (stops && wish.includes('"draw"') && stops--) throw new WebAssembly.RuntimeError('unreachable')
+          return exports.ui_ask!(...a)
+        },
+      }
+    }
+  }
+  const at = await page(projects(), { Instance })
+  const drawn = at('#tasks')
+  stops = 1
+  assert.match(at('#home'), /^<h1>This page could not be drawn<\/h1>.*unreachable/)
+  at.press({ now: '1' })
+  await at.settle()
+  assert.equal(at('#tasks'), drawn)
 })
 
 test('a page whose markup has no place for the style or for the script does not start, and says which', () => {
@@ -5830,6 +5879,7 @@ test('a read keeps the place of each column and of a table that a Worker wrote, 
       for (const [, id] of to.matchAll(/id="([^"]*)"/g)) Object.assign(at.byId(id!), { id, scrollLeft: 0, scrollTop: 0 })
     },
   })
+  at.go('#operations')
   /** The place of each column from its top, and of a table from its side. */
   const scrolling = () =>
     [...html.matchAll(/<div class="(lane|frame)[^"]*" id="([^"]*)"/g)].map(

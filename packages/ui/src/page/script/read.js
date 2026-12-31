@@ -13,7 +13,15 @@ const LONG = 9e4,
         }, ms)
       }),
     ]).finally(() => clearTimeout(t))
-  }
+  },
+  // The bytes of an answer, as the program takes them; `gone` is what a 404 means.
+  got = (url, gone) =>
+    within(LONG, async (signal) => {
+      const a = await fetch(url, { cache: 'no-store', signal })
+      if (!a.ok) throw Error(a.status === 404 && gone ? gone : 'the dashboard answered ' + a.status)
+      return a.arrayBuffer()
+    }),
+  whyOf = (x) => (x instanceof TypeError ? 'the dashboard did not answer' : x.message)
 
 // Only the answer to the latest request is drawn. A window that is seen asks again soon while the server reads. Such an answer
 // with nothing new draws nothing.
@@ -23,49 +31,46 @@ const load = async (refresh, again, opened) => {
   const mine = ++asking
   inflight = true
   if (!again) reading = true
-  if (refresh) fresh ??= { at: D?.at, asks: 0 }
+  if (refresh) fresh ??= { at: F.at, asks: 0 }
   says()
-  let next,
-    lost = false
+  let body, lost
   // The answer leaves out the view named here.
-  const query = [refresh ? 'refresh' : opened && 'open', D?.tag && 'have=' + D.tag].filter(Boolean).join('&')
+  const query = [refresh ? 'refresh' : opened && 'open', F.tag && 'have=' + F.tag].filter(Boolean).join('&'),
+    program0 = ready().catch((x) => ({ why: whyOf(x) }))
   try {
-    const got = await within(LONG, async (signal) => {
-      const a = await fetch('view.json' + (query && '?' + query), { cache: 'no-store', signal })
-      if (!a.ok) throw Error('the dashboard answered ' + a.status)
-      return a.json()
-    })
-    next = { ...(got.tag && got.tag === D?.tag && D), error: undefined, reading: undefined, ...got }
+    body = await got('view.json' + (query && '?' + query))
   } catch (x) {
-    lost = true
-    next = { ...D, reading: undefined, error: x instanceof TypeError ? 'the dashboard did not answer' : x.message }
+    lost = whyOf(x)
   }
+  const failed = await program0
   if (mine !== asking) return
-  const same = again && JSON.stringify(next) === JSON.stringify(D)
-  D = next
   inflight = reading = false
-  // Within 15 seconds of a read the server begins no other: a refresh is then asked for again.
-  if (fresh) {
-    if (D.reading) fresh.began = true
-    else if (lost || fresh.began || D.at !== fresh.at || ++fresh.asks > 6) fresh = undefined
+  if (failed) {
+    fresh = undefined
+    $('view').innerHTML = `<h1>System was not read</h1><p>The page could not be loaded: ${failed.why}. The round arrow asks again.</p>`
+    says()
+  } else {
+    try {
+      if (lost === undefined) F = ask('view', { flag: !!again }, body)
+    } catch {
+      lost = 'the page stopped at this view'
+    }
+    if (lost !== undefined) F = ask('lost', { value: lost, flag: !!again })
+    // Within 15 seconds of a read the server begins no other: a refresh is then asked for again.
+    if (fresh) {
+      if (F.reading) fresh.began = true
+      else if (lost !== undefined || fresh.began || (F.at || undefined) !== (fresh.at || undefined) || ++fresh.asks > 6) fresh = undefined
+    }
+    if (F.same) says()
+    else draw()
   }
-  if (same) says()
-  else {
-    prune()
-    draw()
-  }
-  awaited = !!(D.reading || fresh) || (lost && awaited)
+  awaited = !!(failed || F.reading || fresh) || (lost !== undefined && awaited)
   if (awaited)
     timer = setTimeout(
       () => {
         timer = undefined
-        if (document.visibilityState === 'visible') load(!!fresh && !D.reading, true)
+        if (document.visibilityState === 'visible') load(!!fresh && !F.reading, true)
       },
-      lost ? 15000 : 3000,
+      failed || lost !== undefined ? 15000 : 3000,
     )
-}
-
-// A Project that is gone is not chosen any more.
-const prune = () => {
-  if (D.at && !D.unknown.length && !projectNames().includes(S.project)) S.project = ''
 }

@@ -1,6 +1,6 @@
 ---
 summary: How to answer Research on the page, and which file a press leaves for the program that takes it
-covers: [packages/ui/src/feedback.ts, packages/ui/src/page/script/feedback.js]
+covers: [packages/ui/src/feedback.ts, packages/ui/blood/feedback.blood, packages/ui/src/page/script/press.js]
 ---
 # Answer Research
 

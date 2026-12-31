@@ -1,0 +1,574 @@
+/// The Markdown of an answer, a report or a Worker as HTML: headings, lists, quotations and code by their marks, and every other line
+/// as it stands. An address is a link only where it is http or https, and is always seen; of a link in a report its site is.
+namespace dashboard
+
+priv fn is_sign(b: u8) -> bool { (b >= '!' && b <= '/') || (b >= ':' && b <= '@') || (b >= '[' && b <= '`') || (b >= '{' && b <= '~') }
+/// Whether a backslash and a sign of punctuation stand here: then the backslash is not shown.
+priv fn signs_at(t: str, i: u64) -> bool { t.byte(i) == '\\' && i + 1 < t.len() && is_sign(t.byte(i + 1)) }
+pub fn freed(t: str) -> str {
+    if !t.contains("\\") { return "$t" }
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        if signs_at(t, i) {
+            out.push(t[from..i])
+            from = i + 1
+            i += 2
+        } else {
+            i += 1
+        }
+    }
+    out.push(t[from..t.len()])
+    out
+}
+
+/// Where `http://` or `https://` that begins here ends, or 0.
+priv fn scheme_end(t: str, i: u64) -> u64 { if has_at(t, i, "https://") { i + 8 } else if has_at(t, i, "http://") { i + 7 } else { 0 } }
+
+/// The site of an address, as a browser takes it: what stands before an "@" is not it.
+pub fn site_of(u: str) -> str {
+    let from = scheme_end(u, 0)
+    let end = from
+    while end < u.len() && !one_of("\\/?#", u.byte(end)) {
+        if u.byte(end) == '@' { from = end + 1 }
+        end += 1
+    }
+    if u.matches_at(from, "www.") { from += 4 }
+    "${u[from..end]}"
+}
+
+/// The end of the address of a link, before the bracket that closes it, or 0. It may have pairs of brackets, and others after a backslash.
+pub fn target_end(t: str, start: u64) -> u64 {
+    let from = scheme_end(t, start)
+    if from == 0 { return 0 }
+    let escaped: u64 = 0
+    let i = from
+    while i < t.len() {
+        let b = t.byte(i)
+        if b == '\\' && i + 1 < t.len() && one_of("()", t.byte(i + 1)) {
+            if t.byte(i + 1) == ')' { escaped = i + 1 }
+            i += 2
+        } else if one_of("<>()", b) || is_blank_at(t, i) {
+            break
+        } else {
+            i += 1
+        }
+    }
+    if i > from {
+        while i < t.len() && t.byte(i) == '(' {
+            let k = i + 1
+            while k < t.len() && !one_of("<>()", t.byte(k)) && !is_blank_at(t, k) { k += 1 }
+            if k == t.len() || t.byte(k) != ')' { break }
+            k += 1
+            while k < t.len() && !one_of("<>()", t.byte(k)) && !is_blank_at(t, k) { k += 1 }
+            i = k
+        }
+        if i < t.len() && t.byte(i) == ')' { return i }
+    }
+    escaped
+}
+/// Whether white space stands here, of any script.
+pub fn is_blank_at(t: str, i: u64) -> bool {
+    let b = t.byte(i)
+    if b < 128 { return is_space(b) }
+    if b < 0xC0 { return false }
+    let c = char_at(t, i)
+    c == '\u{FEFF}' || (c != '\u{85}' && std.text.is_whitespace(c))
+}
+
+/// The end of the words of a link in square brackets that begin at `i`, at the bracket that closes them, or 0. With `nested` they may
+/// have one more pair.
+pub fn label_end(t: str, i: u64, nested: bool) -> u64 {
+    let k = i + 1
+    while k < t.len() {
+        let b = t.byte(k)
+        if b == '\\' {
+            if k + 1 >= t.len() || t.byte(k + 1) == '\n' { return 0 }
+            k += 1 + std.text.scalar_len(t.byte(k + 1))
+        } else if b == ']' {
+            return if k > i + 1 { k } else { 0 }
+        } else if b == '[' {
+            if !nested { return 0 }
+            let end = k + 1
+            while end < t.len() && !one_of("[]", t.byte(end)) { end += 1 }
+            if end == t.len() || t.byte(end) == '[' { return 0 }
+            k = end + 1
+        } else if b == '\n' && !nested {
+            return 0
+        } else {
+            k += 1
+        }
+    }
+    0
+}
+/// The end of a mark of a footnote that begins at `i`, after its bracket, or 0.
+pub fn foot_end(t: str, i: u64) -> u64 {
+    if !t.matches_at(i, "[^") { return 0 }
+    let k = i + 2
+    while k < t.len() && !one_of("[]", t.byte(k)) && !is_blank_at(t, k) { k += 1 }
+    if k > i + 2 && k < t.len() && t.byte(k) == ']' { k + 1 } else { 0 }
+}
+/// The end of what is strong from `i` on, at the stars that close it, or 0.
+priv fn strong_end(t: str, i: u64) -> u64 {
+    let from = i + 2
+    if from >= t.len() || is_blank_at(t, from) { return 0 }
+    let k = from
+    while k < t.len() && t.byte(k) != '\n' && k - from <= 2000 {
+        if k > from && t.matches_at(k, "**") && t.byte(k - 1) != '\\' { return if length(t[from..k]) <= 500 { k } else { 0 } }
+        k += 1
+    }
+    0
+}
+
+priv fn link_to(w: Draw, label: str, to: str) -> str {
+    let u = esc(to)
+    if label == to { "<a href=\"$u\">$u</a>" }
+    else if w.noted { "<a href=\"$u\">${esc(label)}</a> (${esc(site_of(to))})" }
+    else { "${esc(label)} (<a href=\"$u\">$u</a>)" }
+}
+/// What ends a sentence, or closes a bracket that opened before the address, is no part of it.
+priv fn bare_link(raw: str) -> str {
+    let t = freed(raw)
+    let open: i64 = 0
+    for i in 0..t.len() { if t.byte(i) == '(' { open += 1 } else if t.byte(i) == ')' { open -= 1 } }
+    let end = t.len()
+    while end > 0 {
+        let b = t.byte(end - 1)
+        if b == ')' && open < 0 { open += 1 } else if !one_of(".,;:!?*']", b) { break }
+        end -= 1
+    }
+    let u = esc(t[0..end])
+    "<a href=\"$u\">$u</a>${esc(t[end..t.len()])}"
+}
+
+/// The words of a line. One that begins as a fence and is none stands as it is written.
+pub fn inline(mut w: Draw, t: str) -> str {
+    if t.starts_with("```") || t.starts_with("~~~") { return esc(t) }
+    let out = std.text.with_capacity(t.len() + 32)
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        let b = t.byte(i)
+        let end: u64 = 0
+        let html = ""
+        if b == '`' {
+            let k = i + 1
+            while k < t.len() && t.byte(k) != '`' && t.byte(k) != '\n' { k += 1 }
+            if k > i + 1 && k < t.len() && t.byte(k) == '`' {
+                html = "<code>${esc(t[i + 1..k])}</code>"
+                end = k + 1
+            }
+        } else if b == '\\' {
+            if signs_at(t, i) {
+                html = esc(t[i + 1..i + 2])
+                end = i + 2
+            }
+        } else if b == '*' && t.matches_at(i, "**") {
+            let k = strong_end(t, i)
+            if k > 0 {
+                html = "<b>${inline(mut w, t[i + 2..k])}</b>"
+                end = k + 2
+            }
+        } else if b == '[' {
+            let k = label_end(t, i, false)
+            let to = if k > 0 && t.matches_at(k + 1, "(") { target_end(t, k + 2) } else { 0 }
+            if to > 0 {
+                html = link_to(w, freed(t[i + 1..k]), freed(t[k + 2..to]))
+                end = to + 1
+            } else {
+                end = foot_end(t, i)
+                if end > 0 { html = if cited(mut w, t[i + 2..end - 1]) is .Some(mark) { mark } else { esc(t[i..end]) } }
+            }
+        } else if b == 'h' || b == 'H' {
+            let start = scheme_end(t, i)
+            let k = start
+            while k > 0 && k < t.len() {
+                if signs_at(t, k) { k += 2 }
+                else if one_of("<>\"`|", t.byte(k)) || t.matches_at(k, "[^") || is_blank_at(t, k) { break }
+                else { k += 1 }
+            }
+            if k > start {
+                html = bare_link(t[i..k])
+                end = k
+            }
+        }
+        if end > 0 {
+            push_esc(mut out, t[from..i])
+            out.push(html)
+            from = end
+            i = end
+        } else {
+            i += 1
+        }
+    }
+    push_esc(mut out, t[from..t.len()])
+    out
+}
+priv fn cited(mut w: Draw, name: str) -> Option<str> {
+    let .Some(i) = w.feet.find_index({ x => x.name == name }) else { return .None }
+    w.feet[i].marks += 1
+    let nth = i + 1
+    .Some("<button class=\"c\" id=\"cite-$nth-${w.feet[i].marks}\" data-foot=\"$nth\" aria-label=\"Source $nth\">$nth</button>")
+}
+/// The text without its marks of footnotes.
+pub fn unfooted(t: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        let end = if t.byte(i) == '[' && (i == 0 || t.byte(i - 1) != '\\') { foot_end(t, i) } else { 0 }
+        if end > 0 {
+            out.push(t[from..i])
+            from = end
+            i = end
+        } else {
+            i += 1
+        }
+    }
+    out.push(t[from..t.len()])
+    out
+}
+/// The words of a line as HTML without an element, and without its marks of footnotes.
+pub fn plainly(mut w: Draw, t: str) -> str {
+    let html = inline(mut w, unfooted(t))
+    let out = ""
+    let from: u64 = 0
+    while from < html.len() {
+        let i = html.find_from("<", from) ?? html.len()
+        if i == html.len() { break }
+        let end = html.find_from(">", i) ?? html.len()
+        if end == html.len() { break }
+        out.push(html[from..i])
+        from = end + 1
+    }
+    out.push(html[from..html.len()])
+    out
+}
+
+priv fn cell(t: str) -> str {
+    let own: view str = trimmed(t)
+    let out = ""
+    let from: u64 = 0
+    for i in 0..own.len() {
+        if own.matches_at(i, "\\|") {
+            out.push(own[from..i])
+            from = i + 1
+        }
+    }
+    out.push(own[from..own.len()])
+    out
+}
+/// The cells of a line of a table.
+priv fn cells(line: str) -> Vec<str> {
+    let t: view str = trimmed(line)
+    let from: u64 = if t.starts_with("|") { 1 } else { 0 }
+    let to = if t.len() > from && t.ends_with("|") && !t.ends_with("\\|") { t.len() - 1 } else { t.len() }
+    let out: Vec<str> = []
+    let start = from
+    for i in from..to {
+        if t.byte(i) == '|' && (i == 0 || t.byte(i - 1) != '\\') {
+            out.push(cell(t[start..i]))
+            start = i + 1
+        }
+    }
+    out.push(cell(t[start..to]))
+    out
+}
+priv fn is_dashes(t: str) -> bool {
+    let from: u64 = if t.starts_with(":") { 1 } else { 0 }
+    let to = if t.len() > from && t.ends_with(":") { t.len() - 1 } else { t.len() }
+    for i in from..to { if t.byte(i) != '-' { return false } }
+    to > from
+}
+priv fn row_html(mut w: Draw, list: Vec<str>, tag: str) -> str {
+    let out = "<tr>"
+    for x in list { out.push("<$tag>${inline(mut w, x)}</$tag>") }
+    "$out</tr>"
+}
+/// A table of these lines: what a row has beyond the head, as where a bar stands in its words, is in its last cell.
+pub fn table_html(mut w: Draw, head: Vec<str>, rows: Vec<Vec<str>>) -> str {
+    let out = "<table><thead>${row_html(mut w, head, "th")}</thead><tbody>"
+    let k = head.len() - 1
+    for row in rows {
+        let list: Vec<str> = []
+        for i in 0..k { list.push(if i < row.len() { row[i].clone() } else { "" }) }
+        list.push(if row.len() > k { std.text.join(row.slice(k, row.len()), " | ") } else { "" })
+        out.push(row_html(mut w, list, "td"))
+    }
+    "$out</tbody></table>"
+}
+/// The table that begins at line `i`: a line of cells over one of as many dashes.
+pub struct Grid { end: u64, head: Vec<str>, rows: Vec<Vec<str>> }
+pub fn table_at(all: Vec<str>, i: u64) -> Option<Grid> {
+    if i + 1 >= all.len() || !all[i].contains("|") || !all[i + 1].contains("|") { return .None }
+    let under = cells(all[i + 1])
+    for x in under { if !is_dashes(x) { return .None } }
+    let head = cells(all[i])
+    if head.len() != under.len() { return .None }
+    let rows: Vec<Vec<str>> = []
+    let end = i + 2
+    while end < all.len() && all[end].contains("|") {
+        rows.push(cells(all[end]))
+        end += 1
+    }
+    .Some(Grid { end, head, rows })
+}
+
+/// How many marks open a block of code in this line, or 0; what follows them is the name of a language or its first words.
+priv fn fence_len(t: str) -> u64 {
+    if t.len() < 3 { return 0 }
+    let mark = t.byte(0)
+    if mark != '`' && mark != '~' { return 0 }
+    let n: u64 = 1
+    while n < t.len() && t.byte(n) == mark { n += 1 }
+    if n < 3 || one_of(t[n..t.len()], mark) { 0 } else { n }
+}
+/// Whether the line ends the block of these marks.
+priv fn closes(t: str, tick: str) -> bool {
+    if !t.starts_with(tick) { return false }
+    for i in 0..t.len() { if t.byte(i) != tick.byte(0) { return false } }
+    true
+}
+
+/// The mark of a line of a list: where its words begin, and its number.
+pub struct Mark0 { from: u64, number: Option<str> }
+pub fn list_mark(t: str) -> Option<Mark0> {
+    if t.len() < 2 { return .None }
+    let end = digits_end(t, 0)
+    let number: Option<str> = .None
+    if end > 0 {
+        if end > 9 || end >= t.len() || !one_of(".)", t.byte(end)) { return .None }
+        number = .Some("${t[0..end]}")
+        end += 1
+    } else if one_of("-*+", t.byte(0)) {
+        end = 1
+    } else if t.starts_with("•") {
+        end = "•".len()
+    } else {
+        return .None
+    }
+    if end >= t.len() || !is_blank_at(t, end) { return .None }
+    .Some(Mark0 { from: spaces_end(t, end), number })
+}
+
+/// Whether each line stands outside a block of code, also of one that a line of a list opens.
+pub fn outside_code(all: Vec<str>) -> Vec<bool> {
+    let within = ""
+    let out: Vec<bool> = []
+    for x in all {
+        let rest: view str = trimmed(x)
+        if within.len() > 0 {
+            if closes(rest, within) { within = "" }
+            out.push(false)
+            continue
+        }
+        let from: u64 = if list_mark(rest) is .Some(m) { m.from } else { 0 }
+        let n = fence_len(rest[from..rest.len()])
+        if n > 0 { within = "${rest[from..from + n]}" }
+        out.push(n == 0)
+    }
+    out
+}
+
+/// The number of the marks of a heading, or 0.
+pub fn heading_len(t: str) -> u64 {
+    let n: u64 = 0
+    while n < t.len() && t.byte(n) == '#' { n += 1 }
+    if n > 0 && n < 7 && n < t.len() && is_blank_at(t, n) { n } else { 0 }
+}
+/// A line across: three or more of one mark, with white space between them.
+pub fn is_rule(t: str) -> bool {
+    if t.len() < 3 || !one_of("-*_", t.byte(0)) || t.byte(t.len() - 1) != t.byte(0) { return false }
+    let n: u64 = 0
+    for i in 0..t.len() { if t.byte(i) == t.byte(0) { n += 1 } else if !is_space(t.byte(i)) { return false } }
+    n > 2
+}
+/// The word of a mark that a quotation begins with, `[!word] Title`, and its title.
+pub struct Call { word: str, title: str }
+pub fn call_of(t: str) -> Option<Call> {
+    if !t.starts_with("[!") { return .None }
+    let end: u64 = 2
+    while end < t.len() && !one_of("[]", t.byte(end)) && !is_blank_at(t, end) { end += 1 }
+    if end == 2 || end == t.len() || t.byte(end) != ']' { return .None }
+    let from = end + 1
+    if from < t.len() && one_of("+-", t.byte(from)) { from += 1 }
+    .Some(Call { word: "${t[2..end]}", title: "${t[spaces_end(t, from)..t.len()]}" })
+}
+
+pub fn lines_of(t: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in t.split_views("\n") { out.push(if x.ends_with("\r") { "${x[0..x.len() - 1]}" } else { "$x" }) }
+    // The last has no end of a line, so what stands there is of its words.
+    if t.ends_with("\r") { out[out.len() - 1].push("\r") }
+    out
+}
+pub fn marked(mut w: Draw, text: str) -> str {
+    w.feet = []
+    w.noted = false
+    let note = Note {}
+    blocks(mut w, lines_of(anon(text)), mut note)
+}
+
+/// Of a note its tables are drawn too, each in a frame that scrolls, and the first line of a quotation that begins with a mark as its
+/// title; and its headings are gathered, below those of level `base`.
+pub struct Note { on: bool = false, key: str = "", base: u64 = 2, levels: Vec<u64> = [], heads: Vec<Heading> = [], grids: u64 = 0 }
+
+/// The part that is written: its lines, and what it stands in.
+priv struct Part {
+    out: str = ""
+    lines: Vec<str> = []
+    quoted: bool = false
+    near: bool = false
+    lists: Vec<Nest> = []
+    /// The marks that opened a block of code, and its lines.
+    tick: str = ""
+    code: Vec<str> = []
+}
+priv struct Nest { tag: str, deep: u64 }
+
+/// The lines so far as one part: after a line of a list they go on with it.
+priv fn end_part(mut x: Part) {
+    if x.lines.len() > 0 {
+        let html = std.text.join(x.lines, "<br>")
+        x.out.push(if x.quoted { "<blockquote>$html</blockquote>" } else if x.near { "<br>$html" } else { "<p>$html</p>" })
+        x.lines = []
+    }
+    x.quoted = false
+    x.near = false
+}
+priv fn shut(mut x: Part, n: u64) {
+    while x.lists.len() > n { if x.lists.try_pop() is .Some(one) { x.out.push("</li></${one.tag}>") } }
+}
+priv fn begin(mut x: Part, tag: str, deep: u64) {
+    x.lists.push(Nest { tag: "$tag", deep })
+    x.out.push("<$tag>")
+}
+/// The name of a language is no word of the text; more than one word is.
+priv fn open_code(mut x: Part, t: str, n: u64) {
+    let info: view str = trimmed(t[n..t.len()])
+    let first: Vec<str> = []
+    if std.text.next_word(info, 0).1 < info.len() { first.push("$info") }
+    x.tick = "${t[0..n]}"
+    x.code = first
+}
+priv fn end_code(mut x: Part) {
+    if x.tick.len() > 0 { x.out.push("<pre>${esc(std.text.join(x.code, "\n"))}</pre>") }
+    x.tick = ""
+}
+
+pub fn blocks(mut w: Draw, all: Vec<str>, mut note: Note) -> str {
+    let x = Part {}
+    let blank = false
+    let closed = false
+    let i: u64 = 0
+    while i < all.len() {
+        let line = all[i].replace("\t", "    ")
+        let rest: view str = trimmed(line)
+        let deep = line.len() - line.trim_start_view().len()
+        i += 1
+        if x.tick.len() > 0 {
+            if closes(rest, x.tick) {
+                end_code(mut x)
+                closed = true
+            } else {
+                x.code.push(all[i - 1].clone())
+            }
+            continue
+        }
+        if rest.len() == 0 {
+            end_part(mut x)
+            blank = true
+            continue
+        }
+        if note.on {
+            if table_at(all, i - 1) is .Some(grid) {
+                end_part(mut x)
+                shut(mut x, 0)
+                let html = table_html(mut w, grid.head, grid.rows)
+                note.grids += 1
+                let id = "grid-${note.grids}-${note.key}"
+                x.out.push("<div class=\"tb\"${attr("id", id)} role=\"region\" aria-label=\"Table ${note.grids}\" tabindex=\"0\">$html</div>")
+                w.lanes.push(id)
+                i = grid.end
+                continue
+            }
+        }
+        let quote = rest.starts_with(">")
+        let over = closed || (x.quoted && !quote)
+        closed = false
+        let tick = fence_len(rest)
+        let item = list_mark(rest)
+        let head = heading_len(rest)
+        let rule = is_rule(rest)
+        // A heading ends the lists before it, and a line after an empty one, a block of code or a quotation those whose items it is not
+        // set in to.
+        if rule || head > 0 || (item is .None && (blank || tick > 0 || over)) {
+            end_part(mut x)
+            while x.lists.len() > 0 && (rule || head > 0 || deep < x.lists[x.lists.len() - 1].deep + 2) {
+                let n = x.lists.len() - 1
+                shut(mut x, n)
+            }
+        }
+        blank = false
+        if rule {
+            x.out.push("<hr>")
+        } else if tick > 0 {
+            open_code(mut x, rest, tick)
+        } else if head > 0 {
+            while note.levels.len() > 0 && note.levels[note.levels.len() - 1] >= head { note.levels.truncate(note.levels.len() - 1) }
+            note.levels.push(head)
+            let h = note.base + std.num.min(4, note.levels.len())
+            let words = "${rest[spaces_end(rest, head)..rest.len()]}"
+            let of = if note.on { heading_of(mut w, mut note, head, words) } else { "" }
+            x.out.push("<h$h$of>${inline(mut w, words)}</h$h>")
+        } else if item is .Some(m) {
+            end_part(mut x)
+            let tag = if m.number is .Some(_) { "ol" } else { "ul" }
+            while x.lists.len() > 1 && x.lists[x.lists.len() - 1].deep > deep {
+                let n = x.lists.len() - 1
+                shut(mut x, n)
+            }
+            let n = x.lists.len()
+            if n == 0 || (deep >= x.lists[n - 1].deep + 2 && n < 5) {
+                begin(mut x, tag, deep)
+            } else if x.lists[n - 1].tag == tag {
+                x.out.push("</li>")
+            } else {
+                shut(mut x, n - 1)
+                begin(mut x, tag, deep)
+            }
+            let words: view str = rest[m.from..rest.len()]
+            let opens = fence_len(words)
+            x.out.push("<li${if m.number is .Some(k) { " value=\"${number_of(k)}\"" } else { "" }}>${if opens > 0 { "" } else { inline(mut w, words) }}")
+            if opens > 0 { open_code(mut x, words, opens) } else { x.near = true }
+        } else {
+            if quote != x.quoted { end_part(mut x) }
+            x.quoted = quote
+            let from: u64 = if !quote { 0 } else if rest.len() > 1 && is_blank_at(rest, 1) { 2 } else { 1 }
+            let said: view str = rest[from..rest.len()]
+            let call: Option<Call> = if note.on && quote && x.lines.len() == 0 { call_of(said) } else { .None }
+            x.lines.push(if call is .Some(c) { "<b>${inline(mut w, if c.title.len() > 0 { c.title } else { c.word })}</b>" } else { inline(mut w, said) })
+        }
+    }
+    end_code(mut x)
+    end_part(mut x)
+    shut(mut x, 0)
+    x.out
+}
+
+/// A heading of a note: its ID, its look by its level, and its place in the contents, which have those of the levels 2 and 3. One
+/// of level 1 is taken as one of level 2, since the title of the report stands above it.
+priv fn heading_of(mut w: Draw, mut note: Note, marks: u64, words: str) -> str {
+    let level = std.num.min(4, std.num.max(2, marks))
+    if level > 3 { return " class=\"s4\"" }
+    note.heads.push(Heading { level, words: plainly(mut w, words) })
+    " id=\"head-${note.heads.len()}\" class=\"s$level\" tabindex=\"-1\""
+}
+
+test "Markdown is drawn as headings, lists, quotations, code and links" {
+    let w = new_draw()
+    assert marked(mut w, "# One\n\ntwo **b** `c`\n\n- x\n  more\n  - y\n1. z\n\n> q\n> r\n```js\na < b\n```") == "<h3>One</h3><p>two <b>b</b> <code>c</code></p><ul><li>x<br>more<ul><li>y</li></ul></li></ul><ol><li value=\"1\">z</li></ol><blockquote>q<br>r</blockquote><pre>a &#60; b</pre>"
+    assert inline(mut w, "see (https://a.b/c). [w](https://u@www.x.y/(z)) \\*") == "see (<a href=\"https://a.b/c\">https://a.b/c</a>). w (<a href=\"https://u@www.x.y/(z)\">https://u@www.x.y/(z)</a>) *"
+    assert site_of("https://u@www.x.y/(z)") == "x.y" && target_end("https://a/\\)", 0) == 11
+}
