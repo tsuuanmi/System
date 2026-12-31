@@ -1,6 +1,6 @@
 /** The script of the page, run against a stand-in DOM, on views made from made-up answers. No browser. */
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -1666,7 +1666,7 @@ const answering = (t: TestContext) => {
     }
     clock.now += 60_000
   }
-  return { shown, sent, feedback, refuse, put }
+  return { home, shown, sent, feedback, refuse, put }
 }
 type Opened = Awaited<ReturnType<typeof page>>
 /** The buttons that send, or bring those back, in their order, each with its look where it has one. */
@@ -1678,15 +1678,25 @@ const answerButtons = (html: string) =>
 const types = (at: Opened, draft: string, value: string) => at.emit('input', { dataset: { draft }, value })
 /** What the first field of the page has as it was drawn. */
 const fieldOf = (html: string) => plain(/<textarea[^>]*>\n([\s\S]*?)<\/textarea>/.exec(html)?.[1] ?? assert.fail('there is no field'))
+/** One press, and the moment after it in which what came in its place takes none. */
 const sends = async (at: Opened, id: string) => {
   pressRow(at, `send-${id}`)
   await at.settle()
+  await at.later()
 }
 const [ORDERS_AT, CHEAP_AT] = [directionAt('shop', 'orders'), directionAt('shop', 'cheap')]
 const ASK = 'or ask the Coordinator in your chat.'
+const DROP_O2 = {
+  project: 'shop',
+  kind: 'answer',
+  outcome: 'O2',
+  topic: 'retries',
+  said: 'dropped',
+  shown: { title: 'Take <b>O2', words: 'Drop', state: 'proposed' },
+}
 
 test('a direction is approved, put aside, paused and told what the operator thinks of it on its page, which says so at once and after a new view, with a text as letters, and so is a Topic', async (t) => {
-  const { shown, sent, feedback, refuse } = answering(t)
+  const { home, shown, sent, feedback, refuse, put } = answering(t)
   const at = await page(shown, { hash: CHEAP_AT, feedback })
   /** What the page says, which a page that is opened anew says too. */
   const says = async () => {
@@ -1736,12 +1746,35 @@ test('a direction is approved, put aside, paused and told what the operator thin
   // A Project without the folder takes none.
   assert.doesNotMatch(at(topicAt('My Shop', 'my-shop-runs')), /<textarea|data-send/)
   // What the program refused is told there, by the words that stood on the button, whatever stands there now, with the text that was said.
+  await feedback({ ...DROP_O2, token: 'made-up' })
+  put('shop/research/topics/limits.yml', { title: 'Limits' })
+  const limits = { kind: 'feedback', topic: 'limits', text: 'Too <u>wide', shown: { title: 'Limits', words: 'Send', state: '' } }
+  await feedback({ token: 'made-up', project: 'shop', ...limits })
   refuse()
   const told = await page(shown, { hash: CHEAP_AT, feedback })
   assert.ok(text(told(CHEAP_AT)).includes(`proposed Pay less. “Pause” was not carried out. Press it again, ${ASK} Approve Not now`), text(told(CHEAP_AT)))
   assert.ok(text(told(ORDERS_AT)).includes(`Feedback “Send” was not carried out. Press it again, ${ASK} More <b>detail & less Send Keep it small.`))
   assert.ok(text(told(hash)).includes(`Feedback “Send” was not carried out. Press it again, ${ASK} Why <u>twice? Send Shorter.`))
   assert.doesNotMatch(told(CHEAP_AT) + told(ORDERS_AT) + told(hash), /made-up reason|<u>twice/)
+  // Where the thing is gone the list tells it under the Project, once, with the text; what is still there is told at its thing alone.
+  assert.doesNotMatch(text(told('#research')), /not carried out/)
+  put('shop/research/outcomes.yml', [])
+  for (const path of ['directions/cheap', 'directions/orders', 'topics/limits']) rmSync(join(home, `projects/shop/research/${path}.yml`))
+  told.press({ now: '1' })
+  await told.settle()
+  const list = text(told('#research'))
+  for (const [words, name, said] of [
+    ['Pause', 'the direction “Cheap”', ''],
+    ['Send', 'the direction “Orders”', ' More <b>detail & less'],
+    ['Send', 'the topic “Limits”', ' Too <u>wide'],
+    ['Drop', 'a result of “Retries”', ''],
+  ])
+    assert.equal(
+      list.split(`“${words}” for ${name} was not carried out, and it is not on the page now. Ask the Coordinator in your chat.${said}`).length,
+      2,
+      list,
+    )
+  assert.doesNotMatch(told('#research'), /made-up reason|<u>wide|twice/)
 })
 
 test('"New direction" at the top of the list asks for the Project and the question, and stands as a row "Starting" at once and after a new view; one that the program refused keeps its text there', async (t) => {
@@ -1817,6 +1850,7 @@ test('a result that is proposed has its answers below it, of which only Approve 
   ] as const) {
     if (before !== 'proposed') {
       pressRow(at, `change-shop/retries/${id}`)
+      await at.later()
       assert.deepEqual(came(id).slice(1), id === 'O1' ? ['Use', 'Drop'] : all, 'Change brings them back')
     }
     await sends(at, `${said} shop/retries/${id}`)
@@ -1828,7 +1862,59 @@ test('a result that is proposed has its answers below it, of which only Approve 
   }
   refuse()
   const told = await page(shown, { hash, feedback })
-  assert.ok(text(told(hash)).includes(`Take <b>O2 “Drop” was not carried out. Press it again, ${ASK} Approve Later Drop`), text(told(hash)))
+  assert.ok(text(told(hash)).includes(`Take <b>O2 Approve Later Drop “Drop” was not carried out. Press it again, ${ASK}`), text(told(hash)))
+})
+
+test('the second half of a double press does nothing where another button came in the place of the pressed one, and a press a moment later does what it says', async (t) => {
+  const { shown, sent, feedback } = answering(t)
+  let answer: typeof feedback = feedback
+  const at = await page(shown, { hash: CHEAP_AT, feedback: (body: any) => answer(body) })
+  /** A press whose answer comes at once, and one on what then stands in its place. */
+  const twice = async (first: string, second: string) => {
+    for (const id of [first, second]) {
+      pressRow(at, id)
+      await at.settle()
+    }
+  }
+  const state = () => shown.learning.research.directions.find((one: any) => one.direction === 'cheap').state
+  await twice('send-approve shop/cheap', 'send-pause shop/cheap')
+  assert.deepEqual([sent.length, state()], [1, 'approved'])
+  assert.deepEqual(at.delays.slice(-1), [600])
+  // Another thing takes a press all the while.
+  at(ORDERS_AT)
+  pressRow(at, 'send-pause shop/orders')
+  await at.settle()
+  assert.equal(sent.length, 2)
+  await at.later()
+  at(CHEAP_AT)
+  await sends(at, 'pause shop/cheap')
+  assert.deepEqual([sent.length, state()], [3, 'paused'])
+  // The same where the press was kept and its answer was lost, so that the next view brings the other button.
+  answer = async (body) => {
+    await feedback(body)
+    throw new TypeError('lost')
+  }
+  await twice('send-approve shop/cheap', 'send-pause shop/cheap')
+  assert.deepEqual([sent.length, state()], [4, 'approved'])
+  answer = feedback
+  await at.later()
+  // A text that was sent is not asked for again.
+  types(at, 'direction shop/cheap', 'Good.')
+  await twice('send-direction shop/cheap', 'send-direction shop/cheap')
+  assert.equal(sent.pop().text, 'Good.')
+  assert.equal(sent.length, 4)
+  await at.later()
+  // Below a result Change comes in the place of its answers, and they in the place of Change.
+  const buttons = () => answerButtons(at(topicAt('shop', 'retries')).split('id="result-shop/retries/O1">')[1]!.split('<div class="came"')[0]!)
+  buttons()
+  await twice('send-used shop/retries/O1', 'change-shop/retries/O1')
+  assert.deepEqual([sent.length, buttons()], [5, ['Change quiet']])
+  await at.later()
+  await twice('change-shop/retries/O1', 'send-dropped shop/retries/O1')
+  assert.deepEqual([sent.length, buttons()], [5, ['Use', 'Drop']])
+  await at.later()
+  await sends(at, 'dropped shop/retries/O1')
+  assert.deepEqual([sent.length, sent.at(-1).said, buttons()], [6, 'dropped', ['Change quiet']])
 })
 
 /** Two Topics of a direction and one of none, with results of each kind and level, the newest first. */
@@ -1911,6 +1997,38 @@ test('Home has one row for each direction with the number of its results that wa
     text((await page({ ...empty, learning: { ...shown.learning, research: { ...shown.learning.research, directions: [] } } }))()),
     /^Not known what waits Something more may wait Some directions or results of research were not read/,
   )
+})
+
+test('where the presses that wait cannot be read, Home and the page of a Topic say so, and a fault of those that were taken does not concern Home', async (t) => {
+  const { home, shown, feedback, put } = answering(t)
+  const inbox = join(home, 'projects/shop/research/inbox')
+  const says = 'Some of your answers on Research were not read, and stand here as not given.'
+  const hash = topicAt('shop', 'retries')
+  const result = 'shop/research/inbox is left out: the directory inbox is a link to another place, or no directory'
+  const told = async () => {
+    const at = await page(shown, { feedback })
+    const on = [at(), at(hash), at(topicAt('library', 'tax'))].map(text)
+    at.press({ project: 'library' })
+    return [on, text(at())] as const
+  }
+  await feedback({ ...DROP_O2, token: 'made-up' })
+  const [before] = await told()
+  assert.doesNotMatch(before.join(), /not read, and stand|left out/)
+  mkdirSync(join(inbox, 'refused'))
+  for (const part of ['taken', 'refused/p.json']) symlinkSync(home, join(inbox, part))
+  const [[calm, topic]] = await told()
+  assert.ok(!calm!.includes(says), calm)
+  assert.match(topic!, /shop\/research\/inbox\/refused\/p\.json is left out: is a link or no file/)
+  // One file that waits, then the whole folder.
+  put('shop/research/inbox/p.json', { no: 'press' })
+  assert.ok((await told())[0][0]!.includes(says))
+  rmSync(inbox, { recursive: true })
+  symlinkSync(home, inbox)
+  const [[now, there, other], elsewhere] = await told()
+  assert.match(now!, /2 to review/, 'the result that was answered waits again')
+  assert.equal(now!.split(says).length, 2, now)
+  assert.equal(there!.split(result).length, 2, there)
+  assert.ok(!other!.includes('left out') && !elsewhere.includes(says), 'another Project')
 })
 
 test('on a computer the Accounts stand beside the list of Home where only rows of Research wait, and an Account opens as a dialog there', async (t) => {
