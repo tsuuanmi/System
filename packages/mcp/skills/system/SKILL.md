@@ -13,7 +13,7 @@ The instructions of the `system` MCP server say which work goes to which Workflo
 
 ## First, the project's notes
 
-Before any work, read the work list with `todo_list`, and `HANDOFF.md`, `coordinator.md` and, if there, `memory.md` in `projects/<name>/` of the Host home (`docs/operations/coordinator-notes.md`, "Which directory"). Check what they say is in flight against `status`: the live state wins. Write them after each submitted Work, merge, release and answer of the operator, and before you stop.
+Before any work, read the work list with `todo_list`, and `handoff.md`, `coordinator.md` and, if there, `memory.md` in `projects/<name>/` of the Host home (`docs/operations/coordinator-notes.md`, "Which directory"). Check what they say is in flight against `status`: the live state wins. Write them after each submitted Work, merge, release and answer of the operator, and before you stop.
 
 ## When the operator asks how System is doing
 
@@ -44,7 +44,7 @@ The Worker does not see this conversation. Read `docs/operations/write-a-task.md
 
 ## Submit once, then follow the ID
 
-Before the first submit, read `docs/operations/submit-and-follow.md`. Call `work_submit` once, with the `item` of the work list that it is for, or for `research`, `investigate` and `brainstorm` a `topic` instead; a review and a repair take neither. A new id adds the item, and `itemAdded` in the receipt says so. Give a `key` of your own too, such as `<item id>/<n>`. Keep the Work ID in `HANDOFF.md`.
+Before the first submit, read `docs/operations/submit-and-follow.md`. Call `work_submit` once, with the `item` of the work list that it is for, or for `research`, `investigate` and `brainstorm` a `topic` instead; a review and a repair take neither. A new id adds the item, and `itemAdded` in the receipt says so. Give a `key` of your own too, such as `<item id>/<n>`. Keep the Work ID in `handoff.md`.
 
 After a lost answer or a restart, find the Work by its ID or with `work_list`; never send a changed Task or a new `key` to get it back. The same request with the same `key` returns the same Work. On `not connected`, ask again for a minute or longer, then tell the operator and stop.
 

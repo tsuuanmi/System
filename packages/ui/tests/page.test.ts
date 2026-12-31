@@ -511,15 +511,19 @@ test('where a question or a sign-in may be hidden, Home does not say that nothin
       nothing,
       { ...all, names: { failed: 'no JSON' } },
     ],
-    [(answer) => asked(answer, { text: '- Nothing.' }, { project: 'attic', unknown: `${notes}there is no HANDOFF.md` }), nothing],
-    [(answer) => asked(answer, { unknown: `${notes}HANDOFF.md has no heading "## Asked of the operator"` }), nothing],
+    [(answer) => asked(answer, { text: '- Nothing.' }, { project: 'attic', unknown: `${notes}there is no handoff.md` }), nothing],
+    [(answer) => asked(answer, { unknown: `${notes}handoff.md has no heading "## Asked of the operator"` }), nothing],
     // Each of these does, and then all that was not read is said.
+    [
+      (answer) => asked(answer, { unknown: `${notes}HANDOFF.md is not read; rename it to handoff.md` }),
+      `${maybe}notes of shop: ${notes}HANDOFF.md is not read; rename it to handoff.md`,
+    ],
     [
       (answer) => (answer.operator.asked.omitted = 1),
       `${maybe}Schedules: Tool <x> not found Answers of research: Tool <x> not found Lists of Works: Tool <x> not found Steps of a Work (w-0000000000000001): no answer Whole task lists (shop): Tool <x> not found The names could not be read: no JSON The notes of 1 more Project are not shown`,
       { ...all, names: { failed: 'no JSON' } },
     ],
-    [(answer) => asked(answer, { unknown: `${notes}HANDOFF.md is <img src=x>` }), `${maybe}notes of shop: ${notes}HANDOFF.md is <img src=x>`],
+    [(answer) => asked(answer, { unknown: `${notes}handoff.md is <img src=x>` }), `${maybe}notes of shop: ${notes}handoff.md is <img src=x>`],
     [(answer) => (answer.operator.asked.unknown = 'no Projects'), `${maybe}notes: no Projects`],
     [(answer) => (answer.operator.signedOut.omitted = 2), `${maybe}2 more sign-ins not shown`],
     [(answer) => asked(answer, { text: 'The shop waits.\n\n- Nothing.' }), `${maybe}The notes of shop hold more than is shown`],
