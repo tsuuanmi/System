@@ -52,9 +52,13 @@ export interface Shown {
   words: string
   state: string
 }
+/** What the operator is told of a direction or a result: a direction has a goal, a result may have a reason and a level. */
 export interface Thing {
   title: string
   state: string
+  goal?: string
+  why?: string
+  level?: string
 }
 /**
  * What stood there for the one who says it, or nothing where that was not this. `words` is the word for it, `thing` what stands
@@ -66,10 +70,17 @@ export type Refusal =
   | { why: 'project' | 'direction' | 'topic' | 'result' | 'answer' | 'kind' | 'takes' | 'changed' | 'empty' | 'long' | 'full' }
   | { why: 'folder' | 'write'; fault: string }
 
-/** Tells a thing as it stands from the same one after its title or state changed. */
-export const seenOf = ({ title, state }: Thing) =>
+/** A result as what is told of it. */
+export const thingOf = ({ what, state, why, level }: Learning['research']['results'][number]): Thing => ({
+  title: what,
+  state,
+  ...(why === undefined ? {} : { why }),
+  ...(level === undefined ? {} : { level }),
+})
+/** Tells a thing as it stands from the same one after a field of `Thing` changed, also past the length at which a session is given a text. */
+export const seenOf = ({ title, state, goal, why, level }: Thing) =>
   createHash('sha256')
-    .update(JSON.stringify([title.slice(0, MOST_SHOWN), state]))
+    .update(JSON.stringify([title, state, goal, why, level]))
     .digest('hex')
     .slice(0, 12)
 
@@ -293,7 +304,7 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
       if (!result) return { why: 'result' }
       const words = resultTakes(result)
       if (typeof said !== 'string' || !Object.hasOwn(words, said)) return { why: 'answer' }
-      return made({ kind, outcome: result.id!, topic: result.topic, said }, stood(words[said]!, { title: result.what, state: result.state }, true))
+      return made({ kind, outcome: result.id!, topic: result.topic, said }, stood(words[said]!, thingOf(result), true))
     }
     if (kind !== 'approve' && kind !== 'pause' && kind !== 'feedback') return { why: 'kind' }
     if (kind === 'feedback' && topic !== undefined) {
