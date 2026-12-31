@@ -4,7 +4,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { call, socketPath } from '@system/api/socket'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -1640,7 +1640,7 @@ test('the row the Host makes anew at an edit keeps the time the Host serves from
   assert.deepEqual([h.submitted.length, again.status()[0]!.trouble], [1, undefined])
 })
 
-test('a real Host fires a due Schedule with its number of reports, one that reads the repository of its Project and one that reads a folder, and reports its due times', {
+test('a real Host fires a due Schedule with its number of reports, one that reads the repository of its Project and one that reads a folder and leaves its answer as a file, and reports its due times', {
   timeout: 300_000,
 }, async (t) => {
   let child: ChildProcess | undefined
@@ -1676,6 +1676,8 @@ test('a real Host fires a due Schedule with its number of reports, one that read
   const folder = mkdtempSync(join(tmpdir(), 'system-schedule-notes-'))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
   writeFileSync(join(folder, 'a.md'), 'A note')
+  const results = join(folder, 'answers')
+  mkdirSync(results)
   const repo = realpathSync(mkdtempSync(join(tmpdir(), 'system-schedule-repo-')))
   t.after(() => rmSync(repo, { recursive: true, force: true }))
   const git = (...args: string[]) =>
@@ -1691,7 +1693,7 @@ test('a real Host fires a due Schedule with its number of reports, one that read
         workspaces: [
           { name: 'P', path: home, check: { name: 'unused', run: 'node --test' } },
           { name: 'R', path: repo, check: { name: 'unused', run: 'node --test' } },
-          { name: 'F', path: folder, files: ['*.md'] },
+          { name: 'F', path: folder, files: ['*.md'], results },
         ],
       },
     },
@@ -1736,6 +1738,13 @@ test('a real Host fires a due Schedule with its number of reports, one that read
     notes = await ask('work.show', { work: ofNotes })
   assert.deepEqual([notes.status, notes.reason], ['succeeded', undefined])
   assert.ok(notes.source?.repository.startsWith(join(realpathSync(home), 'folders', 'F-')), notes.source?.repository)
+  // Its answer is a file in the folder that its workspace names. The Work of the workspace without one, which ended before, has none.
+  for (const end = performance.now() + 60_000; !notes.publication && performance.now() < end; await delay(50)) notes = await ask('work.show', { work: ofNotes })
+  const file = `${notes.updatedAt.slice(0, 10)} Scheduled research.md`
+  assert.deepEqual([notes.publication?.file, notes.publication?.reason], [join(results, file), undefined])
+  assert.deepEqual([readdirSync(results), readFileSync(join(results, file), 'utf8')], [[file], 'A report.'])
+  const { status, publication } = await ask('work.show', { work: reading.id })
+  assert.deepEqual([status, publication], ['succeeded', undefined])
   const { steps } = await ask('work.show', { work: schedule.last.work })
   assert.equal(steps.filter((step) => step.id.endsWith('.report')).length, 1, 'the Firing asks for the number of its settings')
   const { dueTimes } = await ask('work.report', { since: '1999-12-31', until: '2000-01-02' })

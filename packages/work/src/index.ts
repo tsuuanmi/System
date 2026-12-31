@@ -39,6 +39,7 @@ import { openReadings, weeksOf } from './readings.ts'
 import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 import { places } from './places.ts'
 import { hasNotes, projectsThere } from './projects.ts'
+import { dropStaged, inHostHome, placeResult, resultNames, sweepStaged } from './results.ts'
 import {
   checkSchema,
   endingStep,
@@ -131,6 +132,12 @@ const configSchema = z
             files: z
               .array(z.string().min(1).refine(staysInside, 'files: a pattern stays in the folder, so it is relative and does not lead out with ..'))
               .min(1)
+              .optional(),
+            /** The folder that gets the answer of each `investigate` Work as a new file. Only this file names it. */
+            results: z
+              .string()
+              .refine(isAbsolute, 'results: an absolute path')
+              .refine((path) => !isAbsolute(path) || !inHostHome(path), 'results: a folder outside the Host home')
               .optional(),
             pullRequest: pullRequestDestination.optional(),
             // A timer of Node lasts 2^31-1 ms, and ends at once when it is asked for more. Not in `checkSchema`: a stored record stays readable.
@@ -294,9 +301,9 @@ interface Rest {
 }
 /** How long after a step became ready it may still wait for a Worker that is known to be back. */
 const RETURN_MS = 60 * 60_000
-/** Whether a Work that succeeds has something to put on a pull request. A stored research can name a destination and no repository: nothing of it is published. */
+/** Whether a Work that succeeds has something to put on a pull request or into a folder. A stored research can name a destination and no repository: nothing of it is published. */
 const publishesAtEnd = ({ admitted }: WorkState): boolean =>
-  admitted.review !== undefined || (admitted.destination !== undefined && admitted.repository !== undefined)
+  admitted.review !== undefined || admitted.results !== undefined || (admitted.destination !== undefined && admitted.repository !== undefined)
 const UNFINISHED = 'no finished candidate that passed its Check is available to publish'
 /** The longest delay a Node timer keeps; it fires at once for a longer one. */
 const TIMER_MAX_MS = 2 ** 31 - 1
@@ -1851,8 +1858,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (home === undefined || !existsSync(join(home, 'folders'))) return
     try {
       const top = realpathSync(join(home, 'folders'))
-      const needed = new Set([...reading, ...running().map((work) => work.admitted.source?.repository)])
-      const left = readdirSync(top).filter((name) => SNAPSHOT.test(name) && !needed.has(join(top, name)))
+      // By the name, which is of one snapshot alone: another path can lead to the directory than the recorded one.
+      const needed = new Set([...reading, ...running().map((work) => work.admitted.source?.repository ?? '')].map((path) => basename(path)))
+      const left = readdirSync(top).filter((name) => SNAPSHOT.test(name) && !needed.has(name))
       for (const name of left) await rm(join(top, name), { recursive: true, force: true }).catch(stays)
     } catch (error) {
       stays(error)
@@ -2298,7 +2306,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       let notGit: unknown
       const top = named?.files ? undefined : await toplevel(given).catch((error: unknown) => void (notGit = error))
       const place = placeAt(given)
-      if (named) approved = named.files !== undefined || top === place ? named : undefined
+      if (named && !named.files && top !== undefined && top !== place)
+        throw new ApiError(
+          'refused',
+          `the workspace ${projectName(named)}, ${given}, is not the top of its repository, which is ${top}; the operator gives that path, or files to have only this folder read, under workspaces in the work row of cordis.patch.yml in the Host home, and the edit takes effect at the next restart of the Host`,
+        )
+      if (named) approved = named.files !== undefined || top !== undefined ? named : undefined
       else {
         const tracked = top === undefined ? undefined : workspace(top)
         const folder = workspace(place, true)
@@ -2475,6 +2488,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new ApiError('refused', `the Memory ${file} could not be read: ${message(error)}`)
         }
       }
+      const results = workflow.id === 'investigate' && params.replay === undefined && machine === undefined ? approved?.results : undefined
       const task = await artifacts.putText({ kind: 'task', text: canonicalJson(params.task), work: id })
       const memory =
         remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered, MEMORY_BYTES, 'The Memory'), work: id })
@@ -2499,6 +2513,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
               ...(taken ? { item: taken.item } : {}),
               ...(machine ? { submittedFrom: machine.name } : {}),
               ...(destination ? { destination } : {}),
+              ...(results === undefined ? {} : { results }),
               ...(repair ? { repair: { ...repair, record: recordArtifact!.id } } : {}),
               ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }),
               task: task.id,
@@ -2791,19 +2806,36 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     return { ...view, publication }
   }
-  /** One try to publish a Work: what `post` returns, or why it failed, is recorded through the lane. */
-  const attemptPublication = (id: string, post: () => Promise<Omit<Extract<WorkEvent, { type: 'published' }>, 'type' | 'at'>>): Promise<WorkView> => {
+  /** Put the answer of a Work as a file into the folder that was recorded at its admission. */
+  const postResult = async ({ view, admitted }: WorkState): Promise<Posted> => {
+    const [task, answer] = [await artifacts.readText(view.task), view.result === undefined ? undefined : await artifacts.readText(view.result)]
+    if (!task || !answer) throw new Error(`the Artifact of the ${task ? 'answer' : 'Task'} is missing`)
+    const title = String((JSON.parse(task.text) as Task).title)
+    const ended = table.get(view.id)!.events.findLast((event) => event.type === 'terminal')!
+    const names = resultNames(ended.at.slice(0, 10), title, view.id)
+    const guard = await loginGuard()
+    guard(answer.text, 'the answer')
+    // As written, and as the file would have it.
+    for (const text of [title, ...names]) guard(text, 'the title')
+    return placeResult(admitted.results!, view.id, names, answer.text)
+  }
+  /** One try to publish a Work: what `post` returns, or why it failed, is recorded through the lane. `after` follows the record of one that did not fail. */
+  const attemptPublication = (id: string, post: () => Promise<Posted>, after?: () => Promise<void>): Promise<WorkView> => {
     const posting = Promise.resolve()
       .then(async () => {
         const result = await post().catch((error: unknown) => ({ outcome: 'failed' as const, reason: message(error) }))
         const outcome = { type: 'published' as const, at: now(), ...result }
         await inLane(() => append(id, outcome))
+        if (result.outcome !== 'failed') await after?.()
         return (await inspect(id))!
       })
       .finally(() => publishing.delete(id))
     publishing.set(id, posting)
     return posting
   }
+  /** Whether the record says that the answer of a Work was put into its folder. */
+  const inFolder = ({ admitted, view }: WorkState): boolean =>
+    admitted.results !== undefined && view.publication?.attempts.some(({ outcome }) => outcome !== 'failed') === true
   const publish = (id: string): Promise<WorkView> => {
     // A Worker of a row still to mount could not be asked for its login values. `rowsMounted()` starts what waits.
     if (!complete) return Promise.reject(new ApiError('refused', 'a Work is published once every row of the Host is mounted'))
@@ -2840,6 +2872,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           return { outcome: 'failed', reason: message(error), repository, number, url: reviewed.url }
         }
       })
+    }
+    const { results } = admitted
+    if (results !== undefined) {
+      if (view.status !== 'succeeded') return Promise.reject(new ApiError('refused', 'only a Work that succeeded puts its answer into a folder'))
+      // Once: whoever changed, moved or deleted the file since meant to.
+      if (inFolder(work)) return Promise.resolve(view)
+      return attemptPublication(
+        id,
+        () => postResult(work),
+        // What stays goes at the next start.
+        () => dropStaged(results, id).catch(() => {}),
+      )
     }
     if (admitted.repository === undefined && admitted.replay !== undefined) return Promise.reject(new ApiError('refused', 'a replay is never published'))
     if (
@@ -2911,11 +2955,19 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     },
     rowsMounted() {
       complete = true
+      const folders = new Set<string>()
       for (const [, record] of table.entries()) {
         const work = stateOf(record)
+        if (inFolder(work)) folders.add(work.admitted.results!)
         if (work.view.status === 'succeeded' && publishesAtEnd(work) && !readsDiff(work.admitted) && !work.view.publication?.attempts.length)
           void publish(work.view.id).catch((error) => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
       }
+      const recorded = (id: string) => {
+        const work = state(id)
+        return work !== undefined && inFolder(work)
+      }
+      // A folder that is gone or closed keeps what it has.
+      for (const folder of folders) void sweepStaged(folder, recorded).catch(() => {})
       void dropSnapshots()
       kick()
     },
