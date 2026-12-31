@@ -5,7 +5,6 @@
  * Callers also use git() for explicit remote fetches and pushes.
  */
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import {
   closeSync,
   constants,
@@ -17,7 +16,6 @@ import {
   openSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -630,91 +628,83 @@ async function filesIn(folder: string): Promise<Buffer[]> {
   return files
 }
 
-/** Makes the bare repository at `path` that only its owner can open, unless it is there. It gets its name once it is whole. */
-async function privateRepository(path: string): Promise<void> {
-  if (existsSync(path)) return
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-  const made = `${path}.${randomUUID()}.new`
-  try {
-    mkdirSync(made, { mode: 0o700 })
-    await git(made, ['init', '--bare', '--quiet', '--object-format=sha1', '--template='])
-    // On macOS git would give the names of files another form than they have.
-    await git(made, ['config', 'core.precomposeUnicode', 'false'])
-    mkdirSync(join(made, 'info'), { recursive: true })
-    writeFileSync(join(made, 'info', 'attributes'), AS_IT_IS)
-    renameSync(made, path)
-  } catch (error) {
-    // Another call can have been first.
-    if (!existsSync(path)) throw error
-  } finally {
-    rmSync(made, { recursive: true, force: true })
-  }
+/** Makes a bare repository of the empty directory `path`, whose mode stays as it is, whatever the user's configuration shares. */
+async function emptyRepository(path: string): Promise<void> {
+  await git(path, ['init', '--bare', '--quiet', '--object-format=sha1', '--template=', '--shared=umask'])
+  await git(path, ['config', 'core.sharedRepository', 'umask'])
+  // On macOS git would give the names of files another form than they have.
+  await git(path, ['config', 'core.precomposeUnicode', 'false'])
+  mkdirSync(join(path, 'info'), { recursive: true })
+  writeFileSync(join(path, 'info', 'attributes'), AS_IT_IS)
 }
 
 /**
- * The files of `folder` that match one of the git pathspecs `patterns`, as they are now, as one commit without a parent in the
- * bare repository at `repository`, which is made when it is not there. Links and names with a dot in front are left out at any
- * depth; a repository inside the folder is read as any directory. The commit has the bytes of each file, whatever attributes and
- * ignore rules say, and the names as they are stored; a pattern matches a name with its accents composed or decomposed.
+ * The files of `folder` that match one of the git pathspecs `patterns`, as they are now, as one commit without a parent and
+ * without a ref in a new bare repository at `repository`, which only its owner can open and which has the objects of this
+ * snapshot alone. Links and names with a dot in front are left out at any depth; a repository inside the folder is read as any
+ * directory. The commit has the bytes of each file, whatever attributes and ignore rules say, and the names as they are
+ * stored; a pattern matches a name with its accents composed or decomposed.
  *
- * Nothing is written or locked in the folder, and no git looks for a repository there. In the repository no ref is made: none
- * holds the text of a file that is gone, and no lock of an ended call is met. Each call has an index of its own.
+ * Nothing is written or locked in the folder, and no git looks for a repository there.
  *
  * It throws, with the folder and the cause, when the folder is not whole to be read, when nothing matches, and when the files
- * change each time they are read.
+ * change each time they are read. Then it leaves nothing at `repository`; a call that is killed leaves what it made there.
  */
 export async function snapshotFolder(folder: string, patterns: readonly string[], repository: string): Promise<GitTree> {
-  const scratch = mkdtempSync(join(tmpdir(), 'system-index-'))
-  try {
-    await privateRepository(repository)
-    const store = realpathSync(repository)
-    const top = realpathSync(folder)
+  const forms = [...new Set(patterns.flatMap((pattern) => [pattern, pattern.normalize('NFC'), pattern.normalize('NFD')]))]
+  const read = async (top: string): Promise<GitTree> => {
+    await emptyRepository(repository)
+    // In the repository, so that it goes with it: an index has the names of files.
+    const scratch = join(repository, 'reading')
+    mkdirSync(scratch)
     const inside = (index: string, args: string[], input?: string) =>
       git(
         top,
         ['-c', 'core.quotePath=true', '-c', 'core.splitIndex=false', ...args],
-        { ...TIMELESS, GIT_DIR: store, GIT_WORK_TREE: top, GIT_INDEX_FILE: join(scratch, index) },
+        { ...TIMELESS, GIT_DIR: repository, GIT_WORK_TREE: top, GIT_INDEX_FILE: join(scratch, index) },
         { input },
       )
-    const forms = [...new Set(patterns.flatMap((pattern) => [pattern, pattern.normalize('NFC'), pattern.normalize('NFD')]))]
     /** The paths that match, sorted by git, which asks an index of nothing but names. */
     const matching = async (names: string): Promise<string[]> => {
       await inside(names, ['update-index', '--index-info'], lines((await filesIn(top)).map((path) => `100644 ${NO_CONTENT}\t${quoted(path)}`)))
       return (await inside(names, ['ls-files', '--', ...forms])).split('\n').filter(Boolean)
     }
-    const read = async (turn: number): Promise<string> => {
-      const index = `files-${turn}`
-      const paths = await matching(`before-${turn}`)
-      if (paths.length === 0) throw new Error(`no file in it matches ${patterns.join(', ')}`)
-      const state = () =>
-        Promise.all(
-          paths.map(async (path) => {
-            const found = await lstat(at(top, path), { bigint: true })
-            return found.isFile() ? `${found.dev} ${found.ino} ${found.size} ${found.mtimeNs} ${found.ctimeNs}` : undefined
-          }),
-        )
-      const before = await state()
-      await inside(index, ['update-index', '--add', '--stdin'], lines(paths))
-      const after = await state()
-      const changed = paths.find((_, n) => before[n] === undefined || before[n] !== after[n])
-      if (changed !== undefined) throw new Error(`${readable(changed)} changed while it was read`)
-      // A file that was moved during the walk can be missing from it.
-      const there = new Set(paths)
-      const come = (await matching(`after-${turn}`)).find((path) => !there.has(path))
-      if (come !== undefined) throw new Error(`${readable(come)} came while the others were read`)
-      return (await inside(index, ['write-tree'])).trim()
-    }
-    let tree: string | undefined
-    for (let turn = 1; tree === undefined; turn++)
-      tree = await read(turn).catch((error: unknown) => {
+    const paths = await matching('before')
+    if (paths.length === 0) throw new Error(`no file in it matches ${patterns.join(', ')}`)
+    const state = () =>
+      Promise.all(
+        paths.map(async (path) => {
+          const found = await lstat(at(top, path), { bigint: true })
+          return found.isFile() ? `${found.dev} ${found.ino} ${found.size} ${found.mtimeNs} ${found.ctimeNs}` : undefined
+        }),
+      )
+    const before = await state()
+    await inside('files', ['update-index', '--add', '--stdin'], lines(paths))
+    const after = await state()
+    const changed = paths.find((_, n) => before[n] === undefined || before[n] !== after[n])
+    if (changed !== undefined) throw new Error(`${readable(changed)} changed while it was read`)
+    // A file that was moved during the walk can be missing from it.
+    const there = new Set(paths)
+    const come = (await matching('after')).find((path) => !there.has(path))
+    if (come !== undefined) throw new Error(`${readable(come)} came while the others were read`)
+    const tree = (await inside('files', ['write-tree'])).trim()
+    const commit = (await inside('files', ['commit-tree', tree, '-m', 'The files of a folder'])).trim()
+    rmSync(scratch, { recursive: true })
+    return { repository: realpathSync(repository), commit, tree }
+  }
+  try {
+    const top = realpathSync(folder)
+    for (let turn = 1; ; turn++) {
+      mkdirSync(repository, { mode: 0o700 })
+      try {
+        return await read(top)
+      } catch (error) {
+        // Each reading begins anew: the texts that the last one found are not of the snapshot.
+        rmSync(repository, { recursive: true, force: true })
         if (turn === READS) throw error
-        return undefined
-      })
-    const commit = (await inside('none', ['commit-tree', tree, '-m', 'The files of a folder'])).trim()
-    return { repository: store, commit, tree }
+      }
+    }
   } catch (error) {
     throw new Error(`the folder ${folder} could not be read: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
-  } finally {
-    rmSync(scratch, { recursive: true, force: true })
   }
 }

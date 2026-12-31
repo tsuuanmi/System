@@ -22,7 +22,7 @@ The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: th
 | `state.sqlite`, `-wal`, `-shm` | No: every record, and the work lists with their changes |
 | `attachments/` | No: texts, logs and evidence. [Cleaning](../../research/docs/cleaning.md) removes what may go |
 | `schedules/<name>.json` | Only that of a removed Schedule |
-| `folders/<project>.git` | While no Work that reads [the folder](../../work/docs/submit-a-work.md#a-folder) runs: the next one makes it again. It can hold the text of files that are gone |
+| `folders/<project>-<id>.git` | Once the Work that reads [this copy of a folder](../../work/docs/submit-a-work.md#a-folder) has ended. The Host removes it then, at the next such admission or start |
 | `backups/` | Each backup you would not restore |
 | `elsewhere/`, `namespaces/` | No: what still runs could not be found, and a step could run twice |
 | `host.sock` | While no Host runs |

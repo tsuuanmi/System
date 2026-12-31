@@ -72,6 +72,7 @@ import {
   branch,
   head,
   until,
+  soon,
   github,
   setGithub,
   publication,
@@ -4060,7 +4061,7 @@ test('an investigation by its Project reads that workspace at its present HEAD, 
       ],
     ],
   )
-  assert.equal(one.source.repository, join(home, 'folders', 'Notes.git'))
+  assert.equal(dirname(one.source.repository), join(home, 'folders'))
   assert.equal((await ask({ project: 'Notes' })).duplicate, true, 'the same request of the same files finds its Work')
   writeFileSync(join(folder, 'a.md'), 'second')
   rmSync(join(folder, 'deep', 'b.md'))
@@ -4127,6 +4128,100 @@ test('an investigation by its Project reads that workspace at its present HEAD, 
     await assert.rejects(work.submit({ workflow: 'investigate', ...by, task }), refused(/the folder .*Notes could not be read: ENOENT/))
   await assert.rejects(work.submit({ workflow: 'investigate', repository: join(scratch, 'nowhere'), task }), refused(/nowhere is not a git repository/))
   assert.equal(work.counts().total, count)
+})
+
+test('a Work of a folder reaches the snapshot of its own admission alone, keeps it while it is unfinished, and no other snapshot stays', async (t) => {
+  const folder = join(scratch, 'Diary')
+  const copies = join(home, 'folders')
+  const set = (held: Record<string, string>) => {
+    rmSync(folder, { recursive: true, force: true })
+    mkdirSync(folder)
+    for (const [name, text] of Object.entries(held)) writeFileSync(join(folder, name), text)
+  }
+  let hosts = 0
+  const host = async (files: string[]) => {
+    await ctx.fiber.dispose()
+    // Another Account at each start: a step does not go again to one that was stopped with the Host.
+    await start(1, [{ path: folder, files }], false, undefined, `reader/${++hosts}`, ['investigate.report'])
+  }
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    await start()
+  })
+  /** The text of every file that git gives in a checkout, whether a commit has it or not. */
+  const reads = async ({ base }: WorkerRequest): Promise<WorkerResult> => {
+    const path = join(realpathSync(mkdtempSync(join(scratch, 'attempt-'))), 'work')
+    await addWorktree(base!.repository, path, base!.commit)
+    const said = await git(path, ['cat-file', '--batch-all-objects', '--batch'])
+    const files = readdirSync(path).filter((name) => name !== '.git')
+    const text = files.map((name) => `${name}: ${readFileSync(join(path, name), 'utf8')}`).join(', ')
+    await removeWorktree(base!.repository, path)
+    return { status: 'succeeded', text: `${text}; ${(said.match(/text-\w+/g) ?? []).sort().join(' ')}` }
+  }
+  /** Holds each Attempt until the Host stops or the test lets it go on. */
+  let go = () => {}
+  const hold = () => {
+    const gone = new Promise<void>((done) => {
+      go = done
+    })
+    behave.worker = async (request) => {
+      await Promise.race([gone, new Promise((done) => request.signal.addEventListener('abort', done, { once: true }))])
+      return request.signal.aborted ? { status: 'cancelled' } : reads(request)
+    }
+  }
+  const task = { title: 'Question', goal: 'Read files', decides: 'Choose a course', evidence: 'A passage' }
+  const ask = async (title: string, over: object = {}) =>
+    (await work.submit({ workflow: 'investigate', project: 'Diary', task: { ...task, title }, ...over })).work
+  const answer = async (id: string) => {
+    const view = await finished(id)
+    assert.equal(view.status, 'succeeded', view.reason)
+    return read(view.result)
+  }
+  const copyOf = (id: string) => work.show(id)!.source!.repository.slice(copies.length + 1)
+  const left = (...ids: string[]) => assert.deepEqual(readdirSync(copies).sort(), [...ids.map(copyOf), 'mine'].sort())
+
+  // What a killed Host left halfway, and a directory that is none of the Host's.
+  const halfway = join(copies, 'Diary-00000000-0000-4000-8000-000000000000.git')
+  const plant = () => mkdirSync(join(halfway, 'objects'), { recursive: true })
+  plant()
+  mkdirSync(join(copies, 'mine'))
+  t.after(() => rmSync(join(copies, 'mine'), { recursive: true }))
+  set({ 'a.md': 'text-old', 'gone.md': 'text-gone', 'b.txt': 'text-unlisted' })
+  await host(['*'])
+  assert.ok(await soon(() => readdirSync(copies).join() === 'mine', 20), readdirSync(copies).join())
+
+  hold()
+  const running = await ask('Running')
+  const waiting = await ask('Waiting')
+  assert.ok(await soon(() => seen.worker.length === 1, 20), work.show(running)!.reason)
+  set({ 'a.md': 'text-new', 'b.txt': 'text-unlisted' })
+  await host(['*.md'])
+  plant()
+  const [later, beside] = await Promise.all([ask('Later'), ask('Beside')])
+  left(running, waiting, later, beside)
+
+  // Refused once the folder was read, and a request that finds its Work.
+  await assert.rejects(ask('Refused', { tier: 'economy' }), refused(/no Worker with/))
+  assert.equal(await ask('Later'), later)
+  left(running, waiting, later, beside)
+  go()
+  const old = 'a.md: text-old, b.txt: text-unlisted, gone.md: text-gone; text-gone text-old text-unlisted'
+  assert.deepEqual([await answer(later), await answer(beside)], ['a.md: text-new; text-new', 'a.md: text-new; text-new'])
+  assert.deepEqual([await answer(running), await answer(waiting)], [old, old])
+
+  // Admissions at once, of the same files and of others, while the snapshots of the ended Works are removed.
+  const rounds = await Promise.all(
+    ['1', '2', '3', '4', '5', '6'].map(async (n) => {
+      if (n === '4') writeFileSync(join(folder, 'a.md'), 'text-newer')
+      return ask(`Round ${n}`)
+    }),
+  )
+  for (const id of rounds) assert.match((await answer(id))!, /^a\.md: (text-new|text-newer); \1$/)
+  const last = await ask('Last')
+  assert.equal(await answer(last), 'a.md: text-newer; text-newer')
+  left(last)
+  await host(['*.md'])
+  assert.ok(await soon(() => readdirSync(copies).join() === 'mine', 20), readdirSync(copies).join())
 })
 
 test('work.list gives the newest 50 Works and what to pass for the next ones, and following it gives each Work once though one is admitted in between', async () => {

@@ -7,7 +7,9 @@
  * (`readings.ts`). A Work ID is derived from the idempotency key, one key for two different requests is refused, and a
  * restart keeps a running Attempt until its port confirms it stopped.
  */
-import { readFileSync, realpathSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { basename, isAbsolute, join, posix, resolve as resolvePath } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
@@ -100,6 +102,9 @@ export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Reg
 
 export const name = 'work'
 export const inject = ['storageDomain', 'artifacts']
+
+/** The end of the name of a snapshot of a folder, behind its Project. Nothing else in the directory is touched. */
+const SNAPSHOT = /-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.git$/
 
 /** Some 24 days: with the 20 s that the Check runner adds to the limit, still under the longest timer. */
 const MAX_CHECK_SECONDS = 2_147_463
@@ -1833,6 +1838,27 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** The workspace whose path leads to this place: a repository, or a folder with `files`. */
   const workspace = (path: string, folder = false) => config.workspaces.find((one) => (one.files !== undefined) === folder && placeAt(one.path) === path)
 
+  /** The snapshots of folders that the admissions in progress make, which no record names yet. */
+  const reading = new Set<string>()
+  /**
+   * Removes every snapshot of a folder that neither an unfinished Work nor an admission in progress reads, also what a killed
+   * Host left halfway. A snapshot is of one admission alone, so none that is not needed is needed later.
+   */
+  const dropSnapshots = async (): Promise<void> => {
+    // The next admission or start tries again.
+    const stays = (error: unknown) => void process.stderr.write(`work: a snapshot of a folder that no Work needs is left: ${message(error)}\n`)
+    const home = process.env.DSH_HOME
+    if (home === undefined || !existsSync(join(home, 'folders'))) return
+    try {
+      const top = realpathSync(join(home, 'folders'))
+      const needed = new Set([...reading, ...running().map((work) => work.admitted.source?.repository)])
+      const left = readdirSync(top).filter((name) => SNAPSHOT.test(name) && !needed.has(join(top, name)))
+      for (const name of left) await rm(join(top, name), { recursive: true, force: true }).catch(stays)
+    } catch (error) {
+      stays(error)
+    }
+  }
+
   /** The dispatch of an Attempt, as the record has it. */
   const dispatchOf = (work: WorkState, attempt: string) =>
     table
@@ -2184,7 +2210,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  const admit = async (params: Params<'work.submit'>, client?: Client): Promise<Receipt> => {
+  /** `copying` is told where a snapshot of a folder is made, before it is. */
+  const admit = async (params: Params<'work.submit'>, client: Client | undefined, copying: (repository: string) => void): Promise<Receipt> => {
     if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
     if (client?.machine && /^(schedule|reports|flow)\//.test(params.key ?? ''))
       throw new ApiError(
@@ -2296,7 +2323,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const home = process.env.DSH_HOME
         if (home === undefined) throw new ApiError('refused', `${folder}, and there is no Host home to keep the copy that is read`)
         try {
-          base = await snapshotFolder(approved.path, approved.files, join(home, 'folders', `${projectName(approved)}.git`))
+          mkdirSync(join(home, 'folders'), { recursive: true, mode: 0o700 })
+          const copy = join(realpathSync(join(home, 'folders')), `${projectName(approved)}-${randomUUID()}.git`)
+          copying(copy)
+          base = await snapshotFolder(approved.path, approved.files, copy)
         } catch (error) {
           throw new ApiError('refused', message(error))
         }
@@ -2886,6 +2916,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (work.view.status === 'succeeded' && publishesAtEnd(work) && !readsDiff(work.admitted) && !work.view.publication?.attempts.length)
           void publish(work.view.id).catch((error) => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
       }
+      void dropSnapshots()
       kick()
     },
     registerCheck(runner) {
@@ -2898,7 +2929,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }
     },
     submit(params, client) {
-      const admission = admit(params, client)
+      let copy: string | undefined
+      const copying = (repository: string) => void reading.add((copy = repository))
+      const admission = admit(params, client, copying).finally(() => {
+        // Recorded, the Work keeps it; refused, or a request that found its Work, nothing does.
+        if (copy !== undefined && reading.delete(copy)) return dropSnapshots()
+      })
       admitting.add(admission)
       const done = () => void admitting.delete(admission)
       admission.then(done, done)

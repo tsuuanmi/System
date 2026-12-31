@@ -769,7 +769,7 @@ test('git flushes the objects of a capture to the disk, in one batch for its fil
     )
 })
 
-/** A folder with these files, and where the repository of its snapshots goes. */
+/** A folder with these files, and `snap`, which makes a snapshot of it in a new repository in `copies`. */
 function folderWith(t: TestContext, held: Record<string, string>) {
   const dir = scratch(t)
   const folder = join(dir, 'notes')
@@ -777,9 +777,13 @@ function folderWith(t: TestContext, held: Record<string, string>) {
     mkdirSync(join(folder, path, '..'), { recursive: true })
     writeFileSync(join(folder, path), text)
   }
+  const copies = join(dir, 'copies')
   mkdirSync(folder)
+  mkdirSync(copies)
+  let made = 0
+  const snap = (patterns: string[], of = folder) => snapshotFolder(of, patterns, join(copies, `${++made}.git`))
   for (const [path, text] of Object.entries(held)) write(path, text)
-  return { dir, folder, write, copy: join(dir, 'home', 'folders', 'notes.git') }
+  return { dir, folder, write, copies, snap }
 }
 
 /** What a Worker finds in a checkout of the snapshot: each file with its text, a link with where it leads. */
@@ -796,9 +800,16 @@ async function checkedOut(t: TestContext, { repository, commit }: { repository: 
   return Object.fromEntries(found.sort(([a], [b]) => (a < b ? -1 : 1)))
 }
 
+/** The text of every file whose content is in the repository, reachable or not. */
+const textIn = async (repository: string) => {
+  const listed = (await git(repository, ['cat-file', '--batch-all-objects', '--batch-check=%(objecttype) %(objectname)'])).split('\n')
+  const blobs = listed.filter((line) => line.startsWith('blob ')).map((line) => git(repository, ['cat-file', 'blob', line.slice(5)]))
+  return (await Promise.all(blobs)).sort().join('|')
+}
+
 test('a snapshot of a folder is a commit of exactly the files that match, byte for byte whatever attributes and ignore rules say, in a repository that only its owner can open', async (t) => {
   // Accents stored decomposed, as a Mac can store them, and asked for composed, and the other way round.
-  const { folder, write, copy } = folderWith(t, {
+  const { dir, folder, write, copies, snap } = folderWith(t, {
     'a.md': 'one\r\ntwo\n$Id$\n',
     'deep/er/b.md': 'ignored',
     'deep/c.txt': 'text',
@@ -808,7 +819,7 @@ test('a snapshot of a folder is a commit of exactly the files that match, byte f
     '.gitignore': 'deep/\n',
     '.gitattributes': '*.md text eol=lf ident working-tree-encoding=UTF-16\n',
   })
-  const first = await snapshotFolder(folder, ['*.md', 'r\u00e9sum\u00e9.*', 'cafe\u0301.*'], copy)
+  const first = await snap(['*.md', 'r\u00e9sum\u00e9.*', 'cafe\u0301.*'])
   const expected = {
     'a.md': 'one\r\ntwo\n$Id$\n',
     'caf\u00e9.doc': 'composed',
@@ -817,25 +828,38 @@ test('a snapshot of a folder is a commit of exactly the files that match, byte f
     'r\u0065\u0301sum\u0065\u0301.doc': 'decomposed',
   }
   assert.deepEqual(await checkedOut(t, first), expected)
-  assert.equal(statSync(copy).mode & 0o777, 0o700)
-  assert.deepEqual([first.repository, first.tree], [realpathSync(copy), await resolve(copy, first.commit, 'tree')])
-  assert.deepEqual(await snapshotFolder(folder, ['*.md', 'r\u00e9sum\u00e9.*', 'cafe\u0301.*'], copy), first, 'the same files are the same commit')
-  assert.equal(await git(copy, ['show', '--no-patch', '--format=%at %ct', first.commit]), '0 0\n', 'also at another time')
+  assert.deepEqual([first.repository, first.tree], [join(copies, '1.git'), await resolve(first.repository, first.commit, 'tree')])
+  // Whatever the configuration of the user opens to others.
+  const own = process.env.HOME
+  t.after(() => {
+    process.env.HOME = own
+  })
+  process.env.HOME = dir
+  writeFileSync(join(dir, '.gitconfig'), '[core]\n\tsharedRepository = all\n')
+  const again = await snap(['*.md', 'r\u00e9sum\u00e9.*', 'cafe\u0301.*'])
+  assert.deepEqual(await checkedOut(t, again), expected)
+  process.env.HOME = own
+  for (const { repository } of [first, again]) assert.equal(statSync(repository).mode & 0o777, 0o700)
+  assert.deepEqual([again.commit, again.tree], [first.commit, first.tree], 'the same files are the same commit')
+  assert.equal(await git(first.repository, ['show', '--no-patch', '--format=%at %ct', first.commit]), '0 0\n', 'also at another time')
 
   // As long as before and with its old time: only its bytes tell.
   const { atime, mtime } = statSync(join(folder, 'a.md'))
   write('a.md', 'ONE\r\ntwo\n$Id$\n')
   utimesSync(join(folder, 'a.md'), atime, mtime)
   rmSync(join(folder, 'deep/er/b.md'))
-  const second = await snapshotFolder(folder, ['*.md', ':!line*'], copy)
+  const second = await snap(['*.md', ':!line*'])
   assert.deepEqual(await checkedOut(t, second), { 'a.md': 'ONE\r\ntwo\n$Id$\n' })
-  const gone = (await git(copy, ['rev-parse', `${first.commit}:deep/er/b.md`])).trim()
-  const reachable = await git(copy, ['rev-list', '--objects', '--all', second.commit])
-  assert.deepEqual([reachable.includes(gone), await git(copy, ['for-each-ref'])], [false, ''])
+  assert.equal(await textIn(second.repository), 'ONE\r\ntwo\n$Id$\n')
+  assert.equal(await git(second.repository, ['for-each-ref']), '')
+  // Beside what git makes itself nothing is left, such as an index with the names of files that no pattern asks for.
+  assert.deepEqual(readdirSync(second.repository).sort(), ['HEAD', 'config', 'info', 'objects', 'refs'])
+  await assert.rejects(snapshotFolder(folder, ['*.md'], second.repository), /EEXIST/)
+  assert.deepEqual(await checkedOut(t, second), { 'a.md': 'ONE\r\ntwo\n$Id$\n' }, 'one that is there is left alone')
 })
 
 test('names that begin with a dot and links are left out of a snapshot of a folder at any depth, and the files of a repository inside it are read as files', async (t) => {
-  const { dir, folder, write, copy } = folderWith(t, {
+  const { dir, folder, write, snap } = folderWith(t, {
     'a.md': 'a',
     '.b.md': 'hidden',
     'deep/.hidden/c.md': 'hidden',
@@ -853,7 +877,7 @@ test('names that begin with a dot and links are left out of a snapshot of a fold
   symlinkSync(join(dir, 'outside', 'secret.md'), join(folder, 'link.md'))
   symlinkSync(join(dir, 'outside'), join(folder, 'deep', 'linked.md'))
   write('deep/h.md', 'h')
-  assert.deepEqual(await checkedOut(t, await snapshotFolder(folder, ['*'], copy)), {
+  assert.deepEqual(await checkedOut(t, await snap(['*'])), {
     'a.md': 'a',
     'deep/h.md': 'h',
     'empty/g.txt': 'no match',
@@ -871,7 +895,7 @@ const stateOf = (folder: string) =>
   })
 
 test('two snapshots change nothing in a folder, also when it is a repository with uncommitted changes, whose files are read as they are', async (t) => {
-  const { folder, write, copy } = folderWith(t, { 'a.md': 'committed', 'deep/b.md': 'b' })
+  const { folder, write, snap } = folderWith(t, { 'a.md': 'committed', 'deep/b.md': 'b' })
   for (const repo of [false, true]) {
     if (repo) {
       await git(folder, ['init', '--quiet', '--initial-branch=main'])
@@ -883,21 +907,21 @@ test('two snapshots change nothing in a folder, also when it is a repository wit
       write('new.md', 'untracked')
     }
     const before = stateOf(folder)
-    const { commit } = await snapshotFolder(folder, ['*.md'], copy)
-    await snapshotFolder(folder, ['deep'], copy)
+    const { repository, commit } = await snap(['*.md'])
+    await snap(['deep'])
     assert.deepEqual(stateOf(folder), before)
-    assert.deepEqual(await files(copy, commit), repo ? ['a.md', 'deep/b.md', 'new.md'] : ['a.md', 'deep/b.md'])
-    if (repo) assert.equal(await git(copy, ['show', `${commit}:a.md`]), 'edited')
+    assert.deepEqual(await files(repository, commit), repo ? ['a.md', 'deep/b.md', 'new.md'] : ['a.md', 'deep/b.md'])
+    if (repo) assert.equal(await git(repository, ['show', `${commit}:a.md`]), 'edited')
   }
   assert.equal(await git(folder, ['status', '--porcelain']), 'MM a.md\n?? new.md\n')
 })
 
 test('a folder that cannot be read whole gives no snapshot but the cause, and one that changes while it is read is read again', async (t) => {
-  const { dir, folder, write, copy } = folderWith(t, { 'a.md': 'a', 'closed/b.md': 'b', 'c.txt': 'c' })
-  await assert.rejects(snapshotFolder(join(dir, 'absent'), ['*.md'], copy), /absent could not be read: ENOENT/)
-  await assert.rejects(snapshotFolder(join(folder, 'a.md'), ['*.md'], copy), /a\.md could not be read: .*not a directory/i)
-  await assert.rejects(snapshotFolder(folder, ['*.pdf'], copy), /notes could not be read: no file in it matches \*\.pdf/)
-  await assert.rejects(snapshotFolder(folder, [':(nonsense)a'], copy), /notes could not be read: .*nonsense/)
+  const { dir, folder, write, copies, snap } = folderWith(t, { 'a.md': 'a', 'closed/b.md': 'b', 'c.txt': 'c' })
+  await assert.rejects(snap(['*.md'], join(dir, 'absent')), /absent could not be read: ENOENT/)
+  await assert.rejects(snap(['*.md'], join(folder, 'a.md')), /a\.md could not be read: .*not a directory/i)
+  await assert.rejects(snap(['*.pdf']), /notes could not be read: no file in it matches \*\.pdf/)
+  await assert.rejects(snap([':(nonsense)a']), /notes could not be read: .*nonsense/)
   for (const [path, mode] of [
     ['a.md', 0o200],
     ['closed', 0o300],
@@ -908,7 +932,7 @@ test('a folder that cannot be read whole gives no snapshot but the cause, and on
     chmodSync(join(folder, path), mode)
     try {
       await assert.rejects(
-        snapshotFolder(folder, ['*.md'], copy),
+        snap(['*.md']),
         new RegExp(`notes could not be read: .*permission denied.*${path}|notes could not be read: .*${path}.*permission denied`, 'is'),
       )
     } finally {
@@ -917,7 +941,8 @@ test('a folder that cannot be read whole gives no snapshot but the cause, and on
   }
   // A file that no pattern asks for need not be readable.
   chmodSync(join(folder, 'c.txt'), 0)
-  assert.deepEqual(await checkedOut(t, await snapshotFolder(folder, ['*.md'], copy)), { 'a.md': 'a', 'closed/b.md': 'b' })
+  assert.deepEqual(readdirSync(copies), [], 'a snapshot that was not made leaves nothing')
+  assert.deepEqual(await checkedOut(t, await snap(['*.md'])), { 'a.md': 'a', 'closed/b.md': 'b' })
 
   // A `git` first on the PATH writes to the folder after the files were read: once, then each time.
   const bin = join(dir, 'bin')
@@ -931,31 +956,17 @@ test('a folder that cannot be read whole gives no snapshot but the cause, and on
   })
   process.env.PATH = `${bin}:${path}`
   wrapper(`test -e '${dir}/once' || { touch '${dir}/once'; printf changed >'${folder}/a.md'; }`)
-  assert.equal(await git(copy, ['show', `${(await snapshotFolder(folder, ['*.md'], copy)).commit}:a.md`]), 'changed')
+  // Without the text that the first reading found.
+  assert.equal(await textIn((await snap(['*.md'])).repository), 'b|changed')
   assert.ok(existsSync(join(dir, 'once')))
   // One that comes after its directory was walked, as one moved there does.
   writeFileSync(
     join(bin, 'git'),
     `#!/bin/sh\ncase "$*" in *'update-index --index-info'*) test -e '${folder}/late.md' || printf late >'${folder}/late.md';; esac\nexec '${real}' "$@"\n`,
   )
-  assert.deepEqual(await files(copy, (await snapshotFolder(folder, ['*.md'], copy)).commit), ['a.md', 'closed/b.md', 'late.md'])
+  assert.deepEqual(Object.keys(await checkedOut(t, await snap(['*.md']))), ['a.md', 'closed/b.md', 'late.md'])
   wrapper(`printf x >>'${folder}/a.md'`)
-  await assert.rejects(snapshotFolder(folder, ['*.md'], copy), /notes could not be read: .*a\.md changed while/)
+  await assert.rejects(snap(['*.md']), /notes could not be read: .*a\.md changed while/)
   process.env.PATH = path
   write('a.md', 'a')
-})
-
-test('snapshots of a folder asked for at once are each whole, also the first ones, and what a killed one left stops none', async (t) => {
-  const { folder, write, copy } = folderWith(t, Object.fromEntries(Array.from({ length: 50 }, (_, n) => [`${n}.md`, `text ${n}`])))
-  const [first, ...others] = await Promise.all(Array.from({ length: 5 }, () => snapshotFolder(folder, ['*.md'], copy)))
-  for (const other of others) assert.deepEqual(other, first)
-  assert.equal(Object.keys(await checkedOut(t, first!)).length, 50)
-  assert.deepEqual(readdirSync(join(copy, '..')), ['notes.git'])
-  // Every lock that git takes on a file of the repository, and a repository that was not finished.
-  for (const lock of ['index.lock', 'HEAD.lock', 'config.lock', 'packed-refs.lock', 'refs/heads/main.lock', 'gc.pid.lock', 'shallow.lock'])
-    writeFileSync(join(copy, lock), '')
-  mkdirSync(`${copy}.killed.new`)
-  write('new.md', 'new')
-  const next = await snapshotFolder(folder, ['*.md'], copy)
-  assert.equal((await checkedOut(t, next))['new.md'], 'new')
 })

@@ -53,7 +53,7 @@ An entry with `files` names a plain folder, such as notes that nobody commits. `
 - `files` holds git pathspecs (`pathspec` in `git help glossary`): `*.md` matches at any depth, `plans` all of that directory, and `':!drafts'` takes away.
 - **Left out, without a word:** links, and each file or directory whose name begins with a dot. Ignore rules leave nothing out.
 - A git repository can be named too. Its uncommitted files are read, and its commits are not. One inside the folder is read as any directory.
-- The Host writes nothing in the folder. [It reads a copy](../../packages/work/docs/submit-a-work.md#a-folder), which it keeps.
+- The Host writes nothing in the folder. Each Work reads [a copy of its own](../../packages/work/docs/submit-a-work.md#a-folder), which goes once the Work has ended.
 - Take the entry out [before you go back](../../packages/work/README.md#going-back) to a release that does not know `files`.
 
 ## 3. Try the settings
@@ -87,4 +87,4 @@ This deletes nothing, and the operator approves it. In this order:
 3. Delete its entry from `workspaces`. After the last one write `workspaces: []`: an empty `workspaces:` is refused.
 4. [Try the settings](#3-try-the-settings), then [restart](#4-restart).
 
-The Host then refuses Works in its repository and reviews of this Project, unless another entry has its path or name. Its Works, Artifacts and `projects/<name>/` stay, and of a folder [the copy](../../packages/work/docs/submit-a-work.md#a-folder).
+The Host then refuses Works in its repository and reviews of this Project, unless another entry has its path or name. Its Works, Artifacts and `projects/<name>/` stay. [The copies of a folder](../../packages/work/docs/submit-a-work.md#a-folder) go at the restart.
