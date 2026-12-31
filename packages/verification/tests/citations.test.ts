@@ -424,6 +424,13 @@ test('a page that arrives compressed is read within the same limits', { timeout:
       res.writeHead(200, { 'content-encoding': 'gzip', 'content-length': 1000 }).write(gzipSync(words).subarray(0, 12), () => res.destroy())
       return
     }
+    const [, behind] = req.url!.split('/behind')
+    if (behind) {
+      // More bytes behind the end of the compressed text, and a response that stays open.
+      const [encoding, body] = pages[behind]!
+      const more = encoding === 'gzip' ? '\0' : '\n'
+      return res.setHeader('content-encoding', encoding).write(Buffer.concat([body, Buffer.from(more)]), () => res.write(more))
+    }
     if (req.url === '/endless') {
       res.setHeader('content-encoding', 'gzip')
       res.on('close', () => {
@@ -439,6 +446,7 @@ test('a page that arrives compressed is read within the same limits', { timeout:
   })
   const open = (path: string) => openPage(`http://page.test:${port}${path}`, new AbortController().signal, async () => '127.0.0.1')
   for (const path of ['/gzip', '/br', '/deflate']) assert.deepEqual(await open(path), { body: words, text: words }, path)
+  for (const path of ['/gzip', '/br', '/deflate']) assert.deepEqual(await open(`/behind${path}`), { body: words, text: words }, `bytes behind ${path}`)
   const full = await open('/full')
   assert.equal('text' in full && full.text.length, limit, 'a decoded text of the largest size')
   // The second body never ends: an answer shows that it was given up while it was decoded.
@@ -493,6 +501,7 @@ test('a paper of PubMed Central behind a browser check is read from the service 
     8: (response) => response.setHeader('content-type', 'text/html').end(sharedPaper),
     9: (response) => response.writeHead(302, { location: 'https://pmc.ncbi.nlm.nih.gov/open' }).end(),
     10: (response) => response.destroy(),
+    11: sharedPaper + ' '.repeat(8 * 1024 * 1024),
   }
   const requests = await servePapers(t, (host, path, res) => {
     if (host === paperService) {
@@ -541,6 +550,8 @@ test('a paper of PubMed Central behind a browser check is read from the service 
     assert.ok(text.includes(`\n- not opened: ${address} (browser check)\n`), `${number}: ${text}`)
     assert.equal(requests.splice(0).length, 1, `${number}`)
   }
+  assert.match(await check(`${pmc}/articles/PMC11/`), /\(page too large\)/)
+  requests.length = 0
   refused = paperService
   assert.match(await check(`${pmc}/articles/PMC1/`), /\(browser check\)/)
   assert.match(await check(`${pmc}/articles/PMC99/`), /1 not found, 0 not opened/, 'a page that opens is read as it is')
@@ -582,8 +593,9 @@ test('all checks together send the service of PubMed Central at most three reque
   for (let i = 3; i < requests.length; i++) assert.ok(requests[i]!.at - requests[i - 3]!.at >= 1000, `${requests.map(({ at }) => Math.round(at))}`)
 
   // The clock stands still, so that no second turn ever comes: only the end of the wait ends the page.
-  const now = performance.now() + 60_000
-  t.mock.method(performance, 'now', () => now)
+  // It stands just behind the last turn, so that a later check does not wait long.
+  const now = performance.now() + 500
+  const clock = t.mock.method(performance, 'now', () => now)
   const paper = 'https://pmc.ncbi.nlm.nih.gov/articles/PMC1/'
   assert.ok('text' in (await openPage(paper, new AbortController().signal, local)))
   requests.length = 0
@@ -598,6 +610,8 @@ test('all checks together send the service of PubMed Central at most three reque
     timed.mock.restore()
   }
   assert.deepEqual(requests, [], 'a wait that ended sends nothing')
+  clock.mock.restore()
+  assert.ok('text' in (await openPage(paper, new AbortController().signal, local)), 'the next check gets its turn')
 })
 
 /** Serves on this machine until the test ends. */

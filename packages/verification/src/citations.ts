@@ -681,6 +681,8 @@ async function download(url: URL, signal: AbortSignal, resolve: ResolveAddress):
     if (encoded && !Object.hasOwn(decoders, encoding)) return { reason: 'encoded body' }
     const decoder = encoded ? decoders[encoding as keyof typeof decoders]() : undefined
     if (decoder) {
+      // Bytes behind the end of the text keep the body open after the last read. Its end then fails the decoder, and without a listener the Host.
+      decoder.on('error', () => {})
       response.body.on('error', (error) => decoder.destroy(error))
       response.body.pipe(decoder)
     }
@@ -702,7 +704,7 @@ async function download(url: URL, signal: AbortSignal, resolve: ResolveAddress):
   }
 }
 
-/** The paper as the service gives it. When it gives no paper with a body text, the browser check of the page stays the reason. */
+/** The paper as the service gives it. When it gives none with a body text, the browser check of the page stays the reason, unless the paper is too large. */
 async function openPaper(number: string, signal: AbortSignal, attempt: AbortSignal, resolve: ResolveAddress): Promise<Page> {
   const refused = { reason: 'browser check' }
   let answer: Answer
@@ -712,6 +714,7 @@ async function openPaper(number: string, signal: AbortSignal, attempt: AbortSign
     if (signal.aborted) throw error
     return refused
   }
+  if ('reason' in answer && answer.reason === 'page too large') return answer
   if (!('bytes' in answer) || !xmlType.test(answer.type)) return refused
   const body = decodePage(answer.bytes, answer.contentType, false)
   const text = await readBounded('paperText', body, attempt)
