@@ -79,7 +79,7 @@ which judges drafts too, read or not. Put it on first, on a draft while its Work
 - a correction noted in `handoff.md`: nobody merges, asked or not, until the head holds it and was reviewed, or the operator
   withdraws it;
 - a place in the merge order, a group or a wait for a release, and a parked one;
-- one of the [findings loop](../../../docs/architecture/authority.md#the-findings-loop), until you read it.
+- one of the [findings loop](../../../docs/architecture/authority.md#the-findings-loop) while the loop's drafts are held, until you read it.
 
 **Ask also when the gate does not**, in doubt too:
 

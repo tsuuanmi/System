@@ -42,11 +42,11 @@ Only the rows of [`website`](../../packages/website/README.md) and its [check of
 
 Unasked, a Coordinator's program outside the Host may submit unlimited `development` Works for faults of System's repository, whose **drafts** are opened, checked, reviewed and repaired at most twice. Only a Coordinator submits a fault twice.
 
-- **Sources,** ordered by failure frequency: Work failures recorded at least twice in three days; minor findings of merged pull requests' last reviews; and one repository part a Worker reads daily.
-- **One qualifies** when a second Worker saw it happen at the pinned commit **and** shows it in the newest code by file and line; one only read is a Coordinator's.
-- That Worker writes the Task: what it saw and, as first criterion, a test that fails before the change for the named cause, else the Work stops. It quotes only the Host's record and code, naming outside sources by Work ID.
-- Before the change it waits for every open pull request sharing a file, and once its own is open only for earlier ones. It changes no file another running loop Work changes.
-- It marks none ready, merges none, closes none. Each draft gets an independent review, and `hold` until its Work ended and a Coordinator read it. It names System as author.
+- **Sources,** ordered by failure frequency: Work failures recorded at least twice in three days; minor findings of merged pull requests' last reviews; one repository part a Worker reads daily.
+- **A fault qualifies** when a second Worker saw it happen at the pinned commit **and** shows it in the newest code by file and line; one only read is a Coordinator's.
+- That Worker writes the Task: what it saw and, as first criterion, a test failing before the change for the named cause, else the Work stops. It quotes only the Host's record and code, naming outside sources by Work ID.
+- Before changing, it waits for open pull requests sharing a file (once its own is open, earlier ones) and avoids running loop Works' files.
+- It readies, merges and closes none. Each draft names System as author and gets independent review and `hold` until its Work ended and a Coordinator read it. Once the last ten ended repairs pass (at least 7 merged, each judged after merging, at most 1 still faulty), drafts get no `hold` until a later ten fail.
 - **Never under the grant, asked first:** logins, permissions, CI, the Check and what runs or contains it, a new dependency, a raised version, an install script, a test deleted, skipped, loosened or isolated, a release, the installed Host, its settings, `docs/architecture/`, `docs/requirements/`, the merge rule and these limits. Such a finding goes to `propose` with its reason.
-- **After a merge** another Worker runs the case at the merged commit and its parent. Host-record faults are also counted 3 days before the Work and 3 once a release with the change serves. Helped, not helped or unclear is kept with that release.
-- **It stops** until the Operator answers, at a broken limit or after two in a row, or four of the last ten, were dropped or unhelpful; a switch ends it. Dropped includes Works without pull requests. Its Works count apart from System's task measures.
+- **After a merge** another Worker runs the case at the merged commit and parent. Host-record faults are also counted 3 days before the Work and 3 once a release with the change serves. Helped, not helped or unclear is kept with that release. A loop pull request may take back or narrow an unhelpful or harmful repair.
+- **It stops** until the Operator answers, at a broken limit or after two in a row, or four of the last ten, were dropped (as are Works without pull requests) or unhelpful; a switch ends it. Its Works count apart from System's task measures.
