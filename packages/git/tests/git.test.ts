@@ -394,10 +394,12 @@ test("a capture takes each edit and deletion inside the worktree's own sparse ch
     ['a/gone.txt', 'gone\n'],
     ['b/two.txt', 'two\n'],
     [odd, 'odd\n'],
+    ['c/file', 'file\n'],
   ] as const) {
     mkdirSync(join(repo, path, '..'), { recursive: true })
     writeFileSync(join(repo, path), text)
   }
+  symlinkSync('file', join(repo, 'c/link'))
   await git(repo, ['add', '--all'])
   await git(repo, ['commit', '--quiet', '-m', 'directories'])
   const base = (await git(repo, ['rev-parse', 'HEAD'])).trim()
@@ -446,35 +448,49 @@ test("a capture takes each edit and deletion inside the worktree's own sparse ch
     'M b/two.txt',
     "the repository's own narrowed meanwhile",
   )
-  assert.equal(await captured('a', (work) => (mkdirSync(join(work, 'b')), edit(work, 'b/two.txt'))), 'M b/two.txt', 'a file written where it was left out')
+  assert.equal(await captured('a', (work) => (mkdirSync(join(work, 'b')), edit(work, 'b/new.txt'))), 'A b/new.txt', 'a new file beside those left out')
   assert.equal(
     await captured(undefined, async (work) => {
-      edit(work, 'b/two.txt')
       edit(work, 'b/new.txt')
       await git(work, ['add', 'b'])
       await sparse(work, 'set', 'a')
     }),
-    'A b/new.txt M b/two.txt',
+    'A b/new.txt',
     'staged, and then left out',
   )
   assert.equal(await captured(undefined, (work) => sparse(work, 'set', '--no-cone', '/none/')), '', 'nothing but what is left out')
 
-  const replaced = /b is in the place of a directory of which the sparse checkout of .* leaves out 2 files/
+  const changes = (path: string) => new RegExp(`${path} is left out by the sparse checkout of .* and would not stay as it is in the base`)
   const theirs = scratch(t)
   writeFileSync(join(theirs, 'two.txt'), 'theirs\n')
-  const file = (work: string) => writeFileSync(join(work, 'b'), 'mine\n')
-  const link = (to: string) => (work: string) => symlinkSync(to, join(work, 'b'))
-  for (const [what, put] of [
-    ['a file', file],
-    ['a link to nothing', link('nowhere')],
-    ['a link to a directory with a file of the same name', link(theirs)],
-  ] as const) {
-    await assert.rejects(captured('a', put), replaced, what)
-    const commits = async (work: string) => (put(work), await git(work, ['add', 'b']), await git(work, ['commit', '--quiet', '-m', 'b']))
-    await assert.rejects(captured('a', commits), replaced, `${what}, committed`)
-  }
+  const things: [string, (path: string) => void][] = [
+    ['a directory with a file', (path) => (mkdirSync(path), writeFileSync(join(path, 'new.txt'), 'new\n'))],
+    ['an empty directory', (path) => mkdirSync(path)],
+    ['a file', (path) => writeFileSync(path, 'mine\n')],
+    ['a link to nothing', (path) => symlinkSync('nowhere', path)],
+    ['a link to a directory with a file of the same name', (path) => symlinkSync(theirs, path)],
+  ]
+  for (const place of ['c/file', 'c/link', 'b'])
+    for (const [what, put] of things) {
+      // A directory in the place of a directory takes nothing's place.
+      if (place === 'b' && what.includes('directory') && !what.startsWith('a link')) continue
+      const placed = (work: string) => (mkdirSync(join(work, place, '..'), { recursive: true }), put(join(work, place)))
+      const committed = async (work: string) => {
+        placed(work)
+        await git(work, ['rm', '-r', '--quiet', '--cached', '--sparse', place])
+        await git(work, ['add', '--all', '--sparse', '.'])
+        await git(work, ['commit', '--quiet', '-m', what])
+      }
+      await assert.rejects(captured('a', placed), changes(place === 'b' ? '"b/.*n\\*"' : place), `${what} at ${place}`)
+      await assert.rejects(captured('a', committed), changes(place === 'b' ? '"b/.*n\\*"' : place), `${what} at ${place}, committed`)
+    }
+  await assert.rejects(
+    captured(undefined, async (work) => (edit(work, 'b/two.txt'), await git(work, ['add', 'b']), await sparse(work, 'set', 'a'))),
+    changes('b/two.txt'),
+    'changed, staged, and then left out',
+  )
   assert.equal(
-    await captured('a', async (work) => (await sparse(work, 'add', 'b'), rmSync(join(work, 'b'), { recursive: true }), file(work))),
+    await captured('a', async (work) => (await sparse(work, 'add', 'b'), rmSync(join(work, 'b'), { recursive: true }), edit(work, 'b'))),
     `A b D ${odd} D b/two.txt`,
     'a file in the place of a directory that is there',
   )

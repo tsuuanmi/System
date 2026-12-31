@@ -23,7 +23,7 @@ import {
 } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 /** What the directory is for; its name begins with it. */
 type Kind = 'case' | 'check'
@@ -65,22 +65,32 @@ async function lackedBy(repository: string, commit: string, env: Record<string, 
   return new Set(objects.split('\n').flatMap((line) => (line.startsWith('?') ? [line.slice(1)] : [])))
 }
 
-/** Put the files that a sparse `worktree` leaves out there, but for those of the objects `lacked`, and count these. */
+/**
+ * Make the sparse checkout of `worktree` leave out only the files of the objects `lacked`, and count these. Its patterns say so, and
+ * not only its index: a later git in the worktree, such as `git reset --hard`, then leaves the others there.
+ */
 async function fill(worktree: string, lacked: Set<string>, env: Record<string, string>, options: GitOptions): Promise<number> {
-  const there: string[] = []
-  let count = 0
-  // `S <mode> <object> <stage>`, a tab and the path, which git quotes and reads again.
-  for (const line of (await git(worktree, ['-c', 'core.quotePath=true', 'ls-files', '-t', '--stage'], env, options)).split('\n')) {
-    if (!line.startsWith('S ')) continue
-    if (lacked.has(line.split(' ', 3)[2]!)) count++
-    else there.push(`${line.slice(line.indexOf('\t') + 1)}\n`)
+  const missing: string[] = []
+  /** Every directory with a file that is there. */
+  const holding = new Set<string>()
+  // `<mode> <object> <stage>`, a tab and the path.
+  for (const entry of (await git(worktree, ['ls-files', '-z', '--stage'], env, options)).split('\0').filter(Boolean)) {
+    const path = entry.slice(entry.indexOf('\t') + 1)
+    if (lacked.has(entry.split(' ', 2)[1]!)) missing.push(path)
+    else for (let above = dirname(path); above !== '.' && !holding.has(above); above = dirname(above)) holding.add(above)
   }
-  if (there.length > 0) {
-    const input = there.join('')
-    await git(worktree, ['update-index', '--no-skip-worktree', '--stdin'], env, { ...options, input })
-    await git(worktree, ['checkout-index', '--quiet', '--index', '--stdin'], env, { ...options, input })
-  }
-  return count
+  // Git tries every pattern on every path, so a directory of which all is lacking is one pattern.
+  const patterns = new Set(
+    missing.map((path) => {
+      const parts = path.split('/')
+      const directory = parts.slice(1).findIndex((_, end) => !holding.has(parts.slice(0, end + 1).join('/')))
+      const named = directory < 0 ? path : `${parts.slice(0, directory + 1).join('/')}/`
+      // No pattern can hold a line break, nor this text a byte that is no UTF-8.
+      return `!/${named.replace(/[\\*?[ ]/g, '\\$&').replace(/[\n\r\uFFFD]/g, '*')}\n`
+    }),
+  )
+  await git(worktree, ['sparse-checkout', 'set', '--no-cone', '--stdin'], env, { ...options, input: `/*\n${[...patterns].join('')}` })
+  return (await git(worktree, ['ls-files', '-t'], env, options)).split('\n').filter((line) => line.startsWith('S ')).length
 }
 
 /**

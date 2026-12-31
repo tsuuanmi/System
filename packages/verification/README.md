@@ -13,7 +13,7 @@ The runner takes the first [other machine](docs/other-machines.md) with a free p
 - It never runs without the containment that the row asks for, and never without its process namespace.
 - It cannot signal a process of the Host, of an Attempt or of another Check, and on Linux cannot see one. Files are open unless the row says `sandbox: true`, and the network unless it says `network: false` too.
 - From another machine only a pass is taken; any other result is run again on the Host's machine.
-- The Check gets every file of the commit, also where the workspace shows only some (`git sparse-checkout`). **The one exception is a partial clone:** a file that the workspace leaves out and whose content the clone lacks is not there. The last line of the Check's stderr then says that the commit was checked without such files, and how many. Any other missing content gives no Verdict.
+- The Check gets every file of the commit, also where the workspace shows only some (`git sparse-checkout`). **The one exception is a partial clone:** a file that the workspace leaves out and whose content the clone lacks is not there. The sparse checkout of the Check's own worktree leaves out only these, so a `git reset --hard` in it keeps the others. The last line of the Check's stderr then says that the commit was checked without such files, and how many. Any other missing content gives no Verdict.
 - Nothing is fetched for a Check: its own git gets `GIT_NO_LAZY_FETCH` too, which git 2.45 or later heeds.
 - A Check that could not run gives no Verdict.
 - A quotation counts as absent only on an opened page that can prove it, and a limit of a case as met only when it was measured.

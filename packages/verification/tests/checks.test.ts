@@ -246,7 +246,9 @@ test("a Check runs on every file of the exact commit, not on the repository's wo
 })
 
 test('a Check on a sparse partial clone runs on every file that the clone has, says how many it leaves out, and fetches nothing; without a file that the checkout shows there is no Verdict', async (t) => {
-  const { repository: origin } = await makeRepo(t, { 'in/a.txt': 'in\n', 'out/b.txt': 'secret\n', 'out/ü "c".txt': 'secret too\n' })
+  // Names in which a sign has a meaning in a pattern, a directory of which all is lacking, and one name that no pattern can hold.
+  const lacking = ['out/b.txt', 'out/ü "c".txt', 'out/b[1]?*.txt', 'out/z ', 'out/\\w', 'out/l\nb', 'gone/deep/d.txt', 'gone/e.txt']
+  const { repository: origin } = await makeRepo(t, { 'in/a.txt': 'in\n', ...Object.fromEntries(lacking.map((path) => [path, path])) })
   await git(origin, ['config', 'uploadpack.allowFilter', 'true'])
   const clone = join(directory(t, join(tmp, 'clone-')), 'repo')
   const fetches = { GIT_NO_LAZY_FETCH: '0' }
@@ -254,26 +256,33 @@ test('a Check on a sparse partial clone runs on every file that the clone has, s
   await git(clone, ['sparse-checkout', 'set', 'in'], fetches)
   await git(clone, ['checkout', '--quiet', 'main'], fetches)
   const lacks = async () => (await git(clone, ['rev-list', '--objects', '--all', '--missing=print'])).split('\n').filter((line) => line.startsWith('?')).length
-  assert.equal(await lacks(), 2)
+  assert.equal(await lacks(), lacking.length)
   // A change may have a file where the checkout shows none.
   const own = join(directory(t, join(tmp, 'own-')), 'work')
   await addWorktree(clone, own, 'main')
   mkdirSync(join(own, 'out'))
-  writeFileSync(join(own, 'out', 'new.txt'), 'new\n')
-  await git(own, ['add', '--sparse', 'out/new.txt'])
+  // What the pattern of a file that is lacking would match too, were its name not taken as it is.
+  const added = ['new.txt', 'ö "c".txt', 'b1xy.txt', 'z', 'w', 'b.txt ']
+  for (const name of added) writeFileSync(join(own, 'out', name), 'new\n')
+  await git(own, ['add', '--sparse', 'out'])
   await git(own, ['commit', '--quiet', '-m', 'new'])
   const subject = await snapshot(own)
   await git(clone, ['worktree', 'remove', '--force', '--force', own])
 
-  const shown = await plain().run(
-    request({ ...subject, repository: clone }, check('cat in/* out/*; git status --short; git show HEAD:out/b.txt; echo last >&2; exit 3')),
-  )
-  assert.deepEqual([shown.exitCode, shown.stdout], [3, 'in\nnew\n'])
-  assert.match(
-    shown.stderr,
-    /last\nSystem: the commit was checked without the 2 files that the workspace leaves out \(git sparse-checkout\) and whose content its clone lacks\n$/,
-  )
-  assert.equal(await lacks(), 2, 'nothing was fetched')
+  const settings = await git(clone, ['config', '--list'])
+  const names = 'cat in/* out/*; ls gone 2>/dev/null; git status --short'
+  const shown = async (commands: string) =>
+    plain().run(request({ ...subject, repository: clone }, check(`${commands}; git show HEAD:out/b.txt; echo last >&2; exit 3`)))
+  for (const commands of [names, `git reset --quiet --hard && git sparse-checkout reapply && git checkout --quiet HEAD && ${names}`]) {
+    const { exitCode, stdout, stderr } = await shown(commands)
+    assert.deepEqual([exitCode, stdout], [3, `in\n${'new\n'.repeat(added.length)}`], commands)
+    assert.match(
+      stderr,
+      /last\nSystem: the commit was checked without the 8 files that the workspace leaves out \(git sparse-checkout\) and whose content its clone lacks\n$/,
+    )
+  }
+  assert.equal(await lacks(), lacking.length, 'nothing was fetched')
+  assert.equal(await git(clone, ['config', '--list']), settings, 'the sparse checkout of the clone stays as it is')
 
   await git(origin, ['commit', '--quiet', '--allow-empty', '-m', 'later'])
   writeFileSync(join(origin, 'in', 'later.txt'), 'later\n')

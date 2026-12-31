@@ -18,16 +18,16 @@ No call fetches an object that a partial clone lacks. That holds for the Worker'
 
 ## Capture
 
-`captureTree` takes each file that is in the worktree, also one written where files are left out. Of a tracked file that is not there, the index and the patterns of the worktree say what it is:
+`captureTree` takes each file that is in the worktree, also a new one beside files that are left out. Of a tracked file that is not there, the index and the patterns of the worktree say what it is:
 
 | Index and patterns | In the commit |
 | --- | --- |
-| Both leave it out | It stays as the index holds it |
+| Both leave it out | It stays |
 | Neither leaves it out, or the sparse checkout has ended | It is deleted |
 | They disagree, or the patterns are gone while the sparse checkout is on | None: the capture fails and names the file |
 
 The last is so after the index was removed, or after `git update-index --skip-worktree` by hand.
 
-**A file, a link or a repository in the place of a directory with files that are left out fails the capture**, which names it: the commit could not hold both. One that git ignores is not captured and changes nothing.
+**A path that is left out and was in the base is in the commit as it was, or the capture fails and names it.** So it fails when a Worker puts a file, a link or a directory in its place or in that of a directory above it, and when it changes the file and then leaves it out, committed or not. To change such a file, the Worker first adds it to the sparse checkout of the worktree (`git sparse-checkout add`) and keeps it there.
 
 While a file is left out, a capture needs git 2.41 or later.

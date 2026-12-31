@@ -486,10 +486,9 @@ export async function leftOutOf(repository: string, commit: string): Promise<str
  * a git that follows the configuration it finds there, so those are kept from it. Any other nested repository would be an ID
  * of a commit that nobody has.
  *
- * No sparse checkout is in force here. A file that is in the worktree is captured wherever it is; of one that is not there, the
- * worktree's own index and patterns say whether it was left out, and keeps what that index holds, or was deleted. Where they
- * disagree, or the patterns are gone while the sparse checkout is on, the capture fails, as it does where something else is in the
- * place of a directory with files that are left out.
+ * No sparse checkout is in force here. A new file is captured wherever it is; of one that is not there, the worktree's own index and
+ * patterns say whether it was left out, and keeps what that index holds, or was deleted. Where they disagree, or the patterns are
+ * gone while the sparse checkout is on, the capture fails. It also fails where a path that is left out would not be as in the base.
  *
  * With `flush` false git is not told to flush what it writes.
  */
@@ -635,22 +634,16 @@ export async function captureTree(
     let tree = (await inside(['write-tree'])).trim()
     if (tree !== baseTree) {
       const changed = (await inside(['diff-tree', '-r', '--ignore-submodules=none', baseTree!, tree])).split('\n').filter(Boolean)
-      // A file, a link or a repository takes the place of all that the index holds under its path, also of what is left out there.
-      const gone = (line: string) => line.split(' ', 2)[1] === '000000'
-      const put = new Set(changed.filter((line) => !gone(line)).map((line) => readable(pathOf(line))))
-      const above = (path: string) => {
-        const parts = readable(path).split('/')
-        return parts.map((_, end) => parts.slice(0, end).join('/')).find((directory) => put.has(directory))
-      }
-      const under = [...new Set([...changed.filter(gone).map(pathOf), ...(marked?.keys() ?? [])])].filter((path) => above(path) !== undefined)
-      if (under.length > 0) {
+      // Whatever took its place, or the place of a directory above it: a path of the base that is left out stays as it was.
+      const were = changed.filter((line) => !line.startsWith(':000000 ')).map(pathOf)
+      if (were.length > 0) {
         marked ??= await readMarked()
         const on = await inForce()
-        const known = patterns === undefined ? undefined : await outside(patterns, under)
-        const lost = under.filter((path) => (on || marked!.has(path)) && (known === undefined || known.has(path)))
+        const out = on && patterns !== undefined ? await outside(patterns, were) : undefined
+        const lost = were.filter((path) => marked!.has(path) || (on && (out === undefined || out.has(path))))
         if (lost.length > 0)
           throw new Error(
-            `${above(lost[0]!)} is in the place of a directory of which the sparse checkout of ${worktree} leaves out ${lost.length} file${lost.length > 1 ? 's' : ''}, which would count as deleted`,
+            `${lost[0]} is left out by the sparse checkout of ${worktree} and would not stay as it is in the base${lost.length > 1 ? `, nor would ${lost.length - 1} more` : ''}`,
           )
       }
       // A link at a commit that the base has too, as of a submodule that moved, is none to a commit that nobody has. `.gitmodules` cannot hide one.
