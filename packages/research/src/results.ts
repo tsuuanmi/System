@@ -7,6 +7,7 @@ import { ApiError, type Params, type Result } from '@system/api'
 import type { Artifacts } from '@system/artifacts'
 import { linesOf, quotationsAt } from '@system/verification/quotations'
 import { scheduleKey, type Facts } from '@system/work'
+import { told } from '@system/work/report'
 
 type Work = Facts['works'][number]
 type Shown = Result<'research.show'>
@@ -315,6 +316,12 @@ function became(work: Work, store: Store, now: number): Pick<Shown, 'handled' | 
     : {}
 }
 
+/** The same as an answer gives it, one of `sharing` results. Another device reads the answer, and may have written the note. The store keeps it whole. */
+function becameTold(work: Work, store: Store, now: number, sharing = 1): Pick<Shown, 'handled' | 'overdue'> {
+  const { handled, ...rest } = became(work, store, now)
+  return handled ? { handled: { ...handled, ...(handled.note === undefined ? {} : { note: told(handled.note, sharing) }) } } : rest
+}
+
 /** Of each Project, the topics that its results name, each with how many of them succeeded and the day in UTC of the last that did. */
 export type TopicResults = Map<string, Map<string, { results: number; last?: string }>>
 export function topicResults(works: readonly Work[]): TopicResults {
@@ -390,22 +397,21 @@ export async function listResearch(
     )
     fits.push(...read.filter(({ fits }) => fits))
   }
-  const results = fits
-    .slice(0, limit)
-    .map(
-      ({
-        work,
-        fields: { question: _question, missing: _missing, task: _task, result: _result, findings: _findings, conclusion, points, citations, ...fields },
-      }) => {
-        return {
-          ...fields,
-          ...became(work, store, now),
-          ...(conclusion === undefined ? {} : { conclusion: cut(conclusion) }),
-          ...(points === undefined ? {} : { points: { ...points, missing: cutNames(points.missing) } }),
-          citations: { found: citations.filter(({ state }) => state === 'found').length, total: citations.length },
-        }
-      },
-    )
+  const page = fits.slice(0, limit)
+  const results = page.map(
+    ({
+      work,
+      fields: { question: _question, missing: _missing, task: _task, result: _result, findings: _findings, conclusion, points, citations, ...fields },
+    }) => {
+      return {
+        ...fields,
+        ...becameTold(work, store, now, page.length),
+        ...(conclusion === undefined ? {} : { conclusion: cut(conclusion) }),
+        ...(points === undefined ? {} : { points: { ...points, missing: cutNames(points.missing) } }),
+        citations: { found: citations.filter(({ state }) => state === 'found').length, total: citations.length },
+      }
+    },
+  )
   return { results, ...(fits.length > limit ? { next: results.at(-1)!.work } : {}) }
 }
 
@@ -420,5 +426,5 @@ export function researchWork(works: readonly Work[], id: string): Work {
 
 export async function showResearch(works: readonly Work[], artifacts: Texts, store: Store, id: string, now = Date.now()): Promise<Shown> {
   const work = researchWork(works, id)
-  return { ...(await fieldsOf(work, artifacts, store)), ...became(work, store, now) }
+  return { ...(await fieldsOf(work, artifacts, store)), ...becameTold(work, store, now) }
 }

@@ -22,6 +22,8 @@ const handlers = {
 /** The numbered steps of a research in the instructions, each as the tools it names. */
 const steps = (instructions: string) => (instructions.match(/^\d\. .+$/gm) ?? []).map((line) => line.match(/\b[a-z]+_[a-z]+\b/g) ?? line)
 const RESEARCH = [['research_list'], ['project_list', 'project_add', 'topic_add'], ['work_submit'], ['work_wait'], ['research_show']]
+/** The mark is the last step, and the only one behind what the operator is told. */
+const MARK = [['research_change']]
 const TELL = /^6\. Tell the operator what was concluded and what was not found/
 const RESEARCH_FIELDS =
   /research and investigate require title, goal, decides \(what the answer would change\) and evidence \(what counts as an answer: one text, points as \(1\), \(2\)\)/
@@ -66,7 +68,7 @@ test('initialize tells the client when to use System, which Workflow takes which
   const [tell, ...mark] = steps(c.initialized.instructions).slice(RESEARCH.length)
   assert.deepEqual(steps(c.initialized.instructions).slice(0, RESEARCH.length), RESEARCH)
   assert.match(String(tell), TELL)
-  assert.deepEqual(mark, [['research_change']])
+  assert.deepEqual(mark, MARK)
 
   const { tools } = (await c.rpc('tools/list')).result
   assert.equal(tools.length, operationNames.length)
@@ -243,7 +245,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   assert.deepEqual(reached, ['work.list'], 'a tool that is served does reach the Host')
 })
 
-test('with --submit, tools/list holds the read-only operations, work.submit, the two of the work list and those that add a Project and a topic, each call carries the machine, and the instructions say how to begin, which key to give and what is done elsewhere', async (t) => {
+test('with --submit, tools/list holds the read-only operations, work.submit, the two of the work list, those that add a Project and a topic and research.change, each call carries the machine, and the instructions say how to begin, which key to give and what is done elsewhere', async (t) => {
   const reached: unknown[] = []
   const c = await connect(t, await withHost(t, reached), ['--submit', 'laptop-1'])
   const { tools } = (await c.rpc('tools/list')).result
@@ -252,6 +254,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     'host_status',
     'project_add',
     'project_list',
+    'research_change',
     'research_cleanable',
     'research_list',
     'research_show',
@@ -297,7 +300,10 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     assert.ok(instructions.includes(phrase), phrase)
   assert.match(instructions, RESEARCH_FIELDS)
   assert.deepEqual(steps(instructions).slice(0, RESEARCH.length), RESEARCH)
-  assert.match(String(steps(instructions).slice(RESEARCH.length)), TELL)
+  const [tell, ...mark] = steps(instructions).slice(RESEARCH.length)
+  assert.match(String(tell), TELL)
+  assert.deepEqual(mark, MARK)
+  assert.doesNotMatch(instructions, /cannot mark/)
   assert.doesNotMatch(instructions, /laptop-1/)
   const served = tools.map((tool: any) => tool.name)
   const absent = operationNames.map((name) => name.replace('.', '_')).filter((name) => !served.includes(name) && instructions.includes(name))

@@ -19,7 +19,7 @@ covers: [packages/work/workflows/research.yml, packages/work/workflows/investiga
 | Read the answer | `research_show`; for `investigate` `artifact_read` with the `result` of `work_show` |
 | Mark a `research` result | `research_change` |
 
-**A device with mode [`submit`](mcp-over-tailnet.md#what-a-token-may-and-may-not-do)** has all but `research_change`: a session on the Host's machine marks the Work IDs it gives the operator.
+**A device with mode [`submit`](mcp-over-tailnet.md#what-a-token-may-and-may-not-do)** has all of these. It cannot delete: `research_clean` stays on the Host's machine.
 
 No tool reads the joined report of a Topic: it is on the page Research of the dashboard and, on the Host's machine, in `projects/<project>/learning/<topic>.yml` of the Host home.
 
