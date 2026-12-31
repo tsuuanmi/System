@@ -3,7 +3,8 @@ import { boot } from '@deepseek-ai/dsh-app-boot'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git, snapshot, type GitTree } from '@system/git'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { TestContext } from 'node:test'
@@ -61,6 +62,13 @@ export function hangingFilter(t: TestContext, run: number): { hang: string; comm
   const node = process.execPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return { hang: `^${node} -e .* hang-${run}$`, command: `exec '${process.execPath}' -e 'setTimeout(() => {}, 100_000)' hang-${run}` }
 }
+
+/** The directory of `Time::HiRes`: with an empty one over it perl is as it comes without the module. */
+export const hiRes = (): string =>
+  dirname(realpathSync(execFileSync('/usr/bin/perl', ['-MTime::HiRes', '-e', 'print $INC{"Time/HiRes.pm"}'], { encoding: 'utf8' })))
+/** The body of a shell script that is `bwrap` with these options after those it is given. */
+export const withOptions = (bwrap: string, options: string[]): string =>
+  `for a; do shift; [ "$a$d" != -- ] || { d=1; set -- "$@" ${options.join(' ')}; }; set -- "$@" "$a"; done\nexec ${bwrap} "$@"`
 
 type Rule = string | Rule[]
 /** The rules of a `sandbox-exec` profile, as macOS reads their text. */

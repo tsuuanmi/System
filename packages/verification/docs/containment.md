@@ -36,6 +36,12 @@ Every Check that gets the cache can write in it for the next one. Give it only t
 - **What it can write:** its scratch directory with the checkout and `HOME`, and `writable`.
 - **Unix sockets with a file.** Only one that `readable` names, or one in `writable`, is open. Where a directory in view cannot be shown without its sockets, the Check does not run, and the error says what to change.
 
+## The time limit
+
+With `sandbox` on or off, `/usr/bin/perl` with its module `Time::HiRes` holds a Check to its limit. The package `perl` brings both; a system with `perl-base` or `perl-interpreter` alone can lack the module. Without them a Check gives no Verdict, and the reason says "no perl with Time::HiRes runs at /usr/bin/perl".
+
+At the limit the Check gets an interrupt, and what is left after 10 seconds is killed. The status is 124, or on Linux 137 when the command itself had to be killed.
+
 ## What it does not close
 
 - **The network of the machine**, unless `network: false`. Every local port of any user is open, among them databases, notebooks and debuggers (`ss -tuln` lists them), and every abstract Unix socket (`ss -xl | grep @`). A service that acts for whoever connects lets the Check act outside.
@@ -48,7 +54,7 @@ A repository with `objects/info/alternates` is not handled.
 
 ## On macOS
 
-A `sandbox-exec` profile contains the Check, in [a launchd job](../../runtime/docs/confinement-on-macos.md). **Leave it off for a Check that uses `sandbox-exec`, `launchctl` or a pseudo-terminal**, as the tests of this repository do. A Check that ignores the interrupt at its limit has status 124, not 137. A path in `readable` or `writable` that is not there, or a hidden one in a `writable` one, stops the Check without a Verdict.
+A `sandbox-exec` profile contains the Check, in [a launchd job](../../runtime/docs/confinement-on-macos.md). **Leave it off for a Check that uses `sandbox-exec`, `launchctl` or a pseudo-terminal**, as the tests of this repository do. A Check killed at [its limit](#the-time-limit) has status 124. A path in `readable` or `writable` that is not there, or a hidden one in a `writable` one, stops the Check without a Verdict.
 
 - **Refused**, to read, write, run or link: `/Users`, `/Volumes` and every other directory in `/` that is not of the system, the shared temporary directories, the operator's home, the Host home, the login directory of each Account that signs in from a file, and `hide`.
 - **Open again:** the tools on `PATH`, the git directory of the repository and `readable`. A hidden path inside a `readable` one stays hidden, unlike on Linux; one named in both is open.

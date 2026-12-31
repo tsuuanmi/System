@@ -17,8 +17,8 @@ import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import { git, resolve } from '@system/git'
 import { keptAttempts, list, message, receive, requestOf, serve } from '@system/work/elsewhere'
-import { ATTEMPT_ENV, probeNamespace, settleAttempt } from '@system/work/processes'
-import { checkRunner, LINUX, parseConfig } from '../src/checks.ts'
+import { ATTEMPT_ENV, inNamespace, probeNamespace, settleAttempt } from '@system/work/processes'
+import { checkRunner, LINUX, needPerl, parseConfig } from '../src/checks.ts'
 import { BUNDLE_REF, LEFT, PROTOCOL, requestSchema, type Request, type Start } from '../src/protocol.ts'
 import { removeScratch } from '../src/scratch.ts'
 
@@ -43,10 +43,11 @@ async function hello({ repository, sandbox }: Extract<Request, { request: 'hello
   const path = repositoryPath(repository)
   let version = ''
   const unable = await git('/', ['--version'])
-    .then((out): Promise<unknown> => {
+    .then(async (out) => {
       version = out.trim()
       if (process.platform !== 'linux') throw new Error(`it runs on ${process.platform}, not on Linux`)
-      return sandbox ? LINUX.contain(sandbox, { readable: [], writable: [], cwd: '/' }, {}, {}) : probeNamespace()
+      if (!sandbox) await probeNamespace()
+      await needPerl(sandbox ? await LINUX.contain(sandbox, { readable: [], writable: [], cwd: '/' }, {}, {}) : inNamespace([]))
     })
     .then(() => undefined, message)
   const has = existsSync(path)

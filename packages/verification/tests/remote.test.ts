@@ -30,7 +30,7 @@ import { soloFrom } from '../../work/tests/support/solo.ts'
 import { apply, checkRunner } from '../src/checks.ts'
 import { resolveBwrap } from '../src/contain.ts'
 import { withMachines, type Machine } from '../src/remote.ts'
-import { bootTree, makeRepo, type Tree } from './support/index.ts'
+import { bootTree, hiRes, makeRepo, withOptions, type Tree } from './support/index.ts'
 
 /** The environment and what is written to stderr are one for a process: the slowest tests have each their own. */
 const it = soloFrom(import.meta.filename, 3)
@@ -479,7 +479,7 @@ it('a machine that is away, cannot run a Check or gives no clean answer leads to
   // The last field: the result is one of this Check, so what the command printed there is kept.
   const cases: [string, Faults, RegExp, true?][] = [
     ['away', { hello: 'down' }, /^other: it could not be reached$/],
-    ['another protocol', { hello: { patch: { protocol: 3 } } }, /speaks protocol 3, and this Host 4$/],
+    ['another protocol', { hello: { patch: { protocol: 3 } } }, /speaks protocol 3, and this Host 5$/],
     ['another platform', { hello: { patch: { platform: 'plan9-mips' } } }, /is plan9-mips, and this Host linux-/],
     ['another git', { hello: { patch: { git: 'git version 1.9.5' } } }, /has git 1\.9\.5, and this Host \d+\.\d+/],
     ['another Node', { hello: { patch: { node: 'v1.2.3' } } }, /has Node v1\.2\.3, and this Host v\d+\./],
@@ -580,7 +580,10 @@ it(
       `#!/bin/sh\ncase " $* " in *' --tmpfs '*) echo 'no containment on this machine' >&2; exit 1;; esac\nexec ${bwrap} "$@"\n`,
       { mode: 0o755 },
     )
+    const bare = mkdtempSync(join(bin, 'bare-'))
+    writeFileSync(join(bare, 'bwrap'), `#!/bin/sh\n${withOptions(bwrap, ['--tmpfs', hiRes()])}\n`, { mode: 0o755 })
     const cases: [string, { path?: string; readable?: string[]; faults?: Faults }, RegExp][] = [
+      ['no Time::HiRes', { path: `${bare}:${before}` }, /^other: it cannot run a Check: no perl with Time::HiRes runs at/],
       ['no containment', { path: `${weak}:${before}` }, /^other: it cannot run a Check: containment is not available: .*no containment on this machine/],
       [
         'a path that is not there',
@@ -591,7 +594,7 @@ it(
       [
         'the earlier protocol',
         { faults: { hello: { answer: '{"refused":"the request is not valid: : Unrecognized key: \\"sandbox\\""}' } } },
-        /^other: it does not take the hello of protocol 4: the request is not valid/,
+        /^other: it does not take the hello of protocol 5: the request is not valid/,
       ],
     ]
     for (const [name, { path: there, readable, faults }, why] of cases) {

@@ -18,7 +18,7 @@ summary: Which package owns what and is built on what, what each may import, and
 | [`runtime`](runtime/README.md) | Attempts of the Workers with a command line | Claude Code, Codex, Antigravity CLIs; DSH; `git` |
 | [`schedule`](schedule/README.md) | Declared Schedules and their Questions | Cordis, `yaml`, zod, `systemd-analyze` on Linux |
 | [`ui`](ui/README.md) | The dashboard | `node:http`, `yaml`, `tailscale` |
-| [`verification`](verification/README.md) | The Check, the check of quotations, and the limits of a case | [bubblewrap](https://github.com/containers/bubblewrap) or `sandbox-exec`; `git`, OpenSSH, Poppler, `undici` |
+| [`verification`](verification/README.md) | The Check, the check of quotations, and the limits of a case | [bubblewrap](https://github.com/containers/bubblewrap) or `sandbox-exec`; `git`, perl, OpenSSH, Poppler, `undici` |
 | [`website`](website/README.md) | Attempts through a website session | [AGX](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) (MIT) for [Gemini](website/docs/providers.md#gemini), [chat2api](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) (MIT) for [ChatGPT](website/docs/providers.md#chatgpt), [muse-cli](https://github.com/nikships/muse-cli) (MIT) for Muse |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger | DSH storage, zod, `yaml`, `git`, OpenSSH |
 

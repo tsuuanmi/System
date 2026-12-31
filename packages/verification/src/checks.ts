@@ -2,14 +2,15 @@ import { ATTEMPT_ENV, inNamespace, probeNamespace } from '@system/work/processes
 /**
  * The `checks` row: the Check runner. It checks one exact commit out into a scratch directory and runs the repository's
  * Check on it in a process namespace of its own, with the sandbox on under the whole containment of the platform, then removes
- * the checkout and the scratch directory, whatever happened. The process is run by DSH's subprocess service. How the
- * Check is held to its limit and how it is contained depend on the platform (`Platform`).
+ * the checkout and the scratch directory, whatever happened. The process is run by DSH's subprocess service. One
+ * script holds the Check to its limit everywhere (`SUPERVISE`); how it is contained depends on the platform (`Platform`).
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { Checker, CheckRequest, CheckResult } from '@system/work'
 import { absolute } from '@system/work/ssh'
+import { execFile } from 'node:child_process'
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, realpathSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
@@ -66,9 +67,9 @@ export function parseConfig(raw: unknown): ChecksConfig {
 /** The clocks of a Check: backstops, not budgets. */
 const CLOCKS = {
   checkoutMs: CHECKOUT_MS,
-  /** `timeout -k`: after the interrupt, a command still running is killed. */
+  /** After the interrupt at the limit, a command still running is killed. */
   killAfterMs: 10_000,
-  /** Past the Check's own limit, the abort signal ends a `timeout` that itself hangs. */
+  /** Past the Check's own limit, the abort signal ends a script that itself hangs. */
   backstopMs: 20_000,
   /** The grace of the whole process group after an abort, before it is killed. */
   graceMs: 5_000,
@@ -92,79 +93,32 @@ export interface CheckRunnerDeps extends Partial<typeof CLOCKS> {
   logins?(): string[]
 }
 
-/**
- * What `timeout` starts: a shell that becomes `/bin/sh -c <run>` (`$1` run) once `timeout` waits for it. A signal that reaches
- * `timeout` after its fork and before it has noted its child ends `timeout` at once, and the Check may send one to its
- * own group as its first act. `timeout` first sleeps (state `S`) when it waits, and then it has noted the child. Where
- * its state cannot be read, `grep` fails and the command starts at once. No variable is set, because one the Check's environment has would
- * change. No single quote may stand in it.
- */
-const START = `while grep -qvF ") S " "/proc/$PPID/stat"; do sleep 0.01; done 2>/dev/null
-exec /bin/sh -c "$1"`
+/** The perl of the system, never one of the `PATH`: that one is the Check's, and may lack the modules of `LIMIT`. */
+const PERL = '/usr/bin/perl'
 
 /**
- * How a Check runs: `timeout -s INT -k <kill> <limit> /bin/sh -c <run>`, by way of `START` (`$1` kill, `$2` limit, `$3` run).
- * Where the PATH has a `gnutimeout`, that is GNU's and holds the Check (`$5`): `timeout` is then the one of uutils, which with these
- * arguments kills at once and answers 137.
- * It writes a line into the file `$4` just before: while that is empty the Check never started, because bubblewrap or this
- * script failed.
- * `timeout` returns when its own child dies, but a wrapper (`corepack pnpm`, `uv run`) dies at the interrupt while the
- * test runner it started goes on printing its summary. So the Check's stdout goes through a fifo to a `cat`, which sees
- * end of file only when every process holding it has exited: after `timeout` returns, the shell waits for that `cat`, at
- * most `<kill>` seconds, and then kills what is left (the Check's process group). A Check that did not time out has its
- * group killed first, so nothing is waited for. An abort reaches the shell as SIGTERM and is passed on as an interrupt.
- * The shell exits with `timeout`'s status. The fifo lies beside `$4`, in the scratch directory of the Check, which the Host
- * removes: a shell killed with its namespace leaves nothing elsewhere.
- */
-const SUPERVISE = `trap 'exit 143' HUP INT TERM
-d="$4.out"
-mkfifo "$d" && echo >"$4" || exit 125
-command -v gnutimeout >/dev/null && set -- "$@" gnutimeout || set -- "$@" timeout
-exec 3>&1
-cat <"$d" >&3 &
-f=$!
-"$5" -s INT -k "$1" "$2" /bin/sh -c '${START}' system-check "$3" >"$d" 3>&- &
-p=$!
-trap 'kill -s INT "$p" 2>/dev/null' HUP INT TERM
-wait "$p"
-rc=$?
-while kill -0 "$p" 2>/dev/null; do
-  wait "$p"
-  rc=$?
-done
-trap 'exit 143' HUP INT TERM
-rm -f "$d"
-if [ "$rc" != 124 ]; then
-  kill -s KILL -- "-$p" 2>/dev/null
-fi
-{
-  timeout "$1" tail -f /dev/null
-  kill -s KILL -- "-$p" 2>/dev/null
-  kill -s KILL "$f" 2>/dev/null
-} >/dev/null 2>&1 3>&- &
-k=$!
-wait "$f"
-kill "$k" 2>/dev/null
-kill -s KILL -- "-$p" 2>/dev/null
-exit "$rc"
-`
-
-/**
- * The limit on macOS, which has no `timeout`: `$1` kill and `$5` the kill after an abort in seconds, `$2` limit, `$3` run.
- * It leads a process group of its own, and the Check is in it. At the limit the group gets an interrupt, and if the
- * command is still there after `<kill>` seconds it is killed with the whole group: the status is 124 either way
- * once the limit has passed. Otherwise it is the Check's own, 128 and the number for a signal. The file `$aborted`
+ * The limit of a Check: `$1` kill and `$4` the kill after an abort in seconds, `$2` limit, `$3` run, `$5` the file `begun`,
+ * into which the command's process writes a line just before it becomes the command: while that is empty the Check never
+ * started, because the containment, `SUPERVISE` or perl failed.
+ * It leads a process group of its own, and the Check is in it. At the limit the group gets an interrupt, and goes on if
+ * it was stopped; if the command is still there after `<kill>` seconds it is killed with the whole group. The status is
+ * 124 when the limit has passed, else the Check's own, 128 and the number for a signal. The file `<begun>.abort`
  * interrupts the group too, and its kill comes sooner: the subprocess service kills the script's shell after its own
- * grace, and that does not reach this group. The command is signalled by its process ID besides, because it may have left
+ * grace, and that need not reach this group. The command is signalled by its process ID besides, because it may have left
  * the group; only the loop signals it, so never after it was reaped.
+ *
+ * Before the kill this process joins the group of the shell, to report 124 then too. In a process namespace of Linux it
+ * cannot: that group is led from outside and has the number 0 there. So it is killed with its own group, and the shell
+ * reports 137.
  *
  * The abort is that file and not a signal: a signal says nothing of who sent it, and the Check may signal its own group.
  * So this process ignores HUP, INT and TERM, and the command starts with their defaults. A signal to a process that is
- * just starting can also be lost, and a file stays until it is seen. No single quote may stand in it.
+ * just starting can also be lost, and a file stays until it is seen. `$6` is the Check's own `PERL_BADLANG`, which
+ * `SUPERVISE` replaces.
  */
 const LIMIT = `use Time::HiRes qw(alarm);
 use POSIX ":sys_wait_h";
-my ($kill, $limit, $run, $abort, $aborted) = @ARGV;
+my ($kill, $limit, $run, $abort, $begun, $badlang) = @ARGV;
 my $shell = getpgrp;
 my ($late, $told, $seen, $due);
 $SIG{HUP} = $SIG{INT} = $SIG{TERM} = "IGNORE";
@@ -174,22 +128,24 @@ alarm $limit;
 defined(my $pid = fork) or exit 125;
 if (!$pid) {
   $SIG{HUP} = $SIG{INT} = $SIG{QUIT} = $SIG{TERM} = "DEFAULT";
+  length $badlang ? ($ENV{PERL_BADLANG} = $badlang) : delete $ENV{PERL_BADLANG};
+  my $mark;
+  open($mark, ">", $begun) && print($mark "\\n") && close($mark) or exit 125;
   exec "/bin/sh", "-c", $run;
   exit 126;
 }
 my $send = sub { kill $_[0], $pid; kill "-$_[0]", $$ };
-my $interrupt = sub { $told = 1; $send->("INT"); alarm $_[0]; $due = 0 };
+my $interrupt = sub { $told = 1; $send->("INT"); $send->("CONT"); alarm $_[0]; $due = 0 };
 until (waitpid($pid, WNOHANG) == $pid) {
   # First, so that the command has its own signals back before an interrupt.
   select(undef, undef, undef, 0.05);
-  if (!$seen && -e $aborted) {
+  if (!$seen && -e "$begun.abort") {
     $seen = 1;
     $interrupt->($abort);
   } elsif ($due && !$told) {
     $late = 1;
     $interrupt->($kill);
   } elsif ($due) {
-    # This process leaves the group it kills, and reports what it then reaps.
     setpgrp(0, $shell);
     $send->("KILL");
   }
@@ -198,19 +154,27 @@ exit($late ? 124 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
 `
 
 /**
- * `SUPERVISE` with what macOS has: `LIMIT` (`$6`) in place of `timeout`, and a watcher that is one process, so that
- * ending it leaves no sleep behind. It is ended with KILL: a TERM that arrives before the forked shell has become the
- * watcher is taken by the trap it inherited, and lost. An abort is a TERM to this shell and to all of its group, so it
- * ends the `cat` too: the output is not waited for any longer, and the last kill of the Check's group follows.
+ * How a Check runs: `LIMIT` (`$6`), with `$1` kill, `$2` limit, `$3` run, `$4` begun and `$5` the kill after an abort.
+ * `LIMIT` returns when its own child dies, but a wrapper (`corepack pnpm`, `uv run`) dies at the interrupt while the
+ * test runner it started goes on printing its summary. So the Check's stdout goes through a fifo to a `cat`, which sees
+ * end of file only when every process holding it has exited: after `LIMIT` returns, the shell waits for that `cat`, at
+ * most `<kill>` seconds, and then kills what is left (the Check's process group). A Check that did not time out has its
+ * group killed first, so nothing is waited for. The shell exits with the status of `LIMIT`. The fifo lies beside `$4`, in
+ * the scratch directory of the Check, which the Host removes: a shell killed with its namespace leaves nothing elsewhere.
+ *
+ * The watcher of that wait is one process, so that ending it leaves no sleep behind. It is ended with KILL: a TERM that
+ * arrives before the forked shell has become the watcher is taken by the trap it inherited, and lost. An abort is a TERM to
+ * this shell and to all of its group, so it ends the `cat` too: the output is not waited for any longer, and the last kill of
+ * the Check's group follows. With `PERL_BADLANG=0` perl does not complain, in the output of the Check, of a locale that the
+ * machine lacks.
  */
-const SUPERVISE_MACOS = `trap 'exit 143' HUP INT TERM
-d="$4.out"
-mkfifo "$d" && echo >"$4" || exit 125
+const SUPERVISE = `d="$4.out"
+mkfifo "$d" || exit 125
 exec 3>&1
 trap ': >"$4.abort"' HUP INT TERM
 cat <"$d" >&3 &
 f=$!
-/usr/bin/perl -e "$6" -- "$1" "$2" "$3" "$5" "$4.abort" >"$d" 3>&- &
+PERL_BADLANG=0 ${PERL} -e "$6" -- "$1" "$2" "$3" "$5" "$4" "$PERL_BADLANG" >"$d" 3>&- &
 p=$!
 wait "$p" 2>/dev/null
 rc=$?
@@ -218,11 +182,10 @@ while kill -0 "$p" 2>/dev/null; do
   wait "$p" 2>/dev/null
   rc=$?
 done
-rm -f "$d"
 if [ "$rc" != 124 ]; then
   kill -s KILL -- "-$p" 2>/dev/null
 fi
-/usr/bin/perl -e 'select(undef, undef, undef, $ARGV[0]); kill "-KILL", $ARGV[1]; kill "KILL", $ARGV[2]' -- "$1" "$p" "$f" >/dev/null 2>&1 3>&- &
+${PERL} -e 'select(undef, undef, undef, $ARGV[0]); kill "KILL", $ARGV[1]' -- "$1" "$f" >/dev/null 2>&1 &
 k=$!
 wait "$f" 2>/dev/null
 kill -s KILL "$k" 2>/dev/null
@@ -230,6 +193,17 @@ wait "$k" 2>/dev/null
 kill -s KILL -- "-$p" 2>/dev/null
 exit "$rc"
 `
+
+/** Rejects, saying why, where the perl that `LIMIT` needs does not run under `contained`. Any other failure there is not told. */
+export async function needPerl([file, ...args]: readonly string[], env: Record<string, string | undefined> = {}): Promise<void> {
+  const trial = `why=$(${PERL} -MTime::HiRes -MPOSIX -e 1 2>&1) || printf '%s\\n' "\${why:-it failed}"`
+  const why = await new Promise<string>((resolve) => {
+    execFile(file!, [...args, '/bin/sh', '-c', trial], { env: { PATH: process.env.PATH, ...env }, timeout: 30_000, killSignal: 'SIGKILL' }, (_, stdout) =>
+      resolve(stdout.trim()),
+    )
+  })
+  if (why) throw new Error(`no perl with Time::HiRes runs at ${PERL}, and it holds a Check to its limit: install it (${why}); the Check was not run`)
+}
 
 /**
  * The roots to hide, by their real path: the data of the machine (`roots`), on Linux `/run` with the sockets of the
@@ -255,10 +229,8 @@ interface Needs {
 }
 type Around = Pick<CheckRunnerDeps, 'namespace' | 'logins'>
 
-/** What a platform decides about a Check: the command that holds it to its limit, and its containment. */
+/** What a platform decides about a Check: its containment. */
 interface Platform {
-  /** The argv that runs `run` under the limit, and writes into the file `begun` just before. */
-  supervise(check: { run: string; limitSeconds: number; killAfterMs: number; graceMs: number; begun: string }): string[]
   /**
    * The command of the containment, up to the command it runs. Nothing runs in it unless the same arguments have just
    * worked on a command that does nothing; else it rejects.
@@ -270,16 +242,6 @@ interface Platform {
 
 /** Linux, and whatever is not macOS. */
 export const LINUX: Platform = {
-  supervise: ({ run, limitSeconds, killAfterMs, begun }) => [
-    '/bin/sh',
-    '-c',
-    SUPERVISE,
-    'system-check',
-    String(killAfterMs / 1000),
-    String(limitSeconds),
-    run,
-    begun,
-  ],
   async contain(config, needs, env) {
     const bwrap = resolveBwrap(config.bwrap ?? 'bwrap')
     const hidden = hiddenRoots(config, dataRoots())
@@ -299,19 +261,6 @@ export const LINUX: Platform = {
 }
 
 const MACOS: Platform = {
-  // After an abort the kill comes within the grace of the subprocess service.
-  supervise: ({ run, limitSeconds, killAfterMs, graceMs, begun }) => [
-    '/bin/sh',
-    '-c',
-    SUPERVISE_MACOS,
-    'system-check',
-    String(killAfterMs / 1000),
-    String(limitSeconds),
-    run,
-    begun,
-    String(Math.min(killAfterMs, graceMs * 0.8) / 1000),
-    LIMIT,
-  ],
   async contain(config, needs, env, { namespace = inNamespace, logins = () => [] }) {
     // A login can lie outside the homes, and in a directory that is opened.
     const hidden = hiddenRoots(config, [...dataRootsMacos(), ...logins()], true)
@@ -386,7 +335,17 @@ export function checkRunner(config: ChecksConfig, deps: CheckRunnerDeps): Checke
       const handle = deps.subprocess.spawn({
         argv: [
           ...contained,
-          ...platform.supervise({ run: check.run, limitSeconds: check.timeoutSeconds, killAfterMs: clocks.killAfterMs, graceMs: clocks.graceMs, begun }),
+          '/bin/sh',
+          '-c',
+          SUPERVISE,
+          'system-check',
+          String(clocks.killAfterMs / 1000),
+          String(check.timeoutSeconds),
+          check.run,
+          begun,
+          // After an abort the kill comes within the grace of the subprocess service.
+          String(Math.min(clocks.killAfterMs, clocks.graceMs * 0.8) / 1000),
+          LIMIT,
         ],
         cwd: worktree,
         env,
@@ -401,6 +360,7 @@ export function checkRunner(config: ChecksConfig, deps: CheckRunnerDeps): Checke
       const stderr = handle.collected.stderr?.readFrom(0).text ?? ''
       // What the policy binds may have changed since the trial, and the script may have failed to make its fifo.
       if (fstatSync(mark).size === 0) {
+        if (platform === LINUX) await needPerl(contained, env)
         const around = platform === MACOS ? 'the launchd job' : 'bubblewrap'
         const why = `${around}, or the script that starts the command in it, failed after a trial run that worked (${stderr.trim() || `exit status ${outcome.exitCode}, signal ${outcome.signal ?? 'none'}`}); the Check was not run`
         throw new Error(config.sandbox ? `containment is not available: ${why}` : why)

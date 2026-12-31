@@ -50,7 +50,7 @@ For systemd. You need a checkout whose `origin` is the repository to follow, wit
 
 ## From a checkout
 
-To try a change, the Host runs from a checkout on Linux: [the commands](../../.agents/project.md#commands). It needs Node.js 24.22.3 or a later 24 release with Corepack, bubblewrap 0.4.0 or later (`bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0, or no Host starts), Git 2.31 or later (2.41 for the Check), Python 3.8 or later and, to run a Work, a signed-in Worker CLI, with `gh` for a workspace with `pullRequest`.
+To try a change, the Host runs from a checkout on Linux: [the commands](../../.agents/project.md#commands). It needs Node.js 24.22.3 or a later 24 release with Corepack, bubblewrap 0.4.0 or later (`bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0, or no Host starts), Git 2.31 or later (2.41 for the Check), `/usr/bin/perl` with `Time::HiRes` for every Check (`perl -MTime::HiRes -e 1` must exit 0; the package `perl` has it), Python 3.8 or later and, to run a Work, a signed-in Worker CLI, with `gh` for a workspace with `pullRequest`.
 
 To run a Work from it:
 

@@ -2,8 +2,9 @@
  * The Check runner on real git repositories, a real `ctx.subprocess` and the real bubblewrap. TMPDIR is a directory of
  * this file's own, so the scratch directories of the runs are all that is in it and "nothing left" can be counted.
  *
- * The macOS implementation is reached by the `platform` the runner is given, and runs on Linux too. Its tests stand in
- * for bubblewrap with a command that makes no namespace, so nothing but the script ends what a Check leaves behind.
+ * The macOS implementation is reached by the `platform` the runner is given, and runs on Linux too. One script holds a Check
+ * to its limit on both. The tests of it as on macOS stand in for bubblewrap with a command that makes no namespace, so nothing
+ * but the script ends what a Check leaves behind.
  */
 import assert from 'node:assert/strict'
 import childProcess, { execFileSync, spawn, spawnSync } from 'node:child_process'
@@ -34,11 +35,11 @@ import { addWorktree, git } from '@system/git'
 import type { Check, Checker, CheckRequest, CheckResult } from '@system/work'
 import { soloFrom } from '../../work/tests/support/solo.ts'
 import { apply, checkRunner, type ChecksConfig } from '../src/checks.ts'
-import { toolchainRoots } from '../src/contain.ts'
+import { resolveBwrap, toolchainRoots } from '../src/contain.ts'
 import { settleScratch } from '../src/scratch.ts'
 import { macos } from '../../work/src/macos.ts'
 import { macosHere } from '../../work/tests/support/macos.ts'
-import { allows, bootTree, hangingFilter, makeRepo, makeRepoIn, type Tree } from './support/index.ts'
+import { allows, bootTree, hangingFilter, hiRes, makeRepo, makeRepoIn, withOptions, type Tree } from './support/index.ts'
 
 /** The environment, the builtins of Node and the directory whose scratch directories are counted are one for a process: the slowest tests have each their own. */
 const it = soloFrom(import.meta.filename, 3)
@@ -79,7 +80,7 @@ const scratches = () => readdirSync(tmp).filter((name) => name.startsWith('syste
 const worktrees = async (repository: string) =>
   (await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').filter((l) => l.startsWith('worktree '))
 
-/** For what needs bubblewrap's containment, `/proc`, or the `timeout` of coreutils. */
+/** For what needs bubblewrap's containment or `/proc`. */
 const onlyLinux = process.platform === 'linux' ? false : `holds on Linux only, not on ${process.platform}`
 /** The implementations this machine can run. The containment of macOS has tests of its own. */
 const RUNS = [
@@ -102,12 +103,11 @@ function onPath(t: TestContext, scripts: Record<string, string> = {}): string {
 }
 
 /**
- * Until the test ends, `bwrap` on the PATH only runs the command it is given, and `timeout` and `systemd-run`, which macOS
- * lacks, fail: so the subprocess service holds a run by its process group, as it does there.
+ * Until the test ends, `bwrap` on the PATH only runs the command it is given, and `systemd-run`, which macOS lacks, fails: so
+ * the subprocess service holds a run by its process group, as it does there.
  */
 function asOnMac(t: TestContext): void {
-  const lacking = (name: string) => `echo "there is no ${name} command" >&2\nexit 99`
-  onPath(t, { bwrap: 'while [ "$1" != -- ]; do shift; done\nshift\nexec "$@"', timeout: lacking('timeout'), 'systemd-run': lacking('systemd-run') })
+  onPath(t, { bwrap: 'while [ "$1" != -- ]; do shift; done\nshift\nexec "$@"', 'systemd-run': 'echo "there is no systemd-run command" >&2\nexit 99' })
 }
 
 /** A directory of the test's own, removed when the test ends. */
@@ -252,7 +252,7 @@ it('a command that outlives its limit times out, with the limit and the kill del
   assert.deepEqual([long.timedOut, long.exitCode], [false, 0])
   await assertCleaned(repository, 'after the long limit')
   const runs: Promise<CheckResult>[] = []
-  // With the sandbox, and without it as the row leaves it; and the macOS script.
+  // With the sandbox, and without it as the row leaves it; and as on macOS.
   await sideBySide(t, RUNS, async ({ platform, sandbox }, ask, number) => {
     if (platform === 'darwin') {
       // The others have used the PATH once their commands run, and these last for the kill delay.
@@ -264,31 +264,20 @@ it('a command that outlives its limit times out, with the limit and the kill del
     // Neither sleep ends by itself, and the backstop, which also ends a run, gives another status than the limit: 124 says
     // that the limit ended the command and the kill delay the background one.
     // Contained, the row has the delay that the runner itself sets; without the sandbox another one. On Linux it is long:
-    // `timeout` says 124 only when its command is gone before the delay is over, however slow the machine is.
+    // the status is 124 only when the command is gone before the delay is over, however slow the machine is.
     const run = runner({ sandbox }, { platform, ...(sandbox ? {} : { killAfterMs: platform === 'linux' ? 11_000 : 1_000 }), backstopMs: 240_000 }).run(
       ask(check(`ps -o args= -p $PPID; ${nap(number)} & ${nap(number)}`, 1)),
     )
     runs.push(run)
     const result = await run
     assert.deepEqual([result.timedOut, result.exitCode], [true, 124], row)
-    // The command prints its parent, the `timeout` that holds it to both: seconds, whatever the machine takes to run it.
-    if (platform === 'linux') assert.match(result.stdout, sandbox ? /^(gnu)?timeout -s INT -k 10 1 / : /^(gnu)?timeout -s INT -k 11 1 /)
+    // The command prints its parent, which holds it to both: seconds, whatever the machine takes to run it.
+    const delay = sandbox ? 10 : platform === 'linux' ? 11 : 1
+    assert.ok(result.stdout.startsWith('/usr/bin/perl -e ') && result.stdout.includes(` -- ${delay} 1 `), `${row}: ${result.stdout}`)
     // The wait for the background sleep has the same delay, and only its length shows it: 12 s with the limit where it
     // is 11 s. A tenfold delay is over the bound there, and a slow machine has 48 s to spare.
     assert.ok(result.durationMs < 60_000, `${row}: the background child was ended after the kill delay: the run took ${result.durationMs} ms`)
     assert.equal(spawnPgrep(nap(number)), '', `${row}: no sleep of the Check is left on the machine`)
-  })
-})
-
-test('where `gnutimeout` is on the PATH it holds the Check to its limit, and not a `timeout` that kills at once and answers 137', {
-  skip: onlyLinux,
-}, async (t) => {
-  // GNU's on this machine, under either name. Told to send KILL it does what the `timeout` of uutils does with `-s INT -k`.
-  const gnu = execFileSync('/bin/sh', ['-c', 'command -v gnutimeout || command -v timeout'], { encoding: 'utf8' }).trim()
-  onPath(t, { timeout: `[ "$1" != -s ] || { shift 4; set -- -s KILL "$@"; }\nexec ${gnu} "$@"`, gnutimeout: `exec ${gnu} "$@"` })
-  await sideBySide(t, [true, false], async (sandbox, ask) => {
-    const { timedOut, exitCode, stdout } = await runner({ sandbox }).run(ask(check("trap 'echo told; exit' INT; while :; do sleep 0.1; done", 1)))
-    assert.deepEqual([timedOut, exitCode, stdout], [true, 124, 'told\n'], `sandbox ${sandbox}`)
   })
 })
 
@@ -641,110 +630,99 @@ it('macOS: a Check past its limit is interrupted, then killed after the grace, a
   })
 })
 
-it('macOS: a Check that ends by itself reports its status, also 124 and 137 and after a signal to its own group that it ignores, and nothing of the script outlives it', async (t) => {
-  asOnMac(t)
+it('a Check that ends by itself reports its status, also 124 and 137 and after a signal to its own group that it ignores, and nothing of the script outlives it', async (t) => {
   // The command that signals its group outlasts what is left to it after an abort, 0.8 s with this grace.
-  const signalled = (signal: string) => `trap '' ${signal}; kill -${signal} 0; sleep 2; echo after; exit 0`
+  const signalled = (signal: string) => `trap '' ${signal}; kill -${signal} 0; sleep 2; echo after; exit 3`
   const cases: [string, number, string?][] = [
     ['exit 0', 0],
     ['exit 3', 3],
     ['exit 124', 124],
     ['exit 137', 137],
     ['kill -s KILL $$', 137],
-    [signalled('TERM'), 0, 'after\n'],
-    [signalled('HUP'), 0, 'after\n'],
+    // Of the script's own files it has none open.
+    ['if { true >&3; } 2>/dev/null; then exit 4; fi', 0],
+    // What it leaves behind holds the output, and is ended at once.
+    ['sleep 60 & exit 3', 3],
+    // To the whole group, the process that holds it to its limit included.
+    ['kill -s TERM 0; sleep 5', 143],
+    // As its first act, with the arguments that it has as `/bin/sh -c <run>`.
+    ...['HUP', 'INT', 'TERM'].map((signal): [string, number, string] => [signalled(signal), 3, 'after\n']),
   ]
-  await sideBySide(t, cases, async ([command, exitCode, more = ''], ask) => {
-    const mac = macRunner({ killAfterMs: 30_000, graceMs: 1_000 })
-    const result = await mac.runner.run(ask(check(`cat a.txt; echo err >&2; ${command}`)))
-    // As on Linux, where 124 is the status of the limit.
-    assert.deepEqual(
-      [result.exitCode, result.signal, result.timedOut, result.stdout, result.stderr],
-      [exitCode, null, exitCode === 124, `one\n${more}`, 'err\n'],
-      command,
-    )
+  const ends = async (command: string, exitCode: number, stdout: string, row: string, result: CheckResult) => {
+    // 124 is the status of the limit.
+    assert.deepEqual([result.exitCode, result.signal, result.timedOut, result.stdout, result.stderr], [exitCode, null, exitCode === 124, stdout, ''], row)
     // The watcher of the kill delay is ended, not waited for.
-    assert.ok(result.durationMs < 30_000, `${command}: the run took ${result.durationMs} ms`)
+    assert.ok(result.durationMs < 30_000, `${row}, ${command}: the run took ${result.durationMs} ms`)
+  }
+  const clocks = { killAfterMs: 30_000, graceMs: 1_000 }
+  // In a locale that the machine does not have, of which perl says nothing in the output of the Check, whose own setting for that stays.
+  const env = { LC_ALL: 'none_NONE.UTF-8', PERL_BADLANG: '7' }
+  for (const sandbox of onlyLinux ? [] : [true, false])
+    await sideBySide(t, [...cases, ['exit $PERL_BADLANG', 7] as const], async ([command, exitCode, stdout = ''], ask) => {
+      const result = await runner({ sandbox, env }, clocks).run(ask(check(command)))
+      await ends(command, exitCode, stdout, `${command}, sandbox ${sandbox}`, result)
+    })
+  asOnMac(t)
+  await sideBySide(t, cases, async ([command, exitCode, stdout = ''], ask) => {
+    const mac = macRunner(clocks)
+    await ends(command, exitCode, stdout, `${command}, as on macOS`, await mac.runner.run(ask(check(command))))
     mac.assertNothingLeft(command)
   })
 })
 
-/**
- * A `timeout` that is slow to note the child it has forked: it is stopped until a signal waits for it, and for a second when
- * none comes. Like the one of coreutils it leads a group, ends at a signal while it has noted no child, and passes a
- * later one on. It keeps no limit.
- */
-const SLOW_TIMEOUT = `#!/usr/bin/perl
-use POSIX ();
-splice @ARGV, 0, 5;
-setpgrp(0, 0);
-my $noted;
-my %number = (HUP => 1, INT => 2, TERM => 15);
-# The process that lets this one go on ignores the signals from its start.
-$SIG{$_} = "IGNORE" for keys %number;
-my $slow = $$;
-my $status = sub { open my $file, "<", "/proc/$slow/status" or exit; join "", <$file> };
-if (!fork) {
-  close STDOUT;
-  select undef, undef, undef, 0.01 until $status->() =~ /^State:\\tT/m;
-  for (1 .. 100) {
-    last if $status->() =~ /^ShdPnd:\\t0*[1-9a-f]/m;
-    select undef, undef, undef, 0.01;
-  }
-  kill "CONT", $slow;
-  exit;
-}
-$SIG{$_} = sub { $noted ? kill($_[0], $noted) : POSIX::_exit(128 + $number{$_[0]}) } for keys %number;
-my $child = fork;
-if (!$child) {
-  $SIG{$_} = "DEFAULT" for keys %number;
-  exec @ARGV;
-}
-kill "STOP", $$;
-# Each turn of a loop lets perl run the handler of a signal that has come.
-for (1 .. 10) { $noted = $child if $_ == 10 }
-1 until waitpid($child, 0) == $child;
-exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
-`
-
-test("a Check's command starts only when `timeout` has noted it, so a signal to its own group as its first act does not end the Check", {
+test('a Check past its limit that ignores the interrupt is killed after the delay and has status 137, as of a command that was killed, and one that is stopped goes on to take the interrupt', {
   skip: onlyLinux,
 }, async (t) => {
-  // Under the name that holds a Check on every Linux machine; what else the script asks of `timeout` goes to the real one.
-  writeFileSync(join(onPath(t), 'gnutimeout'), SLOW_TIMEOUT, { mode: 0o755 })
-  const cases = [true, false].flatMap((sandbox) => ['HUP', 'INT', 'TERM'].map((signal) => ({ sandbox, signal })))
-  await sideBySide(t, cases, async ({ sandbox, signal }, ask) => {
-    const command = `trap '' ${signal}; kill -${signal} 0; echo after; ps -o args= -p $$; exit 3`
-    const result = await runner({ sandbox }).run(ask(check(command)))
-    assert.deepEqual(
-      [result.exitCode, result.timedOut, result.stdout, result.stderr],
-      [3, false, `after\n/bin/sh -c ${command}\n`, ''],
-      `${signal}, sandbox ${sandbox}`,
-    )
+  const cases = [true, false].flatMap((sandbox) => [
+    { sandbox, command: "trap 'echo told' INT; echo begun; while :; do sleep 0.1; done", ended: [137, false, 'begun\ntold\n'], least: 2_000 },
+    { sandbox, command: 'echo begun; kill -s STOP $$', ended: [124, true, 'begun\n'], least: 1_000 },
+  ])
+  await sideBySide(t, cases, async ({ sandbox, command, ended, least }, ask) => {
+    const { exitCode, timedOut, stdout, durationMs } = await runner({ sandbox }, { killAfterMs: 1_000 }).run(ask(check(command, 1)))
+    assert.deepEqual([exitCode, timedOut, stdout], ended, `${command}, sandbox ${sandbox}`)
+    assert.ok(durationMs >= least, `${command}, sandbox ${sandbox}: ${durationMs} ms`)
   })
 })
 
-test('a Check starts at once where the state of `timeout` cannot be read, and one whose `timeout` hangs is ended 20 s past its limit', {
-  skip: onlyLinux,
-}, async (t) => {
-  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  // What grep answers for a file it cannot read.
-  const bin = onPath(t, { grep: 'exit 2' })
-  const result = await plain().run(request(trees[0]!, check('echo ran; exit 3', 5)))
-  assert.deepEqual([result.exitCode, result.stdout], [3, 'ran\n'])
-
-  // It takes no signal, and ends by itself so that a run that nothing ends fails here. The clock runs out once it hangs.
-  const hangs = join(bin, 'hangs')
-  const hang = `sleep 120.${RUN}`
-  script(join(bin, 'gnutimeout'), `trap '' HUP INT TERM\ntouch '${hangs}'\nexec ${hang}`)
+test('a Check whose limit is not kept, because it stopped the process that keeps it, is ended 20 s past its limit', { skip: onlyLinux }, async (t) => {
+  // The clock runs out once that process is stopped.
+  const stopped = join(tmp, 'stopped')
   const clock = AbortSignal.timeout
-  const backstop = new AbortController()
-  t.mock.method(AbortSignal, 'timeout', (ms: number) => (ms === 25_000 ? backstop.signal : clock.call(AbortSignal, ms)))
-  const pending = plain({ graceMs: 1_000 }).run(request(trees[0]!, check('true', 5)))
-  while (!existsSync(hangs)) await delay(20, undefined, { signal: t.signal })
-  backstop.abort()
+  const backstops: AbortController[] = []
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    if (ms !== 25_000) return clock.call(AbortSignal, ms)
+    backstops.push(new AbortController())
+    return backstops.at(-1)!.signal
+  })
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const pending = plain({ graceMs: 1_000 }).run(request(trees[0]!, check(`kill -s STOP $PPID; touch ${stopped}; ${nap(5)}`, 5)))
+  await untilOr(pending, () => existsSync(stopped))
+  backstops.forEach((backstop) => backstop.abort())
   const ended = await pending
-  assert.deepEqual([ended.timedOut, ended.exitCode === 0, running(hang)], [true, false, 0])
+  assert.deepEqual([backstops.length, ended.timedOut, ended.exitCode === 0, running(nap(5))], [1, true, false, 0])
+})
+
+test('where perl has no `Time::HiRes`, or is not there, a Check rejects with that as the reason and its command never runs', { skip: onlyLinux }, async (t) => {
+  const real = resolveBwrap('bwrap')
+  const marker = join(tmp, 'ran-without-perl')
+  const cases: [string, boolean, string[], RegExp][] = [
+    ['no module, contained', true, ['--tmpfs', hiRes()], /Can't locate Time\/HiRes\.pm/],
+    ['no module', false, ['--tmpfs', hiRes()], /Can't locate Time\/HiRes\.pm/],
+    // An empty file that nobody may run stands for none.
+    ['no perl', false, ['--ro-bind', '/dev/null', '/usr/bin/perl'], /\/usr\/bin\/perl: .*denied/i],
+  ]
+  for (const [name, sandbox, options, why] of cases) {
+    const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+    onPath(t, { bwrap: withOptions(real, options) })
+    await assert.rejects(runner({ sandbox }).run(request(trees[0]!, check(`touch ${marker}`))), (error: Error) => {
+      assert.match(error.message, /^no perl with Time::HiRes runs at \/usr\/bin\/perl, .*the Check was not run$/s, name)
+      assert.match(error.message, why, name)
+      return true
+    })
+    process.env.PATH = environment.PATH
+    assert.ok(!existsSync(marker), name)
+    await assertCleaned(repository, name)
+  }
 })
 
 it('macOS: an abort ends a Check that ignores the interrupt before its group is killed, also while its output is waited for', async (t) => {

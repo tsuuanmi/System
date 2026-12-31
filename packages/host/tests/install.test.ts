@@ -679,6 +679,9 @@ it('the sudo commands are printed, and run only on a terminal after y', { timeou
   bare.standIn('apt-get')
   bare.env.PATH = bare.bin
   stopped(await install(bare), '  sudo apt-get update\n  sudo apt-get install -y git bubblewrap\n')
+  // Nor a perl with the module that holds a Check to its limit.
+  const noModule = bare.text.replace('/usr/bin/perl -M', '/nonexistent/perl -M')
+  stopped(await install(bare, [], noModule), '  sudo apt-get install -y git bubblewrap perl\n')
   assert.doesNotMatch(bare.called(), /^(sudo|apt-get)/m)
 
   // A refused linger is the one command whose answer may be no: the install goes on.

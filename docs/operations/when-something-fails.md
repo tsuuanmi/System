@@ -11,6 +11,7 @@ First ask `system host status`, and read the Host's log: `journalctl --user -u s
 | --- | --- |
 | `not connected` | No Host serves this home, or one is still starting, for a minute or longer. When `systemctl --user is-active system-host` prints `active` or `activating`, ask again; otherwise start it. **Do not submit a new Work to recover an old one** |
 | "no process namespace can be made", or a Check rejected with "containment" | `bwrap` is missing or may not make user namespaces: [allow them](#allow-bubblewrap-its-namespaces-on-ubuntu-2404) |
+| A Check rejected with "no perl with Time::HiRes" | [What holds a Check to its limit](../../packages/verification/docs/containment.md#the-time-limit) is missing: install the package `perl` |
 | Exit 3 | A Host already serves this home, or another check runs. On a shared machine it can be [another user](install.md#on-a-machine-that-others-use) |
 | "Cannot find module" with a path under `current`, or no `bin/system` | The install is damaged or missing. In a checkout: `pnpm --silent host update` |
 | A new login shell has lost its `PATH` | Delete an empty `~/.bash_profile` |

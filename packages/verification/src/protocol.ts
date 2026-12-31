@@ -9,7 +9,7 @@ import { plain, sha } from '@system/work/elsewhere'
 import { absolute } from '@system/work/ssh'
 import { z } from 'zod'
 
-export const PROTOCOL = 4
+export const PROTOCOL = 5
 /** The ref a bundle carries its commit under. */
 export const BUNDLE_REF = 'refs/system/check'
 /** The end of each output stream that a Check keeps, in bytes, so never more characters. */

@@ -128,13 +128,16 @@ namespace_works() {
   "${space[@]}" ${2:+"${space[@]}"} /bin/sh -c '"$@"; exit $?' system-command /bin/true </dev/null
 }
 
-# Install the packages given that are missing, by the command or the file each one brings: <command>=<package>.
+# Whether the perl of the system has the module $1. Time::HiRes holds a Check to its limit.
+perl_has() { [[ $1 == *::* ]] && /usr/bin/perl -M"$1" -e 1 2>/dev/null; }
+
+# Install the packages given that are missing, by the command, the file or the perl module each one brings: <command>=<package>.
 missing_packages() {
   local pair name
   MISSING=()
   for pair in "$@"; do
     name=${pair%%=*}
-    command -v "$name" >/dev/null || [[ $name == /* && -e $name ]] || MISSING+=("${pair#*=}")
+    command -v "$name" >/dev/null || [[ $name == /* && -e $name ]] || perl_has "$name" || MISSING+=("${pair#*=}")
   done
 }
 need_commands() {
@@ -152,10 +155,10 @@ need_commands() {
 
 restricted() { [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null) == 1 ]]; }
 
-# Step 3: git, and a bubblewrap that really runs.
+# Step 3: git, perl, and a bubblewrap that really runs.
 need_packages() {
   local why first
-  need_commands git=git bwrap=bubblewrap
+  need_commands git=git bwrap=bubblewrap Time::HiRes=perl
   why=$(namespace_works bwrap 2>&1) && return
   restricted ||
     die "bubblewrap cannot make a process namespace (${why:-it exited with an error}): allow unprivileged user namespaces and run this again."
@@ -517,6 +520,7 @@ finish_check() {
 check_host() {
   look git 'the script installs it, with sudo' command -v git
   if [[ $OS == Linux ]]; then
+    look 'perl, with Time::HiRes' 'the script installs it, with sudo' perl_has Time::HiRes
     look 'bubblewrap, with a namespace' 'the script installs it, with sudo, and where AppArmor stops it allows it that' namespace_works bwrap
   fi
   look "a release in $HOME_DIR" 'the script installs it' test -e "$HOME_DIR/current"
@@ -556,7 +560,7 @@ git_builds() { [[ $(minor_of "$GIT_BUILD") == "$(minor_of "$GIT")" ]] && missing
 worker_packages() {
   local xz=xz-utils
   command -v apt-get >/dev/null || xz=xz
-  PACKAGES=(git=git bwrap=bubblewrap socat=socat curl=curl xz=$xz)
+  PACKAGES=(git=git bwrap=bubblewrap Time::HiRes=perl socat=socat curl=curl xz=$xz)
   if ! git_fits && git_builds && command -v apt-get >/dev/null; then PACKAGES+=("${GIT_NEEDS[@]}"); fi
 }
 packages_there() { worker_packages; missing_packages "${PACKAGES[@]}"; [[ ${#MISSING[@]} -eq 0 ]]; }
