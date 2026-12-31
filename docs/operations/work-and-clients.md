@@ -69,7 +69,7 @@ Then [start CI](#start-ci) for the new head. Never close and reopen, rebase or f
 Two to four ready pull requests, those of a merge order first and in its order:
 
 1. For each, `check` succeeded on its head, the gate misses only a newer run, and what it asks has the operator's yes.
-2. Squash their heads onto a branch of the newest `dev`, in that order, without a conflict. Open a draft with their `Docs-Unchanged` lines and [start CI](#start-ci) for it. Close it afterwards, never merge it.
+2. Squash their heads onto a branch of the newest `dev`, in that order, without a conflict. Open a draft with their `Docs-Unchanged` lines, put the [label `hold`](../../packages/merge/docs/drafts-and-hold.md#the-label-hold) on it, then [start CI](#start-ci) for it. Close it afterwards, never merge it.
 3. Green: squash-merge them in that order, without waiting for `check`; a red one stops the rest. Red: merge nothing and split the group.
 4. When a head, or `dev` by another merge, moved, begin again.
 
