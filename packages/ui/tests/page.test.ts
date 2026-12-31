@@ -4412,10 +4412,15 @@ test('the quota has a column for the first Provider that a command signs in, one
   assert.equal(declared('.pv>section+section'), 'margin-top:16px')
   // Three or more of a website that have nothing to say are one line, which opens to them and stays so over a read.
   const works = (provider: string, count: number) => Array.from({ length: count }, (_, n) => account(`${provider}/${n + 1}`, 'headroom'))
-  const [three, two, four] = [works('muse-website', 3), works('kimi-website', 2), works('claude-code', 4)]
+  const [muse, two, four] = [works('muse-website', 4), works('kimi-website', 2), works('claude-code', 4)]
   const ten = works('gemini-website', 10).map((one, n) => (n === 3 ? { ...one, state: 'signed-out' } : one))
-  const shown = made(quiet, { workers: { result: { workers: [...ten, ...three, ...two, ...four] } as any } })
-  const folds = await page(shown)
+  // One that Home asks to sign in is none of them, whatever its Worker says.
+  muse[1]!.state = 'blind'
+  const asks = (answer: any) => {
+    quiet(answer)
+    answer.operator.signedOut.items = [{ account: 'muse-website/2' }]
+  }
+  const folds = await page(made(asks, { workers: { result: { workers: [...ten, ...muse, ...two, ...four] } as any } }))
   for (const phone of [true, false]) {
     folds.turn(phone)
     for (const open of [false, true]) {
@@ -4451,15 +4456,18 @@ test('the quota has a column for the first Provider that a command signs in, one
         Kimi 1
         Kimi 2
         ### Muse
+        Muse 2 ! Signed out
         + 3 ready
           Muse 1
-          Muse 2
           Muse 3
+          Muse 4
       `,
         `${phone} ${open}`,
       )
     }
   }
+  pressRow(folds, 'quota-muse-website/2')
+  assert.equal(text(paneOf(folds.byId('view').innerHTML)), 'Muse 2 muse-website/2 Signed out')
 })
 
 /** The dots of a text of the page: the name that each says, and its colour. */
