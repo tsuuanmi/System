@@ -98,9 +98,8 @@ const countOf = (x) => {
 // how many results of its Topics wait.
 const placeRow = (x, now) => {
   const wrong = cap1(FAULTS.filter((f) => x.topics.some((t) => faultsOf(t).includes(f))).join(', ')),
-    waiting = x.topics.flatMap((t) => t.results).filter(waitsNow).length,
     [right, under] = x.direction
-      ? [waiting ? waiting + ' for you' : '', { proposed: 'Proposed', paused: 'Paused' }[x.state] || countOf(x)]
+      ? [waitSays(waitingOf(x.topics)), { proposed: 'Proposed', paused: 'Paused' }[x.state] || countOf(x)]
       : [countOf(x), '']
   return linkRow(x.row, x.to, x.title, now, right, under, wrong)
 }
@@ -129,10 +128,11 @@ const projects = (P, { x: at, t } = {}) =>
     return rows || lines ? `<section class="proj"><h2>${whose(p, 'No project')}</h2><section>${rows}</section>${lines}</section>` : ''
   }).join('')
 
-// What stands under the title of a direction, `h` the level of a heading there; of the Topics of none only their rows. Beside the
+// What stands under the title of a direction, `h` the level of a heading there; of the Topics of none only what waits and their rows. Beside the
 // list, where these rows stand too, theirs have an ID of their own.
 const placeHtml = (P, x, h) => {
-  const rows = x.topics.map((t) => topicRow(t, false, wide() ? 'in-' : '')).join(''),
+  const answers = forYou(x.topics),
+    rows = x.topics.map((t) => topicRow(t, false, wide() ? 'in-' : '')).join(''),
     unread =
       (x.left
         ? bad(`${n(x.left, 'topic')} ${x.left === 1 ? 'is left out: its ID is not plain.' : 'are left out: their IDs are not plain.'}`)
@@ -146,7 +146,9 @@ const placeHtml = (P, x, h) => {
     }[x.state]
   return `<p class="d">${dots([whose(x.project, 'No project'), said])}</p>${
     x.direction
-      ? `${x.goal ? `<p class="note gap">${asText(x.goal)}</p>` : ''}${directionButtons(x)}${headedBy(h, 'Topics', (rows || none(lacks(x) ? 'Not known.' : 'No topic yet.')) + unread)}${feedback && headedBy(h, 'Feedback', feedback)}`
-      : `<div class="gap">${rows}</div>${unread}`
+      ? `${x.goal ? `<p class="note gap">${asText(x.goal)}</p>` : ''}${directionButtons(x)}${answers && headedBy(h, 'For you', answers)}${headedBy(h, 'Topics', (rows || none(lacks(x) ? 'Not known.' : 'No topic yet.')) + unread)}${feedback && headedBy(h, 'Feedback', feedback)}`
+      : answers
+        ? headedBy(h, 'For you', answers) + headedBy(h, 'Topics', rows + unread)
+        : `<div class="gap">${rows}</div>${unread}`
   }`
 }

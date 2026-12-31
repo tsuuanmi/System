@@ -6,7 +6,7 @@ covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/work
 
 ## Home
 
-It has what waits for you, and below it your Accounts by Provider with the quota of each, and the release. On a computer they stand at the top while the list is empty. What runs is on [Tasks](#tasks). The list shows the Accounts to sign in, what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, and with `schedules` each proposed direction of research and each proposed result of the kinds development and operations. A press on one of these leads to it on Research, where you [answer it](answer-research.md).
+It has what waits for you, and below it your Accounts by Provider with the quota of each, and the release. On a computer they stand at the top while the list is empty, and beside it while only rows of Research wait. What runs is on [Tasks](#tasks). The list shows the Accounts to sign in, what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, and with `schedules` what waits on Research: each proposed direction, and one row for each other direction with the number of its proposed results of the kinds development and operations, such as "10 to review". Those of Topics without a direction are one row for each Project, named as on Research. A press on one of these leads to its page there, where you [answer](answer-research.md).
 
 - `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press; where that sentence is too long for a heading, the whole text.
 - `#41` in a question can be of another repository than the page takes it for: read in the dialog which one its link opens.
@@ -19,7 +19,7 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 - `~` stands before a percent that was read over an hour ago, or whose Account no longer tells its quota; "Read 07:00" says when. A window that has begun again since that reading says "has reset" and has no percent.
 - **Paused** means that only a time stops the Account: it works again then by itself. The time stands there only where no line below says it.
 - An Account of a website that reports no window is its name, with why it does no work now. Three or more of one website that have nothing but their name are one line, such as **9 ready**, which opens to them.
-- A press on an Account opens the rest: on a computer beside the list, and in a dialog on a phone or while the list is empty.
+- A press on an Account opens the rest: on a computer beside the list, and in a dialog on a phone, or while no question or sign-in waits and no other Account is open.
 
 ## Tasks
 
@@ -33,11 +33,12 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 
 Below them each Project has its directions, and a direction leads to its Topics:
 
-- The small line of a direction is the number of its Topics, or **Proposed** or **Paused**. At its right stands how many results of its Topics wait on Home, such as "2 for you". **Other topics** are those of no direction, called **Topics** where the Project has none. A sign says what is wrong with one of the Topics behind the row.
+- The small line of a direction is the number of its Topics, or **Proposed** or **Paused**. At its right stands how many results of its Topics wait, such as "2 for you", without the insights. The row of a Topic says it too, in place of its time. **Other topics** are those of no direction, called **Topics** where the Project has none. A sign says what is wrong with one of the Topics behind the row.
 - A Topic is of the direction that its outline names, else of one that lists it, also one of another Project; of several that list it, an approved one comes before a proposed one, and that before a paused one. With a Project chosen, it stands among the other topics of its own Project while that direction is not shown.
-- The page of a direction has its state, its goal, its Topics and, under **Feedback**, what you said about it, as the page of a Topic has it too. On a computer the Topics of the row that is open stand below it in the list too.
+- **For you** on the page of a direction, and on that of the other Topics, has the proposed results of all its Topics that you can answer, each under the name of its Topic: the best evidence first, and the insights last. It is not there where none is proposed.
+- The page of a direction has its state, its goal, For you, its Topics and, under **Feedback**, what you said about it, as the page of a Topic has it too. On a computer the Topics of the row that is open stand below it in the list too.
 
-A Topic with an outline has the part **Outline**: its points with their states, and what was changed in it. A point with an answer opens to the answer, the level of evidence with why, what is missing and the sources, each a link with the name of its site. **Results** at the end of a report, or in its place where there is none, is what came of it: first what is still proposed, which has no word at its right.
+A Topic with an outline has the part **Outline**: its points with their states, and what was changed in it. A point with an answer opens to the answer, the level of evidence with why, what is missing and the sources, each a link with the name of its site. **Results** at the end of a report, or in its place where there is none, is what came of it: first what is still proposed, which has no word at its right. Here and in For you the results stay in their order until you leave the page: one that you answered stays in its place, and one that comes meanwhile stands below the others.
 
 These are files that a program outside the Host writes into `projects/<project>/research/` of the Host home, and that the page changes in no case: `directions/<direction>.yml`, `topics/<topic>.yml` and `outcomes.yml` ([their form](../src/learning.ts)). A file that cannot be used is left out whole, and of `outcomes.yml` the single entry. A Topic ID that is not made of lowercase letters and digits with single hyphens between them is left out too, and counted. The page then says so, on the list, on the page of a direction and on that of the other topics: "2+ topics" where a direction may have more, **Not known** in place of a part, and why. Fields that are not shown, such as `private` of a direction, are not given to the page.
 

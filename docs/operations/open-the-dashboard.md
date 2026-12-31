@@ -1,5 +1,5 @@
 ---
-summary: How to turn the Host's web page on for your devices, let it show Schedules and take it away
+summary: How to turn the Host's web page on for your devices, let it show Schedules and take presses, and take it away
 ---
 # Open the dashboard
 
@@ -37,8 +37,9 @@ Each stands beside `allow` and is off by default ([all settings](../../packages/
 | --- | --- | --- |
 | `schedules: true` | Shows Schedules, Questions, reports and what was learned | `serve` |
 | `logins: true` | [Stores the login](../../packages/ui/docs/store-a-login.md) that you paste for a website Account, once the website took it | `serve` |
+| `feedback: true` | [Takes your answers on Research](../../packages/ui/docs/answer-research.md), each as a file for a program outside the Host | `serve` and `schedules` |
 
-**Before `schedules` or `logins`**, read [who else can then read and press](../../packages/ui/docs/who-can-reach-it.md), and turn off each proxy of your own at the address or to the page's port. If one ever served the page there, give `serve.https` a port that no proxy of yours ever served.
+**Before `schedules`, `logins` or `feedback`**, read [who else can then read and press](../../packages/ui/docs/who-can-reach-it.md), and turn off each proxy of your own at the address or to the page's port. If one ever served the page there, give `serve.https` a port that no proxy of yours ever served.
 
 ## Take it away
 
@@ -46,6 +47,6 @@ Remove the row's lines. **When they were the only ones, leave `[]` in the file**
 
 ## With a proxy of your own
 
-Without `serve`, give the row `port` and `allow` and run the proxy yourself, such as `tailscale serve --bg --https=8443 http://127.0.0.1:<port>`. `schedules` and `logins` are then refused.
+Without `serve`, give the row `port` and `allow` and run the proxy yourself, such as `tailscale serve --bg --https=8443 http://127.0.0.1:<port>`. `schedules`, `logins` and `feedback` are then refused.
 
 **The proxy stays when the page is gone.** Turn it off before you turn the page off, stop the Host or change the port. While nothing listens there, also during a restart, another user of the machine can: they are handed your requests with your login, and show their page at your address.

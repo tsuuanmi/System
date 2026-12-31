@@ -1,6 +1,7 @@
 /** What the operator answers on Research: presses on a server with a Host home of its own, and the files they leave there. */
 import assert from 'node:assert/strict'
-import {
+import crypto from 'node:crypto'
+import fs, {
   chmodSync,
   existsSync,
   mkdirSync,
@@ -14,6 +15,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -128,6 +130,24 @@ test(
       assert.equal((statSync(join(inbox, name!)).mode & 0o777).toString(8), '600')
     }
     assert.equal(seen.size, 8)
+    // While it is written nothing has its name yet, and one whose name is there takes the place of none.
+    t.after(() => {
+      t.mock.restoreAll()
+      syncBuiltinESMExports()
+    })
+    const [write, during] = [fs.writeFileSync, [] as number[]]
+    t.mock.method(crypto, 'randomBytes', () => Buffer.alloc(8, 1))
+    t.mock.method(
+      fs,
+      'writeFileSync',
+      (...args: Parameters<typeof write>) => (write(...args), void during.push(files().filter((one) => !/^\..*\.tmp$/.test(one)).length)),
+    )
+    syncBuiltinESMExports()
+    assert.equal((await press({ kind: 'direction', goal: 'First' })).status, 200)
+    const twice = await press({ kind: 'direction', goal: 'Second' })
+    assert.deepEqual([twice.status, during], [409, [8, 9]])
+    assert.match(twice.body.refused, /Nothing was kept.*EEXIST/)
+    assert.deepEqual([files().length, held('p-0101010101010101.json').goal], [9, 'First'])
     assert.equal((statSync(inbox).mode & 0o777).toString(8), '700')
   },
 )
@@ -283,13 +303,22 @@ test('a press that waits stands in its answer and in each view as if it was done
     { project: 'shop', file: 'research/inbox/link.json', why: 'is a link or no file' },
     { project: 'shop', file: 'research/inbox/other.json', why: 'is no press of the page' },
   ])
+  // Where one of the folders of those that were taken cannot be read, what waits still stands, and that is told.
+  await press(APPROVE)
+  for (const part of ['taken', 'refused']) {
+    rmSync(join(inbox, part), { recursive: true, force: true })
+    symlinkSync(inbox, join(inbox, part))
+    const { learning } = await view()
+    assert.equal(learning.research.directions[0].state, 'approved', part)
+    assert.ok(part === 'taken' || learning.research.refused.some((one: any) => one.file === 'research/inbox/refused' && /is a link/.test(one.why)), part)
+  }
 })
 
 test(
   'a press that the program refused is told for a week or until a later press about the same thing, without its reason, and a new direction with its text',
   linux,
   async (t) => {
-    const { press, view, files, take, clock, inbox } = await site(t)
+    const { press, view, files, held, take, clock, inbox } = await site(t)
     const told = async () => (await view()).feedback.refused.map(({ at: _, id: __, ...one }: any) => one)
     await press(APPROVE)
     await press({ kind: 'direction', goal: 'First\n<i>goal' })
@@ -297,11 +326,11 @@ test(
     await press(answer('O2', 'dropped', 'Drop'))
     await press({ kind: 'feedback', topic: 'retries', text: 'My words', ...shown(RETRIES, 'Send') })
     for (const name of files()) take(name, 'refused')
-    const approve = { project: 'shop', kind: 'approve', direction: 'cheap' }
-    const goals = ['First\n<i>goal', 'Second goal'].map((goal) => ({ project: 'shop', kind: 'direction', goal }))
+    const approve = { project: 'shop', kind: 'approve', direction: 'cheap', words: 'Approve' }
+    const goals = ['First\n<i>goal', 'Second goal'].map((goal) => ({ project: 'shop', kind: 'direction', goal, words: 'Start' }))
     const rest = [
-      { project: 'shop', kind: 'answer', outcome: 'O2', topic: 'retries', said: 'dropped' },
-      { project: 'shop', kind: 'feedback', topic: 'retries', text: 'My words' },
+      { project: 'shop', kind: 'answer', outcome: 'O2', topic: 'retries', said: 'dropped', words: 'Drop' },
+      { project: 'shop', kind: 'feedback', topic: 'retries', text: 'My words', words: 'Send' },
     ]
     assert.deepEqual(await told(), [approve, ...goals, ...rest], 'both new directions keep their text')
     const seen = await view()
@@ -318,6 +347,16 @@ test(
     assert.deepEqual(await told(), rest)
     clock.now += 2 * MINUTE
     assert.deepEqual(await told(), [])
+    // What was said of a direction and its approval are two things: neither takes the word of the other away.
+    await press({ kind: 'feedback', direction: 'cheap', text: 'Too dear', ...shown(CHEAP, 'Send') })
+    take(files().find((one) => held(one).kind === 'feedback')!, 'refused')
+    await press({ kind: 'approve', direction: 'cheap', ...shown(CHEAP, 'Approve') })
+    const dear = { project: 'shop', kind: 'feedback', direction: 'cheap', text: 'Too dear', words: 'Send' }
+    assert.deepEqual(await told(), [dear])
+    take(files().find((one) => held(one).kind === 'approve')!, 'refused')
+    await press({ kind: 'feedback', direction: 'cheap', text: 'Good', ...shown(CHEAP, 'Send') })
+    assert.deepEqual(await told(), [approve])
+    clock.now += WEEK
     // The time that the file says counts, also where the file was copied since.
     for (const name of readdirSync(join(inbox, 'refused'))) utimesSync(join(inbox, 'refused', name), clock.now / 1000, clock.now / 1000)
     assert.deepEqual(await told(), [])

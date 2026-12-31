@@ -383,7 +383,7 @@ const rhythm = (t) => {
 const linkRow = (id, to, title, now, right, under, wrong) =>
   `<a class="it an one" id="${e(id)}" href="${e(to)}"${tip(title)}${now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(brief(title))}</span><span class="d">${right}</span>${under && `<span class="d">${under}</span>`}</span>${mark(wrong && ['failed', wrong])}</a>`
 
-// The row of a Topic, with its time and below its name how far its outline is, or without one how often it is asked. It says so where
+// The row of a Topic, with how many of its results wait, else its time, and below its name how far its outline is, or without one how often it is asked. It says so where
 // the Questions of a Schedule of it could not be read.
 const topicRow = (t, now, front = '') =>
   linkRow(
@@ -391,7 +391,8 @@ const topicRow = (t, now, front = '') =>
     topicTo(t),
     t.title,
     now,
-    t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : t.at ? dayOr(t.at) : '',
+    [waitSays(waitingOf([t])), t.schedules.some((s) => s.turn?.failed) && 'questions not read'].filter(Boolean).join(', ') ||
+      (t.at ? dayOr(t.at) : ''),
     t.outline ? farOf(t.outline) : rhythm(t),
     cap1(faultsOf(t).join(', ')),
   )

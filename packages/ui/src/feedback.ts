@@ -37,7 +37,8 @@ type Act =
   | { kind: 'feedback'; direction: string; text: string }
   | { kind: 'feedback'; topic: string; text: string }
   | { kind: 'answer'; outcome: string; topic: string; said: string }
-type Press = Act & { id: string; at: string }
+/** `words` is what stood on the button. */
+type Press = Act & { id: string; at: string; words?: string }
 interface Shown {
   title: string
   words: string
@@ -59,7 +60,7 @@ export interface Feedback {
 function pressOf(value: unknown): { press: Press; taken?: string } {
   const none = refused('is no press of the page')
   if (!isMap(value)) throw none
-  const { id, at, kind, taken } = value
+  const { id, at, kind, taken, shown } = value
   const text = (key: string) => {
     const one = value[key]
     if (!isText(one)) throw none
@@ -74,17 +75,20 @@ function pressOf(value: unknown): { press: Press; taken?: string } {
     if (kind === 'answer') return { kind, outcome: text('outcome'), topic: text('topic'), said: text('said') }
     throw none
   }
-  return { press: { id, at, ...act() }, ...(isMap(taken) && isTime(taken.at) ? { taken: taken.at } : {}) }
+  const words = isMap(shown) && isText(shown.words) ? { words: shown.words.slice(0, MOST_SHOWN) } : {}
+  return { press: { id, at, ...act(), ...words }, ...(isMap(taken) && isTime(taken.at) ? { taken: taken.at } : {}) }
 }
 
-/** What a press is about, by which a later one is told from one about another thing. */
+/** What a press is about, by which a later one is told from one about another thing: what is said of a direction is not its state. */
 const aboutOf = (press: Press) =>
   press.kind === 'direction'
     ? 'a new direction'
     : press.kind === 'answer'
       ? `result ${press.topic}/${press.outcome}`
-      : 'topic' in press
-        ? `topic ${press.topic}`
+      : press.kind === 'feedback'
+        ? 'topic' in press
+          ? `feedback on topic ${press.topic}`
+          : `feedback on direction ${press.direction}`
         : `direction ${press.direction}`
 
 const byTime = (a: Press, b: Press) => Date.parse(a.at) - Date.parse(b.at) || (a.id < b.id ? -1 : 1)
@@ -152,10 +156,16 @@ export function createFeedback(home: string, { now = Date.now }: { now?: () => n
           const inbox = below(research, 'inbox')
           if (inbox === undefined) return
           const since = now() - WEEK_MS
-          const within = (part: string) => pressesIn(left, project, below(inbox, part), `research/inbox/${part}`, since)
           const waiting = pressesIn(left, project, inbox, 'research/inbox')
-          const no = within('refused')
           for (const { press } of waiting) apply(project, press, learning, feedback)
+          // Where one of these cannot be read, that is told, and what waits stands all the same.
+          const within = (part: string) => {
+            let found: ReturnType<typeof pressesIn> = []
+            const path = `research/inbox/${part}`
+            tried(left, project, path, () => void (found = pressesIn(left, project, below(inbox, part), path, since)))
+            return found
+          }
+          const no = within('refused')
           const all = no.length ? [...waiting, ...within('taken'), ...no] : []
           for (const { press, taken } of no) {
             if (taken === undefined || Date.parse(taken) < since) continue

@@ -7,9 +7,12 @@ const takes = (project) => !!D.feedback?.projects.includes(project),
 
 const DEVELOPMENT = { approved: 'Approve', later: 'Later', dropped: 'Drop' },
   ANSWERS = { insight: { used: 'Use', dropped: 'Drop' }, development: DEVELOPMENT, operations: DEVELOPMENT },
-  // The name of what waits for the operator; an insight does not.
-  WAITS = { development: 'Development', operations: 'Operations' },
-  waitsNow = (r) => r.state === 'proposed' && !!own(WAITS, r.kind)
+  // The kinds that wait for the operator; an insight does not.
+  WAITS = ['development', 'operations'],
+  waitsNow = (r) => r.state === 'proposed' && WAITS.includes(r.kind),
+  // The number of the results of these Topics that wait, as a row says it.
+  waitingOf = (L) => L.flatMap((t) => t.results).filter(waitsNow).length,
+  waitSays = (c) => (c ? c + ' for you' : '')
 
 const sendButton = (press, words, look) =>
     `<button${look ? ` class="${look}"` : ''} id="send-${e(press)}" data-send="${e(press)}">${words}</button>`,
@@ -20,20 +23,21 @@ const sendButton = (press, words, look) =>
 // What became of the last press, at the thing it was about.
 const toldAt = (thing) => (S.told?.thing === thing ? `<p class="${S.told.bad ? 'bad' : 'd'}" role="status">${e(S.told.text)}</p>` : '')
 
-// That the program refused a press, with the text that was sent: `word` is that of the button.
+// That the program refused a press, by the words that stood on its button, with the text that was sent.
 const REFUSED = 'or ask the Coordinator in your chat.',
-  refusedAt = (is, word) =>
+  refusedAt = (is) =>
     (D.feedback?.refused || [])
       .filter(is)
-      .map((x) => bad(`“${word(x)}” was not carried out. Press it again, ${REFUSED}`) + (x.text ? `<p class="note">${e(x.text)}</p>` : ''))
+      .map(
+        (x) =>
+          bad(`${x.words ? `“${x.words}”` : 'A press'} was not carried out. Press it again, ${REFUSED}`) +
+          (x.text ? `<p class="note">${e(x.text)}</p>` : ''),
+      )
       .join('')
 
 // The buttons of a direction, by its state.
 const directionButtons = (d) =>
-  refusedAt(
-    (x) => x.project === d.project && x.direction === d.direction && x.kind !== 'feedback',
-    (x) => (x.kind === 'approve' ? 'Approve' : d.state === 'proposed' ? 'Not now' : 'Pause'),
-  ) +
+  refusedAt((x) => x.project === d.project && x.direction === d.direction && x.kind !== 'feedback') +
   toldAt(d.key) +
   (!takes(d.project) || d.state === 'unknown'
     ? ''
@@ -48,10 +52,7 @@ const feedbackHtml = (kind, x, said) => {
   const k = `${kind} ${x.key}`,
     id = x.direction ?? x.id
   return (
-    refusedAt(
-      (y) => y.project === x.project && y.kind === 'feedback' && y[kind] === id,
-      () => 'Send',
-    ) +
+    refusedAt((y) => y.project === x.project && y.kind === 'feedback' && y[kind] === id) +
     (takes(x.project) && (kind === 'direction' || isPlain(id))
       ? `<div class="field">${draftField('say-' + k, k, ' aria-label="Feedback" rows="2"')}</div>${buttonRow(sendButton(k, 'Send'))}${toldAt(k)}`
       : '') +
@@ -67,24 +68,22 @@ const topicFeedback = (t) =>
     ...(D.feedback?.said || []).filter((x) => x.project === t.project && x.topic === t.id),
   ])
 
-// Below a result: its answers while it is proposed or after a press on Change, else that one.
+// Below a result: its answers while it is proposed or after a press on Change, else that one. What became of a press stands under them,
+// so that no button moves.
 const resultKey = (r) => `${r.project}/${r.topic}/${r.id}`
 const resultButtons = (r) => {
   const k = resultKey(r),
     answers = own(ANSWERS, r.kind)
   if (!r.id) return ''
-  const no = refusedAt(
-    (x) => x.project === r.project && x.topic === r.topic && x.outcome === r.id,
-    (x) => own(answers || {}, x.said) ?? 'Answer',
-  )
+  const no = refusedAt((x) => x.project === r.project && x.topic === r.topic && x.outcome === r.id)
   if (!takes(r.project) || !answers || ['done', 'unknown'].includes(r.state)) return no
-  return `${no}${toldAt(k)}${buttonRow(
+  return `${no}${buttonRow(
     r.state === 'proposed' || S.change === k
       ? Object.entries(answers)
           .map(([said, word]) => sendButton(`${said} ${k}`, word, said === 'approved' ? 'fill' : ''))
           .join('')
       : `<button class="quiet" id="change-${e(k)}" data-change="${e(k)}">Change</button>`,
-  )}`
+  )}${toldAt(k)}`
 }
 
 // A new direction: its button at the top of the list, and in the list of its Project the row until the program made it, or the text of
@@ -108,7 +107,7 @@ const startingRows = (project) =>
     )
     .join('')
 
-const intoNow = () => [S.into, chosen(), D.feedback.projects.length === 1 && D.feedback.projects[0]].find((p) => p && takes(p))
+const intoNow = () => [S.into, D.feedback.projects.length === 1 && D.feedback.projects[0]].find((p) => p && takes(p))
 const beginHtml = () =>
   `<h2>New direction</h2><div class="row choice" role="group" aria-label="Project">${D.feedback.projects
     .map((p) => `<button data-into="${e(p)}" aria-pressed="${p === intoNow()}">${whose(p)}</button>`)
@@ -118,6 +117,12 @@ const beginHtml = () =>
 const into = (p) => {
   S.into = p
   for (const b of document.querySelectorAll('button[data-into]')) b.setAttribute('aria-pressed', b.dataset.into === p)
+}
+
+// It begins with the Project that is chosen on the page.
+const begin = () => {
+  S.into = chosen() || S.into
+  show(beginHtml())
 }
 
 // What a press asks for and what stood there, as the page shows it; `thing` is where its outcome is told, and `draft` its field.

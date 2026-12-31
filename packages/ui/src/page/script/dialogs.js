@@ -22,7 +22,7 @@ const act = {
   send,
   change,
   into,
-  begin: () => show(beginHtml()),
+  begin,
   project: (p) => {
     S.project = S.project === p ? '' : p
     // A task of another Project does not stay beside the list of this one.
@@ -62,8 +62,8 @@ const act = {
     pick({ kind: 'sign', key: r })
     if (!wide()) act.acc(r)
   },
-  // An Account among the others: beside the list where there is one.
-  quota: (r) => (wide() && homeList() ? pick({ kind: 'acc', key: r }) : act.acc(r)),
+  // An Account among the others: in the middle of Home, but where the Accounts themselves stand there.
+  quota: (r) => (wide() && homeList() && !only() ? pick({ kind: 'acc', key: r }) : act.acc(r)),
   acc: (r) => {
     show(accHtml(r))
     shownAcc = r

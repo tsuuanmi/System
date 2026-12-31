@@ -10,22 +10,16 @@ const hidden = () =>
   D.error ||
   late()
 
-// The directions and the results that wait for the operator: what each is called, where it leads and what it is.
-const answersNow = () => [
-    ...studied()
-      .directions.filter((d) => d.state === 'proposed' && mine(d))
-      .map((d) => ({ ...d, id: `direction-${d.project}/${d.direction}`, name: d.title, to: directionTo(d), fact: 'Direction' })),
-    ...studied()
-      .results.filter((r) => waitsNow(r) && mine(r))
-      .map((r, i) => ({
-        project: r.project,
-        id: `result-${r.project}/${r.topic}/${r.id ?? '#' + i}`,
-        name: r.what,
-        to: topicTo({ project: r.project, id: r.topic }),
-        fact: WAITS[r.kind],
-        bring: r.id && `result-${resultKey(r)}`,
-      })),
-  ],
+// What waits on Research, a row for each page that it stands on: each proposed direction, then each other one and the Topics of none of a
+// Project with the number of their results that wait.
+const answersNow = () => {
+    const L = places().flatMap(([, L]) => L),
+      proposed = (x) => x.state === 'proposed'
+    return [
+      ...L.filter(proposed).map((x) => ({ ...x, fact: 'Direction' })),
+      ...L.filter((x) => !proposed(x) && waitingOf(x.topics)).map((x) => ({ ...x, fact: waitingOf(x.topics) + ' to review' })),
+    ]
+  },
   // Whether one of these may be in what was not read.
   answersUnread = () => {
     const { refused, more, left } = studied(),
@@ -37,7 +31,7 @@ const answersNow = () => [
     )
   },
   answerNowRow = (x) =>
-    `<a class="it" id="wait-${e(x.id)}" href="${e(x.to)}"${x.bring ? ` data-bring="${e(x.bring)}"` : ''}${tip(x.name)}>${rowDot(x.project)}<span><span data-fit="" class="t">${e(brief(x.name))}</span></span><span class="st">${x.fact}</span></a>`
+    `<a class="it" id="wait-${e(x.row)}" href="${e(x.to)}"${tip(x.title)}>${rowDot(x.project)}<span><span data-fit="" class="t">${e(brief(x.title))}</span></span><span class="st">${x.fact}</span></a>`
 
 const waits = () => {
   const c = questionsNow().length + out().length + answersNow().length
@@ -112,6 +106,9 @@ const atNow = () => {
   return now
 }
 
+// Whether only what waits on Research is in the list. That leads away and has nothing to show beside it, so the Accounts stand there.
+const only = () => !atNow() && answersNow().length > 0
+
 const pick = (at) => {
   S.at = at
   if (wide()) draw()
@@ -139,9 +136,10 @@ const home = () => {
     list = homeList(now),
     // With nothing in the list nothing is opened beside it either: in the wide layout the Accounts stand at the top then.
     at = list ? now : undefined,
-    top = `<h1>${waits()}</h1><div class="cols home${wide() && !list ? ' idle' : ''}">${lane('lane-list', 'What waits for you', list)}`,
+    alone = wide() && only(),
+    top = `<h1>${waits()}</h1><div class="cols home${alone ? ' only' : wide() && !list ? ' idle' : ''}">${lane('lane-list', 'What waits for you', list)}`,
     last = () => lane('lane-system', 'Quota and release', quota(at))
-  if (!wide()) return `${top}${last()}</div>`
+  if (!wide() || alone) return `${top}${last()}</div>`
   const k = at ? `${at.kind}-${at.key}` : 'none'
   return `${top}${lane('lane-' + k, 'What was chosen', paneHtml(at), ' pane')}${last()}</div>`
 }
