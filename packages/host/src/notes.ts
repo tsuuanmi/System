@@ -1,8 +1,8 @@
 /**
  * `notes.show` and `notes.add`: the notes of a Project, which are the files `handoff.md`, `coordinator.md` and `memory.md` in
  * its directory under `projects/` in the Host home. People and sessions edit the same files, so each is read at each call and no
- * copy is kept, and an add writes only into the file that it has read. `docs/operations/coordinator-notes.md` says what each
- * note holds and what a line of the Host looks like.
+ * copy is kept, and an add writes only into the file that it has read. `machines.ts` decides of which Projects another machine
+ * may ask for them. `docs/operations/coordinator-notes.md` says what each note holds and what a line of the Host looks like.
  */
 import { isUtf8 } from 'node:buffer'
 import { randomBytes } from 'node:crypto'
@@ -153,7 +153,7 @@ interface Entry {
   line: string
   stamp: string
   id: string
-  /** Whose word it is, by which client. */
+  /** Whose word it is, by which client, on which machine when not the Host's. */
   who: string
   text: string
   why?: string
@@ -187,7 +187,7 @@ function entriesOf(lines: readonly string[]): Entry[] {
     const by = / Replaced by \[(n-[0-9a-f]{8})\] on [\d-]{10} [\d:]{5} UTC\.$/.exec(said!)?.[1]
     const old = / Replaces \[(n-[0-9a-f]{8})\] of /.exec(said!)
     const own = said!.slice(0, old?.index)
-    const who = /^(?:operator|a session's own conclusion), from [^:]*: /.exec(own)?.[0] ?? ''
+    const who = /^(?:operator|a session's own conclusion), from [^:]*(?: on machine:[a-z0-9-]+)?: /.exec(own)?.[0] ?? ''
     const [text, ...why] = own.slice(who.length).split(WHY)
     return [
       {
@@ -348,14 +348,15 @@ async function commit(root: string, project: string, note: Note, { id, line }: {
   }
 }
 
-export async function addNote(home: string, projects: Projects, params: Params<'notes.add'>): Promise<Result<'notes.add'>> {
+/** `machine` is the other machine that asks. Its name in the line has a colon, which no `from` can have, so only the Host can have written it. */
+export async function addNote(home: string, projects: Projects, params: Params<'notes.add'>, machine?: string): Promise<Result<'notes.add'>> {
   const { project, note, by, replaces } = params
   const [text, from] = [lineOf('text', params.text), lineOf('from', params.from)]
   const why = params.why === undefined ? undefined : lineOf('why', params.why)
   requireNamed(home, projects, project)
   const root = await realpath(home)
   const path = pathOf(project, note)
-  const who = `${by === 'operator' ? 'operator' : "a session's own conclusion"}, from ${from}: `
+  const who = `${by === 'operator' ? 'operator' : "a session's own conclusion"}, from ${from}${machine === undefined ? '' : ` on machine:${machine}`}: `
 
   const full = refused(
     `${path} would be over ${MOST_NOTE / 1024} KiB with this line, and nothing was written; replace or shorten entries first, or move out what no longer holds`,

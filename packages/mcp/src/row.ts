@@ -5,7 +5,7 @@
  */
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
-import { machineName } from '@system/api'
+import { machineName, projectName } from '@system/api'
 import { hostHome } from '@system/api/socket'
 import { isSettings, provideBeside, serveConfig, type Context, type Kept, type Serve } from '@system/ui/beside'
 
@@ -25,6 +25,8 @@ export interface Device extends Entry {
   mode: 'read-only' | 'submit'
   /** For `submit`, the most Works of the device that may be unfinished at once; the Host says what holds without it. */
   works?: number
+  /** For `submit`, the names of the Projects whose notes the device may read and add to. The Host holds it to them at each request. */
+  notes?: string[]
 }
 
 export interface Config {
@@ -37,6 +39,12 @@ const HTTP = join(import.meta.dirname, '..', 'bin', 'http.ts')
 const OWN: Own = {
   mode: { rule: 'is read-only or submit', fits: (value) => value === 'read-only' || value === 'submit' },
   works: { rule: 'is a whole number of at least 1', fits: (value) => value === undefined || (Number.isSafeInteger(value) && (value as number) >= 1) },
+  notes: {
+    rule: 'is a list of names of Projects, each once, and stands only beside mode submit',
+    fits: (value, { mode }) =>
+      value === undefined ||
+      (mode === 'submit' && Array.isArray(value) && value.every((name) => projectName.safeParse(name).success) && new Set(value).size === value.length),
+  },
 }
 
 /** Today in the time zone of this process; the row gives its server that of the Host. */
@@ -74,8 +82,8 @@ export function rowConfig(raw: unknown): Config | undefined {
   return { serve, devices }
 }
 
-/** What an entry holds beside what every entry holds, by the name of the setting, first what it may use. */
-export type Own = Record<string, { rule: string; fits(value: unknown): boolean }>
+/** What an entry holds beside what every entry holds, by the name of the setting, first what it may use. `fits` is given the whole entry too. */
+export type Own = Record<string, { rule: string; fits(value: unknown, entry: Record<string, unknown>): boolean }>
 
 /** The entries of `listed`, each with a name and a token of its own. The reason of a refusal repeats no value. */
 export function devicesOf<D extends Entry>(listed: unknown, own: Own, refuse: (why: string) => Error): D[] {
@@ -94,7 +102,7 @@ function deviceConfig<D extends Entry>(entry: unknown, own: Own, refuse: (why: s
   if (Object.keys(entry).some((key) => !keys.includes(key))) throw refuse(` has a setting that is not ${keys.slice(0, -1).join(', ')} or ${keys.at(-1)}`)
   const { name, token, until } = entry
   if (!machineName.safeParse(name).success) throw refuse('.name is lower-case letters and digits with single hyphens between them, at most 40 characters')
-  for (const [key, { rule, fits }] of Object.entries(own)) if (!fits(entry[key])) throw refuse(`.${key} ${rule}`)
+  for (const [key, { rule, fits }] of Object.entries(own)) if (!fits(entry[key], entry)) throw refuse(`.${key} ${rule}`)
   if (typeof token !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(token)) throw refuse('.token is sha256: and 64 hex digits in lower case')
   if (!isDay(until)) throw refuse('.until is a day, as 2027-01-26')
   return { ...entry } as unknown as D

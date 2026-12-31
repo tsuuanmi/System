@@ -1,16 +1,17 @@
 /**
  * The `machines` row: the other machines whose sessions may submit Works, by the names the operator gave them. The row
- * only refuses settings that do not fit. What a machine may do is decided here at each of its calls, from this row and
- * the `submit` entries of the `mcp` row in the settings file as it is then, so a name taken out of both is refused at the
- * next call, also over a connection that is open.
+ * only refuses settings that do not fit. What a machine may do, and of which Projects it gets the notes, is decided here at
+ * each of its calls, from this row and the `submit` entries of the `mcp` row in the settings file as it is then, so what is
+ * taken out is refused at the next call, also over a connection that is open.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { ApiError, machineName, machineOperations, type Handlers } from '@system/api'
+import { ApiError, machineName, machineOperations, noteOperations, type Handlers } from '@system/api'
 import { rowConfig, today } from '@system/mcp/row'
 import type { WorkService } from '@system/work'
 import { runsUncontained, shapeOf, workflows } from '@system/work/workflows'
 import { z } from 'zod'
 import { listWrites, submitFor } from './items.ts'
+import { addNote } from './notes.ts'
 import type { Tasks } from './tasks.ts'
 
 export const name = 'machines'
@@ -47,32 +48,54 @@ export interface Answers {
   config(): { machines: unknown; mcp: unknown }
 }
 
+interface Allowed {
+  /** The most Works that may be unfinished. */
+  works: number
+  /** The Projects whose notes it may read and add to. */
+  notes: readonly string[]
+}
+
 /**
- * The most unfinished Works of a machine that the settings let submit, by its name on the `machines` row or by its entry
- * of the `mcp` row; undefined for one they do not. A disabled `machines` row lets none.
+ * What the settings allow a machine, by its name on the `machines` row or by its entry of the `mcp` row; undefined for
+ * one that they do not let submit. Only an entry gives notes. A disabled `machines` row lets none in.
  */
-function limitOf(machine: string, { machines, mcp }: ReturnType<Answers['config']>): number | undefined {
+function allowedTo(machine: string, { machines, mcp }: ReturnType<Answers['config']>): Allowed | undefined {
   const { names, works } = machinesConfig(machines)
   const entry = rowConfig(mcp)?.devices.find(({ name, mode, until }) => name === machine && mode === 'submit' && today() <= until)
   if (machines === undefined) return undefined
-  if (names.includes(machine)) return Math.min(works, entry?.works ?? works)
-  return entry && (entry.works ?? works)
+  const notes = entry?.notes ?? []
+  if (names.includes(machine)) return { works: Math.min(works, entry?.works ?? works), notes }
+  return entry && { works: entry.works ?? works, notes }
 }
 
 /** The handlers that answer this one request of a machine, or the refusal of it. */
 export function handlersFor(machine: string, operation: string, { handlers, work, tasks, home, config }: Answers): Handlers {
-  let works: number | undefined
+  let allowed: Allowed | undefined
   try {
-    works = limitOf(machine, config())
+    allowed = allowedTo(machine, config())
   } catch {
     // The fault is in `host.status`, for a client this Host answers.
     throw refused('the settings of this Host cannot be read, so it answers no other machine until the operator has mended them')
   }
-  if (works === undefined) throw refused(`the settings of this Host do not list the machine ${machine}; only the operator can allow it`)
-  if (!(machineOperations as readonly string[]).includes(operation))
+  if (allowed === undefined) throw refused(`the settings of this Host do not list the machine ${machine}; only the operator can allow it`)
+  const { works, notes } = allowed
+  if (![...machineOperations, ...noteOperations].some((name) => name === operation))
     throw refused(`a session on another machine may not ask for ${operation}; it may ask for ${machineOperations.join(', ')}`)
+  /** It says the same of a Project that is there and of one that is not. */
+  const requireGiven = (asked: (typeof noteOperations)[number], project: string) => {
+    if (!notes.includes(project))
+      throw refused(`a session on another machine may not ask for ${asked} of this Project: the operator's settings do not give it to the device ${machine}`)
+  }
   return {
     ...handlers,
+    'notes.show': (params) => {
+      requireGiven('notes.show', params.project)
+      return handlers['notes.show'](params)
+    },
+    'notes.add': (params) => {
+      requireGiven('notes.add', params.project)
+      return addNote(home, work.facts().projects, params, machine)
+    },
     ...listWrites(home, work, tasks, machine),
     'work.submit': (params) => {
       if (runsUncontained(shapeOf(workflows[params.workflow]!)))
