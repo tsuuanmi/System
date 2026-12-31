@@ -660,7 +660,7 @@ function notesOf(home: string, projects: Facts['projects']): Status['operator'][
 const HEALTH_CHECK = 'health-check.json'
 /** The most KiB of that file: it holds one time. */
 const HEALTH_CHECK_KIB = 4
-const healthCheckFile = z.object({ at: z.iso.datetime() })
+const healthCheckFile = z.object({ at: z.iso.datetime({ offset: true }) })
 
 /** When the health check, a program outside the Host, last ended a run, from the file it leaves; nothing without the file. */
 function healthCheckOf(home: string): Pick<Status['host'], 'healthCheck'> {
@@ -683,7 +683,7 @@ function healthCheckOf(home: string): Pick<Status['host'], 'healthCheck'> {
   try {
     return { healthCheck: { at: new Date(healthCheckFile.parse(JSON.parse(text)).at).toISOString() } }
   } catch {
-    return unknown('holds no time in UTC as "at"')
+    return unknown('holds no time with its zone as "at"')
   }
 }
 

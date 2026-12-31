@@ -287,9 +287,14 @@ test('the Host part says when the health check last ran, nothing without its fil
   // Long ago, and with a field that a later check may add: the age is not judged.
   writeFileSync(file, '{ "at": "2020-02-03T04:05:06Z", "faults": 0 }\n')
   assert.deepEqual((await seen()).healthCheck, { at: '2020-02-03T04:05:06.000Z' })
+  // As `date -u -Iseconds` and Python's `isoformat` write UTC; another offset names its moment as well.
+  for (const at of ['2020-02-03T04:05:06+00:00', '2020-02-03T04:05:06.000000+00:00', '2020-02-03T11:05:06+07:00']) {
+    writeFileSync(file, JSON.stringify({ at }))
+    assert.deepEqual((await seen()).healthCheck, { at: '2020-02-03T04:05:06.000Z' }, at)
+  }
 
   const unknown = (why: string) => ({ unknown: `when the health check last ran is not known: health-check.json ${why}` })
-  const noTime = unknown('holds no time in UTC as "at"')
+  const noTime = unknown('holds no time with its zone as "at"')
   for (const text of [
     '',
     '{ "at": "2026-',
@@ -300,6 +305,7 @@ test('the Host part says when the health check last ran, nothing without its fil
     '{ "at": "ops@example.com" }',
     '{ "at": "2026-02-30T00:00:00Z" }',
     '{ "at": "2026-02-03T04:05:06" }',
+    '{ "at": "2026-02-03T04:05:06+99:99" }',
   ]) {
     writeFileSync(file, text)
     assert.deepEqual((await seen()).healthCheck, noTime, text)
