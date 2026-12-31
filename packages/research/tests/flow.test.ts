@@ -8,10 +8,11 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Input, OperationName } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
-import { stringify } from 'yaml'
+import { parse, stringify } from 'yaml'
 import { serveHost, temporaryHome } from '../../host/tests/support/process.ts'
 import { until as when } from '../../host/tests/support/wait.ts'
 import { apply, type FlowService } from '../src/flow.ts'
+import { answer as reportWith, INSIGHT, NOTE, OUTCOME } from './support/report.ts'
 
 /** Long enough for some turns, which this Host makes each second. */
 const SOME_TURNS_MS = 3500
@@ -184,14 +185,14 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   assert.doesNotMatch(JSON.stringify(unread), /secret/)
 })
 
-test('a Host that has a place for it judges a round whose answers are in: one investigation on the commit that is named, then the claims, the outline, the records, the marks and the next round', {
+test('a Host that has a place for it judges a round whose answers are in and writes the report of the Topic: one investigation for each on the commit that is named, then the claims, the outline, the records, the marks, the next round, the page and what is offered', {
   timeout: 300_000,
 }, async (t) => {
   const home = realpathSync(temporaryHome('system-flow-'))
   const outside = realpathSync(temporaryHome('system-flow-work-'))
   const research = join(home, 'projects/garden/research')
-  /** In each Task, so that no Work here has the ID of one in a run of this test beside it: a Host ends what is left of an Attempt by that ID. */
-  const mark = basename(outside)
+  /** In each Task, so that no Work here has the ID of one in a run of this test beside it: a Host ends what is left of an Attempt by that ID. The random part alone, for a word of it can be the name of the user, which no Task holds. */
+  const mark = basename(outside).slice(-6)
   const put = (path: string, value: unknown) => {
     mkdirSync(dirname(join(research, path)), { recursive: true })
     writeFileSync(join(research, path), typeof value === 'string' ? value : stringify(value))
@@ -234,6 +235,11 @@ test('a Host that has a place for it judges a round whose answers are in: one in
     points: [{ id: 'P1', state: 'partly', answer: 'Mỗi năm một bảng.', claims: ['C1'], kind: 'standard', missing: 'phía bắc' }],
     next: [next],
   }
+  // The report comes from the same stand-in: each reader takes its own fields of the one block.
+  const note = NOTE.replace(/ Một nhật ký.*\n/, '\n')
+    .replace(/^\[\^2\].*\n/m, '')
+    .replaceAll('https://www.harbour.example/tides', source)
+  const both = reportWith(note, { ...answer, insights: [{ ...INSIGHT, source }], questions: [], outcomes: [OUTCOME] })
   const gate = join(outside, 'gate')
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   const capabilities = ['research.investigate', 'research.synthesis', 'investigate.report', 'brainstorm.idea', 'brainstorm.synthesis', 'tier.standard']
@@ -285,7 +291,7 @@ test('a Host that has a place for it judges a round whose answers are in: one in
       join(home, `accounts/claude-code/${n}/fake-plan.json`),
       JSON.stringify({
         mode: 'text',
-        text: `Decision: cannot tell\n\n\`\`\`json\n${JSON.stringify(answer)}\n\`\`\`\n`,
+        text: both,
         run: ['sh', '-c', `while [ ! -e '${gate}' ]; do sleep 0.1; done`],
         ran: join(outside, 'ran'),
       }),
@@ -326,7 +332,11 @@ test('a Host that has a place for it judges a round whose answers are in: one in
   })
   assert.deepEqual([flow.judged, flow.waiting, flow.judging], [{ round: 1, work: judging.work, claims: 1, stand: 1 }, 0, undefined])
   assert.equal(flow.round!.questions[0]!.title, next.title)
-  const { outline } = await show()
+  const written = await until('the report is written', async () => {
+    const all = await show()
+    return all.flow?.reported !== undefined && all
+  })
+  const { outline } = written
   assert.deepEqual(outline!.points, [
     { ask: 'Which tables are there?', state: 'partly', answer: 'Mỗi năm một bảng.', level: 'high', whyLevel: [], missing: 'phía bắc', sources: [source] },
   ])
@@ -335,7 +345,11 @@ test('a Host that has a place for it judges a round whose answers are in: one in
     .split('\n')
     .map((one) => JSON.parse(one))
   assert.deepEqual(
-    events.map(({ kind, claim, point, proposal, became, workers }) => [kind, claim ?? proposal ?? point, became ?? workers?.length]),
+    events
+      .filter(({ round }) => round === 1 || round === 2)
+      .filter(({ kind }) => kind !== 'report')
+      .slice(0, 4)
+      .map(({ kind, claim, point, proposal, became, workers }) => [kind, claim ?? proposal ?? point, became ?? workers?.length]),
     [
       ['claim', 'C1', 1],
       ['point', 'P1', undefined],
@@ -348,12 +362,43 @@ test('a Host that has a place for it judges a round whose answers are in: one in
   assert.ok(Date.parse(marked))
   assert.deepEqual(given, { to: 'findings', note: 'read by the Host for the judgement of round 1 of the Topic tables' })
   assert.partialDeepStrictEqual(await handled(theirs), { to: 'dropped', note: 'Not of use.' })
-  // The second round has its answers soon, and is judged too: until it began there is one.
-  const investigations = (await ask('work.list', {})).works.filter(({ workflow, admittedAt }) => workflow === 'investigate' && admittedAt < flow.round!.began)
+  // Another round may be judged and told by now, so only the first report is looked at.
+  const first = events.find(({ kind }) => kind === 'report')
+  assert.deepEqual([first.topic, first.round, first.claims, first.insights], ['tables', 1, 1, 1])
+  assert.deepEqual(written.flow!.reported, { at: first.at, rounds: 1, work: first.work })
+  const writer = await ask('work.show', { work: first.work })
+  assert.deepEqual([writer.workflow.id, writer.tier, writer.status], ['investigate', 'standard', 'succeeded'])
+  assert.equal(JSON.stringify(writer).includes(git('rev-parse', 'bare')), true)
+  const reportTask = JSON.parse((await ask('artifact.read', { artifact: writer.task })).text)
+  assert.equal(reportTask.title, `Báo cáo của Topic: Tide tables ${mark}`)
+  assert.match(reportTask.context, /^C1 \(P1, opened \d{4}-\d\d-\d\d\): One a year\.\n {3}> A new table appears each January\.$/m)
+  assert.match(reportTask.context, /^P1: cao \(không thấy lý do để hạ\); missing: phía bắc$/m)
+  const page = parse(readFileSync(join(home, 'projects/garden/learning/tables.yml'), 'utf8'))
+  assert.deepEqual([page.work, page.answers, page.insights.length], [first.work, [mine, theirs].sort(), 1])
+  for (const part of ['> [!summary] Kết luận', '\n## Cách làm\n', '\n## Các phát hiện\n', '\n- Vòng 1, P1: Of the first\n', `](${source})`])
+    assert.ok(page.note.includes(part), part)
+  assert.equal(written.report!.text, page.note)
+  const offers = events.filter(({ kind }) => kind === 'outcome' || kind === 'offer')
   assert.deepEqual(
-    investigations.map(({ id }) => id),
-    [judging.work],
+    offers.map(({ kind, outcome, level, offered }) => [kind, outcome, level, offered]),
+    [
+      ['outcome', 'O1', 'high', undefined],
+      ['offer', 'O1', 'high', true],
+    ],
   )
+  assert.partialDeepStrictEqual(parse(readFileSync(join(research, 'outcomes.yml'), 'utf8')), [
+    { id: 'O1', topic: 'tables', what: OUTCOME.what, state: 'proposed' },
+  ])
+  // One Work for each. The second round has its answers soon, and is judged and told of too: its Works hold no new claim of the first, and a present report.
+  const investigations = (await ask('work.list', {})).works.filter(({ workflow }) => workflow === 'investigate')
+  const contexts = await Promise.all(
+    investigations.map(async ({ id }) => {
+      const { text } = await ask('artifact.read', { artifact: (await ask('work.show', { work: id })).task })
+      return [id, JSON.parse(text).context as string] as const
+    }),
+  )
+  const those = (form: RegExp) => contexts.flatMap(([id, context]) => (form.test(context) ? [id] : []))
+  assert.deepEqual([those(/^C1 \(asked for P1/m), those(/^PRESENT REPORT:\nnone$/m)], [[judging.work], [first.work]])
 })
 
 test('the names of this machine, its user, their home and the Accounts keep a Question back; no second turn begins while one goes on, a stop waits for the admission that is open and sends nothing more, and without a Project that is given nothing is asked of the Works', async (t) => {

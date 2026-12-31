@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { privateIn } from '../src/private.ts'
 import type { Asked } from '../src/question.ts'
 import { shownFlow, turn, type Host } from '../src/rounds.ts'
-import { DIRECTION, EMPTY, NAMES, OUTLINE, site, START, waits } from './support/site.ts'
+import { REPORTED, DIRECTION, EMPTY, NAMES, OUTLINE, site, START, waits } from './support/site.ts'
 
 const titles = (asked: { title: string }[] | undefined) => asked?.map(({ title }) => title)
 
@@ -308,6 +308,7 @@ test('a Work asked by hand joins the open round or opens one, one of a Schedule 
   )
   const first = old.state()
   first.rounds[0]!.ended = START
+  first.reported = REPORTED
   old.begin(first)
   assert.equal(await old.look(), 'no Question waits')
   assert.equal(old.state().rounds.length, 1, 'only once')

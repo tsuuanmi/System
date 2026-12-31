@@ -1,5 +1,5 @@
 ---
-summary: Keeps what each research result says and what became of it, removes old raw text, reads the directions of research, and asks the rounds of a Topic and has them judged
+summary: Keeps what each research result says and what became of it, removes old raw text, reads the directions of research, asks the rounds of a Topic, has them judged and writes its report
 covers: [packages/research/src/index.ts, packages/research/src/private.ts]
 ---
 # research
@@ -12,15 +12,15 @@ A client asks for a result; the row reads it off the Work and keeps it once the 
 
 It also reads the files of the [directions of research](docs/directions.md), for the operations and for the dashboard, and writes what the operator says of them.
 
-The second row, `research-flow`, looks about once a minute at the Topics of the Projects that are given to the Host. It sends the Questions that wait as a [round](docs/rounds.md), follows them, and has the round [judged](docs/judgement.md) once the answers are there: a Work says what stands, and the row writes that into the outline and asks what follows.
+The second row, `research-flow`, looks about once a minute at the Topics of the Projects that are given to the Host. It sends the Questions that wait as a [round](docs/rounds.md), follows them, and has the round [judged](docs/judgement.md) once the answers are there: a Work says what stands, and the row writes that into the outline and asks what follows. Beside the rounds another Work writes the [report](docs/report.md) of the Topic, and the row puts it on its page and offers the best of what came of it.
 
 ## Contract
 
 - The Work and its final text stay the evidence. The marks are kept nowhere else.
 - No raw text is removed without `delete: true` both in the settings and in the call.
 - Of the files of the directions the operations write only a new one in `inbox/`, and change none. Of these they remove [what a broken-off write left](docs/directions.md#hand-in-what-the-operator-said).
-- The row `research-flow` writes `research/state/`, lines at the end of `research/events.jsonl`, the outline of a Topic whose round was judged, and the marks of the results that the judgement read. A round, and each judgement of it, is in the state before its Work is submitted, and a kill asks for none twice.
-- The answer of a judgement is data: it changes what [the rules name](docs/judgement.md#what-follows-from-an-answer), and is refused whole where it breaks one.
+- The row `research-flow` writes `research/state/`, lines at the end of `research/events.jsonl`, the outline of a Topic whose round was judged, the marks of the results that the judgement read, and for a [report](docs/report.md#where-it-goes) the page in `learning/`, `research/outcomes.yml` and `research/held.yml`. A round, and each try of a judgement or a report, is in the state before its Work is submitted, and a kill asks for none twice.
+- The answer of a judgement or a report is data: it changes what the rules of [the one](docs/judgement.md#what-follows-from-an-answer) and [the other](docs/report.md#what-is-checked) name, and is refused whole where it breaks one that does not say otherwise.
 - No Task of a round goes out with [what is private](docs/rounds.md#what-is-not-sent), and no reason repeats a word of a file.
 - Tasks, final results, reviews, reports of code Attempts, output of Checks and records are never removed.
 
@@ -32,6 +32,7 @@ The second row, `research-flow`, looks about once a minute at the Topics of the 
 | Read a direction or a Topic, or hand in what the operator said | [Directions of research](docs/directions.md) |
 | Let the Host ask the Questions of a Topic, take that back, or see why a Topic stands still | [The rounds of a Topic](docs/rounds.md) |
 | Know how a round is judged, say where, or see why it was not | [How a round is judged](docs/judgement.md) |
+| Know when a report is written, what is offered of it, or see why none was | [The report of a Topic](docs/report.md) |
 | Know what cleaning removes, and when | [Cleaning](docs/cleaning.md) |
 
 ## Settings
@@ -49,4 +50,4 @@ Row `research-flow`:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `everySeconds` | `60` | Seconds from one look at the Topics to the next, 1 to 86,400 |
-| `judge` | none | `{ repository, ref }`: [where the rounds are judged](docs/judgement.md#say-where-it-runs). `ref` is `HEAD` without one |
+| `judge` | none | `{ repository, ref }`: [where the rounds are judged](docs/judgement.md#say-where-it-runs) and the reports written. `ref` is `HEAD` without one |
