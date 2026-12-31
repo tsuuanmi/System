@@ -18,7 +18,7 @@ A route sends an operation and its parameters as one line of JSON over `host.soc
 - No operation asks for a confirmation or an Approval: a client runs each directly.
 - A Work's `acceptance` is always `unverified`: a passing Check is not a verified outcome.
 - Only the user of the Host, and root, can open the socket, from the moment it exists.
-- A request from another machine gets only `machineOperations`.
+- A request from another machine gets only `machineOperations`. None of these is marked `local`, as the [directions of research](../research/docs/directions.md) and the Accounts are.
 - Both routes pass on fields and texts of a newer Host that the client does not know.
 
 ## Find what you need

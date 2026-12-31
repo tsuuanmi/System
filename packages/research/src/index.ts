@@ -1,7 +1,7 @@
 /**
  * The `research` row: provides `ctx.research`, the stored results of `research` Works, the mark of what became of each,
- * and the cleaning of raw text. What a result says is read off the Work once and kept in the storage domain
- * `system_research`; the Work and its final text stay the evidence. The row starts no Work and publishes nothing.
+ * the cleaning of raw text, and the directions of research with what the operator says of them (`directions.ts`). What a
+ * result says is read off the Work once and kept in the storage domain `system_research`; the Work and its final text stay the evidence. The row starts no Work and publishes nothing.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,7 +12,9 @@ import { hostHome } from '@system/api/socket'
 import { recordedPullRequestStates, type Facts } from '@system/work'
 import { z } from 'zod'
 import { choose, endedAt, type Chosen } from './clean.ts'
+import type { Asked } from './directions.ts'
 import { listResearch, researchWork, showResearch, topicResults, type Fields, type Handled, type Store, type TopicResults } from './results.ts'
+import { inThread } from './thread.ts'
 
 export type { TopicResults } from './results.ts'
 export const name = 'research'
@@ -59,6 +61,10 @@ export interface ResearchService {
   topics(): TopicResults
   change(params: Params<'research.change'>): Promise<Result<'research.change'>>
   clean(params: Params<'research.clean'>): Promise<Result<'research.clean'>>
+  directions(params: Params<'direction.list'>): Promise<Result<'direction.list'>>
+  topic(params: Params<'topic.show'>): Promise<Result<'topic.show'>>
+  /** `scheduled`: the topics that the Schedules of the Project name. */
+  say(params: Params<'research.say'>, scheduled: string[]): Promise<Result<'research.say'>>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -130,7 +136,31 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     throw new ApiError('not_found', `project: this Host knows no Project ${project}`)
   }
 
+  const stopping = new AbortController()
+  ctx.effect(() => () => stopping.abort(), 'the thread that reads the directions')
+  let reading: Promise<unknown> = Promise.resolve()
+  /** One thread at a time: each may take much memory, and no two words are written at once. */
+  function inOneThread<T>(asked: Asked): Promise<T> {
+    const done = reading.then(() => inThread(hostHome(), asked, stopping.signal)) as Promise<T>
+    reading = done.catch(() => {})
+    return done
+  }
+
   ctx.provide('research', {
+    async directions(params) {
+      if (params.project !== undefined) requireProject(params.project)
+      return inOneThread({ read: 'directions', params })
+    },
+    async topic(params) {
+      requireProject(params.project)
+      return inOneThread({ read: 'topic', params })
+    },
+    async say(params, scheduled) {
+      const { project } = params
+      requireProject(project)
+      const topics = [...(topicResults(work.facts().works).get(project)?.keys() ?? []), ...scheduled]
+      return inOneThread({ say: params, named: topics.map((topic) => `${project}/${topic}`) })
+    },
     async list(params) {
       if (params.project !== undefined) requireProject(params.project)
       return listResearch(work.facts().works, artifacts, store, params)

@@ -1,0 +1,306 @@
+/**
+ * What the operator says on research: a new direction, its approval or pause, feedback, and what is to come of a result. The one
+ * writer of it, for the dashboard and for the operation `research.say`. Each word is one file
+ * `<home>/projects/<project>/research/inbox/<id>.json`, called a press, and nothing else is written. A program outside the Host
+ * looks there every 20 minutes, does what the file says and moves it to `inbox/taken/` or `inbox/refused/` with `taken` added. Until
+ * then what is read is given as if it was done, so that a press shows at once and after a reload. A press that the
+ * program refused is told for a week or until a later one about the same thing, without the reason of the file.
+ */
+import { createHash, randomBytes } from 'node:crypto'
+import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { below, codeOf, isMap, MOST_LISTED, read, Refused, refused } from './files.ts'
+import { eachProject, isPlain, isText, isTime, readLearning, tried, type Learning } from './learning.ts'
+
+/** The most files that wait in one `inbox/`. */
+export const MOST_WAITING = 50
+/** As many characters as the program keeps of a text. */
+export const MOST_TEXT = 1000
+/** How much of a title, or of a state in words, a file holds. */
+export const MOST_SHOWN = 300
+const WEEK_MS = 7 * 24 * 60 * 60_000
+
+/** The answers that each kind of result takes, with the word on the button. */
+const DEVELOPMENT = { approved: 'Approve', later: 'Later', dropped: 'Drop' }
+const ANSWERS: Record<string, Record<string, string>> = { insight: { used: 'Use', dropped: 'Drop' }, development: DEVELOPMENT, operations: DEVELOPMENT }
+
+/** The buttons of a direction in each state. */
+const DIRECTION: Record<string, { approve?: string; pause?: string }> = {
+  proposed: { approve: 'Approve', pause: 'Not now' },
+  approved: { pause: 'Pause' },
+  paused: { approve: 'Approve' },
+}
+/** What a direction in this state takes, with the word for each. */
+export const directionTakes = (state: string) => (Object.hasOwn(DIRECTION, state) ? DIRECTION[state]! : {})
+/** What a result takes, with the word for each: nothing where no press can name it, where it is done and where its kind or state is not known. */
+export const resultTakes = ({ id, kind, state }: { id?: string; kind: string; state: string }): Record<string, string> =>
+  id === undefined || ['done', 'unknown'].includes(state) || !Object.hasOwn(ANSWERS, kind) ? {} : ANSWERS[kind]!
+
+type Act =
+  | { kind: 'direction'; goal: string }
+  | { kind: 'approve' | 'pause'; direction: string }
+  | { kind: 'feedback'; direction: string; text: string }
+  | { kind: 'feedback'; topic: string; text: string }
+  | { kind: 'answer'; outcome: string; topic: string; said: string }
+/** `words` is what stood on the button. */
+type Press = Act & { id: string; at: string; words?: string }
+/** What stood there when it was said. */
+export interface Shown {
+  title: string
+  words: string
+  state: string
+}
+export interface Thing {
+  title: string
+  state: string
+}
+/**
+ * What stood there for the one who says it, or nothing where that was not this. `words` is the word for it, `thing` what stands
+ * there now; `held`: whether it must be the same still.
+ */
+export type Stood = (words: string, thing: Thing, held: boolean) => Shown | undefined
+/** Why nothing was kept: what is wrong, and of a fault of the files what that is, in no word of a file. */
+export type Refusal =
+  | { why: 'project' | 'direction' | 'topic' | 'result' | 'answer' | 'kind' | 'takes' | 'changed' | 'empty' | 'long' | 'full' }
+  | { why: 'folder' | 'write'; fault: string }
+
+/** Tells a thing as it stands from the same one after its title or state changed. */
+export const seenOf = ({ title, state }: Thing) =>
+  createHash('sha256')
+    .update(JSON.stringify([title.slice(0, MOST_SHOWN), state]))
+    .digest('hex')
+    .slice(0, 12)
+
+/** The presses as they are given beside the learning, in which the others stand as done. */
+export interface Feedback {
+  /** The Projects with a folder `research/`, which alone take a press. */
+  projects: string[]
+  /** The new directions that wait. */
+  starting: { project: string; id: string; at: string; goal: string }[]
+  /** The feedback on Topics that waits. */
+  said: { project: string; topic: string; at: string; text: string }[]
+  refused: ({ project: string } & Press)[]
+}
+
+/** The press that a file holds: its fields that are known here. */
+function pressOf(value: unknown): { press: Press; taken?: string } {
+  const none = refused('is no press of the page')
+  if (!isMap(value)) throw none
+  const { id, at, kind, taken, shown } = value
+  const text = (key: string) => {
+    const one = value[key]
+    if (!isText(one)) throw none
+    return one
+  }
+  if (typeof id !== 'string' || !/^p-[0-9a-f]{16}$/.test(id) || !isTime(at)) throw none
+  const act = (): Act => {
+    if (kind === 'direction') return { kind, goal: text('goal') }
+    if (kind === 'approve' || kind === 'pause') return { kind, direction: text('direction') }
+    if (kind === 'feedback')
+      return value.topic === undefined ? { kind, direction: text('direction'), text: text('text') } : { kind, topic: text('topic'), text: text('text') }
+    if (kind === 'answer') return { kind, outcome: text('outcome'), topic: text('topic'), said: text('said') }
+    throw none
+  }
+  const words = isMap(shown) && isText(shown.words) ? { words: shown.words.slice(0, MOST_SHOWN) } : {}
+  return { press: { id, at, ...act(), ...words }, ...(isMap(taken) && isTime(taken.at) ? { taken: taken.at } : {}) }
+}
+
+/** What a press is about, by which a later one is told from one about another thing: what is said of a direction is not its state. */
+const aboutOf = (press: Press) =>
+  press.kind === 'direction'
+    ? 'a new direction'
+    : press.kind === 'answer'
+      ? `result ${press.topic}/${press.outcome}`
+      : press.kind === 'feedback'
+        ? 'topic' in press
+          ? `feedback on topic ${press.topic}`
+          : `feedback on direction ${press.direction}`
+        : `direction ${press.direction}`
+
+const byTime = (a: Press, b: Press) => Date.parse(a.at) - Date.parse(b.at) || (a.id < b.id ? -1 : 1)
+
+/** `by` is the way the words came: each file says it. */
+export function createInbox(home: string, by: 'dashboard' | 'session', { now = Date.now }: { now?: () => number } = {}) {
+  /** The presses of a directory, the oldest first. With `since` only files that were changed after it, the newest of them where they are many. */
+  function pressesIn(left: Learning['refused'], project: string, directory: string | undefined, part: string, since?: number) {
+    const found: ReturnType<typeof pressOf>[] = []
+    if (directory === undefined) return found
+    let files = readdirSync(directory).filter((name) => name.endsWith('.json'))
+    if (since !== undefined)
+      files = files
+        .flatMap((file) => {
+          const changed = lstatSync(join(directory, file), { throwIfNoEntry: false })?.mtimeMs ?? 0
+          return changed >= since ? [{ file, changed }] : []
+        })
+        .sort((a, b) => b.changed - a.changed)
+        .map(({ file }) => file)
+    for (const file of files.slice(0, MOST_LISTED).sort())
+      tried(left, project, `${part}/${file}`, () => {
+        const path = join(directory, file)
+        const stat = lstatSync(path, { throwIfNoEntry: false })
+        // Taken since it was listed.
+        if (!stat) return
+        if (!stat.isFile()) throw refused('is a link or no file')
+        const bytes = read(path, '')?.bytes
+        if (!bytes) return
+        let value: unknown
+        try {
+          value = JSON.parse(bytes.toString())
+        } catch {}
+        found.push(pressOf(value))
+      })
+    return found.sort((a, b) => byTime(a.press, b.press))
+  }
+
+  /** Puts a press that waits into what the files say. */
+  function apply(project: string, press: Press, { research }: Learning, feedback: Feedback): void {
+    if (press.kind === 'direction') return void feedback.starting.push({ project, id: press.id, at: press.at, goal: press.goal })
+    if (press.kind === 'answer') {
+      const result = research.results.find((one) => one.project === project && one.topic === press.topic && one.id === press.outcome)
+      if (result && result.state !== 'done') result.state = press.said
+      return
+    }
+    if ('topic' in press) return void feedback.said.push({ project, topic: press.topic, at: press.at, text: press.text })
+    const direction = research.directions.find((one) => one.project === project && one.direction === press.direction)
+    if (!direction) return
+    if (press.kind === 'feedback') direction.feedback.push({ at: press.at, text: press.text })
+    else if (press.kind === 'approve') Object.assign(direction, { state: 'approved', approved: press.at })
+    else direction.state = 'paused'
+  }
+
+  /** What the files of the Host home say, or those of the Project `only`, with the presses that wait as if they were done. */
+  function shown(only?: string): { learning: Learning; feedback: Feedback } {
+    const learning = readLearning(home, only)
+    const feedback: Feedback = { projects: [], starting: [], said: [], refused: [] }
+    const left = learning.research.refused
+    // What cannot be read above `inbox` is told with the directions.
+    eachProject(
+      home,
+      [],
+      (project, directory) =>
+        tried([], project, 'research', () => {
+          const research = below(directory, 'research')
+          if (research === undefined) return
+          feedback.projects.push(project)
+          tried(left, project, 'research/inbox', () => {
+            const inbox = below(research, 'inbox')
+            if (inbox === undefined) return
+            const since = now() - WEEK_MS
+            const waiting = pressesIn(left, project, inbox, 'research/inbox')
+            for (const { press } of waiting) apply(project, press, learning, feedback)
+            // Where one of these cannot be read, that is told, and what waits stands all the same.
+            const within = (part: string) => {
+              let found: ReturnType<typeof pressesIn> = []
+              const path = `research/inbox/${part}`
+              tried(left, project, path, () => void (found = pressesIn(left, project, below(inbox, part), path, since)))
+              return found
+            }
+            const no = within('refused')
+            const all = no.length ? [...waiting, ...within('taken'), ...no] : []
+            for (const { press, taken } of no) {
+              if (taken === undefined || Date.parse(taken) < since) continue
+              const about = aboutOf(press)
+              // Of two new directions that wait together neither is about the other: only one that was made after the refusal takes its text away.
+              const from = Date.parse(press.kind === 'direction' ? taken : press.at)
+              if (!all.some((one) => one.press !== press && aboutOf(one.press) === about && Date.parse(one.press.at) > from))
+                feedback.refused.push({ project, ...press })
+            }
+          })
+        }),
+      only,
+    )
+    return { learning, feedback }
+  }
+
+  /** Writes a press as a file that appears whole under its name, and never in the place of another. */
+  function keep(project: string, act: Act, shown: Shown): { id: string } | Refusal {
+    try {
+      let path = realpathSync(home)
+      for (const part of ['projects', project, 'research']) {
+        const next = below(path, part)
+        if (next === undefined) throw refused(`the folder ${part} is gone`)
+        path = next
+      }
+      if (below(path, 'inbox') === undefined) mkdirSync(join(path, 'inbox'), { mode: 0o700 })
+      const inbox = below(path, 'inbox')!
+      if (readdirSync(inbox).filter((name) => name.endsWith('.json')).length >= MOST_WAITING) return { why: 'full' }
+      const id = `p-${randomBytes(8).toString('hex')}`
+      const next = join(inbox, `.${id}.tmp`)
+      try {
+        const file = openSync(next, 'wx', 0o600)
+        try {
+          // The umask may have taken from the mode of `open`.
+          fchmodSync(file, 0o600)
+          writeFileSync(file, `${JSON.stringify({ id, at: new Date(now()).toISOString(), by, ...act, shown }, null, 2)}\n`)
+          fsyncSync(file)
+        } finally {
+          closeSync(file)
+        }
+        // Unlike a rename, a link never takes the place of a file.
+        linkSync(next, join(inbox, `${id}.json`))
+      } finally {
+        rmSync(next, { force: true })
+      }
+      return { id }
+    } catch (error) {
+      return error instanceof Refused ? { why: 'folder', fault: error.message } : { why: 'write', fault: codeOf(error) }
+    }
+  }
+
+  /** The press that is asked for and what stood there, or why there is none. `named` gives the Topics that no file names. */
+  async function asked(
+    body: Record<string, unknown>,
+    named: () => Promise<Set<string>>,
+    stood: Stood,
+  ): Promise<{ project: string; act: Act; seen: Shown } | Refusal> {
+    const { project, kind, direction, topic, outcome, said } = body
+    const { learning, feedback } = shown()
+    const { research } = learning
+    if (typeof project !== 'string' || !feedback.projects.includes(project)) return { why: 'project' }
+    const textOf = (value: unknown): { text: string } | Refusal => {
+      const text = typeof value === 'string' ? value.trim() : ''
+      return !text ? { why: 'empty' } : text.length > MOST_TEXT ? { why: 'long' } : { text }
+    }
+    const made = (act: Act, seen: Shown | undefined) => (seen ? { project, act, seen } : ({ why: 'changed' } as const))
+    if (kind === 'direction') {
+      const goal = textOf(body.goal)
+      return 'why' in goal ? goal : made({ kind, goal: goal.text }, { title: 'New direction', words: 'Start', state: '' })
+    }
+    if (kind === 'answer') {
+      const result = research.results.find((one) => one.project === project && one.topic === topic && one.id !== undefined && one.id === outcome)
+      if (!result) return { why: 'result' }
+      const words = resultTakes(result)
+      if (typeof said !== 'string' || !Object.hasOwn(words, said)) return { why: 'answer' }
+      return made({ kind, outcome: result.id!, topic: result.topic, said }, stood(words[said]!, { title: result.what, state: result.state }, true))
+    }
+    if (kind !== 'approve' && kind !== 'pause' && kind !== 'feedback') return { why: 'kind' }
+    if (kind === 'feedback' && topic !== undefined) {
+      if (!isPlain(topic) || direction !== undefined) return { why: 'topic' }
+      const key = `${project}/${topic}`
+      const ofFiles = [...research.outlines, ...learning.topics, ...research.results].filter((one) => one.project === project && one.topic === topic)
+      if (!ofFiles.length && !research.directions.some((one) => one.topics.includes(key)) && !(await named()).has(key)) return { why: 'topic' }
+      const text = textOf(body.text)
+      if ('why' in text) return text
+      const titled = ofFiles.find((one) => 'title' in one)
+      return made({ kind, topic, ...text }, stood('Send', { title: titled && 'title' in titled ? titled.title : topic, state: '' }, false))
+    }
+    const found = research.directions.find((one) => one.project === project && one.direction === direction)
+    if (!found) return { why: 'direction' }
+    if (kind === 'feedback') {
+      const text = textOf(body.text)
+      return 'why' in text ? text : made({ kind, direction: found.direction, ...text }, stood('Send', found, true))
+    }
+    const words = directionTakes(found.state)[kind]
+    return words === undefined ? { why: 'takes' } : made({ kind, direction: found.direction }, stood(words, found, true))
+  }
+
+  return {
+    shown,
+    /** Keeps what was said as one file, whose ID is the answer, or says why nothing was written. */
+    async press(body: Record<string, unknown>, named: () => Promise<Set<string>>, stood: Stood): Promise<{ id: string } | Refusal> {
+      const found = await asked(body, named, stood)
+      return 'why' in found ? found : keep(found.project, found.act, found.seen)
+    },
+  }
+}
+export type Inbox = ReturnType<typeof createInbox>
