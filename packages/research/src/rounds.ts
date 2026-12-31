@@ -6,9 +6,11 @@
  */
 import { appendFileSync, closeSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Result } from '@system/api'
 import { pairOf } from '@system/api/questions'
 import { z } from 'zod'
 import { below, codeOf, isMap, parsed, read, Refused, refused, ymls } from './files.ts'
+import { createInbox } from './inbox.ts'
 import { eachProject, isDay, isPlain, isText, isTime, listOf, mapOf, needed, textOf } from './learning.ts'
 import { privateIn, wordsOf, type Names } from './private.ts'
 import { eventLine, keyOf, lackOf, planOf, taskOf, textsOf, type Asked, type Plan } from './question.ts'
@@ -93,16 +95,20 @@ export function flowOf(project: string): { aDay: number } | { fault: string } | 
   return Number.isSafeInteger(aDay) && (aDay as number) >= 0 ? { aDay: aDay as number } : { fault: 'aDay of flow.yml is no whole number from 0 on' }
 }
 
-/** What is remembered of a Topic: a Topic without a file has no rounds. What is not known here stays in it. */
-export function readState(research: string, topic: string): State {
+function bytesOf(research: string, topic: string): Buffer | undefined {
   const directory = below(research, 'state')
   const path = join(directory ?? research, `${topic}.json`)
   const stat = directory === undefined ? undefined : lstatSync(path, { throwIfNoEntry: false })
   if (stat && !stat.isFile()) throw refused('is a link or no file')
-  const found = stat && read(path, 'it', MOST_STATE)
+  return stat && read(path, 'it', MOST_STATE)?.bytes
+}
+
+/** What is remembered of a Topic: a Topic without a file has no rounds. What is not known here stays in it. */
+export function readState(research: string, topic: string): { state: State; bytes: Buffer | undefined } {
+  const bytes = bytesOf(research, topic)
   let saved: unknown = {}
   try {
-    if (found) saved = JSON.parse(found.bytes.toString())
+    if (bytes) saved = JSON.parse(bytes.toString())
   } catch {
     // The words of the parser quote the file.
     throw refused('is not JSON')
@@ -110,7 +116,7 @@ export function readState(research: string, topic: string): State {
   const wrong = stateSchema.safeParse(saved).error?.issues[0]
   if (wrong) throw refused(isMap(saved) ? `has not the form of a state in ${String(wrong.path[0])}` : 'is no map')
   // As it was written and not as it was parsed.
-  return { rounds: [], claims: {}, closed: [], waiting: [], tries: {}, reported: null, ...(saved as Partial<State>) }
+  return { state: { rounds: [], claims: {}, closed: [], waiting: [], tries: {}, reported: null, ...(saved as Partial<State>) }, bytes }
 }
 
 const written = (state: State) => `${JSON.stringify(state, null, 2)}\n`
@@ -158,6 +164,8 @@ interface Topic {
   plan: Plan
   words: string[]
   state: State
+  /** The state file as it was read, or nothing where there was none. */
+  bytes: Buffer | undefined
 }
 
 /** The titles of the Questions that the Schedules of a Project ask for the Topic. A file that cannot be read has none: it stops no round. */
@@ -207,11 +215,18 @@ const rests = (n: number) => `round ${n} has its answers, and is not judged: unt
 async function step(found: Topic, aDay: number, host: Host): Promise<string | undefined> {
   const { project, topic, research, outline, direction, plan, words, state } = found
   const now = () => `${new Date(host.now()).toISOString().slice(0, 19)}Z`
-  let onDisk = written(state)
+  let { bytes } = found
+  let kept = written(state)
+  /** Writes what is new. What somebody else wrote since stays, and ends the look, also where nothing is new: what follows may be a Work. */
   const keep = () => {
+    const there = bytesOf(research, topic)
+    if (bytes === undefined ? there !== undefined : !there?.equals(bytes))
+      throw refused('the state file was changed by another writer during the look: the next look reads it')
     const contents = written(state)
-    if (contents !== onDisk) writeState(research, topic, contents)
-    onDisk = contents
+    if (contents === kept) return
+    writeState(research, topic, contents)
+    kept = contents
+    bytes = Buffer.from(contents)
   }
   const questions = () => state.rounds.flatMap((round) => round.questions)
   const isPrivate = (whole: string) => privateIn(whole, words, host.names) !== undefined
@@ -303,7 +318,10 @@ async function step(found: Topic, aDay: number, host: Host): Promise<string | un
   if (!round) {
     if (!state.waiting.length) return 'no Question waits'
     const day = now().slice(0, 10)
-    const left = aDay - questions().filter((one) => !one.by && one.at?.startsWith(day)).length
+    // One that was asked twice is one Work, of the day of its first asking.
+    const first = new Map<string, string>()
+    for (const { by, work, at } of questions()) if (!by && work !== undefined && at !== undefined && !first.has(work)) first.set(work, at)
+    const left = aDay - [...first.values()].filter((at) => at.startsWith(day)).length
     if (left <= 0) return `the number of Questions for this UTC day is reached: ${aDay}`
     const chosen = state.waiting.splice(0, left)
     for (const [n, one] of chosen.entries()) {
@@ -324,7 +342,7 @@ async function step(found: Topic, aDay: number, host: Host): Promise<string | un
 }
 
 /** Reads a Topic, or says why it stands still. */
-function topicOf(projects: string, project: string, research: string, topic: string): Topic | string {
+function topicOf(home: string, projects: string, project: string, research: string, topic: string): Topic | string {
   const of = <T>(what: string, run: () => T): T => {
     try {
       return run()
@@ -335,6 +353,13 @@ function topicOf(projects: string, project: string, research: string, topic: str
   const outline = of('the outline', () => mapOf(join(research, 'topics', `${topic}.yml`)) ?? {})
   if (outline.state !== 'active') return 'the state of its outline is not active'
   const direction = of('the outline', () => needed(outline.direction, 'direction'))
+  // Before the direction is read: a press that is carried out in between is in the direction by then.
+  let waits: string | undefined
+  try {
+    waits = createInbox(home, 'session').waitingState(project, research, direction)
+  } catch (error) {
+    throw refused(`research/inbox cannot be used, and a pause may wait there: ${whyOf(error)}`)
+  }
   const found = of('its direction', () => {
     if (/[/\\\0]/.test(direction)) throw refused('the outline names none')
     const directions = below(research, 'directions')
@@ -342,11 +367,11 @@ function topicOf(projects: string, project: string, research: string, topic: str
     if (!map) throw refused('it is not there')
     return map
   })
-  if (found.state !== 'approved') return 'the state of its direction is not approved'
+  if ((waits ?? found.state) !== 'approved') return 'the state of its direction is not approved'
   const words = of('its direction', () => wordsOf(found.private))
   const plan = of('the outline or its direction', () => planOf(outline, found))
-  const state = of('the state file', () => readState(research, topic))
-  return { project, topic, projects, research, outline, direction, plan, words, state }
+  const { state, bytes } = of('the state file', () => readState(research, topic))
+  return { project, topic, projects, research, outline, direction, plan, words, state, bytes }
 }
 
 const whyOf = (error: unknown) => (error instanceof Refused ? error.message.trim() : `a file could not be read or written (${codeOf(error)})`)
@@ -377,7 +402,7 @@ export async function turn(home: string, host: Host): Promise<Map<string, string
         if (!isPlain(topic)) continue
         const key = `${project}/${topic}`
         try {
-          const found = topicOf(join(directory, '..'), project, research, topic)
+          const found = topicOf(home, join(directory, '..'), project, research, topic)
           stands.set(key, typeof found === 'string' ? found : await step(found, dayOf(found, flow.aDay), host))
         } catch (error) {
           stands.set(key, whyOf(error))
@@ -391,12 +416,12 @@ export async function turn(home: string, host: Host): Promise<Map<string, string
 }
 
 /** What `topic.show` tells of the rounds of a Topic, or nothing where its Project is not given to the Host. `stands` is what the last turn said. */
-export function shownFlow(home: string, project: string, topic: string, stands: string | undefined) {
+export function shownFlow(home: string, project: string, topic: string, stands: string | undefined): Result<'topic.show'>['flow'] {
   const directory = join(home, 'projects', project)
   if (flowOf(directory) === undefined) return undefined
   let state: State
   try {
-    state = readState(join(directory, 'research'), topic)
+    state = readState(join(directory, 'research'), topic).state
   } catch (error) {
     return { stands: `the state file cannot be used: ${whyOf(error)}` }
   }

@@ -212,12 +212,18 @@ test('the names of this machine, its user, their home and the Accounts keep a Qu
   let asked = 0
   let admit = () => {}
   const sent: string[] = []
+  const tiers = new Set<unknown>()
+  let fails = false
   const work = {
     workers: () => (asked++, [{ ref: 'reader/7' }]),
-    facts: () => ({ works: [], accounts: [], projects: [] }),
+    facts: () => {
+      if (fails) throw new Error('secret')
+      return { works: [], accounts: [], projects: [] }
+    },
     show: () => undefined,
-    async submit({ key }: { key: string }) {
+    async submit({ key, tier }: { key: string; tier?: string }) {
       sent.push(key)
+      tiers.add(tier)
       await new Promise<void>((done) => (admit = done))
       return { work: 'w-0000000000000001' }
     },
@@ -235,11 +241,27 @@ test('the names of this machine, its user, their home and the Accounts keep a Qu
   const reasons = () => Object.keys(names).map((name) => service!.stands('garden', name)?.replace(/^waiting Question 1 is not sent: its Task would hold /, ''))
   await when(() => reasons()[0]?.startsWith('the name'), 'the first look', 20_000)
   assert.deepEqual(reasons(), ['the name of this machine', 'the name of the user the Host runs as', 'a path of a home', 'an Account'])
+  // A turn that ends in a fault is told of each Topic, in no word of the fault, until one comes to its end.
+  const fault = () => service!.stands('garden', 'machine')!
+  fails = true
+  await when(() => fault().startsWith('the last turn'), 'a turn that fails', 20_000)
+  assert.equal(fault(), 'the last turn did not come to its end (unknown error)')
+  fails = false
+  await when(() => !fault().startsWith('the last turn'), 'a turn after it', 20_000)
+  // The same of one that takes too long.
+  const { timeout } = AbortSignal
+  const short = t.mock.method(AbortSignal, 'timeout', () => timeout.call(AbortSignal, 1))
+  await when(() => fault().startsWith('the last turn'), 'a turn that is too long', 20_000)
+  assert.equal(fault(), 'the last turn did not come to its end (it took too long)')
+  assert.deepEqual(new Set(short.mock.calls.map(({ arguments: [most] }) => most)), new Set([600_000]))
+  short.mock.restore()
+  await when(() => !fault().startsWith('the last turn'), 'the next turn', 20_000)
   topic('tables', ['Table 1?', 'Table 2?'])
   await when(() => sent.length, 'the first Question is sent', 20_000)
   const turns = asked
   await sleep(2500)
   assert.deepEqual([sent.length, asked], [1, turns])
+  assert.deepEqual([...tiers], ['standard'])
   let stopped = false
   const stop = service!.stop().then(() => (stopped = true))
   await sleep(200)

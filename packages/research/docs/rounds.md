@@ -23,14 +23,14 @@ aDay: 6
 
 ## What a look does
 
-About once a minute the Host takes each Topic whose outline is `active` and whose direction is `approved` one step on:
+About once a minute the Host takes each Topic whose outline is `active` and whose direction is `approved` one step on. An approval or a pause that waits in [`inbox/`](directions.md#hand-in-what-the-operator-said) counts as done, of several the last one said, and its file stays there:
 
 1. **It follows the round that is open.** A Question without a Work is submitted, and the status and result of each Work are written down.
 2. **It takes in what others asked under the Topic.** A Work asked by hand joins the open round or opens one. One of a Schedule joins an open round, and opens one when it waited for more than 6 hours. The first round of a Topic takes in at most 12 results from before `since` of the outline, the newest of each title.
 3. **It opens a round** where none is open: with the Questions of `waiting`, as many as the day leaves. What was asked by hand or by a Schedule does not count.
 4. **It writes `answered`** once every Work has ended, or 6 hours after the newest one that still runs was sent. A later answer is still written down.
 
-`research/state/<topic>.json` holds the rounds. `research/events.jsonl` gets one line for each Question that is sent or taken in.
+`research/state/<topic>.json` holds the rounds. `research/events.jsonl` gets one line for each Question that is sent or taken in. When somebody else writes the state during a look, the look ends there and the next one goes on from what they wrote.
 
 ## What is not sent
 
@@ -38,14 +38,16 @@ A Task that would hold one of these is not sent, and the Topic stands still unti
 
 ## See where a Topic stands
 
-`topic.show` has `flow` for a Topic with an outline in such a Project: its newest round with each Question, its Work and its status, `answered`, and how many Questions are `waiting`. `stands` says why nothing is asked, as the last look found it:
+`topic.show` has `flow` for a Topic with an outline in such a Project: its newest round with each Question, its Work and its status, `answered`, and how many Questions are `waiting`. Of a long round `omitted` counts the Questions left out. `stands` says why nothing is asked, as the last look found it:
 
 | It says | Do |
 | --- | --- |
 | The round has its answers, and is not judged | Judge it, by hand or with the program outside the Host |
 | No Question waits, or the number for the day is reached | Nothing |
+| `research/inbox` cannot be used | Mend or remove the file in it that `topic.show` names in `unread`: it may be a pause, so no Topic of the Project goes on |
+| The state file was changed by another writer, or the last turn did not come to its end | Nothing, unless it stays: the next look tries again |
 | The outline, the direction or the state file cannot be used | Mend that file. The Host leaves a state that it cannot read as it is |
 | A Question is not sent, or has no text in a field | Change that Question in the state, or what its Task takes from the outline or the direction. The number counts from 1 |
 | The Host did not take a Question | Do what the reason says. The same Question is sent again at the next look |
 
-Such a fault stops its own Topic only.
+A fault of `research/inbox` stops the Project, and a turn that did not come to its end every Topic. Any other stops its own Topic only.

@@ -155,7 +155,10 @@ function directions(home: string, { project, waiting, after, limit }: Params<'di
 function flowIn(home: string, project: string, topic: string, stands: string | undefined): Pick<Shown, 'flow'> | { why: string } {
   try {
     const flow = shownFlow(home, project, topic, stands)
-    return flow ? { flow: shortened(flow) } : {}
+    if (!flow) return {}
+    const short = shortened(flow)
+    const omitted = (flow.round?.questions.length ?? 0) - (short.round?.questions.length ?? 0)
+    return { flow: short.round && omitted ? { ...short, round: { ...short.round, omitted } } : short }
   } catch (error) {
     if (error instanceof Refused) return { why: error.message.trim() }
     throw error

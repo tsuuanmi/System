@@ -46,8 +46,27 @@ function names(text: string, words: string): boolean {
 const BYTE = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)'
 /** `v1.2.3.4` is a version. */
 const IPV4 = new RegExp(`(?<![\\d.]|\\bv)(?:${BYTE}\\.){3}${BYTE}(?!\\.?\\d)`)
-/** `a::b` is a name in a program, and `04:49:00` a time. */
-const isIPv6In = (text: string) => (text.match(/(?<![\w:])[0-9a-f:.]{3,45}(?![\w:])/gi) ?? []).some((one) => /\d/.test(one) && isIPv6(one.replace(/\.$/, '')))
+/**
+ * Whether an address stands in the text, also with a word before it or after it and a colon between: only the parts that can be of
+ * one are looked at. `a::b` is a name in a program, and `04:49:00` a time.
+ */
+function isIPv6In(text: string): boolean {
+  for (const [run] of text.matchAll(/(?:[\w:]|\.(?=\d))+/g)) {
+    if (!/:.*:/.test(run)) continue
+    let parts: string[] = []
+    for (const part of [...run.split(':'), 'end']) {
+      if (/^[0-9a-f]{0,4}$/i.test(part)) {
+        parts.push(part)
+        continue
+      }
+      const one = parts.join(':')
+      parts = []
+      // The colon beside a word is not of the address, but two are.
+      if (one.length <= 45 && /\d/.test(one) && (isIPv6(one) || isIPv6(one.replace(/^:(?=[^:])/, '').replace(/(?<=[^:]):$/, '')))) return true
+    }
+  }
+  return false
+}
 const HOME = /(?<![\w.])(?:\/(?:home|Users)\/|\/root(?![\w-])|~\/)|\b[a-z]:\\Users\\/i
 const ACCOUNT = /(?<![\w/.-])(?:claude-code|codex|antigravity|[a-z]+-website)\/[1-9]\d*(?![\w/-])/
 

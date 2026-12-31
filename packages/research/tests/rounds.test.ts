@@ -270,7 +270,7 @@ test('as many wait as the day leaves, counted by what the flow itself asked in t
     s.begin(state)
   }
   const judged = s.state()
-  judged.rounds[0]!.questions.push({ title: 'By hand', goal: 'z', work: s.rows[0]!.work, at: START, status: 'succeeded', by: 'hand' })
+  judged.rounds[0]!.questions.push({ title: 'By hand', goal: 'z', work: 'w-00000000000000ff', at: START, status: 'succeeded', by: 'hand' })
   s.begin(judged)
   judge()
   s.at(19)
@@ -586,6 +586,92 @@ test('what cannot be used and a Task that would hold what is private stop their 
   assert.equal(s.orders.length, 1)
 })
 
+test('a pause or an approval that waits in the inbox counts as done, the last one said wins, and where one cannot be read nothing is sent', async () => {
+  const s = site()
+  s.put('research/directions/other.yml', { ...DIRECTION, state: 'proposed' })
+  s.put('research/topics/pools.yml', { ...OUTLINE, direction: 'other' })
+  for (const topic of ['tables', 'pools']) s.put(`research/state/${topic}.json`, { ...EMPTY, waiting: [waits(1), waits(2)] })
+  s.put('research/flow.yml', { by: 'host', aDay: 1 })
+  const press = (n: number, at: string, kind: string, direction: string) =>
+    s.put(`research/inbox/p-${String(n).padStart(16, '0')}.json`, { id: `p-${String(n).padStart(16, '0')}`, at, by: 'dashboard', kind, direction })
+  const held = 'the state of its direction is not approved'
+  const files = (part: string) => readdirSync(s.file(part)).map((name) => [name, readFileSync(s.file(`${part}/${name}`), 'utf8')])
+  // The ID of the later one stands first.
+  press(2, '2026-12-31T04:00:00Z', 'approve', 'tides')
+  press(1, '2026-12-31T04:01:00Z', 'pause', 'tides')
+  const before = [files('research/inbox'), files('research/directions')]
+  assert.deepEqual(Object.fromEntries(await turn(s.home, s.host)), { 'garden/tables': held, 'garden/pools': held })
+  assert.equal(s.orders.length, 0)
+  press(3, '2026-12-31T04:02:00Z', 'approve', 'other')
+  await turn(s.home, s.host)
+  assert.deepEqual(
+    s.orders.map(({ topic }) => topic),
+    ['pools'],
+  )
+  rmSync(s.file('research/inbox/p-0000000000000003.json'))
+  assert.deepEqual([files('research/inbox'), files('research/directions')], before)
+
+  press(4, '2026-12-31T04:03:00Z', 'approve', 'tides')
+  s.put('research/inbox/p-0000000000000005.json', '{"heron')
+  assert.equal(await s.look(), 'research/inbox cannot be used, and a pause may wait there: is no press of the page')
+  assert.equal(s.orders.length, 1)
+  rmSync(s.file('research/inbox/p-0000000000000005.json'))
+  // What was taken is in the direction, and is read no more.
+  s.put('research/inbox/taken/p-0000000000000006.json', '{"heron')
+  assert.equal(await s.look(), undefined)
+  assert.equal(s.orders.length, 2)
+})
+
+test('a state that somebody else writes during a look stays as they wrote it, and the next look goes on from there', async () => {
+  const s = site()
+  s.begin({ waiting: [waits(1), waits(2)] })
+  const edited = () => ({ ...s.state(), tries: { P3: 2 } })
+  const stands = await turn(s.home, {
+    ...s.host,
+    submit: async (order) => {
+      s.begin(edited())
+      return s.host.submit(order)
+    },
+  })
+  assert.equal(stands.get('garden/tables'), 'the state file was changed by another writer during the look: the next look reads it')
+  assert.deepEqual([s.orders.length, s.state().tries, s.state().rounds[0]!.questions[0]!.work], [1, { P3: 2 }, undefined])
+  assert.equal(await s.look(), undefined)
+  assert.deepEqual([s.orders.length, s.state().tries, s.events().length], [2, { P3: 2 }, 2])
+  // Also where the look has nothing of its own to write before it sends.
+  const state = s.state()
+  for (const one of state.rounds[0]!.questions) delete one.work
+  s.begin(state)
+  s.rows.length = 0
+  await turn(s.home, { ...s.host, results: async () => (s.put('research/state/tables.json', EMPTY), []) })
+  assert.deepEqual([s.orders.length, s.state()], [2, EMPTY])
+})
+
+test('a Question that waits twice is one Work and counts once for the day of its first asking', async () => {
+  const s = site()
+  s.put('research/flow.yml', { by: 'host', aDay: 3 })
+  s.begin({ waiting: [waits(1), waits(1), waits(2)] })
+  const judge = async () => {
+    s.end()
+    await s.look()
+    const state = s.state()
+    state.rounds.at(-1)!.ended = START
+    return state
+  }
+  await s.look()
+  assert.equal(s.orders.length, 2)
+  s.begin({ ...(await judge()), waiting: [waits(3), waits(4)] })
+  await s.look()
+  assert.deepEqual([s.orders.length, s.state().waiting.length], [3, 1])
+  s.begin({ ...(await judge()), waiting: [waits(1)] })
+  assert.equal(await s.look(), 'the number of Questions for this UTC day is reached: 3')
+  s.at(20)
+  s.put('research/flow.yml', { by: 'host', aDay: 1 })
+  await s.look()
+  s.begin({ ...(await judge()), waiting: [waits(5)] })
+  assert.equal(await s.look(), undefined)
+  assert.equal(s.orders.length, 4, 'one that is found again was asked the day before')
+})
+
 test('each kind of private thing is found, and what only looks like one is not', () => {
   const kinds = (texts: string[]) => texts.map((text) => privateIn(text, ['C++ club'], NAMES))
   assert.deepEqual(
@@ -597,6 +683,12 @@ test('each kind of private thing is found, and what only looks like one is not',
       'In /srv/keeper/x',
       'At 10.0.0.5:80.',
       'At fe80::1.',
+      'connect to fd12:3456::7: refused',
+      'Host 2001:db8:0:0:0:0:0:5: times out',
+      'Address:fd12::7',
+      'Địa chỉ:fd12::7',
+      'fd12::7:refused',
+      'The net fd12:3456::',
       'See w-0123456789abcdef.',
       'By codex/3.',
       'By old-website/12',
@@ -608,6 +700,7 @@ test('each kind of private thing is found, and what only looks like one is not',
     [
       'an email',
       ...Array(4).fill('a path of a home'),
+      ...Array(6).fill('a numeric address'),
       'a numeric address',
       'a numeric address',
       'a Work ID',
@@ -621,11 +714,12 @@ test('each kind of private thing is found, and what only looks like one is not',
     'https://example.com/home/tides',
     'react@18.2.0, v1.2.3.4 and 1.2.3',
     'At 04:49:00, std::vector and a::b',
+    'At 04:49:00: a::b: std::a1, 1:2:3 and ab:cd:12',
     'gatekeeper, tideboxes',
     'https://example.com/x/claude-code/1',
     '',
   ]
-  assert.deepEqual(kinds(like), Array(6).fill(undefined))
+  assert.deepEqual(kinds(like), Array(7).fill(undefined))
 })
 
 test('a Project that is not given to the Host, or no longer, is not looked at, and its files are not touched', async () => {

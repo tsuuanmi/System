@@ -86,7 +86,8 @@ export function apply(ctx: Context, raw: unknown): void {
       return titles.get(id)
     }
     return {
-      results(project) {
+      // As the others a promise: what it throws ends the turn alone, and not the Host.
+      async results(project) {
         facts ??= work.facts()
         const found = rows.get(project) ?? rowsOf(facts.works, project, titleOf)
         rows.set(project, found)
