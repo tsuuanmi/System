@@ -4,12 +4,12 @@ covers: [packages/research/src/directions.ts, packages/research/src/thread.ts, p
 ---
 # Directions of research
 
-The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). A program outside the Host writes them. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
+The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). A program outside the Host writes them. Where the Host asks the Questions, it writes the [state of a round](rounds.md) and what a [judgement](judgement.md) makes of an outline. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
 
 | Operation | It gives |
 | --- | --- |
 | `direction.list` | The directions and the results, of one Project or of all. `waiting` gives only what waits for the operator |
-| `topic.show` | The outline and the joined report of a Topic, what was said about it, and in `refused` the feedback on it that was not carried out |
+| `topic.show` | The outline and the joined report of a Topic, what was said about it, in `refused` the feedback on it that was not carried out, and in `flow` its [newest round](rounds.md#see-where-a-topic-stands) where the Host asks its Questions |
 | `research.say` | One file in `inbox/`, for one thing the operator said |
 
 **Only a session on the Host's machine has them:** a direction can hold what is private. `local` in the [table of operations](../../api/src/index.ts) keeps them from [other machines](../../host/docs/other-machines.md).
@@ -40,3 +40,5 @@ It writes [the file of a press](../../ui/docs/answer-research.md#the-file-of-a-p
 The file is written as `.<id>.tmp` first. Where a writer was ended before it removed that one, a later word handed in for the Project, here or on the page, removes it once it is a day old. Of over 200 some go with each word.
 
 **A call sent twice can leave two files.** After a late or lost answer, look with `direction.list` or `topic.show` first: what waits stands there as done. `refused` has the words of the last week that the program did not carry out: in `direction.list` those of each kind, in `topic.show` the feedback on the Topic. A later word about the same thing ends it.
+
+Where the [Host asks the Questions](rounds.md#what-a-look-does), an approval or a pause holds for the rounds from the next look on, also while its file waits.

@@ -1,7 +1,8 @@
 /**
  * The `research` row: provides `ctx.research`, the stored results of `research` Works, the mark of what became of each,
  * the cleaning of raw text, and the directions of research with what the operator says of them (`directions.ts`). What a
- * result says is read off the Work once and kept in the storage domain `system_research`; the Work and its final text stay the evidence. The row starts no Work and publishes nothing.
+ * result says is read off the Work once and kept in the storage domain `system_research`; the Work and its final text stay the evidence. This row starts no Work
+ * and publishes nothing; the row `research-flow` (`flow.ts`) asks the Questions of a Topic and has its rounds judged.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,6 +14,7 @@ import { recordedPullRequestStates, type Facts } from '@system/work'
 import { z } from 'zod'
 import { choose, endedAt, type Chosen } from './clean.ts'
 import type { Asked } from './directions.ts'
+import type {} from './flow.ts'
 import { listResearch, researchWork, showResearch, topicResults, type Fields, type Handled, type Store, type TopicResults } from './results.ts'
 import { inThread } from './thread.ts'
 
@@ -59,7 +61,8 @@ export interface ResearchService {
   list(params: Params<'research.list'>): Promise<Result<'research.list'>>
   show(work: string): Promise<Result<'research.show'>>
   topics(): TopicResults
-  change(params: Params<'research.change'>): Promise<Result<'research.change'>>
+  /** `unmarked`: a result that has a mark keeps it. */
+  change(params: Params<'research.change'>, unmarked?: boolean): Promise<Result<'research.change'>>
   clean(params: Params<'research.clean'>): Promise<Result<'research.clean'>>
   /** A call of these three whose `signal` ends before its turn comes is not carried out. */
   directions(params: Params<'direction.list'>, signal?: AbortSignal): Promise<Result<'direction.list'>>
@@ -150,6 +153,12 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     return done
   }
 
+  /** Why the Host asks nothing under the Topic now, where it is given the Project. */
+  const stands = (project: string, topic: string) => {
+    const flow = ctx.get('researchFlow')
+    return flow ? flow.stands(project, topic) : 'the row research-flow is not mounted, so nothing is asked'
+  }
+
   ctx.provide('research', {
     async directions(params, signal) {
       if (params.project !== undefined) requireProject(params.project)
@@ -157,7 +166,7 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     },
     async topic(params, signal) {
       requireProject(params.project)
-      return inOneThread({ read: 'topic', params }, signal)
+      return inOneThread({ read: 'topic', params, stands: stands(params.project, params.topic) }, signal)
     },
     async say(params, scheduled, signal) {
       const { project } = params
@@ -171,8 +180,9 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     },
     topics: () => topicResults(work.facts().works),
     show: (id) => showResearch(work.facts().works, artifacts, store, id),
-    change: ({ works: ids, handled: to, note }) =>
+    change: ({ works, handled: to, note }, unmarked = false) =>
       inTurn(async () => {
+        const ids = unmarked ? works.filter((id) => marks.get(id) === undefined) : works
         // All are looked at before one is marked.
         ended(ids)
         const at = new Date().toISOString()

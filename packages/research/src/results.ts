@@ -5,9 +5,11 @@
  */
 import { ApiError, type Params, type Result } from '@system/api'
 import type { Artifacts } from '@system/artifacts'
-import { linesOf, quotationsAt } from '@system/verification/quotations'
+import { FOUND_EARLIER, linesOf, quotationsOf } from '@system/verification/quotations'
 import { scheduleKey, type Facts } from '@system/work'
 import { told } from '@system/work/report'
+import { composed } from './private.ts'
+import { first, flat } from './question.ts'
 
 type Work = Facts['works'][number]
 type Shown = Result<'research.show'>
@@ -54,8 +56,13 @@ const joined = (lines: string[]) =>
     .replace(/\n{2,}/g, '\n\n')
     .trim()
 
-/** Each passage with the state that the check gave its number; a quotation without words has a number too. */
-function citationsOf(body: string, block: string): Shown['citations'] {
+/** The text of a report and the block that the citation check wrote below it, which is empty where there is none. */
+function halvesOf(text: string): { body: string; block: string } {
+  const at = text.lastIndexOf('\n\n---\nCitation check (')
+  return { body: (at < 0 ? text : text.slice(0, at)).replaceAll('\r\n', '\n'), block: at < 0 ? '' : text.slice(at) }
+}
+/** What the block says: how it numbered the passages, the state of each number, and each page that did not open with why. */
+function checkedIn(block: string) {
   const states = new Map<number, 'found' | 'not found'>()
   const unopened = new Map<string, string>()
   for (const line of block.split('\n')) {
@@ -65,15 +72,83 @@ function citationsOf(body: string, block: string): Shown['citations'] {
     // The first says what the check met at the address; a later one can say only that a limit was reached.
     if (closed && !unopened.has(closed[1]!)) unopened.set(closed[1]!, closed[2]!)
   }
-  const version = Number(/^\s*---\nCitation check \(citations, version (\d+)\)/.exec(block)?.[1] ?? 0)
-  return quotationsAt(body, version)
-    .flatMap(({ runs, address: source }) => runs.map((lines) => ({ quote: lines.map((line) => line.slice(1).trim()).join('\n'), source })))
+  return { version: Number(/^\s*---\nCitation check \(citations, version (\d+)\)/.exec(block)?.[1] ?? 0), states, unopened }
+}
+/** The quotations with the lines they stand in. A check below version 6 numbers what a code fence holds too. */
+function quotedIn(body: string, version: number) {
+  const lines = version < 6 ? body.split('\n') : linesOf(body)
+  return { lines, quotations: quotationsOf(lines) }
+}
+
+/** Each passage with the state that the check gave its number; a quotation without words has a number too. */
+function citationsOf(body: string, block: string): Shown['citations'] {
+  const { version, states, unopened } = checkedIn(block)
+  return quotedIn(body, version)
+    .quotations.flatMap(({ runs, address: source }) => runs.map((lines) => ({ quote: lines.map((line) => line.slice(1).trim()).join('\n'), source })))
     .map(({ quote, source }, index): Shown['citations'][number] => {
       const reason = source === undefined ? undefined : unopened.get(source)
       const state = states.get(index + 1) ?? (reason === undefined ? 'unchecked' : 'not opened')
       return { quote, ...(source === undefined ? {} : { source }), state, ...(state === 'not opened' ? { reason: reason! } : {}) }
     })
     .filter(({ quote }) => quote)
+}
+
+/** The report above the block, and the addresses that the check could not open. */
+export function answerOf(text: string): { body: string; unopened: string[] } {
+  const { body, block } = halvesOf(text)
+  return { body, unopened: [...checkedIn(block).unopened.keys()] }
+}
+/** The most characters of a claim, and of its quotation. */
+const CLAIM = 1000
+const QUOTE = 600
+/** What stands over a quotation and is no claim: the two lines of the opening and the heading of the last section. */
+const NO_CLAIM = /^(?:Decision|Evidence):|^(?:#+ )?(?:Findings|Phát hiện)$/
+/**
+ * The claims of a report: the line above a quotation, the words of all of it, and its address. One is taken when the check found each
+ * passage of the quotation, or lists it as missing and says that an earlier check found what it misses. Of two with the same words the
+ * later counts, for the opening sums up what returns under its own claim.
+ */
+export function claimsIn(text: string): { says: string; quote: string; source: string }[] {
+  const { body, block } = halvesOf(text)
+  const { version, states, unopened } = checkedIn(block)
+  const foundEarlier = block.split('\n').includes(FOUND_EARLIER)
+  const { lines, quotations } = quotedIn(body, version)
+  const found = new Map<string, { says: string; quote: string; source: string }>()
+  const opened = new Map(quotations.map((one) => [one.start, one]))
+  let says = ''
+  let number = 0
+  /** The passages since the last claim or address: quotations with only empty lines between them have the address below the last. */
+  let words: string[] = []
+  let lost = false
+  for (let i = 0; i < lines.length; i++) {
+    const quotation = opened.get(i)
+    if (!quotation) {
+      const line = lines[i]!.replace(/^\0/, '').trim()
+      if (line === '') continue
+      words = []
+      lost = false
+      if (!NO_CLAIM.test(line) && !line.startsWith('Source:')) says = first(line.replace(/^(?:[-*•]|\d+[.)])\s+/, ''), CLAIM)
+      continue
+    }
+    i = quotation.end - 1
+    const isFound = (state?: string) => state === 'found' || (foundEarlier && (state !== undefined || unopened.has(quotation.address ?? '')))
+    for (const run of quotation.runs) {
+      number++
+      const passage = run.map((line) => line.replace(/^>+/, '').trim()).filter(Boolean)
+      words.push(...passage)
+      if (passage.length && !isFound(states.get(number))) lost = true
+    }
+    if (!lines[i]!.trimStart().startsWith('Source:')) continue
+    if (says && words.length && !lost && quotation.address !== undefined) {
+      const quote = first(words.join(' '), QUOTE)
+      // Put anew, so that it stands where it came last.
+      found.delete(flat(quote))
+      found.set(flat(quote), { says, quote, source: quotation.address })
+    }
+    words = []
+    lost = false
+  }
+  return [...found.values()]
 }
 
 const level = (line: string) => /^#*/.exec(line)![0].length
@@ -162,8 +237,7 @@ export function readResult(
   text: string,
   counted: boolean,
 ): Pick<Shown, 'outcome' | 'points' | 'conclusion' | 'evidence' | 'missing' | 'findings' | 'citations' | 'note'> {
-  const at = text.lastIndexOf('\n\n---\nCitation check (')
-  const body = (at < 0 ? text : text.slice(0, at)).replaceAll('\r\n', '\n')
+  const { body, block } = halvesOf(text)
   const lines = linesOf(body, true)
   // A title may stand first.
   const { start, summary, ...opening } = counted
@@ -186,7 +260,7 @@ export function readResult(
     ...label,
     ...(findings ? { findings } : {}),
     ...(note === undefined ? {} : { note }),
-    citations: citationsOf(body, at < 0 ? '' : text.slice(at)),
+    citations: citationsOf(body, block),
   }
 }
 
@@ -292,15 +366,8 @@ async function fieldsOf(work: Work, artifacts: Texts, store: Store): Promise<Fie
   return fields
 }
 
-/** More marks in a row than words have. To put them in order takes time that grows with the square of their number. */
-const MARKS = /(\p{M}{31,})/u
-/** A text as a search compares it: in lower case and one Unicode form, but for such a row of marks, which stays as written. */
-const searched = (text: string) =>
-  text
-    .split(MARKS)
-    .map((part, i) => (i % 2 ? part : part.normalize('NFC')))
-    .join('')
-    .toLowerCase()
+/** A text as a search compares it: in lower case and one Unicode form. */
+const searched = (text: string) => composed(text).toLowerCase()
 
 const newestFirst = ({ view: a }: Work, { view: b }: Work) =>
   a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
@@ -338,6 +405,30 @@ export function topicResults(works: readonly Work[]): TopicResults {
     topics.set(topic, { results: results + (status === 'succeeded' ? 1 : 0), ...(latest === '' ? {} : { last: latest }) })
   }
   return projects
+}
+
+/** A result as the rounds of a Topic look for it, newest first. `scheduled`: a Schedule asked for it. The title is told of these alone, which no topic names. */
+export interface Row {
+  work: string
+  key: string
+  topic?: string
+  scheduled: boolean
+  status: string
+  admittedAt: string
+  title?: string
+}
+/** The results of a Project, which `research.list` has too. `titleOf` gives the title of a Work. */
+export async function rowsOf(works: readonly Work[], project: string, titleOf: (work: Work) => Promise<string | undefined>): Promise<Row[]> {
+  const rows: Row[] = []
+  for (const work of works.filter((one) => one.view.project === project && one.view.replay === undefined && isResult(one)).sort(newestFirst)) {
+    const key = admission(work)?.key ?? ''
+    const topic = topicOf(work)
+    const scheduled = scheduleKey({ key }) !== null
+    const title = scheduled ? await titleOf(work) : undefined
+    const { id, status, admittedAt } = work.view
+    rows.push({ work: id, key, ...(topic === undefined ? {} : { topic }), scheduled, status, admittedAt, ...(title === undefined ? {} : { title }) })
+  }
+  return rows
 }
 
 export async function listResearch(

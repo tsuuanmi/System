@@ -3,7 +3,7 @@
  * A pass outside the Host writes them, and `topic.add` one that only names a topic; nothing here writes. The words come from a Worker and from websites, so a file
  * is taken whole or left out whole, and why it is left out never repeats a word of it.
  *
- * Beside them the files of `<home>/projects/<project>/research/`, which a program outside the Host writes: `directions/<direction>.yml`,
+ * Beside them the files of `<home>/projects/<project>/research/`, which a program outside the Host writes, and of a Project whose rounds the Host asks the Host an outline too (`rounds.ts`): `directions/<direction>.yml`,
  * `topics/<topic>.yml` with the outline of a Topic, and `outcomes.yml`, the list of what came of the reports. Of that list an entry
  * that cannot be used is left out by itself and counted, and so is a Topic of a direction whose ID is no plain one. Only what the page shows is given, to an operation too: a direction can hold what is private.
  */
@@ -115,7 +115,7 @@ export const isTime = (value: unknown): value is string =>
 /** The ID of a Topic, as the Host takes it. Any other could keep the page from making an address of it. */
 export const isPlain = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)
 const isWork = (value: unknown): value is string => typeof value === 'string' && /^w-[0-9a-f]{16}$/.test(value)
-const isAddress = (value: unknown) => typeof value === 'string' && /^https:\/\/[^\s<>"]+$/.test(value) && URL.canParse(value)
+export const isAddress = (value: unknown) => typeof value === 'string' && /^https:\/\/[^\s<>"]+$/.test(value) && URL.canParse(value)
 /** What turns the direction of writing could hide an email, or the end of an address. */
 export const straight = (value: string) => value.replace(/\p{Bidi_Control}/gu, '')
 
@@ -142,7 +142,8 @@ function documentOf(path: string): { value: unknown } | undefined {
   if (keyTwice(document)) throw refused('is not YAML that can be read: DUPLICATE_KEY')
   return { value }
 }
-function mapOf(path: string): Record<string, unknown> | undefined {
+/** The map that a YAML file holds, or nothing where the file is not there. */
+export function mapOf(path: string): Record<string, unknown> | undefined {
   const found = documentOf(path)
   if (!found) return undefined
   if (!isMap(found.value)) throw refused('is not a YAML map')
@@ -228,12 +229,12 @@ export function eachFile(home: string, part: string, take: (project: string, val
 }
 
 /** The text of a field, or nothing where the field is not there or empty. */
-function textOf(value: unknown, what: string): string | undefined {
+export function textOf(value: unknown, what: string): string | undefined {
   if (value === undefined || value === null || value === '') return undefined
   if (!isText(value)) throw refused(`${what} is no text`)
   return straight(value)
 }
-function needed(value: unknown, what: string): string {
+export function needed(value: unknown, what: string): string {
   const text = textOf(value, what)
   if (text === undefined) throw refused(`${what} is no text`)
   return text
@@ -246,12 +247,12 @@ function whenOf(value: unknown, what: string): string {
   if (!isDay(value) && !isTime(value)) throw refused(`${what} is no day or time`)
   return value as string
 }
-function listOf<One>(value: unknown, what: string, take: (one: unknown, nth: string) => One): One[] {
+export function listOf<One>(value: unknown, what: string, take: (one: unknown, nth: string) => One): One[] {
   if (value === undefined || value === null) return []
   if (!Array.isArray(value) || value.length > MOST_ENTRIES) throw refused(`${what} is no list of at most ${MOST_ENTRIES}`)
   return value.map((one, n) => take(one, `entry ${n + 1} of ${what}`))
 }
-const mapsOf = <One>(value: unknown, what: string, take: (one: Record<string, unknown>, of: string) => One) =>
+export const mapsOf = <One>(value: unknown, what: string, take: (one: Record<string, unknown>, of: string) => One) =>
   listOf(value, what, (one, nth) => {
     if (!isMap(one)) throw refused(`${nth} is no map`)
     return take(one, ` of ${nth}`)
@@ -284,7 +285,8 @@ function directionOf(project: string, value: Record<string, unknown>, file: stri
   }
 }
 
-function outlineOf(project: string, value: Record<string, unknown>, file: string): Outline {
+/** What the page shows of an outline, or a throw of what is wrong with it. */
+export function outlineOf(project: string, value: Record<string, unknown>, file: string): Outline {
   const { title, direction, points, amendments, feedback } = value
   const topic = file.slice(0, -'.yml'.length)
   if (!isPlain(topic)) throw refused('the name of the file is no plain Topic ID')

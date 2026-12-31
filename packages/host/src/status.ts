@@ -3,7 +3,7 @@
  * home and a few questions to the git host for each repository. It stores nothing and asks no Account.
  * `todo.list` is answered here too, so that it and `status` derive the state of an item with the same code.
  */
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { ApiError, type Params, type Result } from '@system/api'
@@ -20,6 +20,7 @@ import {
   type WorkService,
 } from '@system/work'
 import { groupFailures, withoutEmails } from '@system/work/report'
+import { z } from 'zod'
 import type { Readiness } from './index.ts'
 import { projectNames } from './projects.ts'
 import { inRelease } from './release.ts'
@@ -564,8 +565,8 @@ export async function todoList(
 }
 
 const FENCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})/
-/** The lines that are headings of the first two levels: a line in a fenced block, such as a comment in a script, is none. */
-function headingsOf(lines: readonly string[]): number[] {
+/** The lines that stand in no fenced block. */
+export function unfenced(lines: readonly string[]): number[] {
   let fence: string | undefined
   return lines.flatMap((one, n) => {
     if (fence !== undefined) {
@@ -574,9 +575,11 @@ function headingsOf(lines: readonly string[]): number[] {
       return []
     }
     fence = FENCE.exec(one)?.[1]
-    return fence === undefined && /^##? /.test(one) ? [n] : []
+    return fence === undefined ? [n] : []
   })
 }
+/** The lines that are headings of the first two levels: a line in a fenced block, such as a comment in a script, is none. */
+export const headingsOf = (lines: readonly string[]) => unfenced(lines).filter((n) => /^##? /.test(lines[n]!))
 
 /** A text that says only that nothing is asked, or says nothing: one line, with or without the mark of a list or of emphasis. */
 const NOTHING =
@@ -654,6 +657,36 @@ function notesOf(home: string, projects: Facts['projects']): Status['operator'][
   }
 }
 
+const HEALTH_CHECK = 'health-check.json'
+/** The most KiB of that file: it holds one time. */
+const HEALTH_CHECK_KIB = 4
+const healthCheckFile = z.object({ at: z.iso.datetime({ offset: true }) })
+
+/** When the health check, a program outside the Host, last ended a run, from the file it leaves; nothing without the file. */
+function healthCheckOf(home: string): Pick<Status['host'], 'healthCheck'> {
+  const unknown = (why: string) => ({ healthCheck: { unknown: `when the health check last ran is not known: ${HEALTH_CHECK} ${why}` } })
+  let text: string
+  try {
+    // Not blocking: opening a named pipe would wait for a writer. A link is refused: one that leads nowhere would read as no file.
+    const file = openSync(join(home, HEALTH_CHECK), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    try {
+      const stat = fstatSync(file)
+      if (!stat.isFile()) return unknown('is not a file')
+      if (stat.size > HEALTH_CHECK_KIB * 1024) return unknown(`is over ${HEALTH_CHECK_KIB} KiB`)
+      text = readFileSync(file, 'utf8')
+    } finally {
+      closeSync(file)
+    }
+  } catch (error) {
+    return codeOf(error) === 'ENOENT' ? {} : unknown(`could not be read (${codeOf(error)})`)
+  }
+  try {
+    return { healthCheck: { at: new Date(healthCheckFile.parse(JSON.parse(text)).at).toISOString() } }
+  } catch {
+    return unknown('holds no time with its zone as "at"')
+  }
+}
+
 export async function status(sources: Sources, hours: number): Promise<Status> {
   const now = Date.now()
   const { work, settings, schedules, home, root } = sources
@@ -696,6 +729,7 @@ export async function status(sources: Sources, hours: number): Promise<Status> {
       ),
       sandbox: sources.sandbox,
       settings: { pendingRestart: cut(settings.pendingRestart, MOST.names), ...(reason === undefined ? {} : { reason }) },
+      ...healthCheckOf(home),
     },
     running: { items: shown, omitted: running.omitted },
     ended,

@@ -78,6 +78,11 @@ const absent = (project: string, names: string[]) =>
     'not_found',
     `project: there is no Project ${withoutEmails(project)}; ${names.length === 0 ? 'there is none yet' : `those there are: ${withoutEmails(some(names, MOST_NAMED))}`}`,
   )
+/** Refuses a name that no Project has. */
+export function requireNamed(home: string, projects: Projects, project: string): void {
+  const names = projectNames(home, projects)
+  if (!names.includes(project)) throw absent(project, names)
+}
 
 /** The map a small file holds, `undefined` without the file, or why it is not known, in no word of the file. */
 async function mapIn(path: string): Promise<{ value: Record<string, unknown> } | { why: string } | undefined> {
@@ -262,8 +267,7 @@ export function addProject(home: string, projects: Projects, { project, descript
 
 export function addTopic(home: string, projects: Projects, { project, topic, title }: Params<'topic.add'>): Result<'topic.add'> {
   const root = realpathSync(home)
-  const names = known(projects, notesIn(root))
-  if (!names.includes(project)) throw absent(project, names)
+  requireNamed(root, projects, project)
   const learning = join(root, 'projects', project, 'learning')
   const path = join(learning, `${topic}.yml`)
   // Its name does not end in `.yml`, so nothing reads it as a topic.

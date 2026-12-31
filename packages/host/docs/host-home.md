@@ -22,8 +22,10 @@ The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: th
 | `state.sqlite`, `-wal`, `-shm` | No: every record, and the work lists with their changes |
 | `attachments/` | No: texts, logs and evidence. [Cleaning](../../research/docs/cleaning.md) removes what may go |
 | `schedules/<name>.json` | Only that of a removed Schedule |
+| `folders/<project>-<id>.git` | Once the Work that reads [this copy of a folder](../../work/docs/submit-a-work.md#a-folder) has ended. The Host removes it then, at the next such admission or start |
 | `backups/` | Each backup you would not restore |
 | `elsewhere/`, `namespaces/` | No: what still runs could not be found, and a step could run twice |
+| `health-check.json`, written by a health check outside the Host at the end of each run | Yes: until the next run, [`status`](../../../docs/operations/answer-how-system-is-doing.md#read-status) does not say when it last ran |
 | `host.sock` | While no Host runs |
 | `system-trial-*/`, **with a copy of `.credentials.yaml`** | While no update runs |
 | `source/`, `current`, `bin/system` | No: updates, the Host or `system` stop working |
@@ -41,13 +43,13 @@ Of one product or system:
 
 ## The files of a Project
 
-The Host writes only when a client asks: what the operator said on research, and a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
+The Host writes when a client asks: what the operator said on research, a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`, and [a line in `coordinator.md` or `handoff.md`](../../../docs/operations/coordinator-notes.md#read-and-add-through-system), first made as `.<note>.md.new`. Unasked it writes only for a Project whose `research/flow.yml` says `by: host`: `research/state/`, `research/events.jsonl` and the outlines in `research/topics/`, for the [rounds of its Topics](../../research/docs/rounds.md). It reads:
 
 - `memory.md` at admission, for [the Workers that get it](../../../docs/operations/add-a-project.md#give-it-its-memory);
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;
-- `handoff.md` for `status`;
+- `handoff.md` for `status`, and it, `coordinator.md` and `memory.md` for `notes.show`;
 - `project.yml`, `learning/` and the names in `schedules/` for `project.list`;
-- `research/` and `learning/` for a session that asks for the [directions of research](../../research/docs/directions.md).
+- `research/` and `learning/` for a session that asks for the [directions of research](../../research/docs/directions.md), and `research/` and the names and Questions in `schedules/` for these rounds.
 
 It does not read `operations/<product>.yml`, which the dashboard shows ([its form](../../ui/src/operations.ts)), nor a `TODO.yml`: the work list is in the store.
 

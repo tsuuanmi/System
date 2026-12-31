@@ -11,7 +11,7 @@ For an [installed Host](install.md) under systemd; [launchd](install-on-macos.md
 | See how it is | `system host status`: `root` is the release it runs from. After a start it can take a minute or longer |
 | Restart | `systemctl --user restart system-host`, when `works.running` is 0 |
 | Stop, start, read its log | `systemctl --user stop system-host`, `systemctl --user start system-host`, `journalctl --user -u system-host` |
-| Remove | `systemctl --user disable --now system-host`, then delete `~/.config/systemd/user/system-host.service` and the [links to the skills](connect-a-coordinator.md#the-skills). In the Host home, `source`, `releases`, `current`, `bin` and `node` are the install; the rest is your data |
+| Remove | `systemctl --user disable --now system-host`, then delete `~/.config/systemd/user/system-host.service` and the links to the [skills](connect-a-coordinator.md#the-skills) and the [common instructions](connect-a-coordinator.md#the-common-instructions). In the Host home, `source`, `releases`, `current`, `bin` and `node` are the install; the rest is your data |
 
 ## What a restart does to running Works
 

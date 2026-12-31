@@ -22,7 +22,7 @@ Artifacts named by a Work (task, Worker log, Check output) are read with artifac
 /** Which Workflow takes which work, what a Task holds and the steps of a research: what both modes that submit say. */
 const choosing = `Choose the Workflow by the kind of work:
 - development: a change to a repository the operator approved.
-- investigate: a question that the files of an approved repository answer.
+- investigate: a question for the files of an approved repository or folder.
 - research: a question for sources on the web that no single official page settles.
 - operations: whether a running system keeps the limits of a case in an approved repository.
 - brainstorm: ideas, or a choice between candidates.
@@ -43,16 +43,16 @@ const researchSteps = `Steps of a research:
  */
 export const instructions = `Use System to have a Worker carry a whole task on this machine's Host and keep the record: a change to a repository, a question to answer from sources, a choice to prepare. ${choosing}
 A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker of the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
-
-Works are durable. A repository change runs in a worktree, and the Check runs on the exact result.
-${taskShape} Memory stays separate.
+Read the notes with notes_show before work, and when the operator settles something that stays true, keep it with notes_add, in their words, never a secret.
+A repository change runs in a worktree; the Check runs on the exact result.
+${taskShape}
 ${researchSteps}
-Submit a Work once and keep its ID. Without a key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch starts a new Work, as does a new key.
-When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the Accounts, the open pull requests and what waits for them. unknown there means not known, never that nothing waits.
-To see a Work again, use work_show; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
+Submit a Work once and keep its ID. Without a key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch or a new key starts a new Work.
+When the operator asks how System is doing, call status first: it has all, also what waits for them. unknown there means not known, never that nothing waits.
+See a Work again with work_show; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer. If it still says so, tell the operator and stop.
 work_wait waits briefly: call it again if running, or use system work wait --work <id> for a longer wait.
 ${reading}
-Every tool is also a command: system <operation>, as in system work show.`
+Every tool is also a command: system <operation>.`
 
 /** The instructions of the read-only mode, whose session has no tool that starts, publishes or changes anything. */
 const readOnlyInstructions = `This session can read System but cannot submit: no tool here starts, publishes or changes a Work. If the operator wants work done, tell them that this session cannot submit it.

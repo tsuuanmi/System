@@ -8,10 +8,11 @@
 | Finding | One thing a review, a run or research saw that would change something: what was seen, where, and what it would change. It is no Verdict. One about System waits for the evidence that [admits a change](docs/requirements/requirements.md#add-on-evidence). |
 | Replay | A recorded Task run again on its base commit, as a Work that is never published. It carries a label. |
 | Workflow | A versioned configuration of steps, dependencies and checks. |
-| Project | An approved workspace under a name, with its Check and its Memory; or a name with only a directory in the Host home, for [Works without a repository](packages/work/docs/submit-a-work.md#project-and-memory). |
+| Project | An approved workspace under a name, a repository with its Check or a folder that is only read, with its Memory; or a name with only a directory in the Host home, for [Works without a repository](packages/work/docs/submit-a-work.md#project-and-memory). |
 | Memory | Facts about a Project on one Host that stay true and do not belong in its repository, such as where a tool is on that machine. |
 | Work | One durable run of a Task. |
 | Topic | A set of Questions that serve one decision or watch one thing a Project depends on. |
+| Round, of a Topic | The Questions of a Topic that are asked together and judged once all are answered ([rounds](packages/research/docs/rounds.md)). |
 | Schedule | A Topic's Questions, or those of several Topics, asked in order at a declared cadence, for one Project. |
 | Firing, Question | One turn of a Schedule; one Task file of it. |
 | Attempt | One execution of a step by a Worker or Verifier. |

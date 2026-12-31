@@ -1,10 +1,10 @@
 ---
-summary: Keeps what each research result says and what became of it, removes old raw text, and reads the directions of research
-covers: [packages/research/src/index.ts]
+summary: Keeps what each research result says and what became of it, removes old raw text, reads the directions of research, and asks the rounds of a Topic and has them judged
+covers: [packages/research/src/index.ts, packages/research/src/private.ts]
 ---
 # research
 
-For each `research` Work and each scheduled `brainstorm`. It starts no Work and judges no finding.
+For each `research` Work and each scheduled `brainstorm`. It starts a Work only for a Project that is [given to the Host](docs/rounds.md#give-a-project-to-the-host).
 
 ## How it works
 
@@ -12,11 +12,16 @@ A client asks for a result; the row reads it off the Work and keeps it once the 
 
 It also reads the files of the [directions of research](docs/directions.md), for the operations and for the dashboard, and writes what the operator says of them.
 
+The second row, `research-flow`, looks about once a minute at the Topics of the Projects that are given to the Host. It sends the Questions that wait as a [round](docs/rounds.md), follows them, and has the round [judged](docs/judgement.md) once the answers are there: a Work says what stands, and the row writes that into the outline and asks what follows.
+
 ## Contract
 
 - The Work and its final text stay the evidence. The marks are kept nowhere else.
 - No raw text is removed without `delete: true` both in the settings and in the call.
-- Of the files of the directions it writes only a new one in `inbox/`, and changes none. Of its own it removes there [what a broken-off write left](docs/directions.md#hand-in-what-the-operator-said).
+- Of the files of the directions the operations write only a new one in `inbox/`, and change none. Of these they remove [what a broken-off write left](docs/directions.md#hand-in-what-the-operator-said).
+- The row `research-flow` writes `research/state/`, lines at the end of `research/events.jsonl`, the outline of a Topic whose round was judged, and the marks of the results that the judgement read. A round, and each judgement of it, is in the state before its Work is submitted, and a kill asks for none twice.
+- The answer of a judgement is data: it changes what [the rules name](docs/judgement.md#what-follows-from-an-answer), and is refused whole where it breaks one.
+- No Task of a round goes out with [what is private](docs/rounds.md#what-is-not-sent), and no reason repeats a word of a file.
 - Tasks, final results, reviews, reports of code Attempts, output of Checks and records are never removed.
 
 ## Find what you need
@@ -25,14 +30,23 @@ It also reads the files of the [directions of research](docs/directions.md), for
 | --- | --- |
 | Mark a result | [Results and their marks](docs/results.md) |
 | Read a direction or a Topic, or hand in what the operator said | [Directions of research](docs/directions.md) |
+| Let the Host ask the Questions of a Topic, take that back, or see why a Topic stands still | [The rounds of a Topic](docs/rounds.md) |
+| Know how a round is judged, say where, or see why it was not | [How a round is judged](docs/judgement.md) |
 | Know what cleaning removes, and when | [Cleaning](docs/cleaning.md) |
 
 ## Settings
 
-Row `research`. An edit applies when the Host starts again.
+An edit applies when the Host starts again. Row `research`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `overdueDays` | `2` | Days after its end until a result without a mark is overdue |
 | `keepDays` | `{ websiteLogs: 7, logs: 30, reports: 30 }` | Days that each kind of [raw text](docs/cleaning.md) is kept |
 | `delete` | `false` | `true` lets `research.clean` remove text for good |
+
+Row `research-flow`:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `everySeconds` | `60` | Seconds from one look at the Topics to the next, 1 to 86,400 |
+| `judge` | none | `{ repository, ref }`: [where the rounds are judged](docs/judgement.md#say-where-it-runs). `ref` is `HEAD` without one |

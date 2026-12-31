@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./files": "./src/files.ts",
+    "./flow": "./src/flow.ts",
     "./inbox": "./src/inbox.ts",
     "./learning": "./src/learning.ts"
   },
@@ -14,6 +15,7 @@
     "@deepseek-ai/dsh-storage-domain": "catalog:",
     "@system/api": "workspace:*",
     "@system/artifacts": "workspace:*",
+    "@system/git": "workspace:*",
     "@system/verification": "workspace:*",
     "@system/work": "workspace:*",
     "yaml": "catalog:",
