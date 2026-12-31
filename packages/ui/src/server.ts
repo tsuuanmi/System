@@ -1,8 +1,9 @@
 /**
  * The server of the dashboard: the page and the view it shows. It asks System for no change, and keeps
- * the last good view in memory. It writes in one case: it stores the login of a website Account that the
- * website took, when it was given `logins`. It takes that only with a login to allow and a Unix socket or, on Linux, a port:
- * with a login to allow, a port there answers only connections of the page's own user. `bin/ui.ts` gives it `logins` on a port only for the row, which
+ * the last good view in memory. It writes in two cases: it stores the login of a website Account that the
+ * website took, when it was given `logins`, and keeps what the operator answers on Research as a file, when it was given
+ * `feedback` with `schedules`. It takes either only with a login to allow and a Unix socket or, on Linux, a port:
+ * with a login to allow, a port there answers only connections of the page's own user. `bin/ui.ts` gives it these on a port only for the row, which
  * does so with `serve` alone: the address of a port run by hand can stay when the page has ended. The command starts no socket without a login
  * to allow. With a path, which the row gives with `serve`, only what is
  * asked under it is answered.
@@ -11,6 +12,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
 import type { Result } from '@system/api'
+import { TOO_LONG, type FeedbackPresses } from './feedback.ts'
 import type { Logins } from './logins.ts'
 import { HOME_SCREEN } from './icons.ts'
 import { readNames } from './names.ts'
@@ -36,6 +38,8 @@ export interface Options {
   schedules?: Schedules
   /** Checks a pasted login of a website Account and stores it. */
   logins?: Logins
+  /** Keeps what the operator answers on Research; only with `schedules`, which shows it. */
+  feedback?: FeedbackPresses
   now?: () => number
   readMs?: number
   /** The system the page runs on, and the file that names the user of a connection; for tests. */
@@ -141,7 +145,7 @@ function keeper({ open, names, now = Date.now, readMs }: Options) {
     if (good) good.began = -Infinity
   }
   /** The Accounts are those of the last good view. */
-  return Object.assign(view, { accounts: () => good?.view.accounts, item, answer, written })
+  return Object.assign(view, { accounts: () => good?.view.accounts, results: () => good?.view.results ?? [], item, answer, written })
 }
 
 /**
@@ -196,7 +200,7 @@ const HERE = /^(localhost|127\.0\.0\.1)(:\d+)?$/i
 const TAILNET = /^([\w-]+\.)+ts\.net(:\d+)?$/i
 
 /** The routes that the log names; any other could hold what somebody typed, or the path of the page. */
-const ROUTES = ['/', '/view.json', '/item.json', '/answer.json', '/login', ...HOME_SCREEN.keys()]
+const ROUTES = ['/', '/view.json', '/item.json', '/answer.json', '/login', '/feedback', ...HOME_SCREEN.keys()]
 
 /**
  * Whether a request is answered. With a login, `tailscale serve` must have named it. On a port, the request must also
@@ -249,11 +253,18 @@ export function createUi(options: Options): Server {
     const json = ([status, body]: [number, object]) => send(status, 'application/json', JSON.stringify(body))
     const logins = mayWrite() ? options.logins : undefined
     if (logins && request.method === 'POST' && path === '/login') {
-      const found = await written(request)
+      const found = await written(request, 'That text is too long: copy the cookie alone.')
       if (Array.isArray(found)) return json(found)
       const pressed = await logins.press(found.body, workersNow)
       if (pressed[0] === 200) view.written()
       return json(pressed)
+    }
+    const feedback = mayWrite() && options.schedules ? options.feedback : undefined
+    if (feedback && request.method === 'POST' && path === '/feedback') {
+      const found = await written(request, TOO_LONG)
+      if (Array.isArray(found)) return json(found)
+      const [status, answer] = await feedback.press(found.body, topicsNamed)
+      return json([status, 'learning' in answer ? answers(answer) : answer])
     }
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)
@@ -268,7 +279,7 @@ export function createUi(options: Options): Server {
         ? {
             ...labelled,
             settings: { ...options.schedules.view(), turns: await questions!.turns() },
-            learning: readLearning(options.schedules.home),
+            ...(feedback ? answers(feedback.shown()) : { learning: readLearning(options.schedules.home) }),
             operations: readOperations(options.schedules.home),
           }
         : labelled
@@ -291,8 +302,19 @@ export function createUi(options: Options): Server {
     }
     send(404, 'text/plain', 'Not found.\n')
   }
+  const answers = ({ learning, feedback }: ReturnType<FeedbackPresses['shown']>) => ({ learning, feedback: { token, ...feedback } })
+  /** The Topics, as `<project>/<topic>`, that the page has only from an answer of the last good view or from a Schedule. */
+  async function topicsNamed(): Promise<Set<string>> {
+    const turns = new Map((await questions!.turns()).map((turn) => [turn.name, turn]))
+    const ofSchedules = options.schedules!.view().entries.flatMap(({ name, project }) => {
+      const turn = turns.get(name)
+      const topics = turn && 'questions' in turn ? [...turn.questions, ...turn.refused].map((one) => one.topic) : []
+      return (topics.length ? topics : [name]).map((topic) => `${project}/${topic}`)
+    })
+    return new Set([...ofSchedules, ...view.results().map(({ project, topic }) => `${project}/${topic}`)])
+  }
   /** The body of a write that comes from this page, or the status and the reason of its refusal. */
-  async function written(request: IncomingMessage): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
+  async function written(request: IncomingMessage, tooLong: string): Promise<{ body: Record<string, unknown> } | [number, { refused: string }]> {
     const { origin, 'x-forwarded-host': name, 'content-type': type } = request.headers
     const text = await bodyOf(request, MOST_LOGIN)
     // `tailscale serve` gives the page an HTTPS address. To a socket it sends `Host: localhost`, and the name that was
@@ -300,7 +322,7 @@ export function createUi(options: Options): Server {
     if (name === undefined || origin !== `https://${name}`) return [403, { refused: 'the request is not from this page' }]
     // A form of another site can send text, not JSON.
     if (type?.split(';')[0]!.trim() !== 'application/json') return [400, { refused: 'the request is not a short JSON one' }]
-    if (text === undefined) return [400, { refused: 'That text is too long: copy the cookie alone.' }]
+    if (text === undefined) return [400, { refused: tooLong }]
     let body: Record<string, unknown> | null
     try {
       body = JSON.parse(text) as typeof body

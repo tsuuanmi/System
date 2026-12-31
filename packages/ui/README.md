@@ -4,19 +4,20 @@ covers: [packages/ui/src/text.ts, packages/ui/src/learning.ts, packages/ui/src/n
 ---
 # ui
 
-It shows how System is doing. When set up for it, it also signs in the Accounts of websites.
+It shows how System is doing. When set up for it, it also signs in the Accounts of websites and takes your answers on Research.
 
 ## How it works
 
 1. The row `ui` starts the page as a process beside the Host.
 2. `tailscale serve` gives it an HTTPS address inside your tailnet. The server asks the Host.
-3. A press that stores a login changes files of the Host.
+3. A press that stores a login changes files of the Host. A press on Research leaves a file, which a program outside the Host takes.
 
 ## Contract
 
 - The page submits and merges nothing, and writes only what its settings turn on.
 - With a login to allow, only that login is answered, and on Linux a port takes only connections of the page's own user.
-- `schedules` and `logins` need an address that goes with the page: `serve`, or a socket.
+- `schedules`, `logins` and `feedback` need an address that goes with the page: `serve`, or a socket. `feedback` needs `schedules` too.
+- With `feedback` the page writes in `projects/<project>/research/inbox/` of the Host home alone: [one new file for each press](docs/answer-research.md#the-file-of-a-press), which it never changes afterwards.
 - What was not read is "not known", never "none". A press without an answer is never "Not done".
 - A file you can edit is replaced in one step, and not when a change by someone else is seen.
 - A login is stored only when its website takes it. A refusal quotes nothing a file or a pasted login holds. What `tailscale serve` prints is logged without the login, the emails and the path of the page.
@@ -29,6 +30,7 @@ It shows how System is doing. When set up for it, it also signs in the Accounts 
 | Mend a refused Question | [`question.change`](../api/docs/schedules.md#change-a-question) |
 | Sign one in | [Store a login](docs/store-a-login.md) |
 | Read the row's log | [The row](docs/settings.md) |
+| Answer Research on the page | [Answer Research](docs/answer-research.md) |
 | See who can press | [Who can reach it](docs/who-can-reach-it.md) |
 | Start it by hand | [Run it by hand](docs/run-by-hand.md) |
 | Change its looks | [Change the page](docs/change-the-page.md) |
@@ -47,5 +49,6 @@ Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open t
 | `names` | `ui/names.json` | The [names file](src/names.ts), a path from the Host home |
 | `schedules` | `false` | `true`: shows Schedules, Questions, reports and the [directions of research](docs/what-it-shows.md#research). Needs `serve` |
 | `logins` | `false` | `true`: [store a website login](docs/store-a-login.md). Needs `serve` |
+| `feedback` | `false` | `true`: [answer Research on the page](docs/answer-research.md). Needs `serve` and `schedules` |
 
 Without `allow`, `port` and `serve` the row starts nothing. With a config that does not fit a Host does not boot; a running one keeps its page and says why in `host.status`.

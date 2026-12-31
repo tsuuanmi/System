@@ -114,6 +114,15 @@
       max-height: none;
       border-top: 0;
     }
+    /* Only what waits on Research is in the list: the Accounts stand beside it. */
+    .cols.home.only {
+      grid-template-rows: minmax(0, 1fr);
+    }
+    .only > #lane-system {
+      grid-column: auto;
+      max-height: none;
+      border-top: 0;
+    }
 
     /* A row: its words, at most two lines of them, and at the right what belongs to them. */
     #view .it > span:first-of-type:not(.t) {

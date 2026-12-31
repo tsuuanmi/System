@@ -11,6 +11,8 @@ const projectNames = () => {
     ...(D.learning?.topics || []),
     ...studied().directions,
     ...studied().outlines,
+    ...(D.feedback?.starting || []),
+    ...refusedGoals(),
     ...(D.operations?.products || []),
   ]
   return [...new Set([...D.projects, ...things.map((x) => x.project)])].filter(Boolean).sort(order)

@@ -77,24 +77,50 @@ const pointHtml = (k) => {
       (p.level || p.whyLevel.length) && cap1(p.level && p.level !== 'unknown' ? p.level : 'not known') + listed(p.whyLevel.map(asText)),
     ],
     ['Missing', asText(p.missing)],
-    ['Sources', p.sources.length && listed(p.sources.filter(link).map((x) => `<a href="${e(x)}">${e(x)}</a>`))],
+    ['Sources', p.sources.length && listed(p.sources.filter(link).map((x) => `<a href="${e(x)}"${tip(x)}>${e(siteOf(x))}</a>`))],
   ]
     .map(([name, html]) => (html ? `<div class="note say gap"><b>${name}:</b> ${html}</div>` : ''))
     .join('')}`
 }
 
+// These results in the order in which the page that is open first showed them, what came since below them, so that nothing moves under
+// a finger. `S.kept` holds that order until the page is left.
+const keptAs = (r) => `${r.project}/${r.topic}/${r.id ?? '#' + r.what}`,
+  isKept = (r) => !!S.kept?.includes(keptAs(r)),
+  inPlace = (L) => {
+    const at = (r) => S.kept.indexOf(keptAs(r)),
+      now = [...L.filter(isKept).sort((a, b) => at(a) - at(b)), ...L.filter((r) => !isKept(r))]
+    S.kept = [...new Set([...(S.kept || []), ...now.map(keptAs)])]
+    return now
+  }
+
+// A result with its answers, and `t` its Topic where the page is not that of the Topic.
+const resultHtml = (r, t) =>
+  `<div class="came"${r.id ? ` id="result-${e(resultKey(r))}"` : ''}>${
+    t
+      ? `<p class="tp"><a class="near it"${r.id ? ` id="from-${e(resultKey(r))}"` : ''} href="${e(topicTo(t))}"><span class="t">${e(bare(t.title))}</span></a></p>`
+      : ''
+  }${factRow(
+    `<p class="d">${[r.kind === 'unknown' ? 'Kind not known' : cap1(r.kind), provenSays(r.level)].filter(Boolean).join(', ')}</p><p><b>${asText(r.what)}</b></p>${r.why ? `<p>${asText(r.why)}</p>` : ''}${r.measure ? `<p class="d">${asText(r.measure)}</p>` : ''}`,
+    r.state === 'proposed' ? '' : r.state === 'unknown' ? 'State not known' : cap1(r.state),
+  )}${resultButtons(r)}</div>`
+
+// The results of these Topics that can be answered, and those answered since the page was opened: the best evidence first, an insight last.
+const LEVELS = ['high', 'moderate', 'low', 'very low'],
+  takesAnswer = (r) => r.state === 'proposed' && !!own(ANSWERS, r.kind),
+  forYou = (L) => {
+    const rank = (r) => (r.kind === 'insight' ? 10 : 0) + (LEVELS.indexOf(r.level) + 1 || 9),
+      all = L.flatMap((t) => t.results.map((r) => ({ ...r, t }))).filter((r) => takesAnswer(r) || isKept(r))
+    return inPlace(all.sort((a, b) => rank(a) - rank(b)))
+      .map((r) => resultHtml(r, r.t))
+      .join('')
+  }
+
 // What came of the report of a Topic, first what is still proposed; then why some of it is not known. Nothing where there is none.
 const resultsHtml = (t) => {
   if (!t.id) return ''
-  const L = t.results
-      .filter((r) => r.state === 'proposed')
-      .concat(t.results.filter((r) => r.state !== 'proposed'))
-      .map((r) =>
-        factRow(
-          `<p class="d">${[r.kind === 'unknown' ? 'Kind not known' : cap1(r.kind), provenSays(r.level)].filter(Boolean).join(', ')}</p><p><b>${asText(r.what)}</b></p>${r.why ? `<p>${asText(r.why)}</p>` : ''}${r.measure ? `<p class="d">${asText(r.measure)}</p>` : ''}`,
-          r.state === 'proposed' ? '' : r.state === 'unknown' ? 'State not known' : cap1(r.state),
-        ),
-      )
+  const L = inPlace([...t.results.filter((r) => r.state === 'proposed'), ...t.results.filter((r) => r.state !== 'proposed')])
+      .map((r) => resultHtml(r))
       .join(''),
     left = unstudied(t.project, 'research/outcomes.yml')
   return (L || (left && none('Not known.'))) + left

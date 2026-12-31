@@ -9,7 +9,7 @@ const outside = (a) => {
 addEventListener('click', (v) => {
   const a = v.target.closest('a')
   outside(a)
-  if (/^of-/.test(a?.id)) came = a.id
+  if (a?.id) came = a.id
   const to = a?.getAttribute('href') || ''
   followed = /\?task=/.test(to) ? key(a) : undefined
   const t = v.target.closest('button')
@@ -22,6 +22,11 @@ addEventListener('click', (v) => {
       dims()
       return
     }
+})
+
+addEventListener('input', (v) => {
+  const k = v.target.dataset?.draft
+  if (k) S.draft[k] = v.target.value
 })
 
 // The ring of focus is for the keyboard: a press of a mouse or finger takes it away, and the next key that moves the
@@ -63,7 +68,7 @@ addEventListener(
 )
 
 let last = location.hash,
-  // The heading of a Topic that was pressed under "What is new" or "Schedule".
+  // The link that was pressed last, such as the heading of a Topic under "What is new" or its name in "For you".
   came
 
 // The task in the address goes out of it: with the entry of the history that its link made, or `here` in its place.
@@ -106,6 +111,7 @@ const again0 = (page) => {
 
 addEventListener('hashchange', () => {
   const from = last
+  S.kept = undefined
   // Only the task in the address changed: the page under the dialog stays as it is, and beside the list stands another.
   const at = (h) => h.slice(1).split('?')[0] || 'home'
   const over = (h) => /\?task=/.test(h)
@@ -135,7 +141,12 @@ addEventListener('hashchange', () => {
       left = openIn(P, from),
       now = openIn(P)
     if ([NEW, ASKS].includes(last)) want = left.t && came
-    else if (now.x && !now.t) want = now.x.topics.includes(left.t) ? 'topic-' + left.t.key : undefined
+    else if (now.x && !now.t)
+      want = !now.x.topics.includes(left.t)
+        ? undefined
+        : left.t.results.some((r) => takesAnswer(r) && 'from-' + resultKey(r) === came)
+          ? came
+          : 'topic-' + left.t.key
     else if (!now.x) want = { [NEW]: 'new', [ASKS]: 'questions' }[from] ?? left.x?.row
   }
   const part = want

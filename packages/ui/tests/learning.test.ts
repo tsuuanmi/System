@@ -175,14 +175,14 @@ test('the directions, the outlines and the results of every Project are given as
         point({ state: 'not-found' }),
       ],
       amendments: [{ at: '2026-01-03', what: 'One point more', why: 'It was asked.' }],
-      feedback: [{ at: '2026-01-03', text: 'secret' }],
+      feedback: [{ at: '2026-01-03', text: 'Shorter.', by: 'secret' }],
     }),
     'topics/retries.yml',
   )
   research({ title: 'Tax', state: 'secret' }, 'topics/tax.yml', 'library')
   research(
     [
-      result({ why: 'It holds.', measure: 'Lost orders', level: 'low', answer: { at: '2026-01-15', said: 'secret' } }),
+      result({ id: 'O1', why: 'It holds.', measure: 'Lost orders', level: 'low', answer: { at: '2026-01-15', said: 'secret' } }),
       result({ at: '2026-01-15', kind: 'secret', level: 'secret', state: 'secret' }),
     ],
     'outcomes.yml',
@@ -229,12 +229,14 @@ test('the directions, the outlines and the results of every Project are given as
             { ask: 'How long?', state: 'not-found', whyLevel: [], sources: [] },
           ],
           amendments: [{ at: '2026-01-03', what: 'One point more', why: 'It was asked.' }],
+          feedback: [{ at: '2026-01-03', text: 'Shorter.' }],
         },
       ],
       // The newest first.
       results: [
-        { project: 'shop', topic: 'retries', kind: 'unknown', what: 'Set a limit.', level: 'unknown', state: 'unknown', at: '2026-01-15' },
+        { id: 'r1', project: 'shop', topic: 'retries', kind: 'unknown', what: 'Set a limit.', level: 'unknown', state: 'unknown', at: '2026-01-15' },
         {
+          id: 'O1',
           project: 'shop',
           topic: 'retries',
           kind: 'development',
@@ -327,6 +329,20 @@ test('a file of research that cannot be used is left out whole with why, without
   // Of very many the newest 500.
   const [results, more] = entries([result({ what: 'Old', at: '2025-01-01' }), ...Array.from({ length: 500 }, () => result())])
   assert.deepEqual([(results as string[]).length, (results as string[]).includes('Old'), more], [500, false, [{ project: 'shop', count: 1 }]])
+  // A Topic whose ID is no plain one is left out by itself: of a result with that, and of a direction counted there.
+  const odd = ['\ud800', 'Two words', '../up', 'a--b', 'Upper']
+  assert.deepEqual(entries([...odd.map((topic) => result({ topic })), result({ what: 'One' })]), [['One'], [{ project: 'shop', count: 5 }], []])
+  research(JSON.stringify(direction({ topics: ['\ud800', 'shop/Two words', 'libr\ud800/tax', 'retries', 'library/tax'] })), 'directions/good.yml')
+  const [kept] = readLearning(home).research.directions
+  assert.deepEqual([kept!.topics, kept!.left], [['shop/retries', 'library/tax'], 3])
+  left('topics/Two words.yml', outline(), /^the name of the file is no plain Topic ID$/)
+  // An ID that two results of a Topic have names neither of them.
+  research([result({ id: 'O1' }), result({ id: 'O1' }), result({ id: 'O1', topic: 'tax' }), result({ id: '../O2' })], 'outcomes.yml')
+  assert.deepEqual(
+    readLearning(home).research.results.map((one) => one.id),
+    [undefined, undefined, 'O1', undefined],
+  )
+  rmSync(join(home, 'projects/shop/research/outcomes.yml'))
   for (let n = 100; n < 300; n++) research(outline(), `topics/a${n}.yml`)
   const { outlines, more: files } = readLearning(home).research
   assert.deepEqual([outlines.length, files], [200, [{ project: 'shop', part: 'research/topics', count: 1 }]])
