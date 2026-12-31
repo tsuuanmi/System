@@ -6,7 +6,7 @@ import { writeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { BASE, endTogether, lock, reader, type Progress, type Reader, type Setup } from './programs.ts'
 import { changed, heldBy, squash, type Judged } from './squash.ts'
-import { start, startedHead } from './start.ts'
+import { start } from './start.ts'
 import { atWork } from './works.ts'
 
 const USAGE = 'usage: merge [--merge] <checkout>'
@@ -20,9 +20,8 @@ const MOST = 1000
 const LINE = 1000
 /** The gate's line for a run of `check` that no longer covers the join with `dev`. */
 const OUTDATED = new RegExp(`^missing: the run of \`check\` tested the join with ${BASE} [0-9a-f]{40}, which is out of date: `)
-/** The gate's line for a head on which `check` did not run. */
-const unrun = (head: string) => `missing: the check \`check\` did not run on ${head}`
-/** The line it adds for such a head once `dev` moved. The run of `check` that is missing mends it too. */
+/** The gate's lines for a head on which `check` did not run: the second one once `dev` moved. That run mends both. */
+const UNRUN = /^missing: the check `check` did not run on [0-9a-f]{40}$/
 const BEHIND = new RegExp(`^missing: the head does not hold the newest ${BASE} [0-9a-f]{40}, and no run of \`check\` that succeeded on it covers the join$`)
 
 interface Listed {
@@ -53,11 +52,6 @@ function say(line: string): void {
 /** By these two a later run knows the comment of this program for a head. */
 const TITLE = '**Merge program (`packages/merge`)**'
 const judgedHead = (head: string) => `the gate answered \`merge\` for head \`${head}\``
-const minute = () => new Date().toISOString().slice(0, 19).replace('T', ' ')
-const startOf = (head: string) => `${TITLE}
-
-At ${minute()} UTC the program makes this pull request a draft and then ready again, ${startedHead(head)}. If it stays a draft, a later run marks it ready.
-`
 /** The most characters of the reasons in a comment: GitHub takes 65,536 in all. */
 const SHOWN = 60_000
 function commentOf(head: string, reasons: string[]): string {
@@ -67,7 +61,7 @@ function commentOf(head: string, reasons: string[]): string {
   if (shown.length < lines.length) shown.push(`and ${lines.length - shown.length} more`)
   return `${TITLE}
 
-At ${minute()} UTC ${judgedHead(head)}, and for that head alone:
+At ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC ${judgedHead(head)}, and for that head alone:
 
 \`\`\`text
 ${shown.join('\n')}
@@ -112,10 +106,10 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
   let stop = await github.red().catch(failed)
   if (stop) say(`nothing is merged or joined: ${stop}`)
 
-  /** Why a draft is left alone for its Works. `ready`: it was ready before this program made it a draft. */
-  const works = ({ url, branch }: Pick<Candidate, 'url' | 'branch'>, ready = false): Promise<string | undefined> => {
+  /** Why a draft is left alone for its Works. */
+  const works = ({ url, branch }: Pick<Candidate, 'url' | 'branch'>): Promise<string | undefined> => {
     progress.step = 'the read of its Works'
-    return atWork(url, branch, ready).catch((error: Error) => {
+    return atWork(url, branch).catch((error: Error) => {
       throw new Error(`whether its Works have ended cannot be read: ${error.message}`)
     })
   }
@@ -135,24 +129,23 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
 
   /**
    * Why one that was judged may not be written to after all. The reads of the Works take a while, so they go first, and the
-   * label is read last. `begun` is given for a start of CI: whether a run began one for this head.
+   * label is read last. `starts`: its CI is to be started.
    */
-  const against = async (judged: Candidate, begun?: boolean): Promise<string | undefined> => {
+  const against = async (judged: Candidate, starts = false): Promise<string | undefined> => {
     const { number, head, draft } = judged
-    const why = draft ? await works(judged, begun) : undefined
+    const why = draft ? await works(judged) : undefined
     if (why) return why
     if ((stop = await github.red())) return stop
-    const starts = begun !== undefined
     const status = starts ? ((await github.checks(head, `#${number}`))[0]?.status ?? (await github.going(head, `#${number}`))) : undefined
     if (status) return `\`check\` is ${status} on the head since it was judged`
     const pull = await github.view(number)
     return changed(pull, judged) ?? (starts && draft && !pull.isDraft ? 'someone marked it ready since it was judged' : undefined)
   }
 
-  /** Whether a run wrote a comment with these words. A stranger can write the same words, and is not heard. */
-  const said = async (number: number, words: string): Promise<boolean> => {
+  /** Whether a run commented on this head, so tried to merge it. A stranger can write the same words, and is not heard. */
+  const tried = async (number: number, head: string): Promise<boolean> => {
     // Each kind of author once: a few short rows, however many comments there are and however long.
-    const authors = `[.comments[] | select(.body | startswith(${JSON.stringify(TITLE)}) and contains(${JSON.stringify(words)})) | {viewerDidAuthor, authorAssociation}] | unique`
+    const authors = `[.comments[] | select(.body | startswith(${JSON.stringify(TITLE)}) and contains(${JSON.stringify(judgedHead(head))})) | {viewerDidAuthor, authorAssociation}] | unique`
     const found = JSON.parse(
       await gh('the read of the comments', ['pr', 'view', String(number), '--repo', repository, '--json', 'comments', '--jq', authors]),
     ) as Author[]
@@ -161,7 +154,7 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
 
   const stale: (Candidate & { why: string })[] = []
   const lacking: Candidate[] = []
-  const unstarted: { judged: Candidate; why: string }[] = []
+  const unstarted: typeof stale = []
   for (const { number, url, isDraft: draft, headRefOid, baseRefName, headRefName: branch, isCrossRepository, labels } of open) {
     progress.at = number
     let head = headRefOid
@@ -192,8 +185,7 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
         continue
       }
       // Before all else: a join would make a new head of it, which the next run tries again.
-      if (await said(number, judgedHead(head)))
-        tell(number, head, 'wait', `an earlier run tried this head, and a Coordinator looks at why it is not merged; ${why}`)
+      if (await tried(number, head)) tell(number, head, 'wait', `an earlier run tried this head, and a Coordinator looks at why it is not merged; ${why}`)
       else if (answer === 'ask') tell(number, head, 'ask', why)
       else if (answer === 'not-yet') {
         const missing = reasons.filter((one) => one.startsWith('missing: '))
@@ -202,12 +194,9 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
           if (['main', BASE].includes(branch)) tell(number, head, 'wait', `not joined: its head branch is ${branch}, which only merges write to; ${why}`)
           else stale.push({ number, url, head, draft, branch, why })
         } else {
-          const others = missing.filter((one) => one !== unrun(head))
-          // `dev` may move after a run that left a ready one a draft: without the mark that is still due it would stay one.
-          const due = draft && others.length === 1 && BEHIND.test(others[0]!) && (await said(number, startedHead(head)))
-          const judged = { number, url, head, draft, branch }
-          lacking.push(judged)
-          if (others.length < missing.length && (!others.length || due)) unstarted.push({ judged, why })
+          lacking.push({ number, url, head, draft, branch })
+          if (missing.some((one) => UNRUN.test(one)) && missing.every((one) => UNRUN.test(one) || BEHIND.test(one)))
+            unstarted.push({ number, url, head, draft, branch, why })
           else tell(number, head, 'wait', why)
         }
       } else if (!reasons.length || !reasons.every((one) => one.startsWith('met: '))) throw new Error('the gate answers merge with reasons that do not say so')
@@ -242,8 +231,8 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
     }
   }
 
-  // A merge goes before a start, whose run it could put out of date.
-  for (const { judged, why } of unstarted) {
+  // A merge goes before a start and a join, which it could put out of date.
+  for (const { why, ...judged } of unstarted) {
     const { number, head } = judged
     progress.at = number
     if ((stop ??= over())) {
@@ -251,23 +240,14 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
       continue
     }
     try {
-      const begun = await said(number, startedHead(head))
-      const no = await against(judged, begun)
-      if (no) tell(number, head, 'wait', `${no}; ${why}`)
-      else if (!acts) tell(number, head, 'start', why)
-      else {
-        const failure = await start(github, judged, begun, startOf(head))
-        if (failure) throw new Error(failure)
-        // As a ready one it is held to no Work below.
-        judged.draft = false
-        tell(number, head, 'started', why)
-      }
+      const no = await against(judged, true)
+      const failure = no || !acts ? undefined : await start(github, judged)
+      if (failure) throw new Error(failure)
+      tell(number, head, no ? 'wait' : acts ? 'started' : 'start', no ? `${no}; ${why}` : why)
     } catch (error) {
       tell(number, head, 'wait', `not started: ${failed(error)}`)
     }
   }
-
-  // A merge goes before a join too.
   if (stale.length)
     for (const judged of lacking) {
       const { number, head } = judged

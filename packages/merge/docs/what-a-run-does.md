@@ -17,7 +17,7 @@ covers: [packages/merge/src/index.ts, packages/merge/src/programs.ts, packages/m
 | --- | --- |
 | `merge`, with `--merge` `merged` | The gate answers `merge`, and it goes first |
 | `join`, with `--merge` `joined` | Only a run of `check` that covers the join with `dev` is missing, and it goes first |
-| `start`, with `--merge` `started` | Only a run of `check` on the head is missing, and [CI is started](drafts-and-hold.md#the-mark-that-starts-ci). It can stand on several lines |
+| `start`, with `--merge` `started` | Only a run of `check` on the head is missing, also when the head does not hold the newest `dev`, and [CI is started](drafts-and-hold.md#the-mark-that-starts-ci). It can stand on several lines |
 | `wait` | Something is missing or failed, another goes first, an earlier run tried this head, the label `hold` keeps it back, or it is [a draft](drafts-and-hold.md) whose Works have not ended, that no Work opened, or that lacks its review |
 | `ask` | The gate answers `ask`, or it goes into another branch or comes from another repository, where its author can mark it ready |
 
