@@ -21,7 +21,7 @@ This record is the scope that gate 1 asks for, decided by the operator. The meth
 
 | Item of gate 1 | This candidate |
 | --- | --- |
-| Candidate | `1def6019c887a23277e191e240d05f8bbf14aeab`, release 36, installed on all three machines on 2026-12-31 at 08:10 UTC, which serves at the start: the first commit of the window. [Releases may be installed in it](#releases-in-the-window). |
+| Candidate | `248c30a1fbd474f333c2a889fe24f5cf80ffeb9a`, release 37, installed on all three machines on 2026-12-31 at 11:33 UTC, which serves at the start: the first commit of the window. [Releases may be installed in it](#releases-in-the-window). |
 | Use cases | Development, Research from sources, and Operations for one system alone: the unattended Schedules of the Host, by the case `packages/schedule/cases/schedules.yml`, one run, part of the candidate since 2026-12-26. Each with the evidence that [the requirement](../requirements/requirements.md) asks for it, which also says that an Operations result holds only for the system it names. Not Research by analysis. |
 | Allowed Workflows | `development`, `research` and `operations` [serve these use cases](../requirements/requirements.md#what-a-result-must-show). `review` and `investigate` serve them too and are used; they are no claim of their own. `attest` is not part. |
 | Supported environment | One operator and one Host on Linux, on [three machines](#the-three-machines); [a Host on macOS is not supported yet](../operations/add-a-machine.md#on-a-mac). The cloud is not part. |
@@ -47,7 +47,7 @@ of the Schedules.
 
 | Time installed | Commit | What changed |
 | --- | --- | --- |
-| 2026-12-31T08:10Z, before the start at 17:00Z | `1def6019c887a23277e191e240d05f8bbf14aeab` | The first commit of the window: release 36, on all three machines. New in it: the operator answers Research on the dashboard, the citation check reads papers of PubMed Central, another machine marks research results, and the merge program starts CI. |
+| 2026-12-31T11:33Z, before the start at 17:00Z | `248c30a1fbd474f333c2a889fe24f5cf80ffeb9a` | The first commit of the window: release 37, on all three machines. New in it: the citation check finds more true quotations of papers of PubMed Central and joins no digits across a superscript, a session on the Host's machine reads the directions and reports of research and hands in what the operator said, and when nobody else is left, an Account that did not write the newest change may review it. |
 
 A claim about the 48 hours is for the commit that serves at 2027-01-02T17:00Z; one about the 7 days, for the commit that serves at 2027-01-07T17:00Z. The operator accepts that exact commit. Every task and measure names the release that served it, each one where there were several.
 
@@ -152,7 +152,7 @@ Each test is named by the beginning of its title. **"Not shown"** marks a part t
 
 ## Known risks
 
-- **The isolation is not verified in the target environment.** A Claude Code Worker tried reads, writes and connections of [the condition](../architecture/development-phase.md#the-condition) on `42097d57685ea0dfbfd4817601e7742e750c313c`, the commit installed before the candidate, on 2026-12-31, and none was reached. This record holds no such trial on the candidate. It was not tried from a Check, no press was sent to the dashboard, and no Codex Worker could try it, because its quota is used up until 5 January 2027. So the sandbox still does not count at gate 3.
+- **The isolation is not verified in the target environment.** A Claude Code Worker tried reads, writes and connections of [the condition](../architecture/development-phase.md#the-condition) on `42097d57685ea0dfbfd4817601e7742e750c313c`, a commit installed before release 36, on 2026-12-31, and none was reached. This record holds no such trial on the candidate. It was not tried from a Check, no press was sent to the dashboard, and no Codex Worker could try it, because its quota is used up until 5 January 2027. So the sandbox still does not count at gate 3.
 - **The sample is small.** Ten tasks of one operator with one Host show nothing about a rate of failure.
 - **The Operations run has few Questions**, about 48 in six days at the last pace. Among fewer than 50 that ended, one without a result breaks the limit of 2 percent (`unanswered`); among fewer than 60, three failed first Works break that of 5 percent (`first-failure`). So the result is read with the number of Questions that ended.
 - **The Operations run does not measure the recovery of the installed Host.** The case restarts scratch Hosts at once. systemd waits 60 seconds before it starts the installed one again, so a met limit `recovery` may not be cited for it.
