@@ -267,7 +267,14 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     assert.equal(given!.base!.commit, view.candidate!.commit)
     for (const part of [`Head you read: ${view.candidate!.commit}`, 'add-file: Add the file.', 'did implement', `pass on ${view.candidate!.commit}`])
       assert.ok(given!.evidence!.includes(part), part)
-    await work.publish(view.id)
+    const draft = (value: boolean) =>
+      setGithub((s) => {
+        s.prs.find((one: any) => one.number === view.publication!.number).isDraft = value
+      })
+    assert.equal((await work.inspect(view.id))!.publication!.state, 'draft')
+    draft(false)
+    assert.equal((await work.publish(view.id)).publication!.state, 'open', 'its answer is read afresh')
+    draft(true)
     assert.equal(view.publication!.attempts.length, work.show(view.id)!.publication!.attempts.length, 'nothing is left to publish')
   })
 
