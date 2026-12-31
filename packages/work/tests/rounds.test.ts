@@ -52,6 +52,10 @@ interface Plan {
   held?: string | undefined
 }
 
+/** Ends once the Host tells the Worker to stop. A Worker that waits for anything else waits for this too, or it keeps the Host from stopping. */
+const stopOf = ({ signal }: WorkerRequest) =>
+  new Promise<void>((done) => (signal.aborted ? done() : signal.addEventListener('abort', () => done(), { once: true })))
+
 /** Every request of the file: the Works of one test run side by side and are read by its parts. */
 const asked: WorkerRequest[] = []
 
@@ -78,7 +82,7 @@ async function rounds(t: TestContext) {
         const plan = plans.get(request.work) ?? {}
         if (plan.held === request.step) {
           plan.held = undefined
-          if (!request.signal.aborted) await new Promise<void>((done) => request.signal.addEventListener('abort', () => done(), { once: true }))
+          await stopOf(request)
           return { status: 'cancelled' }
         }
         if (request.produces === 'text') {
@@ -207,6 +211,36 @@ function heldClock(t: TestContext) {
 /** The failed tries to publish what a step gave. */
 const failedTries = (id: string, step: string) =>
   (work.show(id)!.publication?.attempts ?? []).filter((attempt) => attempt.step === step && attempt.outcome === 'failed').length
+
+/** A repair for each of `count` Works: once the last has its change, every comment fails, and all of them end. */
+function repairsTogether(count: number, file: (request: WorkerRequest) => string) {
+  const all = Promise.withResolvers<void>()
+  let waiting = count
+  return async (request: WorkerRequest): Promise<WorkerResult> => {
+    const made = await change(request.base!, file(request))
+    if (--waiting === 0) {
+      setGithub((s) => {
+        s.mode = 'fail-comment'
+      })
+      all.resolve()
+    }
+    await Promise.race([all.promise, stopOf(request)])
+    return request.signal.aborted ? { status: 'cancelled' } : { status: 'succeeded', change: made, report }
+  }
+}
+/** Waits until the first repair of each Work was published once and failed. While the clock is held no failed publication is tried again, so one of an earlier step ends the wait. */
+async function repairsFailedOnce(ids: string[]): Promise<void> {
+  const tries = (id: string) => work.show(id)!.publication?.attempts ?? []
+  const early = () =>
+    ids.flatMap((id) =>
+      tries(id)
+        .filter((one) => one.outcome === 'failed' && one.step !== 'repair-1')
+        .map((one) => `Work ${id}: the publication of step ${one.step} failed before the repairs: ${one.reason}`),
+    )
+  await soon(() => early().length > 0 || ids.every((id) => failedTries(id, 'repair-1') === 1), 90)
+  assert.ok(early().length === 0, early().join('\n'))
+  for (const id of ids) assert.equal(failedTries(id, 'repair-1'), 1, `Work ${id}: the failed publications of repair-1 in ${JSON.stringify(tries(id))}`)
+}
 
 test('a development Work ends with a clean review, is repaired by its writer, ends failed at the limit, and has an unreadable review asked once more of another Account', {
   timeout: 300_000,
@@ -817,28 +851,15 @@ it('a repair that was pushed is not pushed again when only its comment failed, a
 }, async (t) => {
   const { send, restart } = await rounds(t)
   const clock = heldClock(t)
-  const all = Promise.withResolvers<void>()
-  let waiting = 3
-  const pushed = async (request: WorkerRequest): Promise<WorkerResult> => {
-    const made = await change(request.base!, 'pushed.txt')
-    if (--waiting === 0) {
-      setGithub((s) => {
-        s.mode = 'fail-comment'
-      })
-      all.resolve()
-    }
-    await all.promise
-    return { status: 'succeeded', change: made, report }
-  }
+  const pushed = repairsTogether(3, () => 'pushed.txt')
   const ids = [
     await send({ reviews: [verdictOf(1)], repairs: [pushed] }),
     await send({ reviews: [verdictOf(1)], repairs: [pushed] }),
     await send({ reviews: [verdictOf(1)], repairs: [pushed] }),
   ]
   const [merged, reset, closed] = ids as [string, string, string]
-  await soon(() => ids.every((id) => failedTries(id, 'repair-1') === 1), 90)
-  for (const id of ids)
-    assert.deepEqual([failedTries(id, 'repair-1'), await remoteHead(work.show(id)!)], [1, work.show(id)!.candidate!.commit], work.show(id)!.reason)
+  await repairsFailedOnce(ids)
+  for (const id of ids) assert.equal(await remoteHead(work.show(id)!), work.show(id)!.candidate!.commit, `Work ${id}: its repair was pushed`)
   setGithub((s) => {
     delete s.mode
   })
@@ -885,21 +906,9 @@ it('a repair that was pushed is not pushed again when only its comment failed, a
 
   // One merged with a commit that only the git host has, and its branch deleted; one merged before the push, which its branch still holds.
   clock.hold()
-  waiting = 2
-  const both = Promise.withResolvers<void>()
-  const last = async (request: WorkerRequest): Promise<WorkerResult> => {
-    const made = await change(request.base!, `${request.work}.txt`)
-    if (--waiting === 0) {
-      setGithub((s) => {
-        s.mode = 'fail-comment'
-      })
-      both.resolve()
-    }
-    await both.promise
-    return { status: 'succeeded', change: made, report }
-  }
+  const last = repairsTogether(2, (request) => `${request.work}.txt`)
   const [withMore, without] = [await send({ reviews: [verdictOf(1)], repairs: [last] }), await send({ reviews: [verdictOf(1)], repairs: [last] })]
-  await soon(() => [withMore, without].every((id) => failedTries(id, 'repair-1') === 1), 90)
+  await repairsFailedOnce([withMore, without])
   const lost = work.show(without)!.candidate!.commit
   assert.equal(await remoteHead(work.show(without)!), lost)
   setPr(without, 'MERGED')

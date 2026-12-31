@@ -9,7 +9,7 @@ summary: What the release candidate of 2027-01-01 will claim, how it is judged a
 
 ## Question
 
-Does one pinned commit of System pass gates 1 to 3 of
+Does System, from [the first commit of the window](#releases-in-the-window) on, pass gates 1 to 3 of
 [Stable release qualification](../requirements/requirements.md#release-gates) and 48 hours of real
 use without a blocker, for Development, for Research from sources and for Operations of one named
 system, the Schedules of System's own Host? The answer for Operations
@@ -21,17 +21,17 @@ This record is the scope that gate 1 asks for, decided by the operator. The meth
 
 | Item of gate 1 | This candidate |
 | --- | --- |
-| Candidate | One commit: `42097d57685ea0dfbfd4817601e7742e750c313c`. |
+| Candidate | `42097d57685ea0dfbfd4817601e7742e750c313c`, which serves at the start: the first commit of the window. [Releases may be installed in it](#releases-in-the-window). |
 | Use cases | Development, Research from sources, and Operations for one system alone: the unattended Schedules of the Host, by the case `packages/schedule/cases/schedules.yml`, one run, part of the candidate since 2026-12-26. Each with the evidence that [the requirement](../requirements/requirements.md) asks for it, which also says that an Operations result holds only for the system it names. Not Research by analysis. |
 | Allowed Workflows | `development`, `research` and `operations` [serve these use cases](../requirements/requirements.md#what-a-result-must-show). `review` and `investigate` serve them too and are used; they are no claim of their own. `attest` is not part. |
 | Supported environment | One operator and one Host on Linux, on [three machines](#the-three-machines); [a Host on macOS is not supported yet](../operations/add-a-machine.md#on-a-mac). The cloud is not part. |
 | Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../architecture/development-phase.md#the-condition)). |
-| Observation window | 48 hours for the candidate level, from 2026-12-31T17:00Z, which is 1 January 2027, 00:00 at the operator's place, to 2027-01-02T17:00Z. A fault in the days: the operator judges whether they start again. What a repair repeats: [the requirement](../requirements/requirements.md#two-levels). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, to 2027-01-07T17:00Z, for the stable level, which this record does not claim. The Operations task has [a window of its own](#the-operations-task), which begins no later than the 48 hours and ends before those 7 days do. |
+| Observation window | 48 hours for the candidate level, from 2026-12-31T17:00Z, which is 1 January 2027, 00:00 at the operator's place, to 2027-01-02T17:00Z. A release does not start them again. A blocker in the days: the operator judges whether they start again ([the requirement](../requirements/requirements.md#two-levels)). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, to 2027-01-07T17:00Z, for the stable level, which this record does not claim. The Operations task has [a window of its own](#the-operations-task), which begins no later than the 48 hours and ends before those 7 days do. |
 | Sample size | 10 real tasks, [listed before the window starts](#the-ten-tasks). |
 | Risks | [Below](#known-risks). The operator agreed to those listed. |
 | Pass criteria | Gates 1 to 3, the whole window without a blocker, and each of the 10 tasks judged by the evidence its use case asks for. At least 7 of the 10 must be accepted, as agreed on 2026-12-25. |
 | Blockers | Those of [the requirement](../requirements/requirements.md#two-levels), with none added and none taken out. |
-| Who approves | The operator accepts the result, for the pinned commit. |
+| Who approves | The operator accepts the result, for [the exact commit the claim is for](#releases-in-the-window). |
 | Installation | [Install the Host](../operations/install.md) |
 | Update and way back | [Update and go back](../operations/update.md) |
 | Approval | [Record an operator's answer](../operations/work-and-clients.md#record-an-operators-answer) |
@@ -40,6 +40,16 @@ This record is the scope that gate 1 asks for, decided by the operator. The meth
 The claim is that of a release candidate, not of a stable release. Of unattended operation, which
 gate 2 lets a candidate claim only when it was tested, it covers no more than what the case measures
 of the Schedules.
+
+### Releases in the window
+
+[What a release in the window needs](../requirements/requirements.md#two-levels): the operator's yes, a passing Check and a rehearsal; the gates it touches are repeated. Each one is added here when it is installed.
+
+| Time installed | Commit | What changed |
+| --- | --- | --- |
+| Before the start, 2026-12-31T17:00Z | `42097d57685ea0dfbfd4817601e7742e750c313c` | The first commit of the window. |
+
+A claim about the 48 hours is for the commit that serves at 2027-01-02T17:00Z; one about the 7 days, for the commit that serves at 2027-01-07T17:00Z. The operator accepts that exact commit. Every task and measure names the release that served it, each one where there were several.
 
 ### The three machines
 
@@ -77,18 +87,24 @@ its result. A task that fails or is not submitted stays in the list and in the c
 that may not be published is described without naming a private project. The 10 divide into
 4 of Development, 1 of Operations and 5 of Research from sources.
 
-| Task | Use case | What is asked |
-| --- | --- | --- |
-| 1 | Development | A bug fix in System. |
-| 2 | Development | A change of behaviour in System. |
-| 3 | Operations | The run of operations: whether the Schedules of the running Host kept the written limits of their case ([the Operations task](#the-operations-task)). |
-| 4 | Development | A change to a document of another project. |
-| 5 | Development | A bug fix in another project. |
-| 6 to 10 | Research from sources | Five questions for outside sources: one for System and four for three other projects. |
+| Task | Use case | What is asked | Release that served it |
+| --- | --- | --- | --- |
+| 1 | Development | A bug fix in System. | to come |
+| 2 | Development | A change of behaviour in System. | to come |
+| 3 | Operations | The run of operations: whether the Schedules of the running Host kept the written limits of their case ([the Operations task](#the-operations-task)). | to come |
+| 4 | Development | A change to a document of another project. | to come |
+| 5 | Development | A bug fix in another project. | to come |
+| 6 | Research from sources | A question for outside sources, for System. | to come |
+| 7 | Research from sources | A question for outside sources, for another project. | to come |
+| 8 | Research from sources | A question for outside sources, for another project. | to come |
+| 9 | Research from sources | A question for outside sources, for another project. | to come |
+| 10 | Research from sources | A question for outside sources, for another project. | to come |
+
+Tasks 7 to 10 are for three other projects between them.
 
 Gate 2 also asks for at least one real failure with its repair, hold or recovery. A repair of a
-task's own result is such a case and leaves the candidate as it is; a repair of System is a new
-commit, [treated as the requirement says](../requirements/requirements.md#two-levels).
+task's own result is such a case and installs nothing; a repair of System is a new
+commit, [installed as the requirement says](../requirements/requirements.md#two-levels).
 
 ### The Operations task
 
@@ -97,18 +113,18 @@ Workflow on the case `packages/schedule/cases/schedules.yml`.
 
 - **Window:** from 2026-12-31T17:00Z, which is 1 January, 00:00 at the operator's place, to
   2027-01-06T17:00Z: six days.
-- **Submitted:** on 7 January at the operator's place, once the window is over, at the commit of the
-  candidate. When a repair makes a new commit inside the window, what the run still counts for is
-  decided [as the requirement says](../requirements/requirements.md#two-levels).
+- **Submitted:** on 7 January at the operator's place, once the window is over, at the commit that
+  served at the end of this window. Whoever judges it names each release that served in the window.
 - **Accepted:** when the case holds, with every limit measured and met
   ([what a pass is](../requirements/requirements.md#what-a-result-must-show)). The limits are those the case has at the
-  commit of the candidate, where the Work reads them; they are in `dev` already, and none is loosened
-  for this run.
+  first commit of the window; they are in `dev` already, and none is loosened for this run. The Work
+  reads them at the commit it is submitted at, so the case and its files are to be unchanged there.
 - **What the requirement adds:** an Operations result is measured
-  [on the pinned version](../requirements/requirements.md). So the candidate is pinned, and the installed
-  Host serves it, before 2026-12-31T17:00Z, also when the 48 hours start later. A run does not count for
-  task 3 when the commit that the installed Host served in the window is another than the commit of the
-  candidate, a repair as above excepted; no program compares these two, so whoever judges task 3 does.
+  [on releases that are named](../requirements/requirements.md#two-levels). So the installed Host serves the
+  first commit of the window before 2026-12-31T17:00Z, also when the 48 hours start later. A run does not
+  count for task 3 when the installed Host served in the window a commit that
+  [the releases of the window](#releases-in-the-window) do not list; no program compares the two, so
+  whoever judges task 3 does.
 
 **The result comes after the first 48 hours, inside the 7 days. A claim about the first 48 hours alone
 does not include it:** when it is made, task 3 has no result, and counts among the 10 as not accepted
@@ -118,7 +134,7 @@ The case ran whole on the installed Host three times before, and the claim rests
 
 ## Recovery cases
 
-Gate 3 asks for each of [the cases](../requirements/requirements.md#recovery-cases) on the candidate itself, while the tests use stand-ins: to come, for every one.
+Gate 3 asks for each of [the cases](../requirements/requirements.md#recovery-cases) on the candidate itself, and again where [a release touches it](#releases-in-the-window), while the tests use stand-ins: to come, for every one, with the commit it was shown on.
 
 Each test is named by the beginning of its title. **"Not shown"** marks a part that no test shows.
 
@@ -149,10 +165,11 @@ and costs that gate 4 asks for are to come, and those of the ten tasks only once
 The claim is justified only when all of these hold:
 
 - every field of the scope was filled before the window started;
-- each recovery case was exercised on the candidate, with nothing lost and nothing done twice. A case
+- each recovery case was exercised on the candidate, and again after a release that touches it, with nothing lost and nothing done twice. A case
   that is only named as a limit of the result does not justify the claim;
 - each of the ten tasks was judged by the evidence its use case asks for, except task 3 in a claim about
   the first 48 hours alone, which says that the result for Operations is to come; at least 7 of the
   10 were accepted, and gate 2 has its real failure with the repair, hold or recovery;
 - the window ended without a blocker;
-- the operator accepted the result for the pinned commit.
+- each task and measure names the release that served it;
+- the operator accepted the result for the exact commit the claim is for.

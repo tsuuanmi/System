@@ -23,17 +23,49 @@ const sendButton = (press, words, look) =>
 // What became of the last press, at the thing it was about.
 const toldAt = (thing) => (S.told?.thing === thing ? `<p class="${S.told.bad ? 'bad' : 'd'}" role="status">${e(S.told.text)}</p>` : '')
 
+// Another button may come in the place of the one that was pressed, and the second half of a double press would fall on it. So for this long
+// after it came the thing of that press, by its key, takes no other. The next thing does.
+const SETTLES = 600,
+  settle = (key) => {
+    const one = { key }
+    settling = one
+    setTimeout(() => {
+      if (settling === one) settling = undefined
+    }, SETTLES)
+  },
+  // The key of the thing of a press.
+  keyOf = (press) => press.slice(press.indexOf(' ') + 1)
+let settling
+
 // That the program refused a press, by the words that stood on its button, with the text that was sent.
 const REFUSED = 'or ask the Coordinator in your chat.',
+  wordsOf = (x) => (x.words ? `“${x.words}”` : 'A press'),
+  textOf = (x) => (x.text ? `<p class="note">${e(x.text)}</p>` : ''),
+  refusals = () => D.feedback?.refused || [],
   refusedAt = (is) =>
-    (D.feedback?.refused || [])
+    refusals()
       .filter(is)
-      .map(
-        (x) =>
-          bad(`${x.words ? `“${x.words}”` : 'A press'} was not carried out. Press it again, ${REFUSED}`) +
-          (x.text ? `<p class="note">${e(x.text)}</p>` : ''),
-      )
+      .map((x) => bad(`${wordsOf(x)} was not carried out. Press it again, ${REFUSED}`) + textOf(x))
       .join('')
+
+// Those of a Project whose thing is not on the page, so that nothing else tells them.
+const lostRefusals = (project) => {
+  const { directions, results } = studied(),
+    there = (x) =>
+      x.direction
+        ? directions.some((d) => d.project === project && d.direction === x.direction)
+        : x.outcome
+          ? results.some((r) => r.project === project && r.topic === x.topic && r.id === x.outcome)
+          : forest().some(([p, L]) => p === project && L.some((t) => t.id === x.topic)),
+    name = (x) => `${x.direction ? 'the direction' : x.outcome ? 'a result of' : 'the topic'} “${titleOf(project, x.direction ?? x.topic)}”`
+  return refusals()
+    .filter((x) => x.project === project && x.kind !== 'direction' && !there(x))
+    .map(
+      (x) =>
+        `<div class="kept">${bad(`${wordsOf(x)} for ${name(x)} was not carried out, and it is not on the page now. Ask the Coordinator in your chat.`)}${textOf(x)}</div>`,
+    )
+    .join('')
+}
 
 // The buttons of a direction, by its state.
 const directionButtons = (d) =>
@@ -68,8 +100,8 @@ const topicFeedback = (t) =>
     ...(D.feedback?.said || []).filter((x) => x.project === t.project && x.topic === t.id),
   ])
 
-// Below a result: its answers while it is proposed or after a press on Change, else that one. What became of a press stands under them,
-// so that no button moves.
+// Below a result: its answers while it is proposed or after a press on Change, else that one. What became of a press, also of one that the
+// program refused, stands under them, so that no button moves.
 const resultKey = (r) => `${r.project}/${r.topic}/${r.id}`
 const resultButtons = (r) => {
   const k = resultKey(r),
@@ -77,20 +109,20 @@ const resultButtons = (r) => {
   if (!r.id) return ''
   const no = refusedAt((x) => x.project === r.project && x.topic === r.topic && x.outcome === r.id)
   if (!takes(r.project) || !answers || ['done', 'unknown'].includes(r.state)) return no
-  return `${no}${buttonRow(
+  return `${buttonRow(
     r.state === 'proposed' || S.change === k
       ? Object.entries(answers)
           .map(([said, word]) => sendButton(`${said} ${k}`, word, said === 'approved' ? 'fill' : ''))
           .join('')
       : `<button class="quiet" id="change-${e(k)}" data-change="${e(k)}">Change</button>`,
-  )}${toldAt(k)}`
+  )}${no}${toldAt(k)}`
 }
 
 // A new direction: its button at the top of the list, and in the list of its Project the row until the program made it, or the text of
 // one that was refused.
 const newButton = () =>
   D.feedback?.projects.length ? `<p class="new"><button id="begin" data-begin="1">New direction</button></p>${toldAt('start')}` : ''
-const refusedGoals = () => (D.feedback?.refused || []).filter((x) => x.kind === 'direction')
+const refusedGoals = () => refusals().filter((x) => x.kind === 'direction')
 const startingRows = (project) =>
   (D.feedback?.starting || [])
     .filter((x) => x.project === project)
@@ -105,7 +137,8 @@ const startingRows = (project) =>
       (x) =>
         `<div class="kept">${bad(`This direction was not started. Copy your text to start it again, ${REFUSED}`)}<p class="note">${e(x.goal)}</p></div>`,
     )
-    .join('')
+    .join('') +
+  lostRefusals(project)
 
 const intoNow = () => [S.into, D.feedback.projects.length === 1 && D.feedback.projects[0]].find((p) => p && takes(p))
 const beginHtml = () =>
@@ -169,6 +202,7 @@ const pressOf = (press) => {
 
 const send = async (press) => {
   if (sending) return $('dlg').open && tell(STILL)
+  if (settling?.key === keyOf(press)) return
   const { thing, draft, body } = pressOf(press),
     own0 = $('dlg').open,
     mine = turn,
@@ -187,7 +221,10 @@ const send = async (press) => {
       a.unknown ? `It is not known whether this was kept: ${a.why}. See whether it stands here before you press again.` : cap1(a.why),
       true,
     )
-    return load()
+    // It may have been kept, or the thing be another now: then this brings the other button. Else the same one can be pressed at once.
+    await load()
+    if (!draft && !$('send-' + press)) settle(keyOf(press))
+    return
   }
   // What was typed since is not of this press.
   if (draft && S.draft[draft] === body[press === 'start' ? 'goal' : 'text']) delete S.draft[draft]
@@ -196,6 +233,7 @@ const send = async (press) => {
   if (own0 && here(mine)) $('dlg').close()
   const from = document.activeElement?.id
   draw()
+  settle(keyOf(press))
   // The button that was pressed is gone: the focus goes to the one in its place, or to the heading.
   if (!own0 && from && !$(from)) ($('change-' + thing) || $('mid') || $('view').querySelector('h1'))?.focus?.({ preventScroll: true })
   // A view that was asked for before the press does not have it.
@@ -203,8 +241,10 @@ const send = async (press) => {
 }
 
 const change = (k) => {
+  if (settling?.key === k) return
   S.change = k
   draw()
+  settle(k)
   const r = studied().results.find((x) => x.id && resultKey(x) === k)
   $(`send-${Object.keys(ANSWERS[r.kind])[0]} ${k}`)?.focus?.({ preventScroll: true })
 }
