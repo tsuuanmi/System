@@ -29,4 +29,10 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 
 ## Research
 
-**What is new** has the insights of all Topics under their days, and **Questions** what is asked now and what comes under its day. Under each of these a Topic stands once, as a link to it, over what belongs to it. Questions leaves out a Question of which no time to come is known. Where some to come may be missing, the page says so. The number in its row is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
+**What is new** has the insights of all Topics under their days, and **Schedule** what is asked now and what comes under its day. Under each of these a Topic stands once, as a link to it, over what belongs to it. Schedule leaves out a Question of which no time to come is known. Where some to come may be missing, the page says so. The number in its row is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
+
+The small line below the name of a Topic says how often it is asked, worked out from the calendars of its Schedules as they are now:
+
+- It is the share of the Topic: with 16 Questions asked hourly, one that has two of them says "Every 8 h". Several Questions on one day of a calendar that asks on six days a week or fewer count as one time, so five hours each Monday and Thursday are "Twice a week".
+- **Paused** means that each Schedule with a Question of the Topic is paused, and **No schedule** that none has one.
+- There is no line where this is not known, such as where a Schedule could not be read or the Host refuses a Question of it. Nor is there one for "Other answers", or for a report whose file does not say when new results were last looked at (`looked`): that one is written elsewhere.

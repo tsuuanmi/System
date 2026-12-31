@@ -771,7 +771,7 @@ test('Research says every topic, question, answer and insight in its place, and 
       # Research
       == Topics
       > What is new 6
-      Questions 2 now
+      Schedule 2 now
       ## library
       Tax 11 Jan
       Odd questions not read
@@ -819,8 +819,8 @@ test('Research says every topic, question, answer and insight in its place, and 
       true,
       `
       Research
-      # Questions
-      == Questions
+      # Schedule
+      == Schedule
       ## Being asked now
       ### [shop] Retries <i>
       08:40 How long do shops wait?
@@ -1208,7 +1208,7 @@ test('the topics of a Project stand by the time in their rows, the newest first 
   const often = { ...five({ title: 'Known', topic: 'five', at: '2026-01-15T11:30:00.000Z' }), name: 'often' }
   for (const [turns, rows] of [
     // The question that comes next moves none: no row tells it.
-    [[five({ title: 'Free', topic: 'five', at: '2026-01-15T10:00:00.000Z' })], ['Alpha', 'Five']],
+    [[five({ title: 'Free', topic: 'five', at: '2026-01-15T10:00:00.000Z' })], ['Alpha No schedule', 'Five']],
     [[failing], ['Alpha', 'Five questions not read']],
     [
       [often, failing],
@@ -1250,7 +1250,103 @@ test('the topics of a Project stand by the time in their rows, the newest first 
     { ...answer, id: ref(1), project: 'shop', topic: 'answered', at: '2026-01-14T12:00:00.000Z' },
     { ...answer, id: ref(2), project: 'shop', topic: 'Older', at: '2026-01-15T08:30:00.000Z' },
   ]
-  assert.deepEqual(groups((await page(view))('#research')), [['shop', 'Newer 14 Jan', 'Answered 14 Jan', 'Middle 14 Jan', 'Older 13 Jan', 'Bare']])
+  assert.deepEqual(groups((await page(view))('#research')), [
+    ['shop', 'Newer 14 Jan', 'Answered 14 Jan No schedule', 'Middle 14 Jan', 'Older 13 Jan', 'Bare No schedule'],
+  ])
+})
+
+test('below its name each topic says how often it is asked: its share of the Schedules that ask it, "Paused", "No schedule", and nothing where that is not known or its report is written elsewhere', async () => {
+  const entry = (name: string, project = 'shop', more: object = {}) => ({ name, project, ...more })
+  /** The turn of a Schedule with so many Questions of each topic. */
+  const turn = (name: string, weekly: object | undefined, topics: Record<string, number>) => ({
+    name,
+    questions: Object.entries(topics).flatMap(([topic, count]) => Array.from({ length: count }, (_, n) => ({ title: `${topic} ${n}?`, topic }))),
+    refused: [],
+    resting: 0,
+    ...(weekly && { weekly }),
+  })
+  const topic = (topic: string, more: object = {}, project = 'shop') => ({ project, topic, title: topic, note: '', insights: [], answers: [], ...more })
+  const report = { note: 'Words', updated: '2026-01-14T08:00:00Z' }
+  const view: any = { ...scheduled(), schedules: [], results: made().results.map((one: any) => ({ ...one, project: 'shop', topic: undefined })) }
+  view.settings = {
+    entries: [
+      ...['hourly', 'two', 'half', 'daily', 'bursts', 'once', 'fortnight', 'month'].map((name) => entry(name)),
+      entry('rests', 'shop', { paused: true }),
+      entry('dark'),
+      entry('broken', 'library'),
+    ],
+    turns: [
+      // Sixteen Questions, one each hour.
+      turn('hourly', { each: 10.5, days: 7 }, { eight: 2, five: 3, most: 11 }),
+      turn('two', { each: 168, days: 7 }, { always: 1 }),
+      turn('half', { each: 3.5, days: 7 }, { daily: 2, some: 1 }),
+      turn('daily', { each: 0.875, days: 7 }, { weekly: 1, both: 1 }),
+      // Five hours each Monday and Thursday.
+      turn('bursts', { each: 2, days: 2 }, { twice: 1, group: 4, both: 5, some: 1 }),
+      turn('once', { each: 0.67, days: 1 }, { weekly2: 1, stands: 1, mixed: 1 }),
+      turn('fortnight', { each: 0.5, days: 1 }, { rare: 1 }),
+      // Five hours on the first day of each month.
+      turn('month', { each: 1.15, days: 0.23 }, { monthly: 1 }),
+      turn('rests', { each: 7, days: 7 }, { rests: 1, mixed: 1, elsewhere: 1 }),
+      turn('dark', undefined, { unknown: 1, stands: 1 }),
+      { name: 'broken', failed: 'no directory' },
+    ],
+  }
+  view.learning = {
+    topics: [topic('none'), topic('looked', { ...report, looked: '2026-01-14T09:00:00Z' }), topic('elsewhere', report), topic('far', {}, 'library')],
+    refused: [],
+    more: [],
+  }
+  const at = await page(view)
+  at('#research')
+  at.press({ more: 'topics shop' })
+  const html = at('#research')
+  /** The name of each topic, what stands at the right of it and what stands below. */
+  const rows = [
+    ...html.matchAll(
+      /<a class="it an one" id="topic-[^>]*><span><span data-fit="" class="t">(.*?)<\/span><span class="d">(.*?)<\/span>(?:<span class="d">(.*?)<\/span>)?<\/span>/g,
+    ),
+  ]
+  assert.equal(rows.length, html.match(/id="topic-/g)!.length)
+  assert.deepEqual(Object.fromEntries(rows.map(([, name, , often]) => [name, often])), {
+    Eight: 'Every 8 h',
+    Five: 'Every 5 h',
+    Most: 'Hourly',
+    Always: 'Hourly',
+    Daily: 'Daily',
+    Weekly: 'Weekly',
+    Weekly2: 'Weekly',
+    Twice: 'Twice a week',
+    Group: 'Twice a week',
+    // Of two Schedules: 2 days and 0.875 times; and 3.5 and 2 times.
+    Both: '3 times a week',
+    Some: '6 times a week',
+    Rare: 'Every 2 weeks',
+    Monthly: 'Every 4 weeks',
+    Rests: 'Paused',
+    // Only the Schedule that is not paused asks it.
+    Mixed: 'Weekly',
+    None: 'No schedule',
+    Looked: 'No schedule',
+    Unknown: undefined,
+    Stands: undefined,
+    Elsewhere: undefined,
+    Far: undefined,
+    Broken: undefined,
+    'Other answers': undefined,
+  })
+  assert.deepEqual(
+    rows.filter(([, name]) => name === 'Looked').map(([, , time]) => time),
+    ['14 Jan'],
+  )
+  // The name leaves the time its place on the first line, and what stands below has a line of its own, with no room of its own.
+  for (const style of ['.one>span:first-of-type', '#view .it>span:first-of-type:not(.t)']) {
+    assert.match(declared(style), /(^|;)column-gap:12px/)
+    assert.doesNotMatch(declared(style), /(^|;)(row-)?gap:/)
+  }
+  assert.match(declared('.one>span:first-of-type'), /flex-wrap:wrap/)
+  assert.equal(declared('.one .t'), 'flex:1')
+  assert.equal(declared('.one .d+.d'), 'flex:0 0 100%')
 })
 
 /** The report of the topic `retries` of the Project shop in a window of this width, with this note. */
@@ -1832,7 +1928,7 @@ test('what could not be read reads "not known", never none and never 0, with why
       # Research
       == Topics
       > What is new
-      Questions
+      Schedule
       The schedules are not known.
       The answers are not known.
       == What is new
@@ -1846,11 +1942,11 @@ test('what could not be read reads "not known", never none and never 0, with why
       # Research
       == Topics
       What is new
-      > Questions
+      > Schedule
       The schedules are not known.
       The answers are not known.
-      == Questions
-      ## Questions
+      == Schedule
+      ## Schedule
       ### Being asked now
       Not known.
       Which questions come is not known.
@@ -1893,14 +1989,14 @@ test('what could not be read reads "not known", never none and never 0, with why
   const problem = 'an edit of the settings was refused: Schedule often: <why>'
   // Each with what the list says, then what the opened page says and what it does not.
   for (const [change, row, hash, says, never] of [
-    [() => {}, 'Questions 2 now', asks, 'often: 5 more questions not read.'],
-    [(view) => (view.settings.turns[0] = { name: 'often', failed: 'EACCES' }), 'Questions 2 now', asks, 'Which others come is not known.'],
-    [(view) => view.settings.turns.shift(), 'Questions 2 now', asks, 'often: Its questions are not known.'],
-    [(view) => (view.settings = { failed: 'no YAML', entries: [], turns: [] }), 'Questions 2 now', asks, 'Which questions come is not known.', 'No question'],
-    [untold, 'Questions 2 now', asks, 'often: Next time not known', '09:30'],
-    [untold, 'Questions 2 now', '#research', 'The schedules are not known.', 'Not read by the Host yet'],
+    [() => {}, 'Schedule 2 now', asks, 'often: 5 more questions not read.'],
+    [(view) => (view.settings.turns[0] = { name: 'often', failed: 'EACCES' }), 'Schedule 2 now', asks, 'Which others come is not known.'],
+    [(view) => view.settings.turns.shift(), 'Schedule 2 now', asks, 'often: Its questions are not known.'],
+    [(view) => (view.settings = { failed: 'no YAML', entries: [], turns: [] }), 'Schedule 2 now', asks, 'Which questions come is not known.', 'No question'],
+    [untold, 'Schedule 2 now', asks, 'often: Next time not known', '09:30'],
+    [untold, 'Schedule 2 now', '#research', 'The schedules are not known.', 'Not read by the Host yet'],
     // Every running Work is known, so older answers that were not read hide nothing that is asked now, but a running research does.
-    [older, 'Questions 5+ to come', asks, 'Being asked now None at this moment.', 'now Not known'],
+    [older, 'Schedule 5+ to come', asks, 'Being asked now None at this moment.', 'now Not known'],
     [
       (view) => (
         older(view),
@@ -1908,21 +2004,21 @@ test('what could not be read reads "not known", never none and never 0, with why
         (view.settings.turns = [view.settings.turns[2]]),
         (view.schedules = [view.schedules[1]])
       ),
-      'Questions 2 to come',
+      'Schedule 2 to come',
       asks,
       'None at this moment.',
     ],
-    [(view) => (older(view), (view.settings.turns[0] = { name: 'often', failed: 'EACCES' })), 'Questions 2+ to come', asks, 'Which others come is not known.'],
-    [(view) => (older(view), runs(view)), 'Questions 5+ to come', asks, 'Being asked now Not known.', 'None at'],
-    [(view) => (older(view), (view.runningLeft = 1)), 'Questions 5+ to come', asks, 'Being asked now Not known.', 'None at'],
-    [(view) => ((view.results = []), view.unknown.push('research.list: gone')), 'Questions 5+ to come', asks, 'Being asked now Not known.', 'None at'],
-    [(view) => (runs(view), (view.resultsMore = true)), 'Questions 2+ now', '#research', 'Older answers of research are not read.'],
+    [(view) => (older(view), (view.settings.turns[0] = { name: 'often', failed: 'EACCES' })), 'Schedule 2+ to come', asks, 'Which others come is not known.'],
+    [(view) => (older(view), runs(view)), 'Schedule 5+ to come', asks, 'Being asked now Not known.', 'None at'],
+    [(view) => (older(view), (view.runningLeft = 1)), 'Schedule 5+ to come', asks, 'Being asked now Not known.', 'None at'],
+    [(view) => ((view.results = []), view.unknown.push('research.list: gone')), 'Schedule 5+ to come', asks, 'Being asked now Not known.', 'None at'],
+    [(view) => (runs(view), (view.resultsMore = true)), 'Schedule 2+ now', '#research', 'Older answers of research are not read.'],
     [(view) => (view.resultsMore = true), 'What is new 6', topicAt('shop', ''), 'Older answers of research are not read.'],
-    [(view) => delete view.learning, 'What is new Questions', fresh, 'What was learned is not known: this page does not read it.'],
-    [learnt({}), 'What is new 0 Questions', fresh, 'What is new Nothing was learned yet.'],
-    [learnt({ refused: [bad] }), 'What is new Questions', fresh, 'What was learned is not known. shop/retries.yml is left out: title is no <b>text', 'Nothing'],
-    [learnt({ more }), 'What is new Questions', fresh, 'is not known. 2 files of shop/learning are not read.', 'Nothing'],
-    [learnt({ refused: [projects] }), 'What is new Questions', fresh, 'is not known. projects is left out: could not be read (EACCES)', 'Nothing'],
+    [(view) => delete view.learning, 'What is new Schedule', fresh, 'What was learned is not known: this page does not read it.'],
+    [learnt({}), 'What is new 0 Schedule', fresh, 'What is new Nothing was learned yet.'],
+    [learnt({ refused: [bad] }), 'What is new Schedule', fresh, 'What was learned is not known. shop/retries.yml is left out: title is no <b>text', 'Nothing'],
+    [learnt({ more }), 'What is new Schedule', fresh, 'is not known. 2 files of shop/learning are not read.', 'Nothing'],
+    [learnt({ refused: [projects] }), 'What is new Schedule', fresh, 'is not known. projects is left out: could not be read (EACCES)', 'Nothing'],
     // The report and the insights of a topic whose file was left out, which has a sign in the list in place of that line.
     [
       left({ refused: [bad] }),
@@ -1936,7 +2032,7 @@ test('what could not be read reads "not known", never none and never 0, with why
     [left({ more }), '2 files of shop/learning are not read.', retries, 'Learned Not known.', 'No report'],
     [left({ refused: [{ ...bad, project: 'library' }] }), 'library/retries.yml is left out', retries, 'No report yet.', 'Learned Not known'],
     [left({ refused: [{ ...bad, file: 'gone.yml' }] }), 'shop/gone.yml is left out', retries, 'No report yet.', 'Learned Not known'],
-    [(view) => ((view.settings.failed = 'no YAML'), (view.host.problems = [problem])), `no YAML ${problem}`, asks, 'Questions'],
+    [(view) => ((view.settings.failed = 'no YAML'), (view.host.problems = [problem])), `no YAML ${problem}`, asks, 'Schedule'],
   ] as [(view: any) => void, string, string, string, string?][]) {
     const at = await page(researched(change))
     const list = text(at('#research'))
@@ -2538,7 +2634,10 @@ test('the running questions that Research shows are one line at the end of the r
   const read = { item: async () => ({ status: 200, body: { works: [work] } }) }
   const one = await page(view([idle], [asks(1, 'shop')], known.slice(0, 1)), read)
   one.go('#tasks')
-  assert.match(one.byId('view').innerHTML, /<a class="it near" href="#research\?questions">/)
+  const to = /<a class="it near" href="([^"]*)">/.exec(one.byId('view').innerHTML)![1]!
+  assert.equal(to, '#research?questions')
+  one.go(to)
+  assert.match(text(one.byId('view').innerHTML), /^Research Schedule Being asked now /)
   one.go(`#tasks?task=shop/${ref(1)}`)
   await one.settle()
   assert.match(text(one.dialog().innerHTML), /^shop Question 1\? In progress .*How it went /)
@@ -5419,7 +5518,7 @@ test('the chosen task and the open topic stand there again after another page of
     [task, 'Tasks', 'shop Other'],
     ['#research', 'Research', 'What is'],
     [topic, 'Research', 'Tax Report'],
-    ['#research?questions', 'Research', 'Questions Being'],
+    ['#research?questions', 'Research', 'Schedule Being'],
     [topic, 'Research', 'Tax Report'],
   ] as const) {
     at.go(chosen)

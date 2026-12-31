@@ -90,7 +90,8 @@ const tree = () => {
 }
 
 // The Topic of the address, "?topic=<project>/<topic>", with "&part=<part>" where a part behind its report is shown; nothing for
-// one that is not there. "?new" is what is new, on a phone, where it is a page of its own, and "?questions" the questions of all Topics.
+// one that is not there. "?new" is what is new, on a phone, where it is a page of its own, and "?questions"
+// the Schedule: the questions of all Topics that are asked now and those to come.
 const topicTo = (t, part) => `#research?topic=${encodeURIComponent(t.project)}/${encodeURIComponent(t.id)}${part ? '&part=' + part : ''}`,
   TOPIC = /^#research\?topic=([^/&]*)\/([^&]*)(?:&part=(\w*))?$/,
   NEW = '#research?new',
@@ -328,10 +329,28 @@ const isOf = (t, x) => !!t.id && x.project === t.project && x.file === t.id + '.
   // What the sign of a fault in its row says.
   faultOf = (t) => cap1([unusable(t) && 'report not read', t.schedules.some(trouble) && 'in trouble'].filter(Boolean).join(', '))
 
-// Its row, with its time. It says so where the Questions of a Schedule of it
+// How often a Topic is asked, by its share of the Questions of its Schedules, whose turns come on so many days of a week. Nothing
+// where that is not known, for what has no Topic, and for a report that is written elsewhere, whose file says of no look at new results.
+const rhythm = (t) => {
+  if (!t.id || unasked(t) || (t.note.trim() && !t.looked)) return ''
+  const all = t.schedules.map((s) => ({ s, c: heldBy(t, s, 'questions').length })).filter((x) => x.c),
+    L = all.filter((x) => !x.s.paused)
+  if (!L.length) return all.length ? 'Paused' : 'No schedule'
+  if (L.some((x) => !x.s.turn.weekly)) return ''
+  const sum = (of) => L.reduce((c, x) => c + of(x.c * x.s.turn.weekly.each, x.s.turn.weekly.days), 0),
+    times = sum((c) => c),
+    // Several questions of one day are one time of asking.
+    days = sum(Math.min),
+    hours = 168 / times
+  if (days > 6) return hours < 2 ? 'Hourly' : hours < 21 ? `Every ${Math.round(hours)} h` : 'Daily'
+  if (days * 1.5 <= 1) return `Every ${Math.round(1 / days)} weeks`
+  return ['', 'Weekly', 'Twice a week'][Math.round(days)] || `${Math.round(days)} times a week`
+}
+
+// Its row, with its time and below its name how often it is asked. It says so where the Questions of a Schedule of it
 // could not be read.
 const topicRow = (t, now) =>
-  `<a class="it an one" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${tip(t.title)}${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(brief(t.title))}</span><span class="d">${t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : t.at ? dayOr(t.at) : ''}</span></span>${mark(faultOf(t) && ['failed', faultOf(t)])}</a>`
+  `<a class="it an one" id="topic-${e(t.key)}" href="${e(topicTo(t))}"${tip(t.title)}${t === now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(brief(t.title))}</span><span class="d">${t.schedules.some((s) => s.turn?.failed) ? 'questions not read' : t.at ? dayOr(t.at) : ''}</span>${rhythm(t) && `<span class="d">${rhythm(t)}</span>`}</span>${mark(faultOf(t) && ['failed', faultOf(t)])}</a>`
 
 // A Topic beyond the first six of its Project has its row drawn with all the others.
 const reach = (T, t) => {
@@ -473,11 +492,11 @@ const research = () => {
   if (t && !wide())
     return `${back}<h1>${e(t.title)}</h1><div class="cols">${lane((part ? `lane-${part[0]}-` : 'lane-topic-') + t.key, t.title, `<p class="d">${whose(t.project, 'No project')}</p>${said()}${topicHtml(t, '', 'h2', part)}${untold()}`)}</div>`
   if (asks && !wide())
-    return `${back}<h1>Questions</h1><div class="cols">${lane('lane-questions', 'Questions', said() + questions(T, 'h2') + untold())}</div>`
+    return `${back}<h1>Schedule</h1><div class="cols">${lane('lane-questions', 'Schedule', said() + questions(T, 'h2') + untold())}</div>`
   if (!t && !wide() && location.hash === NEW)
     return `${back}<h1>What is new</h1><div class="cols">${lane('lane-new', 'What is new', news('h2'))}</div>`
   const top = `<div class="top"><h1>Research</h1></div>`,
-    fresh = `<a class="it one" id="new" href="${wide() ? '#research' : NEW}"${t || asks || !wide() ? '' : ' aria-current="true"'}><span><span class="t">What is new</span><span class="d">${insights().length || (D.learning && !unlearned() ? 0 : '')}</span></span></a><a class="it one" id="questions" href="${ASKS}"${asks ? ' aria-current="true"' : ''}><span><span class="t">Questions</span><span class="d">${asksSay(T)}</span></span></a>`,
+    fresh = `<a class="it one" id="new" href="${wide() ? '#research' : NEW}"${t || asks || !wide() ? '' : ' aria-current="true"'}><span><span class="t">What is new</span><span class="d">${insights().length || (D.learning && !unlearned() ? 0 : '')}</span></span></a><a class="it one" id="questions" href="${ASKS}"${asks ? ' aria-current="true"' : ''}><span><span class="t">Schedule</span><span class="d">${asksSay(T)}</span></span></a>`,
     // Without the Project of a file its line stands by itself.
     list = lane(
       'lane-topics',
@@ -491,7 +510,7 @@ const research = () => {
     )
   if (!wide()) return `${top}<div class="cols">${list}</div>`
   if (!t) {
-    const [id, name, html] = asks ? ['lane-questions', 'Questions', questions(T, 'h3')] : ['lane-new', 'What is new', news('h3')]
+    const [id, name, html] = asks ? ['lane-questions', 'Schedule', questions(T, 'h3')] : ['lane-new', 'What is new', news('h3')]
     return `${top}<div class="cols res">${list}${lane(id, name, `<div class="behind"><h2 id="mid" tabindex="-1">${name}</h2>${html}</div>`, ' pane')}</div>`
   }
   // The contents have a column of their own where the window has the room.
