@@ -27,7 +27,8 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   // Outside the home, which no Worker may read.
   const outside = realpathSync(temporaryHome('system-flow-work-'))
   const gate = join(outside, 'gate')
-  const plan = { mode: 'text', text: 'A report.', run: ['sh', '-c', `while [ ! -e '${gate}' ]; do sleep 0.1; done`], ran: join(outside, 'ran') }
+  // From the worktree of an Attempt, `attempts/<attempt>/work`: a path of this machine in the Task could hold the name of its user.
+  const plan = { mode: 'text', text: 'A report.', run: ['sh', '-c', 'while [ ! -e ../../../gate ]; do sleep 0.1; done'], ran: '../../../ran' }
   const task = (n: number) => ({
     title: `Which tide table is number ${n}?`,
     goal: `Open the page of the harbour office.\nFAKE ${JSON.stringify(plan)}`,
