@@ -1,0 +1,52 @@
+---
+summary: How the Host has a round of research judged, which setting it needs, what follows from the answer, and what to do when a judgement fails
+covers: [packages/research/src/judge.ts, packages/research/src/answers.ts]
+---
+# How a round is judged
+
+Once a round has its answers, a program takes the claims out of them, one Work of the Workflow `investigate` says which of them their quotations carry, and a program turns that into the state of the points and the Questions of the next round. The Work gets [one Task](../src/judge.ts) that holds all it needs, and reads no file.
+
+## Say where it runs
+
+`investigate` needs a repository that the row `work` [approves](../../host/docs/settings.md). Name it in `cordis.patch.yml` of the Host home:
+
+```yaml
+- id: research-flow
+  config:
+    judge:
+      repository: /srv/research
+      ref: bare
+```
+
+`ref` is a commit, a branch or a tag, and need not be the newest commit. What a repository tells its Workers is read with every Task, so a commit that holds almost no file costs least. The Work is listed under the Project of that repository, with the Topic of the round, and needs an Account with `investigate.report` and `tier.standard`. Without the setting the rounds are asked and answered, and rest there.
+
+## What is read
+
+- **A claim** is the line above a quotation in the final text of a result. It is taken when the citation check found every passage of the quotation, or says of those it did not find or open that an earlier check of the Work found them, and its address is one of `https` without a bracket. Of two claims with the same words in the quotation the later counts. One answer gives at most 30, one from before the outline 12.
+- **A proposal** is a line `NEXT` or `MEASURE` in the answer of a website Worker, two of an answer at most, and one that asks what another asks is left out.
+- **The sites that could not be opened** come from the citation checks of these answers.
+
+An answer of a website Worker whose text was [removed](cleaning.md) or cannot be read gives no proposal and no site. A final text that cannot be read is no empty one: the round rests until it can be.
+
+## What follows from an answer
+
+- **Each claim** stands as it is, or as the narrower one that its quotation carries: `told` then has the wider one. The others go to `dropped` of the round.
+- **Each point** that the answer names gets its state, its answer, the claims and sources it rests on, what is `missing`, and a level that the program reckons from the kind of evidence and the doubts. An answer that calls a point open leaves one that is not. The other points with claims are weighed again.
+- **A Question** of the next round is dropped, and counted in `refused`, when it serves no point or one that is answered, lacks a part, is too long, holds [what is private](rounds.md#what-is-not-sent), repeats one, or names a proposal that is not there. Two at most are kept, and they replace those that waited.
+- **The outline** gets at most one amendment. One that would hold what is private is dropped and counted too. A point that was asked for twice, is still open and is not asked again becomes `not-found`. When nothing waits and each point is answered, not found, or partly answered after it was asked for twice, the Topic becomes `done`.
+- **The records** `claim`, `point` and `proposal` go to `research/events.jsonl`, and the results that were read are [marked](results.md#the-mark) `findings` with a note that names the Topic. A mark that is there stays.
+
+The outline is written whole, with every field that the judgement does not set as it stands. When it changes while an answer is carried out, that look ends there and the next one judges with it. A field that somebody changes after the judgement is in the state, and before it is in the outline, stays as they wrote it.
+
+## When a round is not judged
+
+An answer that breaks a rule, or a Work that did not succeed, is asked for once more with the reason in the Task. After a second one nothing is changed: the claims, the outline and the waiting Questions stay. `stands` of `topic.show` says why:
+
+| In brackets | Do |
+| --- | --- |
+| The row has no setting `judge`, or it names no commit | [Set it](#say-where-it-runs), and start the Host again |
+| The Host did not take the judgement | Do what the reason says. Each look asks again |
+| A result or the answer cannot be read | Nothing, unless it stays: each look tries again |
+| Another reason, with a time | Nothing: from that time on, 24 hours after the second refusal, a look starts it again with two new tries, and reads the answers anew. No file has to be mended. When it fails each time, look at the answers of these Works with `work.list` and `artifact.read` |
+
+A judgement that hangs is a Work like any other: once it is [cancelled](../../../docs/operations/submit-and-follow.md), it counts as one that did not succeed.
