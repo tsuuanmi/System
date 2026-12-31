@@ -1,4 +1,4 @@
-/** What the settings of one Schedule may hold. A file of its own, so that a client checks an entry without the row and the Work service. */
+/** What the settings of one Schedule may hold: for the row, and for the operations that list and change its entries. */
 import { operations, type Params } from '@system/api'
 import { reportsRefusal } from '@system/work/workflows'
 

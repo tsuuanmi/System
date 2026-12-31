@@ -24,7 +24,7 @@ import { createFeedback } from '../src/feedback.ts'
 import { createSchedules } from '../src/schedules.ts'
 import type { Options } from '../src/server.ts'
 import { researchList } from './support/answers.ts'
-import { answered, ask, linux, nowhere, READER, refusals, served, WRITER } from './support/press.ts'
+import { answered, ask, linux, listing, nowhere, READER, refusals, served, WRITER } from './support/press.ts'
 
 const T0 = Date.parse('2026-01-15T09:00:00.000Z')
 const MINUTE = 60_000
@@ -365,8 +365,9 @@ test(
 
 test('a Topic that only an answer of the Host or a Schedule names takes feedback in its Project', linux, async (t) => {
   const answers = { results: researchList().results.map((one) => ({ ...one, topic: 'tax' })) }
-  const open = () => ({ ...nowhere(), ask: async (op: string) => (op === 'research.list' ? answers : answered(op)) }) as never
-  const { press, home, files } = await site(t, { open })
+  const { press, home, files } = await site(t, {
+    open: () => ({ ...nowhere(), ask: async (op) => (op === 'research.list' ? answers : op === 'schedule.list' ? listing(home)().ask(op) : answered(op)) }),
+  })
   const entry = { name: 'weekly', project: 'shop', workflow: 'research', at: 'weekly' }
   writeFileSync(join(home, 'cordis.patch.yml'), stringify([{ id: 'schedule', config: { schedules: [entry] } }]))
   const said: number[] = []

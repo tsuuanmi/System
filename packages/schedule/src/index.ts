@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { LineCounter, parseDocument, visit, type Document, type YAMLError } from 'yaml'
 import { z } from 'zod'
 import { ApiError, type Params, type Result } from '@system/api'
 import { questionEntries } from '@system/api/questions'
@@ -12,6 +11,7 @@ import { workIdOf, type WorkService } from '@system/work'
 import { machineCalendar, machineZone, parseTimes, type Calendar } from './calendar.ts'
 import { validateSchedules } from './declaration.ts'
 import { createOperations, type Operations } from './operations.ts'
+import { fault, parsed } from './yaml.ts'
 
 export { parseTimes, validateSchedules }
 
@@ -104,6 +104,8 @@ export interface ScheduleService {
   stop(): Promise<void>
   tick(): Promise<void>
   status(): Result<'host.status'>['schedules']
+  /** Where a Schedule is in its turn; nothing for one that the Host does not run. */
+  turn(name: string): Pick<State, 'at' | 'nextAt' | 'lastQuestion'> | undefined
   /** What became of the due times of a period. */
   history(period: Params<'work.report'>): Promise<DueTimes[]>
 }
@@ -125,34 +127,6 @@ const later = (one: string, other: string) => (Date.parse(one) > Date.parse(othe
 function settle(turns: Turns): void {
   delete turns.calendarError
   turns.idle = []
-}
-
-/** A parser's own message quotes the file and every client reads a reason, so a fault is told by its kind and place only. */
-const fault = (kind: string, at?: { line: number; col: number }) => `${kind}${at ? ` at line ${at.line}, column ${at.col}` : ''}`
-
-function parseQuestion(contents: string): unknown {
-  const lines = new LineCounter()
-  let document: Document.Parsed | undefined
-  try {
-    document = parseDocument(contents, { lineCounter: lines, logLevel: 'error' })
-    if (document.errors[0]) throw document.errors[0]
-    return document.toJS()
-  } catch (error) {
-    const { name, code = name, linePos } = error as Partial<YAMLError> & Error
-    let at = linePos?.[0]
-    // An alias without its anchor is found only as the value is made, by an error with no place.
-    if (!at && document) {
-      const parsed = document
-      visit(parsed, {
-        Alias(_, alias) {
-          if (alias.resolve(parsed)) return
-          at = lines.linePos(alias.range![0])
-          return visit.BREAK
-        },
-      })
-    }
-    throw new Error(fault(code, at))
-  }
 }
 
 function readState(path: string): State {
@@ -498,7 +472,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     let next: Found | undefined
     const refusals: string[] = []
     let refusedCount = 0
-    for await (const entry of questionEntries(directory, parseQuestion)) {
+    for await (const entry of questionEntries(directory, (text) => parsed(text).value)) {
       if (entry.refusal !== undefined) {
         if (++refusedCount <= REFUSED_SHOWN) refusals.push(`${entry.path}: ${entry.refusal}`)
       } else {
@@ -867,6 +841,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         ),
       )
     },
+    turn: (name) => entries.find(({ plan }) => plan.name === name)?.state,
     status() {
       return entries
         .map((entry) => ({ ...entry, reason: reasonOf(entry) }))
@@ -906,6 +881,6 @@ const host: Serving = { turns: new Map() }
 export function apply(ctx: Context, config: unknown): void {
   const io = { home: hostHome(), work: ctx.work, calendar: machineCalendar(process.platform, Date.now) }
   const service = createSchedules(config, { ...io, now: Date.now, host })
-  ctx.provide('schedule', { ...service, operations: createOperations({ ...io, status: service.status, parseQuestion }) })
+  ctx.provide('schedule', { ...service, operations: createOperations({ ...io, turn: service.turn }) })
   ctx.effect(() => () => service.stop(), 'Schedules')
 }

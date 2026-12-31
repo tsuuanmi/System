@@ -3,7 +3,7 @@ summary: List, make, change, pause and delete a Schedule and its Questions by an
 ---
 # Schedules and Questions
 
-`schedule.list` gives each entry of the [settings](../../schedule/README.md#settings), of one `project` or of all, with `paused`, its next time and its Questions. The Host takes a change over within seconds, and the next time lags until then. **A pause that is taken back before that changes nothing:** what waited is still asked. A session on [another machine](../../../docs/operations/mcp-over-tailnet.md) may only list.
+`schedule.list` gives each entry of the [settings](../../schedule/README.md#settings), of one `project` or of all, with `paused`, its next time and its Questions: first those it asks, from the one after the last asked round to that one, then those that rest. `refusal` says why the Host would refuse a Question or, where there is no `title`, why the file is none. The Host takes a change over within seconds; until then a changed `at` has no next time. **A pause that is taken back before that changes nothing:** what waited is still asked. A session on [another machine](../../../docs/operations/mcp-over-tailnet.md) may only list.
 
 ```sh
 system schedule change --project shop --name weekly --workflow research --at 'Mon *-*-* 08:00:00'
@@ -32,4 +32,4 @@ Give `project`, `schedule`, `file` and one of:
 - `task`: the fields of the [Task](../../../docs/operations/write-a-task.md#the-whole-task) of the Schedule's Workflow. A file of this name is written over, and `replaced` has its text; one too long for an answer is refused.
 - `resting`: `true` moves the file into `retired/`, `false` back. There is no delete. A Schedule of which every Question rests has none to ask: pause it instead.
 
-No directory on the way may be a link, nor the file. A linked file put there by hand is followed by the Schedule and by `schedule.list`. **Two Questions of a Project with one title are not refused**: [reports](../../reports/README.md) match a result by its title, so give each its own.
+No directory on the way may be a link, nor the file. The Schedule follows a linked file put there by hand. `schedule.list` does not read one that leads out of the Schedules of the Project, nor one over 1 MiB, and marks it `unread`; it follows a linked directory of a Schedule only to a place below them. **Two Questions of a Project with one title are not refused**: [reports](../../reports/README.md) match a result by its title, so give each its own.

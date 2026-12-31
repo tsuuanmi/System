@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { test, type TestContext } from 'node:test'
 import { createSchedules } from '../src/schedules.ts'
-import { answered, ask, linux, LOGIN, READER, served, WRITER } from './support/press.ts'
+import type { Options } from '../src/server.ts'
+import { ask, linux, listing, LOGIN, nowhere, READER, served, WRITER } from './support/press.ts'
 
 const UI = join(import.meta.dirname, '..', 'bin', 'ui.ts')
 
@@ -45,15 +46,15 @@ function site(t: TestContext, settings: string | Buffer = SETTINGS) {
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const file = join(home, 'cordis.patch.yml')
   writeFileSync(file, settings)
-  return { file, schedules: createSchedules(home) }
+  return { file, options: { schedules: createSchedules(home), open: listing(home) } }
 }
 
 test(
   'the page is given the Schedules of the settings, a paused one as paused, and a request to change one is answered as an unknown address',
   linux,
   async (t) => {
-    const { schedules, file } = site(t)
-    const { port, press } = await served(t, { schedules, open: () => ({ ask: answered, close: async () => {} }) })
+    const { options, file } = site(t)
+    const { port, press } = await served(t, options)
     const { settings } = (await ask(port, '/view.json', READER)).body
     assert.deepEqual(settings.entries, [
       { name: 'daily-look', project: 'System', paused: true },
@@ -76,12 +77,27 @@ test(
     assert.equal(await again(), undefined)
     writeFileSync(file, SETTINGS.replace(/ *- \{ name: braces.*\n/, ''))
     assert.equal(await again(), 2)
+    // While the Host does not answer, the page has what it answered last, and says why where that is nothing or a refusal.
+    let { open }: Pick<Options, 'open'> = options
+    const { port: other } = await served(t, { ...options, open: () => open() })
+    const told = async () => (await ask(other, '/view.json', READER)).body.settings
+    open = nowhere
+    assert.equal((await told()).entries.length, 2)
+    open = options.open
+    writeFileSync(file, 'a: [')
+    assert.match((await told()).failed, /not YAML/)
+    open = nowhere
+    assert.equal((await told()).failed, 'no Host')
     // Without the setting none is shown.
     assert.equal((await ask((await served(t, {})).port, '/view.json', READER)).body.settings, undefined)
   },
 )
 
-test('settings that are not one row schedule with a list, or cannot be read, are told by a reason that quotes none of them', (t) => {
+test('settings that are not one row schedule with a list, or cannot be read, are told by a reason that quotes none of them', linux, async (t) => {
+  const viewOf = async (options: Partial<Options>) => {
+    const { turns: _, ...view } = (await ask((await served(t, options)).port, '/view.json', READER)).body.settings
+    return view
+  }
   for (const [settings, why] of [
     [`${SETTINGS}- id: schedule\n  config: { schedules: [] }\n`, /one row schedule/],
     ['- id: schedule\n  config: { schedules: a@example.com }\n', /with a list/],
@@ -89,17 +105,17 @@ test('settings that are not one row schedule with a list, or cannot be read, are
     [Buffer.concat([Buffer.from(SETTINGS), Buffer.from([0x23, 0xff, 0x0a])]), /not UTF-8/],
     [' '.repeat(1024 * 1024 + 1), /over 1 MiB/],
   ] as const) {
-    const view = site(t, settings).schedules.view()
+    const view = await viewOf(site(t, settings).options)
     assert.deepEqual(view.entries, [], why.source)
-    assert.match(view.failed!, why)
-    assert.doesNotMatch(view.failed!, /example\.com/)
+    assert.match(view.failed, why)
+    assert.doesNotMatch(view.failed, /example\.com/)
   }
   // A named pipe would hold a reader that waits for its writer.
-  const { file, schedules } = site(t)
+  const { file, options } = site(t)
   rmSync(file)
-  assert.deepEqual(schedules.view(), { entries: [] }, 'a home without settings')
+  assert.deepEqual(await viewOf(options), { entries: [] }, 'a home without settings')
   assert.equal(spawnSync('mkfifo', [file]).status, 0)
-  assert.match(schedules.view().failed!, /not a file/)
+  assert.match((await viewOf(options)).failed, /not a file/)
 })
 
 test('--schedules, --logins and --feedback need a login to allow and a socket; --changelog is no option', async () => {

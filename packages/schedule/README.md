@@ -1,6 +1,6 @@
 ---
 summary: Fires the Schedules of the Host's settings, each asking its next Question as a Work at a due time
-covers: [packages/schedule/src/declaration.ts, packages/schedule/src/calendar.ts, packages/schedule/src/operations.ts]
+covers: [packages/schedule/src/declaration.ts, packages/schedule/src/calendar.ts, packages/schedule/src/operations.ts, packages/schedule/src/yaml.ts]
 ---
 # schedule
 

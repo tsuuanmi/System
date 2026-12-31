@@ -9,7 +9,7 @@
  */
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { below, isMap, keyTwice, MOST_LISTED, ymls } from './questions.ts'
+import { below, isMap, MOST_LISTED, ymls } from './questions.ts'
 import { codeOf, parsed, read, refused, Refused } from './schedules.ts'
 
 const MOST_INSIGHTS = 3
@@ -138,10 +138,7 @@ function documentOf(path: string): { value: unknown } | undefined {
   if (!stat) return undefined
   if (!stat.isFile()) throw refused('is a link or no file')
   const found = read(path, '')
-  if (!found) return undefined
-  const { document, value } = parsed(found.bytes.toString(), '', false)
-  if (keyTwice(document)) throw refused('is not YAML that can be read: DUPLICATE_KEY')
-  return { value }
+  return found && parsed(found.bytes.toString(), '')
 }
 function mapOf(path: string): Record<string, unknown> | undefined {
   const found = documentOf(path)

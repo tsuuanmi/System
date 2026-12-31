@@ -6,7 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./calendar": "./src/calendar.ts",
-    "./declaration": "./src/declaration.ts"
+    "./yaml": "./src/yaml.ts"
   },
   "dependencies": {
     "@system/api": "workspace:*",

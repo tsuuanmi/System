@@ -93,7 +93,7 @@ test('a file of learning that cannot be used is left out whole and named with wh
   const field = (more: object) => topic({ insights: [insight(), insight(more)] })
   for (const [text, why] of [
     ['title: [secret', /^is not YAML that can be read: [A-Z_]+ at line 1, column \d+$/],
-    ['title: secret\ntitle: secret\n', /^is not YAML that can be read: DUPLICATE_KEY$/],
+    ['title: secret\ntitle: secret\n', /^is not YAML that can be read: DUPLICATE_KEY at line 2, column 1$/],
     [`note: ${'x'.repeat(1024 * 1024)}`, /^is over 1 MiB$/],
     [topic({ topic: 'secret' }), /^topic is not the name of the file$/],
     [topic({ updated: 'secret' }), /^updated is no time$/],
@@ -272,7 +272,7 @@ test('a file of research that cannot be used is left out whole with why, without
   const huge = `title: ${'x'.repeat(1024 * 1024)}`
   for (const [text, why] of [
     ['title: [secret', /^is not YAML that can be read: [A-Z_]+ at line 1, column \d+$/],
-    ['title: secret\ntitle: secret\n', /^is not YAML that can be read: DUPLICATE_KEY$/],
+    ['title: secret\ntitle: secret\n', /^is not YAML that can be read: DUPLICATE_KEY at line 2, column 1$/],
     ['- secret', /^is not a YAML map$/],
     [huge, /^is over 1 MiB$/],
     [direction({ title: 3 }), /^title is no text$/],

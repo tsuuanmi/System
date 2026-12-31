@@ -1,7 +1,11 @@
 /** A page on a port of its own, asked and pressed as the operator's browser does, and a Host for it to read. */
+import { existsSync, readFileSync } from 'node:fs'
 import { request as httpRequest, type OutgoingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import type { TestContext } from 'node:test'
+import { perform, type Handlers } from '@system/api'
+import { createOperations } from '../../../schedule/src/operations.ts'
 import { createUi, type Options } from '../../src/server.ts'
 import { hostStatus, researchList, status, workerList, workList, workShow } from './answers.ts'
 
@@ -74,3 +78,13 @@ const answers: Record<string, () => unknown> = {
 }
 /** What a Host that lists the Project shop answers. */
 export const answered = async (op: string) => answers[op]!() as never
+
+/** The same Host, whose Schedules are those of a home: their settings, their Question files, and their state files as a Host that runs them has them. */
+export const listing = (home: string) => {
+  const turn = (name: string) => {
+    const state = join(home, 'schedules', `${name}.json`)
+    return existsSync(state) ? JSON.parse(readFileSync(state, 'utf8')) : undefined
+  }
+  const handlers = createOperations({ home, turn } as Parameters<typeof createOperations>[0]) as Handlers
+  return () => ({ ...nowhere(), ask: async (op: string) => (op === 'schedule.list' ? perform(handlers, op, {}) : answered(op)) })
+}

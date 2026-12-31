@@ -11,7 +11,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
-import type { Result } from '@system/api'
+import type { Input, OperationName, Result } from '@system/api'
 import { TOO_LONG, type FeedbackPresses } from './feedback.ts'
 import type { Logins } from './logins.ts'
 import { HOME_SCREEN } from './icons.ts'
@@ -218,7 +218,7 @@ export function createUi(options: Options): Server {
   const page = readPage()
   const policy = policyOf(page)
   const view = keeper(options)
-  const questions = options.schedules && createQuestions(options.schedules)
+  const questions = options.schedules && createQuestions(options.schedules, () => now('schedule.list', {}))
   /** Given only in the view, so that a write comes from a page that could read it. */
   const token = randomBytes(32).toString('hex')
   /** On Linux a port with a login to allow answers only connections of this user: any other could send that header. */
@@ -278,7 +278,7 @@ export function createUi(options: Options): Server {
       const scheduled = options.schedules
         ? {
             ...labelled,
-            settings: { ...options.schedules.view(), turns: await questions!.turns() },
+            settings: await questions!(),
             ...(feedback ? answers(feedback.shown()) : { learning: readLearning(options.schedules.home) }),
             operations: readOperations(options.schedules.home),
           }
@@ -305,10 +305,10 @@ export function createUi(options: Options): Server {
   const answers = ({ learning, feedback }: ReturnType<FeedbackPresses['shown']>) => ({ learning, feedback: { token, ...feedback } })
   /** The Topics, as `<project>/<topic>`, that the page has only from an answer of the last good view or from a Schedule. */
   async function topicsNamed(): Promise<Set<string>> {
-    const turns = new Map((await questions!.turns()).map((turn) => [turn.name, turn]))
-    const ofSchedules = options.schedules!.view().entries.flatMap(({ name, project }) => {
-      const turn = turns.get(name)
-      const topics = turn && 'questions' in turn ? [...turn.questions, ...turn.refused].map((one) => one.topic) : []
+    const { entries, turns } = await questions!()
+    const ofSchedules = entries.flatMap(({ name, project }, n) => {
+      const turn = turns[n]!
+      const topics = 'questions' in turn ? [...turn.questions, ...turn.refused].map((one) => one.topic) : []
       return (topics.length ? topics : [name]).map((topic) => `${project}/${topic}`)
     })
     return new Set([...ofSchedules, ...view.results().map(({ project, topic }) => `${project}/${topic}`)])
@@ -332,22 +332,28 @@ export function createUi(options: Options): Server {
     if (typeof body?.token !== 'string' || !same(body.token, token)) return [403, { refused: 'this page was started again since it was read: try once more' }]
     return { body }
   }
-  /** The Workers as the Host has them now, or as they were read last where it does not say. */
-  async function workersNow() {
+  /** What the Host answers now, beside a read of the view. */
+  async function now<N extends OperationName>(name: N, params: Input<N>): Promise<Result<N>> {
     const session = options.open()
     let timer: NodeJS.Timeout | undefined
     try {
-      const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('no answer')), 5_000)))
-      return ((await Promise.race([session.ask('worker.list', {}), late])) as Result<'worker.list'>).workers
+      const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('the Host did not answer in time')), 5_000)))
+      return (await Promise.race([session.ask(name, params), late])) as Result<N>
+    } finally {
+      clearTimeout(timer)
+      await session.close()
+    }
+  }
+  /** The Workers as the Host has them now, or as they were read last where it does not say. */
+  async function workersNow() {
+    try {
+      return (await now('worker.list', {})).workers
     } catch {
       return (view.accounts() ?? []).map(({ ref, rest }) => ({
         ref,
         state: rest === undefined ? 'blind' : 'signed-out',
         ...(rest && rest !== 'blocked' ? { until: rest } : {}),
       }))
-    } finally {
-      clearTimeout(timer)
-      await session.close()
     }
   }
   if (options.logins) {

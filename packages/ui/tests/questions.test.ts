@@ -8,7 +8,7 @@ import { localCalendar, type Calendar } from '@system/schedule/calendar'
 import { questionEntries } from '@system/api/questions'
 import { parse } from 'yaml'
 import { createSchedules } from '../src/schedules.ts'
-import { answered, ask, linux, PAGE, READER, served } from './support/press.ts'
+import { ask, linux, listing, PAGE, READER, served } from './support/press.ts'
 
 const SETTINGS = `# Mine
 - id: work
@@ -49,7 +49,7 @@ async function site(t: TestContext, settings = SETTINGS, elapses?: Calendar) {
     mkdirSync(join(dir(schedule, project), name, '..'), { recursive: true })
     writeFileSync(join(dir(schedule, project), name), text)
   }
-  const { port } = await served(t, { schedules, open: () => ({ ask: answered, close: async () => {} }) })
+  const { port } = await served(t, { schedules, open: listing(home) })
   /** The turn of each Schedule of the settings. */
   const turns = async () => (await ask(port, '/view.json', READER)).body.settings.turns
   return { home, dir, put, turns, port }
@@ -103,7 +103,8 @@ test('a turn has the files that are a Question in their order, what is none with
   for await (const one of questionEntries(dir(), parse)) if (one.refusal === undefined) host.push(one.file)
   assert.deepEqual(host, ['B.yml', 'b.yml', 'e.yml', 'f.yml', 'i.yml', 'j.yml'])
 
-  for (let n = 0; n < 1000; n++) put(`q${String(n).padStart(4, '0')}.yml`, undefined, 'sorting')
+  // Those after the first 200 have titles of which the Host tells only some.
+  for (let n = 0; n < 1000; n++) put(`q${String(n).padStart(4, '0')}.yml`, n < 200 ? undefined : admitted(`"${'\\x01'.repeat(300)}"`), 'sorting')
   const { questions, more } = (await turns())[1]
   assert.deepEqual([questions.length, more, questions.at(-1).title], [200, 800, 'q0199.yml'], 'very many files do not hold up the page')
   rmSync(dir('sorting'), { recursive: true })
@@ -157,6 +158,11 @@ test(
       (await weekly()).map(([, , at]: string[]) => at),
       [undefined, undefined, undefined],
     )
+    // Nor does one that is paused in the settings and that the Host has not paused yet.
+    writeFileSync(join(home, 'cordis.patch.yml'), SETTINGS.replace('at: weekly ', 'paused: true\n        at: weekly '))
+    state({ lastQuestion: 'b.yml', nextAt: hour(10) })
+    assert.equal((await turns())[0].nextAt, undefined)
+    writeFileSync(join(home, 'cordis.patch.yml'), SETTINGS)
     // The Host asks one that it refuses again and again, so none after it comes.
     state({ lastQuestion: 'b.yml', nextAt: hour(10) })
     put('a.yml', 'title: a.yml\n')

@@ -130,6 +130,13 @@ test('a Schedule and its Questions are made, changed, paused, taken up, rested, 
   await ask('schedule.change', { ...often, paused: true })
   assert.deepEqual([(await listed('often'))!.paused, (await listed('beat'))!.paused], [true, false])
   await until('the Host pauses it', async () => (await running('often'))?.paused)
+  for (const other of ['a.yml', 'z.yml']) writeFileSync(join(questions, 'often', other), 'title: Which?\n')
+  assert.deepEqual(
+    (await listed('often'))!.questions.map((one) => one.file),
+    ['z.yml', 'a.yml', 'first.yml'],
+    'from the one after the last asked round to that one',
+  )
+  for (const other of ['a.yml', 'z.yml']) rmSync(join(questions, 'often', other))
   // Its state is written once more, then a Schedule of the same times fires twice.
   let still = ''
   for (let n = 0; n < 3; n++) {
@@ -290,12 +297,13 @@ test('what does not fit is refused, no reason quotes the settings, and nothing i
     await refuses('question.change', params, why)
   const { schedules } = await ask('schedule.list', { project: 'shop' })
   assert.match(schedules.find(({ name }) => name === 'linked')!.unknown!, /is a link/)
+  const refusal = 'goal: missing; decides: missing; evidence: missing'
   assert.deepEqual(schedules[0]!.questions, [
-    { file: 'big.yml', title: 'big', resting: false },
-    { file: 'both.yml', title: 'both 0', resting: false },
-    { file: 'link.yml', title: 'secret', resting: false },
+    { file: 'big.yml', unread: 'size', refusal: 'is over 1 MiB', resting: false },
+    { file: 'both.yml', title: 'both 0', refusal, resting: false },
+    { file: 'link.yml', unread: 'link', refusal: 'is a link out of the Schedules of this Project', resting: false },
     { file: 'one.yml', title: TASK.title, resting: false },
-    { file: 'both.yml', title: 'both 1', resting: true },
+    { file: 'both.yml', title: 'both 1', refusal, resting: true },
     { file: 'two.yml', title: TASK.title, resting: true },
   ])
   // Of very many as many are told as a reply has room for, and how many more there are.

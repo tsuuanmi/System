@@ -870,7 +870,7 @@ export const operations = {
   }),
   'schedule.list': operation({
     summary:
-      'List the declared Schedules, as the settings of the Host have them now: the fields of each, whether it is paused, its next time as far as the Host knows it, and its Questions by file name with their title and whether each is resting. refusal says why a file is not told as a Question, and unknown why the Questions could not be read. Of very many only the first are told, and omitted counts the others of a Schedule: ask for one Project then. ' +
+      'List the declared Schedules, as the settings of the Host have them now: the fields of each, whether it is paused, its next time as far as the Host knows it, and its Questions with their title and whether each is resting: first those it asks, in the order of their turns from the one after the last asked. refusal says why the Host would refuse a Question, or without a title why the file is none. One with unread was not read for this list, and the Schedule may ask it all the same: a link out of the Schedules of the Project, or a size over 1 MiB. unknown says why the Questions could not be read, and an entry that the row would refuse can lack fields. Of very many only the first are told, and omitted counts the others of a Schedule: ask for one Project then. ' +
       'Whether a Schedule runs without trouble is in host.status.',
     read: true,
     params: z.object({ project: project.optional().describe('Only the Schedules of this Project.') }).strict(),
@@ -878,9 +878,15 @@ export const operations = {
       .object({
         schedules: z.array(
           declaredSchedule
+            .partial({ project: true, workflow: true, at: true })
             .extend({
               nextAt: z.string().optional(),
-              questions: z.array(z.object({ file: z.string(), title: z.string().optional(), refusal: z.string().optional(), resting: z.boolean() }).strict()),
+              questions: z.array(
+                z
+                  .object({ file: z.string(), title: z.string(), refusal: z.string(), unread: z.enum(['link', 'size']), resting: z.boolean() })
+                  .partial({ title: true, refusal: true, unread: true })
+                  .strict(),
+              ),
               omitted: count.optional(),
               unknown: z.string().optional(),
             })
