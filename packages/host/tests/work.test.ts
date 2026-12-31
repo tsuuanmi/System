@@ -325,6 +325,28 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     assert.equal(status.root, realpathSync(resolve(import.meta.dirname, '..', '..', '..')), 'the Host reports the checkout it runs from')
   })
 
+  test('a development Work on a sparse repository gives its Worker the files of that checkout alone, and ends with a commit that differs from its base only by the change', {
+    timeout: 300_000,
+  }, async (t) => {
+    const { dir, home, repo } = site(t)
+    for (const path of ['in/kept.txt', 'out/hidden.txt']) {
+      mkdirSync(join(repo, dirname(path)))
+      writeFileSync(join(repo, path), `${path}\n`)
+    }
+    git(repo, 'add', '--all')
+    git(repo, 'commit', '--quiet', '-m', 'directories')
+    git(repo, 'sparse-checkout', 'set', 'in')
+    const base = git(repo, 'rev-parse', 'HEAD')
+    await serve(t, home)
+    const out = join(dir, 'seen.json')
+    const files = { 'in/sum.mjs': adds.files['sum.mjs'], 'in/sum.test.mjs': TEST }
+    const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', { ...adds, files, out }) })
+    const view = await finished(home, work)
+    assert.equal(view.status, 'succeeded', view.reason)
+    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).entries.sort(), ['.git', 'README.md', 'in'])
+    assert.equal(git(repo, 'diff', '--name-status', '--no-renames', base, branchOf(repo, work)), 'A\tin/sum.mjs\nA\tin/sum.test.mjs')
+  })
+
   test('an Attempt on another machine outlives a killed Host: no second one begins until that machine says it ended, then another Worker goes on from its files, and nothing of it, nor a token, is left there', {
     timeout: 300_000,
     skip: process.platform !== 'linux' && 'Attempts on another machine need Linux',

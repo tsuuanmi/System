@@ -23,3 +23,4 @@ A worktree is not a Sandbox. No function here pushes, merges or publishes; a cal
 | You want to | Read |
 | --- | --- |
 | Know which hooks can still run, or what a power cut can lose | [Call git](docs/call-git.md) |
+| Know which files a worktree of a sparse repository gets, and what a capture there takes | [Worktrees of a sparse checkout](docs/worktrees.md) |
