@@ -89,6 +89,22 @@ const blockTags = (
  * one, so no passage is found across it.
  */
 const border = '\ud800'
+/**
+ * Stands in a text for a tag that formats words, which can be within a number or a word: no passage joins two digits
+ * across it, or begins or ends at it between two letters or digits. A zero-width space stands for any other tag: there a
+ * passage can begin and end. The character is deprecated; one that a page has itself counts as such a tag.
+ */
+const wordTag = '\u206a'
+/** Stands for the start of a reference mark. With a zero-width space in it, a passage can end before its digits behind a letter. */
+const referenceTag = `${wordTag}\u200b${wordTag}`
+/** A text with at most three of these marks side by side, which still begin, end and are mixed as before, and none at a space. */
+const tidyTags = (text: string) =>
+  text
+    .replace(/([\u200b\u206a])\1+/g, '$1')
+    .replace(/(?:\u206a\u200b)+(?=\u206a\u200b)/g, '')
+    .replace(/(?<!\S)[\u200b\u206a]{1,3}|[\u200b\u206a]{1,3}(?!\S)/g, '')
+/** The elements of HTML that format words, also within one. */
+const htmlWordTags = 'b|strong|i|em|u|s|small|mark|sub|sup'
 /** What is read of a node of the HTML parser. */
 interface HtmlNode {
   type: string
@@ -169,8 +185,8 @@ function survey(first: HtmlNode | null) {
 }
 
 /**
- * The words of an HTML page. A line break stands where a block or a table cell ends. A zero-width space stands where
- * another element begins or ends with no space there: a passage can begin and end at it.
+ * The words of an HTML page. A line break stands where a block or a table cell ends. Where another
+ * element begins or ends with no space there stands `wordTag`, when it formats words or is within one that does, or a zero-width space.
  * The parser gets a vertical tab for a line break: its own line breaks take too much memory. In a `pre` it gets one for
  * each line break of the text, two form feeds for a tab and one for any other space. Two side by side part columns: a tab here.
  * A `pre` within one takes its builder: with one for each, a text would walk through those of all the `pre` around it.
@@ -180,6 +196,8 @@ function survey(first: HtmlNode | null) {
 function pageText(body: string): HtmlText {
   const element = '<i></i>'
   let read: ReturnType<typeof survey> | undefined
+  // How many elements that format words, and how many `sup`, are around what is read.
+  const around = { words: 0, sup: 0 }
   const page: FormatCallback = (elem, walk, builder) => {
     const first = (elem.parent as unknown as HtmlNode).children![0]!
     read = survey(first)
@@ -191,14 +209,15 @@ function pageText(body: string): HtmlText {
     }
     walk(nodes as typeof elem.children, builder)
   }
-  const text = convert(body, {
+  const converted = convert(body, {
     wordwrap: false,
     baseElements: { selectors: ['*'] },
-    // Without the zero-width space, which is the mark here.
+    // Without the zero-width space, which is a mark here.
     whitespaceCharacters: ' \t\r\n\f',
     selectors: [
       ...blockTags.map((selector) => ({ selector, format: 'apart' })),
       ...['*', 'a', 'img', 'wbr'].map((selector) => ({ selector, format: 'between' })),
+      ...htmlWordTags.split('|').map((selector) => ({ selector, format: 'words' })),
       { selector: 'title', format: 'title' },
       ...['annotation', 'annotation-xml'].map((selector) => ({ selector, format: 'none' })),
     ],
@@ -208,9 +227,21 @@ function pageText(body: string): HtmlText {
       },
       between: (elem, walk, builder) => {
         if (!read) return page(elem, walk, builder, {})
-        builder.addLiteral('\u200b')
+        const held = around.words && elem.name !== 'img' && elem.name !== 'wbr'
+        builder.addLiteral(!held ? '\u200b' : around.sup && elem.name === 'a' ? referenceTag : wordTag)
         walk(elem.children, builder)
-        builder.addLiteral('\u200b')
+        builder.addLiteral(held ? wordTag : '\u200b')
+      },
+      words: (elem, walk, builder) => {
+        if (!read) return page(elem, walk, builder, {})
+        const sup = elem.name === 'sup' ? 1 : 0
+        around.words++
+        around.sup += sup
+        builder.addLiteral(wordTag)
+        walk(elem.children, builder)
+        builder.addLiteral(wordTag)
+        around.words--
+        around.sup -= sup
       },
       title: (elem, walk, builder) => {
         if (!read) return page(elem, walk, builder, {})
@@ -244,8 +275,7 @@ function pageText(body: string): HtmlText {
     },
     limits: { maxInputLength: element.length + pageSizeLimit, maxBaseElements: 1 },
   })
-    .replace(/\u200b+/g, '\u200b')
-    .replace(/(?<!\S)\u200b|\u200b(?!\S)/g, '')
+  const text = tidyTags(converted)
     .replace(/\f{2,}/g, '\t')
     .replace(/[^\S\v\t]+/g, ' ')
     .replace(/[ \t]?\v[ \t\v]*/g, '\n')
@@ -293,21 +323,25 @@ const xmlText = (body: string) =>
       return code > 0x10ffff ? all : String.fromCodePoint(code)
     }),
   )
+const paperWordTags =
+  'bold|italic|monospace|overline|roman|sans-serif|sc|strike|underline|sub|sup|styled-content|named-content|fixed-case|abbrev|xref|ext-link|uri|email|inline-supplementary-material'
 /**
  * The tags of a paper, in JATS, that format words inside a sentence. Every other tag stays in the text, so that no passage
  * is found across it: it can part two paragraphs or cells, or stand for what the text lacks, such as an image or a formula.
  * With each tag come the words up to the next one, and the start of the closing tag that ends its element there.
  */
-const inlineTag =
-  /<(\/?)(bold|italic|monospace|overline|roman|sans-serif|sc|strike|underline|sub|sup|styled-content|named-content|fixed-case|abbrev|xref|ext-link|uri|email|inline-supplementary-material)(?:[\s/][^<>]*)?>(?=([^<]*)(<\/\2[\s>])?)/g
+const inlineTag = new RegExp(String.raw`<(\/?)(${paperWordTags})(?:[\s/][^<>]*)?>(?=([^<]*)(<\/\2[\s>])?)`, 'g')
+/** An element of a paper that formats nothing but spaces. An empty `sub` or `sup` can stand for a mark that the text lacks. */
+const formattedSpace = /<(bold|italic|monospace|overline|roman|sans-serif|sc|strike|underline)(?:\s[^<>]*)?>((?:\s|&#(?:x0*[aA]0|0*160);)+)<\/\1\s*>/g
 /** An opening tag stays in the text when its element has no words, as it stands for what the text lacks. */
 const withoutInline = (xml: string) =>
-  xml.replace(inlineTag, (tag, slash: string, _name, words: string, end?: string) =>
-    !slash && (tag.endsWith('/>') || (end && !xmlText(words))) ? tag : '\u200b',
-  )
+  xml.replace(formattedSpace, '$2').replace(inlineTag, (tag, slash: string, name: string, words: string, end?: string) => {
+    if (!slash && (tag.endsWith('/>') || (end && !xmlText(words)))) return tag
+    return !slash && name === 'xref' ? referenceTag : wordTag
+  })
 /**
- * The text of a paper as `xmlText` reads it, with a zero-width space for each tag that `withoutInline` takes out, as in `pageText`:
- * a passage can begin and end at it. '' when its first `body` element is missing or holds no words.
+ * The text of a paper as `xmlText` reads it, with `wordTag` for each tag that `withoutInline` takes out, as in `pageText`.
+ * '' when its first `body` element is missing or holds no words.
  */
 function paperText(xml: string): string {
   const shown = xml.replace(/<!--[^]*?(?:-->|$)/g, '')
@@ -315,7 +349,7 @@ function paperText(xml: string): string {
   if (start < 0) return ''
   const end = shown.indexOf('</body', start)
   const words = shown.slice(start, end < 0 ? undefined : end).replace(/<[^<>]*>/g, '')
-  return /\S/.test(words) ? xmlText(withoutInline(xml)) : ''
+  return /\S/.test(words) ? tidyTags(xmlText(withoutInline(xml))) : ''
 }
 /** What reads a page, here or in the thread. */
 export const readers = { pageText, jsonStrings, xmlText, paperText }
@@ -405,7 +439,7 @@ const dropped = /[\s`*|[\]\p{Cf}]+|\u034f(?=\p{M})/gu
 
 /**
  * A text as it is matched: `flat` is `whole` without what is dropped. Of `places`, `at` has the place in `whole` of each
- * character of `flat`, and `parted`, in order, each digit of `flat` that a line break, a tab or a pipe parts from the digit before it.
+ * character of `flat`, and `parted`, in order, each digit of `flat` that a line break, a tab, a pipe or a tag that formats words parts from the digit before it.
  */
 interface Normal {
   whole: string
@@ -428,7 +462,7 @@ function normalize(text: string): Normal {
       for (const { 0: gap, index } of whole.matchAll(dropped)) {
         while (i < index) at[n++] = i++
         i += gap.length
-        if (/[\n\t|]/.test(gap) && /^\p{Nd}{2}$/u.test(flat.slice(Math.max(0, n - 1), n + 1))) parted.push(n)
+        if (/[\n\t|\u206a]/.test(gap) && /^\p{Nd}{2}$/u.test(flat.slice(Math.max(0, n - 1), n + 1))) parted.push(n)
       }
       while (n < at.length) at[n++] = i++
       return (known = { at, parted })
@@ -467,8 +501,10 @@ const unspaced =
   /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Bopo}\p{scx=Yiii}\p{scx=Thai}\p{scx=Laoo}\p{scx=Khmr}\p{scx=Mymr}\p{scx=Tibt}\p{scx=Lana}\p{scx=Talu}\p{scx=Java}\p{scx=Bali}]/u
 /** The letter before a passage can end an escape of JSON, a script or an address, such as the one of a line break; `\x` and `%` count for a mark or a space. */
 const escapeEnd = /\\(?:[bfnrt]|u[0-9a-fA-F]{4})$|(?:\\x|%)(?:[0-2][0-9a-f]|3[a-f]|40|5[b-f]|60|7[b-f])$/i
-/** What shows nothing and ends no word, unlike the zero-width space. */
-const invisible = /(?!\u200b)\p{Cf}/gu
+/** What shows nothing and ends no word, unlike the zero-width space, and is no `wordTag`. */
+const invisible = /(?![\u200b\u206a])\p{Cf}/gu
+/** What stands behind a passage that ends before a reference mark of digits, or before digits in an element that can stand apart. */
+const digitsApart = /^\p{Cf}*\u200b\p{Cf}*\p{Nd}+(?![\p{L}\p{M}\p{N}])/u
 
 /** What stands before a place in a text and what stands after it. */
 type Sides = [before: string, after: string]
@@ -476,8 +512,9 @@ const sidesIn =
   (whole: string) =>
   (at: number): Sides => [whole.slice(Math.max(0, at - 50), at), whole.slice(at, at + 50)]
 
+const markupWordTags = new RegExp(`^(?:${htmlWordTags}|${paperWordTags})$`)
 const readEntity = compile({ wordwrap: false })
-/** The same in HTML as served, where an entity next to the place is the character it stands for and a comment is nothing. What it reads for that counts in `search`. */
+/** The same in HTML as served, where an entity next to the place is the character it stands for, a comment is nothing and a tag its mark. What it reads for that counts in `search`. */
 function sidesInMarkup(whole: string, search: { left: number }): (at: number) => Sides {
   const known = new Map<string, string>()
   const read = (entity: string) => {
@@ -489,6 +526,12 @@ function sidesInMarkup(whole: string, search: { left: number }): (at: number) =>
     return known.get(entity)!
   }
   const sides = sidesIn(whole)
+  const markOf = (tag: string) => {
+    const name = /^<\/?([a-z][\w-]*)(?=[\s/>])/i.exec(tag)?.[1]?.toLowerCase()
+    return name === undefined || blockTags.includes(name) ? undefined : markupWordTags.test(name) ? wordTag : '\u200b'
+  }
+  // Which element holds which is not known here: beside a tag that formats words, any other counts as one.
+  const marked = (passed: string) => (passed.includes(wordTag) ? passed.replaceAll('\u200b', wordTag) : passed)
   return (place) => {
     let [before, after] = ['', '']
     let at = place
@@ -501,13 +544,22 @@ function sidesInMarkup(whole: string, search: { left: number }): (at: number) =>
         at -= entity.length
         continue
       }
+      if (left.endsWith('>') && !left.endsWith('-->')) {
+        const start = whole.lastIndexOf('<', at - 1)
+        search.left -= at - start
+        const mark = start < 0 || whole.indexOf('>', start) !== at - 1 ? undefined : markOf(whole.slice(start, at))
+        if (!mark) break
+        before = mark + before
+        at = start
+        continue
+      }
       if (!left.endsWith('-->')) break
       const start = whole.lastIndexOf('<!--', at - 1)
       search.left -= 2 * (at - start)
       if (start < 0 || whole.indexOf('-->', start + 4) !== at - 3) break
       at = start
     }
-    before = sides(at)[0] + before
+    before = sides(at)[0] + marked(before)
     at = place
     for (let n = 0; n < 10; n++) {
       const [, right] = sides(at)
@@ -517,24 +569,38 @@ function sidesInMarkup(whole: string, search: { left: number }): (at: number) =>
         at += entity.length
         continue
       }
+      const mark = markOf(right)
+      if (mark) {
+        const end = whole.indexOf('>', at)
+        search.left -= (end < 0 ? whole.length : end) - at
+        if (end < 0) break
+        after += mark
+        at = end + 1
+        continue
+      }
       if (!right.startsWith('<!--')) break
       const end = whole.indexOf('-->', at + 4)
       search.left -= (end < 0 ? whole.length : end) - at
       if (end < 0) break
       at = end + 3
     }
-    return [before, after + sides(at)[1]]
+    return [before, marked(after) + sides(at)[1]]
   }
 }
 
 /**
  * Whether a place in the text is within a word or a number: between two letters, between two digits, or between a digit
  * and a full stop or comma that a digit follows. A full stop or comma after a letter, a closing mark, `%` or
- * another full stop belongs to no number.
+ * another full stop belongs to no number. At a tag that formats words, between any two letters or digits, but for `digitsApart` behind a letter.
  */
 function isWithin([left, right]: Sides): boolean {
   const before = left.replace(invisible, '')
   const after = right.replace(invisible, '')
+  if (before.endsWith(wordTag) || after.startsWith(wordTag)) {
+    const [last, next] = [before.replace(/\p{Cf}+$/u, ''), after.replace(/^\p{Cf}+/u, '')]
+    if (!/[\p{L}\p{M}\p{N}]$/u.test(last) || !/^[\p{L}\p{M}\p{N}]/u.test(next) || escapeEnd.test(last)) return false
+    return !unspaced.test([...next][0]! + [...last].at(-1)!) && !(/[\p{L}\p{M}]$/u.test(last) && digitsApart.test(after))
+  }
   if (/^\p{Nd}/u.test(after) ? /(?:\p{Nd}|(?<![\p{L}\p{M}\p{Pe}\p{Pf}"'%.])[.,])$/u.test(before) : /\p{Nd}$/u.test(before) && /^[.,]\p{Nd}/u.test(after))
     return !escapeEnd.test(before)
   return /^[\p{L}\p{M}]/u.test(after) && /[\p{L}\p{M}]$/u.test(before) && !unspaced.test([...after][0]! + [...before].at(-1)!) && !escapeEnd.test(before)
@@ -576,7 +642,7 @@ function* placesOf(text: string, passage: string): Generator<number, undefined> 
 const searchLimit = 160 * pageSizeLimit
 /**
  * Whether the text says the passage: with whole words and numbers at its edges, and with no digits side by side that a
- * line break, a tab or a pipe parts in the text. Undefined when `search` has nothing left before that is known. `closedIn` are
+ * line break, a tab, a pipe or a tag that formats words parts in the text. Undefined when `search` has nothing left before that is known. `closedIn` are
  * texts with the `flat` of this one, in each of which `closing` must stand behind the passage.
  */
 function says(text: Normal, passage: Normal, search: { left: number }, sides = sidesIn(text.whole), closedIn: Normal[] = []): boolean | undefined {
@@ -593,7 +659,11 @@ function says(text: Normal, passage: Normal, search: { left: number }, sides = s
       if (parted[middle]! > from) high = middle
       else low = middle + 1
     }
-    for (; parted[low]! < from + flat.length; low++) if (own[parted[low]! - from] === own[parted[low]! - from - 1]! + 1) return true
+    for (; parted[low]! < from + flat.length; low++) {
+      const n = parted[low]! - from
+      // A sign of Markdown between them, such as that of bold, parts nothing.
+      if (!/[\s|[\]]/.test(passage.whole.slice(own[n - 1]! + 1, own[n]))) return true
+    }
     return false
   }
   while (search.left > 0) {
@@ -623,7 +693,7 @@ const needsJavaScript =
   /\b(?:enable|activate|allow|turn on|requires?|needs?) (?:JavaScript|JS)\b|\b(?:JavaScript|JS) (?:is|must be|has to be|needs to be) (?:currently )?(?:disabled|enabled|not enabled|required|turned off|turned on)\b/i
 
 /** A page text without the marks of its reader. */
-const unmarked = (text: string) => text.replace(/\u200b|\ud800\n|\n?\ud800$/g, '')
+const unmarked = (text: string) => text.replace(/[\u200b\u206a]|\ud800\n|\n?\ud800$/g, '')
 
 /** Whether all that an HTML page shows is its title, which it does without a `body` tag, beside a script. */
 function onlyTitle(body: string, words: string): boolean {
