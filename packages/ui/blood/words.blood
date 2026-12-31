@@ -310,7 +310,8 @@ pub fn one_sentence(t: str) -> str {
     let end = trimmed.len()
     let from: u64 = 0
     while (try trimmed.find_from("\n", from)).ok() is .Some(at) {
-        let next = spaces_end(trimmed, at)
+        let next = at
+        while next < end && gap_at(trimmed, next) > 0 { next += gap_at(trimmed, next) }
         if trimmed[at + 1..next].contains("\n") {
             end = at
             break
@@ -503,6 +504,7 @@ test "a row has the first sentence of a name" {
     assert brief("đơn giản… 2 nữa.") == "Đơn giản… 2 nữa"
     assert whole_name("fix: a thing.") == "fix: a thing" && whole_name("a **thing**. And.") == "A thing. And"
     assert one_sentence("One\n \nTwo") == "One"
+    assert one_sentence("One\n\u{A0}\nTwo") == "One"
 }
 test "a text is cut at the end of a word" {
     assert short("one two, three", 10) == "one two…" && short("abcdefghij", 5) == "abcde…"

@@ -2709,6 +2709,9 @@ test('a footnote of another form keeps its text and its link, and a source shows
       '[A](javascript:alert(1)), opened 2026-01-02',
       'Words, and [^1]',
       'First\n  and more',
+      '[Bài viết](https://example.com/a), xem thêm ở phần cuối',
+      '[A](https://example.com/a), 2026年12月29日に閲覧',
+      '[A](https://example.com/a), opened\u00a02026-01-02',
     ),
     [
       'A example.com, opened 2 Jan',
@@ -2721,6 +2724,9 @@ test('a footnote of another form keeps its text and its link, and a source shows
       '[A](javascript:alert(1)), opened 2026-01-02',
       'Words, and [^1]',
       'First and more',
+      'Bài viết (example.com), xem thêm ở phần cuối',
+      'A (example.com), 2026年12月29日に閲覧',
+      'A example.com, opened 2 Jan',
     ],
   )
   // A browser takes what stands before a backslash for the site.
@@ -2742,6 +2748,13 @@ test('a footnote of another form keeps its text and its link, and a source shows
     bodyOf((await reported('Words\n\n> [!note] The <i>title\n> More\n\n> [!tip]-\n> [!note] as it is\n\n[!summary] No quotation\n\na | b\nc | d')).shown()),
     '<p>Words</p><blockquote><b>The &#60;i&#62;title</b><br>More</blockquote><blockquote><b>tip</b><br>[!note] as it is</blockquote><p>[!summary] No quotation</p><p>a | b<br>c | d</p>',
   )
+  // The one space after the sign of a quotation is not shown, also when it takes more than one byte.
+  assert.equal(
+    bodyOf((await reported('Words\n\n>\u00a0one\n>\u3000中文\n\n> [!note] Title\n>\u00a0More')).shown()),
+    '<p>Words</p><blockquote>one<br>中文</blockquote><blockquote><b>Title</b><br>More</blockquote>',
+  )
+  const first = (await reported('> [!note] Title\n>\u00a0One\n>\u3000中文\n\nWords')).shown()
+  assert.match(first, /One<br>中文/)
   // The cells of a row beyond its head stand in its last one, and those it lacks are empty.
   assert.match(
     bodyOf((await reported('| a | b |\n|:---|---:|\n| 1 | 2 | <i> | 4 |\n| x \\| y |')).shown()),

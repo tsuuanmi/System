@@ -545,7 +545,7 @@ pub fn blocks(mut w: Draw, all: Vec<str>, mut note: Note) -> str {
         } else {
             if quote != x.quoted { end_part(mut x) }
             x.quoted = quote
-            let from: u64 = if !quote { 0 } else if rest.len() > 1 && is_blank_at(rest, 1) { 2 } else { 1 }
+            let from: u64 = if !quote { 0 } else if rest.len() > 1 && is_blank_at(rest, 1) { 1 + std.text.scalar_len(rest.byte(1)) } else { 1 }
             let said: view str = rest[from..rest.len()]
             let call: Option<Call> = if note.on && quote && x.lines.len() == 0 { call_of(said) } else { .None }
             x.lines.push(if call is .Some(c) { "<b>${inline(mut w, if c.title.len() > 0 { c.title } else { c.word })}</b>" } else { inline(mut w, said) })

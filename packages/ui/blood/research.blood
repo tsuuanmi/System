@@ -644,7 +644,7 @@ priv fn may_lack(p: Page, x: Spot, f: Unread) -> bool {
     x.direction is .None && !f.file.contains("/") && !is_known(p, x, f.project, f.file)
 }
 priv fn is_known(p: Page, x: Spot, project: str, file: str) -> bool {
-    let key = "$project/${file[0..std.num.max(file.len(), 4) - 4]}"
+    let key = "$project/${if file.ends_with(".yml") { file[0..file.len() - 4] } else { file }}"
     if x.direction is .Some(_) { x.topics.any({ i => p.m.topics[i].key == key }) } else { p.m.topics.any({ t => t.key == key }) }
 }
 priv fn lacks(p: Page, x: Spot) -> bool {
