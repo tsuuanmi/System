@@ -768,10 +768,60 @@ test('the words of a PDF can be found, and absent ones never fail the check', {
   process.env.PATH = `${directory}:${path}`
   // Its sleep has a length of this run alone, by which it is found.
   const hanging = `61.${randomInt(1e6, 1e7)}`
+  // Boxes as pdftotext 0.86.1 writes them for a font of 10 points, with a digit of 7 points raised `^` or lowered `_`, or one of 5 points on the line `~`.
+  const sizes: Record<string, [number, number]> = { '^': [-1.446, 5.029], _: [3.654, 10.129], '~': [3.59, 8.215] }
+  const boxes = (...lines: string[]) =>
+    lines
+      .map((line, row) => {
+        const words = line.split(' ').map((word) => {
+          const [top, bottom] = (sizes[word[0]!] ?? [0, 9.25]).map((y) => (84.82 + 12 * row + y).toFixed(6))
+          return `          <word xMin="72.000000" yMin="${top}" xMax="83.120000" yMax="${bottom}">${word.replace(/^[_^~]/, '')}</word>\n`
+        })
+        return `        <line xMin="72.000000" yMin="83.374000" xMax="257.278000" yMax="94.070000">\n${words.join('')}        </line>\n`
+      })
+      .join('')
+  // What the program gives for a page with these words: of a hyphen at the end of a line it drops the hyphen and the line break.
+  const raisedText = `R&D81 took 9.6 • 1018 steps in 199812 and a
+x2 or 1st level of 53 or 1067 more, sizes 42 long 1234 of them and a flag 4
+-2 for the 79 rest, with 20 4 and a row -3
+of 10 6
+
+14 15 16
+24 25 26
+${'more '.repeat(80)}
+Another page
+`
+  const raisedBoxes = boxes(
+    'R&amp;D8 ^1 took 9.6 • 10 ^18 steps in 1998 ^12 and a',
+    'x ^2 or 1 ^st level of 5 _3 or 10 ^6 7 more, sizes 4 ~2 long 12-',
+    '34 of them and a flag -',
+    '4',
+    '-2 for the 7 ^9 rest, with 20 ^4 and a row -',
+    '-3 of 10 ^6',
+    '14 15 16',
+    '24 25 26',
+    'more '.repeat(80).trim(),
+    'Another page',
+  )
+  const long = (kind: string, then: string) => `'-enc UTF-8 -bbox-layout - -:'*${kind}) ${then} ;;`
   // A stand-in for the program: the body of the page says what it does.
   const program = `#!/bin/sh
+raised() { cat <<'END'
+${raisedText}END
+}
+boxes() { cat <<'END'
+${raisedBoxes}END
+}
 case "$*:$(cat)" in
   '-enc UTF-8 - -:'*words) printf 'Words over\\ntwo   lines.\\f' ;;
+  '-enc UTF-8 - -:'*raised*) raised ;;
+  ${long('raised', 'boxes')}
+  ${long('raised-other', `echo '${boxes('Another page').trim()}'; boxes`)}
+  ${long('raised-refused', 'echo "Usage: pdftotext"; exit 99')}
+  ${long('raised-odd', "boxes | sed 's/yMin=.[0-9]*/yMin=\"-.-/'")}
+  ${long('raised-slow', `sleep ${hanging}`)}
+  ${long('raised-endless', 'while :; do boxes; done')}
+  ${long('raised-long-word', "printf '%0300000d\\n' 0; boxes")}
   *:reach) ls '${homedir()}' '${directory}' 2>&1 | grep -v 'No such'; echo "$PDF_TEST_LOGIN"; tail -n +3 /proc/net/dev | grep -v lo: ; (: > /made) && echo wrote; ulimit -v ;;
   *:hanging) echo half; sleep ${hanging} ;;
   *:unlinked) exit 127 ;;
@@ -787,6 +837,48 @@ esac
   assert.deepEqual(await open('reach'), { body: '', text: '1048576', partial }, 'it sees no home, login or network, writes nothing, and its memory has a limit')
   for (const kind of ['scan', 'damaged', 'endless']) assert.deepEqual(await open(kind), { reason: 'unreadable PDF' }, kind)
   for (const kind of ['unlinked', 'forbidden']) assert.deepEqual(await open(kind), { reason: 'no PDF reader' }, `a program that cannot start: ${kind}`)
+  const plain = { text: raisedText.trim().replace('\n\n', '\n').replace('more \n', 'more\n') }
+  const read = (kind: string, seconds = 20, signal = new AbortController().signal) => pdfText(Buffer.from(kind), { signal, seconds, characters: 100_000 })
+  const foundIn = async (kind: string, passages: string[]) => {
+    const source = `Source: http://page.test:${port}/${kind}`
+    const checked = await checkCitations(
+      { step: 'report', text: passages.map((words) => `> ${words}\n${source}`).join('\n\n') },
+      new AbortController().signal,
+      resolve,
+    )
+    return passages.filter((_, i) => checked.text.includes(`- found: [report:${i + 1}]`))
+  }
+  const joined = [
+    'R&D81 took',
+    '9.6 • 1018 steps',
+    'in 199812 and',
+    'level of 53 or',
+    'or 106 7 more',
+    'or 10 67 more',
+    'the 79 rest',
+    'with 204',
+    'row -3 of 106',
+  ]
+  const kept = ['9.6 • 10 18 steps', 'in 1998 12 and', 'level of 5 3 or', 'or 10 6 7 more', 'with 20 4', 'took 9.6 • 10', '18 steps in 1998']
+  const untouched = ['steps in', 'and a x2 or 1st level of', 'sizes 42 long 1234 of them', 'flag 4 -2 for the', '14 15 16', '16 24 25 26']
+  assert.deepEqual(await foundIn('raised', [...joined, ...kept, ...untouched]), [...kept, ...untouched], 'no passage joins a digit to a raised or lowered one')
+  assert.deepEqual(((await read('raised')) as { text: string }).text.match(/.\u206a./g), [
+    '8\u206a1',
+    '0\u206a1',
+    '8\u206a1',
+    '5\u206a3',
+    '0\u206a6',
+    '7\u206a9',
+    ' \u206a4',
+    ' \u206a6',
+  ])
+  for (const kind of ['raised-refused', 'raised-odd', 'raised-long-word']) assert.deepEqual(await read(kind), plain, `boxes that cannot be read: ${kind}`)
+  assert.deepEqual(await read('raised-other'), await read('raised'), 'a word that the text has only far ahead is passed over')
+  const from = Date.now()
+  assert.deepEqual(await read('raised-slow', 2), plain, 'boxes that take too long')
+  assert.deepEqual(await read('raised-endless', 60), await read('raised'), 'boxes without an end')
+  await read('raised-slow', 60, AbortSignal.timeout(2000))
+  assert.ok(Date.now() - from < 30_000, 'the boxes have a bound of time and of length, and a stop is not waited out')
   const hang = (signal: AbortSignal, seconds: number) => pdfText(Buffer.from('hanging'), { signal, seconds, characters: 100 })
   assert.deepEqual(await hang(new AbortController().signal, 1), { reason: 'unreadable PDF' }, 'a conversion that takes too long')
   // bubblewrap can outlive a stop that comes while it starts: what it then starts has the time limit still.
@@ -805,13 +897,15 @@ esac
   assert.deepEqual(running(), [])
   // A Host killed while bubblewrap starts leaves the program until its time limit: the next Host ends it before it answers.
   const gate = citationWorkers(resolve)[1]!
-  const abandoned = `left-${randomInt(1e6, 1e7)}`
-  const left = gate.run({ ...workerRequest(`> Words.\nSource: http://page.test:${port}/hanging`), attempt: `${abandoned}.citations.1` })
-  for (let i = 0; i < 200 && !running().length; i++) await sleep(20)
-  assert.equal(running().length, 1)
-  assert.equal(await gate.settle!(`${abandoned}.citations.1`, { work: abandoned, step: 'citations' }), true)
-  assert.deepEqual(running(), [], 'no process of a settled Attempt is alive')
-  await left
+  for (const kind of ['hanging', 'raised-slow']) {
+    const abandoned = `left-${randomInt(1e6, 1e7)}`
+    const left = gate.run({ ...workerRequest(`> Words.\nSource: http://page.test:${port}/${kind}`), attempt: `${abandoned}.citations.1` })
+    for (let i = 0; i < 200 && !running().length; i++) await sleep(20)
+    assert.equal(running().length, 1)
+    assert.equal(await gate.settle!(`${abandoned}.citations.1`, { work: abandoned, step: 'citations' }), true)
+    assert.deepEqual(running(), [], `no process of a settled Attempt is alive: ${kind}`)
+    await left
+  }
   // A bubblewrap that cannot make its namespaces is no fault of the PDF.
   writeFileSync(join(directory, 'bwrap'), '#!/bin/sh\necho "bwrap: No permissions to create new namespace" >&2; exit 1\n', { mode: 0o755 })
   assert.deepEqual(await open('words'), { reason: 'no PDF reader' })
