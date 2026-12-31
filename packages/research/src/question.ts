@@ -140,17 +140,18 @@ function attachmentOf(plan: Plan, claims: readonly Claim[], question: Asked, isP
 
 /**
  * The Task: the aim first, then what is known and was asked of the same point, and the question with the form of the answer last.
- * `isPrivate` says of an attachment that it cannot go along.
+ * What `isPrivate` finds in a claim, an answer or a site does not go along: these come from the web, and nobody would mend them.
  */
 export function taskOf(plan: Plan, { claims, closed, questions }: Known, question: Asked, isPrivate: (text: string) => boolean) {
   const { point } = question
   const mine = Object.values(claims).filter((one) => isMap(one) && one.point === point)
   const attached = attachmentOf(plan, mine, question, isPrivate)
+  const open = (text: string) => !isPrivate(text)
   const known = [
     ...(attached ? [] : mine).map((one) => `- ${said(one.says)} (${site(said(one.source))})`),
     // The answers to the other points stop a Worker from proposing what is settled.
     ...plan.points.flatMap(({ id, state, answer }) => (id !== point && state === 'answered' && answer ? `- ${id}: ${answer}` : [])),
-  ]
+  ].filter(open)
   const asked = questions
     .toReversed()
     .filter((one) => one === question || one.point === point)
@@ -171,7 +172,7 @@ KNOWN ALREADY, do not spend words on it; say so when a page you open shows it wr
 ${cut(known, KNOWN)}${attachment}
 ASKED ALREADY OR BEING ASKED NOW, do not propose these again:
 ${cut(asked, ASKED)}
-OUR PROGRAM CANNOT OPEN pages of these sites, so a quotation from them cannot be checked. Quote an open copy of the same text elsewhere where there is one: ${closed.slice(-CLOSED).join(', ') || 'none known'}.`
+OUR PROGRAM CANNOT OPEN pages of these sites, so a quotation from them cannot be checked. Quote an open copy of the same text elsewhere where there is one: ${closed.filter(open).slice(-CLOSED).join(', ') || 'none known'}.`
   const task = {
     title: question.title,
     goal: question.goal,

@@ -68,9 +68,8 @@ interface Round {
   ended?: unknown
   judging?: Judging
   after?: After
-  /** The Work whose judgement was carried out, how many claims came, and those that do not stand. */
+  /** The Work whose judgement was carried out, and the claims that do not stand. */
   review?: string
-  came?: number
   dropped?: unknown[]
 }
 export interface State {
@@ -693,6 +692,13 @@ export async function turn(home: string, host: Host): Promise<Map<string, string
   return stands
 }
 
+/** How many claims came of a judged round, and how many stand. They are counted, so that it holds also for one that was judged outside the Host. */
+function countedOf({ questions, dropped }: Round, claims: State['claims']): { claims: number; stand: number } {
+  const works = new Set<unknown>(questions.flatMap(({ work }) => work ?? []))
+  const stand = Object.values(claims).filter(({ work }) => works.has(work)).length
+  return { claims: stand + (Array.isArray(dropped) ? dropped.length : 0), stand }
+}
+
 /** What `topic.show` tells of the rounds of a Topic, or nothing where its Project is not given to the Host. `stands` is what the last turn said. */
 export function shownFlow(home: string, project: string, topic: string, stands: string | undefined): Result<'topic.show'>['flow'] {
   const directory = join(home, 'projects', project)
@@ -724,9 +730,7 @@ export function shownFlow(home: string, project: string, topic: string, stands: 
         }
       : {}),
     ...(isJudged ? { judging: { round: round!.n, try: judging.try, work: judging.work! } } : {}),
-    ...(judged
-      ? { judged: { round: judged.n, work: judged.review!, claims: judged.came ?? 0, stand: (judged.came ?? 0) - (judged.dropped?.length ?? 0) } }
-      : {}),
+    ...(judged ? { judged: { round: judged.n, work: judged.review!, ...countedOf(judged, state.claims) } } : {}),
     waiting: state.waiting.length,
     // The state is newer than the end of the turn that wrote it.
     ...(stands !== undefined ? { stands } : round?.answered !== undefined && !round.ended && !isJudged ? { stands: rests(round.n) } : {}),

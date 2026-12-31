@@ -28,14 +28,14 @@ About once a minute the Host takes each Topic whose outline is `active` and whos
 1. **It follows the round that is open.** A Question without a Work is submitted, and the status and result of each Work are written down.
 2. **It takes in what others asked under the Topic.** A Work asked by hand joins the open round or opens one. One of a Schedule joins an open round, and opens one when it waited for more than 6 hours. The first round of a Topic takes in at most 12 results from before `since` of the outline, the newest of each title.
 3. **It opens a round** where none is open: with the Questions of `waiting`, as many as the day leaves. What was asked by hand or by a Schedule does not count.
-4. **It writes `answered`** once every Work has ended, or 6 hours after the newest one that still runs was sent. A later answer is still written down, and counts where the round is not yet being judged.
+4. **It writes `answered`** once every Work has ended, or 6 hours after the newest one that still runs was sent. A later answer is still written down, and counts where the round is not yet being judged or is [asked for anew](judgement.md#when-a-round-is-not-judged) after two refusals.
 5. **It has the round judged**, over several looks, and goes on with the next one at the look after: [how](judgement.md).
 
 `research/state/<topic>.json` holds the rounds. `research/events.jsonl` gets one line for each Question that is sent or taken in, and [those of a judgement](judgement.md#what-follows-from-an-answer). When somebody else writes the state during a look, the look ends there and the next one goes on from what they wrote.
 
 ## What is not sent
 
-A Task that would hold one of these is not sent, and the Topic stands still until the text is changed: an email, a path of a home, a numeric address, the name of this machine or of the user the Host runs as, an Account, a Work ID, or a word that the direction lists under `private`. These are found by their form and as whole words: a name that is written in another way is not. The [warning for each research](../../../docs/operations/ask-for-research.md) holds here too.
+A Task that would hold one of these is not sent, and the Topic stands still until the text is changed: an email, a path of a home, a numeric address, the name of this machine or of the user the Host runs as, an Account, a Work ID, or a word that the direction lists under `private`. These are found by their form and as whole words: a name that is written in another way is not. A claim, an answer to another point or a site that did not open is left out of the Task instead when it holds one, and the Question is sent. The [warning for each research](../../../docs/operations/ask-for-research.md) holds here too.
 
 ## See where a Topic stands
 

@@ -7,6 +7,7 @@ import fs, { readFileSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { test } from 'node:test'
 import { parse } from 'yaml'
+import { operations } from '@system/api'
 import { gathered, isAlike, proposalsIn } from '../src/answers.ts'
 import { levelOf } from '../src/judge.ts'
 import type { Asked } from '../src/question.ts'
@@ -450,7 +451,6 @@ test('a good answer is written into the state, the outline and the records as th
     began: START,
     answered: START,
     review: work,
-    came: 2,
     dropped: [],
     refused: 0,
     measure: ['How long does a print last in rain?'],
@@ -526,6 +526,44 @@ test('a good answer is written into the state, the outline and the records as th
   )
   assert.deepEqual([two.outline().points[0], two.outline().points[2].level, two.outline().points[2].missing], [POINTS[0], 'high', ''])
   assert.deepEqual(shownFlow(two.home, 'garden', 'tables', undefined)!.judged, { round: 2, work: two.judged[0]!.work, claims: 2, stand: 1 })
+})
+
+test('a round that a program outside the Host judged is told as its state has it, with what came and what stands', () => {
+  const s = answered()
+  const state = s.state()
+  // What such a program writes of a round, and of a claim that stands.
+  Object.assign(state.rounds[1]!, { review: 'w-00000000000000aa', dropped: [{ id: 'C6' }, { id: 'C7' }], proposals: {}, ended: START })
+  state.claims.C5 = { ...old, work: 'w-0000000000000002' }
+  s.begin(state)
+  const flow = shownFlow(s.home, 'garden', 'tables', undefined)
+  assert.deepEqual(flow!.judged, { round: 2, work: 'w-00000000000000aa', claims: 3, stand: 1 })
+  assert.deepEqual(operations['topic.show'].result.shape.flow.parse(flow), flow)
+})
+
+test('a claim, an answer or a site that holds what is private stays out of the next Task, and the Question is sent', async () => {
+  const s = answered({
+    claims: { C4: { ...old, point: 'P3', says: 'Ask ann@example.com for it.' }, C3: { ...old, point: 'P3', says: 'The north has a table.' } },
+  })
+  await s.look()
+  const answer = { id: 'P1', state: 'answered', answer: 'Xem ở ~/tides.', claims: ['C5'], kind: 'standard' }
+  s.answer({ ...ANSWER, support: { C5: { is: 'full' }, C6: { is: 'no' } }, points: [answer] })
+  await s.look()
+  const state = s.state()
+  state.closed.push('10.0.0.5')
+  s.begin(state)
+  assert.equal(await s.look(), undefined)
+  const context = String(s.orders[0]!.task.context)
+  assert.match(context, /shows it wrong:\n- The north has a table\. \(harbour\.example\)\n- P2: Within ten minutes\.\nASKED/)
+  assert.match(context, /where there is one: closed\.example, shut\.example\.$/)
+})
+
+test('a point that an answer names twice has the last of the two and one record', async () => {
+  const s = answered()
+  await s.look()
+  s.answer({ ...ANSWER, points: [ANSWER.points[0], { ...ANSWER.points[0], answer: 'Hai bảng.' }] })
+  await s.look()
+  assert.equal(s.outline().points[0].answer, 'Hai bảng.')
+  assert.equal(s.events().filter(({ kind }) => kind === 'point').length, 1)
 })
 
 test('a point that a judgement does not touch is weighed again, by what was said of it or by the level it has', async () => {
@@ -663,7 +701,7 @@ test('of the next Questions at most two are kept, each other one is dropped for 
     s.answer({ ...ANSWER, next: [{ ...one, from }, NEXT, { ...NEXT, title: 'Một câu thứ ba khác hẳn' }] })
     await s.look()
     const { waiting, rounds } = s.state()
-    assert.deepEqual([waiting, rounds[1]!.came, (rounds[1] as unknown as { refused: number }).refused], [[NEXT], 2, 1], why)
+    assert.deepEqual([waiting, (rounds[1] as unknown as { refused: number }).refused], [[NEXT], 1], why)
     const [asked] = s.events().filter(({ proposal }) => proposal === 'N1')
     assert.deepEqual([asked.became, asked.why], ['asked', from === 'N1' ? why : ''])
   }

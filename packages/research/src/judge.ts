@@ -202,7 +202,7 @@ export interface Outcome<S extends Judged> {
   state: S
   outline: Outline
   /** What the round itself keeps. */
-  round: { came: number; dropped: Fields[]; proposals: Record<string, Proposal>; refused: number; measure: string[]; outside: string[] }
+  round: { dropped: Fields[]; proposals: Record<string, Proposal>; refused: number; measure: string[]; outside: string[] }
   events: { kind: string; what: Fields }[]
 }
 interface Given<S extends Judged> {
@@ -292,7 +292,7 @@ export function outcomeOf<S extends Judged>(answer: string, given: Given<S>): Ou
     const { level, doubts } = levelOf(used, own(state.judged, mine.id) ?? flagsOf(mine), weak)
     Object.assign(mine, { level, why_level: doubts })
   }
-  for (const { mine } of judged) {
+  for (const mine of new Set(judged.map((one) => one.mine))) {
     const { id, state: is, level, claims } = mine
     events.push({ kind: 'point', what: { point: id, state: is, level: level ?? null, claims: claims ?? [], review: work } })
   }
@@ -370,7 +370,6 @@ export function outcomeOf<S extends Judged>(answer: string, given: Given<S>): Ou
     state,
     outline,
     round: {
-      came: Object.keys(news).length,
       dropped,
       proposals,
       refused: next.length - chosen.length + secret,

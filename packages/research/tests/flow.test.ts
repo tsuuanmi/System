@@ -311,7 +311,7 @@ test('a Host that has a place for it judges a round whose answers are in: one in
   const judging = await until('it is being judged', async () => (await show()).flow?.judging)
   assert.deepEqual([judging.round, judging.try], [1, 1])
   const view = await ask('work.show', { work: judging.work })
-  assert.equal(view.workflow.id, 'investigate')
+  assert.deepEqual([view.workflow.id, view.tier], ['investigate', 'standard'])
   assert.equal(JSON.stringify(view).includes(git('rev-parse', 'bare')), true)
   const task = JSON.parse((await ask('artifact.read', { artifact: view.task })).text)
   assert.match(task.context, /^C1 \(asked for P1, harbour\.example\): One a year\.\n {3}> A new table appears each January\.$/m)
