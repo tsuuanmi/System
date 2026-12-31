@@ -51,8 +51,11 @@ does not count.
 Beyond the steps of [Prove the result](../../../docs/operations/work-and-clients.md#prove-the-result):
 
 - Where [the Task says `two`](../../../docs/operations/write-a-task.md#how-many-reviews), submit the second review.
-- Every Account that wrote a part is lost as a reviewer, so a repair waits, where possible, for the Account that wrote the
-  change.
+- Whoever wrote the newest change never reviews it. An Account that wrote an older part reviews
+  only when none that wrote nothing can, now or once it is idle. So a repair waits, where possible, for the Account that
+  wrote the change. A repair that takes over a change another one left makes both Accounts its writers. A clean join with
+  `dev` loses no reviewer. After a join in which a conflict was cleared or a file changed, or a commit that names no Attempt,
+  every writer is lost as a reviewer until a later commit that names an Attempt changes something.
 - A pull request gets at most two repairs of review findings, those inside the Work counted. A join with `dev`, a new run of
   CI and a commit that only adds a test or changes wording are none, but read such a commit.
 - When the review after the second still names an important finding, cut the change, write the Task anew or ask the operator.

@@ -10,10 +10,20 @@ A Worker step asks for its capability, and for `tier.<name>` too when the Work h
 
 An idle Worker that offers all of it and is [`headroom` or `blind`](../../../docs/operations/add-an-account.md#look). Not one that:
 
-- for a review, wrote a part of the change;
+- for a review, is barred as a [writer of the change](#who-may-review);
 - has already tried this step;
 - is of a provider that found the text too long.
 
 **A provider that blocked one Account is paused whole**, until that Account holds another login, works, or leaves the settings.
 
 **Stand-by.** A capability that a Worker offers as `standby` ([Account](../../runtime/docs/settings.md#an-account-of-either-row)) is used only when no regular Worker can take the step: each is away, spent, barred, or busy after an Attempt of it.
+
+## Who may review
+
+Whoever wrote the newest change never reviews it. An Account that wrote an older part reviews only when none that wrote nothing can, now or once it is idle. None can when each Account that wrote nothing is over its ceiling, resting, signed out, paused, has tried the step or is passed over. One that is only busy is waited for. The review waits for a reset of quota only when the writers of older parts are out too, for at most an hour.
+
+- The newest change is that of the newest commit that names an Attempt and changed something. Its writers are the login of that Attempt and those of the same step that gave or left a change, with each Worker of these logins.
+- **A change taken over** counts for who left it. In the first Work of the pull request and its repairs, each step that gave or left a change and has no Attempt named by a commit of the pull request adds its writers to those of the newest change: a later repair may have handed that change in as its own.
+- **A clean join with the base branch is no change**: a merge of the branch with a commit of the base branch whose tree is exactly what `git merge-tree --write-tree` makes of the two without a conflict. The newest change is then looked for below it.
+- **Every writer is barred** when any other merge, or a commit without exactly one trailer `Attempt:`, is newer than the newest change, or when git or the records do not say who wrote that.
+- Who wrote is recorded when a review Work is admitted, or when the change is put on the pull request. The comment of the Host marks a review by the writer of an older part.

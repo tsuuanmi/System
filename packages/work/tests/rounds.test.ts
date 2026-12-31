@@ -833,7 +833,8 @@ it('a review inside a Work goes neither to the writer, also with another login, 
       {
         first: async (request) => {
           changeLogin()
-          return signed('later.txt')(request)
+          // Its commit names no Attempt, so no writer may read it.
+          return { status: 'succeeded', change: await change(request.base!, 'later.txt'), report }
         },
       },
       { ref: earlier.candidate!.commit },
@@ -1004,4 +1005,110 @@ it('a change whose pull request was opened and merged, and whose branch was dele
       view.reason,
     )
   }
+})
+
+it('the review after a repair by another Account goes to one that wrote nothing, idle or only busy, else to the writer of the first change, also by a Host started since, and never to the one that repaired', {
+  timeout: 300_000,
+}, async (t) => {
+  const { send, register, readers, restart } = await rounds(t)
+  const signed = async (request: WorkerRequest): Promise<WorkerResult> => ({
+    status: 'succeeded',
+    change: await change(request.base!, `${request.step}.txt`, 'new\n', `system: ${request.step}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`),
+    report,
+  })
+  const using = (percentUsed: number) => async () => ({
+    quota: {
+      observedAt: new Date().toISOString(),
+      windows: { five_hour: { percentUsed, resetsAt: new Date(Date.now() + 10 * 60_000).toISOString() } },
+    },
+  })
+  /** The only one with a reading below its ceiling, so it comes first wherever it is not barred. */
+  const repairer = () => register('second/1', { capabilities: ['develop.implement', 'review.finding', 'tier.economy'], quota: using(10) })
+  const clean = (over: Partial<Worker> = {}) => register('clean/1', { capabilities: ['review.finding'], ...over })
+  const leave = () => {
+    for (const remove of readers.values()) remove()
+  }
+  /** A Work written by `writer/1` and repaired by `second/1`; at the end of the repair the readers leave, the first writer is back as `back/1`, and `then` says who else is there. `reviews` are the answers after that. */
+  const repaired = (then: () => void, { reviews = [], ...plan }: Plan = {}) =>
+    send({
+      first: signed,
+      reviews: [
+        async () => {
+          repairer()
+          return verdictOf(1)
+        },
+        ...reviews,
+      ],
+      repairs: [
+        async () => ({ status: 'failed', reason: 'signed out', unavailable: 'signed-out' }),
+        async (request) => {
+          leave()
+          register('back/1', { login: 'writer/1', capabilities: ['review.finding'] })
+          then()
+          return signed(request)
+        },
+      ],
+      ...plan,
+    })
+  const at = (id: string, step: string) =>
+    work
+      .show(id)!
+      .steps.find((one) => one.id === step)!
+      .attempts.map(({ worker }) => worker)
+  const readByClean = async (id: string) => {
+    const view = await finished(id)
+    assert.deepEqual([view.status, at(id, 'repair-1'), at(id, 'review-1')], ['succeeded', ['writer/1', 'second/1'], ['clean/1']], view.reason)
+    assert.doesNotMatch(told(view).body, /older part/)
+  }
+
+  // One that wrote nothing is idle.
+  await readByClean(await repaired(() => void clean()))
+
+  // It is only busy, with the review of another Work.
+  await restart()
+  leave()
+  clean()
+  const other = await send({ held: 'review' })
+  assert.ok(await soon(() => requests(other, 'review').length > 0), JSON.stringify(work.show(other)))
+  readers.set('reader/1', register('reader/1', { capabilities: ['review.finding'] }))
+  readers.delete('reader/2')
+  const waits = await repaired(() => {})
+  assert.ok(
+    await soon(() => /^an Account: clean\/1 runs 1 of 1 Attempts$/.test(work.show(waits)!.waiting ?? '') || requests(waits, 'review-1').length > 0),
+    JSON.stringify(work.show(waits)),
+  )
+  assert.deepEqual(at(waits, 'review-1'), [])
+  await work.cancel(other)
+  await readByClean(waits)
+
+  // It has tried the step: it gave no review that ends with the fixed line, or found the text too long, for its whole provider.
+  for (const [why, answer, ...refs] of [
+    ['no fixed line', 'No line.', 'clean/1'],
+    ['too long', { reason: 'the text is too long', unavailable: 'too-long' }, 'clean/1', 'clean/2'],
+  ] as const) {
+    await restart()
+    const tried = await finished(await repaired(() => refs.forEach((ref) => void register(ref, { capabilities: ['review.finding'] })), { reviews: [answer] }))
+    const [first, ...later] = at(tried.id, 'review-1')
+    assert.deepEqual([tried.status, first?.split('/')[0], later], ['succeeded', 'clean', ['back/1']], `${why}: ${tried.reason}`)
+    assert.match(told(tried).parts.at(-1)!, /; its Account wrote an older part of the change$/, why)
+  }
+
+  // It is out of quota, though back within the hour, and another is signed out.
+  await restart()
+  const out = () => {
+    clean({ quota: using(95) })
+    register('away/1', { capabilities: ['review.finding'], quota: async () => ({ unavailable: 'signed-out' }) })
+  }
+  const id = await repaired(out, { held: 'review-1' })
+  assert.ok(await soon(() => requests(id, 'review-1').length > 0 || work.show(id)!.status !== 'running'), JSON.stringify(work.show(id)))
+  assert.deepEqual([at(id, 'repair-1'), at(id, 'review-1')], [['writer/1', 'second/1'], ['back/1']], work.show(id)!.reason)
+  await restart()
+  // The next Host has `writer/1`, which wrote the older part, the one that repaired, and the two that are out.
+  leave()
+  repairer()
+  out()
+  const done = await finished(id)
+  assert.deepEqual([done.status, at(id, 'review-1')], ['succeeded', ['back/1', 'writer/1']], done.reason)
+  assert.match(told(done).parts.at(-1)!, /; its Account wrote an older part of the change$/)
+  assert.doesNotMatch(told(done).parts[0]!, /older part/)
 })

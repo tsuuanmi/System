@@ -465,8 +465,12 @@ const PARTS: [string, string, string[]][] = [
     [
       'capable',
       'candidates',
+      'passedOver',
+      'lanePasses',
+      'wroteFor',
       'barredFor',
       'login',
+      'dispatchOf',
       'loginOf',
       'writersOf',
       'writes',
@@ -1033,7 +1037,7 @@ describe('the command', () => {
     await answers(here, 'merge', ...none)
     here.works.delete(own)
     here.review({ worker: 'codex/3', head, text: line(0, 1, 'none') })
-    await answers(here, 'not-yet', /missing: a review by an Account that wrote no part/, /ask: .* names 1 test/)
+    await answers(here, 'not-yet', /missing: a review by an Account that did not write the newest change/, /ask: .* names 1 test/)
     here.works.clear()
     here.review({ head })
     await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read .*w-0000000000000001$/)
@@ -1282,7 +1286,7 @@ describe('the command', () => {
     development(here, id, 'codex/3', {
       steps: [step('implement', 'worker', 'codex/2', 'codex/3'), step('check', 'check'), step('review', 'worker', 'codex/1')],
     })
-    const lacks = (why: string) => new RegExp(`missing: a review by an Account that wrote no part of the change is needed; not counted: ${why}$`)
+    const lacks = (why: string) => new RegExp(`missing: a review by an Account that did not write the newest change is needed; not counted: ${why}$`)
     for (const writer of ['codex/2', 'codex/3']) {
       // The Account that wrote the text is asked for, not the one of a first Attempt that was lost.
       const wrote = here.review({ worker: writer, lost: 'codex/1', head: code })
@@ -1301,6 +1305,160 @@ describe('the command', () => {
     // As a Work of another Host, whose Accounts are not known here.
     here.works.delete(id)
     await answers(here, 'not-yet', new RegExp(`missing: who wrote a part of the change is not known: this Host does not hold the Work ${id}$`))
+  })
+
+  it('a review by the writer of an older part counts and is named so, one by a writer of the newest change does not, and none by a writer does when the newest commit names no Attempt', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const here = await site(t, { reviews: [] })
+    const [first, repair] = [`w-${'e'.repeat(16)}`, `w-${'f'.repeat(16)}`]
+    const code = repaired(here, first, { 'packages/api/src/b.ts': 'b\n' })
+    development(here, first, 'codex/1')
+    const head = here.commit([code], { 'packages/api/src/b.ts': 'c\n' }, undefined, `system: x\n\nWork: ${repair}\nAttempt: ${repair}.implement.3`)
+    here.push(head)
+    // The first Attempt left nothing; the second left files that the third went on from, so both wrote what its commit holds.
+    const kept = { repository: '/repo', commit: 'c'.repeat(40), tree: 'd'.repeat(40) }
+    const attempts = [
+      { id: `${repair}.implement.1`, status: 'failed' as const, worker: 'codex/1' },
+      { id: `${repair}.implement.2`, status: 'lost' as const, worker: 'codex/2', change: kept },
+      { id: `${repair}.implement.3`, status: 'succeeded' as const, worker: 'codex/3', startedFrom: kept.commit },
+    ]
+    development(here, repair, 'codex/3', { steps: [{ id: 'implement', kind: 'worker', state: 'succeeded', attempts }] })
+    const lacks = (id: string, worker: string, which = 'did not write the newest change') =>
+      new RegExp(`missing: a review by an Account that ${which} is needed; not counted: the review Work ${id} by ${worker}$`)
+    const refused = async (worker: string, at: string, which?: string) => {
+      const id = here.review({ worker, head: at })
+      await answers(here, 'not-yet', lacks(id, worker, which))
+      here.works.delete(id)
+    }
+    for (const worker of ['codex/2', 'codex/3']) await refused(worker, head)
+    const older = here.review({ worker: 'codex/1', head })
+    const said = `the review Work ${older} is by codex/1, which wrote an older part of the change`
+    await answers(here, 'merge', /met: /, /met: /, /met: /, new RegExp(`met: read .*Work ${older}; ${said}$`))
+    // An operator who is asked hears it too.
+    here.github.pull.base.ref = 'main'
+    await answers(here, 'ask', /ask: .* goes into main/, new RegExp(`ask: ${said}$`))
+    here.github.pull.base.ref = 'dev'
+    here.works.delete(older)
+
+    // A commit of an Attempt that changed nothing is passed over.
+    const empty = here.commit([head], {}, undefined, `system: x\n\nWork: ${first}\nAttempt: ${first}.implement.1`)
+    here.push(empty)
+    await refused('codex/3', empty)
+    const passed = here.review({ worker: 'codex/1', head: empty })
+    await answers(here, 'merge', /met: /, /met: /, /met: /, /met: .* wrote an older part of the change$/)
+    here.works.delete(passed)
+
+    const names = (...ids: string[]) => `x\n\n${ids.map((id) => `Attempt: ${id}\n`).join('')}`
+    const edit = { 'packages/api/src/b.ts': 'd\n' }
+    for (const next of [
+      here.commit([head], edit),
+      here.commit([head], {}),
+      here.commit([head], edit, undefined, names(`${repair}.implement.3`, `${first}.implement.1`)),
+      here.commit([head], edit, undefined, names(`${repair}.implement.9`)),
+      here.commit([head, here.advance({ 'docs/x.md': 'x\n' })], edit, undefined, names(`${repair}.implement.3`)),
+    ]) {
+      here.push(next)
+      here.github.logs = { 2: checkedOut(next, tipOf(here.remote, 'dev')!) }
+      await refused('codex/1', next, 'wrote no part of the change')
+    }
+    // The record of who wrote it names no Account.
+    here.push(head)
+    here.github.logs = { 2: checkedOut(head, here.base) }
+    const { worker: _, ...nameless } = attempts[2]!
+    development(here, repair, 'codex/3', { steps: [{ id: 'implement', kind: 'worker', state: 'succeeded', attempts: [...attempts.slice(0, 2), nameless] }] })
+    await refused('codex/1', head, 'wrote no part of the change')
+  })
+
+  it('who left a change that another repair handed in wrote the newest change too, and a clean join with `dev` is no change, while any other merge bars every writer', {
+    timeout: LIMIT,
+  }, async (t) => {
+    const here = await site(t, { reviews: [] })
+    const [other, root, failed, taker, aside] = ['a', 'b', 'c', 'd', 'e'].map((digit) => `w-${digit.repeat(16)}`) as [string, string, string, string, string]
+    const change = { repository: '/repo', commit: 'c'.repeat(40), tree: 'd'.repeat(40) }
+    const step = (work: string, id: string, status: 'succeeded' | 'failed', worker: string, more: object = {}) => ({
+      id,
+      kind: 'worker' as const,
+      state: status,
+      attempts: [{ id: `${work}.${id}.1`, status, worker, ...more }],
+    })
+    const opened = (url: string) => ({ url, attempts: [{ at: '2026-12-01T00:00:00.000Z', outcome: 'opened' as const, url }] })
+    // The change goes on from one of another pull request, whose own failed repair is none of this one.
+    const from = repaired(here, other, { 'packages/api/src/x.ts': 'x\n' })
+    development(here, other, 'codex/1', { publication: opened(URL.replace('/7', '/8')) })
+    development(here, aside, 'codex/1', { repairs: other, steps: [step(aside, 'implement', 'failed', 'codex/1', { change })] })
+    const first = repaired(here, root, { 'packages/api/src/b.ts': 'b\n' }, from)
+    // The first Work read its own change, and a repair inside it left another that nobody pushed.
+    const check = { id: 'check', kind: 'check' as const, state: 'succeeded' as const, attempts: [{ id: `${root}.check.1`, status: 'succeeded' as const }] }
+    const steps = [
+      step(root, 'implement', 'succeeded', 'codex/1'),
+      check,
+      step(root, 'review', 'succeeded', 'codex/6'),
+      step(root, 'repair-1', 'failed', 'codex/4', { change }),
+    ]
+    development(here, root, 'codex/1', { publication: opened(URL), steps })
+    // One Account of the failed repair left a change, and one nothing.
+    const [left] = step(failed, 'implement', 'failed', 'codex/2', { change }).attempts
+    const nothing = { id: `${failed}.implement.2`, status: 'failed' as const, worker: 'codex/1' }
+    development(here, failed, 'codex/2', {
+      status: 'failed',
+      repairs: root,
+      steps: [{ id: 'implement', kind: 'worker', state: 'failed', attempts: [left!, nothing] }],
+    })
+    const top = repaired(here, taker, { 'packages/api/src/b.ts': 'c\n' }, first)
+    development(here, taker, 'codex/3', { repairs: root })
+
+    const at = (head: string) => {
+      here.push(head)
+      here.github.logs = { 2: checkedOut(head, tipOf(here.remote, 'dev')!) }
+    }
+    const refused = async (worker: string, head: string, which: string) => {
+      const id = here.review({ worker, head })
+      await answers(here, 'not-yet', new RegExp(`missing: a review by an Account that ${which} is needed; not counted: the review Work ${id} by ${worker}$`))
+      here.works.delete(id)
+    }
+    const counts = async (worker: string, head: string, said: RegExp) => {
+      const id = here.review({ worker, head })
+      await answers(here, 'merge', /met: /, /met: /, /met: /, said)
+      here.works.delete(id)
+    }
+    const older = /met: read .* by codex\/1, which wrote an older part of the change$/
+    const olderAlone = async (head: string) => {
+      at(head)
+      for (const worker of ['codex/2', 'codex/3', 'codex/4']) await refused(worker, head, 'did not write the newest change')
+      await counts('codex/1', head, older)
+    }
+    await olderAlone(top)
+    await counts('codex/6', top, /met: read .*/)
+    const every = async (head: string) => {
+      at(head)
+      for (const worker of ['codex/1', 'codex/2']) await refused(worker, head, 'wrote no part of the change')
+    }
+
+    const start = tipOf(here.remote, 'dev')!
+    const dev = here.advance({ 'docs/x.md': 'x\n' })
+    const join = here.commit([top, dev], {}, here.merged(top, dev))
+    await olderAlone(join)
+    // Also behind a second one.
+    const next = here.advance({ 'docs/y.md': 'y\n' })
+    await olderAlone(here.commit([join, next], {}, here.merged(join, next)))
+    const branch = here.commit([start], { 'docs/z.md': 'z\n' })
+    const joinedByHand = here.commit([top, next], { 'packages/api/src/b.ts': 'd\n', 'docs/x.md': 'x\n', 'docs/y.md': 'y\n' })
+    await every(joinedByHand)
+    await every(here.commit([join, branch], {}, here.merged(join, branch)))
+    await every(here.commit([top, next, branch], {}, here.merged(top, next)))
+    // A later commit that names an Attempt is the newest change again, whatever merge is below it.
+    const later = here.commit([joinedByHand], { 'packages/api/src/b.ts': 'e\n' }, undefined, `x\n\nAttempt: ${taker}.implement.1`)
+    await olderAlone(later)
+
+    // A first Work whose record has no address is taken for that of this pull request.
+    at(top)
+    development(here, root, 'codex/1', { steps })
+    await refused('codex/2', top, 'did not write the newest change')
+
+    // The first Work of the repair is not held here, so nobody can say what its other repairs left.
+    development(here, taker, 'codex/3', { repairs: `w-${'9'.repeat(16)}` })
+    await refused('codex/1', top, 'wrote no part of the change')
   })
 
   it('tests that moved, and lines that name a skip but begin with none, are `merge` with one review that names no weakened test, and any other reason still asks', {
@@ -1464,7 +1622,11 @@ describe('the command', () => {
     const [wrote, , reads] = here.works.get(id)!.steps
     wrote!.attempts[0]!.worker = 'codex/1'
     reads!.attempts.unshift({ id: `${id}.review.0`, status: 'lost', worker: 'codex/2' })
-    await answers(here, 'not-yet', /missing: a review by an Account that wrote no part .*; not counted: the review Attempt \S+\.review\.1 by codex\/1$/)
+    await answers(
+      here,
+      'not-yet',
+      /missing: a review by an Account that did not write the newest change is needed; not counted: the review Attempt \S+\.review\.1 by codex\/1$/,
+    )
     own(head, 'running')
     await answers(here, 'not-yet', /missing: the review of Work w-00000000000000aa is still running, or a repair after it/)
     // It pushed its commit, and the answer that names the pull request was lost, or no try to open one is recorded yet.

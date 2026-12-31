@@ -301,7 +301,7 @@ test('a Workflow file is refused by its name for a field the schema lacks, a key
     ['brainstorm', 'development', 'investigate', 'operations', 'research', 'review'],
     'the Workflows distributed with the Host are the files of the package',
   )
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 14, 13])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [4, 14, 14])
   for (const [workflow, step] of [
     ['development', 'implement'],
     ['research', 'synthesis'],
@@ -624,4 +624,14 @@ test('a criterion left to the Check is stored as one that is blocked, with a fie
   const record = work(dispatched('implement'), { ...observed, report: stored } as Later)
   assert.equal(recordSchema.safeParse(record).success, true)
   assert.deepEqual(fold(record).view.steps[0]!.attempts[0]!.report, report)
+})
+
+test('who wrote the newest change is what the last publication says, and not known after one that names nobody', () => {
+  const [opened] = onPullRequest.slice(-1) as [Extract<Later, { type: 'published' }>]
+  const newest = ['claude-code/1']
+  const known = roundsRecord(...onPullRequest.slice(0, -1), { ...opened, newest })
+  assert.deepEqual(fold(known).rounds!.newest, newest)
+  // As a release writes it that does not know the field.
+  const later = fold({ ...known, events: [...known.events, opened] }).rounds!
+  assert.deepEqual([later.writers, later.newest], [opened.writers, undefined])
 })
