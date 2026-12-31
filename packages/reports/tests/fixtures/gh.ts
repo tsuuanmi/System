@@ -1,12 +1,10 @@
 /**
  * `gh api` for the REST calls the command makes, answered from a bare repository and a JSON state file, with GitHub's refusals.
- * One process answers every call of a test: the `gh` that `support/gh.ts` writes hands each over in a directory of its own.
+ * One process answers every call of a test: the `gh` that `support/gh.ts` writes hands each over.
  */
 import { execFileSync } from 'node:child_process'
-import { constants, existsSync, openSync, closeSync, readFileSync, writeFileSync, writeSync } from 'node:fs'
-import { Socket } from 'node:net'
-import { join } from 'node:path'
-import { createInterface } from 'node:readline'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { answerCalls, type Answer, type Call } from '../support/calls.ts'
 import { commitTree, git, tipOf, treeOn } from '../support/remote.ts'
 
 const [file, calls] = process.argv.slice(2) as [string, string]
@@ -164,25 +162,19 @@ function carryOut(state: any, args: string[], body: string | undefined): never {
   return refuse(404, `unsupported call ${method} ${args[3]}`)
 }
 
-/** One call: its arguments and its input are files, and so is the answer. The status, which comes last, ends the wait of `gh`. */
-function serveCall(call: string): void {
+/** One call. Its change of the state is written before it is answered. */
+function serveCall({ args, input }: Call): Answer {
   const state = JSON.parse(readFileSync(file, 'utf8'))
-  const input = join(call, 'input')
   let reply: Reply
   try {
-    carryOut(state, readFileSync(join(call, 'args'), 'utf8').split('\n').slice(0, -1), existsSync(input) ? readFileSync(input, 'utf8') : undefined)
+    carryOut(state, args, input() || undefined)
   } catch (thrown) {
     reply = thrown instanceof Reply ? thrown : new Reply('', `${(thrown as Error).stack}\n`)
   }
   writeFileSync(file, JSON.stringify(state))
-  writeFileSync(join(call, 'out'), JSON.stringify(reply.body))
-  writeFileSync(join(call, 'err'), reply.error ?? '')
-  // Opened for both, the pipe of a `gh` that was killed blocks nobody.
-  const status = openSync(join(call, 'status'), 'r+')
-  writeSync(status, reply.error === undefined ? '0\n' : '1\n')
-  closeSync(status)
+  return { out: JSON.stringify(reply.body), err: reply.error, status: reply.error === undefined ? 0 : 1 }
 }
 
 // The test, or its death, ends this process.
 process.on('disconnect', () => process.exit())
-createInterface({ input: new Socket({ fd: openSync(calls, constants.O_RDWR | constants.O_NONBLOCK), readable: true, writable: false }) }).on('line', serveCall)
+answerCalls(calls, serveCall)

@@ -32,6 +32,7 @@ import { soloFrom } from '../../work/tests/support/solo.ts'
 import { launcherText } from '../src/release.ts'
 import { plistText } from '../src/unit.ts'
 import { commit, git } from './fixtures/origin.ts'
+import { lives } from './support/wait.ts'
 
 /** A test waits for whole programs in calls that block the process: the slowest have each their own. */
 const it = soloFrom(import.meta.filename, 3)
@@ -151,14 +152,6 @@ function machine(t: TestContext, { node = true, at = '', mac = onMac } = {}) {
 }
 
 type Machine = ReturnType<typeof machine>
-
-const alive = (pid: number) => {
-  try {
-    return process.kill(pid, 0)
-  } catch {
-    return false
-  }
-}
 
 /** `bash -s -- <args> < install.sh`, detached from any terminal. */
 function install(m: Machine, args: string[] = [], text = m.text): Promise<{ status: number | null; stdout: string; stderr: string }> {
@@ -356,7 +349,7 @@ it('one command installs a serving Host; run again it downloads, updates and res
 
   // Its operator stopped it, as on a machine the Host was moved away from.
   process.kill(Number(served), 'SIGTERM')
-  while (alive(Number(served))) await new Promise((done) => setTimeout(done, 50))
+  while (lives(Number(served))) await new Promise((done) => setTimeout(done, 50))
   const before = m.called().length
   const stopped = await install(m)
   assert.equal(stopped.status, 1, stopped.stderr)
@@ -1115,7 +1108,7 @@ it('on macOS one command installs a Host that launchd keeps; run again it downlo
 
   // Its operator stopped the Host and unloaded the job.
   process.kill(Number(served), 'SIGTERM')
-  while (alive(Number(served))) await new Promise((done) => setTimeout(done, 50))
+  while (lives(Number(served))) await new Promise((done) => setTimeout(done, 50))
   rmSync(m.job)
   const stopped = await install(m)
   assert.equal(stopped.status, 1, stopped.stderr)
@@ -1146,7 +1139,7 @@ it('on macOS one command installs a Host that launchd keeps; run again it downlo
   rmSync(m.daemon)
   const pasted = paste()
   assert.equal(pasted.status, 0, pasted.stderr)
-  assert.ok(alive(Number(readFileSync(join(m.home, 'host.pid'), 'utf8'))))
+  assert.ok(lives(Number(readFileSync(join(m.home, 'host.pid'), 'utf8'))))
 })
 
 it('on macOS an install that may not become root stops with the commands for an administrator, and is finished by a second run', {

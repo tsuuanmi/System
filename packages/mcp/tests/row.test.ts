@@ -9,7 +9,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { until } from '../../host/tests/support/wait.ts'
 import { perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import type { Beside } from '@system/ui/beside'
@@ -29,14 +29,6 @@ const handlers = {
   'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
   'work.list': () => ({ works: [] }),
 } as Partial<Handlers> as Handlers
-
-async function until<T>(what: string, ready: () => T | Promise<T>, ms = 60_000): Promise<NonNullable<T>> {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) {
-    const value = await ready()
-    if (value) return value
-  }
-  throw new Error(`not in ${ms} ms: ${what}`)
-}
 
 /** A home with a Host that notes what reaches it, and the row mounted over a stand-in for `tailscale`. */
 async function site(t: TestContext, devices: object[]) {
@@ -75,10 +67,12 @@ async function site(t: TestContext, devices: object[]) {
   )
   assert.equal(started.length, 0, 'a mount starts nothing: `host check` mounts the row too')
   service.start()
-  const target = await until('the command runs', () =>
-    existsSync(record) && readFileSync(record, 'utf8').includes('\n')
-      ? (JSON.parse(readFileSync(record, 'utf8').split('\n')[0]!) as { args: string[] }).args.at(-1)
-      : undefined,
+  const target = await until(
+    () =>
+      existsSync(record) && readFileSync(record, 'utf8').includes('\n')
+        ? (JSON.parse(readFileSync(record, 'utf8').split('\n')[0]!) as { args: string[] }).args.at(-1)
+        : undefined,
+    'the command runs',
   )
   // Other users of the machine can read the arguments of the server: no hash is in them, nor the path.
   const server = started.find((args) => args[1]!.endsWith(join('bin', 'http.ts')))!.join(' ')
@@ -165,7 +159,7 @@ test('a request without a good token or outside the path is refused before its b
   if (process.platform === 'linux')
     await assert.rejects(fetch(`http://127.0.0.2:${port}${pathname}`), (error: Error) => /ECONNREFUSED/.test(String(error.cause)))
   // The row says what the command printed, its target among it, once the command has run for two seconds.
-  await until('the address is said to be served', () => /^mcp: the address is served on port 8444 /m.test(said()))
+  await until(() => /^mcp: the address is served on port 8444 /m.test(said()), 'the address is said to be served')
   assert.doesNotMatch(said(), /invented-token|sha256:/)
   assert.ok(!said().includes(pathname.slice(1)), 'the path is in no line of the log')
 })
