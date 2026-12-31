@@ -4,7 +4,6 @@
  */
 import type { Quota, Tier, Unavailable, WorkerReport } from '@system/api'
 import type { GitTree } from '@system/git'
-import { z } from 'zod'
 import type { Task } from './task.ts'
 
 /** The one Check of a repository, as the operator approved it in the Host Profile. */
@@ -64,7 +63,7 @@ export interface WorkerRequest {
   signal: AbortSignal
 }
 
-/** `report`, `usage`, `quota`, `unavailable` and `change` each fit their schema in `@system/api`, whatever the status. */
+/** `report`, `usage`, `quota`, `unavailable` and `change` each fit their schema in `@system/api`, whatever the status. A plain object: a getter of a class is not copied with it. */
 export interface WorkerResult {
   status: 'succeeded' | 'failed' | 'cancelled'
   /** The validated final result of a change step, including a blocked one. Required when a change step succeeds. */
@@ -180,28 +179,27 @@ export interface CheckRequest {
   hostPlace?(signal: AbortSignal): Promise<() => void>
 }
 
-/** What the controller reads of a `CheckResult`. */
-export const checkResult = z.object({
-  /** The commit that was checked out. */
-  commit: z.string(),
-  exitCode: z.number().int().nullable(),
-  signal: z.string().nullable(),
-  timedOut: z.boolean(),
-  /** Rounded for the record, so a fraction fits. */
-  durationMs: z.number().max(Number.MAX_SAFE_INTEGER),
-  /** The end of each output stream. */
-  stdout: z.string(),
-  stderr: z.string(),
-  /** The name of the other machine it ran on; absent for the Host's own. */
-  machine: z.string().optional(),
-  /** Which other machines were asked before, and why the Check did not end there. */
-  returned: z.string().optional(),
-  /** The end of each output stream of the command on the other machine, when it ended there without a pass. */
-  returnedStdout: z.string().optional(),
-  returnedStderr: z.string().optional(),
-})
 /** What happened when the Check's command ran. The controller turns it into the Check Verdict. */
-export type CheckResult = Pick<Check, 'name' | 'run'> & z.infer<typeof checkResult>
+export interface CheckResult {
+  name: string
+  run: string
+  /** The commit that was checked out. */
+  commit: string
+  exitCode: number | null
+  signal: string | null
+  timedOut: boolean
+  durationMs: number
+  /** The end of each output stream. */
+  stdout: string
+  stderr: string
+  /** The name of the other machine it ran on; absent for the Host's own. */
+  machine?: string
+  /** Which other machines were asked before, and why the Check did not end there. */
+  returned?: string
+  /** The end of each output stream of the command on the other machine, when it ended there without a pass. */
+  returnedStdout?: string
+  returnedStderr?: string
+}
 
 /**
  * Runs a Check on an exact commit under enforced containment. It rejects when the command could not be run as required,

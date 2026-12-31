@@ -345,6 +345,16 @@ test('a cancelled Attempt that may still run holds its Work, its Slot and its Ac
     assert.deepEqual(told, { work: id, step: 'implement', base: record(id).events[0].base, answered: true })
   }
   gives = undefined
+  left = { change: { commit: 'no commit' } } as object
+  const misfit = await begun()
+  await work.cancel(misfit)
+  const ended = await finished(misfit)
+  assert.deepEqual([ended.status, ended.steps[0]!.attempts[0]!.change], ['cancelled', undefined])
+  assert.match(
+    ended.steps[0]!.attempts[0]!.reason!,
+    /^the outcome of the Attempt could not be recorded: the ledger refuses what does not fit its schema: change\./,
+  )
+  gives = undefined
   left = false
   asked = 0
 

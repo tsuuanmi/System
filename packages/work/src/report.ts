@@ -254,44 +254,31 @@ export function groupFailures<T extends { class: string; reason: string }>(failu
   })
 }
 
-/**
- * The most bytes of the list of failures and of that of unknown pull requests, and, once a list is cut, the most
- * characters of a reason and the most Works of an entry of failures.
- */
-const LIST_BYTES = 64 * 1024
-const CUT_REASON = 300
-const CUT_WORKS = 20
+/** The most entries of a list of `grouped`, and of one entry the most characters of its reason and the most Work IDs. */
+const ENTRIES = 30
+const REASON = 300
+const WORKS = 20
 
-/** How many entries, from the first, a list has room for. */
-function fitting(entries: readonly object[]): number {
-  let room = LIST_BYTES
-  const end = entries.findIndex((entry) => (room -= Buffer.byteLength(JSON.stringify(entry))) < 0)
-  return end === -1 ? entries.length : end
-}
 /** The cut may fall between the two halves of a character: the first half goes too. */
-const cutReason = (reason: string) => (reason.length <= CUT_REASON ? reason : `${reason.slice(0, CUT_REASON - 1).replace(/[\uD800-\uDBFF]$/, '')}…`)
+const cutReason = (reason: string) => (reason.length <= REASON ? reason : `${reason.slice(0, REASON - 1).replace(/[\uD800-\uDBFF]$/, '')}…`)
 
 /**
- * The first entries of the list that have room. A client may refuse a field it does not know, so how many are left out is
- * said in the reason of the last entry; it is also what the counts of the states leave of `recorded`, less the entries shown.
+ * How each list of Works that can be long is given: grouped by class and reason, each entry with its count and its first
+ * Works. Those without a reason come first, then the largest. The last entry stands for all that have no room.
  */
-function cutUnknown(unknown: Report['pullRequests']['unknown']): Report['pullRequests']['unknown'] {
-  if (fitting(unknown) === unknown.length) return unknown
-  const short = unknown.map((entry) => ({ ...entry, reason: cutReason(entry.reason) }))
-  // At least one is shown: with its reason cut, an entry is far smaller than the room.
-  const shown = short.slice(0, fitting(short))
-  const omitted = unknown.length - shown.length
-  const last = shown.at(-1)!
-  return omitted === 0
-    ? shown
-    : [...shown.slice(0, -1), { ...last, reason: `${last.reason}; ${omitted} more pull requests of unknown state are left out of this list` }]
+function grouped<C extends string>(ones: { id: string; class: C; reason: string }[]) {
+  const groups = groupFailures(ones).sort((a, b) => Number(a.reason !== '') - Number(b.reason !== '') || b.members.length - a.members.length)
+  const rest = groups.length > ENTRIES ? groups.splice(ENTRIES - 1) : []
+  if (rest.length) groups.push({ class: rest[0]!.class, reason: `${rest.length} other reasons`, members: rest.flatMap(({ members }) => members) })
+  return groups.map(({ class: kind, reason, members }) => ({
+    class: kind,
+    reason: cutReason(reason),
+    count: members.length,
+    works: members.slice(0, WORKS).map(({ id }) => id),
+  }))
 }
 
-/**
- * The failed Works by class, those of class `other` by reason too. A list without room for all is grouped as `status`
- * groups it and cut: the classes without a reason first, then the entries with the most Works. As in `cutUnknown`, a reason
- * says how many are left out.
- */
+/** The failed Works by class, those of class `other` by reason too. */
 function failuresOf(views: WorkView[]): Report['failures'] {
   const failed = views
     .filter((view) => view.status === 'failed')
@@ -299,39 +286,7 @@ function failuresOf(views: WorkView[]): Report['failures'] {
       const kind = failureClass(view)
       return { id: view.id, class: kind, reason: kind === 'other' ? (view.reason ?? 'no reason was recorded') : '' }
     })
-  const entry = (kind: Report['failures'][number]['class'], works: string[], reason: string) => ({ class: kind, works, ...(reason === '' ? {} : { reason }) })
-  const whole = [...Map.groupBy(failed, (one) => `${one.class} ${one.reason}`).values()].map((same) =>
-    entry(
-      same[0]!.class,
-      same.map(({ id }) => id),
-      same[0]!.reason,
-    ),
-  )
-  if (fitting(whole) === whole.length) return whole
-  const entries = groupFailures(failed)
-    .sort((a, b) => Number(a.reason !== '') - Number(b.reason !== '') || b.members.length - a.members.length)
-    .map(({ class: kind, reason, members }) => {
-      const omitted = members.length - CUT_WORKS
-      const says = [...(reason === '' ? [] : [cutReason(reason)]), ...(omitted > 0 ? [`${omitted} more Works of this entry are left out`] : [])]
-      return {
-        entry: entry(
-          kind,
-          members.slice(0, CUT_WORKS).map(({ id }) => id),
-          says.join('; '),
-        ),
-        count: members.length,
-      }
-    })
-  const room = fitting(entries.map((one) => one.entry))
-  const shown = entries.slice(0, room).map((one) => one.entry)
-  const omitted = entries.slice(room).reduce((sum, { count }) => sum + count, 0)
-  const last = shown.at(-1)!
-  return omitted === 0
-    ? shown
-    : [
-        ...shown.slice(0, -1),
-        { ...last, reason: `${last.reason === undefined ? '' : `${last.reason}; `}${omitted} more failed Works are left out of this list` },
-      ]
+  return grouped(failed).map(({ reason, ...entry }) => ({ ...entry, ...(reason === '' ? {} : { reason }) }))
 }
 
 export function report(input: ReportInput): Report {
@@ -351,15 +306,11 @@ export function report(input: ReportInput): Report {
   const groups = openers.map((first) => ({ first, repairs: repairsOf.get(first.id) ?? [], state: pullRequests.get(first.id) }))
 
   const count = { open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, mergedRepairedInside: 0 }
-  const unknown: Report['pullRequests']['unknown'] = []
+  const unknown: { id: string; class: ''; reason: string }[] = []
   const accepted: ReturnType<typeof workerAttempts> = []
   for (const { first, repairs, state } of groups) {
     if (!state || state.state === 'unknown') {
-      unknown.push({
-        work: first.id,
-        ...(first.publication?.url === undefined ? {} : { url: first.publication.url }),
-        reason: state?.state === 'unknown' ? state.reason : 'the pull request was not read',
-      })
+      unknown.push({ id: first.id, class: '', reason: state?.state === 'unknown' ? state.reason : 'the pull request was not read' })
       continue
     }
     count[state.state]++
@@ -376,7 +327,7 @@ export function report(input: ReportInput): Report {
       ...count,
       repairWorks,
       repairsPerPullRequest: groups.length === 0 ? 0 : repairWorks / groups.length,
-      unknown: cutUnknown(unknown),
+      unknown: grouped(unknown).map(({ class: _class, ...entry }) => entry),
     },
     acceptedOutcomes: { count: count.merged, ...spentOn(accepted) },
     failures: failuresOf(views),

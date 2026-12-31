@@ -200,7 +200,7 @@ test('research.show gives each field of a result, and each passage with its sour
     conclusion: 'Use the oldest waiting age first.\nIt beats depth.',
     evidence: 'partly found',
     missing: 'no measurements.',
-    findings: ['Show the age, then the count.', 'Keep the limit.'],
+    findings: '- Show the age,\n  then the count.\n  > Monitor the queue latency.\n\n  Source: https://example.org/wiki/A_(b)\n- Keep the limit.',
     citations: [
       { quote: 'Monitor the queue latency.\nNot the backlog.', ...latency },
       { quote: 'Second passage.', ...latency },
@@ -213,7 +213,7 @@ test('research.show gives each field of a result, and each passage with its sour
     result: 'full',
   })
   const failed = await showResearch(works, artifacts, store, 'w-4')
-  assert.deepEqual([failed.reason, failed.conclusion, failed.findings, failed.citations], ['no Worker is left', undefined, [], []])
+  assert.deepEqual([failed.reason, failed.conclusion, failed.findings, failed.citations], ['no Worker is left', undefined, undefined, []])
   assert.equal(
     (await showResearch([work('w-6', 6, { result: 'short' })], artifacts, store, 'w-6')).conclusion,
     'Yes.',
@@ -224,7 +224,11 @@ test('research.show gives each field of a result, and each passage with its sour
   delete (shapes.events[0] as { workflow: { task?: object } }).workflow.task
   const { question, conclusion, evidence, missing, findings, citations } = await showResearch([shapes], artifacts, keeping(), 'w-7')
   assert.deepEqual([question, conclusion, evidence, missing], [{}, 'Take it.', 'partly found', '`cost` is missing.'], 'an old Task is plain text')
-  assert.deepEqual(findings, ['Do the first.', 'Do the second It is cheap.'], 'no introduction, no notice of the Host, nothing of the next section')
+  assert.equal(
+    findings,
+    'Two changes follow:\n\n1. Do the first.\n2. Left out: a statement, as no citation check lists its passage as found ([r:9]).\n\n### Do the second\n\nIt is cheap.',
+    'the whole section, and nothing of the next',
+  )
   assert.deepEqual(
     citations.map(({ quote, state }) => [quote, state]),
     [
@@ -232,25 +236,10 @@ test('research.show gives each field of a result, and each passage with its sour
       ['Words nobody has.', 'not found'],
     ],
   )
-  const section = (text: string) => readResult(`Yes.\n\n## Findings\n\n${text}`, false).findings
-  assert.deepEqual(
-    section(
-      'Do A, as the page says:\n\n> Words.\n\nSource: https://example.org/\n\nLeft out: a passage, as no citation check lists it as found ([r:9]).\n\nDo B.',
-    ),
-    ['Do A, as the page says:', 'Do B.'],
-    'a claim that leads into its quotation is no introduction',
-  )
-  assert.deepEqual(section('- Do A.\n\nLeft out: a quotation no citation check found.\n\n- Do B.'), ['Do A.', 'Do B.'])
-  for (const [text, findings, why] of [
-    ['1. Do A.\n2. Do B.\n\nAlso remove C.', ['Do A.', 'Do B.', 'Also remove C.'], 'a paragraph below a list is one of its own'],
-    ['### Do A\n\nIt is cheap.\n\n- Do B.', ['Do A It is cheap.', 'Do B.'], 'a heading leads what is below it'],
-    [
-      '- Do A:\n\n~~~\n# a\n\n- b\n> c\nSource: https://example.org/\n~~~\n\nDo B.',
-      ['Do A: ~~~ # a - b > c Source: https://example.org/ ~~~', 'Do B.'],
-      'a code fence holds no heading, item or paragraph of its own, also one with a quotation that the citation check reads',
-    ],
-  ] as const)
-    assert.deepEqual(section(text), findings, why)
+  const fenced = '    indented first\n\n~~~\n# a\n\n- b\n> c\nSource: https://example.org/\n~~~\n\n---\n\nDo  B.'
+  assert.equal(readResult(`Yes.\n\n## Findings\n\n${fenced}\n\n## Annex`, false).findings, fenced, 'a code fence holds no heading, and no space is changed')
+  const numbered = '## 1. Do A\n\nIt is cheap.\n\n## 2. Do B'
+  assert.equal(readResult(`Yes.\n\n## Findings\n\n${numbered}\n\n## Annex`, false).findings, numbered, 'headings numbered from 1 belong to the section')
   await assert.rejects(showResearch(works, artifacts, store, 'w-3'), /refused|not research/)
   await assert.rejects(showResearch(works, artifacts, store, 'w-9'), /holds no Work w-9/)
 })
@@ -392,7 +381,7 @@ test('research.list gives the research Works alone, newest first, by every filte
   assert.equal([...plain!.conclusion!].length, 400)
   assert.ok(plain!.conclusion!.endsWith('…'))
   const [full] = (await list({ topic: 'soil' })).results
-  assert.deepEqual([full!.findings, full!.citations, full!.evidence, plain!.findings], [2, { found: 3, total: 6 }, 'partly found', 1])
+  assert.deepEqual([full!.citations, full!.evidence, 'findings' in full!], [{ found: 3, total: 6 }, 'partly found', false])
   const ideas = work('w-6', 6, { workflow: 'brainstorm', key: 'schedule/ideas/1' })
   for (const step of (ideas.events[0] as unknown as { workflow: { steps: { capability: string }[] } }).workflow.steps)
     step.capability = step.capability.replace('research.investigate', 'brainstorm.idea')
@@ -443,36 +432,23 @@ test('a result waits until it is marked, is overdue once it waited longer than t
   assert.equal(read, 1, 'only the Task of the running Work is read again')
 })
 
-test('a result that succeeded without a proposal that can be read says so in research.show and in the list', async () => {
-  texts.set('empty', 'Yes.\n\n## Findings\n\n- Left out: a statement, as no citation check lists its passage as found ([r:9]).')
-  texts.set('lead', 'Yes.\n\n## Findings\n\n**Two changes follow:**\n\n> Words on the page.\n\nSource: https://example.org/other')
-  texts.set('item', 'Yes.\n\n## Findings\n\n- Change this line:\n  > Words on the page.')
-  texts.set('titled', 'Yes.\n\n## Findings\n\n### Change this line\n\nIt says:\n\n> Words on the page.')
+test('a result that succeeded without a section Findings, or with an empty one, says so in research.show and in the list', async () => {
+  texts.set('empty', 'Yes.\n\n## Findings\n\n## Annex\n\nMore.')
+  texts.set('lead', 'Yes.\n\n## Findings\n\n**Two changes follow:**')
   const all = [
-    work('none', 6, { result: 'short' }),
-    work('empty', 5, { result: 'empty' }),
-    work('lead', 4, { result: 'lead' }),
-    work('item', 3, { result: 'item' }),
-    work('titled', 2, { result: 'titled' }),
+    work('none', 4, { result: 'short' }),
+    work('empty', 3, { result: 'empty' }),
+    work('lead', 2, { result: 'lead' }),
     work('some', 1),
     work('failed', 0, { status: 'failed' }),
   ]
   const own = keeping()
   const { results } = operations['research.list'].result.parse(await listResearch(all, artifacts, own, operations['research.list'].params.parse({})))
-  const notes = [
-    'the final text has no section Findings',
-    'the section Findings of the final text gives no proposal',
-    'the section Findings of the final text gives only a line that leads into something else',
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-  ]
+  const notes = ['the final text has no section Findings', 'the section Findings of the final text is empty', undefined, undefined, undefined]
   assert.deepEqual(
     results.map(({ note }) => note),
     notes,
   )
-  assert.equal(results[2]!.findings, 1, 'the line itself stays, for a reader to see')
   assert.deepEqual(
     await Promise.all(all.map(async ({ view }) => operations['research.show'].result.parse(await showResearch(all, artifacts, own, view.id)).note)),
     notes,
@@ -510,7 +486,6 @@ test('a Work whose text cannot be read is listed with what its record says and a
     admittedAt: all[1]!.view.admittedAt,
     endedAt: all[1]!.view.admittedAt,
     answeredBy: ['web/1', 'web/2'],
-    findings: 0,
     citations: { found: 0, total: 0 },
     overdue: true,
     note: results[1]!.note,
@@ -525,7 +500,10 @@ test('a Work whose text cannot be read is listed with what its record says and a
   // Kept while it could be read.
   own.kept.set('gone', { ...(await showResearch(works, artifacts, keeping(), 'w-5')), work: 'gone', result: 'gone' })
   const [, kept] = await listed({ text: 'nobody has' })
-  assert.deepEqual([kept!.findings, kept!.note], [2, 'the final text could not be searched: the bytes are missing'])
+  assert.deepEqual(
+    [kept!.conclusion, kept!.note],
+    ['Use the oldest waiting age first.\nIt beats depth.', 'the final text could not be searched: the bytes are missing'],
+  )
   assert.equal(own.kept.get('gone')!.note, undefined)
 
   const said: string[] = []
@@ -544,8 +522,8 @@ test('a Work whose text cannot be read is listed with what its record says and a
   }
   const shown = await showResearch(works, artifacts, store, 'w-5')
   assert.deepEqual(
-    [shown.findings.length, said],
-    [2, ['research: what the result w-5 says could not be kept: disk full\n']],
+    [shown.conclusion, said],
+    ['Use the oldest waiting age first.\nIt beats depth.', ['research: what the result w-5 says could not be kept: disk full\n']],
     'a store that cannot write refuses no read',
   )
   full = false

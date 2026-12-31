@@ -1538,7 +1538,7 @@ it('an earlier Host keeps its Attempt and resources until its port confirms stop
       lost.steps[0]!.attempts[0]!.reason!,
       slots === 1
         ? /^the Host stopped while the Attempt was running; nothing was kept: a reason$/
-        : /; nothing was kept: the Worker answered with what does not fit: change\./,
+        : /; nothing was kept: the ledger refuses what does not fit its schema: change\./,
     )
     assert.equal(lost.steps[0]!.attempts[0]!.change, undefined)
     if (slots === 1) assert.deepEqual(told, { work: orphan, step: 'implement', base: baseline.base }, 'the port is told what the Attempt was made on')

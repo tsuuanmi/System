@@ -28,7 +28,7 @@ import {
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, GitError, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
-import { fitCheckResult, fitFigures, fitLeft, fitWorkerResult, mustFit } from './fit.ts'
+import { fitFigures, mustFit, usableCheck } from './fit.ts'
 import { laterEvent } from './record.ts'
 import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
@@ -992,7 +992,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const base = baseOf(work, move)
       const shared = await sharedText(move.skills ?? [], base && { ...base, commit: move.kept ?? base.commit })
       const instructions = [move.instructions?.trimEnd(), shared].filter(Boolean).join('\n\n')
-      result = fitWorkerResult(
+      result = fitFigures(
         await worker.run({
           work: id,
           attempt: move.attempt,
@@ -1017,7 +1017,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           ...(work.admitted.tier === undefined || reading ? {} : { tier: work.admitted.tier }),
           signal,
         }),
-        move.attempt,
+        `Attempt ${move.attempt}`,
       )
       if (move.produces === 'text') {
         if (result.status === 'succeeded') {
@@ -1124,15 +1124,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       status: 'failed',
       reason,
     })
-    let returned
+    let result
     try {
-      returned = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal, hostPlace: hostPlaces.take })
+      result = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal, hostPlace: hostPlaces.take })
+      usableCheck(result)
     } catch (error) {
       return failed(`the Check could not be run: ${message(error)}`)
     }
-    const fitted = fitCheckResult(returned)
-    if ('misfit' in fitted) return failed(fitted.misfit)
-    const { result } = fitted
+    // Read once: the Verdict is of the exit code that is recorded.
+    const { exitCode, timedOut } = result
     // A result for another commit says nothing about this candidate.
     if (result.commit !== move.subject.commit) {
       return failed(`the Check ran on ${result.commit}, not on the candidate ${move.subject.commit}`)
@@ -1146,13 +1146,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       at: now(),
       step: move.step,
       attempt: move.attempt,
-      verdict: result.exitCode === 0 && !result.timedOut ? 'pass' : 'fail',
+      verdict: exitCode === 0 && !timedOut ? 'pass' : 'fail',
       subject: result.commit,
       name: check.name,
       run: check.run,
-      exitCode: result.exitCode,
+      exitCode,
       signal: result.signal,
-      timedOut: result.timedOut,
+      timedOut,
       durationMs: Math.max(0, Math.round(result.durationMs)),
       ...(stdout === undefined ? {} : { stdout }),
       ...(stderr === undefined ? {} : { stderr }),
@@ -1381,20 +1381,25 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       reason: `the Check ended with ${event.signal ?? `exit status ${event.exitCode}`} while ${stop}${output && `; its output: ${output}`}`,
     }
   }
-  /** Write how an Attempt ended. What does not fit the ledger never will, so the Attempt then failed. */
-  const recordEnd = async (id: string, { step, attempt }: { step: string; attempt: string }, event: Exclude<WorkEvent, Admitted>) => {
+  /** Write how an Attempt ended. What does not fit the ledger never will, so `otherwise` is written, with why: by default that the Attempt failed. */
+  const recordEnd = async (
+    id: string,
+    { step, attempt }: { step: string; attempt: string },
+    event: Exclude<WorkEvent, Admitted>,
+    otherwise = (why: string): Exclude<WorkEvent, Admitted> => ({
+      type: 'observed',
+      at: now(),
+      step,
+      attempt,
+      status: 'failed',
+      reason: `the outcome of the Attempt could not be recorded: ${why}`,
+    }),
+  ) => {
     try {
       await append(id, event)
     } catch (error) {
       if (error instanceof WriteFailed) throw error
-      await append(id, {
-        type: 'observed',
-        at: now(),
-        step,
-        attempt,
-        status: 'failed',
-        reason: `the outcome of the Attempt could not be recorded: ${message(error)}`,
-      })
+      await append(id, otherwise(message(error)))
     }
   }
   /** Executions return outcomes to the lane. Only the lane writes events. `worker` runs a Worker's Attempt. */
@@ -1469,13 +1474,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           // Not asked again before this is written, or it would be recorded twice.
           if (confirmed && !stopping.signal.aborted)
             outcomes.push(async () => {
-              const { change, reason } = answer === true ? ({} as Left) : fitLeft(answer)
+              const { change, reason } = answer === true ? ({} as Left) : answer
               const end = ending.get(attempt.id)?.event
               const left = { ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) }
               // A change that the Worker gave stands. Without one, this answer says what was kept, or why nothing was.
               const late = end?.change === undefined ? { ...left, ...(end?.reason && reason ? { reason: `${end.reason}; ${reason}` } : {}) } : {}
               if (end) await recordEnd(work.view.id, end, { ...end, ...late, at: now() })
-              else await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id, ...left })
+              else {
+                const lost = { type: 'attempt-lost' as const, at: now(), step: step.id, attempt: attempt.id }
+                await recordEnd(work.view.id, lost, { ...lost, ...left }, (why) => ({ ...lost, reason: `nothing was kept: ${why}` }))
+              }
               ending.delete(attempt.id)
               settling.delete(attempt.id)
             })

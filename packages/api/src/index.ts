@@ -440,7 +440,7 @@ const researchFields = {
   handled: z.object({ at: z.string(), to: handledTo, note: z.string().optional() }).strict().optional(),
   /** It succeeded, has no such mark, is no replay, and ended longer ago than the `overdueDays` of the `research` row. */
   overdue: z.literal(true).optional(),
-  /** That it succeeded without a finding that could be read, or that a text of it could not be read or searched, and why. */
+  /** That it succeeded without a section Findings or with an empty one, or that a text of it could not be read or searched, and why. */
   note: z.string().optional(),
 }
 /** What cleaning removes or would remove, by rule. */
@@ -1077,7 +1077,7 @@ export const operations = {
   }),
   'research.list': operation({
     summary:
-      'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many findings and checked quotations it has. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result gives no finding or could not be read. Replays are left out. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
+      'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many quotations it has and how many of them were found. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result has no section Findings or could not be read. Replays are left out. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
     read: true,
     params: z
       .object({
@@ -1107,7 +1107,7 @@ export const operations = {
     result: z
       .object({
         /** `conclusion` is cut to 400 characters here, and so are the missing points together. */
-        results: z.array(z.object({ ...researchFields, findings: count, citations: z.object({ found: count, total: count }).strict() }).strict()),
+        results: z.array(z.object({ ...researchFields, citations: z.object({ found: count, total: count }).strict() }).strict()),
         /** Set when there are more results: what to pass as `after`. */
         next: id.optional(),
       })
@@ -1115,7 +1115,7 @@ export const operations = {
   }),
   'research.show': operation({
     summary:
-      'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the findings, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result gives no finding or could not be read. The findings are proposals of a Worker, not facts.',
+      'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the section Findings as it was written, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result has no section Findings or could not be read. The findings are proposals of a Worker, not facts.',
     read: true,
     params: z.object({ work: id.describe('The Work ID, as research.list gives it.') }).strict(),
     result: z
@@ -1124,7 +1124,8 @@ export const operations = {
         question: z.object({ goal: z.string().optional(), decides: z.string().optional(), evidence: z.string().optional() }).strict(),
         /** What the synthesis says beside `evidence`, mostly what is missing. */
         missing: z.string().optional(),
-        findings: z.array(z.string()),
+        /** The section Findings of the final text as it was written; absent when there is none. */
+        findings: z.string().optional(),
         /** One for each passage. `reason` says why a page was `not opened`; `unchecked` is a passage no check speaks of. */
         citations: z.array(
           z
@@ -1282,12 +1283,17 @@ export const operations = {
             mergedRepairedInside: count.optional(),
             repairWorks: count,
             repairsPerPullRequest: z.number().nonnegative(),
-            /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. A long list is cut, and the reason of its last entry ends with how many are left out. */
-            unknown: z.array(z.object({ work: id, url: z.string().optional(), reason: z.string() }).strict()),
+            /** Pull requests whose state the git host could not give, grouped by why, as `failures` is; `works` are those that opened them. They are in no count of a state. */
+            unknown: z.array(z.object({ reason: z.string(), count, works: z.array(id) }).strict()),
           })
           .strict(),
         acceptedOutcomes: outcomeCost,
-        failures: z.array(z.object({ class: failureClass, works: z.array(id), reason: z.string().optional() }).strict()),
+        /**
+         * The failed Works by class, those of class `other` by reason too, with a name such as `<number>` where reasons differ
+         * only there. `works` holds the first 20 of `count`, which is absent from a Host that does not report it. Of more than
+         * 30 entries the last stands for all the others.
+         */
+        failures: z.array(z.object({ class: failureClass, reason: z.string().optional(), count: count.optional(), works: z.array(id) }).strict()),
         /** One entry for each Workflow with Works in the period, by its ID; absent from a Host that does not report them. */
         workflows: z.array(workflowSpent).optional(),
         /**

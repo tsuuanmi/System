@@ -562,8 +562,8 @@ test('the route of an answer reads its whole text in parts, only for a listed on
   const listed = researchList().results[0]!
   const show = (change: object) =>
     (() => {
-      const { findings: _findings, citations: _citations, ...fields } = listed
-      return { ...fields, question: {}, findings: [], citations: [], task: 'task', result: 'text', ...change }
+      const { citations: _citations, ...fields } = listed
+      return { ...fields, question: {}, citations: [], task: 'task', result: 'text', ...change }
     }) as never
   const parts = ['# One\n', 'two é']
   const citations = [{ quote: 'two', source: 'https://example.com/a', state: 'not opened', reason: 'HTTP 404' }]
