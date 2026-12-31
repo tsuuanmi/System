@@ -6,6 +6,7 @@ import { createServer, type AddressInfo, type Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { lives } from '../../host/tests/support/wait.ts'
 import { apply, rowConfig, type Dashboard } from '../src/row.ts'
 
 const STAND_IN = join(import.meta.dirname, 'support', 'tailscale.ts')
@@ -24,14 +25,6 @@ async function until<T>(what: string, ready: () => T, ms = 60_000): Promise<NonN
     if (value) return value
   }
   throw new Error(`not in ${ms} ms: ${what}; the row said: ${heard()}`)
-}
-
-const lives = (pid: number) => {
-  try {
-    return process.platform === 'linux' ? !/^\d+ \(.*\) Z/s.test(readFileSync(`/proc/${pid}/stat`, 'utf8')) : process.kill(pid, 0)
-  } catch {
-    return false
-  }
 }
 
 const listen = (port = 0) =>

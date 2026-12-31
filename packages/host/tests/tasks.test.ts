@@ -1,6 +1,6 @@
 /** The work list in the store, through a real Host: every change is kept, in what order the items stand, and what a restart, a kill and a backup leave. */
 import assert from 'node:assert/strict'
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
@@ -14,8 +14,8 @@ import { fold, recordSchema } from '../../work/src/record.ts'
 import { writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { placeOf, submitFor } from '../src/items.ts'
 import { listed, memoryTasks } from './fixtures/tasks.ts'
+import { launcher, serveHost } from './support/process.ts'
 
-const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 const cli = resolve(import.meta.dirname, '../../cli/bin/system.ts')
 const restoring = resolve(import.meta.dirname, '../../../docs/operations/restore-a-backup.md')
 const MACHINE = 'laptop-3k'
@@ -35,14 +35,7 @@ function homeOf(t: TestContext, projects: string[]): string {
   return home
 }
 async function serve(t: TestContext, home: string): Promise<ChildProcess> {
-  const child = spawn(process.execPath, [launcher, 'serve'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
-  t.after(() => void child.kill('SIGKILL'))
-  let said = ''
-  child.stderr!.setEncoding('utf8').on('data', (text) => (said += text))
-  await new Promise<void>((listening, failed) => {
-    child.stdout!.once('data', () => listening())
-    child.once('exit', (code) => failed(new Error(`the Host ended with ${code}: ${said}`)))
-  })
+  const { child } = await serveHost(environment(home), ({ child }) => t.after(() => void child.kill('SIGKILL')))
   return child
 }
 async function stop(child: ChildProcess, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {

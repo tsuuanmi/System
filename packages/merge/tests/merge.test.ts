@@ -5,11 +5,12 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test, type TestContext } from 'node:test'
+import { lives, until } from '../../host/tests/support/wait.ts'
 import { perform, type Handlers, type WorkView } from '../../api/src/index.ts'
 import { serve, socketPath } from '../../api/src/socket.ts'
 import { commitTree, git, treeOn } from '../../reports/tests/support/remote.ts'
@@ -227,13 +228,6 @@ function of(lines: string[], number: number): string {
   assert.equal(found.length, 1, lines.join('\n'))
   return found[0]!.replace(/^#\d+ [0-9a-f]{40} /, '')
 }
-const ended = (pid: number) => {
-  try {
-    return /\) [ZX] /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'))
-  } catch {
-    return true
-  }
-}
 /** Every row, a few at a time. Each one that fails is named, by its first value. */
 async function rows<Row extends readonly [string, ...unknown[]]>(cases: readonly Row[], check: (row: Row) => Promise<void>): Promise<void> {
   const failed: string[] = []
@@ -244,13 +238,6 @@ async function rows<Row extends readonly [string, ...unknown[]]>(cases: readonly
   await Promise.all(Array.from({ length: 6 }, next))
   assert.ok(!failed.length, failed.join('\n\n'))
 }
-async function until(holds: () => boolean, what: string) {
-  for (let tries = 0; !holds(); tries++) {
-    assert.ok(tries < 1200, what)
-    await new Promise((done) => setTimeout(done, 50))
-  }
-}
-
 describe('without --merge', { concurrency: 4 }, () => {
   test('one line for each open pull request says what would be done and why, and nothing is written', async (t) => {
     const here = site(t, { 3: stale, 4: asks, 5: lacks, 6: { ...merges, isDraft: true, ...HOLD }, 7: merges, 8: merges })
@@ -455,7 +442,7 @@ describe('with --merge', LINUX, () => {
       (['SIGINT', 'SIGHUP'] as const).map(async (signal) => {
         const here = site(t, { 7: merges }, { hang: 'comment' })
         const got = await here.act({ started: (child) => void until(() => here.pids.length === 1, 'gh runs').then(() => child.kill(signal)) })
-        await until(() => here.pids.every(ended), 'what it started is ended')
+        await until(() => here.pids.every((pid) => !lives(pid)), 'what it started is ended')
         return [got.status, got.lines.at(-1)!.split(';')[0]]
       }),
     )
@@ -610,7 +597,7 @@ describe('with --merge', LINUX, () => {
     assert.deepEqual([got.status, cut.status, stopped.status, slow.status, whole.writes, late.writes, last.writes], [1, 1, 1, 1, [], [], []])
     const pids = [...next.pids, ...whole.pids, ...told.pids]
     assert.equal(pids.length, 6)
-    await until(() => pids.every(ended), `still running: ${pids}`)
+    await until(() => pids.every((pid) => !lives(pid)), `still running: ${pids}`)
   })
 })
 
@@ -1033,7 +1020,7 @@ describe('what the program starts', LINUX, () => {
       const got = await here.act({ limits: { gh: 3 } })
       assert.match(of(got.lines, 7), told)
       assert.deepEqual([got.status, here.writes], [1, writes])
-      await until(() => here.pids.every(ended), `still running: ${here.pids}`)
+      await until(() => here.pids.every((pid) => !lives(pid)), `still running: ${here.pids}`)
     })
   })
 

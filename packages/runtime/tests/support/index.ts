@@ -10,7 +10,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { TestContext } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { snapshot } from '@system/git'
@@ -18,6 +17,8 @@ import type { WorkerRequest } from '@system/work'
 import { macos } from '../../../work/src/macos.ts'
 import { macosHere } from '../../../work/tests/support/macos.ts'
 import { runAttempt, type Machine } from '../../src/index.ts'
+
+export { until } from '../../../host/tests/support/wait.ts'
 
 /**
  * What the ID of each Attempt here starts with, of this run alone: the end of an Attempt ends every process of the user that
@@ -320,10 +321,6 @@ export function inTest(t: TestContext, real: SubprocessRuntime): SubprocessRunti
 /** Instructions that make the stand-in do `plan`. */
 export const told = (plan: object) => ({ instructions: `Change the README.\nFAKE ${JSON.stringify(plan)}` })
 
-/** Waits for what another process does; the deadline is only the backstop against a hang. */
-export async function until(done: () => boolean, what: string): Promise<void> {
-  for (const end = Date.now() + 120_000; !done(); await delay(50)) if (Date.now() > end) throw new Error(`${what} did not happen`)
-}
 /** The processes of this user whose file `name` in /proc holds `text`. */
 export const holding = (name: 'environ' | 'cmdline', text: string) =>
   fs

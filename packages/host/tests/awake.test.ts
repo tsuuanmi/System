@@ -1,14 +1,13 @@
 /** `host serve` keeps a Mac awake: a real Host, told it is on macOS, with a stand-in for caffeinate. */
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { after, test, type TestContext } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { test, type TestContext } from 'node:test'
 import { call, socketPath } from '@system/api/socket'
+import { launcher, serveHost, temporaryHome, type Serving } from './support/process.ts'
+import { lives, until } from './support/wait.ts'
 
-const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 const macos = resolve(import.meta.dirname, 'fixtures', 'macos.ts')
 
 /** Records its pid and arguments, then, like `caffeinate -w`, lives while the process it was given does. */
@@ -18,13 +17,8 @@ echo "$$ $*" >> "$0.log"
 while kill -0 "$3" 2>/dev/null; do sleep 0.1; done
 `
 
-/** The homes go after all tests: a test's clean-ups run in the order they were asked for, and its Host ends after this one. */
-const homes: string[] = []
-after(() => homes.forEach((home) => rmSync(home, { recursive: true, force: true })))
-
 function machine(platform: string, script = STAND_IN) {
-  const home = mkdtempSync(join(tmpdir(), 'system-awake-'))
-  homes.push(home)
+  const home = temporaryHome('system-awake-')
   const caffeinate = join(home, 'caffeinate')
   const log = `${caffeinate}.log`
   writeFileSync(caffeinate, script, { mode: 0o755 })
@@ -35,38 +29,24 @@ function machine(platform: string, script = STAND_IN) {
   return { home, caffeinate, log, env, started }
 }
 
-async function until(holds: () => boolean, what: string): Promise<void> {
-  for (const end = Date.now() + 120_000; !holds(); await sleep(20)) assert.ok(Date.now() < end, what)
-}
-
 /** Starts a serving command and waits until it listens. */
 async function serve(t: TestContext, env: NodeJS.ProcessEnv, command = ['serve']) {
-  const child = spawn(process.execPath, ['--import', macos, launcher, ...command], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-  const output = { stdout: '', stderr: '' }
-  child.stdout.on('data', (chunk) => (output.stdout += chunk))
-  child.stderr.on('data', (chunk) => (output.stderr += chunk))
-  const exited = new Promise<number | null>((done) => child.once('exit', done))
-  const stop = async () => {
-    child.kill('SIGTERM')
-    const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
-    try {
-      return await exited
-    } finally {
-      clearTimeout(timer)
+  let stop!: () => Promise<number | null>
+  const ended = ({ child, exited }: Serving) => {
+    stop = async () => {
+      child.kill('SIGTERM')
+      const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
+      try {
+        return await exited
+      } finally {
+        clearTimeout(timer)
+      }
     }
+    t.after(stop)
   }
-  t.after(stop)
-  await until(() => output.stdout.includes('\n') || child.exitCode !== null, 'the Host did not start')
+  const { child, output } = await serveHost(env, ended, { args: command, node: ['--import', macos] })
   assert.equal(child.exitCode, null, output.stderr)
   return { pid: child.pid!, output, stop, listening: JSON.parse(output.stdout) as { home?: string } }
-}
-
-const alive = (pid: number) => {
-  try {
-    return process.kill(pid, 0)
-  } catch {
-    return false
-  }
 }
 
 test('on macOS serve starts caffeinate once for its own pid, and none is left after the Host stops', { timeout: 300_000 }, async (t) => {
@@ -76,9 +56,9 @@ test('on macOS serve starts caffeinate once for its own pid, and none is left af
   await until(() => started().length > 0, 'caffeinate was not started')
   const [pid, ...args] = started()[0]!.split(' ')
   assert.deepEqual(args, ['-i', '-w', String(host.pid)])
-  assert.ok(alive(Number(pid)), 'it lives while the Host does')
+  assert.ok(lives(Number(pid)), 'it lives while the Host does')
   assert.equal(await host.stop(), 0)
-  await until(() => !alive(Number(pid)), 'caffeinate outlived the Host')
+  await until(() => !lives(Number(pid)), 'caffeinate outlived the Host')
   // The whole log: a second start whose line is not finished counts too.
   assert.equal(readFileSync(log, 'utf8'), `${pid} -i -w ${host.pid}\n`)
   assert.equal(host.output.stderr, '')
