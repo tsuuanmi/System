@@ -581,6 +581,7 @@ test('a passage of a paper is found across the formatting inside a sentence, and
       '<p>Counts in <bold>all wells</bold><sup><italic>a</italic></sup> &lt;italic&gt; fell twice.</p><p>Later they rose by <inline-formula><tex-math>x</tex-math></inline-formula> percent <inline-graphic/> daily.</p>' +
       '<p>Mice slept <xref ref-type="bibr" rid="B2"/> longer, ate <inline-supplementary-material xlink:href="s1.pdf" /> less, ran <xref ref-type="bibr" rid="B3"></xref> faster, ' +
       'drank <sup>\n</sup> more, swam <xref rid="B4">&#x000a0;</xref> slower and <sup>in <sup/>one</sup> case <bold>dug <bold>in</bold></bold> deep.</p>' +
+      '<p>It rose<italic> </italic>twice<bold>&#x000a0;</bold>then. It fell <xref rid="B5"><italic> </italic></xref>again.</p>' +
       '<table><tr><td><bold>Dose</bold></td><td><bold>Rate</bold></td></tr></table></sec></body><back/>',
   )
   // The second is read in a thread.
@@ -593,13 +594,14 @@ test('a passage of a paper is found across the formatting inside a sentence, and
   const found = [
     'Growth of Escherichia coli slowed',
     'slowed in both groups [1].',
-    // The mark behind a word is no part of it.
-    'Counts in all wells',
     'wellsa <italic> fell twice.',
     // Words beside an element that has none.
     'Mice slept',
     'less, ran',
     'one case dug in deep.',
+    // An element that formats a space.
+    'It rose twice then.',
+    'rose',
   ]
   const apart = [
     'ResultsGrowth of Escherichia',
@@ -614,6 +616,9 @@ test('a passage of a paper is found across the formatting inside a sentence, and
     'swam slower',
     'slower and in one case',
     'Growth of Escherichia coli stopped',
+    // The mark is a letter.
+    'Counts in all wells',
+    'It fell again',
   ]
   for (const number of papers.keys()) {
     const address = `https://pmc.ncbi.nlm.nih.gov/articles/PMC${number}/`
@@ -825,6 +830,85 @@ The passages not found or not opened here were found by an earlier`),
   )
 })
 
+test('a passage neither joins two digits nor begins or ends within a word at a formatting tag, on a paper and on a page', { timeout: 60_000 }, async (t) => {
+  const link = (words: string) => `<a href="https://source.test/a/long/address/of/a/reference#${encodeURIComponent(words)}">${words}</a>`
+  // Each text as a paper and as a page has it, the passages it says and those it does not.
+  const texts: [paper: string, html: string, held: string[], absent: string[]][] = [
+    [
+      'Cultures grew to 10<sup>6</sup> cells.',
+      'Cultures grew to 10<sup>6</sup> cells.',
+      ['Cultures grew to 10 6 cells.', 'Cultures grew'],
+      ['Cultures grew to 106 cells.', 'Cultures grew to 10', 'Cultures grew to 10**6** cells.', '6 cells.'],
+    ],
+    [
+      'It was non<italic>significant</italic> overall.',
+      'It was non<i>significant</i> overall.',
+      ['It was nonsignificant overall.'],
+      ['significant overall', 'It was non'],
+    ],
+    // Here the page as served has the passage without a tag in it.
+    [
+      'We saw non<italic>significant change</italic> there.',
+      'We saw non<em class="a">significant change</em> there.',
+      ['change there.'],
+      ['significant change'],
+    ],
+    [
+      'Of them 5<xref rid="B1">12</xref> patients died.',
+      `Of them 5<sup>${link('12')}</sup> patients died.`,
+      ['patients died.', 'Of them 5 [12] patients'],
+      ['Of them 512 patients died', 'Of them 5', '12 patients died.'],
+    ],
+    ['He met 3<sup><xref rid="B3">14 old friends</xref></sup> here.', `He met 3<sup>${link('14 old friends')}</sup> here.`, [], ['14 old friends']],
+    ['The limit is 2<sup>10</sup> bytes.', 'The limit is 2<sup>10</sup> bytes.', [], ['The limit is 210 bytes', 'The limit is 2']],
+    [
+      'Of H<sub>2</sub>O we drank 5 cm<sup>2</sup> now.',
+      'Of H<sub>2</sub>O we drank 5 cm<sup>2</sup> now.',
+      ['Of H2O we drank 5 cm2 now.'],
+      ['Of H', 'we drank 5 cm', 'O we drank'],
+    ],
+    // A mark behind a word is no part of it, when it is one of digits.
+    [
+      'Seen in <italic>all wells</italic><sup><xref rid="B1">12</xref>,<xref rid="B2">13</xref></sup> and mice<xref rid="T1">a</xref> or rats<xref rid="T2">2b</xref> too.',
+      `Seen in <i>all wells</i><sup>${link('12')},${link('13')}</sup> and mice<sup>${link('a')}</sup> or rats<sup>${link('2b')}</sup> too.`,
+      ['Seen in all wells', 'Seen in all wells12,13 and'],
+      ['and mice', 'or rats', '12,13 and'],
+    ],
+    [
+      'Shown for both groups [<xref rid="B1">1</xref>] of <italic>E. coli</italic> in <bold>1</bold> 000 runs, <bold>5</bold>% of 该药对<bold>儿童</bold>无效.',
+      `Shown for both groups [${link('1')}] of <i>E. coli</i> in <b>1</b> 000 runs, <b>5</b>% of 该药对<b>儿童</b>无效.`,
+      ['Shown for both groups [1]', 'groups [1] of E. coli in 1000 runs', 'E. coli', '5% of', '儿童', '该药对'],
+      [],
+    ],
+  ]
+  // The second of each is read in a thread.
+  const long = 'Other words. '.repeat(6000)
+  const paper = (words: string) => paperXml(`<body>${texts.map(([one]) => `<p>${one}</p>`).join('')}<p>${words}</p></body>`)
+  const page = (words: string) =>
+    `<body>${texts.map(([, one]) => `<p>${one}</p>`).join('')}<p><a>Home</a><a>About</a> <b>Fig</b><span>ures</span> 7<a><sup>8</sup></a> mice, <b>super<wbr>natural 10<wbr>000</b></p><p>${words}</p></body>`
+  await servePapers(t, (host, path, res) => {
+    if (host === 'page.test') return res.end(page(path.endsWith('1') ? long : ''))
+    res.end(host === paperService ? paper(path.endsWith('1') ? long : '') : browserWall)
+  })
+  const gate = citationWorkers(async () => '127.0.0.1')[1]!
+  const held = texts.flatMap(([, , one]) => one)
+  const absent = texts.flatMap(([, , , one]) => one)
+  // Elements that a page can show apart by its style: a passage still begins and ends at them.
+  const apart = ['Home', 'About', 'ures', 'ures 7', 'natural 10000']
+  const wrong: string[] = []
+  for (const n of [0, 1])
+    for (const [address, more, joined] of [
+      [`https://pmc.ncbi.nlm.nih.gov/articles/PMC${n}/`, [], []],
+      [`https://page.test/${n}`, apart, ['ures 78 mice', '8 mice']],
+    ] as const) {
+      const passages = [...held, ...more, ...absent, ...joined]
+      const { text } = await gate.run(workerRequest(`${passages.map((passage) => `> ${passage}`).join('\n>\n')}\nSource: ${address}`))
+      const found = new Set([...text!.matchAll(/^- found: \[report:(\d+)\]/gm)].map(([, i]) => Number(i) - 1))
+      for (const [i, passage] of passages.entries())
+        if (found.has(i) !== i < held.length + more.length) wrong.push(`${address}: ${passage}: ${found.has(i) ? 'found' : 'not found'}`)
+    }
+  assert.deepEqual(wrong, [])
+})
 test('a passage is found only where the page says it, and a page that shows no text proves nothing absent', { timeout: 60_000 }, async (t) => {
   const html = 'text/html; charset=utf-8'
   const plain = 'text/plain; charset=utf-8'
@@ -863,12 +947,12 @@ test('a passage is found only where the page says it, and a page that shows no t
       ['Costs 35 there', 'Deaths 3 5 now'],
       ['Losses 35 now', 'Gains 35 now', 'Deaths 35 now', 'Births 35 now', 'Men 35 now'],
     ],
-    // What stands apart on the page without a space in its source, and where an element begins or ends; within one text a passage cannot begin.
+    // What stands apart on the page without a space in its source, and where an element begins or ends, unless it formats words; within one text a passage cannot begin.
     [
       html,
       '<h2>Aim</h2><div>it helped</div><ul><li>first</li><li>second</li></ul>lines<br>end in 2020<sup>12</sup><img src="/c">9 came.<p><b>METHODS</b>We <i>4</i>5% in\u00adhuman super<wbr>natural</p>',
-      ['it helped', 'second', 'lines', 'end in 2020', '9 came.', 'METHODS', 'We 45%', 'Aim it helped', 'inhuman', 'natural'],
-      ['METHOD', 'e 45%', 'human'],
+      ['it helped', 'second', 'lines', '9 came.', 'Aim it helped', 'inhuman', 'natural'],
+      ['METHOD', 'e 45%', 'human', 'end in 2020', 'METHODS', 'We 45%', 'We 4'],
     ],
     // The markup counts for several words only, and an escape of a script before them is no letter of theirs.
     [
