@@ -31,4 +31,5 @@ on its own `SYSTEM_HOME` ([evidence map](../../project.md#evidence-map)). Never 
 ## 3. The pull request
 
 A session outside a Work opens one to `dev`, after the [template](../../../.github/pull_request_template.md), with the tests you
-ran, and for each behaviour its test and what turned it red.
+ran, and for each behaviour its test and what turned it red. Opening and pushing run no CI:
+[start it](../../../docs/operations/work-and-clients.md#start-ci).

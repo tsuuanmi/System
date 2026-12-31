@@ -25,11 +25,11 @@ One Check gates integration. Every control that protects nothing yet is off, wit
 
 All in the one command `pnpm check`: `docs.py check`; the lint of [`biome.json`](../../biome.json); the typecheck; every test, but those a run skips, such as a real agent, which costs money, or one whose platform or program is not there; the test of the package layers; the test that opens the store of the previous release.
 
-Outside stay `docs.py impact`, a CI job on every pull request; the rehearsal with real Accounts, a [step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit); and the [tests on macOS](../../.agents/project.md#the-run-on-macos), once a day and before a release.
+Outside stay `docs.py impact`, a CI job for pull requests; the rehearsal with real Accounts, a [step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit); and the [tests on macOS](../../.agents/project.md#the-run-on-macos), once a day and before a release.
 
 ### Tests of documents
 
-When every file that differs from the common ancestor with `origin/dev` is Markdown, `pnpm check` runs only the tests that [`scripts/tests.ts`](../../scripts/tests.ts) names for them; in every other case, also when no file differs or the choice fails, all. Its line `tests:` says which. CI runs every test on every pull request.
+When every file that differs from the common ancestor with `origin/dev` is Markdown, `pnpm check` runs only the tests that [`scripts/tests.ts`](../../scripts/tests.ts) names for them; in every other case, also when no file differs or the choice fails, all. Its line `tests:` says which. [CI](../operations/work-and-clients.md#start-ci) runs every test.
 
 ## The condition
 

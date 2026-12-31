@@ -171,3 +171,10 @@ test('the tests of a checkout keep what they compiled in its own `node_modules`,
   const cache = /cache <(.*)>/.exec(stdout)?.[1] ?? ''
   assert.ok(cache.startsWith(join(dir, 'node_modules') + sep), `the cache is ${cache}`)
 })
+
+test('CI runs for a pull request only when it is marked ready, and `check` also on a push to `dev` and `main`', () => {
+  const on = (name: string) => (parse(readFileSync(join(ROOT, '.github/workflows', name), 'utf8')) as { on: unknown }).on
+  const marked = { pull_request: { types: ['ready_for_review'] } }
+  assert.deepEqual(on('check.yml'), { ...marked, push: { branches: ['dev', 'main'] } })
+  assert.deepEqual(on('docs.yml'), marked)
+})

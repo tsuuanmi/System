@@ -3,16 +3,20 @@ name: check
 # The Check of the Development phase (docs/architecture/development-phase.md), divided over jobs that run at once: the parts of `pnpm check`, the command
 # a contributor runs, and `pnpm host check`. The job `check` stands for all of them. packages/gate/tests/workflow.test.ts
 # holds this file to that. A clean runner also proves the setup guide's steps.
+#
+# For a pull request it runs only when that is marked ready, not at a push: the Host runs the Check on each commit of a Work.
+# Never skip a job for a draft with an `if` instead: GitHub counts a skipped required job as passed.
 on:
   pull_request:
+    types: [ready_for_review]
   push:
     branches: [dev, main]
 
 permissions:
   contents: read
 
-# A newer push to a pull request replaces its run. A push to dev or main never does: a release needs the Check of its own
-# commit, so each such run is a group of its own.
+# A pull request that is marked ready again replaces its run. A push to dev or main never does: a release needs the Check of
+# its own commit, so each such run is a group of its own.
 concurrency:
   group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
