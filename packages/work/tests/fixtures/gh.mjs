@@ -175,6 +175,8 @@ async function call(args, env, input) {
       state.prs.push(pr)
       // Someone closes it at once.
       if (state.closeNew) pr.state = 'CLOSED'
+      // Every call after this one fails.
+      if (state.mode === 'unreachable-after-create') state.mode = 'unreachable'
       save()
       if (state.mode === 'lost-create') fail('the answer was lost')
       out += `${pr.url}\n`
