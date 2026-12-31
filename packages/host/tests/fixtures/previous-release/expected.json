@@ -1,17 +1,18 @@
 {
- "release": "4fe277404a2c1aacf44fac5369e5e0671a35510a",
+ "release": "577760fd6d972130ba99e288ec6c0b0400a05b4f",
  "ended": [
   {
-   "id": "w-196da9437a0611dc",
+   "id": "w-0547d1cf1fcf2614",
    "status": "succeeded",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -24,7 +25,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-196da9437a0611dc.implement.1",
+       "id": "w-0547d1cf1fcf2614.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -40,17 +41,17 @@
         ]
        },
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:eef0250431de02cde770ef67ceed1445777915cbdf0839941e09d772da5689ff",
+       "prompt": "sha256:a1231d19b175282a0c1e36389bfecbb29bd498bec4a120ef2f9540ee142650cd",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 31
+        "durationMs": 30
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:14.206Z",
-       "endedAt": "2026-12-29T06:25:14.337Z"
+       "startedAt": "2026-12-30T16:48:06.414Z",
+       "endedAt": "2026-12-30T16:48:06.538Z"
       }
      ]
     },
@@ -60,28 +61,28 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-196da9437a0611dc.check.1",
+       "id": "w-0547d1cf1fcf2614.check.1",
        "status": "succeeded",
-       "startedAt": "2026-12-29T06:25:14.340Z",
-       "endedAt": "2026-12-29T06:25:14.403Z"
+       "startedAt": "2026-12-30T16:48:06.541Z",
+       "endedAt": "2026-12-30T16:48:06.619Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "aa6bc1049331b5e9e72adfb3ec17ca51b68663e6",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "3a1346e1af95ead59ebd9a0fdc3bcefc5075b6b4",
     "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "pass",
-    "subject": "aa6bc1049331b5e9e72adfb3ec17ca51b68663e6",
+    "subject": "3a1346e1af95ead59ebd9a0fdc3bcefc5075b6b4",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 0,
     "timedOut": false,
-    "durationMs": 13,
+    "durationMs": 32,
     "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
    },
@@ -91,25 +92,26 @@
    },
    "integration": {
     "state": "done",
-    "branch": "system/w-196da9437a0611dc"
+    "branch": "system/w-0547d1cf1fcf2614"
    },
    "acceptance": "unverified",
    "events": 7,
-   "admittedAt": "2026-12-29T06:25:14.156Z",
-   "updatedAt": "2026-12-29T06:25:14.413Z"
+   "admittedAt": "2026-12-30T16:48:06.368Z",
+   "updatedAt": "2026-12-30T16:48:06.629Z"
   },
   {
-   "id": "w-f1e184dc368c4da2",
+   "id": "w-16d7209089b64e14",
    "status": "failed",
-   "reason": "the Check \"answer\" failed on ab36b3a8aca8 (exit status 1); integration is blocked",
+   "reason": "the Check \"answer\" failed on 078ddc09790e (exit status 1); integration is blocked",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -122,7 +124,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-f1e184dc368c4da2.implement.1",
+       "id": "w-16d7209089b64e14.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -138,7 +140,7 @@
         ]
        },
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:c49ce7b35dcde2c73d9830e373d892ae7b63c8278fa64800a3faec52fc80befb",
+       "prompt": "sha256:fa1f78c16b83184d85f1cea3a3fcaf6042aa06851e9bc00409318a93ccd6c4b1",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
@@ -147,8 +149,8 @@
         "durationMs": 29
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:14.753Z",
-       "endedAt": "2026-12-29T06:25:14.871Z"
+       "startedAt": "2026-12-30T16:48:06.935Z",
+       "endedAt": "2026-12-30T16:48:07.053Z"
       }
      ]
     },
@@ -158,29 +160,29 @@
      "state": "failed",
      "attempts": [
       {
-       "id": "w-f1e184dc368c4da2.check.1",
+       "id": "w-16d7209089b64e14.check.1",
        "status": "failed",
        "reason": "exit status 1",
-       "startedAt": "2026-12-29T06:25:14.872Z",
-       "endedAt": "2026-12-29T06:25:14.933Z"
+       "startedAt": "2026-12-30T16:48:07.055Z",
+       "endedAt": "2026-12-30T16:48:07.115Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "ab36b3a8aca833885e1c444f2fdfeebd0d00944f",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "078ddc09790eb7abab6ce2bf281cf42b78223551",
     "tree": "ee4c047c7f026ad394c9cd46c6acf138e18994dd",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "fail",
-    "subject": "ab36b3a8aca833885e1c444f2fdfeebd0d00944f",
+    "subject": "078ddc09790eb7abab6ce2bf281cf42b78223551",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 1,
     "timedOut": false,
-    "durationMs": 12,
+    "durationMs": 13,
     "stdout": "sha256:622beab10e52b4d329fd496f80ac2b176e82ac05271bae0bffa418f73ff28f9f",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
    },
@@ -189,8 +191,8 @@
    },
    "acceptance": "unverified",
    "events": 6,
-   "admittedAt": "2026-12-29T06:25:14.748Z",
-   "updatedAt": "2026-12-29T06:25:14.935Z"
+   "admittedAt": "2026-12-30T16:48:06.932Z",
+   "updatedAt": "2026-12-30T16:48:07.116Z"
   },
   {
    "id": "w-d9b719d5898bc6d2",
@@ -214,18 +216,18 @@
        "worker": "claude-code/1",
        "summary": "a proposal",
        "log": "sha256:f6ef6ae831dd7280a40759d14bddd51e4cce496aecf49ab22252b6ebf0bf1bf7",
-       "prompt": "sha256:6128e0077ec106fae60064ec08b8f313e2a6bcc3057ff161350ab946437ee955",
+       "prompt": "sha256:a4a86ebf8269fad6de023938eb122f17b278a56c9c3ec41eaec7aa04d202aad4",
        "output": "sha256:69b37a9da93d0737727f63dae3757d05d2a7093197dfb3a2d366e28a081db925",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 30
+        "durationMs": 28
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:15.309Z",
-       "endedAt": "2026-12-29T06:25:15.376Z"
+       "startedAt": "2026-12-30T16:48:07.485Z",
+       "endedAt": "2026-12-30T16:48:07.549Z"
       }
      ]
     },
@@ -240,18 +242,18 @@
        "worker": "claude-code/1",
        "summary": "a proposal",
        "log": "sha256:766ed02697192e1028c8a1e154b0b3184ce53b99aeeb545b8df016302e35952c",
-       "prompt": "sha256:c0a30322dac214f9c0203d60dd862d43929b1b038dccaf4a477b9923682173a5",
+       "prompt": "sha256:c49224bb0cdb9975c8e668fc565a865901db93b7134393227a21ce6d483e7230",
        "output": "sha256:54ac4df3621bc394a8a8a321492f37988b2ad57411c920045f52f81dda9189af",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 32
+        "durationMs": 29
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:15.378Z",
-       "endedAt": "2026-12-29T06:25:15.444Z"
+       "startedAt": "2026-12-30T16:48:07.551Z",
+       "endedAt": "2026-12-30T16:48:07.614Z"
       }
      ]
     },
@@ -266,18 +268,18 @@
        "worker": "claude-code/2",
        "summary": "a proposal",
        "log": "sha256:5d5cae345126f866fcaa79ada1399c961a2e172044a0c4effd0191013522d79a",
-       "prompt": "sha256:0dca3c29c1fe99d00271bdcff25b396bb6087b0d6e5d52f6b39e5faa754b7a99",
+       "prompt": "sha256:cc35be23805e3488ede76daab1a271cd5e03111870dd7360c18fd0d45b6bf9f5",
        "output": "sha256:5b87b5e29ef0f925472be185b4dc98bf35a28b1a0207a9ff91a0c889ccc86ced",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 32
+        "durationMs": 31
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:15.475Z",
-       "endedAt": "2026-12-29T06:25:15.541Z"
+       "startedAt": "2026-12-30T16:48:07.647Z",
+       "endedAt": "2026-12-30T16:48:07.712Z"
       }
      ]
     }
@@ -288,25 +290,26 @@
    },
    "acceptance": "unverified",
    "events": 8,
-   "admittedAt": "2026-12-29T06:25:15.307Z",
-   "updatedAt": "2026-12-29T06:25:15.543Z"
+   "admittedAt": "2026-12-30T16:48:07.484Z",
+   "updatedAt": "2026-12-30T16:48:07.713Z"
   },
   {
-   "id": "w-c4ee4ec23d59c8c1",
+   "id": "w-54c58712d0df30a4",
    "status": "cancelled",
    "reason": "a client cancelled the Work",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
-   "task": "sha256:71f77f5bdfa5c8629c4b3fd64a7d46b3ecdb45402edb618a31b4299ab4643617",
+   "task": "sha256:b4fe9e1891c396b780b1522df07077cd666862de3e251546ff5805647e16b8e2",
    "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
    "steps": [
     {
@@ -315,24 +318,24 @@
      "state": "pending",
      "attempts": [
       {
-       "id": "w-c4ee4ec23d59c8c1.implement.1",
+       "id": "w-54c58712d0df30a4.implement.1",
        "status": "cancelled",
        "worker": "claude-code/1",
        "reason": "cancelled; the Worker was stopped; the Work was being cancelled",
        "change": {
-        "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-        "commit": "8401789d9ada992e6504cf1cc980aa66987e4ea6",
+        "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+        "commit": "b8b9d4073da8f85948be623fb80fffe1bdd92fe9",
         "tree": "d3f69552d507fc27444b7e86b4161a7d8a262af2",
         "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
        },
        "log": "sha256:6037619e90f1ea3f881336d003a41f610f162bf9613401c1226ec6a1826a167c",
-       "prompt": "sha256:b5ea2b1d5536d446f572f5d5926a3600d45a7b23208a32a1d71466f04027a2ca",
+       "prompt": "sha256:dc26dcd960f063d5682daf07e5e1e5f2b297517afd132a026cb76a9a50f9ad91",
        "usage": {
-        "durationMs": 312
+        "durationMs": 305
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:15.898Z",
-       "endedAt": "2026-12-29T06:25:16.315Z"
+       "startedAt": "2026-12-30T16:48:08.052Z",
+       "endedAt": "2026-12-30T16:48:08.462Z"
       }
      ]
     },
@@ -348,20 +351,21 @@
    },
    "acceptance": "unverified",
    "events": 5,
-   "admittedAt": "2026-12-29T06:25:15.893Z",
-   "updatedAt": "2026-12-29T06:25:16.316Z"
+   "admittedAt": "2026-12-30T16:48:08.048Z",
+   "updatedAt": "2026-12-30T16:48:08.464Z"
   },
   {
-   "id": "w-9c7242e6a6675f9d",
+   "id": "w-4d7f03f526875f7f",
    "status": "succeeded",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -374,7 +378,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-9c7242e6a6675f9d.implement.1",
+       "id": "w-4d7f03f526875f7f.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -390,17 +394,17 @@
         ]
        },
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:2346034524f3baae5975728cf37512703eb27c623e5c10968d166b792de7a3c7",
+       "prompt": "sha256:dcef6097a3ba5609047ddaf1a198b1f866fe3a6cfe7498b133faff550b923fe0",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 31
+        "durationMs": 29
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:17.138Z",
-       "endedAt": "2026-12-29T06:25:17.264Z"
+       "startedAt": "2026-12-30T16:48:09.259Z",
+       "endedAt": "2026-12-30T16:48:09.378Z"
       }
      ]
     },
@@ -410,10 +414,10 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-9c7242e6a6675f9d.check.1",
+       "id": "w-4d7f03f526875f7f.check.1",
        "status": "succeeded",
-       "startedAt": "2026-12-29T06:25:17.266Z",
-       "endedAt": "2026-12-29T06:25:17.329Z"
+       "startedAt": "2026-12-30T16:48:09.380Z",
+       "endedAt": "2026-12-30T16:48:09.440Z"
       }
      ]
     },
@@ -423,36 +427,36 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-9c7242e6a6675f9d.review.1",
+       "id": "w-4d7f03f526875f7f.review.1",
        "status": "succeeded",
        "worker": "claude-code/3",
        "summary": "a proposal",
        "log": "sha256:da26d90aef712b4737eea9da84d55c7bcfd191c305cfec26417eca4f9387c456",
-       "prompt": "sha256:083feb63dd4d5d2dbc177c18ae8a5f78756d4a3969d8ef443ab09604ec6760f0",
+       "prompt": "sha256:0408448b65080ed0d4c67d5601218e8c3100fd08106e42d8b63e529e19841f57",
        "output": "sha256:fa22a6f913a9e9239e2f21f71b8f55a92a091d0ae8b2c4580c04f093c34f988b",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 29
+        "durationMs": 27
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:17.674Z",
-       "endedAt": "2026-12-29T06:25:17.760Z"
+       "startedAt": "2026-12-30T16:48:09.719Z",
+       "endedAt": "2026-12-30T16:48:09.800Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "29a7433083cf09cd5bce6dde3fc90045700a88be",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "e05797e1d9ef3601ca424f9260ca1808008cbdc9",
     "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "pass",
-    "subject": "29a7433083cf09cd5bce6dde3fc90045700a88be",
+    "subject": "e05797e1d9ef3601ca424f9260ca1808008cbdc9",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 0,
@@ -466,20 +470,20 @@
      "remote": "origin",
      "base": "dev"
     },
-    "owner": "w-9c7242e6a6675f9d",
+    "owner": "w-4d7f03f526875f7f",
     "attempts": [
      {
-      "at": "2026-12-29T06:25:17.588Z",
+      "at": "2026-12-30T16:48:09.641Z",
       "outcome": "opened",
-      "commit": "29a7433083cf09cd5bce6dde3fc90045700a88be",
+      "commit": "e05797e1d9ef3601ca424f9260ca1808008cbdc9",
       "number": 1,
       "url": "https://github.com/test/project/pull/1",
       "step": "implement"
      },
      {
-      "at": "2026-12-29T06:25:17.970Z",
+      "at": "2026-12-30T16:48:09.962Z",
       "outcome": "opened",
-      "commit": "29a7433083cf09cd5bce6dde3fc90045700a88be",
+      "commit": "e05797e1d9ef3601ca424f9260ca1808008cbdc9",
       "number": 1,
       "url": "https://github.com/test/project/pull/1",
       "comment": "https://github.com/test/project/pull/1#issuecomment-1",
@@ -494,24 +498,25 @@
    },
    "integration": {
     "state": "done",
-    "branch": "system/w-9c7242e6a6675f9d"
+    "branch": "system/w-4d7f03f526875f7f"
    },
    "acceptance": "unverified",
    "events": 11,
-   "admittedAt": "2026-12-29T06:25:17.092Z",
-   "updatedAt": "2026-12-29T06:25:17.972Z"
+   "admittedAt": "2026-12-30T16:48:09.213Z",
+   "updatedAt": "2026-12-30T16:48:09.964Z"
   },
   {
-   "id": "w-3d2018604f3eab40",
+   "id": "w-0ce387eb43faf013",
    "status": "succeeded",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -524,7 +529,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-3d2018604f3eab40.implement.1",
+       "id": "w-0ce387eb43faf013.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt, unit.txt",
@@ -540,17 +545,17 @@
         ]
        },
        "log": "sha256:cfbe6980d9eaf1bb8551c39c196ea65ffa16e620d7f43a6d2bf5c38a8b8e3c48",
-       "prompt": "sha256:5ea3fc656aae0aa1412fe55063e8fca970e7d05c4805e391ded07aa46bbf691a",
+       "prompt": "sha256:01d7796680e8094b5d8f1b64236209d1a7b8119dc8b6d31effc8e0869f710560",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 29
+        "durationMs": 31
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:18.377Z",
-       "endedAt": "2026-12-29T06:25:18.493Z"
+       "startedAt": "2026-12-30T16:48:10.499Z",
+       "endedAt": "2026-12-30T16:48:10.618Z"
       }
      ]
     },
@@ -560,10 +565,10 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-3d2018604f3eab40.check.1",
+       "id": "w-0ce387eb43faf013.check.1",
        "status": "succeeded",
-       "startedAt": "2026-12-29T06:25:18.495Z",
-       "endedAt": "2026-12-29T06:25:18.557Z"
+       "startedAt": "2026-12-30T16:48:10.620Z",
+       "endedAt": "2026-12-30T16:48:10.681Z"
       }
      ]
     },
@@ -573,23 +578,23 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-3d2018604f3eab40.review.1",
+       "id": "w-0ce387eb43faf013.review.1",
        "status": "succeeded",
        "worker": "claude-code/3",
        "summary": "a proposal",
        "log": "sha256:0b7b5624f5d47b2bea1fb947f941b2afa46cf35823d9cfa416d54d0d07afcf25",
-       "prompt": "sha256:acb0f5287dbec26bbfcac8fd5ac6ad637f354cd803d1272aaf72f96fb6dd69aa",
+       "prompt": "sha256:1ded5b104f1aed18e49057a7150c8daf88128e9cff51eca279a2c48c54f8a568",
        "output": "sha256:4d109f04140b9ae3d4f532de4f3713755170fa924090dcb69fb5bda4c80d7b7e",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 29
+        "durationMs": 28
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:18.865Z",
-       "endedAt": "2026-12-29T06:25:18.948Z"
+       "startedAt": "2026-12-30T16:48:10.936Z",
+       "endedAt": "2026-12-30T16:48:11.016Z"
       }
      ]
     },
@@ -599,7 +604,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-3d2018604f3eab40.repair-1.1",
+       "id": "w-0ce387eb43faf013.repair-1.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote unit.txt",
@@ -615,17 +620,17 @@
         ]
        },
        "log": "sha256:9cd4ffc32325497024c6853825b67c1f63931b7e7369dd31a1db9a990f8c6c81",
-       "prompt": "sha256:86a0b0f96cfe9013d52d53845c2766b9b3f85a56b07b60a2355766f6e16ac605",
+       "prompt": "sha256:930178c2368460cfcf94bcb8c6263ed215509c8c85e7d4c4ea03be5a242f3121",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 33
+        "durationMs": 30
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:19.213Z",
-       "endedAt": "2026-12-29T06:25:19.348Z"
+       "startedAt": "2026-12-30T16:48:11.175Z",
+       "endedAt": "2026-12-30T16:48:11.299Z"
       }
      ]
     },
@@ -635,10 +640,10 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-3d2018604f3eab40.check-1.1",
+       "id": "w-0ce387eb43faf013.check-1.1",
        "status": "succeeded",
-       "startedAt": "2026-12-29T06:25:19.349Z",
-       "endedAt": "2026-12-29T06:25:19.414Z"
+       "startedAt": "2026-12-30T16:48:11.300Z",
+       "endedAt": "2026-12-30T16:48:11.362Z"
       }
      ]
     },
@@ -648,41 +653,41 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-3d2018604f3eab40.review-1.1",
+       "id": "w-0ce387eb43faf013.review-1.1",
        "status": "succeeded",
        "worker": "claude-code/3",
        "summary": "a proposal",
        "log": "sha256:da26d90aef712b4737eea9da84d55c7bcfd191c305cfec26417eca4f9387c456",
-       "prompt": "sha256:3ebfbd5eca4ff3244f9796feac2a16b9b46e822a0483f560adc33c57304d7a22",
+       "prompt": "sha256:66a09a7d1cf9833cb8690d1f62213ebe3472c50c3a3eed0816ed3ad3cdfd2034",
        "output": "sha256:fa22a6f913a9e9239e2f21f71b8f55a92a091d0ae8b2c4580c04f093c34f988b",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 29
+        "durationMs": 28
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:19.821Z",
-       "endedAt": "2026-12-29T06:25:19.911Z"
+       "startedAt": "2026-12-30T16:48:11.710Z",
+       "endedAt": "2026-12-30T16:48:11.790Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "e9f53fa8b76493b81e754fcf1993e56bc3e5af1d",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "ed0ad6cb6206e47e45681b4df73c3598fbe8cbb5",
     "tree": "db02c9871d0c8d03f27d415373171fb6b0ccd133",
-    "parent": "0bfcdf2465ac58a9722d4eaa8d9df69a4b736e38"
+    "parent": "5519ad36368cf300b6076c38e1c44dc18343e0a6"
    },
    "check": {
     "verdict": "pass",
-    "subject": "e9f53fa8b76493b81e754fcf1993e56bc3e5af1d",
+    "subject": "ed0ad6cb6206e47e45681b4df73c3598fbe8cbb5",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 0,
     "timedOut": false,
-    "durationMs": 12,
+    "durationMs": 13,
     "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
    },
@@ -691,38 +696,38 @@
      "remote": "origin",
      "base": "dev"
     },
-    "owner": "w-3d2018604f3eab40",
+    "owner": "w-0ce387eb43faf013",
     "attempts": [
      {
-      "at": "2026-12-29T06:25:18.812Z",
+      "at": "2026-12-30T16:48:10.880Z",
       "outcome": "opened",
-      "commit": "0bfcdf2465ac58a9722d4eaa8d9df69a4b736e38",
+      "commit": "5519ad36368cf300b6076c38e1c44dc18343e0a6",
       "number": 2,
       "url": "https://github.com/test/project/pull/2",
       "step": "implement"
      },
      {
-      "at": "2026-12-29T06:25:19.158Z",
+      "at": "2026-12-30T16:48:11.173Z",
       "outcome": "opened",
-      "commit": "0bfcdf2465ac58a9722d4eaa8d9df69a4b736e38",
+      "commit": "5519ad36368cf300b6076c38e1c44dc18343e0a6",
       "number": 2,
       "url": "https://github.com/test/project/pull/2",
       "comment": "https://github.com/test/project/pull/2#issuecomment-2",
       "step": "review"
      },
      {
-      "at": "2026-12-29T06:25:19.770Z",
+      "at": "2026-12-30T16:48:11.663Z",
       "outcome": "found",
-      "commit": "e9f53fa8b76493b81e754fcf1993e56bc3e5af1d",
+      "commit": "ed0ad6cb6206e47e45681b4df73c3598fbe8cbb5",
       "number": 2,
       "url": "https://github.com/test/project/pull/2",
       "comment": "https://github.com/test/project/pull/2#issuecomment-2",
       "step": "repair-1"
      },
      {
-      "at": "2026-12-29T06:25:20.077Z",
+      "at": "2026-12-30T16:48:11.895Z",
       "outcome": "found",
-      "commit": "e9f53fa8b76493b81e754fcf1993e56bc3e5af1d",
+      "commit": "ed0ad6cb6206e47e45681b4df73c3598fbe8cbb5",
       "number": 2,
       "url": "https://github.com/test/project/pull/2",
       "comment": "https://github.com/test/project/pull/2#issuecomment-2",
@@ -737,24 +742,25 @@
    },
    "integration": {
     "state": "done",
-    "branch": "system/w-3d2018604f3eab40"
+    "branch": "system/w-0ce387eb43faf013"
    },
    "acceptance": "unverified",
    "events": 20,
-   "admittedAt": "2026-12-29T06:25:18.372Z",
-   "updatedAt": "2026-12-29T06:25:20.079Z"
+   "admittedAt": "2026-12-30T16:48:10.494Z",
+   "updatedAt": "2026-12-30T16:48:11.897Z"
   },
   {
-   "id": "w-5e403740f8376f63",
+   "id": "w-e911d2329a9bb6e8",
    "status": "succeeded",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -767,7 +773,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-5e403740f8376f63.implement.1",
+       "id": "w-e911d2329a9bb6e8.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -783,17 +789,17 @@
         ]
        },
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:34104b320488f2504ddd13abbc4b6bd99ea5da01bec4b5874704e35a10e0ec1d",
+       "prompt": "sha256:68adde25da56342a740ef3857a4331f5b34073be4ce2e257342c851a46508c47",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 30
+        "durationMs": 33
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:25:20.575Z",
-       "endedAt": "2026-12-29T06:25:20.691Z"
+       "startedAt": "2026-12-30T16:48:12.301Z",
+       "endedAt": "2026-12-30T16:48:12.440Z"
       }
      ]
     },
@@ -803,10 +809,10 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-5e403740f8376f63.check.1",
+       "id": "w-e911d2329a9bb6e8.check.1",
        "status": "succeeded",
-       "startedAt": "2026-12-29T06:25:20.693Z",
-       "endedAt": "2026-12-29T06:25:20.754Z"
+       "startedAt": "2026-12-30T16:48:12.442Z",
+       "endedAt": "2026-12-30T16:48:12.508Z"
       }
      ]
     },
@@ -816,41 +822,41 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-5e403740f8376f63.review.1",
+       "id": "w-e911d2329a9bb6e8.review.1",
        "status": "succeeded",
        "worker": "claude-code/3",
        "summary": "a proposal",
        "log": "sha256:da26d90aef712b4737eea9da84d55c7bcfd191c305cfec26417eca4f9387c456",
-       "prompt": "sha256:9480c6dddc43c54a180310f867219fc12b569dd548d4aa8ec6e68b09637727f8",
+       "prompt": "sha256:33356dd5ca5291446c3b43ddb72c6b6293fff04257a38f9077e1c3a907a74f92",
        "output": "sha256:fa22a6f913a9e9239e2f21f71b8f55a92a091d0ae8b2c4580c04f093c34f988b",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 52
+        "durationMs": 30
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:21.977Z",
-       "endedAt": "2026-12-29T06:26:22.241Z"
+       "startedAt": "2026-12-30T16:49:12.890Z",
+       "endedAt": "2026-12-30T16:49:12.973Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "8c7212d39f195dec0687f3716b7c64fe9432cc3b",
     "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "pass",
-    "subject": "5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9",
+    "subject": "8c7212d39f195dec0687f3716b7c64fe9432cc3b",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 0,
     "timedOut": false,
-    "durationMs": 12,
+    "durationMs": 13,
     "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
    },
@@ -859,27 +865,27 @@
      "remote": "origin",
      "base": "dev"
     },
-    "owner": "w-5e403740f8376f63",
+    "owner": "w-e911d2329a9bb6e8",
     "attempts": [
      {
-      "at": "2026-12-29T06:25:20.941Z",
+      "at": "2026-12-30T16:48:12.653Z",
       "outcome": "failed",
       "reason": "opening failed",
-      "commit": "5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9",
+      "commit": "8c7212d39f195dec0687f3716b7c64fe9432cc3b",
       "step": "implement"
      },
      {
-      "at": "2026-12-29T06:26:21.703Z",
+      "at": "2026-12-30T16:49:12.840Z",
       "outcome": "opened",
-      "commit": "5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9",
+      "commit": "8c7212d39f195dec0687f3716b7c64fe9432cc3b",
       "number": 3,
       "url": "https://github.com/test/project/pull/3",
       "step": "implement"
      },
      {
-      "at": "2026-12-29T06:26:22.714Z",
+      "at": "2026-12-30T16:49:13.136Z",
       "outcome": "opened",
-      "commit": "5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9",
+      "commit": "8c7212d39f195dec0687f3716b7c64fe9432cc3b",
       "number": 3,
       "url": "https://github.com/test/project/pull/3",
       "comment": "https://github.com/test/project/pull/3#issuecomment-3",
@@ -894,25 +900,26 @@
    },
    "integration": {
     "state": "done",
-    "branch": "system/w-5e403740f8376f63"
+    "branch": "system/w-e911d2329a9bb6e8"
    },
    "acceptance": "unverified",
    "events": 12,
-   "admittedAt": "2026-12-29T06:25:20.569Z",
-   "updatedAt": "2026-12-29T06:26:22.716Z"
+   "admittedAt": "2026-12-30T16:48:12.297Z",
+   "updatedAt": "2026-12-30T16:49:13.138Z"
   },
   {
-   "id": "w-4b03ffc6940f6153",
+   "id": "w-f3868e90529e34a8",
    "status": "failed",
    "reason": "pull request #4 was closed when its review was published",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -925,7 +932,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-4b03ffc6940f6153.implement.1",
+       "id": "w-f3868e90529e34a8.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -941,17 +948,17 @@
         ]
        },
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:01ddacb581b568a14c486b4e1f8ca9a9faf735069ff19efc0511e64f24ccd8ba",
+       "prompt": "sha256:4babcf1837d65a1bedaa52aac28b53013e8ed4d8e23f2b3995cafbac0a2852dc",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 83
+        "durationMs": 34
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:23.539Z",
-       "endedAt": "2026-12-29T06:26:23.932Z"
+       "startedAt": "2026-12-30T16:49:13.627Z",
+       "endedAt": "2026-12-30T16:49:13.750Z"
       }
      ]
     },
@@ -961,10 +968,10 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-4b03ffc6940f6153.check.1",
+       "id": "w-f3868e90529e34a8.check.1",
        "status": "succeeded",
-       "startedAt": "2026-12-29T06:26:23.934Z",
-       "endedAt": "2026-12-29T06:26:24.131Z"
+       "startedAt": "2026-12-30T16:49:13.752Z",
+       "endedAt": "2026-12-30T16:49:13.815Z"
       }
      ]
     },
@@ -974,41 +981,41 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-4b03ffc6940f6153.review.1",
+       "id": "w-f3868e90529e34a8.review.1",
        "status": "succeeded",
        "worker": "claude-code/3",
        "summary": "a proposal",
        "log": "sha256:da26d90aef712b4737eea9da84d55c7bcfd191c305cfec26417eca4f9387c456",
-       "prompt": "sha256:afb08f7652f1aa43677bc3004c2e32d4fec3dcacc3ee38812fdb1dd607d216a5",
+       "prompt": "sha256:a7c7753f35cc3e6613794811bd1ba0f65c2c7065be24b03276fa4a0adfef7923",
        "output": "sha256:fa22a6f913a9e9239e2f21f71b8f55a92a091d0ae8b2c4580c04f093c34f988b",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 59
+        "durationMs": 29
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:24.974Z",
-       "endedAt": "2026-12-29T06:26:25.178Z"
+       "startedAt": "2026-12-30T16:49:14.068Z",
+       "endedAt": "2026-12-30T16:49:14.148Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "be704344260b7093f9947933c8c56130e6fb1b41",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "260d5eca4bef0e312a3dc08738b4d6644634e036",
     "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "pass",
-    "subject": "be704344260b7093f9947933c8c56130e6fb1b41",
+    "subject": "260d5eca4bef0e312a3dc08738b4d6644634e036",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 0,
     "timedOut": false,
-    "durationMs": 36,
+    "durationMs": 13,
     "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
    },
@@ -1017,20 +1024,20 @@
      "remote": "origin",
      "base": "dev"
     },
-    "owner": "w-4b03ffc6940f6153",
+    "owner": "w-f3868e90529e34a8",
     "attempts": [
      {
-      "at": "2026-12-29T06:26:24.831Z",
+      "at": "2026-12-30T16:49:14.016Z",
       "outcome": "opened",
-      "commit": "be704344260b7093f9947933c8c56130e6fb1b41",
+      "commit": "260d5eca4bef0e312a3dc08738b4d6644634e036",
       "number": 4,
       "url": "https://github.com/test/project/pull/4",
       "step": "implement"
      },
      {
-      "at": "2026-12-29T06:26:25.525Z",
+      "at": "2026-12-30T16:49:14.311Z",
       "outcome": "opened",
-      "commit": "be704344260b7093f9947933c8c56130e6fb1b41",
+      "commit": "260d5eca4bef0e312a3dc08738b4d6644634e036",
       "number": 4,
       "url": "https://github.com/test/project/pull/4",
       "comment": "https://github.com/test/project/pull/4#issuecomment-4",
@@ -1045,22 +1052,23 @@
    },
    "integration": {
     "state": "done",
-    "branch": "system/w-4b03ffc6940f6153"
+    "branch": "system/w-f3868e90529e34a8"
    },
    "acceptance": "unverified",
    "events": 11,
-   "admittedAt": "2026-12-29T06:26:23.530Z",
-   "updatedAt": "2026-12-29T06:26:25.530Z"
+   "admittedAt": "2026-12-30T16:49:13.623Z",
+   "updatedAt": "2026-12-30T16:49:14.313Z"
   },
   {
-   "id": "w-758c0e7a3073a175",
+   "id": "w-0184dda4ac7ae7e0",
    "status": "succeeded",
    "workflow": {
     "id": "review",
-    "version": 10
+    "version": 13
    },
    "project": "repo",
-   "task": "sha256:be3486378ede424157b9f0f2dc48dc395322be2ae0759feeba5f89aeef08b32d",
+   "item": "colour",
+   "task": "sha256:1bedd832f4609edb052712f47c42c5990277dac0a2b427a01951d79be36dee05",
    "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
    "steps": [
     {
@@ -1069,40 +1077,40 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-758c0e7a3073a175.review.1",
+       "id": "w-0184dda4ac7ae7e0.review.1",
        "status": "succeeded",
        "worker": "claude-code/3",
        "summary": "a proposal",
        "log": "sha256:61499c324ab67d64291ad4b633f27c0cd6c8c95c168611ebb8e5010c39913193",
-       "prompt": "sha256:430cb2651d6ef4dc0afd69ff9cee7c6f8075baaaf0f21bc9a5ed1f2d72afbb98",
+       "prompt": "sha256:9aa40830ed88c48d96c37e7e3143a831b0cecde00e93f41243e4032628976621",
        "output": "sha256:98a43382c82d06cc8aa0fb0c512aed11021aa3b301fa518b87370eec5372eae4",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 43
+        "durationMs": 30
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:26.036Z",
-       "endedAt": "2026-12-29T06:26:26.173Z"
+       "startedAt": "2026-12-30T16:49:14.648Z",
+       "endedAt": "2026-12-30T16:49:14.732Z"
       }
      ]
     }
    ],
    "result": "sha256:98a43382c82d06cc8aa0fb0c512aed11021aa3b301fa518b87370eec5372eae4",
    "reviews": {
-    "work": "w-9c7242e6a6675f9d",
+    "work": "w-4d7f03f526875f7f",
     "number": 1,
     "url": "https://github.com/test/project/pull/1",
-    "head": "29a7433083cf09cd5bce6dde3fc90045700a88be",
+    "head": "e05797e1d9ef3601ca424f9260ca1808008cbdc9",
     "mergeBase": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "publication": {
-    "owner": "w-758c0e7a3073a175",
+    "owner": "w-0184dda4ac7ae7e0",
     "attempts": [
      {
-      "at": "2026-12-29T06:26:26.459Z",
+      "at": "2026-12-30T16:49:14.839Z",
       "outcome": "found",
       "number": 1,
       "url": "https://github.com/test/project/pull/1",
@@ -1120,24 +1128,25 @@
    },
    "acceptance": "unverified",
    "events": 5,
-   "admittedAt": "2026-12-29T06:26:26.033Z",
-   "updatedAt": "2026-12-29T06:26:26.459Z"
+   "admittedAt": "2026-12-30T16:49:14.646Z",
+   "updatedAt": "2026-12-30T16:49:14.839Z"
   },
   {
-   "id": "w-628e88956157c308",
+   "id": "w-41c2182c566b0867",
    "status": "succeeded",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "29a7433083cf09cd5bce6dde3fc90045700a88be",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "e05797e1d9ef3601ca424f9260ca1808008cbdc9",
     "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf"
    },
-   "task": "sha256:cacaa6930779ebb3babad02d6d3e637c6cb7bf4efd351e943fda0bda39b46efc",
+   "task": "sha256:f691bb9ca8ad4e9fcb6405f96212829971bf92d4a3d5e93311f99ae3c5832522",
    "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
    "steps": [
     {
@@ -1146,7 +1155,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-628e88956157c308.implement.1",
+       "id": "w-41c2182c566b0867.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote unit.txt",
@@ -1162,17 +1171,17 @@
         ]
        },
        "log": "sha256:9cd4ffc32325497024c6853825b67c1f63931b7e7369dd31a1db9a990f8c6c81",
-       "prompt": "sha256:c1064739f00efa590b5cc22b7b3bd6eece32b10ae969e42db0298f6587fe2faf",
+       "prompt": "sha256:5f965fae4e35fd2868fdf5898b005bc69247489c88b2bff5f584a1f163fe59d9",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 56
+        "durationMs": 31
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:26.923Z",
-       "endedAt": "2026-12-29T06:26:27.128Z"
+       "startedAt": "2026-12-30T16:49:15.192Z",
+       "endedAt": "2026-12-30T16:49:15.310Z"
       }
      ]
     },
@@ -1182,43 +1191,43 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-628e88956157c308.check.1",
+       "id": "w-41c2182c566b0867.check.1",
        "status": "succeeded",
-       "startedAt": "2026-12-29T06:26:27.130Z",
-       "endedAt": "2026-12-29T06:26:27.219Z"
+       "startedAt": "2026-12-30T16:49:15.311Z",
+       "endedAt": "2026-12-30T16:49:15.374Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "04e2b5b6e3244bcc4634fe7a5a5e6fce1b3971b5",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "8a46ede48d43334c164dab0f45f26a5486216cda",
     "tree": "db02c9871d0c8d03f27d415373171fb6b0ccd133",
-    "parent": "29a7433083cf09cd5bce6dde3fc90045700a88be"
+    "parent": "e05797e1d9ef3601ca424f9260ca1808008cbdc9"
    },
    "check": {
     "verdict": "pass",
-    "subject": "04e2b5b6e3244bcc4634fe7a5a5e6fce1b3971b5",
+    "subject": "8a46ede48d43334c164dab0f45f26a5486216cda",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 0,
     "timedOut": false,
-    "durationMs": 15,
+    "durationMs": 13,
     "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
    },
-   "repairs": "w-9c7242e6a6675f9d",
+   "repairs": "w-4d7f03f526875f7f",
    "publication": {
     "destination": {
      "remote": "origin",
      "base": "dev"
     },
-    "owner": "w-9c7242e6a6675f9d",
+    "owner": "w-4d7f03f526875f7f",
     "attempts": [
      {
-      "at": "2026-12-29T06:26:27.715Z",
+      "at": "2026-12-30T16:49:15.687Z",
       "outcome": "found",
-      "commit": "04e2b5b6e3244bcc4634fe7a5a5e6fce1b3971b5",
+      "commit": "8a46ede48d43334c164dab0f45f26a5486216cda",
       "number": 1,
       "url": "https://github.com/test/project/pull/1",
       "comment": "https://github.com/test/project/pull/1#issuecomment-1"
@@ -1232,22 +1241,22 @@
    },
    "integration": {
     "state": "done",
-    "branch": "system/w-628e88956157c308"
+    "branch": "system/w-41c2182c566b0867"
    },
    "acceptance": "unverified",
    "events": 8,
-   "admittedAt": "2026-12-29T06:26:26.845Z",
-   "updatedAt": "2026-12-29T06:26:27.715Z"
+   "admittedAt": "2026-12-30T16:49:15.188Z",
+   "updatedAt": "2026-12-30T16:49:15.687Z"
   },
   {
-   "id": "w-824f03cd3170379a",
+   "id": "w-ce50fc027d0a044c",
    "status": "succeeded",
    "workflow": {
     "id": "investigate",
     "version": 4
    },
    "source": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -1261,23 +1270,23 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-824f03cd3170379a.report.1",
+       "id": "w-ce50fc027d0a044c.report.1",
        "status": "succeeded",
        "worker": "claude-code/3",
        "summary": "a proposal",
        "log": "sha256:9af86783bf9621e195176c6ced5d1b25d0eef49d207b13b2815b4cf235313e6a",
-       "prompt": "sha256:1a7e010fbb6a8c65f2ebad09994382d027d600a78da1c3f9cf498161705d781a",
+       "prompt": "sha256:8700ad12b671a9337ec37b35ff84a559a3925604afd014c9cc66114f1fc6025c",
        "output": "sha256:fac1c82f20eba46c0bc36a92293bf6a01c1bfeca3541e70ef6884d93fd567c0b",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 52
+        "durationMs": 34
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:28.187Z",
-       "endedAt": "2026-12-29T06:26:28.378Z"
+       "startedAt": "2026-12-30T16:49:15.908Z",
+       "endedAt": "2026-12-30T16:49:15.996Z"
       }
      ]
     }
@@ -1288,21 +1297,22 @@
    },
    "acceptance": "unverified",
    "events": 4,
-   "admittedAt": "2026-12-29T06:26:28.185Z",
-   "updatedAt": "2026-12-29T06:26:28.379Z"
+   "admittedAt": "2026-12-30T16:49:15.907Z",
+   "updatedAt": "2026-12-30T16:49:15.998Z"
   },
   {
-   "id": "w-d1427a4d56ce1854",
+   "id": "w-8d8dd0ceab624224",
    "status": "succeeded",
    "tier": "standard",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -1315,7 +1325,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-d1427a4d56ce1854.implement.1",
+       "id": "w-8d8dd0ceab624224.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -1331,17 +1341,17 @@
         ]
        },
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:2b91883960b96a35b0da3b688daaa54ad361b463fd3df46ed076ebfce6fecad1",
+       "prompt": "sha256:23fabd6a7525832fd0c7591561125899cb7e2e4f1b208263ab97e5a6fbc03062",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 49
+        "durationMs": 33
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:28.630Z",
-       "endedAt": "2026-12-29T06:26:28.855Z"
+       "startedAt": "2026-12-30T16:49:16.161Z",
+       "endedAt": "2026-12-30T16:49:16.285Z"
       }
      ]
     },
@@ -1351,28 +1361,28 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-d1427a4d56ce1854.check.1",
+       "id": "w-8d8dd0ceab624224.check.1",
        "status": "succeeded",
-       "startedAt": "2026-12-29T06:26:28.857Z",
-       "endedAt": "2026-12-29T06:26:29.000Z"
+       "startedAt": "2026-12-30T16:49:16.286Z",
+       "endedAt": "2026-12-30T16:49:16.346Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "d620ab518264724fc6aa168d4ea3fa7882437645",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "b77b94d8789ed7bd00b12b7c99c7ec947fc176e4",
     "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "pass",
-    "subject": "d620ab518264724fc6aa168d4ea3fa7882437645",
+    "subject": "b77b94d8789ed7bd00b12b7c99c7ec947fc176e4",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 0,
     "timedOut": false,
-    "durationMs": 26,
+    "durationMs": 13,
     "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
    },
@@ -1383,24 +1393,25 @@
    },
    "integration": {
     "state": "done",
-    "branch": "system/w-d1427a4d56ce1854"
+    "branch": "system/w-8d8dd0ceab624224"
    },
    "acceptance": "unverified",
    "events": 7,
-   "admittedAt": "2026-12-29T06:26:28.611Z",
-   "updatedAt": "2026-12-29T06:26:29.016Z"
+   "admittedAt": "2026-12-30T16:49:16.156Z",
+   "updatedAt": "2026-12-30T16:49:16.354Z"
   },
   {
-   "id": "w-57bb09fe51236724",
+   "id": "w-44ebc4050b7026d2",
    "status": "succeeded",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -1413,7 +1424,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-57bb09fe51236724.implement.1",
+       "id": "w-44ebc4050b7026d2.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -1429,17 +1440,17 @@
         ]
        },
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:6b5588fe57e4ebccef77c1c3a4ca2712dde3f48504bd17c0d580c316ffcd8d0a",
+       "prompt": "sha256:7b8c11359267b3c0649d87567275d26dedc0a041c51dfc7614e3bac22d76279e",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 301
+        "durationMs": 30
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:31.318Z",
-       "endedAt": "2026-12-29T06:26:32.785Z"
+       "startedAt": "2026-12-30T16:49:17.375Z",
+       "endedAt": "2026-12-30T16:49:17.502Z"
       }
      ]
     },
@@ -1449,28 +1460,28 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-57bb09fe51236724.check.1",
+       "id": "w-44ebc4050b7026d2.check.1",
        "status": "succeeded",
-       "startedAt": "2026-12-29T06:26:32.788Z",
-       "endedAt": "2026-12-29T06:26:38.916Z"
+       "startedAt": "2026-12-30T16:49:17.504Z",
+       "endedAt": "2026-12-30T16:49:18.347Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "7f1e946b871ff9e071989377a9fb0d6ebcf637cc",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "6ec96fd394299bff16ffe74fe3914b139deb4da1",
     "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "pass",
-    "subject": "7f1e946b871ff9e071989377a9fb0d6ebcf637cc",
+    "subject": "6ec96fd394299bff16ffe74fe3914b139deb4da1",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt || { echo 'not 42' >&2; exit 1; }",
     "exitCode": 0,
     "timedOut": false,
-    "durationMs": 167,
+    "durationMs": 20,
     "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129",
     "machine": "builder"
@@ -1481,25 +1492,26 @@
    },
    "integration": {
     "state": "done",
-    "branch": "system/w-57bb09fe51236724"
+    "branch": "system/w-44ebc4050b7026d2"
    },
    "acceptance": "unverified",
    "events": 7,
-   "admittedAt": "2026-12-29T06:26:31.066Z",
-   "updatedAt": "2026-12-29T06:26:38.990Z"
+   "admittedAt": "2026-12-30T16:49:17.331Z",
+   "updatedAt": "2026-12-30T16:49:18.357Z"
   },
   {
-   "id": "w-18f5ea89cd66a57c",
+   "id": "w-16c24e9eab59ffbb",
    "status": "failed",
-   "reason": "the Check \"answer\" failed on b6b4498cba99 (exit status 1); integration is blocked",
+   "reason": "the Check \"answer\" failed on a9a6d3455cfb (exit status 1); integration is blocked",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -1512,7 +1524,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-18f5ea89cd66a57c.implement.1",
+       "id": "w-16c24e9eab59ffbb.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -1528,17 +1540,17 @@
         ]
        },
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:9f3f659f9e5abce013a42d6eab9392bf30816908c750e3249133f1d2a7de63a6",
+       "prompt": "sha256:3370310658c103c90d7edc07cdbaf4e1fcd5b6b04952f4f13d08c477505a5e2a",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 555
+        "durationMs": 33
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:40.786Z",
-       "endedAt": "2026-12-29T06:26:43.076Z"
+       "startedAt": "2026-12-30T16:49:18.521Z",
+       "endedAt": "2026-12-30T16:49:18.641Z"
       }
      ]
     },
@@ -1548,29 +1560,29 @@
      "state": "failed",
      "attempts": [
       {
-       "id": "w-18f5ea89cd66a57c.check.1",
+       "id": "w-16c24e9eab59ffbb.check.1",
        "status": "failed",
        "reason": "exit status 1",
-       "startedAt": "2026-12-29T06:26:43.078Z",
-       "endedAt": "2026-12-29T06:26:49.150Z"
+       "startedAt": "2026-12-30T16:49:18.642Z",
+       "endedAt": "2026-12-30T16:49:19.405Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "b6b4498cba99bf0e262e2af445eaef1392f708bb",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "a9a6d3455cfbb84c53be0b3c12ee938bed104b6f",
     "tree": "ee4c047c7f026ad394c9cd46c6acf138e18994dd",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "fail",
-    "subject": "b6b4498cba99bf0e262e2af445eaef1392f708bb",
+    "subject": "a9a6d3455cfbb84c53be0b3c12ee938bed104b6f",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt || { echo 'not 42' >&2; exit 1; }",
     "exitCode": 1,
     "timedOut": false,
-    "durationMs": 102,
+    "durationMs": 13,
     "stdout": "sha256:622beab10e52b4d329fd496f80ac2b176e82ac05271bae0bffa418f73ff28f9f",
     "stderr": "sha256:6ecfce52fda43acc2acb354a122f85dee803658eca499f4e584b7c11a6950d9f",
     "returned": "builder: the command did not pass there: exit status 1",
@@ -1582,8 +1594,8 @@
    },
    "acceptance": "unverified",
    "events": 6,
-   "admittedAt": "2026-12-29T06:26:40.631Z",
-   "updatedAt": "2026-12-29T06:26:49.152Z"
+   "admittedAt": "2026-12-30T16:49:18.517Z",
+   "updatedAt": "2026-12-30T16:49:19.406Z"
   },
   {
    "id": "w-544679f02ced3107",
@@ -1593,6 +1605,7 @@
     "version": 2
    },
    "project": "repo",
+   "item": "colour",
    "submittedFrom": "laptop",
    "task": "sha256:956adc0178b3ba0d296a3fb8a1d6e57f6120ce6373464a56c72ab287b3937923",
    "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
@@ -1608,18 +1621,18 @@
        "worker": "claude-code/1",
        "summary": "a proposal",
        "log": "sha256:f6ef6ae831dd7280a40759d14bddd51e4cce496aecf49ab22252b6ebf0bf1bf7",
-       "prompt": "sha256:9b06522e2219705b8855dbcc5d516cca330d77f63fe83c254c510a0d1d9751be",
+       "prompt": "sha256:7ec99db8c1290ecc74612d41ca951f53b6c1164c6995ebbe20240046da019b96",
        "output": "sha256:69b37a9da93d0737727f63dae3757d05d2a7093197dfb3a2d366e28a081db925",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 113
+        "durationMs": 31
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:50.509Z",
-       "endedAt": "2026-12-29T06:26:50.738Z"
+       "startedAt": "2026-12-30T16:49:20.235Z",
+       "endedAt": "2026-12-30T16:49:20.308Z"
       }
      ]
     },
@@ -1634,18 +1647,18 @@
        "worker": "claude-code/1",
        "summary": "a proposal",
        "log": "sha256:766ed02697192e1028c8a1e154b0b3184ce53b99aeeb545b8df016302e35952c",
-       "prompt": "sha256:e15555365cb0b17bea9112d6d54e304bdd6bb7b656ec2778465d487ee51f3767",
+       "prompt": "sha256:ad7e6307b21929028acca0b9b48f0c8bb704ef7bed368d519a183b6f23957ed8",
        "output": "sha256:54ac4df3621bc394a8a8a321492f37988b2ad57411c920045f52f81dda9189af",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 80
+        "durationMs": 30
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:50.741Z",
-       "endedAt": "2026-12-29T06:26:50.983Z"
+       "startedAt": "2026-12-30T16:49:20.310Z",
+       "endedAt": "2026-12-30T16:49:20.372Z"
       }
      ]
     },
@@ -1660,18 +1673,18 @@
        "worker": "claude-code/2",
        "summary": "a proposal",
        "log": "sha256:5d5cae345126f866fcaa79ada1399c961a2e172044a0c4effd0191013522d79a",
-       "prompt": "sha256:5763a19e574989d20f9e7e056e431c86c50ae2977585fc25c9208f046d2133f1",
+       "prompt": "sha256:cf5ae3bd815ec80acfad5302cabac5cd2f1e42994883edfe89557d02bb85bfb8",
        "output": "sha256:5b87b5e29ef0f925472be185b4dc98bf35a28b1a0207a9ff91a0c889ccc86ced",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 233
+        "durationMs": 28
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:51.190Z",
-       "endedAt": "2026-12-29T06:26:51.674Z"
+       "startedAt": "2026-12-30T16:49:20.403Z",
+       "endedAt": "2026-12-30T16:49:20.464Z"
       }
      ]
     }
@@ -1682,25 +1695,26 @@
    },
    "acceptance": "unverified",
    "events": 8,
-   "admittedAt": "2026-12-29T06:26:50.397Z",
-   "updatedAt": "2026-12-29T06:26:51.676Z"
+   "admittedAt": "2026-12-30T16:49:20.195Z",
+   "updatedAt": "2026-12-30T16:49:20.466Z"
   },
   {
-   "id": "w-6243f613dee32b54",
+   "id": "w-ef032bfba54b52d5",
    "status": "failed",
    "reason": "step implement failed: attempt timed out after 6 s; an earlier Attempt of the step had already reached the time limit with a change",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
-   "task": "sha256:3e4c8a8b01926028d690114f67b16645064832734edabecfed9b8e89c46b0325",
+   "task": "sha256:65f79c4c018dd7de728fc7f54e7d3b26762c8470405fd1e4a0dab2f086865377",
    "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
    "steps": [
     {
@@ -1709,47 +1723,47 @@
      "state": "failed",
      "attempts": [
       {
-       "id": "w-6243f613dee32b54.implement.1",
+       "id": "w-ef032bfba54b52d5.implement.1",
        "status": "failed",
        "worker": "claude-code/1",
        "reason": "attempt timed out after 6 s",
        "timedOut": true,
        "change": {
-        "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-        "commit": "a4a011bd3fdd13530094420d852496e01a8481d7",
+        "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+        "commit": "0e677659acfeea141ca4b3489aad027bb55c9b57",
         "tree": "d3f69552d507fc27444b7e86b4161a7d8a262af2",
         "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
        },
        "log": "sha256:6037619e90f1ea3f881336d003a41f610f162bf9613401c1226ec6a1826a167c",
-       "prompt": "sha256:85abf74733af7f110f9187f1fee28ecfc622eb8bd19696f60a371fb9c94521b1",
+       "prompt": "sha256:96479741d950e7d77c3f087accf4e9261b3d61466142619789b95e553c90c745",
        "usage": {
-        "durationMs": 6129
+        "durationMs": 6012
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:26:55.360Z",
-       "endedAt": "2026-12-29T06:27:02.960Z"
+       "startedAt": "2026-12-30T16:49:21.406Z",
+       "endedAt": "2026-12-30T16:49:27.504Z"
       },
       {
-       "id": "w-6243f613dee32b54.implement.2",
+       "id": "w-ef032bfba54b52d5.implement.2",
        "status": "failed",
        "worker": "claude-code/1",
        "reason": "attempt timed out after 6 s; an earlier Attempt of the step had already reached the time limit with a change",
        "timedOut": true,
        "change": {
-        "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-        "commit": "8aa46150e2c2d08415b8552179e6cea64e9f708b",
+        "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+        "commit": "f5a3f11660ac3b994593274b73a7d84358af7683",
         "tree": "d3f69552d507fc27444b7e86b4161a7d8a262af2",
         "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
        },
-       "startedFrom": "a4a011bd3fdd13530094420d852496e01a8481d7",
+       "startedFrom": "0e677659acfeea141ca4b3489aad027bb55c9b57",
        "log": "sha256:6037619e90f1ea3f881336d003a41f610f162bf9613401c1226ec6a1826a167c",
-       "prompt": "sha256:01c0f2a649b0f1e87613a4150423959dd6184ba1495c003f88fd11d5eabb6fb5",
+       "prompt": "sha256:25380dffdd0c5bc601d4c15cc12606a7a731c192736f85895428ca2c0c28fb3d",
        "usage": {
-        "durationMs": 6060
+        "durationMs": 6014
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:27:03.024Z",
-       "endedAt": "2026-12-29T06:27:09.685Z"
+       "startedAt": "2026-12-30T16:49:27.508Z",
+       "endedAt": "2026-12-30T16:49:33.602Z"
       }
      ]
     },
@@ -1765,20 +1779,21 @@
    },
    "acceptance": "unverified",
    "events": 6,
-   "admittedAt": "2026-12-29T06:26:55.063Z",
-   "updatedAt": "2026-12-29T06:27:09.687Z"
+   "admittedAt": "2026-12-30T16:49:21.361Z",
+   "updatedAt": "2026-12-30T16:49:33.604Z"
   },
   {
-   "id": "w-c15a5535a8dd27b3",
+   "id": "w-4995eb1c0e004247",
    "status": "succeeded",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -1791,28 +1806,28 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-c15a5535a8dd27b3.implement.1",
+       "id": "w-4995eb1c0e004247.implement.1",
        "status": "failed",
        "worker": "claude-code/4",
        "reason": "Claude Code is out of quota or rate limited: You have hit your usage limit",
        "unavailable": "quota",
        "change": {
-        "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-        "commit": "c20f0e59b3daee2c3c7953876d85276c268e8b33",
+        "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+        "commit": "7a55f17bc847a1246f534dcf2d26e55502ab513a",
         "tree": "d3f69552d507fc27444b7e86b4161a7d8a262af2",
         "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
        },
        "log": "sha256:9275df70871e02f7f975d13ce2cf394818e8dd9d74e13df5a2e1c165c4e61607",
-       "prompt": "sha256:b2cf0fa71a6671ba4dfab4e7a5bb3d224fd713f93cab28d8bb21d1eca8694da8",
+       "prompt": "sha256:c27c2c137e64816dc31ae6738185e17df82ecb042df6c5b61ae0997f82f7738a",
        "usage": {
-        "durationMs": 102
+        "durationMs": 29
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:27:12.440Z",
-       "endedAt": "2026-12-29T06:27:13.040Z"
+       "startedAt": "2026-12-30T16:49:34.612Z",
+       "endedAt": "2026-12-30T16:49:34.726Z"
       },
       {
-       "id": "w-c15a5535a8dd27b3.implement.2",
+       "id": "w-4995eb1c0e004247.implement.2",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -1827,19 +1842,19 @@
          }
         ]
        },
-       "startedFrom": "c20f0e59b3daee2c3c7953876d85276c268e8b33",
+       "startedFrom": "7a55f17bc847a1246f534dcf2d26e55502ab513a",
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:7bbee7cb405c50ccaa8643165f9829e287b2785e238d36db51101bf028a86cc4",
+       "prompt": "sha256:1fc8f7bee90adc39b61fb86b6e2fe7cc863b9276f5e20e5fa96715c1d4cccfa7",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 48
+        "durationMs": 32
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:27:13.098Z",
-       "endedAt": "2026-12-29T06:27:13.706Z"
+       "startedAt": "2026-12-30T16:49:34.730Z",
+       "endedAt": "2026-12-30T16:49:34.845Z"
       }
      ]
     },
@@ -1849,28 +1864,28 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-c15a5535a8dd27b3.check.1",
+       "id": "w-4995eb1c0e004247.check.1",
        "status": "succeeded",
-       "startedAt": "2026-12-29T06:27:13.716Z",
-       "endedAt": "2026-12-29T06:27:14.754Z"
+       "startedAt": "2026-12-30T16:49:34.846Z",
+       "endedAt": "2026-12-30T16:49:34.908Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "a3547e345e7633ca95189c4ca627f64e9da2f223",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "a767d75c7554768182afd1d672c9f65f256d5f29",
     "tree": "bebccd1c2bf7c5ded62d392220e4f6c89060492e",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "pass",
-    "subject": "a3547e345e7633ca95189c4ca627f64e9da2f223",
+    "subject": "a767d75c7554768182afd1d672c9f65f256d5f29",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 0,
     "timedOut": false,
-    "durationMs": 104,
+    "durationMs": 13,
     "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
    },
@@ -1880,20 +1895,20 @@
    },
    "integration": {
     "state": "done",
-    "branch": "system/w-c15a5535a8dd27b3"
+    "branch": "system/w-4995eb1c0e004247"
    },
    "acceptance": "unverified",
    "events": 9,
-   "admittedAt": "2026-12-29T06:27:12.296Z",
-   "updatedAt": "2026-12-29T06:27:14.859Z"
+   "admittedAt": "2026-12-30T16:49:34.567Z",
+   "updatedAt": "2026-12-30T16:49:34.919Z"
   },
   {
-   "id": "w-0f092c171b8c3c71",
+   "id": "w-f8300786cb95b3c7",
    "status": "failed",
    "reason": "step reports-1.report failed: no Worker is left for research.investigate: claude-code/1 (out of quota), claude-code/4 (out of quota); the pool reports needs 1 report and has 0",
    "workflow": {
     "id": "research",
-    "version": 13
+    "version": 14
    },
    "project": "repo",
    "task": "sha256:41e180ceb5fdc68d1f919b384c7e10735f8832ad8ae142cc5c32c9c7d47f3767",
@@ -1905,34 +1920,34 @@
      "state": "failed",
      "attempts": [
       {
-       "id": "w-0f092c171b8c3c71.reports-1.report.1",
+       "id": "w-f8300786cb95b3c7.reports-1.report.1",
        "status": "failed",
        "worker": "claude-code/1",
        "reason": "Claude Code is out of quota or rate limited: You have hit your usage limit",
        "unavailable": "quota",
        "log": "sha256:9275df70871e02f7f975d13ce2cf394818e8dd9d74e13df5a2e1c165c4e61607",
-       "prompt": "sha256:8dd6f9a5fd3eab3082ffe76e2a1d184ae34f4b22f0ea68bd4265e02ae02105a5",
+       "prompt": "sha256:46599b4ee45f9a487e33242732511bea2450db81f1cf625ff63cbb0c2482efb4",
        "usage": {
-        "durationMs": 57
+        "durationMs": 29
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:27:16.409Z",
-       "endedAt": "2026-12-29T06:27:16.547Z"
+       "startedAt": "2026-12-30T16:49:35.772Z",
+       "endedAt": "2026-12-30T16:49:35.834Z"
       },
       {
-       "id": "w-0f092c171b8c3c71.reports-1.report.2",
+       "id": "w-f8300786cb95b3c7.reports-1.report.2",
        "status": "failed",
        "worker": "claude-code/4",
        "reason": "Claude Code is out of quota or rate limited: You have hit your usage limit",
        "unavailable": "quota",
        "log": "sha256:9275df70871e02f7f975d13ce2cf394818e8dd9d74e13df5a2e1c165c4e61607",
-       "prompt": "sha256:27fdd769f062967045ebe8560c70715f14a54d8aae4a6c561bd80aa0212c0784",
+       "prompt": "sha256:7c0c637a004506131ecdf2d0e7548e73700caa7ad4c0de879bb45cb85937d3a6",
        "usage": {
-        "durationMs": 76
+        "durationMs": 28
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:27:16.550Z",
-       "endedAt": "2026-12-29T06:27:16.677Z"
+       "startedAt": "2026-12-30T16:49:35.836Z",
+       "endedAt": "2026-12-30T16:49:35.891Z"
       }
      ],
      "reason": "no Worker is left for research.investigate: claude-code/1 (out of quota), claude-code/4 (out of quota)"
@@ -1948,7 +1963,7 @@
      "kind": "worker",
      "state": "failed",
      "attempts": [],
-     "reason": "no Worker is left for research.investigate: claude-code/1 (over the 80% ceiling until 2026-12-29T06:37:16.488Z), claude-code/4 (over the 80% ceiling until 2026-12-29T06:47:16.638Z)"
+     "reason": "no Worker is left for research.investigate: claude-code/1 (over the 80% ceiling until 2026-12-30T16:59:35.816Z), claude-code/4 (over the 80% ceiling until 2026-12-30T17:09:35.874Z)"
     },
     {
      "id": "reports-2.citations",
@@ -1980,21 +1995,22 @@
    },
    "acceptance": "unverified",
    "events": 8,
-   "admittedAt": "2026-12-29T06:27:16.294Z",
-   "updatedAt": "2026-12-29T06:27:16.689Z"
+   "admittedAt": "2026-12-30T16:49:35.728Z",
+   "updatedAt": "2026-12-30T16:49:35.896Z"
   },
   {
-   "id": "w-2f1bb0913d653035",
+   "id": "w-93c65e4ccbfb97c4",
    "status": "failed",
    "reason": "step implement failed: no Worker is left for develop.implement: claude-code/5 (paused: the provider blocked claude-code/5, until that Account holds another login, works or is out of the settings)",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -2007,25 +2023,25 @@
      "state": "pending",
      "attempts": [
       {
-       "id": "w-2f1bb0913d653035.implement.1",
+       "id": "w-93c65e4ccbfb97c4.implement.1",
        "status": "failed",
        "worker": "claude-code/5",
        "reason": "the provider of Claude Code has blocked the Account: Your account has been disabled.",
        "unavailable": "signed-out",
        "change": {
-        "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-        "commit": "f93f32b91f3102fed9b7362afd18dff0bbc34494",
+        "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+        "commit": "1e0d774d1b563dc950a5fec2c14aae388d4ee73c",
         "tree": "d3f69552d507fc27444b7e86b4161a7d8a262af2",
         "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
        },
        "log": "sha256:15ad696afdc464e966fb1baca008778eca93ab1879485dcbf4b31106b675cebb",
-       "prompt": "sha256:4439d2590fba0b8c705c810508ef969aa6616f98302be3fb09f7bf2b04d9e1b9",
+       "prompt": "sha256:8b7724cdda14ba4fa41e32cd48caceac9accec5910fb357ed618a872670da245",
        "usage": {
-        "durationMs": 164
+        "durationMs": 28
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:27:18.321Z",
-       "endedAt": "2026-12-29T06:27:19.143Z"
+       "startedAt": "2026-12-30T16:49:36.948Z",
+       "endedAt": "2026-12-30T16:49:37.059Z"
       }
      ]
     },
@@ -2041,18 +2057,18 @@
    },
    "acceptance": "unverified",
    "events": 4,
-   "admittedAt": "2026-12-29T06:27:18.196Z",
-   "updatedAt": "2026-12-29T06:27:19.147Z"
+   "admittedAt": "2026-12-30T16:49:36.904Z",
+   "updatedAt": "2026-12-30T16:49:37.061Z"
   },
   {
-   "id": "w-41dd9711d3e0cef7",
+   "id": "w-c26ce588dcb8e30a",
    "status": "succeeded",
    "workflow": {
     "id": "brainstorm",
     "version": 2
    },
    "project": "repo",
-   "task": "sha256:f55d548c5b08ddbe04328b544da333e46f6d67076655a4e025c9e39e9552a79f",
+   "task": "sha256:3ec40d1abc20498fad698a65a2c134342c6e846f64587bc532ace3fd025fe26a",
    "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
    "steps": [
     {
@@ -2061,23 +2077,23 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-41dd9711d3e0cef7.idea-a.1",
+       "id": "w-c26ce588dcb8e30a.idea-a.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "a proposal",
        "log": "sha256:f6ef6ae831dd7280a40759d14bddd51e4cce496aecf49ab22252b6ebf0bf1bf7",
-       "prompt": "sha256:9bd2d212900f0b95b1b16a0d459b92ab24b28b178e4d76e7ccbd90153bede213",
+       "prompt": "sha256:7a08d2e1c92b04a38daeebea71a32288391eb0dd0f1f4dfb9283fa2294cbaa51",
        "output": "sha256:69b37a9da93d0737727f63dae3757d05d2a7093197dfb3a2d366e28a081db925",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 73
+        "durationMs": 28
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:27:21.168Z",
-       "endedAt": "2026-12-29T06:27:21.365Z"
+       "startedAt": "2026-12-30T16:49:38.102Z",
+       "endedAt": "2026-12-30T16:49:38.167Z"
       }
      ]
     },
@@ -2087,23 +2103,23 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-41dd9711d3e0cef7.idea-b.1",
+       "id": "w-c26ce588dcb8e30a.idea-b.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "a proposal",
        "log": "sha256:766ed02697192e1028c8a1e154b0b3184ce53b99aeeb545b8df016302e35952c",
-       "prompt": "sha256:d1a2640389244472defc76669cfbf03eb5abf40d4c47cb7ea7ab221e88de705e",
+       "prompt": "sha256:2417d577fa41db5ab6087cbcd705ed863164c6e903921f9002686e414c2888ca",
        "output": "sha256:54ac4df3621bc394a8a8a321492f37988b2ad57411c920045f52f81dda9189af",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 50
+        "durationMs": 27
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:27:21.368Z",
-       "endedAt": "2026-12-29T06:27:21.599Z"
+       "startedAt": "2026-12-30T16:49:38.169Z",
+       "endedAt": "2026-12-30T16:49:38.229Z"
       }
      ]
     },
@@ -2113,31 +2129,31 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-41dd9711d3e0cef7.synthesis.1",
+       "id": "w-c26ce588dcb8e30a.synthesis.1",
        "status": "lost",
        "worker": "claude-code/2",
        "reason": "the Host stopped while the Attempt was running",
-       "startedAt": "2026-12-29T06:27:21.843Z",
-       "endedAt": "2026-12-29T06:27:23.072Z"
+       "startedAt": "2026-12-30T16:49:38.259Z",
+       "endedAt": "2026-12-30T16:49:39.055Z"
       },
       {
-       "id": "w-41dd9711d3e0cef7.synthesis.2",
+       "id": "w-c26ce588dcb8e30a.synthesis.2",
        "status": "succeeded",
        "worker": "claude-code/3",
        "summary": "a proposal",
        "log": "sha256:5d5cae345126f866fcaa79ada1399c961a2e172044a0c4effd0191013522d79a",
-       "prompt": "sha256:911109500462a566091175b1fe9d7565db28f3ebea98b42c309f3ec88871cbac",
+       "prompt": "sha256:8a2d2d054bd6f9437d2cc0bc9ad7a3af4ac6089683a988e180ee1d46e88d2605",
        "output": "sha256:5b87b5e29ef0f925472be185b4dc98bf35a28b1a0207a9ff91a0c889ccc86ced",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 45
+        "durationMs": 29
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:27:23.139Z",
-       "endedAt": "2026-12-29T06:27:23.534Z"
+       "startedAt": "2026-12-30T16:49:39.100Z",
+       "endedAt": "2026-12-30T16:49:39.172Z"
       }
      ]
     }
@@ -2148,24 +2164,25 @@
    },
    "acceptance": "unverified",
    "events": 10,
-   "admittedAt": "2026-12-29T06:27:21.104Z",
-   "updatedAt": "2026-12-29T06:27:23.536Z"
+   "admittedAt": "2026-12-30T16:49:38.062Z",
+   "updatedAt": "2026-12-30T16:49:39.174Z"
   },
   {
-   "id": "w-1d6c6936cab42355",
+   "id": "w-e12943adf05f830f",
    "status": "succeeded",
    "workflow": {
     "id": "development",
-    "version": 13
+    "version": 15
    },
-   "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+   "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
    "project": "repo",
+   "item": "colour",
    "base": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
-   "task": "sha256:5a2323a4156c34ca677795f90aa31f1c050dc654822ad20addaa5659197000f4",
+   "task": "sha256:cbe44af770bf0efe676dda39d2a8447e6dde66540d2bfa27bb14d687e8d505d3",
    "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
    "steps": [
     {
@@ -2174,21 +2191,21 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-1d6c6936cab42355.implement.1",
+       "id": "w-e12943adf05f830f.implement.1",
        "status": "lost",
        "worker": "claude-code/2",
        "reason": "the Host stopped while the Attempt was running; the change is not whole: what could not be added or is a repository of its own is left out: nested/",
        "change": {
-        "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-        "commit": "dedaedf083f4bf6c7567f680fe2b6825a8ab2009",
+        "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+        "commit": "c3687d72203d960bdb615fb21f459ca11e813590",
         "tree": "d3f69552d507fc27444b7e86b4161a7d8a262af2",
         "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
        },
-       "startedAt": "2026-12-29T06:27:25.651Z",
-       "endedAt": "2026-12-29T06:27:26.723Z"
+       "startedAt": "2026-12-30T16:49:39.996Z",
+       "endedAt": "2026-12-30T16:49:40.768Z"
       },
       {
-       "id": "w-1d6c6936cab42355.implement.2",
+       "id": "w-e12943adf05f830f.implement.2",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -2203,19 +2220,19 @@
          }
         ]
        },
-       "startedFrom": "dedaedf083f4bf6c7567f680fe2b6825a8ab2009",
+       "startedFrom": "c3687d72203d960bdb615fb21f459ca11e813590",
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:4cf19075bc70a06fde4b448ddb8df994a602d8bd9923436547ccfda373878c96",
+       "prompt": "sha256:24a4ba8e10cde66e8a276d2184a4bdd409cc5185f2d1c5f0abf09c0ad78f58ca",
        "usage": {
         "inputTokens": 1110,
         "cacheReadTokens": 1000,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 48
+        "durationMs": 33
        },
        "model": "invented-model",
-       "startedAt": "2026-12-29T06:27:26.786Z",
-       "endedAt": "2026-12-29T06:27:27.150Z"
+       "startedAt": "2026-12-30T16:49:40.814Z",
+       "endedAt": "2026-12-30T16:49:40.939Z"
       }
      ]
     },
@@ -2225,28 +2242,28 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-1d6c6936cab42355.check.1",
+       "id": "w-e12943adf05f830f.check.1",
        "status": "succeeded",
-       "startedAt": "2026-12-29T06:27:27.152Z",
-       "endedAt": "2026-12-29T06:27:27.278Z"
+       "startedAt": "2026-12-30T16:49:40.940Z",
+       "endedAt": "2026-12-30T16:49:41.003Z"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/repo",
-    "commit": "21979dd73cbd39c7e307284121aba9e0511ef90a",
+    "repository": "/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/repo",
+    "commit": "9e63d3c7520791bc221f4c26f40d9f6b743415eb",
     "tree": "bebccd1c2bf7c5ded62d392220e4f6c89060492e",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "pass",
-    "subject": "21979dd73cbd39c7e307284121aba9e0511ef90a",
+    "subject": "9e63d3c7520791bc221f4c26f40d9f6b743415eb",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 0,
     "timedOut": false,
-    "durationMs": 27,
+    "durationMs": 13,
     "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
    },
@@ -2256,16 +2273,16 @@
    },
    "integration": {
     "state": "done",
-    "branch": "system/w-1d6c6936cab42355"
+    "branch": "system/w-e12943adf05f830f"
    },
    "acceptance": "unverified",
    "events": 9,
-   "admittedAt": "2026-12-29T06:27:25.574Z",
-   "updatedAt": "2026-12-29T06:27:27.299Z"
+   "admittedAt": "2026-12-30T16:49:39.933Z",
+   "updatedAt": "2026-12-30T16:49:41.012Z"
   }
  ],
  "running": {
-  "id": "w-264c501496613749",
+  "id": "w-9e26ba0cd1ec4ae0",
   "status": "running",
   "waiting": "a Worker with brainstorm.synthesis: none is registered",
   "workflow": {
@@ -2273,7 +2290,7 @@
    "version": 2
   },
   "project": "repo",
-  "task": "sha256:312d5a43e26e41b506b0d7ccc17977d724e6c25e6ad97ea7e416a560b8b342cb",
+  "task": "sha256:f1bbb6fa53c7c0f2f51c32da8acdc3fec0dc64e6d76081b988612c51829bf643",
   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
   "steps": [
    {
@@ -2282,23 +2299,23 @@
     "state": "succeeded",
     "attempts": [
      {
-      "id": "w-264c501496613749.idea-a.1",
+      "id": "w-9e26ba0cd1ec4ae0.idea-a.1",
       "status": "succeeded",
       "worker": "claude-code/1",
       "summary": "a proposal",
       "log": "sha256:f6ef6ae831dd7280a40759d14bddd51e4cce496aecf49ab22252b6ebf0bf1bf7",
-      "prompt": "sha256:f0297cfdb6fc95920dababe6c10cf8ed8e8ffecef61f3a5afbe46bc599500311",
+      "prompt": "sha256:61e428457ecaa5402048148d6f09572dd5647fc13dfbc57778553f78c5742261",
       "output": "sha256:69b37a9da93d0737727f63dae3757d05d2a7093197dfb3a2d366e28a081db925",
       "usage": {
        "inputTokens": 1110,
        "cacheReadTokens": 1000,
        "outputTokens": 50,
        "costUsd": 0.0123,
-       "durationMs": 49
+       "durationMs": 28
       },
       "model": "invented-model",
-      "startedAt": "2026-12-29T06:27:29.158Z",
-      "endedAt": "2026-12-29T06:27:29.285Z"
+      "startedAt": "2026-12-30T16:49:41.932Z",
+      "endedAt": "2026-12-30T16:49:41.999Z"
      }
     ]
    },
@@ -2308,23 +2325,23 @@
     "state": "succeeded",
     "attempts": [
      {
-      "id": "w-264c501496613749.idea-b.1",
+      "id": "w-9e26ba0cd1ec4ae0.idea-b.1",
       "status": "succeeded",
       "worker": "claude-code/1",
       "summary": "a proposal",
       "log": "sha256:766ed02697192e1028c8a1e154b0b3184ce53b99aeeb545b8df016302e35952c",
-      "prompt": "sha256:fffcc2bd5e717d614258f1b25234b311328266eea1662867014d455c84dc4923",
+      "prompt": "sha256:8e573e1a584a83e85da4e011ecd7af252fae5a4510f24ccdd485683eb28fe93a",
       "output": "sha256:54ac4df3621bc394a8a8a321492f37988b2ad57411c920045f52f81dda9189af",
       "usage": {
        "inputTokens": 1110,
        "cacheReadTokens": 1000,
        "outputTokens": 50,
        "costUsd": 0.0123,
-       "durationMs": 66
+       "durationMs": 28
       },
       "model": "invented-model",
-      "startedAt": "2026-12-29T06:27:29.287Z",
-      "endedAt": "2026-12-29T06:27:29.699Z"
+      "startedAt": "2026-12-30T16:49:42.001Z",
+      "endedAt": "2026-12-30T16:49:42.062Z"
      }
     ]
    },
@@ -2334,18 +2351,18 @@
     "state": "pending",
     "attempts": [
      {
-      "id": "w-264c501496613749.synthesis.1",
+      "id": "w-9e26ba0cd1ec4ae0.synthesis.1",
       "status": "cancelled",
       "worker": "claude-code/2",
       "reason": "cancelled; the Worker was stopped; the Host was stopping",
       "log": "sha256:6037619e90f1ea3f881336d003a41f610f162bf9613401c1226ec6a1826a167c",
-      "prompt": "sha256:5dc46ee86a235a8ac71b388d5fe4f65c3904840d5f6780218a534b74dd11935d",
+      "prompt": "sha256:feb2a785424fadc4d473f4febeaef987e06ac10d93802c4fceb4305d902228b8",
       "usage": {
-       "durationMs": 334
+       "durationMs": 223
       },
       "model": "invented-model",
-      "startedAt": "2026-12-29T06:27:29.808Z",
-      "endedAt": "2026-12-29T06:27:30.226Z"
+      "startedAt": "2026-12-30T16:49:42.092Z",
+      "endedAt": "2026-12-30T16:49:42.344Z"
      }
     ]
    }
@@ -2355,24 +2372,24 @@
   },
   "acceptance": "unverified",
   "events": 7,
-  "admittedAt": "2026-12-29T06:27:29.055Z",
-  "updatedAt": "2026-12-29T06:27:30.226Z"
+  "admittedAt": "2026-12-30T16:49:41.891Z",
+  "updatedAt": "2026-12-30T16:49:42.344Z"
  },
- "key": "sha256:7003f1c50954db995a0c44ccaa46291aeff3c4ed84238d9a06081e94801cef50",
+ "key": "sha256:0a38fbae0c6bbbeabfa5440434f20c8387c9d22666156747282d0a189e0991ad",
  "pullRequests": [
   {
    "number": 1,
    "url": "https://github.com/test/project/pull/1",
    "title": "Write the answer for a pull request.",
-   "body": "System Host: Work w-9c7242e6a6675f9d\n\n## What changes\n\n### Goal\n\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\n### Worker's summary\n\nThe Worker's own statement, not a Verdict.\n\n```\nwrote answer.txt\n```\n\n## Acceptance criteria\n\n| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `answer` | met | The answer is 42. |\n\n## Check\n\n**answer** — pass on commit `29a7433083cf09cd5bce6dde3fc90045700a88be` in 0.0 min\n\n## Details\n\n<details>\n<summary>The other fields of the Task: context, constraints</summary>\n\n### Context\n\nAn invented repository.\n\n### Constraints\n\n- One file.\n\n</details>\n\n<details>\n<summary>The Worker's evidence for each criterion</summary>\n\nThe Worker's own statement, not a Verdict.\n\n`answer` — met\n\n```\nanswer.txt:1\n```\n\n</details>\n\n<details>\n<summary>The record of the Work: Workflow, base commit, Attempts, Check</summary>\n\nWork: `w-9c7242e6a6675f9d`\n\nWorkflow: development, version 13\n\nTier: standard\n\nBase commit: `79d8a76e8cd71e8de308ecd5534b73aef9538d9e`\n\n- implement, w-9c7242e6a6675f9d.implement.1: claude-code/1; input tokens: 1110; output tokens: 50; 0.0 min; $0.0123\n\nCheck: answer, pass\n\nCommit: `29a7433083cf09cd5bce6dde3fc90045700a88be`\n\nCommand: `cat answer.txt && grep -qx 42 answer.txt`\n\nDuration: 0.012 s\n\nExit status: 0; timed out: false\n\nStdout: `sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702`\n\nStderr: `sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129`\n\n</details>\n",
+   "body": "System Host: Work w-4d7f03f526875f7f\n\n## What changes\n\n### Goal\n\n```\nWrite the answer.\nFAKE\n{\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n```\n\n### Worker's summary\n\nThe Worker's own statement, not a Verdict.\n\n```\nwrote answer.txt\n```\n\n## Acceptance criteria\n\n| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `answer` | met | `The answer is 42.` |\n\n## Check\n\n**answer** — pass on commit `e05797e1d9ef3601ca424f9260ca1808008cbdc9` in 0.0 min\n\n## Details\n\n<details>\n<summary>The other fields of the Task: context, constraints</summary>\n\n### Context\n\n```\nAn invented repository.\n```\n\n### Constraints\n\n```\n- One file.\n```\n\n</details>\n\n<details>\n<summary>The Worker's evidence for each criterion</summary>\n\nThe Worker's own statement, not a Verdict.\n\n`answer` — met\n\n```\nanswer.txt:1\n```\n\n</details>\n\n<details>\n<summary>The record of the Work: Workflow, base commit, Attempts, Check</summary>\n\nWork: `w-4d7f03f526875f7f`\n\nWorkflow: development, version 15\n\nTier: standard\n\nBase commit: `79d8a76e8cd71e8de308ecd5534b73aef9538d9e`\n\n- implement, w-4d7f03f526875f7f.implement.1: claude-code/1; input tokens: 1110; output tokens: 50; 0.0 min; $0.0123\n\nCheck: answer, pass\n\nCommit: `e05797e1d9ef3601ca424f9260ca1808008cbdc9`\n\nCommand: `cat answer.txt && grep -qx 42 answer.txt`\n\nDuration: 0.012 s\n\nExit status: 0; timed out: false\n\nStdout: `sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702`\n\nStderr: `sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129`\n\n</details>\n",
    "state": "OPEN",
    "isDraft": true,
    "baseRefName": "dev",
-   "headRefName": "system/w-9c7242e6a6675f9d",
-   "headRefOid": "29a7433083cf09cd5bce6dde3fc90045700a88be",
+   "headRefName": "system/w-4d7f03f526875f7f",
+   "headRefOid": "e05797e1d9ef3601ca424f9260ca1808008cbdc9",
    "comments": [
     {
-     "body": "System Host: the reviews and repairs of this pull request\n\n**Not reviewed:** no review has read the newest head `04e2b5b6e3244bcc4634fe7a5a5e6fce1b3971b5`.\n\n- Review `w-9c7242e6a6675f9d.review.1`, head `29a7433083cf`: numbers unknown\n- Review `w-758c0e7a3073a175`, head `29a7433083cf`: numbers unknown\n- Repair `w-628e88956157c308`, head `04e2b5b6e324`\n\nThe Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its `result`, and that of a repair its `task` and report: `system work show --work <Work ID>` names them, and `system artifact read --artifact <Artifact ID>` opens one. An ID with a dot is an Attempt of the Work before the dot: there the text of a review is the `output` of the Attempt.\n",
+     "body": "System Host: the reviews and repairs of this pull request\n\n**Not reviewed:** no review has read the newest head `8a46ede48d43334c164dab0f45f26a5486216cda`.\n\n- Review `w-4d7f03f526875f7f.review.1`, head `e05797e1d9ef`: numbers unknown\n- Review `w-0184dda4ac7ae7e0`, head `e05797e1d9ef`: numbers unknown\n- Repair `w-41c2182c566b0867`, head `8a46ede48d43`\n\nThe Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its `result`, and that of a repair its `task` and report: `system work show --work <Work ID>` names them, and `system artifact read --artifact <Artifact ID>` opens one. An ID with a dot is an Attempt of the Work before the dot: there the text of a review is the `output` of the Attempt.\n",
      "url": "https://github.com/test/project/pull/1#issuecomment-1"
     }
    ]
@@ -2381,15 +2398,15 @@
    "number": 2,
    "url": "https://github.com/test/project/pull/2",
    "title": "Write the answer with its unit.",
-   "body": "System Host: Work w-3d2018604f3eab40\n\n## What changes\n\n### Goal\n\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\",\"unit.txt\":\"none\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}],\"finds\":\"**Important 1: the unit is missing**\\nIt shows in unit.txt.\\n\\nShort findings:\\n- important: unit.txt:1: the unit is missing\\nMerge evidence: important=1; tests-weakened=0; always-asked=none\"}\n\n### Worker's summary\n\nThe Worker's own statement, not a Verdict.\n\n```\nwrote answer.txt, unit.txt\n```\n\n## Acceptance criteria\n\n| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `answer` | met | The answer is 42. |\n\n## Check\n\n**answer** — pass on commit `0bfcdf2465ac58a9722d4eaa8d9df69a4b736e38` in 0.0 min\n\n## Details\n\n<details>\n<summary>The other fields of the Task: context, constraints</summary>\n\n### Context\n\nAn invented repository.\n\n### Constraints\n\n- One file.\n\n</details>\n\n<details>\n<summary>The Worker's evidence for each criterion</summary>\n\nThe Worker's own statement, not a Verdict.\n\n`answer` — met\n\n```\nanswer.txt:1\n```\n\n</details>\n\n<details>\n<summary>The record of the Work: Workflow, base commit, Attempts, Check</summary>\n\nWork: `w-3d2018604f3eab40`\n\nWorkflow: development, version 13\n\nTier: standard\n\nBase commit: `79d8a76e8cd71e8de308ecd5534b73aef9538d9e`\n\n- implement, w-3d2018604f3eab40.implement.1: claude-code/1; input tokens: 1110; output tokens: 50; 0.0 min; $0.0123\n\nCheck: answer, pass\n\nCommit: `0bfcdf2465ac58a9722d4eaa8d9df69a4b736e38`\n\nCommand: `cat answer.txt && grep -qx 42 answer.txt`\n\nDuration: 0.013 s\n\nExit status: 0; timed out: false\n\nStdout: `sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702`\n\nStderr: `sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129`\n\n</details>\n",
+   "body": "System Host: Work w-0ce387eb43faf013\n\n## What changes\n\n### Goal\n\n```\nWrite the answer.\nFAKE\n{\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\",\"unit.txt\":\"none\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}],\"finds\":\"**Important\n1: the unit is missing**\\nIt shows in unit.txt.\\n\\nShort findings:\\n- important: unit.txt:1: the\nunit is missing\\nMerge evidence: important=1; tests-weakened=0; always-asked=none\"}\n```\n\n### Worker's summary\n\nThe Worker's own statement, not a Verdict.\n\n```\nwrote answer.txt, unit.txt\n```\n\n## Acceptance criteria\n\n| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `answer` | met | `The answer is 42.` |\n\n## Check\n\n**answer** — pass on commit `5519ad36368cf300b6076c38e1c44dc18343e0a6` in 0.0 min\n\n## Details\n\n<details>\n<summary>The other fields of the Task: context, constraints</summary>\n\n### Context\n\n```\nAn invented repository.\n```\n\n### Constraints\n\n```\n- One file.\n```\n\n</details>\n\n<details>\n<summary>The Worker's evidence for each criterion</summary>\n\nThe Worker's own statement, not a Verdict.\n\n`answer` — met\n\n```\nanswer.txt:1\n```\n\n</details>\n\n<details>\n<summary>The record of the Work: Workflow, base commit, Attempts, Check</summary>\n\nWork: `w-0ce387eb43faf013`\n\nWorkflow: development, version 15\n\nTier: standard\n\nBase commit: `79d8a76e8cd71e8de308ecd5534b73aef9538d9e`\n\n- implement, w-0ce387eb43faf013.implement.1: claude-code/1; input tokens: 1110; output tokens: 50; 0.0 min; $0.0123\n\nCheck: answer, pass\n\nCommit: `5519ad36368cf300b6076c38e1c44dc18343e0a6`\n\nCommand: `cat answer.txt && grep -qx 42 answer.txt`\n\nDuration: 0.013 s\n\nExit status: 0; timed out: false\n\nStdout: `sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702`\n\nStderr: `sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129`\n\n</details>\n",
    "state": "OPEN",
    "isDraft": true,
    "baseRefName": "dev",
-   "headRefName": "system/w-3d2018604f3eab40",
-   "headRefOid": "0bfcdf2465ac58a9722d4eaa8d9df69a4b736e38",
+   "headRefName": "system/w-0ce387eb43faf013",
+   "headRefOid": "5519ad36368cf300b6076c38e1c44dc18343e0a6",
    "comments": [
     {
-     "body": "System Host: the reviews and repairs of this pull request\n\n**Not known:** the numbers of 1 of 1 review(s) are unknown on the newest head `e9f53fa8b76493b81e754fcf1993e56bc3e5af1d`.\n\n- Review `w-3d2018604f3eab40.review.1`, head `0bfcdf2465ac`: important 1, minor 0, tests weakened 0\n- Repair `w-3d2018604f3eab40.repair-1.1`, head `e9f53fa8b764`\n- Review `w-3d2018604f3eab40.review-1.1`, head `e9f53fa8b764`: numbers unknown\n\nThe Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its `result`, and that of a repair its `task` and report: `system work show --work <Work ID>` names them, and `system artifact read --artifact <Artifact ID>` opens one. An ID with a dot is an Attempt of the Work before the dot: there the text of a review is the `output` of the Attempt.\n",
+     "body": "System Host: the reviews and repairs of this pull request\n\n**Not known:** the numbers of 1 of 1 review(s) are unknown on the newest head `ed0ad6cb6206e47e45681b4df73c3598fbe8cbb5`.\n\n- Review `w-0ce387eb43faf013.review.1`, head `5519ad36368c`: important 1, minor 0, tests weakened 0\n- Repair `w-0ce387eb43faf013.repair-1.1`, head `ed0ad6cb6206`\n- Review `w-0ce387eb43faf013.review-1.1`, head `ed0ad6cb6206`: numbers unknown\n\nThe Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its `result`, and that of a repair its `task` and report: `system work show --work <Work ID>` names them, and `system artifact read --artifact <Artifact ID>` opens one. An ID with a dot is an Attempt of the Work before the dot: there the text of a review is the `output` of the Attempt.\n",
      "url": "https://github.com/test/project/pull/2#issuecomment-2"
     }
    ]
@@ -2398,15 +2415,15 @@
    "number": 3,
    "url": "https://github.com/test/project/pull/3",
    "title": "Write the answer while the git host refuses.",
-   "body": "System Host: Work w-5e403740f8376f63\n\n## What changes\n\n### Goal\n\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\n### Worker's summary\n\nThe Worker's own statement, not a Verdict.\n\n```\nwrote answer.txt\n```\n\n## Acceptance criteria\n\n| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `answer` | met | The answer is 42. |\n\n## Check\n\n**answer** — pass on commit `5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9` in 0.0 min\n\n## Details\n\n<details>\n<summary>The other fields of the Task: context, constraints</summary>\n\n### Context\n\nAn invented repository.\n\n### Constraints\n\n- One file.\n\n</details>\n\n<details>\n<summary>The Worker's evidence for each criterion</summary>\n\nThe Worker's own statement, not a Verdict.\n\n`answer` — met\n\n```\nanswer.txt:1\n```\n\n</details>\n\n<details>\n<summary>The record of the Work: Workflow, base commit, Attempts, Check</summary>\n\nWork: `w-5e403740f8376f63`\n\nWorkflow: development, version 13\n\nTier: standard\n\nBase commit: `79d8a76e8cd71e8de308ecd5534b73aef9538d9e`\n\n- implement, w-5e403740f8376f63.implement.1: claude-code/1; input tokens: 1110; output tokens: 50; 0.0 min; $0.0123\n\nCheck: answer, pass\n\nCommit: `5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9`\n\nCommand: `cat answer.txt && grep -qx 42 answer.txt`\n\nDuration: 0.012 s\n\nExit status: 0; timed out: false\n\nStdout: `sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702`\n\nStderr: `sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129`\n\n</details>\n",
+   "body": "System Host: Work w-e911d2329a9bb6e8\n\n## What changes\n\n### Goal\n\n```\nWrite the answer.\nFAKE\n{\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n```\n\n### Worker's summary\n\nThe Worker's own statement, not a Verdict.\n\n```\nwrote answer.txt\n```\n\n## Acceptance criteria\n\n| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `answer` | met | `The answer is 42.` |\n\n## Check\n\n**answer** — pass on commit `8c7212d39f195dec0687f3716b7c64fe9432cc3b` in 0.0 min\n\n## Details\n\n<details>\n<summary>The other fields of the Task: context, constraints</summary>\n\n### Context\n\n```\nAn invented repository.\n```\n\n### Constraints\n\n```\n- One file.\n```\n\n</details>\n\n<details>\n<summary>The Worker's evidence for each criterion</summary>\n\nThe Worker's own statement, not a Verdict.\n\n`answer` — met\n\n```\nanswer.txt:1\n```\n\n</details>\n\n<details>\n<summary>The record of the Work: Workflow, base commit, Attempts, Check</summary>\n\nWork: `w-e911d2329a9bb6e8`\n\nWorkflow: development, version 15\n\nTier: standard\n\nBase commit: `79d8a76e8cd71e8de308ecd5534b73aef9538d9e`\n\n- implement, w-e911d2329a9bb6e8.implement.1: claude-code/1; input tokens: 1110; output tokens: 50; 0.0 min; $0.0123\n\nCheck: answer, pass\n\nCommit: `8c7212d39f195dec0687f3716b7c64fe9432cc3b`\n\nCommand: `cat answer.txt && grep -qx 42 answer.txt`\n\nDuration: 0.013 s\n\nExit status: 0; timed out: false\n\nStdout: `sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702`\n\nStderr: `sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129`\n\n</details>\n",
    "state": "OPEN",
    "isDraft": true,
    "baseRefName": "dev",
-   "headRefName": "system/w-5e403740f8376f63",
-   "headRefOid": "5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9",
+   "headRefName": "system/w-e911d2329a9bb6e8",
+   "headRefOid": "8c7212d39f195dec0687f3716b7c64fe9432cc3b",
    "comments": [
     {
-     "body": "System Host: the reviews and repairs of this pull request\n\n**Not known:** the numbers of 1 of 1 review(s) are unknown on the newest head `5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9`.\n\n- Review `w-5e403740f8376f63.review.1`, head `5fb84d5233f1`: numbers unknown\n\nThe Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its `result`, and that of a repair its `task` and report: `system work show --work <Work ID>` names them, and `system artifact read --artifact <Artifact ID>` opens one. An ID with a dot is an Attempt of the Work before the dot: there the text of a review is the `output` of the Attempt.\n",
+     "body": "System Host: the reviews and repairs of this pull request\n\n**Not known:** the numbers of 1 of 1 review(s) are unknown on the newest head `8c7212d39f195dec0687f3716b7c64fe9432cc3b`.\n\n- Review `w-e911d2329a9bb6e8.review.1`, head `8c7212d39f19`: numbers unknown\n\nThe Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its `result`, and that of a repair its `task` and report: `system work show --work <Work ID>` names them, and `system artifact read --artifact <Artifact ID>` opens one. An ID with a dot is an Attempt of the Work before the dot: there the text of a review is the `output` of the Attempt.\n",
      "url": "https://github.com/test/project/pull/3#issuecomment-3"
     }
    ]
@@ -2415,32 +2432,40 @@
    "number": 4,
    "url": "https://github.com/test/project/pull/4",
    "title": "Write the answer for a pull request that is closed.",
-   "body": "System Host: Work w-4b03ffc6940f6153\n\n## What changes\n\n### Goal\n\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\n### Worker's summary\n\nThe Worker's own statement, not a Verdict.\n\n```\nwrote answer.txt\n```\n\n## Acceptance criteria\n\n| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `answer` | met | The answer is 42. |\n\n## Check\n\n**answer** — pass on commit `be704344260b7093f9947933c8c56130e6fb1b41` in 0.0 min\n\n## Details\n\n<details>\n<summary>The other fields of the Task: context, constraints</summary>\n\n### Context\n\nAn invented repository.\n\n### Constraints\n\n- One file.\n\n</details>\n\n<details>\n<summary>The Worker's evidence for each criterion</summary>\n\nThe Worker's own statement, not a Verdict.\n\n`answer` — met\n\n```\nanswer.txt:1\n```\n\n</details>\n\n<details>\n<summary>The record of the Work: Workflow, base commit, Attempts, Check</summary>\n\nWork: `w-4b03ffc6940f6153`\n\nWorkflow: development, version 13\n\nTier: standard\n\nBase commit: `79d8a76e8cd71e8de308ecd5534b73aef9538d9e`\n\n- implement, w-4b03ffc6940f6153.implement.1: claude-code/1; input tokens: 1110; output tokens: 50; 0.0 min; $0.0123\n\nCheck: answer, pass\n\nCommit: `be704344260b7093f9947933c8c56130e6fb1b41`\n\nCommand: `cat answer.txt && grep -qx 42 answer.txt`\n\nDuration: 0.036 s\n\nExit status: 0; timed out: false\n\nStdout: `sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702`\n\nStderr: `sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129`\n\n</details>\n",
+   "body": "System Host: Work w-f3868e90529e34a8\n\n## What changes\n\n### Goal\n\n```\nWrite the answer.\nFAKE\n{\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n```\n\n### Worker's summary\n\nThe Worker's own statement, not a Verdict.\n\n```\nwrote answer.txt\n```\n\n## Acceptance criteria\n\n| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `answer` | met | `The answer is 42.` |\n\n## Check\n\n**answer** — pass on commit `260d5eca4bef0e312a3dc08738b4d6644634e036` in 0.0 min\n\n## Details\n\n<details>\n<summary>The other fields of the Task: context, constraints</summary>\n\n### Context\n\n```\nAn invented repository.\n```\n\n### Constraints\n\n```\n- One file.\n```\n\n</details>\n\n<details>\n<summary>The Worker's evidence for each criterion</summary>\n\nThe Worker's own statement, not a Verdict.\n\n`answer` — met\n\n```\nanswer.txt:1\n```\n\n</details>\n\n<details>\n<summary>The record of the Work: Workflow, base commit, Attempts, Check</summary>\n\nWork: `w-f3868e90529e34a8`\n\nWorkflow: development, version 15\n\nTier: standard\n\nBase commit: `79d8a76e8cd71e8de308ecd5534b73aef9538d9e`\n\n- implement, w-f3868e90529e34a8.implement.1: claude-code/1; input tokens: 1110; output tokens: 50; 0.0 min; $0.0123\n\nCheck: answer, pass\n\nCommit: `260d5eca4bef0e312a3dc08738b4d6644634e036`\n\nCommand: `cat answer.txt && grep -qx 42 answer.txt`\n\nDuration: 0.013 s\n\nExit status: 0; timed out: false\n\nStdout: `sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702`\n\nStderr: `sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129`\n\n</details>\n",
    "state": "CLOSED",
    "isDraft": true,
    "baseRefName": "dev",
-   "headRefName": "system/w-4b03ffc6940f6153",
-   "headRefOid": "be704344260b7093f9947933c8c56130e6fb1b41",
+   "headRefName": "system/w-f3868e90529e34a8",
+   "headRefOid": "260d5eca4bef0e312a3dc08738b4d6644634e036",
    "comments": [
     {
-     "body": "System Host: the reviews and repairs of this pull request\n\n**Not known:** the numbers of 1 of 1 review(s) are unknown on the newest head `be704344260b7093f9947933c8c56130e6fb1b41`.\n\n- Review `w-4b03ffc6940f6153.review.1`, head `be704344260b`: numbers unknown\n\nThe Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its `result`, and that of a repair its `task` and report: `system work show --work <Work ID>` names them, and `system artifact read --artifact <Artifact ID>` opens one. An ID with a dot is an Attempt of the Work before the dot: there the text of a review is the `output` of the Attempt.\n",
+     "body": "System Host: the reviews and repairs of this pull request\n\n**Not known:** the numbers of 1 of 1 review(s) are unknown on the newest head `260d5eca4bef0e312a3dc08738b4d6644634e036`.\n\n- Review `w-f3868e90529e34a8.review.1`, head `260d5eca4bef`: numbers unknown\n\nThe Host wrote this from its records; it does not know of a commit pushed since. The whole text of a review is its `result`, and that of a repair its `task` and report: `system work show --work <Work ID>` names them, and `system artifact read --artifact <Artifact ID>` opens one. An ID with a dot is an Attempt of the Work before the dot: there the text of a review is the `output` of the Attempt.\n",
      "url": "https://github.com/test/project/pull/4#issuecomment-4"
     }
    ]
   }
  ],
  "artifacts": {
-  "sha256:01c0f2a649b0f1e87613a4150423959dd6184ba1495c003f88fd11d5eabb6fb5": {
+  "sha256:01d7796680e8094b5d8f1b64236209d1a7b8119dc8b6d31effc8e0869f710560": {
    "kind": "worker-prompt",
-   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nBefore you change anything, read the skills of the repository whose description fits your Task (in `.agents/skills`, `.claude/skills` or wherever it keeps them), and follow them. Where a skill says otherwise, everything else you were told wins; a repository without skills needs nothing.\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nIn the `evidence` of each criterion, give its rows of the finished table of cases, one line a row: the rule or step, the case, the test that holds it, and the missing code or the break of the code that turned that test red, or why no test holds it; a row of no criterion goes to the nearest one. What a skill asks the report to hold goes there too. In `reason`, say in a few sentences what changed and what the reader should know.\nFor documents, run the documentation checks too.\nWhat you report and the files you change can be published: say nothing of the Memory in them, not in other words either, no real person's email address, no name or address of a real machine, and no name of another project of the operator. What you saw in your own run you may report.\n\nWhat follows is given by System to every Worker. The instructions of the step above, of the repository and the Task win over it.\n\n# Common instructions\n\nThese hold in every project. The instructions of your step, of the repository you work in and your Task win over them.\n\n- **Evidence.** Claim only what you saw yourself, on the exact thing the claim is about, after your last change to it. A plan, an earlier run or somebody's summary is no evidence.\n- **Test first.** A change of behaviour starts with a test that you saw fail for the reason you predicted. Then write the code that makes it pass.\n- **Smallest change.** Make the smallest change that is enough. Before you build something, look for what is already there and use it.\n- **Scope.** What is out of scope you leave as it is, also where it looks wrong, and you say what you noticed.\n- **Secrets.** Name a token or a login file; never print it, copy it or put it into a file, a log or a report.\n- **Gaps.** Say what you did not check, and why.\n\nWhat follows are skills of System, given because the repository has none of these names: follow them too. The instructions of the step above, of the repository and the Task win over them, and a link in them to another file does not open here.\n\n---\nname: test\ndescription: Use before writing code that changes behaviour or fixes a bug, in any repository - an application, a library, a data or analysis pipeline, an automation script. Test-first - one vertical slice at a time, each test seen red for the predicted reason before the code turns it green. In this repository, also use before adding or changing a test, and before calling a change done, to decide which tests exist and what to delete.\n---\n\n# Test first\n\nA test you never saw **red** proves nothing: it may pass on the old code too. So the test comes first, goes red for the reason you predicted, and only then does code turn it **green**.\n\nScope: any change a test can observe, including a bug fix, a pipeline step, a script and a workflow file. No test comes first for prose and comments, a rename or move that existing tests hold, or an exploration thrown away before the first slice; say each in your report.\n\nEach test is the only one that goes red for some way the behaviour can break: extend a test before adding one, and delete in the same change tests that repeat another and code that nothing uses. Read [lean.md](lean.md) before adding or changing a test, and before calling a change done.\n\n## 0. The project's profile\n\nRead `.agents/project.md` when the repository has one: its commands, where tests live, and its own rules, which win over this skill's defaults. Without it, look in `AGENTS.md` or `CLAUDE.md`, the README, the task runner, the CI configuration and the tests beside the code.\n\nTest names use the words of the project's glossary, and tests respect its decision records.\n\n## 1. Baseline\n\nStart from a clean tree and green tests, so a later red is yours.\n\n1. A Worker stays in the worktree it was given. A session first compares with the fetched upstream branch, isolates a change with the harness's own worktree tool rather than `git worktree add`, and never nests worktrees.\n2. Use the toolchain the project pins (`engines`, `.nvmrc`, `.python-version`, a lock file, a container image), not whatever the shell has. Install and build as the project says.\n3. Before any code, name the existing tests that the change reaches (of each module you change and of its callers) and run them. A test already red is reported by name and kept out of your change; a flaky one follows **Flaky tests** below.\n4. Where the code has no tests, first write one that records what it does now around the change: green now, red when you break that code. The red test of the new behaviour comes after it.\n\n## 2. List the cases, pick a slice and its seam\n\nBefore the first test, write a table of the cases, and keep it up to date while you work. The finished table is part of your report: each row stands in the evidence of the requirement it proves, or of the nearest one.\n\n| Rule or step | Case | Test that holds it | What turned it red: the missing code, or a break of the code |\n|---|---|---|---|\n\n- Each rule and step that the change adds or repairs has rows, and so has the existing behaviour at risk.\n- Ask of each such step what is seen when it fails or is cancelled halfway; when its input is not of the form; when there is more than the answer can hold, also as many small items; and when something else changes the same thing at the same time, arrives out of order or was left by an earlier run. Each of the four is a row.\n- Each limit, each number and each \"only\", \"every\" and \"never\" of the task has a row.\n- A case that cannot happen, or that no test can hold, has the reason in place of the test.\n\nOnly one row at a time becomes a test: writing every test first tests an imagined design.\n\nWork in **vertical slices**: one behaviour, one test, the code for it, then the next. Each teaches the next.\n\nThe test sits at a **seam**: the public boundary where the behaviour is observable (a function's return, a CLI's exit code and output, an HTTP response, a file a pipeline writes, a stored record). Prefer the narrowest seam that shows the behaviour, and the project's kind of test there. When the seam is unclear, agree it with the user first.\n\n## 3. Red\n\n1. Before the body, name the production change that would make the test fail. The expected value never comes from the code under test, and only what is outside the system is faked ([the standard](standard.md)). A bug fix starts with a test that reproduces the bug.\n2. Run only that test, filtered by name when the runner allows.\n3. **Red** means an assertion fails with the message you predicted, because the behaviour is missing. An import, syntax or type error, a missing fixture or a timeout is not red: fix it and run again. A test that passes at once tests existing behaviour: break that code once to see it red, or change it.\n4. Fill in the row: the test's name and what turned it red, with the line it failed with. From here on the test is not weakened to reach green.\n\n## 4. Green\n\n1. Write the least code that turns the test green. Unasked behaviour and compatibility shims stay out.\n2. Run it again: green, without new warnings.\n3. Run the affected tests (the project's command, else those the baseline named and those of any other module you changed), then build, typecheck and lint where the project has them.\n4. An existing test that pins behaviour you changed on purpose is updated, with one line `<path>: <reason>` in your result. A test that pins an invariant you were told to keep is never edited to pass.\n\n## 5. Refactor\n\nOnly the code this slice touched, staying green after each step. A wider cleanup is its own change. Then the next slice, from **2**.\n\n## Defects and flaky tests\n\n- A bug that escaped the tests ends in a guard proven to block it: a test, type, lint or check that goes red with the fix reverted and green with it restored. Record it.\n- **Flaky tests** are defects, fixed before new features. Make the test deterministic at its root cause: wait for a condition, pin the clock and the random seed, give each test its own directory, ports and state. When no root cause can be found, delete the test, write why, record the defect and keep a deterministic test of the behaviour. A skip, a sleep or a retry until green hides the defect.\n\n## Done when\n\n- Every row of the table has a test you saw red for the predicted reason, then green, or the reason why it has none, and the report holds the table.\n- The affected tests, build, typecheck and lint pass on the final tree.\n- Each existing test you modified or deleted has its one-line reason.\n- Each claim you make has a fresh run on the final tree whose exit code you read: [verify](../verify/SKILL.md).\n\n---\nname: verify\ndescription: Use before claiming work is done, passing, fixed, merged, released, deployed or reproduced, before a commit, push or pull request, before reporting a number or finding, and before trusting a subagent's or worker's report. Each claim needs fresh evidence from this turn on the exact subject; one about somebody else's work may rest on what a program recorded for that subject.\n---\n\n# Verification before a claim\n\nA claim is made only from **evidence**: something you produced in this turn, on the exact subject the claim is about, that would have come out differently if the claim were false. A run from before your last edit, an agent's summary, a configuration file or the fact that you changed the code is not evidence.\n\n**Somebody else's work** is the exception. A claim about it may rest on evidence that a program recorded for the exact subject, such as the Host's Check on a commit or a CI run of it, and, for a test that can fail, on its row in the writer's table of cases ([test](../test/SKILL.md)), read against the test. Open that evidence; run again only a claim that none of it covers.\n\n## The gate\n\nFor each claim you are about to make (in a message, a commit, a pull request, a report, a ticket):\n\n1. Name the claim and its exact subject: a working tree, a commit SHA, a build, a deployed version, a dataset version, a result file.\n2. Find its evidence: the project's evidence map in `.agents/project.md` first, then the table below.\n3. Run it now, in full, on that subject. For somebody else's work, open what is recorded, and run only what that does not cover.\n4. Read the exit code and the machine-readable result (JSON, a status field, a hash, a count of failures), not a summary line's wording.\n5. State the claim with its evidence, or state what the evidence actually shows.\n\n## Claim → evidence\n\n| Claim | Evidence | Not evidence |\n|---|---|---|\n| A test is right | Yours: you saw it red for the predicted reason, then green ([test](../test/SKILL.md)). Somebody else's: its row in the writer's table of cases, read against the test | It passes once |\n| A bug is fixed | The reproducing test or command: red with the fix reverted, green with it restored | The code changed |\n| Tests pass | The affected tests, then the project's suite, exit 0 on the current tree after a fresh build. A Worker inside a Work runs the affected tests, and the Host runs the rest | One file green; a build from before the last edit |\n| Builds, types, lint | Each command exits 0 with the project's pinned toolchain | One of them standing in for another |\n| Docs agree | The project's docs checks exit 0; each changed behaviour is described where its doc lives | The docs were edited |\n| CI passes | The CI run of the exact commit SHA you mean, status success | A run of an earlier commit; local runs |\n| Merged | After a fetch: `git merge-base --is-ancestor <commit> origin/<branch>` exits 0 | A local branch; a page that looks merged |\n| Deployed, live | The running service reports the version or commit you mean, and its health check passes | The deploy command returned |\n| An agent's work is done | Its diff (`git diff --stat` and the changes), each changed test with a reason, and for each of its claims what a program recorded for that exact subject, or the row of a test in its table of cases; the evidence above where neither covers it | \"Done\", \"all tests pass\" in its report |\n| A number in a report | The command or notebook that produced it, rerun on the pinned data (hash or version) and seed, gives the same value within the stated tolerance | A number copied from an earlier run or a log |\n| A result is reproduced | A fresh run from a clean environment (pinned versions, data hash, seed) gives the same outputs | It ran on your machine before |\n| A source says X | You read the passage in the source (quote it with the locator: page, section, line, commit) | A search snippet; a model's summary of it |\n| An automation works | A dry run, then a real run on a safe target, its outputs checked; a second run changes nothing more | The script exits 0 once |\n| Requirements met | Each requirement of the task, line by line, against the evidence above | Tests pass |\n\n## The report\n\n- Each claim with the command, run ID or source behind it, and its result.\n- Every failure the evidence shows, by name, including one you did not cause.\n- **Not verified**: each check you did not run or could not run, and why. A claim without evidence goes here, not above.\n\nWords that predict instead of report (\"should pass\", \"probably\", \"looks fixed\", \"seems to work\") mark a claim still missing its evidence: run the evidence, or move the claim to Not verified.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite the answer too slowly.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"hang\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}],\"pids\":\"/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/slow\"}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/attempts/w-6243f613dee32b54.implement.2/work.\nIt is a git checkout of commit a4a011bd3fdd13530094420d852496e01a8481d7. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nA repository or an unreadable file that you made in it fails the Attempt when it is not ignored: remove or ignore it before the end. A submodule of the base is none of these.\nAn earlier Worker of this step was stopped midway, and its files are in the working tree, as commit a4a011bd3fdd13530094420d852496e01a8481d7 on the base commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. They may be half written or wrong. See them with `git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e` before you go on.\nYou are responsible for the whole result and every acceptance criterion, whoever wrote which part: keep, correct or remove what you find.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, within the time limit below, however long it takes while it keeps printing; do not start background jobs or monitors. Give one that may take over two minutes the longest timeout your tool allows, and split one that would take longer, for example by test file or name.\nThis Attempt is stopped at 2026-12-29 06:27 UTC, 6 s after it started, whatever it is doing; `date -u` tells the time now. Use the time the step needs, its tests included; before the limit, finish what you are on, leave the change coherent and report what remains.\nBefore you report, run the tests your change can affect and the typecheck, where the repository has one, and fix your change until they pass. If you cannot make them pass, report the affected criteria as unmet or blocked and say what failed. A test that fails without your change too, or only because of your sandbox, makes no criterion unmet: name it in reason, with what it printed and how you know. Report check, with status \"done\", for a criterion that asks that the Check passes or names such a test, once your change is complete for it as far as you can see and only what the Check runs is left: the Check answers it, not you. It is not for a test that you could have run and did not, and its evidence names what you ran in its place, or how the test fails on the base commit. Do not run the whole Check, `cat answer.txt && grep -qx 42 answer.txt`, unless that command is the only way to run the tests: System runs it on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet, blocked or check) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
+   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nBefore you change anything, read the skills of the repository whose description fits your Task (in `.agents/skills`, `.claude/skills` or wherever it keeps them), and follow them. Where a skill says otherwise, everything else you were told wins; a repository without skills needs nothing.\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nIn the `evidence` of each criterion, name the test of each behaviour and what turned it red, or why no test holds it. What a skill asks the report to hold goes there too. In `reason`, say in a few sentences what changed and what the reader should know.\nFor documents, run the documentation checks too.\nWhat you report and the files you change can be published: say nothing of the Memory in them, not in other words either, no real person's email address, no name or address of a real machine, and no name of another project of the operator. What you saw in your own run you may report.\n\nWhat follows is given by System to every Worker. The instructions of the step above, of the repository and the Task win over it.\n\n# Common instructions\n\nThese hold in every project. The instructions of your step, of the repository you work in and your Task win over them.\n\n- **Evidence.** Claim only what you saw yourself, on the exact thing the claim is about, after your last change to it. A plan, an earlier run or somebody's summary is no evidence.\n- **Test first.** A change of behaviour starts with a test that you saw fail for the reason you predicted.\n- **Smallest change.** Make the smallest change that is enough, and use what is already there.\n- **Scope.** What is out of scope you leave as it is, also where it looks wrong, and you say what you noticed.\n- **Secrets.** Name a token or a login file; never print it, copy it or put it into a file, a log or a report.\n- **Gaps.** Say what you did not check, and why.\n\nWhat follows are skills of System, given because the repository has none of these names: follow them too. The instructions of the step above, of the repository and the Task win over them, and a link in them to another file does not open here.\n\n---\nname: test\ndescription: Use before writing code that changes behaviour or fixes a bug, in any repository - an application, a library, a data or analysis pipeline, an automation script. In this repository, also use before adding or changing a test, and before calling a change done, to decide which tests exist and what to delete.\n---\n\n# Test first\n\nA test proves something only once you saw it **red**, by an assertion that fails with the message you predicted, because the behaviour is missing. A test that passes at once tests existing behaviour: break that code once to see it red.\n\nNo test comes first for prose, comments, a rename or move that existing tests hold, or an exploration you throw away; say each in your report.\n\n## 1. Before you start\n\n- `.agents/project.md`, when there is one, wins over this skill. Else find the commands and the tests in the agent instructions, the README and the CI configuration.\n- Run the tests of each module you change and of its callers. Report one already red by name and keep it out of your change.\n- Where the code has no tests, first write one that records what it does now.\n\n## 2. Think of the cases, pick a slice and its seam\n\nBefore the first test, think of the cases:\n\n- each rule and step that the change adds or repairs, and the existing behaviour at risk;\n- for each such step, what is seen when: it fails or is cancelled halfway; its input is not of the form; there is more than the answer can hold, also as many small items; something else changes the same thing at the same time, arrives out of order or was left by an earlier run;\n- each limit, each number and each \"only\", \"every\" and \"never\" of the task.\n\nYour report says which test holds each behaviour and what turned it red: the missing code, or a break of the code. Put it in the evidence of the requirement it proves, or of the nearest one. For a case that cannot happen, or that no test can hold, say why there.\n\nOne behaviour, one test, its code, then the next. The test sits at the narrowest public boundary that shows the behaviour. **Extend** a test that drives that seam; else **add one** to its file.\n\nAt the end break the code of each behaviour once: a wrong constant or branch, an empty return, a missing side effect, no check for malformed or unauthorized input, an off-by-one. What no test catches is a missing assertion of that behaviour's test.\n\nAn existing test that pins behaviour you changed on purpose is updated or deleted with a line `<path>: <reason>` in your result. Never edit one that pins an invariant you were told to keep, nor weaken one to reach green.\n\n## Delete the surplus\n\nOn the diff and what it touched, delete:\n\n- a test that no break turns red, or a skipped one; of two that go red for the same breaks, the one at the narrower seam;\n- an export, function, option, config field or branch without a caller (`grep` its name; \"for later\" is not a caller);\n- a file nothing imports, runs or links to;\n- a comment or document line that restates another; commented-out code.\n\nThe guards of a boundary, such as a sandbox or a permission, stay even where they overlap, each with one test at the widest seam.\n\n## What a test may be\n\n- Real code, files and processes. A fake stands only for what is slow, external, paid or credentialed; it mirrors the full real shape.\n- An expected value is a literal, a hand-worked example or a published value, never one computed by the code under test.\n- Each test owns its directory, ports and environment, and never touches the real repository, home or service, nor a real credential.\n- A missing prerequisite fails the test; a skip happens only behind an explicit, named switch.\n- An automation is tested as a dry run, a real run, a second run that changes nothing more, and an interrupted run resumed. A step whose side effect is unknown after a failure stops and reports; it is never retried blindly.\n- **A flaky test** is a defect: wait for a condition, pin the clock and the seed, isolate the state. A skip, a sleep or a retry until green hides it. When no cause is found, delete it, write why, and keep a deterministic test of the behaviour.\n\nDone when every case has its test or its reason, and the affected tests, typecheck and lint pass on the final tree.\n\n---\nname: verify\ndescription: Use before claiming work is done, passing, fixed, merged, released, deployed or reproduced, before a commit, push or pull request, before reporting a number or finding, and before trusting a subagent's or worker's report.\n---\n\n# Verification before a claim\n\nA claim rests only on **evidence**: something you produced in this turn, on the exact subject - a working tree, a commit, a version, a file - that would have come out differently if the claim were false. A run from before your last edit or an agent's summary is none.\n\n- **Where it is:** `.agents/project.md`, when there is one, names the evidence of each claim. Read the exit code and the machine-readable result, not a summary line.\n- **Somebody else's work:** what a program recorded for the exact subject counts too, such as a Check of the commit, and, for a test that can fail, the writer's word of what turned it red, read against the test. Open it, and run only what none of it covers.\n- **A Worker inside a Work** runs only the affected tests, not the project's whole suite.\n- **Requirements met** is shown one by one; passing tests are not it.\n- **Merged:** after a fetch, `git merge-base --is-ancestor <commit> origin/<branch>` exits 0.\n- **A source says X:** the passage, read in the source and quoted with its locator.\n\nName every failure, also one you did not cause. Say which checks you did not run, and why, and which claims have no evidence.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite the answer with its unit.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\",\"unit.txt\":\"none\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}],\"finds\":\"**Important 1: the unit is missing**\\nIt shows in unit.txt.\\n\\nShort findings:\\n- important: unit.txt:1: the unit is missing\\nMerge evidence: important=1; tests-weakened=0; always-asked=none\"}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/attempts/w-0ce387eb43faf013.implement.1/work.\nIt is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nA repository or an unreadable file that you made in it fails the Attempt when it is not ignored: remove or ignore it before the end. A submodule of the base is none of these.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, within the time limit below, however long it takes while it keeps printing; do not start background jobs or monitors. Give one that may take over two minutes the longest timeout your tool allows, and split one that would take longer, for example by test file or name.\nThis Attempt is stopped at 2026-12-30 17:48 UTC, 60 minutes after it started, whatever it is doing; `date -u` tells the time now. Use the time the step needs, its tests included; before the limit, finish what you are on, leave the change coherent and report what remains.\nBefore you report, run the tests your change can affect and the typecheck, where the repository has one, and fix your change until they pass. If you cannot make them pass, report the affected criteria as unmet or blocked and say what failed. A test that fails without your change too, or only because of your sandbox, makes no criterion unmet: name it in reason, with what it printed and how you know. Report check, with status \"done\", for a criterion that asks that the Check passes or names such a test, once your change is complete for it as far as you can see and only what the Check runs is left: the Check answers it, not you. It is not for a test that you could have run and did not, and its evidence names what you ran in its place, or how the test fails on the base commit. Do not run the whole Check, `cat answer.txt && grep -qx 42 answer.txt`, unless that command is the only way to run the tests: System runs it on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet, blocked or check) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
   },
   "sha256:0b7b5624f5d47b2bea1fb947f941b2afa46cf35823d9cfa416d54d0d07afcf25": {
    "kind": "worker-log",
    "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"a proposal\",\"text\":\"**Important 1: the unit is missing**\\nIt shows in unit.txt.\\n\\nShort findings:\\n- important: unit.txt:1: the unit is missing\\nMerge evidence: important=1; tests-weakened=0; always-asked=none\"}}\n"
   },
+  "sha256:0f51a86af0b190678404fa8074e345b43f2ee2f71ed1dc2b5e5661fb11d46e19": {
+   "kind": "review-evidence",
+   "text": "Pull request: #4, https://github.com/test/project/pull/4\nHead you read: 260d5eca4bef0e312a3dc08738b4d6644634e036\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e 260d5eca4bef0e312a3dc08738b4d6644634e036\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-f3868e90529e34a8. Each Work below gives its Task, as a Worker was given it, then its report.\nA criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-f3868e90529e34a8:\nTask of Work w-f3868e90529e34a8, in full:\ntitle:\nWrite the answer for a pull request that is closed.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-f3868e90529e34a8.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on 260d5eca4bef0e312a3dc08738b4d6644634e036; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false"
+  },
   "sha256:15ad696afdc464e966fb1baca008778eca93ab1879485dcbf4b31106b675cebb": {
    "kind": "worker-log",
    "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Your account has been disabled.\",\"api_error_status\":403,\"usage\":{},\"total_cost_usd\":0}\n"
+  },
+  "sha256:1bedd832f4609edb052712f47c42c5990277dac0a2b427a01951d79be36dee05": {
+   "kind": "task",
+   "text": "{\"context\":\"FAKE {\\\"mode\\\":\\\"text\\\",\\\"text\\\":\\\"The change holds.\\\"}\",\"reviews\":\"w-4d7f03f526875f7f\",\"title\":\"Review the answer.\"}"
   },
   "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129": {
    "kind": "check-stderr",
@@ -2450,25 +2475,13 @@
    "kind": "worker-log",
    "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"wrote answer.txt\",\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}}\n"
   },
-  "sha256:306497a91028d12ef8953cc160a7cc697d16bf7e5a1683d0603d43ae8073aa91": {
-   "kind": "review-evidence",
-   "text": "Pull request: #1, https://github.com/test/project/pull/1\nHead you read: 29a7433083cf09cd5bce6dde3fc90045700a88be\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e 29a7433083cf09cd5bce6dde3fc90045700a88be\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-9c7242e6a6675f9d. Each Work below gives its Task, as a Worker was given it, then its report.\nA criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-9c7242e6a6675f9d:\nTask of Work w-9c7242e6a6675f9d, in full:\ntitle:\nWrite the answer for a pull request.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-9c7242e6a6675f9d.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on 29a7433083cf09cd5bce6dde3fc90045700a88be; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false"
-  },
-  "sha256:312d5a43e26e41b506b0d7ccc17977d724e6c25e6ad97ea7e416a560b8b342cb": {
-   "kind": "task",
-   "text": "{\"constraints\":[\"One colour.\"],\"goal\":\"Choose a colour.\\nFAKE {\\\"mode\\\":\\\"text\\\",\\\"texts\\\":{\\\"idea-a\\\":\\\"Paint the shed green.\\\",\\\"idea-b\\\":\\\"Paint the shed blue.\\\",\\\"synthesis\\\":\\\"Paint the shed green, for it hides the moss: “xanh lá”.\\\"},\\\"hangTokens\\\":[\\\"stand-in-that-hangs\\\"],\\\"pids\\\":\\\"/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/hangs\\\"}\",\"title\":\"Choose the colour of the fence.\"}"
-  },
-  "sha256:33b56ca6d572e5b82d07180d93b8e38fe6da80403cc1699bdbe3258ecac27dda": {
-   "kind": "review-evidence",
-   "text": "Pull request: #2, https://github.com/test/project/pull/2\nHead you read: 0bfcdf2465ac58a9722d4eaa8d9df69a4b736e38\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e 0bfcdf2465ac58a9722d4eaa8d9df69a4b736e38\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-3d2018604f3eab40. Each Work below gives its Task, as a Worker was given it, then its report.\nA criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-3d2018604f3eab40:\nTask of Work w-3d2018604f3eab40, in full:\ntitle:\nWrite the answer with its unit.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\",\"unit.txt\":\"none\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}],\"finds\":\"**Important 1: the unit is missing**\\nIt shows in unit.txt.\\n\\nShort findings:\\n- important: unit.txt:1: the unit is missing\\nMerge evidence: important=1; tests-weakened=0; always-asked=none\"}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-3d2018604f3eab40.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt, unit.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on 0bfcdf2465ac58a9722d4eaa8d9df69a4b736e38; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false"
-  },
   "sha256:36c33a8f6bc7da370a98f65ad56145d8308d7af4b4bec886833bf42c60906200": {
    "kind": "task",
    "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"41\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"title\":\"Write a wrong answer that another machine checks.\"}"
   },
-  "sha256:3e4c8a8b01926028d690114f67b16645064832734edabecfed9b8e89c46b0325": {
+  "sha256:3ec40d1abc20498fad698a65a2c134342c6e846f64587bc532ace3fd025fe26a": {
    "kind": "task",
-   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"hang\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}],\\\"pids\\\":\\\"/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/slow\\\"}\",\"title\":\"Write the answer too slowly.\"}"
+   "text": "{\"constraints\":[\"One colour.\"],\"goal\":\"Choose a colour.\\nFAKE {\\\"mode\\\":\\\"text\\\",\\\"texts\\\":{\\\"idea-a\\\":\\\"Paint the shed green.\\\",\\\"idea-b\\\":\\\"Paint the shed blue.\\\",\\\"synthesis\\\":\\\"Paint the shed green, for it hides the moss: “xanh lá”.\\\"},\\\"hangTokens\\\":[\\\"stand-in-that-hangs\\\"],\\\"pids\\\":\\\"/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/hangs-first\\\"}\",\"title\":\"Choose the colour of the gate.\"}"
   },
   "sha256:3f01f30c5133637b71f39301bb888dac9c21bd51e6c59a51aa73e9aa23644923": {
    "kind": "task",
@@ -2482,13 +2495,13 @@
    "kind": "worker-output",
    "text": "**Important 1: the unit is missing**\nIt shows in unit.txt.\n\nShort findings:\n- important: unit.txt:1: the unit is missing\nMerge evidence: important=1; tests-weakened=0; always-asked=none"
   },
+  "sha256:5216e87196aaf3db2159fb3196e558679d774248bd551a726b69ce48fe6ba745": {
+   "kind": "review-evidence",
+   "text": "Pull request: #1, https://github.com/test/project/pull/1\nHead you read: e05797e1d9ef3601ca424f9260ca1808008cbdc9\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e e05797e1d9ef3601ca424f9260ca1808008cbdc9\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-4d7f03f526875f7f. Each Work below gives its Task, as a Worker was given it, then its report.\nA criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-4d7f03f526875f7f:\nTask of Work w-4d7f03f526875f7f, in full:\ntitle:\nWrite the answer for a pull request.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-4d7f03f526875f7f.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on e05797e1d9ef3601ca424f9260ca1808008cbdc9; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false"
+  },
   "sha256:54ac4df3621bc394a8a8a321492f37988b2ad57411c920045f52f81dda9189af": {
    "kind": "worker-output",
    "text": "Paint the shed blue."
-  },
-  "sha256:5a2323a4156c34ca677795f90aa31f1c050dc654822ad20addaa5659197000f4": {
-   "kind": "task",
-   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}],\\\"hangTokens\\\":[\\\"stand-in-that-hangs\\\"],\\\"pids\\\":\\\"/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/hangs-change\\\",\\\"run\\\":[\\\"sh\\\",\\\"-c\\\",\\\"[ \\\\\\\"$CLAUDE_CODE_OAUTH_TOKEN\\\\\\\" != stand-in-that-hangs ] || { git init --quiet nested && echo x > nested/x; }\\\"],\\\"ran\\\":\\\"/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/nested\\\"}\",\"title\":\"Write the answer after a kill.\"}"
   },
   "sha256:5b87b5e29ef0f925472be185b4dc98bf35a28b1a0207a9ff91a0c889ccc86ced": {
    "kind": "worker-output",
@@ -2510,6 +2523,14 @@
    "kind": "check-stdout",
    "text": "41\n"
   },
+  "sha256:626cab030e9cd2acbb458abbf175c83f0dd251928deb387b98fa13b9f65d7111": {
+   "kind": "review-evidence",
+   "text": "Pull request: #2, https://github.com/test/project/pull/2\nHead you read: ed0ad6cb6206e47e45681b4df73c3598fbe8cbb5\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e ed0ad6cb6206e47e45681b4df73c3598fbe8cbb5\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-0ce387eb43faf013. Each Work below gives its Task, as a Worker was given it, then its report.\nA criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-0ce387eb43faf013:\nTask of Work w-0ce387eb43faf013, in full:\ntitle:\nWrite the answer with its unit.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\",\"unit.txt\":\"none\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}],\"finds\":\"**Important 1: the unit is missing**\\nIt shows in unit.txt.\\n\\nShort findings:\\n- important: unit.txt:1: the unit is missing\\nMerge evidence: important=1; tests-weakened=0; always-asked=none\"}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-0ce387eb43faf013.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt, unit.txt\n  - answer: met: answer.txt:1\n- Attempt w-0ce387eb43faf013.repair-1.1 by claude-code/1: succeeded\n  report: wrote unit.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on ed0ad6cb6206e47e45681b4df73c3598fbe8cbb5; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false"
+  },
+  "sha256:65f79c4c018dd7de728fc7f54e7d3b26762c8470405fd1e4a0dab2f086865377": {
+   "kind": "task",
+   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"hang\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}],\\\"pids\\\":\\\"/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/slow\\\"}\",\"title\":\"Write the answer too slowly.\"}"
+  },
   "sha256:6763eb3a3ee8217b02a3ac70f23c349462ea46263e13226b8a98bef6b0591040": {
    "kind": "task",
    "text": "{\"decides\":\"Whether the answer is kept.\",\"evidence\":\"A file that names it.\",\"goal\":\"Say what the answer is.\\nFAKE {\\\"mode\\\":\\\"text\\\",\\\"text\\\":\\\"The answer is a number.\\\"}\",\"title\":\"Read what the repository says.\"}"
@@ -2526,14 +2547,6 @@
    "kind": "check-stderr",
    "text": "not 42\n"
   },
-  "sha256:715373707a70a1916a6dc54ee04dd0841c66c757edbd219aa73e8ae1aeb275be": {
-   "kind": "repair-record",
-   "text": "{\"reviews\":\"Review Attempt w-9c7242e6a6675f9d.review.1 by claude-code/3:\\nIt holds.\\n\\nMerge evidence: important=0; tests-weakened=0; always-asked=none\\n\\nReview Work w-758c0e7a3073a175 by claude-code/3:\\nThe change holds.\\n\",\"works\":\"Work w-9c7242e6a6675f9d:\\nTask of Work w-9c7242e6a6675f9d, in full:\\ntitle:\\nWrite the answer for a pull request.\\n\\ngoal:\\nWrite the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\\n\\ncontext:\\nAn invented repository.\\n\\nconstraints:\\n- One file.\\n\\nacceptance:\\n- answer: The answer is 42.\\n\\n- Attempt w-9c7242e6a6675f9d.implement.1 by claude-code/1: succeeded\\n  report: wrote answer.txt\\n  - answer: met: answer.txt:1\\n- Check Verdict of the Host: pass on 29a7433083cf09cd5bce6dde3fc90045700a88be; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false\"}"
-  },
-  "sha256:71f77f5bdfa5c8629c4b3fd64a7d46b3ecdb45402edb618a31b4299ab4643617": {
-   "kind": "task",
-   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"hang\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}],\\\"pids\\\":\\\"/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/unwanted\\\"}\",\"title\":\"Write an answer that nobody wants.\"}"
-  },
   "sha256:74bdab9ca9c0ff99ee348c92b6c592b7328908171e061dcaf4c1fd0546f231ac": {
    "kind": "task",
    "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"title\":\"Write the answer that another machine checks.\"}"
@@ -2542,9 +2555,13 @@
    "kind": "worker-log",
    "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"a proposal\",\"text\":\"Paint the shed blue.\"}}\n"
   },
-  "sha256:7bbf6c8253a7f8e2fb3dc5a70184a563a55524e09e4ec0bc395c063f196b4683": {
+  "sha256:850a5b923b0e1724d11df0c5abb46df1dfdd731cc895483de101475561d107de": {
    "kind": "review-evidence",
-   "text": "Pull request: #4, https://github.com/test/project/pull/4\nHead you read: be704344260b7093f9947933c8c56130e6fb1b41\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e be704344260b7093f9947933c8c56130e6fb1b41\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-4b03ffc6940f6153. Each Work below gives its Task, as a Worker was given it, then its report.\nA criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-4b03ffc6940f6153:\nTask of Work w-4b03ffc6940f6153, in full:\ntitle:\nWrite the answer for a pull request that is closed.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-4b03ffc6940f6153.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on be704344260b7093f9947933c8c56130e6fb1b41; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false"
+   "text": "Pull request: #2, https://github.com/test/project/pull/2\nHead you read: 5519ad36368cf300b6076c38e1c44dc18343e0a6\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e 5519ad36368cf300b6076c38e1c44dc18343e0a6\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-0ce387eb43faf013. Each Work below gives its Task, as a Worker was given it, then its report.\nA criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-0ce387eb43faf013:\nTask of Work w-0ce387eb43faf013, in full:\ntitle:\nWrite the answer with its unit.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\",\"unit.txt\":\"none\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}],\"finds\":\"**Important 1: the unit is missing**\\nIt shows in unit.txt.\\n\\nShort findings:\\n- important: unit.txt:1: the unit is missing\\nMerge evidence: important=1; tests-weakened=0; always-asked=none\"}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-0ce387eb43faf013.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt, unit.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on 5519ad36368cf300b6076c38e1c44dc18343e0a6; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false"
+  },
+  "sha256:8b32d9ab747cf8b4946c8c1b3dda5848743e2790708c1d94ce18ff41a950c4bd": {
+   "kind": "repair-record",
+   "text": "{\"reviews\":\"Review Attempt w-4d7f03f526875f7f.review.1 by claude-code/3:\\nIt holds.\\n\\nMerge evidence: important=0; tests-weakened=0; always-asked=none\\n\\nReview Work w-0184dda4ac7ae7e0 by claude-code/3:\\nThe change holds.\\n\",\"works\":\"Work w-4d7f03f526875f7f:\\nTask of Work w-4d7f03f526875f7f, in full:\\ntitle:\\nWrite the answer for a pull request.\\n\\ngoal:\\nWrite the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\\n\\ncontext:\\nAn invented repository.\\n\\nconstraints:\\n- One file.\\n\\nacceptance:\\n- answer: The answer is 42.\\n\\n- Attempt w-4d7f03f526875f7f.implement.1 by claude-code/1: succeeded\\n  report: wrote answer.txt\\n  - answer: met: answer.txt:1\\n- Check Verdict of the Host: pass on e05797e1d9ef3601ca424f9260ca1808008cbdc9; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false\"}"
   },
   "sha256:9104011d7ce0b6bb6b8e8e9e44b2b17a8143281c883fd02d29065085fa06102c": {
    "kind": "task",
@@ -2570,6 +2587,10 @@
    "kind": "worker-log",
    "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"a proposal\",\"text\":\"The answer is a number.\"}}\n"
   },
+  "sha256:9b8a19a4f87d745caaf0c93b9f9002be87ec7940768b7ce78d27ed95792032e3": {
+   "kind": "review-evidence",
+   "text": "Pull request: #3, https://github.com/test/project/pull/3\nHead you read: 8c7212d39f195dec0687f3716b7c64fe9432cc3b\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e 8c7212d39f195dec0687f3716b7c64fe9432cc3b\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-e911d2329a9bb6e8. Each Work below gives its Task, as a Worker was given it, then its report.\nA criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-e911d2329a9bb6e8:\nTask of Work w-e911d2329a9bb6e8, in full:\ntitle:\nWrite the answer while the git host refuses.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-e911d2329a9bb6e8.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on 8c7212d39f195dec0687f3716b7c64fe9432cc3b; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false"
+  },
   "sha256:9cd4ffc32325497024c6853825b67c1f63931b7e7369dd31a1db9a990f8c6c81": {
    "kind": "worker-log",
    "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"wrote unit.txt\",\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}}\n"
@@ -2578,9 +2599,9 @@
    "kind": "task",
    "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"title\":\"Write the answer for a pull request.\"}"
   },
-  "sha256:be3486378ede424157b9f0f2dc48dc395322be2ae0759feeba5f89aeef08b32d": {
+  "sha256:b4fe9e1891c396b780b1522df07077cd666862de3e251546ff5805647e16b8e2": {
    "kind": "task",
-   "text": "{\"context\":\"FAKE {\\\"mode\\\":\\\"text\\\",\\\"text\\\":\\\"The change holds.\\\"}\",\"reviews\":\"w-9c7242e6a6675f9d\",\"title\":\"Review the answer.\"}"
+   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"hang\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}],\\\"pids\\\":\\\"/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/unwanted\\\"}\",\"title\":\"Write an answer that nobody wants.\"}"
   },
   "sha256:bec7975983de125cf867fc4966e98f6200840113fa9d11de2c390a7344ed966f": {
    "kind": "task",
@@ -2594,13 +2615,9 @@
    "kind": "task",
    "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"title\":\"Write the answer for a pull request that is closed.\"}"
   },
-  "sha256:c9a3d69ffcd42437e50d81d82c40bd2d4a4197cd412ff6d2c43b6b81d56af183": {
-   "kind": "review-evidence",
-   "text": "Pull request: #3, https://github.com/test/project/pull/3\nHead you read: 5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e 5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-5e403740f8376f63. Each Work below gives its Task, as a Worker was given it, then its report.\nA criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-5e403740f8376f63:\nTask of Work w-5e403740f8376f63, in full:\ntitle:\nWrite the answer while the git host refuses.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-5e403740f8376f63.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on 5fb84d5233f1ba17d0ad412aeca5fbe50b40a5a9; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false"
-  },
-  "sha256:cacaa6930779ebb3babad02d6d3e637c6cb7bf4efd351e943fda0bda39b46efc": {
+  "sha256:cbe44af770bf0efe676dda39d2a8447e6dde66540d2bfa27bb14d687e8d505d3": {
    "kind": "task",
-   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"unit.txt\\\":\\\"metres\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"repairs\":\"w-9c7242e6a6675f9d\",\"title\":\"Name the unit.\"}"
+   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}],\\\"hangTokens\\\":[\\\"stand-in-that-hangs\\\"],\\\"pids\\\":\\\"/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/hangs-change\\\",\\\"run\\\":[\\\"sh\\\",\\\"-c\\\",\\\"[ \\\\\\\"$CLAUDE_CODE_OAUTH_TOKEN\\\\\\\" != stand-in-that-hangs ] || { git init --quiet nested && echo x > nested/x; }\\\"],\\\"ran\\\":\\\"/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/nested\\\"}\",\"title\":\"Write the answer after a kill.\"}"
   },
   "sha256:cfbe6980d9eaf1bb8551c39c196ea65ffa16e620d7f43a6d2bf5c38a8b8e3c48": {
    "kind": "worker-log",
@@ -2622,13 +2639,13 @@
    "kind": "task",
    "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}],\\\"quotaTokens\\\":[\\\"stand-in-out-of-quota\\\"]}\",\"title\":\"Write the answer after a spent quota.\"}"
   },
-  "sha256:f0a6c970c17021b8359d0721744b51f89d7360544f15e8f79e9bfa852aad09d1": {
-   "kind": "review-evidence",
-   "text": "Pull request: #2, https://github.com/test/project/pull/2\nHead you read: e9f53fa8b76493b81e754fcf1993e56bc3e5af1d\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e e9f53fa8b76493b81e754fcf1993e56bc3e5af1d\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-3d2018604f3eab40. Each Work below gives its Task, as a Worker was given it, then its report.\nA criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-3d2018604f3eab40:\nTask of Work w-3d2018604f3eab40, in full:\ntitle:\nWrite the answer with its unit.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\",\"unit.txt\":\"none\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}],\"finds\":\"**Important 1: the unit is missing**\\nIt shows in unit.txt.\\n\\nShort findings:\\n- important: unit.txt:1: the unit is missing\\nMerge evidence: important=1; tests-weakened=0; always-asked=none\"}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-3d2018604f3eab40.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt, unit.txt\n  - answer: met: answer.txt:1\n- Attempt w-3d2018604f3eab40.repair-1.1 by claude-code/1: succeeded\n  report: wrote unit.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on e9f53fa8b76493b81e754fcf1993e56bc3e5af1d; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false"
-  },
-  "sha256:f55d548c5b08ddbe04328b544da333e46f6d67076655a4e025c9e39e9552a79f": {
+  "sha256:f1bbb6fa53c7c0f2f51c32da8acdc3fec0dc64e6d76081b988612c51829bf643": {
    "kind": "task",
-   "text": "{\"constraints\":[\"One colour.\"],\"goal\":\"Choose a colour.\\nFAKE {\\\"mode\\\":\\\"text\\\",\\\"texts\\\":{\\\"idea-a\\\":\\\"Paint the shed green.\\\",\\\"idea-b\\\":\\\"Paint the shed blue.\\\",\\\"synthesis\\\":\\\"Paint the shed green, for it hides the moss: “xanh lá”.\\\"},\\\"hangTokens\\\":[\\\"stand-in-that-hangs\\\"],\\\"pids\\\":\\\"/home/system/w/0c4383c18/claude-1001/system-store-cRRO1T/hangs-first\\\"}\",\"title\":\"Choose the colour of the gate.\"}"
+   "text": "{\"constraints\":[\"One colour.\"],\"goal\":\"Choose a colour.\\nFAKE {\\\"mode\\\":\\\"text\\\",\\\"texts\\\":{\\\"idea-a\\\":\\\"Paint the shed green.\\\",\\\"idea-b\\\":\\\"Paint the shed blue.\\\",\\\"synthesis\\\":\\\"Paint the shed green, for it hides the moss: “xanh lá”.\\\"},\\\"hangTokens\\\":[\\\"stand-in-that-hangs\\\"],\\\"pids\\\":\\\"/home/system/w/78f9f2354/claude-1001/system-store-Pqc9zV/hangs\\\"}\",\"title\":\"Choose the colour of the fence.\"}"
+  },
+  "sha256:f691bb9ca8ad4e9fcb6405f96212829971bf92d4a3d5e93311f99ae3c5832522": {
+   "kind": "task",
+   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"unit.txt\\\":\\\"metres\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"repairs\":\"w-4d7f03f526875f7f\",\"title\":\"Name the unit.\"}"
   },
   "sha256:f6ef6ae831dd7280a40759d14bddd51e4cce496aecf49ab22252b6ebf0bf1bf7": {
    "kind": "worker-log",

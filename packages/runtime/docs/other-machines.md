@@ -4,7 +4,7 @@ covers: [packages/runtime/src/remote.ts, packages/runtime/src/machine-protocol.t
 ---
 # Attempts on other machines
 
-An Account of `claude-code` can have its Attempts run on another Linux machine, called [over SSH](../../work/src/ssh.ts). **You say which machines may have a login and a repository.** Not yet run with the real CLI or on a second machine.
+An Account of `claude-code` can have its Attempts run on another Linux machine, called [over SSH](../../work/src/ssh.ts). **You say which machines may have a login and a repository.**
 
 ## Set up a machine
 
