@@ -1,0 +1,191 @@
+/**
+ * The `research-flow` row: about once a minute it takes each Topic of the Projects that are given to the Host one step on (`rounds.ts`),
+ * in a thread of its own, and admits the Works that the step asks for. Nothing of it is kept here but why each Topic stood still.
+ */
+import { existsSync, readdirSync } from 'node:fs'
+import { homedir, hostname, userInfo } from 'node:os'
+import { join } from 'node:path'
+import { Worker } from 'node:worker_threads'
+import type { Context } from '@deepseek-ai/cordis'
+import { ApiError } from '@system/api'
+import { hostHome } from '@system/api/socket'
+import { workIdOf, type Facts } from '@system/work'
+import { z } from 'zod'
+import type { Names } from './private.ts'
+import { rowsOf } from './results.ts'
+import type { Host } from './rounds.ts'
+import type { Call, Data, Said } from './turn.ts'
+
+export const name = 'research-flow'
+export const inject = ['work', 'artifacts']
+
+const configSchema = z
+  .object({
+    /** From the begin of a turn to the next; one that is still going on is not joined by a second. */
+    everySeconds: z.number().min(1).max(86_400).default(60),
+  })
+  .strict()
+
+/** A turn that takes longer is ended. What it did is on disk, and the next one goes on from there. */
+const LIMIT_MS = 10 * 60_000
+/** A heap that runs out ends the thread and not the Host. */
+const HEAP_MB = 1024
+
+export interface FlowService {
+  start(): void
+  /** No turn begins after this, and one that goes on is ended; it is done once no admission of it is open. */
+  stop(): Promise<void>
+  /** Why nothing was asked under the Topic at the last turn, or nothing while its round runs. */
+  stands(project: string, topic: string): string | undefined
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    researchFlow: FlowService
+  }
+}
+
+/** The names that no Task may hold. An Account that is no longer listed is still told by its form (`private.ts`). */
+function namesOf(accounts: string[]): Names {
+  const machine = hostname()
+  let user: string[] = []
+  try {
+    user = [userInfo().username]
+  } catch {
+    /* a user without an entry has no name */
+  }
+  return { machine: [machine, machine.split('.')[0]!].filter((one) => one !== 'localhost'), user, home: homedir(), accounts }
+}
+
+/** Whether a Project has the file that can give it to the Host: without one no thread is started. */
+function isAsked(home: string): boolean {
+  const projects = join(home, 'projects')
+  return existsSync(projects) && readdirSync(projects).some((project) => existsSync(join(projects, project, 'research', 'flow.yml')))
+}
+
+export function apply(ctx: Context, raw: unknown): void {
+  const { everySeconds } = configSchema.parse(raw ?? {})
+  const { work, artifacts } = ctx
+  /** By Work, the title of its Task, which never changes. */
+  const titles = new Map<string, string | undefined>()
+  let stands = new Map<string, string | undefined>()
+  /** Why the last turn did not come to its end. */
+  let fault: string | undefined
+  let turned = false
+  let timer: NodeJS.Timeout | undefined
+  let turning: Promise<void> | undefined
+  let stopping = new AbortController()
+
+  /** What a turn asks of the Works. The records are looked through once for a turn, and only when it asks. */
+  function hostOf(): Pick<Host, Call['name']> {
+    let facts: Facts | undefined
+    const rows = new Map<string, ReturnType<Host['results']>>()
+    const titleOf = async (one: Facts['works'][number]) => {
+      const { id } = one.view
+      if (!titles.has(id)) titles.set(id, await one.title())
+      return titles.get(id)
+    }
+    return {
+      // As the others a promise: what it throws ends the turn alone, and not the Host.
+      async results(project) {
+        facts ??= work.facts()
+        const found = rows.get(project) ?? rowsOf(facts.works, project, titleOf)
+        rows.set(project, found)
+        return found
+      },
+      async work(id) {
+        const view = work.show(id)
+        return view && { status: view.status, ...(view.result === undefined ? {} : { result: view.result }) }
+      },
+      async task(id) {
+        const view = work.show(id)
+        const read = view && (await artifacts.readText(view.task).catch(() => undefined))
+        if (!read) return undefined
+        try {
+          const { title, goal, context } = JSON.parse(read.text)
+          if (typeof title === 'string' && typeof goal === 'string') return { title, goal, ...(typeof context === 'string' ? { context } : {}) }
+        } catch {
+          /* the Task of a Work from before Tasks had fields is one text */
+        }
+        return { title: read.text.trim().split(/\r?\n/)[0]!, goal: read.text }
+      },
+      async submit({ key, ...order }) {
+        // Also one whose Task was made anew after a stop came before its receipt.
+        const there = work.show(workIdOf(key))
+        if (there) return { work: there.id }
+        try {
+          return { work: (await work.submit({ ...order, workflow: 'research', tier: 'standard', key })).work }
+        } catch (error) {
+          return { refused: error instanceof ApiError ? error.message : 'it could not be recorded' }
+        }
+      },
+    }
+  }
+
+  async function turn(signal: AbortSignal): Promise<void> {
+    const host = hostOf()
+    let thread: Worker | undefined
+    let answering: Promise<unknown> | undefined
+    try {
+      const home = hostHome()
+      if (!isAsked(home)) {
+        stands = new Map()
+        fault = undefined
+        return
+      }
+      const workerData: Data = { home, names: namesOf(work.workers().map(({ ref }) => ref)) }
+      const made = new Worker(new URL('./turn.ts', import.meta.url), { workerData, resourceLimits: { maxOldGenerationSizeMb: HEAP_MB } })
+      thread = made
+      stands = await new Promise<typeof stands>((done, failed) => {
+        made.on('error', failed)
+        made.on('exit', () => failed(new Error('the thread ended')))
+        signal.addEventListener('abort', () => failed(signal.reason), { once: true })
+        made.on('message', (said: Said) => {
+          if ('stands' in said) return done(said.stands)
+          if (signal.aborted) return
+          answering = (host[said.name] as (given: unknown) => Promise<unknown>)(said.given).then((answer) => made.postMessage(answer), failed)
+        })
+      })
+      fault = undefined
+    } catch (error) {
+      if (stopping.signal.aborted) return
+      // The message of the error is not told: it can hold words of a file.
+      const why = signal.aborted ? 'it took too long' : ((error as NodeJS.ErrnoException).code ?? 'unknown error')
+      fault = `the last turn did not come to its end (${why})`
+      process.stderr.write(`research-flow: ${fault}\n`)
+    } finally {
+      await answering
+      await thread?.terminate()
+      turned = true
+    }
+  }
+  function tick(): void {
+    turning ??= turn(AbortSignal.any([stopping.signal, AbortSignal.timeout(LIMIT_MS)])).finally(() => {
+      turning = undefined
+    })
+  }
+
+  const service: FlowService = {
+    start() {
+      if (timer) return
+      stopping = new AbortController()
+      timer = setInterval(tick, everySeconds * 1000)
+      timer.unref()
+      tick()
+    },
+    async stop() {
+      stopping.abort()
+      clearInterval(timer)
+      timer = undefined
+      await turning
+    },
+    stands(project, topic) {
+      if (fault !== undefined) return fault
+      const key = `${project}/${topic}`
+      if (stands.has(key)) return stands.get(key)
+      return stands.get(project) ?? (turned ? 'the Host has not looked at it yet' : 'the Host has not looked at any Topic yet')
+    },
+  }
+  ctx.provide('researchFlow', service)
+  ctx.effect(() => () => service.stop(), 'the rounds of Topics')
+}

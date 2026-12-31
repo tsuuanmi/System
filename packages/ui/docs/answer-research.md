@@ -46,4 +46,4 @@ Each press is one file `projects/<project>/research/inbox/<id>.json` in the Host
 
 `shown` is what stood there when it was pressed: the title, up to 300 characters, the words on the button and the state. The state of a Topic says how far its outline is, and is empty in a file of a session.
 
-A program outside the Host takes the files. It moves each under the same name to `inbox/taken/` or `inbox/refused/`, with `taken` added: `at`, `result` (`done` or `refused`) and `why`. Without such a program the presses wait, and with 50 waiting in a Project neither the page nor a session leaves more there.
+A program outside the Host takes the files. It moves each under the same name to `inbox/taken/` or `inbox/refused/`, with `taken` added: `at`, `result` (`done` or `refused`) and `why`. An approval or a pause holds for the [rounds that the Host asks](../../research/docs/rounds.md#what-a-look-does) while it waits too. Without such a program the presses wait, and with 50 waiting in a Project neither the page nor a session leaves more there.

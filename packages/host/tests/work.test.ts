@@ -1057,7 +1057,7 @@ StatementSync.prototype.run = function (...values) {
     })
     const judged = { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' }
     const program = { repository: repo, task: task('Add sum here.', adds), item: 'total', key: `reports/repo/soil--lime.yml/${RUN}` }
-    const kept = /\bkey: .*begins with schedule\/ or reports\/.*give another key/
+    const kept = /\bkey: .*begins with schedule\/, reports\/ or flow\/.*give another key/
     for (const [operation, params, why] of [
       ...['work.publish', 'account.list', 'work.destroy'].map((operation) => [operation, { work: 'w-0' }, /may not ask for/] as const),
       [
@@ -1067,6 +1067,7 @@ StatementSync.prototype.run = function (...values) {
       ],
       ['work.submit', { workflow: 'operations', repository: repo, key: numbered('total/3'), task: judged }, /workflow: operations .*outside every sandbox/],
       ['work.submit', { ...program, key: numbered('schedule/watch/1') }, kept],
+      ['work.submit', { ...program, key: numbered('flow/repo/soil/1') }, kept],
       ['work.submit', program, kept],
     ] as const)
       await assert.rejects(
