@@ -3,8 +3,10 @@ import dns from 'node:dns/promises'
 import { once } from 'node:events'
 import { Agent, request } from 'undici'
 import { BlockList, isIP } from 'node:net'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { MIMEType } from 'node:util'
 import { Worker } from 'node:worker_threads'
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import { compile, convert, type FormatCallback } from 'html-to-text'
 import { pdfText } from './pdf-text.ts'
 import { code, linesOf, quotationsAt, quotationsOf, readQuotations, type Quotation, type Written } from './quotations.ts'
@@ -75,7 +77,7 @@ async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T
 }
 
 const pageSizeLimit = 8 * 1024 * 1024
-/** For the download with its redirects, and again in full for the conversion in a thread. */
+/** For the download with its redirects, the paper of a service and the wait for it, and again in full for the conversion in a thread. */
 const pageTimeLimit = 20_000
 const blockTags = (
   'address article aside blockquote body br button caption center dd details dialog div dl dt fieldset figcaption figure footer ' +
@@ -291,8 +293,17 @@ const xmlText = (body: string) =>
       return code > 0x10ffff ? all : String.fromCodePoint(code)
     }),
   )
+/** The text of a paper as `xmlText` reads it, and '' when its first `body` element is missing or holds no words. */
+function paperText(xml: string): string {
+  const shown = xml.replace(/<!--[^]*?(?:-->|$)/g, '')
+  const start = shown.search(/<body(?:\s[^<>]*)?(?<!\/)>/)
+  if (start < 0) return ''
+  const end = shown.indexOf('</body', start)
+  const words = shown.slice(start, end < 0 ? undefined : end).replace(/<[^<>]*>/g, '')
+  return /\S/.test(words) ? xmlText(xml) : ''
+}
 /** What reads a page, here or in the thread. */
-export const readers = { pageText, jsonStrings, xmlText }
+export const readers = { pageText, jsonStrings, xmlText, paperText }
 /** The parser never pauses. A page up to this length holds the Host for up to half a second on a loaded machine. */
 const shortPage = 64 * 1024
 /** Room for the hungriest pages of 8 MiB tried: a heap that runs out can end the Host. A heap flag on the command of the Host replaces this limit. */
@@ -606,105 +617,168 @@ function onlyTitle(body: string, words: string): boolean {
   return title !== undefined && unmarked(pageText(`${title}>`).text).replace(/\s+/g, ' ') === words
 }
 
+const jsonType = /^(?:application\/(?:[\w.+-]+\+)?|text\/)json$/
+const xmlType = /^text\/(?:[\w.+-]+\+)?xml$/
+const decoders = { gzip: createGunzip, br: createBrotliDecompress, deflate: createInflate }
+
+/** The service that gives programs the papers of PubMed Central. It allows three requests a second without a key. */
+const paperService = 'eutils.ncbi.nlm.nih.gov'
+/** Milliseconds from one request to the next. More than a third of a second, as one can take longer to arrive than the next. */
+const paperPause = 400
+let nextPaper = 0
+/** Waits until a request may go to the service. Every check of the process shares the turns; a wait that `signal` ends takes none. */
+async function paperTurn(signal: AbortSignal): Promise<void> {
+  for (let wait: number; (wait = nextPaper - performance.now()) > 0; ) await sleep(wait, undefined, { signal })
+  nextPaper = performance.now() + paperPause
+}
+/** The number of the paper whose page in PubMed Central the address is. */
+function paperNumber({ hostname, pathname }: URL): string | undefined {
+  const folder = { 'pmc.ncbi.nlm.nih.gov': '', 'www.ncbi.nlm.nih.gov': '/pmc' }[hostname]
+  const [, before, number] = /^(.*)\/articles\/PMC(\d+)(?:\/|$)/.exec(pathname) ?? []
+  return before === folder ? number : undefined
+}
+
+/** What one request gives: the bytes of a text or a PDF, decoded, or where a redirect leads. */
+type Answer = { status: number; contentType: string; type: string; bytes: Buffer } | { location: string } | { reason: string }
+
+async function download(url: URL, signal: AbortSignal, resolve: ResolveAddress): Promise<Answer> {
+  signal.throwIfAborted()
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return { reason: 'unsupported scheme' }
+  if (url.username || url.password) return { reason: 'credentials in address' }
+  const pinned = await abortable(resolve(url.hostname), signal)
+  const family = isIP(pinned)
+  if (url.hostname.replace(/\.$/, '') === paperService) await paperTurn(signal)
+  // The URL (including TLS server name and Host) stays intact; DNS cannot change the destination.
+  const agent = new Agent({
+    connect: {
+      lookup: (_host, options, callback) => {
+        if (options.all) callback(null, [{ address: pinned, family }])
+        else callback(null, pinned, family)
+      },
+    },
+  })
+  try {
+    const response = await request(url, {
+      dispatcher: agent,
+      method: 'GET',
+      signal,
+      headers: { 'user-agent': 'System-citations/1', 'accept-encoding': 'identity' },
+    })
+    // A body that is not read to its end goes with the agent.
+    response.body.on('error', () => {})
+    if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
+      const location = response.headers.location
+      return typeof location === 'string' ? { location } : { reason: 'redirect without address' }
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) return { reason: `HTTP ${response.statusCode}` }
+    // A repeated header arrives as one value, its values joined by commas; the first governs.
+    const contentType = String(response.headers['content-type'] ?? '').match(/^(?:"(?:\\.|[^"\\])*"?|[^,"])*/)![0]
+    const type = contentType.split(';')[0]!.trim().toLowerCase()
+    if (!(type === 'application/pdf' || jsonType.test(type) || type.startsWith('text/'))) return { reason: 'not text' }
+    // Some servers send one of the three encodings although none was asked for.
+    const encoding = String(response.headers['content-encoding'] ?? '').toLowerCase()
+    const encoded = encoding !== '' && encoding !== 'identity'
+    if (encoded && !Object.hasOwn(decoders, encoding)) return { reason: 'encoded body' }
+    const decoder = encoded ? decoders[encoding as keyof typeof decoders]() : undefined
+    if (decoder) {
+      response.body.on('error', (error) => decoder.destroy(error))
+      response.body.pipe(decoder)
+    }
+    const chunks: Buffer[] = []
+    let size = 0
+    try {
+      for await (const chunk of decoder ?? response.body) {
+        size += chunk.length
+        if (size > pageSizeLimit) return { reason: 'page too large' }
+        chunks.push(Buffer.from(chunk))
+      }
+    } catch (error) {
+      if (!decoder || response.body.errored) throw error
+      return { reason: 'encoded body' }
+    }
+    return { status: response.statusCode, contentType, type, bytes: Buffer.concat(chunks) }
+  } finally {
+    await agent.destroy()
+  }
+}
+
+/** The paper as the service gives it. When it gives no paper with a body text, the browser check of the page stays the reason. */
+async function openPaper(number: string, signal: AbortSignal, attempt: AbortSignal, resolve: ResolveAddress): Promise<Page> {
+  const refused = { reason: 'browser check' }
+  let answer: Answer
+  try {
+    answer = await download(new URL(`https://${paperService}/entrez/eutils/efetch.fcgi?db=pmc&id=${number}`), signal, resolve)
+  } catch (error) {
+    if (signal.aborted) throw error
+    return refused
+  }
+  if (!('bytes' in answer) || !xmlType.test(answer.type)) return refused
+  const body = decodePage(answer.bytes, answer.contentType, false)
+  const text = await readBounded('paperText', body, attempt)
+  attempt.throwIfAborted()
+  if (text === undefined) return { reason: 'page too complex' }
+  return text ? { body: servedBody(body), text, partial: 'words not in the text that PubMed Central gives to programs' } : refused
+}
+
 export async function openPage(address: string, attempt: AbortSignal, resolve: ResolveAddress = publicAddress, attemptId?: string): Promise<Page> {
   const timeout = AbortSignal.timeout(pageTimeLimit)
   const signal = AbortSignal.any([attempt, timeout])
   try {
     let url = new URL(address)
     const { pathname } = url
-    for (let redirects = 0; ; redirects++) {
-      signal.throwIfAborted()
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') return { reason: 'unsupported scheme' }
-      if (url.username || url.password) return { reason: 'credentials in address' }
-      const pinned = await abortable(resolve(url.hostname), signal)
-      const family = isIP(pinned)
-      // The URL (including TLS server name and Host) stays intact; DNS cannot change the destination.
-      const agent = new Agent({
-        connect: {
-          lookup: (_host, options, callback) => {
-            if (options.all) callback(null, [{ address: pinned, family }])
-            else callback(null, pinned, family)
-          },
-        },
-      })
-      try {
-        const response = await request(url, {
-          dispatcher: agent,
-          method: 'GET',
-          signal,
-          headers: { 'user-agent': 'System-citations/1', 'accept-encoding': 'identity' },
-        })
-        // A body that is not read to its end goes with the agent.
-        response.body.on('error', () => {})
-        if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
-          if (redirects >= 5) return { reason: 'too many redirects' }
-          const location = response.headers.location
-          if (typeof location !== 'string') return { reason: 'redirect without address' }
-          url = new URL(location, url)
-          continue
-        }
-        if (response.statusCode < 200 || response.statusCode >= 300) return { reason: `HTTP ${response.statusCode}` }
-        // A repeated header arrives as one value, its values joined by commas; the first governs.
-        const contentType = String(response.headers['content-type'] ?? '').match(/^(?:"(?:\\.|[^"\\])*"?|[^,"])*/)![0]
-        const type = contentType.split(';')[0]!.trim().toLowerCase()
-        const pdf = type === 'application/pdf'
-        const json = /^(?:application\/(?:[\w.+-]+\+)?|text\/)json$/.test(type)
-        if (!(pdf || json || type.startsWith('text/'))) return { reason: 'not text' }
-        const encoding = response.headers['content-encoding']
-        if (encoding && encoding !== 'identity') return { reason: 'encoded body' }
-        const chunks: Buffer[] = []
-        let size = 0
-        for await (const chunk of response.body) {
-          size += chunk.length
-          if (size > pageSizeLimit) return { reason: 'page too large' }
-          chunks.push(Buffer.from(chunk))
-        }
-        const place = url.origin + url.pathname
-        const moved = redirects && place !== address ? { movedTo: place } : {}
-        if (pdf) {
-          const read = await pdfText(Buffer.concat(chunks), { signal: attempt, seconds: pageTimeLimit / 1000, characters: pageSizeLimit, attempt: attemptId })
-          attempt.throwIfAborted()
-          return 'text' in read ? { body: '', text: read.text, partial: 'words not in the text of the PDF', ...moved } : read
-        }
-        const body = decodePage(Buffer.concat(chunks), contentType, type === 'text/html')
-        const read = type === 'text/html' ? await readBounded('pageText', body, attempt) : undefined
-        const text = type === 'text/html' ? read?.text : /^text\/(?:[\w.+-]+\+)?xml$/.test(type) ? await readBounded('xmlText', body, attempt) : plainText(body)
-        const strings = json ? await readBounded('jsonStrings', body, attempt) : ''
-        attempt.throwIfAborted()
-        if (text === undefined) return { reason: 'page too complex' }
-        const shown = unmarked(text)
-        // The length is tested first: a pattern never runs on a long string.
-        const words = read && shown.length <= 300 ? shown.replace(/\s+/g, ' ') : undefined
-        if (
-          words !== undefined &&
-          (/^(?:Checking your browser before accessing|Request unsuccessful\.\s*Incapsula incident ID:|(?:Just a moment(?:\.\.\.|…)\s*)+$)/i.test(words) ||
-            body.includes('_cf_chl_opt') ||
-            (!words && body.length <= 1000 && /<script\b[^>]*\ssrc\s*=\s*["']\/_Incapsula_Resource\?/i.test(body.replace(/<!--[\s\S]*?(?:-->|$)/g, ''))))
-        )
-          return { reason: 'browser check' }
-        const partial =
-          response.statusCode === 202
-            ? 'HTTP 202'
-            : strings === undefined
-              ? 'page too complex'
-              : !shown || (words !== undefined && onlyTitle(body, words))
-                ? 'no page text'
-                : words !== undefined && (needsJavaScript.test(words) || (read!.script && !read!.words))
-                  ? 'needs JavaScript'
-                  : redirects && url.pathname === '/' && pathname !== '/'
-                    ? `redirected to the home page ${place}`
-                    : undefined
-        return {
-          body: servedBody(body),
-          text,
-          ...(read?.outside ? { outside: read.outside } : {}),
-          ...(strings ? { strings } : {}),
-          ...(partial === undefined ? {} : { partial }),
-          ...moved,
-        }
-      } finally {
-        await agent.destroy()
-      }
+    let redirects = 0
+    let answer = await download(url, signal, resolve)
+    for (; 'location' in answer; redirects++) {
+      if (redirects >= 5) return { reason: 'too many redirects' }
+      url = new URL(answer.location, url)
+      answer = await download(url, signal, resolve)
+    }
+    if ('reason' in answer) return answer
+    const { status, contentType, type, bytes } = answer
+    const place = url.origin + url.pathname
+    const moved = redirects && place !== address ? { movedTo: place } : {}
+    if (type === 'application/pdf') {
+      const read = await pdfText(bytes, { signal: attempt, seconds: pageTimeLimit / 1000, characters: pageSizeLimit, attempt: attemptId })
+      attempt.throwIfAborted()
+      return 'text' in read ? { body: '', text: read.text, partial: 'words not in the text of the PDF', ...moved } : read
+    }
+    const body = decodePage(bytes, contentType, type === 'text/html')
+    const read = type === 'text/html' ? await readBounded('pageText', body, attempt) : undefined
+    const text = type === 'text/html' ? read?.text : xmlType.test(type) ? await readBounded('xmlText', body, attempt) : plainText(body)
+    const strings = jsonType.test(type) ? await readBounded('jsonStrings', body, attempt) : ''
+    attempt.throwIfAborted()
+    if (text === undefined) return { reason: 'page too complex' }
+    const shown = unmarked(text)
+    // The length is tested first: a pattern never runs on a long string.
+    const words = read && shown.length <= 300 ? shown.replace(/\s+/g, ' ') : undefined
+    if (
+      words !== undefined &&
+      (/^(?:Checking your browser before accessing|Request unsuccessful\.\s*Incapsula incident ID:|(?:Just a moment(?:\.\.\.|…)\s*)+$)/i.test(words) ||
+        body.includes('_cf_chl_opt') ||
+        (!words && body.length <= 1000 && /<script\b[^>]*\ssrc\s*=\s*["']\/_Incapsula_Resource\?/i.test(body.replace(/<!--[\s\S]*?(?:-->|$)/g, ''))))
+    ) {
+      const number = paperNumber(url)
+      return number === undefined ? { reason: 'browser check' } : await openPaper(number, signal, attempt, resolve)
+    }
+    const partial =
+      status === 202
+        ? 'HTTP 202'
+        : strings === undefined
+          ? 'page too complex'
+          : !shown || (words !== undefined && onlyTitle(body, words))
+            ? 'no page text'
+            : words !== undefined && (needsJavaScript.test(words) || (read!.script && !read!.words))
+              ? 'needs JavaScript'
+              : redirects && url.pathname === '/' && pathname !== '/'
+                ? `redirected to the home page ${place}`
+                : undefined
+    return {
+      body: servedBody(body),
+      text,
+      ...(read?.outside ? { outside: read.outside } : {}),
+      ...(strings ? { strings } : {}),
+      ...(partial === undefined ? {} : { partial }),
+      ...moved,
     }
   } catch (error) {
     return {
