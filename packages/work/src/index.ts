@@ -7,8 +7,10 @@
  * (`readings.ts`). A Work ID is derived from the idempotency key, one key for two different requests is refused, and a
  * restart keeps a running Attempt until its port confirms it stopped.
  */
-import { readFileSync, realpathSync } from 'node:fs'
-import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { basename, isAbsolute, join, posix, resolve as resolvePath } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
@@ -26,7 +28,7 @@ import {
   type WorkView,
 } from '@system/api'
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
-import { createBranch, git, GitError, resolve, snapshot, toplevel, type GitTree } from '@system/git'
+import { createBranch, git, GitError, resolve, snapshot, snapshotFolder, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
 import { fitFigures, mustFit, usableCheck } from './fit.ts'
 import { laterEvent } from './record.ts'
@@ -65,7 +67,7 @@ import {
   type WorkRecord,
   type WorkState,
 } from './record.ts'
-import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows } from './workflows.ts'
+import { expandPools, lineOf, reportsRefusal, runsUncontained, shapeOf, withRounds, workflows } from './workflows.ts'
 import {
   destinationRepository,
   findPullRequest,
@@ -101,14 +103,23 @@ export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Reg
 export const name = 'work'
 export const inject = ['storageDomain', 'artifacts']
 
+/** The end of the name of a snapshot of a folder, behind its Project. Nothing else in the directory is touched. */
+const SNAPSHOT = /-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.git$/
+
 /** Some 24 days: with the 20 s that the Check runner adds to the limit, still under the longest timer. */
 const MAX_CHECK_SECONDS = 2_147_463
+
+/** Whether a git pathspec, behind its magic such as `:(glob)` or `:!`, names nothing outside the folder it is asked in. */
+function staysInside(pattern: string): boolean {
+  const path = posix.normalize(pattern.replace(/^:(?:\([^)]*\)|[!^/]*:?)/, ''))
+  return !posix.isAbsolute(path) && path !== '..' && !path.startsWith('../')
+}
 
 const configSchema = z
   .object({
     slots: z.number().int().min(1).default(1),
     checks: z.number().int().min(1).default(1),
-    /** The repositories this Host may work in, each with its one Check. The operator approves a repository by listing it. */
+    /** The repositories this Host may work in, each with its one Check, and the folders it may read. The operator approves one by listing it. */
     workspaces: z
       .array(
         z
@@ -116,11 +127,24 @@ const configSchema = z
             path: z.string().refine(isAbsolute, 'a workspace path is absolute'),
             /** The Project's name: the directory of its Memory under `projects/` in the Host home. Without one, the last segment of `path`. */
             name: projectNameSchema.optional(),
+            /** With these git pathspecs `path` is a folder, and its present files that match are read. No Work changes it. */
+            files: z
+              .array(z.string().min(1).refine(staysInside, 'files: a pattern stays in the folder, so it is relative and does not lead out with ..'))
+              .min(1)
+              .optional(),
             pullRequest: pullRequestDestination.optional(),
             // A timer of Node lasts 2^31-1 ms, and ends at once when it is asked for more. Not in `checkSchema`: a stored record stays readable.
-            check: checkSchema.extend({ timeoutSeconds: checkSchema.shape.timeoutSeconds.max(MAX_CHECK_SECONDS).default(600) }),
+            check: checkSchema.extend({ timeoutSeconds: checkSchema.shape.timeoutSeconds.max(MAX_CHECK_SECONDS).default(600) }).optional(),
           })
-          .strict(),
+          .strict()
+          .refine(({ files, check }) => files !== undefined || check !== undefined, {
+            path: ['check'],
+            message: 'check: required, but for a folder with files',
+          })
+          .refine(({ files, pullRequest }) => files === undefined || pullRequest === undefined, {
+            path: ['pullRequest'],
+            message: 'pullRequest: a folder with files is only read, so nothing of it is published',
+          }),
       )
       .default([]),
     /** An Account whose quota is used this far (percent, in any window) takes no step until the window resets or a later reading is under it. A Worker's own `quotaCeilingPercent` comes before it. */
@@ -1803,15 +1827,36 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return blocked(work, move, at)?.why ?? stalled.get(work.view.id)?.why ?? 'the Host to carry out its next move'
   }
 
-  const workspace = (repository: string) => {
-    for (const candidate of config.workspaces) {
-      try {
-        if (realpathSync(candidate.path) === repository) return candidate
-      } catch {
-        // An unavailable approved workspace cannot admit this Work.
-      }
+  /** The real path of what is there now, or the path itself of what is not. */
+  const placeAt = (path: string): string => {
+    try {
+      return realpathSync(path)
+    } catch {
+      return resolvePath(path)
     }
-    return undefined
+  }
+  /** The workspace whose path leads to this place: a repository, or a folder with `files`. */
+  const workspace = (path: string, folder = false) => config.workspaces.find((one) => (one.files !== undefined) === folder && placeAt(one.path) === path)
+
+  /** The snapshots of folders that the admissions in progress make, which no record names yet. */
+  const reading = new Set<string>()
+  /**
+   * Removes every snapshot of a folder that neither an unfinished Work nor an admission in progress reads, also what a killed
+   * Host left halfway. A snapshot is of one admission alone, so none that is not needed is needed later.
+   */
+  const dropSnapshots = async (): Promise<void> => {
+    // The next admission or start tries again.
+    const stays = (error: unknown) => void process.stderr.write(`work: a snapshot of a folder that no Work needs is left: ${message(error)}\n`)
+    const home = process.env.DSH_HOME
+    if (home === undefined || !existsSync(join(home, 'folders'))) return
+    try {
+      const top = realpathSync(join(home, 'folders'))
+      const needed = new Set([...reading, ...running().map((work) => work.admitted.source?.repository)])
+      const left = readdirSync(top).filter((name) => SNAPSHOT.test(name) && !needed.has(join(top, name)))
+      for (const name of left) await rm(join(top, name), { recursive: true, force: true }).catch(stays)
+    } catch (error) {
+      stays(error)
+    }
   }
 
   /** The dispatch of an Attempt, as the record has it. */
@@ -2165,7 +2210,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  const admit = async (params: Params<'work.submit'>, client?: Client): Promise<Receipt> => {
+  /** `copying` is told where a snapshot of a folder is made, before it is. */
+  const admit = async (params: Params<'work.submit'>, client: Client | undefined, copying: (repository: string) => void): Promise<Receipt> => {
     if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
     if (client?.machine && /^(schedule|reports|flow)\//.test(params.key ?? ''))
       throw new ApiError(
@@ -2234,23 +2280,56 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }
     } else {
       if (params.project !== undefined && params.repository !== undefined) throw new ApiError('refused', 'project cannot be given together with repository')
-      if (params.repository === undefined)
+      const named = params.project === undefined ? undefined : config.workspaces.find((one) => projectName(one) === params.project)
+      if (params.project !== undefined && reading && !named)
         throw new ApiError(
           'refused',
-          reading ? `the Workflow ${workflow.id} reads a repository; repository is required` : `repository is required for the Workflow ${workflow.id}`,
+          `the Project ${params.project} is not a workspace of this Host, and ${workflow.id} reads the files of one; the operator approves a repository or a folder by listing it under workspaces in the work row of cordis.patch.yml in the Host home, and the edit takes effect at the next restart of the Host; ${await projectsThere(config.workspaces.map(projectName))}`,
         )
-      if (!isAbsolute(params.repository)) throw new ApiError('refused', `the repository ${params.repository} is not an absolute path`)
-      try {
-        repository = await toplevel(params.repository)
-      } catch (error) {
-        throw new ApiError('refused', `${params.repository} is not a git repository: ${message(error)}`)
+      const given = params.repository ?? (reading || named?.files ? named?.path : undefined)
+      if (given === undefined)
+        throw new ApiError(
+          'refused',
+          reading
+            ? `the Workflow ${workflow.id} reads a repository; repository is required, or project with the name of a workspace`
+            : `repository is required for the Workflow ${workflow.id}`,
+        )
+      if (!isAbsolute(given)) throw new ApiError('refused', `the repository ${given} is not an absolute path`)
+      let notGit: unknown
+      const top = named?.files ? undefined : await toplevel(given).catch((error: unknown) => void (notGit = error))
+      const place = placeAt(given)
+      if (named) approved = named.files !== undefined || top === place ? named : undefined
+      else {
+        const tracked = top === undefined ? undefined : workspace(top)
+        const folder = workspace(place, true)
+        // A folder can lie in a repository, and is meant by its own path. One that is a repository listed too is that by its path.
+        approved = top === place ? (tracked ?? folder) : (folder ?? tracked)
       }
-      approved = workspace(repository)
+      if (!approved && top === undefined) throw new ApiError('refused', `${given} is not a git repository: ${message(notGit)}`)
+      repository = approved?.files ? place : top!
       if (!approved) {
         throw new ApiError(
           'refused',
           `the repository ${repository} is not a workspace of this Host; the operator approves one by listing it, with its Check, under workspaces in the work row of cordis.patch.yml in the Host home, and the edit takes effect at the next restart of the Host`,
         )
+      }
+      if (approved.files) {
+        const folder = `the workspace ${projectName(approved)} is a folder`
+        if (!reading) throw new ApiError('refused', `${folder} that is only read (files), so ${workflow.id} cannot change it`)
+        // Who can write in the folder would choose what the Host runs, and nobody read that before.
+        if (runsUncontained(workflow))
+          throw new ApiError('refused', `${folder} that is only read (files), and ${workflow.id} runs commands of what it reads, outside every sandbox`)
+        if (params.ref !== undefined) throw new ApiError('refused', `ref: ${folder} whose files are read as they are now, so ref cannot be given`)
+        const home = process.env.DSH_HOME
+        if (home === undefined) throw new ApiError('refused', `${folder}, and there is no Host home to keep the copy that is read`)
+        try {
+          mkdirSync(join(home, 'folders'), { recursive: true, mode: 0o700 })
+          const copy = join(realpathSync(join(home, 'folders')), `${projectName(approved)}-${randomUUID()}.git`)
+          copying(copy)
+          base = await snapshotFolder(approved.path, approved.files, copy)
+        } catch (error) {
+          throw new ApiError('refused', message(error))
+        }
       }
       destination = !prose && params.replay === undefined ? approved.pullRequest : undefined
       if (typeof params.task.repairs === 'string') {
@@ -2296,7 +2375,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         throw new ApiError('refused', `branch: the repository has a branch named ${type}, and git cannot hold ${type}/... beside it`)
     }
     const project = approved === undefined ? notes : projectName(approved)
-    const about = repository === undefined ? (project === undefined ? {} : { project }) : { repository }
+    // As it was asked: by its path, or by the Project.
+    const about = params.repository === undefined ? (project === undefined ? {} : { project }) : { repository: repository! }
     // Only what was asked, so that the same request finds its Work whatever tier the Host gave it.
     const asked = { ...(params.tier === undefined ? {} : { tier: params.tier }), ...(params.replay === undefined ? {} : { replay: params.replay }) }
     const lanes = params.reports === undefined ? {} : { reports: params.reports }
@@ -2413,7 +2493,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
               key,
               request,
               workflow: expanded,
-              ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }),
+              ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check! }),
               ...(project === undefined ? {} : { project }),
               ...topic,
               ...(taken ? { item: taken.item } : {}),
@@ -2836,6 +2916,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (work.view.status === 'succeeded' && publishesAtEnd(work) && !readsDiff(work.admitted) && !work.view.publication?.attempts.length)
           void publish(work.view.id).catch((error) => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
       }
+      void dropSnapshots()
       kick()
     },
     registerCheck(runner) {
@@ -2848,7 +2929,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }
     },
     submit(params, client) {
-      const admission = admit(params, client)
+      let copy: string | undefined
+      const copying = (repository: string) => void reading.add((copy = repository))
+      const admission = admit(params, client, copying).finally(() => {
+        // Recorded, the Work keeps it; refused, or a request that found its Work, nothing does.
+        if (copy !== undefined && reading.delete(copy)) return dropSnapshots()
+      })
       admitting.add(admission)
       const done = () => void admitting.delete(admission)
       admission.then(done, done)

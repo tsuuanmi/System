@@ -679,7 +679,7 @@ export const operations = {
   }),
   'project.list': operation({
     summary:
-      'List the Projects of this Host by name, each with its description where it has one, whether it is a workspace (a repository the operator registered, which Works may read and change), and its research topics. Call it before you ask for research: use the Project and the topic that fit, and add one with project.add or topic.add only when none does. ' +
+      'List the Projects of this Host by name, each with its description where it has one, whether it is a workspace (a repository the operator registered, which Works may read and change, or a folder they may read), and its research topics. Call it before you ask for research: use the Project and the topic that fit, and add one with project.add or topic.add only when none does. ' +
       'A topic has a title where one is known, whether a report stands in its file under learning, how many research results succeeded and the day, in UTC, on which the last did; unknown says what could not be read. Research without a topic is not counted. ' +
       'The topics with the latest results come first: 20 of each Project, or 200 with project, and omitted counts the rest. It gives 20 Projects unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow.',
     read: true,
@@ -962,7 +962,7 @@ export const operations = {
     read: false,
     params: z
       .object({
-        repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
+        repository: z.string().min(1).optional().describe('Absolute path of a repository or folder the operator approved in the Host Profile.'),
         task: z
           .record(z.string(), z.unknown())
           .describe(
@@ -979,7 +979,7 @@ export const operations = {
           .min(1)
           .optional()
           .describe(
-            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory, which no website gets. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. Omit with repository.',
+            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory, which no website gets. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. For investigate and operations it is an approved workspace, read in place of repository: a repository at HEAD or ref, or for investigate alone a folder as its files are now. Omit with repository.',
           ),
         item: todoFields.id
           .optional()
