@@ -8,7 +8,6 @@ import { join } from 'node:path'
 import { git, type GitTree } from '@system/git'
 
 const agents = join(import.meta.dirname, '..', '..', '..', '.agents')
-const COMMON = '.agents/shared/AGENTS.md'
 const common = readFileSync(join(agents, 'shared', 'AGENTS.md'), 'utf8').trim()
 /** The text of each skill of this release, by its name. */
 const skills: ReadonlyMap<string, string> = new Map(
@@ -21,9 +20,9 @@ const skills: ReadonlyMap<string, string> = new Map(
 /** Whether this release has a skill of that name. */
 export const hasSkill = (name: string): boolean => skills.has(name)
 
-/** Which of the texts, the common one as `COMMON` and a skill by its name, `from` has itself. A link counts when it leads to a file of the commit. */
+/** Which of these skills the commit has itself. A link counts when it leads to a file of the commit. */
 async function ownOf({ repository, commit }: Pick<GitTree, 'repository' | 'commit'>, names: readonly string[]): Promise<ReadonlySet<string>> {
-  const asked = [[COMMON, COMMON], ...names.flatMap((name) => ['.agents', '.claude'].map((home) => [`${home}/skills/${name}/SKILL.md`, name]))]
+  const asked = names.flatMap((name) => ['.agents', '.claude'].map((home) => [`${home}/skills/${name}/SKILL.md`, name]))
   const said = await git(
     repository,
     ['cat-file', '--batch-check=%(objecttype) %(rest)', '--follow-symlinks'],
@@ -34,16 +33,16 @@ async function ownOf({ repository, commit }: Pick<GitTree, 'repository' | 'commi
 }
 
 /**
- * What an Attempt that starts from `from`, or from no commit, is given of this release: empty when the commit has it all. A name
- * that this release lacks is passed over: only the pinned Workflow of a Work that another release admitted can hold one.
+ * What an Attempt that starts from `from`, or from no commit, is given of this release: the common instructions always, since no
+ * client loads them from a commit, and each skill that the commit lacks. A name that this release lacks is passed over: only the
+ * pinned Workflow of a Work that another release admitted can hold one.
  */
 export async function sharedText(names: readonly string[], from: Pick<GitTree, 'repository' | 'commit'> | undefined): Promise<string> {
   const own = from === undefined ? new Set<string>() : await ownOf(from, names)
   const texts = names.flatMap((name) => (own.has(name) ? [] : (skills.get(name) ?? [])))
   return [
-    ...(own.has(COMMON)
-      ? []
-      : ['What follows is given by System to every Worker. The instructions of the step above, of the repository and the Task win over it.', common]),
+    'What follows is given by System to every Worker. The instructions of the step above, of the repository and the Task win over it.',
+    common,
     ...(texts.length === 0
       ? []
       : [

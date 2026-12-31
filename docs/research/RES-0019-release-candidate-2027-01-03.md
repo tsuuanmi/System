@@ -61,13 +61,13 @@ Gate 1 asks for the exact model ID and CLI version of each Worker, and for the d
 website was tested. A row whose Worker does not take part says so before the start and
 needs nothing else. Where a website gives no exact model ID, its field says that.
 
-| Worker | Takes part | Exact model ID | CLI version, or date tested |
+| Worker | Takes part | Exact model ID | CLI version at the start of the window, or date tested |
 | --- | --- | --- | --- |
 | Claude Code | Yes | `claude-opus-5-6` for `frontier`, `claude-sonnet-5-6` for `standard` | 2.1.358 |
 | Codex | From 5 January 2027, when its quota returns | `gpt-6.2-sol` for `frontier` and `standard`, `gpt-6-luna` for `economy` | 0.171.0 |
 | Gemini, ChatGPT, Muse, Kimi and DeepSeek websites, and Antigravity | No | | |
 
-Updates of both CLIs, of Claude Code and Codex, are switched off until the end of 8 January 2027.
+Both CLIs, Claude Code and Codex, may be updated during the window. Each change of a version is written here, below the table, with its time; each task keeps the version that ran it; and what the change affects is [qualified again](../requirements/requirements.md#release-gates).
 
 ## The ten tasks
 

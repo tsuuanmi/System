@@ -2608,6 +2608,26 @@ test(
     assert.ok(read.entries.includes('README.md'), 'a file of the head is there to read')
     assert.equal(read.git, true)
     assert.equal(read.cwd, join(root, `${WORK}.review.1`, 'work'))
+    const caches: Record<string, string | undefined> = { synthesis: observed.env.CLAUDE_CODE_PROMPT_CACHE_TTL, review: read.env.CLAUDE_CODE_PROMPT_CACHE_TTL }
+    for (const step of ['review-1', 'review-12', 'reviewer', 'review-', 'review-1.report', 'pre-review']) {
+      const ran = await worker.run({ ...reviewing, step })
+      assert.equal(ran.status, 'succeeded', ran.reason)
+      caches[step] = seen().env.CLAUDE_CODE_PROMPT_CACHE_TTL
+    }
+    assert.deepEqual(
+      caches,
+      {
+        synthesis: undefined,
+        review: '5m',
+        'review-1': '5m',
+        'review-12': '5m',
+        reviewer: undefined,
+        'review-': undefined,
+        'review-1.report': undefined,
+        'pre-review': undefined,
+      },
+      'the step review and the reviews after a repair alone have the short prompt cache',
+    )
     assert.match(read.prompt, new RegExp(`git checkout of commit ${reviewing.base.commit}; what you change there is thrown away`))
     assert.match(
       read.prompt,

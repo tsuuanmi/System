@@ -1,0 +1,737 @@
+/** `notes.show` and `notes.add` of a real Host in a temporary home, over MCP, the command line and the socket, with the git of the machine behind a stand-in that a test can turn. */
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { ApiError, type Input, type Result } from '@system/api'
+import { call, request, socketPath } from '@system/api/socket'
+import { connect } from '../../mcp/tests/support/client.ts'
+import { serveHost, temporaryHome } from './support/process.ts'
+
+const CLI = resolve(import.meta.dirname, '..', '..', 'cli', 'bin', 'system.ts')
+const GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+const LINE = /^- \d{4}-\d\d-\d\d \d\d:\d\d UTC \[(n-[0-9a-f]{8})\] /
+
+/** A Host of a home with these files. Its git runs the script `turned` first, once one is written, with the arguments of the call. */
+async function site(t: TestContext, files: Record<string, string | Buffer> = {}) {
+  const dir = realpathSync(temporaryHome('system-notes-'))
+  const home = join(dir, 'home')
+  const bin = join(dir, 'bin')
+  const turned = join(dir, 'turned')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nif [ -f '${turned}' ]; then . '${turned}'; fi\nexec '${GIT}' "$@"\n`, { mode: 0o755 })
+  mkdirSync(home, { mode: 0o700 })
+  const write = (path: string, text: string | Buffer) => {
+    mkdirSync(dirname(join(home, path)), { recursive: true })
+    writeFileSync(join(home, path), text)
+  }
+  for (const [path, text] of Object.entries(files)) write(path, text)
+  const { DSH_HOME: _dsh, ...rest } = process.env
+  const env = { ...rest, SYSTEM_HOME: home, PATH: `${bin}:${process.env.PATH}` }
+  const { output } = await serveHost(env, ({ child }) => t.after(() => void child.kill('SIGKILL')))
+  const add = (params: Partial<Input<'notes.add'>>) =>
+    call(socketPath(home), 'notes.add', { project: 'garden', by: 'operator', from: 'Codex', text: 'T', ...params } as Input<'notes.add'>)
+  const git = (...args: string[]) =>
+    execFileSync(GIT, ['-C', home, '-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' })
+  return {
+    dir,
+    home,
+    output,
+    write,
+    read: (path: string) => readFileSync(join(home, path), 'utf8'),
+    add,
+    show: (params: Input<'notes.show'>) => call(socketPath(home), 'notes.show', params),
+    turn: (script: string) => writeFileSync(turned, script),
+    git,
+    /** The home as a repository that holds what stands under `projects/`. */
+    track() {
+      git('init', '--quiet')
+      git('add', 'projects')
+      git('commit', '--quiet', '-m', 'begin')
+    },
+    system: (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: 'utf8', timeout: 60_000 }),
+  }
+}
+const refusal = async (asked: Promise<unknown>) => {
+  const error = await asked.then(
+    () => assert.fail('it was not refused'),
+    (error: unknown) => error,
+  )
+  assert.ok(error instanceof ApiError, String(error))
+  return `${error.code}: ${error.message}`
+}
+const COORDINATOR = 'projects/garden/coordinator.md'
+const HANDOFF = 'projects/garden/handoff.md'
+
+test('notes.show gives the notes of one project over MCP and the command line: one, all, one that is missing and a long one in parts without a lost or doubled character', {
+  timeout: 300_000,
+}, async (t) => {
+  // Characters of one to four bytes, so that a part of any length would end within one somewhere.
+  const long = `# Long\n${'aé€🌱'.repeat(12_000)}\n`
+  const { home, system, show, write } = await site(t, {
+    [HANDOFF]: '# Handoff: garden\n',
+    [COORDINATOR]: long,
+    'projects/other/handoff.md': 'of another project\n',
+    'outside/handoff.md': 'outside\n',
+  })
+  const mcp = await connect(t, home)
+  const over = {
+    mcp: async (args: object) => (await mcp.call('notes_show', args)).structuredContent as Result<'notes.show'>,
+    cli: async (args: object) => {
+      const { status, stdout, stderr } = system('notes', 'show', ...Object.entries(args).flatMap(([name, value]) => [`--${name}`, String(value)]))
+      assert.equal(status, 0, stderr)
+      return JSON.parse(stdout) as Result<'notes.show'>
+    },
+  }
+  for (const [route, ask] of Object.entries(over)) {
+    const one = await ask({ project: 'garden', note: 'handoff' })
+    const changedAt = statSync(join(home, HANDOFF)).mtime.toISOString()
+    const handoff = { note: 'handoff', bytes: 18, changedAt, offset: 0, text: '# Handoff: garden\n' }
+    assert.deepEqual(one, { project: 'garden', notes: [handoff], missing: [], unread: [] }, route)
+    assert.deepEqual(await ask({ project: 'garden', note: 'memory' }), { project: 'garden', notes: [], missing: ['memory'], unread: [] }, route)
+
+    const all = await ask({ project: 'garden' })
+    assert.deepEqual([all.notes.map(({ note }) => note), all.missing], [['handoff', 'coordinator'], ['memory']], route)
+    assert.doesNotMatch(JSON.stringify(all), /another project/)
+    let [part] = all.notes.slice(1)
+    let text = part!.text
+    let parts = 1
+    for (; part!.next !== undefined; parts++) {
+      assert.equal(part!.bytes, Buffer.byteLength(long))
+      ;[part] = (await ask({ project: 'garden', note: 'coordinator', offset: part!.next })).notes
+      text += part!.text
+    }
+    assert.ok(parts > 1, route)
+    assert.ok(text === long, `${route}: the parts are the note`)
+  }
+  // Each start: one of the four falls so that the end of a part is within a character.
+  for (const before of ['', 'x', 'xx', 'xxx', 'xxxx']) {
+    write(COORDINATOR, before + '🌱'.repeat(20_000))
+    const [first] = (await show({ project: 'garden', note: 'coordinator' })).notes
+    const [second] = (await show({ project: 'garden', note: 'coordinator', offset: first!.next! })).notes
+    assert.ok(first!.text + second!.text === before + '🌱'.repeat(20_000), `after ${before.length}`)
+  }
+  assert.match(await refusal(show({ project: 'garden', note: 'coordinator', offset: 5 })), /^refused: offset: .*next/)
+  assert.match(await refusal(show({ project: 'garden', offset: 5 })), /^invalid_params: .*give note too/)
+  assert.match(await refusal(show({ project: 'nowhere' })), /^not_found: project: there is no Project nowhere; those there are: garden, other/)
+  for (const project of ['../outside', '..', 'garden/../other', '.git', ''])
+    for (const asked of [show({ project }), call(socketPath(home), 'notes.add', { project, by: 'operator', from: 'Codex', text: 'T' })])
+      assert.match(await refusal(asked), /^invalid_params: /, project)
+  // The largest answer there is: three notes of what takes most room as JSON.
+  for (const note of ['handoff', 'coordinator', 'memory']) write(`projects/garden/${note}.md`, '\u0001'.repeat(70_000))
+  assert.equal((await show({ project: 'garden' })).notes.length, 3)
+})
+
+test('notes.add puts one line at the end of the section and leaves every other byte, makes the section and the file, and takes no line break, heading or comment from a text', {
+  timeout: 300_000,
+}, async (t) => {
+  const head = '\uFEFF# Garden \u00e9\r\nText  \n\n## Remembered\n\n- by hand\n'
+  const tail = '\n## After\n\n```\n## Remembered\n```\nno end of line'
+  const { read, write, add, home, system } = await site(t, {
+    [COORDINATOR]: head + tail,
+    [HANDOFF]: '# Handoff: garden\n\n## Asked of the operator\n- Nothing.',
+    'cordis.patch.yml': JSON.stringify([
+      { id: 'work', config: { workspaces: [{ name: 'shed', path: temporaryHome('system-shed-'), check: { name: 'tests', run: 'true' } }] } },
+    ]),
+  })
+  const mode = 0o640
+  // What a Host that was ended in the middle of an add left.
+  write('projects/garden/.coordinator.md.new', 'half of it')
+  chmodSync(join(home, COORDINATOR), mode)
+  const before = Date.now()
+  const first = await add({ text: 'Water at dawn.', why: 'Less is lost.' })
+  assert.deepEqual([first.note, first.duplicate, first.committed, first.replaced], ['coordinator', false, false, undefined])
+  assert.match(first.reason!, /not .*git/)
+  const [, stamp] = /^- (.{16}) UTC /.exec(first.line)!
+  const at = Date.parse(`${stamp!.replace(' ', 'T')}Z`)
+  assert.ok(at > before - 60_000 && at <= Date.now(), stamp)
+  assert.equal(first.line, `- ${stamp} UTC [${first.id}] operator, from Codex: Water at dawn. Why: Less is lost.`)
+  const second = await add({ by: 'session', from: 'Claude Code', text: 'The soil is dry.' })
+  assert.equal(second.line.replace(LINE, ''), "a session's own conclusion, from Claude Code: The soil is dry.")
+  assert.equal(read(COORDINATOR), `${head}${first.line}\n${second.line}\n${tail}`)
+  assert.equal(statSync(join(home, COORDINATOR)).mode & 0o777, mode)
+
+  // Into the other note, without the section; the last line has no end.
+  const third = await add({ note: 'handoff', text: 'Is the hose mended? Recommend: yes.' })
+  const fourth = await add({ note: 'handoff', by: 'session', text: 'The hose waits.' })
+  assert.equal(read(HANDOFF), `# Handoff: garden\n\n## Asked of the operator\n- Nothing.\n\n## Remembered\n\n${third.line}\n${fourth.line}\n`)
+  // What the operator is asked stays what it was.
+  const { asked } = (await call(socketPath(home), 'status', {})).operator
+  assert.deepEqual(
+    asked.items.map(({ project, text }) => [project, text]),
+    [
+      ['garden', '- Nothing.'],
+      ['shed', undefined],
+    ],
+  )
+
+  // The section in the middle with nothing in it, ends of line of two characters, an end of the file at the heading, an empty file.
+  for (const [was, made] of [
+    ['## Remembered\n\n## Next\n', (line: string) => `## Remembered\n\n${line}\n\n## Next\n`],
+    ['## Remembered', (line: string) => `## Remembered\n\n${line}\n`],
+    ['# A\r\n', (line: string) => `# A\r\n\r\n## Remembered\r\n\r\n${line}\r\n`],
+    ['A\r\n## Remembered', (line: string) => `A\r\n## Remembered\r\n\r\n${line}\r\n`],
+    ['# A\n\n', (line: string) => `# A\n\n## Remembered\n\n${line}\n`],
+    ['## Remembered\n\nProse.\n\n\n# B\n', (line: string) => `## Remembered\n\nProse.\n\n${line}\n\n# B\n`],
+    ['', (line: string) => `## Remembered\n\n${line}\n`],
+    // Some editors begin a file with a byte order mark.
+    ['\uFEFF## Remembered\n\n- by hand\n', (line: string) => `\uFEFF## Remembered\n\n- by hand\n${line}\n`],
+    // What a closed code block shows opens no comment, and what a comment holds closes with it.
+    ['## Remembered\n\n```\n<!-- begun\n```\n', (line: string) => `## Remembered\n\n\`\`\`\n<!-- begun\n\`\`\`\n\n${line}\n`],
+    ['<!-- a\n```\n-->\n```\n## Remembered\n', (line: string) => `<!-- a\n\`\`\`\n-->\n\`\`\`\n## Remembered\n\n${line}\n`],
+  ] as const) {
+    write(COORDINATOR, was)
+    assert.equal(read(COORDINATOR), was)
+    const { line } = await add({})
+    assert.equal(read(COORDINATOR), made(line), JSON.stringify(was))
+  }
+  // Without the file.
+  rmSync(join(home, COORDINATOR))
+  const alone = await add({ text: 'Alone.' })
+  assert.equal(read(COORDINATOR), `## Remembered\n\n${alone.line}\n`)
+  assert.equal(statSync(join(home, COORDINATOR)).mode & 0o777, 0o600)
+  // Without the directory of an approved Project, which only an add that is kept makes.
+  const shed = join(home, 'projects', 'shed')
+  assert.match(await refusal(add({ project: 'shed', note: 'handoff' })), /^refused: .*handoff\.md is not there/)
+  assert.equal(existsSync(shed), false)
+  const oiled = await add({ project: 'shed', text: 'Oil the lock.' })
+  assert.equal(read('projects/shed/coordinator.md'), `## Remembered\n\n${oiled.line}\n`)
+  assert.equal(statSync(shed).mode & 0o777, 0o700)
+
+  // One line, whatever the text holds.
+  const odd = await add({ text: 'a\n# b\r\n- c\u2028d\u0085e\u0000f <!-- g\n--> <h1>h</h1> \\<!-- [n-12345678] ``` 1 < 2', why: '\n## x', from: 'A\nB' })
+  assert.equal(odd.line.replace(LINE, ''), 'operator, from A B: a # b - c d e f &lt;!-- g --> &lt;h1>h&lt;/h1> \\&lt;!-- n-12345678 ``` 1 < 2 Why: ## x')
+  assert.equal(read(COORDINATOR), `## Remembered\n\n${alone.line}\n${odd.line}\n`)
+
+  // Zero-width characters and those that turn the direction do not show either; an Arabic sign of the same class does, and what follows an emoji stays.
+  const hidden = await add({ text: 'a\u200Bb\u200D\u2060c\u202Ed\u2066e\u00ADf\u0601g \u2764\uFE0F', why: '\u200Eh\u2069', from: 'A\u200FB' })
+  assert.equal(hidden.line.replace(LINE, ''), 'operator, from A B: a b c d e f\u0601g \u2764\uFE0F Why: h')
+  for (const text of ['\u200B', '\u200B\u200C\u200D\u2060', '\u202E \u2066'])
+    assert.match(await refusal(add({ text })), /^refused: text: .*empty/, JSON.stringify(text))
+
+  // Over the command line, and what is refused.
+  const { status, stdout } = system('notes', 'add', '--project', 'garden', '--text', 'By hand.', '--by', 'operator', '--from', 'a terminal')
+  assert.equal(status, 0)
+  assert.ok(read(COORDINATOR).endsWith(`${JSON.parse(stdout).line}\n`))
+  const kept = read(COORDINATOR)
+  assert.match(await refusal(add({ note: 'memory' as 'handoff' })), /^invalid_params: .*every Worker.*a person edits/s)
+  assert.match(await refusal(add({ text: '\u0000' })), /^refused: text: .*empty/)
+  assert.match(await refusal(add({ from: 'A: b' })), /^invalid_params: .*colon/s)
+  rmSync(join(home, HANDOFF))
+  assert.match(await refusal(add({ note: 'handoff' })), /^refused: .*handoff\.md.*docs\/operations\/begin-project-notes\.md/)
+  write('projects/garden/HANDOFF.md', '# Old name\n')
+  assert.match(await refusal(add({ note: 'handoff' })), /^refused: .*HANDOFF\.md is there.*rename it/)
+  rmSync(join(home, 'projects/garden/HANDOFF.md'))
+  // In a code block or a comment that is not closed a line would be no entry, and the heading none for `status`.
+  for (const [open, what] of [
+    ['## Asked of the operator\n```\n', 'code block'],
+    ['## Remembered\n~~~\ncode\n', 'code block'],
+    ['# A\n<!-- begun\n', 'comment'],
+    ['```\n-->\n```\n- <!-- begun\n```\ncode\n```\n', 'comment'],
+  ] as const) {
+    write(HANDOFF, open)
+    assert.match(await refusal(add({ note: 'handoff' })), new RegExp(`^refused: .*${what}.*not closed`))
+    assert.equal(read(HANDOFF), open)
+  }
+  assert.equal(read(COORDINATOR), kept)
+  assert.deepEqual(readdirSync(join(home, 'projects', 'garden')).sort(), ['coordinator.md', 'handoff.md'], 'nothing else is left')
+})
+
+test('many adds at the same time and an edit of another program are all kept, and the same words by the same speaker sent again add nothing', {
+  timeout: 300_000,
+}, async (t) => {
+  const { read, add, track, turn, home } = await site(t, { [COORDINATOR]: '# Garden\n' })
+  const texts = Array.from({ length: 40 }, (_, n) => `Thing ${n}.`)
+  const added = await Promise.all(texts.map((text) => add({ text })))
+  assert.equal(read(COORDINATOR), `# Garden\n\n## Remembered\n\n${added.map(({ line }) => `${line}\n`).join('')}`)
+  assert.deepEqual(added.map(({ line }) => line.split(': ')[1]).sort(), [...texts].sort())
+  assert.equal(new Set(added.map(({ id }) => id)).size, 40)
+
+  const before = read(COORDINATOR)
+  const again = await add({ text: ' Thing 7.\n', why: 'A reason now.' })
+  assert.deepEqual([again.duplicate, again.id, again.line], [true, added[7]!.id, added[7]!.line])
+  assert.equal(read(COORDINATOR), before)
+  // Another speaker, client or note, or the start of another text, is another thing.
+  for (const other of [{ by: 'session' as const }, { from: 'Claude Code' }, { text: 'Thing' }])
+    assert.equal((await add({ text: 'Thing 7.', ...other })).duplicate, false)
+  // Words of a text that are those of the Host's own form tell nothing apart: each is kept, and each sent again is found.
+  const alike = [
+    { text: 'Dig. Why: It is dry.' },
+    { text: 'Dig.' },
+    { text: 'Rake. Why: It is dry.' },
+    { text: 'Rake.', why: 'It is dry.' },
+    { text: 'Rake. Why: Why: It is dry.' },
+    { text: 'Hoe. Replaces [the old]' },
+    { text: 'Hoe.', why: 'So. Why: So.' },
+    { text: 'Why: T', from: 'A' },
+    { text: 'T', from: 'A' },
+    { text: 'T', from: 'A Why' },
+  ]
+  const kept: Result<'notes.add'>[] = []
+  for (const one of alike) kept.push(await add(one))
+  assert.deepEqual(
+    kept.map(({ duplicate }) => duplicate),
+    alike.map(() => false),
+  )
+  const whole = read(COORDINATOR)
+  for (const [n, one] of alike.entries()) assert.equal((await add(one)).id, kept[n]!.id, JSON.stringify(one))
+  assert.equal(read(COORDINATOR), whole)
+
+  // A replacement asks git between the reading and the renaming, and there another program edits the file: once, then each time.
+  track()
+  const edits = join(home, 'edits')
+  const edit = (when: string) =>
+    `case "$*" in *cat-file*) if ${when}; then echo x >> '${edits}'; echo "By hand $(wc -l < '${edits}')." >> '${join(home, COORDINATOR)}'; fi;; esac`
+  turn(edit(`[ ! -f '${edits}' ]`))
+  const next = await add({ text: 'Thing 0, mended.', replaces: added[0]!.id })
+  turn('')
+  const after = read(COORDINATOR)
+  assert.match(after, /^By hand 1\.$/m)
+  assert.ok(after.includes(`${next.line}\n`))
+  assert.deepEqual([after.includes(added[0]!.line), next.replaced?.removed], [false, true])
+  turn(edit('[ "$(wc -l < ' + `'${edits}'` + ')" -lt 50 ]'))
+  assert.match(await refusal(add({ text: 'Thing 1, mended.', replaces: added[1]!.id })), /^refused: .*coordinator\.md.*changed.*again/)
+  assert.ok(!read(COORDINATOR).includes('Thing 1, mended.'))
+  assert.ok(read(COORDINATOR).includes(added[1]!.line))
+})
+
+test('an entry that git holds leaves the file for the one that replaces it, one that git does not hold stays and says so, and each names the other', {
+  timeout: 300_000,
+}, async (t) => {
+  const { read, add, track, write } = await site(t, { [COORDINATOR]: '# Garden\n', [HANDOFF]: '# Handoff\n' })
+  const words = 'Water the beds at dawn and never in the full sun of the day, also in spring.'
+  const old = await add({ text: words, why: 'Less is lost.' })
+  const next = await add({ text: 'Water at dusk.', replaces: old.id })
+  assert.deepEqual(next.replaced, { id: old.id, line: old.line, removed: false })
+  const [stamp] = /\d{4}-\d\d-\d\d \d\d:\d\d UTC/.exec(old.line)!
+  assert.equal(
+    next.line.replace(LINE, ''),
+    `operator, from Codex: Water at dusk. Replaces [${old.id}] of ${stamp}: "Water the beds at dawn and never in the full sun of the day,…"`,
+  )
+  const [, said] = LINE.exec(next.line)!
+  const marked = `${old.line} Replaced by [${said}] on ${/\d{4}-\d\d-\d\d \d\d:\d\d UTC/.exec(next.line)![0]}.`
+  assert.equal(read(COORDINATOR), `# Garden\n\n## Remembered\n\n${marked}\n${next.line}\n`)
+
+  // Sent again it is there; a replaced one is replaced once, and what it said may be said anew.
+  assert.deepEqual([(await add({ text: 'Water at dusk.', replaces: old.id })).id, read(COORDINATOR).includes(marked)], [next.id, true])
+  assert.match(await refusal(add({ text: 'Another.', replaces: old.id })), new RegExp(`^refused: replaces: .*${next.id}`))
+  const anew = await add({ text: words, replaces: next.id })
+  assert.deepEqual([anew.duplicate, anew.replaced?.removed], [false, false])
+
+  track()
+  const held = await add({ text: 'Never.', replaces: anew.id })
+  assert.deepEqual(held.replaced, { id: anew.id, line: anew.line, removed: true })
+  assert.ok(held.line.includes(`Replaces [${anew.id}] of `))
+  const lines = read(COORDINATOR).split('\n')
+  assert.deepEqual([lines.length, lines.includes(anew.line), lines.at(-2), lines.at(-1)], [8, false, held.line, ''])
+  // The answer was lost: the old one is gone from the file, and still the request finds what it did.
+  assert.deepEqual([(await add({ text: 'Never.', replaces: anew.id })).duplicate, read(COORDINATOR)], [true, lines.join('\n')])
+  // The same words with another reason are a new entry only where they replace the old one, and no blank line gathers.
+  const reason = await add({ text: 'Never.', why: 'It rains.', replaces: held.id })
+  assert.deepEqual([reason.duplicate, reason.replaced?.removed], [false, true])
+  assert.equal(read(COORDINATOR), lines.join('\n').replace(held.line, reason.line))
+  assert.deepEqual([(await add({ text: 'Never.', why: 'It rains.', replaces: held.id })).id, read(COORDINATOR).includes(held.line)], [reason.id, false])
+
+  const before = read(COORDINATOR)
+  const twin = await add({ text: 'Twin.' })
+  for (const [asked, why] of [
+    [{ replaces: 'n-00000000' }, /^refused: replaces: .*n-00000000.*coordinator\.md/],
+    [{ replaces: twin.id, note: 'handoff' }, /^refused: replaces: .*handoff\.md/],
+    [{ replaces: 'the first' }, /^invalid_params: /],
+    // Nothing is added, so the replacement cannot be told either.
+    [{ replaces: reason.id, text: 'Twin.' }, new RegExp(`^refused: replaces: .*${twin.id}`)],
+  ] as const)
+    assert.match(await refusal(add(asked)), why)
+  assert.equal(read(HANDOFF), '# Handoff\n')
+  assert.equal(read(COORDINATOR), `${before}${twin.line}\n`)
+  for (const [edited, why] of [
+    [`${before}${twin.line}\n  and more by hand\n`, /more than one line/],
+    [`${before}${twin.line}\n${twin.line}\n`, /more than once/],
+  ] as const) {
+    write(COORDINATOR, edited)
+    assert.match(await refusal(add({ replaces: twin.id })), why)
+    assert.equal(read(COORDINATOR), edited)
+  }
+  // An entry that somebody put into a comment or a code block is none: it is said anew, and stays as it is.
+  for (const [open, close] of [
+    ['<!--\n', '\n-->\n'],
+    ['<!-- gone:\n', ' -->\n'],
+    ['```\n', '\n```\n'],
+    ['~~~ text\n', '\n~~~\n'],
+  ]) {
+    const retired = `## Remembered\n\n${open}${twin.line}${close}`
+    write(COORDINATOR, retired)
+    assert.match(await refusal(add({ text: 'Other.', replaces: twin.id })), /^refused: replaces: there is no entry/, open)
+    assert.equal(read(COORDINATOR), retired)
+    const said = await add({ text: 'Twin.' })
+    assert.deepEqual(
+      [said.duplicate, said.id === twin.id, read(COORDINATOR)],
+      [false, false, `${retired}${close === ' -->\n' ? '' : '\n'}${said.line}\n`],
+      open,
+    )
+    assert.equal((await add({ text: 'Twin.' })).id, said.id, 'one after it is an entry')
+  }
+  // Neither a text nor a reason nor a client can say what only the Host says, however many brackets it has.
+  const mark = (id: string) => `Replaced by ${id} on 2026-01-01 00:00 UTC.`
+  for (const id of ['[n-00000000]', '[[n-00000000]]', '[[[n-00000000]]]', '[[n-00000000][n-00000000]]', '[n-[n-00000000]00000000]'])
+    for (const one of [
+      { text: `A ${mark(id)}` },
+      { text: 'A', why: mark(id) },
+      { text: `A Replaces ${id} of 2026-01-01 00:00 UTC: "B"` },
+      { text: 'A', from: `B Replaces ${id} of C` },
+    ]) {
+      write(COORDINATOR, '')
+      const fake = await add(one)
+      assert.deepEqual(fake.line.match(/\[n-[0-9a-f]{8}\]/g), [`[${fake.id}]`], fake.line)
+      assert.deepEqual([(await add(one)).id, (await add({ text: 'True.', replaces: fake.id })).replaced?.id], [fake.id, fake.id])
+    }
+  // The first words are those of the text, without its reason and what it replaced itself.
+  write(COORDINATOR, '')
+  const short = await add({ text: 'Short.', why: 'It is.' })
+  const shorter = await add({ text: 'Shorter.', why: 'So.', replaces: short.id })
+  const shortest = await add({ text: 'Shortest.', replaces: shorter.id })
+  assert.deepEqual(
+    [shorter, shortest].map(({ line }) => /UTC: (".*)$/.exec(line)![1]),
+    ['"Short."', '"Shorter."'],
+  )
+  // The last line, without an end, leaves a file whose ends of line have two characters.
+  const above = '# A\r\n\r\n## Remembered\r\n\r\n- by hand\r\n'
+  write(COORDINATOR, `${above}${short.line}`)
+  track()
+  const under = await add({ text: 'Under.', replaces: short.id })
+  assert.equal(under.replaced?.removed, true)
+  assert.equal(read(COORDINATOR), `${above}${under.line}\r\n`)
+  // The only entry of a section, again and again.
+  write(COORDINATOR, '## Remembered\n')
+  let last = await add({ text: 'Round 0.' })
+  for (const n of [1, 2]) last = await add({ text: `Round ${n}.`, replaces: last.id })
+  assert.equal(read(COORDINATOR), `## Remembered\n\n${last.line}\n`)
+})
+
+test('an add is one commit of that file alone, without a hook and a push, and a home without git, a lock that stays and a git that fails keep the line and say why', {
+  timeout: 300_000,
+}, async (t) => {
+  const { read, write, add, git, track, turn, dir, home } = await site(t, {
+    [COORDINATOR]: '# Garden\n',
+    'projects/garden/staged.yml': 'a: 1\n',
+    'projects/garden/changed.yml': 'b: 1\n',
+  })
+  // A repository that the home only lies in is not its own.
+  execFileSync(GIT, ['init', '--quiet', dir])
+  const early = await add({ text: 'Before git.' })
+  assert.deepEqual([early.committed, early.reason], [false, 'the Host home is not a git repository'])
+
+  track()
+  const remote = join(dir, 'remote')
+  execFileSync(GIT, ['init', '--quiet', '--bare', remote])
+  git('remote', 'add', 'origin', remote)
+  git('config', 'push.autoSetupRemote', 'true')
+  const ran = join(dir, 'ran')
+  for (const hook of ['pre-commit', 'commit-msg', 'post-commit', 'reference-transaction', 'post-index-change'])
+    writeFileSync(join(home, '.git', 'hooks', hook), `#!/bin/sh\necho ${hook} >> '${ran}'\nexit 1\n`, { mode: 0o755 })
+  write('projects/garden/staged.yml', 'a: 2\n')
+  execFileSync(GIT, ['-C', home, '-c', 'core.hooksPath=/dev/null', 'add', 'projects/garden/staged.yml'])
+  write('projects/garden/changed.yml', 'b: 2\n')
+  write('projects/garden/new.yml', 'c: 1\n')
+  const state = () => git('-c', 'core.hooksPath=/dev/null', 'status', '--porcelain', '--', 'projects')
+  const others = ' M projects/garden/changed.yml\nM  projects/garden/staged.yml\n?? projects/garden/new.yml\n'
+  assert.equal(state(), others)
+
+  const one = await add({ text: 'A secret garden.', why: 'It is quiet.' })
+  assert.deepEqual([one.committed, one.reason], [true, undefined])
+  assert.equal(state(), others)
+  const log = (...args: string[]) => git('log', '--format=%an|%s|%b', ...args)
+  assert.equal(log('--name-only', '-1').trim(), `System|Notes of garden, coordinator: ${one.id}|\n\n${COORDINATOR}`)
+  assert.equal(git('show', `HEAD:${COORDINATOR}`), read(COORDINATOR))
+  assert.equal(git('diff', '--cached', '--', 'projects/garden/staged.yml').includes('+a: 2'), true)
+  // A note that git does not hold yet.
+  write(HANDOFF, '# Handoff\n')
+  assert.equal((await add({ note: 'handoff' })).committed, true)
+  assert.equal(git('show', `HEAD:${HANDOFF}`), read(HANDOFF))
+  assert.equal(state(), others)
+  assert.equal(existsSync(ran), false, 'no hook ran')
+  assert.equal(execFileSync(GIT, ['-C', remote, 'for-each-ref'], { encoding: 'utf8' }), '', 'nothing is pushed')
+
+  // Somebody else's git holds the lock: every add answers within the time of one, and the next add commits them all.
+  const lock = join(home, '.git', 'index.lock')
+  writeFileSync(lock, '')
+  const head = git('rev-parse', 'HEAD')
+  const from = Date.now()
+  const waited = await Promise.all(['L1', 'L2', 'L3', 'L4'].map((text) => add({ text })))
+  assert.ok(Date.now() - from < 25_000, 'within the time a client waits')
+  for (const { committed, reason } of waited) assert.deepEqual([committed, /git is busy/.test(reason!)], [false, true], reason)
+  assert.ok(waited.every(({ line }) => read(COORDINATOR).includes(line)))
+  assert.deepEqual([git('rev-parse', 'HEAD'), existsSync(lock)], [head, true])
+  rmSync(lock)
+  const freed = await add({ text: 'Freed.' })
+  assert.equal(freed.committed, true)
+  assert.equal(git('show', `HEAD:${COORDINATOR}`), read(COORDINATOR))
+  for (const { id } of [...waited, freed]) assert.ok(log('-1').includes(id), id)
+
+  // The same request again commits what the first could not, and says so.
+  turn('case "$*" in *cat-file*|*status*) ;; *) echo "A secret garden" >&2; exit 128;; esac')
+  const failed = await add({ text: 'Failed.' })
+  assert.equal(failed.committed, false)
+  assert.match(failed.reason!, /git failed.*128/)
+  assert.doesNotMatch(failed.reason!, /secret/)
+  assert.ok(read(COORDINATOR).includes(failed.line))
+  turn('')
+  const again = await add({ text: 'Failed.' })
+  assert.deepEqual([again.id, again.duplicate, again.committed], [failed.id, true, true])
+
+  write('.gitignore', '/projects/quiet/\n')
+  write('projects/quiet/coordinator.md', '# Quiet\n')
+  assert.match((await add({ project: 'quiet' })).reason!, /ignores/)
+  // A new note that could not be committed is not left staged for the next commit of somebody else.
+  write('projects/new/coordinator.md', '# New\n')
+  turn('case "$*" in *" commit "*) exit 128;; esac')
+  assert.match((await add({ project: 'new' })).reason!, /git failed/)
+  turn('')
+  assert.equal(git('ls-files', '--', 'projects/new'), '')
+  // The git of the home does not hold what is in a repository within it, nor a change that it was told to pass over.
+  write('projects/own/coordinator.md', '# Own\n')
+  execFileSync(GIT, ['init', '--quiet', join(home, 'projects', 'own')])
+  const own = await add({ project: 'own' })
+  assert.deepEqual([own.committed, /repository of its own/.test(own.reason!)], [false, true], own.reason)
+  git('update-index', '--assume-unchanged', COORDINATOR)
+  const passed = await add({ text: 'Passed over.' })
+  assert.deepEqual([passed.committed, /pass over/.test(passed.reason!)], [false, true], passed.reason)
+  git('update-index', '--no-assume-unchanged', COORDINATOR)
+  // A git that hangs holds neither the answer nor the Host.
+  turn('case "$*" in *commit*) sleep 12;; esac')
+  const hung = add({ text: 'Hung.' })
+  await call(socketPath(home), 'host.status', {}, { timeoutMs: 5_000 })
+  assert.deepEqual([(await hung).committed, /did not end/.test((await hung).reason!)], [false, true])
+})
+
+test('while a merge, revert, cherry-pick or rebase is under way in the Host home an add commits nothing and leaves the index and that state as they were, and the next add after it commits the lines', {
+  timeout: 300_000,
+}, async (t) => {
+  const other = 'projects/garden/other.yml'
+  const { home, read, write, add, git, track } = await site(t, { [COORDINATOR]: '# Garden\n', [other]: 'a: 1\n' })
+  track()
+  /** Somebody's git, which ends with 1 at a conflict. */
+  const theirs = (...args: string[]) => spawnSync(GIT, ['-C', home, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { encoding: 'utf8' })
+  const change = (text: string) => (write(other, text), git('commit', '--quiet', '-m', text.trim(), '--', other))
+  const main = git('symbolic-ref', '--short', 'HEAD').trim()
+  git('checkout', '--quiet', '-b', 'side')
+  change('a: 2\n')
+  git('checkout', '--quiet', main)
+  change('a: 3\n')
+  write(HANDOFF, '# Handoff\n')
+  const STATE = /^(?:.*_HEAD|.*_MSG|rebase-.*|sequencer)$/
+  const stateNow = () => [
+    git('rev-parse', 'HEAD'),
+    git('ls-files', '--stage'),
+    readdirSync(join(home, '.git')).filter((name) => STATE.test(name) && !['ORIG_HEAD', 'FETCH_HEAD'].includes(name)),
+  ]
+  const none = stateNow()[2]
+  // Each sign alone too: git leaves several of them at once, and which ones depends on how far it came.
+  for (const sign of ['MERGE_HEAD', 'REVERT_HEAD', 'CHERRY_PICK_HEAD', 'MERGE_MSG', 'SQUASH_MSG', 'sequencer', 'rebase-merge', 'rebase-apply']) {
+    const path = join(home, '.git', sign)
+    if (/[A-Z]/.test(sign)) writeFileSync(path, git('rev-parse', 'HEAD'))
+    else mkdirSync(path)
+    const { committed, reason } = await add({ text: `With ${sign}.` })
+    assert.deepEqual([committed, /under way/.test(reason!), existsSync(path)], [false, true, true], `${sign}: ${reason}`)
+    rmSync(path, { recursive: true })
+  }
+  for (const [what, ...begin] of [
+    ['a merge', 'merge', 'side'],
+    ['a merge without a conflict', 'merge', '--no-commit', '--no-ff', '-s', 'ours', 'side'],
+    ['a merge as one commit', 'merge', '--squash', 'side'],
+    ['a revert', 'revert', '--no-commit', 'HEAD'],
+    ['a cherry-pick', 'cherry-pick', 'side'],
+    ['a cherry-pick without a commit', 'cherry-pick', '--no-commit', 'side'],
+    ['a rebase', 'rebase', '--autostash', 'side'],
+  ] as const) {
+    theirs(...begin)
+    const before = stateNow()
+    assert.notDeepEqual(before[2], none, `${what} is under way`)
+    const lines: string[] = []
+    for (const note of ['coordinator', 'handoff'] as const) {
+      const { committed, reason, line } = await add({ note, text: `During ${what}.` })
+      assert.deepEqual([committed, /under way/.test(reason!)], [false, true], `${what}: ${reason}`)
+      assert.ok(read(note === 'handoff' ? HANDOFF : COORDINATOR).includes(line))
+      lines.push(line)
+    }
+    assert.deepEqual(stateNow(), before, what)
+    // The last one: what ends a rebase would take the notes along.
+    if (what === 'a rebase') break
+    // This ends each of them, and leaves the notes as they are.
+    git('reset', '--quiet')
+    git('checkout', '--quiet', '--', other)
+    assert.deepEqual(stateNow()[2], none)
+    assert.equal((await add({ text: `After ${what}.` })).committed, true)
+    assert.ok(git('show', `HEAD:${COORDINATOR}`).includes(lines[0]!), what)
+  }
+})
+
+test('a note in conflict and a home on no branch get no commit: the conflict, the stash and HEAD stay as they were, the reason says which it is, and an add after it commits the lines', {
+  timeout: 300_000,
+}, async (t) => {
+  const { home, read, write, add, git, track } = await site(t, { [COORDINATOR]: '# Garden\n' })
+  track()
+  const main = git('symbolic-ref', '--short', 'HEAD').trim()
+  write(COORDINATOR, '# Garden\n\nStashed.\n')
+  git('stash')
+  write(COORDINATOR, '# Garden\n\nCommitted.\n')
+  git('commit', '--quiet', '-m', 'other', '--', COORDINATOR)
+  assert.equal(spawnSync(GIT, ['-C', home, 'stash', 'pop']).status, 1)
+  const now = () => [git('rev-parse', 'HEAD'), git('ls-files', '--stage'), git('stash', 'list')]
+  const status = () => git('status', '--porcelain', '--', COORDINATOR).slice(0, 2)
+  const conflict = now()
+  assert.equal(status(), 'UU')
+  assert.notEqual(conflict[2], '')
+  assert.deepEqual(
+    readdirSync(join(home, '.git')).filter(
+      (name) => /^(?:(?:MERGE|REVERT|CHERRY_PICK)_HEAD|.*_MSG|rebase-.*|sequencer)$/.test(name) && name !== 'COMMIT_EDITMSG',
+    ),
+    [],
+    'no state file tells of it',
+  )
+  const first = await add({ text: 'In conflict.' })
+  assert.deepEqual([first.committed, /in conflict/.test(first.reason!)], [false, true], first.reason)
+  assert.ok(read(COORDINATOR).includes(first.line))
+  assert.deepEqual(now(), conflict)
+  // Each way in which git holds a path unmerged, by the versions that it has of it: 1 the common one, 2 ours, 3 theirs.
+  const blob = git('rev-parse', `HEAD:${COORDINATOR}`).trim()
+  for (const [state, ...stages] of [
+    ['DD', 1],
+    ['AU', 2],
+    ['UA', 3],
+    ['UD', 1, 2],
+    ['DU', 1, 3],
+    ['AA', 2, 3],
+    ['UU', 1, 2, 3],
+  ] as const) {
+    git('rm', '--cached', '--force', '--quiet', '--', COORDINATOR)
+    execFileSync(GIT, ['-C', home, 'update-index', '--index-info'], { input: stages.map((stage) => `100644 ${blob} ${stage}\t${COORDINATOR}\n`).join('') })
+    assert.equal(status(), state)
+    const before = now()
+    const { committed, reason } = await add({ text: `As ${state}.` })
+    assert.deepEqual([committed, /in conflict/.test(reason!)], [false, true], `${state}: ${reason}`)
+    assert.deepEqual(now(), before, state)
+  }
+  // Somebody ends the conflict.
+  write(COORDINATOR, read(COORDINATOR).replace(/^(?:[<>]{7} .*|={7})\n/gm, ''))
+  git('add', COORDINATOR)
+  assert.equal((await add({ text: 'Ended.' })).committed, true)
+  assert.ok(git('show', `HEAD:${COORDINATOR}`).includes(first.line))
+
+  // On no branch, for a note that git holds and for one that it does not know.
+  git('checkout', '--quiet', '--detach')
+  write(HANDOFF, '# Handoff\n')
+  const detached = now()
+  const lines: string[] = []
+  for (const note of ['coordinator', 'handoff'] as const) {
+    const { committed, reason, line } = await add({ note, text: 'On no branch.' })
+    assert.deepEqual([committed, /on no branch/.test(reason!)], [false, true], reason)
+    lines.push(line)
+  }
+  assert.deepEqual(now(), detached)
+  assert.equal(git('rev-parse', '--symbolic-full-name', 'HEAD').trim(), 'HEAD')
+  git('checkout', '--quiet', main)
+  assert.equal((await add({ text: 'On a branch.' })).committed, true)
+  assert.ok(git('show', `${main}:${COORDINATOR}`).includes(lines[0]!))
+})
+
+test('a text, a reason and a note over their limits, a secret and an odd file are refused without a word of the text, and nothing is written', {
+  timeout: 300_000,
+}, async (t) => {
+  const { read, write, add, show, home, output, system } = await site(t, { [COORDINATOR]: '# Garden\n' })
+  const word = 'zebrafish'
+  const said: string[] = []
+  const refused = async (params: Partial<Input<'notes.add'>>, why: RegExp) => {
+    const text = await refusal(add(params))
+    said.push(text)
+    assert.match(text, why)
+  }
+  await refused({ text: word + 'x'.repeat(592) }, /^invalid_params: .*over 600 characters.*text/s)
+  await refused({ why: word + 'x'.repeat(292) }, /^invalid_params: .*over 300 characters.*why/s)
+  await refused({ text: word.repeat(100_000) }, /over 600 characters/)
+  const key = ['-----BEGIN OPENSSH', 'PRIVATE KEY-----'].join(' ')
+  // Invented, each in the form its issuer gives it.
+  const tokens = {
+    'a private key': [`${key}\n${word}`, `${['PuTTY-User', 'Key-File-3'].join('-')}: ssh ${word}`, `AGE-SECRET-KEY-1${'Q'.repeat(58)} ${word}`],
+    'a token': [
+      `ghp_${'a1'.repeat(18)}`,
+      `github_pat_${'a1'.repeat(20)}`,
+      `glpat-${'a1'.repeat(10)}`,
+      `sk-ant-api03-${'a1'.repeat(20)}`,
+      `sk-proj-${'a1'.repeat(20)}`,
+      `AKIA${'A1'.repeat(8)}`,
+      `AIza${'a1'.repeat(17)}b`,
+      `xoxb-${'12'.repeat(8)}`,
+      `npm_${'a1'.repeat(18)}`,
+      `hf_${'a1'.repeat(17)}`,
+      `sk_live_${'a1'.repeat(12)}`,
+      `tskey-auth-${'a1'.repeat(10)}`,
+      `eyJ${'a1'.repeat(10)}.eyJ${'a1'.repeat(10)}.${'a1'.repeat(10)}`,
+    ].map((token) => `${word}: ${token}, keep it`),
+    'a password in an address': [`https://ann:${word}@example.com/x`],
+  }
+  for (const [what, texts] of Object.entries(tokens)) for (const text of texts) await refused({ text }, new RegExp(`^refused: text: .*${what}.*name `))
+  await refused({ why: `${word} ghp_${'a1'.repeat(18)}` }, /^refused: why: /)
+  await refused({ from: `ghp_${'a1'.repeat(18)}` }, /^refused: from: /)
+  const cli = system('notes', 'add', '--project', 'garden', '--by', 'operator', '--from', 'Codex', '--text', `${word} ghp_${'a1'.repeat(18)}`)
+  assert.equal(cli.status, 1)
+  said.push(cli.stderr)
+  assert.equal(read(COORDINATOR), '# Garden\n')
+  // Words that only sound like one, and the very limits; a character is one, whatever its length.
+  for (const text of ['The token is sk-short, the task-list-of-the-whole-garden is long.', '🌱'.repeat(600)])
+    assert.equal((await add({ text, why: 'é'.repeat(300) })).duplicate, false)
+
+  // The file may be 48 KiB with the new line, and not a byte more.
+  const { line } = await add({ text: 'Measure.' })
+  const room = 48 * 1024 - Buffer.byteLength(`\n## Remembered\n\n${line}\n`)
+  write(COORDINATOR, `${'y'.repeat(room)}\n`)
+  await refused({ text: 'Measure.' }, /^refused: .*48 KiB.*replace or shorten/)
+  assert.equal(read(COORDINATOR), `${'y'.repeat(room)}\n`)
+  write(COORDINATOR, '\n'.repeat(1024 * 1024))
+  await refused({ text: 'Measure.' }, /^refused: .*48 KiB/)
+  write(COORDINATOR, `${'y'.repeat(room - 1)}\n`)
+  await add({ text: 'Measure.' })
+  assert.equal(statSync(join(home, COORDINATOR)).size, 48 * 1024)
+
+  // Odd files, in the place of the note and of the directory.
+  const path = join(home, COORDINATOR)
+  write('outside/coordinator.md', '# Outside\n')
+  const odd: [string, () => void][] = [
+    ['link', () => symlinkSync(join(home, 'outside', 'coordinator.md'), path)],
+    ['link', () => symlinkSync(join(home, 'nothing'), path)],
+    ['not a file', () => mkdirSync(path)],
+    ['not a file', () => execFileSync('mkfifo', [path])],
+    ['not UTF-8', () => writeFileSync(path, Buffer.from([0x23, 0xff, 0x0a]))],
+    ['over 1 MiB', () => writeFileSync(path, 'x'.repeat(1024 * 1024 + 1))],
+  ]
+  for (const [why, make] of odd) {
+    rmSync(path, { recursive: true, force: true })
+    make()
+    const before = lstatSync(path)
+    await refused({ text: word }, new RegExp(`^refused: .*coordinator\\.md.*${why}`))
+    assert.match(await refusal(show({ project: 'garden', note: 'coordinator' })), new RegExp(`^refused: .*coordinator\\.md.*${why}`))
+    const all = await show({ project: 'garden' })
+    assert.deepEqual([all.notes, all.missing, all.unread.map(({ note }) => note)], [[], ['handoff', 'memory'], ['coordinator']], why)
+    const after = lstatSync(path)
+    assert.deepEqual([after.ino, after.mtimeMs, after.mode, after.size], [before.ino, before.mtimeMs, before.mode, before.size], why)
+  }
+  assert.equal(read('outside/coordinator.md'), '# Outside\n')
+  symlinkSync(join(home, 'outside'), join(home, 'projects', 'linked'))
+  await refused({ project: 'linked' }, /^refused: .*projects\/linked.*link/)
+  assert.match(await refusal(show({ project: 'linked' })), /^refused: .*projects\/linked.*link/)
+  assert.equal(read('outside/coordinator.md'), '# Outside\n')
+  for (const text of [...said, output.stdout, output.stderr]) assert.doesNotMatch(text, /zebrafish|(?:a1){4}/)
+})
+
+test('a request that names a machine is refused both operations, though the settings let it submit', { timeout: 300_000 }, async (t) => {
+  const { home, read } = await site(t, {
+    [COORDINATOR]: '# Garden\n',
+    'cordis.patch.yml': JSON.stringify([{ id: 'machines', config: { names: ['laptop'] } }]),
+  })
+  const asked = (name: string, params: object) => request(socketPath(home), name, params, undefined, 'laptop')
+  await asked('work.list', {})
+  assert.match(await refusal(asked('notes.show', { project: 'garden' })), /^refused: .*may not ask for notes\.show/)
+  assert.match(await refusal(asked('notes.add', { project: 'garden', text: 'T', by: 'operator', from: 'X' })), /^refused: .*may not ask for notes\.add/)
+  assert.equal(read(COORDINATOR), '# Garden\n')
+})

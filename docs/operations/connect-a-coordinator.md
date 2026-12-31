@@ -1,9 +1,9 @@
 ---
-summary: How to give a client the tools and skills of System
+summary: How to give a client the tools, skills and common instructions of System
 ---
 # Connect a Coordinator
 
-Each client needs the MCP server of an [installed Host](install.md), [the skills](#the-skills) and a setting that makes it ask before a command. It worked when the client lists the tools of `system` and `status` answers. Then [begin the notes](begin-project-notes.md) in each project.
+Each client needs the MCP server of an [installed Host](install.md), [the skills](#the-skills), [the common instructions](#the-common-instructions) and a setting that makes it ask before a command. It worked when the client lists the tools of `system` and `status` answers. Then [begin the notes](begin-project-notes.md) in each project.
 
 ## The skills
 
@@ -27,6 +27,28 @@ ln -sfn ~/system-skills/packages/mcp/skills/{system,intent} "$skills/"
 Start the client again. There, read a `~/.system/current/` path of the skills in `~/system-skills/`, and leave out each step on notes but the work list. After an update of the Host, run `git -C ~/system-skills fetch origin` and the `checkout` with its new commit.
 
 To remove them, look with `ls -l "$skills"`, `rm` the links that lead into `~/system-skills`, then that directory.
+
+## The common instructions
+
+[One text](../../.agents/shared/AGENTS.md) holds in every project. System gives it to each Worker, and each update of `~/.system` links it for the clients whose directory is there:
+
+| Client | Directory | Link |
+| --- | --- | --- |
+| Claude Code | `~/.claude` | `~/.claude/rules/AGENTS.md` |
+| Codex CLI | `~/.codex` | `~/.codex/AGENTS.md` |
+| Antigravity CLI | `~/.gemini/config` | `~/.gemini/config/AGENTS.md` |
+
+It also makes `~/.agents/AGENTS.md`, which none of these three reads. **A file of yours at one of these paths stays**, and the update names it: that client then reads yours alone. For a client you installed later, run the [command for the skills](#the-skills).
+
+**Make the link yourself** on a device without a Host, once `~/system-skills` is [there](#on-a-device-without-a-host), or for another Host home, with `<Host home>/current` in place of `~/system-skills`. `file` is the link of the table. `ln` refuses when something is there already:
+
+```sh
+file=~/.claude/rules/AGENTS.md
+mkdir -p "$(dirname "$file")"
+ln -s ~/system-skills/.agents/shared/AGENTS.md "$file"
+```
+
+Claude Code does not load a link that leads outside your home directory. To remove the link, `rm` it before `~/system-skills`.
 
 ## Claude Code
 

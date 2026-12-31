@@ -3,7 +3,7 @@ summary: Read a Host or submit to it from another device over SSH, and take the 
 ---
 # Connect a device with an SSH key
 
-**Choose [the token](mcp-over-tailnet.md) where you can.** This key is for a Host's machine without Tailscale. sshd ties it to `system mcp` with one [mode](../../packages/mcp/docs/connect-a-client.md#modes): `--read-only`, or `--submit <machine>`, which also submits Works, keeps the work list and marks research results under that name. Deleting raw text with `research_clean` stays on the Host's machine. **Never leave out the mode:** without it the key can do all that System can, and its Works run commands as you while no sandbox is on.
+**Choose [the token](mcp-over-tailnet.md) where you can.** This key is for a Host's machine without Tailscale. sshd ties it to `system mcp` with one [mode](../../packages/mcp/docs/connect-a-client.md#modes): `--read-only`, or `--submit <machine>`, which also submits Works, keeps the work list and marks research results under that name. Deleting raw text with `research_clean` and [the notes of a project](coordinator-notes.md#read-and-add-through-system) stay on the Host's machine. **Never leave out the mode:** without it the key can do all that System can, and its Works run commands as you while no sandbox is on.
 
 ## Before a key that submits
 

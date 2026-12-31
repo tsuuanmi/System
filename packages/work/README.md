@@ -48,9 +48,14 @@ Row `work`, in `cordis.patch.yml` of the Host home. An edit waits for the next r
 | `slots` | 1 | Attempts of Workers at once |
 | `checks` | 1 | Checks at once on this machine |
 | `quotaCeilingPercent` | 80 | Percent used, 1 to 100, from which an Account takes no step |
-| `workspaces` | none | The approved repositories, [without sensitive data](../../docs/architecture/development-phase.md#what-is-on-and-off). Any other is refused |
+| `workspaces` | none | The approved repositories and folders, [without sensitive data](../../docs/architecture/development-phase.md#what-is-on-and-off). Any other is refused |
 | `path` | required | Of a workspace: absolute |
 | `name` | last segment of `path` | Its Project: letters, digits, `.`, `_`, `-`, no dot first. No two alike |
 | `pullRequest` | none | `remote` and `base`, both. Without it the branch stays local |
-| `check` | required | `name` and `run`, the one Check |
+| `files` | none | A list of git pathspecs, such as `['*.md']`: `path` is then [a folder that is only read](../../docs/operations/add-a-project.md#add-a-folder-that-is-only-read), without `pullRequest`. None may lead out of it |
+| `check` | required, but not with `files` | `name` and `run`, the one Check |
 | `timeoutSeconds` | 600 | Of `check`: at most 2147463 |
+
+### Going back
+
+**Before an update back to a release that does not know `files`, take each entry with `files` out of `workspaces`**: such a release refuses the whole row, and its start stops.

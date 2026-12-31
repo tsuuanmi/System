@@ -53,6 +53,6 @@ The Worker gets the reviews and the record of the earlier Works; what was found 
 | `operations` | `title`, `case`, `since`, `until` | `context` |
 | `review` | `title`, `reviews` (a Work ID) | `context` |
 
-Submit `development`, `investigate` and `operations` with `repository` and maybe `ref`, `review` with neither, `research` with `project`, and `brainstorm` maybe with `project`. Beside the Task, each but a review and a repair also names [the item or the topic it is for](submit-and-follow.md#what-it-is-for).
+Submit `development` with `repository` and maybe `ref`, `investigate` and `operations` with `repository` or `project` and maybe `ref`, `review` with neither, `research` with `project`, and `brainstorm` maybe with `project`. Beside the Task, each but a review and a repair also names [the item or the topic it is for](submit-and-follow.md#what-it-is-for).
 
 - `decides`: what the answer would change. `evidence`: what counts as an answer.

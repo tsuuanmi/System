@@ -930,7 +930,16 @@ async function turnOf(
   }
   const mounts = config.sandbox && !onMac && request.base !== undefined ? await gitMounts(request.base.repository, worktree) : []
   const guards = onMac && request.base !== undefined ? await gitGuards(request.base.repository) : []
-  const env = { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
+  const env = {
+    ...workerEnv(),
+    [ATTEMPT_ENV]: request.attempt,
+    ...login,
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+    // `review`, and `review-<number>` after a repair: their turns nearly always follow each other within five minutes.
+    // In any other step more can pass between two turns, as while a long command runs, and a short cache would be lost.
+    ...(/^review(-\d+)?$/.test(request.step) ? { CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' } : {}),
+  }
   if (config.sandbox) await refusePlugins(worktree, signal)
   const settings = {
     ...settingsFor(config, worktree, denied, refused, config.sandbox ? [...guards, ...sharedGuard(config, onMac)] : [], onMac, account?.sessionDays),
