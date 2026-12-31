@@ -296,12 +296,18 @@ const xmlText = (body: string) =>
 /**
  * The tags of a paper, in JATS, that format words inside a sentence. Every other tag stays in the text, so that no passage
  * is found across it: it can part two paragraphs or cells, or stand for what the text lacks, such as an image or a formula.
+ * With each tag come the words up to the next one, and the start of the closing tag that ends its element there.
  */
 const inlineTag =
-  /<\/?(?:bold|italic|monospace|overline|roman|sans-serif|sc|strike|underline|sub|sup|styled-content|named-content|fixed-case|abbrev|xref|ext-link|uri|email|inline-supplementary-material)(?:[\s/][^<>]*)?>/g
+  /<(\/?)(bold|italic|monospace|overline|roman|sans-serif|sc|strike|underline|sub|sup|styled-content|named-content|fixed-case|abbrev|xref|ext-link|uri|email|inline-supplementary-material)(?:[\s/][^<>]*)?>(?=([^<]*)(<\/\2[\s>])?)/g
+/** An opening tag stays in the text when its element has no words, as it stands for what the text lacks. */
+const withoutInline = (xml: string) =>
+  xml.replace(inlineTag, (tag, slash: string, _name, words: string, end?: string) =>
+    !slash && (tag.endsWith('/>') || (end && !xmlText(words))) ? tag : '\u200b',
+  )
 /**
- * The text of a paper as `xmlText` reads it, with a zero-width space for each `inlineTag`, as in `pageText`: a passage can
- * begin and end at it. '' when its first `body` element is missing or holds no words.
+ * The text of a paper as `xmlText` reads it, with a zero-width space for each tag that `withoutInline` takes out, as in `pageText`:
+ * a passage can begin and end at it. '' when its first `body` element is missing or holds no words.
  */
 function paperText(xml: string): string {
   const shown = xml.replace(/<!--[^]*?(?:-->|$)/g, '')
@@ -309,7 +315,7 @@ function paperText(xml: string): string {
   if (start < 0) return ''
   const end = shown.indexOf('</body', start)
   const words = shown.slice(start, end < 0 ? undefined : end).replace(/<[^<>]*>/g, '')
-  return /\S/.test(words) ? xmlText(xml.replace(inlineTag, '\u200b')) : ''
+  return /\S/.test(words) ? xmlText(withoutInline(xml)) : ''
 }
 /** What reads a page, here or in the thread. */
 export const readers = { pageText, jsonStrings, xmlText, paperText }
