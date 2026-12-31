@@ -1,7 +1,7 @@
 /**
  * What the operator says on research: a new direction, its approval or pause, feedback, and what is to come of a result. The one
  * writer of it, for the dashboard and for the operation `research.say`. Each word is one file
- * `<home>/projects/<project>/research/inbox/<id>.json`, called a press, and nothing else is written. A program outside the Host
+ * `<home>/projects/<project>/research/inbox/<id>.json`, called a press, and nothing else is kept. A program outside the Host
  * looks there every 20 minutes, does what the file says and moves it to `inbox/taken/` or `inbox/refused/` with `taken` added. Until
  * then what is read is given as if it was done, so that a press shows at once and after a reload. A press that the
  * program refused is told for a week or until a later one about the same thing, without the reason of the file. While
@@ -19,7 +19,8 @@ export const MOST_WAITING = 50
 export const MOST_TEXT = 1000
 /** How much of a title, or of a state in words, a file holds. */
 export const MOST_SHOWN = 300
-const WEEK_MS = 7 * 24 * 60 * 60_000
+const DAY_MS = 24 * 60 * 60_000
+const WEEK_MS = 7 * DAY_MS
 
 /** The answers that each kind of result takes, with the word on the button. */
 const DEVELOPMENT = { approved: 'Approve', later: 'Later', dropped: 'Drop' }
@@ -217,6 +218,20 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
     return { learning, feedback }
   }
 
+  /**
+   * Removes what a writer that was ended halfway left of its temporary file, with the operator's words in it. That
+   * of a session is ended after 20 seconds and no writer waits for anything, so a file that is a day old is taken for left over. Of
+   * very many some go with each press. A fault here holds no press back.
+   */
+  function clear(inbox: string, names: string[]): void {
+    for (const name of names.filter((one) => /^\.p-[0-9a-f]{16}\.tmp$/.test(one)).slice(0, MOST_LISTED))
+      try {
+        const path = join(inbox, name)
+        const stat = lstatSync(path)
+        if (stat.isFile() && now() - stat.mtimeMs > DAY_MS) rmSync(path)
+      } catch {}
+  }
+
   /** Writes a press as a file that appears whole under its name, and never in the place of another. */
   function keep(project: string, act: Act, shown: Shown): { id: string } | Refusal {
     try {
@@ -228,7 +243,9 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
       }
       if (below(path, 'inbox') === undefined) mkdirSync(join(path, 'inbox'), { mode: 0o700 })
       const inbox = below(path, 'inbox')!
-      if (readdirSync(inbox).filter((name) => name.endsWith('.json')).length >= MOST_WAITING) return { why: 'full' }
+      const names = readdirSync(inbox)
+      clear(inbox, names)
+      if (names.filter((name) => name.endsWith('.json')).length >= MOST_WAITING) return { why: 'full' }
       const id = `p-${randomBytes(8).toString('hex')}`
       const next = join(inbox, `.${id}.tmp`)
       try {
