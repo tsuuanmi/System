@@ -67,6 +67,8 @@ const PARTS: [string, string, string[]][] = [
     [
       'capable',
       'candidates',
+      'passedOver',
+      'lanePasses',
       'wroteFor',
       'barredFor',
       'login',

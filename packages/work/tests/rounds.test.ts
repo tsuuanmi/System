@@ -1028,8 +1028,8 @@ it('the review after a repair by another Account goes to one that wrote nothing,
   const leave = () => {
     for (const remove of readers.values()) remove()
   }
-  /** A Work written by `writer/1` and repaired by `second/1`; at the end of the repair the readers leave, the first writer is back as `back/1`, and `then` says who else is there. */
-  const repaired = (then: () => void, plan: Plan = {}) =>
+  /** A Work written by `writer/1` and repaired by `second/1`; at the end of the repair the readers leave, the first writer is back as `back/1`, and `then` says who else is there. `reviews` are the answers after that. */
+  const repaired = (then: () => void, { reviews = [], ...plan }: Plan = {}) =>
     send({
       first: signed,
       reviews: [
@@ -1037,6 +1037,7 @@ it('the review after a repair by another Account goes to one that wrote nothing,
           repairer()
           return verdictOf(1)
         },
+        ...reviews,
       ],
       repairs: [
         async () => ({ status: 'failed', reason: 'signed out', unavailable: 'signed-out' }),
@@ -1079,6 +1080,18 @@ it('the review after a repair by another Account goes to one that wrote nothing,
   assert.deepEqual(at(waits, 'review-1'), [])
   await work.cancel(other)
   await readByClean(waits)
+
+  // It has tried the step: it gave no review that ends with the fixed line, or found the text too long, for its whole provider.
+  for (const [why, answer, ...refs] of [
+    ['no fixed line', 'No line.', 'clean/1'],
+    ['too long', { reason: 'the text is too long', unavailable: 'too-long' }, 'clean/1', 'clean/2'],
+  ] as const) {
+    await restart()
+    const tried = await finished(await repaired(() => refs.forEach((ref) => void register(ref, { capabilities: ['review.finding'] })), { reviews: [answer] }))
+    const [first, ...later] = at(tried.id, 'review-1')
+    assert.deepEqual([tried.status, first?.split('/')[0], later], ['succeeded', 'clean', ['back/1']], `${why}: ${tried.reason}`)
+    assert.match(told(tried).parts.at(-1)!, /; its Account wrote an older part of the change$/, why)
+  }
 
   // It is out of quota, though back within the hour, and another is signed out.
   await restart()
