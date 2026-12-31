@@ -64,6 +64,10 @@ test('initialize tells the client when to use System, which Workflow takes which
     assert.match(c.initialized.instructions, new RegExp(`^- ${workflow}: \\S`, 'm'), `no line says which work goes to ${workflow}`)
   assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
 
+  assert.match(
+    c.initialized.instructions,
+    /^Read the notes of the project with notes_show before work, and when the operator settles something that stays true, keep it with notes_add, in their words, never a secret\.$/m,
+  )
   assert.match(c.initialized.instructions, RESEARCH_FIELDS)
   const [tell, ...mark] = steps(c.initialized.instructions).slice(RESEARCH.length)
   assert.deepEqual(steps(c.initialized.instructions).slice(0, RESEARCH.length), RESEARCH)
@@ -207,7 +211,7 @@ test('with no Host running, a call says not connected, to ask again before the o
   assert.doesNotMatch(result.content[0].text, /not running/, 'one that is starting answers the same')
 })
 
-test('with --read-only, tools/list holds the operations that change nothing, without account.list and the directions of research, and the instructions say the session cannot submit; a call of a tool that is left out is refused and does not reach the Host', async (t) => {
+test('with --read-only, tools/list holds the operations that change nothing, without account.list, the notes and the directions of research, and the instructions say the session cannot submit; a call of a tool that is left out is refused and does not reach the Host', async (t) => {
   const reached: string[] = []
   const c = await connect(t, await withHost(t, reached), ['--read-only'])
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
@@ -229,13 +233,23 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   assert.deepEqual(
     tools.map((tool: any) => tool.name).sort(),
     operationNames
-      .filter((name) => operations[name].read && !['account.list', 'direction.list', 'topic.show'].includes(name))
+      .filter((name) => operations[name].read && !['account.list', 'direction.list', 'topic.show', 'notes.show'].includes(name))
       .map((name) => name.replace('.', '_'))
       .sort(),
   )
   assert.doesNotMatch(JSON.stringify([c.initialized.instructions, tools]), NO_TOOL)
 
-  for (const name of ['work_submit', 'work_publish', 'work_cancel', 'account_list', 'direction_list', 'topic_show', 'research_say']) {
+  for (const name of [
+    'work_submit',
+    'work_publish',
+    'work_cancel',
+    'account_list',
+    'direction_list',
+    'topic_show',
+    'research_say',
+    'notes_show',
+    'notes_add',
+  ]) {
     const reply = await c.rpc('tools/call', { name, arguments: { work: 'work:1', task: {} } })
     assert.ok(reply.error !== undefined || reply.result.isError === true, name)
     assert.match(reply.error?.message ?? reply.result.content[0].text, /not found/, name)

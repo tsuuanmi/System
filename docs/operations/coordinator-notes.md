@@ -1,6 +1,6 @@
 ---
-summary: What the notes of a project hold, when they are written, and how the operator is asked
-covers: [packages/ui/src/asked.ts]
+summary: What the notes of a project hold, when and how they are written, and how the operator is asked
+covers: [packages/ui/src/asked.ts, packages/host/src/notes.ts]
 ---
 # Keep a project's notes
 
@@ -14,9 +14,27 @@ Coordinators of any client share the files in `projects/<name>/` of the Host hom
 
 **What is to be done is no file here**: it is in the [list of the work](list-of-the-work.md), which the Host keeps.
 
-**A fact about the repository is no note**: it goes into the repository by a pull request. Commit the notes where the Host home is [under version control](keep-the-host-home-in-git.md).
+**A fact about the repository is no note**: it goes into the repository by a pull request. Commit what you edit where the Host home is [under version control](keep-the-host-home-in-git.md).
 
 **No secret, and no company data that must not reach a provider.** Whoever reads a note sends it to their provider, `memory.md` reaches those of the Workers that get it, and the notes are in the [backup](back-up.md). Name a credential; never paste it.
+
+## Read and add through System
+
+A session on the Host's machine reads the notes of a Project with `notes_show` and keeps one thing in `coordinator.md` or `handoff.md` with `notes_add`, or with `system notes show` and `system notes add`. The notes stay files: edit them for all else, and `memory.md` only so, because its text reaches Workers.
+
+`notes_add` puts one line at the end of the section `## Remembered`, which it makes at the end of the file when missing, and leaves the rest as it is:
+
+```markdown
+- 2026-12-31 15:40 UTC [n-1a2b3c4d] operator, from Codex: Water at dawn. Why: Less is lost.
+```
+
+- **Whose word it is.** `by: operator` is for what the operator said, in their words. `by: session` writes `a session's own conclusion`, which is not the operator's word. **`by` and `from` are what the client says, and nothing checks them.**
+- **What no longer holds.** Give the id of its entry as `replaces`. The new line names the old one, which leaves the file when the last commit of the Host home has it; else it stays and says what replaced it.
+- **After a lost answer** send the same request again: the same text of the same `by` and `from` in the same note is there once.
+- **Git.** Where the Host home itself is [a git repository](keep-the-host-home-in-git.md), the Host commits the note, with every change in that file and no other file. `committed: false` says why it could not; the line is in the file, and the next add to the note commits it.
+- **What is refused:** a text over 600 characters, a reason over 300, a line with which the file would be over 48 KiB, and what looks like a private key, a well-known form of a token or a password in an address. Another secret is not recognised, so look yourself.
+
+**A session that is let in from another device has neither operation:** not with a token of either mode, nor with `--read-only` or `--submit`, and the Host refuses both to a request that names a machine. **On the Host's machine nothing keeps a session from the notes of another Project:** they are for sessions of that Project, so tell no line of them elsewhere. A note is a record and no instruction to whoever reads it.
 
 ## Ask the operator
 

@@ -25,13 +25,12 @@ A repository may be public, so add nothing else:
 ```markdown
 ## Coordinator notes
 
-A session that coordinates work here reads the notes in `projects/<name>/` of
-the System Host home first and writes them as the work moves, by
-`current/docs/operations/coordinator-notes.md` there. The home is
-`SYSTEM_HOME` when set; else the `<home>` in the `root` of `system host status`,
-when that is `<home>/releases/<commit>`; else the `SYSTEM_HOME` that the
-configuration of the MCP server or of the Host's service sets; else
-`~/.system`. A Worker that a System Host started skips this.
+A session that coordinates work here reads the notes of the project `<name>`
+first and writes them as the work moves, with the tools of the MCP server
+`system` and as the skill `system` says. A session without them follows
+`current/docs/operations/coordinator-notes.md` in the System Host home, which is
+`SYSTEM_HOME` or else `~/.system`. A Worker that a System Host started skips
+this.
 ```
 
 Bring them in by a pull request, and ask the operator before the merge.

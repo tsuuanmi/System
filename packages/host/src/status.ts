@@ -565,7 +565,7 @@ export async function todoList(
 
 const FENCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})/
 /** The lines that are headings of the first two levels: a line in a fenced block, such as a comment in a script, is none. */
-function headingsOf(lines: readonly string[]): number[] {
+export function headingsOf(lines: readonly string[]): number[] {
   let fence: string | undefined
   return lines.flatMap((one, n) => {
     if (fence !== undefined) {

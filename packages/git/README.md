@@ -7,7 +7,7 @@ A worktree is not a Sandbox. No function here pushes, merges or publishes; a cal
 
 ## How it works
 
-`snapshot` turns a ref into its commit and tree. `pin` keeps a commit under `refs/system/artifacts/`, safe from garbage collection. `captureTree` makes one commit of what is in a worktree, and `createBranch` gives it a branch. Each runs git through `git()`, which [sets what git may do](docs/call-git.md).
+`snapshot` turns a ref into its commit and tree. `pin` keeps a commit under `refs/system/artifacts/`, safe from garbage collection. `captureTree` makes one commit of what is in a worktree, and `createBranch` gives it a branch. `commitFile` commits one file of a repository that people use too, and leaves what is staged or changed beside it. Each runs git through `git()`, which [sets what git may do](docs/call-git.md).
 
 ## Contract
 
