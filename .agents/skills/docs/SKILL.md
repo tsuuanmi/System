@@ -37,7 +37,8 @@ a Coordinator, the pull request says it was not tried.
 ## 3. Check
 
 Run `python3 scripts/docs.py check`, commit, then run `python3 scripts/docs.py impact origin/dev`. Read each page
-that `impact` names. If it is still true, waive it on one line of a commit, or as a Worker in the `reason` of your report. A repair does not rewrite the text of the pull request: there the Coordinator adds the line.
+that `impact` names. If it is still true, waive it on one line of a commit, or as a Worker in the `reason` of your report. A repair does not rewrite the text of the pull request: there the Coordinator adds the line, before
+[CI is started](../../../docs/operations/work-and-clients.md#start-ci).
 
 ```text
 Docs-Unchanged: <path> — <why it is still true>

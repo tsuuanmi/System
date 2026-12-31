@@ -94,7 +94,8 @@ named on the pull request, the test is about that feature alone and goes with it
 says so.
 
 **The order.** Ready pull requests that change the same package stand in `handoff.md` under `## Merge order`, smallest first
-unless one waits for another. Only the first joins `dev` or runs CI again. Two to four may
+unless one waits for another. Only the first joins `dev` or
+[runs CI](../../../docs/operations/work-and-clients.md#start-ci) again. Two to four may
 [share one run](../../../docs/operations/work-and-clients.md#share-one-run-of-ci).
 
 **After each merge** read the run of `check` on `dev`:
@@ -103,7 +104,8 @@ unless one waits for another. Only the first joins `dev` or runs CI again. Two t
 - While it is red, merge only its repair or revert. A release waits for a green one.
 - When two pull requests that were each green are red together, even once, tell the operator, and write in `coordinator.md`
   that CI tests the join with the newest `dev` before every merge. The program reads no notes: put `hold` on every pull
-  request, and take it off one at a time once CI tested that join.
+  request, [start CI](../../../docs/operations/work-and-clients.md#start-ci) on one at a time, and take it off
+  once CI tested that join.
 
 Tell the operator what was merged, by the program too, with the link, and whether it touched logins, permissions, the code of
 the Check, or a skill, or moved tests. Ask once for a batch; one that goes to the Host starts with [`release`](../release/SKILL.md).

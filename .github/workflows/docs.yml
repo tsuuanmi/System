@@ -2,7 +2,10 @@ name: docs
 
 # Which pages a pull request must read again: those that describe a file it changed. `check` is a part of the Check, in the
 # `check` workflow; `impact` runs only here: it reads the pull request's body and base, so its answer for one commit changes.
-on: pull_request
+# It runs when the pull request is marked ready, and takes the body from that event, as it was then.
+on:
+  pull_request:
+    types: [ready_for_review]
 
 permissions:
   contents: read

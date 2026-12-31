@@ -34,7 +34,25 @@ The Host opens a draft of the candidate that passed, has it reviewed unless the 
 1. **If publishing failed**, fix [the cause](../../packages/work/docs/publish.md#what-refuses-it) and run `system work publish --work <id>`. A change published so gets no review by itself.
 2. **Post your own review**, signed so, with what ran for real and each test deleted, skipped, loosened or isolated.
 3. **Repair** what is left, once the Work has ended. It pushes to the same branch, never by force. Before you ask for a review of the new head, wait until `publication.attempts` has an entry that did not fail.
-4. **Merge**, or leave it to the [merge program](../../packages/merge/README.md), when the gate answers `merge` and [nothing else holds it back](../../.agents/skills/orchestration/SKILL.md#6-merge), or the operator said yes: `gh pr ready <number>`, then squash-merge. When GitHub refused, make it a draft again. Delete the branch only after `gh pr view <number> --json state` says `MERGED`: an open pull request without its branch is closed.
+4. **[Start CI](#start-ci)** when only its run is missing, and wait for it.
+5. **Merge**, or leave it to the [merge program](../../packages/merge/README.md), when the gate answers `merge` and [nothing else holds it back](../../.agents/skills/orchestration/SKILL.md#6-merge), or the operator said yes: squash-merge. When GitHub refused, make it a draft again. Delete the branch only after `gh pr view <number> --json state` says `MERGED`: an open pull request without its branch is closed.
+
+### Start CI
+
+The workflows `check` and `docs` run for a pull request only when it is marked ready, not when it is opened or pushed to. A head on which `check` did not succeed is refused by the gate and by the git host.
+
+```sh
+gh pr ready <number>
+```
+
+For one that is ready already, as after a push, or when `docs` has to read a changed text of the pull request:
+
+```sh
+gh pr ready <number> --undo
+gh pr ready <number>
+```
+
+The merge program does not [wait for the Works](../../packages/merge/docs/drafts-and-hold.md#drafts) of one that is marked ready: put `hold` on it first when it is not to be merged yet.
 
 ### Join the newest `dev`
 
@@ -44,14 +62,14 @@ When the run of `check` is out of date, for the next pull request, before the op
 gh api -X PUT repos/<owner>/<repository>/pulls/<number>/update-branch -f expected_head_sha=<head>
 ```
 
-Never close and reopen, rebase or force-push for a run, nor push to `dev`.
+Then [start CI](#start-ci) for the new head. Never close and reopen, rebase or force-push for a run, nor push to `dev`.
 
 ### Share one run of CI
 
 Two to four ready pull requests, those of a merge order first and in its order:
 
-1. For each, the gate misses only that run, and what it asks has the operator's yes.
-2. Squash their heads onto a branch of the newest `dev`, in that order, without a conflict. Open a draft for the run, with their `Docs-Unchanged` lines. Close it afterwards, never merge it.
+1. For each, `check` succeeded on its head, the gate misses only a newer run, and what it asks has the operator's yes.
+2. Squash their heads onto a branch of the newest `dev`, in that order, without a conflict. Open a draft with their `Docs-Unchanged` lines and [start CI](#start-ci) for it. Close it afterwards, never merge it.
 3. Green: squash-merge them in that order, without waiting for `check`; a red one stops the rest. Red: merge nothing and split the group.
 4. When a head, or `dev` by another merge, moved, begin again.
 
@@ -60,7 +78,7 @@ Two to four ready pull requests, those of a merge order first and in its order:
 1. In a scratch worktree at the remote head, merge the newest `dev`. Never rebase or force-push.
 2. Resolve what both sides only added, moved or renamed. A choice about behaviour goes to a repair Work first, naming both changes.
 3. Run the typecheck and the [affected tests](../../.agents/project.md#commands) of what both sides changed. `git grep` each name that either side added, renamed or removed.
-4. Push. The `context` of its next review names each side's added rule.
+4. Push, and [start CI](#start-ci) when only its run is missing. The `context` of its next review names each side's added rule.
 
 ## Ask for a review
 

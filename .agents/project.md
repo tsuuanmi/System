@@ -15,7 +15,7 @@ From the root.
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
 | Affected tests | `tests=$(node scripts/tests.ts) && echo "$tests" \| xargs -r node --test`; it also takes changed files. It [can miss a file](../scripts/tests.ts) |
 | Full checks | `pnpm check` ([what it runs](../docs/architecture/development-phase.md#the-full-set-of-checks)); `pnpm test` runs every test. They need `python3`, `bwrap`, git 2.38 or later and a user that is not root |
-| Docs checks | `python3 scripts/docs.py check` and `python3 scripts/docs.py impact origin/dev`; CI runs both |
+| Docs checks | `python3 scripts/docs.py check` and `python3 scripts/docs.py impact origin/dev`; [CI](../docs/operations/work-and-clients.md#start-ci) runs both |
 | Stack upgrades | By a Task: `pnpm outdated -r`, then the catalog of `pnpm-workspace.yaml`; [for DSH](../docs/architecture/development-phase.md#dsh-and-cordis) |
 | Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check`; without `SYSTEM_HOME` it is the operator's Host home |
 | Serve and call a Host | `pnpm host serve`, then `pnpm --silent system <operation>` with the same `SYSTEM_HOME` |

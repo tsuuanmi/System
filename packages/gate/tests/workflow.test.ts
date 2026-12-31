@@ -1,4 +1,7 @@
-/** Holds `.github/workflows/check.yml` to what the gate takes from it: that `check` stands for the whole Check, on the commit its log names. */
+/**
+ * Holds `.github/workflows/check.yml` to what the gate takes from it: that `check` stands for the whole Check, on the commit
+ * its log names. And holds when it and `docs.yml` run.
+ */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -23,11 +26,18 @@ interface Job {
 }
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
-const { jobs } = parse(readFileSync(join(ROOT, '.github/workflows/check.yml'), 'utf8')) as { jobs: Record<string, Job> }
+const workflow = (name: string) => parse(readFileSync(join(ROOT, '.github/workflows', name), 'utf8')) as { on: unknown; jobs: Record<string, Job> }
+const { on, jobs } = workflow('check.yml')
 const { scripts } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
 const { check, ...others } = jobs as { check: Job } & Record<string, Job>
 /** Each command of the workflow, with the job that runs it. */
 const commands = Object.entries(jobs).flatMap(([job, { steps }]) => steps.flatMap(({ run }) => (run === undefined ? [] : [{ job, run }])))
+
+test('CI runs for a pull request only when it is marked ready, and `check` also on a push to `dev` and `main`', () => {
+  const marked = { pull_request: { types: ['ready_for_review'] } }
+  assert.deepEqual(on, { ...marked, push: { branches: ['dev', 'main'] } })
+  assert.deepEqual(workflow('docs.yml').on, marked)
+})
 
 test('`check` succeeds only when every other job did, and each job tests the commit that the log of `check` names', () => {
   const names = Object.keys(others)
