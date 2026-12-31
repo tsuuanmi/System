@@ -123,8 +123,16 @@
   background: var(--on);
 }
 /* The way back to the text is seen, and takes a press, at the source that is pointed at, or has the focus or holds it: a press on a mark
-   brings it there, and a finger that presses the source shows it first. */
+   brings it there. */
 .whole .src li:not(:hover, :focus, :focus-within) button {
   opacity: 0;
   pointer-events: none;
+}
+/* A finger makes the source :hover before its press finds the button. Where nothing can hover only the focus counts, so the first press
+   on the source shows the button and the next one can press it. */
+@media (hover: none) {
+  .whole .src li:not(:focus, :focus-within) button {
+    opacity: 0;
+    pointer-events: none;
+  }
 }

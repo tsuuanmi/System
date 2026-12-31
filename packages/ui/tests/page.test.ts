@@ -2674,6 +2674,11 @@ test('a press on the number of a footnote brings its source in the open list int
   // It is seen and takes a press only at the source that is pointed at, or has the focus or holds it, and has its place in the order of
   // the keys meanwhile.
   assert.equal(declared('.whole .src li:not(:hover,:focus,:focus-within) button'), 'opacity:0;pointer-events:none')
+  // Where nothing can hover, a tap makes the row :hover before it finds what it presses: there, and only there, the focus alone counts.
+  const unfocused = '.whole .src li:not(:focus,:focus-within) button'
+  const [, noHover = ''] = STYLE.split('@media(hover:none){')
+  assert.equal(declared(unfocused, noHover.split('}}')[0] + '}'), 'opacity:0;pointer-events:none', 'a hovered source without the focus, no hover')
+  assert.equal(declared(unfocused), 'opacity:0;pointer-events:none', 'the same rule where a pointer can hover')
   assert.doesNotMatch(declared('.whole .src button'), /display:none|visibility/)
   assert.match(declared('.whole .src li'), /align-items:baseline/)
   assert.match(signs(sources), /<a href="https:\/\/www\.example\.com\/tries\?a=1">Tries \[2\] &#60;i&#62;<\/a>/)
