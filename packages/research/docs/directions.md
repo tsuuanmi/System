@@ -9,15 +9,17 @@ The files are `projects/<project>/research/` and `projects/<project>/learning/` 
 | Operation | It gives |
 | --- | --- |
 | `direction.list` | The directions and the results, of one Project or of all. `waiting` gives only what waits for the operator |
-| `topic.show` | The outline and the joined report of a Topic, and what was said about it |
+| `topic.show` | The outline and the joined report of a Topic, what was said about it, and in `refused` the feedback on it that was not carried out |
 | `research.say` | One file in `inbox/`, for one thing the operator said |
 
 **Only a session on the Host's machine has them:** a direction can hold what is private. `local` in the [table of operations](../../api/src/index.ts) keeps them from [other machines](../../host/docs/other-machines.md).
 
+`topics` of a direction has the Topics that stand under it [on the page](../../ui/docs/what-it-shows.md#research): a direction that its outline names comes before those that list it, and of these one has it, by their states. With `project` the files of other Projects are not read, so what they say of its place is not known.
+
 ## What an answer leaves out
 
-- `unread` names each file that could not be used, with why and in no word of it. Of many, some are named and `omitted` counts the others. What stands in such a file is not known.
-- A field that the reader does not know, such as `private` of a direction, is not told. An email is `[email]`; the rest of an address of the web that holds one stays.
+- `unread` names each file that could not be used, with why and in no word of it. Of many, some are named and `omitted` counts the others. What stands in such a file is not known. So `topic.show` names each one of `inbox/`, whose words may be of this Topic, and while there is one it does not say of an unknown Topic that it is not there.
+- A field that the reader does not know, such as `private` of a direction, is not told. An email is `[email]`; the rest of an address of the web that holds one stays. What could be an email or a part of an address is taken out: `/htmx.org@latest.min.js` stays, for no domain ends in `js`, `mjs`, `cjs` or `css`, but `/htmx.org@latest.json` and `/ann@example.com.js` become `/[email]`. Such an address does not open.
 - A text over 4,000 characters is cut, and so is a long list: the entry then has `cut`, or the list `omitted`. Of feedback, amendments, new directions that wait and words that were not carried out the newest stay. The text of a report is never cut: it comes in parts, the next one from `nextOffset`. When `updated` changed between two parts, begin again.
 - The Host answers these three in a thread, one call after the other. A call that takes over 20 seconds there is refused, and one whose client is gone before its turn is not carried out.
 
@@ -35,4 +37,6 @@ system research say --project shop --kind direction --goal 'Why do orders get lo
 
 It writes [the file of a press](../../ui/docs/answer-research.md#the-file-of-a-press) with `by: session`, and is refused where a press is: for what is not there, an answer that the kind of result does not take, a text that is empty or over 1,000 characters, and with 50 files waiting in the Project. Then nothing is written. The Project needs its folder `research/`.
 
-**A call sent twice can leave two files.** After a late or lost answer, look with `direction.list` or `topic.show` first: what waits stands there as done. `refused` has the words of the last week that the program did not carry out.
+The file is written as `.<id>.tmp` first. Where a writer was ended before it removed that one, a later word handed in for the Project, here or on the page, removes it once it is a day old. Of over 200 some go with each word.
+
+**A call sent twice can leave two files.** After a late or lost answer, look with `direction.list` or `topic.show` first: what waits stands there as done. `refused` has the words of the last week that the program did not carry out: in `direction.list` those of each kind, in `topic.show` the feedback on the Topic. A later word about the same thing ends it.

@@ -20,15 +20,18 @@ type Shown = Result<'topic.show'>
 /** The most characters of a text in an entry, of the JSON of a list in it, of a page, and of a part of a report. One answer carries 1 MiB. */
 const MOST = { text: 4000, list: 20_000, page: 60_000, report: 40_000 }
 
+/** A character that a part of an email can have, and the name before an `@`, of which no more than this counts. */
+const PART = '[^\\s@<>()[\\]"\'`,;:/?#=&]'
+const NAME = `${PART}{1,64}`
+/** After the `@`: one word, perhaps `min` or `esm`, and the end of a script or a style, which no domain has. `example.com.js` is not of this form. */
+const SCRIPT = `[\\w-]{1,64}(?:\\.(?:min|esm))*\\.(?:js|mjs|cjs|css)(?!\\.?(?!\\.)${PART})`
+const EMAIL = new RegExp(`${NAME}@(?<!/@${NAME}@)(?![v^~]?\\d+\\.\\d|\\dx\\.)(?!(?<=/${NAME}@)${SCRIPT})${PART}{1,255}\\.[A-Za-z]{2,}`, 'g')
 /**
  * The text without the emails in it. An address of the web can hold an `@` too, and a source must stay what it is: no part of an email
- * goes over a `/`, `?`, `=` or `&`, a name after `/@` is that of a page or a package, and `18.2.0` or `2x.` after the `@` is no domain.
+ * goes over a `/`, `?`, `=` or `&`, a name after `/@` is that of a page or a package, `18.2.0` or `2x.` after the `@` is no domain, and
+ * neither is `latest.min.js` where a `/` stands before the name. What could be either is taken out.
  */
-const withoutEmails = (text: string) =>
-  text.replace(
-    /[^\s@<>()[\]"'`,;:/?#=&]{1,64}(?<!\/@[^\s@<>()[\]"'`,;:/?#=&]{1,64})@(?![v^~]?\d+\.\d|\dx\.)[^\s@<>()[\]"'`,;:/?#=&]{1,255}\.[A-Za-z]{2,}/g,
-    '[email]',
-  )
+const withoutEmails = (text: string) => text.replace(EMAIL, '[email]')
 
 /** The entry without emails, each text and list in it cut to its size; `cut` says that one was. */
 function shortened<T extends object>(entry: T): T & { cut?: true } {
@@ -72,6 +75,29 @@ function paged<T extends object>(all: T[], from: number, most: number): { items:
   const next = from + items.length
   return { items, ...(next < all.length ? { next } : {}) }
 }
+
+/** The order in which the page asks the directions that list a Topic. */
+const RANK = ['approved', 'unknown', 'proposed', 'paused']
+/**
+ * The Topics that stand under each direction, as on the page: a Topic is of the direction that its outline names, else of the first
+ * that lists it.
+ */
+function topicsUnder({ directions, outlines }: Learning['research']): Map<Learning['research']['directions'][number], string[]> {
+  const under = new Map(directions.map((one) => [one, [] as string[]]))
+  const named = new Map(directions.map((one) => [`${one.project}/${one.direction}`, one]))
+  const placed = new Set<string>()
+  const place = (topic: string, one: (typeof directions)[number]) => {
+    if (placed.has(topic)) return
+    placed.add(topic)
+    under.get(one)!.push(topic)
+  }
+  for (const { project, topic, direction } of outlines) {
+    const one = direction === undefined ? undefined : named.get(`${project}/${direction}`)
+    if (one) place(`${project}/${topic}`, one)
+  }
+  for (const one of directions.toSorted((a, b) => RANK.indexOf(a.state) - RANK.indexOf(b.state))) for (const topic of one.topics) place(topic, one)
+  return under
+}
 const newest = <T extends { at: string }>(said: T[]) => said.toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at))
 
 /** What could not be read, as one list: a file, or how many files or entries. */
@@ -94,15 +120,20 @@ function unreadOf({ research, refused, more }: Learning): Listed['unread']['item
 function directions(home: string, { project, waiting, after, limit }: Params<'direction.list'>): Listed {
   const { learning, feedback } = createInbox(home, 'session').shown(project)
   const { research } = learning
+  const under = topicsUnder(research)
   const all = [
-    ...research.directions.map(({ left, ...one }) => ({
-      ...one,
-      ...(one.state === 'proposed' ? { waits: true as const } : {}),
-      takes: Object.keys(directionTakes(one.state)),
-      ...(left === undefined ? {} : { topicsLeftOut: left }),
-      feedback: newest(one.feedback),
-      seen: seenOf(one),
-    })),
+    ...research.directions.map((direction) => {
+      const { left, ...one } = direction
+      return {
+        ...one,
+        topics: under.get(direction)!,
+        ...(one.state === 'proposed' ? { waits: true as const } : {}),
+        takes: Object.keys(directionTakes(one.state)),
+        ...(left === undefined ? {} : { topicsLeftOut: left }),
+        feedback: newest(one.feedback),
+        seen: seenOf(one),
+      }
+    }),
     ...research.results.map((one) => ({
       ...one,
       // As the page counts them: an insight can be answered and waits for nobody.
@@ -136,9 +167,11 @@ function topic(home: string, { project, topic, point, offset }: Params<'topic.sh
   const at = { outline: `research/topics/${topic}.yml`, report: `learning/${topic}.yml` }
   // A file past the first 200 is one of these only where that of the Topic was not found.
   const parts = ['projects', 'research', 'research/inbox', ...(outline ? [] : ['research/topics', at.outline]), ...(known ? [] : ['learning', at.report])]
-  const unread = unreadOf(learning).filter(({ file }) => parts.includes(file))
+  // A word that waits or was refused may be of this Topic, and which it is of is not known where its file cannot be read.
+  const unread = unreadOf(learning).filter(({ file }) => parts.includes(file) || file.startsWith('research/inbox/'))
   const waiting = feedback.said.filter(isIt)
-  if (!outline && !known && !unread.length && !waiting.length) return undefined
+  const refused = feedback.refused.flatMap((one) => (one.kind === 'feedback' && 'topic' in one && isIt(one) ? { at: one.at, text: one.text } : []))
+  if (!outline && !known && !unread.length && !waiting.length && !refused.length) return undefined
   const points = outline && paged(outline.points, point, outline.points.length)
   const text = withoutEmails(known?.note ?? '')
   let end = Math.min(text.length, offset + MOST.report)
@@ -174,6 +207,7 @@ function topic(home: string, { project, topic, point, offset }: Params<'topic.sh
           },
         }
       : {}),
+    ...(point || offset ? {} : { refused: some(newest(refused)) }),
     unread: some(unread),
   }
 }
@@ -215,7 +249,7 @@ async function answer(home: string, asked: Asked): Promise<Answered> {
   if (result) return { result }
   return {
     code: 'not_found',
-    why: 'topic: the Project has neither an outline nor a joined report of it, and no feedback on it waits; project_list gives its topics',
+    why: 'topic: the Project has neither an outline nor a joined report of it, and no feedback on it waits or was refused in the last week; project_list gives its topics',
   }
 }
 

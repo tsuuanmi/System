@@ -15,8 +15,8 @@ It also reads the files of the [directions of research](docs/directions.md), for
 ## Contract
 
 - The Work and its final text stay the evidence. The marks are kept nowhere else.
-- Nothing is removed without `delete: true` both in the settings and in the call.
-- Of the files of the directions it writes only a new one in `inbox/`, and changes none.
+- No raw text is removed without `delete: true` both in the settings and in the call.
+- Of the files of the directions it writes only a new one in `inbox/`, and changes none. Of its own it removes there [what a broken-off write left](docs/directions.md#hand-in-what-the-operator-said).
 - Tasks, final results, reviews, reports of code Attempts, output of Checks and records are never removed.
 
 ## Find what you need

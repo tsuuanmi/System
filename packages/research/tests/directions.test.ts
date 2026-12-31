@@ -1,6 +1,19 @@
 /** What a session reads of the directions of research and hands in of the operator's words, asked of a real Host in a home of its own. */
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, {
+  existsSync,
+  lutimesSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, machineOperations, type Input, type OperationName } from '@system/api'
@@ -8,6 +21,7 @@ import { call, request, socketPath } from '@system/api/socket'
 import { createInbox } from '@system/research/inbox'
 import { stringify } from 'yaml'
 import { serveHost, temporaryHome } from '../../host/tests/support/process.ts'
+import { apply, type ResearchService } from '../src/index.ts'
 import { inThread } from '../src/thread.ts'
 
 const SCHEDULE = [{ name: 'weekly', project: 'shop', workflow: 'research', at: '*-*-* 03:33:33', paused: true }]
@@ -127,6 +141,7 @@ test(
       outline: { direction: 'orders', points: [{ ...point, whyLevel }], count: 1, amendments: [] },
       report: { updated: '2026-01-14T08:00:00Z', insights: [INSIGHT], works: [WORK], text: '# Retries\nSee https://example.com/c\n', characters: 36 },
       feedback: [{ at: '2026-01-03', text: 'Shorter.' }],
+      refused: none,
       unread: none,
     })
     await assert.rejects(ask('topic.show', { project: 'shop', topic: 'none' }), refusal('not_found', /^topic: /))
@@ -139,10 +154,20 @@ test(
       'https://unpkg.com/react@19.0.0-beta.min.js',
       'https://github.com/a/b/tree/main/node_modules/@types/node/index.d.ts',
       'https://example.com/logo@2x.png',
+      'https://cdn.jsdelivr.net/npm/htmx.org@latest.min.js',
+      'https://cdn.example/npm/chart.js@next.css?v=1',
     ]
     const mailed = 'https://example.com/list?of=ann@example.com&page=2'
     const mail = 'Ask <ann@example.com>, ann.lee+x@mail.example.com or mailto:@ann@example.com'
-    put('learning/retries.yml', { ...report([...whole, mailed, mail].join(' ')), insights: whole.slice(0, 3).map((source) => ({ ...INSIGHT, source })) })
+    // An email that a file is named by, and what could be one: only a script or a style of one plain word is surely none.
+    const people = ['ann@example.com', 'ann@example.com.js', 'ann@example.js.com', 'ann@corp.json', 'ann@example.min.js.org'].map(
+      (one) => `https://example.com/of/${one}`,
+    )
+    const taken = [...people.map(() => 'https://example.com/of/[email]'), 'or [email]']
+    put('learning/retries.yml', {
+      ...report([...whole, mailed, mail, ...people, 'or ann.lee@latest.min.js'].join(' ')),
+      insights: whole.slice(0, 3).map((source) => ({ ...INSIGHT, source })),
+    })
     put('research/topics/retries.yml', { title: 'Retries', points: [{ ...POINT, sources: [...whole, mailed] }] })
     const cited = await ask('topic.show', { project: 'shop', topic: 'retries' })
     const without = 'https://example.com/list?of=[email]&page=2'
@@ -151,7 +176,7 @@ test(
       cited.report!.insights.map((one) => one.source),
       whole.slice(0, 3),
     )
-    assert.equal(cited.report!.text, [...whole, without, 'Ask <[email]>, [email] or mailto:@[email]'].join(' '))
+    assert.equal(cited.report!.text, [...whole, without, 'Ask <[email]>, [email] or mailto:@[email]', ...taken].join(' '))
     put('learning/retries.yml', report('# Retries\nSee https://example.com/c\n'))
     await assert.rejects(ask('topic.show', { project: 'nowhere', topic: 'retries' }), refusal('not_found', /^project: /))
 
@@ -187,6 +212,138 @@ test(
     assert.deepEqual(past.unread.items, [{ project: 'shop', file: 'learning', why: '11 of its files are past the first 200, and not read' }])
   },
 )
+
+test('a session is told of a damaged press, of feedback that was refused and of where a Topic stands, as the page shows them', LIMIT, async (t) => {
+  const { put, ask } = await site(t)
+  const show = (topic: string, more = {}) => ask('topic.show', { project: 'shop', topic, ...more })
+  const now = new Date().toISOString()
+  const refuse = (n: number, press: object) => {
+    const id = `p-${String(n).padStart(16, '0')}`
+    put(`research/inbox/refused/${id}.json`, JSON.stringify({ id, at: now, ...press, taken: { at: now, result: 'refused', why: 'secret' } }))
+  }
+  refuse(1, { kind: 'feedback', topic: 'retries', text: 'Shorter, says ann@example.com.' })
+  refuse(2, { kind: 'feedback', topic: 'gone', text: 'Longer.' })
+  // This one is of a result, and direction.list has it.
+  refuse(3, { kind: 'answer', topic: 'retries', outcome: 'O2', said: 'later' })
+  const told = await show('retries')
+  assert.deepEqual(told.refused, { items: [{ at: now, text: 'Shorter, says [email].' }], omitted: 0 })
+  assert.equal((await show('retries', { offset: 5 })).refused, undefined, 'a later part comes alone')
+  const gone = await show('gone')
+  assert.deepEqual(
+    [gone.refused!.items.map((one) => one.text), gone.outline, gone.report],
+    [['Longer.'], undefined, undefined],
+    'also of a Topic without a file',
+  )
+
+  put('research/inbox/bad.json', 'secret')
+  put('research/inbox/refused/worse.json', '{}')
+  const damaged = await show('retries')
+  assert.deepEqual(damaged.unread.items, [
+    { project: 'shop', file: 'research/inbox/bad.json', why: 'is no press of the page' },
+    { project: 'shop', file: 'research/inbox/refused/worse.json', why: 'is no press of the page' },
+  ])
+  assert.doesNotMatch(JSON.stringify([told, gone, damaged]), /secret|ann@/)
+
+  // Of several that list a Topic the state decides, not the name.
+  put('research/directions/again.yml', { title: 'Again', state: 'paused', topics: ['late'] })
+  put('research/directions/odd.yml', { title: 'Odd', state: 'secret', topics: ['early', 'both'] })
+  put('research/directions/cheap.yml', { title: 'Cheaper runs', state: 'proposed', topics: ['both', 'early', 'late', 'lost', 'library/other'] })
+  put('research/directions/orders.yml', { title: 'Fewer lost orders', state: 'approved', topics: ['retries', 'moved', 'both'] })
+  put('research/topics/named.yml', { title: 'Named', direction: 'cheap' })
+  put('research/topics/moved.yml', { title: 'Moved', direction: 'cheap' })
+  put('research/topics/lost.yml', { title: 'Lost', direction: 'nowhere' })
+  put('research/topics/free.yml', { title: 'Free' })
+  const { directions } = await ask('direction.list', {})
+  assert.deepEqual(Object.fromEntries(directions.map((one) => [one.direction, one.topics.toSorted()])), {
+    again: [],
+    cheap: ['library/other', 'shop/late', 'shop/lost', 'shop/moved', 'shop/named'],
+    odd: ['shop/early'],
+    orders: ['shop/both', 'shop/retries'],
+  })
+})
+
+test('a temporary file that was left over is gone after a later word, and one that may have a writer stays', async (t) => {
+  const home = temporaryHome('system-directions-')
+  const inbox = join(home, 'projects/shop/research/inbox')
+  mkdirSync(inbox, { recursive: true })
+  const HOUR = 3_600_000
+  const left = (n: number, hours: number, name = `.p-${n.toString(16).padStart(16, '0')}.tmp`) => {
+    writeFileSync(join(inbox, name), 'secret')
+    const at = new Date(Date.now() - hours * HOUR)
+    utimesSync(join(inbox, name), at, at)
+    return name
+  }
+  const say = async () => {
+    const kept = await createInbox(home, 'session').press(
+      { project: 'shop', kind: 'direction', goal: 'Why?' },
+      async () => new Set(),
+      () => undefined,
+    )
+    return 'id' in kept ? 'kept' : kept.why
+  }
+  const there = () =>
+    readdirSync(inbox)
+      .filter((name) => !name.endsWith('.json'))
+      .sort()
+  const stay = [left(1, 0), left(2, 23), left(3, 48, '.other.tmp'), '.p-000000000000000d.tmp', '.p-000000000000000e.tmp'].sort()
+  // What is no file under such a name is none of its own, and holds no word back.
+  mkdirSync(join(inbox, '.p-000000000000000d.tmp'))
+  symlinkSync(join(home, 'nothing'), join(inbox, '.p-000000000000000e.tmp'))
+  for (const name of stay.slice(-2)) lutimesSync(join(inbox, name), 0, 0)
+  left(4, 25)
+  assert.equal(await say(), 'kept')
+  assert.deepEqual(there(), stay)
+  // One whose writer ended well after the names were read is gone, and that holds no word back.
+  const real = fs.readdirSync
+  const names = t.mock.method(fs, 'readdirSync', ((...given: Parameters<typeof real>) =>
+    given[0] === realpathSync(inbox) ? [...real(...given), '.p-000000000000000f.tmp'] : real(...given)) as never)
+  syncBuiltinESMExports()
+  try {
+    assert.equal(await say(), 'kept')
+  } finally {
+    names.mock.restore()
+    syncBuiltinESMExports()
+  }
+  // Also where the word itself is refused, for as many wait.
+  for (let n = 0; n < 50; n++) writeFileSync(join(inbox, `${n}.json`), '{}')
+  left(5, 25)
+  assert.equal(await say(), 'full')
+  assert.deepEqual(there(), stay)
+  // Of very many some go with each word.
+  for (let n = 100; n < 350; n++) left(n, 25)
+  await say()
+  const rest = there().length
+  assert.ok(rest > stay.length && rest < 250, String(rest))
+  await say()
+  assert.deepEqual(there(), stay)
+})
+
+test('a queued call whose client is gone before its turn is refused with that reason, and nothing is written', async (t) => {
+  const home = temporaryHome('system-directions-')
+  const research = join(home, 'projects/shop/research')
+  mkdirSync(research, { recursive: true })
+  const { SYSTEM_HOME: before } = process.env
+  t.after(() => (before === undefined ? delete process.env.SYSTEM_HOME : (process.env.SYSTEM_HOME = before)))
+  process.env.SYSTEM_HOME = home
+  // Through the Host nobody would get the reason: the connection of the call is what ended. So the row alone, without its stores.
+  let service: ResearchService | undefined
+  const table = () => ({})
+  const row = {
+    storageDomain: { open: async () => ({ table, close: async () => {} }) },
+    work: { facts: () => ({ works: [], projects: [] }) },
+    fiber: { uid: 1 },
+    effect: () => {},
+    provide: (_: string, given: ResearchService) => (service = given),
+  }
+  await apply(row as never, {})
+  const caller = new AbortController()
+  const first = service!.directions({ waiting: false, after: 0, limit: 1 })
+  const queued = service!.say({ project: 'shop', kind: 'direction', goal: 'Why?' }, [], caller.signal)
+  caller.abort()
+  await assert.rejects(queued, refusal('refused', /^the call was ended before its turn, so nothing was done$/))
+  assert.deepEqual((await first).directions, [])
+  assert.equal(existsSync(join(research, 'inbox')), false)
+})
 
 test('a long answer comes in pages, each entry that was shortened says so, and a report is given whole over its parts', LIMIT, async (t) => {
   const { put, ask } = await site(t)
