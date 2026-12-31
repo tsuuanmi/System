@@ -1,16 +1,18 @@
 /**
  * The `research-flow` row: about once a minute it takes each Topic of the Projects that are given to the Host one step on (`rounds.ts`),
- * in a thread of its own, and admits the Works that the step asks for. Nothing of it is kept here but why each Topic stood still.
+ * in a thread of its own, admits the Works that the step asks for and marks the results that were judged. Nothing of it is kept here but why each Topic stood still.
  */
 import { existsSync, readdirSync } from 'node:fs'
 import { homedir, hostname, userInfo } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { Context } from '@deepseek-ai/cordis'
 import { ApiError } from '@system/api'
 import { hostHome } from '@system/api/socket'
+import { snapshot } from '@system/git'
 import { workIdOf, type Facts } from '@system/work'
 import { z } from 'zod'
+import type { ResearchService } from './index.ts'
 import type { Names } from './private.ts'
 import { rowsOf } from './results.ts'
 import type { Host } from './rounds.ts'
@@ -23,6 +25,11 @@ const configSchema = z
   .object({
     /** From the begin of a turn to the next; one that is still going on is not joined by a second. */
     everySeconds: z.number().min(1).max(86_400).default(60),
+    /** Where a round is judged: a repository that the row `work` approves, and what the judgement takes of it. Without it none is. */
+    judge: z
+      .object({ repository: z.string().refine(isAbsolute, 'not an absolute path'), ref: z.string().min(1).default('HEAD') })
+      .strict()
+      .optional(),
   })
   .strict()
 
@@ -64,7 +71,7 @@ function isAsked(home: string): boolean {
 }
 
 export function apply(ctx: Context, raw: unknown): void {
-  const { everySeconds } = configSchema.parse(raw ?? {})
+  const { everySeconds, judge } = configSchema.parse(raw ?? {})
   const { work, artifacts } = ctx
   /** By Work, the title of its Task, which never changes. */
   const titles = new Map<string, string | undefined>()
@@ -75,6 +82,18 @@ export function apply(ctx: Context, raw: unknown): void {
   let timer: NodeJS.Timeout | undefined
   let turning: Promise<void> | undefined
   let stopping = new AbortController()
+
+  /** Admits the Work of the key, or finds it: also one whose Task was made anew after a stop came before its receipt. */
+  async function admitted(order: Parameters<typeof work.submit>[0] & { key: string }): Promise<{ work: string } | { refused: string }> {
+    const there = work.show(workIdOf(order.key))
+    if (there) return { work: there.id }
+    try {
+      return { work: (await work.submit(order)).work }
+    } catch (error) {
+      return { refused: error instanceof ApiError ? error.message : 'it could not be recorded' }
+    }
+  }
+  const textOf = async (artifact: string) => (await artifacts.readText(artifact).catch(() => undefined))?.text
 
   /** What a turn asks of the Works. The records are looked through once for a turn, and only when it asks. */
   function hostOf(): Pick<Host, Call['name']> {
@@ -109,14 +128,38 @@ export function apply(ctx: Context, raw: unknown): void {
         }
         return { title: read.text.trim().split(/\r?\n/)[0]!, goal: read.text }
       },
-      async submit({ key, ...order }) {
-        // Also one whose Task was made anew after a stop came before its receipt.
-        const there = work.show(workIdOf(key))
-        if (there) return { work: there.id }
+      submit: (order) => admitted({ ...order, workflow: 'research', tier: 'standard' }),
+      async place() {
+        if (judge === undefined) return { missing: 'the row research-flow has no setting judge, which names the repository where it would be' }
         try {
-          return { work: (await work.submit({ ...order, workflow: 'research', tier: 'standard', key })).work }
+          return { repository: judge.repository, commit: (await snapshot(judge.repository, judge.ref)).commit }
+        } catch {
+          return { missing: 'the setting judge of the row research-flow names no commit of a repository that can be read' }
+        }
+      },
+      judge: ({ commit, ...order }) => admitted({ ...order, ref: commit, workflow: 'investigate', tier: 'standard' }),
+      text: textOf,
+      async reports(id) {
+        const steps = work.show(id)?.steps ?? []
+        const found = steps.filter((step) => /-\d+\.citations$/.test(step.id))
+        const reports = await Promise.all(
+          found.map(async ({ id: step, attempts }) => {
+            const output = attempts.at(-1)?.output
+            const text = output === undefined ? undefined : await textOf(output)
+            const writer = steps.find((one) => one.id === step.replace(/citations$/, 'report'))
+            return text === undefined ? [] : [{ worker: writer?.attempts.at(-1)?.worker ?? '', text }]
+          }),
+        )
+        return reports.flat()
+      },
+      async mark({ works, note }) {
+        const research = ctx.get('research') as ResearchService | undefined
+        if (!research) return { refused: 'the row research is not mounted' }
+        try {
+          await research.change({ works, handled: 'findings', note }, true)
+          return {}
         } catch (error) {
-          return { refused: error instanceof ApiError ? error.message : 'it could not be recorded' }
+          return { refused: error instanceof ApiError ? error.message : 'the mark could not be written' }
         }
       },
     }

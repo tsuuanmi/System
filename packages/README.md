@@ -14,7 +14,7 @@ summary: Which package owns what and is built on what, what each may import, and
 | [`mcp`](mcp/README.md) | The MCP way to a Host, on stdio and over HTTP | [Official MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) |
 | [`merge`](merge/README.md) | One pass over the open pull requests, drafts too: merging what the gate allows | `gate`, `gh`, `git`, a systemd timer |
 | [`reports`](reports/README.md) | Research results as pull requests in private repositories | `gh`, `yaml`, zod |
-| [`research`](research/README.md) | The stored results of research, the marks of what became of them, and the removal of raw text; the one reader of the directions, the outlines and the text of joined reports, and the one writer of what the operator says of them; the rounds of Questions of a Topic | DSH storage, `yaml`, zod |
+| [`research`](research/README.md) | The stored results of research, the marks of what became of them, and the removal of raw text; the one reader of the directions, the outlines and the text of joined reports, and the one writer of what the operator says of them; the rounds of Questions of a Topic and their judgement | DSH storage, `yaml`, zod |
 | [`runtime`](runtime/README.md) | Attempts of the Workers with a command line | Claude Code, Codex, Antigravity CLIs; DSH; `git` |
 | [`schedule`](schedule/README.md) | Declared Schedules and their Questions | Cordis, `yaml`, zod, `systemd-analyze` on Linux |
 | [`ui`](ui/README.md) | The dashboard | `node:http`, `yaml`, `tailscale`; [Blood](https://github.com/anomalyco/blood) 0.0.28 (MIT), whose library is part of the built program |
@@ -33,7 +33,7 @@ A package imports only itself and the names in code in the last column. A name a
 | 0. Contracts and libraries | `api`, `git`, `artifacts` | Nothing of System |
 | 1. The authority | `work` | `api`, `git`, `artifacts` |
 | 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement; `api`, `git`, `artifacts` |
-| 2. Results of research | `research` | `work` for the records, and for admission, since the row `research-flow` submits the Questions of a round; `api`, `git`, `artifacts`; of the citation check only its reader of quotations, `verification/quotations` |
+| 2. Results of research | `research` | `work` for the records, and for admission, since the row `research-flow` submits the Questions of a round and its judgement; `api`, `git`, `artifacts`; of the citation check only its reader of quotations, `verification/quotations` |
 | 2. Declared submission | `schedule` | `work` for admission and status; `api`, `git`, `artifacts` |
 | 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the other rows in the Profile, and loads a row's module to check a changed config, that of `mcp` also to read which devices may submit |
 | Clients, outside the Host | `cli`, `reports` | `api` |

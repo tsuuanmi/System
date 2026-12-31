@@ -3,7 +3,7 @@
  * A pass outside the Host writes them, and `topic.add` one that only names a topic; nothing here writes. The words come from a Worker and from websites, so a file
  * is taken whole or left out whole, and why it is left out never repeats a word of it.
  *
- * Beside them the files of `<home>/projects/<project>/research/`, which a program outside the Host writes, also where the Host asks the rounds (`rounds.ts`): `directions/<direction>.yml`,
+ * Beside them the files of `<home>/projects/<project>/research/`, which a program outside the Host writes, and of a Project whose rounds the Host asks the Host an outline too (`rounds.ts`): `directions/<direction>.yml`,
  * `topics/<topic>.yml` with the outline of a Topic, and `outcomes.yml`, the list of what came of the reports. Of that list an entry
  * that cannot be used is left out by itself and counted, and so is a Topic of a direction whose ID is no plain one. Only what the page shows is given, to an operation too: a direction can hold what is private.
  */
@@ -115,7 +115,7 @@ export const isTime = (value: unknown): value is string =>
 /** The ID of a Topic, as the Host takes it. Any other could keep the page from making an address of it. */
 export const isPlain = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)
 const isWork = (value: unknown): value is string => typeof value === 'string' && /^w-[0-9a-f]{16}$/.test(value)
-const isAddress = (value: unknown) => typeof value === 'string' && /^https:\/\/[^\s<>"]+$/.test(value) && URL.canParse(value)
+export const isAddress = (value: unknown) => typeof value === 'string' && /^https:\/\/[^\s<>"]+$/.test(value) && URL.canParse(value)
 /** What turns the direction of writing could hide an email, or the end of an address. */
 export const straight = (value: string) => value.replace(/\p{Bidi_Control}/gu, '')
 
@@ -285,7 +285,8 @@ function directionOf(project: string, value: Record<string, unknown>, file: stri
   }
 }
 
-function outlineOf(project: string, value: Record<string, unknown>, file: string): Outline {
+/** What the page shows of an outline, or a throw of what is wrong with it. */
+export function outlineOf(project: string, value: Record<string, unknown>, file: string): Outline {
   const { title, direction, points, amendments, feedback } = value
   const topic = file.slice(0, -'.yml'.length)
   if (!isPlain(topic)) throw refused('the name of the file is no plain Topic ID')

@@ -2,7 +2,7 @@
  * The `research` row: provides `ctx.research`, the stored results of `research` Works, the mark of what became of each,
  * the cleaning of raw text, and the directions of research with what the operator says of them (`directions.ts`). What a
  * result says is read off the Work once and kept in the storage domain `system_research`; the Work and its final text stay the evidence. This row starts no Work
- * and publishes nothing; the row `research-flow` (`flow.ts`) asks the Questions of a Topic.
+ * and publishes nothing; the row `research-flow` (`flow.ts`) asks the Questions of a Topic and has its rounds judged.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -61,7 +61,8 @@ export interface ResearchService {
   list(params: Params<'research.list'>): Promise<Result<'research.list'>>
   show(work: string): Promise<Result<'research.show'>>
   topics(): TopicResults
-  change(params: Params<'research.change'>): Promise<Result<'research.change'>>
+  /** `unmarked`: a result that has a mark keeps it. */
+  change(params: Params<'research.change'>, unmarked?: boolean): Promise<Result<'research.change'>>
   clean(params: Params<'research.clean'>): Promise<Result<'research.clean'>>
   /** A call of these three whose `signal` ends before its turn comes is not carried out. */
   directions(params: Params<'direction.list'>, signal?: AbortSignal): Promise<Result<'direction.list'>>
@@ -179,8 +180,9 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     },
     topics: () => topicResults(work.facts().works),
     show: (id) => showResearch(work.facts().works, artifacts, store, id),
-    change: ({ works: ids, handled: to, note }) =>
+    change: ({ works, handled: to, note }, unmarked = false) =>
       inTurn(async () => {
+        const ids = unmarked ? works.filter((id) => marks.get(id) === undefined) : works
         // All are looked at before one is marked.
         ended(ids)
         const at = new Date().toISOString()
