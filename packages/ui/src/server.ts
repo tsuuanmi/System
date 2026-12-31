@@ -11,7 +11,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
-import { brotliCompressSync, brotliDecompressSync, constants, gzipSync } from 'node:zlib'
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 import type { Result } from '@system/api'
 import { readLearning } from '@system/research/learning'
 import { TOO_LONG, type FeedbackPresses } from './feedback.ts'
@@ -227,7 +227,7 @@ function allowed({ headers }: IncomingMessage, allow: string | undefined, onPort
 
 export function createUi(options: Options): Server {
   const program = readProgram()
-  const page = readPage(undefined, program.url)
+  const page = readPage(undefined, program)
   const policy = policyOf(page)
   const view = keeper(options)
   const questions = options.schedules && createQuestions(options.schedules)
@@ -289,7 +289,7 @@ export function createUi(options: Options): Server {
     if (path === '/program.wasm' && url.endsWith(program.url)) {
       const kept = { 'cache-control': 'private, max-age=31536000, immutable' }
       const whole = codingOf(request) !== 'br'
-      return send(200, 'application/wasm', whole ? brotliDecompressSync(program.bytes) : program.bytes, whole ? kept : { ...kept, 'content-encoding': 'br' })
+      return send(200, 'application/wasm', whole ? program.whole : program.bytes, whole ? kept : { ...kept, 'content-encoding': 'br' })
     }
     const file = HOME_SCREEN.get(path!)
     if (file) return send(200, ...file())

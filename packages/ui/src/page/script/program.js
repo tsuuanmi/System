@@ -66,7 +66,7 @@ const ask = (...a) => JSON.parse(tell(...a))
 let loading
 const ready = () =>
   (loading ??= within(6e4, async (signal) => {
-    const a = await fetch(PROGRAM, { signal })
+    const a = await fetch(PROGRAM, { integrity: PROGRAM_HASH, signal })
     if (!a.ok) throw Error('the dashboard answered ' + a.status)
     program = await WebAssembly.compile(await a.arrayBuffer())
     start()

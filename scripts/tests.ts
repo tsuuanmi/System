@@ -39,7 +39,7 @@ export const ALSO: Record<string, string[]> = {
   'packages/work/src/workflows.ts': ['packages/work/workflows/'],
   'packages/work/src/shared.ts': ['.agents/shared/AGENTS.md', '.agents/skills/test/SKILL.md', '.agents/skills/verify/SKILL.md'],
   'packages/host/tests/work.test.ts': ['packages/verification/bin/check-machine.ts'],
-  // It lists the directory.
+  // Each lists the directory.
   'packages/ui/src/program.ts': ['packages/ui/blood/'],
   'packages/gate/tests/workflow.test.ts': ['.github/'],
   // It reads the documents that the skills of a Coordinator name with a heading.

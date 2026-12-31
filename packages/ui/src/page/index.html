@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-title" content="System">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preload" as="fetch" href="PROGRAM_URL" crossorigin>
+<link rel="preload" as="fetch" href="PROGRAM_URL" integrity="PROGRAM_SUM" crossorigin>
 <style>
 /* style: the files that ../page.ts names */
 </style></head><body>
@@ -15,6 +15,7 @@
 <nav id="tabs" aria-label="Pages"></nav>
 <dialog id="dlg" aria-labelledby="dh"></dialog>
 <script>{
-const PROGRAM = 'PROGRAM_URL'
+const PROGRAM = 'PROGRAM_URL',
+  PROGRAM_HASH = 'PROGRAM_SUM'
 /* script: the files that ../page.ts names */
 }</script></body></html>

@@ -40,7 +40,7 @@ const SCRIPT = [
 const fromDisk = (file: string) => readFileSync(join(import.meta.dirname, file), 'utf8')
 
 /** The page, from the files that `read` gives by their paths from this folder, with the address of its program. */
-export function readPage(read: (file: string) => string = fromDisk, program: string = readProgram().url): string {
+export function readPage(read: (file: string) => string = fromDisk, program: { url: string; sum: string } = readProgram()): string {
   /** The files, each to the end of its last line, so that none runs into the next. */
   const joined = (files: string[]) =>
     files
@@ -53,5 +53,7 @@ export function readPage(read: (file: string) => string = fromDisk, program: str
     // By a function: in a text `$&` would mean what was found.
     return page.replace(place, () => joined(files))
   }
-  return put(put(read('page/index.html'), 'style', STYLE), 'script', SCRIPT).replaceAll('PROGRAM_URL', program)
+  return put(put(read('page/index.html'), 'style', STYLE), 'script', SCRIPT)
+    .replaceAll('PROGRAM_URL', program.url)
+    .replaceAll('PROGRAM_SUM', program.sum)
 }

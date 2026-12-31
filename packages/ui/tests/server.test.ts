@@ -14,7 +14,7 @@ import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { ApiError, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { hostSession, read, readAnswer, type Session } from '../src/read.ts'
-import { BUILT_OF, sourcesHash } from '../src/program.ts'
+import { BUILT, BUILT_OF, hashOf, sourcesHash } from '../src/program.ts'
 import { createUi, type Options } from '../src/server.ts'
 import { hostStatus, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
 
@@ -334,7 +334,7 @@ test('with a login to allow, only a request with that login is answered, on ever
   assert.equal((await ask(open, '/', { 'Tailscale-User-Login': 'a@example.com' })).status, 403, 'a login where none is allowed')
 })
 
-test("every answer allows only the page's own script, program and style and requests to its own origin, and is not stored", async (t) => {
+test("every answer allows only the page's own script, program and style and requests to its own origin, and none but the program is stored", async (t) => {
   const { home } = await host(t)
   const port = await server(t, home)
   const page = await ask(port, '/')
@@ -351,7 +351,7 @@ test("every answer allows only the page's own script, program and style and requ
   assert.doesNotMatch(
     page.body
       .replace('<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png">', '')
-      .replace(/<link rel="preload" as="fetch" href="program\.wasm\?[0-9a-f]{16}" crossorigin>/, ''),
+      .replace(/<link rel="preload" as="fetch" href="program\.wasm\?[0-9a-f]{16}" integrity="sha256-[^"]*" crossorigin>/, ''),
     /\sstyle="|<link|<img|src=|@import|url\(/,
   )
   const answers = [
@@ -371,13 +371,14 @@ test("every answer allows only the page's own script, program and style and requ
 
 test('the program of the page is that of its sources, and a browser keeps it at an address that is its own', async (t) => {
   // After a change of a file in `blood/`: `node packages/ui/bin/build.ts`.
-  assert.equal(JSON.parse(readFileSync(BUILT_OF, 'utf8')).sources, sourcesHash())
+  assert.deepEqual(JSON.parse(readFileSync(BUILT_OF, 'utf8')), { sources: sourcesHash(), built: hashOf(readFileSync(BUILT)) })
   const { home } = await host(t)
   const port = await server(t, home)
   const [, url] = /const PROGRAM = '([^']*)'/.exec((await ask(port, '/')).body)!
   const whole = await ask(port, `/${url}`)
   assert.deepEqual([whole.status, whole.headers['content-type'], whole.headers['content-encoding']], [200, 'application/wasm', undefined])
   assert.match(whole.headers['cache-control']!, /immutable/)
+  assert.deepEqual([whole.headers['x-content-type-options'], !!whole.headers['content-security-policy']], ['nosniff', true])
   const short = await ask(port, `/${url}`, { 'accept-encoding': 'gzip, br' })
   assert.deepEqual([short.status, short.headers['content-encoding']], [200, 'br'])
   assert.ok(short.body.length < whole.body.length)

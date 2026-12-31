@@ -46,6 +46,8 @@ const load = async (refresh, again, opened) => {
   if (mine !== asking) return
   inflight = reading = false
   if (failed) {
+    // The server was updated since this page was read, and has another program now.
+    if (refresh && failed.why.endsWith(' 404')) return location.reload()
     fresh = undefined
     $('view').innerHTML = `<h1>System was not read</h1><p>The page could not be loaded: ${failed.why}. The round arrow asks again.</p>`
     says()

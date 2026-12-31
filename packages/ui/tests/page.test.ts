@@ -5175,6 +5175,24 @@ test('each file in the folder of the page is joined once, the styles into the st
   assert.deepEqual(readdirSync(folder).sort(), ['index.html', 'program.json', 'program.wasm.br', 'script', 'style'])
 })
 
+test('a name that was cut for a narrow window is whole again in a wider one, also where nothing new was read', async () => {
+  const at = await page(projects())
+  let room = 12
+  const span = {
+    textContent: 'A long name of a row',
+    clientHeight: 10,
+    get scrollHeight() {
+      return this.textContent.length > room ? 20 : 10
+    },
+  }
+  at.found.set('span[data-fit]', [span])
+  at.turn(false)
+  assert.equal(span.textContent, 'A long name…')
+  room = 100
+  at.turn(false)
+  assert.equal(span.textContent, 'A long name of a row')
+})
+
 test('a page whose program did not arrive says so, and asks for it again with the view', async () => {
   let there = false
   const at = await page(projects(), { program: async () => answered(there ? 200 : 502, null) })

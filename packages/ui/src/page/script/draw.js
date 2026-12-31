@@ -9,8 +9,13 @@ const bring = () => {
 
 // A text of a row that its two lines do not hold loses its last words, so that it never ends inside one.
 const bars = () => {
-  for (const s of document.querySelectorAll('span[data-fit]'))
+  for (const s of document.querySelectorAll('span[data-fit]')) {
+    // What was cut for a narrower window stands whole again first: a page with nothing new is not written anew.
+    if (s.whole) s.textContent = s.whole
+    const all = s.textContent
     while (s.scrollHeight > s.clientHeight + 1 && /\s/.test(s.textContent)) s.textContent = s.textContent.replace(/[\s,;:…]+\S*$/, '') + '…'
+    if (s.textContent !== all) s.whole = all
+  }
   for (const i of document.querySelectorAll('i[data-w]')) i.style.width = i.dataset.w + '%'
   for (const i of document.querySelectorAll('b[data-c]')) i.style.left = i.dataset.c + '%'
 }

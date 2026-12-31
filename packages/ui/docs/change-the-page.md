@@ -26,7 +26,7 @@ The built program is in the repository, compressed, so a Host, the Check and CI 
 
 1. Have the Blood that `blood/package.blood` names, by [its own steps](https://github.com/anomalyco/blood#get-started), with Clang and `wasm-ld`, and its skill in the same repository. It is young: a new version can refuse what this one takes, so change the version by itself.
 2. In `packages/ui/blood`, run `blood check` and `blood test`.
-3. Run `node packages/ui/bin/build.ts`, and commit `src/page/program.wasm.br` and `src/page/program.json` with the sources. `server.test.ts` fails where the program is not of these sources.
+3. Run `node packages/ui/bin/build.ts`, and commit `src/page/program.wasm.br` and `src/page/program.json` with the sources. `server.test.ts` fails where the two files are not of these sources and of each other.
 
 A Worker without Blood cannot build it, and says so in its report.
 
