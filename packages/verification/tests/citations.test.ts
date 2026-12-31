@@ -4,6 +4,7 @@ import { createHash, randomInt } from 'node:crypto'
 import dns from 'node:dns/promises'
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import net, { type AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -466,25 +467,28 @@ const sharedPaper = paperXml('<body><sec><title>Results</title><p>Sleep improved
 
 /**
  * One server on this machine in place of every site, reached through the code that connects to port 443 of each: only the
- * encryption is left out. `requests` are those for the service, with their time.
+ * encryption is left out. `requests` are the paths asked of the service, and `sent` the times at which the program opened
+ * a connection to it, however long the request is on its way.
  */
 async function servePapers(t: TestContext, answer: (host: string, path: string, response: ServerResponse) => unknown) {
-  const requests: { path: string; at: number }[] = []
+  const requests: string[] = []
+  const sent: number[] = []
   const { port } = await serve(t, (req, res) => {
     // The name with a full stop at its end is the same site.
     const host = req.headers.host!.replace(/\.$/, '')
     assert.deepEqual([req.headers['user-agent'], req.headers.from], ['System-citations/1', undefined])
-    if (host === paperService) requests.push({ path: req.url!, at: performance.now() })
+    if (host === paperService) requests.push(req.url!)
     res.setHeader('content-type', host === paperService ? 'text/xml; charset=UTF-8' : 'text/html; charset=utf-8')
     answer(host, req.url!, res)
   })
   t.mock.method(tls, 'connect', (options: tls.ConnectionOptions) => {
     assert.equal(Number(options.port), 443)
+    if (options.host!.replace(/\.$/, '') === paperService) sent.push(performance.now())
     const socket = net.connect({ ...options, port } as net.NetConnectOpts)
     socket.once('connect', () => socket.emit('secureConnect'))
     return socket
   })
-  return requests
+  return { requests, sent }
 }
 const browserWall = '<body>Checking your browser before accessing pmc.ncbi.nlm.nih.gov ...</body>'
 
@@ -503,7 +507,7 @@ test('a paper of PubMed Central behind a browser check is read from the service 
     10: (response) => response.destroy(),
     11: sharedPaper + ' '.repeat(8 * 1024 * 1024),
   }
-  const requests = await servePapers(t, (host, path, res) => {
+  const { requests } = await servePapers(t, (host, path, res) => {
     if (host === paperService) {
       const paper = papers[/^\/entrez\/eutils\/efetch\.fcgi\?db=pmc&id=(\d+)$/.exec(path)![1]!]!
       return typeof paper === 'string' ? res.end(paper) : paper(res)
@@ -538,10 +542,7 @@ test('a paper of PubMed Central behind a browser check is read from the service 
 `),
       text,
     )
-    assert.deepEqual(
-      requests.splice(0).map(({ path }) => path),
-      [`/entrez/eutils/efetch.fcgi?db=pmc&id=${number}`],
-    )
+    assert.deepEqual(requests.splice(0), [`/entrez/eutils/efetch.fcgi?db=pmc&id=${number}`])
     assert.equal(resolved.at(-1), paperService, 'the address of the service is resolved and checked as any other')
   }
   for (const number of [3, 4, 5, 6, 7, 8, 9, 10]) {
@@ -574,11 +575,41 @@ test('a paper of PubMed Central behind a browser check is read from the service 
 test('all checks together send the service of PubMed Central at most three requests a second, and a wait for a turn can end', {
   timeout: 60_000,
 }, async (t) => {
-  const requests = await servePapers(t, (host, _path, res) => {
+  const { requests, sent } = await servePapers(t, (host, _path, res) => {
     if (host === 'moved.test') return res.writeHead(302, { location: `https://${paperService}/moved` }).end()
     res.end(host === paperService ? sharedPaper : browserWall)
   })
-  const local: ResolveAddress = async () => '127.0.0.1'
+  // The clock and the timers move only in `send`; the time limit of a page stays real. The clock starts behind each turn that an earlier test took.
+  let now = performance.now() + 1000
+  t.mock.method(performance, 'now', () => now)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  // The program imports its timer by name, which follows the mock only after this.
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.timers.reset()
+    syncBuiltinESMExports()
+  })
+  const settle = () => new Promise<void>((done) => setImmediate(done))
+  let asked = 0
+  const local: ResolveAddress = async (host) => {
+    if (host.replace(/\.$/, '') === paperService) asked++
+    return '127.0.0.1'
+  }
+  /** Runs what sends `count` requests to the service. Time stands still until the program is at the turn of each, and again when all are sent. */
+  const send = async <T>(count: number, run: () => Promise<T>): Promise<T> => {
+    asked = requests.length = sent.length = 0
+    const done = run()
+    while (asked < count) await settle()
+    await settle()
+    for (const end = now + 10_000; sent.length < count; await settle()) {
+      assert.ok(now < end, 'the program waits by the clock of the test')
+      now++
+      t.mock.timers.tick(1)
+    }
+    const result = await done
+    assert.deepEqual([requests.length, sent.length], [count, count], 'each request has its time')
+    return result
+  }
   const gate = citationWorkers(local)[1]!
   const addresses = [
     ...[1, 2, 3, 4, 5].map((number) => `https://pmc.ncbi.nlm.nih.gov/articles/PMC${number}/`),
@@ -587,31 +618,29 @@ test('all checks together send the service of PubMed Central at most three reque
     `https://${paperService}./cited`,
     'https://moved.test/',
   ]
-  const texts = await Promise.all(addresses.map((address) => gate.run(workerRequest(`> Words of the abstract.\nSource: ${address}`))))
+  const texts = await send(addresses.length, () =>
+    Promise.all(addresses.map((address) => gate.run(workerRequest(`> Words of the abstract.\nSource: ${address}`)))),
+  )
   for (const { text } of texts) assert.match(text!, /1 found/)
-  assert.equal(requests.length, addresses.length)
-  for (let i = 3; i < requests.length; i++) assert.ok(requests[i]!.at - requests[i - 3]!.at >= 1000, `${requests.map(({ at }) => Math.round(at))}`)
+  for (let i = 3; i < sent.length; i++) assert.ok(sent[i]! - sent[i - 3]! >= 1000, `${sent.map((at) => Math.round(at - sent[0]!))}`)
 
-  // The clock stands still, so that no second turn ever comes: only the end of the wait ends the page.
-  // It stands just behind the last turn, so that a later check does not wait long.
-  const now = performance.now() + 500
-  const clock = t.mock.method(performance, 'now', () => now)
   const paper = 'https://pmc.ncbi.nlm.nih.gov/articles/PMC1/'
-  assert.ok('text' in (await openPage(paper, new AbortController().signal, local)))
-  requests.length = 0
+  const open = () => openPage(paper, new AbortController().signal, local)
+  assert.ok('text' in (await send(1, open)))
+  requests.length = sent.length = 0
+  // Time stands still, so that no second turn ever comes: only the end of the wait ends the page.
   for (const reason of ['cancelled', 'timed out']) {
     const [attempt, limit] = [new AbortController(), new AbortController()]
     const timed = t.mock.method(AbortSignal, 'timeout', () => limit.signal)
     const waiting: ResolveAddress = async (host) => {
-      if (host === paperService) setTimeout(() => (reason === 'cancelled' ? attempt : limit).abort(), 50)
+      if (host === paperService) void settle().then(() => (reason === 'cancelled' ? attempt : limit).abort())
       return '127.0.0.1'
     }
     assert.deepEqual(await openPage(paper, attempt.signal, waiting), { reason })
     timed.mock.restore()
   }
-  assert.deepEqual(requests, [], 'a wait that ended sends nothing')
-  clock.mock.restore()
-  assert.ok('text' in (await openPage(paper, new AbortController().signal, local)), 'the next check gets its turn')
+  assert.deepEqual([requests, sent], [[], []], 'a wait that ended sends nothing')
+  assert.ok('text' in (await send(1, open)), 'the next check gets its turn')
 })
 
 /** Serves on this machine until the test ends. */
