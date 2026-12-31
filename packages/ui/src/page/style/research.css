@@ -33,6 +33,11 @@
   margin-left: auto;
 }
 
+/* How far an outline is takes a second line rather than being cut. */
+.an.one .d {
+  white-space: normal;
+}
+
 /* An insight that is read whole. */
 #view .full .t {
   display: block;
@@ -55,6 +60,11 @@ h4.hh {
 }
 .qq > div:first-child {
   flex: 1;
+}
+
+/* A line of words with its day or state beside the first of them. */
+.fact {
+  align-items: baseline;
 }
 
 /* What the middle shows in place of a report: parts under headings of their own. */

@@ -1,6 +1,6 @@
 ---
 summary: The dashboard - one page that shows how System is doing
-covers: [packages/ui/src/text.ts, packages/ui/src/learning.ts, packages/ui/src/names.ts, packages/ui/src/operations.ts, packages/ui/src/questions.ts, packages/ui/src/schedules.ts, packages/ui/src/page/script/answer.js, packages/ui/src/page/script/operations.js, packages/ui/src/page/script/press.js, packages/ui/src/page/script/report.js, packages/ui/src/page/script/research.js, packages/ui/src/page/script/schedules.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/task-dialog.js, packages/ui/src/page/script/task-rows.js, packages/ui/src/page/script/tasks.js, packages/ui/src/page/script/works.js, packages/ui/src/page/style/answer.css, packages/ui/src/page/style/operations.css, packages/ui/src/page/style/report.css, packages/ui/src/page/style/research.css]
+covers: [packages/ui/src/text.ts, packages/ui/src/learning.ts, packages/ui/src/names.ts, packages/ui/src/operations.ts, packages/ui/src/questions.ts, packages/ui/src/schedules.ts, packages/ui/src/page/script/answer.js, packages/ui/src/page/script/directions.js, packages/ui/src/page/script/operations.js, packages/ui/src/page/script/outline.js, packages/ui/src/page/script/press.js, packages/ui/src/page/script/report.js, packages/ui/src/page/script/research.js, packages/ui/src/page/script/schedules.js, packages/ui/src/page/script/steps.js, packages/ui/src/page/script/task-dialog.js, packages/ui/src/page/script/task-rows.js, packages/ui/src/page/script/tasks.js, packages/ui/src/page/script/works.js, packages/ui/src/page/style/answer.css, packages/ui/src/page/style/operations.css, packages/ui/src/page/style/report.css, packages/ui/src/page/style/research.css]
 ---
 # ui
 
@@ -45,7 +45,7 @@ Of the row `ui`. A page needs `allow`, and `port` or `serve`. First read [Open t
 | `serve.command` | `[tailscale]` | `tailscale` and its options, as a list |
 | `port` | a free one with `serve` | The port of 127.0.0.1. Needed without `serve` |
 | `names` | `ui/names.json` | The [names file](src/names.ts), a path from the Host home |
-| `schedules` | `false` | `true`: shows Schedules, Questions and reports. Needs `serve` |
+| `schedules` | `false` | `true`: shows Schedules, Questions, reports and the [directions of research](docs/what-it-shows.md#research). Needs `serve` |
 | `logins` | `false` | `true`: [store a website login](docs/store-a-login.md). Needs `serve` |
 
 Without `allow`, `port` and `serve` the row starts nothing. With a config that does not fit a Host does not boot; a running one keeps its page and says why in `host.status`.
