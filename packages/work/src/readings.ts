@@ -78,7 +78,7 @@ export type Week = NonNullable<Result<'work.report'>['weeks']>[number]
 
 /** The reset time a provider announces moves by seconds between readings: two this near name one week. */
 const SAME_WEEK_MS = 3600_000
-/** The most an announced reset is taken to have moved when a reading is dated once its week could have begun. */
+/** The most an announced reset is taken to have moved when a reading is dated once its week could have begun, or two of one week are compared. */
 const MOVED_MS = 60_000
 /** A last reading older than this at the reset does not tell what was used by then. */
 const TELLING_MS = 6 * 3600_000
@@ -141,8 +141,8 @@ function weeksOfOne(readings: Reading[], endOf: WeeksInput['endOf']): { last: An
   )) {
     const week = weeks.at(-1)
     if (week && Math.abs(reset - Date.parse(week.last.resetsAt)) <= SAME_WEEK_MS) {
-      // The use of a week only grows, so of two readings that count from the same time the more used is the later.
-      if (taken > week.taken || last.percentUsed >= week.last.percentUsed) Object.assign(week, { last, taken })
+      // The use of a week only grows, so of two readings taken as near as the announced reset moves the more used is the later.
+      if (taken - week.taken > MOVED_MS || last.percentUsed >= week.last.percentUsed) Object.assign(week, { last, taken })
       named.push(reset)
       continue
     }
