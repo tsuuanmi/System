@@ -26,7 +26,6 @@ const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
   produces: 'text',
   instructions: 'Suggest a small improvement.',
   stepInstructions: 'Give one idea.',
-  memory: 'Keep the scope small.',
   inputs: [{ step: 'earlier', text: 'An earlier idea.' }],
   evidence: 'Pinned evidence.',
   signal: new AbortController().signal,
@@ -302,7 +301,6 @@ test('a text step reads headers over 16 KiB and returns the streamed answer, rep
   for (const part of [
     'Step: idea',
     step.stepInstructions!,
-    step.memory!,
     'Instructions:',
     step.instructions,
     'Text of step earlier:',

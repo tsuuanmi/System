@@ -10,7 +10,7 @@ You need an [installed Host](install.md), its user, and [Node 24 on `PATH`](inst
 Workers run commands in worktrees of the repository, and the Host runs its Check and opens draft pull requests. **With the sandbox off, the default, those commands have your disk, home and network.** [With it on](turn-on-the-sandbox.md) a Worker's can still read most of the disk.
 
 - Approve only a repository that holds nothing sensitive ([the Development phase](../architecture/development-phase.md#what-is-on-and-off)).
-- Keep secrets out of Tasks and the Memory: they reach Workers, website Workers too.
+- Keep secrets out of Tasks and the Memory: both reach Workers, and a Task can reach outside websites.
 - With the sandbox on, fill its package store under `commandHome` first: Workers reach [few hosts or none](turn-on-the-sandbox.md#what-each-can-reach).
 
 ## 2. Add the row
@@ -60,7 +60,7 @@ A restart interrupts running Attempts. Submit nothing, wait until `works.running
 
 ## Give it its Memory
 
-The Memory is one file with [what every Worker of the Project must know](coordinator-notes.md#the-notes): `projects/<name>/memory.md` in the Host home, its directory with mode 700. A Work gets the text of the moment it was admitted, at most 16 KiB.
+The Memory is one file with [what the Workers of the Project must know](coordinator-notes.md#the-notes): `projects/<name>/memory.md` in the Host home, its directory with mode 700. A Work gets the text of the moment it was admitted, at most 16 KiB. [Website Workers](../../packages/website/README.md#contract) and [`antigravity`](../../packages/runtime/docs/antigravity.md#one-run) are not given it: what they need is in the Task.
 
 ## Remove a Project
 

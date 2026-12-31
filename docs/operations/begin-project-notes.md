@@ -6,7 +6,7 @@ summary: How to begin the notes of a project and point each client to them
 On the Host's machine:
 
 1. **Find the directory**, `projects/<name>` in the [Host home](coordinator-notes.md#which-directory), by [its name](#the-name).
-2. **Write each note that is missing** from the [templates](#templates), `handoff.md` first, with what you verified in this session. Keep what is there. Write `memory.md` only for an approved Project with a fact for its Workers, never a heading alone, which would reach every Worker.
+2. **Write each note that is missing** from the [templates](#templates), `handoff.md` first, with what you verified in this session. Keep what is there. Write `memory.md` only for an approved Project with a fact for its Workers, never a heading alone, which would reach Workers.
 3. **Point the sessions to them**, with [these lines](#the-lines-for-agentsmd).
 4. **Check [each client you use](#clients)** and [connect it](connect-a-coordinator.md) to the Host.
 

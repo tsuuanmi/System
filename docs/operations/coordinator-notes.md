@@ -10,13 +10,13 @@ Coordinators of any client share the files in `projects/<name>/` of the Host hom
 
 - **`handoff.md`**: the work in progress, on about one page: branches, pull requests, Works in flight, questions and answers of the operator, the next step, and under `## Merge order` the [order of ready pull requests](../../.agents/skills/orchestration/SKILL.md#6-merge). Write it after each submitted Work, merge, release and answer, and before you stop. Delete an entry when its work ends, but no answer that still holds, once the text is committed; without version control move it to another file.
 - **`coordinator.md`**: what stays true for whoever coordinates: the operator's standing decisions and preferences, the machine, the method. Write a fact in the turn it proves durable or stops being true.
-- **`memory.md`**: the Memory, lasting facts that every Worker needs, and no others. The Host [gives it to every Worker](add-a-project.md#give-it-its-memory).
+- **`memory.md`**: the Memory, lasting facts that the Workers of the Project need, and no others. [Which Workers get it](add-a-project.md#give-it-its-memory).
 
 **What is to be done is no file here**: it is in the [list of the work](list-of-the-work.md), which the Host keeps.
 
 **A fact about the repository is no note**: it goes into the repository by a pull request. Commit the notes where the Host home is [under version control](keep-the-host-home-in-git.md).
 
-**No secret, and no company data that must not reach a provider.** Whoever reads a note sends it to their provider, `memory.md` reaches those of the Workers, and the notes are in the [backup](back-up.md). Name a credential; never paste it.
+**No secret, and no company data that must not reach a provider.** Whoever reads a note sends it to their provider, `memory.md` reaches those of the Workers that get it, and the notes are in the [backup](back-up.md). Name a credential; never paste it.
 
 ## Ask the operator
 

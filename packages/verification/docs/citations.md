@@ -17,3 +17,11 @@ Source: https://example.org/page
 - `Source:` follows after at most one empty line. Quotations share the `Source:` after the last, unless prose or a second empty line parts them.
 - A closed code fence holds no quotation, unless it is the whole text or its quotation has a `Source:` with an address.
 - One check reads at most 40 quotations and 20 addresses.
+
+## What a check reads
+
+A check asks for each address once, without a login and without running scripts, and follows up to five redirects. It reads a PDF, JSON and what the server calls text, such as HTML, of up to 8 MiB, also when the server sends them compressed with `gzip`, `br` or `deflate`; the size is that of the decoded page. A site that refuses a program, with an error or a browser check, is not read another way, with one exception.
+
+**Papers of PubMed Central.** When the page of a paper, `https://pmc.ncbi.nlm.nih.gov/articles/PMC<digits>/` or `https://www.ncbi.nlm.nih.gov/pmc/articles/PMC<digits>/`, answers with a browser check, the check reads the paper from E-utilities, the service of NCBI for programs. Cite the page as usual. A passage that is not in that text counts as not opened, never as not found, as the web page can show more. A paper that the service gives without its body text stays "browser check". The checks of one Host share the limit of the service, three requests a second.
+
+The report names each page that was not opened, with the reason.

@@ -14,6 +14,7 @@ The row reads the Account's login anew, and the provider's code opens a new conv
 
 - A text whose send is uncertain is never sent again by the Worker. Only [Gemini's explicit XSRF refusal](docs/providers.md#gemini) is tried once more.
 - No login or token is in a result, a reason or a log, and the row writes no email address there. Redacted are the whole credential, each cookie value of 20 characters or more, what the turn learned, and such a value of a JSON field named `token`, `…_token` or `…Token`. **A shorter cookie value is not redacted.**
+- The prompt holds the step, the Task, and the earlier texts and evidence that the step reads, and [not the Memory](src/prompt.ts) of the Project. An earlier text that repeats a line of the Memory is sent as it is.
 - No security challenge is answered: no Turnstile, `so`, WAF, JavaScript or attestation. Only the proof-of-work of the web client is computed.
 - A Worker never chooses, creates or signs in an Account.
 - An Account runs at most `maxConcurrentAttempts` Attempts. Only a turn [on another machine](docs/other-machine.md#more-turns-than-the-limit) can outlast its Attempt.
