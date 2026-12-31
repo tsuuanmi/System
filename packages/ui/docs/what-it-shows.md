@@ -18,14 +18,15 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 - An Account that a command signs in, such as one of Claude, Codex or Antigravity, has a line for each of the windows **5 hours** and **Week** that it reports, with the percent used and when the window begins again. Another window has a line only where it is fuller than both.
 - `~` stands before a percent that was read over an hour ago, or whose Account no longer tells its quota; "Read 07:00" says when. A window that has begun again since that reading says "has reset" and has no percent.
 - **Paused** means that only a time stops the Account: it works again then by itself. The time stands there only where no line below says it.
-- An Account of a website that reports no window is its name, with why it does no work now. The rest stands in its dialog.
+- An Account of a website that reports no window is its name, with why it does no work now. Three or more of one website that have nothing but their name are one line, such as **9 ready**, which opens to them.
+- A press on an Account opens the rest: on a computer beside the list, and in a dialog on a phone or while the list is empty.
 
 ## Tasks
 
-- **Running** has the tasks of which a Work runs, and each running Work that no item of a list holds. A task whose open pull request a question to you names stays in **Waits for you**.
+- **Running** has the tasks of which a Work runs, and each running Work that no item of a list holds. Of these the questions that Research shows as asked now are one line that leads there, and the number of the group counts them. A task whose open pull request a question to you names stays in **Waits for you**.
 - **Done** counts the tasks that a list says were done in the last 7 days, not the Works that ended.
 - **An opened task** has Why, What changed, How it went with a line for each step, and Evidence with the criteria that are not met first. Where the Task cannot be read, or is longer than the 64 KiB of one read, Why is missing and a criterion has its ID.
 
 ## Research
 
-**Questions** has those of all Topics: what is asked now, and what comes under its day. It leaves out a Question of which no time to come is known. Where some to come may be missing, the page says so. The number in its row is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
+**What is new** has the insights of all Topics under their days, and **Questions** what is asked now and what comes under its day. Under each of these a Topic stands once, as a link to it, over what belongs to it. Questions leaves out a Question of which no time to come is known. Where some to come may be missing, the page says so. The number in its row is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.

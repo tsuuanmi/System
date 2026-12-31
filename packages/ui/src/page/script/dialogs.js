@@ -58,6 +58,8 @@ const act = {
     pick({ kind: 'sign', key: r })
     if (!wide()) act.acc(r)
   },
+  // An Account among the others: beside the list where there is one.
+  quota: (r) => (wide() && homeList() ? pick({ kind: 'acc', key: r }) : act.acc(r)),
   acc: (r) => {
     show(accHtml(r))
     shownAcc = r

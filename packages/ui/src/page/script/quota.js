@@ -71,8 +71,9 @@ const windowRow = (w, old) => {
 const commanded = (a) => a.windows.length > 0 || !/^[^/]+-website\//.test(a.ref)
 
 // An Account: its name with why it does no work now. One that a command signs in has beside that a line for each of its two usual windows,
-// and for another that is fuller. Only one that is signed out has the colour of a fault: every other comes back by itself.
-const quotaRow = (a) => {
+// and for another that is fuller. Only one that is signed out has the colour of a fault: every other comes back by itself. `works` is one
+// of a website that has nothing but its name.
+const quotaRow = (a, at) => {
   const two = commanded(a),
     most = fuller(a),
     shown = two ? [...WINDOWS.flatMap((name) => a.windows.find((w) => w.name === name) ?? []), ...(most ? [most] : [])] : [],
@@ -90,22 +91,34 @@ const quotaRow = (a) => {
       ends && 'reset expires ' + again(ends),
     ]
       .filter(Boolean)
-      .join(', ')
-  return `<button class="q${two ? ' two' : ''}" id="${e('quota-' + a.ref)}" data-acc="${e(a.ref)}"><span class="nm"><span class="t">${e(title(a.ref))}</span>${why ? `<span class="${a.state === 'signed-out' ? 'bad' : 'd'}">${e(cap1(why))}</span>` : ''}</span>${shown.length ? `<span>${shown.map((w) => windowRow(w, old)).join('')}</span>` : ''}</button>`
+      .join(', '),
+    now = at?.kind === 'acc' && at.key === a.ref ? ' aria-current="true"' : '',
+    html = `<button class="q${two ? ' two' : ''}" id="${e('quota-' + a.ref)}" data-quota="${e(a.ref)}"${now}><span class="nm"><span class="t">${e(title(a.ref))}</span>${why ? `<span class="${a.state === 'signed-out' ? 'bad' : 'd'}">${e(cap1(why))}</span>` : ''}</span>${shown.length ? `<span>${shown.map((w) => windowRow(w, old)).join('')}</span>` : ''}</button>`
+  return { works: !two && !why, html }
+}
+
+// The Accounts of a Provider. Of a website, three or more that work are one line below the others, which opens to their rows.
+const quotaRows = (L, at) => {
+  const rows = L.map((a) => quotaRow(a, at)),
+    ready = rows.filter((x) => x.works),
+    html = (all) => all.map((x) => x.html).join('')
+  return ready.length > 2
+    ? html(rows.filter((x) => !x.works)) + fold('ready ' + L[0].ref.split('/')[0], `${ready.length} ready`, html(ready))
+    : html(rows)
 }
 
 // The Accounts by their Provider, in the order of `GR` with an unknown one last. The first that a command signs in has a column, all others
-// of these stand below each other in the second, and each website has its own.
-const quota = () => {
-  const at = (a) => a.ref.split('/')[0],
-    others = [...new Set(D.accounts.map(at))].filter((k) => !GR.some(([x]) => x === k)).map((k) => [k, cap(k)]),
+// of these stand below each other in the second, and each website has its own. `at` is what stands in the pane.
+const quota = (at) => {
+  const of = (a) => a.ref.split('/')[0],
+    others = [...new Set(D.accounts.map(of))].filter((k) => !GR.some(([x]) => x === k)).map((k) => [k, cap(k)]),
     all = [...GR, ...others]
-      .map(([k, name]) => [name, D.accounts.filter((a) => at(a) === k).sort((a, b) => order(a.ref, b.ref))])
+      .map(([k, name]) => [name, D.accounts.filter((a) => of(a) === k).sort((a, b) => order(a.ref, b.ref))])
       .filter(([, L]) => L.length),
     told = all.filter(([, L]) => L.some(commanded)),
     column = (providers, more = '') =>
       providers.length
-        ? `<div class="pv${more}">${providers.map(([name, L]) => `<section><h3>${e(name)}</h3>${L.map(quotaRow).join('')}</section>`).join('')}</div>`
+        ? `<div class="pv${more}">${providers.map(([name, L]) => `<section><h3>${e(name)}</h3>${quotaRows(L, at)}</section>`).join('')}</div>`
         : '',
     columns =
       column(told.slice(0, 1), ' two') +

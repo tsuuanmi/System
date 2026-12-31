@@ -131,30 +131,6 @@
       margin-left: auto;
     }
 
-    /* An insight in the pane is read whole, with its Topic at its right. */
-    #view .full .t {
-      display: block;
-      flex: 1;
-    }
-
-    /* In a narrow pane it stands below, as on a phone. */
-    :is(#lane-new, #lane-questions) {
-      container-type: inline-size;
-    }
-    @container (max-width: 600px) {
-      #view .nw > span:first-of-type:not(.t) {
-        display: block;
-      }
-      #view .ask > span:first-of-type:not(.t) {
-        display: grid;
-        row-gap: 0;
-      }
-      #view .nw .t + .d {
-        max-width: none;
-        margin-left: 0;
-      }
-    }
-
     .it > .st {
       max-width: 50%;
       overflow: hidden;

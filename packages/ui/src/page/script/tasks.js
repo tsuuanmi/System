@@ -36,13 +36,25 @@ const stillOpen = (t) =>
       const of = L.filter((t) => t.column === k)
       return k === 'done' ? of.sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || '')) : of
     }),
-  // The groups that have one of these tasks, each with its tasks.
+  // The groups that have one of these tasks, each with its tasks. A running Work of no item, whose ID is that of its task, is no row where
+  // Research shows it as asked now: `asks` counts these.
   inGroups = (L) => {
-    const of = byState(L).map((t) => [groupOf(t), t])
-    return GROUPS.map(([k, name, open, says]) => ({ k, name, open, says, tasks: of.flatMap(([g, t]) => (g === k ? [t] : [])) })).filter(
-      (g) => g.tasks.length,
-    )
-  }
+    const shown = new Set(asksNow(tree()).map((q) => q.work)),
+      asks = L.filter((t) => shown.has(t.id)),
+      of = byState(L.filter((t) => !asks.includes(t))).map((t) => [groupOf(t), t])
+    return GROUPS.map(([k, name, open, says]) => ({
+      k,
+      name,
+      open,
+      says,
+      tasks: of.flatMap(([g, t]) => (g === k ? [t] : [])),
+      asks: k === 'running' ? asks.length : 0,
+    })).filter((g) => g.tasks.length || g.asks)
+  },
+  asksRow = (c) =>
+    c
+      ? `<a class="it near" href="${ASKS}">${rowDot('')}<span class="t">${n(c, 'research question')}</span><span class="st">Research ›</span></a>`
+      : ''
 
 // In the wide layout a task stands beside the list.
 const beside = () => wide() && view0() === 'tasks'
@@ -104,16 +116,16 @@ const tasks = (p) => {
       (D.listsUnknown ? bad('The task lists are not known.') : ''),
     groups = inGroups(D.tasks.filter((t) => !p || t.project === p))
   // Where every running Work that is known is of another Project, those that were left out are still said.
-  if (D.runningLeft && groups[0]?.k !== 'running') groups.unshift({ k: 'running', name: 'Running', open: true, tasks: [] })
+  if (D.runningLeft && groups[0]?.k !== 'running') groups.unshift({ k: 'running', name: 'Running', open: true, tasks: [], asks: 0 })
   return (
     (groups
       .map((g) =>
         groupOfRows(
           g,
-          g.tasks.length,
+          g.tasks.length + g.asks,
           g.tasks.map(taskRow),
           g.k === 'running'
-            ? left()
+            ? asksRow(g.asks) + left()
             : g.k === 'done' && early
               ? `<p class="d gap">${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.</p>`
               : '',

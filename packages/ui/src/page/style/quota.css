@@ -33,8 +33,6 @@
 /* An Account: its name with why it does no work now at its right, or below it where its windows stand beside both. */
 .q {
   display: block;
-  min-height: 26px;
-  padding-block: var(--s2);
 }
 .nm {
   display: flex;
@@ -56,6 +54,13 @@
 }
 .two > .nm {
   flex-direction: column;
+}
+/* The line of those of a website that work. */
+.pv summary {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  padding-block: var(--s2);
 }
 
 /* A window: its name, a thin meter, the percent and when it begins again. */
