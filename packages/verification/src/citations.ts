@@ -634,7 +634,7 @@ async function paperTurn(signal: AbortSignal): Promise<void> {
 /** The number of the paper whose page in PubMed Central the address is. */
 function paperNumber({ hostname, pathname }: URL): string | undefined {
   const folder = { 'pmc.ncbi.nlm.nih.gov': '', 'www.ncbi.nlm.nih.gov': '/pmc' }[hostname]
-  const [, before, number] = /^(.*)\/articles\/PMC(\d+)(?:\/|$)/.exec(pathname) ?? []
+  const [, before, number] = /^(.*)\/articles\/PMC(\d+)\/?$/.exec(pathname) ?? []
   return before === folder ? number : undefined
 }
 
