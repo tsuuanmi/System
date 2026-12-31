@@ -4,12 +4,12 @@ covers: [packages/research/src/directions.ts, packages/research/src/thread.ts, p
 ---
 # Directions of research
 
-The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). A program outside the Host writes them. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
+The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). A program outside the Host writes them, but for the [state of a round](rounds.md) where the Host asks the Questions. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
 
 | Operation | It gives |
 | --- | --- |
 | `direction.list` | The directions and the results, of one Project or of all. `waiting` gives only what waits for the operator |
-| `topic.show` | The outline and the joined report of a Topic, what was said about it, and in `refused` the feedback on it that was not carried out |
+| `topic.show` | The outline and the joined report of a Topic, what was said about it, in `refused` the feedback on it that was not carried out, and in `flow` its [newest round](rounds.md#see-where-a-topic-stands) where the Host asks its Questions |
 | `research.say` | One file in `inbox/`, for one thing the operator said |
 
 **Only a session on the Host's machine has them:** a direction can hold what is private. `local` in the [table of operations](../../api/src/index.ts) keeps them from [other machines](../../host/docs/other-machines.md).

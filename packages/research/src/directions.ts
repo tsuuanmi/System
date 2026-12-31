@@ -6,11 +6,16 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import type { Params, Result } from '@system/api'
 import { createInbox, directionTakes, MOST_TEXT, MOST_WAITING, resultTakes, seenOf, thingOf, type Refusal, type Stood } from './inbox.ts'
+import { Refused } from './files.ts'
 import type { Learning } from './learning.ts'
+import { withoutEmails } from './private.ts'
+import { shownFlow } from './rounds.ts'
 
-/** What is asked of the thread; `named` are the Topics, as `<project>/<topic>`, that only the Host knows. */
+/** What is asked of the thread; `stands` is why the Topic stands still, and `named` are the Topics, as `<project>/<topic>`, that only the Host knows. */
 export type Asked =
-  { read: 'directions'; params: Params<'direction.list'> } | { read: 'topic'; params: Params<'topic.show'> } | { say: Params<'research.say'>; named: string[] }
+  | { read: 'directions'; params: Params<'direction.list'> }
+  | { read: 'topic'; params: Params<'topic.show'>; stands?: string | undefined }
+  | { say: Params<'research.say'>; named: string[] }
 /** What it answers: a result, or the code and the words of a refusal. */
 export type Answered = { result: unknown } | { code: 'not_found' | 'refused'; why: string }
 
@@ -19,19 +24,6 @@ type Shown = Result<'topic.show'>
 
 /** The most characters of a text in an entry, of the JSON of a list in it, of a page, and of a part of a report. One answer carries 1 MiB. */
 const MOST = { text: 4000, list: 20_000, page: 60_000, report: 40_000 }
-
-/** A character that a part of an email can have, and the name before an `@`, of which no more than this counts. */
-const PART = '[^\\s@<>()[\\]"\'`,;:/?#=&]'
-const NAME = `${PART}{1,64}`
-/** After the `@`: one word, perhaps `min` or `esm`, and the end of a script or a style, which no domain has. `example.com.js` is not of this form. */
-const SCRIPT = `[\\w-]{1,64}(?:\\.(?:min|esm))*\\.(?:js|mjs|cjs|css)(?!\\.?(?!\\.)${PART})`
-const EMAIL = new RegExp(`${NAME}@(?<!/@${NAME}@)(?![v^~]?\\d+\\.\\d|\\dx\\.)(?!(?<=/${NAME}@)${SCRIPT})${PART}{1,255}\\.[A-Za-z]{2,}`, 'g')
-/**
- * The text without the emails in it. An address of the web can hold an `@` too, and a source must stay what it is: no part of an email
- * goes over a `/`, `?`, `=` or `&`, a name after `/@` is that of a page or a package, `18.2.0` or `2x.` after the `@` is no domain, and
- * neither is `latest.min.js` where a `/` stands before the name. What could be either is taken out.
- */
-const withoutEmails = (text: string) => text.replace(EMAIL, '[email]')
 
 /** The entry without emails, each text and list in it cut to its size; `cut` says that one was. */
 function shortened<T extends object>(entry: T): T & { cut?: true } {
@@ -159,7 +151,18 @@ function directions(home: string, { project, waiting, after, limit }: Params<'di
   } as Listed
 }
 
-function topic(home: string, { project, topic, point, offset }: Params<'topic.show'>): Shown | undefined {
+/** The rounds of the Topic, or that it is not known whether the Host asks them. */
+function flowIn(home: string, project: string, topic: string, stands: string | undefined): Pick<Shown, 'flow'> | { why: string } {
+  try {
+    const flow = shownFlow(home, project, topic, stands)
+    return flow ? { flow: shortened(flow) } : {}
+  } catch (error) {
+    if (error instanceof Refused) return { why: error.message.trim() }
+    throw error
+  }
+}
+
+function topic(home: string, { project, topic, point, offset }: Params<'topic.show'>, stands: string | undefined): Shown | undefined {
   const { learning, feedback } = createInbox(home, 'session').shown(project)
   const isIt = (one: { project: string; topic: string }) => one.project === project && one.topic === topic
   const outline = learning.research.outlines.find(isIt)
@@ -169,6 +172,8 @@ function topic(home: string, { project, topic, point, offset }: Params<'topic.sh
   const parts = ['projects', 'research', 'research/inbox', ...(outline ? [] : ['research/topics', at.outline]), ...(known ? [] : ['learning', at.report])]
   // A word that waits or was refused may be of this Topic, and which it is of is not known where its file cannot be read.
   const unread = unreadOf(learning).filter(({ file }) => parts.includes(file) || file.startsWith('research/inbox/'))
+  const flow = (outline || unread.some(({ file }) => file === at.outline)) && !point && !offset ? flowIn(home, project, topic, stands) : {}
+  if ('why' in flow) unread.push({ project, file: 'research/flow.yml', why: flow.why })
   const waiting = feedback.said.filter(isIt)
   const refused = feedback.refused.flatMap((one) => (one.kind === 'feedback' && 'topic' in one && isIt(one) ? { at: one.at, text: one.text } : []))
   if (!outline && !known && !unread.length && !waiting.length && !refused.length) return undefined
@@ -191,6 +196,7 @@ function topic(home: string, { project, topic, point, offset }: Params<'topic.sh
           },
         }
       : {}),
+    ...('flow' in flow ? flow : {}),
     ...(known?.updated !== undefined && !point
       ? {
           report: {
@@ -248,7 +254,7 @@ async function say(home: string, { seen, result, ...params }: Params<'research.s
 async function answer(home: string, asked: Asked): Promise<Answered> {
   if ('say' in asked) return say(home, asked.say, asked.named)
   if (asked.read === 'directions') return { result: directions(home, asked.params) }
-  const result = topic(home, asked.params)
+  const result = topic(home, asked.params, asked.stands)
   if (result) return { result }
   return {
     code: 'not_found',

@@ -217,9 +217,10 @@ if (!report.ready) {
   await ctx.fiber.dispose()
   process.exit(1)
 }
-// Every Worker is mounted before a step fails for want of one, and before an overdue Schedule asks admission.
+// Every Worker is mounted before a step fails for want of one, and before an overdue Schedule or a Topic asks admission.
 ctx.work.rowsMounted()
 ctx.get('schedule')?.start()
+ctx.get('researchFlow')?.start()
 // What runs beside the Host too: `check` above, the trial of an update among them, starts no page and no MCP server.
 for (const service of ['dashboard', 'mcpAccess']) (ctx.get(service) as Beside | undefined)?.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.
@@ -247,9 +248,9 @@ async function stop(): Promise<void> {
   ctx.work.holdMoves()
   setTimeout(() => process.exit(1), STOP_LIMIT_MS).unref()
   await settings?.stop()
-  const schedulesStopped = ctx.get('schedule')?.stop()
+  const askingStopped = [ctx.get('schedule')?.stop(), ctx.get('researchFlow')?.stop()]
   await served.close()
-  await schedulesStopped
+  await Promise.all(askingStopped)
   // The running Attempt is cancelled and its outcome recorded before the rows it uses go away.
   await ctx.work.stop()
   await ctx.fiber.dispose()

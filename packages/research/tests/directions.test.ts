@@ -331,6 +331,7 @@ test('a queued call whose client is gone before its turn is refused with that re
   const row = {
     storageDomain: { open: async () => ({ table, close: async () => {} }) },
     work: { facts: () => ({ works: [], projects: [] }) },
+    get: () => undefined,
     fiber: { uid: 1 },
     effect: () => {},
     provide: (_: string, given: ResearchService) => (service = given),
@@ -343,6 +344,13 @@ test('a queued call whose client is gone before its turn is refused with that re
   await assert.rejects(queued, refusal('refused', /^the call was ended before its turn, so nothing was done$/))
   assert.deepEqual((await first).directions, [])
   assert.equal(existsSync(join(research, 'inbox')), false)
+
+  // Without the row that asks the rounds, a Topic of a Project that is given to the Host says so.
+  mkdirSync(join(research, 'topics'))
+  writeFileSync(join(research, 'topics/retries.yml'), 'title: Retries')
+  writeFileSync(join(research, 'flow.yml'), 'by: host')
+  const { flow } = await service!.topic({ project: 'shop', topic: 'retries', offset: 0, point: 0 })
+  assert.deepEqual(flow, { waiting: 0, stands: 'the row research-flow is not mounted, so nothing is asked' })
 })
 
 test('a long answer comes in pages, each entry that was shortened says so, and a report is given whole over its parts', LIMIT, async (t) => {

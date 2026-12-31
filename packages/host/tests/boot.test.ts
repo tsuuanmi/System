@@ -66,6 +66,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
       { id: 'work', name: '@system/work', state: 'mounted' },
       { id: 'tasks', name: '@system/host/tasks', state: 'mounted' },
       { id: 'research', name: '@system/research', state: 'mounted' },
+      { id: 'research-flow', name: '@system/research/flow', state: 'mounted' },
       { id: 'claude-code', name: '@system/runtime/claude-code', state: 'mounted' },
       { id: 'codex', name: '@system/runtime/codex', state: 'mounted' },
       { id: 'gemini-website', name: '@system/website/gemini', state: 'mounted' },

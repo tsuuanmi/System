@@ -1,0 +1,51 @@
+---
+summary: How the Host asks the Questions of a Topic round after round, how a Project is given to it and taken back, and why a Topic stands still
+covers: [packages/research/src/flow.ts, packages/research/src/rounds.ts, packages/research/src/turn.ts, packages/research/src/question.ts]
+---
+# The rounds of a Topic
+
+A round is the Questions of a Topic that are asked together, each as a `research` Work. The Host sends them, follows them and writes down when the answers are there. **It does not judge a round, write a report or change an outline:** an answered round rests until `ended` is written into the state, and until then nothing more is asked under its Topic.
+
+## Give a Project to the Host
+
+Write `projects/<project>/research/flow.yml` in the Host home:
+
+```yaml
+by: host
+aDay: 6
+```
+
+`aDay` is how many of its own Questions each Topic may ask in a UTC day, 12 without it. An outline with `a_day` has its own number.
+
+- **The Project then belongs to the Host alone.** A program outside the Host that asks the same Topics must leave the Project alone from that moment: two writers of one state lose what one of them wrote.
+- **Take it back** by removing the file or writing another word after `by`. The file is read at each look, so neither needs a restart. A look that is going on may still send its Questions; Works that run go on. The state stays in its form, and the key of a Question is the same in both programs, so neither asks again what the other asked.
+- A release of the Host without this row asks nothing, whatever the file says: take the Project back before you go back to one.
+
+## What a look does
+
+About once a minute the Host takes each Topic whose outline is `active` and whose direction is `approved` one step on:
+
+1. **It follows the round that is open.** A Question without a Work is submitted, and the status and result of each Work are written down.
+2. **It takes in what others asked under the Topic.** A Work asked by hand joins the open round or opens one. One of a Schedule joins an open round, and opens one when it waited for more than 6 hours. The first round of a Topic takes in at most 12 results from before `since` of the outline, the newest of each title.
+3. **It opens a round** where none is open: with the Questions of `waiting`, as many as the day leaves. What was asked by hand or by a Schedule does not count.
+4. **It writes `answered`** once every Work has ended, or 6 hours after the newest one that still runs was sent. A later answer is still written down.
+
+`research/state/<topic>.json` holds the rounds. `research/events.jsonl` gets one line for each Question that is sent or taken in.
+
+## What is not sent
+
+A Task that would hold one of these is not sent, and the Topic stands still until the text is changed: an email, a path of a home, a numeric address, the name of this machine or of the user the Host runs as, an Account, a Work ID, or a word that the direction lists under `private`. These are found by their form and as whole words: a name that is written in another way is not. The [warning for each research](../../../docs/operations/ask-for-research.md) holds here too.
+
+## See where a Topic stands
+
+`topic.show` has `flow` for a Topic with an outline in such a Project: its newest round with each Question, its Work and its status, `answered`, and how many Questions are `waiting`. `stands` says why nothing is asked, as the last look found it:
+
+| It says | Do |
+| --- | --- |
+| The round has its answers, and is not judged | Judge it, by hand or with the program outside the Host |
+| No Question waits, or the number for the day is reached | Nothing |
+| The outline, the direction or the state file cannot be used | Mend that file. The Host leaves a state that it cannot read as it is |
+| A Question is not sent, or has no text in a field | Change that Question in the state, or what its Task takes from the outline or the direction. The number counts from 1 |
+| The Host did not take a Question | Do what the reason says. The same Question is sent again at the next look |
+
+Such a fault stops its own Topic only.
