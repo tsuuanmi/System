@@ -92,9 +92,10 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'research.list': (params) => research().list(params),
     'research.show': ({ work: id }) => research().show(id),
     'research.change': (params) => research().change(params),
-    'direction.list': (params) => research().directions(params),
-    'topic.show': (params) => research().topic(params),
-    'research.say': async (params) => research().say(params, params.kind === 'feedback' && params.topic !== undefined ? await scheduled(params.project) : []),
+    'direction.list': (params, signal) => research().directions(params, signal),
+    'topic.show': (params, signal) => research().topic(params, signal),
+    'research.say': async (params, signal) =>
+      research().say(params, params.kind === 'feedback' && params.topic !== undefined ? await scheduled(params.project) : [], signal),
     'research.cleanable': () => research().clean({ delete: false, limit: 0 }),
     'research.clean': async (params) => {
       if (!params.delete) return research().clean(params)

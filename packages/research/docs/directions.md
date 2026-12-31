@@ -17,9 +17,9 @@ The files are `projects/<project>/research/` and `projects/<project>/learning/` 
 ## What an answer leaves out
 
 - `unread` names each file that could not be used, with why and in no word of it. Of many, some are named and `omitted` counts the others. What stands in such a file is not known.
-- A field that the reader does not know, such as `private` of a direction, is not told. An email is `[email]`.
-- A text over 4,000 characters is cut, and so is a long list: the entry then has `cut`. The text of a report is never cut: it comes in parts, the next one from `nextOffset`.
-- The Host answers these three in a thread, one call after the other. A call that takes over 20 seconds there is refused.
+- A field that the reader does not know, such as `private` of a direction, is not told. An email is `[email]`; the rest of an address of the web that holds one stays.
+- A text over 4,000 characters is cut, and so is a long list: the entry then has `cut`, or the list `omitted`. Of feedback, amendments, new directions that wait and words that were not carried out the newest stay. The text of a report is never cut: it comes in parts, the next one from `nextOffset`. When `updated` changed between two parts, begin again.
+- The Host answers these three in a thread, one call after the other. A call that takes over 20 seconds there is refused, and one whose client is gone before its turn is not carried out.
 
 ## Hand in what the operator said
 

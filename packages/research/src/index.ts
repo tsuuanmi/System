@@ -61,10 +61,11 @@ export interface ResearchService {
   topics(): TopicResults
   change(params: Params<'research.change'>): Promise<Result<'research.change'>>
   clean(params: Params<'research.clean'>): Promise<Result<'research.clean'>>
-  directions(params: Params<'direction.list'>): Promise<Result<'direction.list'>>
-  topic(params: Params<'topic.show'>): Promise<Result<'topic.show'>>
+  /** A call of these three whose `signal` ends before its turn comes is not carried out. */
+  directions(params: Params<'direction.list'>, signal?: AbortSignal): Promise<Result<'direction.list'>>
+  topic(params: Params<'topic.show'>, signal?: AbortSignal): Promise<Result<'topic.show'>>
   /** `scheduled`: the topics that the Schedules of the Project name. */
-  say(params: Params<'research.say'>, scheduled: string[]): Promise<Result<'research.say'>>
+  say(params: Params<'research.say'>, scheduled: string[], signal?: AbortSignal): Promise<Result<'research.say'>>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -140,26 +141,29 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   ctx.effect(() => () => stopping.abort(), 'the thread that reads the directions')
   let reading: Promise<unknown> = Promise.resolve()
   /** One thread at a time: each may take much memory, and no two words are written at once. */
-  function inOneThread<T>(asked: Asked): Promise<T> {
-    const done = reading.then(() => inThread(hostHome(), asked, stopping.signal)) as Promise<T>
+  function inOneThread<T>(asked: Asked, signal?: AbortSignal): Promise<T> {
+    const done = reading.then(() => {
+      if (signal?.aborted) throw new ApiError('refused', 'its caller did not wait for it, so nothing was done')
+      return inThread(hostHome(), asked, stopping.signal)
+    }) as Promise<T>
     reading = done.catch(() => {})
     return done
   }
 
   ctx.provide('research', {
-    async directions(params) {
+    async directions(params, signal) {
       if (params.project !== undefined) requireProject(params.project)
-      return inOneThread({ read: 'directions', params })
+      return inOneThread({ read: 'directions', params }, signal)
     },
-    async topic(params) {
+    async topic(params, signal) {
       requireProject(params.project)
-      return inOneThread({ read: 'topic', params })
+      return inOneThread({ read: 'topic', params }, signal)
     },
-    async say(params, scheduled) {
+    async say(params, scheduled, signal) {
       const { project } = params
       requireProject(project)
       const topics = [...(topicResults(work.facts().works).get(project)?.keys() ?? []), ...scheduled]
-      return inOneThread({ say: params, named: topics.map((topic) => `${project}/${topic}`) })
+      return inOneThread({ say: params, named: topics.map((topic) => `${project}/${topic}`) }, signal)
     },
     async list(params) {
       if (params.project !== undefined) requireProject(params.project)

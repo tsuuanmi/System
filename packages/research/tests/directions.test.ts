@@ -130,6 +130,29 @@ test(
       unread: none,
     })
     await assert.rejects(ask('topic.show', { project: 'shop', topic: 'none' }), refusal('not_found', /^topic: /))
+
+    // An address with an @ that begins no email stays whole, in a field and in a text; an email in one is taken out alone.
+    const whole = [
+      'https://medium.com/@jane.doe/retry-budgets',
+      'https://social.example/@jane@social.example/1',
+      'https://unpkg.com/react@18.2.0/umd/react.js',
+      'https://unpkg.com/react@19.0.0-beta.min.js',
+      'https://github.com/a/b/tree/main/node_modules/@types/node/index.d.ts',
+      'https://example.com/logo@2x.png',
+    ]
+    const mailed = 'https://example.com/list?of=ann@example.com&page=2'
+    const mail = 'Ask <ann@example.com>, ann.lee+x@mail.example.com or mailto:@ann@example.com'
+    put('learning/retries.yml', { ...report([...whole, mailed, mail].join(' ')), insights: whole.slice(0, 3).map((source) => ({ ...INSIGHT, source })) })
+    put('research/topics/retries.yml', { title: 'Retries', points: [{ ...POINT, sources: [...whole, mailed] }] })
+    const cited = await ask('topic.show', { project: 'shop', topic: 'retries' })
+    const without = 'https://example.com/list?of=[email]&page=2'
+    assert.deepEqual(cited.outline!.points[0]!.sources, [...whole, without])
+    assert.deepEqual(
+      cited.report!.insights.map((one) => one.source),
+      whole.slice(0, 3),
+    )
+    assert.equal(cited.report!.text, [...whole, without, 'Ask <[email]>, [email] or mailto:@[email]'].join(' '))
+    put('learning/retries.yml', report('# Retries\nSee https://example.com/c\n'))
     await assert.rejects(ask('topic.show', { project: 'nowhere', topic: 'retries' }), refusal('not_found', /^project: /))
 
     put('research/directions/bad.yml', 'title: [secret')
@@ -222,6 +245,27 @@ test('a long answer comes in pages, each entry that was shortened says so, and a
   assert.deepEqual(named, ['cheap', 'orders', ...Array.from({ length: 130 }, (_, n) => `R${n}`)])
   assert.ok(pages > 1)
   assert.equal((await ask('direction.list', { limit: 1 })).next, 1)
+
+  // Of a list that is cut the newest stay.
+  const long = 'x'.repeat(1000)
+  const days = Array.from({ length: 40 }, (_, n) => new Date(Date.now() - (40 - n) * 3_600_000).toISOString())
+  const taken = { at: new Date().toISOString(), result: 'refused', why: 'no' }
+  for (const [n, at] of days.entries()) {
+    const press = { id: `p-${String(n).padStart(16, '0')}`, at, by: 'session', kind: 'direction', goal: long }
+    put(`research/inbox/${press.id}.json`, JSON.stringify(press))
+    put(`research/inbox/refused/${press.id}.json`, JSON.stringify({ ...press, taken }))
+  }
+  put('research/topics/retries.yml', { title: 'Retries', points: [], amendments: days.map((at) => ({ at, what: long, why: 'Asked.' })) })
+  const { starting, refused } = await ask('direction.list', {})
+  const { amendments, cut } = (await show({})).outline!
+  assert.equal(cut, true)
+  for (const list of [starting.items, refused.items, amendments]) {
+    assert.ok(list.length > 5 && list.length < 40)
+    assert.deepEqual(
+      list.map((one) => one.at),
+      days.toReversed().slice(0, list.length),
+    )
+  }
 })
 
 test('each kind of word that is handed in is one file that the reader of the page takes and shows as done', LIMIT, async (t) => {
@@ -273,6 +317,8 @@ test('each kind of word that is handed in is one file that the reader of the pag
   )
   // A Topic that only a Schedule names.
   await say({ kind: 'feedback', topic: 'weekly', text: 'Good.' }, { topic: 'weekly', text: 'Good.' }, 'weekly', 'Send', '')
+  const waits = await ask('topic.show', { project: 'shop', topic: 'weekly' })
+  assert.deepEqual([waits.feedback!.map((one) => one.text), waits.outline, waits.report], [['Good.'], undefined, undefined], 'also of a Topic without a file')
   for (const [id, said, words, state] of [
     ['O1', 'used', 'Use', 'proposed'],
     ['O2', 'approved', 'Approve', 'proposed'],
@@ -369,8 +415,13 @@ test('a session on another device is refused each of these operations, and the H
   // One after the other, so that the last is asked well after the read began.
   for (let n = 0; n < 20; n++) await ask('host.status', {})
   assert.equal(read, false, 'the Host answered 20 times before the files were read')
+  // Its caller goes before its turn comes.
+  const left = call(socketPath(home), 'research.say', { project: 'shop', kind: 'direction', goal: 'Why?' }, { timeoutMs: 50 })
+  await assert.rejects(left, /did not answer/)
+  assert.equal(read, false, 'it was still waiting')
   await ask('direction.list', { project: 'library' })
   assert.equal(read, true, 'one read at a time')
+  assert.deepEqual(files(), [], 'what nobody waits for any more is not written')
   assert.equal((await reading).directions.length, 3)
 })
 

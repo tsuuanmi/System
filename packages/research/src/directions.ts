@@ -5,7 +5,6 @@
  */
 import { parentPort, workerData } from 'node:worker_threads'
 import type { Params, Result } from '@system/api'
-import { withoutEmails } from '@system/work/report'
 import { createInbox, directionTakes, MOST_TEXT, MOST_WAITING, resultTakes, seenOf, type Refusal, type Stood } from './inbox.ts'
 import type { Learning } from './learning.ts'
 
@@ -20,6 +19,16 @@ type Shown = Result<'topic.show'>
 
 /** The most characters of a text in an entry, of the JSON of a list in it, of a page, and of a part of a report. One answer carries 1 MiB. */
 const MOST = { text: 4000, list: 20_000, page: 60_000, report: 40_000 }
+
+/**
+ * The text without the emails in it. An address of the web can hold an `@` too, and a source must stay what it is: no part of an email
+ * goes over a `/`, `?`, `=` or `&`, a name after `/@` is that of a page or a package, and `18.2.0` or `2x.` after the `@` is no domain.
+ */
+const withoutEmails = (text: string) =>
+  text.replace(
+    /[^\s@<>()[\]"'`,;:/?#=&]{1,64}(?<!\/@[^\s@<>()[\]"'`,;:/?#=&]{1,64})@(?![v^~]?\d+\.\d|\dx\.)[^\s@<>()[\]"'`,;:/?#=&]{1,255}\.[A-Za-z]{2,}/g,
+    '[email]',
+  )
 
 /** The entry without emails, each text and list in it cut to its size; `cut` says that one was. */
 function shortened<T extends object>(entry: T): T & { cut?: true } {
@@ -106,9 +115,9 @@ function directions(home: string, { project, waiting, after, limit }: Params<'di
   return {
     directions: items.filter((one) => 'direction' in one),
     results: items.filter((one) => !('direction' in one)),
-    starting: some(feedback.starting.map(({ project, at, goal }) => ({ project, at, goal }))),
+    starting: some(newest(feedback.starting).map(({ project, at, goal }) => ({ project, at, goal }))),
     refused: some(
-      feedback.refused.map(({ id: _, words: __, ...press }) => {
+      newest(feedback.refused).map(({ id: _, words: __, ...press }) => {
         if (press.kind !== 'answer') return press
         const { outcome: result, ...rest } = press
         return { ...rest, result }
@@ -128,20 +137,21 @@ function topic(home: string, { project, topic, point, offset }: Params<'topic.sh
   // A file past the first 200 is one of these only where that of the Topic was not found.
   const parts = ['projects', 'research', 'research/inbox', ...(outline ? [] : ['research/topics', at.outline]), ...(known ? [] : ['learning', at.report])]
   const unread = unreadOf(learning).filter(({ file }) => parts.includes(file))
-  if (!outline && !known && !unread.length) return undefined
+  const waiting = feedback.said.filter(isIt)
+  if (!outline && !known && !unread.length && !waiting.length) return undefined
   const points = outline && paged(outline.points, point, outline.points.length)
   const text = withoutEmails(known?.note ?? '')
   let end = Math.min(text.length, offset + MOST.report)
   // No part ends within a character of two halves.
   if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1] ?? '')) end--
   const title = outline?.title ?? known?.title
-  const said = newest([...(outline?.feedback ?? []), ...feedback.said.filter(isIt).map(({ at, text }) => ({ at, text }))])
+  const said = newest([...(outline?.feedback ?? []), ...waiting.map(({ at, text }) => ({ at, text }))])
   return {
     ...shortened({ project, topic, ...(title === undefined ? {} : { title }), ...(point || offset ? {} : { feedback: said }) }),
     ...(points && !offset
       ? {
           outline: {
-            ...shortened({ ...(outline.direction === undefined ? {} : { direction: outline.direction }), amendments: outline.amendments }),
+            ...shortened({ ...(outline.direction === undefined ? {} : { direction: outline.direction }), amendments: newest(outline.amendments) }),
             points: points.items,
             count: outline.points.length,
             ...(points.next === undefined ? {} : { nextPoint: points.next }),
@@ -203,7 +213,10 @@ async function answer(home: string, asked: Asked): Promise<Answered> {
   if (asked.read === 'directions') return { result: directions(home, asked.params) }
   const result = topic(home, asked.params)
   if (result) return { result }
-  return { code: 'not_found', why: 'topic: the Project has neither an outline nor a joined report of it; project_list gives its topics' }
+  return {
+    code: 'not_found',
+    why: 'topic: the Project has neither an outline nor a joined report of it, and no feedback on it waits; project_list gives its topics',
+  }
 }
 
 const { home, asked } = workerData as { home: string; asked: Asked }
