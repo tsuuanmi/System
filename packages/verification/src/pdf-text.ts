@@ -128,7 +128,7 @@ export async function pdfText(
   child.stdin.on('error', () => {}).end(pdf)
   let marked: string
   try {
-    // A word takes up to about 20 times its characters with its box. They are read as they come and not kept.
+    // With its box a word takes about 100 characters, whatever its length. The boxes are read as they come and not kept.
     marked = await markRaised(output, addAbortSignal(limits.signal, child.stdout.setEncoding('utf8')), 8 * limits.characters)
   } finally {
     child.kill('SIGKILL')
