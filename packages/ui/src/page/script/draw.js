@@ -53,8 +53,8 @@ const draw = () => {
   if (!own(V, r)) r = 'home'
   projectsNow = projectNames()
   $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
-  // A Topic or a product that is a page of its own on a phone names its Project itself.
-  $('pj').innerHTML = !wide() && (r === 'research' ? topicOf(tree()) : r === 'operations' && productAt()) ? '' : projectBar()
+  // A Topic, a direction or a product that is a page of its own on a phone names its Project itself.
+  $('pj').innerHTML = !wide() && (r === 'research' ? openIn(places()).x : r === 'operations' && productAt()) ? '' : projectBar()
   agedAs = late()
   const at = rolls().map((x) => [x.id, x.scrollLeft, x.scrollTop])
   lanes = []

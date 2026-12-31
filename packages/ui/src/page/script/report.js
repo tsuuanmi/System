@@ -1,4 +1,4 @@
-// The report of a Topic: its note, with a box at the top, its contents, and its sources behind small numbers.
+// The report of a Topic: its note, with a box at the top, its contents, what came of it, and its sources behind small numbers.
 
 // The report that is shown: whose it is, its parts as HTML, its headings and its sources.
 let paper
@@ -116,9 +116,12 @@ const paperOf = (t) => {
       .replace(FOOT, '')
       .split(/\s+/)
       .filter((x) => /[\p{L}\p{N}]/u.test(x)).length,
-    texts = [...feet.values()]
+    texts = [...feet.values()],
+    came = resultsHtml(t)
   // A mark in the text of a footnote stays as it is written.
   feet = new Map()
+  // What came of the report is its last heading of the contents.
+  if (came) note.heads.push({ level: 2, words: 'Results' })
   return {
     ...note,
     before,
@@ -126,6 +129,9 @@ const paperOf = (t) => {
     inBox,
     // A line across before a heading parts nothing that the heading does not.
     rest: sections(together(rest)).replace(/<hr>(?=(<\/div><\/section>)?<section>)/g, ''),
+    came:
+      came &&
+      `<section><h${note.base + 1} id="head-${note.heads.length}" class="s2" tabindex="-1">Results</h${note.base + 1}><div>${came}</div></section>`,
     minutes: Math.max(1, Math.round(words / 220)),
     sources: texts.map(([k, text]) => ({ k, seen: cites.has(k), ...sourceOf(text) })),
   }
@@ -161,7 +167,7 @@ const reportHtml = (t, title, broad) =>
     .map((s) => bad(trouble(s) && (t.schedules.length > 1 ? `${s.name}: ` : '') + trouble(s)))
     .join(
       '',
-    )}${paper.before}${paper.box}${broad || !paper.heads.length ? '' : `<nav class="toc" aria-label="Contents">${fold('contents ' + t.key, 'Contents', contents())}</nav>`}${paper.rest}${paper.sources.length ? sourcesHtml() : ''}${broad || !isAsked(t) ? '' : behind(t)}</article>`
+    )}${paper.before}${paper.box}${broad || !paper.heads.length ? '' : `<nav class="toc" aria-label="Contents">${fold('contents ' + t.key, 'Contents', contents())}</nav>`}${paper.rest}${paper.came}${paper.sources.length ? sourcesHtml() : ''}${broad || !isAsked(t) ? '' : behind(t)}</article>`
 
 // The heading that is being read is marked in the contents: the last one that reached the top of what scrolls, or the one that was
 // pressed until the place changes, since a heading near the end may not reach the top.

@@ -90,7 +90,7 @@ Then ask for `status` in the client. Anything else: [When a device does not get 
 2. picks an item of its work list, a new id for one, or a topic ([which](submit-and-follow.md#what-it-is-for));
 3. calls `work_submit` once, with that `item` or `topic`, or neither for a review or a repair, a `key` of its own and, without a repository, its `project`, and [follows it](submit-and-follow.md).
 
-A repository is a full path on the Host's machine. **With a [`research`](ask-for-research.md) Work the Project's Memory can reach outside websites**: choose a Project where that is allowed.
+A repository is a full path on the Host's machine. **The Task of a [`research`](ask-for-research.md) or `brainstorm` Work can reach outside websites.**
 
 ## Renew one
 

@@ -7,7 +7,7 @@ covers: [packages/work/workflows/research.yml, packages/work/workflows/investiga
 - `research` answers from the web. It needs Accounts with `research.investigate`, whose Workers can open pages, and with `research.synthesis`.
 - `investigate` answers from the files of an approved repository at a pinned commit. It needs `investigate.report`, on an Account whose Worker reads a checkout.
 
-**A `research` question goes to outside websites**, and with it the Project's Memory. Put in them no code, data, sample or customer details, internal names or secrets: read on the machine what must stay there, and ask in general terms.
+**A `research` question can go to outside websites**. Put in it no code, data, sample or customer details, internal names or secrets: read on the machine what must stay there, and ask in general terms.
 
 ## Which tool
 
@@ -26,7 +26,7 @@ No tool reads the joined report of a Topic: it is on the page Research of the da
 ## Ask
 
 1. Look in the notes, then in `research_list` with a word of the question in `text` and the default limit.
-2. Choose the Project and topic. Where a Memory may not go to outside websites, take a Project for research without one.
+2. Choose the Project and topic.
 3. Ask one question a Work, with at most about three points: of more, some are often not found. A check reads [a limited number](../../packages/verification/docs/citations.md#write-a-quotation) of quotations.
 4. Write [the fields](write-a-task.md#the-fields-of-each-workflow), with the points of `evidence` numbered.
 5. Submit the questions together, then wait for each:
