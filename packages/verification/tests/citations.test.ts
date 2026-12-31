@@ -8,7 +8,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import net, { type AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
+import timers, { setTimeout as sleep } from 'node:timers/promises'
 import tls from 'node:tls'
 import { test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
@@ -579,35 +579,53 @@ test('all checks together send the service of PubMed Central at most three reque
     if (host === 'moved.test') return res.writeHead(302, { location: `https://${paperService}/moved` }).end()
     res.end(host === paperService ? sharedPaper : browserWall)
   })
-  // The clock and the timers move only in `send`; the time limit of a page stays real. The clock starts behind each turn that an earlier test took.
-  let now = performance.now() + 1000
+  // The clock moves only in `send`, to the end of the next wait; the time limit of a page stays real. It starts behind each turn that an earlier test took.
+  let now = Math.ceil(performance.now()) + 1000
   t.mock.method(performance, 'now', () => now)
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const waits = new Set<{ until: number; wake: () => void }>()
+  const timer = t.mock.method(timers, 'setTimeout', async (ms: number, _value?: unknown, { signal }: { signal?: AbortSignal } = {}) => {
+    signal?.throwIfAborted()
+    await new Promise<void>((wake, end) => {
+      const wait = { until: now + ms, wake }
+      waits.add(wait)
+      signal?.addEventListener('abort', () => {
+        waits.delete(wait)
+        end(signal.reason)
+      })
+    })
+  })
   // The program imports its timer by name, which follows the mock only after this.
   syncBuiltinESMExports()
   t.after(() => {
-    t.mock.timers.reset()
+    timer.mock.restore()
     syncBuiltinESMExports()
   })
-  const settle = () => new Promise<void>((done) => setImmediate(done))
+  /** Lets the program go on. It throws after the time limit of the test, which alone does not end a loop. */
+  const settle = async () => {
+    t.signal.throwIfAborted()
+    await new Promise<void>((done) => setImmediate(done))
+  }
   let asked = 0
   const local: ResolveAddress = async (host) => {
     if (host.replace(/\.$/, '') === paperService) asked++
     return '127.0.0.1'
   }
-  /** Runs what sends `count` requests to the service. Time stands still until the program is at the turn of each, and again when all are sent. */
+  /**
+   * Runs what sends `count` requests to the service. Time stands still until the program is at the turn of each, and again
+   * when all are sent. A run that ends with fewer fails.
+   */
   const send = async <T>(count: number, run: () => Promise<T>): Promise<T> => {
     asked = requests.length = sent.length = 0
-    const done = run()
-    while (asked < count) await settle()
+    let ended = false
+    const done = run().finally(() => (ended = true))
+    while (asked < count && !ended) await settle()
     await settle()
-    for (const end = now + 10_000; sent.length < count; await settle()) {
-      assert.ok(now < end, 'the program waits by the clock of the test')
-      now++
-      t.mock.timers.tick(1)
+    for (; sent.length < count && !ended; await settle()) {
+      if (waits.size) now = Math.min(...[...waits].map(({ until }) => until))
+      for (const wait of waits) if (wait.until <= now && waits.delete(wait)) wait.wake()
     }
     const result = await done
-    assert.deepEqual([requests.length, sent.length], [count, count], 'each request has its time')
+    assert.deepEqual([requests.length, sent.length], [count, count], 'each request is sent, and has its time')
     return result
   }
   const gate = citationWorkers(local)[1]!
