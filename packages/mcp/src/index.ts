@@ -42,14 +42,13 @@ const researchSteps = `Steps of a research:
  * characters, so the choice of a Workflow comes first; the longer guidance is the skill in `skills/system`.
  */
 export const instructions = `Use System to have a Worker carry a whole task on this machine's Host and keep the record: a change to a repository, a question to answer from sources, a choice to prepare. ${choosing}
-A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker of the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it.
-Read the notes of the project with notes_show before work, and when the operator settles something that stays true, keep it with notes_add, in their words, never a secret.
-
-A repository change runs in a worktree, and the Check runs on the exact result.
+A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker of the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
+Read the notes with notes_show before work, and when the operator settles something that stays true, keep it with notes_add, in their words, never a secret.
+A repository change runs in a worktree; the Check runs on the exact result.
 ${taskShape}
 ${researchSteps}
 Submit a Work once and keep its ID. Without a key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch or a new key starts a new Work.
-When the operator asks how System is doing, call status first: it has Works, failures, the Accounts, the pull requests and what waits for them. unknown there means not known, never that nothing waits.
+When the operator asks how System is doing, call status first: it has all, also what waits for them. unknown there means not known, never that nothing waits.
 See a Work again with work_show; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
 work_wait waits briefly: call it again if running, or use system work wait --work <id> for a longer wait.
 ${reading}

@@ -57,6 +57,7 @@ test('initialize tells the client when to use System, which Workflow takes which
     'no candidate and no Check',
     'result names the Artifact',
     'use system work wait --work <id> for a longer wait',
+    'read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator',
   ])
     assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.match(c.initialized.instructions, /^Use System /, 'a client may show only the start, so the choice comes first')
@@ -66,7 +67,7 @@ test('initialize tells the client when to use System, which Workflow takes which
 
   assert.match(
     c.initialized.instructions,
-    /^Read the notes of the project with notes_show before work, and when the operator settles something that stays true, keep it with notes_add, in their words, never a secret\.$/m,
+    /^Read the notes with notes_show before work, and when the operator settles something that stays true, keep it with notes_add, in their words, never a secret\.$/m,
   )
   assert.match(c.initialized.instructions, RESEARCH_FIELDS)
   const [tell, ...mark] = steps(c.initialized.instructions).slice(RESEARCH.length)

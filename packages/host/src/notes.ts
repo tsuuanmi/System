@@ -10,10 +10,10 @@ import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, realpath, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ApiError, NOTES, type Params, type Result } from '@system/api'
-import { commitFile, committedFile, GitError } from '@system/git'
+import { commitFile, committedFile, GitError, type NotCommitted } from '@system/git'
 import type { Facts } from '@system/work'
 import { requireNamed } from './projects.ts'
-import { headingsOf } from './status.ts'
+import { headingsOf, unfenced } from './status.ts'
 
 type Projects = Facts['projects']
 type Note = (typeof NOTES)[number]
@@ -126,8 +126,8 @@ const SECRETS: [what: string, form: RegExp][] = [
 
 /**
  * A text as one line of an entry, or why it is none. White space and characters that do not show become one space. A `<` that
- * could begin a comment or an element is written as `&lt;`, and an id loses its brackets: only the Host's own words say which
- * entry took the place of which.
+ * could begin a comment or an element is written as `&lt;`, the colon of the word `Why:` as `&#58;`, and an id loses its
+ * brackets: only the Host's own words say where a text ends and which entry took the place of which.
  */
 function lineOf(field: string, given: string): string {
   const secret = SECRETS.find(([, form]) => form.test(given))
@@ -137,10 +137,14 @@ function lineOf(field: string, given: string): string {
     .replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
     .trim()
     .replace(/<(?=[A-Za-z/!?])/g, '&lt;')
-    .replace(/\[(n-[0-9a-f]{8})\]/g, '$1')
+    .replace(/(?<!\S)Why:(?!\S)/g, 'Why&#58;')
+    .replace(/\[+(n-[0-9a-f]{8})\]+/g, '$1')
   if (text === '') throw refused(`${field}: it is empty but for characters that do not show`)
   return text
 }
+
+/** What stands between the text of an entry and its reason. */
+const WHY = ' Why: '
 
 interface Entry {
   /** The number of its line. */
@@ -148,26 +152,42 @@ interface Entry {
   line: string
   stamp: string
   id: string
-  /** What stands after the id. */
-  said: string
+  /** Whose word it is, by which client. */
+  who: string
+  text: string
+  why?: string
+  /** The entry whose place it took. */
+  replaces?: string
   /** The entry that took its place, where the line says so. */
   by?: string
 }
+/** The entries among the lines. No text holds the words that part one, but for what a person wrote by hand (`lineOf`). */
 function entriesOf(lines: readonly string[]): Entry[] {
   return lines.flatMap((raw, n) => {
     const line = raw.replace(/\r$/, '')
     const [, stamp, id, said] = /^- (\d{4}-\d\d-\d\d \d\d:\d\d UTC) \[(n-[0-9a-f]{8})\] (.*)$/.exec(line) ?? []
     if (stamp === undefined) return []
     const by = / Replaced by \[(n-[0-9a-f]{8})\] on [\d-]{10} [\d:]{5} UTC\.$/.exec(said!)?.[1]
-    return [{ n, line, stamp, id: id!, said: said!, ...(by === undefined ? {} : { by }) }]
+    const old = / Replaces \[(n-[0-9a-f]{8})\] of /.exec(said!)
+    const own = said!.slice(0, old?.index)
+    const who = /^(?:operator|a session's own conclusion), from [^:]*: /.exec(own)?.[0] ?? ''
+    const [text, ...why] = own.slice(who.length).split(WHY)
+    return [
+      {
+        ...{ n, line, stamp, id: id!, who, text: text! },
+        ...(why.length === 0 ? {} : { why: why.join(WHY) }),
+        ...(old === null ? {} : { replaces: old[1]! }),
+        ...(by === undefined ? {} : { by }),
+      },
+    ]
   })
 }
 
-/** The first words of an entry, without whose they are. */
-function firstWords({ said }: Entry): string {
-  const text = [...said.replace(/^(?:operator|a session's own conclusion), from [^:]*: /, '')]
-  if (text.length <= FIRST_WORDS) return text.join('')
-  const cut = text.slice(0, FIRST_WORDS + 1).join('')
+/** The first words of the text of an entry. */
+function firstWords({ text }: Entry): string {
+  const characters = [...text]
+  if (characters.length <= FIRST_WORDS) return text
+  const cut = characters.slice(0, FIRST_WORDS + 1).join('')
   return `${cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut}…`
 }
 
@@ -179,8 +199,9 @@ function placed(path: string, lines: readonly string[], entry: string): string {
   const heading = headings.findIndex((n) => /^## Remembered\s*$/.test(lines[n]!))
   const end = heading === -1 ? lines.length : (headings[heading + 1] ?? lines.length)
   const before = lines.slice(0, end)
+  const plain = new Set(unfenced(before))
   let comment = false
-  for (const line of before) comment = comment ? !line.includes('-->') : /^\s*(?:(?:[-*+]|\d+[.)])\s+)*<!--(?!.*-->)/.test(line)
+  for (const [n, line] of before.entries()) comment = comment ? !line.includes('-->') : plain.has(n) && /^\s*(?:(?:[-*+]|\d+[.)])\s+)*<!--(?!.*-->)/.test(line)
   // Where a heading would be none for `status`, the text before it would go on over the entry.
   const open = !headingsOf([...before, '# x']).includes(end) ? 'code block' : comment ? 'comment' : undefined
   if (open) throw refused(`${path} has a ${open} that is not closed before the place of the new line; close it, then send this request again`)
@@ -265,12 +286,21 @@ const heldText = async (root: string, path: string) =>
     : ''
 const holds = (held: string, line: string) => held.includes(`\n${line}\n`)
 
+/** Why git was not given the note, or does not hold it. */
+const LEFT: Record<NotCommitted, (path: string) => string> = {
+  ignored: (path) => `git ignores ${path}`,
+  hidden: (path) => `git was told to pass over changes of ${path} (git update-index), so its last commit may not have the line`,
+  elsewhere: (path) => `the git repository of the Host home does not hold ${path}: a directory above it is a repository of its own`,
+  unfinished: () =>
+    'a merge, revert, cherry-pick or rebase is under way in the Host home, so nothing was committed; end it, and an add to this note after that commits the line',
+}
+
 /** Commits the note with the entry `id`, unless the commit of another add took `line` along, and gives the reason when it could not. */
 async function commit(root: string, project: string, note: Note, { id, line }: { id: string; line: string }): Promise<string | undefined> {
   if (!(await hasGit(root))) return 'the Host home is not a git repository'
   const path = pathOf(project, note)
   const until = Date.now() + COMMIT_MS
-  const busy = 'git is busy in the Host home, or its file .git/index.lock was left behind; the next add to this note commits the line'
+  const busy = 'git is busy in the Host home, or its file .git/index.lock was left behind; an add to this note after that commits the line'
   const work = inTurn(root, async () => {
     if (Date.now() > until) return busy
     try {
@@ -279,7 +309,8 @@ async function commit(root: string, project: string, note: Note, { id, line }: {
       const now = entriesOf((await readNote(root, path))?.bytes.toString().split('\n') ?? [])
       const others = now.map((one) => one.id).filter((one) => one !== id && !held.includes(`[${one}]`))
       const message = `Notes of ${project}, ${note}: ${[id, ...others].slice(0, MOST_NAMED).join(', ')}`
-      return (await commitFile(root, path, message, until)) ? undefined : `git ignores ${path}`
+      const left = await commitFile(root, path, message, until)
+      return left && LEFT[left](path)
     } catch (error) {
       // What git says can quote a file, so only its kind is told.
       if (!(error instanceof GitError)) return 'the note could not be read again'
@@ -302,11 +333,11 @@ async function commit(root: string, project: string, note: Note, { id, line }: {
 export async function addNote(home: string, projects: Projects, params: Params<'notes.add'>): Promise<Result<'notes.add'>> {
   const { project, note, by, replaces } = params
   const [text, from] = [lineOf('text', params.text), lineOf('from', params.from)]
-  const why = params.why === undefined ? '' : ` Why: ${lineOf('why', params.why)}`
+  const why = params.why === undefined ? undefined : lineOf('why', params.why)
   requireNamed(home, projects, project)
   const root = await realpath(home)
   const path = pathOf(project, note)
-  const said = `${by === 'operator' ? 'operator' : "a session's own conclusion"}, from ${from}: ${text}`
+  const who = `${by === 'operator' ? 'operator' : "a session's own conclusion"}, from ${from}: `
 
   const full = refused(
     `${path} would be over ${MOST_NOTE / 1024} KiB with this line, and nothing was written; replace or shorten entries first, or move out what no longer holds`,
@@ -323,17 +354,16 @@ export async function addNote(home: string, projects: Projects, params: Params<'
       throw refused(`${path} is not there: begin the notes of the Project first, as docs/operations/begin-project-notes.md says`)
     // To look through a far longer one would hold the Host, and no line of an add makes it fit.
     if (before && before.bytes.length > MOST_LOOKED) throw full
-    const lines = (before?.bytes.toString() ?? '').split('\n')
+    const whole = before?.bytes.toString() ?? ''
+    // Some editors begin a file with a byte order mark, which is no part of its first line.
+    const mark = whole.startsWith('\uFEFF') ? '\uFEFF' : ''
+    const lines = whole.slice(mark.length).split('\n')
     const entries = entriesOf(lines)
 
-    const same = (one: Entry) =>
-      one.by === undefined && ['', ' Why: ', ' Replaces ['].some((next) => (next ? one.said.startsWith(said + next) : one.said === said))
-    const twin = entries.find(same)
+    const twin = entries.find((one) => one.by === undefined && one.who === who && one.text === text)
     const [old, ...more] = replaces === undefined ? [] : entries.filter(({ id }) => id === replaces)
     if (twin) {
-      const whole = twin.said === said + why || twin.said.startsWith(`${said}${why} Replaces [`)
-      const did = replaces === undefined || twin.said.includes(` Replaces [${replaces}] of `) || (twin === old && whole)
-      if (did) return { id: twin.id, line: twin.line, duplicate: true }
+      if (replaces === undefined || twin.replaces === replaces || (twin === old && twin.why === why)) return { id: twin.id, line: twin.line, duplicate: true }
       if (old && twin !== old)
         throw refused(
           `replaces: the same words are in the note already, as ${twin.id}, which does not replace ${old.id}; nothing was written. Say in other words what holds now`,
@@ -349,11 +379,12 @@ export async function addNote(home: string, projects: Projects, params: Params<'
     do id = `n-${randomBytes(4).toString('hex')}`
     while (entries.some((one) => one.id === id))
     const stamp = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`
-    const line = `- ${stamp} [${id}] ${said}${why}${old ? ` Replaces [${old.id}] of ${old.stamp}: "${firstWords(old)}"` : ''}`
+    const line = `- ${stamp} [${id}] ${who}${text}${why === undefined ? '' : WHY + why}${old ? ` Replaces [${old.id}] of ${old.stamp}: "${firstWords(old)}"` : ''}`
     const removed = old !== undefined && holds(await heldText(root, path), old.line)
-    if (old && removed) lines.splice(old.n, 1)
+    // Without the last line the one before it is the last, and keeps its end.
+    if (old && removed) lines.splice(old.n, 1, ...(old.n === lines.length - 1 ? [''] : []))
     else if (old) lines[old.n] = lines[old.n]!.replace(/\r?$/, (end) => ` Replaced by [${id}] on ${stamp}.${end}`)
-    const bytes = Buffer.from(placed(path, lines, line))
+    const bytes = Buffer.from(mark + placed(path, lines, line))
     if (bytes.length > MOST_NOTE) throw full
     if (names === undefined)
       await mkdir(join(root, 'projects', project), { mode: 0o700, recursive: true }).catch((error: unknown) => {

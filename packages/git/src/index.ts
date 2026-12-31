@@ -1,6 +1,7 @@
 /**
  * The git operations System runs: one safe `git` call (no hooks, no signing, no prompt), an exact commit pinned from a
- * ref, a detached worktree added and removed, a worktree captured as one exact commit, and a branch created once.
+ * ref, a detached worktree added and removed, a worktree captured as one exact commit, a branch created once, and one file
+ * committed.
  * Callers also use git() for explicit remote fetches and pushes.
  */
 import { execFile } from 'node:child_process'
@@ -606,22 +607,46 @@ const COMMIT_MS = 60_000
 const AGAIN_MS = 200
 
 /**
- * Commit the file `path` of the repository at `top` as it is now, tracked before or not, and no other file: what is staged or
- * changed elsewhere stays so. A lock of another git is waited for until the time `until`, in milliseconds. False when git
- * ignores the file, and then nothing is committed. A file that is as the last commit has it makes no commit. It starts no
- * garbage collection.
+ * What git keeps in its directory while a merge, revert, cherry-pick or rebase is under way, also one whose changes only wait
+ * for a commit. A commit made meanwhile would end that state or become a part of it.
  */
-export async function commitFile(top: string, path: string, message: string, until: number): Promise<boolean> {
-  const call = (...args: string[]) => git(top, ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args, '--', path], placeOf(top), { timeoutMs: COMMIT_MS })
+const UNFINISHED = ['MERGE_HEAD', 'REVERT_HEAD', 'CHERRY_PICK_HEAD', 'MERGE_MSG', 'SQUASH_MSG', 'sequencer', 'rebase-merge', 'rebase-apply']
+
+/**
+ * Why `commitFile` left a file: git ignores it, a merge or the like is `unfinished`, it lies in a repository `elsewhere`, or a
+ * mark in the index keeps its changes `hidden`.
+ */
+export type NotCommitted = 'ignored' | 'unfinished' | 'elsewhere' | 'hidden'
+
+/**
+ * Commit the file `path` of the repository at `top` as it is now, tracked before or not, on the branch that is checked out, and
+ * no other file: what is staged or changed elsewhere stays so. A lock of another git is waited for until the time `until`, in
+ * milliseconds. Nothing is given when the last commit has the file as it is, and else why it was left. It starts no garbage
+ * collection.
+ */
+export async function commitFile(top: string, path: string, message: string, until: number): Promise<NotCommitted | undefined> {
+  const run = (...args: string[]) => git(top, ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args], placeOf(top), { timeoutMs: COMMIT_MS })
+  const call = (...args: string[]) => run(...args, '--', path)
   for (;;) {
     try {
       const state = await call('status', '--porcelain', '--untracked-files=all', '--ignored')
-      if (state === '') return true
-      if (state.startsWith('!!')) return false
+      if (state === '') {
+        const listed = await call('ls-files', '-v')
+        return listed.startsWith('H ') ? undefined : listed === '' ? 'elsewhere' : 'hidden'
+      }
+      if (state.startsWith('!!')) return 'ignored'
+      const places = (await run('rev-parse', ...UNFINISHED.flatMap((name) => ['--git-path', name]))).split('\n').filter(Boolean)
+      if (places.some((place) => existsSync(resolvePath(top, place)))) return 'unfinished'
       // `commit` takes no path that the index does not know.
-      if (state.startsWith('??')) await call('add')
-      await call('commit', '--quiet', '--only', '-m', message)
-      return true
+      const fresh = state.startsWith('??')
+      if (fresh) await call('add')
+      try {
+        await call('commit', '--quiet', '--only', '-m', message)
+      } catch (error) {
+        if (fresh) await call('rm', '--cached', '--force', '--quiet').catch(() => {})
+        throw error
+      }
+      return undefined
     } catch (error) {
       if (!(error instanceof GitError && error.locked) || Date.now() + AGAIN_MS > until) throw error
       await sleep(AGAIN_MS)

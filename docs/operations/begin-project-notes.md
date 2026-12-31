@@ -27,10 +27,12 @@ A repository may be public, so add nothing else:
 
 A session that coordinates work here reads the notes of the project `<name>`
 first and writes them as the work moves, with the tools of the MCP server
-`system` and as the skill `system` says. A session without them follows
-`current/docs/operations/coordinator-notes.md` in the System Host home, which is
-`SYSTEM_HOME` or else `~/.system`. A Worker that a System Host started skips
-this.
+`system` and as the skill `system` says. A session without them edits the files
+by `docs/operations/coordinator-notes.md` of System, whose section "Which
+directory" finds them, also in a Host home at another place. That page is below
+the `root` of `system host status`, and at
+<https://github.com/tsuuanmi/System/blob/main/docs/operations/coordinator-notes.md>.
+A Worker that a System Host started skips this.
 ```
 
 Bring them in by a pull request, and ask the operator before the merge.
