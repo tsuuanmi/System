@@ -36,7 +36,7 @@ A correction needed twice becomes an instruction, and one broken again a check b
 
 - **One subject:** judged again when it, criteria or environment changes.
 - **Pass, fail or no verdict.** Missing, unreadable or unmeasured evidence gives none. A pass needs 0 conditions failed or unknown. `succeeded` is no pass.
-- **Nobody judges their own result:** a program does, or another Account. The installed release's rule judges a change, not the one it proposes; nothing enforces that.
+- **Nobody judges their own result:** a program does, or another Account. One that wrote an older part of a change reviews it only when none that wrote nothing can. The installed release's rule judges a change, not the one it proposes; nothing enforces that.
 - **Operations** also needs that no command failed, which a program checks, and what none does: the release that ran is the commit judged; the case and its files are unchanged since the window began; the window is over, long enough, with enough samples; and each injected fault that took effect is listed.
 
 ## A stable release
