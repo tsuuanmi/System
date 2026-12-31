@@ -204,6 +204,12 @@ test('notes.add puts one line at the end of the section and leaves every other b
   assert.equal(odd.line.replace(LINE, ''), 'operator, from A B: a # b - c d e f &lt;!-- g --> &lt;h1>h&lt;/h1> \\&lt;!-- n-12345678 ``` 1 < 2 Why: ## x')
   assert.equal(read(COORDINATOR), `## Remembered\n\n${alone.line}\n${odd.line}\n`)
 
+  // Zero-width characters and those that turn the direction do not show either; an Arabic sign of the same class does, and what follows an emoji stays.
+  const hidden = await add({ text: 'a\u200Bb\u200D\u2060c\u202Ed\u2066e\u00ADf\u0601g \u2764\uFE0F', why: '\u200Eh\u2069', from: 'A\u200FB' })
+  assert.equal(hidden.line.replace(LINE, ''), 'operator, from A B: a b c d e f\u0601g \u2764\uFE0F Why: h')
+  for (const text of ['\u200B', '\u200B\u200C\u200D\u2060', '\u202E \u2066'])
+    assert.match(await refusal(add({ text })), /^refused: text: .*empty/, JSON.stringify(text))
+
   // Over the command line, and what is refused.
   const { status, stdout } = system('notes', 'add', '--project', 'garden', '--text', 'By hand.', '--by', 'operator', '--from', 'a terminal')
   assert.equal(status, 0)
@@ -346,6 +352,25 @@ test('an entry that git holds leaves the file for the one that replaces it, one 
     write(COORDINATOR, edited)
     assert.match(await refusal(add({ replaces: twin.id })), why)
     assert.equal(read(COORDINATOR), edited)
+  }
+  // An entry that somebody put into a comment or a code block is none: it is said anew, and stays as it is.
+  for (const [open, close] of [
+    ['<!--\n', '\n-->\n'],
+    ['<!-- gone:\n', ' -->\n'],
+    ['```\n', '\n```\n'],
+    ['~~~ text\n', '\n~~~\n'],
+  ]) {
+    const retired = `## Remembered\n\n${open}${twin.line}${close}`
+    write(COORDINATOR, retired)
+    assert.match(await refusal(add({ text: 'Other.', replaces: twin.id })), /^refused: replaces: there is no entry/, open)
+    assert.equal(read(COORDINATOR), retired)
+    const said = await add({ text: 'Twin.' })
+    assert.deepEqual(
+      [said.duplicate, said.id === twin.id, read(COORDINATOR)],
+      [false, false, `${retired}${close === ' -->\n' ? '' : '\n'}${said.line}\n`],
+      open,
+    )
+    assert.equal((await add({ text: 'Twin.' })).id, said.id, 'one after it is an entry')
   }
   // Neither a text nor a reason nor a client can say what only the Host says, however many brackets it has.
   const mark = (id: string) => `Replaced by ${id} on 2026-01-01 00:00 UTC.`
@@ -540,6 +565,75 @@ test('while a merge, revert, cherry-pick or rebase is under way in the Host home
     assert.equal((await add({ text: `After ${what}.` })).committed, true)
     assert.ok(git('show', `HEAD:${COORDINATOR}`).includes(lines[0]!), what)
   }
+})
+
+test('a note in conflict and a home on no branch get no commit: the conflict, the stash and HEAD stay as they were, the reason says which it is, and an add after it commits the lines', {
+  timeout: 300_000,
+}, async (t) => {
+  const { home, read, write, add, git, track } = await site(t, { [COORDINATOR]: '# Garden\n' })
+  track()
+  const main = git('symbolic-ref', '--short', 'HEAD').trim()
+  write(COORDINATOR, '# Garden\n\nStashed.\n')
+  git('stash')
+  write(COORDINATOR, '# Garden\n\nCommitted.\n')
+  git('commit', '--quiet', '-m', 'other', '--', COORDINATOR)
+  assert.equal(spawnSync(GIT, ['-C', home, 'stash', 'pop']).status, 1)
+  const now = () => [git('rev-parse', 'HEAD'), git('ls-files', '--stage'), git('stash', 'list')]
+  const status = () => git('status', '--porcelain', '--', COORDINATOR).slice(0, 2)
+  const conflict = now()
+  assert.equal(status(), 'UU')
+  assert.notEqual(conflict[2], '')
+  assert.deepEqual(
+    readdirSync(join(home, '.git')).filter(
+      (name) => /^(?:(?:MERGE|REVERT|CHERRY_PICK)_HEAD|.*_MSG|rebase-.*|sequencer)$/.test(name) && name !== 'COMMIT_EDITMSG',
+    ),
+    [],
+    'no state file tells of it',
+  )
+  const first = await add({ text: 'In conflict.' })
+  assert.deepEqual([first.committed, /in conflict/.test(first.reason!)], [false, true], first.reason)
+  assert.ok(read(COORDINATOR).includes(first.line))
+  assert.deepEqual(now(), conflict)
+  // Each way in which git holds a path unmerged, by the versions that it has of it: 1 the common one, 2 ours, 3 theirs.
+  const blob = git('rev-parse', `HEAD:${COORDINATOR}`).trim()
+  for (const [state, ...stages] of [
+    ['DD', 1],
+    ['AU', 2],
+    ['UA', 3],
+    ['UD', 1, 2],
+    ['DU', 1, 3],
+    ['AA', 2, 3],
+    ['UU', 1, 2, 3],
+  ] as const) {
+    git('rm', '--cached', '--force', '--quiet', '--', COORDINATOR)
+    execFileSync(GIT, ['-C', home, 'update-index', '--index-info'], { input: stages.map((stage) => `100644 ${blob} ${stage}\t${COORDINATOR}\n`).join('') })
+    assert.equal(status(), state)
+    const before = now()
+    const { committed, reason } = await add({ text: `As ${state}.` })
+    assert.deepEqual([committed, /in conflict/.test(reason!)], [false, true], `${state}: ${reason}`)
+    assert.deepEqual(now(), before, state)
+  }
+  // Somebody ends the conflict.
+  write(COORDINATOR, read(COORDINATOR).replace(/^(?:[<>]{7} .*|={7})\n/gm, ''))
+  git('add', COORDINATOR)
+  assert.equal((await add({ text: 'Ended.' })).committed, true)
+  assert.ok(git('show', `HEAD:${COORDINATOR}`).includes(first.line))
+
+  // On no branch, for a note that git holds and for one that it does not know.
+  git('checkout', '--quiet', '--detach')
+  write(HANDOFF, '# Handoff\n')
+  const detached = now()
+  const lines: string[] = []
+  for (const note of ['coordinator', 'handoff'] as const) {
+    const { committed, reason, line } = await add({ note, text: 'On no branch.' })
+    assert.deepEqual([committed, /on no branch/.test(reason!)], [false, true], reason)
+    lines.push(line)
+  }
+  assert.deepEqual(now(), detached)
+  assert.equal(git('rev-parse', '--symbolic-full-name', 'HEAD').trim(), 'HEAD')
+  git('checkout', '--quiet', main)
+  assert.equal((await add({ text: 'On a branch.' })).committed, true)
+  assert.ok(git('show', `${main}:${COORDINATOR}`).includes(lines[0]!))
 })
 
 test('a text, a reason and a note over their limits, a secret and an odd file are refused without a word of the text, and nothing is written', {

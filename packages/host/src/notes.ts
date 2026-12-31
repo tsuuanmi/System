@@ -125,16 +125,17 @@ const SECRETS: [what: string, form: RegExp][] = [
 ]
 
 /**
- * A text as one line of an entry, or why it is none. White space and characters that do not show become one space. A `<` that
- * could begin a comment or an element is written as `&lt;`, the colon of the word `Why:` as `&#58;`, and an id loses its
- * brackets: only the Host's own words say where a text ends and which entry took the place of which.
+ * A text as one line of an entry, or why it is none. White space and characters that do not show, also those that join, part or
+ * turn others, become one space. A `<` that could begin a comment or an element is written as `&lt;`, the colon of the word
+ * `Why:` as `&#58;`, and an id loses its brackets: only the Host's own words say where a text ends and which entry took the
+ * place of which.
  */
 function lineOf(field: string, given: string): string {
   const secret = SECRETS.find(([, form]) => form.test(given))
   if (secret) throw refused(`${field}: it holds what looks like ${secret[0]}; name the credential and where it is kept, and leave its value out`)
   const text = given
     .toWellFormed()
-    .replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
+    .replace(/[\s\p{Cc}\p{Zl}\p{Zp}[\p{Cf}&&\p{Default_Ignorable_Code_Point}]]+/gv, ' ')
     .trim()
     .replace(/<(?=[A-Za-z/!?])/g, '&lt;')
     .replace(/(?<!\S)Why:(?!\S)/g, 'Why&#58;')
@@ -161,9 +162,25 @@ interface Entry {
   /** The entry that took its place, where the line says so. */
   by?: string
 }
-/** The entries among the lines. No text holds the words that part one, but for what a person wrote by hand (`lineOf`). */
+/** The numbers of the lines that stand in neither a code block nor a comment, and whether a comment is open after the last line. */
+function plainOf(lines: readonly string[]): { plain: Set<number>; comment: boolean } {
+  const plain = new Set(unfenced(lines))
+  let comment = false
+  for (const [n, line] of lines.entries()) {
+    if (comment) plain.delete(n)
+    comment = comment ? !line.includes('-->') : plain.has(n) && /^\s*(?:(?:[-*+]|\d+[.)])\s+)*<!--(?!.*-->)/.test(line)
+  }
+  return { plain, comment }
+}
+
+/**
+ * The entries among the lines; one in a code block or a comment is none. No text holds the words that part one, but for what a
+ * person wrote by hand (`lineOf`).
+ */
 function entriesOf(lines: readonly string[]): Entry[] {
+  const { plain } = plainOf(lines)
   return lines.flatMap((raw, n) => {
+    if (!plain.has(n)) return []
     const line = raw.replace(/\r$/, '')
     const [, stamp, id, said] = /^- (\d{4}-\d\d-\d\d \d\d:\d\d UTC) \[(n-[0-9a-f]{8})\] (.*)$/.exec(line) ?? []
     if (stamp === undefined) return []
@@ -199,11 +216,8 @@ function placed(path: string, lines: readonly string[], entry: string): string {
   const heading = headings.findIndex((n) => /^## Remembered\s*$/.test(lines[n]!))
   const end = heading === -1 ? lines.length : (headings[heading + 1] ?? lines.length)
   const before = lines.slice(0, end)
-  const plain = new Set(unfenced(before))
-  let comment = false
-  for (const [n, line] of before.entries()) comment = comment ? !line.includes('-->') : plain.has(n) && /^\s*(?:(?:[-*+]|\d+[.)])\s+)*<!--(?!.*-->)/.test(line)
   // Where a heading would be none for `status`, the text before it would go on over the entry.
-  const open = !headingsOf([...before, '# x']).includes(end) ? 'code block' : comment ? 'comment' : undefined
+  const open = !headingsOf([...before, '# x']).includes(end) ? 'code block' : plainOf(before).comment ? 'comment' : undefined
   if (open) throw refused(`${path} has a ${open} that is not closed before the place of the new line; close it, then send this request again`)
   /** The end of line that the text before the new one has. */
   const endOf = (line: string | undefined) => (line?.endsWith('\r') ? '\r\n' : '\n')
@@ -291,6 +305,10 @@ const LEFT: Record<NotCommitted, (path: string) => string> = {
   ignored: (path) => `git ignores ${path}`,
   hidden: (path) => `git was told to pass over changes of ${path} (git update-index), so its last commit may not have the line`,
   elsewhere: (path) => `the git repository of the Host home does not hold ${path}: a directory above it is a repository of its own`,
+  conflict: (path) =>
+    `${path} is in conflict in git, so nothing was committed; resolve it and run git add on it, and an add to this note after that commits the line`,
+  detached: () =>
+    'the Host home is on no branch (its HEAD is detached), so nothing was committed; check out a branch, and an add to this note after that commits the line',
   unfinished: () =>
     'a merge, revert, cherry-pick or rebase is under way in the Host home, so nothing was committed; end it, and an add to this note after that commits the line',
 }
@@ -377,7 +395,7 @@ export async function addNote(home: string, projects: Projects, params: Params<'
 
     let id: string
     do id = `n-${randomBytes(4).toString('hex')}`
-    while (entries.some((one) => one.id === id))
+    while (whole.includes(id))
     const stamp = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`
     const line = `- ${stamp} [${id}] ${who}${text}${why === undefined ? '' : WHY + why}${old ? ` Replaces [${old.id}] of ${old.stamp}: "${firstWords(old)}"` : ''}`
     const removed = old !== undefined && holds(await heldText(root, path), old.line)

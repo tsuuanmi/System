@@ -9,7 +9,7 @@ You are the **Coordinator**: you write a **Task**, the Host gives it to a **Work
 
 The instructions of the `system` MCP server say which work goes to which Workflow. Paths are under `~/.system/current/`, the installed release; another Host home has its own `current`. Each tool is also a command: `work_show` is `system work show --work <id>`.
 
-**On a device that is not the Host's machine** you have the MCP tools but those for the notes, and not those paths. Read the documents in the checkout of System that this skill is linked from, or at `https://github.com/tsuuanmi/System/blob/main/<path>`, first `docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do".
+**On a device that is not the Host's machine** you do not have those paths. You have the MCP tools but those for the notes; with an SSH key without a mode you have those too. Read the documents in the checkout of System that this skill is linked from, or at `https://github.com/tsuuanmi/System/blob/main/<path>`, first `docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do".
 
 ## First, the project's notes
 

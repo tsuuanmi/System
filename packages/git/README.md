@@ -16,7 +16,7 @@ A worktree is not a Sandbox. No function here pushes, merges or publishes; a cal
 - A commit is read as it is: `refs/replace` is not followed.
 - The objects and refs that a call writes are flushed to the disk, except with `flush: false` and in [the cases not covered](docs/call-git.md#what-is-not-covered).
 - A capture leaves the worktree's index as it is, and runs nothing that a Worker configured in the worktree's git directory.
-- Only `commitFile` moves a branch: the one that is checked out, by its commit. It commits nothing while a merge, revert, cherry-pick or rebase is under way. `createBranch` fails when the branch is at another commit.
+- Only `commitFile` moves a branch: the one that is checked out, by its commit. It commits nothing while a merge, revert, cherry-pick or rebase is under way, the file is in conflict or HEAD is detached. `createBranch` fails when the branch is at another commit.
 
 ## Find what you need
 

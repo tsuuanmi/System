@@ -613,10 +613,10 @@ const AGAIN_MS = 200
 const UNFINISHED = ['MERGE_HEAD', 'REVERT_HEAD', 'CHERRY_PICK_HEAD', 'MERGE_MSG', 'SQUASH_MSG', 'sequencer', 'rebase-merge', 'rebase-apply']
 
 /**
- * Why `commitFile` left a file: git ignores it, a merge or the like is `unfinished`, it lies in a repository `elsewhere`, or a
- * mark in the index keeps its changes `hidden`.
+ * Why `commitFile` left a file: git ignores it, its own `conflict` is not resolved, a merge or the like is `unfinished`, HEAD is
+ * `detached`, it lies in a repository `elsewhere`, or a mark in the index keeps its changes `hidden`.
  */
-export type NotCommitted = 'ignored' | 'unfinished' | 'elsewhere' | 'hidden'
+export type NotCommitted = 'ignored' | 'conflict' | 'unfinished' | 'detached' | 'elsewhere' | 'hidden'
 
 /**
  * Commit the file `path` of the repository at `top` as it is now, tracked before or not, on the branch that is checked out, and
@@ -635,8 +635,11 @@ export async function commitFile(top: string, path: string, message: string, unt
         return listed.startsWith('H ') ? undefined : listed === '' ? 'elsewhere' : 'hidden'
       }
       if (state.startsWith('!!')) return 'ignored'
+      // `commit --only` would take the file with its marks of the conflict. A `stash pop` leaves one without any of UNFINISHED.
+      if (/^(?:U|.U|AA|DD)/.test(state)) return 'conflict'
       const places = (await run('rev-parse', ...UNFINISHED.flatMap((name) => ['--git-path', name]))).split('\n').filter(Boolean)
       if (places.some((place) => existsSync(resolvePath(top, place)))) return 'unfinished'
+      if ((await run('branch', '--show-current')) === '') return 'detached'
       // `commit` takes no path that the index does not know.
       const fresh = state.startsWith('??')
       if (fresh) await call('add')
