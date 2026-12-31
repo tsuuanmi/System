@@ -4,6 +4,7 @@
  * decision of the next move.
  */
 import {
+  checkVerdict,
   publicationAttempt,
   pullRequestDestination,
   gitTree,
@@ -239,20 +240,8 @@ export const laterEvent = z.discriminatedUnion('type', [
       at,
       step: id,
       attempt: id,
-      verdict: z.enum(['pass', 'fail']),
-      subject: sha,
-      name: z.string(),
-      run: z.string(),
-      exitCode: z.number().int().nullable(),
+      ...checkVerdict.shape,
       signal: z.string().nullable(),
-      timedOut: z.boolean(),
-      durationMs: z.number().int().nonnegative(),
-      stdout: id.optional(),
-      stderr: id.optional(),
-      machine: z.string().optional(),
-      returned: z.string().optional(),
-      returnedStdout: id.optional(),
-      returnedStderr: id.optional(),
     })
     .strict(),
   z.object({ type: z.literal('integrated'), at, branch: z.string(), commit: sha }).strict(),
