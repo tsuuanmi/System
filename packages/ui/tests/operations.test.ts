@@ -28,7 +28,7 @@ function site(t: { after(run: () => void): void }) {
   return { home, put }
 }
 
-test('the products of every Project are given with their measures, stops and what a task costs beside its writing, also with a field that is not known, and no other file', (t) => {
+test('the products of every Project are given with their measures, stops, what a task costs beside its writing and lists of their own, also with a field that is not known, and no other file', (t) => {
   const { home, put } = site(t)
   assert.deepEqual(readOperations(home), { products: [], refused: [], more: [] }, 'a home without projects')
   mkdirSync(join(home, 'projects', 'empty'), { recursive: true })
@@ -37,6 +37,16 @@ test('the products of every Project are given with their measures, stops and wha
   // From 0 on, and as it is written; 20 are as many as there may be.
   const perWriting = Array.from({ length: 20 }, (_, n) => ({ title: `Kind ${n}`, value: n / 8 }))
   const written = perWriting.map((one, n) => ({ ...one, title: `Kind\u202e ${n}`, later: 1 }))
+  // In the order of the file, each as long as it may be, but for one without rows.
+  const lists = Array.from({ length: 10 }, (_, n) => ({
+    title: `List ${9 - n}`,
+    rows: Array.from({ length: n === 1 ? 0 : 20 }, (_, m) => ({ title: `Row ${19 - m}`, value: `${m}, 14% failed` })),
+  }))
+  const ownLists = lists.map(({ title, rows }) => ({
+    title: `${title}\u202e`,
+    rows: rows.map((row) => ({ title: `${row.title}\u202e`, value: `${row.value}\u202e`, later: 1 })),
+    later: 1,
+  }))
   const missed = measure({
     id: 'missed-2',
     title: 'One\u202e way',
@@ -54,6 +64,7 @@ test('the products of every Project are given with their measures, stops and wha
       measures,
       stops,
       perWriting: written,
+      lists: ownLists,
       next: '2026-01-15T06:00:00Z',
       failed: '2026-01-14T18:00:00Z',
       since: 'x',
@@ -85,6 +96,7 @@ test('the products of every Project are given with their measures, stops and wha
     failed: '2026-01-14T18:00:00Z',
     stops,
     perWriting,
+    lists,
   })
   assert.equal(read.length, 50)
   // What turns the direction of writing is taken out, and what the page does not know is not given to it.
@@ -115,6 +127,22 @@ test('a file of a product that cannot be used is left out whole and named with w
   refused(second({ history: [['2026-01-14', 'secret']] }), /^history of measure 2 is no list of at most 400 days with a number or null$/)
   refused(product({ stops: [{ title: 'secret', count: -3 }] }), /^stops is no list of at most 20 titles with a whole number of 0 or more$/)
   refused(product({ perWriting: [{ title: 'secret', value: -0.01 }] }), /^perWriting is no list of at most 20 titles with a number of 0 or more$/)
+  const row = { title: 'secret', value: 'secret' }
+  const list = { title: 'secret', rows: [row] }
+  for (const lists of [
+    null,
+    list,
+    ['secret'],
+    [list, { rows: [row] }],
+    [{ ...list, title: ' ' }],
+    [{ title: 'secret' }],
+    [{ ...list, rows: ['secret'] }],
+    [{ ...list, rows: [row, { value: 'secret' }] }],
+    [{ ...list, rows: [{ ...row, value: 3 }] }],
+    Array(11).fill(list),
+    [{ ...list, rows: Array(21).fill(row) }],
+  ])
+    refused(product({ lists }), /^lists is no list of at most 10 titles, each with at most 20 rows of a title and a text$/)
 })
 
 test('the answer of the page holds the products beside what was learned, also where a file is left out', async (t) => {

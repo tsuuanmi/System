@@ -34,8 +34,8 @@
   margin-bottom: var(--s4);
 }
 
-/* Beside the list, where the product has the room, its limits take two thirds, and where its tasks stopped and what they cost
-   the rest. An older browser leaves the one below the other. */
+/* Beside the list, where the product has the room, its limits take two thirds, and its short lists the rest.
+   An older browser leaves the one below the other. */
 .pane[id^='lane-product-'] {
   container-type: inline-size;
 }

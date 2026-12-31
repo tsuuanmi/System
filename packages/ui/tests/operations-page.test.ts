@@ -197,6 +197,24 @@ test('a product shows its broken limits first, then those not known, then those 
   assert.match(text(pane(html())), /Where tasks stopped First review 10 Spent for each \$1 of writing Features \$10\.25 Documents \$0$/)
 })
 
+test('the lists of a product stand as they are written beside its limits, after its stops and what is spent, and an empty one leaves no heading', async () => {
+  const lists = [
+    { title: 'Cost by step', rows: ['Writing $9', 'Checking $38'].map((row) => ({ title: row.split(' ')[0], value: row.split(' ')[1] })) },
+    { title: 'Nothing yet', rows: [] },
+    { title: 'Calls', rows: [{ title: 'Example site', value: '726, 14% failed' }] },
+  ]
+  const own = 'Cost by step Writing $9 Checking $38 Calls Example site 726, 14% failed'
+  const beside = async (more: object) => {
+    const { html } = await open(files(product(more)))
+    const [, held] = /<div class="halves"><section class="limits">[\s\S]*?<\/section><section class="stops">([\s\S]*?)<\/section><\/div>/.exec(html()) ?? []
+    return held === undefined ? html().includes('class="stops"') : text(held)
+  }
+  assert.equal(await beside({ lists }), own)
+  const both = { stops: [{ title: 'Review', count: 1 }], perWriting: [{ title: 'Documents', value: 2 }], lists }
+  assert.equal(await beside(both), `Where tasks stopped Review 1 Spent for each $1 of writing Documents $2 ${own}`)
+  for (const empty of [[], [lists[1]]]) assert.equal(await beside({ lists: empty }), false)
+})
+
 test('a product says when it is measured next, and in the list too that a measurement failed or was missed by more than an hour', async () => {
   // It is 09:00 on 15 Jan.
   const [updated, before] = ['2026-01-15T06:00:00.000Z', '2026-01-14T06:00:00.000Z']
@@ -256,6 +274,7 @@ test('the words of a file are shown as text', async () => {
         measures: [measure('a', { title: bad('name'), unit: bad('unit'), value: null, how: bad('how'), why: bad('why') }), measure('b', { unit: bad('unit') })],
         stops: [{ title: bad('stop'), count: 1 }],
         perWriting: [{ title: bad('kind'), value: 1 }],
+        lists: [{ title: bad('list'), rows: [{ title: bad('row'), value: bad('fact') }] }],
       }),
     ),
     refused: [{ project: bad('project'), file: `${bad('file')}.yml`, why: 'title is no text' }],
@@ -264,7 +283,7 @@ test('the words of a file are shown as text', async () => {
     const at = await open(shown, { width })
     const html = at.html() + at.go('#operations?product=shop/example')
     assert.doesNotMatch(html, /<img/)
-    for (const what of ['title', 'name', 'unit', 'how', 'why', 'stop', 'kind', 'project', 'file'])
+    for (const what of ['title', 'name', 'unit', 'how', 'why', 'stop', 'kind', 'list', 'row', 'fact', 'project', 'file'])
       assert.ok(plain(html).includes(`<img alt="${what}"> ${what}@example.com`), what)
   }
 })
