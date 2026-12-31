@@ -432,6 +432,22 @@ test('a result waits until it is marked, is overdue once it waited longer than t
   assert.equal(read, 1, 'only the Task of the running Work is read again')
 })
 
+test('the notes of one answer are cut where the answer could not carry them, and what is stored stays whole', async () => {
+  const note = `${'é'.repeat(300_000)} ann@example.com`
+  const mark = { at: '2026-12-02T00:00:00.000Z', to: 'findings' as const, note }
+  const own = keeping({ 'w-1': mark, 'w-2': mark })
+  const shown = (await showResearch(works, artifacts, own, 'w-1', NOW)).handled!.note!
+  // 100 KiB of a character of two bytes.
+  assert.equal(shown, `${'é'.repeat(51_200)}…`)
+  const { results } = await listResearch(works, artifacts, own, operations['research.list'].params.parse({ handled: 'yes' }), NOW)
+  assert.deepEqual(
+    results.map(({ handled }) => handled!.note),
+    Array(2).fill(`${'é'.repeat(25_600)}…`),
+    'the notes of a page share them',
+  )
+  assert.equal(own.handled('w-1')!.note, note)
+})
+
 test('a result that succeeded without a section Findings, or with an empty one, says so in research.show and in the list', async () => {
   texts.set('empty', 'Yes.\n\n## Findings\n\n## Annex\n\nMore.')
   texts.set('lead', 'Yes.\n\n## Findings\n\n**Two changes follow:**')

@@ -436,7 +436,7 @@ const researchFields = {
   /** In place of these two, of a result of `research` up to version 10: whether the evidence was found. */
   evidence: z.enum(['found', 'partly found', 'not found']).optional(),
   reason: z.string().optional(),
-  /** What became of the result, as `research.change` recorded it. */
+  /** What became of the result, as `research.change` recorded it; the note without emails, and cut after 100 KiB. */
   handled: z.object({ at: z.string(), to: handledTo, note: z.string().optional() }).strict().optional(),
   /** It succeeded, has no such mark, is no replay, and ended longer ago than the `overdueDays` of the `research` row. */
   overdue: z.literal(true).optional(),
@@ -1110,7 +1110,7 @@ export const operations = {
       .strict(),
     result: z
       .object({
-        /** `conclusion` is cut to 400 characters here, and so are the missing points together. */
+        /** `conclusion` is cut to 400 characters here, and so are the missing points together. The notes of the marks share 100 KiB. */
         results: z.array(z.object({ ...researchFields, citations: z.object({ found: count, total: count }).strict() }).strict()),
         /** Set when there are more results: what to pass as `after`. */
         next: id.optional(),
@@ -1427,7 +1427,15 @@ export const operationNames = Object.keys(operations) as OperationName[]
 /** What a session on another device may ask to read: what changes nothing, less `account.list`, which shows the emails of Accounts. */
 export const readOnlyOperations: readonly OperationName[] = operationNames.filter((name) => operations[name].read && name !== 'account.list')
 /** What a machine the settings name may ask: the Host refuses it anything else. */
-export const machineOperations: readonly OperationName[] = [...readOnlyOperations, 'work.submit', 'todo.add', 'todo.change', 'project.add', 'topic.add']
+export const machineOperations: readonly OperationName[] = [
+  ...readOnlyOperations,
+  'work.submit',
+  'todo.add',
+  'todo.change',
+  'project.add',
+  'topic.add',
+  'research.change',
+]
 
 /** Why an operation was not carried out. `not_connected` and `not_answering` are raised by the client's side of a transport. */
 export type ErrorCode = 'invalid_params' | 'unknown_operation' | 'not_found' | 'refused' | 'internal' | 'not_connected' | 'not_answering'

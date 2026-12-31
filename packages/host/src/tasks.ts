@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { ApiError, todoSet, type Params, type Result, type todoFields } from '@system/api'
-import { withoutEmails } from '@system/work/report'
+import { told } from '@system/work/report'
 import { z } from 'zod'
 import { between } from './rank.ts'
 
@@ -58,8 +58,7 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** The most bytes of one text in a history, and past how many a page ends: the socket carries at most 1 MiB in one answer. */
-const MOST_TEXT = 100 * 1024
+/** Past how many bytes a page of a history ends: the socket carries at most 1 MiB in one answer. */
 const MOST_PAGE = 512 * 1024
 
 const keyOf = (project: string, id: string) => JSON.stringify([project, id])
@@ -176,17 +175,6 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
         return { item: Object.keys(change).length === 0 ? item : foldOf(await keep(project, id, change, machine))!.item }
       }),
   }
-}
-
-/** A text of a history: without emails, and cut where one answer could not carry it. */
-function told(whole: string): string {
-  const said = withoutEmails(whole)
-  if (Buffer.byteLength(said) <= MOST_TEXT) return said
-  // A character that is cut in two at the end is left out.
-  return `${Buffer.from(said)
-    .subarray(0, MOST_TEXT)
-    .toString()
-    .replace(/\uFFFD+$/, '')}…`
 }
 
 export async function apply(ctx: Context): Promise<void> {
