@@ -12,6 +12,9 @@ export interface Written extends Quotation {
   end: number
 }
 
+/** The line of a citation check that says of every passage it misses that an earlier check found it. */
+export const FOUND_EARLIER = 'The passages not found or not opened here were found by an earlier citation check of this Work.'
+
 /** Stands before each line in a code fence, so that nothing takes it for a quotation, its source or a statement. */
 export const code = '\0'
 /** What opens a fence, also in a list item, and what closes one. `(?!~)` keeps a line that `.` does not match to its end from being read again for each `~`. */

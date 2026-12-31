@@ -9,7 +9,7 @@ import { Worker } from 'node:worker_threads'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import { compile, convert, type FormatCallback } from 'html-to-text'
 import { pdfText } from './pdf-text.ts'
-import { code, linesOf, quotationsAt, quotationsOf, readQuotations, type Quotation, type Written } from './quotations.ts'
+import { code, FOUND_EARLIER, linesOf, quotationsAt, quotationsOf, readQuotations, type Quotation, type Written } from './quotations.ts'
 
 const blocked = new BlockList()
 for (const [address, prefix] of [
@@ -943,7 +943,7 @@ export async function checkCitations(
     `Citation check (citations, version 6) of step ${input.step}, sha256 ${hash}: ${verdict}`,
     summary,
     ...details,
-    ...(missing && missing === known ? ['The passages not found or not opened here were found by an earlier citation check of this Work.'] : []),
+    ...(missing && missing === known ? [FOUND_EARLIER] : []),
     "This check shows the words are on the page, not that the report's claim follows from them.",
   ].join('\n')
   return { verdict, text: `${input.text}\n\n---\n${block}`, reason: first ? `${summary} First not found: ${first}` : undefined }

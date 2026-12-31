@@ -5,7 +5,7 @@
  */
 import { ApiError, type Params, type Result } from '@system/api'
 import type { Artifacts } from '@system/artifacts'
-import { linesOf, quotationsOf } from '@system/verification/quotations'
+import { FOUND_EARLIER, linesOf, quotationsOf } from '@system/verification/quotations'
 import { scheduleKey, type Facts } from '@system/work'
 import { told } from '@system/work/report'
 import { composed } from './private.ts'
@@ -105,11 +105,13 @@ const QUOTE = 600
 const NO_CLAIM = /^(?:Decision|Evidence):|^(?:#+ )?(?:Findings|Phát hiện)$/
 /**
  * The claims of a report: the line above a quotation, the words of all of it, and its address. One is taken when the check found each
- * passage of the quotation. Of two with the same words the later counts, for the opening sums up what returns under its own claim.
+ * passage of the quotation, or lists it as missing and says that an earlier check found what it misses. Of two with the same words the
+ * later counts, for the opening sums up what returns under its own claim.
  */
 export function claimsIn(text: string): { says: string; quote: string; source: string }[] {
   const { body, block } = halvesOf(text)
-  const { version, states } = checkedIn(block)
+  const { version, states, unopened } = checkedIn(block)
+  const foundEarlier = block.split('\n').includes(FOUND_EARLIER)
   const { lines, quotations } = quotedIn(body, version)
   const found = new Map<string, { says: string; quote: string; source: string }>()
   const opened = new Map(quotations.map((one) => [one.start, one]))
@@ -129,11 +131,12 @@ export function claimsIn(text: string): { says: string; quote: string; source: s
       continue
     }
     i = quotation.end - 1
+    const isFound = (state?: string) => state === 'found' || (foundEarlier && (state !== undefined || unopened.has(quotation.address ?? '')))
     for (const run of quotation.runs) {
       number++
       const passage = run.map((line) => line.replace(/^>+/, '').trim()).filter(Boolean)
       words.push(...passage)
-      if (passage.length && states.get(number) !== 'found') lost = true
+      if (passage.length && !isFound(states.get(number))) lost = true
     }
     if (!lines[i]!.trimStart().startsWith('Source:')) continue
     if (says && words.length && !lost && quotation.address !== undefined) {

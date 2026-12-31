@@ -272,6 +272,20 @@ Source: https://a.example/6
     { says: 'The later claim.', quote: 'The SAME words!', source: 'https://a.example/5' },
   ])
   assert.deepEqual(claimsIn(text), [], 'without a check nothing was found')
+  // A page may answer the last check in another way than the one before it, and the check then says in a line that it was found.
+  const earlier = 'The passages not found or not opened here were found by an earlier citation check of this Work.'
+  const twice = 'One.\n> A.\nSource: https://a.example/1\n\nTwo.\n> B.\nSource: https://a.example/2\n\nThree.\n> C.\nSource: https://a.example/3\n'
+  const [first, closed, absent] = [
+    '- found: [quotations:1] "A."',
+    '- not opened: https://a.example/2 (timed out)',
+    '- not found: [quotations:3] "C." at x',
+  ] as const
+  const saysIn = (report: string, ...lines: string[]) => claimsIn(`${report}${block(...lines)}`).map(({ says }) => says)
+  assert.deepEqual(saysIn(twice, first, closed, absent, earlier), ['One.', 'Two.', 'Three.'], 'found by an earlier check')
+  assert.deepEqual(saysIn(twice, first, closed, absent), ['One.'], 'without the line')
+  assert.deepEqual(saysIn(`${earlier}\n\n${twice}\n${earlier}\n`, first, closed, absent), ['One.'], 'the line in the report')
+  assert.deepEqual(saysIn(twice, first, closed, absent, `- not opened: https://a.example/4 (${earlier})`), ['One.'], 'the words within another line')
+  assert.deepEqual(saysIn(twice, first, closed, earlier), ['One.', 'Two.'], 'a passage of which the check says nothing')
   const [endless] = claimsIn(`${'a'.repeat(1100)}\n> ${'b'.repeat(700)}\nSource: https://a.example/1${block('- found: [quotations:1] "b"')}`)
   assert.deepEqual([endless!.says.length, endless!.quote.length], [1000, 600])
 

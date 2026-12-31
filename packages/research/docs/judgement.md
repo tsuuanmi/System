@@ -22,7 +22,7 @@ Once a round has its answers, a program takes the claims out of them, one Work o
 
 ## What is read
 
-- **A claim** is the line above a quotation in the final text of a result. It is taken when the citation check found every passage of the quotation, and its address is one of `https` without a bracket. Of two claims with the same words in the quotation the later counts. One answer gives at most 30, one from before the outline 12.
+- **A claim** is the line above a quotation in the final text of a result. It is taken when the citation check found every passage of the quotation, or says of those it did not find or open that an earlier check of the Work found them, and its address is one of `https` without a bracket. Of two claims with the same words in the quotation the later counts. One answer gives at most 30, one from before the outline 12.
 - **A proposal** is a line `NEXT` or `MEASURE` in the answer of a website Worker, two of an answer at most, and one that asks what another asks is left out.
 - **The sites that could not be opened** come from the citation checks of these answers.
 
