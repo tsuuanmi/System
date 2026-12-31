@@ -10,7 +10,7 @@ covers: [packages/research/src/results.ts]
 
 | Mark | It means |
 | --- | --- |
-| `findings` | Its findings are in the [list of the Topic](../../../.agents/skills/research/schedules.md#keep-the-findings-list) |
+| `findings` | Its conclusions are in the [findings list of the Topic](../../../.agents/skills/research/schedules.md#keep-the-findings-list), were told to the operator, or stand on a page. The note says where |
 | `repository` | A change to a repository came of it |
 | `dropped` | Nothing in it is of use |
 

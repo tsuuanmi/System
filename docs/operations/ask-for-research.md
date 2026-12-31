@@ -9,22 +9,27 @@ covers: [packages/work/workflows/research.yml, packages/work/workflows/investiga
 
 **A `research` question goes to outside websites**, and with it the Project's Memory. Put in them no code, data, sample or customer details, internal names or secrets: read on the machine what must stay there, and ask in general terms.
 
+## Which tool
+
+| Step | Tool |
+| --- | --- |
+| Look for an earlier result | `research_list`; for `investigate` only `work_list` |
+| Choose the Project and topic | `project_list`; only when none fits `project_add`, `topic_add` |
+| Ask, then wait | `work_submit`, `work_wait` |
+| Read the answer | `research_show`; for `investigate` `artifact_read` with the `result` of `work_show` |
+| Mark a `research` result | `research_change` |
+
+**A device with mode [`submit`](mcp-over-tailnet.md#what-a-token-may-and-may-not-do)** has all but `research_change`: a session on the Host's machine marks the Work IDs it gives the operator.
+
+No tool reads the joined report of a Topic: it is on the page Research of the dashboard and, on the Host's machine, in `projects/<project>/learning/<topic>.yml` of the Host home.
+
 ## Ask
 
-1. Look for an earlier result: the notes, then `research_list` with a word of the question in `text`. An `investigate` result is only in `work_list`.
-2. For `research`, call `project_list`: use the Project and the topic that fit, and add one with `project_add` or `topic_add` only when none does. Where a Memory may not go to outside websites, take a Project for research without one.
-3. Ask one question a Work: a check reads [a limited number](../../packages/verification/docs/citations.md#write-a-quotation) of quotations.
-4. Write [the fields](write-a-task.md#the-fields-of-each-workflow), with the points of `evidence` named one by one:
-
-   ```yaml
-   title: Which retry method suits a client of a rate-limited service
-   goal: Compare fixed-delay retry with exponential backoff and jitter.
-   decides: Which method our client design document names.
-   evidence: >
-     Official documentation counts; a forum post alone does not. At most 15 quotations.
-   ```
-
-5. Submit:
+1. Look in the notes, then in `research_list` with a word of the question in `text` and the default limit.
+2. Choose the Project and topic. Where a Memory may not go to outside websites, take a Project for research without one.
+3. Ask one question a Work, with at most about three points: of more, some are often not found. A check reads [a limited number](../../packages/verification/docs/citations.md#write-a-quotation) of quotations.
+4. Write [the fields](write-a-task.md#the-fields-of-each-workflow), with the points of `evidence` numbered.
+5. Submit the questions together, then wait for each:
 
    ```sh
    system work submit --workflow research --project <name> --topic <topic> --task question.yml
@@ -32,6 +37,28 @@ covers: [packages/work/workflows/research.yml, packages/work/workflows/investiga
    ```
 
    `research` refuses `repository` and `ref`. Without `--ref`, `investigate` pins `HEAD`.
+
+### An example
+
+The operator says: "Our client should cope better with rate limits." That is two questions, submitted together with one `project` and `topic`:
+
+```yaml
+title: Which retry method suits a client of a rate-limited service
+goal: Compare fixed-delay retry with exponential backoff and jitter.
+decides: Which method our client design document names.
+evidence: >
+  (1) What each method does to the load of the service. (2) When a client should stop.
+  Official documentation counts; a forum post alone does not. At most 15 quotations.
+```
+
+```yaml
+title: What a client does with the header Retry-After
+goal: Find what the HTTP standard says of Retry-After in an answer 429 or 503.
+decides: Whether our client waits as long as the header says.
+evidence: (1) The forms of its value. (2) What a client is asked to do. Only the standard counts.
+```
+
+Told back, for instance: "Use backoff with jitter, and take Retry-After where it is given. Not found: when to stop. Next: I change the design document."
 
 ## How many reports
 
@@ -41,7 +68,7 @@ A Host with only one able Account refuses the Work without `--reports 1`. A Work
 
 ## Read the answer
 
-Open `result` of `work_show` with `artifact_read`, or a `research` result with `research_show`. Its opening answers what `decides` names. Its `Findings` are proposals that no program judges.
+The opening answers what `decides` names. The `Findings` are proposals that no program judges.
 
 - `research` holds only passages that were found on their pages. That does not show that the claim follows. The Work succeeds whatever its last check finds: read the block at its end, by the table below.
 - `investigate` cites files with passages that nothing checks: open them.
@@ -55,7 +82,8 @@ Open `result` of `work_show` with `artifact_read`, or a `research` result with `
 
 ## Afterwards
 
-- Mark a `research` result with `research_change` within two days: `repository` when its conclusions went into a repository, `findings` when they went into a Topic's [findings list](../../.agents/skills/research/schedules.md#keep-the-findings-list). `note` links what came of it; a later mark replaces the note.
+- Tell the operator the conclusion, what was not found and the next step.
+- Mark a `research` result with `research_change` within two days: `repository` when its conclusions went into a repository, `findings` when they went into a Topic's [findings list](../../.agents/skills/research/schedules.md#keep-the-findings-list), were told to the operator or stand on a page, `dropped` when nothing is of use. `note` says where they went, with the link; a later mark replaces the note.
 - **Never call `research_clean` with `delete`** unless the operator asked for it.
 
 To get the results as pull requests of a private repository: [`reports`](../../packages/reports/README.md).
