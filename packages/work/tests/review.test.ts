@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { operations } from '@system/api'
-import { git, resolve, type GitTree } from '@system/git'
+import { git, resolve, snapshot, type GitTree } from '@system/git'
 import { evidenceOf } from '@system/api/evidence'
 import { findingsOf, newestHead, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
 import { answerHere, throughProgram } from './support/gh-here.ts'
@@ -38,6 +38,7 @@ import {
   gitHost,
   whileOthersFetch,
   failWrites,
+  faultyGit,
 } from './support/work-host.ts'
 
 /** How a review ends: its short part, then its last line. */
@@ -1119,11 +1120,11 @@ test('with nobody left who wrote nothing, a review goes to an Account that wrote
     assert.match((await finished(await submitted(why))).reason ?? 'it did not fail', /older\/1 \(wrote the change under review\)/, why)
   // Also a record that does not say the login of who wrote it.
   const written = ctx.storageDomain.get('system_work')!.table('work')
-  const repair = written.get(repaired.id) as WorkRecord
-  const nameless = repair.events.map((event) => (event.type === 'dispatched' ? { ...event, login: undefined } : event))
-  await written.put(repaired.id, JSON.parse(JSON.stringify({ ...repair, events: nameless })))
+  const stored = written.get(repaired.id) as WorkRecord
+  const nameless = stored.events.map((event) => (event.type === 'dispatched' ? { ...event, login: undefined } : event))
+  await written.put(repaired.id, JSON.parse(JSON.stringify({ ...stored, events: nameless })))
   await allBarred('No login is recorded.')
-  await written.put(repaired.id, repair)
+  await written.put(repaired.id, stored)
   let tip = repaired.candidate!
   for (const [why, message] of [
     ['A Work this Host does not hold wrote last.', 'x\n\nAttempt: w-0123456789abcdef.implement.1'],
@@ -1133,4 +1134,57 @@ test('with nobody left who wrote nothing, a review goes to an Account that wrote
     await git(repo, ['push', 'origin', `${tip.commit}:system/${original.id}`])
     await allBarred(why)
   }
+
+  // A repair ends with a change that nobody pushed, and the next one hands the same change in: whoever left it wrote the newest change too.
+  const repair = async (worker: string, gives: typeof behave.worker) => {
+    accounts([worker])
+    behave.worker = gives
+    const task = { ...taskObject(`Repair it by ${worker}.`), repairs: original.id }
+    return finished((await work.submit({ repository: repo, workflow: 'development', task })).work)
+  }
+  const kept = await repair('lost/1', async (request) => ({ status: 'failed', reason: 'it broke', change: await signed(request, 'taken.txt') }))
+  assert.deepEqual([kept.status, kept.steps[0]!.attempts[0]!.change !== undefined], ['failed', true])
+  const taken = await repair('taker/1', async (request) => ({ status: 'succeeded', change: await signed(request, 'taken.txt'), report }))
+  await publication(taken.id)
+  assert.equal(taken.candidate!.tree, kept.steps[0]!.attempts[0]!.change!.tree)
+  behave.worker = async () => ({ status: 'succeeded', text: short(), model: 'm' })
+  /** Neither who left the newest change nor who handed it in may review, also when nobody else can; the writer of an older part may. */
+  const olderAlone = async (why: string) => {
+    accounts(['lost/1'], ['taker/1'], ['older/1', over(90)])
+    const none = await finished(await submitted(`${why} Nobody is left.`))
+    assert.match(none.reason ?? `read by ${by(none.id)}`, /lost\/1 \(wrote the .*taker\/1 \(wrote the .*older\/1 \(over/, why)
+    accounts(['lost/1'], ['taker/1'], ['older/1'])
+    const read = await finished(await submitted(why))
+    assert.deepEqual([read.status, by(read.id)], ['succeeded', ['older/1']], `${why} ${read.reason}`)
+  }
+  await olderAlone('A change was taken over.')
+
+  // A clean join with the base branch is no change. Any other merge is one of which nobody can say who wrote it.
+  const { remote } = github()
+  const dev = (await resolve(remote, 'refs/heads/dev'))!
+  t.after(() => git(repo, ['push', '--force', 'origin', `${dev}:dev`]))
+  const onDev = await change(await snapshot(repo, dev), 'on-dev.txt')
+  const conflicting = await change(onDev, 'taken.txt', 'of dev\n')
+  const push = (commit: string, branch: string) => git(repo, ['push', '--force', 'origin', `${commit}:refs/heads/${branch}`])
+  const top = taken.candidate!
+  const joined = async (other: string, tree?: string) => {
+    const own = tree ?? (await git(repo, ['merge-tree', '--write-tree', top.commit, other])).trim()
+    const commit = (await git(repo, ['commit-tree', own, '-p', top.commit, '-p', other, '-m', 'Merge dev'])).trim()
+    await push(commit, `system/${original.id}`)
+    return snapshot(repo, commit)
+  }
+  await push(onDev.commit, 'dev')
+  const clean = await joined(onDev.commit)
+  await olderAlone('A clean join.')
+  accounts(['older/1'])
+  const { failOnce } = faultyGit(t, repo, 'merge-tree')
+  failOnce()
+  await allBarred('Git cannot say what the join gives.')
+  await joined(onDev.commit, (await change(clean, 'by-hand.txt')).tree)
+  await allBarred('A person changed a file in the join.')
+  await joined((await change(await snapshot(repo, dev), 'aside.txt')).commit)
+  await allBarred('A merge of another branch.')
+  await push(conflicting.commit, 'dev')
+  await joined(conflicting.commit, clean.tree)
+  await allBarred('A person cleared a conflict.')
 })

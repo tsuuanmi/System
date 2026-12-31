@@ -12,7 +12,7 @@ import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { evidenceOf, newestAttempt, wroteWith } from '@system/api/evidence'
+import { attemptsIn, evidenceOf, leftOver, newestAttempt, wroteWith } from '@system/api/evidence'
 import {
   ApiError,
   projectName as projectNameSchema,
@@ -529,8 +529,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const standsBy = (worker: Worker, required: readonly string[]): boolean => required.some((capability) => !worker.capabilities.includes(capability))
   /**
    * The Workers with every capability, less those of a passed-over provider and those whose login is barred, or is the one that
-   * a barred ref has now: a review never goes to an Account that wrote the change, nor to one that shares its login, and an
-   * Account keeps its ref when the operator changes its login setting.
+   * a barred ref has now: who is barred from a review is so with each Account that shares its login, and an Account keeps its
+   * ref when the operator changes its login setting.
    */
   const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] => {
     const logins = new Set([...barred, ...workers.filter((worker) => barred.includes(worker.ref)).map(login)])
@@ -1843,19 +1843,23 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     )
   }
 
-  /** The logins and refs that wrote a part of a pull request: those of these Works on it, and of each earlier Work that a commit of it names, from whose commit a Work can go on; and in `newest` those of its newest change, when each Attempt that wrote it is known with its login. */
+  /**
+   * The logins and refs that wrote a part of a pull request: those of `works`, the first Work of it and its repairs, and of
+   * each earlier Work that a commit of it names, from whose commit a Work can go on. In `newest` are those of its newest
+   * change, with those that left a change in `works` which no commit of it names, when each such Attempt is known with its login.
+   */
   const writersIn = async (
     works: readonly WorkState[],
     repository: string,
     mergeBase: string,
     head: string,
   ): Promise<{ writers: string[]; newest?: string[] }> => {
-    const messages = await git(repository, ['log', '--format=%B', `${mergeBase}..${head}`])
-    const named = new Set([...messages.matchAll(/^Attempt: (w-[0-9a-f]+)\.\S+$/gm)].map(([, id]) => id!))
-    const authors = [...named].flatMap((id) => state(id) ?? [])
-    const last = await newestAttempt((...args) => git(repository, args), `${mergeBase}..${head}`)
+    const named = attemptsIn(await git(repository, ['log', '--format=%B', `${mergeBase}..${head}`]))
+    const authors = [...new Set(named.values())].flatMap((id) => state(id) ?? [])
+    const last = await newestAttempt((...args) => git(repository, args), mergeBase, head)
     const made = last && state(last.work)
     const logins = made && wroteWith(made.view.steps, last.attempt)?.map(({ id }) => dispatchOf(made, id))
+    logins?.push(...works.flatMap((work) => leftOver(work.view.steps, named).map(({ id }) => dispatchOf(work, id))))
     return {
       writers: [...new Set([...works, ...authors].flatMap(writersOf))],
       ...(logins?.every((one) => one?.login !== undefined)
