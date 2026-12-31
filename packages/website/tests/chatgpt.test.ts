@@ -38,7 +38,6 @@ const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
   produces: 'text',
   instructions: 'Suggest a small improvement.',
   stepInstructions: 'Give one idea.',
-  memory: 'Keep the scope small.',
   inputs: [{ step: 'earlier', text: 'An earlier idea.' }],
   evidence: 'Pinned evidence.',
   signal: new AbortController().signal,
@@ -284,7 +283,7 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.ok(result.prompt!.endsWith('Answer with the text itself, in Markdown. Do not wrap it in JSON or in a code block.'))
   assert.doesNotMatch(result.prompt!, /working directory|structured result/)
   let previous = -1
-  for (const part of ['Step: idea', step.stepInstructions!, step.memory!, 'An earlier idea.', step.evidence!]) {
+  for (const part of ['Step: idea', step.stepInstructions!, 'An earlier idea.', step.evidence!]) {
     const at = result.prompt!.indexOf(part)
     assert.ok(at > previous, `prompt order: ${part}`)
     previous = at

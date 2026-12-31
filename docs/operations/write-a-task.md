@@ -6,7 +6,7 @@ covers: [packages/work/src/task.ts]
 
 The repository is [approved](add-a-project.md) and holds nothing sensitive, and the work is committed: a Worker starts from `ref`, by default `HEAD`, and sees nothing uncommitted. A Task from the operator's own words goes through the skill [`intent`](../../packages/mcp/skills/intent/SKILL.md).
 
-The Worker has only the Task, the Project's Memory and, where the Workflow reads a repository, a checkout.
+The Worker has only the Task, the Project's Memory and, where the Workflow reads a repository, a checkout. [Some Workers get no Memory](add-a-project.md#give-it-its-memory): a `research` or `brainstorm` Task says itself what the answer needs.
 
 ```yaml
 title: The export command writes CSV

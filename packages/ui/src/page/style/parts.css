@@ -5,6 +5,23 @@
   align-items: center;
 }
 
+/* The one press that a page is about, and one that can wait, whose word stands in line with those above it. */
+.fill,
+.fill:hover {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+.quiet {
+  margin-left: calc(-1 * var(--s6) - 1px);
+  border-color: var(--clear);
+  background: none;
+  color: var(--dim);
+}
+.choice [aria-pressed='true'] {
+  background: var(--on);
+}
+
 .li {
   display: flex;
   flex-wrap: wrap;

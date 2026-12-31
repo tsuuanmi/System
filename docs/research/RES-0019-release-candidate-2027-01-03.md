@@ -21,7 +21,7 @@ This record is the scope that gate 1 asks for, decided by the operator. The meth
 
 | Item of gate 1 | This candidate |
 | --- | --- |
-| Candidate | One commit: `f89259c2091e8109c2319b13448a02f6346c45a8`. |
+| Candidate | One commit: `42097d57685ea0dfbfd4817601e7742e750c313c`. |
 | Use cases | Development, Research from sources, and Operations for one system alone: the unattended Schedules of the Host, by the case `packages/schedule/cases/schedules.yml`, one run, part of the candidate since 2026-12-26. Each with the evidence that [the requirement](../requirements/requirements.md) asks for it, which also says that an Operations result holds only for the system it names. Not Research by analysis. |
 | Allowed Workflows | `development`, `research` and `operations` [serve these use cases](../requirements/requirements.md#what-a-result-must-show). `review` and `investigate` serve them too and are used; they are no claim of their own. `attest` is not part. |
 | Supported environment | One operator and one Host on Linux, on [three machines](#the-three-machines); [a Host on macOS is not supported yet](../operations/add-a-machine.md#on-a-mac). The cloud is not part. |

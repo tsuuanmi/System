@@ -1,16 +1,16 @@
 ---
-summary: How Home reads a question of the notes, and what Tasks and Research count
+summary: How Home reads a question of the notes, what Tasks counts, and what Research shows from which files
 covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/names.js, packages/ui/src/page/script/projects.js]
 ---
 # What it shows
 
 ## Home
 
-It has what waits for you, and below it your Accounts by Provider with the quota of each, and the release. On a computer they stand at the top while the list is empty. What runs is on [Tasks](#tasks). The list shows the Accounts to sign in, and what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project.
+It has what waits for you, and below it your Accounts by Provider with the quota of each, and the release. On a computer they stand at the top while the list is empty, and beside it while only rows of Research wait. What runs is on [Tasks](#tasks). The list shows the Accounts to sign in, what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, and with `schedules` what waits on Research: each proposed direction, and one row for each other direction with the number of its proposed results of the kinds development and operations, such as "10 to review". Those of Topics without a direction are one row for each Project, named as on Research. A press on one of these leads to its page there, where you [answer](answer-research.md).
 
 - `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press; where that sentence is too long for a heading, the whole text.
 - `#41` in a question can be of another repository than the page takes it for: read in the dialog which one its link opens.
-- **Something more may wait** stands above the list where a question or a sign-in may be hidden: it says what was not read or was left out. What hides neither is not said there.
+- **Something more may wait** stands above the list where a question, a sign-in, a direction or a result may be hidden: it says what was not read or was left out. What hides none of these is not said there.
 - An address that begins with `https://` is a link, but not one that was cut.
 
 ### Accounts
@@ -19,7 +19,7 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 - `~` stands before a percent that was read over an hour ago, or whose Account no longer tells its quota; "Read 07:00" says when. A window that has begun again since that reading says "has reset" and has no percent.
 - **Paused** means that only a time stops the Account: it works again then by itself. The time stands there only where no line below says it.
 - An Account of a website that reports no window is its name, with why it does no work now. Three or more of one website that have nothing but their name are one line, such as **9 ready**, which opens to them.
-- A press on an Account opens the rest: on a computer beside the list, and in a dialog on a phone or while the list is empty.
+- A press on an Account opens the rest: on a computer beside the list, and in a dialog on a phone, or while no question or sign-in waits and no other Account is open.
 
 ## Tasks
 
@@ -29,4 +29,21 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 
 ## Research
 
-**What is new** has the insights of all Topics under their days, and **Questions** what is asked now and what comes under its day. Under each of these a Topic stands once, as a link to it, over what belongs to it. Questions leaves out a Question of which no time to come is known. Where some to come may be missing, the page says so. The number in its row is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
+**What is new** has the insights of all Topics under their days, and **Schedule** what is asked now and what comes under its day. Under each of these a Topic stands once, as a link to it, over what belongs to it. Schedule leaves out a Question of which no time to come is known. Where some to come may be missing, the page says so. The number in its row is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
+
+Below them each Project has its directions, and a direction leads to its Topics:
+
+- The small line of a direction is the number of its Topics, or **Proposed** or **Paused**. At its right stands how many results of its Topics wait, such as "2 for you", without the insights. The row of a Topic says it too, in place of its time. **Other topics** are those of no direction, called **Topics** where the Project has none. A sign says what is wrong with one of the Topics behind the row.
+- A Topic is of the direction that its outline names, else of one that lists it, also one of another Project; of several that list it, an approved one comes before a proposed one, and that before a paused one. With a Project chosen, it stands among the other topics of its own Project while that direction is not shown.
+- **For you** on the page of a direction, and on that of the other Topics, has the proposed results of all its Topics that you can answer, each under the name of its Topic: the best evidence first, and the insights last. It is not there where none is proposed.
+- The page of a direction has its state, its goal, For you, its Topics and, under **Feedback**, what you said about it, as the page of a Topic has it too. On a computer the Topics of the row that is open stand below it in the list too.
+
+A Topic with an outline has the part **Outline**: its points with their states, and what was changed in it. A point with an answer opens to the answer, the level of evidence with why, what is missing and the sources, each a link with the name of its site. **Results** at the end of a report, or in its place where there is none, is what came of it: first what is still proposed, which has no word at its right. Here and in For you the results stay in their order until you leave the page: one that you answered stays in its place, and one that comes meanwhile stands below the others.
+
+These are files that a program outside the Host writes into `projects/<project>/research/` of the Host home, and that the page changes in no case: `directions/<direction>.yml`, `topics/<topic>.yml` and `outcomes.yml` ([their form](../src/learning.ts)). A file that cannot be used is left out whole, and of `outcomes.yml` the single entry. A Topic ID that is not made of lowercase letters and digits with single hyphens between them is left out too, and counted. The page then says so, on the list, on the page of a direction and on that of the other topics: "2+ topics" where a direction may have more, **Not known** in place of a part, and why. Fields that are not shown, such as `private` of a direction, are not given to the page.
+
+The small line below the name of a Topic says how far its outline is, such as "1 answered, 7 partly". Without an outline it says how often the Topic is asked, worked out from the calendars of its Schedules as they are now:
+
+- It is the share of the Topic: with 16 Questions asked hourly, one that has two of them says "Every 8 h". Several Questions on one day of a calendar that asks on six days a week or fewer count as one time, so five hours each Monday and Thursday are "Twice a week".
+- **Paused** means that each Schedule with a Question of the Topic is paused, and **No schedule** that none has one.
+- There is no line where this is not known, such as where a Schedule could not be read or the Host refuses a Question of it. Nor is there one for "Other answers", or for a report whose file does not say when new results were last looked at (`looked`): that one is written elsewhere.

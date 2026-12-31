@@ -12,7 +12,7 @@ It needs a serving Host in `SYSTEM_HOME` (default `~/.system`), and `gh` on the 
 
 ## Private text in a result
 
-**The command does not look for credentials, or for anything else that is private, in what it carries.** A token, a line of the Project's Memory, which goes with each Question, or a path of the machine in a result goes into the private repository and stays in its history.
+**The command does not look for credentials, or for anything else that is private, in what it carries.** A token, a line of the Project's Memory, which [some Workers](../../../docs/operations/add-a-project.md#give-it-its-memory) of a Question get, or a path of the machine in a result goes into the private repository and stays in its history.
 
 ## From a systemd user timer
 

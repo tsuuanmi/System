@@ -19,6 +19,10 @@ const show = (h) => {
 const act = {
   now: () => load(true),
   login,
+  send,
+  change,
+  into,
+  begin,
   project: (p) => {
     S.project = S.project === p ? '' : p
     // A task of another Project does not stay beside the list of this one.
@@ -58,13 +62,14 @@ const act = {
     pick({ kind: 'sign', key: r })
     if (!wide()) act.acc(r)
   },
-  // An Account among the others: beside the list where there is one.
-  quota: (r) => (wide() && homeList() ? pick({ kind: 'acc', key: r }) : act.acc(r)),
+  // An Account among the others: in the middle of Home, but where the Accounts themselves stand there.
+  quota: (r) => (wide() && homeList() && !only() ? pick({ kind: 'acc', key: r }) : act.acc(r)),
   acc: (r) => {
     show(accHtml(r))
     shownAcc = r
   },
-  insight: (k) => show(insightHtml(insights().find((x) => x.key === k))),
+  insight: (k) => show(insightHtml(taught().find((x) => x.key === k))),
+  point: (k) => show(pointHtml(k)),
   // A press in the contents leads to its heading, also from a part behind the report.
   head: (k) => {
     aim = { k, of: paper.key }

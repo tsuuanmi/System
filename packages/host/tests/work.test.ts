@@ -1284,6 +1284,75 @@ StatementSync.prototype.run = function (...values) {
     }
   })
 
+  test('a machine the settings let submit marks a research result, whose note no answer gives with an email; a Work that runs, is no research or is unknown refuses the whole mark in the words of the own machine, and cleaning and a machine without that right are refused', {
+    timeout: 300_000,
+  }, async (t) => {
+    const machine = 'laptop-5m'
+    const capabilities = ['research.investigate', 'research.synthesis', 'develop.implement']
+    const { home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities }])
+    writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+    const path = join(home, 'cordis.patch.yml')
+    // The settings of this Host allow a removal, so that only the sender is why one is refused.
+    const boot = [...JSON.parse(readFileSync(path, 'utf8')), { id: 'research', config: { delete: true } }]
+    const names = (...listed: string[]) => ({ id: 'machines', config: { names: listed } })
+    writeFileSync(path, JSON.stringify([...boot, names(machine)]))
+    mkdirSync(join(home, 'projects', 'garden'), { recursive: true })
+    await serve(t, home)
+    const research = async (key: string, plan: object) => {
+      const asked = { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify(plan)}`, decides: 'A course.', evidence: 'A quoted page.' }
+      return (await call(socketPath(home), 'work.submit', { workflow: 'research', project: 'garden', reports: 1, task: asked, key: numbered(key) })).work
+    }
+    const work = await research('mark/1', { mode: 'text', texts: { 'reports-1.report': 'A report.', synthesis: 'An answer.' } })
+    const done = await finished(home, work)
+    assert.equal(done.status, 'succeeded', done.reason)
+    const runs = await research('mark/2', { mode: 'hang' })
+    const { work: code } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum.', { mode: 'hang' }), key: numbered('mark/3') })
+
+    const from = (sender: string | undefined, operation: string, params: object) => request(socketPath(home), operation, params, undefined, sender)
+    const refusal = async (sender: string | undefined, operation: string, params: object) => {
+      const error = await from(sender, operation, params).then(
+        () => assert.fail(`${operation} of ${sender} was carried out`),
+        (error: unknown) => error,
+      )
+      assert.ok(error instanceof ApiError, String(error))
+      return `${error.code}: ${error.message}`
+    }
+    const markOf = async () => (await call(socketPath(home), 'research.show', { work })).handled
+    for (const [other, why] of [
+      [runs, /^refused: .*still running/],
+      [code, /^refused: .*of the Workflow development, not research/],
+      ['w-0000000000000000', /^not_found: .*holds no Work w-0000000000000000/],
+    ] as const) {
+      const asked = { works: [work, other], handled: 'dropped' }
+      const said = await refusal(machine, 'research.change', asked)
+      assert.match(said, why)
+      assert.equal(said, await refusal(undefined, 'research.change', asked), 'the same words as on the machine of the Host')
+      assert.equal(await markOf(), undefined, 'the good one named with it has no mark')
+    }
+
+    const note = 'Told ann@example.com, then https://example.org/page'
+    assert.deepEqual(await from(machine, 'research.change', { works: [work], handled: 'findings', note }), { changed: [work] })
+    const { at, ...mark } = (await markOf())!
+    assert.ok(Date.parse(at) <= Date.now())
+    assert.deepEqual(mark, { to: 'findings', note: 'Told [email], then https://example.org/page' })
+    assert.deepEqual(
+      (await call(socketPath(home), 'research.list', { handled: 'yes' })).results.map(({ handled }) => handled),
+      [{ at, ...mark }],
+    )
+
+    for (const remove of [true, false])
+      assert.match(await refusal(machine, 'research.clean', { delete: remove }), /^refused: .*may not ask for research\.clean;/)
+    const entry = { name: machine, mode: 'read-only', token: `sha256:${'a'.repeat(64)}`, until: '2999-12-31' }
+    for (const [what, rows] of [
+      ['not listed', [names('another')]],
+      ['listed only to read', [{ id: 'mcp', config: { serve: { https: 8444, command: ['false'] }, devices: [entry] } }]],
+    ] as const) {
+      writeFileSync(path, JSON.stringify([...boot, ...rows]))
+      assert.match(await refusal(machine, 'research.change', { works: [work], handled: 'no' }), /do not list the machine laptop-5m/, what)
+    }
+    assert.deepEqual(await markOf(), { at, ...mark }, 'a refused one leaves the mark')
+  })
+
   test('a device that only the `mcp` row names submits a Work over the HTTP address, up to the limit of its entry; an entry or a row that gives no right to submit refuses the next call of a client that is connected', {
     timeout: 300_000,
   }, async (t) => {

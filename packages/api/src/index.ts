@@ -411,7 +411,7 @@ const since = time
     'Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).',
   )
 const project = projectName.describe('The Project: the name of its directory under projects/ in the Host home.')
-/** Where a result went: into the findings, into a repository by a change, or nowhere because nothing in it is of use. */
+/** Where a result went: into the findings or to the operator, into a repository by a change, or nowhere because nothing in it is of use. */
 const handledTo = z.enum(['findings', 'repository', 'dropped'])
 /** What `research.list` and `research.show` both say of a result. */
 const researchFields = {
@@ -436,7 +436,7 @@ const researchFields = {
   /** In place of these two, of a result of `research` up to version 10: whether the evidence was found. */
   evidence: z.enum(['found', 'partly found', 'not found']).optional(),
   reason: z.string().optional(),
-  /** What became of the result, as `research.change` recorded it. */
+  /** What became of the result, as `research.change` recorded it; the note without emails, and cut after 100 KiB. */
   handled: z.object({ at: z.string(), to: handledTo, note: z.string().optional() }).strict().optional(),
   /** It succeeded, has no such mark, is no replay, and ended longer ago than the `overdueDays` of the `research` row. */
   overdue: z.literal(true).optional(),
@@ -944,7 +944,11 @@ export const operations = {
     params: z
       .object({
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
-        task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
+        task: z
+          .record(z.string(), z.unknown())
+          .describe(
+            'The fields of the Workflow. Required are, for development: title, goal, acceptance (a list of id and requirement); for research and investigate: title, goal, decides (what the answer would change), evidence (what counts as an answer: one text, points as (1), (2)); for brainstorm: title, goal; for operations: title, case, since, until; for review: title, reviews (a Work ID). Each also takes context, and each but operations and review constraints (a list of texts). A development also takes branch, repairs and review.',
+          ),
         workflow: z
           .enum(['development', 'brainstorm', 'review', 'investigate', 'research', 'operations'])
           .default('development')
@@ -956,7 +960,7 @@ export const operations = {
           .min(1)
           .optional()
           .describe(
-            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. Omit with repository.',
+            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory, which no website gets. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. Omit with repository.',
           ),
         item: todoFields.id
           .optional()
@@ -1077,7 +1081,7 @@ export const operations = {
   }),
   'research.list': operation({
     summary:
-      'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many quotations it has and how many of them were found. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result has no section Findings or could not be read. Replays are left out. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
+      'Begin with a project, a topic or a word in text, and keep the default limit of 20: each result is long, and a client may cut a long answer off. List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its outcome (whether a change is needed), its conclusion, how many of the points asked for were found and which are missing, and how many quotations it has and how many of them were found. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result has no section Findings or could not be read. Replays are left out. When there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
     read: true,
     params: z
       .object({
@@ -1106,7 +1110,7 @@ export const operations = {
       .strict(),
     result: z
       .object({
-        /** `conclusion` is cut to 400 characters here, and so are the missing points together. */
+        /** `conclusion` is cut to 400 characters here, and so are the missing points together. The notes of the marks share 100 KiB. */
         results: z.array(z.object({ ...researchFields, citations: z.object({ found: count, total: count }).strict() }).strict()),
         /** Set when there are more results: what to pass as `after`. */
         next: id.optional(),
@@ -1115,7 +1119,7 @@ export const operations = {
   }),
   'research.show': operation({
     summary:
-      'See one research result field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the section Findings as it was written, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result has no section Findings or could not be read. The findings are proposals of a Worker, not facts.',
+      'Read the answer of a research Work, field by field: the question and what it decides, the outcome (whether a change is needed), the conclusion, how many of the points asked for were found and which are missing, the section Findings as it was written, and every quotation with its source and whether the citation check found it there. A result of research up to version 10 has evidence (found, partly found or not found) in place of the outcome and the points; one of a scheduled brainstorm has neither outcome nor points. A note says that a result has no section Findings or could not be read. The findings are proposals of a Worker, not facts.',
     read: true,
     params: z.object({ work: id.describe('The Work ID, as research.list gives it.') }).strict(),
     result: z
@@ -1153,7 +1157,7 @@ export const operations = {
         handled: z
           .enum([...handledTo.options, 'no'])
           .describe(
-            'findings: its findings are in the list of the Topic. repository: a change to a repository came of it. dropped: nothing in it is of use. no: take the mark away.',
+            'findings: its conclusions are in the findings list of the Topic, were told to the operator or stand on a page; the note says where. repository: a change to a repository came of it. dropped: nothing in it is of use. no: take the mark away.',
           ),
         note: z
           .string()
@@ -1161,7 +1165,7 @@ export const operations = {
           .min(1)
           .optional()
           .describe(
-            'One line on what was done with it: the link of what came of it, a page or a pull request, so that another session finds it with research.list or research.show, and what a person corrected or added there that the stored result does not hold.',
+            'One line on what was done with it: where its conclusions were told, or the link of what came of it, a page or a pull request, so that another session finds it with research.list or research.show, and what a person corrected or added there that the stored result does not hold.',
           ),
       })
       .strict(),
@@ -1423,7 +1427,15 @@ export const operationNames = Object.keys(operations) as OperationName[]
 /** What a session on another device may ask to read: what changes nothing, less `account.list`, which shows the emails of Accounts. */
 export const readOnlyOperations: readonly OperationName[] = operationNames.filter((name) => operations[name].read && name !== 'account.list')
 /** What a machine the settings name may ask: the Host refuses it anything else. */
-export const machineOperations: readonly OperationName[] = [...readOnlyOperations, 'work.submit', 'todo.add', 'todo.change', 'project.add', 'topic.add']
+export const machineOperations: readonly OperationName[] = [
+  ...readOnlyOperations,
+  'work.submit',
+  'todo.add',
+  'todo.change',
+  'project.add',
+  'topic.add',
+  'research.change',
+]
 
 /** Why an operation was not carried out. `not_connected` and `not_answering` are raised by the client's side of a transport. */
 export type ErrorCode = 'invalid_params' | 'unknown_operation' | 'not_found' | 'refused' | 'internal' | 'not_connected' | 'not_answering'

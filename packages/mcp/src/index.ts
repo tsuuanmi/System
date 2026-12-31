@@ -14,36 +14,45 @@ import type { z } from 'zod'
 export type CallHost = (name: OperationName, params: unknown) => Promise<unknown>
 
 /** How to read what System holds: the part of the instructions that every mode shares. */
-const reading = `Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit (pass or fail); acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
-Each change Attempt has a report with status, reason and criteria: id, status (met, unmet, blocked, check) and evidence. check means that the Check answers the criterion, not the Worker: read check.verdict. Any unmet or blocked criterion blocks the step; an invalid report fails it. The report is the Worker’s statement, not a Verdict; the Host matches IDs and presence without judging evidence. A Task Artifact holds canonical JSON text.
-A Work of a Workflow that changes no repository has no candidate and no Check; result names the Artifact holding its text, read with artifact_read.
-Artifacts named by a Work (the task, the Worker log, the Check output) are read with artifact_read; use offset for a long one.`
+const reading = `Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit; acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
+Each change Attempt has a report with status, reason and criteria: id, status (met, unmet, blocked, check) and evidence. check means that the Check answers the criterion, not the Worker: read check.verdict. An unmet or blocked criterion blocks the step; an invalid report fails it. The report is the Worker’s statement, not a Verdict: the Host does not judge evidence.
+A Work that changes no repository has no candidate and no Check; result names the Artifact holding its text, read with artifact_read.
+Artifacts named by a Work (task, Worker log, Check output) are read with artifact_read; use offset for a long one.`
 
-/** Which Workflow takes which work, and what a Task holds: what both modes that submit say. */
+/** Which Workflow takes which work, what a Task holds and the steps of a research: what both modes that submit say. */
 const choosing = `Choose the Workflow by the kind of work:
 - development: a change to a repository the operator approved.
 - investigate: a question that the files of an approved repository answer.
-- research: a question for sources on the web.
+- research: a question for sources on the web that no single official page settles.
 - operations: whether a running system keeps the limits of a case in an approved repository.
 - brainstorm: ideas, or a choice between candidates.
 - review: a second reading of the open pull request of an earlier Work.`
-const taskShape = `Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, Workflow, repository, ref, Project, the item or the topic it is for (item, topic) and the number of reports of a research (reports) are submission parameters, not Task fields. Every Work but a review, a repair and a replay needs an item or a topic.`
+const taskShape = `The task of work_submit matches its Workflow: development requires title (one line), goal (text) and acceptance (a list of unique lower-case slug id and requirement); research and investigate require title, goal, decides (what the answer would change) and evidence (what counts as an answer: one text, points as (1), (2)); brainstorm requires title and goal. Optional: context (text), constraints (a list of texts). A refusal names every wrong path. workflow, project, item, topic, repository, ref, tier and reports are parameters beside the task. Every Work but a review, a repair and a replay needs an item or a topic.`
+const researchSteps = `Steps of a research:
+1. research_list with a word in text: use an earlier result.
+2. project_list: take the Project and topic that fit; project_add or topic_add only when none does.
+3. work_submit: one question a Work, about three points at most; submit several Works together.
+4. work_wait for each.
+5. research_show: read the answer and which points are missing.
+6. Tell the operator what was concluded and what was not found.
+7. research_change: mark it, with a note of where that went.`
 
 /**
  * What a session of any repository knows of System before it looks for a tool. Claude Code shows only the first 4096
  * characters, so the choice of a Workflow comes first; the longer guidance is the skill in `skills/system`.
  */
 export const instructions = `Use System to have a Worker carry a whole task on this machine's Host and keep the record: a change to a repository, a question to answer from sources, a choice to prepare. ${choosing}
-A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker started by the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
+A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker of the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
 
-System holds durable Works. For a Workflow that changes a repository, a Worker runs in a worktree and the Check runs on the exact result.
+Works are durable. A repository change runs in a worktree, and the Check runs on the exact result.
 ${taskShape} Memory stays separate.
-Submit a Work once with work_submit and keep the Work ID. Without an explicit key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch starts a new Work, as does a new key.
-When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the Accounts, the open pull requests and what waits for the operator. unknown there means not known, never that nothing waits.
-To see a Work again, use work_show with its ID; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
-Use work_wait to wait briefly for an outcome; call it again if running, or use system work wait --work <id> for a longer wait.
+${researchSteps}
+Submit a Work once and keep its ID. Without a key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch starts a new Work, as does a new key.
+When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the Accounts, the open pull requests and what waits for them. unknown there means not known, never that nothing waits.
+To see a Work again, use work_show; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
+work_wait waits briefly: call it again if running, or use system work wait --work <id> for a longer wait.
 ${reading}
-Every tool is also a command: system <operation>, for example system work show --work <id>.`
+Every tool is also a command: system <operation>, as in system work show.`
 
 /** The instructions of the read-only mode, whose session has no tool that starts, publishes or changes anything. */
 const readOnlyInstructions = `This session can read System but cannot submit: no tool here starts, publishes or changes a Work. If the operator wants work done, tell them that this session cannot submit it.
@@ -56,7 +65,7 @@ ${reading}`
 
 /** The instructions of the mode of another machine. */
 const submitInstructions = `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the id of each item, and what waits for the operator. unknown there means not known, never that nothing waits. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know.
-You can read, submit a Work with work_submit, keep the work list with todo_add and todo_change, and add a Project for research or a topic with project_add and topic_add. Before a research call project_list: use a Project and topic that fit, and add one only when none does. You cannot publish or cancel a Work, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
+You can read, submit a Work with work_submit, keep the work list with todo_add and todo_change, add a Project for research or a topic with project_add and topic_add, and mark a research result with research_change. You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
 
 Give each work_submit as item the id of the item in the list of the Work's Project that it is for, or for research, investigate and brainstorm a topic instead; a review and a repair take neither. A brainstorm names its project too. A new id adds the item: itemAdded in the receipt says so, and shows a mistyped id. Give a key of your own too, such as <item>/<n>. If the key belongs to a different request, take another. After a lost or late answer send exactly the same request again, with the same key: it returns the same Work.
 Only a few Works of this device may be unfinished at once; the refusal names them: follow them with work_wait. If the Host says that its settings do not list this machine, say so and stop.
@@ -65,6 +74,7 @@ A repository is an absolute path on the Host's machine, as work_list shows it. T
 ${choosing}
 A Task of research or brainstorm can go to outside websites: put nothing private in it.
 ${taskShape}
+${researchSteps}
 candidate is the commit the Worker produced; check.verdict is the Check Verdict for it. A pass is not a verified result, and a report is the Worker's statement. Read a result, a Task or a log with artifact_read.`
 
 /** The name an MCP client sees: `work.submit` is `work_submit`. */

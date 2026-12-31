@@ -1,7 +1,7 @@
 /** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home. */
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -18,6 +18,15 @@ const handlers = {
   'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
   'work.list': () => ({ works: [] }),
 } as Partial<Handlers> as Handlers
+
+/** The numbered steps of a research in the instructions, each as the tools it names. */
+const steps = (instructions: string) => (instructions.match(/^\d\. .+$/gm) ?? []).map((line) => line.match(/\b[a-z]+_[a-z]+\b/g) ?? line)
+const RESEARCH = [['research_list'], ['project_list', 'project_add', 'topic_add'], ['work_submit'], ['work_wait'], ['research_show']]
+/** The mark is the last step, and the only one behind what the operator is told. */
+const MARK = [['research_change']]
+const TELL = /^6\. Tell the operator what was concluded and what was not found/
+const RESEARCH_FIELDS =
+  /research and investigate require title, goal, decides \(what the answer would change\) and evidence \(what counts as an answer: one text, points as \(1\), \(2\)\)/
 
 /** A Host of a temporary home; `reached` takes the name of each operation that gets to it. */
 async function withHost(t: TestContext, reached: unknown[] = []): Promise<string> {
@@ -47,12 +56,19 @@ test('initialize tells the client when to use System, which Workflow takes which
     'asks how System is doing, call status first',
     'no candidate and no Check',
     'result names the Artifact',
+    'use system work wait --work <id> for a longer wait',
   ])
     assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.match(c.initialized.instructions, /^Use System /, 'a client may show only the start, so the choice comes first')
   for (const workflow of operations['work.submit'].params.shape.workflow.unwrap().options)
     assert.match(c.initialized.instructions, new RegExp(`^- ${workflow}: \\S`, 'm'), `no line says which work goes to ${workflow}`)
   assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
+
+  assert.match(c.initialized.instructions, RESEARCH_FIELDS)
+  const [tell, ...mark] = steps(c.initialized.instructions).slice(RESEARCH.length)
+  assert.deepEqual(steps(c.initialized.instructions).slice(0, RESEARCH.length), RESEARCH)
+  assert.match(String(tell), TELL)
+  assert.deepEqual(mark, MARK)
 
   const { tools } = (await c.rpc('tools/list')).result
   assert.equal(tools.length, operationNames.length)
@@ -79,6 +95,23 @@ test('initialize tells the client when to use System, which Workflow takes which
     'workflow',
   ])
   assert.deepEqual(submit.inputSchema.required.sort(), ['task'])
+  assert.match(
+    submit.inputSchema.properties.task.description,
+    /for research and investigate: [^;]*evidence \(what counts as an answer: one text, points as \(1\), \(2\)\);/,
+  )
+  for (const workflow of operations['work.submit'].params.shape.workflow.unwrap().options) {
+    const file = readFileSync(join(import.meta.dirname, `../../work/workflows/${workflow}.yml`), 'utf8')
+    const required = [...file.matchAll(/^ {2}(\w+): \{ kind: \w+, required: true \}$/gm)].map(([, field]) => field)
+    const said = submit.inputSchema.properties.task.description.match(new RegExp(`\\b${workflow}(?: and \\w+)?: ([^;.]+)`))?.[1]
+    assert.deepEqual(said?.replace(/ \((?:[^()]|\([^()]*\))*\)/g, '').split(', '), required, `the required fields of ${workflow}`)
+  }
+  const described = (name: string) => tools.find((tool: any) => tool.name === name)
+  assert.match(described('research_list').description, /Begin with a project, a topic or a word in text, and keep the default limit of 20: each result is long/)
+  assert.equal(described('research_list').inputSchema.properties.limit.default, 20)
+  assert.match(described('research_show').description, /^Read the answer of a research Work/)
+  const { handled } = described('research_change').inputSchema.properties
+  assert.match(handled.description, /findings: .*list of the Topic, were told to the operator or stand on a page; the note says where\. repository: /)
+  assert.deepEqual(handled.enum, ['findings', 'repository', 'dropped', 'no'])
   for (const line of c.lines) assert.equal(JSON.parse(line).jsonrpc, '2.0', 'nothing but the protocol is written to stdout')
 })
 
@@ -212,7 +245,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   assert.deepEqual(reached, ['work.list'], 'a tool that is served does reach the Host')
 })
 
-test('with --submit, tools/list holds the read-only operations, work.submit, the two of the work list and those that add a Project and a topic, each call carries the machine, and the instructions say how to begin, which key to give and what is done elsewhere', async (t) => {
+test('with --submit, tools/list holds the read-only operations, work.submit, the two of the work list, those that add a Project and a topic and research.change, each call carries the machine, and the instructions say how to begin, which key to give and what is done elsewhere', async (t) => {
   const reached: unknown[] = []
   const c = await connect(t, await withHost(t, reached), ['--submit', 'laptop-1'])
   const { tools } = (await c.rpc('tools/list')).result
@@ -221,6 +254,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     'host_status',
     'project_add',
     'project_list',
+    'research_change',
     'research_cleanable',
     'research_list',
     'research_show',
@@ -264,7 +298,16 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     'and not as repaired, which status cannot know',
   ])
     assert.ok(instructions.includes(phrase), phrase)
-  assert.doesNotMatch(instructions, /work_publish|account_list|laptop-1/)
+  assert.match(instructions, RESEARCH_FIELDS)
+  assert.deepEqual(steps(instructions).slice(0, RESEARCH.length), RESEARCH)
+  const [tell, ...mark] = steps(instructions).slice(RESEARCH.length)
+  assert.match(String(tell), TELL)
+  assert.deepEqual(mark, MARK)
+  assert.doesNotMatch(instructions, /cannot mark/)
+  assert.doesNotMatch(instructions, /laptop-1/)
+  const served = tools.map((tool: any) => tool.name)
+  const absent = operationNames.map((name) => name.replace('.', '_')).filter((name) => !served.includes(name) && instructions.includes(name))
+  assert.deepEqual(absent, [], 'no line sends the session to a tool it does not have')
   assert.ok(instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${instructions.length}`)
 })
 

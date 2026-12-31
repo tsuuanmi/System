@@ -1,9 +1,10 @@
 /**
- * The state of the recorded pull requests for the report and the cleaning. The git host is asked for their numbers, many
- * in one call, so the age of a pull request does not matter and the calls stay few.
+ * The state of the recorded pull requests. For the report and the cleaning the git host is asked for their numbers, many
+ * in one call, so the age of a pull request does not matter and the calls stay few. For the shows of single Works, what
+ * was read is held a while.
  */
 import type { WorkView } from '@system/api'
-import { pullRequestStates as statesOf, type PullRequestState as Answered } from './publish.ts'
+import { pullRequestStates as statesOf, readPullRequest, type PullRequestState as Answered } from './publish.ts'
 import type { PullRequestState } from './report.ts'
 
 /** The most pull requests one call asks for, and the most calls at once. */
@@ -56,4 +57,38 @@ export async function pullRequestStates(views: WorkView[]): Promise<Map<string, 
   clearTimeout(timer)
   // A call still open at the limit ends later, and what it then sets reaches no caller.
   return new Map(states)
+}
+
+/** How long a pull request that is not merged is held, from the start of its read. */
+const HELD_MS = 60_000
+
+/** Reads of pull requests that many Works name: a merged one is read once, any other at most once in `HELD_MS` unless it is dropped, and a failed read is not held. */
+export function heldPullRequests() {
+  type Read = { at: number; merged?: true; pr: ReturnType<typeof readPullRequest> }
+  const held = new Map<string, Read>()
+  const keyOf = (repository: string, number: number) => `${repository}#${number}`
+  return {
+    read(repository: string, number: number): Read['pr'] {
+      const key = keyOf(repository, number)
+      const last = held.get(key)
+      // The distance, so that a clock set back holds nothing longer.
+      if (last && (last.merged || Math.abs(Date.now() - last.at) < HELD_MS)) return last.pr
+      const read: Read = { at: Date.now(), pr: readPullRequest(repository, number) }
+      held.set(key, read)
+      read.pr.then(
+        ({ state }) => {
+          if (state === 'MERGED') read.merged = true
+        },
+        () => {
+          if (held.get(key) === read) held.delete(key)
+        },
+      )
+      return read.pr
+    },
+    /** The pull request may have changed: the next read asks again, unless it is merged. */
+    drop(repository: string, number: number): void {
+      const key = keyOf(repository, number)
+      if (!held.get(key)?.merged) held.delete(key)
+    },
+  }
 }

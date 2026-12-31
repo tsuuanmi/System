@@ -18,6 +18,7 @@ Only a [Schedule](../schedule/docs/a-firing.md) tries a failed Task again.
 - The Host moves no local branch, overwrites no commit of others and merges nothing.
 - A review never goes to a login that wrote a part of the change.
 - No text or commit in which the Host finds a login value is published, and no message shows the value.
+- `work.show` reads the pull request of its Work from the git host. The `state` it shows can be a minute old. A merged one is not read again, a failed read shows as `unknown` and is not held, and a publication by this Host is followed by a fresh read.
 - An Attempt that may still run keeps its Slot and its Account.
 
 ## Find what you need

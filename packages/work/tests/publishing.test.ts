@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync, type ChildProcess } from 'node:child_process'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -438,11 +438,15 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   assert.deepEqual({ ...again.publication!.attempts.at(-1), at: '' }, { at: '', outcome: 'found', number: 1, url: github().prs[0].url })
   assert.equal(github().calls.filter((c: any) => c.args[1] === 'create').length, creates)
   rmSync(hook)
+  // What a show read is held for a minute, so each state is asked for after one.
+  let time = Date.now()
+  const clock = t.mock.method(Date, 'now', () => time)
   for (const [state, expected] of [
     ['OPEN', 'open'],
     ['CLOSED', 'closed'],
     ['MERGED', 'merged'],
   ] as const) {
+    time += 60_000
     setGithub((s) => {
       s.prs[0].state = state
       s.prs[0].isDraft = false
@@ -460,15 +464,8 @@ test('publishing renders the pinned Task and inert Worker statements, and record
       assert.equal(github().prs.length, 1)
     }
   }
+  clock.mock.restore()
   setGithub((s) => {
-    s.mode = 'unreachable'
-  })
-  const unknown = (await work.inspect(view.id))!
-  assert.equal(unknown.publication?.state, 'unknown')
-  assert.match(unknown.publication!.reason!, /could not reach/)
-  assert.equal(unknown.publication?.number, 1)
-  setGithub((s) => {
-    delete s.mode
     s.prs[0].state = 'OPEN'
   })
   for (const mode of ['fail-create', 'lost-create', 'signed-out']) {
@@ -796,6 +793,67 @@ exec '${realGit}' "$@"
       if (!held) assert.match(last.reason!, /is merged; it will not be replaced/)
     }
   })
+
+  await t.test(
+    'shows of the Works of one pull request read it once a minute, once merged never again, and afresh after a failure or a publication',
+    async (t) => {
+      const original = await published(taskObject('Shown often.'))
+      const repair = await repairOf(original.id)
+      const { number } = original.publication!
+      assert.equal(repair.publication!.number, number)
+      let at = Date.now() + 60_000
+      t.mock.method(Date, 'now', () => at)
+      const set = (over: object) => setGithub((s) => Object.assign(s.prs.find((pr: any) => pr.number === number)!, over))
+      const mode = (value?: string) => setGithub((s) => Object.assign(s, { mode: value }))
+      // Those for the comment of a publication ask for the comments too.
+      const reads = () => github().calls.filter(({ args }: any) => args[1] === 'view' && args[2] === String(number) && !args.at(-1).includes('comments')).length
+      const first = reads()
+      const shows = async () => {
+        const shown = await Promise.all([original, repair, original].map(({ id }) => work.inspect(id)))
+        return [...new Set(shown.map((view) => view!.publication!.state)), reads() - first]
+      }
+      assert.deepEqual(await shows(), ['draft', 1], 'at once')
+      set({ isDraft: false })
+      at += 59_999
+      assert.deepEqual(await shows(), ['draft', 1], 'within the minute')
+      at += 1
+      assert.deepEqual(await shows(), ['open', 2], 'after the minute')
+      at -= 60 * 60_000
+      assert.deepEqual(await shows(), ['open', 3], 'a clock set back')
+
+      at += 60_000
+      mode('unreachable')
+      assert.deepEqual(await shows(), ['unknown', 4], 'a failed read')
+      const { publication: unknown } = (await work.inspect(original.id))!
+      assert.match(unknown!.reason!, /could not reach/)
+      assert.equal(unknown!.number, number)
+      mode()
+      assert.deepEqual(await shows(), ['open', 6], 'a failed read is not held')
+
+      // A read that began before the publication fails after it.
+      at += 60_000
+      const slow = mkdtempSync(join(scratch, 'gh-slow-'))
+      writeFileSync(join(slow, 'gh'), `#!/bin/sh\nuntil [ -e '${slow}/go' ]; do sleep 0.05; done\nexit 1\n`, { mode: 0o755 })
+      const path = process.env.PATH
+      process.env.PATH = `${slow}:${path}`
+      const before = work.inspect(original.id)
+      process.env.PATH = path
+      set({ isDraft: true })
+      const answer = await work.publish(repair.id)
+      writeFileSync(join(slow, 'go'), '')
+      assert.equal(answer.publication!.state, 'draft', 'the answer of a publication shows the state after it')
+      assert.equal((await before)!.publication!.state, 'unknown')
+      const after = reads() - first
+      assert.deepEqual(await shows(), ['draft', after], 'the read after the publication is held, also when the one from before fails')
+
+      at += 60_000
+      set({ state: 'MERGED' })
+      assert.deepEqual(await shows(), ['merged', after + 1])
+      at += 24 * 60 * 60_000
+      assert.equal((await work.publish(repair.id)).publication!.state, 'merged')
+      assert.deepEqual(await shows(), ['merged', after + 1], 'a merged one is not read again')
+    },
+  )
 
   // 30 is what gh lists when it is given no limit, newest first.
   await t.test('pull requests of another repository with the branch of a Work are none of its own', async () => {

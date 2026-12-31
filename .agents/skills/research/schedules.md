@@ -3,7 +3,7 @@
 How to declare, try and follow a Schedule:
 [Schedule as a Coordinator](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator).
 
-**Ask the operator first**, for a Schedule and for a Question in one: it asks again and again, with its Project's Memory, and
+**Ask the operator first**, for a Schedule and for a Question in one: it asks again and again, and
 [`reports.yml`](../../../packages/reports/README.md) can post results on a pull request. Add to a Schedule that covers the
 Topic; a second is only for another cadence. Begin research at every three hours, brainstorm at every six, no two Schedules at
 once.

@@ -10,9 +10,15 @@ covers: [packages/research/src/results.ts]
 
 | Mark | It means |
 | --- | --- |
-| `findings` | Its findings are in the [list of the Topic](../../../.agents/skills/research/schedules.md#keep-the-findings-list) |
+| `findings` | Its conclusions are in the [findings list of the Topic](../../../.agents/skills/research/schedules.md#keep-the-findings-list), were told to the operator, or stand on a page. The note says where |
 | `repository` | A change to a repository came of it |
 | `dropped` | Nothing in it is of use |
+
+A session on [another machine](../../host/docs/other-machines.md#what-a-machine-may-mark) may mark too. The mark does not say who made it.
+
+## The note
+
+It is stored as it was sent. `research.list` and `research.show` give it with `[email]` in place of each email address, to every client, and cut it at 100 KiB; in a list, the results of one page share these.
 
 ## Change how a text is read
 

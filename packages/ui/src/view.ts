@@ -312,18 +312,15 @@ export function view(answers: Answers) {
     })
 
   const signedOutSince = new Map(status.accounts.items.flatMap((one) => (one.signedOutSince === undefined ? [] : [[one.account, one.signedOutSince] as const])))
+  /** The Accounts that `status` names as signed out, in its Accounts or among those it asks the operator to sign in. */
+  const signedOut = new Set([...signedOutSince.keys(), ...status.operator.signedOut.items.map(({ account }) => account)])
   const { asked } = status.operator
   const askedOf = asked.items.map(askedIn)
   const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
 
   const accounts = workers.filter(({ runtime }) => !PROGRAMS.includes(runtime))
   // A label stands for an Account only: another key of the names file, such as a branch name, rewrites no text.
-  const refs = new Set([
-    ...accounts.map(({ ref }) => ref),
-    ...signedOutSince.keys(),
-    ...status.operator.signedOut.items.map(({ account }) => account),
-    ...running.flatMap((one) => one.workers),
-  ])
+  const refs = new Set([...accounts.map(({ ref }) => ref), ...signedOut, ...running.flatMap((one) => one.workers)])
 
   return {
     at: status.at,
@@ -365,7 +362,7 @@ export function view(answers: Answers) {
     accounts: accounts.map(({ ref, state, until, quota, quotaCeilingPercent: ceiling }) => ({
       ref,
       // `status` keeps the time until a sign-in succeeds, so such an Account waits for the operator.
-      state: signedOutSince.has(ref) ? ('signed-out' as const) : state,
+      state: signedOut.has(ref) ? ('signed-out' as const) : state,
       until,
       rest: restOf({ state, until }),
       signedOutSince: signedOutSince.get(ref),

@@ -258,7 +258,7 @@ test('a command that ends by itself or is not there leaves the page running, and
   assert.equal(pages().length, 2)
 })
 
-test('a config is refused without a value of it: no port without serve, and a serve, schedules or logins that does not fit', () => {
+test('a config is refused without a value of it: no port without serve, and a serve, schedules, logins or feedback that does not fit', () => {
   const serve = { https: 8443 }
   const fits = rowConfig({ allow: LOGIN, serve })!
   assert.deepEqual([fits.port, fits.serve], [undefined, { https: 8443, command: ['tailscale'] }])
@@ -276,7 +276,7 @@ test('a config is refused without a value of it: no port without serve, and a se
     [{ allow: LOGIN, serve: { https: 8443, funnel: true } }, 'serve has no setting funnel'],
     [{ allow: LOGIN, serve: { https: 8443, command: 'tailscale' } }, 'serve.command is a program and its options, as a list of texts'],
     [{ allow: LOGIN, port: 8787, names: '~/names.json' }, 'names is a path, and ~ is not your home in it'],
-    ...['schedules', 'logins'].flatMap(
+    ...['schedules', 'logins', 'feedback'].flatMap(
       (key) =>
         [
           [{ [key]: true }, `${key} needs allow`],
@@ -284,6 +284,8 @@ test('a config is refused without a value of it: no port without serve, and a se
           [{ port: 8787, allow: LOGIN, [key]: true }, `${key} needs serve, with which the address goes when the page goes`],
         ] as const,
     ),
+    [{ allow: LOGIN, serve, feedback: true }, 'feedback needs schedules, which shows what it answers'],
+    [{ allow: LOGIN, serve, feedback: true, schedules: false }, 'feedback needs schedules, which shows what it answers'],
     ...(first > 1 ? [[{ allow: LOGIN, port: first - 1 }, 'port is one that only root can take'] as const] : []),
   ] as const) {
     assert.throws(() => rowConfig(config), { message: `the config of the ui row is not valid: ${why}` }, JSON.stringify(config))
@@ -422,6 +424,7 @@ test('the page is given the time zone of the Host, with schedules its PATH too, 
   for (const [n, [config, keys]] of (
     [
       [{ serve: serve('stay'), schedules: true }, ['PATH', 'TZ']],
+      [{ serve: serve('stay'), schedules: true, feedback: true }, ['PATH', 'TZ']],
       [{ serve: serve('stay'), logins: true }, ['HOME', 'LANG', 'MUSE_INVENTED', 'PATH', 'SSH_AUTH_SOCK', 'TZ']],
       // The address alone gives the page no more than one without it has, and a setting that is passed over nothing.
       [{ serve: serve('stay') }, ['TZ']],
@@ -433,7 +436,7 @@ test('the page is given the time zone of the Host, with schedules its PATH too, 
     // Read at its start, so that a page that refuses an argument fails here.
     const { args, envPairs } = await until('the page is started', () => seen.pages()[n])
     const what = Object.keys(config).join()
-    for (const key of ['schedules', 'logins', 'changelog']) assert.equal(args.includes(`--${key}`), key !== 'changelog' && key in config, what)
+    for (const key of ['schedules', 'logins', 'feedback', 'changelog']) assert.equal(args.includes(`--${key}`), key !== 'changelog' && key in config, what)
     assert.deepEqual(
       envPairs
         .map((pair) => pair.split('=')[0]!)
