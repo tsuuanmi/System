@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { stringify } from 'yaml'
-import { readLearning } from '../src/learning.ts'
+import { readLearning } from '@system/research/learning'
 
 const insight = (more: object = {}) => ({
   learned: 'Retries need a limit.',

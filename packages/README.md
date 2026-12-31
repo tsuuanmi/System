@@ -14,7 +14,7 @@ summary: Which package owns what and is built on what, what each may import, and
 | [`mcp`](mcp/README.md) | The MCP way to a Host, on stdio and over HTTP | [Official MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) |
 | [`merge`](merge/README.md) | One pass over the open pull requests, drafts too: merging what the gate allows | `gate`, `gh`, `git`, a systemd timer |
 | [`reports`](reports/README.md) | Research results as pull requests in private repositories | `gh`, `yaml`, zod |
-| [`research`](research/README.md) | The stored results of research, the marks of what became of them, and the removal of raw text | DSH storage, zod |
+| [`research`](research/README.md) | The stored results of research, the marks of what became of them, and the removal of raw text; the one reader of the directions, the outlines and the text of joined reports, and the one writer of what the operator says of them | DSH storage, `yaml`, zod |
 | [`runtime`](runtime/README.md) | Attempts of the Workers with a command line | Claude Code, Codex, Antigravity CLIs; DSH; `git` |
 | [`schedule`](schedule/README.md) | Declared Schedules and their Questions | Cordis, `yaml`, zod, `systemd-analyze` on Linux |
 | [`ui`](ui/README.md) | The dashboard | `node:http`, `yaml`, `tailscale` |
@@ -38,7 +38,7 @@ A package imports only itself and the names in code in the last column. A name a
 | 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the other rows in the Profile, and loads a row's module to check a changed config, that of `mcp` also to read which devices may submit |
 | Clients, outside the Host | `cli`, `reports` | `api` |
 | A client with a row that runs it beside the Host | `mcp` | `api`; of the dashboard only what keeps such a process, `ui/beside` |
-| A client that also shows the Schedules and stores a login | `ui` | `api`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of the authority only what checks a Task, `work/task` and `work/workflows`, and `work/accounts`, which compares two emails; of the website Workers only the check of a pasted login, `website/login` |
+| A client that also shows the Schedules and research, and stores a login | `ui` | `api`; of research the one reader and writer of its files, `research/learning`, `research/inbox` and `research/files`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of the authority only what checks a Task, `work/task` and `work/workflows`, and `work/accounts`, which compares two emails; of the website Workers only the check of a pasted login, `website/login` |
 | A client that reads a change | `gate` | `api`, `git` and the GitHub reader, `reports/github` |
 | A client that merges what the gate allows | `merge` | `api` |
 
