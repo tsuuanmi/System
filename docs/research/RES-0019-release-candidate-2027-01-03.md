@@ -15,23 +15,20 @@ use without a blocker, for Development, for Research from sources and for Operat
 system, the Schedules of System's own Host? The answer for Operations
 [comes after those 48 hours](#the-operations-task).
 
-This record is the scope that gate 1 asks for, decided by the operator. The method is that of the requirement. Two marks tell apart what is missing:
-
-- **"Not recorded"** is a field of the scope that nobody has written down yet. The Coordinator fills each before the window starts; one still open then leaves gate 1 unmet.
-- **"To come"** is a result, which exists only once the candidate was tried.
+This record is the scope that gate 1 asks for, decided by the operator. The method is that of the requirement. Every field of the scope is filled before the window starts; **"to come"** marks a result, which exists only once the candidate was tried.
 
 ## Scope
 
 | Item of gate 1 | This candidate |
 | --- | --- |
-| Candidate | One commit. Its hash: not recorded. |
-| Use cases | Development, Research from sources, and Operations for one system alone: the unattended Schedules of the Host, by the case `packages/schedule/cases/schedules.yml`. Each with the evidence that [the requirement](../requirements/requirements.md) asks for it, which also says that an Operations result holds only for the system it names. Not Research by analysis. |
-| Allowed Workflows | `development`, `research` and `operations` [serve these use cases](../requirements/requirements.md#what-a-result-must-show). Whether others, such as `review` or `investigate`, belong to the claim: not recorded. |
-| Supported environment | One operator and one Host on Linux; [a Host on macOS is not supported yet](../operations/add-a-machine.md#on-a-mac). The versions of the distribution, kernel, Node, git, bubblewrap and systemd: not recorded. |
+| Candidate | One commit: `f89259c2091e8109c2319b13448a02f6346c45a8`. |
+| Use cases | Development, Research from sources, and Operations for one system alone: the unattended Schedules of the Host, by the case `packages/schedule/cases/schedules.yml`, one run, part of the candidate since 2026-12-26. Each with the evidence that [the requirement](../requirements/requirements.md) asks for it, which also says that an Operations result holds only for the system it names. Not Research by analysis. |
+| Allowed Workflows | `development`, `research` and `operations` [serve these use cases](../requirements/requirements.md#what-a-result-must-show). `review` and `investigate` serve them too and are used; they are no claim of their own. `attest` is not part. |
+| Supported environment | One operator and one Host on Linux, on [three machines](#the-three-machines); [a Host on macOS is not supported yet](../operations/add-a-machine.md#on-a-mac). The cloud is not part. |
 | Sandbox | On, for the commands of the Claude Code and Codex Workers and for the Check ([what holds](../architecture/development-phase.md#the-condition)). |
-| Observation window | 48 hours, from 1 to 3 January 2027. The hour it starts: not recorded. What a repair repeats, and whether it starts the window again: [the requirement](../requirements/requirements.md#two-levels). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, from 1 to 8 January 2027, for the stable level, which this record does not claim. The Operations task has [a window of its own](#the-operations-task), which begins no later than the 48 hours and ends before those 7 days do. |
+| Observation window | 48 hours for the candidate level, from 2026-12-31T17:00Z, which is 1 January 2027, 00:00 at the operator's place, to 2027-01-02T17:00Z. A fault in the days: the operator judges whether they start again. What a repair repeats: [the requirement](../requirements/requirements.md#two-levels). A new start moves the dates; this record keeps its name. The candidate goes on to 7 days, to 2027-01-07T17:00Z, for the stable level, which this record does not claim. The Operations task has [a window of its own](#the-operations-task), which begins no later than the 48 hours and ends before those 7 days do. |
 | Sample size | 10 real tasks, [listed before the window starts](#the-ten-tasks). |
-| Risks | [Below](#known-risks). That the operator agreed to them: not recorded. |
+| Risks | [Below](#known-risks). The operator agreed to those listed. |
 | Pass criteria | Gates 1 to 3, the whole window without a blocker, and each of the 10 tasks judged by the evidence its use case asks for. At least 7 of the 10 must be accepted, as agreed on 2026-12-25. |
 | Blockers | Those of [the requirement](../requirements/requirements.md#two-levels), with none added and none taken out. |
 | Who approves | The operator accepts the result, for the pinned commit. |
@@ -44,6 +41,14 @@ The claim is that of a release candidate, not of a stable release. Of unattended
 gate 2 lets a candidate claim only when it was tested, it covers no more than what the case measures
 of the Schedules.
 
+### The three machines
+
+| Machine | What runs there | Versions |
+| --- | --- | --- |
+| Linux server | The Host, development, reviews and Checks | Ubuntu 20.04.3, kernel 5.4.0-216, Node 24.22.3, git 2.55.0, bubblewrap 0.4.0, systemd 245 |
+| Second Linux machine | Checks, and some development and review Attempts | Ubuntu 26.04.1, kernel 7.0.0-56, git 2.53.0, bubblewrap 0.11.1, systemd 259 |
+| Mac, no Host | The website Workers of research, and no other Worker | macOS. After a power cut somebody has to unlock its disk before its Workers go on |
+
 ### Workers and their versions
 
 Gate 1 asks for the exact model ID and CLI version of each Worker, and for the date on which a
@@ -52,11 +57,16 @@ needs nothing else. Where a website gives no exact model ID, its field says that
 
 | Worker | Takes part | Exact model ID | CLI version, or date tested |
 | --- | --- | --- | --- |
-| Claude Code | not recorded | not recorded | not recorded |
-| Codex | not recorded | not recorded | not recorded |
-| Gemini website | not recorded | not recorded | to come |
-| ChatGPT website | not recorded | not recorded | to come |
-| Muse website | not recorded | not recorded | to come |
+| Claude Code | Yes | `claude-opus-5-6` for `frontier`, `claude-sonnet-5-6` for `standard` | 2.1.358 |
+| Codex | From 5 January 2027, when its quota returns | `gpt-6.2-sol` for `frontier` and `standard`, `gpt-6-luna` for `economy` | 0.171.0 |
+| Gemini website | Yes | The website gives no exact ID | to come |
+| ChatGPT website | Yes | The website gives no exact ID; it is asked for `gpt-6-thinking:extended` | to come |
+| Muse website | Yes | The website gives no exact ID | to come |
+| Antigravity | Only as a stand-by that writes syntheses of public research | `gemini-4-neon-high` | No version was given for this candidate, so gate 1 lacks it. The test stand-in behaves as `agy` 1.6.6 ([`fake-agy.mjs`](../../packages/runtime/tests/fixtures/fake-agy.mjs)), which does not show what runs |
+| Kimi website | No | | |
+| DeepSeek website | No | | |
+
+Updates of both CLIs, of Claude Code and Codex, are switched off until the end of 8 January 2027.
 
 ## The ten tasks
 
@@ -67,16 +77,12 @@ that may not be published is described without naming a private project. The 10 
 
 | Task | Use case | What is asked |
 | --- | --- | --- |
-| 1 | Development | not recorded |
-| 2 | Development | not recorded |
-| 3 | Development | not recorded |
-| 4 | Development | not recorded |
-| 5 | Operations | Whether the Schedules of the Host keep the seven limits of their case: [the Operations task](#the-operations-task). |
-| 6 | Research from sources | not recorded |
-| 7 | Research from sources | not recorded |
-| 8 | Research from sources | not recorded |
-| 9 | Research from sources | not recorded |
-| 10 | Research from sources | not recorded |
+| 1 | Development | A bug fix in System. |
+| 2 | Development | A change of behaviour in System. |
+| 3 | Operations | The run of operations: whether the Schedules of the running Host kept the written limits of their case ([the Operations task](#the-operations-task)). |
+| 4 | Development | A change to a document of another project. |
+| 5 | Development | A bug fix in another project. |
+| 6 to 10 | Research from sources | Five questions for outside sources: one for System and four for three other projects. |
 
 Gate 2 also asks for at least one real failure with its repair, hold or recovery. A repair of a
 task's own result is such a case and leaves the candidate as it is; a repair of System is a new
@@ -84,7 +90,7 @@ commit, [treated as the requirement says](../requirements/requirements.md#two-le
 
 ### The Operations task
 
-Task 5 is one Work of the [`operations`](../operations/judge-a-running-system.md)
+Task 3 is one Work of the [`operations`](../operations/judge-a-running-system.md)
 Workflow on the case `packages/schedule/cases/schedules.yml`.
 
 - **Window:** from 2026-12-31T17:00Z, which is 1 January, 00:00 at the operator's place, to
@@ -99,11 +105,11 @@ Workflow on the case `packages/schedule/cases/schedules.yml`.
 - **What the requirement adds:** an Operations result is measured
   [on the pinned version](../requirements/requirements.md). So the candidate is pinned, and the installed
   Host serves it, before 2026-12-31T17:00Z, also when the 48 hours start later. A run does not count for
-  task 5 when the commit that the installed Host served in the window is another than the commit of the
-  candidate, a repair as above excepted; no program compares these two, so whoever judges task 5 does.
+  task 3 when the commit that the installed Host served in the window is another than the commit of the
+  candidate, a repair as above excepted; no program compares these two, so whoever judges task 3 does.
 
 **The result comes after the first 48 hours, inside the 7 days. A claim about the first 48 hours alone
-does not include it:** when it is made, task 5 has no result, and counts among the 10 as not accepted
+does not include it:** when it is made, task 3 has no result, and counts among the 10 as not accepted
 yet.
 
 The case ran whole on the installed Host three times before, and the claim rests on none of them: `w-9f681ac7ac981143` broke three limits before the case and the Schedules were changed; `w-a5ac63ce6b84c665` met all seven with 439 Questions; `w-8414a9c0eb1d2f45` met all seven with 2 Questions, too few to judge.
@@ -112,22 +118,24 @@ The case ran whole on the installed Host three times before, and the claim rests
 
 Gate 3 asks for each of [the cases](../requirements/requirements.md#recovery-cases) on the candidate itself, while the tests use stand-ins: to come, for every one.
 
+Each test is named by the beginning of its title. **"Not shown"** marks a part that no test shows.
+
 | Case | Test, or what would show it |
 | --- | --- |
-| Stop just before, or just after, the Host records a finished step | `packages/host/tests/work.test.ts`: the tests of a Host killed around the record of a finished step, and between the push and the opening of a pull request |
-| Stop while a Check runs | The same file: the tests of a stop by SIGTERM and of a kill by name |
-| Read the records of the previous release | The same file: the test that opens the store of the previous release. [What it does not show](../operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) is shown by [opening a copy of the store](../operations/rehearse-a-release.md#open-a-copy-of-the-store) with the candidate |
-| Interrupt an update, or make one fail | `packages/host/tests/update.test.ts` |
-| Go back while a Work is unfinished, then update again | The same file, with stand-ins. With real releases: the [rehearsed way back](../operations/rehearse-a-release.md#rehearse-the-way-back) |
-| Deliver the same request twice | `packages/work/tests/work.test.ts` |
-| Deliver the same signal twice | In parts, for the due time of a Schedule: `packages/schedule/tests/schedule.test.ts` and `faults.test.ts` |
+| Stop just before, or just after, the Host records a finished step | `packages/host/tests/work.test.ts`: "a Host killed just before or just after the record of a finished step or of the outcome of the Check …"; between the push and the opening of a pull request, "the Host publishes once the Check passed, repairs once and recovers between push and opening …". A stop inside a review or repair step, `packages/work/tests/rounds.test.ts`: "a Host stopped in the review and in the repair goes on …". A Host killed in the write of the outcome of a review step: not shown |
+| Stop while a Check runs | The same file: "a stop cuts a running Check, which runs again at the next start …" (SIGTERM), and "a command of an Attempt and of a Check that kills by name …" (the Host is killed, and the Check runs again). A Check on another machine, `packages/verification/tests/remote.test.ts`: "an abort stops the Check elsewhere; after a restart the settlement does too …", which stops the runner, not a whole Host. A Host killed under such a Check: not shown |
+| Read the records of the previous release | The same file: "a Host opens the store and the settings of the previous release …", with `packages/host/tests/store.test.ts`, "the store of the previous release holds every type of event …". [What they do not show](../operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) is shown by [opening a copy of the store](../operations/rehearse-a-release.md#open-a-copy-of-the-store) with the candidate |
+| Interrupt an update, or make one fail after its switch | `packages/host/tests/update.test.ts`, with stand-ins: "an update that is ended during its boot trial …" and, for a release that does not serve after the switch, "an update that fails before its switch changes nothing …". An update killed after its restart and run again: the test of the next row |
+| Go back while a Work is unfinished, then update again: it waits | The same file: "an update waits for the running Works … and --to goes back, also with a Work unfinished while the Host is stopped …", where a stand-in says that a Work runs. With real releases, the [rehearsed way back](../operations/rehearse-a-release.md#rehearse-the-way-back) reads the records; that the update forward waits there: not shown |
+| Move the branch during a release or a merge | A merge, `packages/merge/tests/merge.test.ts`: "what changed after the answer of the gate is not merged, nor joined …", "what changed after the comment or the mark stops the merge …" and "a merge that GitHub clearly refused is told so …" (the head moves); for `dev`, "`dev` that is no longer green after the comment or the mark stops the merge …". A repair whose branch moved, `packages/work/tests/publishing.test.ts`: "publishing renders the pinned Task and inert Worker statements …". `dev` moving to a commit whose check is green after the gate answered: not shown. A release: the move of `main` is made by hand, not shown |
+| Lose the answer to a push | `packages/work/tests/publishing.test.ts`: in "a publication records what became of its push and its pull request", "a push of a repair that arrived and never answers ends at the time limit …". For the first push of a Work, a Host killed after it: "the Host publishes once the Check passed …" of the first row. A first push that never answers: not shown. The push of `main` in a release is made by hand: not shown |
+| Deliver the same request twice | `packages/work/tests/work.test.ts`: "the same request finds its Work instead of admitting another …" |
+| Deliver the same signal twice | For the due time of a Schedule alone: `packages/schedule/tests/schedule.test.ts`, "a due time whose admission a kill cut off is handled once …", and `packages/schedule/tests/faults.test.ts`, "kills, fails and starves scratch Hosts …". Any other signal: not shown |
 
 ## Known risks
 
-- **The isolation is not verified in the target environment.** The runs that
-  [the condition](../architecture/development-phase.md#the-condition) asks for, the
-  container daemon's socket among them, are to come. Until then the sandbox does not count at gate 3.
-- **The sample is small.** Ten tasks of one operator on one machine show nothing about a rate of failure.
+- **The isolation is not verified in the target environment.** A Claude Code Worker tried reads, writes and connections of [the condition](../architecture/development-phase.md#the-condition) on this candidate on 2026-12-31, and none was reached. It was not tried from a Check, no press was sent to the dashboard, and no Codex Worker could try it, because its quota is used up until 5 January 2027. So the sandbox still does not count at gate 3.
+- **The sample is small.** Ten tasks of one operator with one Host show nothing about a rate of failure.
 - **The Operations run has few Questions**, about 48 in six days at the last pace. Among fewer than 50 that ended, one without a result breaks the limit of 2 percent (`unanswered`); among fewer than 60, three failed first Works break that of 5 percent (`first-failure`). So the result is read with the number of Questions that ended.
 - **The Operations run does not measure the recovery of the installed Host.** The case restarts scratch Hosts at once. systemd waits 60 seconds before it starts the installed one again, so a met limit `recovery` may not be cited for it.
 
@@ -138,10 +146,10 @@ and costs that gate 4 asks for are to come, and those of the ten tasks only once
 
 The claim is justified only when all of these hold:
 
-- every "not recorded" field was filled before the window started;
+- every field of the scope was filled before the window started;
 - each recovery case was exercised on the candidate, with nothing lost and nothing done twice. A case
   that is only named as a limit of the result does not justify the claim;
-- each of the ten tasks was judged by the evidence its use case asks for, except task 5 in a claim about
+- each of the ten tasks was judged by the evidence its use case asks for, except task 3 in a claim about
   the first 48 hours alone, which says that the result for Operations is to come; at least 7 of the
   10 were accepted, and gate 2 has its real failure with the repair, hold or recovery;
 - the window ended without a blocker;
