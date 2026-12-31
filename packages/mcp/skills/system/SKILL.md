@@ -33,7 +33,7 @@ A question goes to outside websites: put in it no code, data, sample or customer
 
 ## What may a Task say?
 
-- A `research` or `brainstorm` Task can go to outside websites: the same limits hold. With `project`, its Memory goes along.
+- A `research` or `brainstorm` Task can go to outside websites: the same limits hold. A website gets no Memory of the Project: write what the answer needs into the Task.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
 - No Work reads or changes a repository with sensitive data: do that work without System and ask for no approval of it. A question in general terms that names nothing of it is allowed.

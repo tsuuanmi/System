@@ -43,7 +43,7 @@ Of one product or system:
 
 The Host writes only when a client asks: a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`. It reads:
 
-- `memory.md` at admission, for every Worker;
+- `memory.md` at admission, for [the Workers that get it](../../../docs/operations/add-a-project.md#give-it-its-memory);
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;
 - `handoff.md` for `status`;
 - `project.yml`, `learning/` and the names in `schedules/` for `project.list`.
