@@ -11,6 +11,7 @@ import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
 import { listWrites, submitFor } from './items.ts'
 import { acquireLock, LockHeld } from './lock.ts'
+import { addNote, showNotes } from './notes.ts'
 import { addProject, addTopic, listProjects } from './projects.ts'
 import { status, todoList } from './status.ts'
 import type {} from './tasks.ts'
@@ -97,6 +98,8 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'topic.show': (params, signal) => research().topic(params, signal),
     'research.say': async (params, signal) =>
       research().say(params, params.kind === 'feedback' && params.topic !== undefined ? await scheduled(params.project) : [], signal),
+    'notes.show': (params) => showNotes(hostHome(), work.facts().projects, params),
+    'notes.add': (params) => addNote(hostHome(), work.facts().projects, params),
     'research.cleanable': () => research().clean({ delete: false, limit: 0 }),
     'research.clean': async (params) => {
       if (!params.delete) return research().clean(params)
