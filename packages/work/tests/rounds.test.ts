@@ -799,7 +799,8 @@ it('a review inside a Work goes neither to the writer, also with another login, 
       {
         first: async (request) => {
           changeLogin()
-          return signed('later.txt')(request)
+          // Its commit names no Attempt, so no writer may read it.
+          return { status: 'succeeded', change: await change(request.base!, 'later.txt'), report }
         },
       },
       { ref: earlier.candidate!.commit },
@@ -995,4 +996,54 @@ it('a change whose pull request was opened and merged, and whose branch was dele
       view.reason,
     )
   }
+})
+
+it('the review after a repair by another Account goes to the writer of the first change when nobody else is left, also by a Host started since, and never to the one that repaired', {
+  timeout: 300_000,
+}, async (t) => {
+  const { send, register, readers, restart } = await rounds(t)
+  const signed = async (request: WorkerRequest): Promise<WorkerResult> => ({
+    status: 'succeeded',
+    change: await change(request.base!, `${request.step}.txt`, 'new\n', `system: ${request.step}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`),
+    report,
+  })
+  const repairer = () => register('second/1', { capabilities: ['develop.implement', 'review.finding', 'tier.economy'] })
+  const id = await send({
+    first: signed,
+    reviews: [
+      async () => {
+        repairer()
+        return verdictOf(1)
+      },
+    ],
+    repairs: [
+      async () => ({ status: 'failed', reason: 'overloaded', unavailable: 'signed-out' }),
+      async (request) => {
+        for (const remove of readers.values()) remove()
+        // The operator signs the first writer in again.
+        relogin()
+        return signed(request)
+      },
+    ],
+    held: 'review-1',
+  })
+  const relogin = () => {
+    const removeWriter = register('back/1', { login: 'writer/1', capabilities: ['review.finding'] })
+    t.after(removeWriter)
+  }
+  assert.ok(await soon(() => requests(id, 'review-1').length > 0 || work.show(id)!.status !== 'running'), JSON.stringify(work.show(id)))
+  const at = (step: string) =>
+    work
+      .show(id)!
+      .steps.find((one) => one.id === step)!
+      .attempts.map(({ worker }) => worker)
+  assert.deepEqual([at('repair-1'), at('review-1')], [['writer/1', 'second/1'], ['back/1']], work.show(id)!.reason)
+  await restart()
+  // Now one that wrote nothing is there again.
+  for (const remove of readers.values()) remove()
+  repairer()
+  const done = await finished(id)
+  assert.deepEqual([done.status, at('review-1')], ['succeeded', ['back/1', 'writer/1']], done.reason)
+  assert.match(told(done).parts.at(-1)!, /; its Account wrote an older part of the change$/)
+  assert.doesNotMatch(told(done).parts[0]!, /older part/)
 })

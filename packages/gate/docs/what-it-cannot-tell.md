@@ -25,6 +25,7 @@ What to do about each is in [step 6 of the `orchestration` skill](../../../.agen
 - Whether a review is right, and whether an earlier one read the whole change or only a repair.
 - A review of a pull request that no Work owns: the answer stays `not-yet`. An `investigate` Work that read the exact head stands for the review, and the merge is made by hand, when its text ends with the [fixed line](../../work/workflows/review.yml), names nothing important, the Coordinator posted it, and its Account wrote no part: look that up, the Host does not bar a writer from it. The gate does not read what it names: a weakened test, or a kind other than `check`, is asked as from any review, and so is each `ask:` of the gate.
 - Whether an important finding is disputed, or older than the change. A counted one holds until a new review; on the operator's answer the Coordinator merges by hand.
+- Whether an Account that wrote nothing could have read the change that the writer of an older part reviewed.
 - Who wrote a commit without the trailer `Attempt:`.
 - The login behind a Worker: a writer's other row of one login counts as another Account.
 

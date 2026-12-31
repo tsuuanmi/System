@@ -5,7 +5,7 @@ import { join, resolve as absolute } from 'node:path'
 import { z } from 'zod'
 import { everyWork, type Input, type OperationName, type Result } from '@system/api'
 import { call, hostHome, socketPath } from '@system/api/socket'
-import { evidenceOf, workNamed, type Evidence } from '@system/api/evidence'
+import { evidenceOf, newestAttempt, workNamed, wroteWith, type Evidence } from '@system/api/evidence'
 import { git, GitError, toplevel } from '@system/git'
 import { Repository } from '@system/reports/github'
 import { changesOf, type Run } from './changes.ts'
@@ -242,9 +242,14 @@ async function insideOf(url: string, messages: string, rows: Row[]): Promise<Rev
 /**
  * The Accounts that may have written a part of these commits: those of every Attempt of the Works that made them, but for a
  * step right after a Check, which reads the change. The Host gives no change both of an Attempt that left nothing and of
- * one whose record names none, and the second is a writer. `unheld` are the Works that this Host does not have.
+ * one whose record names none, and the second is a writer. `newest` are those of the newest change, by its Attempt `last`,
+ * absent when that cannot be told. `unheld` are the Works that this Host does not have.
  */
-async function writersOf(messages: string, rows: Row[]): Promise<{ writers: string[]; unheld: string[] }> {
+async function writersOf(
+  messages: string,
+  last: { work: string; attempt: string } | undefined,
+  rows: Row[],
+): Promise<{ writers: string[]; newest?: string[]; unheld: string[] }> {
   const ids = [...new Set([...messages.matchAll(/^Attempt: (w-[0-9a-f]+)\.\S+$/gm)].map(([, work]) => work!))]
   const held = new Set(rows.map(({ id }) => id))
   const works = await shown(ids.filter((id) => held.has(id)))
@@ -254,7 +259,12 @@ async function writersOf(messages: string, rows: Row[]): Promise<{ writers: stri
       .flatMap((step) => step.attempts)
       .flatMap(({ worker }) => worker ?? []),
   )
-  return { writers, unheld: ids.filter((id) => !held.has(id)) }
+  const newest = last && wroteWith(works.find(({ id }) => id === last.work)?.steps ?? [], last.attempt)?.map(({ worker }) => worker)
+  return {
+    writers,
+    ...(newest?.every((worker) => worker !== undefined) ? { newest } : {}),
+    unheld: ids.filter((id) => !held.has(id)),
+  }
 }
 
 /**
@@ -414,7 +424,7 @@ async function judge(number: number): Promise<Answer> {
   const { red, check } = await checked(repository, head)
   const rows = await everyWork((params) => askHost('work.list', params))
   const { level, opener, runs } = await levelOf(pull.html_url, pull.head.ref, rows)
-  const { found, join, heads, changes, conflicts, messages } = await fetched(checkout, [head, dev], async (run) => {
+  const { found, join, heads, changes, conflicts, messages, last } = await fetched(checkout, [head, dev], async (run) => {
     const messages = await run('log', '--format=%B', `${dev}..${head}`)
     const found = [...(await reviewsOf(pull.html_url, rows)), ...(await insideOf(pull.html_url, messages, rows))]
     const changes = await changesOf(run, (await run('merge-base', dev, head)).trim(), head)
@@ -424,6 +434,7 @@ async function judge(number: number): Promise<Answer> {
       changes,
       heads,
       messages,
+      last: await newestAttempt(run, `${dev}..${head}`),
       conflicts: (await mergeOf(run, dev, head)).conflict,
       join: await joinOf(
         repository,
@@ -458,9 +469,11 @@ async function judge(number: number): Promise<Answer> {
   }
   const reviews = found.filter((review) => !review.running)
   const here = reviews.filter((review) => heads.has(review.head))
-  // A review counts only when its Account wrote no part of the change.
-  const { writers, unheld } = here.some(({ evidence }) => evidence) ? await writersOf(messages, rows) : { writers: [], unheld: [] }
-  const wrote = ({ account }: Review) => account !== undefined && writers.includes(account)
+  // A review counts only when its Account did not write the newest change; while who did is not known, only when it wrote no part.
+  const { writers, newest, unheld } = here.some(({ evidence }) => evidence)
+    ? await writersOf(messages, last, rows)
+    : { writers: [], newest: undefined, unheld: [] }
+  const wrote = ({ account }: Review) => account !== undefined && (newest ?? writers).includes(account)
   const counts = (review: Review) => review.evidence !== undefined && !wrote(review)
   // One that found something important, or cannot be read, is closed by a review that counts, read a later edit of documents and was asked for after it ended.
   const closes = (later: Review, { head, ended }: Review) =>
@@ -501,7 +514,12 @@ async function judge(number: number): Promise<Answer> {
     missing.push(`${lacks}${uncounted.length ? `; not counted: ${uncounted.join(', ')}` : ''}`)
   }
   if (unheld.length && !spared) missing.push(`who wrote a part of the change is not known: this Host does not hold the Work ${unheld.join(', ')}`)
-  if (enough) met.push(`read with its fixed line by ${said.map(named).join(' and ')}`)
+  // Whether an Account that wrote nothing had quota then is not known here, so a reader is told.
+  const older = counted
+    .filter(({ account }) => account !== undefined && writers.includes(account))
+    .map((review) => `${named(review)} is by ${review.account}, which wrote an older part of the change`)
+  if (ask.length) ask.push(...older)
+  if (enough) met.push([`read with its fixed line by ${said.map(named).join(' and ')}`, ...older].join('; '))
   else if (spared) met.push(`no review is needed: ${level === 'none' ? `the Task of Work ${opener} asks for none` : 'only ordinary documents change'}`)
   return { head, met, missing, ask }
 }

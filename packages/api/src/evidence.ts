@@ -1,10 +1,42 @@
-/** What a program reads of a review: its fixed last line, and the short part above it. The one reader of both. And which Work a branch names. */
+/** What a program reads of a review: its fixed last line, and the short part above it. The one reader of both. And which Work a branch names, and which Attempts wrote the newest change of a pull request. */
 
 /** How the ID of the Work begins whose branch this is, as the Host names one; undefined for any other branch. */
 export function workNamed(branch: string): string | undefined {
   const [, whole, digits] = /^system\/(w-[0-9a-f]+)$|-w([0-9a-f]{8})$/.exec(branch) ?? []
   return whole ?? (digits && `w-${digits}`)
 }
+
+/**
+ * The Attempt that the newest commit of `range` names which changed something, with its Work. Undefined when that cannot be
+ * told: a commit up to there names none or several, or is a merge. `git` runs one git call in the repository.
+ */
+export async function newestAttempt(git: (...args: string[]) => Promise<string>, range: string): Promise<{ work: string; attempt: string } | undefined> {
+  const commits = (await git('log', '-z', '--first-parent', '--format=%P%n%T%n%B', range)).split('\0').filter(Boolean)
+  for (const [at, commit] of commits.entries()) {
+    const [parent = '', tree, ...message] = commit.split('\n')
+    const named = new Map([...message.join('\n').matchAll(/^Attempt: ((w-[0-9a-f]+)\.\S+)$/gm)].map(([, attempt, work]) => [attempt!, work!]))
+    if (!/^[0-9a-f]+$/.test(parent) || named.size !== 1) return undefined
+    const before = commits[at + 1]?.split('\n')[1] ?? (await git('rev-parse', '--verify', `${parent}^{tree}`)).trim()
+    const [[attempt, work]] = named as unknown as [[string, string]]
+    if (tree !== before) return { work, attempt }
+  }
+  return undefined
+}
+
+interface Tried {
+  id: string
+  status: string
+  worker?: string | undefined
+  change?: unknown
+}
+/**
+ * The Attempts that wrote what the commit of `attempt` holds: itself, and those of its step that gave or left a change, since
+ * the next one goes on from what is left and its commit names it alone. Undefined when no step has it.
+ */
+export const wroteWith = <A extends Tried>(steps: readonly { attempts: readonly A[] }[], attempt: string): A[] | undefined =>
+  steps
+    .find(({ attempts }) => attempts.some(({ id }) => id === attempt))
+    ?.attempts.filter(({ id, status, change }) => id === attempt || status === 'succeeded' || change !== undefined)
 
 const KIND = '(?:credentials|permissions|merge-rule|check|ci|dependency)'
 const LINE = new RegExp(`^(\`?)Merge evidence: important=(\\d{1,9}); tests-weakened=(\\d{1,9}); always-asked=(none|${KIND}(?:, ${KIND})*)\\1$`)

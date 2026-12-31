@@ -625,3 +625,13 @@ test('a criterion left to the Check is stored as one that is blocked, with a fie
   assert.equal(recordSchema.safeParse(record).success, true)
   assert.deepEqual(fold(record).view.steps[0]!.attempts[0]!.report, report)
 })
+
+test('who wrote the newest change is what the last publication says, and not known after one that names nobody', () => {
+  const [opened] = onPullRequest.slice(-1) as [Extract<Later, { type: 'published' }>]
+  const newest = ['claude-code/1']
+  const known = roundsRecord(...onPullRequest.slice(0, -1), { ...opened, newest })
+  assert.deepEqual(fold(known).rounds!.newest, newest)
+  // As a release writes it that does not know the field.
+  const later = fold({ ...known, events: [...known.events, opened] }).rounds!
+  assert.deepEqual([later.writers, later.newest], [opened.writers, undefined])
+})

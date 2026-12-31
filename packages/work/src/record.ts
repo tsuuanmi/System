@@ -146,7 +146,7 @@ const admitted = z
     destination: pullRequestDestination.optional(),
     /** The label of a replay. */
     replay: z.string().optional(),
-    /** A review: the pull request it reads, the head and merge base pinned for it, the evidence Artifact, and the logins and refs that wrote the change. */
+    /** A review: the pull request it reads, the head and merge base pinned for it, the evidence Artifact, the logins and refs that wrote the change, and in `newest` those of its newest change, absent when that is not known. */
     review: z
       .object({
         work: id,
@@ -157,6 +157,7 @@ const admitted = z
         mergeBase: sha,
         evidence: id,
         writers: z.array(z.string()),
+        newest: z.array(z.string()).optional(),
       })
       .strict()
       .optional(),
@@ -194,7 +195,7 @@ const reportOf = (stored: StoredReport): WorkerReport => ({
 
 export const laterEvent = z.discriminatedUnion('type', [
   /**
-   * With `step`, a try of a Work that goes on through its review; `evidence` is what the review of that change is given, and `writers` the logins and refs that may not read it.
+   * With `step`, a try of a Work that goes on through its review; `evidence` is what the review of that change is given, and `writers` the logins and refs that wrote it, `newest` as in a review.
    * `ends` is how the Work ends after this try, whatever is left of it: its pull request takes nothing more, or has another head.
    */
   publicationAttempt
@@ -203,13 +204,25 @@ export const laterEvent = z.discriminatedUnion('type', [
       repository: z.string().optional(),
       evidence: id.optional(),
       writers: z.array(z.string()).optional(),
+      newest: z.array(z.string()).optional(),
       ends: z
         .object({ status: z.enum(['succeeded', 'failed']), reason: z.string() })
         .strict()
         .optional(),
     })
     .strict(),
-  z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional(), login: z.string().optional() }).strict(),
+  z
+    .object({
+      type: z.literal('dispatched'),
+      at,
+      step: id,
+      attempt: id,
+      worker: z.string().optional(),
+      login: z.string().optional(),
+      /** The Account wrote an older part of the change it reviews. */
+      older: z.literal(true).optional(),
+    })
+    .strict(),
   z
     .object({
       type: z.literal('observed'),
@@ -306,9 +319,10 @@ export interface Rounds {
   failed?: { step: string; tries: number; at: string; reason?: string }
   /** The commit a local branch holds. */
   integrated?: string
-  /** What the next review is given, and the logins and refs that wrote a part of the pull request. */
+  /** What the next review is given, the logins and refs that wrote a part of the pull request, and those of its newest change when that is known. */
   evidence?: string
   writers?: string[]
+  newest?: string[] | undefined
   /** The last review that ended with its fixed line, the commit it read and, once posted, its comment. */
   read?: { step: string; commit: string; important: number; comment?: string }
   /** How the last try to publish ends the Work, if it does. */
@@ -526,7 +540,7 @@ export function fold(stored: WorkRecord): WorkState {
         break
       }
       case 'published': {
-        const { type: _, repository, evidence, writers, ends, ...attempt } = event
+        const { type: _, repository, evidence, writers, newest, ends, ...attempt } = event
         view.publication ??= { attempts: [] }
         view.publication.attempts.push(attempt)
         if (event.number !== undefined) view.publication.number = event.number
@@ -550,7 +564,7 @@ export function fold(stored: WorkRecord): WorkState {
         rounds.published.add(event.step)
         delete rounds.failed
         if (evidence !== undefined) rounds.evidence = evidence
-        if (writers !== undefined) rounds.writers = writers
+        if (writers !== undefined) Object.assign(rounds, { writers, newest })
         break
       }
       case 'cancel-requested':
