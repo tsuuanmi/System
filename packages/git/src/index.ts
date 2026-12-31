@@ -676,12 +676,15 @@ export async function snapshotFolder(folder: string, patterns: readonly string[]
         { ...TIMELESS, GIT_DIR: store, GIT_WORK_TREE: top, GIT_INDEX_FILE: join(scratch, index) },
         { input },
       )
-    const read = async (turn: number): Promise<string> => {
-      const names = `names-${turn}`
-      const index = `files-${turn}`
+    const forms = [...new Set(patterns.flatMap((pattern) => [pattern, pattern.normalize('NFC'), pattern.normalize('NFD')]))]
+    /** The paths that match, sorted by git, which asks an index of nothing but names. */
+    const matching = async (names: string): Promise<string[]> => {
       await inside(names, ['update-index', '--index-info'], lines((await filesIn(top)).map((path) => `100644 ${NO_CONTENT}\t${quoted(path)}`)))
-      const forms = [...new Set(patterns.flatMap((pattern) => [pattern, pattern.normalize('NFC'), pattern.normalize('NFD')]))]
-      const paths = (await inside(names, ['ls-files', '--', ...forms])).split('\n').filter(Boolean)
+      return (await inside(names, ['ls-files', '--', ...forms])).split('\n').filter(Boolean)
+    }
+    const read = async (turn: number): Promise<string> => {
+      const index = `files-${turn}`
+      const paths = await matching(`before-${turn}`)
       if (paths.length === 0) throw new Error(`no file in it matches ${patterns.join(', ')}`)
       const state = () =>
         Promise.all(
@@ -695,6 +698,10 @@ export async function snapshotFolder(folder: string, patterns: readonly string[]
       const after = await state()
       const changed = paths.find((_, n) => before[n] === undefined || before[n] !== after[n])
       if (changed !== undefined) throw new Error(`${readable(changed)} changed while it was read`)
+      // A file that was moved during the walk can be missing from it.
+      const there = new Set(paths)
+      const come = (await matching(`after-${turn}`)).find((path) => !there.has(path))
+      if (come !== undefined) throw new Error(`${readable(come)} came while the others were read`)
       return (await inside(index, ['write-tree'])).trim()
     }
     let tree: string | undefined

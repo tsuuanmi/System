@@ -65,7 +65,7 @@ import {
   type WorkRecord,
   type WorkState,
 } from './record.ts'
-import { expandPools, lineOf, reportsRefusal, shapeOf, withRounds, workflows } from './workflows.ts'
+import { expandPools, lineOf, reportsRefusal, runsUncontained, shapeOf, withRounds, workflows } from './workflows.ts'
 import {
   destinationRepository,
   findPullRequest,
@@ -1822,15 +1822,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return blocked(work, move, at)?.why ?? stalled.get(work.view.id)?.why ?? 'the Host to carry out its next move'
   }
 
-  /** The real path of what is there now. */
-  const placeAt = (path: string): string | undefined => {
+  /** The real path of what is there now, or the path itself of what is not. */
+  const placeAt = (path: string): string => {
     try {
       return realpathSync(path)
     } catch {
-      return undefined
+      return resolvePath(path)
     }
   }
-  /** The workspace whose path leads to this real path: a repository, or a folder with `files`. One that is not there admits no Work. */
+  /** The workspace whose path leads to this place: a repository, or a folder with `files`. */
   const workspace = (path: string, folder = false) => config.workspaces.find((one) => (one.files !== undefined) === folder && placeAt(one.path) === path)
 
   /** The dispatch of an Attempt, as the record has it. */
@@ -2271,11 +2271,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       let notGit: unknown
       const top = named?.files ? undefined : await toplevel(given).catch((error: unknown) => void (notGit = error))
       const place = placeAt(given)
-      if (named) approved = named.files !== undefined || (top !== undefined && top === place) ? named : undefined
-      // A folder can be a repository too, or lie in one, whose commits are not read.
-      else approved = (top === undefined ? undefined : workspace(top)) ?? (place === undefined ? undefined : workspace(place, true))
+      if (named) approved = named.files !== undefined || top === place ? named : undefined
+      else {
+        const tracked = top === undefined ? undefined : workspace(top)
+        const folder = workspace(place, true)
+        // A folder can lie in a repository, and is meant by its own path. One that is a repository listed too is that by its path.
+        approved = top === place ? (tracked ?? folder) : (folder ?? tracked)
+      }
       if (!approved && top === undefined) throw new ApiError('refused', `${given} is not a git repository: ${message(notGit)}`)
-      repository = approved?.files ? (place ?? given) : top!
+      repository = approved?.files ? place : top!
       if (!approved) {
         throw new ApiError(
           'refused',
@@ -2285,6 +2289,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (approved.files) {
         const folder = `the workspace ${projectName(approved)} is a folder`
         if (!reading) throw new ApiError('refused', `${folder} that is only read (files), so ${workflow.id} cannot change it`)
+        // Who can write in the folder would choose what the Host runs, and nobody read that before.
+        if (runsUncontained(workflow))
+          throw new ApiError('refused', `${folder} that is only read (files), and ${workflow.id} runs commands of what it reads, outside every sandbox`)
         if (params.ref !== undefined) throw new ApiError('refused', `ref: ${folder} whose files are read as they are now, so ref cannot be given`)
         const home = process.env.DSH_HOME
         if (home === undefined) throw new ApiError('refused', `${folder}, and there is no Host home to keep the copy that is read`)

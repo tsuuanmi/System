@@ -979,7 +979,7 @@ export const operations = {
           .min(1)
           .optional()
           .describe(
-            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory, which no website gets. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. For investigate and operations it is an approved workspace, read in place of repository: a repository at HEAD or ref, a folder as its files are now. Omit with repository.',
+            'The Project the Work is for: the Work is listed under it (work.list shows it, research.list filters by it), and a prose Work uses its Memory, which no website gets. It is the name of an approved workspace or, but for a review, of a directory under projects/ in the Host home, which needs no entry in the settings and no restart. A new research needs it: call project.list first and use a Project that fits; add one with project.add only when none does. For investigate and operations it is an approved workspace, read in place of repository: a repository at HEAD or ref, or for investigate alone a folder as its files are now. Omit with repository.',
           ),
         item: todoFields.id
           .optional()

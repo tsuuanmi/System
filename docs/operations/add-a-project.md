@@ -43,7 +43,7 @@ Edit `cordis.patch.yml` in the Host home. **A patch's `config` replaces the whol
 
 ### Add a folder that is only read
 
-An entry with `files` names a plain folder, such as notes that nobody commits. `investigate` reads its present files, by hand or [by a Schedule](execution-and-portability.md#schedule-as-a-coordinator), and `development` is refused there:
+An entry with `files` names a plain folder, such as notes that nobody commits. `investigate` reads its present files, by hand or [by a Schedule](execution-and-portability.md#schedule-as-a-coordinator), and `development` and `operations` are refused there, the latter because it would run commands from the folder that nobody reviewed:
 
 ```yaml
       - path: /home/me/notes

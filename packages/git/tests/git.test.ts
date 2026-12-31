@@ -933,6 +933,12 @@ test('a folder that cannot be read whole gives no snapshot but the cause, and on
   wrapper(`test -e '${dir}/once' || { touch '${dir}/once'; printf changed >'${folder}/a.md'; }`)
   assert.equal(await git(copy, ['show', `${(await snapshotFolder(folder, ['*.md'], copy)).commit}:a.md`]), 'changed')
   assert.ok(existsSync(join(dir, 'once')))
+  // One that comes after its directory was walked, as one moved there does.
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh\ncase "$*" in *'update-index --index-info'*) test -e '${folder}/late.md' || printf late >'${folder}/late.md';; esac\nexec '${real}' "$@"\n`,
+  )
+  assert.deepEqual(await files(copy, (await snapshotFolder(folder, ['*.md'], copy)).commit), ['a.md', 'closed/b.md', 'late.md'])
   wrapper(`printf x >>'${folder}/a.md'`)
   await assert.rejects(snapshotFolder(folder, ['*.md'], copy), /notes could not be read: .*a\.md changed while/)
   process.env.PATH = path

@@ -4005,6 +4005,10 @@ test('an investigation by its Project reads that workspace at its present HEAD, 
   const beside = join(scratch, 'beside')
   mkdirSync(join(folder, 'deep'), { recursive: true })
   await repository(beside)
+  const within = join(repo, 'within')
+  mkdirSync(within)
+  t.after(() => rmSync(within, { recursive: true }))
+  writeFileSync(join(within, 'plan.md'), 'not committed')
   writeFileSync(join(folder, 'a.md'), 'first')
   writeFileSync(join(folder, 'deep', 'b.md'), 'gone soon')
   writeFileSync(join(folder, 'c.txt'), 'text')
@@ -4012,6 +4016,7 @@ test('an investigation by its Project reads that workspace at its present HEAD, 
   await start(undefined, [
     { path: folder, files: ['*.md'] },
     { path: beside, files: ['*'], name: 'uncommitted' },
+    { path: within, files: ['*'] },
     // Behind the folder of the same path: a request by the path is for the repository.
     { path: beside, name: 'committed', check: CHECK },
     // The same repository under another name: a Work keeps the one it was asked for.
@@ -4063,6 +4068,9 @@ test('an investigation by its Project reads that workspace at its present HEAD, 
   assert.deepEqual([two.duplicate, two.files], [false, [['a.md', 'second']]])
   // A path names the folder too.
   assert.deepEqual((await ask({ repository: folder })).files, [['a.md', 'second']])
+  // Also one that lies in a repository of the Host.
+  const inner = await ask({ repository: within })
+  assert.deepEqual([inner.project, inner.files], ['within', [['plan.md', 'not committed']]])
   writeFileSync(join(beside, 'new.txt'), 'untracked')
   const byPath = await ask({ repository: beside })
   assert.deepEqual([byPath.project, byPath.files], ['committed', [['tracked.txt', 'one\n']]])
@@ -4097,16 +4105,27 @@ test('an investigation by its Project reads that workspace at its present HEAD, 
   }
   assert.equal(await git(beside, ['status', '--porcelain']), 'MM tracked.txt\n?? new.txt\n')
 
+  // Every step of `operations` finds a Worker, so only the folder can refuse it.
+  registerWorker('programs/1', ['operations.measure', 'operations.faults', 'operations.report', 'operations.verdict'])
+  const judge = { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' }
   const count = work.counts().total
   const why = /the workspace Notes is a folder that is only read \(files\), so development cannot change it/
   for (const [asked, reason] of [
     [{ workflow: 'development', repository: folder, task: taskObject('Change it.') }, why],
     [{ workflow: 'development', project: 'Notes', task: taskObject('Change it.') }, why],
+    [{ workflow: 'development', repository: within, task: taskObject('Change it.') }, /the workspace within is a folder that is only read/],
+    [
+      { workflow: 'operations', project: 'Notes', task: judge },
+      /the workspace Notes is a folder that is only read \(files\), and operations runs commands of what it reads/,
+    ],
+    [{ workflow: 'operations', repository: folder, task: judge }, /and operations runs commands of what it reads/],
     [{ workflow: 'investigate', project: 'Notes', ref: 'HEAD', task }, /ref: the workspace Notes is a folder/],
   ] as [Parameters<typeof work.submit>[0], RegExp][])
     await assert.rejects(work.submit(asked), refused(reason), String(reason))
   renameSync(folder, `${folder}-moved`)
-  await assert.rejects(work.submit({ workflow: 'investigate', project: 'Notes', task }), refused(/the folder .*Notes could not be read: ENOENT/))
+  for (const by of [{ project: 'Notes' }, { repository: folder }])
+    await assert.rejects(work.submit({ workflow: 'investigate', ...by, task }), refused(/the folder .*Notes could not be read: ENOENT/))
+  await assert.rejects(work.submit({ workflow: 'investigate', repository: join(scratch, 'nowhere'), task }), refused(/nowhere is not a git repository/))
   assert.equal(work.counts().total, count)
 })
 
