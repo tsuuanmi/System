@@ -295,18 +295,33 @@ test('the row computes the times itself on macOS and asks systemd-analyze on Lin
   const bin = join(directory, 'bin')
   const asked = join(directory, 'asked')
   mkdirSync(bin)
-  writeFileSync(join(bin, 'systemd-analyze'), `#!/bin/sh\necho "$@" >> '${asked}'\necho 'Next elapse: Tue 2999-01-01 00:00:00 UTC'\n`, { mode: 0o755 })
-  const before = { PATH: process.env.PATH, SYSTEM_HOME: process.env.SYSTEM_HOME, platform: Object.getOwnPropertyDescriptor(process, 'platform')! }
+  writeFileSync(
+    join(bin, 'systemd-analyze'),
+    `#!/bin/sh\necho "$SYSTEMD_LOG_COLOR $@" >> '${asked}'\n[ "$2" != wrong ] || { echo 'Failed to parse calendar specification' >&2; exit 1; }\necho 'Next elapse: Tue 2999-01-01 00:00:00 UTC'\n`,
+    {
+      mode: 0o755,
+    },
+  )
+  const before = {
+    PATH: process.env.PATH,
+    SYSTEMD_LOG_COLOR: process.env.SYSTEMD_LOG_COLOR,
+    SYSTEM_HOME: process.env.SYSTEM_HOME,
+    platform: Object.getOwnPropertyDescriptor(process, 'platform')!,
+  }
   t.after(() => {
     process.env.PATH = before.PATH
+    if (before.SYSTEMD_LOG_COLOR === undefined) delete process.env.SYSTEMD_LOG_COLOR
+    else process.env.SYSTEMD_LOG_COLOR = before.SYSTEMD_LOG_COLOR
     if (before.SYSTEM_HOME === undefined) delete process.env.SYSTEM_HOME
     else process.env.SYSTEM_HOME = before.SYSTEM_HOME
     Object.defineProperty(process, 'platform', before.platform)
   })
   process.env.PATH = `${bin}${delimiter}${before.PATH}`
-  const next = async (platform: NodeJS.Platform) => {
+  // A reason that every client reads holds no terminal escape, whatever the Host was started with.
+  process.env.SYSTEMD_LOG_COLOR = '1'
+  const next = async (platform: NodeJS.Platform, at = '2199-06-01 00:00:00') => {
     Object.defineProperty(process, 'platform', { ...before.platform, value: platform })
-    process.env.SYSTEM_HOME = join(directory, platform)
+    process.env.SYSTEM_HOME = join(directory, platform, at)
     let row: ScheduleService | undefined
     apply(
       {
@@ -316,7 +331,7 @@ test('the row computes the times itself on macOS and asks systemd-analyze on Lin
         },
         effect: () => {},
       } as unknown as Context,
-      { schedules: [{ name: 'nightly', project: 'P', workflow: 'brainstorm', at: '2199-06-01 00:00:00' }] },
+      { schedules: [{ name: 'nightly', project: 'P', workflow: 'brainstorm', at }] },
     )
     await row!.tick()
     return row!.status()[0]
@@ -324,5 +339,6 @@ test('the row computes the times itself on macOS and asks systemd-analyze on Lin
   assert.deepEqual(await next('darwin'), { name: 'nightly', nextAt: '2199-06-01T00:00:00.000Z' })
   assert.equal(existsSync(asked), false, 'macOS starts no systemd-analyze')
   assert.deepEqual(await next('linux'), { name: 'nightly', nextAt: '2999-01-01T00:00:00.000Z' })
-  assert.equal(readFileSync(asked, 'utf8'), 'calendar 2199-06-01 00:00:00\n')
+  assert.equal(readFileSync(asked, 'utf8'), '0 calendar 2199-06-01 00:00:00\n')
+  assert.deepEqual(await next('linux', 'wrong'), { name: 'nightly', reason: 'systemd-analyze calendar: Failed to parse calendar specification' })
 })

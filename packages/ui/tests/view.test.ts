@@ -282,13 +282,13 @@ test('any other operation that fails leaves its part empty and adds one line to 
 test('the Projects whose notes could not be read are listed, not those without the file or the heading', () => {
   const { askedUnread, unknown } = made({}, (answer) => {
     answer.operator.asked.items = [
-      { project: 'a', unknown: 'the notes do not tell: there is no HANDOFF.md' },
-      { project: 'b', unknown: 'the notes do not tell: HANDOFF.md has no heading "## Asked of the operator"' },
-      { project: 'c', unknown: 'the notes do not tell: HANDOFF.md could not be read (EACCES)' },
+      { project: 'a', unknown: 'the notes do not tell: there is no handoff.md' },
+      { project: 'b', unknown: 'the notes do not tell: handoff.md has no heading "## Asked of the operator"' },
+      { project: 'c', unknown: 'the notes do not tell: handoff.md could not be read (EACCES)' },
     ]
   })
   assert.deepEqual(askedUnread, ['c'])
-  assert.deepEqual(unknown, ['notes of c: the notes do not tell: HANDOFF.md could not be read (EACCES)'])
+  assert.deepEqual(unknown, ['notes of c: the notes do not tell: handoff.md could not be read (EACCES)'])
 })
 
 const askedOf = (text: string, omitted = 0) =>

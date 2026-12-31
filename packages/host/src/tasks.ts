@@ -6,7 +6,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
-import { ApiError, type Params, type Result, type todoFields } from '@system/api'
+import { ApiError, todoSet, type Params, type Result, type todoFields } from '@system/api'
 import { withoutEmails } from '@system/work/report'
 import { z } from 'zod'
 import { between } from './rank.ts'
@@ -28,21 +28,7 @@ const changeSchema = z
     /** The other machine that sent it. */
     machine: text,
     /** The fields it set. An empty value is a field that it took away. */
-    set: z
-      .object({
-        title: text,
-        when: text,
-        works: z.array(z.string()).optional(),
-        pulls: z.array(z.number()).optional(),
-        waiting: text,
-        doing: text,
-        more: z.boolean().optional(),
-        done: text,
-        found: text,
-        note: text,
-      })
-      .strict()
-      .optional(),
+    set: todoSet.optional(),
     /** Where it put the item: the list is in the order of `rank`. `after` is the item that it then stood directly after, absent for the first. */
     place: z.object({ rank: z.string(), after: text }).strict().optional(),
     removed: z.literal(true).optional(),

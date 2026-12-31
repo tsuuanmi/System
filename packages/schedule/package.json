@@ -12,6 +12,7 @@
     "@system/api": "workspace:*",
     "yaml": "catalog:",
     "@deepseek-ai/cordis": "catalog:",
-    "@system/work": "workspace:*"
+    "@system/work": "workspace:*",
+    "zod": "catalog:"
   }
 }

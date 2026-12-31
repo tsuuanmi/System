@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 
 import { basename, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { LineCounter, parseDocument, visit, type Document, type YAMLError } from 'yaml'
+import { z } from 'zod'
 import { ApiError, type Params, type Result } from '@system/api'
 import { questionEntries } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
@@ -36,56 +37,68 @@ interface Serving {
 }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-type Request = Omit<Params<'work.submit'>, 'key'>
-interface Pending {
-  firing: number
-  file: string
-  request: Request
-  retry?: boolean
-  due?: string
-  missedAt?: string
-}
 type Trouble = NonNullable<Result<'host.status'>['schedules'][number]['trouble']>[number]
 type DueTimes = NonNullable<Result<'work.report'>['dueTimes']>[number]
+
+const text = z.string()
+const time = text.refine((value) => !Number.isNaN(Date.parse(value)))
+const whole = z.int().nonnegative()
+/** Any text is read, because another release may write a kind that is not known here. */
+const kind = <T extends string>() => z.custom<T>((value) => typeof value === 'string')
+const pendingSchema = z.object({
+  firing: whole,
+  file: text,
+  request: z.custom<Omit<Params<'work.submit'>, 'key'>>((value) => isMap(value) && (value.project === undefined || typeof value.project === 'string')),
+  retry: z.boolean().optional(),
+  due: time.optional(),
+  missedAt: time.optional(),
+})
 /** Why no Firing was made on time for the due times from `since` through `until`. */
-type Gap = Omit<DueTimes['gaps'][number], 'message'> & { detail?: string }
-interface Lookup {
-  at: string
-  zone: string
-  nextAt: string
-}
-interface State {
+const gapSchema = z.object({
+  kind: kind<DueTimes['gaps'][number]['kind']>(),
+  since: time,
+  until: time,
+  count: whole.optional(),
+  work: text.optional(),
+  detail: text.optional(),
+})
+/** When and in which zone `nextAt` was asked for. A release that does not know it moves only `nextAt`, so it holds only while both are equal. */
+const lookupSchema = z.object({ at: time, zone: text, nextAt: time })
+/** Why no Firing was admitted, until one is, and why the next time is not known, until the calendar gives one. */
+const reasonsSchema = z.object({ firing: text.optional(), calendar: text.optional() })
+/** The state file. A field that is not named here is no fault: another release may write it. A refusal names the first wrong field in this order. */
+const stateSchema = z.object({
   /** The expressions the Schedule ran under, each from the time it was adopted until it was replaced or the Schedule removed. */
-  cadences?: { at: string; since: string; until?: string }[]
-  gaps?: Gap[]
+  cadences: z.array(z.object({ at: text, since: time, until: time.optional() })).optional(),
+  gaps: z.array(gapSchema).optional(),
   /** Set when the time before it cannot be told: older records were dropped, or the file was written without a record. */
-  recordedSince?: string
+  recordedSince: time.optional(),
   /** The first due time not settled yet: `nextAt`, or while that is not known the last due time that was. */
-  dueFrom?: string
+  dueFrom: time.optional(),
   /** The digest of the fields that are not the record. A release that keeps no record changes them and leaves this. */
-  seal?: string
-  settledFiring?: number
-  trouble?: Trouble[]
-  skipped?: { since: string; count: number }
-  next: number
-  at?: string
-  nextAt?: string
-  /** When and in which zone `nextAt` was asked for. A release that does not know it moves only `nextAt`, so it holds only while both are equal. */
-  lookup?: Lookup
-  lastQuestion?: string
-  last?: Pending & { work: string; retryAsked?: boolean }
-  pending?: Pending
+  seal: text.optional(),
+  settledFiring: whole.optional(),
+  trouble: z.array(z.object({ kind: kind<Trouble['kind']>(), since: time, message: text, count: whole.optional(), work: text.optional() })).optional(),
+  skipped: z.object({ since: time, count: whole }).optional(),
+  next: whole,
+  at: text.optional(),
+  nextAt: time.optional(),
+  lastQuestion: text.optional(),
+  lookup: lookupSchema.optional(),
+  last: pendingSchema.extend({ work: text, retryAsked: z.boolean().optional() }).optional(),
+  pending: pendingSchema.optional(),
   /** Both `reasons` in one text. A release that keeps no `reasons` changes only this. */
-  reason?: string
+  reason: text.optional(),
   /** The files the last Firing refused while it asked another. It stays when a Work is admitted, which ends `reason`. */
-  refusedFiles?: string
-  /** Why no Firing was admitted, until one is, and why the next time is not known, until the calendar gives one. */
-  reasons?: Reasons
-}
-interface Reasons {
-  firing?: string
-  calendar?: string
-}
+  refusedFiles: text.optional(),
+  reasons: reasonsSchema.optional(),
+})
+type Pending = z.infer<typeof pendingSchema>
+type Request = Pending['request']
+type Gap = z.infer<typeof gapSchema>
+type Lookup = z.infer<typeof lookupSchema>
+type Reasons = z.infer<typeof reasonsSchema>
+type State = z.infer<typeof stateSchema>
 export interface ScheduleService {
   start(): void
   stop(): Promise<void>
@@ -142,54 +155,6 @@ function parseQuestion(contents: string): unknown {
   }
 }
 
-/** Whether a value read from a state file is what the Schedule can use. An absent field is read as `undefined`. */
-type Shape = (value: unknown) => boolean
-const text: Shape = (value) => typeof value === 'string'
-const flag: Shape = (value) => typeof value === 'boolean'
-const time: Shape = (value) => typeof value === 'string' && !Number.isNaN(Date.parse(value))
-const whole: Shape = (value) => Number.isSafeInteger(value) && (value as number) >= 0
-const optional =
-  (shape: Shape): Shape =>
-  (value) =>
-    value === undefined || shape(value)
-const listOf =
-  (shape: Shape): Shape =>
-  (value) =>
-    Array.isArray(value) && value.every(shape)
-/** A map with these fields. Others are no fault: another release may write them. */
-const mapOf =
-  (fields: Record<string, Shape>): Shape =>
-  (value) =>
-    isMap(value) && Object.entries(fields).every(([key, shape]) => shape(value[key]))
-const PENDING = {
-  firing: whole,
-  file: text,
-  request: mapOf({ project: optional(text) }),
-  retry: optional(flag),
-  due: optional(time),
-  missedAt: optional(time),
-}
-const STATE: Record<keyof State, Shape> = {
-  cadences: optional(listOf(mapOf({ at: text, since: time, until: optional(time) }))),
-  gaps: optional(listOf(mapOf({ kind: text, since: time, until: time, count: optional(whole), work: optional(text), detail: optional(text) }))),
-  recordedSince: optional(time),
-  dueFrom: optional(time),
-  seal: optional(text),
-  settledFiring: optional(whole),
-  trouble: optional(listOf(mapOf({ kind: text, since: time, message: text, count: optional(whole), work: optional(text) }))),
-  skipped: optional(mapOf({ since: time, count: whole })),
-  next: whole,
-  at: optional(text),
-  nextAt: optional(time),
-  lastQuestion: optional(text),
-  lookup: optional(mapOf({ at: time, zone: text, nextAt: time })),
-  last: optional(mapOf({ ...PENDING, work: text, retryAsked: optional(flag) })),
-  pending: optional(mapOf(PENDING)),
-  reason: optional(text),
-  refusedFiles: optional(text),
-  reasons: optional(mapOf({ firing: optional(text), calendar: optional(text) })),
-}
-
 function readState(path: string): State {
   const contents = readFileSync(path, 'utf8')
   let saved: unknown
@@ -201,11 +166,12 @@ function readState(path: string): State {
     throw new Error(fault('SyntaxError', at ? { line: Number(at[1]), col: Number(at[2]) } : undefined))
   }
   const refusal = 'state is not one this Schedule wrote'
-  if (!isMap(saved) || !STATE.next(saved.next)) throw new Error(refusal)
-  // Only a name from the list above is told, never what the file holds.
-  const wrong = Object.entries(STATE).find(([field, shape]) => !shape(saved[field]))
-  if (wrong) throw new Error(`${refusal}: ${wrong[0]} has a wrong shape`)
-  return saved as unknown as State
+  const wrong = stateSchema.safeParse(saved).error?.issues.map(({ path }) => path[0])
+  if (wrong && (!isMap(saved) || wrong.includes('next'))) throw new Error(refusal)
+  // Only a name from the schema is told, never what the file holds.
+  if (wrong) throw new Error(`${refusal}: ${String(wrong[0])} has a wrong shape`)
+  // As it was written, not as it was parsed: the seal is over its fields in their order, unknown ones included.
+  return saved as State
 }
 
 function digest({ cadences: _, gaps: __, recordedSince: ___, dueFrom: ____, seal: _____, ...rest }: State): string {

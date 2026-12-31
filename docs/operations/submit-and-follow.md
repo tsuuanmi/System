@@ -7,7 +7,7 @@ covers: [packages/api/src/socket.ts, packages/cli/src/index.ts]
 **First:** [a Task a Worker can meet](write-a-task.md) and its [Workflow](write-a-task.md#the-fields-of-each-workflow).
 
 1. Submit once, [for an item or a topic](#what-it-is-for): MCP `work_submit`, or `system work submit --workflow <name> --task <file> --item <id>`.
-2. Keep the Work ID in `HANDOFF.md`.
+2. Keep the Work ID in `handoff.md`.
 3. Follow it with `work_show`, where `waiting` says for what it waits, or [wait for its end](#wait-for-the-end).
 
 ## What it is for

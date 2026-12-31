@@ -6,7 +6,7 @@ summary: How to begin the notes of a project and point each client to them
 On the Host's machine:
 
 1. **Find the directory**, `projects/<name>` in the [Host home](coordinator-notes.md#which-directory), by [its name](#the-name).
-2. **Write each note that is missing** from the [templates](#templates), `HANDOFF.md` first, with what you verified in this session. Keep what is there. Write `memory.md` only for an approved Project with a fact for its Workers, never a heading alone, which would reach every Worker.
+2. **Write each note that is missing** from the [templates](#templates), `handoff.md` first, with what you verified in this session. Keep what is there. Write `memory.md` only for an approved Project with a fact for its Workers, never a heading alone, which would reach every Worker.
 3. **Point the sessions to them**, with [these lines](#the-lines-for-agentsmd).
 4. **Check [each client you use](#clients)** and [connect it](connect-a-coordinator.md) to the Host.
 
@@ -16,7 +16,7 @@ On the Host's machine:
 
 **Any other repository** takes the first of: the name its `AGENTS.md` gives; the last segment of its `origin` URL without `.git`; the folder name of the first path of `git worktree list`, without `.git`. Where that is no [Project name](add-a-project.md), take the segment above it.
 
-**Do not adopt a directory of another repository.** When a Project has the name, or the directory holds files and the `Repository:` line of its `HANDOFF.md` does not name this repository, use `<owner>-<name>`.
+**Do not adopt a directory of another repository.** When a Project has the name, or the directory holds files and the `Repository:` line of its `handoff.md` does not name this repository, use `<owner>-<name>`.
 
 ## The lines for `AGENTS.md`
 

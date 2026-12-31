@@ -17,17 +17,13 @@ const ctx = {
 } as never
 
 /** Follows `path` from a boot on what it holds now. `applied` has the rows given a new config. */
-function follow(t: TestContext, path: string) {
+function follow(t: TestContext, path: string, running: object = ctx, reconcile?: (patches: any[]) => void) {
   const applied: string[] = []
   const patches = loadOptionalPatches('host', path) ?? []
-  const settings = followSettings(
-    ctx,
-    profile,
-    path,
-    patches,
-    patches,
-    (async (_ctx: unknown, _patches: unknown, _name: unknown, ids: string[]) => void applied.push(...ids)) as never,
-  )
+  const settings = followSettings(running as never, profile, path, patches, patches, (async (_ctx: unknown, patches: any[], _name: unknown, ids: string[]) => {
+    applied.push(...ids)
+    reconcile?.(patches)
+  }) as never)
   t.after(() => settings.stop())
   const tick = async () => {
     t.mock.timers.tick(500)
@@ -143,6 +139,60 @@ test('an edit applies live beside rows that are patched in a group with `group: 
   await until('the half is read', () => halves > 0)
   writeFileSync(path, contents('weekly'))
   assert.deepEqual([await told(), applied], [{ pendingRestart: [] }, ['schedule']])
+})
+
+test('an edit stops the Schedules and waits for that, a failed start puts the old ones back and starts them, and a put-back that fails too is not forgotten', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const path = file(t)
+  const work = "- { id: work, config: { workspaces: [{ path: /home/me/repo, check: { name: check, run: 'true' } }] } }\n"
+  const contents = (at: string, more = '') =>
+    `${work}- { id: schedule, config: { schedules: [{ name: watch, project: repo, workflow: research, at: ${at}${more} }] } }\n`
+  writeFileSync(path, contents('daily'))
+  const calls: string[] = []
+  const { promise: held, resolve: release } = Promise.withResolvers<void>()
+  let failures = 0
+  // Before the follower's own end, which waits for a stop that a failed test still holds.
+  t.after(() => release())
+  /** As in a Host, a reconcile mounts the row again: the one to start is not the one that was stopped. */
+  const mounted = (row: number) => ({
+    stop: async () => (calls.push(`stop ${row}`), await held, void calls.push('stopped')),
+    start: () => calls.push(`start ${row}`),
+  })
+  let rows = 0
+  const running = Object.assign({}, ctx as object, { schedule: mounted(rows) })
+  const { until, status } = follow(t, path, running, (patches) => {
+    calls.push(patches.findLast((patch) => patch.id === 'schedule').config.schedules[0].at)
+    running.schedule = mounted(++rows)
+    if (failures-- > 0) throw new Error('cannot start')
+  })
+  const edit = async (text: string, what: string, holds: () => boolean) => {
+    calls.length = 0
+    writeFileSync(path, text)
+    await until(what, holds)
+  }
+  for (const [text, reason] of [
+    [contents('daily', ', unexpected: true'), /unknown field/],
+    ['[', /failed to parse/],
+  ] as const) {
+    await edit(text, 'refused', () => calls.length > 0 || reason.test(status().reason ?? ''))
+    assert.deepEqual(calls, [], 'a refused edit leaves the Schedules running')
+  }
+  await edit(contents('daily'), 'repaired', () => status().reason === undefined)
+  await edit(contents('weekly'), 'the stop', () => calls.length > 0)
+  await setImmediate()
+  assert.deepEqual(calls, ['stop 0'], 'nothing is changed before the Schedules have stopped')
+  release()
+  await until('the reconcile', () => calls.includes('weekly'))
+  await setImmediate()
+  assert.deepEqual(calls, ['stop 0', 'stopped', 'weekly', 'start 1'])
+  failures = 1
+  await edit(contents('monthly'), 'the failed start', () => /cannot start/.test(status().reason ?? ''))
+  assert.deepEqual(calls, ['stop 1', 'stopped', 'monthly', 'weekly', 'start 3'])
+  failures = 2
+  await edit(contents('hourly'), 'the failed put-back', () => calls.includes('weekly'))
+  await setImmediate()
+  await edit(contents('weekly'), 'the old ones again', () => status().reason === undefined)
+  assert.deepEqual(calls, ['stop 5', 'stopped', 'weekly', 'start 6'], 'what runs is not known, so the old config is applied again')
 })
 
 test('a Schedule may name a Project that only the running `work` row approves, or one with a directory in the Host home', async (t) => {

@@ -25,13 +25,13 @@ For a feature, go through `docs/requirements/requirements.md`, "The order of the
 - **A choice that is easy to change later, or that a rule or an earlier answer settles:** choose, and say so in the reading.
 - **A choice that only they can make:** ask. Such are the purpose, what they accept as done, their money or accounts, what cannot be undone.
 
-Ask in **one message, at most three questions**, numbered, in their language, those that change the result most first. Give each your recommendation and its reason, so that one "ok" takes them all; one that depends on another's answer waits. Write them under `## Asked of the operator` in `HANDOFF.md` in the same turn. Meanwhile submit no Work whose Task an answer could change. When **they** ask to be questioned, go on in rounds until nothing such is open.
+Ask in **one message, at most three questions**, numbered, in their language, those that change the result most first. Give each your recommendation and its reason, so that one "ok" takes them all; one that depends on another's answer waits. Write them under `## Asked of the operator` in `handoff.md` in the same turn. Meanwhile submit no Work whose Task an answer could change. When **they** ask to be questioned, go on in rounds until nothing such is open.
 
 ## 4. Say your reading back
 
 Briefly, in their language: what they will **do or see** to know it is done, what you chose for them, what is left out, and what the Task [waits for](#before-a-task-is-submitted). If nothing is open or waited for, submit right after, without waiting for a yes.
 
-A Work's Task never changes: a later correction is a new Task. Write it in `HANDOFF.md` at once, with the Work it holds, so that nobody merges that Work uncorrected. Wait for the Work to end; repair it if its pull request is open, else submit the corrected Task.
+A Work's Task never changes: a later correction is a new Task. Write it in `handoff.md` at once, with the Work it holds, so that nobody merges that Work uncorrected. Wait for the Work to end; repair it if its pull request is open, else submit the corrected Task.
 
 ## 5. Write the Task
 

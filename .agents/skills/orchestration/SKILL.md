@@ -22,7 +22,7 @@ All work with a fitting Workflow goes to System, a repair too, but for work with
 - a merge that the merge program does not make ([step 6](#6-merge)), a [release](../release/SKILL.md) and any step on the
   installed Host;
 - signing a real Account in or out, changing its settings, or a trial on one that the operator must allow;
-- work with no fitting Workflow: note the gap in `HANDOFF.md`;
+- work with no fitting Workflow: note the gap in `handoff.md`;
 - a fix for a defect in System that stops the kind of Work which would carry it, and what the operator agrees to after
   [repeated failure](#4-follow-it): the pull request says so.
 
@@ -33,7 +33,7 @@ flight than are being reviewed. Every change meets
 At most 6 pull requests to `dev` are open that wait for a review, a repair or the merge. At the cap, submit no new Work that
 opens one. A fix for a red `dev`, for a Host that stops or loses Works, or for a security fault is free of the cap. Not counted
 are a pull request that is only read and never merged, and a parked one: a draft listed as parked under `## Merge order` of
-`HANDOFF.md`, with no review or repair running. Taking it up again needs a free place.
+`handoff.md`, with no review or repair running. Taking it up again needs a free place.
 
 ## 3. Submit once
 
@@ -43,7 +43,7 @@ or the `topic` [it is for](../../../docs/operations/submit-and-follow.md#what-it
 ## 4. Follow it
 
 After a failure [find the cause first](../../../docs/operations/after-a-failure.md). After two failures of a Task for the same cause, stop
-submitting it, record the cause in `HANDOFF.md` and give the operator a recommendation; an unavailable Account or a stopped Host
+submitting it, record the cause in `handoff.md` and give the operator a recommendation; an unavailable Account or a stopped Host
 does not count.
 
 ## 5. Prove the result
@@ -76,7 +76,7 @@ and names nothing to ask. Without that yes every merge is asked. You judge
 which judges drafts too, read or not. Put it on first, on a draft while its Work still runs, for:
 
 - a known fault, or something still to be asked;
-- a correction noted in `HANDOFF.md`: nobody merges, asked or not, until the head holds it and was reviewed, or the operator
+- a correction noted in `handoff.md`: nobody merges, asked or not, until the head holds it and was reviewed, or the operator
   withdraws it;
 - a place in the merge order, a group or a wait for a release, and a parked one;
 - one of the [findings loop](../../../docs/architecture/authority.md#the-findings-loop), until you read it.
@@ -93,7 +93,7 @@ which judges drafts too, read or not. Put it on first, on a draft while its Work
 named on the pull request, the test is about that feature alone and goes with it, and a review that counts names the test and
 says so.
 
-**The order.** Ready pull requests that change the same package stand in `HANDOFF.md` under `## Merge order`, smallest first
+**The order.** Ready pull requests that change the same package stand in `handoff.md` under `## Merge order`, smallest first
 unless one waits for another. Only the first joins `dev` or runs CI again. Two to four may
 [share one run](../../../docs/operations/work-and-clients.md#share-one-run-of-ci).
 

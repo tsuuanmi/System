@@ -6,7 +6,7 @@
  */
 import { gitTree, quota, unavailable, usage, workerReport, type Quota, type Usage } from '@system/api'
 import { z } from 'zod'
-import type { CheckResult, Left, WorkerResult } from './ports.ts'
+import { checkResult, type CheckResult, type Left, type WorkerResult } from './ports.ts'
 
 const text = z.string().optional()
 /** The parts of a result the controller reads, without the figures. */
@@ -26,20 +26,6 @@ const workerResult = z.object({
 })
 const leftBehind = z.object({ change: gitTree.optional(), reason: text })
 const figures = z.object({ quota: quota.optional(), usage: usage.optional() })
-const checkResult = z.object({
-  commit: z.string(),
-  exitCode: z.number().int().nullable(),
-  signal: z.string().nullable(),
-  timedOut: z.boolean(),
-  /** Rounded for the record, so a fraction fits. */
-  durationMs: z.number().max(Number.MAX_SAFE_INTEGER),
-  stdout: z.string(),
-  stderr: z.string(),
-  machine: text,
-  returned: text,
-  returnedStdout: text,
-  returnedStderr: text,
-})
 
 type Issues = readonly z.core.$ZodIssue[]
 const issuesOf = (schema: z.ZodType, value: unknown): Issues => schema.safeParse(value).error?.issues ?? []

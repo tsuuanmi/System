@@ -4,6 +4,7 @@
  */
 import type { Quota, Tier, Unavailable, WorkerReport } from '@system/api'
 import type { GitTree } from '@system/git'
+import { z } from 'zod'
 import type { Task } from './task.ts'
 
 /** The one Check of a repository, as the operator approved it in the Host Profile. */
@@ -179,27 +180,28 @@ export interface CheckRequest {
   hostPlace?(signal: AbortSignal): Promise<() => void>
 }
 
-/** What happened when the Check's command ran. The controller turns it into the Check Verdict. */
-export interface CheckResult {
-  name: string
-  run: string
+/** What the controller reads of a `CheckResult`. */
+export const checkResult = z.object({
   /** The commit that was checked out. */
-  commit: string
-  exitCode: number | null
-  signal: string | null
-  timedOut: boolean
-  durationMs: number
+  commit: z.string(),
+  exitCode: z.number().int().nullable(),
+  signal: z.string().nullable(),
+  timedOut: z.boolean(),
+  /** Rounded for the record, so a fraction fits. */
+  durationMs: z.number().max(Number.MAX_SAFE_INTEGER),
   /** The end of each output stream. */
-  stdout: string
-  stderr: string
+  stdout: z.string(),
+  stderr: z.string(),
   /** The name of the other machine it ran on; absent for the Host's own. */
-  machine?: string
+  machine: z.string().optional(),
   /** Which other machines were asked before, and why the Check did not end there. */
-  returned?: string
+  returned: z.string().optional(),
   /** The end of each output stream of the command on the other machine, when it ended there without a pass. */
-  returnedStdout?: string
-  returnedStderr?: string
-}
+  returnedStdout: z.string().optional(),
+  returnedStderr: z.string().optional(),
+})
+/** What happened when the Check's command ran. The controller turns it into the Check Verdict. */
+export type CheckResult = Pick<Check, 'name' | 'run'> & z.infer<typeof checkResult>
 
 /**
  * Runs a Check on an exact commit under enforced containment. It rejects when the command could not be run as required,
