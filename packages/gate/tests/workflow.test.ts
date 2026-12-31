@@ -23,13 +23,15 @@ interface Job {
 }
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
-const { jobs } = parse(readFileSync(join(ROOT, '.github/workflows/check.yml'), 'utf8')) as { jobs: Record<string, Job> }
+const { name: workflow, jobs } = parse(readFileSync(join(ROOT, '.github/workflows/check.yml'), 'utf8')) as { name: string; jobs: Record<string, Job> }
 const { scripts } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
 const { check, ...others } = jobs as { check: Job } & Record<string, Job>
 /** Each command of the workflow, with the job that runs it. */
 const commands = Object.entries(jobs).flatMap(([job, { steps }]) => steps.flatMap(({ run }) => (run === undefined ? [] : [{ job, run }])))
 
 test('`check` succeeds only when every other job did, and each job tests the commit that the log of `check` names', () => {
+  // By this name the merge program finds a run that no job tells of yet.
+  assert.equal(workflow, 'check')
   const names = Object.keys(others)
   assert.ok(names.length > 0, 'the tests run in jobs of their own')
   // GitHub counts a skipped required job as passed, and skips a job when one it needs failed.
