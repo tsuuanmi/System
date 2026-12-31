@@ -939,9 +939,16 @@ esac
   starting('')
   assert.deepEqual(await stop(300), { reason: 'unreadable PDF' })
   await noneLeft('a stop of the conversion')
-  starting("head -c 200000 /dev/zero | tr '\\0' x")
-  assert.deepEqual(await stop(20_000), { reason: 'unreadable PDF' })
-  await noneLeft('more text than the limit')
+  for (const stream of ['stdout', 'stderr']) {
+    const much = `head -c 200000 /dev/zero >&${stream === 'stdout' ? 1 : 2}`
+    starting(much)
+    const began = Date.now()
+    assert.deepEqual(await stop(20_000), { reason: 'unreadable PDF' })
+    assert.ok(Date.now() - began < 10_000, `more than the limit on ${stream} ends the reading`)
+    await noneLeft(`more than the limit on ${stream}`)
+    starting(`kill $!; (sleep 0.3; ${much}) & echo Words; exit`)
+    assert.deepEqual(await stop(20_000), { reason: 'unreadable PDF' }, `more than the limit on ${stream} after an end without a fault`)
+  }
   starting('case "$*" in *-bbox-layout*) ;; *) kill $!; echo Words; exit ;; esac')
   assert.deepEqual(await stop(1000), { text: 'Words' })
   await noneLeft('a stop of the reading of the boxes')

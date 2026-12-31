@@ -134,17 +134,18 @@ export async function pdfText(
     let text = ''
     let size = 0
     let errors = ''
+    const tooMuch = () => size > limits.characters || errors.length > limits.characters
     child.stdout.on('data', (chunk: string) => {
       text += chunk
       size += Buffer.byteLength(chunk)
-      if (size > limits.characters) stop()
+      if (tooMuch()) stop()
     })
     child.stderr.on('data', (chunk: string) => {
       errors += chunk
-      if (errors.length > limits.characters) stop()
+      if (tooMuch()) stop()
     })
     child.on('close', (code) => {
-      if (code === 0 && !limits.signal.aborted && size <= limits.characters) resolve(text)
+      if (code === 0 && !limits.signal.aborted && !tooMuch()) resolve(text)
       // 126: the program cannot be executed. 127: it, or a library of it, is not there.
       else resolve(code === 126 || code === 127 || errors.startsWith('bwrap: ') ? undefined : '')
     })
