@@ -23,7 +23,8 @@ const handlers = {
 const steps = (instructions: string) => (instructions.match(/^\d\. .+$/gm) ?? []).map((line) => line.match(/\b[a-z]+_[a-z]+\b/g) ?? line)
 const RESEARCH = [['research_list'], ['project_list', 'project_add', 'topic_add'], ['work_submit'], ['work_wait'], ['research_show']]
 const TELL = /^6\. Tell the operator what was concluded and what was not found/
-const RESEARCH_FIELDS = /research and investigate require title, goal, decides \(what the answer would change\) and evidence \(what counts as an answer[^)]*\)/
+const RESEARCH_FIELDS =
+  /research and investigate require title, goal, decides \(what the answer would change\) and evidence \(what counts as an answer: one text, points as \(1\), \(2\)\)/
 
 /** A Host of a temporary home; `reached` takes the name of each operation that gets to it. */
 async function withHost(t: TestContext, reached: unknown[] = []): Promise<string> {
@@ -53,6 +54,7 @@ test('initialize tells the client when to use System, which Workflow takes which
     'asks how System is doing, call status first',
     'no candidate and no Check',
     'result names the Artifact',
+    'use system work wait --work <id> for a longer wait',
   ])
     assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.match(c.initialized.instructions, /^Use System /, 'a client may show only the start, so the choice comes first')
@@ -91,11 +93,15 @@ test('initialize tells the client when to use System, which Workflow takes which
     'workflow',
   ])
   assert.deepEqual(submit.inputSchema.required.sort(), ['task'])
+  assert.match(
+    submit.inputSchema.properties.task.description,
+    /for research and investigate: [^;]*evidence \(what counts as an answer: one text, points as \(1\), \(2\)\);/,
+  )
   for (const workflow of operations['work.submit'].params.shape.workflow.unwrap().options) {
     const file = readFileSync(join(import.meta.dirname, `../../work/workflows/${workflow}.yml`), 'utf8')
     const required = [...file.matchAll(/^ {2}(\w+): \{ kind: \w+, required: true \}$/gm)].map(([, field]) => field)
     const said = submit.inputSchema.properties.task.description.match(new RegExp(`\\b${workflow}(?: and \\w+)?: ([^;.]+)`))?.[1]
-    assert.deepEqual(said?.replace(/ \([^)]*\)/g, '').split(', '), required, `the required fields of ${workflow}`)
+    assert.deepEqual(said?.replace(/ \((?:[^()]|\([^()]*\))*\)/g, '').split(', '), required, `the required fields of ${workflow}`)
   }
   const described = (name: string) => tools.find((tool: any) => tool.name === name)
   assert.match(described('research_list').description, /Begin with a project, a topic or a word in text, and keep the default limit of 20: each result is long/)

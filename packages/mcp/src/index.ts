@@ -27,7 +27,7 @@ const choosing = `Choose the Workflow by the kind of work:
 - operations: whether a running system keeps the limits of a case in an approved repository.
 - brainstorm: ideas, or a choice between candidates.
 - review: a second reading of the open pull request of an earlier Work.`
-const taskShape = `The task of work_submit matches its Workflow: development requires title (one line), goal (text) and acceptance (a list of unique lower-case slug id and requirement); research and investigate require title, goal, decides (what the answer would change) and evidence (what counts as an answer, as numbered points); brainstorm requires title and goal. Optional: context (text), constraints (a list of texts). A refusal names every wrong path. workflow, project, item, topic, repository, ref, tier and reports are parameters beside the task. Every Work but a review, a repair and a replay needs an item or a topic.`
+const taskShape = `The task of work_submit matches its Workflow: development requires title (one line), goal (text) and acceptance (a list of unique lower-case slug id and requirement); research and investigate require title, goal, decides (what the answer would change) and evidence (what counts as an answer: one text, points as (1), (2)); brainstorm requires title and goal. Optional: context (text), constraints (a list of texts). A refusal names every wrong path. workflow, project, item, topic, repository, ref, tier and reports are parameters beside the task. Every Work but a review, a repair and a replay needs an item or a topic.`
 const researchSteps = `Steps of a research:
 1. research_list with a word in text: use an earlier result.
 2. project_list: take the Project and topic that fit; project_add or topic_add only when none does.
@@ -41,16 +41,16 @@ const researchSteps = `Steps of a research:
  * characters, so the choice of a Workflow comes first; the longer guidance is the skill in `skills/system`.
  */
 export const instructions = `Use System to have a Worker carry a whole task on this machine's Host and keep the record: a change to a repository, a question to answer from sources, a choice to prepare. ${choosing}
-A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker started by the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
+A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker of the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
 
-Works are durable. One that changes a repository runs in a worktree, and the Check runs on the exact result.
+Works are durable. A repository change runs in a worktree, and the Check runs on the exact result.
 ${taskShape} Memory stays separate.
 ${researchSteps}
 7. research_change: mark it, with a note of where that went.
-Submit a Work once and keep the Work ID. Without a key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch starts a new Work, as does a new key.
+Submit a Work once and keep its ID. Without a key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch starts a new Work, as does a new key.
 When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the Accounts, the open pull requests and what waits for them. unknown there means not known, never that nothing waits.
 To see a Work again, use work_show; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
-work_wait waits briefly: call it again if running, or use system work wait --work <id>.
+work_wait waits briefly: call it again if running, or use system work wait --work <id> for a longer wait.
 ${reading}
 Every tool is also a command: system <operation>, as in system work show.`
 

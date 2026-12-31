@@ -947,7 +947,7 @@ export const operations = {
         task: z
           .record(z.string(), z.unknown())
           .describe(
-            'The fields of the Workflow. Required are, for development: title, goal, acceptance (a list of id and requirement); for research and investigate: title, goal, decides (what the answer would change), evidence (what counts as an answer, as numbered points); for brainstorm: title, goal; for operations: title, case, since, until; for review: title, reviews (a Work ID). Each also takes context, and each but operations and review constraints (a list of texts). A development also takes branch, repairs and review.',
+            'The fields of the Workflow. Required are, for development: title, goal, acceptance (a list of id and requirement); for research and investigate: title, goal, decides (what the answer would change), evidence (what counts as an answer: one text, points as (1), (2)); for brainstorm: title, goal; for operations: title, case, since, until; for review: title, reviews (a Work ID). Each also takes context, and each but operations and review constraints (a list of texts). A development also takes branch, repairs and review.',
           ),
         workflow: z
           .enum(['development', 'brainstorm', 'review', 'investigate', 'research', 'operations'])
