@@ -250,9 +250,9 @@ describe('system update', { concurrency: 4 }, () => {
     git(s.origin, 'commit', '--quiet', '-m', 'skills')
   }
 
-  /** Every entry of the directories of skills and `.agents/AGENTS.md`, with what it is: the target of a link, the text of a file, or a directory. */
+  /** Every entry of the directories an update links in, but for a directory of skills itself, with what it is: the target of a link, the text of a file, or a directory. */
   function linked(dir: string): Record<string, string> {
-    const places = ['.agents', '.agents/skills', '.claude/skills', '.gemini/config/skills'].filter((place) =>
+    const places = ['.agents', '.agents/skills', '.claude/rules', '.claude/skills', '.codex', '.gemini/config', '.gemini/config/skills'].filter((place) =>
       statSync(join(dir, place), { throwIfNoEntry: false })?.isDirectory(),
     )
     return Object.fromEntries(
@@ -263,7 +263,7 @@ describe('system update', { concurrency: 4 }, () => {
             return [path, entry.isSymbolicLink() ? readlinkSync(join(dir, path)) : entry.isDirectory() ? 'directory' : readFileSync(join(dir, path), 'utf8')]
           }),
         )
-        .filter(([path]) => path !== '.agents/skills'),
+        .filter(([path]) => !['.agents/skills', '.gemini/config/skills'].includes(path!)),
     )
   }
 
@@ -273,10 +273,10 @@ describe('system update', { concurrency: 4 }, () => {
     test: '.agents/skills/test',
     verify: '.agents/skills/verify',
   }
-  /** The links an update makes in these directories of skills, and the one of the common instructions. */
-  const links = (s: Site, places: string[], names = Object.keys(SOURCES)) =>
+  /** The links an update makes in these directories of skills, and those of the common instructions in these others. */
+  const links = (s: Site, places: string[], common: string[], names = Object.keys(SOURCES)) =>
     Object.fromEntries([
-      ['.agents/AGENTS.md', join(s.home, 'current/.agents/shared/AGENTS.md')],
+      ...common.map((place) => [`${place}/AGENTS.md`, join(s.home, 'current/.agents/shared/AGENTS.md')]),
       ...places.flatMap((place) => names.map((name) => [`${place}/${name}`, join(s.home, 'current', SOURCES[name]!)])),
     ])
 
@@ -296,16 +296,17 @@ describe('system update', { concurrency: 4 }, () => {
     // Of Antigravity only its other directory is there.
     mkdirSync(join(s.dir, '.gemini'))
     await run()
-    assert.deepEqual(linked(s.dir), links(s, ['.agents/skills']), 'without the other clients')
-    assert.deepEqual([existsSync(join(s.dir, '.claude')), readdirSync(join(s.dir, '.gemini'))], [false, []])
+    assert.deepEqual(linked(s.dir), links(s, ['.agents/skills'], ['.agents']), 'without the other clients')
+    assert.deepEqual([existsSync(join(s.dir, '.claude')), existsSync(join(s.dir, '.codex')), readdirSync(join(s.dir, '.gemini'))], [false, false, []])
 
-    for (const client of ['.claude/skills', '.gemini/config']) mkdirSync(join(s.dir, client), { recursive: true })
+    for (const client of ['.claude/skills', '.codex', '.gemini/config']) mkdirSync(join(s.dir, client), { recursive: true })
     const mine = { '.claude/skills/intent': 'mine', '.claude/skills/own': '/nowhere/intent' }
     writeFileSync(join(s.dir, '.claude/skills/intent'), 'mine')
     symlinkSync('/nowhere/intent', join(s.dir, '.claude/skills/own'))
     const places = ['.agents/skills', '.claude/skills', '.gemini/config/skills']
+    const common = ['.agents', '.claude/rules', '.codex', '.gemini/config']
     const said = await run()
-    const all = links(s, places)
+    const all = links(s, places, common)
     assert.deepEqual(linked(s.dir), { ...all, ...mine })
     for (const [path, target] of Object.entries<string>(all).filter(([path]) => !(path in mine))) {
       const file = path.endsWith('.md') ? '' : 'SKILL.md'
@@ -320,13 +321,24 @@ describe('system update', { concurrency: 4 }, () => {
       'what is no link of the update is named, and a link that is right is not',
     )
 
+    // The operator's own instructions stay, and are named.
+    rmSync(join(s.dir, '.codex/AGENTS.md'))
+    writeFileSync(join(s.dir, '.codex/AGENTS.md'), 'my rules')
     // A release without `intent`; and one place that cannot be written does not keep the others from their links.
     commitSkills(s, ['system'])
     rmSync(join(s.dir, '.agents/skills'), { recursive: true })
     writeFileSync(join(s.dir, '.agents/skills'), 'a file')
     const failed = await run()
     assert.equal(failed.split('\n').filter((line) => line.includes('.agents/skills')).length, 1, failed)
-    assert.deepEqual(linked(s.dir), { ...links(s, places.slice(1), ['system', 'test', 'verify']), ...mine })
+    assert.ok(failed.includes(`${join(s.dir, '.codex/AGENTS.md')} is not the link to `), failed)
+    const own = { ...mine, '.codex/AGENTS.md': 'my rules' }
+    assert.deepEqual(linked(s.dir), { ...links(s, places.slice(1), common, ['system', 'test', 'verify']), ...own })
+
+    // A release without the common instructions.
+    git(s.origin, 'rm', '--quiet', '.agents/shared/AGENTS.md')
+    git(s.origin, 'commit', '--quiet', '-m', 'none')
+    await run()
+    assert.deepEqual(linked(s.dir), { ...links(s, places.slice(1), [], ['system', 'test', 'verify']), ...own })
   })
 
   test('an update waits for the running Works, then restarts the Host on the new release, also one that went away and came back meanwhile, and fails when it stays away; older releases are pruned, and --to goes back, also with a Work unfinished while the Host is stopped, and is followed by an update forward', {

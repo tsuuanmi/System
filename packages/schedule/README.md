@@ -33,7 +33,7 @@ Row `schedule`, field `schedules`: a list, `[]` by default. Each entry:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `name` | required | 1 to 40 lowercase letters or digits with single hyphens, used once |
-| `project` | required | The Project that is asked. Admission must accept it |
+| `project` | required | The Project that is asked. Admission must accept it: for `investigate` a workspace, whose `HEAD` is read, or [the present files of a folder](../work/docs/submit-a-work.md#a-folder) |
 | `workflow` | required | The Workflow of each Work |
 | `at` | required | A systemd calendar expression, in the machine's time zone; on macOS only `[weekdays] year-month-day hour:minute:second`, without shorthand or zone |
 | `tier` | none | `economy`, `standard` or `frontier` |
@@ -44,4 +44,4 @@ An edit in `cordis.patch.yml` applies [live](../host/docs/settings.md#what-appli
 
 ### Going back
 
-**Before an update back to a release that does not know `paused`, take the field out of every entry**, with `paused: false` of [`schedule.change`](../api/docs/schedules.md) or by hand: such a release refuses the whole row. A Schedule that shall not ask there has its entry deleted instead; its state and Questions stay.
+**Before an update back to a release that does not know `paused`, take the field out of every entry**, with `paused: false` of [`schedule.change`](../api/docs/schedules.md) or by hand: such a release refuses the whole row. A Schedule that shall not ask there has its entry deleted instead; its state and Questions stay. One that reads a folder is deleted too: the `files` of its workspace [are taken out](../work/README.md#going-back).

@@ -177,7 +177,7 @@ async function finished(home: string, work: string): Promise<Result<'work.show'>
   throw new Error(`Work ${work} did not finish`)
 }
 
-/** What System gives the Workers of a repository without it: its common instructions, and the skills that a step names. */
+/** What System gives a Worker: its common instructions, and the skills that a step names and the repository lacks. */
 const ofSystem = (path: string) => readFileSync(resolve(import.meta.dirname, '../../../.agents', path), 'utf8').trim()
 const [COMMON, ...SKILLS] = ['shared/AGENTS.md', 'skills/test/SKILL.md', 'skills/verify/SKILL.md'].map(ofSystem) as [string, string, string]
 const times = (text: string, part: string) => text.split(part).length - 1
@@ -263,7 +263,7 @@ describe('Works on a real Host', { concurrency: 4 }, () => {
     assert.deepEqual(
       given.map((part) => times(told, part)),
       given.map(() => 1),
-      'the repository has neither the common instructions nor the two skills, so the Host gives each once',
+      'the Host gives the common instructions, and the two skills that the repository lacks, each once',
     )
     assert.deepEqual(
       given.map((part) => told.indexOf(part)).toSorted((a, b) => a - b),
