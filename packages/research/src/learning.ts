@@ -1,16 +1,15 @@
 /**
- * What the answers of research taught, for the dashboard: the files `<home>/projects/<project>/learning/<topic>.yml`.
- * A pass outside the Host writes them, and `topic.add` one that only names a topic; the page only reads. The words come from a Worker and from websites, so a file
+ * What the answers of research taught, for the dashboard and for the operations of the Host: the files `<home>/projects/<project>/learning/<topic>.yml`.
+ * A pass outside the Host writes them, and `topic.add` one that only names a topic; nothing here writes. The words come from a Worker and from websites, so a file
  * is taken whole or left out whole, and why it is left out never repeats a word of it.
  *
  * Beside them the files of `<home>/projects/<project>/research/`, which a program outside the Host writes: `directions/<direction>.yml`,
  * `topics/<topic>.yml` with the outline of a Topic, and `outcomes.yml`, the list of what came of the reports. Of that list an entry
- * that cannot be used is left out by itself and counted, and so is a Topic of a direction whose ID is no plain one. Only what the page shows is given: a direction can hold what is private.
+ * that cannot be used is left out by itself and counted, and so is a Topic of a direction whose ID is no plain one. Only what the page shows is given, to an operation too: a direction can hold what is private.
  */
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { below, isMap, keyTwice, MOST_LISTED, ymls } from './questions.ts'
-import { codeOf, parsed, read, refused, Refused } from './schedules.ts'
+import { below, codeOf, isMap, keyTwice, MOST_LISTED, parsed, read, refused, Refused, ymls } from './files.ts'
 
 const MOST_INSIGHTS = 3
 const MOST_ANSWERS = 500
@@ -182,14 +181,14 @@ export function tried(refused: Unread['refused'], project: string, file: string,
   }
 }
 
-/** Gives `take` the directory of each Project of the Host home. */
-export function eachProject(home: string, refused: Unread['refused'], take: (project: string, directory: string) => void) {
+/** Gives `take` the directory of each Project of the Host home, or of the one named `only`. */
+export function eachProject(home: string, refused: Unread['refused'], take: (project: string, directory: string) => void, only?: string) {
   tried(refused, '', 'projects', () => {
     const projects = below(realpathSync(home), 'projects')
     if (projects === undefined) return
     // The directory of a Project is no link, as for its Schedules.
     for (const { name } of readdirSync(projects, { withFileTypes: true })
-      .filter((one) => one.isDirectory())
+      .filter((one) => one.isDirectory() && (only === undefined || one.name === only))
       .sort((a, b) => (a.name < b.name ? -1 : 1)))
       take(name, join(projects, name))
   })
@@ -213,13 +212,17 @@ function mapsIn(
 }
 
 /** Gives `take` the map of each file `projects/<project>/<part>/*.yml` of the Host home; the files it cannot use are the answer. */
-export function eachFile(home: string, part: string, take: (project: string, value: Record<string, unknown>, file: string) => void): Unread {
+export function eachFile(home: string, part: string, take: (project: string, value: Record<string, unknown>, file: string) => void, only?: string): Unread {
   const unread: Unread = { refused: [], more: [] }
-  eachProject(home, unread.refused, (project, directory) =>
-    tried(unread.refused, project, part, () => {
-      const count = mapsIn(unread.refused, project, below(directory, part), '', (value, file) => take(project, value, file))
-      if (count) unread.more.push({ project, count })
-    }),
+  eachProject(
+    home,
+    unread.refused,
+    (project, directory) =>
+      tried(unread.refused, project, part, () => {
+        const count = mapsIn(unread.refused, project, below(directory, part), '', (value, file) => take(project, value, file))
+        if (count) unread.more.push({ project, count })
+      }),
+    only,
   )
   return unread
 }
@@ -334,43 +337,47 @@ function resultOf(project: string, value: unknown): Result | undefined {
   }
 }
 
-function readResearch(home: string): Research {
+function readResearch(home: string, only?: string): Research {
   const found: Research = { directions: [], outlines: [], results: [], left: [], refused: [], more: [] }
   const { refused: none } = found
-  eachProject(home, none, (project, directory) =>
-    tried(none, project, 'research', () => {
-      const research = below(directory, 'research')
-      if (research === undefined) return
-      const files = (name: string, take: (value: Record<string, unknown>, file: string) => void) => {
-        const part = `research/${name}`
-        tried(none, project, part, () => {
-          const count = mapsIn(none, project, below(research, name), `${part}/`, take)
-          if (count) found.more.push({ project, part, count })
+  eachProject(
+    home,
+    none,
+    (project, directory) =>
+      tried(none, project, 'research', () => {
+        const research = below(directory, 'research')
+        if (research === undefined) return
+        const files = (name: string, take: (value: Record<string, unknown>, file: string) => void) => {
+          const part = `research/${name}`
+          tried(none, project, part, () => {
+            const count = mapsIn(none, project, below(research, name), `${part}/`, take)
+            if (count) found.more.push({ project, part, count })
+          })
+        }
+        files('directions', (value, file) => found.directions.push(directionOf(project, value, file)))
+        files('topics', (value, file) => found.outlines.push(outlineOf(project, value, file)))
+        tried(none, project, 'research/outcomes.yml', () => {
+          const all = documentOf(join(research, 'outcomes.yml'))?.value ?? []
+          if (!Array.isArray(all)) throw refused('is no YAML list')
+          const results = all
+            .flatMap((one) => resultOf(project, one) ?? [])
+            .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+            .slice(0, MOST_ENTRIES)
+          const twice = new Set<Result>()
+          for (const one of results) if (results.some((other) => other !== one && other.id === one.id && other.topic === one.topic)) twice.add(one)
+          for (const one of twice) delete one.id
+          found.results.push(...results)
+          if (results.length < all.length) found.left.push({ project, count: all.length - results.length })
         })
-      }
-      files('directions', (value, file) => found.directions.push(directionOf(project, value, file)))
-      files('topics', (value, file) => found.outlines.push(outlineOf(project, value, file)))
-      tried(none, project, 'research/outcomes.yml', () => {
-        const all = documentOf(join(research, 'outcomes.yml'))?.value ?? []
-        if (!Array.isArray(all)) throw refused('is no YAML list')
-        const results = all
-          .flatMap((one) => resultOf(project, one) ?? [])
-          .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-          .slice(0, MOST_ENTRIES)
-        const twice = new Set<Result>()
-        for (const one of results) if (results.some((other) => other !== one && other.id === one.id && other.topic === one.topic)) twice.add(one)
-        for (const one of twice) delete one.id
-        found.results.push(...results)
-        if (results.length < all.length) found.left.push({ project, count: all.length - results.length })
-      })
-    }),
+      }),
+    only,
   )
   return found
 }
 
-/** The Topics of every Project of the Host home, with what stands in `research/`, and the files that cannot be used. */
-export function readLearning(home: string): Learning {
+/** The Topics of every Project of the Host home, or of the one named `only`, with what stands in `research/`, and the files that cannot be used. */
+export function readLearning(home: string, only?: string): Learning {
   const topics: Topic[] = []
-  const unread = eachFile(home, 'learning', (project, value, file) => topics.push({ project, ...topicOf(value, file) }))
-  return { topics, ...unread, research: readResearch(home) }
+  const unread = eachFile(home, 'learning', (project, value, file) => topics.push({ project, ...topicOf(value, file) }), only)
+  return { topics, ...unread, research: readResearch(home, only) }
 }

@@ -579,6 +579,8 @@ test('a passage of a paper is found across the formatting inside a sentence, and
   const paper = paperXml(
     '<body><sec><title>Results</title><p>Growth of <italic>Escherichia coli</italic> slowed in both groups [<xref ref-type="bibr" rid="B1">1</xref>].</p>' +
       '<p>Counts in <bold>all wells</bold><sup><italic>a</italic></sup> &lt;italic&gt; fell twice.</p><p>Later they rose by <inline-formula><tex-math>x</tex-math></inline-formula> percent <inline-graphic/> daily.</p>' +
+      '<p>Mice slept <xref ref-type="bibr" rid="B2"/> longer, ate <inline-supplementary-material xlink:href="s1.pdf" /> less, ran <xref ref-type="bibr" rid="B3"></xref> faster, ' +
+      'drank <sup>\n</sup> more, swam <xref rid="B4">&#x000a0;</xref> slower and <sup>in <sup/>one</sup> case <bold>dug <bold>in</bold></bold> deep.</p>' +
       '<table><tr><td><bold>Dose</bold></td><td><bold>Rate</bold></td></tr></table></sec></body><back/>',
   )
   // The second is read in a thread.
@@ -594,6 +596,10 @@ test('a passage of a paper is found across the formatting inside a sentence, and
     // The mark behind a word is no part of it.
     'Counts in all wells',
     'wellsa <italic> fell twice.',
+    // Words beside an element that has none.
+    'Mice slept',
+    'less, ran',
+    'one case dug in deep.',
   ]
   const apart = [
     'ResultsGrowth of Escherichia',
@@ -601,6 +607,12 @@ test('a passage of a paper is found across the formatting inside a sentence, and
     'DoseRate',
     'Later they rose by x percent',
     'percent daily.',
+    'Mice slept longer',
+    'ate less',
+    'ran faster',
+    'drank more',
+    'swam slower',
+    'slower and in one case',
     'Growth of Escherichia coli stopped',
   ]
   for (const number of papers.keys()) {

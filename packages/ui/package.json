@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@system/api": "workspace:*",
+    "@system/research": "workspace:*",
     "@system/schedule": "workspace:*",
     "@system/website": "workspace:*",
     "@system/work": "workspace:*",

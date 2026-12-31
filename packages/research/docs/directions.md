@@ -1,0 +1,38 @@
+---
+summary: How a session reads the directions, outlines and joined reports of research and hands in what the operator said, and what refuses it
+covers: [packages/research/src/directions.ts, packages/research/src/thread.ts, packages/research/src/learning.ts, packages/research/src/inbox.ts, packages/research/src/files.ts]
+---
+# Directions of research
+
+The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). A program outside the Host writes them. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
+
+| Operation | It gives |
+| --- | --- |
+| `direction.list` | The directions and the results, of one Project or of all. `waiting` gives only what waits for the operator |
+| `topic.show` | The outline and the joined report of a Topic, and what was said about it |
+| `research.say` | One file in `inbox/`, for one thing the operator said |
+
+**Only a session on the Host's machine has them:** a direction can hold what is private. `local` in the [table of operations](../../api/src/index.ts) keeps them from [other machines](../../host/docs/other-machines.md).
+
+## What an answer leaves out
+
+- `unread` names each file that could not be used, with why and in no word of it. Of many, some are named and `omitted` counts the others. What stands in such a file is not known.
+- A field that the reader does not know, such as `private` of a direction, is not told. An email is `[email]`; the rest of an address of the web that holds one stays.
+- A text over 4,000 characters is cut, and so is a long list: the entry then has `cut`, or the list `omitted`. Of feedback, amendments, new directions that wait and words that were not carried out the newest stay. The text of a report is never cut: it comes in parts, the next one from `nextOffset`. When `updated` changed between two parts, begin again.
+- The Host answers these three in a thread, one call after the other. A call that takes over 20 seconds there is refused, and one whose client is gone before its turn is not carried out.
+
+## Hand in what the operator said
+
+```sh
+system direction list --project shop --waiting true
+system research say --project shop --kind approve --direction orders --seen 0123456789ab
+system research say --project shop --kind answer --topic retries --result O2 --said later --seen ba9876543210
+system research say --project shop --kind feedback --topic retries --text 'Shorter, please.'
+system research say --project shop --kind direction --goal 'Why do orders get lost?'
+```
+
+`takes` of a direction or result says what it takes in its state. `seen` stands for its title and state: when one of them changed since the read, the call is refused. Read it again and ask the operator again.
+
+It writes [the file of a press](../../ui/docs/answer-research.md#the-file-of-a-press) with `by: session`, and is refused where a press is: for what is not there, an answer that the kind of result does not take, a text that is empty or over 1,000 characters, and with 50 files waiting in the Project. Then nothing is written. The Project needs its folder `research/`.
+
+**A call sent twice can leave two files.** After a late or lost answer, look with `direction.list` or `topic.show` first: what waits stands there as done. `refused` has the words of the last week that the program did not carry out.

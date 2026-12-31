@@ -3,9 +3,8 @@
  * A program outside the Host measures and writes them; the page only reads. As with the files of learning, a file is
  * taken whole or left out whole, and why it is left out never repeats a word of it.
  */
-import { eachFile, isDay, isText, isTime, straight, type Unread } from './learning.ts'
-import { isMap } from './questions.ts'
-import { refused } from './schedules.ts'
+import { isMap, refused } from '@system/research/files'
+import { eachFile, isDay, isText, isTime, straight, type Unread } from '@system/research/learning'
 
 const MOST_MEASURES = 50
 const MOST_STOPS = 20
