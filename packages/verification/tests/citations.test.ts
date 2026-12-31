@@ -575,6 +575,50 @@ test('a paper of PubMed Central behind a browser check is read from the service 
   assert.deepEqual(requests, [])
 })
 
+test('a passage of a paper is found across the formatting inside a sentence, and never across two parts of the paper', { timeout: 60_000 }, async (t) => {
+  const paper = paperXml(
+    '<body><sec><title>Results</title><p>Growth of <italic>Escherichia coli</italic> slowed in both groups [<xref ref-type="bibr" rid="B1">1</xref>].</p>' +
+      '<p>Counts in <bold>all wells</bold><sup><italic>a</italic></sup> &lt;italic&gt; fell twice.</p><p>Later they rose by <inline-formula><tex-math>x</tex-math></inline-formula> percent <inline-graphic/> daily.</p>' +
+      '<table><tr><td><bold>Dose</bold></td><td><bold>Rate</bold></td></tr></table></sec></body><back/>',
+  )
+  // The second is read in a thread.
+  const papers = [paper, paper.replace('<back/>', `<back>${'<ref>Reference.</ref>'.repeat(5000)}</back>`)]
+  await servePapers(t, (host, path, res) => {
+    if (host === 'other.test') return res.setHeader('content-type', 'text/xml').end(paper)
+    res.end(host === paperService ? papers[Number(path.at(-1))] : browserWall)
+  })
+  const gate = citationWorkers(async () => '127.0.0.1')[1]!
+  const found = [
+    'Growth of Escherichia coli slowed',
+    'slowed in both groups [1].',
+    // The mark behind a word is no part of it.
+    'Counts in all wells',
+    'wellsa <italic> fell twice.',
+  ]
+  const apart = [
+    'ResultsGrowth of Escherichia',
+    'twice.Later they rose',
+    'DoseRate',
+    'Later they rose by x percent',
+    'percent daily.',
+    'Growth of Escherichia coli stopped',
+  ]
+  for (const number of papers.keys()) {
+    const address = `https://pmc.ncbi.nlm.nih.gov/articles/PMC${number}/`
+    const { text } = await gate.run(workerRequest(`${[...found, ...apart].map((passage) => `> ${passage}`).join('\n>\n')}\nSource: ${address}`))
+    assert.deepEqual(
+      text!.split('\n').filter((line) => /^- |^\d+ quotations/.test(line)),
+      [
+        '1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source.',
+        ...found.map((passage, i) => `- found: [report:${i + 1}] "${passage}"`),
+        `- not opened: ${address} (words not in the text that PubMed Central gives to programs)`,
+      ],
+    )
+  }
+  const other = await gate.run(workerRequest(`> ${found[0]}\nSource: https://other.test/paper.xml`))
+  assert.match(other.text!, /1 quotations: 0 found, 1 not found, 0 not opened/, 'another page of an XML type keeps its tags')
+})
+
 test('all checks together send the service of PubMed Central at most three requests a second, and a wait for a turn can end', {
   timeout: 60_000,
 }, async (t) => {

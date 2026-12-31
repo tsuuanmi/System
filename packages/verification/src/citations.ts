@@ -293,14 +293,23 @@ const xmlText = (body: string) =>
       return code > 0x10ffff ? all : String.fromCodePoint(code)
     }),
   )
-/** The text of a paper as `xmlText` reads it, and '' when its first `body` element is missing or holds no words. */
+/**
+ * The tags of a paper, in JATS, that format words inside a sentence. Every other tag stays in the text, so that no passage
+ * is found across it: it can part two paragraphs or cells, or stand for what the text lacks, such as an image or a formula.
+ */
+const inlineTag =
+  /<\/?(?:bold|italic|monospace|overline|roman|sans-serif|sc|strike|underline|sub|sup|styled-content|named-content|fixed-case|abbrev|xref|ext-link|uri|email|inline-supplementary-material)(?:[\s/][^<>]*)?>/g
+/**
+ * The text of a paper as `xmlText` reads it, with a zero-width space for each `inlineTag`, as in `pageText`: a passage can
+ * begin and end at it. '' when its first `body` element is missing or holds no words.
+ */
 function paperText(xml: string): string {
   const shown = xml.replace(/<!--[^]*?(?:-->|$)/g, '')
   const start = shown.search(/<body(?:\s[^<>]*)?(?<!\/)>/)
   if (start < 0) return ''
   const end = shown.indexOf('</body', start)
   const words = shown.slice(start, end < 0 ? undefined : end).replace(/<[^<>]*>/g, '')
-  return /\S/.test(words) ? xmlText(xml) : ''
+  return /\S/.test(words) ? xmlText(xml.replace(inlineTag, '\u200b')) : ''
 }
 /** What reads a page, here or in the thread. */
 export const readers = { pageText, jsonStrings, xmlText, paperText }
