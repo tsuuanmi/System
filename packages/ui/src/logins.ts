@@ -16,6 +16,8 @@ import { restOf, type View } from './view.ts'
 
 /** How long one check may take, with the questions to the other Accounts. The page waits a little longer. */
 const CHECK_MS = 60_000
+/** What the questions to the other Accounts leave of it: the Host is asked for 5 s at most, then the files are written. */
+const REST_MS = 6_000
 const FILES = { settings: 'the settings file', logins: 'the file of the stored logins', saved: 'ui/logins.json' }
 
 /** An Account of a row, as the settings have it. */
@@ -141,8 +143,9 @@ export function createLogins(home: string, { http, now = Date.now, step = () => 
 
     // Two Accounts of one stored login are one person on purpose.
     const others = accounts.filter((one) => one.ref !== ref && one.cookiesRef !== account.cookiesRef)
-    // Half of the time that is left, so that one that hangs leaves the press time to go on without its answer.
-    const limit = AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, Math.floor((endsAt - performance.now()) / 2)))])
+    // One that hangs leaves the press time to go on without its answer. Where little is left, half of it is for the questions.
+    const left = Math.max(0, endsAt - performance.now())
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(Math.floor(Math.max(left - REST_MS, left / 2)))])
     const asked = await Promise.all(
       others.map(async (one): Promise<[Account, Exclude<Whose, string>]> => {
         if (one.email !== undefined && found.email !== undefined) return [one, { email: one.email }]

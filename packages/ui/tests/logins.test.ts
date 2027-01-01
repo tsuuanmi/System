@@ -302,7 +302,7 @@ test('a login of another person is not stored, by the email that the website giv
   assert.equal(rest(), undefined)
 })
 
-test('another Account whose check hangs is compared by what is remembered of it, within half of the time that the press has left, and a stop ends its question', {
+test('another Account whose check hangs is compared by what is remembered of it, within the time that the press can spare, and a stop ends its question', {
   ...linux,
   timeout: 60_000,
 }, async (t) => {
@@ -337,9 +337,11 @@ test('another Account whose check hangs is compared by what is remembered of it,
   assert.deepEqual([stopped.status, /session-of-old/.test(text()), homes(home)], [422, true, []])
 
   // Nothing is remembered of the second yet.
-  for (const [took, half, login] of [
-    [0, 30_000, 'new'],
-    [50_000, 5_000, 'newer'],
+  for (const [took, others, login] of [
+    [0, 54_000, 'new'],
+    // One that answers as slowly as the pasted login did is still heard.
+    [25_000, 29_000, 'newer'],
+    [50_000, 5_000, 'newest'],
   ] as const) {
     spent = took
     const good = await hanging(COOKIE(login), lastLimit)
@@ -348,7 +350,7 @@ test('another Account whose check hangs is compared by what is remembered of it,
     assert.deepEqual(homes(home), [])
     assert.deepEqual(
       limits.map(({ ms }) => ms),
-      [60_000, half],
+      [60_000, others],
     )
   }
 
