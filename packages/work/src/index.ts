@@ -593,6 +593,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** The logins and refs that wrote the change a step reviews, and of them those of its newest change when that is known. */
   const wroteFor = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): { writers?: string[]; newest?: string[] | undefined } =>
     work.admitted.review ?? (move.produces === 'text' ? work.rounds : undefined) ?? {}
+  /** The Providers that wrote the newest change a step reviews, or any part of the change when who wrote the newest is not known; empty for a step that reviews no change. A login that is no ref adds a name that no Provider has. */
+  const writerProviders = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlySet<string> => {
+    const { writers = [], newest = writers } = wroteFor(work, move)
+    return new Set(newest.map(providerOf))
+  }
   /**
    * The logins and refs that may not take a step: those that wrote the change under review, those that gave no review of it, and
    * the logins of the other lanes. When no Account that wrote nothing can take the review, now or once it is idle, only those of the newest change are left of the writers.
@@ -1612,7 +1617,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             if (asked || workers !== before) return true
             const passed = passedOver(work, move, at)
             const writer = writerFor(work, move, at)
-            // A repair goes to the login that wrote the change, or waits for its return below. Any other step goes to one never asked for it, then to the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
+            // A repair goes to the login that wrote the change, or waits for its return below. Any other step goes to one never asked for it, a review then to one of another Provider than wrote the change, then to the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
+            const wrote = writerProviders(work, move)
             const [worker] = writer
               ? writer.back === undefined
                 ? [writer.worker]
@@ -1622,9 +1628,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
                   .map((worker) => ({
                     worker,
                     again: Number(askedFor(work, move.step).includes(worker.ref)),
+                    akin: Number(wrote.has(providerOf(worker.ref))),
                     running: loginAttempts(worker).length,
                   }))
-                  .sort((a, b) => a.again - b.again || a.running - b.running)
+                  .sort((a, b) => a.again - b.again || a.akin - b.akin || a.running - b.running)
                   .map((one) => one.worker)
             if (worker) {
               const taken = await branchThere(work)

@@ -1188,3 +1188,161 @@ test('with nobody left who wrote nothing, a review goes to an Account that wrote
   await joined(conflicting.commit, clean.tree)
   await allBarred('A person cleared a conflict.')
 })
+
+test('a review goes first to a free Worker of another Provider than that of the newest change, and waits for none', { timeout: 300_000 }, async (t) => {
+  await gitHost(t, false)
+  answerHere()
+  const boot = async () => {
+    await ctx.fiber.dispose()
+    await start(4, [], true, undefined, 'none/1', ['other'], false)
+  }
+  await boot()
+  work.rowsMounted()
+  const using = (percentUsed: number) => async () => ({
+    quota: { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed, resetsAt: new Date(Date.now() + 600_000).toISOString() } } },
+  })
+  let removals: (() => void)[] = []
+  /** The Accounts registered now, in the order of the settings: each only reads, unless it says more. A ref is used for one case, so that no earlier use orders it. */
+  const accounts = (...list: [ref: string, over?: Partial<Worker>][]) => {
+    for (const remove of removals) remove()
+    removals = list.map(([ref, over]) =>
+      work.registerWorker({
+        ref,
+        runtime: 'fake',
+        capabilities: ['review.finding'],
+        settle: async () => true,
+        ...over,
+        run: (request) => behave.worker(request, ref),
+      }),
+    )
+  }
+  const writer: Partial<Worker> = { capabilities: ['develop.implement', 'tier.frontier'] }
+  const answers = async (request: WorkerRequest): Promise<WorkerResult> =>
+    request.produces === 'text'
+      ? { status: 'succeeded', text: short(), model: 'm' }
+      : {
+          status: 'succeeded',
+          change: await change(
+            request.base!,
+            `${request.attempt}.txt`,
+            'new\n',
+            `system: ${request.step} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`,
+          ),
+          report,
+        }
+  behave.worker = answers
+  const by = (id: string, step = 'review') =>
+    work
+      .show(id)!
+      .steps.find((one) => one.id === step)!
+      .attempts.map((attempt) => attempt.worker)
+  const developed = async (receipt = submit()) => {
+    const view = await finished((await receipt).work)
+    assert.equal(view.status, 'succeeded', view.reason)
+    return view
+  }
+  const submitted = async (reviews: string, context: string) => (await work.submit({ workflow: 'review', task: { title: 'Review it', reviews, context } })).work
+  const readBy = async (reviews: string, why: string) => {
+    const view = await finished(await submitted(reviews, why))
+    assert.equal(view.status, 'succeeded', `${why}: ${view.reason}`)
+    return by(view.id)
+  }
+
+  // Inside a development Work, in both ways: the order of the settings alone names the Account of the writer's Provider.
+  accounts(['a/1', writer], ['a/2'], ['b/1'])
+  const original = await developed()
+  assert.deepEqual([by(original.id, 'implement'), by(original.id)], [['a/1'], ['b/1']])
+  accounts(['b/2', writer], ['b/3'], ['a/3'])
+  const other = await developed()
+  assert.deepEqual([by(other.id, 'implement'), by(other.id)], [['b/2'], ['a/3']])
+
+  // A Work of review, also where the Account of the writer's Provider has more headroom; a stand-by stays behind a regular Worker.
+  accounts(['a/4', { quota: using(10) }], ['b/4', { quota: using(50) }])
+  assert.deepEqual(await readBy(original.id, 'More headroom.'), ['b/4'])
+  accounts(['a/5'], ['b/5', { capabilities: [], standby: ['review.finding'] }])
+  assert.deepEqual(await readBy(original.id, 'A stand-by.'), ['a/5'])
+
+  // No Account of the other Provider can take it now: it goes at once to another Account of the writer's Provider.
+  accounts(['a/6'], ['b/6', { quota: using(95) }])
+  assert.deepEqual(await readBy(original.id, 'Out of quota.'), ['a/6'])
+  accounts(['a/7'], ['b/7', { quota: async () => ({ unavailable: 'signed-out' }) }])
+  assert.deepEqual(await readBy(original.id, 'Signed out.'), ['a/7'])
+  accounts(['a/8'], ['b/8'])
+  behave.worker = async (request, ref) => (ref === 'b/8' ? { status: 'failed', reason: 'overloaded', unavailable: 'overloaded' } : answers(request))
+  assert.deepEqual(await readBy(original.id, 'It is overloaded.'), ['b/8', 'a/8'])
+  assert.deepEqual(await readBy(original.id, 'It rests.'), ['a/8'])
+  // One with a free place is taken although it runs more; a full one is not waited for.
+  accounts(['a/9'], ['b/9', { concurrency: 2 }])
+  const release = Promise.withResolvers<void>()
+  behave.worker = async (request, ref) => {
+    if (ref === 'b/9') await release.promise
+    return answers(request)
+  }
+  const held: string[] = []
+  for (const why of ['The first place.', 'The second place.']) {
+    held.push(await submitted(original.id, why))
+    await until(() => by(held.at(-1)!).length > 0)
+  }
+  assert.deepEqual(
+    held.map((id) => by(id)),
+    [['b/9'], ['b/9']],
+  )
+  assert.deepEqual(await readBy(original.id, 'It is full.'), ['a/9'])
+  assert.deepEqual(
+    held.map((id) => work.show(id)!.status),
+    ['running', 'running'],
+  )
+  release.resolve()
+  for (const id of held) await finished(id)
+
+  // Repaired by another Provider: that of the repair counts, and the one that wrote first does not. Inside a development Work, whose writer is signed out by then:
+  accounts(['a/10', writer], ['b/10', writer], ['b/11'], ['b/15'], ['a/11'])
+  const findings = ['important: a.ts:1: it is wrong']
+  behave.worker = async (request, ref) => {
+    if (request.produces === 'text') return { status: 'succeeded', text: short(...findings.splice(0)), model: 'm' }
+    return ref === 'a/10' && request.step !== 'implement' ? { status: 'failed', reason: 'signed out', unavailable: 'signed-out' } : answers(request)
+  }
+  const mended = await developed()
+  assert.deepEqual(
+    mended.steps.filter((step) => step.kind === 'worker').map((step) => [step.id, by(mended.id, step.id)]),
+    [
+      ['implement', ['a/10']],
+      ['review', ['b/11']],
+      ['repair-1', ['a/10', 'b/10']],
+      ['review-1', ['a/11']],
+    ],
+  )
+  // And by a Work of its own.
+  behave.worker = answers
+  accounts(['b/10', writer])
+  const repaired = await developed(work.submit({ repository: repo, workflow: 'development', task: { ...taskObject('Repair it.'), repairs: original.id } }))
+  await publication(repaired.id)
+  accounts(['b/12'], ['a/12'])
+  assert.deepEqual(await readBy(repaired.id, 'After the repair.'), ['a/12'])
+
+  // Stopped with the Host, the review of a development Work goes to an Account never asked for it before one that was, whatever their Providers.
+  const both = () => accounts(['a/13', writer], ['b/13'], ['a/14'])
+  both()
+  const begun = Promise.withResolvers<void>()
+  behave.worker = async (request) => {
+    if (request.produces !== 'text') return answers(request)
+    const told = new Promise<WorkerResult>((done) => request.signal.addEventListener('abort', () => done({ status: 'cancelled' }), { once: true }))
+    begun.resolve()
+    return told
+  }
+  const stopped = (await submit()).work
+  await begun.promise
+  await boot()
+  removals = []
+  behave.worker = answers
+  both()
+  work.rowsMounted()
+  await finished(stopped)
+  assert.deepEqual(by(stopped), ['b/13', 'a/14'])
+
+  // When nobody can say who wrote the newest change, the Provider of each writer counts.
+  const human = await change(repaired.candidate!, 'human.txt')
+  await git(repo, ['push', 'origin', `${human.commit}:system/${original.id}`])
+  accounts(['b/16'], ['a/16'], ['c/16'])
+  assert.deepEqual(await readBy(repaired.id, 'A person wrote last.'), ['c/16'])
+})
