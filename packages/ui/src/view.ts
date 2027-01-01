@@ -27,12 +27,6 @@ export interface Answers {
 
 type ListItem = Result<'todo.list'>['items'][number]
 
-/** What a reason begins with when the last Work of its item stopped short of its result. */
-const STOPPED = /^(?:its last Work w-[0-9a-f]{16} (?:failed|was cancelled)|the result of its last Work w-[0-9a-f]{16} was not published)$/
-/** A further part of such a reason that tells of nothing that goes on. */
-const IDLE =
-  /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged|the release [0-9a-f]{12} does not serve|the list says done on [\d-]+)$/
-
 /** Before what an item waits for, where a reason says it so: somebody's words, which name nothing of the item's own. */
 const WAITS = /(?:^|; )(?:the list says it waits for|else waiting|the operator is asked): /
 
@@ -164,9 +158,9 @@ export function view(answers: Answers) {
     /** The repositories that a reason of the Project names before a number: not the Project's own. Once for a Project. */
     const foreign = new Set(items.flatMap(({ because }) => because.match(/(?<![\w./#-])[\w.-]+\/[\w.-]+(?=#\d)/g) ?? []))
     return items.map((item) => {
-      const { id, title, when, state, because } = item
+      const { id, title, when, state, because, stalled } = item
       // Only `todo.list` gives these; an item of `status` has none.
-      const { works: made, pulls: own, byHand, doneAt } = item as Partial<ListItem>
+      const { works: made, pulls: own, doneAt } = item as Partial<ListItem>
       const words = because.split(WAITS)[0]!
       const named = words.match(/w-[0-9a-f]{16}/g) ?? []
       // A waiting item has a Work that runs only while the operator is asked, so one that other words name is another's.
@@ -175,15 +169,6 @@ export function view(answers: Answers) {
         : state === 'waiting' && !WAITS.test(because)
           ? []
           : named.filter((work) => runs.has(work) || (left && /\bruns?\b/.test(words)))
-      // With `todo.list` the Works and pull requests tell what goes on; without it, the words of the reason do.
-      const [first, ...others] = because.split('; ')
-      const merged = own?.filter((pull) => pull.state === 'merged') ?? []
-      const stopped =
-        STOPPED.test(first!) &&
-        others.every((part) => IDLE.test(part) || isMergedList(part, merged)) &&
-        byHand !== 'doing' &&
-        !busy.length &&
-        (own ?? []).every((pull) => pull.state === 'merged' || pull.state === 'closed')
       return {
         project,
         id,
@@ -198,7 +183,7 @@ export function view(answers: Answers) {
               ? ('todo' as const)
               : state !== 'in progress'
                 ? state
-                : stopped || because.endsWith('nothing further is linked')
+                : stalled
                   ? ('stalled' as const)
                   : ('progress' as const),
         /** Its Works that run. */
@@ -365,22 +350,4 @@ function problemsOf({ unconfirmed, notMounted, sandbox, settings }: Result<'stat
     ...(settings.pendingRestart.items.length ? [`settings wait for a restart: ${names(settings.pendingRestart)}`] : []),
     ...(settings.reason === undefined ? [] : [`an edit of the settings was refused: ${settings.reason}`]),
   ]
-}
-
-/**
- * Whether a part of a reason is what the Host says of the merged pull requests of an item, whole or cut at its end:
- * `#1, owner/name#2, #3 and 1 more are merged`.
- */
-function isMergedList(part: string, merged: ListItem['pulls']): boolean {
-  if (!merged.length) return false
-  let rest = part.replace(/;?…$/, '')
-  const cut = rest !== part
-  for (const [n, { repository, number }] of merged.slice(0, 3).entries()) {
-    const names = [`#${number}`, `${repository}#${number}`].map((name) => (n ? `, ${name}` : name))
-    const name = names.find((one) => rest.startsWith(one))
-    if (name === undefined) return cut && names.some((one) => one.startsWith(rest))
-    rest = rest.slice(name.length)
-  }
-  const tail = `${merged.length > 3 ? ` and ${merged.length - 3} more` : ''} ${merged.length === 1 ? 'is' : 'are'} merged`
-  return cut ? tail.startsWith(rest) : rest === tail
 }

@@ -441,6 +441,8 @@ const todoView = {
   when: z.string(),
   state: todoState,
   because: z.string(),
+  /** On an item in progress of which nothing goes on. */
+  stalled: z.literal(true).optional(),
   released: z.enum(['yes', 'no', 'unknown']).optional(),
 }
 /** What was asked and answered on an item, each without its form, as `todoSet`. Who answers is who the client says: nothing checks it. */
@@ -856,7 +858,7 @@ export const operations = {
   }),
   'todo.list': operation({
     summary:
-      'List the work of one Project, whole and in its order of priority, also the empty list of a Project without an item: each item with the state and because that status gives, byHand when that state rests on words written in the list (doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews), its pull requests with their state, the open question to the operator (asked) and the last one that was answered or withdrawn, with both times (answered). An item with an open question is waiting. A device gets both only of the Projects whose notes the settings give it. work.show then gives the steps of a Work, and todo.history the changes of an item. ' +
+      'List the work of one Project, whole and in its order of priority, also the empty list of a Project without an item: each item with the state and because that status gives, stalled when it is in progress and nothing goes on, byHand when that state rests on words written in the list (doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews), its pull requests with their state, the open question to the operator (asked) and the last one that was answered or withdrawn, with both times (answered). An item with an open question is waiting. A device gets both only of the Projects whose notes the settings give it. work.show then gives the steps of a Work, and todo.history the changes of an item. ' +
       'A page covers 50 items of the list unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page (foundEarlier those of them with found), so a page can hold fewer items than limit, or none, and still have next. ' +
       'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests in each repository, those of the page and of the items that it waits for, for at most 10 seconds each; nothing is stored.',
     read: true,
