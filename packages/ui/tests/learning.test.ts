@@ -342,6 +342,28 @@ test('a file of research that cannot be used is left out whole with why, without
     readLearning(home).research.results.map((one) => one.id),
     [undefined, undefined, 'O1', undefined],
   )
+  // Done for more than seven days without a word: not used. What is no time says nothing.
+  const done = (at: unknown, more = {}) => result({ state: 'done', done_at: at, ...more })
+  const edge = '2026-01-08T09:00:00Z'
+  const now = Date.parse('2026-01-15T09:00:00Z')
+  const second = '2026-01-08T08:59:59Z'
+  research(
+    [
+      done(second),
+      done(second, { kind: 'operations' }),
+      done(edge),
+      done(undefined),
+      done('2026-01-02'),
+      done(3),
+      ...['insight', 'secret'].map((kind) => done(second, { kind })),
+      result({ done_at: second }),
+    ],
+    'outcomes.yml',
+  )
+  assert.deepEqual(
+    readLearning(home, undefined, now).research.results.map((one) => one.unused),
+    [true, true, ...Array(7).fill(undefined)],
+  )
   rmSync(join(home, 'projects/shop/research/outcomes.yml'))
   for (let n = 100; n < 300; n++) research(outline(), `topics/a${n}.yml`)
   const { outlines, more: files } = readLearning(home).research

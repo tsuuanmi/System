@@ -195,6 +195,7 @@ test(
       [answer('O3', 'secret', 'Use'), /takes no such answer/],
       [answer('O3', 'constructor', 'Use'), /takes no such answer/],
       [answer('O4', 'dropped', 'Drop', 'done'), /takes no such answer/],
+      [answer('O2', 'unused', 'Not used'), /takes no such answer/],
       [{ ...APPROVE, kind: 'secret' }, /Read the page again/],
       [{ ...text, text: ' \n ' }, /no text.*write/i],
       [{ ...text, text: undefined }, /no text.*write/i],
@@ -310,13 +311,19 @@ test('a press that waits stands in its answer and in each view as if it was done
   // The program of this test changes no other file, so once all are taken the files say what was there before.
   for (const name of files()) take(name, 'done')
   assert.deepEqual(parts(await view()), before)
-  // A result that is done meanwhile stays done, and a file that is no press is told.
+  // A result that is done meanwhile stays done, for an approval is no word on its use, and a file that is no press is told.
   await press(answer('O3', 'later', 'Later'))
-  put('outcomes.yml', [{ id: 'O3', topic: 'retries', kind: 'operations', what: 'What O3 says', state: 'done', at: '2026-01-10' }])
+  const o3 = (state: string) => put('outcomes.yml', [{ id: 'O3', topic: 'retries', kind: 'operations', what: 'What O3 says', state, at: '2026-01-10' }])
+  o3('done')
   writeFileSync(join(inbox, 'other.json'), '{"secret": 1}')
   symlinkSync(join(inbox, 'other.json'), join(inbox, 'link.json'))
   const { research } = (await view()).learning
   assert.deepEqual(research.results[0].state, 'done')
+  o3('unused')
+  assert.equal((await view()).learning.research.results[0].state, 'unused', 'nor does it take the place of that word')
+  o3('done')
+  const used = await press(answer('O3', 'used', 'Used', 'done'))
+  assert.deepEqual([used.status, used.body.learning.research.results[0].state], [200, 'used'])
   assert.deepEqual(research.refused, [
     { project: 'shop', file: 'research/inbox/link.json', why: 'is a link or no file' },
     { project: 'shop', file: 'research/inbox/other.json', why: 'is no press of the page' },

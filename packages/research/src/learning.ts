@@ -15,6 +15,8 @@ const MOST_INSIGHTS = 3
 const MOST_ANSWERS = 500
 /** The most entries of a list in a file of `research/`, and the most results of a Project. */
 const MOST_ENTRIES = 500
+/** How long a result that was built waits for a word on its use before it counts as not used. */
+const UNUSED_AFTER_MS = 7 * 24 * 60 * 60_000
 
 export interface Insight {
   learned: string
@@ -92,7 +94,11 @@ interface Result {
   level?: string
   state: string
   at: string
+  /** It is `done` for more than seven days and has no word on its use: it counts as not used. No file says so. */
+  unused?: true
 }
+/** Whether a result of this kind is built, so that its use is asked for once it is done. */
+export const isBuilt = (kind: string) => kind === 'development' || kind === 'operations'
 /** When the operator answered a result, where its entry or a press that waits says so. No reader of the results is given it. */
 export const answeredAt = new WeakMap<Result, string>()
 /** `left`: how many results of a Project are left out. A `file` is a path from the Project, and so is `part`, the directory of the files past the limit. */
@@ -320,7 +326,7 @@ export function outlineOf(project: string, value: Record<string, unknown>, file:
 }
 
 /** An entry of `outcomes.yml`, or nothing for one that cannot be used. */
-function resultOf(project: string, value: unknown): Result | undefined {
+function resultOf(project: string, value: unknown, now: number): Result | undefined {
   if (!isMap(value) || !isPlain(value.topic)) return undefined
   try {
     const result: Result = {
@@ -332,10 +338,11 @@ function resultOf(project: string, value: unknown): Result | undefined {
       ...some('why', textOf(value.why, 'why')),
       ...some('measure', textOf(value.measure, 'measure')),
       ...levelOf(value.level, 'level'),
-      state: wordOf(value.state, ['proposed', 'used', 'dropped', 'approved', 'later', 'done'], 'state'),
+      state: wordOf(value.state, ['proposed', 'used', 'dropped', 'approved', 'later', 'done', 'unused'], 'state'),
       at: whenOf(value.at, 'at'),
     }
-    const { answer } = value
+    const { answer, done_at: doneAt } = value
+    if (result.state === 'done' && isBuilt(result.kind) && isTime(doneAt) && now - Date.parse(doneAt) > UNUSED_AFTER_MS) result.unused = true
     if (isMap(answer) && (isDay(answer.at) || isTime(answer.at))) answeredAt.set(result, answer.at as string)
     return result
   } catch (error) {
@@ -344,7 +351,7 @@ function resultOf(project: string, value: unknown): Result | undefined {
   }
 }
 
-function readResearch(home: string, only?: string): Research {
+function readResearch(home: string, only: string | undefined, now: number): Research {
   const found: Research = { directions: [], outlines: [], results: [], left: [], refused: [], more: [] }
   const { refused: none } = found
   eachProject(
@@ -367,7 +374,7 @@ function readResearch(home: string, only?: string): Research {
           const all = documentOf(join(research, 'outcomes.yml'))?.value ?? []
           if (!Array.isArray(all)) throw refused('is no YAML list')
           const results = all
-            .flatMap((one) => resultOf(project, one) ?? [])
+            .flatMap((one) => resultOf(project, one, now) ?? [])
             .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
             .slice(0, MOST_ENTRIES)
           const twice = new Set<Result>()
@@ -383,8 +390,8 @@ function readResearch(home: string, only?: string): Research {
 }
 
 /** The Topics of every Project of the Host home, or of the one named `only`, with what stands in `research/`, and the files that cannot be used. */
-export function readLearning(home: string, only?: string): Learning {
+export function readLearning(home: string, only?: string, now = Date.now()): Learning {
   const topics: Topic[] = []
   const unread = eachFile(home, 'learning', (project, value, file) => topics.push({ project, ...topicOf(value, file) }), only)
-  return { topics, ...unread, research: readResearch(home, only) }
+  return { topics, ...unread, research: readResearch(home, only, now) }
 }

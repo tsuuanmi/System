@@ -11,7 +11,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { below, codeOf, isMap, MOST_LISTED, read, Refused, refused } from './files.ts'
-import { answeredAt, eachProject, isPlain, isText, isTime, readLearning, tried, type Learning } from './learning.ts'
+import { answeredAt, eachProject, isBuilt, isPlain, isText, isTime, readLearning, tried, type Learning } from './learning.ts'
 
 /** The most files that wait in one `inbox/`. */
 export const MOST_WAITING = 50
@@ -25,6 +25,13 @@ const WEEK_MS = 7 * DAY_MS
 /** The answers that each kind of result takes, with the word on the button. */
 const DEVELOPMENT = { approved: 'Approve', later: 'Later', dropped: 'Drop' }
 const ANSWERS: Record<string, Record<string, string>> = { insight: { used: 'Use', dropped: 'Drop' }, development: DEVELOPMENT, operations: DEVELOPMENT }
+/** Those of a result that was built: whether it was of use. */
+const USE = { used: 'Used', unused: 'Not used' }
+/** The answers of a result in its state: none of an insight that is done, and none where its kind is not known. */
+const answersOf = ({ kind, state }: { kind: string; state: string }): Record<string, string> => {
+  if (isBuilt(kind) && ['done', ...Object.keys(USE)].includes(state)) return USE
+  return state === 'done' || !Object.hasOwn(ANSWERS, kind) ? {} : ANSWERS[kind]!
+}
 
 /** The buttons of a direction in each state. */
 const DIRECTION: Record<string, { approve?: string; pause?: string }> = {
@@ -34,9 +41,9 @@ const DIRECTION: Record<string, { approve?: string; pause?: string }> = {
 }
 /** What a direction in this state takes, with the word for each. */
 export const directionTakes = (state: string) => (Object.hasOwn(DIRECTION, state) ? DIRECTION[state]! : {})
-/** What a result takes, with the word for each: nothing where no press can name it, where it is done and where its kind or state is not known. */
-export const resultTakes = ({ id, kind, state }: { id?: string; kind: string; state: string }): Record<string, string> =>
-  id === undefined || ['done', 'unknown'].includes(state) || !Object.hasOwn(ANSWERS, kind) ? {} : ANSWERS[kind]!
+/** What a result takes, with the word for each: nothing where no press can name it, where an insight is done and where its kind or state is not known. */
+export const resultTakes = (result: { id?: string; kind: string; state: string }): Record<string, string> =>
+  result.id === undefined || result.state === 'unknown' ? {} : answersOf(result)
 
 type Act =
   | { kind: 'direction'; goal: string }
@@ -173,8 +180,12 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
     if (press.kind === 'direction') return void feedback.starting.push({ project, id: press.id, at: press.at, goal: press.goal })
     if (press.kind === 'answer') {
       const result = research.results.find((one) => one.project === project && one.topic === press.topic && one.id === press.outcome)
-      if (!result || result.state === 'done') return
+      if (!result) return
+      // One that was built meanwhile takes only a word on its use: an approval from before is none.
+      const answers = answersOf(result)
+      if ((result.state === 'done' || answers === USE) && !Object.hasOwn(answers, press.said)) return
       result.state = press.said
+      delete result.unused
       answeredAt.set(result, press.at)
       return
     }
@@ -197,7 +208,7 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
 
   /** What the files of the Host home say, or those of the Project `only`, with the presses that wait as if they were done. */
   function shown(only?: string): { learning: Learning; feedback: Feedback } {
-    const learning = readLearning(home, only)
+    const learning = readLearning(home, only, now())
     const feedback: Feedback = { projects: [], starting: [], said: [], refused: [] }
     const left = learning.research.refused
     // What cannot be read above `inbox` is told with the directions.

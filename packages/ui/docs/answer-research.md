@@ -12,7 +12,8 @@ It needs the setting `feedback`, or `--feedback` by hand, beside `schedules`. Fi
 | A direction | Proposed: **Approve** or **Not now**. Approved: **Pause**. Paused: **Approve** |
 | A direction and a Topic | **Feedback**, and Send |
 | A proposed result, in **For you** of its direction or of the other Topics, and at its Topic | An insight: **Use** or **Drop**. Of development and operations: **Approve**, **Later** or **Drop** |
-| An answered result | **Change**, which brings its buttons back. One that is done has none |
+| A result of development or operations that is done, at its Topic | **Used** or **Not used**. After seven days without a press it says "Not used" and keeps both ([how that is counted](../../research/docs/directions.md#hand-in-what-the-operator-said)) |
+| An answered result | **Change**, which brings its buttons back. An insight that is done has none |
 
 - **A press shows at once,** on Research and Home, though it is done only when the program took its file. A new direction is a row "Starting" until then.
 - **You need not wait for an answer.** Each press goes at once, and until its answer stands as "Sending…" and holds back another press on the same thing alone. One that did not go through says so at its thing, whatever became of the others.
@@ -43,7 +44,7 @@ Each press is one file `projects/<project>/research/inbox/<id>.json` in the Host
 | `direction` | `goal`, your words |
 | `approve`, `pause` | `direction` |
 | `feedback` | `direction` or `topic`, and `text` |
-| `answer` | `outcome`, the ID of the result, its `topic`, and `said`: `used`, `dropped`, `approved` or `later` |
+| `answer` | `outcome`, the ID of the result, its `topic`, and `said`: `used`, `unused`, `dropped`, `approved` or `later` |
 
 `shown` is what stood there when it was pressed: the title, up to 300 characters, the words on the button and the state. The state of a Topic says how far its outline is, and is empty in a file of a session.
 

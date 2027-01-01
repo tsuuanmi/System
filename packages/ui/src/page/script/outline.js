@@ -108,7 +108,9 @@ const resultHtml = (r, t) =>
         ? ''
         : r.state === 'unknown'
           ? 'State not known'
-          : cap1(r.state),
+          : r.unused || r.state === 'unused'
+            ? USE.unused
+            : cap1(r.state),
   )}${resultButtons(r)}</div>`
 
 // The results of these Topics that can be answered, and those answered since the page was opened: the best evidence first, an insight last.

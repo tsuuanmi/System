@@ -29,13 +29,16 @@ The files are `projects/<project>/research/` and `projects/<project>/learning/` 
 system direction list --project shop --waiting true
 system research say --project shop --kind approve --direction orders --seen 0123456789ab
 system research say --project shop --kind answer --topic retries --result O2 --said later --seen ba9876543210
+system research say --project shop --kind answer --topic retries --result O4 --said used --seen cba987654321
 system research say --project shop --kind feedback --topic retries --text 'Shorter, please.'
 system research say --project shop --kind direction --goal 'Why do orders get lost?'
 ```
 
 `takes` of a direction or result says what it takes in its state. `seen` stands for its title and state, and for the goal of a direction or the reason and level of a result: when one of these changed since the read, the call is refused, also where the change is in a part that was cut or in an email. For its other fields, such as `measure` and `feedback`, it does not stand. Read it again and ask the operator again.
 
-It writes [the file of a press](../../ui/docs/answer-research.md#the-file-of-a-press) with `by: session`, and is refused where a press is: for what is not there, an answer that the kind of result does not take, a text that is empty or over 1,000 characters, and with 50 files waiting in the Project. Then nothing is written. The Project needs its folder `research/`.
+**A result that was built is asked about once more.** One of the kind `development` or `operations` that is `done` takes `used` or `unused`, and after one of them the other too. Before it is `done` it takes neither. An insight never takes `unused`, and nothing once it is `done`. While the state is `done` and its `done_at`, a time beside it in `outcomes.yml`, is more than seven days ago, the result has `unused: true`: it counts as not used. That is worked out at each read and written nowhere, and the result still takes both answers. Without a `done_at` that is a time it is told as done only.
+
+It writes [the file of a press](../../ui/docs/answer-research.md#the-file-of-a-press) with `by: session`, and is refused where a press is: for what is not there, an answer that the result does not take in its state, a text that is empty or over 1,000 characters, and with 50 files waiting in the Project. Then nothing is written. The Project needs its folder `research/`.
 
 The file is written as `.<id>.tmp` first. Where a writer was ended before it removed that one, a later word handed in for the Project, here or on the page, removes it once it is a day old. Of over 200 some go with each word.
 

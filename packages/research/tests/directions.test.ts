@@ -122,9 +122,34 @@ test(
         ['O1', 'insight', 'proposed', 'low', 'It holds.', undefined, ['used', 'dropped']],
         ['O2', 'development', 'proposed', 'low', 'It holds.', true, development],
         ['O3', 'operations', 'later', 'low', 'It holds.', undefined, development],
-        ['O4', 'development', 'done', 'low', 'It holds.', undefined, []],
+        ['O4', 'development', 'done', 'low', 'It holds.', undefined, ['used', 'unused']],
       ],
     )
+    // Done for more than seven days without a word it counts as not used, and keeps its state and its answers.
+    const old = { done_at: '2026-01-11T08:00:00Z' }
+    const fresh = { done_at: new Date().toISOString() }
+    put('research/outcomes.yml', [
+      { ...result('O1', 'insight', 'done'), ...old },
+      { ...result('O2', 'development', 'done'), ...old },
+      { ...result('O3', 'operations', 'done'), ...fresh },
+      { ...result('O4', 'operations', 'unused'), ...old },
+    ])
+    const built = ['used', 'unused']
+    assert.deepEqual(
+      (await ask('direction.list', {})).results.map(({ id, state, unused, waits, takes }) => [id, state, unused, waits, takes]),
+      [
+        ['O1', 'done', undefined, undefined, []],
+        ['O2', 'done', true, undefined, built],
+        ['O3', 'done', undefined, undefined, built],
+        ['O4', 'unused', undefined, undefined, built],
+      ],
+    )
+    put('research/outcomes.yml', [
+      result('O1', 'insight'),
+      result('O2', 'development'),
+      result('O3', 'operations', 'later'),
+      result('O4', 'development', 'done'),
+    ])
     const none = { items: [], omitted: 0 }
     assert.deepEqual([all.unread, all.next], [none, undefined])
     const waiting = await ask('direction.list', { project: 'shop', waiting: true })
@@ -494,6 +519,8 @@ test('each kind of word that is handed in is one file that the reader of the pag
     ['O1', 'used', 'Use', 'proposed'],
     ['O2', 'approved', 'Approve', 'proposed'],
     ['O3', 'dropped', 'Drop', 'later'],
+    ['O4', 'unused', 'Not used', 'done'],
+    ['O4', 'used', 'Used', 'unused'],
   ] as const) {
     const params = { kind: 'answer', topic: 'retries', result: id, said, seen: (await seen()).get(id) }
     const { states } = await say(params, { outcome: id, topic: 'retries', said }, `What ${id} says`, words, state)
@@ -543,6 +570,8 @@ test(
       [{ ...answer, topic: 'tax' }, 'not_found', /^result: /],
       [{ ...answer, said: 'approved' }, 'refused', /^said: /],
       [{ ...answer, result: 'O2', seen: o2 }, 'refused', /^said: /],
+      [{ ...answer, result: 'O2', said: 'unused', seen: o2 }, 'refused', /^said: /],
+      [{ ...answer, said: 'unused' }, 'refused', /^said: /],
       [{ ...answer, result: 'O4', said: 'dropped' }, 'refused', /^said: /],
       [{ ...answer, seen: o2 }, 'refused', /^seen: .*changed/],
       // Words that would be dropped, and a thing that is not named.
