@@ -144,6 +144,8 @@ const admitted = z
     /** The Check as the operator approved it when the Work was admitted. A later change of the Profile does not reach this Work. */
     check: checkSchema.optional(),
     destination: pullRequestDestination.optional(),
+    /** The folder that gets the answer as a file, as the settings named it then; absent for a Work that leaves none. */
+    results: z.string().optional(),
     /** The label of a replay. */
     replay: z.string().optional(),
     /** A review: the pull request it reads, the head and merge base pinned for it, the evidence Artifact, the logins and refs that wrote the change, and in `newest` those of its newest change, absent when that is not known. */
@@ -547,6 +549,7 @@ export function fold(stored: WorkRecord): WorkState {
         if (event.url !== undefined) view.publication.url = event.url
         if (repository !== undefined) view.publication.repository = repository
         if (event.comment !== undefined) view.publication.comment = event.comment
+        if (event.file !== undefined) view.publication.file = event.file
         if (event.reason !== undefined) view.publication.reason = event.reason
         else delete view.publication.reason
         if (!rounds || event.step === undefined) break

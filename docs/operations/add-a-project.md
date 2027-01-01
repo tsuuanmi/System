@@ -36,6 +36,7 @@ Edit `cordis.patch.yml` in the Host home. **A patch's `config` replaces the whol
 | `name` | Name of the Project and of its directory in `projects/` of the Host home: letters, digits, `.`, `_` and `-`, no leading dot, unique on the Host. Default: the last segment of `path` |
 | `pullRequest` | A git remote with a GitHub URL, and the destination branch. It needs `git` that can push and a signed-in `gh`. Without it a passed Work keeps a local branch, and `review` and `repairs` are refused |
 | `files` | Only for [a folder that is read](#add-a-folder-that-is-only-read) |
+| `results` | Absolute path of [a folder that gets the answers](#get-the-answers-as-files), outside the Host home |
 | `check.name`, `check.run` | Required without `files`. The name recorded with the Verdict, and the shell command |
 | `check.timeoutSeconds` | A whole number up to 2147463; default 600 |
 
@@ -53,8 +54,25 @@ An entry with `files` names a plain folder, such as notes that nobody commits. `
 - `files` holds git pathspecs (`pathspec` in `git help glossary`): `*.md` matches at any depth, `plans` all of that directory, and `':!drafts'` takes away.
 - **Left out, without a word:** links, and each file or directory whose name begins with a dot. Ignore rules leave nothing out.
 - A git repository can be named too. Its uncommitted files are read, and its commits are not. One inside the folder is read as any directory.
-- The Host writes nothing in the folder. Each Work reads a copy of its own: [how long it stays](../../packages/work/docs/submit-a-work.md#a-folder).
+- The Host writes nothing in the folder, but for answers where [`results`](#get-the-answers-as-files) names a place in it. Each Work reads a copy of its own: [how long it stays](../../packages/work/docs/submit-a-work.md#a-folder).
 - Take the entry out [before you go back](../../packages/work/README.md#going-back) to a release that does not know `files`.
+
+### Get the answers as files
+
+With `results`, in an entry with or without `files`, the answer of each `investigate` Work of that workspace is also put as one new file into the folder you name. Make the folder first: the Host makes none.
+
+```yaml
+      - path: /home/me/notes
+        files: ['*.md', ':!answers']
+        results: /home/me/notes/answers
+```
+
+- **When:** once the Work succeeded. A Work keeps the folder that the settings named when it was admitted. One submitted from another machine, a replay and any other Workflow leave no file.
+- **What:** `2026-12-31 The title.md`, with the day of the Work's end in UTC and the title of its Task, holds the text of the answer. In the name `/`, `\`, `:` and control characters become `-`, dots at the start of the title go, and a long title is cut. Where the name is taken, the ID of the Work is added. `publication.file` of `system work show --work <id>` is the path.
+- **Once:** nothing that is there is changed. After the Host recorded the file it never writes it again, so edit, move or delete it as you like.
+- **Answers inside a folder that is read are read by the next Work**, unless a pattern takes them away, as `':!answers'` does above.
+- **When it fails**, as for a folder that is missing or closed, the Work stays succeeded, `system status` counts it as not published, and `publication.reason` of `work show` has the cause. Mend it and run `system work publish --work <id>`. [What else refuses it](../../packages/work/docs/publish.md#an-answer-as-a-file).
+- Take `results` out [before you go back](../../packages/work/README.md#going-back) to a release that does not know it.
 
 ## 3. Try the settings
 

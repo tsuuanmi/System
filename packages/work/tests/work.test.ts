@@ -21,7 +21,7 @@ import {
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { boot } from '@deepseek-ai/dsh-app-boot'
@@ -251,11 +251,12 @@ test("a Project's Memory is pinned at admission, bounded, and given to every Att
   rmSync(file, { recursive: true })
 })
 
-test('workspace names, incomplete pull request destinations, a missing Check, patterns that lead out of a folder and a limit of the Check longer than a timer lasts are refused when the row starts', async () => {
+test('workspace names, incomplete pull request destinations, a missing Check, patterns that lead out of a folder, a folder for results that is not absolute or is in the Host home, and a limit of the Check longer than a timer lasts are refused when the row starts', async () => {
   const other = join(scratch, 'elsewhere', 'repo')
   const written: string[] = []
   const write = process.stderr.write
   const own = { path: repo, check: CHECK }
+  symlinkSync(home, join(scratch, 'to-home'))
   for (const [workspaces, reason] of [
     [[own, { path: other, check: CHECK }], new RegExp(other)],
     [[{ ...own, name: '../outside' }], /Project name/],
@@ -269,6 +270,12 @@ test('workspace names, incomplete pull request destinations, a missing Check, pa
     ...['../*.md', 'a/../../b.md', '/etc/*.md', ':(glob)../*.md', ':!../x', ':/../x', '..'].map((pattern) => [
       [{ path: repo, files: ['*.md', pattern] }],
       /files: a pattern stays in the folder[^]*workspaces\[0\]\.files\[1\]/,
+    ]),
+    ...['', 'answers', './answers', '~/answers'].map((results) => [[{ ...own, results }], /results: an absolute path[^]*workspaces\[0\]\.results/]),
+    // The Host home itself, a directory in it that is not there, one by way of `..` and one by way of a link.
+    ...[home, join(home, 'answers'), `${scratch}/x/../home/answers`, join(scratch, 'to-home', 'answers')].map((results) => [
+      [{ ...own, results }],
+      /results: a folder outside the Host home[^]*workspaces\[0\]\.results/,
     ]),
   ] as [unknown[], RegExp][]) {
     // A row that fails to start is logged and provides nothing.
@@ -4123,7 +4130,7 @@ test('an investigation by its Project reads that workspace at its present HEAD, 
     ],
     [{ workflow: 'operations', repository: folder, task: judge }, /and operations runs commands of what it reads/],
     [{ workflow: 'investigate', project: 'Notes', ref: 'HEAD', task }, /ref: the workspace Notes is a folder/],
-    [{ workflow: 'investigate', project: 'below', task }, /^the repository .*\/repo is not a workspace of this Host/],
+    [{ workflow: 'investigate', project: 'below', task }, new RegExp(`^the workspace below, ${within}, is not the top of its repository, which is ${repo}; `)],
   ] as [Parameters<typeof work.submit>[0], RegExp][])
     await assert.rejects(work.submit(asked), refused(reason), String(reason))
   renameSync(folder, `${folder}-moved`)
@@ -4180,7 +4187,7 @@ test('a Work of a folder reaches the snapshot of its own admission alone, keeps 
     assert.equal(view.status, 'succeeded', view.reason)
     return read(view.result)
   }
-  const copyOf = (id: string) => work.show(id)!.source!.repository.slice(copies.length + 1)
+  const copyOf = (id: string) => basename(work.show(id)!.source!.repository)
   const left = (...ids: string[]) => assert.deepEqual(readdirSync(copies).sort(), [...ids.map(copyOf), 'mine'].sort())
 
   // What a killed Host left halfway, and a directory that is none of the Host's.
@@ -4198,6 +4205,15 @@ test('a Work of a folder reaches the snapshot of its own admission alone, keeps 
   const waiting = await ask('Waiting')
   assert.ok(await soon(() => seen.worker.length === 1, 20), work.show(running)!.reason)
   set({ 'a.md': 'text-new', 'b.txt': 'text-unlisted' })
+  await ctx.fiber.dispose()
+  // From here on another path leads to the snapshots, and the recorded one still works.
+  const moved = join(home, 'folders-moved')
+  renameSync(copies, moved)
+  symlinkSync(moved, copies)
+  t.after(() => {
+    rmSync(copies)
+    renameSync(moved, copies)
+  })
   await host(['*.md'])
   plant()
   const [later, beside] = await Promise.all([ask('Later'), ask('Beside')])

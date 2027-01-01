@@ -2,22 +2,36 @@
 import assert from 'node:assert/strict'
 import type { ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { test } from 'node:test'
-import { call, socketPath } from '@system/api/socket'
+import { test, type TestContext } from 'node:test'
+import { ApiError, operationNames, operations, type Operation } from '@system/api'
+import { call, request, socketPath } from '@system/api/socket'
 import { serveHost } from './support/process.ts'
 import { lives, until } from './support/wait.ts'
 
 const STAND_IN = resolve(import.meta.dirname, '..', '..', 'ui', 'tests', 'support', 'tailscale.ts')
-const TOKENS = { phone: 'invented-token-of-the-phone', laptop: 'invented-token-of-the-laptop' }
+const TOKENS = {
+  phone: 'invented-token-of-the-phone',
+  laptop: 'invented-token-of-the-laptop',
+  desktop: 'invented-token-of-the-desktop',
+  tablet: 'invented-token-of-the-tablet',
+  watch: 'invented-token-of-the-watch',
+}
 const sha = (token: string) => createHash('sha256').update(token).digest('hex')
+const entry = (name: keyof typeof TOKENS, mode: string, more: object = {}) => ({
+  name,
+  mode,
+  token: `sha256:${sha(TOKENS[name])}`,
+  until: '2999-12-31',
+  ...more,
+})
 
-test('a device that writes the work list gets no email back; an entry or the row taken out is refused without a restart of the Host, the others go on, and the server ends with the Host', {
-  timeout: 300_000,
-}, async (t) => {
+/** A home with the row for these devices over a stand-in for `tailscale`, and ways to boot its Host and to ask each address that the row serves. */
+function site(t: TestContext, devices: object[]) {
   const home = mkdtempSync(join(tmpdir(), 'system-host-mcp-'))
   const record = join(home, 'starts')
   const starts = () =>
@@ -27,15 +41,13 @@ test('a device that writes the work list gets no email back; an entry or the row
           .slice(0, -1)
           .map((line) => JSON.parse(line) as { pid: number; args: string[] })
       : []
-  const entry = (name: keyof typeof TOKENS, mode: string) => ({ name, mode, token: `sha256:${sha(TOKENS[name])}`, until: '2999-12-31' })
-  const phone = entry('phone', 'read-only')
-  const laptop = entry('laptop', 'submit')
   const row = {
     id: 'mcp',
-    config: { serve: { https: 8444, command: [process.execPath, STAND_IN, record, 'stay'] }, devices: [phone, laptop] } as object,
+    config: { serve: { https: 8444, command: [process.execPath, STAND_IN, record, 'stay'] }, devices } as object,
     disabled: false as boolean | undefined,
   }
-  const write = () => writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([row]))
+  /** Writes the settings: the row as it is now, and `others`. */
+  const write = (...others: object[]) => writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([row, ...others]))
   const { DSH_HOME: _dsh, ...rest } = process.env
   const env = { ...rest, SYSTEM_HOME: home }
   let said = ''
@@ -55,22 +67,32 @@ test('a device that writes the work list gets no email back; an entry or the row
   const servers = () => [...said.matchAll(/^mcp: the server runs at .*, process (\d+)$/gm)].map((match) => Number(match[1]))
   const status = () => call(socketPath(home), 'host.status', {})
 
-  write()
-  const host = await serve()
   /** Waits until the command of the start `n` runs, and gives a way to ask its address; its process too. */
   const address = async (n: number) => {
     const command = await until(() => starts()[n], `the command of start ${n} runs`)
     const server = await until(() => servers()[n], 'the server is said to run')
-    const ask = async (name: keyof typeof TOKENS, tool: string, args: object = {}) => {
+    const ask = async (name: keyof typeof TOKENS, tool: string, args: object = {}) => send(name, 'tools/call', { name: tool, arguments: args })
+    const send = async (name: keyof typeof TOKENS, method: string, params: object = {}) => {
       const response = await fetch(`${command.args.at(-1)}/mcp`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${TOKENS[name]}` },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } }),
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       })
       return { status: response.status, text: await response.text() }
     }
-    return { ask, pids: [command.pid, server] }
+    return { ask, send, pids: [command.pid, server] }
   }
+  return { home, row, write, serve, address, status, said: () => said }
+}
+
+test('a device that writes the work list gets no email back; an entry or the row taken out is refused without a restart of the Host, the others go on, and the server ends with the Host', {
+  timeout: 300_000,
+}, async (t) => {
+  const phone = entry('phone', 'read-only')
+  const laptop = entry('laptop', 'submit')
+  const { home, row, write, serve, address, status, said } = site(t, [phone, laptop])
+  write()
+  const host = await serve()
 
   const first = await address(0)
   assert.match((await first.ask('phone', 'status')).text, /"isError":true|servingSince/)
@@ -112,7 +134,7 @@ test('a device that writes the work list gets no email back; an entry or the row
   write()
   const reason = await until(async () => (await status()).settings?.reason, 'the reason is in the status')
   assert.match(reason, /the config of the mcp row is not valid/)
-  assert.doesNotMatch(JSON.stringify(await status()) + said, new RegExp(`invented-token|${sha(TOKENS.phone)}|${sha(TOKENS.laptop)}`))
+  assert.doesNotMatch(JSON.stringify(await status()) + said(), new RegExp(`invented-token|${sha(TOKENS.phone)}|${sha(TOKENS.laptop)}`))
   assert.equal((await second.ask('phone', 'work_list')).status, 200)
 
   // The row is disabled, which a restart applies to the row; its access ends at once.
@@ -136,4 +158,191 @@ test('a device that writes the work list gets no email back; an entry or the row
   assert.deepEqual((await status()).settings?.pendingRestart, ['mcp'])
   host.kill('SIGKILL')
   await until(() => running.every((pid) => !lives(pid)), 'the server and its command end with a killed Host')
+})
+
+/** The refusal of a request to the Host. */
+const refusal = async (asked: Promise<unknown>) => {
+  const error = await asked.then(
+    () => assert.fail('it was not refused'),
+    (error: unknown) => error,
+  )
+  assert.ok(error instanceof ApiError, String(error))
+  return `${error.code}: ${error.message}`
+}
+const GARDEN = '# Garden\n\nSow in march.\n'
+const ORCHARD = '# Orchard\n\nPrune the quince.\n'
+
+test('a device reads and adds to the notes of the Projects that its entry names, under its own name that no client can write, and learns nothing of another Project; without such a Project it has neither tool', {
+  timeout: 300_000,
+}, async (t) => {
+  const { home, write, serve, address } = site(t, [
+    entry('phone', 'read-only'),
+    entry('laptop', 'submit', { notes: ['garden'] }),
+    entry('desktop', 'submit', { notes: ['garden', 'orchard'] }),
+    entry('tablet', 'submit', { notes: [] }),
+    entry('watch', 'submit'),
+  ])
+  const path = (project: string) => join(home, 'projects', project, 'coordinator.md')
+  for (const [project, text] of [
+    ['garden', GARDEN],
+    ['orchard', ORCHARD],
+  ] as const) {
+    mkdirSync(join(home, 'projects', project), { recursive: true })
+    writeFileSync(path(project), text)
+  }
+  write()
+  await serve()
+  const { ask, send } = await address(0)
+  const message = (text: string) => JSON.parse(/^(?:data: )?(\{.*)$/m.exec(text)![1]!)
+  const tool = async (name: keyof typeof TOKENS, called: string, args: object) => message((await ask(name, called, args)).text)
+  const thing = { by: 'operator', from: 'Codex', text: 'Water at dawn.' } as const
+
+  // The tools and the instructions, and the call of a tool that is not listed.
+  for (const [name, projects] of [
+    ['laptop', 'garden'],
+    ['desktop', 'garden, orchard'],
+    ['tablet', undefined],
+    ['watch', undefined],
+    ['phone', undefined],
+  ] as const) {
+    const listed = message((await send(name, 'tools/list')).text).result.tools.map((one: { name: string }) => one.name)
+    const notes = listed.filter((one: string) => one.startsWith('notes_'))
+    assert.deepEqual(notes, projects === undefined ? [] : ['notes_show', 'notes_add'], name)
+    const { instructions } = message(
+      (await send(name, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })).text,
+    ).result
+    const told = instructions.split('\n').filter((line: string) => line.includes('notes_'))
+    assert.deepEqual(
+      told,
+      projects === undefined
+        ? []
+        : [
+            `Read the notes with notes_show before work, and when the operator settles something that stays true, keep it with notes_add, in their words, never a secret; this device has the notes of these Projects and of no other: ${projects}.`,
+          ],
+      name,
+    )
+    assert.ok(instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${instructions.length}`)
+    if (projects === undefined)
+      for (const called of ['notes_show', 'notes_add'])
+        assert.match(JSON.stringify(await tool(name, called, { project: 'garden', ...thing })), /not found/, name)
+  }
+  assert.equal(readFileSync(path('garden'), 'utf8'), GARDEN)
+
+  // Of the Project it was given, a device reads all and adds.
+  const shown = (await tool('laptop', 'notes_show', { project: 'garden' })).result.structuredContent
+  assert.deepEqual(
+    [shown.notes.map((one: { note: string; text: string }) => [one.note, one.text]), shown.missing],
+    [[['coordinator', GARDEN]], ['handoff', 'memory']],
+  )
+  const add = async (name: keyof typeof TOKENS, more: object = {}) =>
+    (await tool(name, 'notes_add', { project: 'garden', ...thing, ...more })).result.structuredContent as { id: string; line: string; duplicate: boolean }
+  const from = (line: string) => line.replace(/^- \S+ \S+ UTC \[n-[0-9a-f]{8}\] /, '')
+  const first = await add('laptop')
+  assert.equal(from(first.line), 'operator, from Codex on machine:laptop: Water at dawn.')
+
+  // The same words sent again are one entry, from another machine and from the Host's own they are others.
+  const again = await add('laptop')
+  assert.deepEqual([again.id, again.duplicate], [first.id, true])
+  const own = (more: object = {}) => call(socketPath(home), 'notes.add', { project: 'garden', ...thing, ...more })
+  const lines = [
+    first.line,
+    (await add('desktop')).line,
+    (await own()).line,
+    // What a client says of itself is never the Host's word: that has a colon, which no client can send.
+    (await add('laptop', { from: 'Codex on desktop' })).line,
+    (await add('laptop', { from: "Codex on the Host's machine" })).line,
+    (await own({ from: 'Codex on laptop' })).line,
+  ]
+  assert.deepEqual(lines.map(from), [
+    'operator, from Codex on machine:laptop: Water at dawn.',
+    'operator, from Codex on machine:desktop: Water at dawn.',
+    'operator, from Codex: Water at dawn.',
+    'operator, from Codex on desktop on machine:laptop: Water at dawn.',
+    "operator, from Codex on the Host's machine on machine:laptop: Water at dawn.",
+    'operator, from Codex on laptop: Water at dawn.',
+  ])
+  const forged = await tool('laptop', 'notes_add', { project: 'garden', ...thing, from: 'Codex on machine:desktop' })
+  for (const said of [forged.result.content[0].text, await refusal(own({ from: 'Codex on machine:laptop' }))])
+    assert.match(said, /^invalid_params: [^]*has a colon/)
+  const kept = `${GARDEN}\n## Remembered\n\n${lines.join('\n')}\n`
+  assert.equal(readFileSync(path('garden'), 'utf8'), kept)
+
+  // Another Project: the same words whether it is there or not, and nothing is read, written or made.
+  for (const [called, args] of [
+    ['notes_show', {}],
+    ['notes_add', thing],
+  ] as const) {
+    const [there, absent] = await Promise.all(['orchard', 'nowhere'].map((project) => tool('laptop', called, { project, ...args })))
+    assert.equal(there.result.isError, true, called)
+    assert.deepEqual(there.result, absent.result, called)
+    assert.equal(
+      there.result.content[0].text,
+      `refused: a session on another machine may not ask for ${called.replace('_', '.')} of this Project: the operator's settings do not give it to the device laptop`,
+    )
+  }
+  assert.deepEqual(readdirSync(join(home, 'projects')).sort(), ['garden', 'orchard'])
+  assert.deepEqual([readFileSync(path('garden'), 'utf8'), readFileSync(path('orchard'), 'utf8')], [kept, ORCHARD])
+  assert.match(JSON.stringify(await tool('desktop', 'notes_show', { project: 'orchard' })), /Prune the quince/)
+
+  // No other operation that is private to the Host's machine came with them.
+  const local = operationNames.filter((name) => (operations[name] as Operation).local && !name.startsWith('notes.'))
+  assert.ok(local.length > 0)
+  for (const name of local)
+    assert.match(
+      await refusal(request(socketPath(home), name, { project: 'garden' }, undefined, 'laptop')),
+      new RegExp(`^refused: .*may not ask for ${name.replace('.', '\\.')};`),
+    )
+})
+
+test('the notes of a Project end with the settings: at the next request of a connection that is open', { timeout: 300_000 }, async (t) => {
+  const laptop = entry('laptop', 'submit', { notes: ['garden'] })
+  const { home, row, write, serve } = site(t, [laptop])
+  mkdirSync(join(home, 'projects', 'garden'), { recursive: true })
+  const note = join(home, 'projects', 'garden', 'coordinator.md')
+  writeFileSync(note, GARDEN)
+  write()
+  await serve()
+  // One connection for the whole test, as the settings change under it.
+  const socket = connect(socketPath(home)).setEncoding('utf8')
+  t.after(() => socket.destroy())
+  let got = ''
+  socket.on('data', (text) => (got += text))
+  let sent = 0
+  const asked = async (method: string, params: object) => {
+    socket.write(`${JSON.stringify({ id: ++sent, method, params, machine: 'laptop' })}\n`)
+    const line = await until(() => got.split('\n').slice(0, -1)[sent - 1], `the answer ${sent}`)
+    const { result, error } = JSON.parse(line) as { result?: object; error?: { message: string } }
+    return error?.message ?? Object.keys(result!)[0]!
+  }
+  const both = async () => [
+    await asked('notes.show', { project: 'garden' }),
+    await asked('notes.add', { project: 'garden', by: 'session', from: 'X', text: 'T' }),
+  ]
+  const given = ['project', 'project']
+  const machines = { id: 'machines', config: { names: ['laptop'] } }
+  const refused = (why: RegExp, answers: string[]) => answers.forEach((answer) => assert.match(answer, why))
+  const NOT_GIVEN =
+    /^a session on another machine may not ask for notes\.(?:show|add) of this Project: the operator's settings do not give it to the device laptop$/
+  const change = (devices: object[], ...others: object[]) => {
+    row.config = { ...row.config, devices }
+    write(...others)
+  }
+  assert.deepEqual(await both(), given)
+  const kept = readFileSync(note, 'utf8')
+  for (const [what, devices, others, why] of [
+    ['another Project in its place', [{ ...laptop, notes: ['orchard'] }], [], NOT_GIVEN],
+    ['no list', [entry('laptop', 'submit')], [], NOT_GIVEN],
+    ['the entry taken out', [], [], /do not list the machine laptop/],
+    ['its last day over', [{ ...laptop, until: '2026-01-01' }], [], /do not list the machine laptop/],
+    // An SSH key that submits: the row `machines` lets it in, and gives it no notes.
+    ['only the row machines', [], [machines], NOT_GIVEN],
+    ['the row machines, and an entry whose last day is over', [{ ...laptop, until: '2026-01-01' }], [machines], NOT_GIVEN],
+    ['a list that does not fit', [{ ...laptop, notes: 'garden' }], [], /settings of this Host cannot be read/],
+  ] as const) {
+    change([...devices], ...others)
+    refused(why, await both())
+    assert.equal(readFileSync(note, 'utf8'), kept, what)
+    change([laptop])
+    assert.deepEqual(await both(), given, `${what}, put back`)
+  }
 })

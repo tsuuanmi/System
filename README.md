@@ -1,6 +1,6 @@
 # System
 
-Delegate a goal and its acceptance criteria. Come back to the result, the evidence behind it, and any decision still waiting for you.
+Hand over a goal and say what done means. Come back to a result you can use, with its evidence, and any decision that is yours to make.
 
 **[Build less. Reuse more. Verify outcomes. Stay replaceable. Do not build the wheel.](docs/requirements/requirements.md)**
 
@@ -11,6 +11,7 @@ Delegate a goal and its acceptance criteria. Come back to the result, the eviden
 
 | Question | Document |
 | --- | --- |
+| What is System for, what does it leave out and how is its worth counted? | [Purpose](docs/requirements/purpose.md) |
 | What must a result and a release show? | [Requirements](docs/requirements/requirements.md) |
 | Who may do what? | [Authority](docs/architecture/authority.md) |
 

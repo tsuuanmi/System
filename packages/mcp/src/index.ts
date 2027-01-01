@@ -1,13 +1,14 @@
 /**
  * The MCP route of the client contract: one tool per operation of the table in `@system/api`, and nothing else. In the
- * read-only mode and in the mode of another machine, only the operations that `@system/api` lists for it are served.
+ * read-only mode and in the mode of another machine, only the operations that `@system/api` lists for it are served, and to a
+ * device that has the notes of a Project those of the notes.
  *
  * No tool is named here. The table gives each tool its name (the operation's, with `.` shown as `_`), its description,
  * its input and output schema and its read-only hint, so this route cannot offer an operation the command line lacks.
  * No tool asks for a confirmation: the Development phase lets a client run each operation directly.
  */
 import { McpServer } from '@modelcontextprotocol/server'
-import { errorLine, machineOperations, operationNames, operations, readOnlyOperations, type Operation, type OperationName } from '@system/api'
+import { errorLine, machineOperations, noteOperations, operationNames, operations, readOnlyOperations, type Operation, type OperationName } from '@system/api'
 import type { z } from 'zod'
 
 /** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
@@ -38,13 +39,17 @@ const researchSteps = `Steps of a research:
 6. Tell the operator what was concluded and what was not found.
 7. research_change: mark it, with a note of where that went.`
 
+/** When a session reads and adds to the notes. */
+const keeping =
+  'Read the notes with notes_show before work, and when the operator settles something that stays true, keep it with notes_add, in their words, never a secret'
+
 /**
  * What a session of any repository knows of System before it looks for a tool. Claude Code shows only the first 4096
  * characters, so the choice of a Workflow comes first; the longer guidance is the skill in `skills/system`.
  */
 export const instructions = `Use System to have a Worker carry a whole task on this machine's Host and keep the record: a change to a repository, a question to answer from sources, a choice to prepare. ${choosing}
 A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker of the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
-Read the notes with notes_show before work, and when the operator settles something that stays true, keep it with notes_add, in their words, never a secret.
+${keeping}.
 A repository change runs in a worktree; the Check runs on the exact result.
 ${taskShape}
 ${researchSteps}
@@ -64,8 +69,10 @@ Answer in the operator's language, what waits for them first, then whether the H
 If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
 ${reading}`
 
-/** The instructions of the mode of another machine. */
-const submitInstructions = `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the id of each item, and what waits for the operator. unknown there means not known, never that nothing waits. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know.
+/** The instructions of the mode of another machine, which has the notes of the Projects `notes`. */
+const submitInstructions = (
+  notes: readonly string[],
+) => `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the id of each item, and what waits for the operator. unknown there means not known, never that nothing waits. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know.${notes.length === 0 ? '' : `\n${keeping}; this device has the notes of these Projects and of no other: ${notes.join(', ')}.`}
 You can read, submit a Work with work_submit, keep the work list with todo_add and todo_change, add a Project for research or a topic with project_add and topic_add, and mark a research result with research_change. You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
 
 Give each work_submit as item the id of the item in the list of the Work's Project that it is for, or for research, investigate and brainstorm a topic instead; a review and a repair take neither. A brainstorm names its project too. A new id adds the item: itemAdded in the receipt says so, and shows a mistyped id. Give a key of your own too, such as <item>/<n>. If the key belongs to a different request, take another. After a lost or late answer send exactly the same request again, with the same key: it returns the same Work.
@@ -134,15 +141,18 @@ function answered(result: z.ZodObject) {
 
 /** What the server serves: everything, what a session on another device may read, or what a machine the settings name may ask. */
 export type Mode = 'all' | 'read-only' | 'submit'
-const MODES: Record<Mode, { served: readonly OperationName[]; instructions: string }> = {
-  all: { served: operationNames, instructions },
-  'read-only': { served: readOnlyOperations, instructions: readOnlyInstructions },
-  submit: { served: machineOperations, instructions: submitInstructions },
+/** What a mode serves and tells. The Host decides which notes a device gets: the list here only spares its client a refusal. */
+function offered(mode: Mode, notes: readonly string[]): { served: readonly OperationName[]; instructions: string } {
+  if (mode === 'all') return { served: operationNames, instructions }
+  if (mode === 'read-only') return { served: readOnlyOperations, instructions: readOnlyInstructions }
+  return { served: notes.length === 0 ? machineOperations : [...machineOperations, ...noteOperations], instructions: submitInstructions(notes) }
 }
 
-export function createServer(callHost: CallHost, mode: Mode = 'all'): McpServer {
-  const server = new McpServer({ name: 'system', version: '0.0.0' }, { instructions: MODES[mode].instructions })
-  for (const name of MODES[mode].served) {
+/** `notes` has the Projects whose notes the settings give the device, for the mode `submit`. */
+export function createServer(callHost: CallHost, mode: Mode = 'all', notes: readonly string[] = []): McpServer {
+  const { served, instructions: told } = offered(mode, notes)
+  const server = new McpServer({ name: 'system', version: '0.0.0' }, { instructions: told })
+  for (const name of served) {
     const operation: Operation = operations[name]
     server.registerTool(
       toolName(name),

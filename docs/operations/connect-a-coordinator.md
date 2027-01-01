@@ -24,7 +24,7 @@ mkdir -p "$skills"
 ln -sfn ~/system-skills/packages/mcp/skills/{system,intent} "$skills/"
 ```
 
-Start the client again. There, read a `~/.system/current/` path of the skills in `~/system-skills/`, and leave out each step on notes but the work list. After an update of the Host, run `git -C ~/system-skills fetch origin` and the `checkout` with its new commit.
+Start the client again. There, read a `~/.system/current/` path of the skills in `~/system-skills/`, and leave out each step on notes but the work list, unless the client lists `notes_show`: then use the notes [of the Projects the device was given](coordinator-notes.md#from-another-device), through the tools alone. After an update of the Host, run `git -C ~/system-skills fetch origin` and the `checkout` with its new commit.
 
 To remove them, look with `ls -l "$skills"`, `rm` the links that lead into `~/system-skills`, then that directory.
 

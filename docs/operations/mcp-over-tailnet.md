@@ -42,6 +42,14 @@ The **Coordinator** acts on the Host's machine, the **operator** on the device. 
 
    `mode` is [`read-only` or `submit`](#what-a-token-may-and-may-not-do). `until` is the last day it holds, in the Host's time zone: choose one month ahead. `works: <n>` limits the unfinished Works of a device that submits; the default is [the Host's](../../packages/host/docs/other-machines.md), 3.
 
+   **Only when the operator says so**, `notes` names the Projects whose notes a device with `submit` reads and adds to:
+
+   ```yaml
+         - { name: laptop, mode: submit, notes: [garden], token: '<the line sha256:…>', until: <YYYY-MM-DD> }
+   ```
+
+   Without it, or with `[]`, the device gets none. It then reads all of [the three notes](coordinator-notes.md#the-notes) of `garden` and adds lines to `coordinator.md` and `handoff.md`, and **all of a note that it reads goes to the provider of its client**. **A Host of a release that does not know `notes` does not boot with it:** put it in after the [update](update.md#what-closes-the-way-back), and take it out before you go back.
+
 3. A running Host applies it and logs `mcp: the address is served …`. Give the address to the operator.
 4. **Operator.** Allow the device that port in [the policy](tailscale.md#the-policy-of-the-network).
 
@@ -80,7 +88,7 @@ curl -sS -w '\n%{http_code}\n' -X POST https://<host>.<tailnet>.ts.net:8444/mcp 
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-Then ask for `status` in the client. Anything else: [When a device does not get through](when-something-fails.md#a-device-does-not-get-through).
+Then ask for `status` in the client, and for a device with `notes` for the notes of its Project. Anything else: [When a device does not get through](when-something-fails.md#a-device-does-not-get-through).
 
 ## Give work from the device
 
@@ -105,5 +113,5 @@ Decide again each month. **Coordinator:** change `until`. For a new token the **
 ## What a token may and may not do
 
 - **Both modes** read `status`, Works with their Tasks, logs and results, research, Projects with their topics, and work lists. What is read goes to the provider of the client.
-- **`submit`** also submits Works, but none of the Workflow `operations` ([why](../../packages/host/docs/other-machines.md)), adds and changes items of a work list, adds Projects for research and topics, and [marks research results](ask-for-research.md#afterwards). **Its Work can [publish without a question](connect-with-an-ssh-key.md#before-a-key-that-submits).**
-- **Neither** publishes a Work again, cancels one, deletes raw text with `research_clean`, which stays on the Host's machine, lists the Accounts, reads the [directions of research](ask-for-research.md#directions-that-the-operator-approves) or hands in words on them, reads or adds to [the notes of a project](coordinator-notes.md#read-and-add-through-system), changes settings, merges or releases.
+- **`submit`** also submits Works, but none of the Workflow `operations` ([why](../../packages/host/docs/other-machines.md)), adds and changes items of a work list, adds Projects for research and topics, and [marks research results](ask-for-research.md#afterwards). With [`notes`](#add-a-device) in its entry it reads and [adds to the notes](coordinator-notes.md#read-and-add-through-system) of the Projects named there, and is refused those of any other. **Its Work can [publish without a question](connect-with-an-ssh-key.md#before-a-key-that-submits).**
+- **Neither** publishes a Work again, cancels one, deletes raw text with `research_clean`, which stays on the Host's machine, lists the Accounts, reads the [directions of research](ask-for-research.md#directions-that-the-operator-approves) or hands in words on them, changes settings, merges or releases.

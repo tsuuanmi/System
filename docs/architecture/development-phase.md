@@ -17,7 +17,7 @@ One Check gates integration. Every control that protects nothing yet is off, wit
 | A [process namespace](../../packages/runtime/docs/confinement.md#the-process-namespace) for each Attempt, Check and command of a case | Always on; a Host that cannot make one does not start | It separates processes, not files or the network |
 
 - **Only approved workspaces without sensitive data.** With the sandbox off, a Worker's commands and the Check have the Operator's disk, home, logins and network. With it on, most of the disk stays readable. Before sensitive Work, turn it on and prove the isolation there.
-- **One outside effect without Approval:** the Host publishes a candidate that passed as a draft to the destination the workspace names, and its own comments there.
+- **Two outside effects without a question each time:** the Host publishes a candidate that passed as a draft to the destination the workspace names, and its own comments there; and it puts the answers of `investigate` as new files into the folder that [`results`](../operations/add-a-project.md#get-the-answers-as-files) of the workspace names. Listing that folder in the settings is the Operator's yes to these files.
 - **A paid API needs a budget of the Operator**; none is set. The terms of a free tier are read before its Account is listed. No service that fronts several Providers carries a turn.
 - **A passing Check is no acceptance.** A result without a Verdict is unverified, and accepting it by hand never records missing evidence as a pass.
 
