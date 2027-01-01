@@ -4,7 +4,6 @@
  * line to `unknown`, because an older Host lacks some operations.
  */
 import type { OperationName, Result } from '@system/api'
-import { askedIn, linked } from './asked.ts'
 import type { Named, Names } from './names.ts'
 import { short } from './text.ts'
 import { PROGRAMS, UNSTOPPED } from './work.ts'
@@ -33,16 +32,8 @@ const STOPPED = /^(?:its last Work w-[0-9a-f]{16} (?:failed|was cancelled)|the r
 /** A further part of such a reason that tells of nothing that goes on. */
 const IDLE = /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged)$/
 
-/** Before what the list says an item waits for, where a reason has it behind other parts: somebody's words, which name nothing of the item's own. */
-const WAITS = /; (?:the list says it waits for|else waiting): /
-
-/** "pull request 41" or "PR 41"; after the plural, each number of a list. A cut number and a decimal are none. */
-const SPOKEN =
-  /\b(?:(pull requests|PRs)|pull request|PR)\s+(#?\d+(?![\d…]|\.\d)(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+|\s*&\s*)#?\d+(?![\d…]|\.\d|\s+(?:more|other)))*)/gi
-
-/** An `owner/name` just before spoken words ("owner/name PR 41"), or just after ("PR 41 of owner/name"). */
-const NAMED_BEFORE = /(?<![\w./#-])([\w.-]+\/[\w.-]+)[`*]*(?:'s)?\s+$/
-const NAMED_AFTER = /^\s+(?:of|in|on|from|at)\s+(?:the\s+)?(?:repository\s+)?[`*]*([\w.-]+\/[\w.-]+)/i
+/** Before what an item waits for, where a reason says it so: somebody's words, which name nothing of the item's own. */
+const WAITS = /(?:^|; )(?:the list says it waits for|else waiting|the operator is asked): /
 
 export function view(answers: Answers) {
   if ('failed' in answers.status) throw new Error(answers.status.failed)
@@ -81,10 +72,6 @@ export function view(answers: Answers) {
 
   for (const one of status.pullRequests.items) if (one.unknown !== undefined) unknown.push(`pull requests of ${one.repository}: ${one.unknown}`)
   if (status.todo.unknown !== undefined) unknown.push(`work lists: ${status.todo.unknown}`)
-  // A missing file or heading says that nothing is asked there; every other cause may hide a question.
-  const unreadNotes = status.operator.asked.items.filter((one) => one.unknown !== undefined && !/there is no handoff\.md$|has no heading "/.test(one.unknown))
-  for (const one of unreadNotes) unknown.push(`notes of ${one.project}: ${one.unknown}`)
-  if (status.operator.asked.unknown !== undefined) unknown.push(`notes: ${status.operator.asked.unknown}`)
   const pulls = status.pullRequests.items.flatMap((one) => (one.open?.items ?? []).map((pull) => ({ repository: one.repository, ...pull })))
 
   // `status` does not say which repository a Project has, so a number alone is sure only when there is just one.
@@ -136,64 +123,6 @@ export function view(answers: Answers) {
     })
   }
 
-  /** The repositories, in small letters, of which `status` lists every open pull request. */
-  const whole = new Set(status.pullRequests.items.flatMap((one) => (one.open && !one.open.omitted && !one.open.atLeast ? [one.repository.toLowerCase()] : [])))
-
-  /**
-   * The pull requests an asked text names that may be open: by number as above, as "pull request 41" or "PR 41", or by
-   * address. One that `status` does not list counts where the list of its repository is not whole: named in one of those
-   * two ways, or, with one repository, by a spoken number that the text does not say to be of another one.
-   */
-  const linkedIn = (text: string) => {
-    const spoken = [...text.matchAll(SPOKEN)].map((match) => ({
-      match,
-      numbers: match[2]!
-        .match(/\d+/g)!
-        .slice(0, match[1] ? undefined : 1)
-        .map(Number),
-    }))
-    const refs = pullsIn(`${text}\n${spoken.flatMap(({ numbers }) => numbers.map((number) => `#${number}`)).join(' ')}`)
-    const keyOf = (repository: string, number: number) => `${repository.toLowerCase()}#${number}`
-    /** Those that the text names with their repository. */
-    const full = new Map(
-      [
-        ...text.matchAll(/(?<![\w./#-])([\w.-]+\/[\w.-]+)#(\d+)(?![\d…])/g),
-        ...text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?![\d…])/g),
-      ].map(([, repository, number]) => [keyOf(repository!, Number(number)), { repository: repository!, number: Number(number) }]),
-    )
-    const found: { repository: string; number: number }[] = pulls.flatMap(({ repository, number, url }) => {
-      const by = refs.filter((ref) => ref.url === url)
-      // Not an address that only starts another, such as that of 41 in that of 410.
-      const named =
-        full.has(keyOf(repository, number)) ||
-        text
-          .split(url)
-          .slice(1)
-          .some((after) => !/^[\d…]/.test(after))
-      return named || by.length ? [{ repository, number }] : []
-    })
-    const seen = new Set(found.map(({ repository, number }) => keyOf(repository, number)))
-    const add = (repository: string, number: number) => {
-      if (whole.has(repository.toLowerCase()) || seen.has(keyOf(repository, number))) return
-      seen.add(keyOf(repository, number))
-      found.push({ repository, number })
-    }
-    for (const { repository, number } of full.values()) add(repository, number)
-    if (sole) {
-      const only = status.pullRequests.items[0]!.repository
-      const other = (name: string | undefined) => name !== undefined && name.replace(/\.+$/, '').toLowerCase() !== only.toLowerCase()
-      /** The numbers said to be of another repository: with it, or with its name before or after the spoken words. */
-      const foreign = new Set([...full.values()].flatMap(({ repository, number }) => (other(repository) ? [number] : [])))
-      for (const { match, numbers } of spoken) {
-        const before = NAMED_BEFORE.exec(text.slice(0, match.index))?.[1]
-        const after = NAMED_AFTER.exec(text.slice(match.index + match[0].length))?.[1]
-        if (other(before) || other(after)) for (const number of numbers) foreign.add(number)
-      }
-      for (const number of spoken.flatMap(({ numbers }) => numbers)) if (!foreign.has(number)) add(only, number)
-    }
-    return found
-  }
-
   const running = status.running.items.map(({ id, title, project, workflow, admittedAt, waiting }) => {
     const read = shown.get(id)
     // A Work that was not read one by one may "wait" for the Worker that runs it: then that is its step and Worker.
@@ -239,10 +168,10 @@ export function view(answers: Answers) {
       const { works: made, pulls: own, byHand, doneAt } = item as Partial<ListItem>
       const words = because.split(WAITS)[0]!
       const named = words.match(/w-[0-9a-f]{16}/g) ?? []
-      // No Work of a waiting item runs, so one that its words name is another's.
+      // A waiting item has a Work that runs only while the operator is asked, so one that other words name is another's.
       const busy = made
         ? made.filter((work) => work.status === 'running').map((work) => work.id)
-        : state === 'waiting'
+        : state === 'waiting' && !WAITS.test(because)
           ? []
           : named.filter((work) => runs.has(work) || (left && /\bruns?\b/.test(words)))
       // With `todo.list` the Works and pull requests tell what goes on; without it, the words of the reason do.
@@ -315,7 +244,6 @@ export function view(answers: Answers) {
   /** The Accounts that `status` names as signed out, in its Accounts or among those it asks the operator to sign in. */
   const signedOut = new Set([...signedOutSince.keys(), ...status.operator.signedOut.items.map(({ account }) => account)])
   const { asked } = status.operator
-  const askedOf = asked.items.map(askedIn)
   const named = answers.names && 'result' in answers.names ? answers.names.result : new Map<string, Named>()
 
   const accounts = workers.filter(({ runtime }) => !PROGRAMS.includes(runtime))
@@ -332,17 +260,13 @@ export function view(answers: Answers) {
       problems: problemsOf(status.host),
     },
     projects: [...new Set([...status.todo.items, ...asked.items, ...status.running.items].flatMap(({ project }) => project ?? []))],
-    // Those with a date newest first; after them the items that tell none, in the order of `status`.
-    asked: askedOf
-      .flatMap(({ rows }) => rows)
-      .map((row) => linked(row, linkedIn))
-      .sort((a, b) => (b.at ?? b.said ?? '').localeCompare(a.at ?? a.said ?? '')),
+    /** The open questions, the longest waiting first; `detail` is whole where the list of the Project was read. */
+    asked: asked.items.map(({ project, item, askedAt, ...one }) => {
+      const whole = lists.get(project)?.items.find(({ id }) => id === item)?.asked
+      const { question, recommend, detail, pulls: about = [] } = whole?.askedAt === askedAt ? whole : one
+      return { project, item, at: askedAt, question, recommend, detail, pulls: about.map((pull) => ({ repository: pull.repository, ...prOf(pull) })) }
+    }),
     askedLeft: asked.omitted,
-    /** Why the Projects that have notes are not known. */
-    askedUnknown: asked.unknown,
-    askedUnread: unreadNotes.map(({ project }) => project),
-    /** The Projects whose notes hold text before the list that is not shown. */
-    askedMore: asked.items.flatMap(({ project }, n) => (askedOf[n]!.more ? [project] : [])),
     signedOut: status.operator.signedOut.items,
     signedOutLeft: status.operator.signedOut.omitted,
     running,

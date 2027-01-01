@@ -371,13 +371,14 @@ export const machineName = slug.max(40)
 const line = z.string().trim().min(1)
 const oneLine = line.regex(/^[^\r\n]+$/, 'not on one line')
 const workId = z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')
+const pullNumbers = z.array(z.int32().positive())
 /** The fields of an item of the work list of a Project; `docs/operations/list-of-the-work.md` says what each holds. */
 export const todoFields = {
   id: slug,
   title: line,
   when: slug,
   works: z.array(workId).optional(),
-  pulls: z.array(z.int32().positive()).optional(),
+  pulls: pullNumbers.optional(),
   waiting: line.optional(),
   doing: line.optional(),
   more: z.boolean().optional(),
@@ -411,6 +412,23 @@ const todoView = {
   because: z.string(),
   released: z.enum(['yes', 'no', 'unknown']).optional(),
 }
+/** What was asked and answered on an item, each without its form, as `todoSet`. Who answers is who the client says: nothing checks it. */
+export const todoAsked = z
+  .object({ question: z.string(), recommend: z.string(), detail: z.string().optional(), pulls: z.array(z.number()).optional() })
+  .strict()
+export const todoAnswered = z.object({ answer: z.string().optional(), withdrawn: z.string().optional() }).strict()
+/** The last question of an item that was answered or withdrawn. */
+const lastAnswer = todoAnswered.extend({ question: z.string(), recommend: z.string(), askedAt: z.string(), answeredAt: z.string() })
+/** A pull request with its `state`, or `unknown` with why it could not be read. Without `repository` the Project publishes to none that is known. */
+const todoPull = z
+  .object({
+    repository: z.string().optional(),
+    number: count,
+    state: z.enum(['open', 'closed', 'merged']).optional(),
+    unknown: z.string().optional(),
+  })
+  .strict()
+const openQuestion = todoAsked.extend({ pulls: z.array(todoPull).optional(), askedAt: z.string() })
 /** What both writes of the list take beside `project` and `id`. An empty value stands for a field the item does not have. */
 const todoParams = {
   works: todoFields.works.describe(
@@ -419,7 +437,11 @@ const todoParams = {
   pulls: todoFields.pulls.describe(
     'The whole list of numbers of pull requests that no Work of the item made; empty for none. On the command line, with commas between them.',
   ),
-  waiting: z.string().trim().optional().describe('The question or the cause it waits for; it holds until it is removed. Empty for none.'),
+  waiting: z
+    .string()
+    .trim()
+    .optional()
+    .describe('The cause it waits for, but never a question to the operator, which todo.ask asks; it holds until it is removed. Empty for none.'),
   doing: z.string().trim().optional().describe('Work by hand that the Host cannot see, and since when; empty for none.'),
   more: todoFields.more.describe('true when something follows, so that neither a merge nor finished research finishes the item; false for not.'),
   found: z
@@ -532,7 +554,15 @@ const cleaning = z
 const todoResult = z
   .object({
     /** The item as the list has it, or had it, with the state that `status` derives. */
-    item: z.object({ ...todoFields, state: todoState, because: z.string() }).strict(),
+    item: z
+      .object({
+        ...todoFields,
+        state: todoState,
+        because: z.string(),
+        asked: todoAsked.extend({ askedAt: z.string() }).optional(),
+        answered: lastAnswer.optional(),
+      })
+      .strict(),
     removed: z.literal(true).optional(),
   })
   .strict()
@@ -546,7 +576,7 @@ export const operations = {
       'The items of a list that wait or are in progress stand first, with those that are unknown and else wait or, without done, have doing set or a last Work that failed or was not published, then those to do, then the other unknown ones, then at most 5 done, the last done first. No other unknown item is shown while one of the earlier ones of any list is left out. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
       'A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. ' +
       'host.healthCheck says when the health check outside the Host last ran, or unknown; without it no run is recorded. System does not judge its age: an old time, unknown or no field means that a list without faults does not show good health. ' +
-      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. A device of the mode submit is told there only of the Projects whose notes the settings of the operator give it, and not that others are left out: an empty list does not mean that nothing waits. todo.unlisted names what belongs to no item: of the Works that have no topic and that no Schedule submitted, those that run, then those that failed or were not published in the last 7 days, unless the last repair of the same change ended well, and the open pull requests. ' +
+      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked has the open questions of the work lists, which todo.ask asked, the longest waiting first, each with its recommendation; todo.list gives the whole detail of one that is cut. Another device is told there only of the Projects whose notes the settings of the operator give it, a read-only session of none, and neither that others are left out: an empty list does not mean that nothing waits. todo.unlisted names what belongs to no item: of the Works that have no topic and that no Schedule submitted, those that run, then those that failed or were not published in the last 7 days, unless the last repair of the same change ended well, and the open pull requests. ' +
       'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked once for the open pull requests of each repository and, at the same time, once for every 100 pull requests that the items have in it, for at most 10 seconds each; nothing is stored and no Account is asked.',
     read: true,
     params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
@@ -664,18 +694,8 @@ export const operations = {
             signedOut: cutList(z.object({ account: z.string(), since: z.string().optional() }).strict()),
             /** Why an edit of the settings was refused. */
             settings: z.string().optional(),
-            /** What the notes of each Project say was asked; for a machine, of those that its entry gives. `omitted` counts the characters cut from `text`. `unknown` beside `items` says why the directories of notes could not be listed. */
-            asked: cutList(
-              z
-                .object({
-                  project: z.string(),
-                  changedAt: z.string().optional(),
-                  text: z.string().optional(),
-                  omitted: count.optional(),
-                  unknown: z.string().optional(),
-                })
-                .strict(),
-            ).extend({ unknown: z.string().optional() }),
+            /** The open questions of all Projects, for a machine of those that its entry gives and for a read-only session none, the longest waiting first. `item` is the id of the item. */
+            asked: cutList(openQuestion.extend({ project: z.string(), item: id, title: z.string() })),
           })
           .strict(),
         /** The work list of each Project, those with an item first. `unknown` says why the directories of the Projects could not be listed. */
@@ -792,7 +812,7 @@ export const operations = {
   }),
   'todo.list': operation({
     summary:
-      'List the work of one Project, whole and in its order of priority, also the empty list of a Project without an item: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews) and its pull requests with their state. work.show then gives the steps of a Work, and todo.history the changes of an item. ' +
+      'List the work of one Project, whole and in its order of priority, also the empty list of a Project without an item: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews), its pull requests with their state, the open question to the operator (asked) and the last one that was answered or withdrawn, with both times (answered). An item with an open question is waiting. A device gets both only of the Projects whose notes the settings give it. work.show then gives the steps of a Work, and todo.history the changes of an item. ' +
       'A page covers 50 items of the list unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page (foundEarlier those of them with found), so a page can hold fewer items than limit, or none, and still have next. ' +
       'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests of the page in each repository, for at most 10 seconds each; nothing is stored.',
     read: true,
@@ -829,17 +849,10 @@ export const operations = {
                   })
                   .strict(),
               ),
-              /** `state`, or `unknown` with why it could not be read. Without `repository` the Project publishes to none that is known. */
-              pulls: z.array(
-                z
-                  .object({
-                    repository: z.string().optional(),
-                    number: count,
-                    state: z.enum(['open', 'closed', 'merged']).optional(),
-                    unknown: z.string().optional(),
-                  })
-                  .strict(),
-              ),
+              pulls: z.array(todoPull),
+              /** The open question. One whose pull requests are all merged or closed is none. */
+              asked: openQuestion.optional(),
+              answered: lastAnswer.optional(),
             })
             .strict(),
         ),
@@ -852,7 +865,7 @@ export const operations = {
   }),
   'todo.history': operation({
     summary:
-      'Give every change of one item of the work list of a Project, the oldest first, also of an item that was removed: when it was made (at), the other machine that sent it, if one did (machine), the fields it set, where an empty value took the field away (set), where it put the item (after which other item, or first), and removed when it took the item out. An id that was added again goes on with its history. ' +
+      'Give every change of one item of the work list of a Project, the oldest first, also of an item that was removed: when it was made (at), the other machine that sent it, if one did (machine), the fields it set, where an empty value took the field away (set), where it put the item (after which other item, or first), the question it asked the operator (asked), what was answered or why it was withdrawn (answered), and removed when it took the item out. A question that ended because its pull requests were merged or closed has no change for that end. An id that was added again goes on with its history. ' +
       'A page gives 50 changes unless limit says otherwise, and fewer when they are long; when there are more, the answer has next: pass it as after for the ones that follow. Emails are taken out, and a text over 100 KiB is cut and then ends with an ellipsis.',
     read: true,
     params: z
@@ -873,6 +886,8 @@ export const operations = {
               at: z.string(),
               machine: z.string().optional(),
               set: todoSet.optional(),
+              asked: todoAsked.optional(),
+              answered: todoAnswered.optional(),
               /** Where the change put the item: directly after this other one, or before all. Neither when it did not move it. */
               after: id.optional(),
               first: z.literal(true).optional(),
@@ -926,6 +941,47 @@ export const operations = {
       .refine(({ project: _project, id: _id, remove, ...rest }) => !remove || Object.values(rest).every((value) => value === undefined), {
         path: ['remove'],
         error: 'an item that is removed takes no other field and no place',
+      }),
+    result: todoResult,
+  }),
+  'todo.ask': operation({
+    summary:
+      'Ask the operator one question that an item of the work list of a Project waits for. status and the dashboard show it until todo.answer ends it or, with pulls, until none of these pull requests is open: then it is over by itself. The item is waiting meanwhile. ' +
+      'An item has at most one open question: another one is refused and names it; the same request again changes nothing. It answers with the item. It asks nobody by itself: tell the operator in your chat too. Only on the machine of the Host.',
+    read: false,
+    params: z
+      .object({
+        project,
+        id: todoFields.id.describe('The id of the item that the question is about.'),
+        question: oneLine.max(200).regex(/\?$/, 'does not end with "?"').describe('What is decided, on one line of at most 200 characters that ends with "?".'),
+        recommend: oneLine.max(300).describe('The answer you recommend, and why, on one line of at most 300 characters.'),
+        detail: z.string().trim().max(2000).optional().describe('What is needed to decide without other sources, at most 2000 characters, never a secret.'),
+        pulls: pullNumbers
+          .max(10)
+          .optional()
+          .describe(
+            'Only when the question asks for the merge of these, at most 10: their numbers in the repository that the Project publishes to. On the command line, with commas between them.',
+          ),
+      })
+      .strict(),
+    result: todoResult,
+  }),
+  'todo.answer': operation({
+    summary:
+      'End the open question of an item of a work list: with answer, what the operator said to it, or with withdrawn, why it is no longer asked. It is refused where nothing is asked; the same request again changes nothing. It answers with the item, whose answered names the question that it ended. ' +
+      'An answer is what you say that the operator said: nothing checks it, and it never stands for the recorded approval of a merge or a release where a rule asks for one. Only on the machine of the Host.',
+    read: false,
+    params: z
+      .object({
+        project,
+        id: todoFields.id.describe('The id of the item whose question it is.'),
+        answer: line.max(2000).optional().describe("The operator's own words, at most 2000 characters, never your conclusion."),
+        withdrawn: line.max(2000).optional().describe('Why the question is no longer asked, when the operator did not answer it; at most 2000 characters.'),
+      })
+      .strict()
+      .refine(({ answer, withdrawn }) => (answer === undefined) !== (withdrawn === undefined), {
+        path: ['answer'],
+        error: 'give answer or withdrawn, one of the two',
       }),
     result: todoResult,
   }),
@@ -1798,6 +1854,8 @@ export type Result<N extends OperationName> = z.output<(typeof operations)[N]['r
 export const operationNames = Object.keys(operations) as OperationName[]
 /** What a session on another device may ask to read: what changes nothing and is not `local`, as the emails of Accounts and the directions of research are. */
 export const readOnlyOperations: readonly OperationName[] = operationNames.filter((name) => operations[name].read && !operations[name].local)
+/** What a request of a read-only session has in the place of a machine's name, which has no space. A Host that does not know it refuses the request. */
+export const readOnlySession = 'read-only session'
 /** What each machine the settings name may ask, nothing that is `local`: beside it the Host answers one only `noteOperations`, where its entry says so. */
 export const machineOperations: readonly OperationName[] = [
   ...readOnlyOperations,
@@ -1810,6 +1868,9 @@ export const machineOperations: readonly OperationName[] = [
 ]
 /** Those of the notes of a Project: `local`, but a device may ask for them for the Projects that its entry in the settings names. */
 export const noteOperations = ['notes.show', 'notes.add'] as const satisfies readonly OperationName[]
+
+/** Those that ask the operator and record the answer: no session on another device may ask for them. */
+export const askOperations: readonly OperationName[] = ['todo.ask', 'todo.answer']
 
 /** Why an operation was not carried out. `not_connected` and `not_answering` are raised by the client's side of a transport. */
 export type ErrorCode = 'invalid_params' | 'unknown_operation' | 'not_found' | 'refused' | 'internal' | 'not_connected' | 'not_answering'

@@ -175,7 +175,7 @@ test('notes.add puts one line at the end of the section and leaves every other b
   const tail = '\n## After\n\n```\n## Remembered\n```\nno end of line'
   const { read, write, add, home, system } = await site(t, {
     [COORDINATOR]: head + tail,
-    [HANDOFF]: '# Handoff: garden\n\n## Asked of the operator\n- Nothing.',
+    [HANDOFF]: '# Handoff: garden\n\n## Asked of the operator\n- 2026-01-01 08:00 UTC: May it go? Recommend: yes.',
     'cordis.patch.yml': JSON.stringify([
       { id: 'work', config: { workspaces: [{ name: 'shed', path: temporaryHome('system-shed-'), check: { name: 'tests', run: 'true' } }] } },
     ]),
@@ -200,19 +200,19 @@ test('notes.add puts one line at the end of the section and leaves every other b
   // Into the other note, without the section; the last line has no end.
   const third = await add({ note: 'handoff', text: 'Is the hose mended? Recommend: yes.' })
   const fourth = await add({ note: 'handoff', by: 'session', text: 'The hose waits.' })
-  assert.equal(read(HANDOFF), `# Handoff: garden\n\n## Asked of the operator\n- Nothing.\n\n## Remembered\n\n${third.line}\n${fourth.line}\n`)
-  // What the operator is asked stays what it was.
-  const { asked } = (await call(socketPath(home), 'status', {})).operator
-  assert.deepEqual(
-    asked.items.map(({ project, text }) => [project, text]),
-    [
-      ['garden', '- Nothing.'],
-      ['shed', undefined],
-    ],
+  assert.equal(
+    read(HANDOFF),
+    `# Handoff: garden\n\n## Asked of the operator\n- 2026-01-01 08:00 UTC: May it go? Recommend: yes.\n\n## Remembered\n\n${third.line}\n${fourth.line}\n`,
   )
+  // No text of a note is a question to the operator.
+  assert.deepEqual((await call(socketPath(home), 'status', {})).operator.asked, { items: [], omitted: 0 })
 
   // The section in the middle with nothing in it, ends of line of two characters, an end of the file at the heading, an empty file.
   for (const [was, made] of [
+    // A `#` in a code block is no heading, however the block begins and ends, and one of the third level ends no section.
+    ...['  ```sh\n# a\n  ```', '```\n# a\n```  ', '```\n# a\n`````', '```\n``` b\n# a\n```', '- ```\n# a\n```', '``` `a`', '### A'].map(
+      (text) => [`## Remembered\n${text}\n`, (line: string) => `## Remembered\n${text}\n\n${line}\n`] as const,
+    ),
     ['## Remembered\n\n## Next\n', (line: string) => `## Remembered\n\n${line}\n\n## Next\n`],
     ['## Remembered', (line: string) => `## Remembered\n\n${line}\n`],
     ['# A\r\n', (line: string) => `# A\r\n\r\n## Remembered\r\n\r\n${line}\r\n`],
@@ -275,10 +275,11 @@ test('notes.add puts one line at the end of the section and leaves every other b
   write('projects/garden/HANDOFF.md', '# Old name\n')
   assert.match(await refusal(add({ note: 'handoff' })), /^refused: .*HANDOFF\.md is there.*rename it/)
   rmSync(join(home, 'projects/garden/HANDOFF.md'))
-  // In a code block or a comment that is not closed a line would be no entry, and the heading none for `status`.
+  // In a code block or a comment that is not closed a line would be no entry. A shorter fence closes none.
   for (const [open, what] of [
     ['## Asked of the operator\n```\n', 'code block'],
     ['## Remembered\n~~~\ncode\n', 'code block'],
+    ['## Remembered\n~~~~\ncode\n~~~\n', 'code block'],
     ['# A\n<!-- begun\n', 'comment'],
     ['```\n-->\n```\n- <!-- begun\n```\ncode\n```\n', 'comment'],
   ] as const) {

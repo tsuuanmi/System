@@ -1,13 +1,14 @@
 /** What `status` makes of more than a test can carry through a Host: the Works are records folded as the Host folds them. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync, readdirSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { operations } from '@system/api'
 import { fold, recordSchema } from '../../work/src/record.ts'
 import { updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
+import { asking } from '../src/items.ts'
 import { status, todoList, type Sources } from '../src/status.ts'
 import type { Tasks } from '../src/tasks.ts'
 import { listed, memoryTasks } from './fixtures/tasks.ts'
@@ -213,82 +214,6 @@ test('a publication that failed or goes on is not read as fine, failures that di
     show: () => ({ ...busy.view, waiting: 'an Account: /login/one runs 1 of 1 Attempts' }),
   })
   assert.equal((await answerOf(named)).running.items[0]!.waiting, 'an Account: codex/1 runs 1 of 1 Attempts')
-})
-
-test('what the notes ask is shown up to the next heading, the question that has waited longest first and a note that asks nothing last; notes that cannot be read are unknown with the reason', async (t) => {
-  const sources = sourcesOf(t, [])
-  const projects = join(sources.home, 'projects')
-  const seen = async () => (await answerOf(sources)).operator.asked
-  assert.deepEqual(await seen(), { items: [], omitted: 0 }, 'without notes nothing is unknown')
-
-  const note = (name: string, text: string, changed: number) => {
-    mkdirSync(join(projects, name), { recursive: true })
-    writeFileSync(join(projects, name, 'handoff.md'), `# Handoff\n\n## Asked of the operator\n${text}\n\n## Next step\nNOT ASKED\n`)
-    utimesSync(join(projects, name, 'handoff.md'), new Date(now - changed), new Date(now - changed))
-  }
-  // A shell comment in a fenced block looks like a heading; so does the heading asked for, in a template.
-  const fenced = '- Run this?\n  ```sh\n# build it\n  ```\n~~~~md\n## Next step\n~~~\n## Asked of the operator\n~~~~\n'
-  // A question waits since the time it says, else since its file changed; a note that asks nothing comes last, however old.
-  note(
-    'says',
-    `- ${at(3 * HOUR)
-      .slice(0, 16)
-      .replace('T', ' ')} UTC: ops@example.com?\n${fenced}${'x'.repeat(2000)}`,
-    5 * HOUR,
-  )
-  note('changed', '- Nothing moves until you name a machine.', 4 * HOUR)
-  const quiet = ['- Nothing.', '1. None at the moment.', '_Nothing is asked._', '(none)', 'No open questions.', 'N/A']
-  quiet.forEach((text, n) => note(`quiet-${n}`, text, (6 + n) * HOUR))
-  const { items } = await seen()
-  assert.deepEqual(
-    items.slice(0, 2).map(({ project }) => project),
-    ['changed', 'says'],
-  )
-  assert.match(items[1]!.text!, /UTC: \[email\]\?\n- Run this/)
-  assert.ok(items[1]!.text!.includes(`${fenced}xxx`), items[1]!.text)
-  assert.equal(
-    items[1]!.text!.length + items[1]!.omitted!,
-    `- 2026-12-01 00:00 UTC: [email]?\n${fenced}`.length + 2000,
-    'to the next heading outside a fenced block',
-  )
-
-  // A comment hides nothing, closed or not, above the heading or below it: no question is lost by one.
-  rmSync(projects, { recursive: true })
-  for (const open of ['<!--', '    <!--', '<!-- kept -->', '- <!--\n-->'])
-    for (const [text, shown] of [
-      ['- Dig?', '- Dig?'],
-      ['- Dig?\n<!--\n## Kept\n-->\n- Sow?', '- Dig?\n<!--'],
-    ] as const) {
-      note('comment', text, HOUR)
-      const file = join(projects, 'comment', 'handoff.md')
-      writeFileSync(file, `${open}\n${readFileSync(file, 'utf8')}`)
-      assert.equal((await seen()).items[0]!.text, shown, open)
-    }
-
-  rmSync(projects, { recursive: true })
-  mkdirSync(join(projects, 'closed'), { recursive: true })
-  chmodSync(join(projects, 'closed'), 0)
-  t.after(() => existsSync(join(projects, 'closed')) && chmodSync(join(projects, 'closed'), 0o700))
-  assert.deepEqual(
-    (await seen()).items.map(({ project, unknown }) => [project, unknown]),
-    [['closed', 'the notes do not tell: handoff.md could not be read (EACCES)']],
-  )
-  chmodSync(join(projects, 'closed'), 0o700)
-  rmSync(projects, { recursive: true })
-  writeFileSync(projects, '')
-  assert.deepEqual(await seen(), { items: [], omitted: 0, unknown: 'the notes do not tell: projects in the Host home could not be listed (ENOTDIR)' })
-})
-
-test('notes under the old name are not read or renamed: the answer is unknown, with that name and the new one', async (t) => {
-  const sources = sourcesOf(t, [])
-  const directory = join(sources.home, 'projects', 'old')
-  mkdirSync(directory, { recursive: true })
-  writeFileSync(join(directory, 'HANDOFF.md'), '# Handoff\n\n## Asked of the operator\n- NOT READ\n')
-  assert.deepEqual((await answerOf(sources)).operator.asked, {
-    items: [{ project: 'old', unknown: 'the notes do not tell: HANDOFF.md is not read; rename it to handoff.md' }],
-    omitted: 0,
-  })
-  assert.deepEqual(readdirSync(directory), ['HANDOFF.md'])
 })
 
 test('the Host part says when the health check last ran, nothing without its file, and that the time is not known when the file does not tell it', async (t) => {
@@ -603,6 +528,110 @@ test('the state of each item follows from its Works, its pull requests and the l
 })
 
 const listing = (rows: string[]) => `items:\n${rows.map((row) => `  - { title: T, when: soon, id: ${row} }\n`).join('')}`
+
+test('a question about pull requests is asked while one of them is open or not known, and is over without a write once all are merged or closed; then another may be asked, and nothing is left to answer', async (t) => {
+  const works = [record(1, undefined, { admitted: { ...change, item: 'runs' } })]
+  const { sources, github } = board(t, works, [
+    { number: 1, state: 'OPEN' },
+    { number: 2, state: 'OPEN' },
+  ])
+  const tasks = sources.tasks as Tasks
+  const operate = asking(sources.home, sources.work, () => tasks)
+  const ask = async (id: string, question: string, pulls?: number[]) =>
+    operate['todo.ask'](operations['todo.ask'].params.parse({ project: 'repo', id, question, recommend: 'Yes.', pulls }))
+  const answer = async (id: string) => operate['todo.answer']({ project: 'repo', id, answer: 'Yes' })
+  const become = (number: number, state: string) =>
+    updateState(github, (all) => {
+      all.prs.find((one: { number: number }) => one.number === number).state = state
+    })
+  const reach = (mode: string | undefined) =>
+    updateState(github, (all) => {
+      all.mode = mode
+    })
+  const history = () => tasks.history({ project: 'repo', id: 'both', after: 0, limit: 50 })
+  /** What `status` and `todo.list` say of the item and its question: they never differ. */
+  const seen = async (id = 'both') => {
+    const { operator, todo } = await answerOf(sources)
+    const row = (await todoOf(sources)).items.find((one) => one.id === id)!
+    const { state, because } = todo.items.find((one) => one.project === 'repo')!.list.items.find((one) => one.id === id)!
+    assert.deepEqual([state, because], [row.state, row.because])
+    const asked = operator.asked.items.find((one) => one.item === id)
+    assert.deepEqual(asked?.pulls, row.asked?.pulls)
+    return [state, because, asked?.pulls?.map((one) => `${one.repository}#${one.number} ${one.state ?? one.unknown}`)]
+  }
+  await todo(sources, 'repo', listing(['both', `runs, done: ${at(0).slice(0, 10)}`, 'plain', 'old']))
+  await ask('both', 'Merge both?', [1, 2])
+  await ask('runs', 'Go on?')
+  assert.deepEqual(await seen(), ['waiting', 'the operator is asked: Merge both?', ['test/project#1 open', 'test/project#2 open']])
+  assert.deepEqual(await seen('runs'), ['waiting', `${works[0]!.view.id} runs; the operator is asked: Go on?`, undefined], 'also an item that runs and is done')
+  become(1, 'MERGED')
+  assert.deepEqual((await seen())[2], ['test/project#1 merged', 'test/project#2 open'])
+  become(2, 'CLOSED')
+  const over = [await seen(), history()]
+  assert.deepEqual(over[0], ['to do', 'nothing is linked', undefined])
+  await assert.rejects(answer('both'), { code: 'refused', message: /^id: nothing is asked.*Merge both\?.*was over/ })
+  await ask('both', 'Merge both?', [1, 2])
+  reach('unreachable')
+  const unread = 'could not reach github.com'
+  assert.deepEqual(await seen(), ['waiting', 'the operator is asked: Merge both?', [`test/project#1 ${unread}`, `test/project#2 ${unread}`]])
+  await assert.rejects(ask('both', 'And now?'), { code: 'refused', message: /^question: .*Merge both\?/ })
+  reach(undefined)
+  assert.deepEqual([await seen(), history()], over, 'nothing was written')
+
+  await assert.rejects(ask('old', 'Merge the old one?', [1]), { code: 'refused', message: /^pulls: none of these pull requests is open/ })
+  await ask('plain', 'Merge 99?', [99])
+  assert.equal((await seen('plain'))[0], 'waiting', 'a number that the repository does not have hides no question')
+  await ask('both', 'And now?')
+  assert.deepEqual((await seen()).slice(0, 2), ['waiting', 'the operator is asked: And now?'])
+  // Also where more Projects publish than are listed, and each of them had a question: its own repository is read.
+  const { facts } = sources.work
+  const many = [1, 2, 3, 4, 5].map((n) => ({
+    name: `p-${n}`,
+    path: repositoryAt(join(sources.home, `p-${n}`), `test/p-${n}`),
+    pullRequest: { remote: 'origin', base: 'dev' },
+  }))
+  sources.work.facts = () => ({ ...facts(), projects: [...many, ...facts().projects] })
+  await ask('old', 'Merge the new one?', [3])
+  updateState(github, (all) => {
+    all.prs.push({ number: 3, state: 'CLOSED' })
+  })
+  for (const { name } of many) {
+    await tasks.add({ project: name, id: 'x', title: 'T', when: 'now' })
+    await tasks.ask({ project: name, id: 'x', question: 'Merge?', recommend: 'Yes.', pulls: [3] }, { ended: false })
+  }
+  assert.equal((await seen('old'))[0], 'to do')
+  assert.equal((await answerOf(sources)).pullRequests.omitted, 1, 'the open ones of five repositories are listed')
+  // Not known does not keep an answer out.
+  reach('unreachable')
+  await answer('plain')
+  assert.equal((await seen('plain'))[0], 'to do')
+  // A git host that answers nothing holds neither operation after its write.
+  await tasks.change({ project: 'repo', id: 'plain', pulls: [1] })
+  await ask('plain', 'And this?')
+  reach('hang')
+  assert.match((await answer('plain')).item.because, /did not answer in time/)
+})
+
+test('status gives the questions that wait longest and says how many it left out, each with its detail cut to a share, and todo.list gives a detail whole; with the most pull requests of each the answer stays under its limit', async (t) => {
+  const { sources } = board(t, [], [])
+  const ids = Array.from({ length: 17 }, (_, n) => `q-${n}`)
+  await todo(sources, 'repo', listing(ids))
+  const detail = `Two\nlines ${'ư'.repeat(900)}`
+  for (const id of ids)
+    await (sources.tasks as Tasks).ask(
+      { project: 'repo', id, question: 'Why?', recommend: 'Yes.', detail, pulls: Array.from({ length: 10 }, (_, n) => n + 1) },
+      { ended: false },
+    )
+  // Why a state is not known is long where the directory of the Project is gone.
+  rmSync(sources.work.facts().projects[0]!.path, { recursive: true, force: true })
+  const answer = await answerOf(sources)
+  assert.ok(Buffer.byteLength(JSON.stringify(answer, null, 2)) < 40 * 1024, 'the questions leave the lists room')
+  const { asked } = (await answerOf(sources)).operator
+  assert.deepEqual([asked.items.map(({ item }) => item), asked.omitted], [ids.slice(0, 15), 2])
+  for (const one of asked.items) assert.match(one.detail!, /^Two\nlines ư{100,150}…$/)
+  assert.equal((await todoOf(sources)).items[16]!.asked!.detail, detail)
+})
+
 test('a Work is of the item its record names and of no other; without one it is of an item whose works name it, as are its repair and its review, and never by its key; what belongs to no item and to no topic is named', async (t) => {
   const id = (n: number) => record(n).view.id
   const keyed = (n: number, key: string, project: string, more: object = {}) => record(n, undefined, { admitted: { ...change, project, key, ...more } })

@@ -14,7 +14,10 @@ At once, with date, time and zone and the operator's own words, of which a comme
 | A merge, also of a batch | A comment on each pull request from the Coordinator's account, whose first line is `**Coordinator (model name)**` | The head commit |
 | A release | `handoff.md`, beside those comments | The commit; for a [batch](../../.agents/skills/release/SKILL.md#1-ask-once), each head, then the release commit |
 | A standing rule | `coordinator.md` | What the rule covers |
+| Any other question | Its item, with [`todo_answer`](list-of-the-work.md#ask-the-operator) | What was asked: the record has it |
 | Anything else | `handoff.md` | What was asked |
+
+A merge, a release or a standing rule that was asked with `todo_ask` is answered there too, first. That record is what a client says, and never stands for the one in this table.
 
 **An answer holds for exactly its subject**, also for the next Coordinator. A yes is no yes to another pull request, commit or step. Ask again when it is not recorded so, and when the head has moved, unless a standing rule covers that. One the operator refused is asked again before any merge, whatever a standing rule allows.
 

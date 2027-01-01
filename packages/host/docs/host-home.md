@@ -46,7 +46,7 @@ The Host writes when a client asks: what the operator said on research, a new Pr
 
 - `memory.md` at admission, for [the Workers that get it](../../../docs/operations/add-a-project.md#give-it-its-memory);
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;
-- `handoff.md` for `status`, and it, `coordinator.md` and `memory.md` for `notes.show`;
+- `handoff.md`, `coordinator.md` and `memory.md` for `notes.show`;
 - `project.yml`, `learning/` and the names in `schedules/` for `project.list`;
 - `research/` and `learning/` for a session that asks for the [directions of research](../../research/docs/directions.md), and `research/` and the names and Questions in `schedules/` for these rounds.
 
