@@ -2448,42 +2448,16 @@ test('the topics of a Project stand by the time in their rows, the newest first 
   ])
 })
 
-test('below its name each topic says how often it is asked: its share of the Schedules that ask it, "Paused", "No schedule", and nothing where that is not known or its report is written elsewhere', async () => {
-  const entry = (name: string, project = 'shop', more: object = {}) => ({ name, project, ...more })
-  /** The turn of a Schedule with so many Questions of each topic. */
-  const turn = (name: string, weekly: object | undefined, topics: Record<string, number>) => ({
-    name,
-    questions: Object.entries(topics).flatMap(([topic, count]) => Array.from({ length: count }, (_, n) => ({ title: `${topic} ${n}?`, topic }))),
-    refused: [],
-    resting: 0,
-    ...(weekly && { weekly }),
-  })
+test('below its name a topic without an outline says only that nothing asks it, "Paused" or "No schedule", and has no small line where one asks it', async () => {
+  const entry = (name: string, more: object = {}) => ({ name, project: 'shop', ...more })
+  /** The turn of a Schedule with one Question of each topic. */
+  const turn = (name: string, ...topics: string[]) => ({ name, questions: topics.map((topic) => ({ title: `${topic}?`, topic })), refused: [], resting: 0 })
   const topic = (topic: string, more: object = {}, project = 'shop') => ({ project, topic, title: topic, note: '', insights: [], answers: [], ...more })
   const report = { note: 'Words', updated: '2026-01-14T08:00:00Z' }
   const view: any = { ...scheduled(), schedules: [], results: made().results.map((one: any) => ({ ...one, project: 'shop', topic: undefined })) }
   view.settings = {
-    entries: [
-      ...['hourly', 'two', 'half', 'daily', 'bursts', 'once', 'fortnight', 'month'].map((name) => entry(name)),
-      entry('rests', 'shop', { paused: true }),
-      entry('dark'),
-      entry('broken', 'library'),
-    ],
-    turns: [
-      // Sixteen Questions, one each hour.
-      turn('hourly', { each: 10.5, days: 7 }, { eight: 2, five: 3, most: 11 }),
-      turn('two', { each: 168, days: 7 }, { always: 1 }),
-      turn('half', { each: 3.5, days: 7 }, { daily: 2, some: 1 }),
-      turn('daily', { each: 0.875, days: 7 }, { weekly: 1, both: 1 }),
-      // Five hours each Monday and Thursday.
-      turn('bursts', { each: 2, days: 2 }, { twice: 1, group: 4, both: 5, some: 1 }),
-      turn('once', { each: 0.67, days: 1 }, { weekly2: 1, stands: 1, mixed: 1 }),
-      turn('fortnight', { each: 0.5, days: 1 }, { rare: 1 }),
-      // Five hours on the first day of each month.
-      turn('month', { each: 1.15, days: 0.23 }, { monthly: 1 }),
-      turn('rests', { each: 7, days: 7 }, { rests: 1, mixed: 1, elsewhere: 1 }),
-      turn('dark', undefined, { unknown: 1, stands: 1 }),
-      { name: 'broken', failed: 'no directory' },
-    ],
+    entries: [entry('runs'), entry('rests', { paused: true }), { name: 'broken', project: 'library' }],
+    turns: [turn('runs', 'asked', 'mixed'), turn('rests', 'rests', 'mixed', 'elsewhere'), { name: 'broken', failed: 'no directory' }],
   }
   view.learning = {
     topics: [topic('none'), topic('looked', { ...report, looked: '2026-01-14T09:00:00Z' }), topic('elsewhere', report), topic('far', {}, 'library')],
@@ -2499,28 +2473,14 @@ test('below its name each topic says how often it is asked: its share of the Sch
     ),
   ]
   assert.equal(rows.length, html.match(/id="topic-/g)!.length)
-  assert.deepEqual(Object.fromEntries(rows.map(([, name, , often]) => [name, often])), {
-    Eight: 'Every 8 h',
-    Five: 'Every 5 h',
-    Most: 'Hourly',
-    Always: 'Hourly',
-    Daily: 'Daily',
-    Weekly: 'Weekly',
-    Weekly2: 'Weekly',
-    Twice: 'Twice a week',
-    Group: 'Twice a week',
-    // Of two Schedules: 2 days and 0.875 times; and 3.5 and 2 times.
-    Both: '3 times a week',
-    Some: '6 times a week',
-    Rare: 'Every 2 weeks',
-    Monthly: 'Every 4 weeks',
+  assert.deepEqual(Object.fromEntries(rows.map(([, name, , under]) => [name, under])), {
+    Asked: undefined,
+    // One Schedule that is not paused asks it.
+    Mixed: undefined,
     Rests: 'Paused',
-    // Only the Schedule that is not paused asks it.
-    Mixed: 'Weekly',
     None: 'No schedule',
     Looked: 'No schedule',
-    Unknown: undefined,
-    Stands: undefined,
+    // A report that is written elsewhere, what is not known and what has no Topic.
     Elsewhere: undefined,
     Far: undefined,
     Broken: undefined,
