@@ -251,17 +251,38 @@ const AFTER = /(?:[.,;:!?…*_~`|"'”’\]]|\[\^\d+\])$/
 /** The most of these that are taken off one address. */
 const MOST_AFTER = 10
 /**
- * The addresses of a note: what stands where a link has it, and each word with `://`, up to a `)` or to the address of the link whose words
- * it is. Each is given in the ways it can be meant: as it stands, and without one more of the marks after it, for an address can end in one.
+ * The address that begins at a place of a note, as a reader is given it, and where it ends: at white space, at a `)` that no `(` in it
+ * opened, or at the next `](`. A backslash before a mark is no part of it.
+ */
+function addressAt(note: string, start: number): { address: string; end: number } {
+  let address = ''
+  let open = 0
+  let end = start
+  for (; end < note.length && !/\s/.test(note[end]!) && !note.startsWith('](', end); end++) {
+    if (note[end] === '(') open++
+    else if (note[end] === ')' && open-- === 0) break
+    else if (note[end] === '\\' && /[!-/:-@[-`{-~]/.test(note[end + 1] ?? '') && !note.startsWith('](', end + 1)) end++
+    address += note[end]
+  }
+  return { address, end }
+}
+/**
+ * The addresses of a note: what stands where a link has it, and each word with `://`. A word is given in the ways it can be
+ * meant: as it stands, and without one more of the marks after it, for an address can end in one.
  */
 function addressesIn(note: string): string[][] {
-  const links = [...note.matchAll(/\]\((.*?)\)(?=[\s.,;:!?…*_~`|"'”’\]]|$)/gm)].map(([, address]) => [address!])
-  const bare = [...note.matchAll(/:\/\/(?:(?!\]\(https?:\/\/)[^\s)])*/g)].map(({ 0: rest, index }) => {
-    const ways = [(/[a-z][a-z0-9+.-]*$/i.exec(note.slice(Math.max(0, index - 20), index))?.[0] ?? '') + rest]
+  const found = [...note.matchAll(/\]\(\s*/g)].map(({ 0: begin, index }) => [addressAt(note, index + begin.length).address])
+  let last = 0
+  for (const { index } of note.matchAll(/:\/\//g)) {
+    // One in an address, such as after its `?`, is a part of that.
+    if (index < last) continue
+    const { address, end } = addressAt(note, index)
+    const ways = [(/[a-z][a-z0-9+.-]*$/i.exec(note.slice(Math.max(0, index - 20), index))?.[0] ?? '') + address]
     while (ways.length <= MOST_AFTER && AFTER.test(ways.at(-1)!)) ways.push(ways.at(-1)!.replace(AFTER, ''))
-    return ways
-  })
-  return [...links, ...bare]
+    found.push(ways)
+    last = end
+  }
+  return found
 }
 /** Whether an address is one of these, or the page above or below it: whole parts of the path of the same host, and there alone of what follows a `?`. */
 type Cited = (address: string) => boolean

@@ -560,19 +560,45 @@ test('an address is that of a claim, or of a page above or below it by whole par
     (one) => `${one}…`,
     (one) => `${one}.[^1][^2]`,
     (one) => `**"[${one}]"**...`,
+    (one) => `([a](${one})).`,
+    (one) => `([a](${one}); [b](${one})).`,
+    (one) => `**([a](${one}))**`,
+    (one) => `(xem [a](${one})), rồi`,
+    (one) => `Xem ([a](${one}))`,
+    (one) => `[a](${one})[^1] và bảng (b).`,
+    (one) => `[a](${one})—và (b).`,
+    (one) => `[a](${one})-based (x)`,
+    (one) => `[a](${one} "title")`,
+    (one) => `[a]( ${one} 'title (b)' )x`,
+    (one) => `[${one}](${one})[^1] (x)`,
   ]
-  const isIn = (text: string) =>
-    refusalOf(() => reportOf(answer(NOTE.replace('Cần', () => `${text}\n\nCần`)), { ...BASIS, sources: [TIDES, DIARY, `${site}/tides`, inc] }))
+  const foo = `${site}/Foo_(bar)`
+  const kept = `${site}/2026/https://old.example/a`
+  const cited = [TIDES, DIARY, `${site}/tides`, inc, foo, kept, `${site}/a)b`]
+  const isIn = (text: string, sources = cited) => refusalOf(() => reportOf(answer(NOTE.replace('Cần', () => `${text}\n\nCần`)), { ...BASIS, sources }))
   const refusal = /^địa chỉ không có trong nguồn: /
   const inForms = (addresses: string[]) => forms.flatMap((form) => addresses.map(form))
   assert.deepEqual(
-    inForms([`${site}/tides`, `${site}/tides/a`, inc]).filter((text) => isIn(text) !== undefined),
+    inForms([`${site}/tides`, `${site}/tides/a`, inc, foo, kept, `${foo}/a_(b_(c))`]).filter((text) => isIn(text) !== undefined),
     [],
   )
-  for (const text of inForms([`${site}.other.net/tides`, `${site}/tide`, `${site}/tidesmen`, `${inc}x`])) assert.match(isIn(text) ?? 'taken', refusal, text)
+  const others = [`${site}.other.net/tides`, `${site}/tide`, `${site}/tidesmen`, `${inc}x`, `${foo}x`]
+  for (const text of inForms(others)) assert.match(isIn(text) ?? 'taken', refusal, text)
+  // A backslash before a mark is not shown, and is no part of the address. A `)` that no `(` opened can be one.
+  for (const text of [`[a](${site}/Foo\\_\\(bar\\))x`, `${site}/Foo\\_(bar).`, `[a](${site}/a)b)`, `${site}/a)b`]) assert.equal(isIn(text), undefined, text)
   // The address of a claim as the words of a link hides no other one behind them.
   for (const to of ['https://other.net', '//other.net', 'javascript:x'])
-    for (const end of ['', '.', '**', 'x']) assert.match(isIn(`[${inc}](${to})${end}`) ?? 'taken', refusal, to + end)
+    for (const end of ['', '.', '**', 'x', ')', '[^1]', '-x (b)'])
+      for (const words of [inc, 'a']) assert.match(isIn(`[${words}](${to})${end}`) ?? 'taken', refusal, words + to + end)
+  for (const text of [
+    '[a](//other.net "title")x',
+    '[a](\njavascript:x)x',
+    '[a](<//other.net>)x',
+    `[a](${inc} "https://other.net")`,
+    `[b [a](${inc}](//other.net)x`,
+  ])
+    assert.match(isIn(text) ?? 'taken', text.includes('<') ? /HTML/ : refusal, text)
+  for (const text of [`[a](${site}\\.other.net)`, `${site}\\.other.net`]) assert.match(isIn(text, [TIDES, DIARY, site]) ?? 'taken', refusal, text)
 })
 
 test('an outcome with very many points is taken with each of them once, or refused', () => {
@@ -648,6 +674,7 @@ test('an answer of any size and form is read in a time that grows with its lengt
     added('https://[private]'.repeat(size / 17)),
     answer(NOTE, { ...REST, insights: [{ ...INSIGHT, source: 'https://[private]'.repeat(size / 17) }] }),
     added(']('.repeat(8000)),
+    added('](\\'.repeat(6000)),
     added('a.'.repeat(8000)),
     added('://'.repeat(5000)),
     answer(NOTE, { ...REST, insights: [{ ...INSIGHT, on: '.'.repeat(size) }] }),
