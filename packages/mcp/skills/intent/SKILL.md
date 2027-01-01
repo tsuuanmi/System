@@ -56,6 +56,8 @@ Change the Task until each way holds.
 
 Every Task that changes a repository, also a repair, meets this and the third way of [step 6](#6-compare-the-task-with-their-words-and-the-repository).
 
+Say how many source files and source lines it will likely change, without tests and documents. From 3 files or about 100 lines, consider two things: splitting it into parts, each right and useful alone once merged, or settling its plan first. Neither is an obligation. In System's repository 53 % of first changes up to 100 lines needed repair or failed, 79 % from 101 to 300.
+
 Compare the files it will likely change, with tests and documents, with those of each change that is to be merged: an open pull request (`gh pr diff <number> --name-only`), a running Work (its Task, which `work_show` names and `artifact_read` reads), a finished branch (`git diff --name-only <integration branch>...<branch>`) and each other Task about to be submitted. Not counted are a pull request that is only read or parked, the draft of a group run, and what this Task replaces.
 
 With a file in common, or when one changes an interface that the other uses, in whatever files, join the two when neither is submitted and they are one whole. Otherwise the second waits until the first is merged, closed or no longer counts: give its item `waits_for` with the id of the item of the first, with `todo_change`. That wait ends by itself when the item of the first is done; take it out when the first is closed or no longer counts, or is merged while its item goes on. When the first has no item, add one with its pull request in `pulls`.
