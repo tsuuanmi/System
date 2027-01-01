@@ -35,6 +35,8 @@ The reviewer looks for these, and where no review was needed the Coordinator, be
 
 - What an ordinary document says, also one that states a policy, as [what is on and off](../../../docs/architecture/development-phase.md#what-is-on-and-off).
 - A login, a permission, the merge rule, CI or the Check in a file or part that is [not asked about](conditions.md#what-is-asked), such as a rule in a new section or an operation of `api` newly marked `read: true`, which another device may ask.
+- What a [file that instructs the reviewer](conditions.md#what-is-asked) leads to under another name: a page it imports, the target of a link, a file that settings or a plugin name. Adding the import, the link or the name is asked about, a later change of that other file is not.
+- What a skill or a command tells a reviewer that takes it up by its description.
 - What a case runs.
 - A test loosened, moved with less in it, or given another time limit; a removed row of a table of tests, an early return, or isolation that hides the machine.
 - A skip that does not begin its line.

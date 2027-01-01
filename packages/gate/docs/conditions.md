@@ -56,5 +56,12 @@ It holds the merge while the head is the commit it started from. No timer repeat
 
 The files are `FILES` and the parts `PARTS` in `src/rule.ts`. A part is a section of a document with those under it, a declaration of a source, or a key of a `package.json`. It counts when its text changes, or when it is added, removed or renamed; the comment above a declaration does not.
 
+- **What instructs the reviewer** is asked about whole, in any directory, since a CLI loads it from the commit under review. It is found by its name, in capitals or not:
+  - `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md` and `GEMINI.md`;
+  - everything in `.claude/`, `.codex/` and `.gemini/`, such as settings, rules and agents, but for their `skills/` and `commands/`;
+  - `rules/` and each `*.json` directly in `.agents/`, and everything in a `.claude-plugin/`;
+  - one of these directories, or `.claude/skills`, that is itself a link.
+
+  Not asked about for this reason are a skill or a command, which a CLI offers and no step of a review names, another document, which a reviewer reads as part of the change, and `.mcp.json`, which the [Runtime](../../runtime/README.md) keeps out. [What such a file leads to](what-it-cannot-tell.md#the-change) is not seen.
 - **A script** in `scripts/` is asked about.
 - **A skipped test** is asked about when a new line begins with the call, as in `test.skip(`. Any other line that names a skip is for the review to count.
