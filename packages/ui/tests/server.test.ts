@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { ApiError, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { hostSession, read, readAnswer, type Session } from '../src/read.ts'
@@ -363,6 +364,71 @@ test("every answer allows only the page's own script and style and requests to i
   )
   for (const { headers } of answers)
     assert.deepEqual([headers['content-security-policy'], headers['cache-control'], headers['x-content-type-options']], [policy, 'no-store', 'nosniff'])
+})
+
+test('a text over 1,000 characters goes compressed to a client that takes it so, and every other answer as it is', async (t) => {
+  const { home } = await host(t)
+  const port = await server(t, home)
+  const get = (at: number, path: string, takes?: string) =>
+    new Promise<{ headers: IncomingHttpHeaders; bytes: Buffer }>((resolve, reject) => {
+      const headers = takes === undefined ? {} : { 'accept-encoding': takes }
+      httpRequest({ host: '127.0.0.1', port: at, path, headers, agent: false }, (answer) => {
+        const chunks: Buffer[] = []
+        answer.on('data', (chunk) => chunks.push(chunk)).on('end', () => resolve({ headers: answer.headers, bytes: Buffer.concat(chunks) }))
+      })
+        .on('error', reject)
+        .end()
+    })
+  const open = { br: brotliDecompressSync, gzip: gunzipSync }
+  const whole = await get(port, '/')
+  const page = whole.bytes.toString()
+  assert.match(page, /^<!DOCTYPE html>[^]*<\/html>\s*$/)
+  const { date: _, ...plain } = whole.headers
+  for (const [takes, coding] of [
+    ['gzip, deflate, br, zstd', 'br'],
+    ['gzip;q=1.0, br;q=0.001', 'br'],
+    ['GZIP , BR', 'br'],
+    ['gzip', 'gzip'],
+    ['br;q=0, gzip', 'gzip'],
+    ['br ; Q=0.000,gzip;q=0.5', 'gzip'],
+    ['gzip, *;q=0', 'gzip'],
+    [undefined, undefined],
+    ['', undefined],
+    ['identity', undefined],
+    ['deflate, x-br, gzip-9', undefined],
+    ['br;q=0, gzip;q=0.0', undefined],
+    ['gzip;q=none', undefined],
+    // It names neither, and takes the text as it is too.
+    ['*', undefined],
+    ['*;q=0', undefined],
+  ] as const) {
+    const { headers, bytes } = await get(port, '/', takes)
+    assert.equal(headers['content-encoding'], coding, takes)
+    assert.equal((coding ? open[coding](bytes) : bytes).toString(), page, takes)
+    const { date: _, ...others } = headers
+    assert.deepEqual(others, { ...plain, vary: 'accept-encoding', ...(coding && { 'content-encoding': coding }) }, takes)
+  }
+
+  // The view of a Host that is not reached is `{"error":"…"}`, 12 characters and the reason.
+  for (const [length, coding] of [
+    [1000, undefined],
+    [1001, 'br'],
+  ] as const) {
+    const reason = 'é'.repeat(length - 12)
+    const failing = await server(t, home, {
+      open: () => {
+        throw new Error(reason)
+      },
+    })
+    const { headers, bytes } = await get(failing, '/view.json', 'gzip, br')
+    assert.equal(headers['content-encoding'], coding, `${length} characters`)
+    assert.equal((coding ? open[coding](bytes) : bytes).toString(), `{"error":"${reason}"}`)
+  }
+
+  const icon = await get(port, '/icon-512.png', 'gzip, br')
+  assert.ok(icon.bytes.length > 1000)
+  assert.deepEqual([icon.headers['content-type'], icon.headers['content-encoding'], icon.headers.vary], ['image/png', undefined, undefined])
+  assert.equal(icon.bytes.toString('latin1', 1, 4), 'PNG')
 })
 
 const item = (id: string, more: object = {}) => ({
