@@ -1,6 +1,6 @@
 /**
  * The `research-flow` row: about once a minute it takes each Topic of the Projects that are given to the Host one step on (`rounds.ts`),
- * in a thread of its own, admits the Works that the step asks for, those of a judgement and a report among them, and marks the results that were judged. Nothing of it is kept here but why each Topic stood still.
+ * in a thread of its own, admits the Works that the step asks for, those of a judgement and a report among them, marks the results that were judged and puts what was approved on the work list. Nothing of it is kept here but why each Topic stood still.
  */
 import { existsSync, readdirSync } from 'node:fs'
 import { homedir, hostname, userInfo } from 'node:os'
@@ -39,9 +39,19 @@ const configSchema = z
 const LIMIT_MS = 10 * 60_000
 /** A heap that runs out ends the thread and not the Host. */
 const HEAP_MB = 1024
+const NO_LIST = 'this Host has no work list'
+
+/** What a look asks of the work lists, which the Host holds. Each throws an `ApiError` where there is none. */
+export interface WorkLists {
+  /** Adds the item, or finds it there. */
+  add(item: Parameters<Host['list']>[0]): Promise<void>
+  /** When each of these items was done, by the day or the time, of those that are; one that was only read about is not. */
+  finished(project: string, items: string[]): Promise<Record<string, string>>
+}
 
 export interface FlowService {
-  start(): void
+  /** Without `lists` nothing that was approved goes on a work list. */
+  start(lists?: WorkLists): void
   /** No turn begins after this, and one that goes on is ended; it is done once no admission of it is open. */
   stop(): Promise<void>
   /** Why nothing was asked under the Topic at the last turn, or nothing while its round runs. */
@@ -84,6 +94,7 @@ export function apply(ctx: Context, raw: unknown): void {
   let timer: NodeJS.Timeout | undefined
   let turning: Promise<void> | undefined
   let stopping = new AbortController()
+  let lists: WorkLists | undefined
 
   /** Admits the Work of the key, or finds it: also one whose Task was made anew after a stop came before its receipt. */
   async function admitted(order: Parameters<typeof work.submit>[0] & { key: string }): Promise<{ work: string } | { refused: string }> {
@@ -167,6 +178,23 @@ export function apply(ctx: Context, raw: unknown): void {
           return { refused: error instanceof ApiError ? error.message : 'the mark could not be written' }
         }
       },
+      async list(item) {
+        if (!lists) return { refused: NO_LIST }
+        try {
+          await lists.add(item)
+          return {}
+        } catch (error) {
+          return { refused: error instanceof ApiError ? error.message : 'the item could not be written' }
+        }
+      },
+      async finished({ project, items }) {
+        if (!lists) return { refused: NO_LIST }
+        try {
+          return { done: await lists.finished(project, items) }
+        } catch (error) {
+          return { refused: error instanceof ApiError ? error.message : 'the list could not be read' }
+        }
+      },
     }
   }
 
@@ -214,8 +242,9 @@ export function apply(ctx: Context, raw: unknown): void {
   }
 
   const service: FlowService = {
-    start() {
+    start(given) {
       if (timer) return
+      lists = given
       stopping = new AbortController()
       timer = setInterval(tick, everySeconds * 1000)
       timer.unref()

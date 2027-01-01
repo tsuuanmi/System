@@ -1540,7 +1540,7 @@ export const operations = {
     summary:
       'Hand in one thing that the operator said about research: a new direction, that one is approved or paused, feedback on a direction or a Topic, or their answer to a result. Call it only with what the operator said, in their own words, and never on your own judgement: a direction that they did not approve or a result that they did not answer stays as it is. Only a session on the machine of the Host has this. ' +
       'Read with direction.list first, tell the operator what waits, and give the seen of the thing that they answered. A new direction is approved at once. ' +
-      'It leaves one file, as a press on the dashboard does; a program outside the Host carries it out, within 20 minutes as a rule, and until then direction.list and topic.show give it as done. Where the Host itself asks the Questions, an approval or a pause holds for them within minutes, also while its file waits. After a late or lost answer look there first: the same words sent twice are two.',
+      'It leaves one file, as a press on the dashboard does, and until it is carried out direction.list and topic.show give it as done. Where the Host itself asks the Questions it carries the file out at its next look, within minutes; elsewhere a program outside the Host does, within 20 minutes as a rule. After a late or lost answer look there first: the same words sent twice are two.',
     read: false,
     local: true,
     params: z

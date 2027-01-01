@@ -343,8 +343,8 @@ test('a page that another Work wrote since the report was asked for stays, and t
 })
 
 test('what is private stands nowhere in the Task, which is sent all the same, and an address that lost a part of it is whole again on the page', async () => {
-  const secrets = ['blue heron', 'pier9', 'ann@example.com', '10.0.0.5', '10.0.0.6', 'keeper']
-  const aims = { ...DIRECTION, title: 'Tides of Blue Heron', known: ['A clock for ann@example.com.'], private: ['blue heron', 'pier9'] }
+  const secrets = ['blue heron', 'pier9', 'ann@example.com', '10.0.0.5', '10.0.0.6', 'keeper', '4711']
+  const aims = { ...DIRECTION, title: 'Tides of Blue Heron', known: ['A clock for ann@example.com.'], private: ['blue heron', 'pier9', '4711'] }
   const direction = { ...aims, feedback: [{ at: '2026-12-30', text: 'Ask the keeper.' }] }
   const outline = {
     ...TOPIC,
@@ -360,10 +360,19 @@ test('what is private stands nowhere in the Task, which is sent all the same, an
   }
   const [one, two, three] = ['https://10.0.0.5/tides', 'https://10.0.0.6/tides', 'https://10.0.0.5/tides/pier9']
   const claims = { C1: { ...claim, source: one }, C2: { ...claim, source: two }, C3: { ...claim, source: three } }
-  const s = judged({ claims, rounds: [round(1, { measure: ['How tall is the blue  heron?'] })] }, outline)
+  const s = judged({ claims, rounds: [round(1, { measure: ['How tall is the blue  heron?', { 'by pier9': ['a', 'Blue Heron'] }] })] }, outline)
   s.put('research/directions/tides.yml', direction)
   s.put('research/held.yml', [
     { id: 'O1', topic: 'tables', kind: 'operations', what: 'Write to ann@example.com.', level: 'low', state: 'proposed', same: 'O0', at: START },
+    {
+      id: 'O2',
+      topic: 'tables',
+      kind: 'operations',
+      what: ['Ask the keeper.', { of: 'pier9', pier9: 7, boats: 4711 }],
+      level: 'low',
+      state: 'proposed',
+      at: START,
+    },
   ])
   s.put('learning/tables.yml', { topic: 'tables', title: 'Old', updated: START, work: work(80), insights: [], note: '> [!summary] Of pier9' })
   await s.look()
@@ -380,7 +389,8 @@ test('what is private stands nowhere in the Task, which is sent all the same, an
     '   Source: https://[private]/tides#2\n',
     '   Source: https://[private]/tides/[private]\n',
     '"what": "Write to [private]."',
-    '["How tall is the [private]?"]',
+    '"what": ["Ask the [private].", {"of": "[private]", "[private]": 7, "boats": "[private]"}]',
+    '["How tall is the [private]?", {"by [private]": ["a", "[private]"]}]',
     'PRESENT REPORT:\n> [!summary] Of [private]',
   ])
     assert.ok(context!.includes(part), part)
@@ -491,6 +501,48 @@ test('an answer is refused for each rule that it breaks, and an insight with a f
       ['P1', 'moderate'],
     ],
   )
+})
+
+test('an address is that of a claim, or of a page above or below it by whole parts of its path on the same host', () => {
+  const taken = (source: string, address: string) => {
+    const basis = { ...BASIS, sources: [TIDES, DIARY, source] }
+    const isTaken = (text: string) => {
+      try {
+        return reportOf(text, basis) !== undefined
+      } catch (error) {
+        assert.match((error as Error).message, /không có trong nguồn/)
+        return false
+      }
+    }
+    const [page, insight] = [
+      isTaken(answer(NOTE.replace('Cần', () => `[a](${address}) Cần`))),
+      isTaken(answer(NOTE, { ...REST, insights: [{ ...INSIGHT, source: address }] })),
+    ]
+    assert.equal(page, insight, address)
+    return page
+  }
+  const site = 'https://site.example'
+  const cases: [is: boolean, source: string, address: string][] = [
+    [false, site, `${site}.other.net`],
+    [false, site, `${site}:8080/a`],
+    [false, site, `${site}@other.net/a`],
+    [false, site, 'https://a@site.example/a'],
+    [true, site, `${site}/`],
+    [true, site, `${site}/a/b?c=1`],
+    [false, `${site}/tide`, `${site}/tides`],
+    [false, `${site}/tides`, `${site}/tide`],
+    [false, `${site}/a`, `${site}/a/../b`],
+    [true, `${site}/a/b?c=1`, `${site}/a`],
+    [true, `${site}/a/b?c=1`, `${site}/a/b`],
+    [true, `${site}/a/b?c=1`, `${site}/a/b?c=1#d`],
+    [true, `${site}/a/b?c=1`, `${site}/a/b?c=1&d=2`],
+    [false, `${site}/a/b?c=1`, `${site}/a/b?c=12`],
+    [false, `${site}/a/b?c=1`, `${site}/a/b/d`],
+    [true, `${site}/a_(b)`, `${site}/a_(b)`],
+  ]
+  for (const [is, source, address] of cases) assert.equal(taken(source, address), is, `${address} for ${source}`)
+  // A sentence that ends with an address.
+  assert.ok(reportOf(answer(NOTE.replace('Cần', () => `Xem ${TIDES}. Cần`)), BASIS))
 })
 
 test('an outcome with very many points is taken with each of them once, or refused', () => {

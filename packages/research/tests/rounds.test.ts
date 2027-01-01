@@ -262,11 +262,15 @@ function held(outcomes: object[] = results({}, { topic: 'pools' }, { kind: 'oper
   for (const topic of ['tables', 'pools'])
     s.put(`research/state/${topic}.json`, { ...EMPTY, rounds: [judged(1, START, MINE)], waiting: [waits(1), waits(2), waits(3)] })
   s.at(1)
+  let presses = 0
   return {
     ...s,
     stands: async () => Object.values(Object.fromEntries(await turn(s.home, s.host))),
     asked: () => s.orders.map(({ topic }) => topic),
-    press: (at: string, what: object) => s.put('research/inbox/p-0000000000000001.json', { id: 'p-0000000000000001', at, by: 'dashboard', ...what }),
+    press: (at: string, what: object) => {
+      const id = `p-${String(++presses).padStart(16, '0')}`
+      s.put(`research/inbox/${id}.json`, { id, at, by: 'dashboard', ...what })
+    },
   }
 }
 
@@ -456,7 +460,7 @@ test('a word of the operator on a Topic opens once what was not found, with thre
   assert.deepEqual([await s.look(), now()], [over, ['done', 'not-found', undefined, undefined]])
 })
 
-test('each word of the operator lets every Topic of the direction ask one more round, also while it waits in the inbox, and a word from before or a mark done lets none', async () => {
+test('each word of the operator lets every Topic of the direction ask one more round, also in the look that carries it out, and a word from before or a mark done lets none', async () => {
   const [EARLIER, LATER] = ['2026-12-31T04:48:59Z', '2026-12-31T05:00:00Z']
   const four = (more: object) => results({}, {}, {}, more)
   const feedback = (at: string) => ({ feedback: [{ at, text: 'Shorter.' }] })
@@ -836,7 +840,7 @@ test('what cannot be used and a Task that would hold what is private stop their 
   assert.equal(s.orders.length, 1)
 })
 
-test('a pause or an approval that waits in the inbox counts as done, the last one said wins, and where one cannot be read nothing is sent', async () => {
+test('a pause or an approval in the inbox holds for the Topics of the same look, the last one said wins, and where one cannot be read nothing is sent', async () => {
   const s = site()
   s.put('research/directions/other.yml', { ...DIRECTION, state: 'proposed' })
   s.put('research/topics/pools.yml', { ...OUTLINE, direction: 'other' })
@@ -845,11 +849,9 @@ test('a pause or an approval that waits in the inbox counts as done, the last on
   const press = (n: number, at: string, kind: string, direction: string) =>
     s.put(`research/inbox/p-${String(n).padStart(16, '0')}.json`, { id: `p-${String(n).padStart(16, '0')}`, at, by: 'dashboard', kind, direction })
   const held = 'the state of its direction is not approved'
-  const files = (part: string) => readdirSync(s.file(part)).map((name) => [name, readFileSync(s.file(`${part}/${name}`), 'utf8')])
   // The ID of the later one stands first.
   press(2, '2026-12-31T04:00:00Z', 'approve', 'tides')
   press(1, '2026-12-31T04:01:00Z', 'pause', 'tides')
-  const before = [files('research/inbox'), files('research/directions')]
   assert.deepEqual(Object.fromEntries(await turn(s.home, s.host)), { 'garden/tables': held, 'garden/pools': held })
   assert.equal(s.orders.length, 0)
   press(3, '2026-12-31T04:02:00Z', 'approve', 'other')
@@ -858,8 +860,6 @@ test('a pause or an approval that waits in the inbox counts as done, the last on
     s.orders.map(({ topic }) => topic),
     ['pools'],
   )
-  rmSync(s.file('research/inbox/p-0000000000000003.json'))
-  assert.deepEqual([files('research/inbox'), files('research/directions')], before)
 
   press(4, '2026-12-31T04:03:00Z', 'approve', 'tides')
   s.put('research/inbox/p-0000000000000005.json', '{"heron')

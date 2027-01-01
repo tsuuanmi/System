@@ -18,12 +18,12 @@ aDay: 6
 `aDay` is how many of its own Questions each Topic may ask in a UTC day, 12 without it. An outline with `a_day` has its own number.
 
 - **The Project then belongs to the Host alone.** A program outside the Host that asks the same Topics must leave the Project alone from that moment: two writers of one state, outline, page or list of outcomes lose what one of them wrote.
-- **Take it back** by removing the file or writing another word after `by`. The file is read at each look, so neither needs a restart. A look that is going on may still send its Questions; Works that run go on. The state stays in its form, and the key of a Question is the same in both programs, so neither asks again what the other asked. Look first that [no outcome is half moved](report.md#what-is-offered).
+- **Take it back** by removing the file or writing another word after `by`. The file is read at each look, so neither needs a restart. A look that is going on may still send its Questions; Works that run go on. The state stays in its form, and the key of a Question is the same in both programs, so neither asks again what the other asked. Look first that [no word is half done](directions.md#when-the-host-carries-a-word-out) and [no outcome half moved](report.md#what-is-offered).
 - A release of the Host without this row asks nothing, whatever the file says: take the Project back before you go back to one.
 
 ## What a look does
 
-About once a minute the Host takes each Topic whose outline is `active` and whose direction is `approved` one step on. An approval or a pause that waits in [`inbox/`](directions.md#hand-in-what-the-operator-said) counts as done, of several the last one said, and its file stays there:
+About once a minute the Host [carries out what the operator said](directions.md#when-the-host-carries-a-word-out), puts [what they approved on the work list](report.md#what-the-operator-approved), and then takes each Topic whose outline is `active` and whose direction is `approved` one step on. An approval or a pause that still waits in `inbox/` counts as done, of several the last one said:
 
 1. **It follows the round that is open.** A Question without a Work is submitted, and the status and result of each Work are written down.
 2. **It takes in what others asked under the Topic.** A Work asked by hand joins the open round or opens one. One of a Schedule joins an open round, and opens one when it waited for more than 6 hours and the Topic does not [hold](#when-a-topic-holds). The first round of a Topic takes in at most 12 results from before `since` of the outline, the newest of each title.
@@ -33,7 +33,7 @@ About once a minute the Host takes each Topic whose outline is `active` and whos
 
 In the same looks it has the [report](report.md) written, also of a Topic that is `done` until its last one is, and then sorts which outcomes of the Project are offered.
 
-`research/state/<topic>.json` holds the rounds. `research/events.jsonl` gets one line for each Question that is sent or taken in, [those of a judgement](judgement.md#what-follows-from-an-answer) and [those of a report](report.md#where-it-goes). When somebody else writes the state during a look, the look ends there and the next one goes on from what they wrote.
+`research/state/<topic>.json` holds the rounds. `research/events.jsonl` gets one line for each word of the operator, for each Question that is sent or taken in, [those of a judgement](judgement.md#what-follows-from-an-answer) and [those of a report](report.md#where-it-goes). When somebody else writes the state during a look, the look ends there and the next one goes on from what they wrote.
 
 ## When a point is settled
 
@@ -76,6 +76,8 @@ The Task of a Question that would hold one of these is not sent, and the Topic s
 | Results of its direction wait for the operator's answer | [Answer one](directions.md#hand-in-what-the-operator-said), or say something on the direction or a Topic of it: [each word opens one round](#when-a-topic-holds) |
 | `research/outcomes.yml` cannot be used | Mend that file. How many results wait is not known, so a Topic that asked a round of its own before opens no other |
 | No new report is written, one is not yet in its place, or what came of the reports is not sorted | [What the reason in brackets asks for](report.md#when-none-is-written) |
+| A word of the operator is not carried out yet | Mend the file that the reason names: [the word waits for it](directions.md#when-the-host-carries-a-word-out). The rounds go on |
+| What was approved is not all on the work list | [What the reason asks for](report.md#what-the-operator-approved). The rounds go on |
 | `research/inbox` cannot be used | Mend or remove the file in it that `topic.show` names in `unread`: it may be a pause, so no Topic of the Project goes on |
 | The state file was changed by another writer, or the last turn did not come to its end | Nothing, unless it stays: the next look tries again |
 | The outline, the direction or the state file cannot be used | Mend that file. The Host leaves a state that it cannot read as it is |

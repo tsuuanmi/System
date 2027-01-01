@@ -13,7 +13,7 @@ summary: Which package owns what and is built on what, what each may import, and
 | [`host`](host/README.md) | Starting, serving and stopping a Host, its home, its install and its update | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis), DSH |
 | [`mcp`](mcp/README.md) | The MCP way to a Host, on stdio and over HTTP | [Official MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) |
 | [`merge`](merge/README.md) | One pass over the open pull requests, drafts too: merging what the gate allows | `gate`, `gh`, `git`, a systemd timer |
-| [`research`](research/README.md) | The stored results of research, the marks of what became of them, and the removal of raw text; the one reader of the directions, the outlines and the text of joined reports, and the one writer of what the operator says of them; the rounds of Questions of a Topic, their judgement and its report | DSH storage, `yaml`, zod |
+| [`research`](research/README.md) | The stored results of research, the marks of what became of them, and the removal of raw text; the one reader of the directions, the outlines and the text of joined reports, and the one writer of what the operator says of them; what the Host does of what the operator says there; the rounds of Questions of a Topic, their judgement and its report | DSH storage, `yaml`, zod |
 | [`runtime`](runtime/README.md) | Attempts of the Workers with a command line | Claude Code, Codex, Antigravity CLIs; DSH; `git` |
 | [`schedule`](schedule/README.md) | Declared Schedules and their Questions | Cordis, `yaml`, zod, `systemd-analyze` on Linux |
 | [`ui`](ui/README.md) | The dashboard | `node:http`, `yaml`, `tailscale` |

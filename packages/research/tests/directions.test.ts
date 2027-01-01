@@ -16,11 +16,13 @@ import fs, {
 import { syncBuiltinESMExports } from 'node:module'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { ApiError, machineOperations, type Input, type OperationName } from '@system/api'
 import { call, request, socketPath } from '@system/api/socket'
 import { createInbox } from '@system/research/inbox'
-import { stringify } from 'yaml'
+import { parse, stringify } from 'yaml'
 import { serveHost, temporaryHome } from '../../host/tests/support/process.ts'
+import { until } from '../../host/tests/support/wait.ts'
 import { apply, type ResearchService } from '../src/index.ts'
 import { inThread } from '../src/thread.ts'
 
@@ -72,6 +74,7 @@ async function site(t: TestContext) {
   const rows = [
     { id: 'schedule', config: { schedules: SCHEDULE } },
     { id: 'machines', config: { names: ['laptop'] } },
+    { id: 'research-flow', config: { everySeconds: 1 } },
   ]
   writeFileSync(join(home, 'cordis.patch.yml'), stringify(rows))
   const { DSH_HOME: _, ...env } = process.env
@@ -464,80 +467,155 @@ test('a long answer comes in pages, each entry that was shortened says so, and a
   }
 })
 
-test('each kind of word that is handed in is one file that the reader of the page takes and shows as done', LIMIT, async (t) => {
-  const { home, ask, inbox, files, seen } = await site(t)
-  const page = createInbox(home, 'dashboard')
-  const before = new Set<string>()
-  /** Hands it in, holds the one new file to what it must be, and gives what the page then has. */
-  const say = async (params: object, fields: object, title: string, words: string, state: string) => {
-    const { id, file } = await ask('research.say', { project: 'shop', ...params } as never)
-    const [name, ...more] = files().filter((one) => !before.has(one))
-    assert.deepEqual([name, more, file], [`${id}.json`, [], `projects/shop/research/inbox/${id}.json`])
-    before.add(name!)
-    const { at, ...held } = JSON.parse(readFileSync(join(inbox, name!), 'utf8'))
-    assert.equal(new Date(at).toISOString(), at)
-    const { kind } = params as { kind: string }
-    assert.deepEqual(held, { id, by: 'session', kind, ...fields, shown: { title, words, state } })
-    const { learning, feedback } = page.shown()
-    const { directions, results, refused } = learning.research
-    assert.deepEqual([refused, feedback.refused], [[], []])
-    const states = new Map([...directions.map((d) => [d.direction, d.state] as const), ...results.map((r) => [r.id, r.state] as const)])
-    return { states, directions, feedback }
-  }
-  const goal = 'Why do orders\nget lost?'
-  const started = await say({ kind: 'direction', goal: ` ${goal} ` }, { goal }, 'New direction', 'Start', '')
-  assert.deepEqual(
-    started.feedback.starting.map((one) => one.goal),
-    [goal],
-  )
-  const approve = { kind: 'approve', direction: 'cheap', seen: (await seen()).get('cheap') }
-  assert.equal((await say(approve, { direction: 'cheap' }, 'Cheaper runs', 'Approve', 'proposed')).states.get('cheap'), 'approved')
-  const pause = { kind: 'pause', direction: 'orders', seen: (await seen()).get('orders') }
-  assert.equal((await say(pause, { direction: 'orders' }, 'Fewer lost orders', 'Pause', 'approved')).states.get('orders'), 'paused')
-  const about = { direction: 'cheap', text: 'x'.repeat(1000) }
-  const told = await say({ kind: 'feedback', ...about, seen: (await seen()).get('cheap') }, about, 'Cheaper runs', 'Send', 'approved')
-  assert.deepEqual(
-    told.directions.find((one) => one.direction === 'cheap')!.feedback.map((one) => one.text),
-    [about.text],
-  )
-  const good = { topic: 'retries', text: 'Good.' }
-  const onTopic = await say({ kind: 'feedback', ...good }, good, 'Retries', 'Send', '')
-  assert.deepEqual(
-    onTopic.feedback.said.map((one) => one.text),
-    ['Good.'],
-  )
-  const shown = await ask('topic.show', { project: 'shop', topic: 'retries' })
-  assert.deepEqual(
-    shown.feedback!.map((one) => one.text),
-    ['Good.', 'Shorter.'],
-  )
-  // A Topic that only a Schedule names.
-  await say({ kind: 'feedback', topic: 'weekly', text: 'Good.' }, { topic: 'weekly', text: 'Good.' }, 'weekly', 'Send', '')
-  const waits = await ask('topic.show', { project: 'shop', topic: 'weekly' })
-  assert.deepEqual([waits.feedback!.map((one) => one.text), waits.outline, waits.report], [['Good.'], undefined, undefined], 'also of a Topic without a file')
-  for (const [id, said, words, state] of [
-    ['O1', 'used', 'Use', 'proposed'],
-    ['O2', 'approved', 'Approve', 'proposed'],
-    ['O3', 'dropped', 'Drop', 'later'],
-    ['O4', 'unused', 'Not used', 'done'],
-    ['O4', 'used', 'Used', 'unused'],
-  ] as const) {
-    const params = { kind: 'answer', topic: 'retries', result: id, said, seen: (await seen()).get(id) }
-    const { states } = await say(params, { outcome: id, topic: 'retries', said }, `What ${id} says`, words, state)
-    assert.equal(states.get(id), said)
-  }
-  const left = await ask('direction.list', { waiting: true })
-  assert.deepEqual([left.directions, left.results, left.starting.items.map((one) => one.goal)], [[], [], [goal]], 'what was answered waits no longer')
+test(
+  'each kind of word that is handed in is one file that the reader of the page takes and shows as done, and the Host carries each out once the Project is given to it',
+  LIMIT,
+  async (t) => {
+    const { home, put, ask, inbox, files, seen } = await site(t)
+    const page = createInbox(home, 'dashboard')
+    const before = new Set<string>()
+    /** Hands it in, holds the one new file to what it must be, and gives what the page then has. */
+    const say = async (params: object, fields: object, title: string, words: string, state: string) => {
+      const { id, file } = await ask('research.say', { project: 'shop', ...params } as never)
+      const [name, ...more] = files().filter((one) => !before.has(one))
+      assert.deepEqual([name, more, file], [`${id}.json`, [], `projects/shop/research/inbox/${id}.json`])
+      before.add(name!)
+      const { at, ...held } = JSON.parse(readFileSync(join(inbox, name!), 'utf8'))
+      assert.equal(new Date(at).toISOString(), at)
+      const { kind } = params as { kind: string }
+      assert.deepEqual(held, { id, by: 'session', kind, ...fields, shown: { title, words, state } })
+      const { learning, feedback } = page.shown()
+      const { directions, results, refused } = learning.research
+      assert.deepEqual([refused, feedback.refused], [[], []])
+      const states = new Map([...directions.map((d) => [d.direction, d.state] as const), ...results.map((r) => [r.id, r.state] as const)])
+      return { states, directions, feedback }
+    }
+    const goal = 'Why do orders\nget lost?'
+    const started = await say({ kind: 'direction', goal: ` ${goal} ` }, { goal }, 'New direction', 'Start', '')
+    assert.deepEqual(
+      started.feedback.starting.map((one) => one.goal),
+      [goal],
+    )
+    const approve = { kind: 'approve', direction: 'cheap', seen: (await seen()).get('cheap') }
+    assert.equal((await say(approve, { direction: 'cheap' }, 'Cheaper runs', 'Approve', 'proposed')).states.get('cheap'), 'approved')
+    const pause = { kind: 'pause', direction: 'orders', seen: (await seen()).get('orders') }
+    assert.equal((await say(pause, { direction: 'orders' }, 'Fewer lost orders', 'Pause', 'approved')).states.get('orders'), 'paused')
+    const about = { direction: 'cheap', text: 'x'.repeat(1000) }
+    const told = await say({ kind: 'feedback', ...about, seen: (await seen()).get('cheap') }, about, 'Cheaper runs', 'Send', 'approved')
+    assert.deepEqual(
+      told.directions.find((one) => one.direction === 'cheap')!.feedback.map((one) => one.text),
+      [about.text],
+    )
+    const good = { topic: 'retries', text: 'Good.' }
+    const onTopic = await say({ kind: 'feedback', ...good }, good, 'Retries', 'Send', '')
+    assert.deepEqual(
+      onTopic.feedback.said.map((one) => one.text),
+      ['Good.'],
+    )
+    const shown = await ask('topic.show', { project: 'shop', topic: 'retries' })
+    assert.deepEqual(
+      shown.feedback!.map((one) => one.text),
+      ['Good.', 'Shorter.'],
+    )
+    // A Topic that only a Schedule names.
+    await say({ kind: 'feedback', topic: 'weekly', text: 'Good.' }, { topic: 'weekly', text: 'Good.' }, 'weekly', 'Send', '')
+    const waits = await ask('topic.show', { project: 'shop', topic: 'weekly' })
+    assert.deepEqual([waits.feedback!.map((one) => one.text), waits.outline, waits.report], [['Good.'], undefined, undefined], 'also of a Topic without a file')
+    for (const [id, said, words, state] of [
+      ['O1', 'used', 'Use', 'proposed'],
+      ['O2', 'approved', 'Approve', 'proposed'],
+      ['O3', 'dropped', 'Drop', 'later'],
+      ['O4', 'unused', 'Not used', 'done'],
+      ['O4', 'used', 'Used', 'unused'],
+    ] as const) {
+      const params = { kind: 'answer', topic: 'retries', result: id, said, seen: (await seen()).get(id) }
+      const { states } = await say(params, { outcome: id, topic: 'retries', said }, `What ${id} says`, words, state)
+      assert.equal(states.get(id), said)
+    }
+    const left = await ask('direction.list', { waiting: true })
+    assert.deepEqual([left.directions, left.results, left.starting.items.map((one) => one.goal)], [[], [], [goal]], 'what was answered waits no longer')
 
-  // One that the program did not carry out is told, without its reason.
-  const name = files().find((one) => JSON.parse(readFileSync(join(inbox, one), 'utf8')).outcome === 'O2')!
-  const press = JSON.parse(readFileSync(join(inbox, name), 'utf8'))
-  mkdirSync(join(inbox, 'refused'))
-  writeFileSync(join(inbox, name), JSON.stringify({ ...press, taken: { at: new Date().toISOString(), result: 'refused', why: 'secret' } }))
-  renameSync(join(inbox, name), join(inbox, 'refused', name))
-  const { refused } = await ask('direction.list', {})
-  assert.deepEqual(refused, { items: [{ project: 'shop', at: press.at, kind: 'answer', topic: 'retries', result: 'O2', said: 'approved' }], omitted: 0 })
-})
+    // One that the program did not carry out is told, without its reason.
+    const name = files().find((one) => JSON.parse(readFileSync(join(inbox, one), 'utf8')).outcome === 'O2')!
+    const press = JSON.parse(readFileSync(join(inbox, name), 'utf8'))
+    mkdirSync(join(inbox, 'refused'))
+    writeFileSync(join(inbox, name), JSON.stringify({ ...press, taken: { at: new Date().toISOString(), result: 'refused', why: 'secret' } }))
+    renameSync(join(inbox, name), join(inbox, 'refused', name))
+    const { refused } = await ask('direction.list', {})
+    assert.deepEqual(refused, { items: [{ project: 'shop', at: press.at, kind: 'answer', topic: 'retries', result: 'O2', said: 'approved' }], omitted: 0 })
+
+    // Nobody carries them out until the Project is given to the Host, and then its next look does.
+    const research = join(home, 'projects/shop/research')
+    const yml = (path: string) => parse(readFileSync(join(research, path), 'utf8'))
+    const waiting = files()
+    const words = waiting.map((one) => JSON.parse(readFileSync(join(inbox, one), 'utf8')))
+    assert.equal(words.length, 10)
+    put('research/flow.yml', { by: 'host' })
+    await until(
+      () => files().every((one) => one === 'taken'),
+      async () => `${files()} ${JSON.stringify((await ask('topic.show', { project: 'shop', topic: 'retries' })).flow)}`,
+      30_000,
+    )
+    // One is about a Topic without an outline, which only a Schedule names.
+    const weekly = words.find((one) => one.topic === 'weekly')
+    const [done, not] = ['taken', 'refused'].map((part) => readdirSync(join(inbox, part)).sort())
+    assert.deepEqual([done, not], [waiting.filter((one) => one !== `${weekly.id}.json`), [name, `${weekly.id}.json`].sort()])
+    const said = (find: (one: any) => boolean) => {
+      const { at, by } = words.findLast(find)
+      return { at, by }
+    }
+    assert.deepEqual(yml('directions/why-do-orders-get-lost.yml'), {
+      ...{ title: 'Why do orders get lost?', goal: 'Why do orders get lost?', state: 'approved' },
+      approved: said((one) => one.kind === 'direction'),
+      topics: [],
+    })
+    const cheap = yml('directions/cheap.yml')
+    assert.deepEqual(
+      [cheap.state, cheap.approved, cheap.feedback],
+      ['approved', said((one) => one.kind === 'approve'), [{ ...said((one) => one.direction === 'cheap' && one.text), text: about.text }]],
+    )
+    assert.deepEqual([yml('directions/orders.yml').state, yml('directions/orders.yml').private], ['paused', 'secret'])
+    assert.deepEqual(
+      yml('topics/retries.yml').feedback.map((one: { text: string }) => one.text),
+      ['Shorter.', 'Good.'],
+    )
+    assert.deepEqual(
+      yml('outcomes.yml').map((one: { state: string }) => one.state),
+      ['used', 'proposed', 'dropped', 'used'],
+    )
+    const records = () =>
+      readFileSync(join(research, 'events.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((one) => JSON.parse(one))
+        .filter(({ kind }) => kind === 'said')
+    assert.deepEqual(
+      records()
+        .map(({ input }) => `${input}.json`)
+        .sort(),
+      waiting,
+    )
+
+    // What is held comes up by the answers, and not before them.
+    const more = (id: string, state?: string) => ({ ...result(id, 'development', state), what: `${id} ${id}a ${id}b` })
+    put('research/held.yml', [more('O15')])
+    put('research/outcomes.yml', [more('O11'), more('O12'), more('O13'), more('O14', 'done')])
+    const offered = () => yml('outcomes.yml').map((one: { id: string }) => one.id)
+    await sleep(2500)
+    assert.deepEqual(offered(), ['O11', 'O12', 'O13', 'O14'])
+    for (const [id, said] of [
+      ['O11', 'dropped'],
+      ['O14', 'used'],
+    ] as const)
+      await ask('research.say', { project: 'shop', kind: 'answer', topic: 'retries', result: id, said, seen: (await seen()).get(id)! })
+    await until(
+      () => offered().includes('O15'),
+      () => JSON.stringify([yml('outcomes.yml'), yml('held.yml'), records().at(-1)]),
+      30_000,
+    )
+    assert.deepEqual([yml('held.yml'), records().length], [[], waiting.length + 2])
+  },
+)
 
 test(
   'words about what is not there, that the thing does not take or that changed, and ones that are missing, empty or too long, are refused with what is wrong, and nothing is written',

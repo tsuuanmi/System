@@ -12,7 +12,7 @@ import { alike } from './answers.ts'
 import { below, isMap, MOST_FILE, read, Refused, refused } from './files.ts'
 import { resultTakes } from './inbox.ts'
 import { LEVELS } from './judge.ts'
-import { documentOf, isDay, isPlain, isTime, mapOf, moment } from './learning.ts'
+import { documentOf, isDay, isPlain, isText, isTime, mapOf, moment, resultOf } from './learning.ts'
 import { eventLine, said } from './question.ts'
 import { append, tailOf, writeWhole } from './records.ts'
 import type { Proposed } from './report.ts'
@@ -71,6 +71,8 @@ function changed({ every, held }: Lists, { entries }: Pending): Lists {
       lists[offered ? 'every' : 'held'].push({
         ...(shown.get(entry.id) ?? waiting.get(entry.id) ?? entry),
         ...(entry.level === undefined ? {} : { level: entry.level }),
+        // Of one that goes from the one list to the other with its answer.
+        ...(entry.answer === undefined ? {} : { state: entry.state, answer: entry.answer }),
       })
   const inOrder = (list: unknown[]) =>
     list.sort((a, b) => {
@@ -135,14 +137,66 @@ function outlineIn(research: string, topic: unknown): { direction: unknown; leve
 }
 const rankOf = (level: unknown) => Math.max(0, LEVELS.indexOf(said(level)))
 
+function textOf(list: unknown[]): string {
+  const text = yamlOf(list)
+  if (Buffer.byteLength(text) > MOST_FILE) throw refused(`a list of the outcomes would be over ${MOST_FILE / 1024 / 1024} MiB`)
+  return text
+}
+
 /** Writes these changes of the lists, with their records, so that a stop in between loses none. */
 function commit(research: string, lists: Lists, pending: Pending): void {
   // One that the readers could not take is not begun.
-  for (const list of Object.values(changed(lists, pending)))
-    if (Buffer.byteLength(yamlOf(list)) > MOST_FILE) throw refused(`a list of the outcomes would be over ${MOST_FILE / 1024 / 1024} MiB`)
+  for (const list of Object.values(changed(lists, pending))) textOf(list)
   mkdirSync(join(research, 'state'), { recursive: true })
   writeWhole(pendingOf(research), JSON.stringify(pending))
   mend(research)
+}
+
+/** An answer of the operator, as the entry of its outcome holds it. */
+export interface Answer {
+  at: string
+  by: string
+  said: string
+  why: string
+}
+/**
+ * What writes the answer to the outcome, or why it takes none, in no word of a file. One that is held then stands among those that were
+ * told. An answer that stands there already is not written again.
+ */
+export function answering(research: string, { topic, outcome }: { topic: string; outcome: string }, answer: Answer): (() => void) | string {
+  const lists = listsOf(research)
+  const all = [...lists.every, ...lists.held].filter(isMap)
+  const entry = all.find((one) => one.id === outcome && one.topic === topic)
+  if (!entry) return 'the outcome is not there'
+  // The lists tell their entries by the ID alone.
+  if (all.filter(({ id }) => id === outcome).length > 1) return 'another outcome has the same ID'
+  const { answer: last } = entry
+  if (isMap(last) && last.at === answer.at && last.said === answer.said) return () => {}
+  const result = resultOf('', entry, 0)
+  if (!result) return 'the entry of the outcome cannot be used'
+  if (!Object.hasOwn(resultTakes(result), answer.said)) return 'the outcome does not take that answer in its state'
+  const answered = { ...entry, id: outcome, state: answer.said, answer }
+  if (lists.held.includes(entry)) return () => commit(research, lists, { entries: [{ entry: answered, offered: true }], lines: [] })
+  const text = textOf(lists.every.map((one) => (one === entry ? answered : one)))
+  return () => writeWhole(join(research, FILES.every), text)
+}
+
+type Approved = Entry & { id: string; topic: string; what: string }
+/** The outcomes that were approved and are not done, and how many of them cannot go on the work list. */
+export function approvedIn(research: string): { approved: Approved[]; left: number } {
+  const { every, held } = listsOf(research)
+  const ids = [...every, ...held].map(idOf)
+  const all = every.filter((one) => isMap(one) && one.state === 'approved') as Entry[]
+  const approved = all.filter(
+    (one): one is Approved => /^O\d{1,9}$/.test(said(one.id)) && ids.filter((id) => id === one.id).length === 1 && isPlain(one.topic) && isText(one.what),
+  )
+  return { approved, left: all.length - approved.length }
+}
+/** Sets these fields of an outcome that is approved still. */
+export function setApproved(research: string, id: string, fields: Entry): void {
+  const { every } = listsOf(research)
+  const text = textOf(every.map((one) => (isMap(one) && one.id === id && one.state === 'approved' ? { ...one, ...fields } : one)))
+  writeWhole(join(research, FILES.every), text)
 }
 
 /** Puts what a report brought behind what waits, each with a number of its own. Whether the operator is shown one, `offer` says. */

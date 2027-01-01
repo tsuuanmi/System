@@ -58,6 +58,9 @@ export function site() {
   /** The judgements that were asked for, each with its Work. */
   const judged: (JudgeOrder & { work: string; status: string; result?: string; started?: null })[] = []
   const marks: Parameters<Host['mark']>[0][] = []
+  /** The work list of the Project, and when each item of it was done. */
+  const list: Parameters<Host['list']>[0][] = []
+  const finished: Record<string, string> = {}
   const place: Awaited<ReturnType<Host['place']>>[] = [{ missing: 'no place' }]
   const id = () => `w-${String(rows.length + 1).padStart(16, '0')}`
   /** A Work that somebody else asked. */
@@ -107,6 +110,11 @@ export function site() {
       marks.push(order)
       return {}
     },
+    async list(item) {
+      if (!list.some(({ id }) => id === item.id)) list.push(item)
+      return {}
+    },
+    finished: async ({ items }) => ({ done: Object.fromEntries(items.flatMap((id) => (finished[id] === undefined ? [] : [[id, finished[id]]]))) }),
   }
   const path = file('research/state/tables.json')
   return {
@@ -119,6 +127,8 @@ export function site() {
     reports,
     judged,
     marks,
+    list,
+    finished,
     host,
     /** Names the repository where the rounds are judged. */
     approve: () => (place[0] = { repository: '/srv/empty', commit: 'c'.repeat(40) }),

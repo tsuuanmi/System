@@ -1,5 +1,5 @@
 ---
-summary: When the Host writes the report of a Topic, what it checks of it, where the page and its outcomes go, which outcomes are offered, and what to do when none is written
+summary: When the Host writes the report of a Topic, what it checks of it, where the page and its outcomes go, which outcomes are offered, what becomes of an approved one, and what to do when none is written
 covers: [packages/research/src/report.ts, packages/research/src/outcomes.ts, packages/research/src/records.ts]
 ---
 # The report of a Topic
@@ -59,6 +59,14 @@ A result is done from its `done_at`, a time, or without one from its answer. One
 An entry stays where it is when it has no ID of its own or the outline of its Topic cannot be read. While an answered one stands under such a Topic, only better evidence brings one up.
 
 A stop between the two files leaves `research/state/.outcomes.json`, and the next look at the Project finishes it. While that file is there, an outcome can be missing from both lists or stand in both: let a look finish it before you take the Project back.
+
+## What the operator approved
+
+At each look the Host puts each outcome that is `approved` on the [work list](../../../docs/operations/list-of-the-work.md) of its Project, once: the item `research-o4` for the outcome `O4`, `when: next`, with its words as the title and in `note` when it was approved, its Topic, its reason and what is measured. What is private by its form is `[private]` there. The outcome keeps the name of the item in `item`. One that has an `item` gets no other, also when the item was removed from the list.
+
+**The outcome is `done` once its item is**, by a merged pull request, a release that serves or the word `done` on the list. A Work that changed no repository is not enough, though [the list](../../../docs/operations/list-of-the-work.md#the-state) takes its item for done: it read about the thing and did not make it. `done_at` is the time at which the list says the item was done, or that of the look where the list has the day alone.
+
+`what was approved is not all on the work list`, in `stands` of `topic.show`, says why one is not there or its end is not known: an outcome without words or without an ID of its own such as `O1`, or a list that refused the item. Mend what it names. The next look tries again.
 
 ## When none is written
 

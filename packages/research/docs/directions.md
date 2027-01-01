@@ -1,10 +1,10 @@
 ---
-summary: How a session reads the directions, outlines and joined reports of research and hands in what the operator said, and what refuses it
-covers: [packages/research/src/directions.ts, packages/research/src/thread.ts, packages/research/src/learning.ts, packages/research/src/inbox.ts, packages/research/src/files.ts]
+summary: How a session reads the directions, outlines and joined reports of research and hands in what the operator said, when the Host carries it out, and what refuses it
+covers: [packages/research/src/words.ts, packages/research/src/directions.ts, packages/research/src/thread.ts, packages/research/src/learning.ts, packages/research/src/inbox.ts, packages/research/src/files.ts]
 ---
 # Directions of research
 
-The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). Where the Host asks the Questions, it writes the [state of a round](rounds.md), what a [judgement](judgement.md), the [limit of a point or a word of the operator](rounds.md#when-a-point-is-settled) makes of an outline, and the [reports and what came of them](report.md#where-it-goes). The rest, and all of them in another Project, a program outside the Host writes. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
+The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). Where the Host asks the Questions, it writes the [state of a round](rounds.md), what a [judgement](judgement.md), the [limit of a point or a word of the operator](rounds.md#when-a-point-is-settled) makes of an outline, the [reports and what came of them](report.md#where-it-goes), and [what the operator said](#when-the-host-carries-a-word-out). The first outline of a Topic, and every file of another Project, a program outside the Host writes. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
 
 | Operation | It gives |
 | --- | --- |
@@ -42,6 +42,27 @@ It writes [the file of a press](../../ui/docs/answer-research.md#the-file-of-a-p
 
 The file is written as `.<id>.tmp` first. Where a writer was ended before it removed that one, a later word handed in for the Project, here or on the page, removes it once it is a day old. Of over 200 some go with each word.
 
-**A call sent twice can leave two files.** After a late or lost answer, look with `direction.list` or `topic.show` first: what waits stands there as done. `refused` has the words of the last week that the program did not carry out: in `direction.list` those of each kind, in `topic.show` the feedback on the Topic. A later word about the same thing ends it.
+**A call sent twice can leave two files.** After a late or lost answer, look with `direction.list` or `topic.show` first: what waits stands there as done. `refused` has the words of the last week that were not carried out: in `direction.list` those of each kind, in `topic.show` the feedback on the Topic. A later word about the same thing ends it.
 
-Where the [Host asks the Questions](rounds.md#what-a-look-does), an approval or a pause holds for the rounds from the next look on, also while its file waits. An approval, feedback and an answer also let the Topics of a direction that [holds](rounds.md#when-a-topic-holds) ask one more round.
+## When the Host carries a word out
+
+In a Project that is [given to the Host](rounds.md#give-a-project-to-the-host), each look begins with the files that wait in `inbox/`, in the order of their `at`, and of one `at` by the names of the files. In another Project they wait for a program outside the Host.
+
+| `kind` | What it changes |
+| --- | --- |
+| `direction` | Writes `directions/<name>.yml` with the goal, `state: approved`, `approved` and no Topic. Its title is the file's `title`, else the begin of the goal, and its name is made of the title |
+| `approve`, `pause` | `state` of the direction, and for an approval `approved` |
+| `feedback` | One more entry in `feedback` of the direction or of the outline of the Topic |
+| `answer` | `state` and `answer` of the outcome. One of `held.yml` goes to `outcomes.yml`. What is offered is [chosen anew](report.md#what-is-offered) at the end of that look |
+
+Every other field stays. The file then goes to `inbox/taken/` or `inbox/refused/` [with `taken` added](../../ui/docs/answer-research.md#the-file-of-a-press), and `research/events.jsonl` gets one line `said`. In that line an email, a path of a home and what else [is private by its form](rounds.md#what-is-not-sent) is `[private]`.
+
+**A word is refused** where its form is wrong, a file of its name is in `taken/` already, what it is about is not there, has no plain name or is a link, the outcome does not take the answer in its state, or a direction of the same name is there. The next words are carried out.
+
+**A file that may hold a pause is not refused.** The Host knows that a file holds none only when it is a JSON map whose `kind` is a text other than `pause`. Such a file with a fault in it is refused. Any other one that cannot be read stays where it is: text that is no JSON, a map without a `kind`, a pause without its `direction`, a file over 1 MiB, a link. The other words are carried out, and no Topic of the Project goes on until somebody mends or removes that file. `topic.show` names it in `unread`.
+
+**A word waits** while the direction, outline or list that it is about is there and cannot be used. `stands` of the Topics says so, and a look after that file was mended carries the word out.
+
+**Each word is done once.** Before its change is written the word stands in `research/state/.word.json`, and a look that finds that file ends the word first. Let a look finish it before you take the Project back or go back to an earlier release: nobody else reads that file.
+
+An approval or a pause holds for the rounds of the same look, and also while its file has to wait. An approval, feedback and an answer also let the Topics of a direction that [holds](rounds.md#when-a-topic-holds) ask one more round.

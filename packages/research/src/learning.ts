@@ -10,8 +10,8 @@
  * is a Topic of a direction whose ID is no plain one. Only what the page shows is given, to an operation too: a direction can hold what is
  * private.
  *
- * In a Project that is given to the Host its rounds write the pages, the outcomes that are offered and what a judgement makes of an
- * outline. All else here a program outside the Host writes.
+ * In a Project that is given to the Host its looks write the pages, the outcomes, what a judgement makes of an outline and what the
+ * operator said (`words.ts`). All else here a program outside the Host writes.
  */
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
@@ -279,7 +279,8 @@ const some = <Key extends string>(key: Key, text: string | undefined) => (text =
 
 const saidOf = (value: unknown) => mapsOf(value, 'feedback', ({ at, text }, of): Said => ({ at: whenOf(at, `at${of}`), text: needed(text, `text${of}`) }))
 
-function directionOf(project: string, value: Record<string, unknown>, file: string): Direction {
+/** What the page shows of a direction, or a throw of what is wrong with it. */
+export function directionOf(project: string, value: Record<string, unknown>, file: string): Direction {
   const { title, goal, state, approved, topics, feedback } = value
   if (approved !== undefined && approved !== null && !isMap(approved)) throw refused('approved is no map')
   const named = listOf(topics, 'topics', (one, nth) => {
@@ -335,7 +336,7 @@ export function outlineOf(project: string, value: Record<string, unknown>, file:
 }
 
 /** An entry of `outcomes.yml`, or nothing for one that cannot be used. */
-function resultOf(project: string, value: unknown, now: number): Result | undefined {
+export function resultOf(project: string, value: unknown, now: number): Result | undefined {
   if (!isMap(value) || !isPlain(value.topic)) return undefined
   try {
     const result: Result = {
