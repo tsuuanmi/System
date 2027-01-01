@@ -244,7 +244,17 @@ test('many adds at the same time and an edit of another program are all kept, an
   const { read, add, track, turn, home } = await site(t, { [COORDINATOR]: '# Garden\n' })
   const texts = Array.from({ length: 40 }, (_, n) => `Thing ${n}.`)
   const added = await Promise.all(texts.map((text) => add({ text })))
-  assert.equal(read(COORDINATOR), `# Garden\n\n## Remembered\n\n${added.map(({ line }) => `${line}\n`).join('')}`)
+  // Each line whole and once, in any order: adds asked for at once can arrive in another one.
+  const head = '# Garden\n\n## Remembered\n\n'
+  const together = read(COORDINATOR)
+  assert.equal(together.slice(0, head.length), head)
+  assert.deepEqual(
+    together
+      .slice(head.length)
+      .split(/(?<=\n)/)
+      .sort(),
+    added.map(({ line }) => `${line}\n`).sort(),
+  )
   assert.deepEqual(added.map(({ line }) => line.split(': ')[1]).sort(), [...texts].sort())
   assert.equal(new Set(added.map(({ id }) => id)).size, 40)
 

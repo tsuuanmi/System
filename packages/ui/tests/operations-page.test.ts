@@ -215,6 +215,22 @@ test('the lists of a product stand as they are written beside its limits, after 
   for (const empty of [[], [lists[1]]]) assert.equal(await beside({ lists: empty }), false)
 })
 
+test('the value of a row of a short list shrinks and wraps, and its title keeps a share of the row; a row of Research keeps its value whole', async () => {
+  const { html } = await open(files(product({ lists: [{ title: 'Calls', rows: [{ title: 'Example site', value: 'long '.repeat(20) }] }] })))
+  // The rules below reach the title and the value by these classes.
+  assert.match(
+    html(),
+    /<section class="stops"><h3 class="hh">Calls<\/h3><div class="li qq"><div>Example site<\/div><span class="d">(?:long ){20}<\/span><\/div><\/section>/,
+  )
+  const style = /<style>([\s\S]*?)<\/style>/.exec(readPage())![1]!.replace(/\/\*[\s\S]*?\*\//g, '')
+  const set = (selector: string) =>
+    [...style.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, heads]) => heads!.trim() === selector).map(([, , held]) => held!.trim().replace(/\s+/g, ' '))
+  assert.deepEqual(set('.stops .qq > .d'), ['flex: 0 1 auto;'], 'the value may shrink')
+  assert.deepEqual(set('.stops .qq > div:first-child'), ['min-width: 40%;'], 'the title has a share')
+  assert.match(set('.li').join(' '), /overflow-wrap: anywhere;/, 'a value without a space wraps too')
+  assert.deepEqual([set('.qq > .d'), set('.qq > div:first-child')], [['flex: none;'], ['flex: 1;']])
+})
+
 test('a product says when it is measured next, and in the list too that a measurement failed or was missed by more than an hour', async () => {
   // It is 09:00 on 15 Jan.
   const [updated, before] = ['2026-01-15T06:00:00.000Z', '2026-01-14T06:00:00.000Z']

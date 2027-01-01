@@ -34,6 +34,14 @@
   margin-bottom: var(--s4);
 }
 
+/* A row of a short list: a long value wraps, and the title keeps its share of the row. */
+.stops .qq > .d {
+  flex: 0 1 auto;
+}
+.stops .qq > div:first-child {
+  min-width: 40%;
+}
+
 /* Beside the list, where the product has the room, its limits take two thirds, and its short lists the rest.
    An older browser leaves the one below the other. */
 .pane[id^='lane-product-'] {

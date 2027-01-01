@@ -41,7 +41,8 @@
 # The stored results of research, and what cleaning may remove. Nothing is removed until the operator sets `delete: true`.
 - id: research
   name: '@system/research'
-# The rounds of Questions of a Topic. It asks nothing for a Project whose `research/flow.yml` does not say `by: host`.
+# The rounds of Questions of a Topic. It asks nothing for a Project whose `research/flow.yml` does not say `by: host`, and has no round judged
+# until the setting `judge` names a repository for it.
 - id: research-flow
   name: '@system/research/flow'
 - id: claude-code
