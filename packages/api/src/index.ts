@@ -126,14 +126,18 @@ export const attemptView = z
     cliVersion: z.string().min(1).optional(),
     /** When the Attempt was dispatched. */
     startedAt: z.string().optional(),
-    /** When its end was recorded; absent while it runs. Of a `lost` one, when a later start of the Host found that it was lost, not when it stopped. */
+    /**
+     * When it ended, as far as the Host could tell; absent while it runs. Of a `lost` one, when a later start of the Host found
+     * that it was lost, not when it stopped. Of a `cancelled` one, when its Worker answered: on a machine that did not answer
+     * in time it can have run on.
+     */
     endedAt: z.string().optional(),
   })
   .strict()
 
 /**
  * How long an Attempt ran, in milliseconds: what its Runtime reported, else from its recorded start to its recorded end.
- * Not known of one without either, of a lost one without a report, and where the clock was set back to before the start.
+ * Not known of one without either, of a lost one without a reported duration, and where the clock was set back to before the start.
  */
 export function ranFor({ status, usage, startedAt, endedAt }: z.infer<typeof attemptView>): number | undefined {
   if (usage?.durationMs !== undefined) return usage.durationMs

@@ -34,7 +34,7 @@ It covers the Works admitted in the period, or all; a bound is a date, or a time
 | It says | It means |
 | --- | --- |
 | `inputTokens`, `outputTokens`, `costUsd` | Sums of what is known. A running or a lost Attempt tells none of them, and some CLIs and every website tell no cost |
-| `durationMs` | The sum of how long each Attempt ran, as its Runtime reported it. Where the Runtime gave no duration, it is the time from the start to the end that the Host recorded. A running Attempt has no end yet, of a lost one the Host knows only when it was found lost, and a clock that was set back can put the end before the start: none of these adds any time |
+| `durationMs` | The sum of how long each Attempt ran, as its Runtime reported it. Where the Runtime gave no duration, it is the time from the start to the end that the Host recorded; an Attempt cancelled on a machine that did not answer ends there when the Host stopped waiting for the answer, and can have run on. A running Attempt has no end yet, of a lost one the Host knows only when it was found lost, and a clock that was set back can put the end before the start: none of these adds any time |
 | `attemptsWithoutUsage` | How many of `attempts` did not tell both their input and their output tokens. A part that one told is in its sum |
 | `attemptsWithoutCost`, `attemptsWithoutDuration` | How many of `attempts` are not in that sum |
 | The failure class `criterion-blocked` | The Worker of the failed step called a criterion blocked, also where it called another unmet: read the Task first, which may ask for what cannot be done |

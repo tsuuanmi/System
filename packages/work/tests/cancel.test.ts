@@ -345,23 +345,33 @@ test('a cancelled Attempt that may still run holds its Work, its Slot and its Ac
     assert.deepEqual(told, { work: id, step: 'implement', base: record(id).events[0].base, answered: true })
   }
   gives = undefined
-  left = { change: { commit: 'no commit' } } as object
+  left = false
+  asked = 0
+  /** The time once the Worker has answered and been asked twice, so that what is left is confirmed clearly later. */
+  const answered = async () => {
+    assert.ok(await soon(() => asked >= 2), 'the Worker is asked until it says so')
+    const time = new Date().toISOString()
+    await settled()
+    return time
+  }
   const misfit = await begun()
   await work.cancel(misfit)
+  const misfitAnswered = await answered()
+  left = { change: { commit: 'no commit' } } as object
   const ended = await finished(misfit)
+  assert.ok(ended.steps[0]!.attempts[0]!.endedAt! <= misfitAnswered, 'an end that does not fit the ledger has the time of the answer too')
   assert.deepEqual([ended.status, ended.steps[0]!.attempts[0]!.change], ['cancelled', undefined])
   assert.match(
     ended.steps[0]!.attempts[0]!.reason!,
     /^the outcome of the Attempt could not be recorded: the ledger refuses what does not fit its schema: change\./,
   )
-  gives = undefined
   left = false
   asked = 0
 
   const id = await begun()
   const { work: next } = await submit()
   await work.cancel(id)
-  assert.ok(await soon(() => asked >= 2), 'the Worker is asked until it says so')
+  const idAnswered = await answered()
   assert.deepEqual([eventsOf(id), work.capacity().unconfirmed], [['admitted', 'dispatched', 'cancel-requested'], [`${id}.implement.1`]])
   const unstopped = `Attempt ${id}.implement.1 of a cancelled Work is not confirmed stopped`
   assert.deepEqual([work.show(id)!.waiting, work.show(next)!.waiting], [unstopped, `a slot: 1 of 1 taken; ${unstopped}`])
@@ -377,6 +387,7 @@ test('a cancelled Attempt that may still run holds its Work, its Slot and its Ac
     [view.status, attempt!.status, attempt!.reason, attempt!.change?.commit],
     ['cancelled', 'cancelled', 'it did not answer; the Work was being cancelled; it ran far away', half.commit],
   )
+  assert.ok(attempt!.endedAt! <= idAnswered, 'it ended when its Worker answered, not when nothing was left of it')
   assert.equal(await read(attempt!.log), 'its output')
   assert.deepEqual(eventsOf(id), ['admitted', 'dispatched', 'cancel-requested', 'observed', 'terminal'])
   await until(() => seen.worker.some((request) => request.work === next))
