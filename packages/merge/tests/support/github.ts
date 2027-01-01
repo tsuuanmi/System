@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { answerCalls, writeGh, type Answer, type Call } from '../../../reports/tests/support/calls.ts'
+import { answerCalls, writeGh, type Answer, type Call } from '../../../gate/tests/support/calls.ts'
 
 const GATE_GH = join(import.meta.dirname, '..', '..', '..', 'gate', 'tests', 'fixtures', 'gh.ts')
 const where = (program: string) => execFileSync('/bin/sh', ['-c', `command -v ${program}`], { encoding: 'utf8' }).trim()

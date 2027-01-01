@@ -62,7 +62,7 @@ const FILES: [string, RegExp][] = [
   [CI, /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|\.nvmrc$)/],
   [
     RULE,
-    /^(?:packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/peer|bin\/guard)\.ts$|packages\/work\/workflows\/review\.yml$)/,
+    /^(?:packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/peer|bin\/guard)\.ts$|packages\/work\/workflows\/review\.yml$)/,
   ],
   ['what its reviewer is told', INSTRUCTS],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],

@@ -49,10 +49,7 @@ const listItem = (id: string, more: object = {}) => ({
 const tasksOf = (items: ReturnType<typeof listItem>[], change?: (answer: any) => void) =>
   made({ lists: [['shop', { result: { project: 'shop', items, doneEarlier: 0 } }]] }, change).tasks
 
-test('a task stands in the column of its state: stalled when its last Work stopped and nothing goes on, and later when it waits for a when that begins with after-', () => {
-  const stop = `its last Work ${FAILED} failed`
-  const merged = (number: number, repository = 'example/shop') => ({ repository, number, state: 'merged' })
-  const four = [merged(12), merged(13, 'example/other'), merged(14), merged(15)]
+test('a task stands in the column of its state: stalled when the Host says so, whatever its reason, and later when it waits for a when that begins with after-', () => {
   const rows: [column: string, state: string, because: string, more?: object][] = [
     ['waiting', 'waiting', 'one more month?'],
     ['todo', 'to do', 'nothing is linked'],
@@ -61,22 +58,9 @@ test('a task stands in the column of its state: stalled when its last Work stopp
     ['later', 'waiting', 'one more month?', { when: 'after-stable' }],
     ['later', 'to do', 'nothing is linked', { when: 'after-stable' }],
     ['todo', 'to do', 'nothing is linked', { when: 'afterwards' }],
-    ['progress', 'in progress', `${RUNNING} runs`, { when: 'after-stable' }],
-    ['stalled', 'in progress', `${FAILED} succeeded without a pull request; nothing further is linked`],
-    ['stalled', 'in progress', `the result of its last Work ${FAILED} was not published; #12, #13 are merged`],
-    ['stalled', 'in progress', `${stop}; the Host holds no Work ${SECOND}`],
-    ['stalled', 'in progress', `its last Work ${FAILED} was cancelled`],
-    ['stalled', 'in progress', `${stop}; #12 is merged; the release 0123456789ab does not serve; the list says done on 2026-01-02`, { pulls: [merged(12)] }],
-    // A list of the merged ones that was cut is still only that.
-    ['stalled', 'in progress', `${stop}; #12, example/other#13, #14 and 1 more are mer…`, { pulls: four }],
-    ['stalled', 'in progress', `${stop}; #12, example/oth…`, { pulls: four }],
-    ['stalled', 'in progress', `${stop}; #12 is merged`, { pulls: [merged(12), { number: 3, state: 'closed' }] }],
-    // Something goes on: words of the list, a Work that runs, or a pull request that is open or was not read.
-    ['progress', 'in progress', `${stop}; #12 is being tried by ha…`, { pulls: four }],
-    ['progress', 'in progress', stop, { byHand: 'doing' }],
-    ['progress', 'in progress', stop, { works: [{ id: RUNNING, workflow: 'development', status: 'running' }] }],
-    ['progress', 'in progress', stop, { pulls: [{ number: 41, state: 'open' }] }],
-    ['progress', 'in progress', stop, { pulls: [{ number: 3, unknown: 'gh is not signed in' }] }],
+    ['progress', 'in progress', `${RUNNING} runs`, { when: 'after-stable', works: [{ id: RUNNING, workflow: 'development', status: 'running' }] }],
+    ['stalled', 'in progress', 'a word', { stalled: true }],
+    ['progress', 'in progress', `its last Work ${FAILED} failed`],
   ]
   const tasks = tasksOf(rows.map(([, state, because, more], n) => listItem(`t${n}`, { state, because, ...more })))
   assert.deepEqual(

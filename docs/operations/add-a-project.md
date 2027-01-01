@@ -66,7 +66,7 @@ The Memory is one file with [what the Workers of the Project must know](coordina
 
 This deletes nothing, and the operator approves it. In this order:
 
-1. In `cordis.patch.yml`, remove from the `schedule` row each entry whose `project` is this one; write `schedules: []` when none is left. Remove its entry of [`reports.yml`](../../packages/reports/README.md#settings) once its answers are carried.
+1. In `cordis.patch.yml`, remove from the `schedule` row each entry whose `project` is this one; write `schedules: []` when none is left.
 2. While the Project is still listed, ask for the reviews and repairs you want. Then wait until `system status` shows none of its Works among `running`, with `running.omitted` at 0: removing the row stops none.
 3. Delete its entry from `workspaces`. After the last one write `workspaces: []`: an empty `workspaces:` is refused.
 4. [Try the settings](#3-try-the-settings), then [restart](#4-restart).

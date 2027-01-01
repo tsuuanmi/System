@@ -14,13 +14,13 @@ import { after, describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '@system/api'
 import { evidenceOf, partsOf } from '@system/api/evidence'
 import { serve, socketPath } from '@system/api/socket'
-import { Repository } from '@system/reports/github'
-import { commitTree, git, tipOf, treeOn } from '../../reports/tests/support/remote.ts'
 import { soloFrom } from '../../work/tests/support/solo.ts'
 import { workflows } from '../../work/src/workflows.ts'
 import { run as command } from '../src/index.ts'
 import { asks, isRead, meeting } from '../src/rule.ts'
+import { Repository } from '../src/github.ts'
 import { standIn } from './support/gh.ts'
+import { commitTree, git, tipOf, treeOn } from './support/remote.ts'
 
 /** `run` changes the directory and the environment of the process: the slowest tests have each their own. */
 const it = soloFrom(import.meta.filename, 3)
@@ -459,6 +459,7 @@ const FILES: Record<string, string[]> = {
     'packages/gate/bin/gate.ts',
     'packages/gate/docs/new.md',
     'packages/gate/package.json',
+    'packages/gate/src/github.ts',
     'packages/gate/src/index.ts',
     'packages/gate/src/rule.ts',
     'packages/merge/README.md',
@@ -467,7 +468,6 @@ const FILES: Record<string, string[]> = {
     'packages/merge/package.json',
     'packages/merge/src/index.ts',
     'packages/merge/src/programs.ts',
-    'packages/reports/src/github.ts',
     'packages/ui/bin/guard.ts',
     'packages/ui/src/peer.ts',
     'packages/work/workflows/review.yml',

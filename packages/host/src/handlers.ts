@@ -1,7 +1,7 @@
 /** The client contract carried out by a booted Host: each operation of `@system/api` answered from the rows' services. */
 import type { Context } from '@deepseek-ai/cordis'
 import { ApiError, type Handlers, type Result } from '@system/api'
-import { pairOf } from '@system/api/questions'
+import { topicIn } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import type {} from '@system/artifacts'
 import type {} from '@system/work'
@@ -70,7 +70,7 @@ export function handlers(ctx: Context, root: string, settings: SettingsStatus): 
     }
     return listed.schedules.flatMap(({ name, questions }) => {
       const asked = questions.filter(({ resting }) => !resting)
-      return asked.length ? asked.map(({ file }) => pairOf(file)?.topic ?? name) : [name]
+      return asked.length ? asked.map(({ file }) => topicIn(file) ?? name) : [name]
     })
   }
   return {

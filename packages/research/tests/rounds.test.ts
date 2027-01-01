@@ -6,7 +6,7 @@ import { parse } from 'yaml'
 import { maskOf, privateIn } from '../src/private.ts'
 import type { Asked } from '../src/question.ts'
 import { shownFlow, turn, type Host } from '../src/rounds.ts'
-import { DIRECTION, EMPTY, NAMES, OUTLINE, site, START, waits } from './support/site.ts'
+import { REPORTED, DIRECTION, EMPTY, NAMES, OUTLINE, site, START, waits } from './support/site.ts'
 
 const titles = (asked: { title: string }[] | undefined) => asked?.map(({ title }) => title)
 
@@ -246,8 +246,9 @@ test('a round ends when each Work has ended or six hours after the newest that s
 
 const HELD = (n: number) => `${n} results of its direction wait for the operator's answer: no round of its own is opened before the next word of the operator`
 /** Results under these Topics, `O1` on, each proposed for development where nothing else is said. */
+const WHATS = ['Print it.', 'Buy paper.', 'Ask the office.', 'Hang a clock.']
 const results = (...all: object[]) =>
-  all.map((one, n) => ({ id: `O${n + 1}`, topic: 'tables', kind: 'development', what: 'Print it.', state: 'proposed', at: '2026-12-30', ...one }))
+  all.map((one, n) => ({ id: `O${n + 1}`, topic: 'tables', kind: 'development', what: WHATS[n], level: 'low', state: 'proposed', at: '2026-12-30', ...one }))
 /** Asked the day before, so that it takes nothing of the number for the day. */
 const MINE = { title: 'Asked before', goal: 'x', point: 'P2', work: 'w-00000000000000aa', at: '2026-12-30T12:00:00Z', status: 'succeeded' }
 /** A round that was judged, of these Questions. */
@@ -310,8 +311,8 @@ test('a Topic opens no round of its own Questions while as many results of its d
   broken.put('research/outcomes.yml', 'secret: [')
   assert.match((await broken.look())!, /^research\/outcomes\.yml cannot be used: is not YAML that can be read: /)
   broken.other('mine', START, 'running', 'By hand')
-  assert.equal(await broken.look(), undefined)
-  assert.equal(broken.orders.length, 0)
+  assert.match((await broken.look())!, /^what came of the reports is not sorted: outcomes\.yml cannot be used: is not YAML that can be read: /)
+  assert.deepEqual([broken.orders.length, broken.state().rounds.at(-1)!.questions[0]!.title], [0, 'By hand'])
   // A direction that the page cannot read: whether the operator said something is not known.
   const silent = held()
   silent.put('research/directions/tides.yml', { ...DIRECTION, feedback: 'secret' })
@@ -655,6 +656,7 @@ test('a Work asked by hand joins the open round or opens one, one of a Schedule 
   )
   const first = old.state()
   first.rounds[0]!.ended = START
+  first.reported = REPORTED
   old.begin(first)
   assert.equal(await old.look(), 'no Question waits')
   assert.equal(old.state().rounds.length, 1, 'only once')

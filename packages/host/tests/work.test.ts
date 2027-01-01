@@ -1850,7 +1850,7 @@ syncBuiltinESMExports()`
     writeFileSync(join(notes, 'm.txt'), 'a note')
     writeFileSync(join(notes, 'pair-1'), 'two names')
     linkSync(join(notes, 'pair-1'), join(notes, 'pair-2'))
-    writeFileSync(join(home, 'reports.yml'), '[]\n')
+    writeFileSync(join(home, 'cordis.patch.yml'), '[]\n')
     writeFileSync(join(home, '.credentials.yaml'), 'a login')
     writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
     // The one hard link of a login that is saved meanwhile, and a login with one name, in an Account directory among the projects.
@@ -1970,7 +1970,7 @@ fs.chmodSync = (...args) => {
     for (const [place, text] of places) {
       const copy = place.startsWith('-') ? `${home}${place}` : join(home, place)
       cpSync(report.path, copy, { recursive: true, verbatimSymlinks: true })
-      writeFileSync(join(copy, 'reports.yml'), text)
+      writeFileSync(join(copy, 'cordis.patch.yml'), text)
     }
     mkdirSync(join(home, 'backups', 'half'))
     cpSync(join(report.path, 'backup.json'), join(home, 'backups', 'half', 'backup.json'))
@@ -1981,7 +1981,7 @@ fs.chmodSync = (...args) => {
       if (at === usual) for (const end of ['', '-backups']) renameSync(`${home}${end}`, `${usual}${end}`)
       const restore = (time: string) =>
         execute('sh', ['-c', `cd "$HOME" &&\n${block.replaceAll('<time>', time)}`], { ...process.env, HOME: user, ...variables })
-      writeFileSync(join(at, 'reports.yml'), 'later')
+      writeFileSync(join(at, 'cordis.patch.yml'), 'later')
       const before = tree(at)
       const kept = () => [tree(join(at, 'backups')), tree(`${at}-backups`)]
       const copies = kept()
@@ -1996,12 +1996,12 @@ fs.chmodSync = (...args) => {
         ['before-update/earlier', 'earlier, below'],
         ['half', 'whole'],
       ] as const) {
-        writeFileSync(join(at, 'reports.yml'), 'later')
+        writeFileSync(join(at, 'cordis.patch.yml'), 'later')
         const restored = await restore(name)
         assert.equal(restored.status, 0, restored.stderr)
-        assert.equal(readFileSync(join(at, 'reports.yml'), 'utf8'), text, name)
+        assert.equal(readFileSync(join(at, 'cordis.patch.yml'), 'utf8'), text, name)
         const [replaced] = readdirSync(`${at}-replaced`)
-        assert.equal(readFileSync(join(`${at}-replaced`, replaced!, 'reports.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
+        assert.equal(readFileSync(join(`${at}-replaced`, replaced!, 'cordis.patch.yml'), 'utf8'), 'later', 'the file it replaces is set aside')
         assert.deepEqual(kept(), copies, 'both places are as they were')
         // The directory is named by the second.
         rmSync(`${at}-replaced`, { recursive: true })

@@ -360,7 +360,7 @@ test('a backup goes on when a directory of logins is gone before it is listed, a
   // The destination is elsewhere, so only the rule on `backups/` itself keeps this out of the copy.
   mkdirSync(join(home, 'backups'))
   writeFileSync(join(home, 'backups', 'old.yml'), '[]\n')
-  symlinkSync(join(home, 'backups', 'old.yml'), join(home, 'reports.yml'))
+  symlinkSync(join(home, 'backups', 'old.yml'), join(home, 'cordis.patch.yml'))
   const removes = `import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 const { readdirSync, rmdirSync } = fs
@@ -372,7 +372,7 @@ syncBuiltinESMExports()`
   const run = host(['backup', '--to', scratch(t)], { SYSTEM_HOME: home, NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(removes)}` })
   assert.equal(run.status, 0, run.stderr)
   assert.equal(existsSync(gone), false, 'it went while the backup ran')
-  assert.deepEqual((JSON.parse(run.stdout) as { leftOut: string[] }).leftOut, ['reports.yml'])
+  assert.deepEqual((JSON.parse(run.stdout) as { leftOut: string[] }).leftOut, ['cordis.patch.yml'])
 })
 
 function overrides(home: string, text: string): string {
