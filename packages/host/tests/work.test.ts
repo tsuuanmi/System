@@ -1040,6 +1040,50 @@ StatementSync.prototype.run = function (...values) {
     assert.equal(await itemOf({ repository: repo, task: { ...task('Repair again.', adds), repairs: view.id } }), undefined)
   })
 
+  test('work.show gives the verdicts of each reading on the criteria with the commit that was read: before and after the repair inside a Work, and of a review Work', {
+    timeout: 300_000,
+  }, async (t) => {
+    const { home, repo } = site(t, [], 1, true)
+    await serve(t, home)
+    const read = (verdict: string, finding = 'none', important = 0) => ({
+      mode: 'text',
+      text: `Read.\n\nCriteria:\n- $LABEL: ${verdict}\n- sum-adds: met: no label\n\nShort findings:\n- ${finding}\nMerge evidence: important=${important}; tests-weakened=0; always-asked=none`,
+    })
+    const plan = {
+      ...adds,
+      steps: {
+        review: read('not-met: sum.mjs:1', 'important: sum.mjs:1: it is wrong', 1),
+        'repair-1': { mode: 'write', files: { 'repair.txt': 'fixed\n' }, criteria },
+        'review-1': read('met: sum.test.mjs:4'),
+      },
+    }
+    const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum for its readers.', plan) })
+    const view = await finished(home, work)
+    assert.equal(view.status, 'succeeded', view.reason)
+    const label = `${work.slice(2, 10)}/sum-adds`
+    const { commit, parent } = view.candidate!
+    const readings = (shown: typeof view) => shown.steps.flatMap(({ id, attempts }) => attempts.map((one) => [id, one.reading]))
+    assert.deepEqual(readings(view), [
+      ['implement', undefined],
+      ['check', undefined],
+      ['review', { commit: parent, verdicts: [{ label, word: 'not-met', evidence: 'sum.mjs:1' }] }],
+      ['repair-1', undefined],
+      ['check-1', undefined],
+      ['review-1', { commit, verdicts: [{ label, word: 'met', evidence: 'sum.test.mjs:4' }] }],
+    ])
+    assert.equal(view.acceptance, 'unverified')
+    assert.ok(!JSON.stringify(storedRecord(home, work)).includes('"reading"'), 'nothing of it is stored')
+
+    const review = await call(socketPath(home), 'work.submit', {
+      workflow: 'review',
+      task: { title: 'Read it', reviews: work, context: `Look.\nFAKE ${JSON.stringify(read('unknown: not opened'))}` },
+    })
+    const reviewed = await finished(home, review.work)
+    assert.equal(reviewed.status, 'succeeded', reviewed.reason)
+    assert.deepEqual(readings(reviewed), [['review', { commit, verdicts: [{ label, word: 'unknown', evidence: 'not opened' }] }]])
+    assert.match(reviewed.steps[0]!.attempts[0]!.worker!, /^claude-code\/2$/, 'the Attempt says who read')
+  })
+
   test('a machine the settings name submits Works for items of the work list through `mcp --submit`, up to its limit; the Host records which machine, publishes it nowhere, and refuses it other operations, the Workflow whose commands run outside every sandbox and the keys that programs of the Host make', {
     timeout: 300_000,
   }, async (t) => {

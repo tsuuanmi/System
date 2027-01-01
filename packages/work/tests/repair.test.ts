@@ -47,6 +47,8 @@ test('a repair waits for the Account that wrote the change, takes a freed place 
   const release = (id: string) => holds.get(id)!()
   let ends: ((request: WorkerRequest, ref: string) => WorkerResult | undefined) | undefined
   let proof = 'proved by'
+  /** The criteria that a report answers. */
+  let answered = ['add-file']
   const port = (ref: string, concurrency: number, tiers: string[], over: Partial<Worker> = {}) =>
     work.registerWorker({
       ref,
@@ -69,7 +71,7 @@ test('a repair waits for the Account that wrote the change, takes a freed place 
         return {
           status: 'succeeded',
           change: await change(request.base!, `${request.work}.txt`),
-          report: { ...report, reason: proof, criteria: [{ id: 'add-file', status: 'met', evidence: `${proof} ${request.work}` }] },
+          report: { ...report, reason: proof, criteria: answered.map((id) => ({ id, status: 'met', evidence: `${proof} ${request.work}` })) },
         }
       },
     })
@@ -231,6 +233,51 @@ test('a repair waits for the Account that wrote the change, takes a freed place 
         text.includes(`Task of Work ${told.id}, in full:`),
       text,
     )
+
+  // A review is given the label of every criterion of every Task once, also of a Task that is cut or left out.
+  const several = await written()
+  const labelled = async (over: object, ...ids: string[]) => {
+    ends = undefined
+    answered = ids
+    const { work: id } = await work.submit({
+      workflow: 'development',
+      repository: repo,
+      task: { ...taskObject(`Label ${nextSerial()}`), acceptance: ids.map((id) => ({ id, requirement: `Hold ${id}.` })), repairs: several, ...over },
+    })
+    await publication(id)
+    answered = ['add-file']
+    return id
+  }
+  const secret = 'made-up-login-value-of-a-test'
+  const chain = [
+    several,
+    await labelled({ context: `It is ${secret}.` }, 'add-file', 'left-out'),
+    await labelled({ context: 'a long line of a Task\n'.repeat(8_000) }, 'cut-a', 'cut-b'),
+    await labelled({}, secret, 'beside'),
+  ]
+  const removeSecret = work.registerWorker({
+    ref: 'secret/1',
+    runtime: 'fake',
+    capabilities: ['unused'],
+    secrets: async () => [secret],
+    run: async () => ({ status: 'failed' }),
+  })
+  const labels = request(await reviewed(several, 'With labels')).evidence!
+  removeSecret()
+  const [first8, leftOut8, cut8, hidden8] = chain.map((id) => id.slice(2, 10))
+  assert.ok(!labels.includes(secret))
+  assert.match(labels, new RegExp(`^\\[The Task of Work ${chain[1]} is left out: it holds a credential.\\]$`, 'm'))
+  assert.match(labels, new RegExp(`^\\[The Task of Work ${chain[2]} is cut here: \\d+ bytes were left out.\\]$`, 'm'))
+  assert.ok(!labels.includes('Hold cut-a.'), 'the criteria are in the part that was cut')
+  assert.deepEqual(labels.match(/^- [0-9a-f]{8}\/.*$/gm), [
+    `- ${first8}/add-file`,
+    `- ${leftOut8}/add-file`,
+    `- ${leftOut8}/left-out`,
+    `- ${cut8}/cut-a`,
+    `- ${cut8}/cut-b`,
+    `- ${hidden8}/beside`,
+  ])
+  assert.ok(labels.includes(`\n[A label of Work ${chain[3]} is left out: it holds a credential.]\n`), labels.slice(0, 3_000))
 
   // A long text is cut and named, and takes nothing from the short one beside it.
   const short = await reviewed(pull, 'Short')

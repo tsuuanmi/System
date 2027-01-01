@@ -81,6 +81,20 @@ export type CriterionReport = z.infer<typeof criterionReport>
 export const workerReport = z.object({ status: z.enum(['done', 'blocked']), reason: z.string(), criteria: z.array(criterionReport) }).strict()
 export type WorkerReport = z.infer<typeof workerReport>
 
+/**
+ * What the Attempt of a review read, and what its Worker said of each criterion: a statement of the reader and no Verdict of
+ * a Check, which decides no merge. `label` is the first eight digits of the Work whose Task has the criterion, and its ID.
+ */
+export const reading = z
+  .object({
+    commit: sha,
+    /** Empty for a review that gives none in the form; absent when its text could not be read. */
+    verdicts: z.array(z.object({ label: z.string(), word: z.enum(['met', 'not-met', 'unknown']), evidence: z.string() }).strict()).optional(),
+    /** How many more verdicts the text holds than one answer can carry. */
+    omitted: count.optional(),
+  })
+  .strict()
+
 /** One execution of a step by a Worker or by the Check runner. `lost` is an Attempt the Host stopped under. */
 export const attemptView = z
   .object({
@@ -102,6 +116,8 @@ export const attemptView = z
     log: id.optional(),
     prompt: id.optional(),
     output: id.optional(),
+    /** Of a review, read from its `output` for this response, never stored. */
+    reading: reading.optional(),
     /** What the Attempt cost, as the Runtime reported it. Absent when it reported nothing. */
     usage: usage.optional(),
     /** The model this Attempt ran: the name its CLI announced, else the one passed to it; absent when there is neither. */
@@ -1042,7 +1058,8 @@ export const operations = {
     result: receipt,
   }),
   'work.show': operation({
-    summary: 'Reopen a Work by ID: its status, what it waits for, its Attempts, the candidate or text result, the Check Verdict and its Artifacts.',
+    summary:
+      'Reopen a Work by ID: its status, what it waits for, its Attempts, what a review said of each criterion and of which commit, the candidate or text result, the Check Verdict and its Artifacts.',
     read: true,
     params: z.object({ work: id.describe('The Work ID from the receipt.') }).strict(),
     result: workView,

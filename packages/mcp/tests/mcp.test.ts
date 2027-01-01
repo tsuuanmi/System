@@ -56,6 +56,7 @@ test('initialize tells the client when to use System, which Workflow takes which
     'asks how System is doing, call status first',
     'no candidate and no Check',
     'result names the Artifact',
+    'a criterion verdict (met, not-met, unknown) for each: the reader’s statement, not the Check Verdict; it decides no merge',
     'use system work wait --work <id> for a longer wait',
     'read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator',
   ])
@@ -308,6 +309,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     'topic_add',
     'You cannot',
     "Merging and releasing are done on the Host's machine",
+    "a criterion verdict (met, not-met, unknown) for each: the reader's statement, not the Check Verdict; it decides no merge",
     'exactly the same request again',
     'lastAt is before host.servingSince',
     'and not as repaired, which status cannot know',

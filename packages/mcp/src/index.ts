@@ -14,10 +14,11 @@ import type { z } from 'zod'
 export type CallHost = (name: OperationName, params: unknown) => Promise<unknown>
 
 /** How to read what System holds: the part of the instructions that every mode shares. */
-const reading = `Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit; acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
-Each change Attempt has a report with status, reason and criteria: id, status (met, unmet, blocked, check) and evidence. check means that the Check answers the criterion, not the Worker: read check.verdict. An unmet or blocked criterion blocks the step; an invalid report fails it. The report is the Worker’s statement, not a Verdict: the Host does not judge evidence.
-A Work that changes no repository has no candidate and no Check; result names the Artifact holding its text, read with artifact_read.
-Artifacts named by a Work (task, Worker log, Check output) are read with artifact_read; use offset for a long one.`
+const reading = `Read a Work this way: candidate is the commit the Worker produced, on integration.branch; check.verdict is the Check Verdict for that commit; acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed.
+Each change Attempt has a report: status, reason and, for each criterion, met, unmet, blocked or check with evidence. check: the Check answers it, not the Worker. An unmet or blocked one or an invalid report fails the step. It is the Worker’s statement, not a Verdict.
+A review Attempt has a reading: the commit read and, with evidence, a criterion verdict (met, not-met, unknown) for each: the reader’s statement, not the Check Verdict; it decides no merge.
+A Work that changes no repository has no candidate and no Check; result names the Artifact holding its text.
+Read an Artifact a Work names (result, task, log, Check output) with artifact_read, a long one by offset.`
 
 /** Which Workflow takes which work, what a Task holds and the steps of a research: what both modes that submit say. */
 const choosing = `Choose the Workflow by the kind of work:
@@ -75,7 +76,7 @@ ${choosing}
 A Task of research or brainstorm can go to outside websites: put nothing private in it.
 ${taskShape}
 ${researchSteps}
-candidate is the commit the Worker produced; check.verdict is the Check Verdict for it. A pass is not a verified result, and a report is the Worker's statement. Read a result, a Task or a log with artifact_read.`
+candidate is the commit the Worker produced; check.verdict is the Check Verdict for it. A pass is not a verified result, and a report is the Worker's statement. The reading of a review Attempt has a criterion verdict (met, not-met, unknown) for each: the reader's statement, not the Check Verdict; it decides no merge. Read a result, a Task or a log with artifact_read.`
 
 /** The name an MCP client sees: `work.submit` is `work_submit`. */
 const toolName = (name: string): string => name.replaceAll('.', '_')

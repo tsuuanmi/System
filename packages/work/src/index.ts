@@ -14,7 +14,7 @@ import { basename, isAbsolute, join, posix, resolve as resolvePath } from 'node:
 import { setImmediate } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { attemptsIn, evidenceOf, leftOver, newestAttempt, wroteWith } from '@system/api/evidence'
+import { attemptsIn, criterionLabel, evidenceOf, leftOver, newestAttempt, partsOf, wroteWith } from '@system/api/evidence'
 import {
   ApiError,
   projectName as projectNameSchema,
@@ -197,6 +197,7 @@ export interface WorkService extends Registry {
    * to stop; for a Work that runs and publishes nothing, once the Work has ended.
    */
   cancel(id: string): Promise<Result<'work.cancel'>>
+  /** What `show` gives, with what is read for this answer alone: the state of the pull request, and what each review said of the criteria. */
   inspect(id: string): Promise<WorkView | undefined>
   publish(id: string): Promise<WorkView>
   /** A page of the Works, newest first, each with the title of its Task. */
@@ -305,6 +306,8 @@ const TIMER_MAX_MS = 2 ** 31 - 1
 const MEMORY_BYTES = 16 * 1024
 /** The most a repair or a review is given of the earlier Works on its pull request, and the most a repair is given of the reviews of its head. */
 const RECORD_BYTES = 128 * 1024
+/** The most bytes of the verdicts of one review in an answer: the socket carries at most 1 MiB in one. */
+const VERDICT_BYTES = 64 * 1024
 /** What a newer text of that record leaves to each older one, while there is room. */
 const PART_BYTES = 16 * 1024
 
@@ -2145,16 +2148,31 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       ].join('\n')
     return { title: `Review pull request #${number}`, reviews: work.view.id, ...(context === undefined ? {} : { context }) }
   }
-  /** What every review is given besides its Task: the pull request, the commits it is about, and the Works with their reports. */
-  const evidenceFor = (
+  /** The label of every criterion of the Tasks of these Works, each once. One that holds a login value is left out, and a line says so. */
+  const labelsOf = async (chain: readonly WorkState[], refuse: (why: string) => never): Promise<string[]> => {
+    const parts = await Promise.all(
+      chain.map(async ({ view: { id, task }, admitted: { workflow } }) => {
+        const text = await artifacts.readText(task)
+        if (!text) return refuse(`the Task of Work ${id} is missing from the Artifact store`)
+        const criteria = workflow.task ? taskCriteria(JSON.parse(text.text) as Task, workflow.task) : []
+        return criteria.map((criterion) => ({ name: `A label of Work ${id}`, text: `- ${criterionLabel(id, criterion.id)}` }))
+      }),
+    )
+    return [...new Set((await withoutLogins(parts.flat())).map(({ text }) => text.trimEnd()))]
+  }
+  /** What every review is given besides its Task: the pull request, the commits it is about, and the Works with their criteria and reports. */
+  const evidenceFor = async (
     named: string,
     pr: { number: number; url: string; baseRefName: string },
     head: string,
     mergeBase: string,
     check: Admitted['check'],
-    reports: readonly Part[],
-  ): string =>
-    [
+    chain: readonly WorkState[],
+    refuse: (why: string) => never,
+  ): Promise<string> => {
+    const reports = await reportsOn(chain, refuse)
+    const labels = await labelsOf(chain, refuse)
+    return [
       `Pull request: #${pr.number}, ${pr.url}`,
       `Head you read: ${head}`,
       `Merge base of the head and ${pr.baseRefName}: ${mergeBase}`,
@@ -2163,9 +2181,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       '',
       `You review the pull request of Work ${named}. Each Work below gives its Task, as a Worker was given it, then its report.`,
       'A criterion you cannot read here, because its Task is cut or left out, cannot be told: report it so.',
+      // Outside what is cut.
+      ...(labels.length ? ['The label of each criterion of these Tasks, for the part `Criteria:` of your text:', ...labels] : []),
       'Tasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:',
       boundedParts(reports),
     ].join('\n')
+  }
 
   /** What a review reads: the pull request the Host recorded for a Work, open now, its head and merge base as the remote has them, and the evidence. */
   const admitReview = async (named: string): Promise<{ review: NonNullable<Admitted['review']> & { evidence: string }; evidence: string }> => {
@@ -2203,7 +2224,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const wrote = await writersIn(chain, root.admitted.repository, found.mergeBase, found.head.commit).catch((error: unknown) =>
       refuse(`the commits of the pull request ${pr.url} could not be read: ${message(error)}`),
     )
-    const evidence = evidenceFor(named, pr, found.head.commit, found.mergeBase, root.admitted.check, await reportsOn(chain.filter(landed), refuse))
+    const evidence = await evidenceFor(named, pr, found.head.commit, found.mergeBase, root.admitted.check, chain.filter(landed), refuse)
     return {
       review: { work: named, number, url: pr.url, repository: target, head: found.head, mergeBase: found.mergeBase, evidence: '', ...wrote },
       evidence,
@@ -2749,13 +2770,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
                 // As after a merge by a merge commit: a review of the empty range would be a clean one of nothing.
                 if (mergeBase === head.commit)
                   throw new Refused(`the base branch ${base} already holds the head ${head.commit} of the pull request, so there is no range left to review`)
-                const text = evidenceFor(
+                const text = await evidenceFor(
                   id,
                   { number: result.number!, url: result.url!, baseRefName: base },
                   head.commit,
                   mergeBase,
                   work.admitted.check,
-                  await reportsOn([work], missing),
+                  [work],
+                  missing,
                 )
                 const wrote = await writersIn([work], work.admitted.repository!, mergeBase, head.commit)
                 outcome = { ...outcome, ...wrote, evidence: (await artifacts.putText({ kind: 'review-evidence', text, work: id })).id }
@@ -2778,9 +2800,49 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     publishing.set(id, task)
     return task
   }
+  /** The commit that each Attempt of a review with a text read, by the ID of the Attempt: the head a review Work was pinned to, or the change before the review of a Work that goes on through it. */
+  const commitsRead = (work: WorkState): Map<string, string> => {
+    const { admitted, view } = work
+    if (!(admitted.review && !readsDiff(admitted)) && !hasRounds(admitted.workflow)) return new Map()
+    const changes = changesOf(work)
+    let commit = admitted.review?.head.commit
+    return new Map(
+      view.steps.flatMap(({ id, attempts }) => {
+        commit = changes.find(({ step }) => step === id)?.commit ?? commit
+        return attempts.flatMap((attempt): [string, string][] => (attempt.output === undefined || commit === undefined ? [] : [[attempt.id, commit]]))
+      }),
+    )
+  }
+  /** What one review said of the criteria, as an answer gives it. A text that cannot be read fails no answer. */
+  const readingOf = async (commit: string, output: string): Promise<NonNullable<Attempt['reading']>> => {
+    const text = await artifacts.readText(output).catch(() => undefined)
+    if (!text) return { commit }
+    const all = partsOf(text.text).verdicts
+    let left = VERDICT_BYTES
+    const end = all.findIndex((one) => (left -= Buffer.byteLength(JSON.stringify(one))) < 0)
+    return end === -1 ? { commit, verdicts: all } : { commit, verdicts: all.slice(0, end), omitted: all.length - end }
+  }
   const inspect = async (id: string): Promise<WorkView | undefined> => {
-    const view = service.show(id)
-    if (!view?.publication?.number) return view
+    const shown = service.show(id)
+    if (!shown) return undefined
+    const read = commitsRead(state(id)!)
+    const view = !read.size
+      ? shown
+      : {
+          ...shown,
+          steps: await Promise.all(
+            shown.steps.map(async (step) => ({
+              ...step,
+              attempts: await Promise.all(
+                step.attempts.map(async (attempt) => {
+                  const commit = read.get(attempt.id)
+                  return commit === undefined ? attempt : { ...attempt, reading: await readingOf(commit, attempt.output!) }
+                }),
+              ),
+            })),
+          ),
+        }
+    if (!view.publication?.number) return view
     const publication = { ...view.publication }
     try {
       const pr = await shownPullRequests.read(publication.repository!, publication.number!)
