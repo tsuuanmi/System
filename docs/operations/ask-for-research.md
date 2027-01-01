@@ -5,7 +5,7 @@ covers: [packages/work/workflows/research.yml, packages/work/workflows/investiga
 # Ask for research
 
 - `research` answers from the web. It needs Accounts with `research.investigate`, whose Workers can open pages, and with `research.synthesis`.
-- `investigate` answers from the files of an approved repository at a pinned commit, or of [an approved folder](add-a-project.md#add-a-folder-that-is-only-read) as they are. It needs `investigate.report`, on an Account whose Worker reads a checkout.
+- `investigate` answers from the files of an approved repository at a pinned commit. It needs `investigate.report`, on an Account whose Worker reads a checkout.
 
 **A `research` question can go to outside websites**. Put in it no code, data, sample or customer details, internal names or secrets: read on the machine what must stay there, and ask in general terms.
 
@@ -38,7 +38,7 @@ The page Research of the dashboard shows directions, Topics and joined reports t
    system work submit --workflow investigate --repository <workspace> --ref <commit> --topic <topic> --task question.yml
    ```
 
-   `research` refuses `repository` and `ref`. Without `--ref`, `investigate` pins `HEAD`. It takes `--project` in place of `--repository`.
+   `research` refuses `repository` and `ref`. Without `--ref`, `investigate` pins `HEAD`.
 
 ### An example
 

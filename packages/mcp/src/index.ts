@@ -24,7 +24,7 @@ Read an Artifact a Work names (result, task, log, Check output) with artifact_re
 /** Which Workflow takes which work, what a Task holds and the steps of a research: what both modes that submit say. */
 const choosing = `Choose the Workflow:
 - development: a change to a repository the operator approved.
-- investigate: a question for the files of an approved repository or folder.
+- investigate: a question that the files of an approved repository answer.
 - research: a question for sources on the web that no single official page settles.
 - operations: whether a running system keeps the limits of a case in an approved repository.
 - brainstorm: ideas, or a choice between candidates.

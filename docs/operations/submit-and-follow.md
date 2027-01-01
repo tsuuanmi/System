@@ -29,7 +29,7 @@ A `key` of your own makes a late answer safe, such as `<item id>/<n>` with the n
 
 ## Which project
 
-A Work without a `repository` names as `project` the Project its answer is for, and `investigate` and `operations` read the workspace of that name ([of a folder](add-a-project.md#add-a-folder-that-is-only-read) only `investigate`). No operation sets it later. A new `research` is refused without one: [which to give](ask-for-research.md#ask).
+A Work without a `repository` names as `project` the Project its answer is for. No operation sets it later. A new `research` is refused without one: [which to give](ask-for-research.md#ask).
 
 ## Wait for the end
 

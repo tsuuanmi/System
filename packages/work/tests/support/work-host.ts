@@ -69,7 +69,7 @@ export const passing = (request: CheckRequest, over: Partial<CheckResult> = {}):
 
 export async function start(
   slots?: number,
-  listed: (string | Record<string, unknown>)[] = [],
+  listed: string[] = [],
   publishing = false,
   checks?: number,
   workerRef = 'fake/1',
@@ -89,7 +89,7 @@ export async function start(
           { path: repo, name: 'named', check: CHECK, ...(publishing ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}) },
           { path: stranger, check: CHECK },
           { path: thirdRepo, check: CHECK },
-          ...listed.map((one) => (typeof one === 'string' ? { path: one, check: CHECK } : one)),
+          ...listed.map((path) => ({ path, check: CHECK })),
         ],
       },
     },
