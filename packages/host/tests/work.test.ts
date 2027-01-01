@@ -2054,7 +2054,11 @@ fs.chmodSync = (...args) => {
       'no Work is lost',
     )
     // A view may say more than the release did, never less or something else; `events` in it shows that nothing was added to the record.
-    for (const old of ended) assert.partialDeepStrictEqual(await call(socketPath(home), 'work.show', { work: old.id }), old)
+    for (const old of ended) {
+      const shown = await call(socketPath(home), 'work.show', { work: old.id })
+      assert.partialDeepStrictEqual(shown, old)
+      assert.ok(!shown.steps.some((step) => step.attempts.some((attempt) => 'cliVersion' in attempt)), 'an Attempt of a release that names no version has none')
+    }
     const attempts = carried.steps.flatMap((step) => step.attempts)
     // The period of this Work alone: the unfinished one is of the same Workflow, and goes on.
     const end = new Date(Date.parse(carried.admittedAt) + 1).toISOString()

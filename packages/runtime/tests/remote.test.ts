@@ -221,7 +221,10 @@ describe('an Account that names a machine', LINUX, () => {
       s.faults({ fetch })
       const request = await s.request({ mode: 'edit' })
       const result = await s.worker.run(request)
-      assert.deepEqual([result.status, result.change, result.reason], ['failed', undefined, typeof why === 'string' ? why : why(request.base.commit)])
+      assert.deepEqual(
+        [result.status, result.change, result.cliVersion, result.reason],
+        ['failed', undefined, '2.1.354', typeof why === 'string' ? why : why(request.base.commit)],
+      )
       assert.deepEqual(
         [s.asked('fetch'), s.asked('remove'), existsSync(file(request.attempt)), existsSync(join(s.kept, 'attempts', request.attempt, 'result.json'))],
         [times, 0, false, true],
@@ -239,7 +242,7 @@ describe('an Account that names a machine', LINUX, () => {
     })
     const release = join(s.out, 'release')
     const request = await s.request({ mode: 'write', until: release, files: { 'new.txt': 'new\n' } })
-    s.faults({ remove: 'hang' })
+    s.faults({ remove: 'hang', hello: { patch: { claude: '9.8.7 (Claude Code)' } } })
     let ended = false
     const run = s.worker.run(request).finally(() => (ended = true))
     await until(() => s.ran().length === 1, 'the start of the CLI')
@@ -257,6 +260,7 @@ describe('an Account that names a machine', LINUX, () => {
     assert.deepEqual(result.change, { repository: s.repo, commit, tree: git(s.repo, 'rev-parse', `${commit}^{tree}`).trim(), parent: request.base.commit })
     assert.equal(show(s.repo, result, 'new.txt'), 'new\n')
     assert.equal(firstLine(result), '[this Attempt ran on the machine other]')
+    assert.equal(result.cliVersion, '9.8.7', 'the version there, not the one of the CLI here')
     assert.ok(!existsSync(file(request.attempt)))
     const { config } = s.calls().find((call) => call.request === 'start')! as { config: Record<string, unknown> }
     assert.deepEqual(
@@ -266,7 +270,7 @@ describe('an Account that names a machine', LINUX, () => {
     for (const own of [hostPath, s.dir, s.repo]) assert.ok(!JSON.stringify(config).includes(own), `${own} was sent`)
 
     // The commit of an earlier Attempt that only the Host has, and a text step that reads the repository.
-    s.faults()
+    s.faults({ hello: { patch: { claude: 'no version' } } })
     const files = join(scratch(t), 'files')
     git(s.repo, 'worktree', 'add', '--quiet', '--detach', files)
     writeFileSync(join(files, 'half.txt'), 'half\n')
@@ -278,6 +282,7 @@ describe('an Account that names a machine', LINUX, () => {
     git(s.repo, 'update-ref', `refs/system/attempts/${further.attempt}`, commit)
     const goesOn = await s.worker.run(further)
     assert.equal(ref(s.repo, `refs/system/earlier/${further.attempt}`), commit)
+    assert.ok(!('cliVersion' in goesOn), 'what is no version is not named')
     assert.deepEqual([goesOn.status, show(s.repo, goesOn, 'half.txt'), show(s.repo, goesOn, 'rest.txt')], ['succeeded', 'half\n', 'rest\n'], firstLine(goesOn))
     const { check: _, ...reads } = await s.request({ mode: 'text', read: 'README.md' }, { produces: 'text' })
     const text = await s.worker.run(reads)

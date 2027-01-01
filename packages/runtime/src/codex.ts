@@ -4,11 +4,11 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  * Attempt's worktree and returning what it changed as one commit.
  */
 import { createHash } from 'node:crypto'
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { lstat, mkdir, open, opendir, readFile, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { createInterface } from 'node:readline'
-import { basename, delimiter, dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { worktreeGitDirectory } from '@system/git'
@@ -34,6 +34,7 @@ import {
   openLogin,
   openSockets,
   placesOf,
+  programOf,
   prompt,
   resolved,
   resolveWritable,
@@ -52,6 +53,7 @@ import {
   type Usage,
 } from './index.ts'
 import { limitsQuestionFailure, saysBlocked, vendorFailure, vendorPhrase } from './vendor-text.ts'
+import { cliVersion, type AskVersion } from './version.ts'
 import { z } from 'zod'
 
 export const name = 'codex'
@@ -96,6 +98,7 @@ type Signed = Settled['accounts'][number] & { home: string }
 export interface Deps extends Machine {
   subprocess: SubprocessRuntime
 }
+type Running = Deps & { askVersion: AskVersion }
 
 /** What the CLI's `--json` stream said. */
 interface Parsed {
@@ -221,22 +224,6 @@ function sandboxArgs(config: Settled, machine: Machine, sandboxed: Paths | undef
     `permissions.system={extends=":workspace",filesystem={${filesystem}},network={${onMac ? 'enabled=false' : 'enabled=true,dangerously_allow_all_unix_sockets=true'}}}`,
     ...env,
   ]
-}
-
-/** The program that `command` starts, without symlinks; undefined where none is found, which the start then says. */
-function programOf(command: string): string | undefined {
-  const places = command.includes('/') ? [command] : (process.env.PATH ?? '').split(delimiter).map((directory) => join(directory, command))
-  for (const place of places) {
-    try {
-      accessSync(place, constants.X_OK)
-      // A directory may be entered, which reads as executable; the start passes over it.
-      if (!statSync(place).isFile()) continue
-      return realpathSync(place)
-    } catch {
-      // Not here.
-    }
-  }
-  return undefined
 }
 
 /**
@@ -406,6 +393,7 @@ export function codexWorkers(input: unknown, deps: Deps): Worker[] {
     config.accounts.map((account) => account.home ?? account.ref),
     (logins) => checkProgram(config, deps, logins),
   )
+  const running = { ...deps, askVersion: cliVersion(config.command, deps) }
   const accounts: Signed[] = config.accounts.map((account, index) => ({ ...account, home: homes[index]! }))
   return accounts.map((account) => {
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
@@ -421,7 +409,12 @@ export function codexWorkers(input: unknown, deps: Deps): Worker[] {
       ...(account.standby === undefined ? {} : { standby: account.standby }),
       ...(account.quotaCeilingPercent === undefined ? {} : { quotaCeilingPercent: account.quotaCeilingPercent }),
       run(request) {
-        return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => goOnOrStart(config, deps, turn, account) })
+        return runAttempt({
+          request,
+          root: config.root,
+          timeoutMs: config.timeoutMinutes * 60_000,
+          turn: (turn) => goOnOrStart(config, running, turn, account),
+        })
       },
       quota: (signal) => quotaOf(config, deps, account, signal),
     }
@@ -614,7 +607,7 @@ async function tidySessions(home: string, id: string | undefined, signal: AbortS
  * One turn, in a fork of the session of an earlier Attempt when the request names one this login keeps. When the CLI cannot fork
  * it, it asked no model, so the turn is started once more, from the Task and the whole record.
  */
-async function goOnOrStart(config: Settled, deps: Deps, turn: TurnContext, account: Signed): Promise<TurnOutcome> {
+async function goOnOrStart(config: Settled, deps: Running, turn: TurnContext, account: Signed): Promise<TurnOutcome> {
   const { continues, ...alone } = turn.request
   // The ID can have been given before (`setEarlierAside`): that session is not this Attempt's.
   await rm(noteOf(account.home, alone.attempt), { force: true }).catch(() => {})
@@ -635,7 +628,7 @@ async function goOnOrStart(config: Settled, deps: Deps, turn: TurnContext, accou
 
 async function turnOf(
   config: Settled,
-  deps: Deps,
+  deps: Running,
   { request, worktree, dir, signal, limit }: TurnContext,
   account: Signed,
   earlier?: Earlier,
@@ -666,6 +659,7 @@ async function turnOf(
   if (skills === undefined) return { failure: 'stopped before the CLI was started', prompt: text }
   // Not the time of day, which can be set back: a negative duration would cost the whole usage.
   const started = performance.now()
+  const version = deps.askVersion()
   const handle = (() => {
     try {
       const paths = config.sandbox ? pathsOf(config, deps) : undefined
@@ -702,7 +696,14 @@ async function turnOf(
   }
   // The turn of a fork counts from the start of the earlier session. Two of them could both hold it, and are not told apart.
   const used = !earlier ? parsed.usage : earlier.used && parsed.turns === 1 ? since(earlier.used, parsed.usage) : undefined
-  const kept = { log, prompt: text, usage: { ...used, durationMs } as WorkerResult['usage'], ...(model === undefined ? {} : { model }) }
+  const ran = version()
+  const kept = {
+    log,
+    prompt: text,
+    usage: { ...used, durationMs } as WorkerResult['usage'],
+    ...(model === undefined ? {} : { model }),
+    ...(ran === undefined ? {} : { cliVersion: ran }),
+  }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`

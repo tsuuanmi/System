@@ -98,6 +98,8 @@ export interface WorkerResult {
    * Absent when the CLI announced none and none was passed.
    */
   model?: string
+  /** The version that the CLI which ran the Attempt printed of itself. Absent when it is not known, and for a Worker that runs no CLI. */
+  cliVersion?: string
 }
 
 /** What the Runtime is told of an Attempt that ended with its Host, as its `WorkerRequest` said it. */

@@ -106,6 +106,8 @@ export const attemptView = z
     usage: usage.optional(),
     /** The model this Attempt ran: the name its CLI announced, else the one passed to it; absent when there is neither. */
     model: z.string().optional(),
+    /** The version of the CLI that ran it, on the machine where it ran; absent when that is not known, and for a Worker that runs no CLI. */
+    cliVersion: z.string().min(1).optional(),
     /** When the Attempt was dispatched. */
     startedAt: z.string().optional(),
     /** When its end was recorded; absent while it runs. Of a `lost` one, when a later start of the Host found that it was lost, not when it stopped. */
@@ -281,9 +283,10 @@ const MAX_WAIT_SECONDS = 31_536_000
 
 const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operation<P, R>): Operation<P, R> => definition
 
-/** What Attempts used, summed, and beside it how many of them did not report it. */
+/** What Attempts used, as far as it is known, and beside it of how many it is not. */
 const spent = { inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count }
-const notReported = { attemptsWithoutUsage: count, attemptsWithoutCost: count }
+/** `attemptsWithoutUsage` counts those whose input or output tokens are not known. `attemptsWithoutDuration` is absent from a Host that does not report it. */
+const notReported = { attemptsWithoutUsage: count, attemptsWithoutCost: count, attemptsWithoutDuration: count.optional() }
 /** What the Attempts that the Works of one Workflow took used. */
 const workflowSpent = z.object({ workflow: z.string(), works: count, attempts: count, ...spent, ...notReported }).strict()
 /** What `count` outcomes took. */
@@ -331,7 +334,17 @@ const declaredSchedule = z
 
 /** A list of `status`: its first items, and how many it left out. */
 const cutList = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), omitted: count }).strict()
-const failureClass = z.enum(['criterion-not-met', 'check-failed', 'check-no-verdict', 'attempt-lost', 'no-worker', 'branch-not-made', 'other'])
+/** `criterion-blocked`: the Worker of the failed step reported a criterion as blocked, whatever it said of the others. */
+const failureClass = z.enum([
+  'criterion-blocked',
+  'criterion-not-met',
+  'check-failed',
+  'check-no-verdict',
+  'attempt-lost',
+  'no-worker',
+  'branch-not-made',
+  'other',
+])
 /** Each ended Work is counted once: one that succeeded and whose last publication attempt failed is `notPublished`. `cancelled` is absent, here and in `work.report`, from a Host that cannot cancel a Work. */
 const endedCount = z.object({ succeeded: count, failed: count, notPublished: count, cancelled: count.optional() }).strict()
 

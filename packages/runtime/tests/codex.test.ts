@@ -824,6 +824,7 @@ test(
         {
           subprocess,
           namespace: (argv, ...options) => {
+            if (argv.at(-1) === '--version') return inNamespace(argv, ...options)
             mounts = options.filter((option) => typeof option === 'string')
             if (lost !== undefined) rmSync(mounts.at(lost)!)
             return inNamespace(argv, ...options)
