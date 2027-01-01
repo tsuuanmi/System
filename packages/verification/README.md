@@ -13,7 +13,7 @@ The runner takes the first [other machine](docs/other-machines.md) with a free p
 - It never runs without the containment that the row asks for, and never without its process namespace.
 - It cannot signal a process of the Host, of an Attempt or of another Check, and on Linux cannot see one. Files are open unless the row says `sandbox: true`, and the network unless it says `network: false` too.
 - From another machine only a pass is taken; any other result is run again on the Host's machine.
-- A Check that did not pass on the Host's machine runs there once more on the same commit, and the second result is the Verdict. It does not when [another machine](docs/other-machines.md#when-a-check-runs-twice) had already given a result, when something of the first run cannot be ended or removed, or when the Work is cancelled or the Host stops.
+- A Check that did not pass on the Host's machine runs there once more on the same commit, and the second result is the Verdict. It does not when a run on [another machine](docs/other-machines.md) had already ended without a pass, which one run only follows, when something of the first run cannot be ended or removed, or when the Work is cancelled or the Host stops.
 - Each run has the whole time limit and a fresh checkout. A run that could not be made is not tried again; when that is the second, the first result is the Verdict.
 - When no run gives a result that may count, there is no Verdict.
 - A quotation counts as absent only on an opened page that can prove it, and a limit of a case as met only when it was measured.
