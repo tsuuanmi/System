@@ -225,6 +225,8 @@ test('notes.add puts one line at the end of the section and leaves every other b
     // What a closed code block shows opens no comment, and what a comment holds closes with it.
     ['## Remembered\n\n```\n<!-- begun\n```\n', (line: string) => `## Remembered\n\n\`\`\`\n<!-- begun\n\`\`\`\n\n${line}\n`],
     ['<!-- a\n```\n-->\n```\n## Remembered\n', (line: string) => `<!-- a\n\`\`\`\n-->\n\`\`\`\n## Remembered\n\n${line}\n`],
+    ['\uFEFF', (line: string) => `\uFEFF## Remembered\n\n${line}\n`],
+    ['<!-- a\n```\n-->\n```\n~~~\n<!-- b\n~~~\n## Remembered\n', (line: string) => `<!-- a\n\`\`\`\n-->\n\`\`\`\n~~~\n<!-- b\n~~~\n## Remembered\n\n${line}\n`],
     // A heading in a comment is none, and one fence in a closed comment begins no code block, also before a whole one.
     ['<!--\n## Remembered\n-->\n# B\n', (line: string) => `<!--\n## Remembered\n-->\n# B\n\n## Remembered\n\n${line}\n`],
     ['<!--\n## Remembered\n-->\n## Remembered\n\n# B\n', (line: string) => `<!--\n## Remembered\n-->\n## Remembered\n\n${line}\n\n# B\n`],
@@ -397,14 +399,28 @@ test('what another program writes at the last moment before an add at the end of
   chmodSync(path, 0o600)
 
   // A disk that is full in the middle of the line: the answer does not say that nothing was written.
-  overlap(`throw Object.assign(new Error('full'), { code: 'ENOSPC' })`)
+  const full = `throw Object.assign(new Error('full'), { code: 'ENOSPC' })`
+  overlap(full)
   assert.match(await refusal(add({ text: 'Fourth.' })), /^refused: .*coordinator\.md.*ENOSPC.*a part of the line/)
+  // Nor where the line stands there and what comes after fails: it cannot be parted from another text, or the file not be read.
+  const act = join(dir, 'act')
+  for (const after of [
+    `${append('- theirs')}; fs.writeFileSync(${JSON.stringify(act)}, ${JSON.stringify(full)})`,
+    `fs.appendFileSync(note, Buffer.from([0xff, 0x0a]))`,
+  ]) {
+    write(COORDINATOR, begun)
+    overlap(after)
+    const said = await refusal(add({ text: 'Fifth.' }))
+    assert.ok(overlapped() && read(COORDINATOR).includes('Fifth.'), after)
+    assert.match(said, /^refused: .*coordinator\.md.*the line, or a part of the line, may stand there/)
+    assert.doesNotMatch(said, /nothing was/)
+  }
 })
 
 test('an entry that git holds leaves the file for the one that replaces it, one that git does not hold stays and says so, and each names the other', {
   timeout: 300_000,
 }, async (t) => {
-  const { read, add, track, write } = await site(t, { [COORDINATOR]: '# Garden\n', [HANDOFF]: '# Handoff\n' })
+  const { home, read, add, track, write } = await site(t, { [COORDINATOR]: '# Garden\n', [HANDOFF]: '# Handoff\n' })
   const words = 'Water the beds at dawn and never in the full sun of the day, also in spring.'
   const old = await add({ text: words, why: 'Less is lost.' })
   const next = await add({ text: 'Water at dusk.', replaces: old.id })
@@ -506,13 +522,23 @@ test('an entry that git holds leaves the file for the one that replaces it, one 
     [shorter, shortest].map(({ line }) => /UTC: (".*)$/.exec(line)![1]),
     ['"Short."', '"Shorter."'],
   )
-  // The last line, without an end, leaves a file whose ends of line have two characters.
-  const above = '# A\r\n\r\n## Remembered\r\n\r\n- by hand\r\n'
-  write(COORDINATOR, `${above}${short.line}`)
-  track()
-  const under = await add({ text: 'Under.', replaces: short.id })
-  assert.equal(under.replaced?.removed, true)
-  assert.equal(read(COORDINATOR), `${above}${under.line}\r\n`)
+  // The last line, without an end, in a file with ends of one and of two characters: marked where git does not hold it, else gone.
+  const path = join(home, COORDINATOR)
+  for (const eol of ['\n', '\r\n']) {
+    const above = ['# A', '', '## Remembered', '', '- by hand', ''].join(eol)
+    for (const removed of [false, true]) {
+      write(COORDINATOR, `${above}${short.line}`)
+      if (removed) track()
+      const file = statSync(path).ino
+      const under = await add({ text: 'Under.', replaces: short.id })
+      const mark = ` Replaced by [${under.id}] on ${/\d{4}-\d\d-\d\d \d\d:\d\d UTC/.exec(under.line)![0]}.`
+      assert.deepEqual(
+        [read(COORDINATOR), under.replaced],
+        [`${above}${removed ? '' : `${short.line}${mark}${eol}`}${under.line}${eol}`, { id: short.id, line: short.line, removed }],
+      )
+      assert.notEqual(statSync(path).ino, file, 'the file is written whole')
+    }
+  }
   // The only entry of a section, again and again.
   write(COORDINATOR, '## Remembered\n')
   let last = await add({ text: 'Round 0.' })

@@ -565,42 +565,22 @@ export async function todoList(
 }
 
 const FENCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})/
-/** A line that begins a comment and does not end it. */
-const COMMENT = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*<!--(?!.*-->)/
-interface Plain {
-  /** The numbers of the lines that stand in neither a code block nor a comment. */
-  plain: number[]
-  /** What is open after the last line. */
-  open?: 'code block' | 'comment'
-}
-/** `fences` tells whether a fence within a comment begins a code block too. */
-function scanned(lines: readonly string[], fences: boolean): Plain {
+/** The lines that stand in no fenced block, nor are `hidden`, which is asked of each line outside a block: one that is begins none. */
+export function unfenced(lines: readonly string[], hidden: (line: string) => boolean = () => false): number[] {
   let fence: string | undefined
-  let comment = false
-  const plain = lines.flatMap((one, n) => {
-    let shown = !comment
+  return lines.flatMap((one, n) => {
     if (fence !== undefined) {
-      shown = false
       // As long as the opening one or longer, of the same mark, and nothing after it.
       if (/^\s*(`+|~+)\s*$/.exec(one)?.[1]!.startsWith(fence)) fence = undefined
-    } else if (shown || fences) {
-      fence = FENCE.exec(one)?.[1]
-      shown &&= fence === undefined
+      return []
     }
-    comment = comment ? !one.includes('-->') : shown && COMMENT.test(one)
-    return shown ? [n] : []
+    if (hidden(one)) return []
+    fence = FENCE.exec(one)?.[1]
+    return fence === undefined ? [n] : []
   })
-  return { plain, open: fence !== undefined ? 'code block' : comment ? 'comment' : undefined }
 }
-/** A fence within a comment begins nothing, unless only with it every fence has its end: then the two are one block around the end of the comment. */
-export function plainOf(lines: readonly string[]): Plain {
-  const first = scanned(lines, false)
-  if (first.open !== 'code block') return first
-  const other = scanned(lines, true)
-  return other.open === undefined ? other : first
-}
-/** The lines that are headings of the first two levels: a line in a fenced block, such as a comment in a script, or in a comment is none. */
-export const headingsOf = (lines: readonly string[]) => plainOf(lines).plain.filter((n) => /^##? /.test(lines[n]!))
+/** The lines that are headings of the first two levels: a line in a fenced block, such as a comment in a script, is none. */
+export const headingsOf = (lines: readonly string[], shown = unfenced(lines)) => shown.filter((n) => /^##? /.test(lines[n]!))
 
 /** A text that says only that nothing is asked, or says nothing: one line, with or without the mark of a list or of emphasis. */
 const NOTHING =

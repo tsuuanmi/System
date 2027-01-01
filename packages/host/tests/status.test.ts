@@ -1,7 +1,7 @@
 /** What `status` makes of more than a test can carry through a Host: the Works are records folded as the Host folds them. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync, readdirSync } from 'node:fs'
+import { existsSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -252,10 +252,18 @@ test('what the notes ask is shown up to the next heading, the question that has 
     'to the next heading outside a fenced block',
   )
 
-  // A heading in a comment is none, and one fence in a closed comment hides none after it.
+  // A comment hides nothing, closed or not, above the heading or below it: no question is lost by one.
   rmSync(projects, { recursive: true })
-  note('comment', '- Dig?\n<!--\n## Kept\n```\n-->\n- Sow?', HOUR)
-  assert.equal((await seen()).items[0]!.text, '- Dig?\n<!--\n## Kept\n```\n-->\n- Sow?')
+  for (const open of ['<!--', '    <!--', '<!-- kept -->', '- <!--\n-->'])
+    for (const [text, shown] of [
+      ['- Dig?', '- Dig?'],
+      ['- Dig?\n<!--\n## Kept\n-->\n- Sow?', '- Dig?\n<!--'],
+    ] as const) {
+      note('comment', text, HOUR)
+      const file = join(projects, 'comment', 'handoff.md')
+      writeFileSync(file, `${open}\n${readFileSync(file, 'utf8')}`)
+      assert.equal((await seen()).items[0]!.text, shown, open)
+    }
 
   rmSync(projects, { recursive: true })
   mkdirSync(join(projects, 'closed'), { recursive: true })

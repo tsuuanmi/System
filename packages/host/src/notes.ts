@@ -13,7 +13,7 @@ import { ApiError, NOTES, type Params, type Result } from '@system/api'
 import { commitFile, committedFile, GitError, type NotCommitted } from '@system/git'
 import type { Facts } from '@system/work'
 import { requireNamed } from './projects.ts'
-import { headingsOf, plainOf } from './status.ts'
+import { headingsOf, unfenced } from './status.ts'
 
 type Projects = Facts['projects']
 type Note = (typeof NOTES)[number]
@@ -162,6 +162,28 @@ interface Entry {
   /** The entry that took its place, where the line says so. */
   by?: string
 }
+/** A line that begins a comment and does not end it. */
+const COMMENT = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*<!--(?!.*-->)/
+/**
+ * The numbers of the lines that stand in neither a code block nor a comment, and which of the two is open after the last line. A
+ * fence within a comment begins nothing, unless only with it every fence has its end.
+ */
+function plainOf(given: readonly string[]): { plain: number[]; open?: 'code block' | 'comment' } {
+  // The line after the last one tells what is open.
+  const lines = [...given, '']
+  let comment = false
+  const hidden = (line: string) => {
+    const was = comment
+    comment = was ? !line.includes('-->') : COMMENT.test(line)
+    return was
+  }
+  const plain = unfenced(lines, hidden)
+  if (comment) return { plain, open: 'comment' }
+  if (plain.at(-1) === given.length) return { plain: plain.slice(0, -1) }
+  const outside = new Set(unfenced(lines))
+  const other = [...lines.keys()].filter((n) => !hidden(comment || outside.has(n) ? lines[n]! : '') && outside.has(n))
+  return other.at(-1) === given.length ? { plain: other.slice(0, -1) } : { plain, open: 'code block' }
+}
 /**
  * The entries among the lines; one in a code block or a comment is none. No text holds the words that part one, but for what a
  * person wrote by hand (`lineOf`).
@@ -201,11 +223,11 @@ const isBlank = (line: string | undefined) => line !== undefined && line.trim() 
 
 /** The lines with the entry at the end of the section `## Remembered`, which is made at the end where there is none. Every other byte stays. */
 function placed(path: string, lines: readonly string[], entry: string): string {
-  const headings = headingsOf(lines)
+  const headings = headingsOf(lines, plainOf(lines).plain)
   const heading = headings.findIndex((n) => /^## Remembered\s*$/.test(lines[n]!))
   const end = heading === -1 ? lines.length : (headings[heading + 1] ?? lines.length)
   const before = lines.slice(0, end)
-  // There a heading would be none for `status`, and the text before it would go on over the entry.
+  // There the entry would be none.
   const { open } = plainOf(before)
   if (open) throw refused(`${path} has a ${open} that is not closed before the place of the new line; close it, then send this request again`)
   /** The end of line that the text before the new one has. */
@@ -263,8 +285,12 @@ async function putWhole(root: string, path: string, before: { bytes: Buffer; mod
   }
 }
 
-/** Adds `more` to the end of the file that is there, which takes away nothing of another program. Undefined, with nothing written, where that cannot be. */
-async function append(root: string, path: string, more: string): Promise<true | undefined> {
+/**
+ * Adds `more`, which ends with `line`, to the end of the file that is there, and so takes away nothing of another program. False
+ * where the line is not in the file afterwards, because another program put its own in the place; undefined, with nothing
+ * written, where the file cannot be added to.
+ */
+async function append(root: string, path: string, more: string, line: string): Promise<boolean | undefined> {
   let file: FileHandle
   try {
     await rm(begunOf(root, path), { force: true })
@@ -278,25 +304,6 @@ async function append(root: string, path: string, more: string): Promise<true | 
     if (!stat.isFile() || stat.nlink > 1) return undefined
     await file.writeFile(more)
     await file.sync()
-    return true
-  } catch (error) {
-    throw refused(
-      `${path} could not be written to its end (${codeOf(error)}); the line, or a part of the line, may stand there: look before you send this again`,
-    )
-  } finally {
-    await file.close()
-  }
-}
-
-/**
- * Writes the note with `line` in it. Where the new bytes are the old ones and some more, only those are added. False where
- * the line is not in the file, because another program changed or replaced it.
- */
-async function put(root: string, path: string, before: { bytes: Buffer; mode: number } | undefined, bytes: Buffer, line: string): Promise<boolean> {
-  if (!before || !bytes.subarray(0, before.bytes.length).equals(before.bytes)) return putWhole(root, path, before, bytes)
-  const more = bytes.subarray(before.bytes.length).toString()
-  if (!(await append(root, path, more))) return putWhole(root, path, before, bytes)
-  for (let n = 0; n < TRIES; n++) {
     const now = await readNote(root, path)
     const text = now?.bytes.toString() ?? ''
     const at = text.indexOf(more)
@@ -305,8 +312,15 @@ async function put(root: string, path: string, before: { bytes: Buffer; mode: nu
     if (!stuck) return text.split(/\r?\n/).includes(line)
     const parted = `${text.slice(0, at)}${more.endsWith('\r\n') ? '\r\n' : '\n'}${text.slice(at)}`
     if (await putWhole(root, path, now, Buffer.from(parted))) return true
+    throw refused('changed again')
+  } catch (error) {
+    const code = error instanceof ApiError ? '' : ` (${codeOf(error)})`
+    throw refused(
+      `${path} was written to, but not as it should be${code}: the line, or a part of the line, may stand there, also behind the text of another program; look before you send this again`,
+    )
+  } finally {
+    await file.close()
   }
-  throw refused(`${path} was changed by another program each time; the line is in it, but behind the text of another one: part the two by hand`)
 }
 
 /** The end of the last call for each key: an add of the same file, or a commit in the same home. */
@@ -447,7 +461,10 @@ export async function addNote(home: string, projects: Projects, params: Params<'
       await mkdir(join(root, 'projects', project), { mode: 0o700, recursive: true }).catch((error: unknown) => {
         throw refused(`projects/${project} could not be made (${codeOf(error)})`)
       })
-    if (!(await put(root, path, before, bytes, line))) return undefined
+    // Where nothing is replaced and the line goes at the end, the new bytes are the old ones and some more.
+    const end = before && !old && bytes.subarray(0, before.bytes.length).equals(before.bytes) ? bytes.subarray(before.bytes.length).toString() : undefined
+    const added = end === undefined ? undefined : await append(root, path, end, line)
+    if (!(added ?? (await putWhole(root, path, before, bytes)))) return undefined
     return { id, line, duplicate: false, ...(old ? { replaced: { id: old.id, line: old.line, removed } } : {}) }
   }
 
