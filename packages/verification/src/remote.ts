@@ -1,5 +1,6 @@
 /**
- * Checks on other machines that the operator names on the `checks` row. The Host calls the program there
+ * Where the one Check of an Attempt runs, and how often: on another machine that the operator names on the `checks` row, on
+ * the Host's own, and there once more when it did not pass and no other machine gave a result. The Host calls the program there
  * (`bin/check-machine.ts`) through `@system/work/ssh`, which makes the calls and tells their failures apart.
  *
  * Only a pass of the exact Check on the exact commit is taken from another machine. Anything else, a command that failed
@@ -16,6 +17,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import type { ChecksConfig } from './checks.ts'
 import { answers, BUNDLE_REF, LEFT, PROTOCOL, type Request } from './protocol.ts'
+import { scratchLeft } from './scratch.ts'
 
 export const machineSchema = sshMachineSchema.extend({
   /** How many Checks it runs at once. */
@@ -43,13 +45,18 @@ export const CLOCKS = {
 
 /** The Check comes back to the Host's machine. The message is recorded. */
 class Returned extends Error {
-  /** What the command printed there, when it is known how this Check ended there. Kept beside the message, never in it. */
-  readonly printed: Pick<CheckResult, 'returnedStdout' | 'returnedStderr'>
+  /** The result of this Check there, when there is one. What the command printed is kept beside the message, never in it. */
+  readonly result: CheckResult | undefined
   constructor(message: string, result?: CheckResult) {
     super(message)
-    this.printed = result ? { returnedStdout: result.stdout, returnedStderr: result.stderr } : {}
+    this.result = result
   }
 }
+
+const passed = ({ exitCode, timedOut }: CheckResult) => exitCode === 0 && !timedOut
+/** How a command that did not pass ended. */
+const ending = ({ exitCode, signal, timedOut }: CheckResult, { timeoutSeconds }: CheckRequest['check']) =>
+  [timedOut && `it timed out after ${timeoutSeconds} s`, exitCode === null ? signal && `ended by ${signal}` : exitStatus(exitCode)].filter(Boolean).join(', ')
 
 /** The first `parts` numbers of a version. */
 const release = (version: string, parts: number) => /\d+(\.\d+)*/.exec(version)?.[0].split('.').slice(0, parts).join('.')
@@ -65,7 +72,9 @@ const call = <Name extends Request['request']>(machine: Machine, request: Extrac
 
 /**
  * The runner `local` with the `machines` of the row before it: a Check goes to the first machine with a free place, else it
- * runs here. The other settings taken hold on every machine; the paths of the row are of the Host's machine and are not among them.
+ * runs here. One that does not pass here runs here once more, and the second result counts, unless another machine gave a
+ * result of it: two results are the most. Each run is one of `local`, with the whole limit and a checkout of its own. The
+ * other settings taken hold on every machine; the paths of the row are of the Host's machine and are not among them.
  */
 export function withMachines(
   local: Checker,
@@ -191,13 +200,7 @@ export function withMachines(
       if (result.commit !== subject.commit || result.name !== check.name || result.run !== check.run) throw new Returned('its result is of another Check')
       // Then the command did not end: something outside ended the process that held it.
       if (!result.timedOut && (result.exitCode === null || result.signal !== null)) throw new Returned('the Check was ended there from outside', result)
-      if (result.timedOut || result.exitCode !== 0) {
-        const status = result.exitCode === null ? undefined : exitStatus(result.exitCode)
-        throw new Returned(
-          `the command did not pass there: ${[result.timedOut && `it timed out after ${check.timeoutSeconds} s`, status].filter(Boolean).join(', ')}`,
-          result,
-        )
-      }
+      if (!passed(result)) throw new Returned(`the command did not pass there: ${ending(result, check)}`, result)
       parting = true
       return result
     } finally {
@@ -213,9 +216,10 @@ export function withMachines(
   return {
     elsewhere: machines.reduce((sum, machine) => sum + machine.checks, 0),
     async run(request) {
-      const { signal } = request
+      const { attempt, subject, check, signal } = request
       const back: string[] = []
-      let printed: Returned['printed'] = {}
+      /** The result that did not count. */
+      let before: CheckResult | undefined
       let sent = false
       for (const machine of machines) {
         if (sent) break
@@ -225,16 +229,27 @@ export function withMachines(
           return { ...result, machine: machine.name, ...(back.length ? { returned: back.join('; ') } : {}) }
         } catch (error) {
           signal.throwIfAborted()
-          if (error instanceof Returned) printed = error.printed
+          if (error instanceof Returned) before = error.result
           back.push(`${machine.name}: ${error instanceof Error ? error.message : String(error)}`)
         }
       }
-      const returned = back.join('; ')
       const leave = await request.hostPlace?.(signal)
       try {
-        return { ...(await local.run(request)), ...(returned ? { returned } : {}), ...printed }
+        let result = await local.run(request)
+        // What is left of the first, as a file of another user, would be in the way of a second: then the first result counts.
+        if (!passed(result) && !before && (await local.settle!(attempt, subject.repository)) && !scratchLeft('check', attempt)) {
+          before = result
+          back.push(`this machine: the command did not pass: ${ending(result, check)}`)
+          result = await local.run(request)
+        }
+        return {
+          ...result,
+          ...(back.length ? { returned: back.join('; ') } : {}),
+          ...(before && { returnedStdout: before.stdout, returnedStderr: before.stderr }),
+        }
       } catch (error) {
         signal.throwIfAborted()
+        const returned = back.join('; ')
         throw returned ? new Error(`${error instanceof Error ? error.message : String(error)} (before that, ${returned})`) : error
       } finally {
         leave?.()
