@@ -157,7 +157,8 @@ test('each sum holds what is known, and counts apart the Attempts of which it is
   const { durationMs: _, ...timeless } = usage(2)
   const { outputTokens: __, ...half } = usage(4)
   const steps = [worker(), worker({ usage: timeless }), worker({ usage: { durationMs: 7 } }), worker({ usage: half }), worker({ usage: usage(8) })]
-  const [took] = report({ views: [view('A', { steps })], pullRequests: none }).workflows!
+  const tookOf = (steps: Step[]) => report({ views: [view('A', { steps })], pullRequests: none }).workflows![0]
+  const took = tookOf(steps)
   assert.deepEqual(took, {
     workflow: 'development',
     works: 1,
@@ -171,6 +172,20 @@ test('each sum holds what is known, and counts apart the Attempts of which it is
     attemptsWithoutCost: 2,
     attemptsWithoutDuration: 2,
   })
+
+  // Each ran from 08:00 to 08:10 by the Host's record, which counts only where the Runtime gave no duration.
+  const times = { startedAt: '2026-12-01T08:00:00.000Z', endedAt: '2026-12-01T08:10:00.000Z' }
+  const timeOf = (attempt: Partial<Attempt>) => {
+    const { durationMs, attemptsWithoutDuration } = tookOf([worker({ status: 'failed', ...times, ...attempt }, 'failed')])!
+    return [durationMs, attemptsWithoutDuration]
+  }
+  assert.deepEqual(timeOf({}), [600_000, 0], 'cut off, without any usage')
+  assert.deepEqual(timeOf({ usage: timeless }), [600_000, 0], 'with a usage that has no duration')
+  assert.deepEqual(timeOf({ usage: { durationMs: 7 } }), [7, 0])
+  assert.deepEqual(timeOf({ usage: { durationMs: 0 } }), [0, 0], 'none is a duration too')
+  assert.deepEqual(timeOf({ status: 'lost' }), [0, 1], 'the end of a lost one is when it was found')
+  assert.deepEqual(timeOf({ status: 'running', endedAt: undefined }), [0, 1])
+  assert.deepEqual(timeOf({ endedAt: '2026-12-01T07:59:00.000Z' }), [0, 1], 'the clock was set back')
 })
 
 test('a pull request the git host could not give is listed with the reason and is in no count of a state', () => {
