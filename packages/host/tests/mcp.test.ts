@@ -107,7 +107,7 @@ test('a device that writes the work list gets no email back; an entry or the row
     id: 'held',
     title: 'Ask title@example.com',
     when: 'soon',
-    waiting: 'waiting@example.com?',
+    doing: 'doing@example.com?',
     note: 'note@example.com',
   })
   const written = async (tool: string, args: object) => {
@@ -115,14 +115,14 @@ test('a device that writes the work list gets no email back; an entry or the row
     assert.doesNotMatch(text, /@example/)
     return JSON.parse(text.replace(/^[^{]*/, '')).result.structuredContent.item
   }
-  const waits = { waiting: '[email]?', state: 'waiting', because: '[email]?' }
-  assert.deepEqual(await written('todo_change', { id: 'held', when: 'later' }), { id: 'held', title: 'Ask [email]', when: 'later', note: '[email]', ...waits })
+  const hand = { doing: '[email]?', state: 'in progress', because: '[email]?' }
+  assert.deepEqual(await written('todo_change', { id: 'held', when: 'later' }), { id: 'held', title: 'Ask [email]', when: 'later', note: '[email]', ...hand })
   const added = { id: 'added', title: 'T', when: 'soon' }
-  assert.deepEqual(await written('todo_add', { ...added, waiting: 'sent@example.com?' }), { ...added, ...waits })
+  assert.deepEqual(await written('todo_add', { ...added, doing: 'sent@example.com?' }), { ...added, ...hand })
   const store = new DatabaseSync(join(home, 'state.sqlite'), { readOnly: true })
   const records = JSON.stringify(store.prepare('SELECT value FROM u_system_tasks_items').all())
   store.close()
-  for (const name of ['title', 'waiting', 'note', 'sent']) assert.ok(records.includes(`${name}@example.com`), name)
+  for (const name of ['title', 'doing', 'note', 'sent']) assert.ok(records.includes(`${name}@example.com`), name)
   // An entry is taken out: its token is refused, the other goes on.
   row.config = { ...row.config, devices: [phone] }
   write()

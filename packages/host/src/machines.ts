@@ -44,8 +44,9 @@ export interface Answers {
   work: Pick<WorkService, 'submit' | 'facts'>
   /** It throws when the row is disabled. */
   tasks(): Tasks
-  /** The Host home. */
+  /** The Host home, and the directory the Host's code runs from. */
   home: string
+  root: string
   /** The configs of the two rows in the settings file as it is now, each undefined when its row is disabled. It throws when they cannot be told. */
   config(): { machines: unknown; mcp: unknown }
 }
@@ -71,7 +72,7 @@ function allowedTo(machine: string, { machines, mcp }: ReturnType<Answers['confi
 }
 
 /** The handlers that answer this one request of a machine or of a read-only session, or the refusal of it. */
-export function handlersFor(machine: string, operation: string, { handlers, lists, work, tasks: all, home, config }: Answers): Handlers {
+export function handlersFor(machine: string, operation: string, { handlers, lists, work, tasks: all, home, root, config }: Answers): Handlers {
   // It has no entry to look up: whoever let it in, by a token or a key, let it read.
   if (machine === readOnlySession) {
     if (!readOnlyOperations.some((name) => name === operation))
@@ -113,13 +114,13 @@ export function handlersFor(machine: string, operation: string, { handlers, list
       requireGiven('notes.add', params.project)
       return addNote(home, work.facts().projects, params, machine)
     },
-    ...listWrites(home, work, tasks, machine),
+    ...listWrites(home, root, work, tasks, machine),
     'work.submit': (params) => {
       if (runsUncontained(shapeOf(workflows[params.workflow]!)))
         throw refused(
           `workflow: ${params.workflow} runs commands of the repository outside every sandbox, with the operator's access to files and network, so no other machine may ask for it; submit it on the Host's own machine`,
         )
-      return submitFor(work, tasks, params, { name: machine, works })
+      return submitFor(root, work, tasks, params, { name: machine, works })
     },
   }
 }

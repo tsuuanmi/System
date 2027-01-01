@@ -29,6 +29,7 @@ test('a machine may not submit a Workflow, whatever its name, with a program ste
       handlers: {} as Handlers,
       lists: () => ({}) as ReturnType<Parameters<typeof handlersFor>[2]['lists']>,
       home: '/nowhere',
+      root: '/nowhere',
       tasks: memoryTasks,
       config: () => ({ machines: { names: ['laptop'] }, mcp: undefined }),
       work: { facts: () => ({ works: [], accounts: [], projects: [] }), submit: async () => ({ work: 'w-1', status: 'running', key: 'k', duplicate: false }) },
@@ -63,6 +64,7 @@ test('the limit of a device is `works` of its entry, else that of the `machines`
         handlers: {} as Handlers,
         lists: () => ({}) as ReturnType<Parameters<typeof handlersFor>[2]['lists']>,
         home: '/nowhere',
+        root: '/nowhere',
         tasks: memoryTasks,
         config: () => ({ machines, mcp }),
         work: {

@@ -1,8 +1,9 @@
 /**
- * The state of an item of a work list: it follows from the Works and the pull requests of the item and from what the
- * list says. `tasks.ts` holds the list.
+ * The state of an item of a work list: it follows from the Works and the pull requests of the item, from what the
+ * list says and from the release that serves. `tasks.ts` holds the list.
  */
 import type { Result } from '@system/api'
+import { today } from '@system/mcp/row'
 import type { Facts, PullRequestState } from '@system/work'
 import type { Item } from './tasks.ts'
 
@@ -79,6 +80,8 @@ export function linkerOf(works: readonly Work[]): (item: Item, project: string, 
   }
 }
 
+/** When the commit was made, where the release that serves contains it. */
+export type Serves = (commit: string) => { at: string } | { at?: never; unknown?: string }
 export type Lookup = (pull: Pull) => PullRequestState | { unknown: string }
 /**
  * `doneAt` is when a done item was finished; `merged` are its merged pull requests, without a `commit` where it is not
@@ -89,7 +92,7 @@ export type Lookup = (pull: Pull) => PullRequestState | { unknown: string }
 export interface Stated {
   state: State
   because: string
-  byHand?: 'waiting' | 'doing' | 'done'
+  byHand?: 'doing' | 'done'
   waits?: string
   held?: true
   /** Whether the question of the item is open. */
@@ -112,8 +115,51 @@ export function stopOf({ view: { id, status, publication }, events, publishing }
     : undefined
 }
 
-/** The state of an item: the first that fits, in the order `docs/operations/list-of-the-work.md` gives them. */
-export function stateOf(item: Item, { works, others, pulls, asked }: Linked, repository: string, lookup: Lookup): Stated {
+export interface Row {
+  item: Item
+  linked: Linked
+}
+/** These items and those of the list that they wait for, also over others: the state of each rests on theirs. */
+export function withAwaited(items: readonly Item[], list: readonly Item[]): Item[] {
+  const byId = new Map<string | undefined, Item>([...list, ...items].map((item) => [item.id, item]))
+  // The set grows while it is read.
+  const all = new Set(items)
+  for (const { waits_for } of all) {
+    const awaited = byId.get(waits_for)
+    if (awaited) all.add(awaited)
+  }
+  return [...all]
+}
+
+/** What the states of the items of one Project rest on beside the items. `repository` is where the numbers of `pulls` count. */
+export interface Known {
+  repository: string
+  lookup: Lookup
+  serves: Serves
+}
+/** The state of each of these items, which have every item that one of them waits for and that the list has. */
+export function statesOf(rows: readonly Row[], known: Known): Map<Item, Stated> {
+  const byId = new Map<string | undefined, Row>(rows.map((row) => [row.item.id, row]))
+  const day = today()
+  const states = new Map<Item, Stated>()
+  for (const row of rows) {
+    /** The item and those it waits for, as far as their state is not known yet. In a ring the last one waits for one of them, which then counts as not done. */
+    const chain = new Set<Row>()
+    for (let one: Row | undefined = row; one && !states.has(one.item) && !chain.has(one); one = byId.get(one.item.waits_for)) chain.add(one)
+    for (const { item, linked } of [...chain].reverse()) {
+      const awaited = byId.get(item.waits_for)
+      const waits = [
+        ...(awaited && states.get(awaited.item)?.state !== 'done' ? [`the item ${awaited.item.id}`] : []),
+        ...(item.waits_until !== undefined && item.waits_until > day ? [`the day ${item.waits_until}`] : []),
+      ]
+      states.set(item, stateOf(item, linked, known, waits.length === 0 ? undefined : waits.join(' and ')))
+    }
+  }
+  return states
+}
+
+/** The state of an item: the first that fits, in the order `docs/operations/list-of-the-work.md` gives them. `text` is what it still waits for. */
+function stateOf(item: Item, { works, others, pulls, asked }: Linked, { repository, lookup, serves }: Known, text: string | undefined): Stated {
   const seen = pulls.map((pull) => ({ ...pull, name: pull.repository === repository ? `#${pull.number}` : nameOf(pull), ...lookup(pull) }))
   const known = seen.flatMap((one) => ('unknown' in one ? [] : [one]))
   const unknown = seen.flatMap((one) => ('unknown' in one ? [one.unknown] : []))
@@ -143,7 +189,29 @@ export function stateOf(item: Item, { works, others, pulls, asked }: Linked, rep
 
   const held = item.done === undefined && (stopped || item.doing !== undefined) ? { held: true as const } : {}
   const goesOn = [...say(running, 'runs', 'run'), ...say(of('open'), 'is open', 'are open')]
-  const text = item.waiting
+  const elseWaits = text === undefined ? [] : [`else waiting: ${text}`]
+  const unread = (...why: string[]): Stated => ({
+    state: 'unknown',
+    because: because(...why, ...elseWaits),
+    ...(text === undefined ? {} : { waits: elseWaits[0]! }),
+    ...held,
+  })
+
+  const release = item.release === undefined ? undefined : { name: item.release.slice(0, 12), ...serves(item.release) }
+  if (release?.at !== undefined) {
+    const ends = works.flatMap(({ events }) => events.findLast(({ type }) => type === 'terminal')?.at ?? [])
+    return {
+      state: 'done',
+      because: [`the release that serves contains ${release.name}`, ...goesOn, ...told].join('; '),
+      doneAt: [release.at, ...ends, ...known.flatMap(({ mergedAt }) => mergedAt ?? [])].sort().at(-1)!,
+      merged,
+    }
+  }
+  if (release?.unknown !== undefined) return unread(`whether the release that serves contains ${release.name} is not known: ${release.unknown}`, ...goesOn)
+  /** Something follows: what is merged or answered does not finish the item. */
+  const more = item.more || release !== undefined
+  const saidDone = item.done === undefined ? [] : [`the list says done on ${item.done}`]
+  const notYet = release === undefined ? [] : [`the release ${release.name} does not serve`, ...saidDone]
 
   const noPull = last?.view.status === 'succeeded' && !stopped && pullOf(last).length === 0
   /** The last Work changes no repository and ended well: when it ended. */
@@ -151,7 +219,7 @@ export function stateOf(item: Item, { works, others, pulls, asked }: Linked, rep
   /** Every Work of the item is held and an answer: a change, or a review of one, can leave a pull request open or to be made. */
   const onlyAnswers = notHeld.length === 0 && works.every(({ view }) => view.repository === undefined && view.reviews === undefined)
   /** Its last Work alone would make it done, were it not for `doing` or a wait. */
-  const answered = answeredAt !== undefined && !item.more && pulls.length === 0 && onlyAnswers
+  const answered = answeredAt !== undefined && !more && pulls.length === 0 && onlyAnswers
   /** A closed pull request holds the item, unless a later one of its repository was merged, all are known and the list has no words on what goes on. */
   const holds = ({ repository, number, state }: (typeof known)[number]) =>
     state !== 'merged' &&
@@ -160,13 +228,10 @@ export function stateOf(item: Item, { works, others, pulls, asked }: Linked, rep
       text !== undefined ||
       item.doing !== undefined ||
       !known.some((one) => one.state === 'merged' && one.repository === repository && one.number > number))
-  const onlyMerged = !item.more && pulls.length > 0 && !known.some(holds)
+  const onlyMerged = !more && pulls.length > 0 && !known.some(holds)
   const closes = answered && item.doing === undefined && text === undefined
-  if (goesOn.length === 0 && (item.done !== undefined || closes || onlyMerged)) {
-    if (unknown.length > 0) {
-      const waits = text === undefined ? undefined : `else waiting: ${text}`
-      return { state: 'unknown', because: because(unknown[0]!, ...(waits === undefined ? [] : [waits])), ...(waits === undefined ? {} : { waits }), ...held }
-    }
+  if (goesOn.length === 0 && ((item.done !== undefined && release === undefined) || closes || onlyMerged)) {
+    if (unknown.length > 0) return unread(unknown[0]!)
     const lastMerge =
       known
         .map(({ mergedAt }) => mergedAt ?? '')
@@ -195,22 +260,26 @@ export function stateOf(item: Item, { works, others, pulls, asked }: Linked, rep
     if (closes)
       return { state: 'done', because: because(`${last!.view.id} succeeded on ${answeredAt.slice(0, 10)} and changes no repository`), doneAt: answeredAt }
   }
-  // A running Work is a fact, the words are somebody's. An open pull request may wait for the operator.
-  if (text !== undefined && running.length === 0) return { state: 'waiting', byHand: 'waiting', because: because(text), waits: text }
+  // What goes on is a fact, though the item was to wait.
+  if (text !== undefined && goesOn.length === 0) {
+    const waits = `it waits for ${text}`
+    return { state: 'waiting', because: because(...notYet, waits), waits }
+  }
 
   const mergedOnes = say(of('merged'), 'is merged', 'are merged')
   /** Nothing but `doing` would make it in progress. */
-  const byHand = goesOn.length === 0 && (!noPull || answered) && !(item.more && mergedOnes.length > 0)
-  if (goesOn.length > 0 && item.done !== undefined) goesOn.push(`the list says done on ${item.done}`)
+  const byHand = goesOn.length === 0 && (!noPull || answered) && !(more && mergedOnes.length > 0)
+  if (goesOn.length > 0 && release === undefined) goesOn.push(...saidDone)
   if (item.doing !== undefined) goesOn.push(item.doing)
   const waits = text === undefined ? undefined : `the list says it waits for: ${text}`
+  if (goesOn.length > 0) goesOn.push(...notYet)
   if (waits !== undefined) goesOn.push(waits)
   if (goesOn.length > 0)
     return { state: 'in progress', ...(byHand ? { byHand: 'doing' as const } : {}), because: because(...goesOn), ...(waits === undefined ? {} : { waits }) }
-  const nothingFurther = unknown.length > 0 ? [unknown[0]!] : stopped ? [] : ['nothing further is linked']
+  const nothingFurther = [...(unknown.length > 0 ? [unknown[0]!] : stopped || release !== undefined ? [] : ['nothing further is linked']), ...notYet]
   if (noPull) return { state: 'in progress', because: because(`${last!.view.id} succeeded without a pull request`, ...nothingFurther) }
-  if (item.more && mergedOnes.length > 0) return { state: 'in progress', because: because(...mergedOnes, ...nothingFurther) }
-  if (unknown.length > 0) return { state: 'unknown', because: because(unknown[0]!), ...held }
+  if (more && mergedOnes.length > 0) return { state: 'in progress', because: because(...mergedOnes, ...nothingFurther) }
+  if (unknown.length > 0) return { state: 'unknown', because: because(unknown[0]!, ...notYet), ...held }
 
-  return { state: 'to do', because: because(...mergedOnes, ...say(of('closed'), 'is closed', 'are closed')) || 'nothing is linked' }
+  return { state: 'to do', because: because(...mergedOnes, ...say(of('closed'), 'is closed', 'are closed'), ...notYet) || 'nothing is linked' }
 }

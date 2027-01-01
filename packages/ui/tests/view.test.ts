@@ -66,6 +66,7 @@ test('a task stands in the column of its state: stalled when its last Work stopp
     ['stalled', 'in progress', `the result of its last Work ${FAILED} was not published; #12, #13 are merged`],
     ['stalled', 'in progress', `${stop}; the Host holds no Work ${SECOND}`],
     ['stalled', 'in progress', `its last Work ${FAILED} was cancelled`],
+    ['stalled', 'in progress', `${stop}; #12 is merged; the release 0123456789ab does not serve`, { pulls: [merged(12)] }],
     // A list of the merged ones that was cut is still only that.
     ['stalled', 'in progress', `${stop}; #12, example/other#13, #14 and 1 more are mer…`, { pulls: four }],
     ['stalled', 'in progress', `${stop}; #12, example/oth…`, { pulls: four }],

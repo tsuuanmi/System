@@ -55,6 +55,9 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
 ## 4. Move `main`, update the Host
 
 1. `git push origin <release commit>:refs/heads/main`, never the head of `dev`. Do not force a refused push: it is a finding.
+   Then, when this release has an item in the [list of the work](../../../docs/operations/list-of-the-work.md#the-fields), set
+   its `release` to the full hash of the release commit, with `todo_change`: the item is done once the Host runs it. A Host
+   that refuses the field does not know it: then set it after step 6. When the release commit moves, set it again.
 2. Note in `handoff.md` the release that serves now: the one to go back to.
 3. Until step 9, submit nothing and stop what submits:
    - the timer, where there is one: `systemctl --user stop system-reports.timer system-reports.service`;

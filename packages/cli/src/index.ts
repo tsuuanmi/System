@@ -163,7 +163,12 @@ async function parameters(name: OperationName, args: string[], io: Io): Promise<
   for (let index = 0; index < args.length; index += 2) {
     const arg = args[index]!
     const flag = flags.find((candidate) => `--${candidate.name}` === arg)
-    if (!flag) throw new Usage(`unknown flag ${JSON.stringify(arg)} for ${name}; the flags are ${flags.map((known) => `--${known.name}`).join(', ')}`)
+    if (!flag) {
+      // The contract may say of a parameter what to give in its place.
+      const said = operations[name].params.safeParse({ [arg.replace(/^--/, '')]: '' }).error?.issues.find(({ code }) => code === 'unrecognized_keys')?.message
+      const instead = said && !said.startsWith('Unrecognized key') ? said : `the flags are ${flags.map((known) => `--${known.name}`).join(', ')}`
+      throw new Usage(`unknown flag ${JSON.stringify(arg)} for ${name}; ${instead}`)
+    }
     const value = args[index + 1]
     if (value === undefined) throw new Usage(`${arg} needs a value`)
     if (Object.hasOwn(given, flag.name))

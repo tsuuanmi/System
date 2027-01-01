@@ -99,6 +99,7 @@ function foldOf({ id, changes }: TaskRecord): { item: Item; rank: string } | und
       asked = undefined
     }
   }
+  if (item && 'waiting' in item) delete item.waiting
   if (item) item = { ...item, ...(asked ? { asked } : {}), ...(answered ? { answered } : {}) }
   return item && { item: Object.fromEntries(Object.entries(item).filter(([, value]) => !isEmpty(value))) as Item, rank }
 }
@@ -168,6 +169,18 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
     }
     return { list, at, item: list[at]!.item }
   }
+  /** Refuse that the item waits for none of the list, or for one that waits for it, also over others. */
+  function requireEnd(project: string, list: { item: Item }[], id: string, waitsFor: unknown): void {
+    if (typeof waitsFor !== 'string' || waitsFor === '') return
+    const next = new Map(list.map(({ item }) => [item.id, item.waits_for]))
+    if (waitsFor !== id && !next.has(waitsFor))
+      throw new ApiError('not_found', `waits_for: the work list of the Project ${project} has no other item ${waitsFor}`)
+    const passed = new Set([id])
+    for (let one: string | undefined = waitsFor; one !== undefined && (one === id || !passed.has(one)); one = next.get(one)) {
+      if (one === id) throw new ApiError('refused', `waits_for: these items would wait for each other without an end: ${[...passed, id].join(' → ')}`)
+      passed.add(one)
+    }
+  }
   async function keep(project: string, id: string, change: Omit<Change, 'at'>, machine: string | undefined): Promise<TaskRecord> {
     const kept: Change = { at: new Date().toISOString(), ...(machine === undefined ? {} : { machine }), ...change }
     const record = { project, id, changes: [...(table.get(keyOf(project, id))?.changes ?? []), kept] }
@@ -207,6 +220,7 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
         if (list.some(({ item }) => item.id === id)) throw new ApiError('refused', `id: ${id} is already an item of the work list of the Project ${project}`)
         const n = named(project, list, { before, after }) ?? (list.findLastIndex(({ item }) => item.when === fields.when) + 1 || list.length)
         const set = Object.fromEntries(Object.entries(present(fields)).filter(([, value]) => !isEmpty(value)))
+        requireEnd(project, list, id, set.waits_for)
         return foldOf(await keep(project, id, { set, place: placed(list, n) }, machine))!.item
       }),
     change: ({ project, id, before, after, remove, ...fields }, machine) =>
@@ -219,6 +233,7 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
         const set = Object.fromEntries(
           Object.entries(present(fields)).filter(([key, value]) => !isDeepStrictEqual(isEmpty(value) ? undefined : value, item[key as keyof Item])),
         )
+        requireEnd(project, list, id, set.waits_for)
         const others = list.toSpliced(at, 1)
         const n = named(project, others, { before, after }) ?? at
         const change = { ...(Object.keys(set).length > 0 ? { set } : {}), ...(n === at ? {} : { place: placed(others, n) }) }

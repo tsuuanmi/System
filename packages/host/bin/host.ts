@@ -237,6 +237,7 @@ const machines = {
   work: ctx.work,
   tasks: () => mountedOf(ctx)('tasks'),
   home,
+  root: ROOT,
   config: () => (scratch ? { machines: undefined, mcp: undefined } : configNow(ctx, PROFILE, join(home, 'cordis.patch.yml'), 'machines', 'mcp')),
 }
 const lastUse = await openLastUse(ctx.storageDomain)

@@ -383,12 +383,24 @@ export const todoFields = {
   when: slug,
   works: z.array(workId).optional(),
   pulls: pullNumbers.optional(),
-  waiting: line.optional(),
+  waits_for: slug.optional(),
+  waits_until: z.iso.date().optional(),
+  release: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/, 'not the whole hash of a commit')
+    .optional(),
   doing: line.optional(),
   more: z.boolean().optional(),
   done: z.iso.date().optional(),
   found: z.iso.date().optional(),
   note: z.string().optional(),
+}
+/** What the parameters of both writes of the list say to `waiting`, in words of their own: the command line looks for such words too. */
+const notTaken = {
+  error: (issue: z.core.$ZodRawIssue) =>
+    issue.code === 'unrecognized_keys' && issue.keys.includes('waiting')
+      ? `Not taken: ${issue.keys.join(', ')}. For a wait give waits_for with the id of another item of the list, or waits_until with a day; ask the operator with todo.ask`
+      : undefined,
 }
 /** The fields that one change of an item set, each without its form: a stored change of another form is still read. */
 export const todoSet = z
@@ -397,7 +409,11 @@ export const todoSet = z
     when: z.string(),
     works: z.array(z.string()),
     pulls: z.array(z.number()),
+    /** A text that no operation takes: a stored change may have it, and it gives no state. */
     waiting: z.string(),
+    waits_for: z.string(),
+    waits_until: z.string(),
+    release: z.string(),
     doing: z.string(),
     more: z.boolean(),
     done: z.string(),
@@ -441,11 +457,24 @@ const todoParams = {
   pulls: todoFields.pulls.describe(
     'The whole list of numbers of pull requests that no Work of the item made; empty for none. On the command line, with commas between them.',
   ),
-  waiting: z
-    .string()
-    .trim()
+  waits_for: z
+    .union([todoFields.waits_for.unwrap(), z.literal('')])
     .optional()
-    .describe('The cause it waits for, but never a question to the operator, which todo.ask asks; it holds until it is removed. Empty for none.'),
+    .describe(
+      'The id of another item of this list that it waits for, until that one is done or removed. A wait that would close a ring is refused. What the operator decides is asked with todo.ask. Empty for none.',
+    ),
+  waits_until: z
+    .union([z.iso.date(), z.literal('')])
+    .optional()
+    .describe(
+      'The day it waits for, such as 2026-12-23, until that day begins on the machine of the Host. With waits_for too, both must have ended. Empty for none.',
+    ),
+  release: z
+    .union([todoFields.release.unwrap(), z.literal('')])
+    .optional()
+    .describe(
+      'Only for the item of a release of System: the whole hash of its commit. The item is done when the Host runs that commit or one that contains it, and not before, whatever its Works, its pull requests and done say. Empty for none.',
+    ),
   doing: z.string().trim().optional().describe('Work by hand that the Host cannot see, and since when; empty for none.'),
   more: todoFields.more.describe('true when something follows, so that neither a merge nor finished research finishes the item; false for not.'),
   found: z
@@ -576,7 +605,7 @@ const sandboxState = z.enum(['on', 'off', 'unknown'])
 export const operations = {
   status: operation({
     summary:
-      'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work list of each Project, its items to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item. ' +
+      'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work list of each Project, its items to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item, what it waits for and the release that serves. ' +
       'The items of a list that wait or are in progress stand first, with those that are unknown and else wait or, without done, have doing set or a last Work that failed or was not published, then those to do, then the other unknown ones, then at most 5 done, the last done first. No other unknown item is shown while one of the earlier ones of any list is left out. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
       'A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. ' +
       'host.healthCheck says when the health check outside the Host last ran, or unknown; without it no run is recorded. System does not judge its age: an old time, unknown or no field means that a list without faults does not show good health. ' +
@@ -816,9 +845,9 @@ export const operations = {
   }),
   'todo.list': operation({
     summary:
-      'List the work of one Project, whole and in its order of priority, also the empty list of a Project without an item: each item with the state and because that status gives, byHand when that state rests on words written in the list (waiting, doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews), its pull requests with their state, the open question to the operator (asked) and the last one that was answered or withdrawn, with both times (answered). An item with an open question is waiting. A device gets both only of the Projects whose notes the settings give it. work.show then gives the steps of a Work, and todo.history the changes of an item. ' +
+      'List the work of one Project, whole and in its order of priority, also the empty list of a Project without an item: each item with the state and because that status gives, byHand when that state rests on words written in the list (doing or done), found with the day when System found it by itself, doneAt when it was done, its Works newest first (ID, Workflow, status, and what each repairs or reviews), its pull requests with their state, the open question to the operator (asked) and the last one that was answered or withdrawn, with both times (answered). An item with an open question is waiting. A device gets both only of the Projects whose notes the settings give it. work.show then gives the steps of a Work, and todo.history the changes of an item. ' +
       'A page covers 50 items of the list unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow. Items done more than 7 days ago are left out unless earlier is true, and doneEarlier counts those left out of this page (foundEarlier those of them with found), so a page can hold fewer items than limit, or none, and still have next. ' +
-      'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests of the page in each repository, for at most 10 seconds each; nothing is stored.',
+      'Texts are cut and emails taken out as in status. The git host is asked once for every 100 pull requests in each repository, those of the page and of the items that it waits for, for at most 10 seconds each; nothing is stored.',
     read: true,
     params: z
       .object({
@@ -835,10 +864,10 @@ export const operations = {
           z
             .object({
               ...todoView,
-              byHand: z.enum(['waiting', 'doing', 'done']).optional(),
+              byHand: z.enum(['doing', 'done']).optional(),
               /** The day System found it by itself, as the list has it. */
               found: todoFields.found,
-              /** When a done item was done: the time of its last merge or of the end of its last Work, or the day in the list; packages/api/README.md says which. */
+              /** When a done item was done: the time of its last merge or of the end of its last Work, or the day in the list. With `release` the latest of its commit, its merges and the ends of its Works. */
               doneAt: z.string().optional(),
               /** Newest first. `repairs` is the first Work of the change, `reviews` the Work that is read, `pull` the one of `pulls` that it published or repairs. A result that is still being published is `running`, as in `status`. */
               works: z.array(
@@ -869,7 +898,7 @@ export const operations = {
   }),
   'todo.history': operation({
     summary:
-      'Give every change of one item of the work list of a Project, the oldest first, also of an item that was removed: when it was made (at), the other machine that sent it, if one did (machine), the fields it set, where an empty value took the field away (set), where it put the item (after which other item, or first), the question it asked the operator (asked), what was answered or why it was withdrawn (answered), and removed when it took the item out. A question that ended because its pull requests were merged or closed has no change for that end. An id that was added again goes on with its history. ' +
+      'Give every change of one item of the work list of a Project, the oldest first, also of an item that was removed: when it was made (at), the other machine that sent it, if one did (machine), the fields it set, where an empty value took the field away (set; a waiting in it is a text that gives no state), where it put the item (after which other item, or first), the question it asked the operator (asked), what was answered or why it was withdrawn (answered), and removed when it took the item out. A question that ended because its pull requests were merged or closed has no change for that end. An id that was added again goes on with its history. ' +
       'A page gives 50 changes unless limit says otherwise, and fewer when they are long; when there are more, the answer has next: pass it as after for the ones that follow. Emails are taken out, and a text over 100 KiB is cut and then ends with an ellipsis.',
     read: true,
     params: z
@@ -906,17 +935,20 @@ export const operations = {
   'todo.add': operation({
     summary:
       'Add one item to the work list of a Project, in the order of priority: before or after another item, or by default after the last item with the same when, else at the end. ' +
-      'It answers with the item and the state that follows from its Works and pull requests. A state is never given: to have a Work move the item, submit it with this id as item. This submits no Work and commits nothing.',
+      'It answers with the item and its state, as todo.list derives it. A state is never given: to have a Work move the item, submit it with this id as item. This submits no Work and commits nothing.',
     read: false,
     params: z
-      .object({
-        project,
-        id: todoFields.id.describe('A lower-case slug, new in the list; one that was removed can be added again. It never changes.'),
-        title: todoFields.title.describe('What the work is, on one line.'),
-        when: todoFields.when.describe('A slug of your choice, such as now or before-12-30.'),
-        ...todoParams,
-        ...place(''),
-      })
+      .object(
+        {
+          project,
+          id: todoFields.id.describe('A lower-case slug, new in the list; one that was removed can be added again. It never changes.'),
+          title: todoFields.title.describe('What the work is, on one line.'),
+          when: todoFields.when.describe('A slug of your choice, such as now or before-12-30.'),
+          ...todoParams,
+          ...place(''),
+        },
+        notTaken,
+      )
       .strict()
       .refine(onePlace, twoPlaces),
     result: todoResult,
@@ -924,22 +956,25 @@ export const operations = {
   'todo.change': operation({
     summary:
       'Change one item of the work list of a Project: set the fields given, with an empty value to remove an optional one; move it with before or after; or take it out with remove. todo.history keeps each change, also of an item that was removed; what changes nothing is not kept. ' +
-      'It answers with the item and the state that follows from its Works and pull requests. A state is never given: set done only where nothing else closes the item. This stops no Work and commits nothing.',
+      'It answers with the item and its state, as todo.list derives it. A state is never given: set done only where nothing else closes the item. This stops no Work and commits nothing.',
     read: false,
     params: z
-      .object({
-        project,
-        id: todoFields.id.describe('The id of the item, which cannot be changed.'),
-        title: todoFields.title.optional().describe('What the work is, on one line.'),
-        when: todoFields.when.optional().describe('A slug of your choice. Changing it does not move the item.'),
-        ...todoParams,
-        done: z
-          .union([z.iso.date(), z.literal('')])
-          .optional()
-          .describe('The date, such as 2026-12-23, only where nothing else closes the item; empty for none.'),
-        ...place(' This moves it.'),
-        remove: z.boolean().optional().describe('true takes the item out of the list; give nothing else with it.'),
-      })
+      .object(
+        {
+          project,
+          id: todoFields.id.describe('The id of the item, which cannot be changed.'),
+          title: todoFields.title.optional().describe('What the work is, on one line.'),
+          when: todoFields.when.optional().describe('A slug of your choice. Changing it does not move the item.'),
+          ...todoParams,
+          done: z
+            .union([z.iso.date(), z.literal('')])
+            .optional()
+            .describe('The date, such as 2026-12-23, only where nothing else closes the item; empty for none.'),
+          ...place(' This moves it.'),
+          remove: z.boolean().optional().describe('true takes the item out of the list; give nothing else with it.'),
+        },
+        notTaken,
+      )
       .strict()
       .refine(onePlace, twoPlaces)
       .refine(({ project: _project, id: _id, remove, ...rest }) => !remove || Object.values(rest).every((value) => value === undefined), {
