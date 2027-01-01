@@ -13,7 +13,6 @@ summary: Which package owns what and is built on what, what each may import, and
 | [`host`](host/README.md) | Starting, serving and stopping a Host, its home, its install and its update | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis), DSH |
 | [`mcp`](mcp/README.md) | The MCP way to a Host, on stdio and over HTTP | [Official MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk) |
 | [`merge`](merge/README.md) | One pass over the open pull requests, drafts too: merging what the gate allows | `gate`, `gh`, `git`, a systemd timer |
-| [`reports`](reports/README.md) | Research results as pull requests in private repositories | `gh`, `yaml`, zod |
 | [`research`](research/README.md) | The stored results of research, the marks of what became of them, and the removal of raw text; the one reader of the directions, the outlines and the text of joined reports, and the one writer of what the operator says of them; the rounds of Questions of a Topic, their judgement and its report | DSH storage, `yaml`, zod |
 | [`runtime`](runtime/README.md) | Attempts of the Workers with a command line | Claude Code, Codex, Antigravity CLIs; DSH; `git` |
 | [`schedule`](schedule/README.md) | Declared Schedules and their Questions | Cordis, `yaml`, zod, `systemd-analyze` on Linux |
@@ -36,10 +35,10 @@ A package imports only itself and the names in code in the last column. A name a
 | 2. Results of research | `research` | `work` for the records, and for admission, since the row `research-flow` submits the Questions of a round, its judgement and the report of a Topic; `api`, `git`, `artifacts`; of the citation check only its reader of quotations, `verification/quotations` |
 | 2. Declared submission | `schedule` | `work` for admission and status; `api`, `git`, `artifacts` |
 | 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the other rows in the Profile, and loads a row's module to check a changed config, that of `mcp` also to read which devices may submit |
-| Clients, outside the Host | `cli`, `reports` | `api` |
+| A client, outside the Host | `cli` | `api` |
 | A client with a row that runs it beside the Host | `mcp` | `api`; of the dashboard only what keeps such a process, `ui/beside` |
 | A client that also shows the Schedules and research, and stores a login | `ui` | `api`; of research the one reader and writer of its files, `research/learning`, `research/inbox` and `research/files`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of the authority only what checks a Task, `work/task` and `work/workflows`, and `work/accounts`, which compares two emails; of the website Workers only the check of a pasted login, `website/login` |
-| A client that reads a change | `gate` | `api`, `git` and the GitHub reader, `reports/github` |
+| A client that reads a change | `gate` | `api`, `git` |
 | A client that merges what the gate allows | `merge` | `api` |
 
 A contract, such as the table of `api`, imports no client SDK, provider or storage. The table covers `src` and `bin`, not tests. A type-only import is allowed from any package. A relative import that leaves its package counts as one of the package it reaches.

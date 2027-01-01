@@ -9,7 +9,7 @@
 import { lstatSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Result } from '@system/api'
-import { pairOf } from '@system/api/questions'
+import { topicIn } from '@system/api/questions'
 import { Document, visit } from 'yaml'
 import { z } from 'zod'
 import { gathered, type Answer, type Gathered } from './answers.ts'
@@ -436,7 +436,7 @@ function scheduledTitles(projects: string, project: string, topic: string): Set<
     for (const name of schedules === undefined ? [] : readdirSync(schedules))
       quietly(() => {
         const directory = below(schedules!, name, projects)
-        for (const file of ymls(directory).filter((one) => pairOf(one)?.topic === topic))
+        for (const file of ymls(directory).filter((one) => topicIn(one) === topic))
           quietly(() => {
             const { value } = parsed(read(join(directory!, file), '')!.bytes.toString(), '')
             // The records give a title cut to this length.
