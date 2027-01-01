@@ -45,7 +45,7 @@ export const NOT_INCLUDED =
 const SCHEDULES = 'schedules'
 const ATTACHMENTS = 'attachments'
 /** What is copied from the Host home beside the store. */
-const ENTRIES = [ATTACHMENTS, 'cordis.patch.yml', 'projects', 'reports.yml', SCHEDULES]
+const ENTRIES = [ATTACHMENTS, 'cordis.patch.yml', 'projects', SCHEDULES]
 /** Where the attachment store stages a file before it publishes it: no record names one. */
 const STAGING = join(ATTACHMENTS, 'v1', 'tmp')
 const STORE = 'state.sqlite'

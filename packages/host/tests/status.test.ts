@@ -349,15 +349,20 @@ test('the state of each item follows from its Works, its pull requests and the l
     record(9, { status: 'succeeded' }, { ago: 3 * HOUR, admitted: change, later: [{ type: 'published', at: at(0), outcome: 'failed', reason: 'x' }] }),
     record(10, { status: 'cancelled', reason: 'x' }),
     record(11, { status: 'succeeded' }, { admitted: change, later: [{ ...published(2), repository: 'test/other' }] }),
+    record(12, { status: 'succeeded' }, { admitted: { project: 'repo', item: 'elsewhere' } }),
   ]
   const id = (n: number) => works[n - 1]!.view.id
   const merged = { state: 'MERGED' as const, mergedAt: '2026-12-01T00:00:00Z' }
+  /** So many and so long that the end of a reason that names them is cut. */
+  const lost = Array.from({ length: 13 }, (_, n) => `w-${'f'.repeat(14)}${n + 10}`)
+  const big = Array.from({ length: 13 }, (_, n) => 2_000_000_000 + n)
   const { sources, github } = board(t, works, [
     { number: 1, ...merged, mergedAt: at(HOUR) },
     { number: 2, ...merged, mergedAt: at(2 * HOUR) },
     { number: 3, state: 'OPEN' },
     ...[4, 5, 6, 7, 9].map((number) => ({ number, state: 'CLOSED' as const })),
     { number: 8, ...merged, mergedAt: at(HOUR) },
+    ...big.map((number) => ({ number, ...merged })),
     { number: 2, state: 'CLOSED', repository: 'test/other' },
   ])
   updateState(github, (state) => {
@@ -504,30 +509,103 @@ test('the state of each item follows from its Works, its pull requests and the l
     ['release-runs', `release: ${ahead}, done: ${today}, works: [${id(1)}]`, 'in progress', `${id(1)} runs; ${notYet}; the list says done on ${today}`],
     ['release-waits', `release: ${ahead}, waits_for: first`, 'waiting', `${notYet}; it waits for the item first`],
     ['waits-release', 'waits_for: release-merged', 'waiting', 'it waits for the item release-merged'],
+    // The last Work stopped after something was merged, and more is to come.
+    [
+      'stop-unpublished',
+      `works: [${id(9)}], more: true, pulls: [1, 2]`,
+      'in progress',
+      `the result of its last Work ${id(9)} was not published; #1, #2 are merged`,
+      `the result of its last Work ${id(9)} was not published; ERROR`,
+    ],
+    [
+      'stop-not-held',
+      `works: [${id(3)}, w-ffffffffffffffff], more: true, pulls: [1]`,
+      'in progress',
+      `its last Work ${id(3)} failed; the Host holds no Work w-ffffffffffffffff; #1 is merged`,
+      `its last Work ${id(3)} failed; the Host holds no Work w-ffffffffffffffff; ERROR`,
+    ],
+    [
+      'stop-cancelled',
+      `works: [${id(10)}], more: true, pulls: [1, 4]`,
+      'in progress',
+      `its last Work ${id(10)} was cancelled; #1 is merged`,
+      `its last Work ${id(10)} was cancelled; ERROR`,
+    ],
+    [
+      'stop-release',
+      `works: [${id(3)}], release: ${ahead}, done: ${today}, pulls: [1]`,
+      'in progress',
+      `its last Work ${id(3)} failed; #1 is merged; ${notYet}; the list says done on ${today}`,
+      `its last Work ${id(3)} failed; ERROR; ${notYet}; the list says done on ${today}`,
+    ],
+    [
+      'stop-cut',
+      `works: [${id(9)}, ${lost.join(', ')}], more: true, pulls: [${big.join(', ')}]`,
+      'in progress',
+      `the result of its last Work ${id(9)} was not published; the Host holds no Work ${lost.slice(0, 3).join(', ')} and 10 more; #${big.slice(0, 3).join(', #')} and 10 more are merged`.slice(
+        0,
+        217,
+      ) + '…',
+      `the result of its last Work ${id(9)} was not published; the Host holds no Work ${lost.slice(0, 3).join(', ')} and 10 more; ERROR`,
+    ],
+    // Something goes on, or may.
+    ['stop-doing', `works: [${id(3)}], more: true, pulls: [1], doing: By hand`, 'in progress', `its last Work ${id(3)} failed; By hand`],
+    ['stop-runs', `works: [${id(3)}, ${id(1)}], more: true, pulls: [1]`, 'in progress', `${id(1)} runs`],
+    [
+      'stop-open',
+      `works: [${id(3)}], more: true, pulls: [1, 3]`,
+      'in progress',
+      `its last Work ${id(3)} failed; #3 is open`,
+      `its last Work ${id(3)} failed; ERROR`,
+    ],
+    [
+      'stop-unread',
+      `works: [${id(3)}], more: true, pulls: [1, 99]`,
+      'in progress',
+      `its last Work ${id(3)} failed; #1 is merged; test/project has no pull request #99`,
+      `its last Work ${id(3)} failed; ERROR`,
+    ],
+    [
+      'stop-of-another',
+      `works: [${id(3)}, ${id(12)}], more: true, pulls: [1]`,
+      'in progress',
+      `its last Work ${id(3)} failed; ${id(12)} is of another item; #1 is merged`,
+      `its last Work ${id(3)} failed; ${id(12)} is of another item; ERROR`,
+    ],
+  ]
+  /** The items that stand still: in progress, and nothing goes on. */
+  const stalled = [
+    ...['no-pull-request', 'more', 'replaced-and-more', 'review', 'answer-and-more', 'answer-after-change', 'answer-and-not-held', 'answer-and-closed'],
+    ...['stop-unpublished', 'stop-not-held', 'stop-cancelled', 'stop-release', 'stop-cut'],
   ]
   // Works are given newest last: the last Work of an item is the one admitted last.
   works.reverse()
-  const second = rows.findIndex(([id]) => id === 'first')
-  /** In the order of the rows; five answers, since one has no room for all of them. */
+  const [second, third] = ['first', 'stop-unpublished'].map((first) => rows.findIndex(([id]) => id === first))
+  /** In the order of the rows; six answers, since one has no room for all of them. */
   const hand = new Map<string, string>()
   const ended = new Map<string, string | undefined>()
+  const still = new Set<string>()
   const seen = async () => {
     hand.clear()
+    still.clear()
     const all = new Map<string, string[]>()
-    for (const part of [rows.slice(0, 14), rows.slice(14, 28), rows.slice(28, 38), rows.slice(38, second), rows.slice(second)]) {
+    for (const part of [rows.slice(0, 14), rows.slice(14, 28), rows.slice(28, 38), rows.slice(38, second), rows.slice(second, third), rows.slice(third)]) {
       await todo(
         sources,
         'repo',
         `items:\n${part.map(([id, fields]) => `  - { id: ${id}, title: The ${id} of ops@example.com, when: soon, ${fields} }\n`).join('')}`,
       )
       const items = listOf(await answerOf(sources)).list!.items
-      for (const { id, title, when, state, because } of items) {
+      for (const { id, title, when, state, because, stalled } of items) {
         assert.deepEqual([title, when], [`The ${id} of [email]`, 'soon'])
+        if (stalled) still.add(id)
         all.set(id, [state, because])
       }
       const listed = (await todoOf(sources)).items!
       const same = (rows: typeof items) =>
-        rows.map(({ id, title, when, state, because, released }) => ({ id, title, when, state, because, released })).sort((a, b) => a.id.localeCompare(b.id))
+        rows
+          .map(({ id, title, when, state, because, stalled, released }) => ({ id, title, when, state, because, stalled, released }))
+          .sort((a, b) => a.id.localeCompare(b.id))
       assert.deepEqual(same(listed), same(items), 'todo.list and status never differ')
       for (const { id, byHand, doneAt } of listed) {
         if (byHand !== undefined) hand.set(id, byHand)
@@ -546,6 +624,7 @@ test('the state of each item follows from its Works, its pull requests and the l
     await seen(),
     rows.map(([id, , state, because]) => [id, state, because]),
   )
+  assert.deepEqual([...still].sort(), stalled.toSorted(), 'the items that stand still, and no other')
   assert.deepEqual(
     Object.fromEntries(hand),
     {
@@ -574,6 +653,8 @@ test('the state of each item follows from its Works, its pull requests and the l
       unknown === undefined ? [id, state, because] : [id, 'unknown', unknown.replace('ERROR', 'could not reach github.com')],
     ),
   )
+  const read = new Set(rows.flatMap(([id, , , , unknown]) => (unknown === undefined ? [id] : [])))
+  assert.deepEqual([...still].sort(), stalled.filter((id) => read.has(id)).sort(), 'one that is unknown is not said to stand still')
 })
 
 test('a wait ends without a write when the other item is done or removed and when the day begins here; an item that is not on the page is looked at too, and one that the git host does not tell is still waited for', async (t) => {

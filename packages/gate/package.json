@@ -6,7 +6,6 @@
   "dependencies": {
     "@system/api": "workspace:*",
     "@system/git": "workspace:*",
-    "@system/reports": "workspace:*",
     "yaml": "catalog:",
     "zod": "catalog:"
   }

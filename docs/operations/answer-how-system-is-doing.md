@@ -13,15 +13,7 @@ Answer in the operator's language and time zone, in at most about 120 words: wha
 
 ## Read `status`
 
-| It says | It means |
-| --- | --- |
-| A failure group with `lastAt` before `host.servingSince` | It last happened before the Host started: neither a present fault nor known to be repaired |
-| `host.healthCheck.at` | The health check, a program outside the Host that lists faults as items, last ended a run then. System does not judge the age: where it is older than the check's interval, the check has stopped, and a list without faults does not show good health |
-| No `host.healthCheck` | The Host home has no [`health-check.json`](../../packages/host/docs/host-home.md): no run is recorded |
-| `unknown` | System cannot tell. Not that nothing is open or waits |
-| `signedOutSince` | It stays after a new sign-in until an Attempt or quota probe succeeds |
-| `omitted` above 0 | Something was cut: read `work_list`, `worker_list` or `host_status` |
-| `omittedNotDone` above 0 | The open work shown is not whole: `todo_list` gives it |
+`host.healthCheck` comes from [`health-check.json`](../../packages/host/docs/host-home.md); where something is cut, read `work_list`, `worker_list`, `host_status` or `todo_list`; and `unknown` means that System cannot tell, not that nothing is open or waits.
 
 ## Read the work report
 

@@ -43,7 +43,7 @@ On a new machine, first [install the Host](install.md), with the repositories at
   [ -f "$backup/backup.json" ] && [ -f "$backup/state.sqlite" ] || { echo "no backup in $home/backups or $backup; nothing was moved" >&2; exit 1; }
   old=$home-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
   cd "$home" && mkdir -p -m 700 "$home-replaced" && mkdir -m 700 "$old" &&
-  for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects reports.yml schedules; do
+  for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects schedules; do
     if [ -e "$f" ] || [ -L "$f" ]; then
       mv "$f" "$old"/ || exit 1
     fi
@@ -55,7 +55,6 @@ On a new machine, first [install the Host](install.md), with the repositories at
 
 - **It looks in `<Host home>/backups/`, then in `<Host home>-backups/`**, where some releases put theirs, and changes neither. First copy one from elsewhere into `<Host home>/backups/`, whole (`mkdir -p -m 700`, then `cp -a`).
 - **When it was interrupted**, run it again before the Host is started.
-- **When the backup has no `reports.yml`**, copy yours back from what was set aside.
 
 ## 3. Sign in again
 
@@ -73,4 +72,4 @@ On a new machine, first [install the Host](install.md), with the repositories at
 3. `ready` does not show a missing login. `system worker list` says `signed-out` only once the Host has asked the Account.
 4. **Only now start the backup**, which deletes older backups: `systemctl --user start system-backup.timer`. On a Mac, the `bootstrap` of step 1 with `system-backup.plist`.
 
-**Schedules.** One can [stand still until you act](../../packages/host/docs/backup.md#a-schedule-that-stands-still). Any other counts on from the backup, so its next Works get the IDs of those made after it. [Reports](../../packages/reports/docs/files-it-writes.md) take those for delivered: read them with `system research show --work <id>`.
+**Schedules.** One can [stand still until you act](../../packages/host/docs/backup.md#a-schedule-that-stands-still). Any other counts on from the backup, so its next Works get the IDs of those made after it.

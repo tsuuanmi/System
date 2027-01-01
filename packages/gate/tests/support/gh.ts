@@ -2,8 +2,8 @@
 import { execFileSync } from 'node:child_process'
 import { symlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { answerCalls, writeGh } from '../../../reports/tests/support/calls.ts'
-import { tipOf } from '../../../reports/tests/support/remote.ts'
+import { answerCalls, writeGh } from './calls.ts'
+import { tipOf } from './remote.ts'
 
 interface Said {
   out?: string

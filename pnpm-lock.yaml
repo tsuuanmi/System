@@ -327,9 +327,6 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
-      '@system/reports':
-        specifier: workspace:*
-        version: link:../reports
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -437,18 +434,6 @@ importers:
       '@system/api':
         specifier: workspace:*
         version: link:../api
-
-  packages/reports:
-    dependencies:
-      '@system/api':
-        specifier: workspace:*
-        version: link:../api
-      yaml:
-        specifier: 'catalog:'
-        version: 2.9.1
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.6
 
   packages/research:
     dependencies:

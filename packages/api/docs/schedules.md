@@ -27,9 +27,11 @@ system schedule change --project shop --name weekly --paused true
 
 ## Change a Question
 
+A `file` named `<topic>--<question>.yml`, both in lowercase letters and digits with single hyphens, is a Question of that Topic. With any other name it is of the Topic named as the Schedule.
+
 Give `project`, `schedule`, `file` and one of:
 
 - `task`: the fields of the [Task](../../../docs/operations/write-a-task.md#the-whole-task) of the Schedule's Workflow. A file of this name is written over, and `replaced` has its text; one too long for an answer is refused.
 - `resting`: `true` moves the file into `retired/`, `false` back. There is no delete. A Schedule of which every Question rests has none to ask: pause it instead.
 
-No directory on the way may be a link, nor the file. A linked file put there by hand is followed by the Schedule and by `schedule.list`. **Two Questions of a Project with one title are not refused**: [reports](../../reports/README.md) match a result by its title, so give each its own.
+No directory on the way may be a link, nor the file. A linked file put there by hand is followed by the Schedule and by `schedule.list`. **Two Questions of a Project with one title are not refused**, but the dashboard and the [rounds of a Topic](../../research/docs/rounds.md) can tell by the title which Topic a result is of: give each its own.

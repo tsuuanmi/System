@@ -11,7 +11,6 @@ The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: th
 | Entry | May it go |
 | --- | --- |
 | `cordis.patch.yml`, yours; [`schedule.change`](../../api/docs/schedules.md) writes its Schedules | No: every [setting](settings.md) |
-| `reports.yml`, yours | If you do not use [`reports`](../../reports/README.md#settings) |
 | `projects/<name>/` | No: [people's notes](#the-files-of-a-project) |
 | `ui/names.json`, yours | If its labels, emails and free limit resets may be lost |
 | `ui/logins.json` | If [when new logins](../../ui/docs/store-a-login.md) were stored may be forgotten, and for Muse whose they are |
@@ -42,7 +41,7 @@ Of one product or system:
 
 ## The files of a Project
 
-The Host writes when a client asks: what the operator said on research, a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`, and [a line in `coordinator.md` or `handoff.md`](../../../docs/operations/coordinator-notes.md#read-and-add-through-system), appended, or where that is not enough in a whole file first made as `.<note>.md.new`. Unasked it writes only for a Project whose `research/flow.yml` says `by: host`: `research/state/`, `research/events.jsonl` and the outlines in `research/topics/`, for the [rounds of its Topics](../../research/docs/rounds.md). It reads:
+The Host writes when a client asks: what the operator said on research, a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`, and [a line in `coordinator.md` or `handoff.md`](../../../docs/operations/coordinator-notes.md#read-and-add-through-system), appended, or where that is not enough in a whole file first made as `.<note>.md.new`. Unasked it writes only for a Project whose `research/flow.yml` says `by: host`: `research/state/`, `research/events.jsonl` and the outlines in `research/topics/`, for the [rounds of its Topics](../../research/docs/rounds.md), and `learning/<topic>.yml`, `research/outcomes.yml` and `research/held.yml`, for [their reports](../../research/docs/report.md). It reads:
 
 - `memory.md` at admission, for [the Workers that get it](../../../docs/operations/add-a-project.md#give-it-its-memory);
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;

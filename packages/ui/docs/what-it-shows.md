@@ -6,7 +6,7 @@ covers: [packages/ui/src/view.ts, packages/ui/src/work.ts, packages/ui/src/icons
 
 ## Home
 
-It has what waits for you, and below it your Accounts by Provider with the quota of each, and the release. On a computer they stand at the top while the list is empty, and beside it while only rows of Research wait. What runs is on [Tasks](#tasks). The list shows the Accounts to sign in, the [open questions](../../../docs/operations/list-of-the-work.md#ask-the-operator) of the work lists, the longest waiting first, and with `schedules` what waits on Research: each proposed direction, and one row for each other direction with the number of its proposed results of the kinds development and operations, such as "10 to review". Those of Topics without a direction are one row for each Project, named as on Research. A press on one of these leads to its page there, where you [answer](answer-research.md).
+What runs is on [Tasks](#tasks). The list of what waits for you shows the Accounts to sign in, the [open questions](../../../docs/operations/list-of-the-work.md#ask-the-operator) of the work lists, the longest waiting first, and with `schedules` what waits on Research: each proposed direction, and one row for each other direction with the number of its proposed results of the kinds development and operations, such as "10 to review". Those of Topics without a direction are one row for each Project, named as on Research. A press on one of these leads to its page there, where you [answer](answer-research.md).
 
 - A question stands with its Project, its age and a line of its recommendation. A press opens all of it, with its detail and the links of the pull requests whose merge is asked. You answer in your chat with the Coordinator: the page has no button for it.
 - "PR 41" or `owner/name#41` in a question is a link only when the question is about that pull request.
@@ -15,11 +15,8 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 
 ### Accounts
 
-- An Account that a command signs in, such as one of Claude, Codex or Antigravity, has a line for each of the windows **5 hours** and **Week** that it reports, with the percent used and when the window begins again. Another window has a line only where it is fuller than both.
 - `~` stands before a percent that was read over an hour ago, or whose Account no longer tells its quota; "Read 07:00" says when. A window that has begun again since that reading says "has reset" and has no percent.
 - **Paused** means that only a time stops the Account: it works again then by itself. The time stands there only where no line below says it.
-- An Account of a website that reports no window is its name, with why it does no work now. Three or more of one website that have nothing but their name are one line, such as **9 ready**, which opens to them.
-- A press on an Account opens the rest: on a computer beside the list, and in a dialog on a phone, or while no question or sign-in waits and no other Account is open.
 
 ## Tasks
 
@@ -37,18 +34,14 @@ A program outside the Host writes the file, `projects/<project>/operations/<prod
 
 ## Research
 
-**What is new** has the insights of all Topics under their days, and **Schedule** what is asked now and what comes under its day. Under each of these a Topic stands once, as a link to it, over what belongs to it. Schedule leaves out a Question of which no time to come is known. Where some to come may be missing, the page says so. The number in its row is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
+The number in the row of **Schedule** is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
 
-Below them each Project has its directions, and a direction leads to its Topics:
+Below **What is new** and **Schedule** each Project has its directions, and a direction leads to its Topics:
 
 - The small line of a direction is the number of its Topics, or **Proposed** or **Paused**. At its right stands how many results of its Topics wait, such as "2 for you", without the insights. The row of a Topic says it too, in place of its time. **Other topics** are those of no direction, called **Topics** where the Project has none. A sign says what is wrong with one of the Topics behind the row.
 - A Topic is of the direction that its outline names, else of one that lists it, also one of another Project; of several that list it, an approved one comes before a proposed one, and that before a paused one. With a Project chosen, it stands among the other topics of its own Project while that direction is not shown.
-- **For you** on the page of a direction, and on that of the other Topics, has the proposed results of all its Topics that you can answer, each under the name of its Topic: the best evidence first, and the insights last. It is not there where none is proposed.
-- The page of a direction has its state, its goal, For you, its Topics and, under **Feedback**, what you said about it, as the page of a Topic has it too. On a computer the Topics of the row that is open stand below it in the list too.
 
-A Topic with an outline has the part **Outline**: its points with their states, and what was changed in it. A point with an answer opens to the answer, the level of evidence with why, what is missing and the sources, each a link with the name of its site. **Results** at the end of a report, or in its place where there is none, is what came of it: first what is still proposed, which has no word at its right. Here and in For you the results stay in their order until you leave the page: one that you answered stays in its place, and one that comes meanwhile stands below the others.
-
-These are files that a program outside the Host writes into `projects/<project>/research/` of the Host home, an outline also the Host once it had a [round judged](../../research/docs/judgement.md), and that the page changes in no case: `directions/<direction>.yml`, `topics/<topic>.yml` and `outcomes.yml` ([their form](../../research/src/learning.ts)). The page does not show the [rounds](../../research/docs/rounds.md) that the Host asks. A file that cannot be used is left out whole, and of `outcomes.yml` the single entry. A Topic ID that is not made of lowercase letters and digits with single hyphens between them is left out too, and counted. The page then says so, on the list, on the page of a direction and on that of the other topics: "2+ topics" where a direction may have more, **Not known** in place of a part, and why. Fields that are not shown, such as `private` of a direction, are not given to the page.
+What Research shows comes from files that a program outside the Host writes into `projects/<project>/research/` of the Host home, an outline also the Host once it had a [round judged](../../research/docs/judgement.md), and `outcomes.yml` once it had a [report written](../../research/docs/report.md), and that the page changes in no case: `directions/<direction>.yml`, `topics/<topic>.yml` and `outcomes.yml` ([their form](../../research/src/learning.ts)). The page does not show the [rounds](../../research/docs/rounds.md) that the Host asks. A file that cannot be used is left out whole, and of `outcomes.yml` the single entry. A Topic ID that is not made of lowercase letters and digits with single hyphens between them is left out too, and counted. The page then says so, on the list, on the page of a direction and on that of the other topics: "2+ topics" where a direction may have more, **Not known** in place of a part, and why. Fields that are not shown, such as `private` of a direction, are not given to the page.
 
 The small line below the name of a Topic says how far its outline is, such as "1 answered, 7 partly". Without an outline it says how often the Topic is asked, worked out from the calendars of its Schedules as they are now:
 
