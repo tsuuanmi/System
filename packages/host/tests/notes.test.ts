@@ -209,6 +209,10 @@ test('notes.add puts one line at the end of the section and leaves every other b
 
   // The section in the middle with nothing in it, ends of line of two characters, an end of the file at the heading, an empty file.
   for (const [was, made] of [
+    // A `#` in a code block is no heading, however the block begins and ends, and one of the third level ends no section.
+    ...['  ```sh\n# a\n  ```', '```\n# a\n```  ', '```\n# a\n`````', '```\n``` b\n# a\n```', '- ```\n# a\n```', '``` `a`', '### A'].map(
+      (text) => [`## Remembered\n${text}\n`, (line: string) => `## Remembered\n${text}\n\n${line}\n`] as const,
+    ),
     ['## Remembered\n\n## Next\n', (line: string) => `## Remembered\n\n${line}\n\n## Next\n`],
     ['## Remembered', (line: string) => `## Remembered\n\n${line}\n`],
     ['# A\r\n', (line: string) => `# A\r\n\r\n## Remembered\r\n\r\n${line}\r\n`],
