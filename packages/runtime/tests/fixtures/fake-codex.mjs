@@ -8,7 +8,7 @@
  * before the first event, `flood` how many MiB of events follow the first ones, `uncounted` a session that does not say what it used. It prints
  * the event lines of `codex exec --json` and writes the file of `-o`, as CLI 0.171.0 did. It keeps each session under `sessions`
  * in `CODEX_HOME`, and `fork <id>` starts one that holds that of the ID, whose use the figures of the turn then include.
- * In `exit3` `message` is what stderr says.
+ * In `exit3` `message` is what stderr says. `--version` prints one.
  *
  * A test that needs no process of the CLI calls `exec` and `appServerAnswers` in its own (`inTest` of `support/index.ts`).
  */
@@ -20,7 +20,8 @@ import { createInterface } from 'node:readline'
 
 if (import.meta.main) {
   const argv = process.argv.slice(2)
-  if (argv[0] === 'app-server') await appServer(argv)
+  if (argv[0] === '--version') process.stdout.write('codex-cli 0.171.0\n')
+  else if (argv[0] === 'app-server') await appServer(argv)
   else {
     let prompt = ''
     for await (const chunk of process.stdin) prompt += chunk

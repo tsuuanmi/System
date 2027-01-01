@@ -100,7 +100,7 @@ export const answers = {
   stop: z.object({ state: z.literal('stopped') }).strict(),
   fetch: z
     .object({
-      /** The `WorkerResult`, whose change names no repository. */
+      /** The `WorkerResult`, whose change names no repository. The version of the CLI is in the `hello`. */
       result: z
         .object({
           status: z.enum(['succeeded', 'failed', 'cancelled']),
@@ -116,7 +116,7 @@ export const answers = {
           quota: quota.optional(),
           usage: usage.optional(),
           model: z.string().optional(),
-        } satisfies Record<Exclude<keyof WorkerResult, 'blocked'>, z.ZodType>)
+        } satisfies Record<Exclude<keyof WorkerResult, 'blocked' | 'cliVersion'>, z.ZodType>)
         .strict(),
       /** The commit of `change` as a git bundle on its parent, in base64; absent when there is none or it is the base itself. */
       bundle: z.string().optional(),

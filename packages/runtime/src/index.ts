@@ -23,7 +23,7 @@ import {
 } from 'node:fs'
 import { chmod, open, readdir, readFile, type FileHandle } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, resolve as resolvePath, sep } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, resolve as resolvePath, sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import {
   addWorktree,
@@ -723,6 +723,22 @@ export const loginNames = (): string[] => [...loginPaths(), ...written]
 /** An absolute path of a login directory as its row names it, without a `/` at its end. */
 export const asWritten = (given: string) => resolvePath(accountDirectory(given))
 
+/** The program that `command` starts, without symlinks; undefined where none is found, which the start then says. */
+export function programOf(command: string): string | undefined {
+  const places = command.includes('/') ? [command] : (process.env.PATH ?? '').split(delimiter).map((directory) => join(directory, command))
+  for (const place of places) {
+    try {
+      accessSync(place, constants.X_OK)
+      // A directory may be entered, which reads as executable; the start passes over it.
+      if (!statSync(place).isFile()) continue
+      return realpathSync(place)
+    } catch {
+      // Not here.
+    }
+  }
+  return undefined
+}
+
 /** For each row that serves and whose sandbox must not hide the CLI's own program: where that program is now. */
 const serving = new Map<string, () => string | undefined>()
 /** Has `openLogin` refuse a login of another row that would hide the program of `row`, until the call it returns. */
@@ -961,6 +977,8 @@ export interface SpawnSpec {
   mounts?: string[]
   /** The profile of the command's job on macOS: `none` for a CLI that holds its commands in a sandbox of its own. */
   profile?: Profile
+  /** The most of its stdout that is kept, of which the end stays. Absent, 64 MiB. */
+  stdoutBytes?: number
   /** What puts `argv` in its namespace. Absent, that of this machine. */
   namespace?: Machine['namespace']
 }
@@ -987,7 +1005,7 @@ export function spawn(subprocess: SubprocessRuntime, spec: SpawnSpec): Spawned {
     env,
     signal: spec.signal,
     graceMs: 5_000,
-    stdio: { stdin: { data: spec.stdin }, stdout: { maxBytes: MAX_STDOUT_BYTES }, stderr: { maxBytes: MAX_STDERR_BYTES } },
+    stdio: { stdin: { data: spec.stdin }, stdout: { maxBytes: spec.stdoutBytes ?? MAX_STDOUT_BYTES }, stderr: { maxBytes: MAX_STDERR_BYTES } },
   })
   return {
     done: handle.done.then(async (outcome) => {

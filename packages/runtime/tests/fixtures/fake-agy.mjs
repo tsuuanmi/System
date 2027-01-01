@@ -6,7 +6,7 @@
  * after which it does not end, `pids` the file `hang` writes once it and a process of its own run, `out` a file to write what
  * it saw to (`argv`, `env`, `cwd`, `entries` of that directory, `stdin`, `settings`). `usage --json` prints `usage.json` beside
  * the login, never ends when that holds `hang`, and notes what it saw in `usage-seen.json` there. Like the real one it does
- * nothing without a login.
+ * nothing without a login, but for `--version`, which prints one.
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -14,6 +14,10 @@ import { join } from 'node:path'
 
 const argv = process.argv.slice(2)
 const own = join(process.env.HOME, '.gemini', 'antigravity-cli')
+if (argv[0] === '--version') {
+  process.stdout.write('1.6.6\n')
+  process.exit()
+}
 if (!existsSync(join(own, 'antigravity-oauth-token'))) fail('not signed in')
 if (argv[0] === 'usage') usage()
 else await turn()
