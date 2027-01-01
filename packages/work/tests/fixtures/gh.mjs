@@ -86,13 +86,13 @@ async function call(args, env, input) {
     // What `view` and `list` give of a pull request.
     const shown = (pr) => {
       // Asked of git only when wanted: a list can hold many.
-      const current = flag('--json').includes('headRefOid') && !pr.isCrossRepository ? head(pr.headRefName) : undefined
+      const current = flag('--json').includes('headRefOid') && !pr.isCrossRepository && state.remote ? head(pr.headRefName) : undefined
       return select({
         statusCheckRollup: [],
         isCrossRepository: false,
         ...pr,
         ...(pr.comments ? { comments: pr.comments.map((comment) => ({ viewerDidAuthor: true, ...comment })) } : {}),
-        headRefOid: state.staleHead ?? pr.staleHead ?? (current?.status === 0 ? current.stdout.trim() : pr.headRefOid),
+        headRefOid: state.staleHead ?? pr.staleHead ?? (current?.status === 0 ? current.stdout.trim() : (pr.headRefOid ?? '0'.repeat(40))),
         closed: pr.state !== 'OPEN',
         mergedAt: pr.state === 'MERGED' ? (pr.mergedAt ?? '2026-12-20T00:00:00Z') : null,
       })

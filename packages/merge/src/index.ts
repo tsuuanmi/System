@@ -2,8 +2,10 @@
  * One pass over the open pull requests into `dev`: merges at most one that the gate answers `merge` for, or else joins `dev`
  * into at most one. Before a join it starts the CI of each that lacks nothing else.
  */
-import { writeSync } from 'node:fs'
+import { renameSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { MERGE_ANSWERS, MERGE_ANSWERS_MOST, type MergeAnswers } from '@system/api/merge-answers'
+import { hostHome } from '@system/api/socket'
 import { BASE, endTogether, lock, reader, type Progress, type Reader, type Setup } from './programs.ts'
 import { changed, heldBy, squash, type Judged } from './squash.ts'
 import { start } from './start.ts'
@@ -42,10 +44,12 @@ interface Author {
 /** One that may be merged, joined or started, with what tells its Works. */
 type Candidate = Judged & { url: string; branch: string }
 
-/** One line on standard output, with nothing in it that a terminal acts on. A reader that went away stops nothing. */
+/** The start of a text, with nothing in it that a terminal acts on. */
+const plain = (text: string, most: number) => text.slice(0, most).replace(/\p{C}/gu, '\uFFFD')
+/** One line on standard output. A reader that went away stops nothing. */
 function say(line: string): void {
   try {
-    writeSync(1, `${line.slice(0, LINE).replace(/\p{C}/gu, '\uFFFD')}\n`)
+    writeSync(1, `${plain(line, LINE)}\n`)
   } catch {}
 }
 
@@ -71,8 +75,32 @@ This comment does not say that the pull request was merged.
 `
 }
 
-/** Judge every open pull request, and with `acts` do what follows. Whether everything could be read and done. */
-async function pass(github: Reader, progress: Progress, limit: number, acts: boolean): Promise<boolean> {
+type Answers = MergeAnswers['answers']
+/** Leaves the answers of this run in the Host home, for `status`, the newest pull requests where there are more than the file holds. A failure is told and changes nothing else. */
+function leave(repository: string, answers: Answers): void {
+  const file = join(hostHome(), MERGE_ANSWERS)
+  // Of this process, since runs without `--merge` hold no lock. A reader finds the file whole.
+  const made = `${file}.${process.pid}.tmp`
+  const run: MergeAnswers = {
+    at: new Date().toISOString(),
+    repository,
+    answers: answers.toSorted((a, b) => b.number - a.number).slice(0, MERGE_ANSWERS_MOST.answers),
+  }
+  try {
+    try {
+      writeFileSync(made, `${JSON.stringify(run)}\n`, { mode: 0o600 })
+      renameSync(made, file)
+    } catch (error) {
+      rmSync(made, { force: true })
+      throw error
+    }
+  } catch (error) {
+    console.error(`merge: the answers for \`status\` could not be written: ${plain((error as Error).message, LINE)}`)
+  }
+}
+
+/** Judge every open pull request, and with `acts` do what follows; `answers` gets what is said of each. Whether everything could be read and done. */
+async function pass(github: Reader, progress: Progress, limit: number, acts: boolean, answers: Answers): Promise<boolean> {
   const { repository, gh } = github
   const end = Date.now() + limit * 1000
   const over = () => (Date.now() > end ? `the ${limit} s for judging were over` : undefined)
@@ -81,7 +109,10 @@ async function pass(github: Reader, progress: Progress, limit: number, acts: boo
     whole = false
     return (error as Error).message
   }
-  const tell = (number: number, head: string, what: string, why: string) => say(`#${number} ${head} ${what}: ${why}`)
+  const tell = (number: number, head: string, answer: Answers[number]['answer'], why: string) => {
+    say(`#${number} ${head} ${answer}: ${why}`)
+    answers.push({ number, head, answer, why: plain(why, MERGE_ANSWERS_MOST.why) })
+  }
 
   const open = JSON.parse(
     await gh('gh pr list', [
@@ -335,7 +366,10 @@ export async function merge(args: string[], { gate = GATE, limits = LIMITS }: { 
       held = await lock(github.repository, limits.lock)
       if (!held) throw new Error(`the lock of the merges of this repository was not free after ${limits.lock} s, and nothing was written`)
     }
-    return (await pass(github, progress, limits.pass, acts)) ? 0 : 1
+    const answers: Answers = []
+    const whole = await pass(github, progress, limits.pass, acts, answers)
+    leave(github.repository, answers)
+    return whole ? 0 : 1
   } catch (error) {
     console.error(`merge: ${(error as Error).message.replace(/\p{C}/gu, '\uFFFD')}`)
     return 1

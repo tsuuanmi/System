@@ -25,6 +25,7 @@ The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: th
 | `backups/` | Each backup you would not restore |
 | `elsewhere/`, `namespaces/` | No: what still runs could not be found, and a step could run twice |
 | `health-check.json`, written by a health check outside the Host at the end of each run | Yes: until the next run, [`status`](../../../docs/operations/answer-how-system-is-doing.md#read-status) does not say when it last ran |
+| `merge-answers.json`, written by the [merge program](../../merge/docs/what-a-run-does.md#what-it-leaves-for-status) at the end of a run | Yes: until the next run, `status` does not say why an open pull request is not merged |
 | `host.sock` | While no Host runs |
 | `system-trial-*/`, **with a copy of `.credentials.yaml`** | While no update runs |
 | `source/`, `current`, `bin/system` | No: updates, the Host or `system` stop working |

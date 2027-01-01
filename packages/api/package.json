@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./merge-answers": "./src/merge-answers.ts",
     "./questions": "./src/questions.ts",
     "./evidence": "./src/evidence.ts",
     "./socket": "./src/socket.ts"

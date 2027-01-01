@@ -18,6 +18,8 @@ Answer in the operator's language and time zone, in at most about 120 words: wha
 | A failure group with `lastAt` before `host.servingSince` | It last happened before the Host started: neither a present fault nor known to be repaired |
 | `host.healthCheck.at` | The health check, a program outside the Host that lists faults as items, last ended a run then. System does not judge the age: where it is older than the check's interval, the check has stopped, and a list without faults does not show good health |
 | No `host.healthCheck` | The Host home has no [`health-check.json`](../../packages/host/docs/host-home.md): no run is recorded |
+| `merge` of an open pull request | What the last run of the merge program [said of it](../../packages/merge/docs/what-a-run-does.md#what-it-prints): `answer`, `why`, the `head` that is open now, and `at`, when that run ended. What changed since then without a new head is not in it |
+| `merge.unknown` | There is no such answer, and why: no run is recorded, the last one is not of the last hour, was of another repository or answered for another head, or [its file](../../packages/host/docs/host-home.md) cannot be used |
 | `unknown` | System cannot tell. Not that nothing is open or waits |
 | `signedOutSince` | It stays after a new sign-in until an Attempt or quota probe succeeds |
 | `omitted` above 0 | Something was cut: read `work_list`, `worker_list` or `host_status` |

@@ -6,6 +6,7 @@
  * No operation asks for a confirmation or an Approval: in the Development phase a client may run each of them directly.
  */
 import { z } from 'zod'
+import { mergeAnswer } from './merge-answers.ts'
 
 const id = z.string().min(1)
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
@@ -621,7 +622,7 @@ export const operations = {
       'A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. ' +
       'host.healthCheck says when the health check outside the Host last ran, or unknown; without it no run is recorded. System does not judge its age: an old time, unknown or no field means that a list without faults does not show good health. ' +
       'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked has the open questions of the work lists, which todo.ask asked, the longest waiting first, each with its recommendation; todo.list gives the whole detail of one that is cut. Another device is told there only of the Projects whose notes the settings of the operator give it, a read-only session of none, and neither that others are left out: an empty list does not mean that nothing waits. todo.unlisted names what belongs to no item: of the Works that have no topic and that no Schedule submitted, those that run, then those that failed or were not published in the last 7 days, unless the last repair of the same change ended well, and the open pull requests. ' +
-      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked once for the open pull requests of each repository and, at the same time, once for every 100 pull requests that the items have in it, for at most 10 seconds each; nothing is stored and no Account is asked.',
+      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. merge of an open pull request is what the last run of the merge program said of it: its answer, why in the words of the gate where that was asked, the head it was given for and when that run ended. unknown in their place says that there is no such answer: no run is recorded, the last one is not of the last hour or answered for another head, or its file could not be used. The git host is asked once for the open pull requests of each repository and, at the same time, once for every 100 pull requests that the items have in it, for at most 10 seconds each; nothing is stored and no Account is asked.',
     read: true,
     params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
     result: z
@@ -724,7 +725,24 @@ export const operations = {
               repository: z.string(),
               open: cutList(
                 z
-                  .object({ number: count, title: z.string(), url: z.string(), draft: z.boolean(), checks: z.enum(['passed', 'failing', 'pending', 'none']) })
+                  .object({
+                    number: count,
+                    title: z.string(),
+                    url: z.string(),
+                    draft: z.boolean(),
+                    checks: z.enum(['passed', 'failing', 'pending', 'none']),
+                    /** What the last run of the merge program said of the head that is open now, with when that run ended, or `unknown`, why there is no such answer. Absent from a Host that does not report it. */
+                    merge: z
+                      .object({
+                        answer: mergeAnswer.optional(),
+                        why: z.string().optional(),
+                        head: z.string().optional(),
+                        at: z.iso.datetime().optional(),
+                        unknown: z.string().optional(),
+                      })
+                      .strict()
+                      .optional(),
+                  })
                   .strict(),
               )
                 .extend({ atLeast: z.literal(true).optional() })
