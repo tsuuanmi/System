@@ -302,6 +302,66 @@ test('a login of another person is not stored, by the email that the website giv
   assert.equal(rest(), undefined)
 })
 
+test('another Account whose check hangs is compared by what is remembered of it, within half of the time that the press has left, and a stop ends its question', {
+  ...linux,
+  timeout: 60_000,
+}, async (t) => {
+  const { home, file, press, text, kept, calls, logins } = await site(t)
+  const second = (who: string) => writeFileSync(file, text().replace(/MUSE_2: .*/, `MUSE_2: ${COOKIE(who)}`))
+  // Each limit ends by hand. `spent` is what the check of the pasted login took of the minute.
+  let limits: { ms: number; end: AbortController }[] = []
+  let [late, spent] = [0, 0]
+  // Whole milliseconds, so that no sum of them is rounded.
+  const began = Math.floor(performance.now())
+  t.mock.method(performance, 'now', () => began + late)
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    const end = new AbortController()
+    limits.push({ ms, end })
+    if (ms === 60_000) late += spent
+    return end.signal
+  })
+  /** A press on the first, and `act` once the second is asked and hangs. */
+  const hanging = async (login: string, act: () => unknown) => {
+    limits = []
+    const before = calls().length
+    const answer = press('muse-website/1', login)
+    for (const end = Date.now() + 20_000; calls().length < before + 2 && Date.now() < end; ) await new Promise((done) => setTimeout(done, 20))
+    assert.equal(calls().length, before + 2, 'the second is asked')
+    await act()
+    return answer
+  }
+  const lastLimit = () => limits.at(-1)!.end.abort()
+
+  second('slow')
+  const stopped = await hanging(COOKIE('new'), () => logins.stop())
+  assert.deepEqual([stopped.status, /session-of-old/.test(text()), homes(home)], [422, true, []])
+
+  // Nothing is remembered of the second yet.
+  for (const [took, half, login] of [
+    [0, 30_000, 'new'],
+    [50_000, 5_000, 'newer'],
+  ] as const) {
+    spent = took
+    const good = await hanging(COOKIE(login), lastLimit)
+    assert.equal(good.status, 200, JSON.stringify(good.body))
+    assert.match(text(), new RegExp(`MUSE_1: .*session-of-${login};`))
+    assert.deepEqual(homes(home), [])
+    assert.deepEqual(
+      limits.map(({ ms }) => ms),
+      [60_000, half],
+    )
+  }
+
+  spent = 0
+  second('second')
+  assert.equal((await press('muse-website/1', COOKIE('first'))).status, 200)
+  second('slow')
+  const before = [text(), kept()]
+  const answer = await hanging(COOKIE('second-again'), lastLimit)
+  assert.deepEqual([answer.status, answer.body], [422, { refused: 'That is the login of muse-website/2, another Account.' }])
+  assert.deepEqual([[text(), kept()], homes(home)], [before, []])
+})
+
 test('the command with --logins checks one login at a time, and leaves none on disk when a signal, an error of its server or the end of what started it ends it in a check, or when it starts after it was killed in one', {
   timeout: 120_000,
 }, async (t) => {

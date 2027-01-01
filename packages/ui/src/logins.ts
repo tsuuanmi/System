@@ -120,7 +120,7 @@ export function createLogins(home: string, { http, now = Date.now, step = () => 
     replace(savedFile, `${JSON.stringify(entries, null, 2)}\n`)
   }
 
-  async function check(ref: string, text: string, askHost: AskHost, signal: AbortSignal): Promise<{ said: string; at: string }> {
+  async function check(ref: string, text: string, askHost: AskHost, signal: AbortSignal, endsAt: number): Promise<{ said: string; at: string }> {
     const row = ref.split('/')[0] as Row
     const accounts = Object.hasOwn(SITES, row) ? accountsOf(row) : []
     const account = accounts.find((one) => one.ref === ref)
@@ -129,8 +129,8 @@ export function createLogins(home: string, { http, now = Date.now, step = () => 
     const logins = stored()
     const kept = saved()
     const site = SITES[row]
-    const ask = (one: Account, login: string) => whose(row, one, login, signal, http)
-    const found = await ask(account, cookie)
+    const ask = (one: Account, login: string, until: AbortSignal) => whose(row, one, login, until, http)
+    const found = await ask(account, cookie, signal)
     if (found === 'refused') throw refused(`${site} refused this login. Sign in there again and copy it anew.`)
     if (found === 'unasked')
       throw refused(`The check could not be made: look at the ${row === 'muse-website' ? 'muse-cli' : 'machine'} and the settings of this Account.`)
@@ -141,11 +141,13 @@ export function createLogins(home: string, { http, now = Date.now, step = () => 
 
     // Two Accounts of one stored login are one person on purpose.
     const others = accounts.filter((one) => one.ref !== ref && one.cookiesRef !== account.cookiesRef)
+    // Half of the time that is left, so that one that hangs leaves the press time to go on without its answer.
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, Math.floor((endsAt - performance.now()) / 2)))])
     const asked = await Promise.all(
       others.map(async (one): Promise<[Account, Exclude<Whose, string>]> => {
         if (one.email !== undefined && found.email !== undefined) return [one, { email: one.email }]
         const login = logins.of(one.cookiesRef)
-        const said = login ? await ask(one, login) : 'refused'
+        const said = login ? await ask(one, login, limit) : 'refused'
         const before = kept[one.ref]?.person
         return [one, typeof said === 'object' ? said : before === undefined ? {} : { person: before }]
       }),
@@ -233,7 +235,10 @@ export function createLogins(home: string, { http, now = Date.now, step = () => 
       if (typeof ref !== 'string' || typeof login !== 'string') return [400, { refused: 'a ref and a login are texts' }]
       if (checking) return [409, { refused: 'Another login is being checked. Press Check again when that is done.' }]
       const stop = new AbortController()
-      const done = check(ref, login, askHost, AbortSignal.any([stop.signal, AbortSignal.timeout(CHECK_MS)])).finally(() => endLoginChecks().catch(() => {}))
+      const endsAt = performance.now() + CHECK_MS
+      const done = check(ref, login, askHost, AbortSignal.any([stop.signal, AbortSignal.timeout(CHECK_MS)]), endsAt).finally(() =>
+        endLoginChecks().catch(() => {}),
+      )
       checking = { done, stop }
       try {
         return [200, await done]
