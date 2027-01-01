@@ -1,15 +1,15 @@
-/** The one rule of which files of a Schedule's directory are Questions, for the Schedule and for the clients that read the same directory. */
+/** The one rule of which files of a Schedule's directory are Questions, and of the Topic that the name of one gives. */
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** A `.yml` entry: a Question with its Task, or why it is none. */
-export type QuestionEntry = { file: string; path: string } & ({ text: string; task: Record<string, unknown>; refusal?: undefined } | { refusal: string })
+type QuestionEntry = { file: string; path: string } & ({ task: Record<string, unknown>; refusal?: undefined } | { refusal: string })
 
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-/** The Topic and the Question that a file named `<topic>--<question>.yml` gives. Any other file is of the Topic named as its Schedule. */
-export function pairOf(file: string): { topic: string; question: string } | undefined {
+/** The Topic that a file named `<topic>--<question>.yml` gives. Any other file is of the Topic named as its Schedule. */
+export function topicIn(file: string): string | undefined {
   const [topic, question, ...more] = file.slice(0, -'.yml'.length).split('--')
-  return !more.length && slug.test(topic!) && slug.test(question ?? '') ? { topic: topic!, question: question! } : undefined
+  return !more.length && slug.test(topic!) && slug.test(question ?? '') ? topic : undefined
 }
 
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -25,11 +25,10 @@ export async function* questionEntries(directory: string, parse: (text: string) 
     try {
       // Asked before it is opened: reading a pipe would wait for a writer.
       if (!(await stat(path)).isFile()) throw new Error('is not a file')
-      const text = await readFile(path, 'utf8')
-      const task = parse(text)
+      const task = parse(await readFile(path, 'utf8'))
       if (!isMap(task)) throw new Error('is not a YAML map')
       if (typeof task.title !== 'string' || !task.title.trim()) throw new Error('has no title that is text')
-      entry = { file, path, text, task }
+      entry = { file, path, task }
     } catch (error) {
       entry = { file, path, refusal: error instanceof Error ? error.message : String(error) }
     }

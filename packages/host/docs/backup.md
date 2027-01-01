@@ -10,7 +10,7 @@ system backup [--to <directory>] [--keep <n>]    # from a checkout: pnpm host ba
 
 [Run it daily](../../../docs/operations/back-up.md).
 
-It copies the Schedule state, `projects/`, `cordis.patch.yml`, `reports.yml`, the store and the attachments into a directory of `--to`, by default `<home>/backups`, named by its UTC time. The copy gets its name only once the store passed an integrity check and each Artifact's file has its recorded size and hash, unless a [cleaning](../../research/docs/cleaning.md) removed it. The newest `--keep` complete backups of this home stay, by default 7; older ones are deleted.
+It copies the Schedule state, `projects/`, `cordis.patch.yml`, the store and the attachments into a directory of `--to`, by default `<home>/backups`, named by its UTC time. The copy gets its name only once the store passed an integrity check and each Artifact's file has its recorded size and hash, unless a [cleaning](../../research/docs/cleaning.md) removed it. The newest `--keep` complete backups of this home stay, by default 7; older ones are deleted.
 
 The output names under `leftOut` the paths left out. A [restore](../../../docs/operations/restore-a-backup.md) needs the `release` in `backup.json` or a newer one.
 
