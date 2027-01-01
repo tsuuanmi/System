@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFileSync, spawn } from 'node:child_process'
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -574,6 +574,13 @@ describe('what the change itself asks', () => {
       '.agents/rules',
       '.claude/skills',
       '.agents/skills/test/.claude-plugin',
+      '.agents/skills',
+      // A skill that a reviewer is told to follow, and the link by which a CLI finds it.
+      '.agents/skills/verify/SKILL.md',
+      '.agents/skills/frontend-design/more.md',
+      '.claude/skills/verify',
+      'packages/api/.codex/skills/verify/SKILL.md',
+      '.gemini/skills/verify/SKILL.md',
     ]
     const untold = [
       'README.md',
@@ -585,6 +592,8 @@ describe('what the change itself asks', () => {
       '.agents/replay/new.yml',
       '.agents/skills/test/SKILL.md',
       '.agents/skills/test/more.json',
+      '.agents/skills/verify-more/SKILL.md',
+      'docs/skills/verify/SKILL.md',
       '.claude/skills/test',
       '.claude/skills/test/SKILL.md',
       '.claude/commands/new.md',
@@ -594,6 +603,11 @@ describe('what the change itself asks', () => {
     ]
     for (const path of told) assert.deepEqual(asksOf({}, { [path]: 'new\n' }), [`the change touches ${TOLD}: ${path}`])
     for (const path of untold) assert.deepEqual(asksOf({}, { [path]: 'new\n' }), [], path)
+    // A skill of this repository whose description speaks to one who reviews is in the rule.
+    const skills = readdirSync(join(ROOT, '.agents/skills')).map((name) => `.agents/skills/${name}/SKILL.md`)
+    const forReviewers = skills.filter((path) => /^description:.*\breview(?:ing|ers?)\b/im.test(source(path)))
+    assert.ok(forReviewers.length)
+    for (const path of forReviewers) assert.equal(asksOf({}, { [path]: 'new\n' }).length, 1, path)
   })
 
   test('a named part that was removed or renamed', () => {

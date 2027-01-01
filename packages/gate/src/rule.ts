@@ -50,11 +50,12 @@ const RULE = 'the merge rule'
 /**
  * What a CLI of a Runtime row takes from the repository it starts in, without being asked to open it: instruction files by
  * their name, its project settings with the rules, agents and hooks beside them, and a plugin, in any directory. A place that
- * holds them counts itself, since it can be a link. A skill or a command is left out: the CLI offers it and a reviewer need not
- * take it. The case of a name is ignored, as some file systems do.
+ * holds them counts itself, since it can be a link. Of the skills only those count that a reviewer is told to follow: one whose
+ * description speaks of reviewing, or of judging the report of another. Any other skill, and a command, is left out, though the
+ * CLI shows its description to every reviewer. The case of a name is ignored, as some file systems do.
  */
 const INSTRUCTS =
-  /(?:^|\/)(?:(?:CLAUDE(?:\.local)?|AGENTS(?:\.override)?|GEMINI)\.md$|\.(?:claude|codex|gemini)(?:$|\/(?!(?:skills|commands)\/))|\.agents(?:$|\/(?:rules(?:$|\/)|[^/]+\.json$))|\.claude-plugin(?:$|\/))/i
+  /(?:^|\/)(?:(?:CLAUDE(?:\.local)?|AGENTS(?:\.override)?|GEMINI)\.md$|\.(?:claude|codex|gemini)(?:$|\/(?!(?:skills|commands)\/))|\.agents(?:$|\/(?:rules(?:$|\/)|skills$|[^/]+\.json$))|\.(?:agents|claude|codex|gemini)\/skills\/(?:frontend-design|verify)(?:$|\/)|\.claude-plugin(?:$|\/))/i
 
 /** The files that the operator is asked about whenever they change, by what they hold. */
 const FILES: [string, RegExp][] = [
