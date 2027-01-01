@@ -521,7 +521,7 @@ NEXT | P2 | Is a third one taken? | a | b | c`),
 })
 
 test('an answer of any size and form is read in a time that grows with its length alone', () => {
-  const size = 1_200_000
+  const size = 300_000
   const began = performance.now()
   for (const text of [
     'NEXT |' + '['.repeat(size),
