@@ -6,7 +6,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
-import { ApiError, todoSet, type Params, type Result, type todoFields } from '@system/api'
+import { ApiError, todoAnswered, todoAsked, todoSet, type Params, type Result, type todoFields } from '@system/api'
 import { told } from '@system/work/report'
 import { z } from 'zod'
 import { between } from './rank.ts'
@@ -15,7 +15,15 @@ export const name = 'tasks'
 export const inject = ['storageDomain']
 
 type Fields = { [K in Exclude<keyof typeof todoFields, 'id'>]?: z.infer<(typeof todoFields)[K]> | undefined }
-export type Item = Fields & { id: string; title: string; when: string }
+type Asked = z.infer<typeof todoAsked>
+/** `asked` is the last question while nobody answered it: whether its pull requests ended it is not known here. */
+export type Item = Fields & {
+  id: string
+  title: string
+  when: string
+  asked?: Asked & { askedAt: string }
+  answered?: Pick<Asked, 'question' | 'recommend'> & z.infer<typeof todoAnswered> & { askedAt: string; answeredAt: string }
+}
 
 /**
  * The operations hold a field to its form; a record is not, so that values of another form still open the store. A field
@@ -32,6 +40,8 @@ const changeSchema = z
     /** Where it put the item: the list is in the order of `rank`. `after` is the item that it then stood directly after, absent for the first. */
     place: z.object({ rank: z.string(), after: text }).strict().optional(),
     removed: z.literal(true).optional(),
+    asked: todoAsked.optional(),
+    answered: todoAnswered.optional(),
   })
   .strict()
 const recordSchema = z.object({ project: z.string(), id: z.string(), changes: z.array(changeSchema).min(1) }).strict()
@@ -45,11 +55,15 @@ export interface Tasks {
   lists(): Map<string, Item[]>
   /** Whether a list of the Project was ever written. */
   knows(project: string): boolean
-  history(params: Params<'todo.history'>): Result<'todo.history'>
+  /** `bare` leaves out each change that asked or answered, as if there were none. */
+  history(params: Params<'todo.history'>, bare?: boolean): Result<'todo.history'>
   /** `machine` is the other machine that asks, for this and for `change`. */
   add(params: Params<'todo.add'>, machine?: string): Promise<Item>
   /** The item as it is then, or as it was when it was removed. What changes nothing is not kept. */
   change(params: Params<'todo.change'>, machine?: string): Promise<{ item: Item; removed?: true }>
+  /** `over` is the `askedAt` of a question that its pull requests ended, and `ended` says that those of the new one did. */
+  ask(params: Params<'todo.ask'>, known: { over?: string | undefined; ended: boolean }): Promise<Item>
+  answer(params: Params<'todo.answer'>, over?: string): Promise<Item>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -65,16 +79,46 @@ const keyOf = (project: string, id: string) => JSON.stringify([project, id])
 const isEmpty = (value: unknown) => value === '' || value === false || (Array.isArray(value) && value.length === 0)
 const present = (fields: object) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
 
+const toldIn = <T extends object>(fields: T) =>
+  Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, typeof value === 'string' ? told(value) : value])) as T
+
 /** The item and its rank as the changes leave them, `undefined` once it is removed. */
 function foldOf({ id, changes }: TaskRecord): { item: Item; rank: string } | undefined {
   let item: object | undefined
+  let asked: Item['asked']
+  let answered: Item['answered']
   let rank = ''
-  for (const { set, place, removed } of changes) {
-    if (removed) item = undefined
+  for (const { at, set, place, removed, ...one } of changes) {
+    if (removed) item = asked = answered = undefined
     else item = { id, ...item, ...set }
     if (place) rank = place.rank
+    if (one.asked) asked = { ...one.asked, askedAt: at }
+    if (one.answered && asked) {
+      const { question, recommend, askedAt } = asked
+      answered = { question, recommend, ...one.answered, askedAt, answeredAt: at }
+      asked = undefined
+    }
   }
+  if (item) item = { ...item, ...(asked ? { asked } : {}), ...(answered ? { answered } : {}) }
   return item && { item: Object.fromEntries(Object.entries(item).filter(([, value]) => !isEmpty(value))) as Item, rank }
+}
+
+/** The lists as a device is given them: of a Project that is not in `given`, nothing says that something was asked or answered. An item that is added has neither. */
+export function seenBy(tasks: Tasks, given: readonly string[]): Tasks {
+  const bare = (project: string, item: Item): Item => {
+    if (given.includes(project)) return item
+    const { asked: _asked, answered: _answered, ...rest } = item
+    return rest
+  }
+  return {
+    ...tasks,
+    lists: () => new Map([...tasks.lists()].map(([project, items]) => [project, items.map((item) => bare(project, item))])),
+    history: (params) => tasks.history(params, !given.includes(params.project)),
+    change: async (params, machine) => {
+      const changed = await tasks.change(params, machine)
+      return { ...changed, item: bare(params.project, changed.item) }
+    },
+  }
 }
 
 export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entries' | 'put'>): Tasks {
@@ -114,6 +158,16 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
     if (n === -1) throw new ApiError('not_found', `${key}: the work list of the Project ${project} has no other item ${id}`)
     return key === 'before' ? n : n + 1
   }
+  function itemIn(project: string, id: string) {
+    const list = ranked().get(project) ?? []
+    const at = list.findIndex(({ item }) => item.id === id)
+    if (at === -1) {
+      const last = table.get(keyOf(project, id))?.changes.at(-1)
+      const gone = last ? `: it was removed at ${last.at}, and todo.history gives its changes` : ''
+      throw new ApiError('not_found', `id: the work list of the Project ${project} has no item ${id}${gone}`)
+    }
+    return { list, at, item: list[at]!.item }
+  }
   async function keep(project: string, id: string, change: Omit<Change, 'at'>, machine: string | undefined): Promise<TaskRecord> {
     const kept: Change = { at: new Date().toISOString(), ...(machine === undefined ? {} : { machine }), ...change }
     const record = { project, id, changes: [...(table.get(keyOf(project, id))?.changes ?? []), kept] }
@@ -124,16 +178,19 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
   return {
     lists: () => new Map([...ranked()].map(([project, list]) => [project, list.map(({ item }) => item)])),
     knows: (project) => [...table.entries()].some(([, record]) => record.project === project),
-    history({ project, id, after, limit }) {
+    history({ project, id, after, limit }, bare) {
       const record = table.get(keyOf(project, id))
       if (!record) throw new ApiError('not_found', `id: the work list of the Project ${project} never had an item ${id}`)
+      const all = bare ? record.changes.filter(({ asked, answered }) => !asked && !answered) : record.changes
       const changes: Result<'todo.history'>['changes'] = []
       let bytes = 0
-      for (const { at, machine, set, place, removed } of record.changes.slice(after, after + limit)) {
+      for (const { at, machine, set, place, removed, asked, answered } of all.slice(after, after + limit)) {
         const change = {
           at,
           ...(machine === undefined ? {} : { machine }),
-          ...(set ? { set: Object.fromEntries(Object.entries(set).map(([key, value]) => [key, typeof value === 'string' ? told(value) : value])) } : {}),
+          ...(set ? { set: toldIn(set) } : {}),
+          ...(asked ? { asked: toldIn(asked) } : {}),
+          ...(answered ? { answered: toldIn(answered) } : {}),
           ...(place === undefined ? {} : place.after === undefined ? { first: true as const } : { after: place.after }),
           ...(removed ? { removed } : {}),
         }
@@ -142,7 +199,7 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
         changes.push(change)
       }
       const next = after + changes.length
-      return { project, id, changes, ...(next < record.changes.length ? { next } : {}) }
+      return { project, id, changes, ...(next < all.length ? { next } : {}) }
     },
     add: ({ project, id, before, after, ...fields }, machine) =>
       inTurn(async () => {
@@ -154,14 +211,7 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
       }),
     change: ({ project, id, before, after, remove, ...fields }, machine) =>
       inTurn(async () => {
-        const list = ranked().get(project) ?? []
-        const at = list.findIndex(({ item }) => item.id === id)
-        if (at === -1) {
-          const last = table.get(keyOf(project, id))?.changes.at(-1)
-          const gone = last ? `: it was removed at ${last.at}, and todo.history gives its changes` : ''
-          throw new ApiError('not_found', `id: the work list of the Project ${project} has no item ${id}${gone}`)
-        }
-        const { item } = list[at]!
+        const { list, at, item } = itemIn(project, id)
         if (remove) {
           await keep(project, id, { removed: true }, machine)
           return { item, removed: true as const }
@@ -173,6 +223,41 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
         const n = named(project, others, { before, after }) ?? at
         const change = { ...(Object.keys(set).length > 0 ? { set } : {}), ...(n === at ? {} : { place: placed(others, n) }) }
         return { item: Object.keys(change).length === 0 ? item : foldOf(await keep(project, id, change, machine))!.item }
+      }),
+    ask: ({ project, id, ...fields }, { over, ended }) =>
+      inTurn(async () => {
+        const { item } = itemIn(project, id)
+        const asked = Object.fromEntries(Object.entries(present(fields)).filter(([, value]) => !isEmpty(value))) as Asked
+        if (item.asked) {
+          const { askedAt, ...open } = item.asked
+          if (isDeepStrictEqual(open, asked)) return item
+          if (askedAt !== over)
+            throw new ApiError(
+              'refused',
+              `question: the item ${id} has an open question since ${askedAt}: "${open.question}" An item has one at a time: end that with todo.answer, with the operator's answer or why it is withdrawn, then ask this one, or ask it on another item`,
+            )
+        }
+        if (ended)
+          throw new ApiError(
+            'refused',
+            'pulls: none of these pull requests is open, so the question would be over at once; give those that are, or leave pulls out',
+          )
+        return foldOf(await keep(project, id, { asked }, undefined))!.item
+      }),
+    answer: ({ project, id, ...fields }, over) =>
+      inTurn(async () => {
+        const { item } = itemIn(project, id)
+        const answered = present(fields) as z.infer<typeof todoAnswered>
+        if (!item.asked || item.asked.askedAt === over) {
+          const last = item.answered
+          if (!item.asked && last && last.answer === answered.answer && last.withdrawn === answered.withdrawn) return item
+          const why = item.asked ? `: its question "${item.asked.question}" was over once none of its pull requests was open` : ''
+          throw new ApiError(
+            'refused',
+            `id: nothing is asked of the operator on the item ${id}${why}. Keep what the operator said with notes.add, or ask first with todo.ask`,
+          )
+        }
+        return foldOf(await keep(project, id, { answered }, undefined))!.item
       }),
   }
 }

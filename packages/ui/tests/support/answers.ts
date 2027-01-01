@@ -9,6 +9,17 @@ const SHA = 'a'.repeat(40)
 
 const fit = <N extends OperationName>(name: N, value: unknown): Result<N> => operations[name].result.parse(value) as Result<N>
 
+/** An open question as `status` gives it, asked two hours before the answer. */
+export const questionOf = (question: string, more: object = {}) => ({
+  project: 'shop',
+  item: 'csv',
+  title: 'The export command writes CSV',
+  question,
+  recommend: 'Yes.',
+  askedAt: '2026-01-15T07:00:00.000Z',
+  ...more,
+})
+
 export const status = (change: (answer: any) => void = () => {}): Result<'status'> => {
   const answer = {
     at: AT,
@@ -62,10 +73,7 @@ export const status = (change: (answer: any) => void = () => {}): Result<'status
     operator: {
       signedOut: { items: [{ account: 'gemini-website/2', since: '2026-01-15T03:00:00.000Z' }], omitted: 0 },
       asked: {
-        items: [
-          { project: 'shop', changedAt: '2026-01-15T08:40:00.000Z', text: 'keep the old import command?', omitted: 0 },
-          { project: 'library', unknown: 'the notes do not tell: there is no handoff.md' },
-        ],
+        items: [questionOf('Keep the old import command?', { askedAt: '2026-01-15T08:40:00.000Z' })],
         omitted: 0,
       },
     },

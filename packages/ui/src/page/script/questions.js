@@ -44,50 +44,42 @@ const short = (t, most) =>
         .slice(0, most)
         .replace(/[\uD800-\uDBFF]$/, '') + '…'
 
-// Two that begin alike differ in the rest, and two that are the same in their place in the list.
-const askId = (a) => {
-  const k = (x) => `ask ${x.project} ${[x.at || x.said, x.recommend, x.whole ?? x.rest, x.question || x.note].join(' ')}`,
-    nth = D.asked.filter((x) => k(x) === k(a)).indexOf(a)
-  return k(a) + (nth > 0 ? ` ${nth + 1}` : '')
-}
+const askId = (a) => `ask ${a.project} ${a.item} ${a.at}`
 
-// A row of Home that opens something: the dot of its Project, its name and one fact. `whole` is what the name was made from.
-const item = (id, data, project, name, fact, whole = name, now = false) =>
-  `<button class="it" id="${e(id)}" data-${data}${tip(whole)}${now ? ' aria-current="true"' : ''}>${rowDot(project)}<span><span data-fit="" class="t">${e(name)}</span></span>${fact ? `<span class="st">${e(fact)}</span>` : ''}</button>`
+// A row of Home that opens something: the dot of its Project, its name and one fact. `whole` is what the name was made from, and `under` a line below it.
+const item = (id, data, project, name, fact, whole = name, now = false, under = '') =>
+  `<button class="it" id="${e(id)}" data-${data}${tip(whole)}${now ? ' aria-current="true"' : ''}>${rowDot(project)}<span${under && ' class="two"'}><span data-fit="" class="t">${e(name)}</span>${under && `<span class="rec">${e(under)}</span>`}</span>${fact ? `<span class="st">${e(fact)}</span>` : ''}</button>`
 
-// What a row is named after: the question, or else the note from its first word. The server has ended most cut texts with "…" already.
-const says0 = (a) =>
-  a.question || a.whole || [a.note, a.rest].filter(Boolean).join(' ') + (a.cut && !(a.rest || a.note).endsWith('…') ? ' …' : '')
-
-// Its fact is how long ago it was asked.
+// Its fact is how long ago it was asked, and below it stands what is recommended, as much as one line holds.
 const askRow = (a, at) => {
   const k = askId(a)
-  return item(k, `wait="${e(k)}"`, a.project, brief(says0(a)), ageOf(a), flat(says0(a)), at?.kind === 'wait' && at.key === k)
+  return item(
+    k,
+    `wait="${e(k)}"`,
+    a.project,
+    brief(a.question),
+    ago(a.at) + ' ago',
+    flat(a.question),
+    at?.kind === 'wait' && at.key === k,
+    'Recommended: ' + brief(a.recommend),
+  )
 }
 
-// How long ago it was asked, or else its notes changed; nothing for a date that is no day or is still to come.
-const ageOf = (a) => {
-  const t = a.at || (!a.said && a.changedAt)
-  if (t) return ago(t) + ' ago'
-  if (!a.said) return ''
-  const day = a.said.slice(0, 10),
-    d = new Date(day),
-    c = isNaN(d) || d.toISOString().slice(0, 10) !== day ? -1 : Math.floor((clock() - d) / 864e5)
-  return c < 0 ? '' : c ? n(c, 'day') + ' ago' : 'today'
+// A pull request whose merge is asked: its title while it is open, and its state where that is another.
+const askedPull = (p) => {
+  const open = D.pulls.find((x) => x.repository === p.repository && x.number === p.number),
+    state = p.unknown ? 'state not known' : p.state === 'open' ? '' : p.state
+  return `<div>${open ? `<p>${e(bare(open.title))}</p>` : ''}<p class="d say">${e(p.repository || '')} ${pr(p)} ${e(state || '')}</p></div>`
 }
 
-// The same where it is opened, which says what the age is of, and a date without a time that can be read as it is written.
-const askedAt = (a) => {
-  const age = ageOf(a)
-  return a.at ? 'asked ' + age : a.said ? `asked ${age && age + ', '}on ${a.said}` : age && 'notes changed ' + age
-}
-
-// A question that is opened, in a dialog or beside the list: whose it is, the whole of it and when it was asked, then what is recommended
-// and the rest, or the whole text where its first sentence was cut. A line of a list in it begins with a dot.
+// A question that is opened, in a dialog or beside the list: whose it is, the whole of it and when it was asked, then what is recommended,
+// the detail and the pull requests. A line of a list in the detail begins with a dot, and the backticks and `**` of Markdown
+// are left out, but not those of a path such as `src/**`.
 const askPane = (a) => {
-  const L = a.linked || [],
-    say = (t) => prose(t, L),
-    note = (t) => (t ? `<div class="note say">${say(t.replace(/^(\s*)- /gm, '$1• '))}</div>` : ''),
-    listed = L.map((y) => D.pulls.find((x) => x.repository === y.repository && x.number === y.number)).filter(Boolean)
-  return `${paneHead(whose(a.project), `<span class="say">${say(headOf(a.question || a.note))}</span>`, cap1(askedAt(a)))}${a.recommend ? `<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>` : ''}${a.recommendCut ? '<p class="d">The recommendation was cut.</p>' : ''}${note(a.options)}${note(a.whole ?? a.rest)}${a.cut ? '<p class="d">There is more in this Project’s notes than is shown here.</p>' : ''}${listed.map((p) => `<div><p>${e(bare(p.title))}</p><p class="d say">${e(p.repository)} ${pr(p)}</p></div>`).join('')}<p class="d">You answer in your chat with the Coordinator.</p>`
+  const say = (t) =>
+    prose(
+      t.replace(/`|(?<![/*])\*\*(?![/*])/g, ''),
+      a.pulls.filter((p) => link(p.url) && p.repository),
+    )
+  return `${paneHead(whose(a.project), `<span class="say">${say(headOf(a.question))}</span>`, `Asked ${ago(a.at)} ago`)}<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>${a.detail ? `<div class="note say">${say(a.detail.replace(/^(\s*)- /gm, '$1• '))}</div>` : ''}${a.pulls.map(askedPull).join('')}<p class="d">You answer in your chat with the Coordinator.</p>`
 }

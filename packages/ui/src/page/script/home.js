@@ -1,14 +1,5 @@
 // What may hide a question or a sign-in: what was left out or not read, and what came since a view that is old.
-const hidden = () =>
-  D.askedLeft ||
-  D.askedUnknown ||
-  D.askedUnread.length ||
-  D.askedMore?.length ||
-  D.asked.some((a) => a.cut && mine(a)) ||
-  D.signedOutLeft ||
-  answersUnread() ||
-  D.error ||
-  late()
+const hidden = () => D.askedLeft || D.signedOutLeft || answersUnread() || D.error || late()
 
 // What waits on Research, a row for each page that it stands on: each proposed direction, then each other one and the Topics of none of a
 // Project with the number of their results that wait.
@@ -49,8 +40,7 @@ const wrong = () => {
   const L = [
     ...D.unknown.map(line0),
     D.namesFailed && `The names could not be read: ${D.namesFailed}`,
-    D.askedLeft && `The notes of ${n(D.askedLeft, 'more Project')} are not shown`,
-    D.askedMore?.length && `The notes of ${D.askedMore.join(', ')} hold more than is shown`,
+    D.askedLeft && `${n(D.askedLeft, 'more question')} not shown`,
     D.signedOutLeft && `${n(D.signedOutLeft, 'more sign-in')} not shown`,
     answersUnread() && 'Some directions or results of research were not read',
   ].filter(Boolean)
@@ -89,7 +79,7 @@ const signRow = (r, at) => {
   )
 }
 
-// The questions that wait, in the order of the notes; the Accounts to sign in come after them.
+// The questions that wait, the longest waiting first; the Accounts to sign in come after them.
 const questionsNow = () => D.asked.filter((a) => mine(a))
 
 // What stands in the pane: what was chosen, a row of the list or an Account, else the first that waits, which stays while it is in the

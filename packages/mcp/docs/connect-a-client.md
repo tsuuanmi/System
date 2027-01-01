@@ -19,8 +19,8 @@ claude mcp add system --env SYSTEM_HOME=/path/to/home -- node /absolute/path/to/
 | Option | Tools |
 | --- | --- |
 | none | Every operation |
-| `--read-only` | The operations the table marks `read`. Not those it marks `local`: `account.list`, which shows the emails of Accounts, and `direction.list`, `topic.show` and `notes.show`, which can show what is private |
-| `--submit <machine>` | Those of `--read-only`, `work.submit`, `todo.add`, `todo.change`, `project.add`, `topic.add` and `research.change`. Not the notes, which [a device over HTTP](../../../docs/operations/coordinator-notes.md#from-another-device) can be given |
+| `--read-only` | The operations the table marks `read`. Not those it marks `local`: `account.list`, which shows the emails of Accounts, and `direction.list`, `topic.show` and `notes.show`, which can show what is private. In `status`, `todo.list` and `todo.history` the session is not told [what the operator is asked and answers](../../../docs/operations/coordinator-notes.md#from-another-device) |
+| `--submit <machine>` | Those of `--read-only`, `work.submit`, `todo.add`, `todo.change`, `project.add`, `topic.add` and `research.change`. Neither `todo.ask` nor `todo.answer`. Not the notes, which [a device over HTTP](../../../docs/operations/coordinator-notes.md#from-another-device) can be given |
 
 A tool that a mode leaves out does not exist for the client. A mistyped option ends the server with exit 2: it never serves every tool.
 

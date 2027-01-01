@@ -1,5 +1,5 @@
 ---
-summary: The fields of an item in the list of the work, and how the list is changed
+summary: The fields of an item in the list of the work, how the list is changed, and how the operator is asked and the answer kept
 covers: [packages/host/src/todo.ts, packages/host/src/tasks.ts, packages/host/src/rank.ts]
 ---
 # Keep the list of the work
@@ -12,7 +12,7 @@ The work list of a Project holds what is to be done, in order of priority. It is
 - `title`: the result of the work, on one line of about 50 characters, such as "Exports open in a spreadsheet". The rest goes into `note`.
 - `when`: a slug of your choice, such as `now`. One that begins with `after-` puts an item that waits or is to do under Later on the dashboard.
 - `works`, `pulls`: IDs of Works that belong to the item though their record names none, and numbers of pull requests that no Work of it made, in the repository the Project publishes to.
-- `waiting`: the question or cause it waits for. Remove it when that ends.
+- `waiting`: the cause it waits for, but a question to the operator is [asked](#ask-the-operator). Remove it when that ends.
 - `doing`: work by hand that the Host cannot see, and since when. Remove it when that ends.
 - `more`: `true` when something follows, so that neither a merge nor finished research closes the item.
 - `done`: the date `YYYY-MM-DD`, only where nothing else closes the item.
@@ -23,7 +23,7 @@ Only the first three are required. A request with another field or a value that 
 
 ## The state
 
-The Host derives **waiting**, **done**, **in progress**, **to do** or `unknown`, and `because` says why. To an item belong the Project's Works [submitted for it](submit-and-follow.md#what-it-is-for), their pull requests and those in `pulls`. Of the Works whose record names no item, it also has those in `works`, and the repairs and reviews of its Works. A Work whose record names an item is of no other, and is of that item again when it was removed and added again. `unknown` means that the git host did not answer. A pull request closed without a merge keeps its item from being done: set `done`, or take it out of `pulls`. It no longer counts once a pull request of the item with a higher number in the same repository is merged, unless the item has `waiting` or `doing`.
+The Host derives **waiting**, **done**, **in progress**, **to do** or `unknown`, and `because` says why. **An item with an [open question](#ask-the-operator) is waiting**, also while a Work of it runs. To an item belong the Project's Works [submitted for it](submit-and-follow.md#what-it-is-for), their pull requests and those in `pulls`. Of the Works whose record names no item, it also has those in `works`, and the repairs and reviews of its Works. A Work whose record names an item is of no other, and is of that item again when it was removed and added again. `unknown` means that the git host did not answer. A pull request closed without a merge keeps its item from being done: set `done`, or take it out of `pulls`. It no longer counts once a pull request of the item with a higher number in the same repository is merged, unless the item has `waiting` or `doing`.
 
 ## Change the list
 
@@ -35,6 +35,27 @@ system todo change --project <name> --id csv-export --waiting "" --before <anoth
 system todo history --project <name> --id csv-export
 ```
 
-An empty value removes a field, `--remove true` the item; `works` and `pulls` are given whole. `history` shows every change of an item, also of a removed one.
+An empty value removes a field, `--remove true` the item; `works` and `pulls` are given whole. `history` shows every change of an item, also of a removed one, with each question and answer.
 
 A `TODO.yml` in the notes is no list: the Host neither reads, writes nor deletes it.
+
+## Ask the operator
+
+A question belongs to an item. `status` and the dashboard show it, the longest waiting first, until it is over. They tell nobody by themselves: put it to the operator in your chat too.
+
+```sh
+system todo ask --project <name> --id csv-export --question "Keep the old export?" --recommend "No, nobody used it this year."
+system todo answer --project <name> --id csv-export --answer "<their words>"
+```
+
+- **`question`** is one line of at most 200 characters that ends with `?` and names what is decided, and **`recommend`** your answer with its reason, at most 300. **`detail`** has what is needed to decide without other sources, at most 2,000 characters.
+- **`pulls`** only when you ask for the merge of pull requests, at most 10: their numbers in the repository that the Project publishes to. Once none of them is open, the question is over by itself. While the git host does not answer, it is still asked. Leave `pulls` out when the question is also about something else, such as a release.
+- **An item has one open question.** Another one is refused: end the first, or ask on another item. The same request again changes nothing.
+- **Record the answer at once, before you act on it**, in the operator's words. Once the pull requests of a question are merged or closed, nothing is asked and `todo_answer` is refused: keep the words with `notes_add` then. Look at `answered` in the receipt: it names the question that the answer ended.
+- **A question that is no longer asked** ends with `--withdrawn "<why>"` in place of `--answer`. Taking the item out of the list ends it too, without an answer.
+
+`todo_list` gives the last answer of an item with both times, and `todo_history` all.
+
+**An answer is what the client says that the operator said.** Nothing checks it, and it never stands for the recorded approval of a merge or a release [where a rule asks for one](work-and-clients.md#record-an-operators-answer).
+
+Only a session on the Host's machine, or with an SSH key without a mode, asks and answers. Another device is [told of both](coordinator-notes.md#from-another-device) for the Projects that its entry names, and a `read-only` one of neither.

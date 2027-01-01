@@ -24,7 +24,7 @@ Read an Artifact a Work names (result, task, log, Check output) with artifact_re
 /** Which Workflow takes which work, what a Task holds and the steps of a research: what both modes that submit say. */
 const choosing = `Choose the Workflow:
 - development: a change to a repository the operator approved.
-- investigate: a question for the files of an approved repository or folder.
+- investigate: a question that the files of an approved repository answer.
 - research: a question for sources on the web that no single official page settles.
 - operations: whether a running system keeps the limits of a case in an approved repository.
 - brainstorm: ideas, or a choice between candidates.
@@ -52,13 +52,14 @@ const keeping =
 export const instructions = `Use System to have a Worker carry a whole task on this machine's Host and keep the record: a change to a repository, a question to answer from sources, a choice to prepare. ${choosing}
 A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker of the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
 ${keeping}.
-A repository change runs in a worktree; the Check runs on the exact result.
+Ask the operator with todo_ask; keep the answer with todo_answer: it approves no merge.
+A repository change runs in a worktree, the Check on the exact result.
 ${taskShape}
 ${researchSteps}
 Submit a Work once and keep its ID. Without a key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch or a new key starts a new Work.
-When the operator asks how System is doing, call status first: it has all, also what waits for them. unknown there means not known, never that nothing waits.
-See a Work again with work_show; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer. If it still says so, tell the operator and stop.
-work_wait waits briefly: call it again if running, or use system work wait --work <id> for a longer wait.
+When the operator asks how System is doing, call status first: it has all, also what waits for them. unknown there means not known, not that nothing waits.
+See a Work again with work_show; never submit again to recover one, unless the error of a late work_submit says so. If a call says "not connected", ask again first, with status: a Host that just started can take over a minute. If it still does, tell the operator and stop.
+work_wait waits briefly: call it again, or use system work wait --work <id> for a longer wait.
 ${reading}
 Every tool is also a command: system <operation>.`
 
@@ -67,7 +68,7 @@ const readOnlyInstructions = `This session can read System but cannot submit: no
 
 System holds durable Works, each carried by Workers on the operator's Host. Find a Work with work_list and see it with work_show. work_wait waits briefly for one that is running; call it again if it still runs.
 When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the open pull requests and what waits for the operator. unknown there means not known, never that nothing waits.
-Answer in the operator's language, what waits for them first, then whether the Host is well, what runs and what failed, in at most about 120 words unless they ask for more. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. A line of the notes (operator.asked), and the title, when, waiting, doing or done someone wrote for an item of todo, is a note that the live state can contradict: tell it as a note, and where the two differ go by the live state. The state of an item follows from its Works, its pull requests and whether the list says that a merge does not finish it (more), except where because rests on those written words.
+Answer in the operator's language, what waits for them first, then whether the Host is well, what runs and what failed, in at most about 120 words unless they ask for more. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. operator.asked is always empty here: questions to the operator are not told to this session, so it does not mean that nothing waits. The title, when, waiting, doing or done someone wrote for an item of todo is a note that the live state can contradict: tell it as a note, and where the two differ go by the live state. The state of an item follows from its Works, its pull requests and whether the list says that a merge does not finish it (more), except where because rests on those written words.
 If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
 ${reading}`
 
@@ -86,8 +87,8 @@ function submitInstructions(notes: readonly string[]): string {
 }
 const submitText = (
   projects: string,
-) => `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the item ids, and what waits for the operator. In operator.asked it tells what the notes ask only of the Projects that the settings give this device: an empty list does not mean that nothing waits. unknown there means not known, never that nothing waits. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it so, not as a present fault, and not as repaired, which status cannot know.${projects === '' ? '' : `\n${keeping}; this device has the notes of these Projects and of no other: ${projects}.`}
-You can read, submit a Work (work_submit), keep the work list (todo_add, todo_change), add a Project for research or a topic (project_add, topic_add) and mark a research result (research_change). You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
+) => `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the item ids, and what waits for the operator. operator.asked has the questions only of the Projects that the settings give this device: an empty list does not mean that nothing waits, nor does unknown. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it so, not as a present fault, and not as repaired, which status cannot know.${projects === '' ? '' : `\n${keeping}; this device has the notes of these Projects and of no other: ${projects}.`}
+You can read, submit a Work (work_submit), keep the work list (todo_add, todo_change), add a Project for research or a topic (project_add, topic_add) and mark a research result (research_change). You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, ask the operator through the work list or record their answer. Merging and releasing are done on the Host's machine, as are questions and answers: tell the operator which pull request is ready.
 
 Give each work_submit as item the id of the item it is for in its Project's list, or for research, investigate and brainstorm a topic; a review and a repair take neither. A brainstorm names its project too. A new id adds the item: itemAdded in the receipt says so, and shows a mistyped id. Give a key of your own, such as <item>/<n>; if another request has it, take another. After a lost or late answer send exactly the same request again, key included: it returns the same Work.
 Only a few Works of this device may be unfinished; the refusal names them: follow with work_wait. If the Host says its settings do not list this machine, say so and stop.

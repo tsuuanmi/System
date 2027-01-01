@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { operationNames, operations, perform, type Handlers } from '@system/api'
+import { operationNames, operations, perform, readOnlySession, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { connect, ENTRY } from './support/client.ts'
 
@@ -214,7 +214,7 @@ test('with no Host running, a call says not connected, to ask again before the o
 })
 
 test('with --read-only, tools/list holds the operations that change nothing, without account.list, the notes and the directions of research, and the instructions say the session cannot submit; a call of a tool that is left out is refused and does not reach the Host', async (t) => {
-  const reached: string[] = []
+  const reached: unknown[] = []
   const c = await connect(t, await withHost(t, reached), ['--read-only'])
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
   assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|work_cancel|account_list/, 'no line sends the session to a tool it does not have')
@@ -228,6 +228,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
     'and not as repaired, which status cannot know',
     'follows from its Works, its pull requests and whether the list says that a merge does not finish it (more), except where because rests on those written words',
     'a note that the live state can contradict',
+    'operator.asked is always empty here',
   ])
     assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
@@ -258,7 +259,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   }
   assert.deepEqual(reached, [])
   await c.call('work_list', {})
-  assert.deepEqual(reached, ['work.list'], 'a tool that is served does reach the Host')
+  assert.deepEqual(reached, [['work.list', readOnlySession]], 'a tool that is served does reach the Host, which is told that the session only reads')
 })
 
 test('with --submit, tools/list holds the read-only operations, work.submit, the two of the work list, those that add a Project and a topic and research.change, each call carries the machine, and the instructions say how to begin, which key to give and what is done elsewhere', async (t) => {

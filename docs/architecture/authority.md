@@ -10,7 +10,7 @@ summary: What nobody but the Operator may do, who reviews and merges, and which 
 - Candidate code, its tests too, is untrusted: it gets no access to the Host's store, the Operator's home, credentials or privileged services.
 - An environment that cannot hold a required isolation is unavailable, without silent fallback.
 - A Workflow gets no credential, installs nothing, opens no network and authorizes no effect.
-- **Only the Operator grants an Approval**, [recorded](../operations/work-and-clients.md#record-an-operators-answer) for its exact destination and subject: a merge, unless a standing rule covers it, a release, a step on the installed Host, and every outside effect but the Host's drafts and comments. Listing a folder as [`results`](../operations/add-a-project.md#get-the-answers-as-files) of a workspace in the settings is the Operator's yes to the files that the Host puts there.
+- **Only the Operator grants an Approval**, [recorded](../operations/work-and-clients.md#record-an-operators-answer) for its exact destination and subject: a merge, unless a standing rule covers it, a release, a step on the installed Host, and every outside effect but the Host's drafts and comments.
 - No login is in a prompt, a result, a log or an Artifact. What is derived keeps its inputs' restrictions; nothing enforces that.
 - System works around no limit, lock or block, and records each move of a step to another Account. A new way to read a Provider is first compared with the old on the same results.
 

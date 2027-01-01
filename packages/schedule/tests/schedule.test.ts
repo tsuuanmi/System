@@ -1,13 +1,12 @@
 /** The schedule row with controlled time, real Question files and durable state. */
 import assert from 'node:assert/strict'
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { call, socketPath } from '@system/api/socket'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Input, type OperationName, type Params, type Receipt, type Result, type WorkView } from '@system/api'
@@ -1641,9 +1640,7 @@ test('the row the Host makes anew at an edit keeps the time the Host serves from
   assert.deepEqual([h.submitted.length, again.status()[0]!.trouble], [1, undefined])
 })
 
-test('a real Host fires a due Schedule with its number of reports, one that reads the repository of its Project and one that reads a folder and leaves its answer as a file, and reports its due times', {
-  timeout: 300_000,
-}, async (t) => {
+test('a real Host fires a due Schedule with its number of reports and reports its due times', { timeout: 300_000 }, async (t) => {
   let child: ChildProcess | undefined
   // Registered before the removals of what the Host uses: hooks run in the order they were registered.
   t.after(async () => {
@@ -1664,51 +1661,12 @@ test('a real Host fires a due Schedule with its number of reports, one that read
   const question = `title: Scheduled research\ndecides: A course\nevidence: Pages\ngoal: 'FAKE {"mode":"text","text":"A report."}'\n`
   for (const name of ['a', 'c']) writeFileSync(join(home, 'projects', 'P', 'schedules', 'nightly', `${name}.yml`), question)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })
-  // The other two name a workspace, and nothing in their settings says where that is.
-  for (const [project, name] of [
-    ['R', 'reading'],
-    ['F', 'notes'],
-  ] as const) {
-    writeFileSync(join(home, 'schedules', `${name}.json`), JSON.stringify({ next: 0, at, nextAt: '2000-01-01T00:00:00.000Z' }))
-    const questions = join(home, 'projects', project, 'schedules', name)
-    mkdirSync(questions, { recursive: true })
-    writeFileSync(join(questions, 'a.yml'), question)
-  }
-  const folder = mkdtempSync(join(tmpdir(), 'system-schedule-notes-'))
-  t.after(() => rmSync(folder, { recursive: true, force: true }))
-  writeFileSync(join(folder, 'a.md'), 'A note')
-  const results = join(folder, 'answers')
-  mkdirSync(results)
-  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'system-schedule-repo-')))
-  t.after(() => rmSync(repo, { recursive: true, force: true }))
-  const git = (...args: string[]) =>
-    execFileSync('git', ['-C', repo, '-c', 'user.name=T', '-c', 'user.email=t@localhost', '-c', 'commit.gpgSign=false', ...args], { encoding: 'utf8' }).trim()
-  git('init', '--quiet')
-  git('commit', '--quiet', '--allow-empty', '-m', 'first')
-  const account = { ref: 'claude-code/1', tokenRef: 'TEST', capabilities: ['research.investigate', 'research.synthesis', 'investigate.report'] }
+  const account = { ref: 'claude-code/1', tokenRef: 'TEST', capabilities: ['research.investigate', 'research.synthesis'] }
   const command = resolve(import.meta.dirname, '../../runtime/tests/fixtures/fake-claude.mjs')
   const rows = [
-    {
-      id: 'work',
-      config: {
-        workspaces: [
-          { name: 'P', path: home, check: { name: 'unused', run: 'node --test' } },
-          { name: 'R', path: repo, check: { name: 'unused', run: 'node --test' } },
-          { name: 'F', path: folder, files: ['*.md'], results },
-        ],
-      },
-    },
+    { id: 'work', config: { workspaces: [{ name: 'P', path: home, check: { name: 'unused', run: 'node --test' } }] } },
     { id: 'claude-code', config: { command, root: attempts, accounts: [account] } },
-    {
-      id: 'schedule',
-      config: {
-        schedules: [
-          { name: 'nightly', project: 'P', workflow: 'research', at, reports: 1 },
-          { name: 'reading', project: 'R', workflow: 'investigate', at },
-          { name: 'notes', project: 'F', workflow: 'investigate', at },
-        ],
-      },
-    },
+    { id: 'schedule', config: { schedules: [{ name: 'nightly', project: 'P', workflow: 'research', at, reports: 1 }] } },
   ]
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(rows))
   child = spawn(process.execPath, [resolve(import.meta.dirname, '../../host/bin/host.ts'), 'serve'], {
@@ -1722,35 +1680,11 @@ test('a real Host fires a due Schedule with its number of reports, one that read
     once(child, 'exit', { signal: t.signal }).then(([code]) => assert.fail(`Host exited ${code}: ${stderr}`)),
   ])
   const ask = <N extends OperationName>(name: N, params: Input<N>) => call(socketPath(home), name, params)
-  const fired = async (name: string) => {
-    let schedule: Result<'host.status'>['schedules'][number] | undefined
-    // A Firing that is refused gives its reason, which ends the wait as well as a Work does.
-    for (const end = performance.now() + 120_000; !schedule?.last && !schedule?.reason && performance.now() < end; await delay(50))
-      schedule = (await ask('host.status', {})).schedules.find((one) => one.name === name)
-    assert.ok(schedule?.last, `the due Schedule fires: ${JSON.stringify(schedule)} ${stderr}`)
-    return { last: schedule.last }
-  }
-  const schedule = await fired('nightly')
-  const reading = await ask('work.show', { work: (await fired('reading')).last.work })
-  assert.deepEqual([reading.project, reading.source?.repository, reading.source?.commit], ['R', repo, git('rev-parse', 'HEAD')])
-  const { work: ofNotes } = (await fired('notes')).last
-  let notes = await ask('work.show', { work: ofNotes })
-  for (const end = performance.now() + 120_000; notes.status === 'running' && performance.now() < end; await delay(50))
-    notes = await ask('work.show', { work: ofNotes })
-  assert.deepEqual([notes.status, notes.reason], ['succeeded', undefined])
-  assert.ok(notes.source?.repository.startsWith(join(realpathSync(home), 'folders', 'F-')), notes.source?.repository)
-  // Its answer is a file in the folder that its workspace names. The Work of the workspace without one, which ended before, has none.
-  for (const end = performance.now() + 60_000; !notes.publication && performance.now() < end; await delay(50)) notes = await ask('work.show', { work: ofNotes })
-  // The day is that of the recorded end, which no answer gives: the try to publish is a later event.
-  const store = new DatabaseSync(join(home, 'state.sqlite'), { readOnly: true })
-  const { value } = store.prepare('SELECT value FROM u_system_work_work WHERE key = ?').get(ofNotes)!
-  store.close()
-  const { at: ended } = (JSON.parse(String(value)) as { events: { type: string; at: string }[] }).events.find(({ type }) => type === 'terminal')!
-  const file = `${ended.slice(0, 10)} Scheduled research.md`
-  assert.deepEqual([notes.publication?.file, notes.publication?.reason], [join(results, file), undefined])
-  assert.deepEqual([readdirSync(results), readFileSync(join(results, file), 'utf8')], [[file], 'A report.'])
-  const { status, publication } = await ask('work.show', { work: reading.id })
-  assert.deepEqual([status, publication], ['succeeded', undefined])
+  let schedule: Result<'host.status'>['schedules'][number] | undefined
+  // A Firing that is refused gives its reason, which ends the wait as well as a Work does.
+  for (const end = performance.now() + 120_000; !schedule?.last && !schedule?.reason && performance.now() < end; await delay(50))
+    schedule = (await ask('host.status', {})).schedules[0]
+  assert.ok(schedule?.last, `the due Schedule fires: ${JSON.stringify(schedule)} ${stderr}`)
   const { steps } = await ask('work.show', { work: schedule.last.work })
   assert.equal(steps.filter((step) => step.id.endsWith('.report')).length, 1, 'the Firing asks for the number of its settings')
   const { dueTimes } = await ask('work.report', { since: '1999-12-31', until: '2000-01-02' })

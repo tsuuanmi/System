@@ -22,7 +22,6 @@ The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: th
 | `state.sqlite`, `-wal`, `-shm` | No: every record, the work lists with their changes, and [the last use of each operation](#the-last-use-of-each-operation) |
 | `attachments/` | No: texts, logs and evidence. [Cleaning](../../research/docs/cleaning.md) removes what may go |
 | `schedules/<name>.json` | Only that of a removed Schedule |
-| `folders/<project>-<id>.git` | Once the Work that reads [this copy of a folder](../../work/docs/submit-a-work.md#a-folder) has ended. The Host removes it then, at the next such admission or start |
 | `backups/` | Each backup you would not restore |
 | `elsewhere/`, `namespaces/` | No: what still runs could not be found, and a step could run twice |
 | `health-check.json`, written by a health check outside the Host at the end of each run | Yes: until the next run, [`status`](../../../docs/operations/answer-how-system-is-doing.md#read-status) does not say when it last ran |
@@ -47,7 +46,7 @@ The Host writes when a client asks: what the operator said on research, a new Pr
 
 - `memory.md` at admission, for [the Workers that get it](../../../docs/operations/add-a-project.md#give-it-its-memory);
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;
-- `handoff.md` for `status`, and it, `coordinator.md` and `memory.md` for `notes.show`;
+- `handoff.md`, `coordinator.md` and `memory.md` for `notes.show`;
 - `project.yml`, `learning/` and the names in `schedules/` for `project.list`;
 - `research/` and `learning/` for a session that asks for the [directions of research](../../research/docs/directions.md), and `research/` and the names and Questions in `schedules/` for these rounds.
 
