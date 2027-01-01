@@ -28,6 +28,7 @@ import {
   type TurnContext,
   type TurnOutcome,
 } from './index.ts'
+import { cliVersion, type AskVersion } from './version.ts'
 
 export const name = 'antigravity'
 export const inject = ['work', 'subprocess']
@@ -124,6 +125,7 @@ export function antigravityWorkers(input: unknown, deps: Deps): Worker[] {
   // The schema refuses an Account without it.
   const config: Settled = { ...parsed.data, root: parsed.data.root! }
   if ((deps.platform ?? process.platform) !== 'linux') throw new Error('the antigravity row needs Linux: that its sandbox holds is known only there')
+  const running = { ...deps, askVersion: cliVersion(config.command, deps, cliEnv) }
   return [
     {
       ref: account.ref,
@@ -140,7 +142,7 @@ export function antigravityWorkers(input: unknown, deps: Deps): Worker[] {
           request,
           root: config.root,
           timeoutMs: config.timeoutMinutes * 60_000,
-          turn: (turn) => turnOf(config, deps, turn, account),
+          turn: (turn) => turnOf(config, running, turn, account),
         })
       },
       quota: (signal) => quotaOf(config, deps, account, cliEnv(), signal),
@@ -208,7 +210,12 @@ async function quotaOf(
 }
 
 /** One turn, and after one that failed the question whether the quota is used up: the words with which the CLI says so are not known. */
-async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, signal }: TurnContext, account: Account): Promise<TurnOutcome> {
+async function turnOf(
+  config: Settled,
+  deps: Deps & { askVersion: AskVersion },
+  { request, worktree, dir, signal }: TurnContext,
+  account: Account,
+): Promise<TurnOutcome> {
   const text = promptOf(request)
   const bytes = Buffer.byteLength(text)
   if (bytes > PROMPT_BYTES)
@@ -224,6 +231,7 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   const env = { ...cliEnv(), [ATTEMPT_ENV]: request.attempt }
   // Not the time of day, which can be set back.
   const started = performance.now()
+  const version = deps.askVersion()
   const handle = spawn(deps.subprocess, {
     argv: [
       config.command,
@@ -249,6 +257,8 @@ async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, sig
   const log = handle.stdout()
   const status = `${config.command} ${ended.signal ? `was killed by ${ended.signal}` : `exited with status ${ended.exitCode}`}`
   const outcome: TurnOutcome = { prompt: text, log, model: account.model, ...read(log, status, handle.stderr().trim(), ended.exitCode === 0) }
+  const ran = version()
+  if (ran !== undefined) outcome.cliVersion = ran
   outcome.usage = { ...outcome.usage, durationMs: Math.round(performance.now() - started) }
   if (outcome.failure === undefined || signal.aborted) return outcome
   const { quota } = await quotaOf(config, deps, account, env, signal)

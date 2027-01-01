@@ -19,6 +19,8 @@ Only a [Schedule](../schedule/docs/a-firing.md) tries a failed Task again.
 - Whoever wrote the newest change never reviews it. An Account that wrote an older part reviews only when none that wrote nothing can, now or once it is idle. The bar is on the login, [which routing explains](docs/routing.md#who-may-review).
 - No text or commit in which the Host finds a login value is published, and no message shows the value.
 - `work.show` reads the pull request of its Work from the git host. The `state` it shows can be a minute old. A merged one is not read again, a failed read shows as `unknown` and is not held, and a publication by this Host is followed by a fresh read.
+- The record of an Attempt has its `model` and the `cliVersion` of its CLI where the Worker told them. [A Worker of a CLI](../runtime/README.md#contract) tells the version it could learn; one that runs no CLI has none.
+- [The report](../../docs/operations/answer-how-system-is-doing.md#read-the-work-report) counts, beside each sum, the Attempts of which it does not know the figure.
 - An Attempt that may still run keeps its Slot and its Account.
 
 ## Find what you need

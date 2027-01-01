@@ -129,9 +129,11 @@ test('pull requests, repairs and accepted outcomes come from the groups, and eac
     costUsd: 1,
     durationMs: 10_000,
     attempts: 13,
-    attemptsWithoutUsage: 8,
-    attemptsWithoutCost: 1,
+    attemptsWithoutUsage: 9,
+    attemptsWithoutCost: 9,
+    attemptsWithoutDuration: 9,
   })
+  // Eight without any usage, and the one of B that gave its input tokens alone.
   const took = (workflow: string, works: number, attempts: number, n: number, without = 0) => ({
     workflow,
     works,
@@ -142,17 +144,33 @@ test('pull requests, repairs and accepted outcomes come from the groups, and eac
     durationMs: 1000 * n,
     attemptsWithoutUsage: without,
     attemptsWithoutCost: without,
+    attemptsWithoutDuration: without,
   })
   assert.deepEqual(
     result.workflows,
-    [
-      took('brainstorm', 1, 1, 60),
-      { ...took('development', 8, 14, 1 + 2 + 3 + 4 + 100, 1), attemptsWithoutUsage: 8 },
-      took('research', 1, 1, 70),
-      took('review', 1, 1, 50),
-    ],
+    [took('brainstorm', 1, 1, 60), took('development', 8, 14, 1 + 2 + 3 + 4 + 100, 9), took('research', 1, 1, 70), took('review', 1, 1, 50)],
     'failed Attempts and repairs are in the sums, and the step the Host did itself is not',
   )
+})
+
+test('each sum holds what is known, and counts apart the Attempts of which it is not', () => {
+  const { durationMs: _, ...timeless } = usage(2)
+  const { outputTokens: __, ...half } = usage(4)
+  const steps = [worker(), worker({ usage: timeless }), worker({ usage: { durationMs: 7 } }), worker({ usage: half }), worker({ usage: usage(8) })]
+  const [took] = report({ views: [view('A', { steps })], pullRequests: none }).workflows!
+  assert.deepEqual(took, {
+    workflow: 'development',
+    works: 1,
+    attempts: 5,
+    inputTokens: 2 + 4 + 8,
+    outputTokens: 4 + 16,
+    costUsd: 0.2 + 0.4 + 0.8,
+    durationMs: 7 + 4000 + 8000,
+    // The one without usage and the one with a duration alone; of tokens, the one that lacks half of them too.
+    attemptsWithoutUsage: 3,
+    attemptsWithoutCost: 2,
+    attemptsWithoutDuration: 2,
+  })
 })
 
 test('a pull request the git host could not give is listed with the reason and is in no count of a state', () => {
@@ -216,7 +234,6 @@ test('failures and unknown pull requests are grouped by reason, with a count and
 
 test('a failed Work falls in the class its record shows, and by its reason only where a repair nobody was asked for ended with its pull request or for want of a Worker', () => {
   const failed = (id: string, over: Partial<WorkView>) => view(id, { status: 'failed', reason: `reason of ${id}`, integration: { state: 'pending' }, ...over })
-  const unmet = { status: 'done' as const, reason: '', criteria: [{ id: 'a', status: 'unmet' as const, evidence: 'e' }] }
   const reads = (state: Step['state'], id = 'review'): Step => ({ ...worker({}, state), id, ...(state === 'pending' ? { attempts: [] } : {}) })
   const repaired = [reads('succeeded'), { ...worker(), id: 'repair-1' }, { ...check('succeeded'), id: 'check-1' }, reads('pending', 'review-1')]
   /** `tried` is the last try to publish: its step and how it ended. */
@@ -227,7 +244,10 @@ test('a failed Work falls in the class its record shows, and by its reason only 
       publication: { attempts: tried ? [{ at: '2026-12-01T00:00:00.000Z', step: tried[0], outcome: tried[1] }] : [] },
     })
   const views = [
-    failed('criterion', { steps: [worker({ report: unmet }, 'failed')] }),
+    failed('criterion', { steps: [worker({ report: met('met', 'unmet') }, 'failed')] }),
+    failed('blocked', { steps: [worker({ report: met('met', 'blocked') }, 'failed')] }),
+    // Another Worker may meet the one, and none the other.
+    failed('both', { steps: [worker({ report: met('unmet', 'blocked', 'unmet') }, 'failed')] }),
     failed('check-fail', { steps: [worker(), check('failed')], check: verdict('fail'), integration: { state: 'blocked' } }),
     failed('check-none', { steps: [worker(), check('failed')] }),
     failed('lost', { steps: [worker({ status: 'lost' }, 'failed')] }),
@@ -257,9 +277,11 @@ test('a failed Work falls in the class its record shows, and by its reason only 
     inside('writer-away', ['review', 'opened'], [reads('succeeded'), { ...worker({ unavailable: 'quota' }, 'pending'), id: 'repair-1' }]),
     view('fine'),
   ]
-  assert.deepEqual(report({ views, pullRequests: none }).failures, [
+  const { failures } = operations['work.report'].result.parse(report({ views, pullRequests: none }))
+  assert.deepEqual(failures, [
     { class: 'no-worker', count: 4, works: ['no-worker', 'review-waits', 'nobody', 'writer-away'] },
     { class: 'branch-not-made', count: 3, works: ['branch', 'no-branch', 'no-branch-again'] },
+    { class: 'criterion-blocked', count: 2, works: ['blocked', 'both'] },
     { class: 'attempt-lost', count: 2, works: ['lost', 'lost-check'] },
     { class: 'criterion-not-met', count: 1, works: ['criterion'] },
     { class: 'check-failed', count: 1, works: ['check-fail'] },

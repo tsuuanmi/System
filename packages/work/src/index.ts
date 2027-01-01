@@ -1158,6 +1158,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       ...(prompt === undefined ? {} : { prompt }),
       ...(result.usage === undefined ? {} : { usage: result.usage }),
       ...(result.model === undefined ? {} : { model: result.model }),
+      ...(result.cliVersion ? { cliVersion: result.cliVersion } : {}),
     }
   }
 

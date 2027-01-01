@@ -30,3 +30,13 @@ system work report [--since <time>] [--until <time>]     # MCP: work_report
 ```
 
 It covers the Works admitted in the period, or all; a bound is a date, or a time with its zone. Operator acts are not in it: a Coordinator counts them at each release.
+
+| It says | It means |
+| --- | --- |
+| `inputTokens`, `outputTokens`, `costUsd`, `durationMs` | Sums of what is known. A running or a lost Attempt tells none of them, and some CLIs and every website tell no cost |
+| `attemptsWithoutUsage` | How many of `attempts` did not tell both their input and their output tokens. A part that one told is in its sum |
+| `attemptsWithoutCost`, `attemptsWithoutDuration` | How many of `attempts` are not in that sum |
+| The failure class `criterion-blocked` | The Worker of the failed step called a criterion blocked, also where it called another unmet: read the Task first, which may ask for what cannot be done |
+| `criterion-not-met` | It called a criterion unmet and none blocked |
+
+Which CLI an Attempt ran is in `work show`: its `model` and, where it is known, its `cliVersion`.

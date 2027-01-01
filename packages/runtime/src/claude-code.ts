@@ -56,6 +56,7 @@ import {
 } from './index.ts'
 import { namesOf, withMachine, workerMachineSchema, type CLOCKS } from './remote.ts'
 import { saysBlocked, vendorFailure, vendorPhrase } from './vendor-text.ts'
+import { cliVersion, type AskVersion } from './version.ts'
 import { z } from 'zod'
 
 type Quota = NonNullable<WorkerResult['quota']>
@@ -169,7 +170,10 @@ export interface Deps extends Machine {
   stoppedLimitMs?: number
   /** Other clocks for Attempts on another machine, for tests. */
   clocks?: Partial<typeof CLOCKS>
+  /** False where the version of the CLI is told in another way: on another machine its `hello` does. */
+  asksVersion?: false
 }
+type Running = Deps & { askVersion: AskVersion }
 
 /** A path as a permission rule: `//` is the start of the absolute path in the CLI's rule syntax. */
 const rules = (tool: 'Read' | 'Edit', path: string) => [`${tool}(/${path})`, `${tool}(/${path}/**)`]
@@ -694,6 +698,7 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
   const parsed = configOn(deps).safeParse(input ?? {})
   if (!parsed.success) throw new Error(`the config of the claude-code row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
+  const running: Running = { ...deps, askVersion: deps.asksVersion === false ? () => () => undefined : cliVersion(config.command, deps) }
   const worker = (ref: string, capabilities: string[], account?: Signed): Worker =>
     withMachine(
       {
@@ -723,7 +728,7 @@ export function claudeCodeWorkers(input: unknown, deps: Deps): Worker[] {
             root: config.root,
             timeoutMs: config.timeoutMinutes * 60_000,
             stoppedLimitMs: deps.stoppedLimitMs,
-            turn: (turn) => goOnOrStart(config, deps, turn, account),
+            turn: (turn) => goOnOrStart(config, running, turn, account),
           })
         },
         ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
@@ -841,12 +846,7 @@ async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: Abo
  * One turn, in the session of an earlier Attempt when the request names one the CLI still keeps. When the CLI says it cannot
  * go on in that session, it asked no model and kept nothing, so the turn is started once more, from the Task and the whole record.
  */
-async function goOnOrStart(
-  config: Settled,
-  deps: { subprocess: SubprocessRuntime; credentials?: Credentials },
-  turn: TurnContext,
-  account?: Signed,
-): Promise<TurnOutcome> {
+async function goOnOrStart(config: Settled, deps: Running, turn: TurnContext, account?: Signed): Promise<TurnOutcome> {
   const { continues, ...alone } = turn.request
   const fresh = { ...turn, request: alone }
   if (continues === undefined) return turnOf(config, deps, fresh, account)
@@ -866,7 +866,7 @@ const configDirOf = (account?: Signed) => account?.configDir ?? join(homedir(), 
 
 async function turnOf(
   config: Settled,
-  deps: Deps,
+  deps: Running,
   { request, worktree, dir, signal, limit }: TurnContext,
   account?: Signed,
   earlier?: { id: string; used: Usage },
@@ -953,6 +953,7 @@ async function turnOf(
   const started = Date.now()
   // The time of day can be set back, and a negative duration would cost the whole usage.
   const from = performance.now()
+  const version = deps.askVersion()
   let handle: Spawned | undefined
   let outcome: { exitCode: number | null; signal: string | null }
   try {
@@ -981,11 +982,13 @@ async function turnOf(
   const used = parsed.noResult ? (left && left.inputTokens + left.outputTokens > 0 ? left : undefined) : since(earlier?.used, parsed.usage)
   const usage: WorkerResult['usage'] = { ...used, durationMs }
   const ran = readModel(log) ?? model
+  const cli = version()
   const kept = {
     log,
     prompt: text,
     usage,
     ...(ran === undefined ? {} : { model: ran }),
+    ...(cli === undefined ? {} : { cliVersion: cli }),
     ...(parsed.report === undefined ? {} : { report: parsed.report }),
     ...(parsed.quota ? { quota: parsed.quota } : {}),
   }

@@ -18,6 +18,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { clip, FILES_STAY, filesStayAt, hostHome, keepChange, resolved, setEarlierAside } from './index.ts'
 import { ANOTHER_MACHINE, answers, CHANGE_BYTES, type Outcome, PROTOCOL, type Request, TEXT_BYTES } from './machine-protocol.ts'
+import { versionIn } from './version.ts'
 
 /** What the row says of paths and the sandbox, for that machine. Absent, the default of the row there: nothing is taken from the Host's machine. */
 const settings = {
@@ -122,7 +123,8 @@ const tooLarge = (reason = '') => /the change [0-9a-f]{40} cannot be sent: /.tes
 
 /** The machine an Attempt went to, with the `id` that its `hello` gave. */
 const keptSchema = sshMachineSchema.extend({ id: z.string() })
-type Kept = z.infer<typeof keptSchema>
+/** `cliVersion` is known to the Host that asked the `hello`, and is not in the file: a later Host only settles the Attempt. */
+type Kept = z.infer<typeof keptSchema> & { cliVersion?: string | undefined }
 /** The file that says an Attempt went to another machine, and which. It is there from before the first `start` until the end of the Attempt is proven. */
 const fileOf = (attempt: string) => join(hostHome(), 'elsewhere', `${attempt}.json`)
 function note(attempt: string, { name, ssh, checkout, node, id }: Kept): void {
@@ -268,6 +270,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     refused = { times: 0 },
     once?: Asking,
   ): Promise<WorkerResult> {
+    const ran = at.cliVersion === undefined ? {} : { cliVersion: at.cliVersion }
     let outcome: Outcome | undefined
     let change: GitTree | undefined
     const over = (error: unknown) => !silent(error) && (error instanceof Unfit || refused.times >= clocks.fetches)
@@ -291,10 +294,10 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
       // It may still run there when that is why it has no result.
       await stopped(at, attempt, signal, once)
       forget(attempt)
-      if (!outcome) return { status: 'failed', reason: clip(`the result of the machine ${at.name} could not be taken: ${message(error)}`) }
+      if (!outcome) return { ...ran, status: 'failed', reason: clip(`the result of the machine ${at.name} could not be taken: ${message(error)}`) }
       const { change: named, ...said } = outcome.result
       const why = `the change ${named!.commit} from the machine ${at.name} is refused: ${message(error)}`
-      return { ...said, status: said.status === 'cancelled' ? 'cancelled' : 'failed', reason: clip([why, said.reason].filter(Boolean).join('; ')) }
+      return { ...said, ...ran, status: said.status === 'cancelled' ? 'cancelled' : 'failed', reason: clip([why, said.reason].filter(Boolean).join('; ')) }
     }
     const { change: _, ...said } = outcome!.result
     // The path is one there.
@@ -305,7 +308,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     // A change that is too large for an answer, or that could not be captured, is only there. One removal that fails is told on stderr; a later `hello` there removes what is left.
     if (!stays && !tooLarge(said.reason)) await about(at, { request: 'remove', attempt }, { timeoutMs: clocks.removeMs }).catch(() => undefined)
     forget(attempt)
-    return { ...said, ...(change && { change }) }
+    return { ...said, ...ran, ...(change && { change }) }
   }
 
   /** What `start` asks, once the machine has said that it can run the Attempt. */
@@ -329,7 +332,7 @@ export function withMachine(here: Worker, row: Row, account?: Account, given: Pa
     const sending = await bundle(path, from, hello.has, 'refs/system/attempt', { attempt, signal, limitMs: clocks.bundleMs })
     // An Attempt here does so too: nothing under this ID may be taken for what this one left.
     await setEarlierAside(attempt, path, {})
-    const to = { ...at, id: hello.id }
+    const to = { ...at, id: hello.id, cliVersion: versionIn(hello.claude) }
     note(attempt, to)
     return {
       to,

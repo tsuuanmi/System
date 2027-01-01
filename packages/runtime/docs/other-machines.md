@@ -32,7 +32,7 @@ An entry can also have `command`, `root`, `denyRead`, `allowWrite`, `allowedDoma
 
 ## Where an Attempt runs
 
-On the first machine, in the order of the Account, that lists the repository and takes it; else on the Host's own. The first line of the log of an Attempt says where, and why a machine was passed over. **Once a machine may have begun an Attempt, it runs nowhere else.**
+On the first machine, in the order of the Account, that lists the repository and takes it; else on the Host's own. The first line of the log of an Attempt says where, and why a machine was passed over. Its `cliVersion` is that of the CLI there, as the machine told it just before the Attempt was sent. **Once a machine may have begun an Attempt, it runs nowhere else.**
 
 - **Lost contact is no end.** The Host asks again without an end, and the Attempt holds its Slot and Account.
 - The change is taken only as one commit on the base, and up to 32 MiB. One that was not taken stays there for 7 days after the limit of the Attempt, under `refs/system/attempts/<Attempt ID>`.
