@@ -5,6 +5,7 @@ summary: What to read for the thing you want to do
 
 | You want to | Read |
 | --- | --- |
+| Know what System is for, what it leaves out and how its worth is counted | [Purpose](requirements/purpose.md) |
 | Know what System builds, what a pass shows and when a release is stable | [Requirements](requirements/requirements.md) |
 | Know who may do what, who merges and what may start without asking | [Authority](architecture/authority.md) |
 | Know what is on today, what the Check runs, and the traps of the framework | [The Development phase](architecture/development-phase.md) |

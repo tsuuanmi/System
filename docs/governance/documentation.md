@@ -12,7 +12,7 @@ A page stays only when an agent or the operator needs it to act and cannot get t
 | --- | --- |
 | What a package does, promises and can be set to | `packages/<name>/README.md`, and `packages/<name>/docs/` when that is not enough |
 | What a person or Coordinator does on a machine, across packages | [`docs/operations/`](../operations/README.md) |
-| What a result and a release must show | `docs/requirements/` |
+| What System is for ([Purpose](../requirements/purpose.md)), and what a result and a release must show | `docs/requirements/` |
 | Limits, grants and accepted risks, and [a lasting choice with its reason](#a-lasting-choice) | `docs/architecture/` |
 | What was found out, with sources | [`docs/research/`](../research/README.md) |
 | The meaning of a term | [GLOSSARY.md](../../GLOSSARY.md) |
