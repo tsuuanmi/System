@@ -35,40 +35,66 @@ export const composed = (text: string) =>
 
 /** A text as names are looked for in it: characters that do not show would hide one, and a letter with its mark has one form. */
 const plain = (text: string) => composed(text.replace(/\p{Cf}/gu, ''))
-/** Whether the words stand in the text by themselves, in any case and over any white space. */
-function names(text: string, words: string): boolean {
+/** Where in a text a private thing begins and ends. */
+type Span = [start: number, end: number]
+type Find = (text: string) => Span[]
+const by =
+  (pattern: RegExp): Find =>
+  (text) =>
+    [...text.matchAll(pattern)].map((found) => [found.index, found.index + found[0].length])
+const escaped = (words: string) => words.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')
+/** Finds the words where they stand by themselves, in any case and over any white space. */
+function named(words: string): Find {
   const parts = plain(words).trim().split(/\s+/)
-  if (!parts[0]) return false
-  const pattern = parts.map((part) => part.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('\\s+')
-  return new RegExp(`(?<![\\p{L}\\p{N}_])${pattern}(?![\\p{L}\\p{N}_])`, 'iu').test(text)
+  if (!parts[0]) return () => []
+  return by(new RegExp(`(?<![\\p{L}\\p{N}_])${parts.map(escaped).join('\\s+')}(?![\\p{L}\\p{N}_])`, 'giu'))
 }
 
 const BYTE = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)'
 /** `v1.2.3.4` is a version. */
-const IPV4 = new RegExp(`(?<![\\d.]|\\bv)(?:${BYTE}\\.){3}${BYTE}(?!\\.?\\d)`)
+const IPV4 = new RegExp(`(?<![\\d.]|\\bv)(?:${BYTE}\\.){3}${BYTE}(?!\\.?\\d)`, 'g')
 /**
- * Whether an address stands in the text, also with a word before it or after it and a colon between: only the parts that can be of
- * one are looked at. `a::b` is a name in a program, and `04:49:00` a time.
+ * Finds the addresses in the text, also with a word before or after them and a colon between: only the parts that can be of one are
+ * looked at. `a::b` is a name in a program, and `04:49:00` a time.
  */
-function isIPv6In(text: string): boolean {
-  for (const [run] of text.matchAll(/(?:[\w:]|\.(?=\d))+/g)) {
+const ipv6: Find = (text) => {
+  const spans: Span[] = []
+  for (const { 0: run, index } of text.matchAll(/(?:[\w:]|\.(?=\d))+/g)) {
     if (!/:.*:/.test(run)) continue
-    let parts: string[] = []
+    let begin = index
+    let at = index
     for (const part of [...run.split(':'), 'end']) {
-      if (/^[0-9a-f]{0,4}$/i.test(part)) {
-        parts.push(part)
-        continue
+      if (!/^[0-9a-f]{0,4}$/i.test(part)) {
+        const one = text.slice(begin, Math.max(begin, at - 1))
+        if (one.length <= 45 && /\d/.test(one)) {
+          // The colon beside a word is not of the address, but two are.
+          const late = one.replace(/^:(?=[^:])/, '')
+          const bare = late.replace(/(?<=[^:]):$/, '')
+          if (isIPv6(one)) spans.push([begin, begin + one.length])
+          else if (isIPv6(bare)) spans.push([begin + one.length - late.length, begin + one.length - late.length + bare.length])
+        }
+        begin = at + part.length + 1
       }
-      const one = parts.join(':')
-      parts = []
-      // The colon beside a word is not of the address, but two are.
-      if (one.length <= 45 && /\d/.test(one) && (isIPv6(one) || isIPv6(one.replace(/^:(?=[^:])/, '').replace(/(?<=[^:]):$/, '')))) return true
+      at += part.length + 1
     }
   }
-  return false
+  return spans
 }
-const HOME = /(?<![\w.])(?:\/(?:home|Users)\/|\/root(?![\w-])|~\/)|\b[a-z]:\\Users\\/i
-const ACCOUNT = /(?<![\w/.-])(?:claude-code|codex|antigravity|[a-z]+-website)\/[1-9]\d*(?![\w/-])/
+/**
+ * Finds the paths that begin so. In quotes a path goes up to the closing one, else up to white space that no `\` stands before, a quote,
+ * `<`, `>` or `|`. The marks that end a sentence are not of it.
+ */
+const paths = (begin: string, flags: string): Find => {
+  const pattern = new RegExp(`(?<=(["'\`]))(?:${begin})(?:(?!\\1)[^\\n])*(?=\\1)|(?:${begin})(?:\\\\[^\\S\\n]|(?<=\\p{L})'(?=\\p{L})|[^\\s"'\`<>|])*`, flags)
+  return (text) =>
+    [...text.matchAll(pattern)].map(({ 0: path, index }) => {
+      let end = path.length
+      while ('.,;:!?)]}*'.includes(path[end - 1]!)) end--
+      return [index, index + end]
+    })
+}
+const HOME = '(?<![\\w.])(?:\\/(?:home|Users)\\/|\\/root(?![\\w-])|~\\/)|\\b[a-z]:\\\\Users\\\\'
+const ACCOUNT = /(?<![\w/.-])(?:claude-code|codex|antigravity|[a-z]+-website)\/[1-9]\d*(?![\w/-])/g
 
 /** The words that a direction lists as private. A list that cannot be read is no empty one. */
 export function wordsOf(value: unknown): string[] {
@@ -78,16 +104,52 @@ export function wordsOf(value: unknown): string[] {
   return all.map(String)
 }
 
-/** What private thing the text holds, by its kind and in no word of the text, or nothing. `words` are those that the direction lists. */
-export function privateIn(whole: string, words: readonly string[], { machine, user, home, accounts }: Names): string | undefined {
+/** Each kind of private thing with how it is found. `words` are those that the direction lists. */
+const rulesOf = (words: readonly string[], { machine, user, home, accounts }: Names): [kind: string, find: Find][] => [
+  ['an email', by(EMAIL)],
+  ['a path of a home', paths(HOME, 'giu')],
+  ...(home.length > 1 ? [['a path of a home', paths(escaped(home), 'gu')] as [string, Find]] : []),
+  ['a numeric address', by(IPV4)],
+  ['a numeric address', ipv6],
+  ['a Work ID', by(/(?<!\w)w-[0-9a-f]{16}(?!\w)/g)],
+  ['an Account', by(ACCOUNT)],
+  ...(
+    [
+      ['an Account', accounts],
+      ['the name of this machine', machine],
+      ['the name of the user the Host runs as', user],
+      ['a word that its direction lists under private', words],
+    ] as const
+  ).flatMap(([kind, all]) => all.map((one): [string, Find] => [kind, named(one)])),
+]
+
+/** What private thing the text holds, by its kind and in no word of the text, or nothing. */
+export function privateIn(whole: string, words: readonly string[], names: Names): string | undefined {
   const text = plain(whole)
-  if (withoutEmails(text) !== text) return 'an email'
-  if (HOME.test(text) || (home.length > 1 && text.includes(home))) return 'a path of a home'
-  if (IPV4.test(text) || isIPv6In(text)) return 'a numeric address'
-  if (/(?<!\w)w-[0-9a-f]{16}(?!\w)/.test(text)) return 'a Work ID'
-  if (ACCOUNT.test(text) || accounts.some((one) => names(text, one))) return 'an Account'
-  if (machine.some((one) => names(text, one))) return 'the name of this machine'
-  if (user.some((one) => names(text, one))) return 'the name of the user the Host runs as'
-  if (words.some((one) => names(text, one))) return 'a word that its direction lists under private'
-  return undefined
+  return rulesOf(words, names).find(([, find]) => find(text).length)?.[0]
+}
+
+/** What stands in a text for a private thing. */
+export const MARK = '[private]'
+/** Stands for the mark while the rest is looked at, for a word of the mark can be private too. It is a character of no script. */
+const GONE = '\uE000'
+/** Gives a text with the mark in the place of each private thing. A text that holds none stays as it is written. */
+export function maskOf(words: readonly string[], names: Names): (text: string) => string {
+  const rules = rulesOf(words, names)
+  return (text) => {
+    let left = plain(text)
+    // Again until nothing is found: a name right after a number is one by itself only once the number is gone.
+    for (let isMasked = false; ; isMasked = true) {
+      const spans = rules.flatMap(([, find]) => find(left)).sort(([a], [b]) => a - b)
+      if (!spans.length) return isMasked ? left.replace(/\uE000+/g, MARK) : text
+      let kept = ''
+      let at = 0
+      for (const [start, end] of spans) {
+        // One that begins within the one before it adds no text, and marks in a row become one.
+        kept += left.slice(at, start) + GONE
+        at = Math.max(at, end)
+      }
+      left = kept + left.slice(at)
+    }
+  }
 }

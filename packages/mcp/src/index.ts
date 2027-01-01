@@ -15,20 +15,21 @@ import type { z } from 'zod'
 export type CallHost = (name: OperationName, params: unknown) => Promise<unknown>
 
 /** How to read what System holds: the part of the instructions that every mode shares. */
-const reading = `Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit; acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
-Each change Attempt has a report with status, reason and criteria: id, status (met, unmet, blocked, check) and evidence. check means that the Check answers the criterion, not the Worker: read check.verdict. An unmet or blocked criterion blocks the step; an invalid report fails it. The report is the Worker’s statement, not a Verdict: the Host does not judge evidence.
-A Work that changes no repository has no candidate and no Check; result names the Artifact holding its text, read with artifact_read.
-Artifacts named by a Work (task, Worker log, Check output) are read with artifact_read; use offset for a long one.`
+const reading = `In a Work, candidate is the Worker’s commit, on integration.branch; check.verdict is the Check Verdict for that commit; acceptance "unverified" means no Verifier judged the outcome, so a pass is no verified result; integration "blocked" means the Check failed.
+Each change Attempt has a report: status, reason and, for each criterion, met, unmet, blocked or check with evidence. check: the Check answers it, not the Worker. An unmet or blocked one or an invalid report fails the step. It is the Worker’s statement, not a Verdict.
+A review Attempt has a reading: the commit read and, with evidence, a criterion verdict (met, not-met, unknown) for each acceptance criterion it names: the reader’s statement, not the Check Verdict; it decides no merge.
+A Work that changes no repository has no candidate and no Check; result names the Artifact with its text.
+Read an Artifact a Work names (result, task, log, Check output) with artifact_read, a long one by offset.`
 
 /** Which Workflow takes which work, what a Task holds and the steps of a research: what both modes that submit say. */
-const choosing = `Choose the Workflow by the kind of work:
+const choosing = `Choose the Workflow:
 - development: a change to a repository the operator approved.
 - investigate: a question for the files of an approved repository or folder.
 - research: a question for sources on the web that no single official page settles.
 - operations: whether a running system keeps the limits of a case in an approved repository.
 - brainstorm: ideas, or a choice between candidates.
 - review: a second reading of the open pull request of an earlier Work.`
-const taskShape = `The task of work_submit matches its Workflow: development requires title (one line), goal (text) and acceptance (a list of unique lower-case slug id and requirement); research and investigate require title, goal, decides (what the answer would change) and evidence (what counts as an answer: one text, points as (1), (2)); brainstorm requires title and goal. Optional: context (text), constraints (a list of texts). A refusal names every wrong path. workflow, project, item, topic, repository, ref, tier and reports are parameters beside the task. Every Work but a review, a repair and a replay needs an item or a topic.`
+const taskShape = `The task of work_submit: development requires title (one line), goal (text) and acceptance (a list of unique lower-case slug id and requirement); research and investigate require title, goal, decides (what the answer would change) and evidence (what counts as an answer: one text, points as (1), (2)); brainstorm requires title and goal. Optional: context (text), constraints (a list of texts). A refusal names every wrong path. workflow, project, item, topic, repository, ref, tier and reports are parameters beside the task. Every Work but a review, a repair and a replay needs an item or a topic.`
 const researchSteps = `Steps of a research:
 1. research_list with a word in text: use an earlier result.
 2. project_list: take the Project and topic that fit; project_add or topic_add only when none does.
@@ -85,18 +86,18 @@ function submitInstructions(notes: readonly string[]): string {
 }
 const submitText = (
   projects: string,
-) => `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the id of each item, and what waits for the operator. In operator.asked it tells what the notes ask only of the Projects that the settings give this device: an empty list does not mean that nothing waits. unknown there means not known, never that nothing waits. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know.${projects === '' ? '' : `\n${keeping}; this device has the notes of these Projects and of no other: ${projects}.`}
-You can read, submit a Work with work_submit, keep the work list with todo_add and todo_change, add a Project for research or a topic with project_add and topic_add, and mark a research result with research_change. You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
+) => `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the item ids, and what waits for the operator. In operator.asked it tells what the notes ask only of the Projects that the settings give this device: an empty list does not mean that nothing waits. unknown there means not known, never that nothing waits. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it so, not as a present fault, and not as repaired, which status cannot know.${projects === '' ? '' : `\n${keeping}; this device has the notes of these Projects and of no other: ${projects}.`}
+You can read, submit a Work (work_submit), keep the work list (todo_add, todo_change), add a Project for research or a topic (project_add, topic_add) and mark a research result (research_change). You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
 
-Give each work_submit as item the id of the item in the list of the Work's Project that it is for, or for research, investigate and brainstorm a topic instead; a review and a repair take neither. A brainstorm names its project too. A new id adds the item: itemAdded in the receipt says so, and shows a mistyped id. Give a key of your own too, such as <item>/<n>. If the key belongs to a different request, take another. After a lost or late answer send exactly the same request again, with the same key: it returns the same Work.
-Only a few Works of this device may be unfinished at once; the refusal names them: follow them with work_wait. If the Host says that its settings do not list this machine, say so and stop.
-A repository is an absolute path on the Host's machine, as work_list shows it. The Worker starts from ref as it is there and sees no file of this device.
+Give each work_submit as item the id of the item it is for in its Project's list, or for research, investigate and brainstorm a topic; a review and a repair take neither. A brainstorm names its project too. A new id adds the item: itemAdded in the receipt says so, and shows a mistyped id. Give a key of your own, such as <item>/<n>; if another request has it, take another. After a lost or late answer send exactly the same request again, key included: it returns the same Work.
+Only a few Works of this device may be unfinished; the refusal names them: follow with work_wait. If the Host says its settings do not list this machine, say so and stop.
+A repository is an absolute path on the Host's machine, as work_list shows. The Worker starts from ref as it is there and sees no file of this device.
 
 ${choosing}
 A Task of research or brainstorm can go to outside websites: put nothing private in it.
 ${taskShape}
 ${researchSteps}
-candidate is the commit the Worker produced; check.verdict is the Check Verdict for it. A pass is not a verified result, and a report is the Worker's statement. Read a result, a Task or a log with artifact_read.`
+candidate is the Worker's commit; check.verdict is its Check Verdict, and a pass is no verified result. A report is the Worker's statement. A review's reading has a criterion verdict (met, not-met, unknown) for each acceptance criterion it names: the reader's statement, not the Check Verdict; it decides no merge. Read a result, Task or log with artifact_read.`
 
 /** The name an MCP client sees: `work.submit` is `work_submit`. */
 const toolName = (name: string): string => name.replaceAll('.', '_')

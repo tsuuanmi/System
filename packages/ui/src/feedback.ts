@@ -42,12 +42,17 @@ const stoodIn =
 export function createFeedback(home: string, io: { now?: () => number } = {}) {
   const inbox = createInbox(home, 'dashboard', io)
   const shown = () => inbox.shown()
+  /** How many presses were answered: of two answers the one with the higher number holds what the other does. */
+  let order = 0
   return {
     shown,
     /** Keeps a press. The answer is what the page then shows, or why nothing was written. */
-    async press(body: Record<string, unknown>, named: () => Promise<Set<string>>): Promise<[number, { refused: string } | ReturnType<Inbox['shown']>]> {
+    async press(
+      body: Record<string, unknown>,
+      named: () => Promise<Set<string>>,
+    ): Promise<[number, { refused: string } | (ReturnType<Inbox['shown']> & { order: number })]> {
       const kept = await inbox.press(body, named, stoodIn(body.shown))
-      if ('id' in kept) return [200, shown()]
+      if ('id' in kept) return [200, { ...shown(), order: ++order }]
       const [status, why] = told(kept)
       return [status, { refused: why }]
     },

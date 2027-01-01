@@ -288,7 +288,7 @@ export function createUi(options: Options): Server {
       const found = await written(request, TOO_LONG)
       if (Array.isArray(found)) return json(found)
       const [status, answer] = await feedback.press(found.body, topicsNamed)
-      return json([status, 'learning' in answer ? answers(answer) : answer])
+      return json([status, 'learning' in answer ? { ...answers(answer), order: answer.order } : answer])
     }
     if (request.method !== 'GET') return send(405, 'text/plain', 'This page only reads.\n')
     if (path === '/') return send(200, 'text/html', page)

@@ -2398,7 +2398,8 @@ test(
       if (by === program) assert.deepEqual([runs(root), runs(pids)], [false, false], 'the CLI and what it started are ended')
       assert.deepEqual(readdirSync(root), [])
       const { durationMs, ...used } = result.usage!
-      assert.ok(durationMs! > 0)
+      // An answered run can take less than half a millisecond, which rounds to 0; one that starts a process cannot.
+      assert.ok(Number.isInteger(durationMs) && durationMs! >= (by === program ? 1 : 0), `${durationMs} ms`)
       return used
     }
     const state = (inputTokens: number, cacheReadInputTokens: number, outputTokens: number, costUSD: number) =>
