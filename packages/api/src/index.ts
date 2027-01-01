@@ -174,6 +174,8 @@ export const publicationAttempt = z
     url: z.string().optional(),
     /** The URL of the comment that names this review or repair, or that holds the result of a stored research. */
     comment: z.string().optional(),
+    /** The path of the file that this try made of the answer, or found as made by an earlier one. */
+    file: z.string().optional(),
     /** For a Work that goes on through its review: the step whose result this try published. With `commit`, for a review, the commit it read. */
     step: id.optional(),
   })
@@ -188,6 +190,8 @@ export const publicationView = z
     repository: z.string().optional(),
     /** The URL of the comment that names this review or repair, or that holds the result of a stored research. */
     comment: z.string().optional(),
+    /** The path that the file with the answer got. Whoever reads the folder may have moved or deleted it since. */
+    file: z.string().optional(),
     /** Observed only for this response, never stored. */
     state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(),
     reason: z.string().optional(),
@@ -1074,7 +1078,7 @@ export const operations = {
   }),
   'work.publish': operation({
     summary:
-      'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review as a comment on its pull request, each safely finding what is already there first.',
+      'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review as a comment on its pull request, each safely finding what is already there first, and the answer of an investigate Work as a file in the folder that the settings named, once.',
     read: false,
     params: z.object({ work: id.describe('The Work ID to publish.') }).strict(),
     result: workView,
