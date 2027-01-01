@@ -14,15 +14,15 @@ The runner takes the first [other machine](docs/other-machines.md) with a free p
 - It cannot signal a process of the Host, of an Attempt or of another Check, and on Linux cannot see one. Files are open unless the row says `sandbox: true`, and the network unless it says `network: false` too.
 - From another machine only a pass is taken; any other result is run again on the Host's machine.
 - A Check that did not pass on the Host's machine runs there once more on the same commit, and the second result is the Verdict. It does not when [another machine](docs/other-machines.md#when-a-check-runs-twice) had already given a result, when something of the first run cannot be ended or removed, or when the Work is cancelled or the Host stops.
-- Each run has the whole time limit and a fresh checkout. A run that could not be made is not tried again.
-- A Check that could not run gives no Verdict.
+- Each run has the whole time limit and a fresh checkout. A run that could not be made is not tried again; when that is the second, the first result is the Verdict.
+- When no run gives a result that may count, there is no Verdict.
 - A quotation counts as absent only on an opened page that can prove it, and a limit of a case as met only when it was measured.
 
 ### A test that fails now and then
 
 When a second run decided, `check` in `system work show --work <id>` tells of the first, also after a pass. `returned` says how it ended, after `this machine: `; what other machines answered stands before that. `returnedStdout` and `returnedStderr` are the Artifacts with the end of what it printed: open one with `system artifact read --artifact <id>`, and repair the test.
 
-When the second run could not be made there is no Verdict: the reason of the Attempt says how the first ended, and its output is not kept.
+When the second run could not be made, `returned` says why, after `this machine: it could not be run once more: `. The Verdict and the output in `stdout` and `stderr` are then those of the first.
 
 ## Find what you need
 

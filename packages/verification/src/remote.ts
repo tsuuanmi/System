@@ -72,7 +72,7 @@ const call = <Name extends Request['request']>(machine: Machine, request: Extrac
 
 /**
  * The runner `local` with the `machines` of the row before it: a Check goes to the first machine with a free place, else it
- * runs here. One that does not pass here runs here once more, and the second result counts, unless another machine gave a
+ * runs here. One that does not pass here runs here once more, and the last result counts, unless another machine gave a
  * result of it: two results are the most. Each run is one of `local`, with the whole limit and a checkout of its own. The
  * other settings taken hold on every machine; the paths of the row are of the Host's machine and are not among them.
  */
@@ -238,9 +238,16 @@ export function withMachines(
         let result = await local.run(request)
         // What is left of the first, as a file of another user, would be in the way of a second: then the first result counts.
         if (!passed(result) && !before && (await local.settle!(attempt, subject.repository)) && !scratchLeft('check', attempt)) {
-          before = result
-          back.push(`this machine: the command did not pass: ${ending(result, check)}`)
-          result = await local.run(request)
+          try {
+            const second = await local.run(request)
+            back.push(`this machine: the command did not pass: ${ending(result, check)}`)
+            before = result
+            result = second
+          } catch (error) {
+            signal.throwIfAborted()
+            // The first stays the last run with a result, and keeps its output.
+            back.push(`this machine: it could not be run once more: ${error instanceof Error ? error.message : String(error)}`)
+          }
         }
         return {
           ...result,

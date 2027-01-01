@@ -5,7 +5,7 @@ summary: How to find why a Work failed, and how to go on from the change a faile
 
 Once a Work has ended `failed`:
 
-1. **Find the cause** in `system work show --work <id>`: `reason`, then the failed step's Attempt (its report and `log`), then the `stdout` and `stderr` of `check`. Where `check` has `returned`, an [earlier run](../../packages/verification/README.md#a-test-that-fails-now-and-then) did not count: a test that failed in only one of the two may be unsteady.
+1. **Find the cause** in `system work show --work <id>`: `reason`, then the failed step's Attempt (its report and `log`), then the `stdout` and `stderr` of `check`. Where `check` has `returnedStdout`, an [earlier run](../../packages/verification/README.md#a-test-that-fails-now-and-then) did not count: a test that failed in only one of the two may be unsteady.
 2. **Change what caused it**, and read any [kept change](#read-a-kept-change).
 3. **Submit again.** The same request at the same commit needs a new `key`.
 

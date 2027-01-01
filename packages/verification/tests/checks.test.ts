@@ -402,7 +402,7 @@ test('a Check that does not pass runs once more on the same commit: the second r
   assert.deepEqual([killed.exitCode, killed.returned], [0, 'this machine: the command did not pass: ended by SIGKILL'])
 })
 
-test('an abort during the first run of a Check or after it starts no second, a run that cannot be made is not tried again, and when that is the second the error tells how the first ended', async (t) => {
+test('an abort during the first run of a Check or after it starts no second, a run that cannot be made is not tried again, and when that is the second the first result counts, with what it printed and why there was no other', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   let tries = 0
   const local = plain()
@@ -436,10 +436,9 @@ test('an abort during the first run of a Check or after it starts no second, a r
   assert.equal(tries, 1, 'a commit that cannot be checked out')
 
   reports(t)
-  await assert.rejects(
-    counting.run(request(trees[0]!, check(`mv '${repository}/.git' '${repository}/away'; exit 4`))),
-    /\(before that, this machine: the command did not pass: exit status 4\)$/,
-  )
+  const only = await counting.run(request(trees[0]!, check(`echo said; echo why >&2; mv '${repository}/.git' '${repository}/away'; exit 4`)))
+  assert.deepEqual([only.exitCode, only.stdout, only.stderr, only.returnedStdout, only.returnedStderr], [4, 'said\n', 'why\n', undefined, undefined])
+  assert.match(only.returned ?? '', /^this machine: it could not be run once more: .*not a git repository/s)
   assert.deepEqual(scratches(), [])
 })
 
