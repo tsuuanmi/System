@@ -99,9 +99,26 @@ test('a turn has the files that are a Question in their order, what is none with
   assert.equal(got.resting, 1)
 
   // What has a turn is what the Host takes for a Question.
+  put('l.yml', '- a list\n')
+  put('m.yml', 'title: " "\n')
+  put('n.yml', 'title: 2026\n')
   const host: string[] = []
-  for await (const one of questionEntries(dir(), parse)) if (one.refusal === undefined) host.push(one.file)
+  const refused: string[][] = []
+  for await (const one of questionEntries(dir(), parse))
+    if (one.refusal === undefined) host.push(one.file)
+    else refused.push([one.file, one.refusal.split(/[:\n]/)[0]!])
   assert.deepEqual(host, ['B.yml', 'b.yml', 'e.yml', 'f.yml', 'i.yml', 'j.yml'])
+  assert.deepEqual(
+    refused.filter(([file]) => !['d.yml', 'k.yml'].includes(file!)),
+    [
+      ['c.yml', 'has no title that is text'],
+      ['g.yml', 'is not a file'],
+      ['h.yml', 'ENOENT'],
+      ['l.yml', 'is not a YAML map'],
+      ['m.yml', 'has no title that is text'],
+      ['n.yml', 'has no title that is text'],
+    ],
+  )
 
   for (let n = 0; n < 1000; n++) put(`q${String(n).padStart(4, '0')}.yml`, undefined, 'sorting')
   const { questions, more } = (await turns())[1]

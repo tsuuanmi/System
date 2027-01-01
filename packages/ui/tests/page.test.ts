@@ -3511,7 +3511,7 @@ const pullAt = (number: number, state = 'open') => ({ repository: 'example/shop'
 
 test('Tasks is one list in groups, in their order and with their numbers, those that can wait folded, each task with one fact at most; a group shows 8 and a button for the rest, a fold stays over a read, and what was left out is counted', async () => {
   const all = { state: 'in progress', when: 'before-02-01' }
-  const landed = { state: 'in progress', because: '#7 is merged; nothing further is linked' }
+  const landed = { state: 'in progress', stalled: true, because: '#7 is merged; nothing further is linked' }
   const seven = pullAt(7, 'merged')
   const items = [
     item('Off', { when: 'after-stable' }),
@@ -3522,7 +3522,7 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
     item('Early', { state: 'done', doneAt: '2026-01-14T07:00:00.000Z' }),
     item('Ask', { state: 'waiting' }),
     ...Array.from({ length: 10 }, (_, n) => item(`T${n}`)),
-    item('Stop', { ...all, because: `the result of its last Work ${ref(9)} was not published`, works: [oneWork(9)] }),
+    item('Stop', { ...all, stalled: true, because: `the result of its last Work ${ref(9)} was not published`, works: [oneWork(9)] }),
     item('Bake', { state: 'in progress', when: 'before-stable' }),
     // Named by a question to the operator, also while a Work of it runs.
     item('Merge', { state: 'in progress', works: [oneWork(4, 'running')], pulls: [pullAt(41)] }),
@@ -3843,18 +3843,18 @@ test('an opened task says each of its facts once, in one line under its title, a
     [{ state: 'waiting', because: '#7 is closed; a word', pulls: [pullAt(7, 'closed')] }, 'Waiting | PR 7 closed', 'A word.'],
     // Why nothing goes on.
     [
-      { ...all, because: '#7 is merged; nothing further is linked', pulls: [pullAt(7, 'merged')] },
+      { ...all, stalled: true, because: '#7 is merged; nothing further is linked', pulls: [pullAt(7, 'merged')] },
       'Merged | PR 7 merged',
       'The list does not say what comes next.',
     ],
     [
-      { ...all, because: `its last Work ${a} failed; #7 is merged`, works: [oneWork(1, 'failed')], pulls: [pullAt(7, 'merged')] },
+      { ...all, stalled: true, because: `its last Work ${a} failed; #7 is merged`, works: [oneWork(1, 'failed')], pulls: [pullAt(7, 'merged')] },
       'Stalled | PR 7 merged',
       'Its last Work failed.',
     ],
-    [{ ...all, because: `its last Work ${a} was cancelled`, works: [oneWork(1, 'cancelled')] }, 'Stalled', 'Its last Work was cancelled.'],
+    [{ ...all, stalled: true, because: `its last Work ${a} was cancelled`, works: [oneWork(1, 'cancelled')] }, 'Stalled', 'Its last Work was cancelled.'],
     [
-      { ...all, because: `the result of its last Work ${a} was not published`, works: [oneWork(1)] },
+      { ...all, stalled: true, because: `the result of its last Work ${a} was not published`, works: [oneWork(1)] },
       'Stalled',
       'The result of its last Work was not published.',
     ],
@@ -6403,7 +6403,7 @@ const busy = (change: (answer: any) => void = () => {}, more: Partial<Answers> =
         questionOf('Raise the limit of the export <b>now</b>?', { item: 'a', recommend: 'yes, by half.', detail: 'It was measured twice.' }),
       ]
       answer.operator.signedOut.items = [{ account: 'codex/2', since: '2026-01-15T03:00:00.000Z' }]
-      answer.todo.items = [{ project: 'shop', list: listed([item('a', { state: 'in progress', because: 'nothing further is linked' })]) }]
+      answer.todo.items = [{ project: 'shop', list: listed([item('a', { state: 'in progress', stalled: true, because: 'nothing further is linked' })]) }]
       answer.pullRequests.items[0].open.items = [pullOf(41), pullOf(42)]
       change(answer)
     },

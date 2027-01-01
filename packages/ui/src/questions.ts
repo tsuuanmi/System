@@ -64,7 +64,7 @@ async function question(within: string, path: string): Promise<Read> {
   }
 }
 
-/** The topic that a file name gives, by the rule of `@system/reports` (`namesOf`): one that is no `<topic>--<question>` is of the topic named as the Schedule. */
+/** The topic that a file name gives, by the rule of the Host (`topicIn` of `@system/api/questions`): one that is no `<topic>--<question>` is of the topic named as the Schedule. */
 const topicOf = (file: string, schedule: string) => /^([a-z0-9]+(?:-[a-z0-9]+)*)--[a-z0-9]+(?:-[a-z0-9]+)*\.yml$/.exec(file)?.[1] ?? schedule
 
 /** Why the Host would not admit a Question for the Workflow of the entry of its Schedule; nothing where it would. */

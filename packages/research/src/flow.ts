@@ -1,6 +1,6 @@
 /**
  * The `research-flow` row: about once a minute it takes each Topic of the Projects that are given to the Host one step on (`rounds.ts`),
- * in a thread of its own, admits the Works that the step asks for and marks the results that were judged. Nothing of it is kept here but why each Topic stood still.
+ * in a thread of its own, admits the Works that the step asks for, those of a judgement and a report among them, and marks the results that were judged. Nothing of it is kept here but why each Topic stood still.
  */
 import { existsSync, readdirSync } from 'node:fs'
 import { homedir, hostname, userInfo } from 'node:os'
@@ -27,7 +27,7 @@ const configSchema = z
     everySeconds: z.number().min(1).max(86_400).default(60),
     /** So many results of a direction that wait for the operator keep its Topics from opening a round of their own; 0 never does. */
     holdAt: z.number().int().min(0).default(3),
-    /** Where a round is judged: a repository that the row `work` approves, and what the judgement takes of it. Without it none is. */
+    /** Where a round is judged and a report written: a repository that the row `work` approves, and what these Works take of it. Without it neither is done. */
     judge: z
       .object({ repository: z.string().refine(isAbsolute, 'not an absolute path'), ref: z.string().min(1).default('HEAD') })
       .strict()

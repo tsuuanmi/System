@@ -44,11 +44,13 @@ export interface Gathered {
   closed: string[]
 }
 
-/** Whether two titles ask the same: they share most words of the shorter one. */
-export function isAlike(one: string, other: string): boolean {
+/** How much two texts say the same: the share of the words of the shorter one that both have, 0 to 1. */
+export function alike(one: string, other: string): number {
   const [a, b] = [one, other].map((text) => new Set(flat(text).split(' ').filter(Boolean))) as [Set<string>, Set<string>]
-  return [...a].filter((word) => b.has(word)).length / Math.max(1, Math.min(a.size, b.size)) >= SAME
+  return [...a].filter((word) => b.has(word)).length / Math.max(1, Math.min(a.size, b.size))
 }
+/** Whether two titles ask the same. */
+export const isAlike = (one: string, other: string) => alike(one, other) >= SAME
 
 /** The lines NEXT and MEASURE of an answer. A website may turn an address into a Markdown link. */
 export function proposalsIn(text: string): Omit<Proposal, 'work' | 'worker'>[] {

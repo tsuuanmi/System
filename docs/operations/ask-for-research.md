@@ -86,5 +86,3 @@ A direction is a goal with its Topics. Research follows it once the operator app
 Tell the operator what waits: a direction with its goal, a result with its reason and the level of its evidence.
 
 This is not `research_change`, which marks the result of one Work. [What each call takes](../../packages/research/docs/directions.md#hand-in-what-the-operator-said).
-
-To get the results as pull requests of a private repository: [`reports`](../../packages/reports/README.md).
