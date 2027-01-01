@@ -50,7 +50,7 @@ In a Project that is [given to the Host](rounds.md#give-a-project-to-the-host), 
 
 | `kind` | What it changes |
 | --- | --- |
-| `direction` | Writes `directions/<name>.yml` with the goal, `state: approved`, `approved` and no Topic. Its title is the file's `title`, else the begin of the goal, and its name is made of the title |
+| `direction` | Writes `directions/<name>.yml` with the goal, `state: approved`, `approved` and no Topic. Its title is the file's `title`, else the begin of the goal, and its name is made of the title, with `private` in the place of what [is private by its form](rounds.md#what-is-not-sent) |
 | `approve`, `pause` | `state` of the direction, and for an approval `approved` |
 | `feedback` | One more entry in `feedback` of the direction or of the outline of the Topic |
 | `answer` | `state` and `answer` of the outcome. One of `held.yml` goes to `outcomes.yml`. What is offered is [chosen anew](report.md#what-is-offered) at the end of that look |

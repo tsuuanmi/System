@@ -23,7 +23,7 @@ The next round does not wait for it, and a report that is late or refused stops 
 An answer that breaks one of these is refused:
 
 - One note that begins with its summary, has the section `Các phát hiện` and a source, and at most 3,200 words before its first footnote. The program counts them. The Task asks for at most 2,000.
-- Each address is one that a claim cites, the beginning of one or a page below one. Each footnote stands in the text and has its source, and there is no code, HTML, embedded file, hidden comment or link into a vault. An address that the Task gave with `[private]` in it stands whole on the page.
+- Each address is one that a claim cites, or of a page above or below it: the same host, and whole parts of the path. Marks of a sentence or of Markdown around it do not count. Each footnote stands in the text and has its source, and there is no code, HTML, embedded file, hidden comment or link into a vault. An address that the Task gave with `[private]` in it stands whole on the page.
 - At most three insights, each from a source of the claims. **One with a figure that does not say what it was measured on is left out**, and the report stands.
 - Of each of the first four outcomes a kind, a reason and a point of the outline, and of a `development` what is measured. One that rests on open points alone is left out, unless it is a `development`, which can be a trial.
 - The page as a whole, by [the reader of the dashboard](../src/learning.ts).

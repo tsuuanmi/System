@@ -83,10 +83,11 @@ function nameOf(title: string): string {
   return name
 }
 /** `isBegun`: a stop came after this word was begun, so a direction of its name is its own. */
-function starting(research: string, goal: string, title: string, approved: object, isBegun: boolean): Change {
+function starting(research: string, goal: string, title: string, approved: object, mask: Mask, isBegun: boolean): Change {
   const short = [...goal].length <= MOST_TITLE ? goal : `${first(goal, MOST_TITLE).replace(/ [^ ]*$/, '')}…`
   const named = title || short
-  const name = nameOf(named)
+  // The name is told where the words are not, so it is made of what is not private. That is taken out before a cut could hide its form.
+  const name = nameOf(mask(title || goal))
   if (!name) return 'no name can be made of its title'
   const path = join(below(research, 'directions') ?? join(research, 'directions'), `${name}.yml`)
   if (lstatSync(path, { throwIfNoEntry: false })) return isBegun ? () => {} : 'there is a direction of this name already'
@@ -99,10 +100,10 @@ function starting(research: string, goal: string, title: string, approved: objec
 }
 
 /** What a word changes. A change that stands there already is not made again. */
-function changeOf(research: string, press: Press, { by, title, why }: Record<string, unknown>, isBegun = false): Change {
+function changeOf(research: string, press: Press, { by, title, why }: Record<string, unknown>, mask: Mask, isBegun = false): Change {
   if (!isText(by)) return 'it does not say by which way it came'
   const from = { at: press.at, by: line(by) }
-  if (press.kind === 'direction') return starting(research, line(press.goal), line(said(title)), from, isBegun)
+  if (press.kind === 'direction') return starting(research, line(press.goal), line(said(title)), from, mask, isBegun)
   if (press.kind === 'answer') return answering(research, press, { ...from, said: press.said, why: line(said(why)) })
   if (press.kind !== 'feedback')
     return changing(research, 'directions', press.direction, (document) => {
@@ -134,7 +135,7 @@ function settle(research: string, { file, to, moved, line }: Begun): void {
   rmSync(begunOf(research), { force: true })
 }
 /** Brings to its end the word that a stop left half done. */
-function mend(research: string): void {
+function mend(research: string, mask: Mask): void {
   const path = begunOf(research)
   const found = below(research, 'state') === undefined ? undefined : read(path, 'state/.word.json', 4 * MOST_FILE)
   if (!found) return
@@ -150,7 +151,7 @@ function mend(research: string): void {
     const value = JSON.parse(begun.moved)
     let change: Change
     try {
-      change = changeOf(research, pressOf(value).press, value, true)
+      change = changeOf(research, pressOf(value).press, value, mask, true)
     } catch (error) {
       if (!(error instanceof Refused)) throw error
       change = error.message
@@ -178,7 +179,7 @@ function carry(research: string, file: string, now: number, mask: Mask): string 
   let change: Change
   try {
     if (!press) change = 'it has not the form of a word'
-    else change = existsSync(join(inbox, 'taken', file)) ? 'a file of this name was taken already' : changeOf(research, press, value)
+    else change = existsSync(join(inbox, 'taken', file)) ? 'a file of this name was taken already' : changeOf(research, press, value, mask)
   } catch (error) {
     if (error instanceof Refused) return error.message.trim()
     throw error
@@ -214,7 +215,7 @@ function carry(research: string, file: string, now: number, mask: Mask): string 
  * to wait for a later look, if they do. A fault of writing ends it there, so that no later word comes before an earlier one.
  */
 export function carryWords(research: string, now: number, mask: Mask): string | undefined {
-  mend(research)
+  mend(research, mask)
   const inbox = below(research, 'inbox')
   if (inbox === undefined) return undefined
   // None is begun that could not be brought to its end.

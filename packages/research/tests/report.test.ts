@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { operations } from '@system/api'
 import { Refused } from '../src/files.ts'
 import { readLearning } from '../src/learning.ts'
-import { reportOf, type Basis } from '../src/report.ts'
+import { refusalOf, reportOf, type Basis } from '../src/report.ts'
 import { turn, type Host } from '../src/rounds.ts'
 import { answer, DIARY, INSIGHT, judged, NOTE, OUTCOME, REST, round, TIDES, TOPIC, work } from './support/report.ts'
 import { DIRECTION, START } from './support/site.ts'
@@ -541,8 +541,38 @@ test('an address is that of a claim, or of a page above or below it by whole par
     [true, `${site}/a_(b)`, `${site}/a_(b)`],
   ]
   for (const [is, source, address] of cases) assert.equal(taken(source, address), is, `${address} for ${source}`)
-  // A sentence that ends with an address.
-  assert.ok(reportOf(answer(NOTE.replace('Cần', () => `Xem ${TIDES}. Cần`)), BASIS))
+
+  // How an address can stand in the text of a report. One that only begins like that of a claim is refused in each form.
+  const inc = 'https://diary.example/Acme_Inc.'
+  const forms: ((address: string) => string)[] = [
+    (one) => `Xem ${one}. Cần`,
+    (one) => `[${one}](${one})`,
+    (one) => `Xem [${one}](${one}). Và [b](${one}) Cần`,
+    (one) => `**[a](${one})**, hay (b) Cần`,
+    (one) => `**${one}**`,
+    (one) => `*${one}*, _${one}_ và ~~${one}~~`,
+    (one) => `\`${one}\``,
+    (one) => `"${one}".`,
+    (one) => `“${one}”, ‘${one}’`,
+    (one) => `[${one}]`,
+    (one) => `(${one}).`,
+    (one) => `${one}...`,
+    (one) => `${one}…`,
+    (one) => `${one}.[^1][^2]`,
+    (one) => `**"[${one}]"**...`,
+  ]
+  const isIn = (text: string) =>
+    refusalOf(() => reportOf(answer(NOTE.replace('Cần', () => `${text}\n\nCần`)), { ...BASIS, sources: [TIDES, DIARY, `${site}/tides`, inc] }))
+  const refusal = /^địa chỉ không có trong nguồn: /
+  const inForms = (addresses: string[]) => forms.flatMap((form) => addresses.map(form))
+  assert.deepEqual(
+    inForms([`${site}/tides`, `${site}/tides/a`, inc]).filter((text) => isIn(text) !== undefined),
+    [],
+  )
+  for (const text of inForms([`${site}.other.net/tides`, `${site}/tide`, `${site}/tidesmen`, `${inc}x`])) assert.match(isIn(text) ?? 'taken', refusal, text)
+  // The address of a claim as the words of a link hides no other one behind them.
+  for (const to of ['https://other.net', '//other.net', 'javascript:x'])
+    for (const end of ['', '.', '**', 'x']) assert.match(isIn(`[${inc}](${to})${end}`) ?? 'taken', refusal, to + end)
 })
 
 test('an outcome with very many points is taken with each of them once, or refused', () => {

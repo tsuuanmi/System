@@ -163,6 +163,20 @@ test('the files after words of each kind are those that the rules give: what a w
   assert.deepEqual([learning.research.refused, feedback.starting, feedback.said, feedback.refused], [[], [], [], []])
 })
 
+test('the name of a new direction spells out no email and no path of its title or its words, which its file keeps', async () => {
+  const s = garden()
+  const long = `${'n'.repeat(60)}@example.com`
+  const goals = ['Ask ann@example.com about tides', 'Read /home/ann/heron/log first', `Tell ${long} ${'why '.repeat(20)}now`]
+  for (const [n, goal] of goals.entries()) s.word(n + 1, { kind: 'direction', goal })
+  s.word(4, { kind: 'direction', goal: 'Find the shoals.', title: 'Shoals for ann@example.com' })
+  await s.look()
+  const names = ['ask-private-about-tides', 'read-private-first', 'shoals-for-private', 'tell-private-why-why-why-why-why-why-why']
+  assert.deepEqual(readdirSync(s.file('research/directions')).sort(), [...names, 'tides'].map((name) => `${name}.yml`).sort())
+  const { title, goal } = s.yml('directions/ask-private-about-tides.yml')
+  assert.deepEqual([title, goal, s.yml('directions/shoals-for-private.yml').title], [goals[0], goals[0], 'Shoals for ann@example.com'])
+  assert.deepEqual(s.names(), [[], files(1, 2, 3, 4), []])
+})
+
 test('two words on one thing are done in the order in which they were said, whatever their files are named, and the Topics of that look follow the last one', async () => {
   const s = garden()
   s.put('research/state/tables.json', { ...EMPTY, waiting: [{ point: 'P1', title: 'Table 1?', goal: 'Open it.', decides: 'It.', evidence: 'A page.' }] })

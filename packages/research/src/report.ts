@@ -246,12 +246,21 @@ const FORBIDDEN: [what: string, form: RegExp][] = [
   ['HTML', /<[a-zA-Z/!]/],
   ['thuộc tính', /^---[^\S\n]*$/m],
 ]
-/** The addresses of a note: what stands where a link has it, and each word with `://`, up to a `)` and without the mark that ends a sentence. */
-function addressesIn(note: string): string[] {
-  const links = [...note.matchAll(/\]\((.*?)\)(?=[,\s]|$)/gm)].map(([, address]) => address!)
-  const bare = [...note.matchAll(/:\/\/[^\s)]*/g)].map(
-    ({ 0: rest, index }) => (/[a-z][a-z0-9+.-]*$/i.exec(note.slice(Math.max(0, index - 20), index))?.[0] ?? '') + rest.replace(/[.,;:!?*"']$/, ''),
-  )
+/** What can stand right after an address and be no part of it: a mark of a sentence or of Markdown, or a footnote. */
+const AFTER = /(?:[.,;:!?…*_~`|"'”’\]]|\[\^\d+\])$/
+/** The most of these that are taken off one address. */
+const MOST_AFTER = 10
+/**
+ * The addresses of a note: what stands where a link has it, and each word with `://`, up to a `)` or to the address of the link whose words
+ * it is. Each is given in the ways it can be meant: as it stands, and without one more of the marks after it, for an address can end in one.
+ */
+function addressesIn(note: string): string[][] {
+  const links = [...note.matchAll(/\]\((.*?)\)(?=[\s.,;:!?…*_~`|"'”’\]]|$)/gm)].map(([, address]) => [address!])
+  const bare = [...note.matchAll(/:\/\/(?:(?!\]\(https?:\/\/)[^\s)])*/g)].map(({ 0: rest, index }) => {
+    const ways = [(/[a-z][a-z0-9+.-]*$/i.exec(note.slice(Math.max(0, index - 20), index))?.[0] ?? '') + rest]
+    while (ways.length <= MOST_AFTER && AFTER.test(ways.at(-1)!)) ways.push(ways.at(-1)!.replace(AFTER, ''))
+    return ways
+  })
   return [...links, ...bare]
 }
 /** Whether an address is one of these, or the page above or below it: whole parts of the path of the same host, and there alone of what follows a `?`. */
@@ -283,8 +292,8 @@ function clean(written: string, sources: readonly string[], isCited: Cited): str
   if (!note.startsWith('> [!summary]') || note.length <= 200) throw refused('không đúng dạng ghi chú')
   for (const [what, form] of FORBIDDEN) if (form.test(note)) throw refused(`có phần không cho phép: ${what}`)
   // That of a claim can have a `)` in it, where the word ends.
-  for (const [n, address] of addressesIn(note).entries())
-    if (!/^https?:\/\//.test(address) || !(isCited(address) || sources.some((one) => one.startsWith(`${address})`))))
+  for (const [n, ways] of addressesIn(note).entries())
+    if (!/^https?:\/\//.test(ways[0]!) || !(ways.some(isCited) || sources.some((one) => one.startsWith(`${ways[0]})`))))
       throw refused(`địa chỉ không có trong nguồn: địa chỉ thứ ${n + 1}`)
   const numbers = (form: RegExp) => new Set([...note.matchAll(form)].map(([, n]) => n!))
   const [used, given] = [numbers(/\[\^(\d+)\](?!:)/g), numbers(/^\[\^(\d+)\]:/gm)]
