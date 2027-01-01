@@ -244,15 +244,18 @@ const send = async (press) => {
   delete S.told[thing]
   if (S.change === thing) S.change = undefined
   take(a)
+  // A view that was asked for before the press does not have it. While others are on their way none is read: the last of them does that.
+  if (going.size) {
+    asking++
+    inflight = reading = false
+  }
   if (own0 && here(mine)) $('dlg').close()
   const from = document.activeElement?.id
   draw()
   settle(keyOf(press))
   // The button that was pressed is gone: the focus goes to the one in its place, or to the heading.
   if (!own0 && from && !$(from)) ($('change-' + keyOf(from)) || $('mid') || $('view').querySelector('h1'))?.focus?.({ preventScroll: true })
-  // A view that was asked for before the press does not have it. While others are on their way the last of them reads the next one.
-  if (going.size) asking++
-  else load()
+  if (!going.size) load()
 }
 
 const change = (k) => {

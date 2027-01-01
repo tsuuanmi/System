@@ -2168,7 +2168,12 @@ test('several results are answered one right after the other: each press goes at
     },
   })
   const of = (id: string, topic = 'limits') => text(at.byId('view').innerHTML.split(`id="result-shop/${topic}/${id}"`)[1]!.split('<div class="came"')[0]!)
+  // A read that begins before the presses, and ends after the first answer.
+  let old!: () => void
+  gate.held = new Promise<void>((done) => (old = done))
+  await at.turnOver()
   const views = at.views()
+  assert.match(at.byId('sync').textContent, /Reading…$/)
   for (const id of ['approved shop/limits/H1', 'dropped shop/limits/H1', 'approved shop/limits/M1', 'later shop/retries/L1', 'dropped shop/limits/V1']) {
     pressRow(at, `send-${id}`)
     await at.settle()
@@ -2180,7 +2185,22 @@ test('several results are answered one right after the other: each press goes at
     await at.settle()
   }
   // The answer to the last press holds all before it; that to the first, which comes later, holds only its own.
+  const dim: string[] = []
+  at.found.set(
+    'button[data-login],button[data-send]',
+    ['approved shop/limits/H1', 'approved shop/retries/N1', 'start'].map((send) => ({
+      dataset: { send },
+      setAttribute: (_: string, held: boolean) => held && dim.push(send),
+    })),
+  )
   await end(3)
+  assert.match(of('V1'), /Dropped Change$/)
+  // Only what is on its way is dim.
+  assert.deepEqual([...new Set(dim)], ['approved shop/limits/H1'])
+  // That read does not have the answer: it is left out, and the page waits for it no more.
+  assert.equal(at.byId('sync').textContent, '')
+  old()
+  await at.settle()
   assert.match(of('V1'), /Dropped Change$/)
   await end(0)
   assert.match(of('H1'), /Approved Change$/)
