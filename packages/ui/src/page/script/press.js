@@ -1,9 +1,13 @@
-// The buttons that send. One press is sent at a time: until its answer they are dim.
+// The buttons that send. Until its answer a press dims those of its thing, by its key in `going`; one of a dialog dims those of dialogs.
 const SENDS = 'button[data-login],button[data-send]',
   SENDING = 'Sending…',
   STILL = 'The press before is still being sent. Press again after its answer.',
+  // The key of the thing of a press.
+  keyOf = (press) => press.slice(press.indexOf(' ') + 1),
+  ofDialog = (press) => press === undefined || press === 'start',
+  held = (press) => (ofDialog(press) ? sending : going.has(keyOf(press))),
   dims = () => {
-    for (const b of document.querySelectorAll(SENDS)) b.setAttribute('aria-disabled', sending)
+    for (const b of document.querySelectorAll(SENDS)) b.setAttribute('aria-disabled', held(b.dataset.send))
   },
   // Where the open dialog tells of a press.
   place = () => $('dlg').open && $('lsaid'),
@@ -24,6 +28,15 @@ const SENDS = 'button[data-login],button[data-send]',
       dims()
       const w = place()
       if (w) w.textContent = ''
+    }
+  }
+const going = new Set(),
+  alone = async (key, act) => {
+    going.add(key)
+    try {
+      return await act()
+    } finally {
+      going.delete(key)
     }
   }
 

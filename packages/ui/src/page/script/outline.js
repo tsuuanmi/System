@@ -102,7 +102,13 @@ const resultHtml = (r, t) =>
       : ''
   }${factRow(
     `<p class="d">${[r.kind === 'unknown' ? 'Kind not known' : cap1(r.kind), provenSays(r.level)].filter(Boolean).join(', ')}</p><p><b>${asText(r.what)}</b></p>${r.why ? `<p>${asText(r.why)}</p>` : ''}${r.measure ? `<p class="d">${asText(r.measure)}</p>` : ''}`,
-    r.state === 'proposed' ? '' : r.state === 'unknown' ? 'State not known' : cap1(r.state),
+    isSent(resultKey(r))
+      ? `<span role="status">${SENDING}</span>`
+      : r.state === 'proposed'
+        ? ''
+        : r.state === 'unknown'
+          ? 'State not known'
+          : cap1(r.state),
   )}${resultButtons(r)}</div>`
 
 // The results of these Topics that can be answered, and those answered since the page was opened: the best evidence first, an insight last.

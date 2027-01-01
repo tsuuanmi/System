@@ -2126,9 +2126,9 @@ test('an answered result stays where it is, in "For you" and in "Results", with 
     const at = await page(shown, { hash, feedback })
     assert.deepEqual(cameIds(at), ids)
     const first = () => text(at.byId('view').innerHTML.split(`id="result-shop/${topic}/${ids[0]}"`)[1]!.split('<div class="came"')[0]!)
-    // What becomes of the press stands under its buttons, which do not move either.
+    // That it is sent stands where its state then comes, so that neither its buttons nor those below move when the answer comes.
     pressRow(at, `send-approved shop/${topic}/${ids[0]}`)
-    assert.match(first(), /Approve Later Drop Sending…$/)
+    assert.match(first(), /Sending… Approve Later Drop$/)
     await at.settle()
     const stays = (order: readonly string[], when: string) => {
       assert.deepEqual(cameIds(at), order, `${hash} ${when}`)
@@ -2146,6 +2146,83 @@ test('an answered result stays where it is, in "For you" and in "Results", with 
     at.go(hash)
     assert.deepEqual(cameIds(at), ['Z1', ...later], `${hash} opened again`)
   }
+})
+
+test('several results are answered one right after the other: each press goes at once, one thing takes one at a time, and no answer that comes late or is a refusal takes away what another press did', async (t) => {
+  const { shown, feedback, put } = answering(t)
+  manyResults(put)
+  const ends: (() => void)[] = []
+  const sent: string[] = []
+  // The server takes each press when it comes; its answer reaches the page when the test lets it.
+  const gate: { held?: Promise<unknown> } = {}
+  const at = await page(shown, {
+    hash: ORDERS_AT,
+    gate,
+    feedback: async (body: any) => {
+      sent.push(`${body.said} ${body.outcome}`)
+      const answer = body.outcome === 'L1' ? { status: 409, body: { refused: 'made-up refusal.' } } : JSON.parse(JSON.stringify(await feedback(body)))
+      // By then the server was started again: it has another token, and counts its answers anew.
+      if (body.outcome === 'N1') Object.assign(answer.body, { feedback: { ...answer.body.feedback, token: 'another' }, order: 1 })
+      await new Promise<void>((done) => ends.push(done))
+      return answer
+    },
+  })
+  const of = (id: string, topic = 'limits') => text(at.byId('view').innerHTML.split(`id="result-shop/${topic}/${id}"`)[1]!.split('<div class="came"')[0]!)
+  // A read that begins before the presses, and ends after the first answer.
+  let old!: () => void
+  gate.held = new Promise<void>((done) => (old = done))
+  await at.turnOver()
+  const views = at.views()
+  assert.match(at.byId('sync').textContent, /Reading…$/)
+  for (const id of ['approved shop/limits/H1', 'dropped shop/limits/H1', 'approved shop/limits/M1', 'later shop/retries/L1', 'dropped shop/limits/V1']) {
+    pressRow(at, `send-${id}`)
+    await at.settle()
+  }
+  assert.deepEqual(sent, ['approved H1', 'approved M1', 'later L1', 'dropped V1'])
+  for (const one of [of('H1'), of('M1'), of('L1', 'retries'), of('V1')]) assert.match(one, /Sending… Approve Later Drop$/)
+  const end = async (index: number) => {
+    ends[index]!()
+    await at.settle()
+  }
+  // The answer to the last press holds all before it; that to the first, which comes later, holds only its own.
+  const dim: string[] = []
+  at.found.set(
+    'button[data-login],button[data-send]',
+    ['approved shop/limits/H1', 'approved shop/retries/N1', 'start'].map((send) => ({
+      dataset: { send },
+      setAttribute: (_: string, held: boolean) => held && dim.push(send),
+    })),
+  )
+  await end(3)
+  assert.match(of('V1'), /Dropped Change$/)
+  // Only what is on its way is dim.
+  assert.deepEqual([...new Set(dim)], ['approved shop/limits/H1'])
+  // That read does not have the answer: it is left out, and the page waits for it no more.
+  assert.equal(at.byId('sync').textContent, '')
+  old()
+  await at.settle()
+  assert.match(of('V1'), /Dropped Change$/)
+  await end(0)
+  assert.match(of('H1'), /Approved Change$/)
+  assert.match(of('V1'), /Dropped Change$/)
+  // System is read again once, after the last of them.
+  assert.equal(at.views(), views)
+  // Each thing that came anew takes no press for a moment, not only the last one.
+  for (const id of ['H1', 'V1']) pressRow(at, `change-shop/limits/${id}`)
+  assert.match(of('H1') + of('V1'), /Approved Change.*Dropped Change$/)
+  await end(2)
+  await end(1)
+  assert.match(of('M1'), /Approved Change$/)
+  assert.match(of('L1', 'retries'), /Approve Later Drop Made-up refusal\.$/)
+  // What failed stays said while others go through.
+  await at.later()
+  await (pressRow(at, 'send-dropped shop/retries/N1'), at.settle())
+  // The answer itself says it, before System is read again.
+  gate.held = new Promise(() => {})
+  await end(4)
+  assert.match(of('N1', 'retries'), /Dropped Change$/)
+  assert.match(of('L1', 'retries'), /Made-up refusal\.$/)
+  assert.ok(at.views() > views)
 })
 
 test('without the setting Research has no button and no field, and still says what was said and what waits', async (t) => {
