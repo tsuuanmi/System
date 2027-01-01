@@ -9,10 +9,11 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Input, OperationName } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
-import { stringify } from 'yaml'
+import { parse, stringify } from 'yaml'
 import { serveHost, temporaryHome } from '../../host/tests/support/process.ts'
 import { until as when } from '../../host/tests/support/wait.ts'
 import { apply, type FlowService } from '../src/flow.ts'
+import { answer as reportWith, INSIGHT, NOTE, OUTCOME } from './support/report.ts'
 
 /** Long enough for some turns, which this Host makes each second. */
 const SOME_TURNS_MS = 3500
@@ -173,17 +174,17 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   put('state/tables.json', judged)
   await untouched(3, judged, 'taken back')
   // While three results wait, which is the number without a setting, it holds.
-  const result = { topic: 'tables', kind: 'development', what: 'Print it.', state: 'proposed', at: '2026-01-02' }
+  const result = { topic: 'tables', kind: 'development', level: 'low', state: 'proposed', at: '2026-01-02' }
   put(
     'outcomes.yml',
-    [1, 2, 3].map((n) => ({ ...result, id: `O${n}` })),
+    ['Print it.', 'Buy paper.', 'Ask the office.'].map((what, n) => ({ ...result, id: `O${n + 1}`, what })),
   )
   put('flow.yml', { by: 'host', aDay: 3 })
   await until('it holds', async () => (await show()).flow?.stands?.startsWith("3 results of its direction wait for the operator's answer"))
   assert.equal((await works()).length, 3)
   put(
     'outcomes.yml',
-    [1, 2].map((n) => ({ ...result, id: `O${n}` })),
+    ['Print it.', 'Buy paper.'].map((what, n) => ({ ...result, id: `O${n + 1}`, what })),
   )
   await until('the third', async () => (await works()).length === 4 && state().rounds[1]?.questions[0].work !== undefined)
 
@@ -210,7 +211,7 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   assert.doesNotMatch(JSON.stringify(unread), /secret/)
 })
 
-test('a Host that has a place for it judges a round whose answers are in: one investigation on the commit that is named, then the claims, the outline, the records, the marks and the next round', {
+test('a Host that has a place for it judges a round whose answers are in and writes the report of the Topic: one investigation for each on the commit that is named, then the claims, the outline, the records, the marks, the next round, the page and what is offered', {
   timeout: 300_000,
 }, async (t) => {
   const home = realpathSync(temporaryHome('system-flow-'))
@@ -263,6 +264,11 @@ test('a Host that has a place for it judges a round whose answers are in: one in
     points: [{ id: 'P1', state: 'partly', answer: 'Mỗi năm một bảng.', claims: ['C1'], kind: 'standard', missing: 'phía bắc' }],
     next: [next],
   }
+  // The report comes from the same stand-in: each reader takes its own fields of the one block.
+  const note = NOTE.replace(/ Một nhật ký.*\n/, '\n')
+    .replace(/^\[\^2\].*\n/m, '')
+    .replaceAll('https://www.harbour.example/tides', source)
+  const both = reportWith(note, { ...answer, insights: [{ ...INSIGHT, source }], questions: [], outcomes: [OUTCOME] })
   const gate = join(outside, 'gate')
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   const capabilities = ['research.investigate', 'research.synthesis', 'investigate.report', 'brainstorm.idea', 'brainstorm.synthesis', 'tier.standard']
@@ -314,7 +320,7 @@ test('a Host that has a place for it judges a round whose answers are in: one in
       join(home, `accounts/claude-code/${n}/fake-plan.json`),
       JSON.stringify({
         mode: 'text',
-        text: `Decision: cannot tell\n\n\`\`\`json\n${JSON.stringify(answer)}\n\`\`\`\n`,
+        text: both,
         run: ['sh', '-c', `while [ ! -e '${gate}' ]; do sleep 0.1; done`],
         ran: join(outside, 'ran'),
       }),
@@ -355,7 +361,12 @@ test('a Host that has a place for it judges a round whose answers are in: one in
   })
   assert.deepEqual([flow.judged, flow.waiting, flow.judging], [{ round: 1, work: judging.work, claims: 1, stand: 1 }, 0, undefined])
   assert.equal(flow.round!.questions[0]!.title, next.title)
-  const { outline } = await show()
+  const written = await until('the report is written, and what came of it offered', async () => {
+    const all = await show()
+    // The look that writes the report offers last.
+    return all.flow?.reported !== undefined && readFileSync(join(research, 'events.jsonl'), 'utf8').includes('"kind": "offer"') && all
+  })
+  const { outline } = written
   assert.deepEqual(outline!.points, [
     { ask: 'Which tables are there?', state: 'partly', answer: 'Mỗi năm một bảng.', level: 'high', whyLevel: [], missing: 'phía bắc', sources: [source] },
   ])
@@ -363,13 +374,23 @@ test('a Host that has a place for it judges a round whose answers are in: one in
     .trim()
     .split('\n')
     .map((one) => JSON.parse(one))
+  // By now a later round may be judged and its report written, and each such line names that round. A Question names the round it is sent in.
+  const ofFirst = events.filter(({ kind, round = 1 }) => round <= (kind === 'question' ? 2 : 1))
   assert.deepEqual(
-    events.map(({ kind, claim, point, proposal, became, workers }) => [kind, claim ?? proposal ?? point, became ?? workers?.length]),
+    ofFirst.map(({ kind, round, claim, point, proposal, outcome, became, workers, offered }) => [
+      kind,
+      round,
+      claim ?? proposal ?? point ?? outcome,
+      became ?? workers?.length ?? offered,
+    ]),
     [
-      ['claim', 'C1', 1],
-      ['point', 'P1', undefined],
-      ['proposal', 'N1', 'asked'],
-      ['question', 'N1', undefined],
+      ['claim', 1, 'C1', 1],
+      ['point', 1, 'P1', undefined],
+      ['proposal', 1, 'N1', 'asked'],
+      ['question', 2, 'N1', undefined],
+      ['outcome', undefined, 'O1', undefined],
+      ['report', 1, undefined, undefined],
+      ['offer', undefined, 'O1', true],
     ],
   )
   const handled = async (work: string) => (await ask('research.show', { work })).handled
@@ -377,12 +398,46 @@ test('a Host that has a place for it judges a round whose answers are in: one in
   assert.ok(Date.parse(marked))
   assert.deepEqual(given, { to: 'findings', note: 'read by the Host for the judgement of round 1 of the Topic tables' })
   assert.partialDeepStrictEqual(await handled(theirs), { to: 'dropped', note: 'Not of use.' })
-  // The second round has its answers soon, and is judged too: until it began there is one.
-  const investigations = (await ask('work.list', {})).works.filter(({ workflow, admittedAt }) => workflow === 'investigate' && admittedAt < flow.round!.began)
+  const first = ofFirst.find(({ kind }) => kind === 'report')
+  assert.deepEqual([first.topic, first.round, first.claims, first.insights], ['tables', 1, 1, 1])
+  assert.deepEqual(written.flow!.reported, { at: first.at, rounds: 1, work: first.work })
+  const writer = await ask('work.show', { work: first.work })
+  assert.deepEqual([writer.workflow.id, writer.tier, writer.status], ['investigate', 'standard', 'succeeded'])
+  assert.equal(JSON.stringify(writer).includes(git('rev-parse', 'bare')), true)
+  const reportTask = JSON.parse((await ask('artifact.read', { artifact: writer.task })).text)
+  assert.equal(reportTask.title, `Báo cáo của Topic: Tide tables ${mark}`)
+  assert.match(reportTask.context, /^C1 \(P1, opened \d{4}-\d\d-\d\d\): One a year\.\n {3}> A new table appears each January\.$/m)
+  assert.match(reportTask.context, /^P1: cao \(không thấy lý do để hạ\); missing: phía bắc$/m)
+  const page = parse(readFileSync(join(home, 'projects/garden/learning/tables.yml'), 'utf8'))
+  assert.deepEqual([page.work, page.answers, page.insights.length], [first.work, [mine, theirs].sort(), 1])
+  for (const part of ['> [!summary] Kết luận', '\n## Cách làm\n', '\n## Các phát hiện\n', '\n- Vòng 1, P1: Of the first\n', `](${source})`])
+    assert.ok(page.note.includes(part), part)
+  assert.equal(written.report!.text, page.note)
   assert.deepEqual(
-    investigations.map(({ id }) => id),
-    [judging.work],
+    ofFirst.filter(({ outcome }) => outcome === 'O1').map(({ level }) => level),
+    ['high', 'high'],
   )
+  assert.partialDeepStrictEqual(parse(readFileSync(join(research, 'outcomes.yml'), 'utf8')), [
+    { id: 'O1', topic: 'tables', what: OUTCOME.what, state: 'proposed' },
+  ])
+  // Every investigation there is, by its Task. A judgement of a later round knows the Question of round 2, and a later report the first one.
+  const admitted = (await ask('work.list', {})).works.filter(({ workflow }) => workflow === 'investigate').map(({ id }) => id)
+  const named = await Promise.all(
+    admitted.map(async (work) => {
+      const { title, context } = JSON.parse((await ask('artifact.read', { artifact: (await ask('work.show', { work })).task })).text)
+      const isLater = context.includes(next.title) || !/\nPRESENT REPORT:\nnone$|\nNEW CLAIMS, /.test(context)
+      return { work, title, isLater }
+    }),
+  )
+  const titles = { judgement: `Kiểm vòng nghiên cứu: Tide tables ${mark}`, report: reportTask.title }
+  assert.deepEqual(
+    new Map(named.filter(({ isLater }) => !isLater).map(({ work, title }) => [work, title])),
+    new Map([
+      [judging.work, titles.judgement],
+      [first.work, titles.report],
+    ]),
+  )
+  for (const { title } of named) assert.ok(Object.values(titles).includes(title), title)
 })
 
 test('the names of this machine, its user, their home and the Accounts keep a Question back; no second turn begins while one goes on, a stop waits for the admission that is open and sends nothing more, and without a Project that is given nothing is asked of the Works', async (t) => {
@@ -419,7 +474,7 @@ test('the names of this machine, its user, their home and the Accounts keep a Qu
   const began = '2026-01-01T00:00:00Z'
   const round = { n: 1, began, answered: began, ended: began, questions: [{ title: 'x', goal: 'x' }] }
   writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), rounds: [round] }))
-  put('outcomes.yml', [{ id: 'O1', topic: 'held', kind: 'operations', what: 'Print it.', state: 'proposed', at: '2026-01-02' }])
+  put('outcomes.yml', [{ id: 'O1', topic: 'held', kind: 'operations', what: 'Print it.', level: 'low', state: 'proposed', at: '2026-01-02' }])
 
   let service: FlowService | undefined
   let asked = 0

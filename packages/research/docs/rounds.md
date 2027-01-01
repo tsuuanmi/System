@@ -4,7 +4,7 @@ covers: [packages/research/src/flow.ts, packages/research/src/rounds.ts, package
 ---
 # The rounds of a Topic
 
-A round is the Questions of a Topic that are asked together, each as a `research` Work. The Host sends them, follows them, writes down when the answers are there and has the round [judged](judgement.md); the judgement gives the Questions of the next one, [three of the Topic's own for a point at most](#when-a-point-is-settled). Until `ended` is in the state nothing more is asked under the Topic. It writes no report. A Topic of which no Question waits stands still, and says so, or is [done](#when-a-point-is-settled): what waits stands in its state, and each judgement puts [up to two Questions](judgement.md#what-follows-from-an-answer) in the place of those.
+A round is the Questions of a Topic that are asked together, each as a `research` Work. The Host sends them, follows them, writes down when the answers are there and has the round [judged](judgement.md); the judgement gives the Questions of the next one, [three of the Topic's own for a point at most](#when-a-point-is-settled). Until `ended` is in the state nothing more is asked under the Topic. Beside the rounds it has the [report](report.md) written. A Topic of which no Question waits stands still, and says so, or is [done](#when-a-point-is-settled): what waits stands in its state, and each judgement puts [up to two Questions](judgement.md#what-follows-from-an-answer) in the place of those.
 
 ## Give a Project to the Host
 
@@ -17,8 +17,8 @@ aDay: 6
 
 `aDay` is how many of its own Questions each Topic may ask in a UTC day, 12 without it. An outline with `a_day` has its own number.
 
-- **The Project then belongs to the Host alone.** A program outside the Host that asks the same Topics must leave the Project alone from that moment: two writers of one state or outline lose what one of them wrote.
-- **Take it back** by removing the file or writing another word after `by`. The file is read at each look, so neither needs a restart. A look that is going on may still send its Questions; Works that run go on. The state stays in its form, and the key of a Question is the same in both programs, so neither asks again what the other asked.
+- **The Project then belongs to the Host alone.** A program outside the Host that asks the same Topics must leave the Project alone from that moment: two writers of one state, outline, page or list of outcomes lose what one of them wrote.
+- **Take it back** by removing the file or writing another word after `by`. The file is read at each look, so neither needs a restart. A look that is going on may still send its Questions; Works that run go on. The state stays in its form, and the key of a Question is the same in both programs, so neither asks again what the other asked. Look first that [no outcome is half moved](report.md#what-is-offered).
 - A release of the Host without this row asks nothing, whatever the file says: take the Project back before you go back to one.
 
 ## What a look does
@@ -31,7 +31,9 @@ About once a minute the Host takes each Topic whose outline is `active` and whos
 4. **It writes `answered`** once every Work has ended, or 6 hours after a Worker began on the newest one that still runs: the start of the first Attempt of its Work counts. While a Work has no Attempt yet the round stays open, however long ago it was sent. A later answer is still written down, and counts where the round is not yet being judged or is [asked for anew](judgement.md#when-a-round-is-not-judged) after two refusals.
 5. **It has the round judged**, over several looks, and goes on with the next one at the look after: [how](judgement.md).
 
-`research/state/<topic>.json` holds the rounds. `research/events.jsonl` gets one line for each Question that is sent or taken in, and [those of a judgement](judgement.md#what-follows-from-an-answer). When somebody else writes the state during a look, the look ends there and the next one goes on from what they wrote.
+In the same looks it has the [report](report.md) written, also of a Topic that is `done` until its last one is, and then sorts which outcomes of the Project are offered.
+
+`research/state/<topic>.json` holds the rounds. `research/events.jsonl` gets one line for each Question that is sent or taken in, [those of a judgement](judgement.md#what-follows-from-an-answer) and [those of a report](report.md#where-it-goes). When somebody else writes the state during a look, the look ends there and the next one goes on from what they wrote.
 
 ## When a point is settled
 
@@ -58,11 +60,11 @@ Research rests while nobody uses what it found. A direction holds while at least
 
 The Task of a Question that would hold one of these is not sent, and the Topic stands still until the text is changed: an email, a path of a home, a numeric address, the name of this machine or of the user the Host runs as, an Account, a Work ID, or a word that the direction lists under `private`. These are found by their form and as whole words: a name that is written in another way is not. A claim, an answer to another point, a site that did not open or the title of an earlier Question is left out of the Task instead when it holds one, and the Question is sent. The [warning for each research](../../../docs/operations/ask-for-research.md) holds here too.
 
-**The Task of a judgement is sent all the same.** In what it takes from the direction, the outline, the state and the answers, `[private]` stands in the place of each of these, and the sentence around it stays. The files keep their words, but an answer that the judge writes anew can hold the mark. A path is taken out up to its closing quote, or without quotes up to the first white space that no `\` stands before: put one with a space in quotes. Give a point an ID that holds nothing private, for the judge names a point by its ID.
+**The Task of a judgement or a report is sent all the same.** In what it takes from the direction, the outline, the state, the answers, the outcomes and the present report, `[private]` stands in the place of each of these, and the sentence around it stays. The files keep their words, but what such a Worker writes anew, an answer of a point, a report or an outcome, can hold the mark. A path is taken out up to its closing quote, or without quotes up to the first white space that no `\` stands before: put one with a space in quotes. Give a point an ID that holds nothing private, for the judge names a point by its ID.
 
 ## See where a Topic stands
 
-`topic.show` has `flow` for a Topic with an outline in such a Project: its newest round with each Question, its Work and its status, `answered`, and how many Questions are `waiting`. `judging` names the Work that judges that round now, and `judged` has of the last round that was judged how many claims came and how many of them stand. Of a long round `omitted` counts the Questions left out. `stands` says why nothing is asked, as the last look found it:
+`topic.show` has `flow` for a Topic with an outline in such a Project: its newest round with each Question, its Work and its status, `answered`, and how many Questions are `waiting`. `judging` names the Work that judges that round now, and `judged` has of the last round that was judged how many claims came and how many of them stand. `reporting` names the Work that writes a report now, and `reported` says when the last one was written, a day where a program outside the Host wrote it, and after how many rounds. Of a long round `omitted` counts the Questions left out. `stands` says why nothing is asked, as the last look found it:
 
 | It says | Do |
 | --- | --- |
@@ -73,6 +75,7 @@ The Task of a Question that would hold one of these is not sent, and the Topic s
 | No Question waits, or the number for the day is reached | Nothing |
 | Results of its direction wait for the operator's answer | [Answer one](directions.md#hand-in-what-the-operator-said), or say something on the direction or a Topic of it: [each word opens one round](#when-a-topic-holds) |
 | `research/outcomes.yml` cannot be used | Mend that file. How many results wait is not known, so a Topic that asked a round of its own before opens no other |
+| No new report is written, one is not yet in its place, or what came of the reports is not sorted | [What the reason in brackets asks for](report.md#when-none-is-written) |
 | `research/inbox` cannot be used | Mend or remove the file in it that `topic.show` names in `unread`: it may be a pause, so no Topic of the Project goes on |
 | The state file was changed by another writer, or the last turn did not come to its end | Nothing, unless it stays: the next look tries again |
 | The outline, the direction or the state file cannot be used | Mend that file. The Host leaves a state that it cannot read as it is |
