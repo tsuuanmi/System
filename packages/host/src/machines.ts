@@ -82,7 +82,9 @@ export function handlersFor(machine: string, operation: string, { handlers, stat
   if (allowed === undefined) throw refused(`the settings of this Host do not list the machine ${machine}; only the operator can allow it`)
   const { works, notes } = allowed
   if (![...machineOperations, ...noteOperations].some((name) => name === operation))
-    throw refused(`a session on another machine may not ask for ${operation}; it may ask for ${machineOperations.join(', ')}`)
+    throw refused(
+      `a session on another machine may not ask for ${operation}; it may ask for ${[...machineOperations, ...(notes.length === 0 ? [] : noteOperations)].join(', ')}`,
+    )
   /** It says the same of a Project that is there and of one that is not. */
   const requireGiven = (asked: (typeof noteOperations)[number], project: string) => {
     if (!notes.includes(project))

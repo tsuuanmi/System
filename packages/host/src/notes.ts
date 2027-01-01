@@ -1,19 +1,19 @@
 /**
  * `notes.show` and `notes.add`: the notes of a Project, which are the files `handoff.md`, `coordinator.md` and `memory.md` in
  * its directory under `projects/` in the Host home. People and sessions edit the same files, so each is read at each call and no
- * copy is kept, and an add writes only into the file that it has read. `machines.ts` decides of which Projects another machine
+ * copy is kept, and an add at the end of a file only appends to it. `machines.ts` decides of which Projects another machine
  * may ask for them. `docs/operations/coordinator-notes.md` says what each note holds and what a line of the Host looks like.
  */
 import { isUtf8 } from 'node:buffer'
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { link, lstat, mkdir, open, readdir, realpath, rename, rm } from 'node:fs/promises'
+import { link, lstat, mkdir, open, readdir, realpath, rename, rm, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ApiError, NOTES, type Params, type Result } from '@system/api'
 import { commitFile, committedFile, GitError, type NotCommitted } from '@system/git'
 import type { Facts } from '@system/work'
 import { requireNamed } from './projects.ts'
-import { headingsOf, unfenced } from './status.ts'
+import { headingsOf, plainOf } from './status.ts'
 
 type Projects = Facts['projects']
 type Note = (typeof NOTES)[number]
@@ -162,23 +162,12 @@ interface Entry {
   /** The entry that took its place, where the line says so. */
   by?: string
 }
-/** The numbers of the lines that stand in neither a code block nor a comment, and whether a comment is open after the last line. */
-function plainOf(lines: readonly string[]): { plain: Set<number>; comment: boolean } {
-  const plain = new Set(unfenced(lines))
-  let comment = false
-  for (const [n, line] of lines.entries()) {
-    if (comment) plain.delete(n)
-    comment = comment ? !line.includes('-->') : plain.has(n) && /^\s*(?:(?:[-*+]|\d+[.)])\s+)*<!--(?!.*-->)/.test(line)
-  }
-  return { plain, comment }
-}
-
 /**
  * The entries among the lines; one in a code block or a comment is none. No text holds the words that part one, but for what a
  * person wrote by hand (`lineOf`).
  */
 function entriesOf(lines: readonly string[]): Entry[] {
-  const { plain } = plainOf(lines)
+  const plain = new Set(plainOf(lines).plain)
   return lines.flatMap((raw, n) => {
     if (!plain.has(n)) return []
     const line = raw.replace(/\r$/, '')
@@ -216,8 +205,8 @@ function placed(path: string, lines: readonly string[], entry: string): string {
   const heading = headings.findIndex((n) => /^## Remembered\s*$/.test(lines[n]!))
   const end = heading === -1 ? lines.length : (headings[heading + 1] ?? lines.length)
   const before = lines.slice(0, end)
-  // Where a heading would be none for `status`, the text before it would go on over the entry.
-  const open = !headingsOf([...before, '# x']).includes(end) ? 'code block' : plainOf(before).comment ? 'comment' : undefined
+  // There a heading would be none for `status`, and the text before it would go on over the entry.
+  const { open } = plainOf(before)
   if (open) throw refused(`${path} has a ${open} that is not closed before the place of the new line; close it, then send this request again`)
   /** The end of line that the text before the new one has. */
   const endOf = (line: string | undefined) => (line?.endsWith('\r') ? '\r\n' : '\n')
@@ -240,11 +229,14 @@ function placed(path: string, lines: readonly string[], entry: string): string {
   return last === lines.length - 1 ? `${head}${eol}${gap}${entry}${eol}` : `${head}\n${gap}${entry}${eol}${lines.slice(last + 1).join('\n')}`
 }
 
+/** The name under which a whole file is begun. One is enough: a home has one Host, which writes a note at a time. */
+const begunOf = (root: string, path: string) => join(root, path.replace(/[^/]*$/, '.$&.new'))
+
 /** Writes the file whole in the place of the one that was read. False where the file is no longer that one: then nothing is written. */
-async function put(root: string, path: string, before: { bytes: Buffer; mode: number } | undefined, bytes: Buffer): Promise<boolean> {
-  // One name is enough: a home has one Host, which writes a note at a time. What an ended one left is taken away.
-  const begun = join(root, path.replace(/[^/]*$/, '.$&.new'))
+async function putWhole(root: string, path: string, before: { bytes: Buffer; mode: number } | undefined, bytes: Buffer): Promise<boolean> {
+  const begun = begunOf(root, path)
   try {
+    // What an ended Host left.
     await rm(begun, { force: true })
     try {
       const file = await open(begun, 'wx', 0o600)
@@ -269,6 +261,52 @@ async function put(root: string, path: string, before: { bytes: Buffer; mode: nu
     if (before === undefined && codeOf(error) === 'EEXIST') return false
     throw refused(`${path} could not be written (${codeOf(error)}); nothing was kept`)
   }
+}
+
+/** Adds `more` to the end of the file that is there, which takes away nothing of another program. Undefined, with nothing written, where that cannot be. */
+async function append(root: string, path: string, more: string): Promise<true | undefined> {
+  let file: FileHandle
+  try {
+    await rm(begunOf(root, path), { force: true })
+    file = await open(join(root, path), constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  } catch {
+    return undefined
+  }
+  try {
+    const stat = await file.stat()
+    // A second name of the file, such as a copy made of links, keeps what it has.
+    if (!stat.isFile() || stat.nlink > 1) return undefined
+    await file.writeFile(more)
+    await file.sync()
+    return true
+  } catch (error) {
+    throw refused(
+      `${path} could not be written to its end (${codeOf(error)}); the line, or a part of the line, may stand there: look before you send this again`,
+    )
+  } finally {
+    await file.close()
+  }
+}
+
+/**
+ * Writes the note with `line` in it. Where the new bytes are the old ones and some more, only those are added. False where
+ * the line is not in the file, because another program changed or replaced it.
+ */
+async function put(root: string, path: string, before: { bytes: Buffer; mode: number } | undefined, bytes: Buffer, line: string): Promise<boolean> {
+  if (!before || !bytes.subarray(0, before.bytes.length).equals(before.bytes)) return putWhole(root, path, before, bytes)
+  const more = bytes.subarray(before.bytes.length).toString()
+  if (!(await append(root, path, more))) return putWhole(root, path, before, bytes)
+  for (let n = 0; n < TRIES; n++) {
+    const now = await readNote(root, path)
+    const text = now?.bytes.toString() ?? ''
+    const at = text.indexOf(more)
+    // What another program wrote meanwhile may have no end of its last line.
+    const stuck = at > 0 && !/^\r?\n/.test(more) && !/(?:^\uFEFF|\n)$/.test(text.slice(0, at))
+    if (!stuck) return text.split(/\r?\n/).includes(line)
+    const parted = `${text.slice(0, at)}${more.endsWith('\r\n') ? '\r\n' : '\n'}${text.slice(at)}`
+    if (await putWhole(root, path, now, Buffer.from(parted))) return true
+  }
+  throw refused(`${path} was changed by another program each time; the line is in it, but behind the text of another one: part the two by hand`)
 }
 
 /** The end of the last call for each key: an add of the same file, or a commit in the same home. */
@@ -409,7 +447,7 @@ export async function addNote(home: string, projects: Projects, params: Params<'
       await mkdir(join(root, 'projects', project), { mode: 0o700, recursive: true }).catch((error: unknown) => {
         throw refused(`projects/${project} could not be made (${codeOf(error)})`)
       })
-    if (!(await put(root, path, before, bytes))) return undefined
+    if (!(await put(root, path, before, bytes, line))) return undefined
     return { id, line, duplicate: false, ...(old ? { replaced: { id: old.id, line: old.line, removed } } : {}) }
   }
 

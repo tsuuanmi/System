@@ -252,6 +252,11 @@ test('what the notes ask is shown up to the next heading, the question that has 
     'to the next heading outside a fenced block',
   )
 
+  // A heading in a comment is none, and one fence in a closed comment hides none after it.
+  rmSync(projects, { recursive: true })
+  note('comment', '- Dig?\n<!--\n## Kept\n```\n-->\n- Sow?', HOUR)
+  assert.equal((await seen()).items[0]!.text, '- Dig?\n<!--\n## Kept\n```\n-->\n- Sow?')
+
   rmSync(projects, { recursive: true })
   mkdirSync(join(projects, 'closed'), { recursive: true })
   chmodSync(join(projects, 'closed'), 0)

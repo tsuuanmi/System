@@ -38,6 +38,8 @@ const researchSteps = `Steps of a research:
 6. Tell the operator what was concluded and what was not found.
 7. research_change: mark it, with a note of where that went.`
 
+/** The most characters of the instructions that Claude Code shows. */
+const MOST_SHOWN = 4096
 /** When a session reads and adds to the notes. */
 const keeping =
   'Read the notes with notes_show before work, and when the operator settles something that stays true, keep it with notes_add, in their words, never a secret'
@@ -68,10 +70,22 @@ Answer in the operator's language, what waits for them first, then whether the H
 If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
 ${reading}`
 
-/** The instructions of the mode of another machine, which has the notes of the Projects `notes`. */
-const submitInstructions = (
-  notes: readonly string[],
-) => `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the id of each item, and what waits for the operator. In operator.asked it tells what the notes ask only of the Projects that the settings give this device: an empty list does not mean that nothing waits. unknown there means not known, never that nothing waits. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know.${notes.length === 0 ? '' : `\n${keeping}; this device has the notes of these Projects and of no other: ${notes.join(', ')}.`}
+/** The instructions of the mode of another machine, which has the notes of the Projects `notes`, with as many of the names as a client shows. */
+function submitInstructions(notes: readonly string[]): string {
+  const whole = submitText(notes.join(', '))
+  if (whole.length <= MOST_SHOWN) return whole
+  const more = (left: number) => `and ${left} more that do not fit here`
+  let room = MOST_SHOWN - submitText(more(notes.length)).length
+  const shown = notes.filter((name) => {
+    if (name.length + 2 > room) return false
+    room -= name.length + 2
+    return true
+  })
+  return submitText([...shown, more(notes.length - shown.length)].join(', '))
+}
+const submitText = (
+  projects: string,
+) => `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the id of each item, and what waits for the operator. In operator.asked it tells what the notes ask only of the Projects that the settings give this device: an empty list does not mean that nothing waits. unknown there means not known, never that nothing waits. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know.${projects === '' ? '' : `\n${keeping}; this device has the notes of these Projects and of no other: ${projects}.`}
 You can read, submit a Work with work_submit, keep the work list with todo_add and todo_change, add a Project for research or a topic with project_add and topic_add, and mark a research result with research_change. You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, merge or release. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
 
 Give each work_submit as item the id of the item in the list of the Work's Project that it is for, or for research, investigate and brainstorm a topic instead; a review and a repair take neither. A brainstorm names its project too. A new id adds the item: itemAdded in the receipt says so, and shows a mistyped id. Give a key of your own too, such as <item>/<n>. If the key belongs to a different request, take another. After a lost or late answer send exactly the same request again, with the same key: it returns the same Work.
