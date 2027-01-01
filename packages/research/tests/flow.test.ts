@@ -1,9 +1,10 @@
 /** A Topic that is given to the Host, on a real Host in a home of its own with a stand-in Worker. The rules of a turn, one by one, are in `rounds.test.ts`. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, hostname, userInfo } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Input, OperationName } from '@system/api'
@@ -28,7 +29,15 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   // Outside the home, which no Worker may read.
   const outside = realpathSync(temporaryHome('system-flow-work-'))
   const gate = join(outside, 'gate')
-  const plan = { mode: 'text', text: 'A report.', run: ['sh', '-c', `while [ ! -e '${gate}' ]; do sleep 0.1; done`], ran: join(outside, 'ran') }
+  // From the worktree of an Attempt, `attempts/<attempt>/work`: a path of this machine in the Task could hold the name of its user.
+  const plan = {
+    mode: 'text',
+    text: 'A report.',
+    run: ['sh', '-c', 'while [ ! -e ../../../gate ]; do sleep 0.1; done'],
+    ran: '../../../ran',
+    // The IDs of a Work and its Attempts come from its Task, and a Host stops processes by them: another run of this test has its own.
+    unique: randomBytes(8).toString('hex'),
+  }
   const task = (n: number) => ({
     title: `Which tide table is number ${n}?`,
     goal: `Open the page of the harbour office.\nFAKE ${JSON.stringify(plan)}`,
@@ -190,8 +199,11 @@ test('a Host that has a place for it judges a round whose answers are in: one in
   const home = realpathSync(temporaryHome('system-flow-'))
   const outside = realpathSync(temporaryHome('system-flow-work-'))
   const research = join(home, 'projects/garden/research')
-  /** In each Task, so that no Work here has the ID of one in a run of this test beside it: a Host ends what is left of an Attempt by that ID. */
-  const mark = basename(outside)
+  /**
+   * In each Task, so that no Work here has the ID of one in a run of this test beside it: a Host ends what is left of an Attempt by that ID.
+   * No name of this machine: the Host sends no Task that holds the name of its user, which the name of a folder here can.
+   */
+  const mark = randomBytes(8).toString('hex')
   const put = (path: string, value: unknown) => {
     mkdirSync(dirname(join(research, path)), { recursive: true })
     writeFileSync(join(research, path), typeof value === 'string' ? value : stringify(value))
