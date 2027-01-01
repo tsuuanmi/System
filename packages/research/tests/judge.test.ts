@@ -74,6 +74,39 @@ const AIMS = {
 }
 const ERR = 'https://www.harbour.example/err'
 const old = { point: 'P2', says: 'Tables err by ten minutes.', quote: 'x', source: ERR }
+/** Questions for P1 of a round before. */
+const before = (n: number, more: object = {}) =>
+  Array.from({ length: n }, (_, nth) => ({
+    title: `Asked before ${nth}`,
+    goal: 'x',
+    point: 'P1',
+    work: `w-before-${nth}`,
+    at: START,
+    status: 'succeeded',
+    ...more,
+  }))
+const ROUND = { n: 1, began: START, answered: START, ended: START }
+/** The Works of `answered` that are of no round here, so that none joins. */
+const HANDS = [1, 3].map((n) => ({ title: `By hand ${n}`, goal: 'x', work: `w-000000000000000${n}`, at: START, status: 'failed', by: 'hand' }))
+const RUNS = (...questions: object[]) => [
+  { ...ROUND, questions: [...questions, ...HANDS] },
+  {
+    n: 2,
+    began: START,
+    answered: START,
+    questions: [
+      {
+        point: 'P1',
+        title: 'Which tables did the office print?',
+        goal: 'x',
+        work: 'w-0000000000000002',
+        at: START,
+        status: 'succeeded',
+        result: 'sha256:result',
+      },
+    ],
+  },
+]
 /** The Topic `tables` with a second round whose answers are in: C5 and C6 come of it, and N1 and N2. */
 function answered(state: object = {}, outline: object = TOPIC) {
   const s = site()
@@ -98,6 +131,7 @@ function answered(state: object = {}, outline: object = TOPIC) {
     closed: ['closed.example'],
     waiting: [{ point: 'P1', title: 'It waits', goal: 'x' }],
     later: 'kept',
+    heard: '2026-12-31',
     ...state,
   })
   for (const n of [1, 2, 3])
@@ -765,11 +799,38 @@ test('of the next Questions at most two are kept, each other one is dropped for 
   )
 })
 
-test('a point that was asked for twice without an answer becomes not-found unless it is asked again, and a Topic whose points are settled and of which nothing waits is done', async () => {
+test('a fourth Question of the Topic for one point is refused, those of one answer counted together, and the judge is told which point was asked enough', async () => {
+  const more = { ...NEXT, from: null, point: 'P1', title: 'Bao giờ bảng mới ra?' }
+  const other = { ...more, from: 'N1', title: 'Giá của một tờ là bao nhiêu?' }
+  const told = 'No Question in "next" for these points, which were asked for often enough: P1.'
+  const judge = async (questions: object[], next: object[], state: object = {}, amend: object[] = []) => {
+    const s = answered({ rounds: RUNS(...questions), ...state })
+    await s.look()
+    const [, , ...constraints] = s.judged[0]!.task.constraints as string[]
+    s.answer({ ...ANSWER, next, amend })
+    await s.look()
+    const { waiting, rounds } = s.state()
+    const why = s.events().find(({ proposal }) => proposal === 'N1').why
+    return [constraints, waiting.map(({ title }) => title), (rounds[1] as unknown as { refused: number }).refused, why]
+  }
+  const why = 'điều đó đã được hỏi đủ 3 câu'
+  assert.deepEqual(await judge(before(2), [other, NEXT]), [[told], [NEXT.title], 1, why])
+  assert.deepEqual(await judge(before(1), [more, other]), [[], [more.title], 1, why])
+  // Another wording of the point gives it no new Questions.
+  const amend = [{ do: 'change', id: 'P1', ask: 'Which tables are there in winter?', why: 'Mùa đông khác.' }]
+  assert.deepEqual(await judge(before(2), [other, NEXT], {}, amend), [[told], [NEXT.title], 1, why])
+  assert.deepEqual(await judge([], [more, other]), [[], [more.title, other.title], 0, ''])
+  for (const by of [{ by: 'hand' }, { by: 'schedule' }, { page: 'https://site.example/blog/one' }])
+    assert.deepEqual(await judge(before(5, by), [more, other]), [[], [more.title, other.title], 0, ''], JSON.stringify(by))
+  // Of a state that an earlier program wrote, the rounds before its last word do not count.
+  assert.deepEqual(await judge(before(5), [more, other], { own_from: 1 }), [[], [more.title, other.title], 0, ''])
+})
+
+test('a point that was asked for twice without an answer or three times becomes not-found unless it can be and is asked again, and a Topic whose points are settled and of which nothing waits is done', async () => {
   const points = [{ ...POINTS[0], state: 'open' }, POINTS[1]]
   const open = { id: 'P1', state: 'open', claims: [] }
-  const ends = async (tries: number, said: object, next: object[] = [], state = 'open') => {
-    const s = answered({ tries: { P1: tries } }, { ...TOPIC, points: [{ ...points[0], state }, points[1]] })
+  const ends = async (tries: number, said: object, next: object[] = [], state = 'open', more: object = {}) => {
+    const s = answered({ tries: { P1: tries }, ...more }, { ...TOPIC, points: [{ ...points[0], state }, points[1]] })
     await s.look()
     s.answer({ ...ANSWER, points: [{ ...ANSWER.points[0], ...said }], next })
     await s.look()
@@ -796,6 +857,31 @@ test('a point that was asked for twice without an answer becomes not-found unles
       ['partly', 'active', undefined],
     ],
   )
+  // With the third of its own Questions a point is settled, however often the state says that it was tried, and what else the judge asks for it.
+  const third = { rounds: RUNS(...before(2)) }
+  const again = [{ ...NEXT, point: 'P1' }]
+  assert.deepEqual(
+    [
+      await ends(0, open, again, 'open', third),
+      await ends(0, { state: 'partly' }, again, 'open', third),
+      await ends(0, open, [], 'open', { rounds: RUNS(...before(1)) }),
+      // After a word of the operator it is no longer one that was asked for twice.
+      await ends(2, open, [], 'open', { ...third, own_from: 1 }),
+      await ends(2, { state: 'partly' }, [], 'open', { ...third, own_from: 1 }),
+    ],
+    [
+      ['not-found', 'done', over],
+      ['partly', 'done', over],
+      ['open', 'active', 'no Question waits'],
+      ['open', 'active', 'no Question waits'],
+      ['partly', 'active', 'no Question waits'],
+    ],
+  )
+  const kept = answered(third, { ...TOPIC, points: [{ ...POINTS[0], missing: 'the south' }, POINTS[1]] })
+  await kept.look()
+  kept.answer({ ...ANSWER, points: [{ ...open }], next: [] })
+  await kept.look()
+  assert.deepEqual([kept.outline().state, kept.outline().points[0]], ['done', { ...POINTS[0], missing: 'the south' }])
 })
 
 test('an outline keeps what a judgement does not know and what somebody else changed meanwhile, and gets one amendment that holds nothing private', async () => {
@@ -882,8 +968,8 @@ later: theirs
 `,
   )
 
-  const amended = async (one: object) => {
-    const t = answered()
+  const amended = async (one: object, state: object = {}) => {
+    const t = answered(state)
     await t.look()
     t.answer({ ...ANSWER, amend: [one] })
     await t.look()
@@ -892,6 +978,9 @@ later: theirs
   }
   const add = { do: 'add', id: 'P9', ask: 'Who checks the tables?', why: 'Chưa ai hỏi.' }
   assert.deepEqual(await amended(add), [4, [{ at: '2026-12-31', what: 'add P4: Who checks the tables?', why: 'Chưa ai hỏi.' }], 0])
+  // A number that a point had which is gone would bring the Questions of that one along.
+  const gone = await amended(add, { rounds: RUNS(...before(1, { point: 'P7' })) })
+  assert.equal((gone[1] as { what: string }[])[0]!.what, 'add P8: Who checks the tables?')
   for (const [one, refused] of [
     [{ ...add, do: 'drop' }, 0],
     [{ ...add, ask: 'Too short' }, 0],

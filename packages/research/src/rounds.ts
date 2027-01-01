@@ -14,8 +14,8 @@ import { z } from 'zod'
 import { gathered, type Answer, type Gathered } from './answers.ts'
 import { below, codeOf, isMap, MOST_FILE, parsed, read, Refused, refused, ymls } from './files.ts'
 import { createInbox, type Inbox } from './inbox.ts'
-import { changesOf, judgeable, judgementTask, outcomeOf, placesOf, type Changes, type Outline } from './judge.ts'
-import { answeredAt, eachProject, isDay, isPlain, isText, isTime, listOf, mapOf, needed, outlineOf, textOf } from './learning.ts'
+import { changesOf, judgeable, judgementTask, outcomeOf, placesOf, reopen, settle, withinLimit, type Changes, type Outline } from './judge.ts'
+import { answeredAt, eachProject, isDay, isPlain, isText, isTime, listOf, mapOf, mapsOf, needed, outlineOf, textOf } from './learning.ts'
 import { privateIn, wordsOf, type Names } from './private.ts'
 import { eventLine, judgedKeyOf, keyOf, lackOf, planOf, taskOf, textsOf, type Asked, type Plan } from './question.ts'
 import type { Row } from './results.ts'
@@ -82,6 +82,9 @@ export interface State {
   reported: unknown
   sources?: Record<string, string>
   judged?: Record<string, Record<string, unknown>>
+  /** What the limits of a point count from: see `Judged` in `judge.ts`. */
+  heard?: string | null
+  own_from?: number | null
 }
 const text = z.string()
 const time = text.refine((value) => !Number.isNaN(Date.parse(value)))
@@ -136,6 +139,8 @@ const stateSchema = z.looseObject({
   tries: z.record(text, z.unknown()).optional(),
   sources: z.record(text, text).optional(),
   judged: map.optional(),
+  heard: time.nullish(),
+  own_from: z.int().nonnegative().nullish(),
 })
 
 /** What the Host gives a turn. */
@@ -290,6 +295,33 @@ function mapOfText(contents: string): Record<string, unknown> {
 /** The moment of a day or time of a file. One without a zone is in UTC. */
 const moment = (value: string) => Date.parse(/T.*(?:Z|[+-]\d\d:?\d\d)$/.test(value) || !value.includes('T') ? value : `${value}Z`)
 
+/** A word of the operator on a Topic that was not acted on. `from` is the index of the first round after it, and `isNew` says that there is none. */
+interface Word {
+  at: string
+  from: number
+  isNew: boolean
+}
+/** The last word of the operator on the Topic, or nothing where it was acted on. Two with the same `at` are one. */
+function wordOf(outline: Record<string, unknown>, { rounds, heard }: State): Word | undefined {
+  let at: string | undefined
+  for (const one of mapsOf(outline.feedback, 'feedback', (said) => said.at))
+    if ((isDay(one) || isTime(one)) && (at === undefined || moment(one as string) > moment(at))) at = one as string
+  if (at === undefined || (heard && moment(at) <= moment(heard))) return undefined
+  // A word can come into the outline long after its `at`. Only a state that says nothing of words leaves open whether this one is old.
+  if (heard !== undefined) return { at, from: rounds.length, isNew: true }
+  const end = moment(at) + (isDay(at) ? 24 * HOUR_MS - 1 : 0)
+  const after = rounds.findIndex(({ began }) => moment(began) > end)
+  return { at, from: after < 0 ? rounds.length : after, isNew: after < 0 }
+}
+/** What a change makes of an outline, or nothing where it leaves it as it is. What it is given stays as it is. */
+function changed(outline: Record<string, unknown>, change: (outline: Outline) => void): Changes | undefined {
+  const before = judgeable(outline)
+  const after = structuredClone(before)
+  change(after)
+  const changes = changesOf(before, after)
+  return changes.fields.length ? changes : undefined
+}
+
 /** A Topic with its outline and direction, as one turn found them. */
 interface Topic {
   project: string
@@ -308,6 +340,7 @@ interface Topic {
   state: State
   /** The state file as it was read, or nothing where there was none. */
   bytes: Buffer | undefined
+  word: Word | undefined
 }
 
 /** The titles of the Questions that the Schedules of a Project ask for the Topic. A file that cannot be read has none: it stops no round. */
@@ -386,7 +419,7 @@ function heldBy({ topic, direction, state }: Topic, holdAt: number, shown: Inbox
 
 /** Takes the Topic one step on. The answer is why it stands still, or nothing while a round runs. `shown` is what the files of its Project say. */
 async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown']): Promise<string | undefined> {
-  const { project, topic, research, outline, direction, plan, words, state } = found
+  const { project, topic, research, outline, direction, plan, words, state, word } = found
   const now = () => `${new Date(host.now()).toISOString().slice(0, 19)}Z`
   let { bytes } = found
   let kept = written(state)
@@ -402,6 +435,8 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
     bytes = Buffer.from(contents)
   }
   const questions = () => state.rounds.flatMap((round) => round.questions)
+  /** Those since the operator's last word on the Topic. */
+  const since = () => state.rounds.slice(state.own_from ?? 0).flatMap((round) => round.questions)
   const isPrivate = (whole: string) => privateIn(whole, words, host.names) !== undefined
   /** Gives the Question its Task, or throws where that would hold what is private. */
   const prepare = (one: Asked, name: string) => {
@@ -501,7 +536,7 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
         // One that the page could not show would refuse each judgement.
         outlineOf(project, outline, `${topic}.yml`)
         const { claims, proposals, closed, read, why } = goesOn ?? { ...(await gather(round)), why: undefined }
-        const task = judgementTask(outlined, found.aims, state, { claims, proposals }, questions(), now().slice(0, 10), why)
+        const task = judgementTask(outlined, found.aims, state, { claims, proposals }, questions(), since(), now().slice(0, 10), why)
         const nth = goesOn?.try ?? (one?.try ?? 0) + 1
         const key = judgedKeyOf(project, topic, round.n, nth, task)
         one = { try: nth, claims, proposals, closed, read, ...(why === undefined ? {} : { why }), key, task, ...place }
@@ -547,6 +582,7 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
         gathered: one,
         round: round.questions,
         asked: questions(),
+        since: since(),
         topic,
         n: round.n,
         work,
@@ -573,14 +609,24 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
 
   let round = state.rounds.at(-1)
   if (round?.after) return finish(round)
+  // From here on the state says that no word came yet, so that the first one is known for a new one.
+  state.heard ??= null
+  if (word) {
+    const changes = word.isNew ? changed(outline, reopen) : undefined
+    // The state comes last: after a stop in between the word is acted on again, and changes nothing more.
+    if (changes) writeOutline(research, topic, changes)
+    Object.assign(state, { heard: word.at, own_from: word.from })
+    keep()
+    if (changes) return 'a word of the operator opened the Topic again: the next look goes on from there'
+  }
   if (round?.ended) round = undefined
   if (round) await follow(round)
   if (round?.answered) return judge(round)
 
   // What somebody else asked. A hand waits for no round, and a Schedule for one or for some hours: one judgement for all.
-  const since = textOf(outline.since, 'since')
-  if (since !== undefined && !isDay(since) && !isTime(since)) throw refused('since of the outline is no day or time')
-  const from = since === undefined ? -Infinity : moment(since)
+  const begins = textOf(outline.since, 'since')
+  if (begins !== undefined && !isDay(begins) && !isTime(begins)) throw refused('since of the outline is no day or time')
+  const from = begins === undefined ? -Infinity : moment(begins)
   const known = new Set(questions().flatMap((one) => [one.work ?? [], keyOf(project, topic, one)].flat()))
   // One whose receipt never came is known by its key alone.
   const rows = (await resultsUnder(found, host)).filter(({ work, key }) => !known.has(work) && !known.has(key))
@@ -616,6 +662,18 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
 
   if (!round) {
     if (held !== undefined) return held
+    const within = withinLimit(state.waiting, since())
+    const isOver = within.length < state.waiting.length
+    state.waiting = within
+    const changes = plan.points.length ? changed(outline, (one) => settle(one, state, since())) : undefined
+    // The state comes first: an outline that is done is not looked at again for what waits.
+    if (isOver || changes) keep()
+    if (changes) {
+      writeOutline(research, topic, changes)
+      return changes.fields.some(({ point }) => point === undefined)
+        ? 'nothing waits and every point is settled: the Topic is done'
+        : 'a point that was asked for three times is settled: the next look goes on from there'
+    }
     if (!state.waiting.length) return 'no Question waits'
     const day = now().slice(0, 10)
     // One that was asked twice is one Work, of the day of its first asking.
@@ -643,10 +701,11 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
   return judge(round)
 }
 
-/** Whether a judgement that is in the state still has something to do. */
-function isUnfinished(research: string, topic: string): boolean {
+/** Whether there is still something to do for a Topic that is done: of its last judgement, or for a word of the operator that opens it again. */
+function isUnfinished(research: string, topic: string, outline: Record<string, unknown>): boolean {
   try {
-    return readState(research, topic).state.rounds.at(-1)?.after !== undefined
+    const { state } = readState(research, topic)
+    return state.rounds.at(-1)?.after !== undefined || (wordOf(outline, state)?.isNew === true && changed(outline, reopen) !== undefined)
   } catch {
     // Of a Topic that is done, nobody has to mend it.
     return false
@@ -666,7 +725,7 @@ function topicOf(home: string, projects: string, project: string, research: stri
   const written = of('the outline', () => outlineBytes(research, topic))
   const outline = of('the outline', () => mapOf(join(research, 'topics', `${topic}.yml`)) ?? {})
   // A judgement that ends the Topic may have been stopped right after it said so.
-  if (outline.state !== 'active' && !(outline.state === 'done' && isUnfinished(research, topic))) return 'the state of its outline is not active'
+  if (outline.state !== 'active' && !(outline.state === 'done' && isUnfinished(research, topic, outline))) return 'the state of its outline is not active'
   const direction = of('the outline', () => needed(outline.direction, 'direction'))
   // Before the direction is read: a press that is carried out in between is in the direction by then.
   let waits: string | undefined
@@ -686,7 +745,8 @@ function topicOf(home: string, projects: string, project: string, research: stri
   const words = of('its direction', () => wordsOf(found.private))
   const plan = of('the outline or its direction', () => planOf(outline, found))
   const { state, bytes } = of('the state file', () => readState(research, topic))
-  return { project, topic, projects, research, outline, written, direction, aims: found, plan, words, state, bytes }
+  const word = of('the outline', () => wordOf(outline, state))
+  return { project, topic, projects, research, outline, written, direction, aims: found, plan, words, state, bytes, word }
 }
 
 const whyOf = (error: unknown) => (error instanceof Refused ? error.message.trim() : `a file could not be read or written (${codeOf(error)})`)

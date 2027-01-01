@@ -24,6 +24,8 @@ export interface Asked {
   from?: string | null
   /** Who asked it, where that was not the flow itself. */
   by?: string
+  /** The address of a page that it has read whole. */
+  page?: string | null
   attached?: boolean
   task?: Record<string, unknown>
   work?: string
