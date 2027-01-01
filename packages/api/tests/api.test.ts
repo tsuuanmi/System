@@ -10,6 +10,7 @@ import { z } from 'zod'
 import {
   ApiError,
   machineOperations,
+  noteOperations,
   operationNames,
   operations,
   perform,
@@ -652,7 +653,7 @@ test('every operation has a summary and object parameters, so a tool and a comma
     assert.ok(operations['notes.show'].summary.includes(rule), rule)
 })
 
-test('a session on another device may ask for no operation that is local, and those are the Accounts, the notes of a Project and what is read and said of the directions of research', () => {
+test('no mode of another device has an operation that is local, those of the notes are the only ones that its entry can give, and the local ones are the Accounts, the notes of a Project and what is read and said of the directions of research', () => {
   const local = operationNames.filter((name) => (operations[name] as Operation).local)
   assert.deepEqual(local, ['direction.list', 'topic.show', 'research.say', 'notes.show', 'notes.add', 'account.list'])
   for (const names of [readOnlyOperations, machineOperations])
@@ -660,6 +661,7 @@ test('a session on another device may ask for no operation that is local, and th
       local.filter((name) => names.includes(name)),
       [],
     )
+  assert.deepEqual(noteOperations, ['notes.show', 'notes.add'])
 })
 
 test('a disconnected caller and a stop each release the handler in flight, and the stop does not wait out its grace; a caller lost in the middle of its answer ends nothing', {

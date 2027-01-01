@@ -1,5 +1,5 @@
 ---
-summary: How sessions on other machines are allowed to submit Works and mark research results, and what they may not do
+summary: How sessions on other machines are allowed to submit Works, mark research results and use the notes of a Project, and what they may not do
 covers: [packages/host/src/machines.ts]
 ---
 # Other machines
@@ -30,7 +30,11 @@ Both rows are read at each request that names a machine, also over an open conne
 
 ## What a machine may mark
 
-A research result, with `research.change`, by the rules of the Host's own clients. [Its note](../../research/docs/results.md#the-note) is shown without emails. Deleting raw text with `research.clean` stays on the Host's machine, and so do the [directions of research](../../research/docs/directions.md) and the [notes of a Project](../../../docs/operations/coordinator-notes.md#read-and-add-through-system), which can hold what is private.
+A research result, with `research.change`, by the rules of the Host's own clients. [Its note](../../research/docs/results.md#the-note) is shown without emails. Deleting raw text with `research.clean` stays on the Host's machine, and so do the [directions of research](../../research/docs/directions.md), which can hold what is private.
+
+## Whose notes a machine gets
+
+With `notes.show` and `notes.add`, those of the Projects that `notes` of its `mcp` entry names, and [what a line of it says](../../../docs/operations/coordinator-notes.md#read-and-add-through-system). The row `machines` gives none. The refusal for another Project does not say whether it exists.
 
 ## What a machine may not submit
 

@@ -16,7 +16,7 @@ if (!path || !devices || !process.send) {
   process.exit(2)
 }
 process.on('disconnect', () => process.exit(0))
-const server = createHttp(path, JSON.parse(devices) as Device[], ({ name, mode }) =>
-  createServer((operation, params) => request(socketPath(hostHome()), operation, params, undefined, mode === 'submit' ? name : undefined), mode),
+const server = createHttp(path, JSON.parse(devices) as Device[], ({ name, mode, notes }) =>
+  createServer((operation, params) => request(socketPath(hostHome()), operation, params, undefined, mode === 'submit' ? name : undefined), mode, notes),
 )
 server.listen(0, '127.0.0.1', () => process.stdout.write(`mcp: http://127.0.0.1:${(server.address() as AddressInfo).port}/\n`))
