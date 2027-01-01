@@ -37,7 +37,7 @@ About once a minute the Host takes each Topic whose outline is `active` and whos
 
 A Topic asks at most three Questions of its own for one point, counted from the operator's last word on the Topic. Those of the running round and those that wait count. A Question by hand, of a Schedule or for a page read whole (`page`) does not, and has no such limit.
 
-- **Once the three are judged** an open point becomes `not-found`. One that is partly answered keeps its answer and what is `missing`, and is settled too. So is one that is partly answered after it was asked for twice, by anybody.
+- **Once the three are judged** an open point becomes `not-found`. One that is partly answered keeps its answer and what is `missing`, and is settled too. So is one that is partly answered after it was asked for twice, by anybody, [in the wording it has](judgement.md#what-follows-from-an-answer).
 - **A Topic is `done`** when nothing waits and each of its points is answered, not found or settled in this way. A judgement says so, or a look that finds no open round. While the Topic [holds](#when-a-topic-holds) with a Question waiting, that look changes nothing.
 - **A word of the operator on the Topic**, in `feedback` of its outline, lets three more be asked for each point. What was not found is `open` again, and a `done` Topic with such a point or a partly answered one is `active`. A word on the direction does neither. The Host acts on a word once, at a look where the direction is approved, and not while it waits in `inbox/`.
 - **The word asks nothing by itself:** a Topic that it opened stands still until a Question waits or is asked by hand.
@@ -56,7 +56,9 @@ Research rests while nobody uses what it found. A direction holds while at least
 
 ## What is not sent
 
-A Task that would hold one of these is not sent, and the Topic stands still until the text is changed: an email, a path of a home, a numeric address, the name of this machine or of the user the Host runs as, an Account, a Work ID, or a word that the direction lists under `private`. These are found by their form and as whole words: a name that is written in another way is not. A claim, an answer to another point or a site that did not open is left out of the Task instead when it holds one, and the Question is sent. The [warning for each research](../../../docs/operations/ask-for-research.md) holds here too.
+The Task of a Question that would hold one of these is not sent, and the Topic stands still until the text is changed: an email, a path of a home, a numeric address, the name of this machine or of the user the Host runs as, an Account, a Work ID, or a word that the direction lists under `private`. These are found by their form and as whole words: a name that is written in another way is not. A claim, an answer to another point, a site that did not open or the title of an earlier Question is left out of the Task instead when it holds one, and the Question is sent. The [warning for each research](../../../docs/operations/ask-for-research.md) holds here too.
+
+**The Task of a judgement is sent all the same.** In what it takes from the direction, the outline, the state and the answers, `[private]` stands in the place of each of these, and the sentence around it stays. The files keep their words, but an answer that the judge writes anew can hold the mark. A path is taken out up to its closing quote, or without quotes up to the first white space that no `\` stands before: put one with a space in quotes. Give a point an ID that holds nothing private, for the judge names a point by its ID.
 
 ## See where a Topic stands
 

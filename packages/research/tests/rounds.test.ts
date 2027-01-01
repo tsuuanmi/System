@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { parse } from 'yaml'
-import { privateIn } from '../src/private.ts'
+import { maskOf, privateIn } from '../src/private.ts'
 import type { Asked } from '../src/question.ts'
 import { shownFlow, turn, type Host } from '../src/rounds.ts'
 import { DIRECTION, EMPTY, NAMES, OUTLINE, site, START, waits } from './support/site.ts'
@@ -912,6 +912,19 @@ test('a Question that waits twice is one Work and counts once for the day of its
   assert.equal(s.orders.length, 4, 'one that is found again was asked the day before')
 })
 
+test('an earlier Question whose title holds what is private is not named in the next Task for its point, and stops none', async () => {
+  const s = site()
+  s.put('research/directions/tides.yml', { ...DIRECTION, private: ['heron'] })
+  const asked = ['What does Heron print?', 'What is printed?'].map((title, n) => ({ ...MINE, point: 'P1', title, work: `w-00000000000000a${n}` }))
+  s.begin({ rounds: [judged(1, '2026-12-30T12:00:00Z', ...asked)], waiting: [waits(1)] })
+  assert.equal(await s.look(), undefined)
+  assert.match(String(s.orders[0]!.task.context), /do not propose these again:\n- Table 1\?\n- What is printed\?\nOUR PROGRAM/)
+  // Its own title stops it.
+  s.rows.length = 0
+  s.begin({ waiting: [waits(2, { title: 'What does Heron sell?' })] })
+  assert.match((await s.look())!, /^waiting Question 1 is not sent: its Task would hold a word/)
+})
+
 test('each kind of private thing is found, and what only looks like one is not', () => {
   const kinds = (texts: string[]) => texts.map((text) => privateIn(text, ['C++ club'], NAMES))
   assert.deepEqual(
@@ -960,6 +973,26 @@ test('each kind of private thing is found, and what only looks like one is not',
     '',
   ]
   assert.deepEqual(kinds(like), Array(7).fill(undefined))
+})
+
+test('the mark takes the place of a private thing alone, whatever stands beside it, and a text without one stays as it is written', () => {
+  const mask = maskOf(['Blue Heron', 'heron bay', 'heron', 'private', ' '], NAMES)
+  const cases = [
+    ['Write to ann@example.com.', 'Write to [private].'],
+    ['At fe80::1, or fd12:3456::7: refused; Địa chỉ:fd12::7', 'At [private], or [private]: refused; Địa chỉ:[private]'],
+    ['At 10.0.0.5:80, see w-0123456789abcdef, by codex/3 or reader/7.', 'At [private]:80, see [private], by [private] or [private].'],
+    ['In C:\\Users\\ann\\x, ~/my\\ notes/a.md; and [it](/root/.x).', 'In [private], [private]; and [it]([private]).'],
+    ["In '/home/ann/my notes/x' and /home/o'neil/x's.", "In '[private]' and [private]."],
+    ['At "~/a\nb" and "~/c', 'At "[private]\nb" and "[private]'],
+    ['In /srv/keeper/a b', 'In [private] b'],
+    ['The blue heron bay is private.', 'The [private] is [private].'],
+    ["Heron's, 10.0.0.5heron~/x herons", "[private]'s, [private] herons"],
+    ['Ho\u200bst A\u0301', 'Ho\u200bst A\u0301'],
+  ] as const
+  assert.deepEqual(
+    cases.map(([text]) => mask(text)),
+    cases.map(([, masked]) => masked),
+  )
 })
 
 test('a Project that is not given to the Host, or no longer, is not looked at, and its files are not touched', async () => {
