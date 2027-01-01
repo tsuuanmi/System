@@ -3,7 +3,7 @@
  * Nothing it computes is stored. It holds the Host's one thread, so it looks through the Works a fixed number of times and
  * finds the ones that belong together by a map.
  */
-import type { Result, WorkView } from '@system/api'
+import { ranFor, type Result, type WorkView } from '@system/api'
 import { isProgram } from './record.ts'
 import { unmetCriteria } from './task.ts'
 
@@ -37,7 +37,7 @@ const repairsInside = (view: WorkView): number =>
 
 const workerAttempts = (view: WorkView) => view.steps.filter((step) => step.kind === 'worker').flatMap((step) => step.attempts)
 
-/** What Attempts used, as their Runtimes reported it. Each sum is of what is known, and the Attempts of which it is not are counted beside it. */
+/** What Attempts used, as their Runtimes reported it, and how long they ran. Each sum is of what is known, and the Attempts of which it is not are counted beside it. */
 function spentOn(attempts: ReturnType<typeof workerAttempts>) {
   const spent = {
     inputTokens: 0,
@@ -51,7 +51,8 @@ function spentOn(attempts: ReturnType<typeof workerAttempts>) {
   }
   for (const attempt of attempts) {
     spent.attempts++
-    const { inputTokens, outputTokens, costUsd, durationMs } = attempt.usage ?? {}
+    const { inputTokens, outputTokens, costUsd } = attempt.usage ?? {}
+    const durationMs = ranFor(attempt)
     if (inputTokens === undefined || outputTokens === undefined) spent.attemptsWithoutUsage++
     if (costUsd === undefined) spent.attemptsWithoutCost++
     if (durationMs === undefined) spent.attemptsWithoutDuration++

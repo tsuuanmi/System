@@ -399,7 +399,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /**
    * By Attempt, the end that its Worker gave after its Work was cancelled, and that Worker, until a `settle` says that nothing of
    * it is left: it can run on, as on another machine that does not answer. Until then it is unconfirmed like one of an
-   * earlier Host. A stop of the Host drops this, and the next Host asks.
+   * earlier Host. Its end is then recorded with the time of the answer: the confirmation can come days after it stopped. A stop
+   * of the Host drops this, and the next Host asks.
    */
   const ending = new Map<string, { event: Extract<WorkEvent, { type: 'observed' }>; worker: Worker }>()
   const settling = new Set<string>()
@@ -1411,7 +1412,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     event: Exclude<WorkEvent, Admitted>,
     otherwise = (why: string): Exclude<WorkEvent, Admitted> => ({
       type: 'observed',
-      at: now(),
+      at: event.at,
       step,
       attempt,
       status: 'failed',
@@ -1502,7 +1503,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
               const left = { ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) }
               // A change that the Worker gave stands. Without one, this answer says what was kept, or why nothing was.
               const late = end?.change === undefined ? { ...left, ...(end?.reason && reason ? { reason: `${end.reason}; ${reason}` } : {}) } : {}
-              if (end) await recordEnd(work.view.id, end, { ...end, ...late, at: now() })
+              if (end) await recordEnd(work.view.id, end, { ...end, ...late })
               else {
                 const lost = { type: 'attempt-lost' as const, at: now(), step: step.id, attempt: attempt.id }
                 await recordEnd(work.view.id, lost, { ...lost, ...left }, (why) => ({ ...lost, reason: `nothing was kept: ${why}` }))
