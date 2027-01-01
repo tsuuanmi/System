@@ -95,6 +95,8 @@ export interface Stated {
   byHand?: 'doing' | 'done'
   waits?: string
   held?: true
+  /** On an item in progress of which nothing goes on. */
+  stalled?: true
   /** Whether the question of the item is open. */
   asks?: true
   doneAt?: string
@@ -277,8 +279,10 @@ function stateOf(item: Item, { works, others, pulls, asked }: Linked, { reposito
   if (goesOn.length > 0)
     return { state: 'in progress', ...(byHand ? { byHand: 'doing' as const } : {}), because: because(...goesOn), ...(waits === undefined ? {} : { waits }) }
   const nothingFurther = [...(unknown.length > 0 ? [unknown[0]!] : stopped || release !== undefined ? [] : ['nothing further is linked']), ...notYet]
-  if (noPull) return { state: 'in progress', because: because(`${last!.view.id} succeeded without a pull request`, ...nothingFurther) }
-  if (more && mergedOnes.length > 0) return { state: 'in progress', because: because(...mergedOnes, ...nothingFurther) }
+  // What is not known, a Work of another item or, where no Work stopped, the release may still bring it on.
+  const still = unknown.length === 0 && (stopped ? others.length === 0 : release === undefined) ? { stalled: true as const } : {}
+  if (noPull) return { state: 'in progress', because: because(`${last!.view.id} succeeded without a pull request`, ...nothingFurther), ...still }
+  if (more && mergedOnes.length > 0) return { state: 'in progress', because: because(...mergedOnes, ...nothingFurther), ...still }
   if (unknown.length > 0) return { state: 'unknown', because: because(unknown[0]!, ...notYet), ...held }
 
   return { state: 'to do', because: because(...mergedOnes, ...say(of('closed'), 'is closed', 'are closed'), ...notYet) || 'nothing is linked' }
