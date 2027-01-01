@@ -18,7 +18,7 @@ import type { Beside } from '@system/ui/beside'
 import { namespaceRemedy, probeNamespace } from '@system/work/processes'
 import { keepAwake } from '../src/awake.ts'
 import { backupHome, BackupFailed } from '../src/backup.ts'
-import { handlers, mountedOf } from '../src/handlers.ts'
+import { handlers, mountedOf, statusOf } from '../src/handlers.ts'
 import { openHome } from '../src/home.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
 import { acquireLock, acquireToServe, LockHeld } from '../src/lock.ts'
@@ -225,12 +225,14 @@ ctx.get('researchFlow')?.start()
 for (const service of ['dashboard', 'mcpAccess']) (ctx.get(service) as Beside | undefined)?.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.
 const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides, written)
-const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart: [] })))
+const settingsStatus = settings?.status ?? (() => ({ pendingRestart: [] }))
+const answers = handlers(ctx, ROOT, settingsStatus)
 const operations = trial ? limitWorks(answers, trial.works) : answers
 const path = socketPath(home)
 // A scratch Host has no settings file, so it lists no machine.
 const machines = {
   handlers: operations,
+  status: statusOf(ctx, ROOT, settingsStatus),
   work: ctx.work,
   tasks: () => mountedOf(ctx)('tasks'),
   home,

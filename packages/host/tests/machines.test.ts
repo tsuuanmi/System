@@ -27,6 +27,7 @@ test('a machine may not submit a Workflow, whatever its name, with a program ste
     known[id] = parseWorkflow(JSON.stringify({ id, version: 1, task: { title: { kind: 'line', required: true } }, steps }), `${id}.yml`)
     const { 'work.submit': submit } = handlersFor('laptop', 'work.submit', {
       handlers: {} as Handlers,
+      status: () => assert.fail('not asked'),
       home: '/nowhere',
       tasks: memoryTasks,
       config: () => ({ machines: { names: ['laptop'] }, mcp: undefined }),
@@ -60,6 +61,7 @@ test('the limit of a device is `works` of its entry, else that of the `machines`
     try {
       void handlersFor('laptop', 'work.submit', {
         handlers: {} as Handlers,
+        status: () => assert.fail('not asked'),
         home: '/nowhere',
         tasks: memoryTasks,
         config: () => ({ machines, mcp }),

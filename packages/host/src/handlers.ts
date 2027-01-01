@@ -1,6 +1,6 @@
 /** The client contract carried out by a booted Host: each operation of `@system/api` answered from the rows' services. */
 import type { Context } from '@deepseek-ai/cordis'
-import { ApiError, type Handlers, type Result } from '@system/api'
+import { ApiError, type Handlers, type Params, type Result } from '@system/api'
 import { pairOf } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import type {} from '@system/artifacts'
@@ -25,11 +25,35 @@ export const mountedOf =
     return service
   }
 
+type SettingsStatus = () => NonNullable<Result<'host.status'>['settings']>
+
+/** The answer of `status`, with what the notes of the Projects `given` ask, or of all without it. */
+export const statusOf =
+  (ctx: Context, root: string, settings: SettingsStatus) =>
+  ({ hours }: Params<'status'>, given?: readonly string[]) => {
+    const loader = ctx.get('loader') as LoaderView | undefined
+    return status(
+      {
+        home: hostHome(),
+        root,
+        readiness: readiness(loader),
+        sandbox: sandboxes(loader),
+        settings: settings(),
+        schedules: ctx.get('schedule')?.status() ?? [],
+        work: ctx.work,
+        tasks: mountedOf(ctx)('tasks'),
+      },
+      hours,
+      given,
+    )
+  }
+
 /** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */
-export function handlers(ctx: Context, root: string, settings: () => NonNullable<Result<'host.status'>['settings']>): Handlers {
+export function handlers(ctx: Context, root: string, settings: SettingsStatus): Handlers {
   const { work, artifacts } = ctx
   const loader = () => ctx.get('loader') as LoaderView | undefined
   const mounted = mountedOf(ctx)
+  const told = statusOf(ctx, root, settings)
   const research = () => mounted('research')
   const tasks = () => mounted('tasks')
   /** The topics that the Schedules of a Project name; none where these cannot be read, as for the dashboard. */
@@ -48,20 +72,8 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     })
   }
   return {
-    status: ({ hours }) =>
-      status(
-        {
-          home: hostHome(),
-          root,
-          readiness: readiness(loader()),
-          sandbox: sandboxes(loader()),
-          settings: settings(),
-          schedules: ctx.get('schedule')?.status() ?? [],
-          work,
-          tasks: tasks(),
-        },
-        hours,
-      ),
+    // Not the function itself: the second argument of a handler is a signal.
+    status: (params) => told(params),
     'host.status': () => ({
       ...readiness(loader()),
       root,

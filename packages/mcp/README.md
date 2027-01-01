@@ -41,4 +41,4 @@ Row `mcp`. Without `devices` it starts nothing. With one it needs `serve`.
 | `devices[].token` | `sha256:` and the SHA-256 of the token, in lower-case hex |
 | `devices[].until` | The last day the entry holds, `YYYY-MM-DD` in the Host's time zone |
 | `devices[].works` | Optional, for `submit`: the most unfinished Works of the device, at least 1 ([default](../host/docs/other-machines.md)). Take it out [before a way back](../../docs/operations/update.md) to a release that does not know it |
-| `devices[].notes` | Optional, for `submit` only: the names of the Projects whose [notes](../../docs/operations/coordinator-notes.md#from-another-device) the device reads and adds to, each once. Missing or `[]` is none. Take it out before a way back too |
+| `devices[].notes` | Optional, for `submit` only: the names of the Projects whose [notes](../../docs/operations/coordinator-notes.md#from-another-device) the device reads and adds to, and of which `status` tells it what they ask of the operator, each once. Missing or `[]` is none. Take it out before a way back too |

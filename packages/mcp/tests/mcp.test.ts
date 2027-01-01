@@ -301,6 +301,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
   const { instructions } = c.initialized
   for (const phrase of [
     'Call status first',
+    'only of the Projects that the settings give this device: an empty list does not mean that nothing waits',
     'as item the id',
     'todo_add',
     'project_list',

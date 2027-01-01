@@ -294,6 +294,69 @@ test('a device reads and adds to the notes of the Projects that its entry names,
     )
 })
 
+test('status tells a device what the Projects of its entry ask of the operator, whole, and names and counts no other; the own clients of the Host and a read-only device are told of all', {
+  timeout: 300_000,
+}, async (t) => {
+  const { home, write, serve, address } = site(t, [
+    entry('phone', 'read-only'),
+    entry('laptop', 'submit', { notes: ['garden'] }),
+    entry('desktop', 'submit', { notes: ['meadow', 'nowhere'] }),
+    entry('watch', 'submit'),
+  ])
+  const note = (project: string, text: string) => {
+    mkdirSync(join(home, 'projects', project), { recursive: true })
+    writeFileSync(join(home, 'projects', project, 'handoff.md'), `# Handoff\n\n## Asked of the operator\n\n${text}\n`)
+  }
+  // The one that has waited least stands last, and its text is longer than its share of a full list.
+  const question = `- 2026-03-01 08:00 UTC: Sow the beans? Recommend: yes.\n\n  ${'b'.repeat(1400)}`
+  note('garden', question)
+  note('orchard', '- 2026-01-01 08:00 UTC: Prune the quince? Recommend: yes.')
+  note('meadow', '- 2026-02-01 08:00 UTC: Mow the clover? Recommend: no.')
+  // The row `machines` alone lets this one in.
+  write({ id: 'machines', config: { names: ['shed'] } })
+  await serve()
+  const { ask } = await address(0)
+  const own = () => call(socketPath(home), 'status', {})
+  const through = async (name: keyof typeof TOKENS) =>
+    JSON.parse(/^(?:data: )?(\{.*)$/m.exec((await ask(name, 'status')).text)![1]!).result.structuredContent as Awaited<ReturnType<typeof own>>
+  const named = ({ operator }: Awaited<ReturnType<typeof own>>) => operator.asked.items.map(({ project }) => project)
+  const NONE = { items: [], omitted: 0 }
+  /** The answer without the work lists, which name every Project to every device. */
+  const besideLists = ({ todo: _todo, ...rest }: Awaited<ReturnType<typeof own>>) => JSON.stringify(rest)
+
+  assert.deepEqual(named(await own()), ['orchard', 'meadow', 'garden'])
+  assert.deepEqual(named(await through('phone')), ['orchard', 'meadow', 'garden'], 'a read-only device names no machine')
+  const laptop = await through('laptop')
+  const { changedAt, ...garden } = laptop.operator.asked.items[0]!
+  assert.ok(changedAt)
+  assert.deepEqual([garden, laptop.operator.asked.omitted], [{ project: 'garden', text: question, omitted: 0 }, 0])
+  assert.doesNotMatch(besideLists(laptop), /orchard|meadow/)
+  assert.doesNotMatch(JSON.stringify(laptop), /quince|clover/)
+  // A Project that is given and not there is not told of, as for the Host's own clients.
+  assert.deepEqual(named(await through('desktop')), ['meadow'])
+  const shed = (await request(socketPath(home), 'status', {}, undefined, 'shed')) as typeof laptop
+  for (const one of [await through('watch'), shed]) {
+    assert.deepEqual(one.operator.asked, NONE)
+    assert.doesNotMatch(besideLists(one), /garden|orchard|meadow/)
+    assert.doesNotMatch(JSON.stringify(one), /beans|quince|clover/)
+  }
+
+  // More Projects that have waited longer than the list holds: the own one is cut from the list of the Host's clients alone.
+  for (let n = 0; n < 8; n++) note(`field-${n}`, `- 2025-01-0${n + 1} 08:00 UTC: Plough field ${n}?`)
+  const all = (await own()).operator.asked
+  assert.deepEqual([all.items.length, all.omitted, all.items.some(({ project }) => project === 'garden')], [8, 3, false])
+  const { asked } = (await through('laptop')).operator
+  assert.deepEqual(asked, { items: [{ ...garden, changedAt }], omitted: 0 })
+
+  // The directory of the Projects cannot be listed: a device hears it only where that can hide one of its own.
+  rmSync(join(home, 'projects'), { recursive: true })
+  writeFileSync(join(home, 'projects'), '')
+  const unlisted = { ...NONE, unknown: 'the notes do not tell: projects in the Host home could not be listed (ENOTDIR)' }
+  assert.deepEqual((await own()).operator.asked, unlisted)
+  assert.deepEqual((await through('laptop')).operator.asked, unlisted)
+  assert.deepEqual((await through('watch')).operator.asked, NONE)
+})
+
 test('the notes of a Project end with the settings: at the next request of a connection that is open', { timeout: 300_000 }, async (t) => {
   const laptop = entry('laptop', 'submit', { notes: ['garden'] })
   const { home, row, write, serve } = site(t, [laptop])
