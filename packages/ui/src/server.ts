@@ -11,6 +11,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { Socket } from 'node:net'
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 import type { Result } from '@system/api'
 import { readLearning } from '@system/research/learning'
 import { TOO_LONG, type FeedbackPresses } from './feedback.ts'
@@ -57,6 +58,8 @@ const FLOOR_MS = 15_000
 const RETRY_MS = 60_000
 /** The most Works of a task one answer holds. */
 const WORKS = 50
+/** A text of at most this many characters goes as it is: compressed it is hardly shorter. */
+const SHORT = 1000
 /** A pasted login can be a whole request, or the list of every cookie of a site. */
 const MOST_LOGIN = 256 * 1024
 /** While a new login waits for the word of the Host, its view is read this often: a refusal rests the Account for ten minutes or more, and tells nothing afterwards. */
@@ -186,6 +189,23 @@ async function bodyOf(request: IncomingMessage, most: number): Promise<string | 
 
 const same = (a: string, b: string) => Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
+/** The coding that makes a text shorter for this client, the best first; none where it names neither or refuses both. */
+function codingOf({ headers }: IncomingMessage): 'br' | 'gzip' | undefined {
+  const named = String(headers['accept-encoding'] ?? '')
+    .toLowerCase()
+    .split(',')
+  const taken = named.flatMap((one) => {
+    const [name, ...parameters] = one.split(';').map((part) => part.trim())
+    const weight = parameters.find((part) => part.startsWith('q='))
+    return weight === undefined || Number(weight.slice(2)) > 0 ? [name] : []
+  })
+  return (['br', 'gzip'] as const).find((one) => taken.includes(one))
+}
+
+/** A text in that coding, at a quality that is fast, for it is sent once. */
+const shorter = (text: string, coding: 'br' | 'gzip') =>
+  coding === 'br' ? brotliCompressSync(text, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }) : gzipSync(text)
+
 /** The policy that lets the browser run the page's own script and style, load its manifest and icons and ask its own origin, and nothing else. */
 function policyOf(page: string): string {
   const hash = (tag: string) =>
@@ -228,14 +248,18 @@ export function createUi(options: Options): Server {
   const under = options.path === undefined ? '' : `/${options.path}`
   const server = createServer((request, response) => {
     const send: Send = (status, type, body) => {
+      const text = typeof body === 'string' ? body : undefined
+      const coding = text !== undefined && text.length > SHORT ? codingOf(request) : undefined
       response.writeHead(status, {
         'content-type': type === 'image/png' ? type : `${type}; charset=utf-8`,
         'content-security-policy': policy,
         'cache-control': 'no-store',
         'x-content-type-options': 'nosniff',
         'referrer-policy': 'no-referrer',
+        ...(text !== undefined && { vary: 'accept-encoding' }),
+        ...(coding && { 'content-encoding': coding }),
       })
-      response.end(body)
+      response.end(coding ? shorter(text!, coding) : body)
     }
     // Without this an exception would end the process. Its message can hold a line of a file.
     answer(request, send).catch((error: unknown) => {

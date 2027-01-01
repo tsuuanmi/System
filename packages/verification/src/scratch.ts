@@ -44,6 +44,9 @@ export function makeScratch(kind: Kind, attempt: string): string {
   return scratch
 }
 
+/** Whether the name of the scratch directory of an Attempt is taken, by whatever is there. */
+export const scratchLeft = (kind: Kind, attempt: string): boolean => lstatSync(scratchOf(kind, attempt), { throwIfNoEntry: false }) !== undefined
+
 /** The time limit of a checkout: a backstop for a filter or a file system that hangs, not a budget. */
 export const CHECKOUT_MS = 30 * 60_000
 /** A backstop for git in a repository that does not answer. */

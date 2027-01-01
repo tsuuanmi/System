@@ -13,15 +13,15 @@ import { Document, visit } from 'yaml'
 import { z } from 'zod'
 import { gathered, type Answer, type Gathered } from './answers.ts'
 import { below, codeOf, isMap, MOST_FILE, parsed, read, Refused, refused, ymls } from './files.ts'
-import { createInbox } from './inbox.ts'
+import { createInbox, type Inbox } from './inbox.ts'
 import { changesOf, judgeable, judgementTask, outcomeOf, placesOf, type Changes, type Outline } from './judge.ts'
-import { eachProject, isDay, isPlain, isText, isTime, listOf, mapOf, needed, outlineOf, textOf } from './learning.ts'
+import { answeredAt, eachProject, isDay, isPlain, isText, isTime, listOf, mapOf, needed, outlineOf, textOf } from './learning.ts'
 import { privateIn, wordsOf, type Names } from './private.ts'
 import { eventLine, judgedKeyOf, keyOf, lackOf, planOf, taskOf, textsOf, type Asked, type Plan } from './question.ts'
 import type { Row } from './results.ts'
 
 const HOUR_MS = 3_600_000
-/** How long a round waits for an answer after it was asked for, and a Schedule's Question for a round. */
+/** How long a round waits for an answer after a Worker began on it, and a Schedule's Question for a round. */
 const HOURS = 6
 const A_DAY = 12
 /** The most results from before the outline that its first round takes in. */
@@ -93,6 +93,7 @@ const question = z.looseObject({
   work: text.optional(),
   at: time.optional(),
   status: text.optional(),
+  started: time.nullish(),
   task: z.record(text, z.unknown()).optional(),
   pages: z.array(text).optional(),
 })
@@ -141,10 +142,12 @@ const stateSchema = z.looseObject({
 export interface Host {
   now(): number
   names: Names
+  /** The number of results waiting for the operator from which a direction holds its Topics back; 0 holds none. */
+  holdAt: number
   /** The results of a Project, newest first. */
   results(project: string): Promise<Row[]>
-  /** How a Work stands, or nothing where the Host holds none of that ID. */
-  work(id: string): Promise<{ status: string; result?: string } | undefined>
+  /** How a Work stands and when its first Attempt began, or nothing where the Host holds none of that ID. */
+  work(id: string): Promise<{ status: string; started: string | null; result?: string } | undefined>
   /** What a Work was asked, or nothing where that cannot be read. */
   task(id: string): Promise<{ title: string; goal: string; context?: string } | undefined>
   /** Admits the Work of this key, or finds it. `refused` is why the Host takes none now. */
@@ -351,8 +354,38 @@ async function resultsUnder({ project, topic, projects, outline }: Topic, host: 
 const rests = (n: number, why?: string) =>
   `round ${n} has its answers, and is not judged${why === undefined ? '' : ` (${why})`}: until it is, nothing more is asked`
 
-/** Takes the Topic one step on. The answer is why it stands still, or nothing while a round runs. */
-async function step(found: Topic, aDay: number, host: Host): Promise<string | undefined> {
+/**
+ * Why the Topic opens no round but one by hand, or nothing where it may: enough results of its direction wait for the operator, who said
+ * nothing on the direction since the Topic last opened a round of its own. A Question of its own has no `by`.
+ */
+function heldBy({ topic, direction, state }: Topic, holdAt: number, shown: Inbox['shown']): string | undefined {
+  const own = state.rounds.findLast(({ questions }) => questions.some(({ by }) => !by))
+  if (!holdAt || !own) return undefined
+  const { learning, feedback } = shown()
+  const { directions, outlines, results, refused: left } = learning.research
+  const whyLeft = (file: string) => left.find((one) => one.file === `research/${file}`)?.why
+  const unread = whyLeft('outcomes.yml')
+  if (unread !== undefined) return `research/outcomes.yml cannot be used: ${unread}`
+  const under = outlines.filter((one) => one.direction === direction)
+  const topics = new Set([topic, ...under.map((one) => one.topic)])
+  const came = results.filter((one) => topics.has(one.topic))
+  const wait = came.filter(({ kind, state }) => state === 'proposed' && (kind === 'development' || kind === 'operations')).length
+  if (wait < holdAt) return undefined
+  const aims = directions.find((one) => one.direction === direction)
+  // Whether the operator said something on it is not known.
+  if (!aims) return `its direction cannot be used: ${whyLeft(`directions/${direction}.yml`) ?? 'its file is past those that are read'}`
+  const words = [
+    aims.approved,
+    ...[...aims.feedback, ...under.flatMap((one) => one.feedback ?? []), ...feedback.said.filter((one) => topics.has(one.topic))].map(({ at }) => at),
+    // The mark `done` a session makes by itself.
+    ...came.filter((one) => one.state !== 'done').map((one) => answeredAt.get(one)),
+  ]
+  if (words.some((at) => at !== undefined && moment(at) > moment(own.began))) return undefined
+  return `${wait} ${wait === 1 ? 'result of its direction waits' : 'results of its direction wait'} for the operator's answer: no round of its own is opened before the next word of the operator`
+}
+
+/** Takes the Topic one step on. The answer is why it stands still, or nothing while a round runs. `shown` is what the files of its Project say. */
+async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown']): Promise<string | undefined> {
   const { project, topic, research, outline, direction, plan, words, state } = found
   const now = () => `${new Date(host.now()).toISOString().slice(0, 19)}Z`
   let { bytes } = found
@@ -554,7 +587,9 @@ async function step(found: Topic, aDay: number, host: Host): Promise<string | un
   const late = rows.filter(
     ({ admittedAt, status, scheduled }) => Date.parse(admittedAt) >= from && (!scheduled || status === 'running' || status === 'succeeded'),
   )
-  const due = round !== undefined || late.some(({ scheduled, admittedAt }) => !scheduled || host.now() - Date.parse(admittedAt) > HOURS * HOUR_MS)
+  const isOverdue = late.some(({ scheduled, admittedAt }) => scheduled && host.now() - Date.parse(admittedAt) > HOURS * HOUR_MS)
+  const held = !round && (isOverdue || state.waiting.length) ? heldBy(found, host.holdAt, shown) : undefined
+  const due = round !== undefined || late.some(({ scheduled }) => !scheduled) || (isOverdue && held === undefined)
   const joining: Asked[] = []
   const take = async ({ work, admittedAt }: Row, by: string, titles?: Set<string>) => {
     const task = await host.task(work)
@@ -580,6 +615,7 @@ async function step(found: Topic, aDay: number, host: Host): Promise<string | un
   }
 
   if (!round) {
+    if (held !== undefined) return held
     if (!state.waiting.length) return 'no Question waits'
     const day = now().slice(0, 10)
     // One that was asked twice is one Work, of the day of its first asking.
@@ -599,7 +635,9 @@ async function step(found: Topic, aDay: number, host: Host): Promise<string | un
   for (const [n, one] of round.questions.entries()) if (one.work === undefined) await send(one, round, `Question ${n + 1} of round ${round.n}`)
 
   const running = round.questions.filter((one) => (one.status ?? 'running') === 'running')
-  if (running.length && host.now() - Math.max(...running.map(({ at }) => Date.parse(at ?? ''))) < HOURS * HOUR_MS) return undefined
+  // One that no Worker began on has no time to count from, and its answer is still to come.
+  const newest = Math.max(...running.map(({ started }) => (started ? Date.parse(started) : Infinity)))
+  if (running.length && host.now() - newest < HOURS * HOUR_MS) return undefined
   round.answered = now()
   keep()
   return judge(round)
@@ -674,13 +712,16 @@ export async function turn(home: string, host: Host): Promise<Map<string, string
       if (!flow) continue
       if ('fault' in flow) throw refused(flow.fault)
       const research = join(directory, 'research')
+      let said: ReturnType<Inbox['shown']> | undefined
+      // All the files of the Project are read for it: once a look, and only when a Topic asks.
+      const shown = () => (said ??= createInbox(home, 'session').shown(project))
       for (const file of ymls(below(research, 'topics'))) {
         const topic = file.slice(0, -'.yml'.length)
         if (!isPlain(topic)) continue
         const key = `${project}/${topic}`
         try {
           const found = topicOf(home, join(directory, '..'), project, research, topic)
-          stands.set(key, typeof found === 'string' ? found : await step(found, dayOf(found, flow.aDay), host))
+          stands.set(key, typeof found === 'string' ? found : await step(found, dayOf(found, flow.aDay), host, shown))
         } catch (error) {
           stands.set(key, whyOf(error))
         }

@@ -194,9 +194,9 @@ export interface CheckResult {
   stderr: string
   /** The name of the other machine it ran on; absent for the Host's own. */
   machine?: string
-  /** Which other machines were asked before, and why the Check did not end there. */
+  /** `<machine>: <why>` for each other machine whose run did not count, then `this machine: <why>` when a first run on the Host's own did not, or a second could not be made. */
   returned?: string
-  /** The end of each output stream of the command on the other machine, when it ended there without a pass. */
+  /** The end of each output stream of the earlier run that ended without a pass. */
   returnedStdout?: string
   returnedStderr?: string
 }

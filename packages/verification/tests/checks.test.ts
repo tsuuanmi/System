@@ -35,6 +35,7 @@ import type { Check, Checker, CheckRequest, CheckResult } from '@system/work'
 import { soloFrom } from '../../work/tests/support/solo.ts'
 import { apply, checkRunner, type ChecksConfig } from '../src/checks.ts'
 import { toolchainRoots } from '../src/contain.ts'
+import { withMachines } from '../src/remote.ts'
 import { settleScratch } from '../src/scratch.ts'
 import { macos } from '../../work/src/macos.ts'
 import { macosHere } from '../../work/tests/support/macos.ts'
@@ -68,6 +69,13 @@ type Deps = Record<string, number | NodeJS.Platform>
 const runner = (config: ChecksConfig = {}, deps: Deps = {}) => checkRunner({ sandbox: true, ...config }, { subprocess: tree.subprocess, ...deps })
 /** A runner of an empty row. */
 const plain = (deps: Deps = {}) => checkRunner({}, { subprocess: tree.subprocess, ...deps })
+/** What the `checks` row registers for an empty config. */
+function row(deps: Parameters<typeof apply>[2] = {}): Checker {
+  let registered: Checker | undefined
+  const work = { registerCheck: (checker: Checker) => void (registered = checker), facts: () => ({ accounts: [] }) }
+  apply({ subprocess: tree.subprocess, work, effect: (register: () => void) => register() } as unknown as Parameters<typeof apply>[0], {}, deps)
+  return registered!
+}
 const request = (subject: CheckRequest['subject'], c: Check, signal = new AbortController().signal, attempt = `a-${RUN}`): CheckRequest => ({
   work: 'w-1',
   attempt,
@@ -361,7 +369,91 @@ it('settling one Attempt is not done while its processes stay, then ends its Che
   await assertCleaned(repository, 'after both ended')
 })
 
-test('a Check keeps its result whatever the `chmod` at its end does: a file that cannot be deleted is reported and keeps no registration, the process goes on while a slow one runs, one that never ends is stopped at the limit, and one that cannot be started keeps nothing', async (t) => {
+test('a Check that does not pass runs once more on the same commit: the second result counts, the first is told beside it, and one that passes runs once', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const commit = trees[0]!.commit
+  const dir = directory(t, join(tmp, 'runs-'))
+  const file = join(dir, 'ran')
+  const ran = () => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').length - 1 : 0)
+  /** `$n` is the number of the run. Each prints what it finds in its checkout, and leaves a file there. */
+  const counted = (end: string) => `echo >> '${file}'; n=$(grep -c '' '${file}'); echo run $n: *; echo err $n >&2; touch left; ${end}`
+  const first = (how: string) => ({ returned: `this machine: the command did not pass: ${how}`, returnedStdout: 'run 1: a.txt\n', returnedStderr: 'err 1\n' })
+  for (const [end, runs, exitCode, told, limit] of [
+    ['[ $n = 2 ] || exit 7', 2, 0, first('exit status 7'), 60],
+    ['exit $n', 2, 2, first('exit status 1'), 60],
+    // The second has the whole limit again.
+    ['[ $n = 2 ] || sleep 60; sleep 1', 2, 0, first('it timed out after 3 s, exit status 124'), 3],
+    ['true', 1, 0, {}, 60],
+  ] as const) {
+    rmSync(file, { force: true })
+    const run = counted(end)
+    const result = await row().run(request(trees[0]!, check(run, limit)))
+    const own = { name: 'unit', run, commit, exitCode, signal: null, timedOut: false, durationMs: 0, stdout: `run ${runs}: a.txt\n`, stderr: `err ${runs}\n` }
+    assert.deepEqual([{ ...result, durationMs: 0 }, ran()], [{ ...own, ...told }, runs], end)
+    await assertCleaned(repository, end)
+  }
+  // A signal from outside ends the process that holds the command, which then has no exit status.
+  const results = [{ exitCode: null, signal: 'SIGKILL' }, { exitCode: 0 }]
+  const local: Checker = {
+    run: async () => ({ name: 'unit', run: '', commit, signal: null, timedOut: false, durationMs: 0, stdout: '', stderr: '', ...results.shift()! }),
+    settle: async () => true,
+  }
+  const killed = await withMachines(local, {}).run(request(trees[0]!, check('')))
+  assert.deepEqual([killed.exitCode, killed.returned], [0, 'this machine: the command did not pass: ended by SIGKILL'])
+})
+
+test('an abort during the first run of a Check or after it starts no second, a run that cannot be made is not tried again, and when that is the second the first result counts, with what it printed and why there was no other', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  let tries = 0
+  const local = plain()
+  const counting = withMachines({ ...local, run: (asked) => (tries++, local.run(asked)) }, {})
+  const aborted = (error: Error) => error.name === 'AbortError'
+
+  const during = new AbortController()
+  const pending = counting.run(request(trees[0]!, check(`${nap(5)}; exit 1`), during.signal))
+  await untilOr(pending, () => running(nap(5)) > 0)
+  during.abort()
+  await assert.rejects(pending, aborted)
+  assert.equal(tries, 1, 'after an abort during the first run')
+  await assertCleaned(repository, 'after an abort during the first run')
+
+  // The first has its result while its directory is removed.
+  const bin = onPath(t)
+  const [begun, go, ran] = ['begun', 'go', 'ran'].map((name) => join(bin, name)) as [string, string, string]
+  script(join(bin, 'chmod'), `touch '${begun}'\nuntil [ -e '${go}' ]; do sleep 0.05; done\nexec /bin/chmod "$@"`)
+  const between = new AbortController()
+  const ending = counting.run(request(trees[0]!, check(`echo >> '${ran}'; exit 1`), between.signal))
+  await untilOr(ending, () => existsSync(begun))
+  between.abort()
+  writeFileSync(go, '')
+  await assert.rejects(ending, aborted)
+  assert.equal(readFileSync(ran, 'utf8'), '\n', 'after an abort between the runs')
+  await assertCleaned(repository, 'after an abort between the runs')
+
+  tries = 0
+  const missing = { ...trees[0]!, commit: 'f'.repeat(40) }
+  await assert.rejects(counting.run(request(missing, check('true'))), (error: Error) => !error.message.includes('before that'))
+  assert.equal(tries, 1, 'a commit that cannot be checked out')
+
+  reports(t)
+  const only = await counting.run(request(trees[0]!, check(`echo said; echo why >&2; mv '${repository}/.git' '${repository}/away'; exit 4`)))
+  assert.deepEqual([only.exitCode, only.stdout, only.stderr, only.returnedStdout, only.returnedStderr], [4, 'said\n', 'why\n', undefined, undefined])
+  assert.match(only.returned ?? '', /^this machine: it could not be run once more: .*not a git repository/s)
+  assert.deepEqual(scratches(), [])
+})
+
+test('what the first run of a Check left running has ended when the second starts', { skip: onlyLinux }, async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  // No namespace ends it there, and it has left the process group that the script ends.
+  asOnMac(t)
+  const left = nap(6)
+  t.after(() => void endedAll(left))
+  const command = `pgrep -fxc '${left}'; [ -z "$(pgrep -fx '${left}')" ] || exit 5; setsid ${left} >/dev/null 2>&1 & until pgrep -fx '${left}' >/dev/null; do sleep 0.05; done; exit 3`
+  const result = await row({ platform: 'darwin' }).run(request(trees[0]!, check(command)))
+  assert.deepEqual([result.exitCode, result.stdout, result.returnedStdout], [3, '0\n', '0\n'])
+})
+
+test('a Check keeps its result whatever the `chmod` at its end does: a file that cannot be deleted is reported and keeps no registration, and no second run follows, the process goes on while a slow one runs, one that never ends is stopped at the limit, and one that cannot be started keeps nothing', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // Only another user's file resists the Host's own `chmod`, and a test cannot make one: here that `chmod` does nothing.
   const bin = onPath(t, { chmod: 'exit 1' })
@@ -372,14 +464,15 @@ test('a Check keeps its result whatever the `chmod` at its end does: a file that
     reported.length = 0
     // Without its file `.git` the checkout is damaged, whatever the deletion takes first.
     const command = check(`rm .git && mkdir held && touch held/file && /bin/chmod 555 held; echo said; exit ${status}`)
-    const { exitCode, stdout } = await plain()
+    // What the first run left would be in the way of a second, so there is none.
+    const { exitCode, stdout, returned } = await row()
       .run(request(trees[0]!, command, undefined, attempt))
       .finally(() => {
         if (existsSync(scratch)) execFileSync('/bin/chmod', ['-R', 'u+rwX', scratch])
         rmSync(scratch, { recursive: true, force: true })
       })
     const said = reported.join('')
-    assert.deepEqual([exitCode, stdout], [status, 'said\n'], 'a file that cannot be deleted')
+    assert.deepEqual([exitCode, stdout, returned], [status, 'said\n', undefined], 'a file that cannot be deleted')
     assert.ok(said.startsWith(`verification: removing ${scratch}: EACCES`) && said.includes(join(scratch, 'work', 'held')), said)
     assert.equal((await worktrees(repository)).length, 1, 'the registration of the checkout is gone')
   }

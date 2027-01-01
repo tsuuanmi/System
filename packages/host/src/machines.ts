@@ -5,7 +5,7 @@
  * taken out is refused at the next call, also over a connection that is open.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { ApiError, machineName, machineOperations, noteOperations, type Handlers } from '@system/api'
+import { ApiError, machineName, machineOperations, noteOperations, type Handlers, type Params, type Result } from '@system/api'
 import { rowConfig, today } from '@system/mcp/row'
 import type { WorkService } from '@system/work'
 import { runsUncontained, shapeOf, workflows } from '@system/work/workflows'
@@ -39,6 +39,8 @@ const refused = (why: string) => new ApiError('refused', why)
 
 export interface Answers {
   handlers: Handlers
+  /** `status` with what the notes of these Projects ask of the operator, and of no other. */
+  status(params: Params<'status'>, given: readonly string[]): Promise<Result<'status'>>
   work: Pick<WorkService, 'submit' | 'facts'>
   /** It throws when the row is disabled. */
   tasks(): Tasks
@@ -51,7 +53,7 @@ export interface Answers {
 interface Allowed {
   /** The most Works that may be unfinished. */
   works: number
-  /** The Projects whose notes it may read and add to. */
+  /** The Projects whose notes it may read and add to, and of which `status` tells it what they ask. */
   notes: readonly string[]
 }
 
@@ -69,7 +71,7 @@ function allowedTo(machine: string, { machines, mcp }: ReturnType<Answers['confi
 }
 
 /** The handlers that answer this one request of a machine, or the refusal of it. */
-export function handlersFor(machine: string, operation: string, { handlers, work, tasks, home, config }: Answers): Handlers {
+export function handlersFor(machine: string, operation: string, { handlers, status, work, tasks, home, config }: Answers): Handlers {
   let allowed: Allowed | undefined
   try {
     allowed = allowedTo(machine, config())
@@ -88,6 +90,7 @@ export function handlersFor(machine: string, operation: string, { handlers, work
   }
   return {
     ...handlers,
+    status: (params) => status(params, notes),
     'notes.show': (params) => {
       requireGiven('notes.show', params.project)
       return handlers['notes.show'](params)

@@ -531,6 +531,28 @@ it('a machine that is away, cannot run a Check or gives no clean answer leads to
   assert.deepEqual(place, [1, 2], 'the run here waits for a place of this Host, and leaves it at its end')
   assert.deepEqual([failed.exitCode, failed.machine, failed.returned], [0, undefined, 'other: the command did not pass there: exit status 128'])
   assert.deepEqual(second.requests(), [], 'the second machine is not asked')
+
+  // A result there and one here are the most. Where that machine gave none, a failure here is run again, in the same place.
+  const command = `${where(ran)}; echo $(grep -c '' ${ran}); exit 3`
+  for (const [faults, why, printed, stdout, at] of [
+    [{}, 'other: the command did not pass there: exit status 3', 'elsewhere\n1\n', 'here\n2\n', [1, 2]],
+    [
+      { fetch: { patch: { result: { exitCode: null, signal: 'SIGKILL' } } } },
+      'other: the Check was ended there from outside',
+      'elsewhere\n1\n',
+      'here\n2\n',
+      [1, 2],
+    ],
+    [{ hello: 'down' }, 'other: it could not be reached; this machine: the command did not pass: exit status 3', 'here\n1\n', 'here\n2\n', [0, 2]],
+  ] as [Faults, string, string, string, number[]][]) {
+    rmSync(ran)
+    place.length = 0
+    first.faults(faults)
+    // The place there is free once the Attempt before is removed.
+    await first.assertClean(why)
+    const result = await runner([first.machine]).run(request(trees[0]!, check(command), { hostPlace }))
+    assert.deepEqual([result.returned, result.returnedStdout, result.stdout, result.exitCode, place], [why, printed, stdout, 3, at])
+  }
 })
 
 it(

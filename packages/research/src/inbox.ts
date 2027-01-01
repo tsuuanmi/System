@@ -3,16 +3,15 @@
  * writer of it, for the dashboard and for the operation `research.say`. Each word is one file
  * `<home>/projects/<project>/research/inbox/<id>.json`, called a press, and nothing else is kept. A program outside the Host
  * looks there every 20 minutes, does what the file says and moves it to `inbox/taken/` or `inbox/refused/` with `taken` added. Until
- * then what is read is given as if it was done, so that a press shows at once and after a reload, and the rounds (`rounds.ts`) follow an
- * approval or a pause. A press that the
- * program refused is told for a week or until a later one about the same thing, without the reason of the file. While
+ * then what is read is given as if it was done, so that a press shows at once and after a reload, and the rounds (`rounds.ts`) follow
+ * it. A press that the program refused is told for a week or until a later one about the same thing, without the reason of the file. While
  * `inbox/taken/` cannot be read none is told, but that is.
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { below, codeOf, isMap, MOST_LISTED, read, Refused, refused } from './files.ts'
-import { eachProject, isPlain, isText, isTime, readLearning, tried, type Learning } from './learning.ts'
+import { answeredAt, eachProject, isPlain, isText, isTime, readLearning, tried, type Learning } from './learning.ts'
 
 /** The most files that wait in one `inbox/`. */
 export const MOST_WAITING = 50
@@ -174,7 +173,9 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
     if (press.kind === 'direction') return void feedback.starting.push({ project, id: press.id, at: press.at, goal: press.goal })
     if (press.kind === 'answer') {
       const result = research.results.find((one) => one.project === project && one.topic === press.topic && one.id === press.outcome)
-      if (result && result.state !== 'done') result.state = press.said
+      if (!result || result.state === 'done') return
+      result.state = press.said
+      answeredAt.set(result, press.at)
       return
     }
     if ('topic' in press) return void feedback.said.push({ project, topic: press.topic, at: press.at, text: press.text })

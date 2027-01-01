@@ -641,8 +641,11 @@ function notedIn(home: string, projects: Facts['projects']): { names: string[]; 
   return { names: [...new Set([...kept, ...projects.map(({ name }) => name)])], ...(unknown === undefined ? {} : { unknown }) }
 }
 
-function notesOf(home: string, projects: Facts['projects']): Status['operator']['asked'] {
-  const { names: all, unknown } = notedIn(home, projects)
+/** What the notes ask, of the Projects in `given` alone where there is one: chosen first, so that the cuts and what is said of them are those of these Projects. */
+function notesOf(home: string, projects: Facts['projects'], given?: readonly string[]): Status['operator']['asked'] {
+  if (given?.length === 0) return { items: [], omitted: 0 }
+  const { names, unknown } = notedIn(home, projects)
+  const all = given === undefined ? names : names.filter((name) => given.includes(name))
   const most = Math.min(NOTE, Math.floor(NOTES / Math.min(all.length, MOST.notes)))
   // Those that ask something, the longest waiting first; then the others, the last changed first.
   const asked = all
@@ -687,7 +690,8 @@ function healthCheckOf(home: string): Pick<Status['host'], 'healthCheck'> {
   }
 }
 
-export async function status(sources: Sources, hours: number): Promise<Status> {
+/** `given` has the Projects whose notes the asker may read; without it, all. */
+export async function status(sources: Sources, hours: number, given?: readonly string[]): Promise<Status> {
   const now = Date.now()
   const { work, settings, schedules, home, root } = sources
   const facts = work.facts()
@@ -758,7 +762,7 @@ export async function status(sources: Sources, hours: number): Promise<Status> {
         MOST.accounts,
       ),
       ...(reason === undefined ? {} : { settings: reason }),
-      asked: notesOf(home, facts.projects),
+      asked: notesOf(home, facts.projects, given),
     },
     todo,
   }

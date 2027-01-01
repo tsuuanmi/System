@@ -36,6 +36,8 @@ A research result, with `research.change`, by the rules of the Host's own client
 
 With `notes.show` and `notes.add`, those of the Projects that `notes` of its `mcp` entry names, and [what a line of it says](../../../docs/operations/coordinator-notes.md#read-and-add-through-system). The row `machines` gives none. The refusal for another Project does not say whether it exists.
 
+`status` gives a machine under `operator.asked` what the notes of the same Projects ask, and an empty list without one. The Projects are chosen before the list is cut, and nothing there says that others were left out. A `read-only` session and an SSH key without a mode name no machine, so they get what every Project asks.
+
 ## What a machine may not submit
 
 A Workflow with a program step that gets a checkout, such as `operations`: that step runs commands of the repository outside every sandbox. Submit it on the Host's own machine.

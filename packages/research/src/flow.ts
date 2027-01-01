@@ -25,6 +25,8 @@ const configSchema = z
   .object({
     /** From the begin of a turn to the next; one that is still going on is not joined by a second. */
     everySeconds: z.number().min(1).max(86_400).default(60),
+    /** So many results of a direction that wait for the operator keep its Topics from opening a round of their own; 0 never does. */
+    holdAt: z.number().int().min(0).default(3),
     /** Where a round is judged: a repository that the row `work` approves, and what the judgement takes of it. Without it none is. */
     judge: z
       .object({ repository: z.string().refine(isAbsolute, 'not an absolute path'), ref: z.string().min(1).default('HEAD') })
@@ -71,7 +73,7 @@ function isAsked(home: string): boolean {
 }
 
 export function apply(ctx: Context, raw: unknown): void {
-  const { everySeconds, judge } = configSchema.parse(raw ?? {})
+  const { everySeconds, holdAt, judge } = configSchema.parse(raw ?? {})
   const { work, artifacts } = ctx
   /** By Work, the title of its Task, which never changes. */
   const titles = new Map<string, string | undefined>()
@@ -114,7 +116,10 @@ export function apply(ctx: Context, raw: unknown): void {
       },
       async work(id) {
         const view = work.show(id)
-        return view && { status: view.status, ...(view.result === undefined ? {} : { result: view.result }) }
+        if (!view) return undefined
+        // The lanes of a pool begin side by side.
+        const starts = view.steps.flatMap(({ attempts }) => attempts.flatMap(({ startedAt }) => startedAt ?? []))
+        return { status: view.status, started: starts.sort()[0] ?? null, ...(view.result === undefined ? {} : { result: view.result }) }
       },
       async task(id) {
         const view = work.show(id)
@@ -176,7 +181,7 @@ export function apply(ctx: Context, raw: unknown): void {
         fault = undefined
         return
       }
-      const workerData: Data = { home, names: namesOf(work.workers().map(({ ref }) => ref)) }
+      const workerData: Data = { home, names: namesOf(work.workers().map(({ ref }) => ref)), holdAt }
       const made = new Worker(new URL('./turn.ts', import.meta.url), { workerData, resourceLimits: { maxOldGenerationSizeMb: HEAP_MB } })
       thread = made
       stands = await new Promise<typeof stands>((done, failed) => {

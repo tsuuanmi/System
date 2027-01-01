@@ -25,7 +25,14 @@ Most of this is [no barrier yet](development-phase.md).
 
 ## Who acts
 
-A Coordinator submits Works and merges. A Worker never pushes or submits a Work, and has none of System's MCP tools.
+A Coordinator submits Works and merges. Beside it, without being asked each time:
+
+- A [Schedule](../../packages/schedule/README.md) submits its next Question at each due time.
+- The [rounds of research](../../packages/research/docs/rounds.md) submit the Questions of a Topic and their judgement, for a Project that is given to the Host.
+- The [findings loop](#the-findings-loop) submits `development` Works under its grant, and merges nothing.
+- The [merge program](../../packages/merge/README.md) merges where the gate answers `merge`, and submits no Work.
+
+A Worker never pushes or submits a Work, and has none of System's MCP tools.
 
 ## Other machines
 

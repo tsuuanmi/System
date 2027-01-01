@@ -41,4 +41,4 @@ The file is written as `.<id>.tmp` first. Where a writer was ended before it rem
 
 **A call sent twice can leave two files.** After a late or lost answer, look with `direction.list` or `topic.show` first: what waits stands there as done. `refused` has the words of the last week that the program did not carry out: in `direction.list` those of each kind, in `topic.show` the feedback on the Topic. A later word about the same thing ends it.
 
-Where the [Host asks the Questions](rounds.md#what-a-look-does), an approval or a pause holds for the rounds from the next look on, also while its file waits.
+Where the [Host asks the Questions](rounds.md#what-a-look-does), an approval or a pause holds for the rounds from the next look on, also while its file waits. An approval, feedback and an answer also let the Topics of a direction that [holds](rounds.md#when-a-topic-holds) ask one more round.

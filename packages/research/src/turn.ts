@@ -5,11 +5,12 @@ import type { Names } from './private.ts'
 import { turn, type Host } from './rounds.ts'
 
 /** What the thread asks of the Host. */
-type Name = Exclude<keyof Host, 'now' | 'names'>
+type Name = Exclude<keyof Host, 'now' | 'names' | 'holdAt'>
 export type Call = { [N in Name]: { name: N; given: Parameters<Host[N]>[0] } }[Name]
 export interface Data {
   home: string
   names: Names
+  holdAt: number
 }
 export type Said = Call | { stands: Awaited<ReturnType<typeof turn>> }
 
@@ -20,10 +21,11 @@ async function ask<N extends Name>(name: N, given: Parameters<Host[N]>[0]): Prom
   return answer
 }
 
-const { home, names } = workerData as Data
+const { home, names, holdAt } = workerData as Data
 const stands = await turn(home, {
   now: Date.now,
   names,
+  holdAt,
   results: (project) => ask('results', project),
   work: (id) => ask('work', id),
   task: (id) => ask('task', id),

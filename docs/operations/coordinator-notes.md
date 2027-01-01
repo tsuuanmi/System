@@ -38,7 +38,9 @@ A session on the Host's machine, or on [a device that the operator gave the Proj
 
 **A device has both operations only for the Projects that `notes` of its entry [in the settings](mcp-over-tailnet.md#add-a-device) names.** The Host looks there at each request, and refuses another Project in the same words whether it exists or not. A token without `notes` has neither operation, nor has an SSH key tied to `--read-only` or `--submit`. An SSH key without a mode has both for every Project, as [it has everything](connect-with-an-ssh-key.md).
 
-`notes` limits these two operations and nothing else. Every device sees in `status` what stands under [`## Asked of the operator`](#ask-the-operator) of each Project, and can read with `artifact_read` the Memory that a Work was given.
+**`status` tells a device with `submit` what stands under [`## Asked of the operator`](#ask-the-operator) of those Projects alone**, and without `notes` of none. It does not say that others were left out, so an empty list does not mean that nothing waits. A `read-only` session, by a token or an SSH key, and an SSH key without a mode name no machine to the Host: they see what every Project asks.
+
+`notes` limits nothing else: every device can read with `artifact_read` the Memory that a Work was given.
 
 ### On the Host's machine
 

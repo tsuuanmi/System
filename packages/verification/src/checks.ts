@@ -329,7 +329,7 @@ const MACOS: Platform = {
   ownTemporary: true,
 }
 
-/** The Check runner of one row, on this machine. What the platform refuses of the config fails here, when the row is mounted. */
+/** Runs a Check once, on this machine. `withMachines` says when it runs again. What the platform refuses of the config fails here, when the row is mounted. */
 export function checkRunner(config: ChecksConfig, deps: CheckRunnerDeps): Checker {
   const clocks = { ...CLOCKS, ...deps }
   const platform = (deps.platform ?? process.platform) === 'darwin' ? MACOS : LINUX
@@ -429,6 +429,5 @@ export function checkRunner(config: ChecksConfig, deps: CheckRunnerDeps): Checke
 export function apply(ctx: Context, raw: unknown, deps: Pick<CheckRunnerDeps, 'platform' | 'namespace'> = {}): void {
   const config = parseConfig(raw)
   const local = checkRunner(config, { ...deps, subprocess: ctx.subprocess, logins: () => ctx.work.facts().accounts.map(({ login }) => login) })
-  const port = config.machines?.length ? withMachines(local, config) : local
-  ctx.effect(() => ctx.work.registerCheck(port))
+  ctx.effect(() => ctx.work.registerCheck(withMachines(local, config)))
 }
