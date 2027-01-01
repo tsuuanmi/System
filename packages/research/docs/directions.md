@@ -4,7 +4,7 @@ covers: [packages/research/src/directions.ts, packages/research/src/thread.ts, p
 ---
 # Directions of research
 
-The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). A program outside the Host writes them. Where the Host asks the Questions, it writes the [state of a round](rounds.md) and what a [judgement](judgement.md), the [limit of a point or a word of the operator](rounds.md#when-a-point-is-settled) makes of an outline. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
+The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). Where the Host asks the Questions, it writes the [state of a round](rounds.md), what a [judgement](judgement.md), the [limit of a point or a word of the operator](rounds.md#when-a-point-is-settled) makes of an outline, and the [reports and what came of them](report.md#where-it-goes). The rest, and all of them in another Project, a program outside the Host writes. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
 
 | Operation | It gives |
 | --- | --- |

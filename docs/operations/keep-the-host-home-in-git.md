@@ -18,11 +18,10 @@ cat > .gitignore <<'EOF'
 /*
 !/.gitignore
 !/cordis.patch.yml
-!/reports.yml
 !/projects/
 __pycache__/
 EOF
-for f in .gitignore cordis.patch.yml reports.yml projects; do
+for f in .gitignore cordis.patch.yml projects; do
   if [ -e "$f" ]; then git add "$f"; fi
 done
 git config user.name >/dev/null || git config user.name "$(id -un)"
@@ -32,7 +31,7 @@ git commit -m "Track Host settings and Project files"
 )
 ```
 
-It worked when `git ls-files` there names only `.gitignore`, `cordis.patch.yml`, `reports.yml` and `projects/`.
+It worked when `git ls-files` there names only `.gitignore`, `cordis.patch.yml` and `projects/`.
 
 **In a repository with another `.gitignore`, give it these lines**: any other directory there can hold a copy of a login.
 

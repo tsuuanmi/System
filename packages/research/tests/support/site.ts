@@ -34,7 +34,9 @@ export const waits = (n: number, more: object = {}) => ({
   from: `N${n}`,
   ...more,
 })
-export const EMPTY = { rounds: [], claims: {}, closed: [], waiting: [], tries: {}, reported: null }
+/** A report that no round makes old, so that a test of the rounds has none beside them. */
+export const REPORTED = { day: START.slice(0, 10), rounds: 99, done: true }
+export const EMPTY = { rounds: [], claims: {}, closed: [], waiting: [], tries: {}, reported: REPORTED }
 
 /** The Project `garden`, given to the Host, with the Topic `tables`. */
 export function site() {

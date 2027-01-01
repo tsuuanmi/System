@@ -29,6 +29,6 @@ The Memory is `projects/<name>/memory.md`. The Host never writes one.
 
 ## From another machine
 
-A session on [another machine](../../host/docs/other-machines.md) is held to more: it must have fewer unfinished Works than its limit, and a Work without a Project, some Workflows and a `key` that begins with `schedule/`, `reports/` or `flow/` are refused: Schedules, the command `reports` and the [rounds of a Topic](../../research/docs/rounds.md) make those.
+A session on [another machine](../../host/docs/other-machines.md) is held to more: it must have fewer unfinished Works than its limit, and a Work without a Project, some Workflows and a `key` that begins with `schedule/`, `reports/` or `flow/` are refused. Schedules and the [rounds of a Topic](../../research/docs/rounds.md) make the first and the last, and of a stored Work with `reports/` the key names the topic.
 
 The record names the machine as `submittedFrom`; no published text does. A release that does not know the field [refuses the record](../../../docs/operations/update.md).

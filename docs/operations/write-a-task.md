@@ -46,14 +46,7 @@ The Worker gets the reviews and the record of the earlier Works; what was found 
 
 ## The fields of each Workflow
 
-| Workflow | Required fields | Optional fields |
-| --- | --- | --- |
-| `development` | `title`, `goal`, `acceptance` | `context`, `constraints`, `branch`, `repairs`, `review` |
-| `investigate` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` |
-| `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` |
-| `brainstorm` | `title`, `goal` | `context`, `constraints` |
-| `operations` | `title`, `case`, `since`, `until` | `context` |
-| `review` | `title`, `reviews` (a Work ID) | `context` |
+The description of `work_submit` names the required and optional fields of each Workflow.
 
 Submit `development`, `investigate` and `operations` with `repository` and maybe `ref`, `review` with neither, `research` with `project`, and `brainstorm` maybe with `project`. Beside the Task, each but a review and a repair also names [the item or the topic it is for](submit-and-follow.md#what-it-is-for).
 

@@ -1,18 +1,24 @@
 /**
- * What the answers of research taught, for the dashboard and for the operations of the Host: the files `<home>/projects/<project>/learning/<topic>.yml`.
- * A pass outside the Host writes them, and `topic.add` one that only names a topic; nothing here writes. The words come from a Worker and from websites, so a file
- * is taken whole or left out whole, and why it is left out never repeats a word of it.
+ * The one reader of what research taught and plans, for the dashboard, the operations of the Host and the rounds (`rounds.ts`). Nothing here writes.
  *
- * Beside them the files of `<home>/projects/<project>/research/`, which a program outside the Host writes, and of a Project whose rounds the Host asks the Host an outline too (`rounds.ts`): `directions/<direction>.yml`,
- * `topics/<topic>.yml` with the outline of a Topic, and `outcomes.yml`, the list of what came of the reports. Of that list an entry
- * that cannot be used is left out by itself and counted, and so is a Topic of a direction whose ID is no plain one. Only what the page shows is given, to an operation too: a direction can hold what is private.
+ * `<home>/projects/<project>/learning/<topic>.yml` is the page of a Topic: its report and its insights. `topic.add` writes one that only
+ * names a Topic. The words come from a Worker and from websites, so a file is taken whole or left out whole, and why it is left out never
+ * repeats a word of it.
+ *
+ * `<home>/projects/<project>/research/` has `directions/<direction>.yml`, `topics/<topic>.yml` with the outline of a Topic, and
+ * `outcomes.yml`, the list of what came of the reports. Of that list an entry that cannot be used is left out by itself and counted, and so
+ * is a Topic of a direction whose ID is no plain one. Only what the page shows is given, to an operation too: a direction can hold what is
+ * private.
+ *
+ * In a Project that is given to the Host its rounds write the pages, the outcomes that are offered and what a judgement makes of an
+ * outline. All else here a program outside the Host writes.
  */
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { below, codeOf, isMap, keyTwice, MOST_LISTED, parsed, read, refused, Refused, ymls } from './files.ts'
 
 const MOST_INSIGHTS = 3
-const MOST_ANSWERS = 500
+export const MOST_ANSWERS = 500
 /** The most entries of a list in a file of `research/`, and the most results of a Project. */
 const MOST_ENTRIES = 500
 /** How long a result that was built waits for a word on its use before it counts as not used. */
@@ -120,9 +126,11 @@ export const isDay = (value: unknown) =>
   typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value)
 export const isTime = (value: unknown): value is string =>
   typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) && !Number.isNaN(Date.parse(value))
+/** The moment of a day or time of a file. One without a zone is in UTC. */
+export const moment = (value: string) => Date.parse(/T.*(?:Z|[+-]\d\d:?\d\d)$/.test(value) || !value.includes('T') ? value : `${value}Z`)
 /** The ID of a Topic, as the Host takes it. Any other could keep the page from making an address of it. */
 export const isPlain = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)
-const isWork = (value: unknown): value is string => typeof value === 'string' && /^w-[0-9a-f]{16}$/.test(value)
+export const isWork = (value: unknown): value is string => typeof value === 'string' && /^w-[0-9a-f]{16}$/.test(value)
 export const isAddress = (value: unknown) => typeof value === 'string' && /^https:\/\/[^\s<>"]+$/.test(value) && URL.canParse(value)
 /** What turns the direction of writing could hide an email, or the end of an address. */
 export const straight = (value: string) => value.replace(/\p{Bidi_Control}/gu, '')
@@ -139,7 +147,7 @@ function insightOf(value: unknown, nth: string): Insight {
 }
 
 /** What a file holds, or nothing where it is gone. */
-function documentOf(path: string): { value: unknown } | undefined {
+export function documentOf(path: string): { value: unknown } | undefined {
   const stat = lstatSync(path, { throwIfNoEntry: false })
   // Taken away since it was listed.
   if (!stat) return undefined
@@ -158,7 +166,8 @@ export function mapOf(path: string): Record<string, unknown> | undefined {
   return found.value
 }
 
-function topicOf(value: Record<string, unknown>, file: string): Omit<Topic, 'project'> {
+/** The page of a Topic, `learning/<topic>.yml`, or a throw of what is wrong with it. */
+export function pageOf(value: Record<string, unknown>, file: string): Omit<Topic, 'project'> {
   const { topic, title, work, insights, note, answers = [] } = value
   if (typeof topic !== 'string' || `${topic}.yml` !== file) throw refused('topic is not the name of the file')
   if (!isText(title)) throw refused('title is no text')
@@ -392,6 +401,6 @@ function readResearch(home: string, only: string | undefined, now: number): Rese
 /** The Topics of every Project of the Host home, or of the one named `only`, with what stands in `research/`, and the files that cannot be used. */
 export function readLearning(home: string, only?: string, now = Date.now()): Learning {
   const topics: Topic[] = []
-  const unread = eachFile(home, 'learning', (project, value, file) => topics.push({ project, ...topicOf(value, file) }), only)
+  const unread = eachFile(home, 'learning', (project, value, file) => topics.push({ project, ...pageOf(value, file) }), only)
   return { topics, ...unread, research: readResearch(home, only, now) }
 }

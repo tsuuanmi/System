@@ -13,7 +13,7 @@ import { after, describe, test, type TestContext } from 'node:test'
 import { lives, until } from '../../host/tests/support/wait.ts'
 import { perform, type Handlers, type WorkView } from '../../api/src/index.ts'
 import { serve, socketPath } from '../../api/src/socket.ts'
-import { commitTree, git, treeOn } from '../../reports/tests/support/remote.ts'
+import { commitTree, git, treeOn } from '../../gate/tests/support/remote.ts'
 import { GIT, github } from './support/github.ts'
 
 const SUPPORT = join(import.meta.dirname, 'support')

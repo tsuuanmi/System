@@ -18,7 +18,7 @@ Once a round has its answers, a program takes the claims out of them, one Work o
       ref: bare
 ```
 
-`ref` is a commit, a branch or a tag, and need not be the newest commit. What a repository tells its Workers is read with every Task, so a commit that holds almost no file costs least. The Work is listed under the Project of that repository, with the Topic of the round, and needs an Account with `investigate.report` and `tier.standard`. Without the setting the rounds are asked and answered, and rest there.
+`ref` is a commit, a branch or a tag, and need not be the newest commit. What a repository tells its Workers is read with every Task, so a commit that holds almost no file costs least. The Work is listed under the Project of that repository, with the Topic of the round, and needs an Account with `investigate.report` and `tier.standard`. The [report](report.md) of a Topic is written there too. Without the setting the rounds are asked and answered, and rest there.
 
 ## What is read
 

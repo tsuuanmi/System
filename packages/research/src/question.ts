@@ -207,13 +207,12 @@ export function textsOf(task: Record<string, unknown>): string {
 }
 
 /** Plain values as JSON the way Python writes it, `ascii` with every other character escaped. */
-export function dumped(value: Record<string, unknown> | string[], ascii = false): string {
-  const one = (plain: unknown): string =>
-    Array.isArray(plain)
-      ? dumped(plain, ascii)
-      : ascii
-        ? JSON.stringify(plain).replace(/[^\x20-\x7e]/g, (half) => `\\u${half.charCodeAt(0).toString(16).padStart(4, '0')}`)
-        : JSON.stringify(plain)
+export function dumped(value: Record<string, unknown> | unknown[], ascii = false): string {
+  const one = (plain: unknown): string => {
+    if (Array.isArray(plain) || isMap(plain)) return dumped(plain, ascii)
+    const text = JSON.stringify(plain ?? null)
+    return ascii ? text.replace(/[^\x20-\x7e]/g, (half) => `\\u${half.charCodeAt(0).toString(16).padStart(4, '0')}`) : text
+  }
   if (Array.isArray(value)) return `[${value.map(one).join(', ')}]`
   return `{${Object.entries(value)
     .map(([key, plain]) => `${one(key)}: ${one(plain)}`)
@@ -224,9 +223,9 @@ export function dumped(value: Record<string, unknown> | string[], ascii = false)
 export const keyOf = (project: string, topic: string, { title, goal }: Pick<Asked, 'title' | 'goal'>) =>
   `flow/${project}/${topic}/${sha256(dumped([title, goal], true)).slice(0, 16)}`
 const sortedOf = (of: Fields): Fields => Object.fromEntries(Object.entries(of).sort(([a], [b]) => (a < b ? -1 : 1)))
-/** The key of the Work of a judgement: each try of a round is a Work of its own. */
-export const judgedKeyOf = (project: string, topic: string, round: number, nth: number, task: Fields) =>
-  `flow/${project}/${topic}/review-${round}/${nth}/${sha256(dumped(sortedOf(task), true)).slice(0, 16)}`
+/** The key of a Work that judges a round or writes a report, which `step` names: each try is a Work of its own. */
+export const stepKeyOf = (project: string, topic: string, step: string, nth: number, task: Fields) =>
+  `flow/${project}/${topic}/${step}/${nth}/${sha256(dumped(sortedOf(task), true)).slice(0, 16)}`
 
 /** The line of `events.jsonl` for one thing that happened. Its ID is made of the rest. */
 export function eventLine(at: string, kind: string, what: Record<string, unknown>): string {
