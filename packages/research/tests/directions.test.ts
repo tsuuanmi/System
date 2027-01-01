@@ -144,7 +144,12 @@ test(
         ['O4', 'unused', undefined, undefined, built],
       ],
     )
-    put('research/outcomes.yml', [result('O1', 'insight'), result('O2', 'development')])
+    put('research/outcomes.yml', [
+      result('O1', 'insight'),
+      result('O2', 'development'),
+      result('O3', 'operations', 'later'),
+      result('O4', 'development', 'done'),
+    ])
     const none = { items: [], omitted: 0 }
     assert.deepEqual([all.unread, all.next], [none, undefined])
     const waiting = await ask('direction.list', { project: 'shop', waiting: true })

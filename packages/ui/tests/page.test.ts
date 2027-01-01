@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { createContext, Script } from 'node:vm'
+import { resultTakes } from '@system/research/inbox'
 import { rowConfig } from '@system/work'
 import { createFeedback } from '../src/feedback.ts'
 import type { Named } from '../src/names.ts'
@@ -1818,8 +1819,8 @@ test('"New direction" at the top of the list asks for the Project and the questi
   assert.match(told.press({ begin: '1' }), /data-into="library" aria-pressed="true"[\s\S]*data-into="shop" aria-pressed="false"/)
 })
 
-test('a result that is proposed has its answers below it, of which only Approve is filled; one that was answered says so and brings them back with Change, and one that is done asks whether it was used, and counts as not used after seven days', async (t) => {
-  const { shown, sent, feedback, refuse } = answering(t)
+test('a result that is proposed has its answers below it, of which only Approve is filled; one that was answered says so and brings them back with Change, and one that is done asks whether it was used, and counts as not used after seven days; the answers of each kind in each state are those that the Host takes', async (t) => {
+  const { shown, sent, feedback, refuse, put } = answering(t)
   const hash = topicAt('shop', 'retries')
   const at = await page(shown, { hash, feedback })
   /** What stands of the result: its words, and then each button. */
@@ -1864,6 +1865,25 @@ test('a result that is proposed has its answers below it, of which only Approve 
   refuse()
   const told = await page(shown, { hash, feedback })
   assert.ok(text(told(hash)).includes(`Take <b>O2 Approve Later Drop “Drop” was not carried out. Press it again, ${ASK}`), text(told(hash)))
+  // The page draws from its own copy of the answers: each button, by its answer and its word, is one that the Host takes, and none is missing.
+  const states = ['proposed', 'approved', 'later', 'dropped', 'done', 'used', 'unused', 'unknown']
+  const each = ['insight', 'development', 'operations', 'unknown'].flatMap((kind) => states.map((state) => ({ id: `${kind}-${state}`, kind, state })))
+  put(
+    'shop/research/outcomes.yml',
+    each.map((one) => ({ ...one, topic: 'retries', what: 'Known', at: '2026-01-10' })),
+  )
+  const drawn = await page(shown, { hash, feedback })
+  for (const one of each) {
+    const key = `shop/retries/${one.id}`
+    const html = () => drawn(hash).split(`id="result-${key}">`)[1]!.split('<div class="came"')[0]!.split('</section>')[0]!
+    if (html().includes(`id="change-${key}"`)) {
+      pressRow(drawn, `change-${key}`)
+      await drawn.later()
+    }
+    const buttons = [...html().matchAll(/ data-(?:send|change)="([^"]*)">([^<]*)</g)].map(([, press, word]) => [press, word])
+    const takes = Object.entries(resultTakes(one)).map(([said, word]) => [`${said} ${key}`, word])
+    assert.deepEqual(buttons, takes, one.id)
+  }
 })
 
 test('the second half of a double press does nothing where another button came in the place of the pressed one, and a press a moment later does what it says', async (t) => {
