@@ -271,10 +271,11 @@ test('notes.add puts one line at the end of the section and leaves every other b
   write('projects/garden/HANDOFF.md', '# Old name\n')
   assert.match(await refusal(add({ note: 'handoff' })), /^refused: .*HANDOFF\.md is there.*rename it/)
   rmSync(join(home, 'projects/garden/HANDOFF.md'))
-  // In a code block or a comment that is not closed a line would be no entry, and the heading none for `status`.
+  // In a code block or a comment that is not closed a line would be no entry. A shorter fence closes none.
   for (const [open, what] of [
     ['## Asked of the operator\n```\n', 'code block'],
     ['## Remembered\n~~~\ncode\n', 'code block'],
+    ['## Remembered\n~~~~\ncode\n~~~\n', 'code block'],
     ['# A\n<!-- begun\n', 'comment'],
     ['```\n-->\n```\n- <!-- begun\n```\ncode\n```\n', 'comment'],
   ] as const) {
