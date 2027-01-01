@@ -1023,6 +1023,37 @@ test('a line that another program writes during a change stays, and a passage th
   assert.deepEqual([read(COORDINATOR), git('rev-parse', 'HEAD')], [kept, now])
 })
 
+test('a passage that ends with a line break is removed and replaced, whatever the line after it holds already, and a secret that the change makes is refused there too', {
+  timeout: 300_000,
+}, async (t) => {
+  const next = 'See https://ann:invented@example.com\n'
+  const { read, write, change, git, track } = await site(t, { [COORDINATOR]: '' })
+  track()
+  for (const [was, old, put, made] of [
+    [`# A\n- Rake.\n${next}`, '- Rake.\n', '', `# A\n${next}`],
+    [`# A\n- Rake.\n${next}`, '- Rake.\n', '- Hoe.\n', `# A\n- Hoe.\n${next}`],
+    [`# A\r\n- Rake.\r\n${next}`, '- Rake.\r\n', '', `# A\r\n${next}`],
+    // The line after it is joined to what stands before it.
+    [`# A\n- Rake.\n${next}`, '- Rake.\n', '- Hoe. ', `# A\n- Hoe. ${next}`],
+    [`# A\n- Rake.\n${next}`, ' Rake.\n', ' ', `# A\n- ${next}`],
+  ] as const) {
+    write(COORDINATOR, was)
+    git('commit', '--quiet', '-m', 'by hand', '--', COORDINATOR)
+    assert.deepEqual(await change({ old, new: put }), { project: 'garden', note: 'coordinator', committed: true })
+    assert.deepEqual([read(COORDINATOR), git('show', `HEAD:${COORDINATOR}`)], [made, made])
+  }
+  for (const [was, old, put] of [
+    // With the text before it, beside a line that has one already, and with the line after it.
+    [`At https://ann.\n${next}`, '.\n', ':other@example.com\n'],
+    ['At https://ann\n:other@example.com\n', 'ann\n', 'ann'],
+  ] as const) {
+    write(COORDINATOR, was)
+    git('commit', '--quiet', '-m', 'by hand', '--', COORDINATOR)
+    assert.match(await refusal(change({ old, new: put })), /^refused: new: .*a password in an address with the text beside it/)
+    assert.equal(read(COORDINATOR), was)
+  }
+})
+
 test('a request that names a machine is refused both operations, though the settings let it submit', { timeout: 300_000 }, async (t) => {
   const { home, read } = await site(t, {
     [COORDINATOR]: '# Garden\n',

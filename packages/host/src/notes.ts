@@ -527,8 +527,11 @@ export async function changeNote(home: string, projects: Projects, params: Param
     const endOfLine = (n: number) => (text.indexOf('\n', n) + 1 || text.length + 1) - 1
     const lines = text.slice(from, endOfLine(end - 1))
     const inOld = secretIn(lines)
-    const made = secretIn(text.slice(from, at) + params.new + text.slice(end, endOfLine(end)))
-    if (made && made !== inOld) throw secretRefused('new', `${made} with the text beside it`)
+    const head = text.slice(from, at) + params.new
+    // What follows on the same line. After a line break the next line stays as it is, and what it holds is not made by the change.
+    const rest = head === '' || head.endsWith('\n') ? '' : text.slice(end, endOfLine(end))
+    const made = secretIn(head + rest)
+    if (made && made !== inOld && made !== secretIn(rest)) throw secretRefused('new', `${made} with the text beside it`)
     const isHeld = async () => holds(await heldText(root, path), lines.replaceAll('\r\n', '\n').replace(/\r$/, ''))
     if (!(await isHeld())) {
       if (inOld)
