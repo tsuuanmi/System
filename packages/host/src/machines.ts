@@ -8,7 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ApiError, askOperations, machineName, machineOperations, noteOperations, readOnlyOperations, readOnlySession, type Handlers } from '@system/api'
 import { rowConfig, today } from '@system/mcp/row'
 import type { WorkService } from '@system/work'
-import { runsUncontained, shapeOf, workflows } from '@system/work/workflows'
+import { shapeOf, workflows } from '@system/work/workflows'
 import { z } from 'zod'
 import { listWrites, submitFor } from './items.ts'
 import { addNote } from './notes.ts'
@@ -36,6 +36,15 @@ export function apply(_ctx: Context, raw: unknown): void {
 }
 
 const refused = (why: string) => new ApiError('refused', why)
+
+/**
+ * Whether a step of the Workflow is a program that gets a checkout: a step without instructions is no agent's, and what
+ * a program does with a checkout is run commands of the repository, in no sandbox. The Check is a step of its own kind.
+ */
+const runsUncontained = (workflow: string) =>
+  shapeOf(workflows[workflow]!).steps.some(
+    (step) => step.kind === 'worker' && step.instructions === undefined && (step.produces !== 'text' || step.repository === 'read'),
+  )
 
 export interface Answers {
   handlers: Handlers
@@ -115,7 +124,7 @@ export function handlersFor(machine: string, operation: string, { handlers, list
     },
     ...listWrites(home, work, tasks, machine),
     'work.submit': (params) => {
-      if (runsUncontained(shapeOf(workflows[params.workflow]!)))
+      if (runsUncontained(params.workflow))
         throw refused(
           `workflow: ${params.workflow} runs commands of the repository outside every sandbox, with the operator's access to files and network, so no other machine may ask for it; submit it on the Host's own machine`,
         )
