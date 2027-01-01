@@ -5,7 +5,7 @@
  * taken out is refused at the next call, also over a connection that is open.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { ApiError, askOperations, machineName, machineOperations, noteOperations, type Handlers } from '@system/api'
+import { ApiError, askOperations, machineName, machineOperations, noteOperations, readOnlyOperations, readOnlySession, type Handlers } from '@system/api'
 import { rowConfig, today } from '@system/mcp/row'
 import type { WorkService } from '@system/work'
 import { runsUncontained, shapeOf, workflows } from '@system/work/workflows'
@@ -70,8 +70,14 @@ function allowedTo(machine: string, { machines, mcp }: ReturnType<Answers['confi
   return entry && { works: entry.works ?? works, notes }
 }
 
-/** The handlers that answer this one request of a machine, or the refusal of it. */
+/** The handlers that answer this one request of a machine or of a read-only session, or the refusal of it. */
 export function handlersFor(machine: string, operation: string, { handlers, lists, work, tasks: all, home, config }: Answers): Handlers {
+  // It has no entry to look up: whoever let it in, by a token or a key, let it read.
+  if (machine === readOnlySession) {
+    if (!readOnlyOperations.some((name) => name === operation))
+      throw refused(`a read-only session may not ask for ${operation}; it may ask for ${readOnlyOperations.join(', ')}`)
+    return { ...handlers, ...lists(() => seenBy(all(), [])) }
+  }
   let allowed: Allowed | undefined
   try {
     allowed = allowedTo(machine, config())

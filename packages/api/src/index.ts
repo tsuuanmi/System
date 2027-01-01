@@ -362,13 +362,14 @@ export const machineName = slug.max(40)
 const line = z.string().trim().min(1)
 const oneLine = line.regex(/^[^\r\n]+$/, 'not on one line')
 const workId = z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')
+const pullNumbers = z.array(z.int32().positive())
 /** The fields of an item of the work list of a Project; `docs/operations/list-of-the-work.md` says what each holds. */
 export const todoFields = {
   id: slug,
   title: line,
   when: slug,
   works: z.array(workId).optional(),
-  pulls: z.array(z.int32().positive()).optional(),
+  pulls: pullNumbers.optional(),
   waiting: line.optional(),
   doing: line.optional(),
   more: z.boolean().optional(),
@@ -427,7 +428,11 @@ const todoParams = {
   pulls: todoFields.pulls.describe(
     'The whole list of numbers of pull requests that no Work of the item made; empty for none. On the command line, with commas between them.',
   ),
-  waiting: z.string().trim().optional().describe('The question or the cause it waits for; it holds until it is removed. Empty for none.'),
+  waiting: z
+    .string()
+    .trim()
+    .optional()
+    .describe('The cause it waits for, but never a question to the operator, which todo.ask asks; it holds until it is removed. Empty for none.'),
   doing: z.string().trim().optional().describe('Work by hand that the Host cannot see, and since when; empty for none.'),
   more: todoFields.more.describe('true when something follows, so that neither a merge nor finished research finishes the item; false for not.'),
   found: z
@@ -562,7 +567,7 @@ export const operations = {
       'The items of a list that wait or are in progress stand first, with those that are unknown and else wait or, without done, have doing set or a last Work that failed or was not published, then those to do, then the other unknown ones, then at most 5 done, the last done first. No other unknown item is shown while one of the earlier ones of any list is left out. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
       'A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. ' +
       'host.healthCheck says when the health check outside the Host last ran, or unknown; without it no run is recorded. System does not judge its age: an old time, unknown or no field means that a list without faults does not show good health. ' +
-      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked has the open questions of the work lists, which todo.ask asked, the longest waiting first, each with its recommendation; todo.list gives the whole detail of one that is cut. A device of the mode submit is told there only of the Projects whose notes the settings of the operator give it, and not that others are left out: an empty list does not mean that nothing waits. todo.unlisted names what belongs to no item: of the Works that have no topic and that no Schedule submitted, those that run, then those that failed or were not published in the last 7 days, unless the last repair of the same change ended well, and the open pull requests. ' +
+      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. noReadingSince is on a blind Account whose quota was asked for and could not be read: the time of the first such question since its last reading. System still uses such an Account, without knowing how much of its quota is left. operator.asked has the open questions of the work lists, which todo.ask asked, the longest waiting first, each with its recommendation; todo.list gives the whole detail of one that is cut. Another device is told there only of the Projects whose notes the settings of the operator give it, a read-only session of none, and neither that others are left out: an empty list does not mean that nothing waits. todo.unlisted names what belongs to no item: of the Works that have no topic and that no Schedule submitted, those that run, then those that failed or were not published in the last 7 days, unless the last repair of the same change ended well, and the open pull requests. ' +
       'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked once for the open pull requests of each repository and, at the same time, once for every 100 pull requests that the items have in it, for at most 10 seconds each; nothing is stored and no Account is asked.',
     read: true,
     params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
@@ -680,7 +685,7 @@ export const operations = {
             signedOut: cutList(z.object({ account: z.string(), since: z.string().optional() }).strict()),
             /** Why an edit of the settings was refused. */
             settings: z.string().optional(),
-            /** The open questions of all Projects, for a machine of those that its entry gives, the longest waiting first. `item` is the id of the item. */
+            /** The open questions of all Projects, for a machine of those that its entry gives and for a read-only session none, the longest waiting first. `item` is the id of the item. */
             asked: cutList(openQuestion.extend({ project: z.string(), item: id, title: z.string() })),
           })
           .strict(),
@@ -942,9 +947,12 @@ export const operations = {
         question: oneLine.max(200).regex(/\?$/, 'does not end with "?"').describe('What is decided, on one line of at most 200 characters that ends with "?".'),
         recommend: oneLine.max(300).describe('The answer you recommend, and why, on one line of at most 300 characters.'),
         detail: z.string().trim().max(2000).optional().describe('What is needed to decide without other sources, at most 2000 characters, never a secret.'),
-        pulls: todoFields.pulls.describe(
-          'Only when the question asks for the merge of these: their numbers in the repository that the Project publishes to. On the command line, with commas between them.',
-        ),
+        pulls: pullNumbers
+          .max(10)
+          .optional()
+          .describe(
+            'Only when the question asks for the merge of these, at most 10: their numbers in the repository that the Project publishes to. On the command line, with commas between them.',
+          ),
       })
       .strict(),
     result: todoResult,
@@ -1837,6 +1845,8 @@ export type Result<N extends OperationName> = z.output<(typeof operations)[N]['r
 export const operationNames = Object.keys(operations) as OperationName[]
 /** What a session on another device may ask to read: what changes nothing and is not `local`, as the emails of Accounts and the directions of research are. */
 export const readOnlyOperations: readonly OperationName[] = operationNames.filter((name) => operations[name].read && !operations[name].local)
+/** What a request of a read-only session has in the place of a machine's name, which has no space. A Host that does not know it refuses the request. */
+export const readOnlySession = 'read-only session'
 /** What each machine the settings name may ask, nothing that is `local`: beside it the Host answers one only `noteOperations`, where its entry says so. */
 export const machineOperations: readonly OperationName[] = [
   ...readOnlyOperations,

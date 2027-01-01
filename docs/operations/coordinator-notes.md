@@ -38,7 +38,7 @@ A session on the Host's machine, or on [a device that the operator gave the Proj
 
 **A device has both operations only for the Projects that `notes` of its entry [in the settings](mcp-over-tailnet.md#add-a-device) names.** The Host looks there at each request, and refuses another Project in the same words whether it exists or not. A token without `notes` has neither operation, nor has an SSH key tied to `--read-only` or `--submit`. An SSH key without a mode has both for every Project, as [it has everything](connect-with-an-ssh-key.md).
 
-**Of the same Projects alone a device with `submit` is told the [questions to the operator](list-of-the-work.md#ask-the-operator) and the answers**, in `status`, `todo_list`, `todo_history` and what `todo_add` and `todo_change` give back. Of another Project these answer as if nothing had been asked, and do not say that something was left out, so an empty list does not mean that nothing waits. A `read-only` session, by a token or an SSH key, and an SSH key without a mode name no machine to the Host: they see those of every Project.
+**Of the same Projects alone a device with `submit` is told the [questions to the operator](list-of-the-work.md#ask-the-operator) and the answers**, in `status`, `todo_list`, `todo_history` and what `todo_add` and `todo_change` give back. Of another Project these answer as if nothing had been asked, and do not say that something was left out, so an empty list does not mean that nothing waits. A `read-only` session, by a token or an SSH key, is told those of no Project in the same way, since its entry takes no `notes`. An SSH key without a mode sees those of every Project.
 
 `notes` limits nothing else: every device can read with `artifact_read` the Memory that a Work was given.
 

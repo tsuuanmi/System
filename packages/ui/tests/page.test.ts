@@ -3701,9 +3701,13 @@ test('without the whole list of a Project Tasks has what `status` gives, reads f
 test('a task waits for the operator while a question is asked on it, or for the merge of an open pull request of it, and stands in no other group', async () => {
   const [yes, no] = ['- Waits for you 1', '- In progress 1']
   const about = (number: number, repository = 'example/shop') => ({ item: 'other', pulls: [{ repository, number, state: 'open' }] })
-  for (const [asked, pulls, group] of [
+  for (const [asked, pulls, group, id = 'Merge'] of [
     [{ item: 'Merge' }, [pullAt(41)], yes],
     [{ item: 'Merge' }, [], yes],
+    // The names of a repository are one in any capitals.
+    [about(41, 'Example/Shop'), [pullAt(41)], yes],
+    // `status` cuts a long id, and a question has it whole.
+    [{ item: `merge-${'x'.repeat(50)}` }, undefined, yes, `merge-${'x'.repeat(31)}…`],
     [{ item: 'Merge', project: 'library' }, [pullAt(41)], no],
     [{ item: 'other' }, [pullAt(41)], no],
     [about(41), [pullAt(7, 'merged'), pullAt(41)], yes],
@@ -3713,8 +3717,8 @@ test('a task waits for the operator while a question is asked on it, or for the 
     [about(41, 'example/other'), [pullAt(41)], no],
     // Without the whole list, the reason and the open pull requests tell.
     [about(41), undefined, yes],
-  ] as [object, object[] | undefined, string][]) {
-    const one = item('Merge', { state: 'in progress', because: '#41 is open' })
+  ] as [object, object[] | undefined, string, string?][]) {
+    const one = item(id, { title: 'Merge', state: 'in progress', because: '#41 is open' })
     const ask = (answer: any) => {
       noneRuns(answer)
       answer.operator.asked.items = [questionOf('May it be merged?', asked)]

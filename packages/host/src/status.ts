@@ -58,7 +58,7 @@ const MOST = {
 }
 /** The most pull requests of all repositories together, which share them equally. */
 const PULL_REQUESTS = 15
-/** The most repositories asked at once, and the most pull requests one question asks for. */
+/** The most repositories asked at once, of those that are listed and of the others, and the most pull requests one question asks for. */
 const AT_ONCE = 5
 const NUMBERS = 100
 /** The most items of all lists that are not done, the most done ones of each list, and how long a done item, or a Work of no item that failed or was not published, is shown. */
@@ -74,6 +74,8 @@ const BECAUSE = 220
 const REASON = 200
 const ASKED = 300
 const DETAILS = 4500
+/** The most bytes of why the state of a pull request of a question is not known: 15 questions have up to 10 of them each. */
+const PULL_REASON = 60
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'unknown error'
@@ -246,30 +248,37 @@ async function pullStatesOf(repository: string, numbers: readonly number[]): Pro
 
 /**
  * The state of each pull request an item needs: `wanted` has their numbers. With `listed`, also the open pull requests of
- * each destination, for the first `MOST.repositories` destinations alone, those of `first` before the others. Without it, every repository of `wanted` is asked.
+ * each destination, for the first `MOST.repositories` destinations alone, and of the others those of `always` for the states. Without it, every repository of `wanted` is asked.
  */
-async function gitHostOf(destinations: Awaited<ReturnType<typeof destinationsOf>>, wanted: Map<string, Set<number>>, listed = true, first = new Set<string>()) {
+async function gitHostOf(
+  destinations: Awaited<ReturnType<typeof destinationsOf>>,
+  wanted: Map<string, Set<number>>,
+  listed = true,
+  always = new Set<string>(),
+) {
   const repositories = new Map([...destinations.values()].map(({ repository, unknown }) => [repository, unknown]))
   // A repository has no space in its name: a text in place of one has, and only a destination gives the reason for it.
   const needed = () => [...wanted.keys()].filter((one) => repositories.has(one) || !one.includes(' ')).map((one) => [one, repositories.get(one)] as const)
-  const { items, omitted } = listed
-    ? cut(
-        [...repositories].sort(([a], [b]) => Number(first.has(b)) - Number(first.has(a))),
-        MOST.repositories,
-      )
-    : { items: needed(), omitted: 0 }
+  const { items, omitted } = listed ? cut([...repositories], MOST.repositories) : { items: needed(), omitted: 0 }
+  const others = listed ? needed().filter(([one]) => always.has(one) && !items.some(([shown]) => shown === one)) : []
   const most = Math.min(MOST.pullRequests, Math.floor(PULL_REQUESTS / items.length))
-  const ask = async ([repository, unknown]: readonly [string, string | undefined]) => {
+  const ask = async ([repository, unknown]: readonly [string, string | undefined], listing: boolean) => {
     const numbers = [...(wanted.get(repository) ?? [])]
     const [open, states] =
       unknown !== undefined
         ? [{ unknown }, { unknown }]
-        : await Promise.all([listed ? orUnknown(openPullRequests(repository)) : { read: [], more: false }, pullStatesOf(repository, numbers)])
+        : await Promise.all([listing ? orUnknown(openPullRequests(repository)) : { read: [], more: false }, pullStatesOf(repository, numbers)])
     return [repository, { open, states }] as const
   }
-  const answers: Awaited<ReturnType<typeof ask>>[] = []
-  for (let n = 0; n < items.length; n += AT_ONCE) answers.push(...(await Promise.all(items.slice(n, n + AT_ONCE).map(ask))))
+  const askAll = async (all: typeof items, listing: boolean) => {
+    const answers: Awaited<ReturnType<typeof ask>>[] = []
+    for (let n = 0; n < all.length; n += AT_ONCE) answers.push(...(await Promise.all(all.slice(n, n + AT_ONCE).map((one) => ask(one, listing)))))
+    return answers
+  }
+  // At the same time, so that a git host that is slow for both holds the answer no longer.
+  const [answers, beyond] = await Promise.all([askAll(items, listed), askAll(others, false)])
   const read = new Map(answers)
+  const states = new Map([...answers, ...beyond].map(([repository, { states }]) => [repository, states]))
   const pullRequests: Status['pullRequests'] = {
     omitted,
     items: [...read].map(([repository, { open }]) =>
@@ -288,10 +297,9 @@ async function gitHostOf(destinations: Awaited<ReturnType<typeof destinationsOf>
     ),
   }
   const lookup: Lookup = ({ repository, number }) => {
-    const host = read.get(repository)
+    const host = states.get(repository)
     if (host === undefined) return { unknown: `the pull requests of ${repository} were not read` }
-    const { states } = host
-    return 'unknown' in states ? states : (states.get(number) ?? { unknown: `${repository} has no pull request #${number}` })
+    return 'unknown' in host ? host : (host.get(number) ?? { unknown: `${repository} has no pull request #${number}` })
   }
   return {
     pullRequests,
@@ -351,14 +359,14 @@ const repositoryOf = (destinations: Awaited<ReturnType<typeof destinationsOf>>, 
 /** The pull requests that the state of an item rests on. */
 const neededOf = ({ pulls, asked }: Linked) => [...pulls, ...asked]
 /** A pull request of a Project with its state, as an answer gives it. */
-const toldFor = (destinations: Awaited<ReturnType<typeof destinationsOf>>, project: string, lookup: Lookup) => {
+const toldFor = (destinations: Awaited<ReturnType<typeof destinationsOf>>, project: string, lookup: Lookup, most = REASON) => {
   const destination = destinations.get(project)
   /** False where the repository is a text in place of one. */
   const named = destination !== undefined && destination.unknown === undefined
   const numbered = ({ repository, number }: Pull) => ({ ...(named || repository !== repositoryOf(destinations, project) ? { repository } : {}), number })
   const told = (pull: Pull) => {
     const answer = lookup(pull)
-    return { ...numbered(pull), ...('unknown' in answer ? { unknown: line(answer.unknown) } : { state: answer.state }) }
+    return { ...numbered(pull), ...('unknown' in answer ? { unknown: line(answer.unknown, most) } : { state: answer.state }) }
   }
   return { numbered, told }
 }
@@ -534,7 +542,7 @@ async function todoOf(
         project,
         item: item.id,
         title: line(item.title, TITLE),
-        ...questionOf(one, linked, toldFor(destinations, project, host.lookup), { most: ASKED, detail: Math.floor(DETAILS / asked.items.length) }),
+        ...questionOf(one, linked, toldFor(destinations, project, host.lookup, PULL_REASON), { most: ASKED, detail: Math.floor(DETAILS / asked.items.length) }),
       })),
     },
     pullRequests: host.pullRequests,

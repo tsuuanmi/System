@@ -194,6 +194,7 @@ test('a question is asked and answered with the command line and over MCP, waits
     ['todo.ask', { ...fits, question: 'Say why.' }, 'invalid_params', /does not end with "\?"/],
     ['todo.ask', { ...fits, question: 'Why?\nWhen?' }, 'invalid_params', /not on one line/],
     ['todo.ask', { ...fits, question: `${'y'.repeat(200)}?` }, 'invalid_params', /200/],
+    ['todo.ask', { ...fits, pulls: Array.from({ length: 11 }, (_, n) => n + 1) }, 'invalid_params', /pulls/],
     ['todo.ask', { ...fits, recommend: 'Yes.\nNo.' }, 'invalid_params', /not on one line/],
   ] as const)
     await assert.rejects(own(name, params), refusal(code, why), JSON.stringify(params))

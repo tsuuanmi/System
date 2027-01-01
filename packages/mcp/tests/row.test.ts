@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { until } from '../../host/tests/support/wait.ts'
-import { perform, type Handlers } from '@system/api'
+import { perform, readOnlySession, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import type { Beside } from '@system/ui/beside'
 import { deviceOf } from '../src/http.ts'
@@ -128,7 +128,10 @@ test('a request without a good token or outside the path is refused before its b
 
   assert.equal((await list(`${target}/mcp`, TOKENS.phone)).status, 200, 'the last day holds')
   assert.equal((await list(target, TOKENS.phone)).status, 200)
-  assert.deepEqual(reached.splice(0), ['work.list', 'work.list'])
+  assert.deepEqual(reached.splice(0), [
+    ['work.list', readOnlySession],
+    ['work.list', readOnlySession],
+  ])
   const root = `http://127.0.0.1:${port}`
   for (const [what, url, token, status] of [
     ['no token', `${target}/mcp`, undefined, 401],

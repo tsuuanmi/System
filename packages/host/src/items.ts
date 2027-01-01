@@ -9,7 +9,7 @@ import { withoutEmails } from '@system/work/report'
 import { itemStates, line, requireProject } from './status.ts'
 import type { Item, Tasks } from './tasks.ts'
 
-/** The most that a refusal, or a question before it is kept, waits for the git host. */
+/** The most that a refusal waits for the git host, and a question or an answer before it is kept and once more after. */
 const WAIT_MS = 3_000
 
 const refused = (why: string) => new ApiError('refused', why)
@@ -23,8 +23,8 @@ function cleaned<T>(value: T): T {
 }
 
 /** An item as a write answers it. Another device reads the answer, so no text of the item shows an email. The store keeps them. */
-async function statedOf(work: Pick<WorkService, 'facts'>, project: string, item: Item) {
-  const [{ asks, ...state }] = (await itemStates(work.facts(), project, [item])) as [Awaited<ReturnType<typeof itemStates>>[number]]
+async function statedOf(work: Pick<WorkService, 'facts'>, project: string, item: Item, waitMs?: number) {
+  const [{ asks, ...state }] = (await itemStates(work.facts(), project, [item], waitMs)) as [Awaited<ReturnType<typeof itemStates>>[number]]
   const { asked, ...rest } = item
   return cleaned({ ...rest, ...(asks && asked ? { asked } : {}), ...state })
 }
@@ -68,11 +68,11 @@ export function asking(home: string, work: Pick<WorkService, 'facts'>, tasks: ()
         overAt(project, item),
         item !== undefined && isOver(project, { ...item, asked: { ...asked, askedAt: '' } as NonNullable<Item['asked']> }),
       ])
-      return { item: await statedOf(work, project, await tasks().ask({ project, id, ...asked }, { over, ended })) }
+      return { item: await statedOf(work, project, await tasks().ask({ project, id, ...asked }, { over, ended }), WAIT_MS) }
     },
     'todo.answer': async (params) => {
       const over = await overAt(params.project, found(params.project, params.id))
-      return { item: await statedOf(work, params.project, await tasks().answer(params, over)) }
+      return { item: await statedOf(work, params.project, await tasks().answer(params, over), WAIT_MS) }
     },
   }
 }

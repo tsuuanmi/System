@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test, type TestContext } from 'node:test'
-import { ApiError, operationNames, operations, type Operation } from '@system/api'
+import { ApiError, operationNames, operations, readOnlySession, type Operation } from '@system/api'
 import { call, request, socketPath } from '@system/api/socket'
+import { connect as client } from '../../mcp/tests/support/client.ts'
 import { serveHost } from './support/process.ts'
 import { lives, until } from './support/wait.ts'
 
@@ -294,7 +295,7 @@ test('a device reads and adds to the notes of the Projects that its entry names,
     )
 })
 
-test('a device is told the questions and answers of the Projects of its entry in every operation of the work list, and of another Project nothing says that there is one; the own clients of the Host and a read-only device are told of all', {
+test('a device is told the questions and answers of the Projects of its entry in every operation of the work list, and of another Project nothing says that there is one; a read-only one is told of none, and the own clients of the Host of all', {
   timeout: 300_000,
 }, async (t) => {
   const { home, write, serve, address } = site(t, [entry('phone', 'read-only'), entry('laptop', 'submit', { notes: ['garden'] }), entry('watch', 'submit')])
@@ -310,6 +311,7 @@ test('a device is told the questions and answers of the Projects of its entry in
     (device: keyof typeof TOKENS): Asker =>
     async (name, params) =>
       JSON.parse(/^(?:data: )?(\{.*)$/m.exec((await ask(device, name.replace('.', '_'), params)).text)![1]!).result.structuredContent
+  const key = await client(t, home, ['--read-only'])
   const SECRET = /beans|quince|operator is asked|"asked|"answered/
   for (const [project, question, answer] of [
     ['orchard', 'Prune the quince?', 'quince: yes'],
@@ -326,12 +328,13 @@ test('a device is told the questions and answers of the Projects of its entry in
   const all = ['orchard', 'orchard', 'garden', 'garden']
   for (const [who, to, project, told, asked] of [
     ['own', own, 'orchard', true, all],
-    ['phone', through('phone'), 'orchard', true, all],
+    ['phone', through('phone'), 'orchard', false, []],
+    ['key', async (name, params) => (await key.call(name.replace('.', '_'), params)).structuredContent, 'garden', false, []],
     ['laptop', through('laptop'), 'garden', true, ['garden', 'garden']],
     ['laptop', through('laptop'), 'orchard', false, ['garden', 'garden']],
     ['watch', through('watch'), 'garden', false, []],
     ['shed', shed, 'orchard', false, []],
-  ] as const) {
+  ] as [string, Asker, string, boolean, string[]][]) {
     const what = `${who}, ${project}`
     const status = await to('status', {})
     assert.deepEqual([status.operator.asked.items.map((one: { project: string }) => one.project), status.operator.asked.omitted], [asked, 0], what)
@@ -343,8 +346,8 @@ test('a device is told the questions and answers of the Projects of its entry in
     const answers = [list]
     for (const id of ['open', 'closed']) {
       answers.push(await to('todo.history', { project, id }))
-      // A read-only device changes nothing.
-      if (who !== 'phone') answers.push(await to('todo.change', { project, id, note: 'n' }))
+      // A read-only session changes nothing.
+      if (who !== 'phone' && who !== 'key') answers.push(await to('todo.change', { project, id, note: 'n' }))
     }
     for (const answer of answers) {
       if (told) assert.match(JSON.stringify(answer), SECRET, what)
@@ -352,6 +355,12 @@ test('a device is told the questions and answers of the Projects of its entry in
     }
     if (!told) assert.doesNotMatch(JSON.stringify(board), SECRET, what)
   }
+  // The Host itself holds a read-only session to what it may read.
+  for (const name of ['todo.ask', 'todo.add', 'notes.show'])
+    assert.match(
+      await refusal(request(socketPath(home), name, { project: 'garden' }, undefined, readOnlySession)),
+      /^refused: a read-only session may not ask for /,
+    )
   // Added again, the item of a Project that is not given tells no more.
   await own('todo.change', { project: 'orchard', id: 'open', remove: true })
   assert.doesNotMatch(JSON.stringify(await shed('todo.add', { project: 'orchard', id: 'open', title: 'T', when: 'now' })), SECRET)

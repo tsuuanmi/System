@@ -527,7 +527,7 @@ test('a question about pull requests is asked while one of them is open or not k
   const seen = async (id = 'both') => {
     const { operator, todo } = await answerOf(sources)
     const row = (await todoOf(sources)).items.find((one) => one.id === id)!
-    const { state, because } = todo.items[0]!.list.items.find((one) => one.id === id)!
+    const { state, because } = todo.items.find((one) => one.project === 'repo')!.list.items.find((one) => one.id === id)!
     assert.deepEqual([state, because], [row.state, row.because])
     const asked = operator.asked.items.find((one) => one.item === id)
     assert.deepEqual(asked?.pulls, row.asked?.pulls)
@@ -557,7 +557,7 @@ test('a question about pull requests is asked while one of them is open or not k
   assert.equal((await seen('plain'))[0], 'waiting', 'a number that the repository does not have hides no question')
   await ask('both', 'And now?')
   assert.deepEqual((await seen()).slice(0, 2), ['waiting', 'the operator is asked: And now?'])
-  // Also where more Projects publish than are read: the repository of a question is among them.
+  // Also where more Projects publish than are listed, and each of them had a question: its own repository is read.
   const { facts } = sources.work
   const many = [1, 2, 3, 4, 5].map((n) => ({
     name: `p-${n}`,
@@ -569,19 +569,37 @@ test('a question about pull requests is asked while one of them is open or not k
   updateState(github, (all) => {
     all.prs.push({ number: 3, state: 'CLOSED' })
   })
+  for (const { name } of many) {
+    await tasks.add({ project: name, id: 'x', title: 'T', when: 'now' })
+    await tasks.ask({ project: name, id: 'x', question: 'Merge?', recommend: 'Yes.', pulls: [3] }, { ended: false })
+  }
   assert.equal((await seen('old'))[0], 'to do')
+  assert.equal((await answerOf(sources)).pullRequests.omitted, 1, 'the open ones of five repositories are listed')
   // Not known does not keep an answer out.
   reach('unreachable')
   await answer('plain')
   assert.equal((await seen('plain'))[0], 'to do')
+  // A git host that answers nothing holds neither operation after its write.
+  await tasks.change({ project: 'repo', id: 'plain', pulls: [1] })
+  await ask('plain', 'And this?')
+  reach('hang')
+  assert.match((await answer('plain')).item.because, /did not answer in time/)
 })
 
-test('status gives the questions that wait longest and says how many it left out, each with its detail cut to a share, and todo.list gives a detail whole', async (t) => {
+test('status gives the questions that wait longest and says how many it left out, each with its detail cut to a share, and todo.list gives a detail whole; with the most pull requests of each the answer stays under its limit', async (t) => {
   const { sources } = board(t, [], [])
   const ids = Array.from({ length: 17 }, (_, n) => `q-${n}`)
   await todo(sources, 'repo', listing(ids))
   const detail = `Two\nlines ${'ư'.repeat(900)}`
-  for (const id of ids) await (sources.tasks as Tasks).ask({ project: 'repo', id, question: 'Why?', recommend: 'Yes.', detail }, { ended: false })
+  for (const id of ids)
+    await (sources.tasks as Tasks).ask(
+      { project: 'repo', id, question: 'Why?', recommend: 'Yes.', detail, pulls: Array.from({ length: 10 }, (_, n) => n + 1) },
+      { ended: false },
+    )
+  // Why a state is not known is long where the directory of the Project is gone.
+  rmSync(sources.work.facts().projects[0]!.path, { recursive: true, force: true })
+  const answer = await answerOf(sources)
+  assert.ok(Buffer.byteLength(JSON.stringify(answer, null, 2)) < 40 * 1024, 'the questions leave the lists room')
   const { asked } = (await answerOf(sources)).operator
   assert.deepEqual([asked.items.map(({ item }) => item), asked.omitted], [ids.slice(0, 15), 2])
   for (const one of asked.items) assert.match(one.detail!, /^Two\nlines ư{100,150}…$/)
