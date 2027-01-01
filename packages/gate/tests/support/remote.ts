@@ -1,5 +1,5 @@
 /** A bare repository as GitHub holds one: commits are made in it without a checkout. Used by the tests and by the stand-in `gh`. */
-import { execFile, execFileSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
@@ -12,21 +12,6 @@ export function git(remote: string, args: string[], input: string | Buffer = '',
     maxBuffer: 64 * 1024 * 1024,
     stdio: 'pipe',
     env: { ...process.env, ...identity, ...env },
-  })
-}
-
-/** As `git`, for the process of a test: it goes on answering the command under test while git runs. */
-export function gitAsync(remote: string, args: string[], input: string | Buffer = ''): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(
-      'git',
-      ['--git-dir', remote, ...args],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 60_000, env: { ...process.env, ...identity } },
-      (error, out) => (error ? reject(error) : resolve(out)),
-    )
-    // A git that ended early closes its input; how it ended tells why.
-    child.stdin!.on('error', () => {})
-    child.stdin!.end(input)
   })
 }
 

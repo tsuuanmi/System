@@ -23,7 +23,7 @@ import {
 import { lstat, open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ApiError, projectName, type Params, type Result } from '@system/api'
-import { pairOf } from '@system/api/questions'
+import { topicIn } from '@system/api/questions'
 import type { TopicResults } from '@system/research'
 import type { Facts } from '@system/work'
 import { withoutEmails } from '@system/work/report'
@@ -166,7 +166,7 @@ async function describe(home: string, name: string, workspace: boolean, results:
       if (!schedule.isDirectory() && !schedule.isSymbolicLink()) continue
       // A Question at rest keeps its topic.
       for (const path of ['', 'retired'])
-        for (const file of await entries(join('schedules', schedule.name, path))) if (file.name.endsWith('.yml')) add(pairOf(file.name)?.topic ?? schedule.name)
+        for (const file of await entries(join('schedules', schedule.name, path))) if (file.name.endsWith('.yml')) add(topicIn(file.name) ?? schedule.name)
     }
   }
   const order = [...topics].sort(([a, { last: x = '' }], [b, { last: y = '' }]) => (x !== y ? (x > y ? -1 : 1) : a < b ? -1 : 1))
