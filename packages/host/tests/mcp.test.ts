@@ -20,6 +20,7 @@ const TOKENS = {
   desktop: 'invented-token-of-the-desktop',
   tablet: 'invented-token-of-the-tablet',
   watch: 'invented-token-of-the-watch',
+  kiosk: 'invented-token-of-the-kiosk',
 }
 const sha = (token: string) => createHash('sha256').update(token).digest('hex')
 const entry = (name: keyof typeof TOKENS, mode: string, more: object = {}) => ({
@@ -175,12 +176,15 @@ const ORCHARD = '# Orchard\n\nPrune the quince.\n'
 test('a device reads and adds to the notes of the Projects that its entry names, under its own name that no client can write, and learns nothing of another Project; without such a Project it has neither tool', {
   timeout: 300_000,
 }, async (t) => {
+  // The second alone is longer than all instructions may be.
+  const many = ['garden', 'x'.repeat(5_000), ...Array.from({ length: 300 }, (_, n) => `bed-${n + 100}`)]
   const { home, write, serve, address } = site(t, [
     entry('phone', 'read-only'),
     entry('laptop', 'submit', { notes: ['garden'] }),
     entry('desktop', 'submit', { notes: ['garden', 'orchard'] }),
     entry('tablet', 'submit', { notes: [] }),
     entry('watch', 'submit'),
+    entry('kiosk', 'submit', { notes: many }),
   ])
   const path = (project: string) => join(home, 'projects', project, 'coordinator.md')
   for (const [project, text] of [
@@ -197,6 +201,10 @@ test('a device reads and adds to the notes of the Projects that its entry names,
   const tool = async (name: keyof typeof TOKENS, called: string, args: object) => message((await ask(name, called, args)).text)
   const thing = { by: 'operator', from: 'Codex', text: 'Water at dawn.' } as const
 
+  const instructionsOf = async (name: keyof typeof TOKENS): Promise<string> =>
+    message((await send(name, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })).text).result
+      .instructions
+
   // The tools and the instructions, and the call of a tool that is not listed.
   for (const [name, projects] of [
     ['laptop', 'garden'],
@@ -208,9 +216,7 @@ test('a device reads and adds to the notes of the Projects that its entry names,
     const listed = message((await send(name, 'tools/list')).text).result.tools.map((one: { name: string }) => one.name)
     const notes = listed.filter((one: string) => one.startsWith('notes_'))
     assert.deepEqual(notes, projects === undefined ? [] : ['notes_show', 'notes_add'], name)
-    const { instructions } = message(
-      (await send(name, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })).text,
-    ).result
+    const instructions = await instructionsOf(name)
     const told = instructions.split('\n').filter((line: string) => line.includes('notes_'))
     assert.deepEqual(
       told,
@@ -227,6 +233,15 @@ test('a device reads and adds to the notes of the Projects that its entry names,
         assert.match(JSON.stringify(await tool(name, called, { project: 'garden', ...thing })), /not found/, name)
   }
   assert.equal(readFileSync(path('garden'), 'utf8'), GARDEN)
+
+  // Of many Projects as many names as fit, each whole, and how many more there are; all else of the instructions is there.
+  const [cut, whole] = [await instructionsOf('kiosk'), await instructionsOf('laptop')]
+  const [, listed, more] = /of no other: (.*), and (\d+) more that do not fit here\.$/m.exec(cut) ?? assert.fail(cut)
+  const names = listed!.split(', ')
+  assert.deepEqual(names, [many[0], ...many.slice(2, names.length + 1)])
+  assert.equal(Number(more), many.length - names.length)
+  assert.equal(cut.replace(`${listed}, and ${more} more that do not fit here`, 'garden'), whole)
+  assert.ok(cut.length <= 4096 && cut.length + ', bed-100'.length > 4096, `${cut.length} characters, and no room for another name`)
 
   // Of the Project it was given, a device reads all and adds.
   const shown = (await tool('laptop', 'notes_show', { project: 'garden' })).result.structuredContent
@@ -292,6 +307,14 @@ test('a device reads and adds to the notes of the Projects that its entry names,
       await refusal(request(socketPath(home), name, { project: 'garden' }, undefined, 'laptop')),
       new RegExp(`^refused: .*may not ask for ${name.replace('.', '\\.')};`),
     )
+  // What it may ask for instead has the two only where it has notes.
+  for (const [name, has] of [
+    ['laptop', true],
+    ['watch', false],
+  ] as const) {
+    const said = await refusal(request(socketPath(home), local[0]!, {}, undefined, name))
+    assert.deepEqual([/it may ask for .*\bwork\.submit\b/.test(said), /, notes\.show, notes\.add$/.test(said), /notes\./.test(said)], [true, has, has], name)
+  }
 })
 
 test('status tells a device what the Projects of its entry ask of the operator, whole, and names and counts no other; the own clients of the Host and a read-only device are told of all', {

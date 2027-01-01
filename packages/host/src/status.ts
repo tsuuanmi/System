@@ -565,8 +565,8 @@ export async function todoList(
 }
 
 const FENCE = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})/
-/** The lines that stand in no fenced block. */
-export function unfenced(lines: readonly string[]): number[] {
+/** The lines that stand in no fenced block, nor are `hidden`, which is asked of each line outside a block: one that is begins none. */
+export function unfenced(lines: readonly string[], hidden: (line: string) => boolean = () => false): number[] {
   let fence: string | undefined
   return lines.flatMap((one, n) => {
     if (fence !== undefined) {
@@ -574,12 +574,13 @@ export function unfenced(lines: readonly string[]): number[] {
       if (/^\s*(`+|~+)\s*$/.exec(one)?.[1]!.startsWith(fence)) fence = undefined
       return []
     }
+    if (hidden(one)) return []
     fence = FENCE.exec(one)?.[1]
     return fence === undefined ? [n] : []
   })
 }
 /** The lines that are headings of the first two levels: a line in a fenced block, such as a comment in a script, is none. */
-export const headingsOf = (lines: readonly string[]) => unfenced(lines).filter((n) => /^##? /.test(lines[n]!))
+export const headingsOf = (lines: readonly string[], shown = unfenced(lines)) => shown.filter((n) => /^##? /.test(lines[n]!))
 
 /** A text that says only that nothing is asked, or says nothing: one line, with or without the mark of a list or of emphasis. */
 const NOTHING =

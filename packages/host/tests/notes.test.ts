@@ -1,7 +1,20 @@
 /** `notes.show` and `notes.add` of a real Host in a temporary home, over MCP, the command line and the socket, with the git of the machine behind a stand-in that a test can turn. */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Input, type Result } from '@system/api'
@@ -12,6 +25,32 @@ import { serveHost, temporaryHome } from './support/process.ts'
 const CLI = resolve(import.meta.dirname, '..', '..', 'cli', 'bin', 'system.ts')
 const GIT = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
 const LINE = /^- \d{4}-\d\d-\d\d \d\d:\d\d UTC \[(n-[0-9a-f]{8})\] /
+
+/** Runs the code in the file at `act` once, at the last moment before the Host writes into a note or renames a file over one. */
+const overlapping = (act: string) => `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const { open, rename } = fs.promises
+const isNote = (path) => /\\/(?:handoff|coordinator)\\.md$/.test(path)
+function overlap(note) {
+  if (!fs.existsSync(${JSON.stringify(act)})) return
+  const code = fs.readFileSync(${JSON.stringify(act)}, 'utf8')
+  fs.rmSync(${JSON.stringify(act)})
+  new Function('fs', 'note', code)(fs, note)
+}
+fs.promises.rename = async (from, to) => {
+  if (isNote(to)) overlap(to)
+  return rename(from, to)
+}
+fs.promises.open = async (path, ...rest) => {
+  const file = await open(path, ...rest)
+  if (isNote(path))
+    for (const name of ['write', 'writev', 'writeFile', 'appendFile']) {
+      const own = file[name].bind(file)
+      file[name] = (...args) => (overlap(path), own(...args))
+    }
+  return file
+}
+syncBuiltinESMExports()`
 
 /** A Host of a home with these files. Its git runs the script `turned` first, once one is written, with the arguments of the call. */
 async function site(t: TestContext, files: Record<string, string | Buffer> = {}) {
@@ -29,7 +68,10 @@ async function site(t: TestContext, files: Record<string, string | Buffer> = {})
   for (const [path, text] of Object.entries(files)) write(path, text)
   const { DSH_HOME: _dsh, ...rest } = process.env
   const env = { ...rest, SYSTEM_HOME: home, PATH: `${bin}:${process.env.PATH}` }
-  const { output } = await serveHost(env, ({ child }) => t.after(() => void child.kill('SIGKILL')))
+  const act = join(dir, 'act')
+  const { output } = await serveHost(env, ({ child }) => t.after(() => void child.kill('SIGKILL')), {
+    node: ['--import', `data:text/javascript,${encodeURIComponent(overlapping(act))}`],
+  })
   const add = (params: Partial<Input<'notes.add'>>) =>
     call(socketPath(home), 'notes.add', { project: 'garden', by: 'operator', from: 'Codex', text: 'T', ...params } as Input<'notes.add'>)
   const git = (...args: string[]) =>
@@ -43,6 +85,9 @@ async function site(t: TestContext, files: Record<string, string | Buffer> = {})
     add,
     show: (params: Input<'notes.show'>) => call(socketPath(home), 'notes.show', params),
     turn: (script: string) => writeFileSync(turned, script),
+    /** Has another program do this, with `fs` and the path `note`, at the last moment before the next write of a note. */
+    overlap: (code: string) => writeFileSync(act, code),
+    overlapped: () => !existsSync(act),
     git,
     /** The home as a repository that holds what stands under `projects/`. */
     track() {
@@ -180,6 +225,13 @@ test('notes.add puts one line at the end of the section and leaves every other b
     // What a closed code block shows opens no comment, and what a comment holds closes with it.
     ['## Remembered\n\n```\n<!-- begun\n```\n', (line: string) => `## Remembered\n\n\`\`\`\n<!-- begun\n\`\`\`\n\n${line}\n`],
     ['<!-- a\n```\n-->\n```\n## Remembered\n', (line: string) => `<!-- a\n\`\`\`\n-->\n\`\`\`\n## Remembered\n\n${line}\n`],
+    ['\uFEFF', (line: string) => `\uFEFF## Remembered\n\n${line}\n`],
+    ['<!-- a\n```\n-->\n```\n~~~\n<!-- b\n~~~\n## Remembered\n', (line: string) => `<!-- a\n\`\`\`\n-->\n\`\`\`\n~~~\n<!-- b\n~~~\n## Remembered\n\n${line}\n`],
+    // A heading in a comment is none, and one fence in a closed comment begins no code block, also before a whole one.
+    ['<!--\n## Remembered\n-->\n# B\n', (line: string) => `<!--\n## Remembered\n-->\n# B\n\n## Remembered\n\n${line}\n`],
+    ['<!--\n## Remembered\n-->\n## Remembered\n\n# B\n', (line: string) => `<!--\n## Remembered\n-->\n## Remembered\n\n${line}\n\n# B\n`],
+    ['<!--\n```\n-->\n## Remembered\n', (line: string) => `<!--\n\`\`\`\n-->\n## Remembered\n\n${line}\n`],
+    ['<!--\n```\n-->\n## Remembered\n\n~~~\na\n~~~\n', (line: string) => `<!--\n\`\`\`\n-->\n## Remembered\n\n~~~\na\n~~~\n\n${line}\n`],
   ] as const) {
     write(COORDINATOR, was)
     assert.equal(read(COORDINATOR), was)
@@ -292,7 +344,7 @@ test('many adds at the same time and an edit of another program are all kept, an
   track()
   const edits = join(home, 'edits')
   const edit = (when: string) =>
-    `case "$*" in *cat-file*) if ${when}; then echo x >> '${edits}'; echo "By hand $(wc -l < '${edits}')." >> '${join(home, COORDINATOR)}'; fi;; esac`
+    `case "$*" in *cat-file*) if ${when}; then echo x >> '${edits}'; echo "By hand $(($(wc -l < '${edits}')))." >> '${join(home, COORDINATOR)}'; fi;; esac`
   turn(edit(`[ ! -f '${edits}' ]`))
   const next = await add({ text: 'Thing 0, mended.', replaces: added[0]!.id })
   turn('')
@@ -306,10 +358,69 @@ test('many adds at the same time and an edit of another program are all kept, an
   assert.ok(read(COORDINATOR).includes(added[1]!.line))
 })
 
+test('what another program writes at the last moment before an add at the end of a note stays, by an append or a rename of its own file over it, and the line is there once as a line of its own', {
+  timeout: 300_000,
+}, async (t) => {
+  const { dir, home, read, write, add, overlap, overlapped } = await site(t, { [COORDINATOR]: '' })
+  const append = (text: string) => `fs.appendFileSync(note, ${JSON.stringify(text)})`
+  const replace = (text: string) => `fs.writeFileSync(note + '.editor', ${JSON.stringify(text)}); fs.renameSync(note + '.editor', note)`
+  const begun = '## Remembered\n\n- by hand\n'
+  for (const [was, other, made] of [
+    [begun, append('- theirs\n'), (line: string) => `${begun}- theirs\n${line}\n`],
+    [begun, replace(`${begun}- theirs\n`), (line: string) => `${begun}- theirs\n${line}\n`],
+    // An end without a line end, also where the section is made and with ends of two characters.
+    [begun, append('- theirs'), (line: string) => `${begun}- theirs\n${line}\n`],
+    ['# A\n\n', append('theirs'), (line: string) => `# A\n\ntheirs\n## Remembered\n\n${line}\n`],
+    ['## Remembered\r\n\r\n- by hand\r\n', append('- theirs'), (line: string) => `## Remembered\r\n\r\n- by hand\r\n- theirs\r\n${line}\r\n`],
+    ['## Remembered\n\n- by hand', append('- theirs\n'), (line: string) => `## Remembered\n\n- by hand- theirs\n\n${line}\n`],
+  ] as const) {
+    write(COORDINATOR, was)
+    overlap(other)
+    const { line, duplicate } = await add({})
+    assert.ok(overlapped(), 'the other program wrote')
+    assert.deepEqual([read(COORDINATOR), duplicate], [made(line), false], JSON.stringify([was, other]))
+  }
+
+  // The same file, and so what a program holds open, stays; one that has a second name, or may not be written, is replaced.
+  const path = join(home, COORDINATOR)
+  write(COORDINATOR, begun)
+  const file = statSync(path).ino
+  // What a Host that was ended in the middle of a whole write left.
+  write('projects/garden/.coordinator.md.new', 'half of it')
+  const { line } = await add({})
+  assert.deepEqual([statSync(path).ino, read(COORDINATOR)], [file, `${begun}${line}\n`])
+  assert.deepEqual(readdirSync(dirname(path)), ['coordinator.md'])
+  linkSync(path, join(dir, 'copy'))
+  const second = await add({ text: 'Second.' })
+  assert.deepEqual([read(COORDINATOR), readFileSync(join(dir, 'copy'), 'utf8')], [`${begun}${line}\n${second.line}\n`, `${begun}${line}\n`])
+  chmodSync(path, 0o440)
+  const third = await add({ text: 'Third.' })
+  assert.deepEqual([read(COORDINATOR), statSync(path).mode & 0o777], [`${begun}${line}\n${second.line}\n${third.line}\n`, 0o440])
+  chmodSync(path, 0o600)
+
+  // A disk that is full in the middle of the line: the answer does not say that nothing was written.
+  const full = `throw Object.assign(new Error('full'), { code: 'ENOSPC' })`
+  overlap(full)
+  assert.match(await refusal(add({ text: 'Fourth.' })), /^refused: .*coordinator\.md.*ENOSPC.*a part of the line/)
+  // Nor where the line stands there and what comes after fails: it cannot be parted from another text, or the file not be read.
+  const act = join(dir, 'act')
+  for (const after of [
+    `${append('- theirs')}; fs.writeFileSync(${JSON.stringify(act)}, ${JSON.stringify(full)})`,
+    `fs.appendFileSync(note, Buffer.from([0xff, 0x0a]))`,
+  ]) {
+    write(COORDINATOR, begun)
+    overlap(after)
+    const said = await refusal(add({ text: 'Fifth.' }))
+    assert.ok(overlapped() && read(COORDINATOR).includes('Fifth.'), after)
+    assert.match(said, /^refused: .*coordinator\.md.*the line, or a part of the line, may stand there/)
+    assert.doesNotMatch(said, /nothing was/)
+  }
+})
+
 test('an entry that git holds leaves the file for the one that replaces it, one that git does not hold stays and says so, and each names the other', {
   timeout: 300_000,
 }, async (t) => {
-  const { read, add, track, write } = await site(t, { [COORDINATOR]: '# Garden\n', [HANDOFF]: '# Handoff\n' })
+  const { home, read, add, track, write } = await site(t, { [COORDINATOR]: '# Garden\n', [HANDOFF]: '# Handoff\n' })
   const words = 'Water the beds at dawn and never in the full sun of the day, also in spring.'
   const old = await add({ text: words, why: 'Less is lost.' })
   const next = await add({ text: 'Water at dusk.', replaces: old.id })
@@ -382,6 +493,12 @@ test('an entry that git holds leaves the file for the one that replaces it, one 
     )
     assert.equal((await add({ text: 'Twin.' })).id, said.id, 'one after it is an entry')
   }
+  // One fence in a closed comment hides no entry after it, also where a whole code block follows.
+  for (const after of ['', '```\ncode\n```\n']) {
+    const shown = `<!--\n\`\`\`\n-->\n## Remembered\n\n${twin.line}\n${after}`
+    write(COORDINATOR, shown)
+    assert.deepEqual([(await add({ text: 'Twin.' })).id, read(COORDINATOR)], [twin.id, shown], JSON.stringify(after))
+  }
   // Neither a text nor a reason nor a client can say what only the Host says, however many brackets it has.
   const mark = (id: string) => `Replaced by ${id} on 2026-01-01 00:00 UTC.`
   for (const id of ['[n-00000000]', '[[n-00000000]]', '[[[n-00000000]]]', '[[n-00000000][n-00000000]]', '[n-[n-00000000]00000000]'])
@@ -405,13 +522,23 @@ test('an entry that git holds leaves the file for the one that replaces it, one 
     [shorter, shortest].map(({ line }) => /UTC: (".*)$/.exec(line)![1]),
     ['"Short."', '"Shorter."'],
   )
-  // The last line, without an end, leaves a file whose ends of line have two characters.
-  const above = '# A\r\n\r\n## Remembered\r\n\r\n- by hand\r\n'
-  write(COORDINATOR, `${above}${short.line}`)
-  track()
-  const under = await add({ text: 'Under.', replaces: short.id })
-  assert.equal(under.replaced?.removed, true)
-  assert.equal(read(COORDINATOR), `${above}${under.line}\r\n`)
+  // The last line, without an end, in a file with ends of one and of two characters: marked where git does not hold it, else gone.
+  const path = join(home, COORDINATOR)
+  for (const eol of ['\n', '\r\n']) {
+    const above = ['# A', '', '## Remembered', '', '- by hand', ''].join(eol)
+    for (const removed of [false, true]) {
+      write(COORDINATOR, `${above}${short.line}`)
+      if (removed) track()
+      const file = statSync(path).ino
+      const under = await add({ text: 'Under.', replaces: short.id })
+      const mark = ` Replaced by [${under.id}] on ${/\d{4}-\d\d-\d\d \d\d:\d\d UTC/.exec(under.line)![0]}.`
+      assert.deepEqual(
+        [read(COORDINATOR), under.replaced],
+        [`${above}${removed ? '' : `${short.line}${mark}${eol}`}${under.line}${eol}`, { id: short.id, line: short.line, removed }],
+      )
+      assert.notEqual(statSync(path).ino, file, 'the file is written whole')
+    }
+  }
   // The only entry of a section, again and again.
   write(COORDINATOR, '## Remembered\n')
   let last = await add({ text: 'Round 0.' })
