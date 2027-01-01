@@ -187,6 +187,7 @@ test('what the command line cannot send exits 2, names what is valid, and never 
     [['todo.change', '--project', 'p', '--id', 'x', '--pulls', '12', '--pulls', '15'], '--pulls'],
     [['todo.change', '--project', 'p', '--id', 'x', '--title', '-', '--note', '-'], '--note'],
     [['work.submit', '--task', '-', '--key', '-'], '--key'],
+    [['todo.change', '--project', 'p', '--id', 'x', '--waiting', ''], 'todo.ask'],
   ] as const) {
     const twice = await system(home, [...args], 'title: t\n')
     assert.deepEqual([twice.status, twice.stdout], [2, ''], twice.stderr)

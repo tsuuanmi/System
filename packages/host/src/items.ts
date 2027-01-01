@@ -23,15 +23,23 @@ function cleaned<T>(value: T): T {
 }
 
 /** An item as a write answers it. Another device reads the answer, so no text of the item shows an email. The store keeps them. */
-async function statedOf(work: Pick<WorkService, 'facts'>, project: string, item: Item, waitMs?: number) {
-  const [{ asks, ...state }] = (await itemStates(work.facts(), project, [item], waitMs)) as [Awaited<ReturnType<typeof itemStates>>[number]]
+async function statedOf(root: string, work: Pick<WorkService, 'facts'>, tasks: Tasks, project: string, item: Item, waitMs?: number) {
+  const [{ asks, ...state }] = (await itemStates(root, work.facts(), project, [item], tasks.lists().get(project) ?? [], waitMs)) as [
+    Awaited<ReturnType<typeof itemStates>>[number],
+  ]
   const { asked, ...rest } = item
   return cleaned({ ...rest, ...(asks && asked ? { asked } : {}), ...state })
 }
 
-/** The writes of the list as this Host's own clients ask for them, or as `machine` does. `tasks` throws where there is no list. */
-export function listWrites(home: string, work: Pick<WorkService, 'facts'>, tasks: () => Tasks, machine?: string): Pick<Handlers, 'todo.add' | 'todo.change'> {
-  const stated = (project: string, item: Item) => statedOf(work, project, item)
+/** The writes of the list as this Host's own clients ask for them, or as `machine` does. `root` is the directory its code runs from. `tasks` throws where there is no list. */
+export function listWrites(
+  home: string,
+  root: string,
+  work: Pick<WorkService, 'facts'>,
+  tasks: () => Tasks,
+  machine?: string,
+): Pick<Handlers, 'todo.add' | 'todo.change'> {
+  const stated = (project: string, item: Item) => statedOf(root, work, tasks(), project, item)
   return {
     'todo.add': async (params) => {
       requireProject(home, work.facts(), tasks(), params.project)
@@ -46,11 +54,11 @@ export function listWrites(home: string, work: Pick<WorkService, 'facts'>, tasks
 }
 
 /** The questions to the operator, for the clients of this Host's own machine alone. */
-export function asking(home: string, work: Pick<WorkService, 'facts'>, tasks: () => Tasks): Pick<Handlers, 'todo.ask' | 'todo.answer'> {
-  /** Whether a question with these pull requests is over. A git host that is slow or not reached does not tell, so then it is not. */
+export function asking(home: string, root: string, work: Pick<WorkService, 'facts'>, tasks: () => Tasks): Pick<Handlers, 'todo.ask' | 'todo.answer'> {
+  /** Whether a question with these pull requests is over, which no other item decides. A git host that is slow or not reached does not tell, so then it is not. */
   const isOver = async (project: string, item: Item) => {
     if (!item.asked?.pulls?.length) return false
-    const [state] = await itemStates(work.facts(), project, [item], WAIT_MS)
+    const [state] = await itemStates(root, work.facts(), project, [item], [], WAIT_MS)
     return !state!.asks
   }
   const found = (project: string, id: string) => {
@@ -68,11 +76,11 @@ export function asking(home: string, work: Pick<WorkService, 'facts'>, tasks: ()
         overAt(project, item),
         item !== undefined && isOver(project, { ...item, asked: { ...asked, askedAt: '' } as NonNullable<Item['asked']> }),
       ])
-      return { item: await statedOf(work, project, await tasks().ask({ project, id, ...asked }, { over, ended }), WAIT_MS) }
+      return { item: await statedOf(root, work, tasks(), project, await tasks().ask({ project, id, ...asked }, { over, ended }), WAIT_MS) }
     },
     'todo.answer': async (params) => {
       const over = await overAt(params.project, found(params.project, params.id))
-      return { item: await statedOf(work, params.project, await tasks().answer(params, over), WAIT_MS) }
+      return { item: await statedOf(root, work, tasks(), params.project, await tasks().answer(params, over), WAIT_MS) }
     },
   }
 }
@@ -92,8 +100,8 @@ class Unnamed extends Error {
   }
 }
 
-async function neither(facts: ReturnType<WorkService['facts']>, project: string, items: readonly Item[]): Promise<ApiError> {
-  const states = await itemStates(facts, project, items, WAIT_MS)
+async function neither(root: string, facts: ReturnType<WorkService['facts']>, project: string, items: readonly Item[]): Promise<ApiError> {
+  const states = await itemStates(root, facts, project, items, items, WAIT_MS)
   const open = items.filter((_, n) => states[n]!.state !== 'done').map(({ id }) => line(id))
   const more = open.length > NAMED ? ` and ${open.length - NAMED} more` : ''
   const there = open.length === 0 ? 'it has no item that is not done' : `not done are ${open.slice(0, NAMED).join(', ')}${more}`
@@ -107,6 +115,7 @@ async function neither(facts: ReturnType<WorkService['facts']>, project: string,
  * the admission gave up its turn, so that no other submission waits for the git host.
  */
 export async function submitFor(
+  root: string,
   work: Pick<WorkService, 'submit' | 'facts'>,
   tasks: () => Pick<Tasks, 'lists' | 'add' | 'change'>,
   params: Params<'work.submit'>,
@@ -116,7 +125,7 @@ export async function submitFor(
     return await work.submit(params, { ...(machine === undefined ? {} : { machine }), place: placeOf(tasks, params, machine?.name) })
   } catch (error) {
     if (!(error instanceof Unnamed)) throw error
-    throw await neither(work.facts(), error.project, tasks().lists().get(error.project) ?? [])
+    throw await neither(root, work.facts(), error.project, tasks().lists().get(error.project) ?? [])
   }
 }
 

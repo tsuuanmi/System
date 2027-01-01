@@ -3,8 +3,9 @@ import { operations } from '@system/api'
 import { parse } from 'yaml'
 import { tasksIn, type Tasks, type TaskRecord } from '../../src/tasks.ts'
 
-export function memoryTasks(): Tasks {
-  const table = new Map<string, TaskRecord>()
+/** `stored` are records that the table holds from the start. */
+export function memoryTasks(stored: TaskRecord[] = []): Tasks {
+  const table = new Map(stored.map((record) => [JSON.stringify([record.project, record.id]), record]))
   return tasksIn({ get: (key) => table.get(key), entries: () => table.entries(), put: async (key, record) => void table.set(key, record) })
 }
 

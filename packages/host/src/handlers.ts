@@ -75,7 +75,7 @@ export function handlers(ctx: Context, root: string, settings: SettingsStatus): 
   }
   return {
     ...listReads(ctx, root, settings)(tasks),
-    ...asking(hostHome(), work, tasks),
+    ...asking(hostHome(), root, work, tasks),
     'host.status': () => ({
       ...readiness(loader()),
       root,
@@ -88,12 +88,12 @@ export function handlers(ctx: Context, root: string, settings: SettingsStatus): 
     'project.list': (params) => listProjects(hostHome(), work.facts().projects, research().topics(), params),
     'project.add': (params) => addProject(hostHome(), work.facts().projects, params),
     'topic.add': (params) => addTopic(hostHome(), work.facts().projects, params),
-    'todo.add': (params) => listWrites(hostHome(), work, tasks)['todo.add'](params),
-    'todo.change': (params) => listWrites(hostHome(), work, tasks)['todo.change'](params),
+    'todo.add': (params) => listWrites(hostHome(), root, work, tasks)['todo.add'](params),
+    'todo.change': (params) => listWrites(hostHome(), root, work, tasks)['todo.change'](params),
     'schedule.list': (params) => mounted('schedule').operations['schedule.list'](params),
     'schedule.change': (params) => mounted('schedule').operations['schedule.change'](params),
     'question.change': (params) => mounted('schedule').operations['question.change'](params),
-    'work.submit': (params) => submitFor(work, tasks, params),
+    'work.submit': (params) => submitFor(root, work, tasks, params),
     'work.cancel': ({ work: id }) => work.cancel(id),
     'work.publish': ({ work: id }) => work.publish(id),
     'work.show': async ({ work: id }) => {

@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test'
 import { operations } from '@system/api'
 import { fold, recordSchema } from '../../work/src/record.ts'
 import { updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
-import { asking } from '../src/items.ts'
+import { asking, listWrites } from '../src/items.ts'
 import { status, todoList, type Sources } from '../src/status.ts'
 import type { Tasks } from '../src/tasks.ts'
 import { listed, memoryTasks } from './fixtures/tasks.ts'
@@ -279,6 +279,26 @@ function board(
   })
   return { sources, github }
 }
+/** A day that has not begun. */
+const LATER = '2999-01-01'
+/** When each commit of `releaseAt` was made, two days ago. */
+const RELEASED = new Date(Math.floor(now / 1000) * 1000 - 48 * HOUR).toISOString()
+/** The repository that the Host runs from, at `serving`: it contains `older`, and `ahead` comes after it. */
+function releaseAt(root: string) {
+  repositoryAt(root, 'test/project')
+  const git = (...args: string[]) => {
+    const env = { ...process.env, GIT_COMMITTER_DATE: RELEASED }
+    const { status, stdout, stderr } = spawnSync('git', ['-C', root, '-c', 'user.name=T', '-c', 'user.email=t@localhost', ...args], { encoding: 'utf8', env })
+    assert.equal(status, 0, stderr)
+    return stdout.trim()
+  }
+  const [older, serving, ahead] = ['a', 'b', 'c'].map((message) => {
+    git('commit', '--quiet', '--allow-empty', '-m', message)
+    return git('rev-parse', 'HEAD')
+  }) as [string, string, string]
+  git('checkout', '--quiet', serving)
+  return { git, older, serving, ahead }
+}
 const listOf = (answer: Awaited<ReturnType<typeof answerOf>>, project = 'repo') => answer.todo.items.find((one) => one.project === project)!
 const published = (number: number) => ({
   type: 'published',
@@ -349,22 +369,24 @@ test('the state of each item follows from its Works, its pull requests and the l
   const today = at(0).slice(0, 10)
   const long = 'By hand '.repeat(40).trim()
   const nothing = 'succeeded without a pull request; nothing further is linked'
+  const { older, serving, ahead } = releaseAt(sources.root)
+  const notYet = `the release ${ahead.slice(0, 12)} does not serve`
   const rows: [id: string, fields: string, state: string, because: string, unknown?: string][] = [
     [
       'done-first',
-      `done: ${today}, waiting: Why?, works: [${id(3)}], pulls: [4]`,
+      `done: ${today}, waits_until: ${LATER}, works: [${id(3)}], pulls: [4]`,
       'done',
       `done on ${today}, says the list; its last Work ${id(3)} failed`,
-      `its last Work ${id(3)} failed; ERROR; else waiting: Why?`,
+      `its last Work ${id(3)} failed; ERROR; else waiting: the day ${LATER}`,
     ],
     ['done-and-runs', `done: ${today}, works: [${id(1)}]`, 'in progress', `${id(1)} runs; the list says done on ${today}`],
     ['done-and-open', `done: 2026-01-01, pulls: [3]`, 'in progress', '#3 is open; the list says done on 2026-01-01', 'ERROR'],
     [
       'all-merged',
-      `works: [${id(4)}], pulls: [2], waiting: Why?, doing: By hand`,
+      `works: [${id(4)}], pulls: [2], waits_until: ${LATER}, doing: By hand`,
       'done',
       `#2, #1 are merged, the last on ${at(HOUR).slice(0, 10)}`,
-      'ERROR; else waiting: Why?',
+      `ERROR; else waiting: the day ${LATER}`,
     ],
     [
       'failed-before',
@@ -385,13 +407,19 @@ test('the state of each item follows from its Works, its pull requests and the l
     ['merged-and-runs', `works: [${id(1)}], pulls: [1]`, 'in progress', `${id(1)} runs`],
     [
       'waits-and-runs',
-      `waiting: ops@example.com?, works: [${id(1)}], doing: By hand`,
+      `waits_until: ${LATER}, works: [${id(1)}], doing: By hand`,
       'in progress',
-      `${id(1)} runs; By hand; the list says it waits for: [email]?`,
+      `${id(1)} runs; By hand; the list says it waits for: the day ${LATER}`,
     ],
-    ['waits-open', 'waiting: May I merge?, pulls: [3]', 'waiting', 'May I merge?', 'ERROR; else waiting: May I merge?'],
-    ['waits-after', `waiting: Which machine?, works: [${id(3)}]`, 'waiting', `its last Work ${id(3)} failed; Which machine?`],
-    ['more-waits', 'waiting: Why?, more: true, pulls: [1]', 'waiting', 'Why?'],
+    [
+      'waits-open',
+      `waits_until: ${LATER}, pulls: [3]`,
+      'in progress',
+      `#3 is open; the list says it waits for: the day ${LATER}`,
+      `ERROR; else waiting: the day ${LATER}`,
+    ],
+    ['waits-after', `waits_until: ${LATER}, works: [${id(3)}]`, 'waiting', `its last Work ${id(3)} failed; it waits for the day ${LATER}`],
+    ['more-waits', `waits_until: ${LATER}, more: true, pulls: [1]`, 'waiting', `it waits for the day ${LATER}`],
     ['runs', `works: [${id(1)}, ${id(3)}]`, 'in progress', `${id(1)} runs`],
     ['publishes', `works: [${id(5)}]`, 'in progress', `${id(5)} runs`],
     ['is-open', 'pulls: [1, 3]', 'in progress', '#3 is open', 'ERROR'],
@@ -414,7 +442,7 @@ test('the state of each item follows from its Works, its pull requests and the l
     ['replaced-and-closed', 'pulls: [4, 8, 9]', 'to do', '#8 is merged; #4, #9 are closed', 'ERROR'],
     ['closed-elsewhere', `works: [${id(11)}], pulls: [8]`, 'to do', '#8 is merged; test/other#2 is closed', 'ERROR'],
     ['replaced-and-more', 'pulls: [4, 8], more: true', 'in progress', '#8 is merged; nothing further is linked', 'ERROR'],
-    ['replaced-and-waits', 'pulls: [4, 8], waiting: Why?', 'waiting', 'Why?', 'ERROR; else waiting: Why?'],
+    ['replaced-and-waits', `pulls: [4, 8], waits_until: ${LATER}`, 'waiting', `it waits for the day ${LATER}`, `ERROR; else waiting: the day ${LATER}`],
     ['replaced-and-doing', 'pulls: [4, 8], doing: By hand', 'in progress', 'By hand', 'ERROR'],
     [
       'replaced-and-unread',
@@ -453,16 +481,40 @@ test('the state of each item follows from its Works, its pull requests and the l
     ['answer-and-not-held', `works: [${id(2)}, w-ffffffffffffffff]`, 'in progress', `the Host holds no Work w-ffffffffffffffff; ${id(2)} ${nothing}`],
     ['answer-and-merged', `works: [${id(2)}], pulls: [1]`, 'done', `#1 is merged, the last on ${at(HOUR).slice(0, 10)}`, 'ERROR'],
     ['answer-and-closed', `works: [${id(2)}], pulls: [4]`, 'in progress', `${id(2)} ${nothing}`, 'ERROR'],
+    // Both waits must have ended.
+    ['first', 'note: Not begun', 'to do', 'nothing is linked'],
+    ['finished', `done: ${today}`, 'done', `done on ${today}, says the list`],
+    ['waits-item', 'waits_for: first', 'waiting', 'it waits for the item first'],
+    ['waits-two', `waits_for: first, waits_until: ${LATER}`, 'waiting', `it waits for the item first and the day ${LATER}`],
+    ['waits-item-yet', 'waits_for: first, waits_until: 2026-01-01', 'waiting', 'it waits for the item first'],
+    ['waits-day-yet', `waits_for: finished, waits_until: ${LATER}`, 'waiting', `it waits for the day ${LATER}`],
+    ['waited', 'waits_for: finished, waits_until: 2026-01-01', 'to do', 'nothing is linked'],
+    ['waited-and-answered', `waits_for: finished, works: [${id(6)}]`, 'done', `${id(6)} succeeded on ${at(6 * 60_000).slice(0, 10)} and changes no repository`],
+    // The release that serves decides, whatever else is linked.
+    ['release-serves', `release: ${serving}, more: true, pulls: [4]`, 'done', `the release that serves contains ${serving.slice(0, 12)}`],
+    [
+      'release-serves-and-runs',
+      `release: ${older}, works: [${id(1)}], waits_for: first`,
+      'done',
+      `the release that serves contains ${older.slice(0, 12)}; ${id(1)} runs`,
+    ],
+    ['release-merged', `release: ${ahead}, works: [${id(4)}], pulls: [2]`, 'in progress', `#2, #1 are merged; ${notYet}`, `ERROR; ${notYet}`],
+    ['release-answered', `release: ${ahead}, works: [${id(6)}]`, 'in progress', `${id(6)} succeeded without a pull request; ${notYet}`],
+    ['release-said-done', `release: ${ahead}, done: ${today}`, 'to do', `${notYet}; the list says done on ${today}`],
+    ['release-runs', `release: ${ahead}, done: ${today}, works: [${id(1)}]`, 'in progress', `${id(1)} runs; ${notYet}; the list says done on ${today}`],
+    ['release-waits', `release: ${ahead}, waits_for: first`, 'waiting', `${notYet}; it waits for the item first`],
+    ['waits-release', 'waits_for: release-merged', 'waiting', 'it waits for the item release-merged'],
   ]
   // Works are given newest last: the last Work of an item is the one admitted last.
   works.reverse()
-  /** In the order of the rows; four answers, since one has no room for all of them. */
+  const second = rows.findIndex(([id]) => id === 'first')
+  /** In the order of the rows; five answers, since one has no room for all of them. */
   const hand = new Map<string, string>()
   const ended = new Map<string, string | undefined>()
   const seen = async () => {
     hand.clear()
     const all = new Map<string, string[]>()
-    for (const part of [rows.slice(0, 14), rows.slice(14, 28), rows.slice(28, 38), rows.slice(38)]) {
+    for (const part of [rows.slice(0, 14), rows.slice(14, 28), rows.slice(28, 38), rows.slice(38, second), rows.slice(second)]) {
       await todo(
         sources,
         'repo',
@@ -500,13 +552,10 @@ test('the state of each item follows from its Works, its pull requests and the l
       'done-first': 'done',
       'done-and-more': 'done',
       'done-and-failed': 'done',
-      'waits-open': 'waiting',
-      'waits-after': 'waiting',
-      'more-waits': 'waiting',
       'by-hand': 'doing',
-      'replaced-and-waits': 'waiting',
       'replaced-and-doing': 'doing',
       'doing-and-no-pull-request': 'doing',
+      finished: 'done',
     },
     'what a Work or a pull request says is not said by hand',
   )
@@ -527,6 +576,95 @@ test('the state of each item follows from its Works, its pull requests and the l
   )
 })
 
+test('a wait ends without a write when the other item is done or removed and when the day begins here; an item that is not on the page is looked at too, and one that the git host does not tell is still waited for', async (t) => {
+  const { sources, github } = board(t, [], [{ number: 1, state: 'OPEN' }])
+  const tasks = sources.tasks as Tasks
+  const zone = process.env.TZ
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  })
+  // The two are 26 hours apart: on the day that it is in the one, that day has not begun in the other.
+  process.env.TZ = 'Pacific/Kiritimati'
+  const today = new Date()
+  const day = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
+  const rows = ['merged, pulls: [1]', 'gone', 'after-merge, waits_for: merged', 'over, waits_for: after-merge', 'after-gone, waits_for: gone']
+  await todo(sources, 'repo', listing([...rows, `dated, waits_until: ${day}`]))
+  const written = () => ['after-merge', 'over', 'after-gone', 'dated'].map((id) => tasks.history({ project: 'repo', id, after: 0, limit: 50 }))
+  const before = written()
+  const seen = async (after: string) => (await todoOf(sources, { after })).items.map(({ id, state }) => `${id} ${state}`)
+  assert.deepEqual(await seen('gone'), ['after-merge waiting', 'over waiting', 'after-gone waiting', 'dated to do'])
+  process.env.TZ = 'Etc/GMT+12'
+  assert.equal((await seen('gone'))[3], 'dated waiting')
+  await tasks.change({ project: 'repo', id: 'gone', remove: true })
+  updateState(github, (all) => {
+    Object.assign(all.prs[0], { state: 'MERGED', mergedAt: at(0) })
+  })
+  assert.deepEqual(await seen('merged'), ['after-merge to do', 'over waiting', 'after-gone to do', 'dated waiting'])
+  assert.deepEqual(written(), before, 'nothing was written')
+  await tasks.add({ project: 'repo', id: 'gone', title: 'T', when: 'soon' })
+  assert.equal((await seen('merged'))[2], 'after-gone waiting', 'an id that is added again is waited for again')
+  // What a write answers looks at the other item as well.
+  const writes = listWrites(sources.home, sources.root, sources.work, () => tasks)
+  assert.equal((await writes['todo.change']({ project: 'repo', id: 'over', note: 'n' })).item.because, 'it waits for the item after-merge')
+  updateState(github, (all) => {
+    all.mode = 'unreachable'
+  })
+  assert.equal((await todoOf(sources, { after: 'merged' })).items[0]!.because, 'it waits for the item merged')
+})
+
+test('a list of 200 items that wait one for the next is read within a second, and so is a ring that the store holds', async (t) => {
+  const { sources } = board(t, [], [])
+  const ids = Array.from({ length: 200 }, (_, n) => `n-${n}`)
+  await todo(sources, 'repo', listing(ids.map((id, n) => (n === 0 ? id : `${id}, waits_for: n-${n - 1}`))))
+  const stored = (id: string, waits_for: string) => ({
+    project: 'repo',
+    id,
+    changes: [{ at: at(0), set: { title: 'T', when: 'now', waits_for }, place: { rank: id } }],
+  })
+  for (const [what, tasks, count] of [
+    ['a chain', sources.tasks, 199],
+    ['a ring', memoryTasks([stored('a', 'b'), stored('b', 'c'), stored('c', 'b')]), 3],
+  ] as const) {
+    const began = performance.now()
+    const { items } = await todoOf({ ...sources, tasks }, { limit: 200 })
+    assert.ok(performance.now() - began < 1000, `${what}: ${performance.now() - began} ms`)
+    assert.equal(items.filter(({ state }) => state === 'waiting').length, count, what)
+  }
+})
+
+test('the item of a release is done once the Host runs that commit or a later one, since the commit or the end of its last Work, and unknown where git cannot tell', async (t) => {
+  const work = record(1, { status: 'succeeded' }, { ago: HOUR })
+  const { sources } = board(t, [work], [])
+  const { git, serving, ahead } = releaseAt(sources.root)
+  await todo(
+    sources,
+    'repo',
+    listing([`next, release: ${ahead}`, `worked, release: ${ahead}, works: [${work.view.id}]`, 'waits, waits_for: next', `now, release: ${serving}`]),
+  )
+  const seen = async () => (await todoOf(sources)).items.map(({ id, state }) => `${id} ${state}`)
+  assert.deepEqual(await seen(), ['next to do', 'worked in progress', 'waits waiting', 'now done'])
+  git('checkout', '--quiet', ahead)
+  git('commit', '--quiet', '--allow-empty', '-m', 'later')
+  assert.deepEqual(await seen(), ['next done', 'worked done', 'waits to do', 'now done'])
+  assert.deepEqual(
+    (await todoOf(sources)).items.slice(0, 2).map(({ doneAt }) => doneAt),
+    [RELEASED, at(HOUR)],
+  )
+  const tasks = sources.tasks as Tasks
+  await tasks.ask({ project: 'repo', id: 'next', question: 'Keep it?', recommend: 'Yes.' }, { ended: false })
+  assert.deepEqual((await seen()).slice(0, 3), ['next waiting', 'worked done', 'waits waiting'], 'an open question comes before the release')
+  await tasks.answer({ project: 'repo', id: 'next', answer: 'Yes' })
+  git('checkout', '--quiet', serving)
+  writeFileSync(join(sources.root, '.git', 'shallow'), `${serving}\n`)
+  assert.deepEqual(await seen(), ['next unknown', 'worked unknown', 'waits waiting', 'now done'])
+  const notKnown = /^whether the release that serves contains [0-9a-f]{12} is not known: /
+  assert.match((await todoOf(sources)).items[0]!.because, notKnown)
+  rmSync(join(sources.root, '.git'), { recursive: true })
+  const { items } = await todoOf(sources)
+  assert.deepEqual([items[3]!.state, notKnown.test(items[3]!.because)], ['unknown', true], items[3]!.because)
+})
+
 const listing = (rows: string[]) => `items:\n${rows.map((row) => `  - { title: T, when: soon, id: ${row} }\n`).join('')}`
 
 test('a question about pull requests is asked while one of them is open or not known, and is over without a write once all are merged or closed; then another may be asked, and nothing is left to answer', async (t) => {
@@ -536,7 +674,7 @@ test('a question about pull requests is asked while one of them is open or not k
     { number: 2, state: 'OPEN' },
   ])
   const tasks = sources.tasks as Tasks
-  const operate = asking(sources.home, sources.work, () => tasks)
+  const operate = asking(sources.home, sources.root, sources.work, () => tasks)
   const ask = async (id: string, question: string, pulls?: number[]) =>
     operate['todo.ask'](operations['todo.ask'].params.parse({ project: 'repo', id, question, recommend: 'Yes.', pulls }))
   const answer = async (id: string) => operate['todo.answer']({ project: 'repo', id, answer: 'Yes' })
@@ -740,17 +878,7 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
   const answered = record(1, { status: 'succeeded' }, { ago: 8 * DAY })
   const { sources, github } = board(t, [answered], [])
   const { root } = sources
-  repositoryAt(root, 'test/project')
-  const git = (...args: string[]) => {
-    const { status, stdout, stderr } = spawnSync('git', ['-C', root, '-c', 'user.name=T', '-c', 'user.email=t@localhost', ...args], { encoding: 'utf8' })
-    assert.equal(status, 0, stderr)
-    return stdout.trim()
-  }
-  const [runs, ahead] = [1, 2].map(() => {
-    git('commit', '--quiet', '--allow-empty', '-m', 'c')
-    return git('rev-parse', 'HEAD')
-  })
-  git('checkout', '--quiet', runs!)
+  const { git, serving: runs, ahead } = releaseAt(root)
   const merged = (number: number, oid: string | undefined, ago = HOUR) => ({
     number,
     title: 'T',
@@ -803,7 +931,7 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
   await todo(
     sources,
     'repo',
-    listing([...[3, 1, 5, 0, 5, 2, 4].map((ago, n) => `done-${ago}-${n}, done: ${day(ago * DAY)}`), ...open, 'asks, waiting: Which?']),
+    listing([...[3, 1, 5, 0, 5, 2, 4].map((ago, n) => `done-${ago}-${n}, done: ${day(ago * DAY)}`), ...open, `asks, waits_until: ${LATER}`]),
   )
   const shown = async () => {
     const { items, omitted, omittedNotDone } = listOf(await answerOf(sources)).list!
@@ -826,11 +954,11 @@ test('an item says what it waits for however long its other words are, and todo.
   await todo(
     sources,
     'repo',
-    `items:\n  - { id: ${id}, title: T, when: soon, works: [${record(1).view.id}], doing: ${'d'.repeat(300)}, waiting: Why? }\n  - { id: a, title: T, when: soon }\n`,
+    `items:\n  - { id: ${id}, title: T, when: soon, works: [${record(1).view.id}], doing: ${'d'.repeat(300)}, waits_until: ${LATER} }\n  - { id: a, title: T, when: soon }\n`,
   )
   const [long, a] = (await todoOf(sources)).items!
   assert.equal(long!.id, id)
-  assert.match(long!.because, /^w-0{15}1 runs; d+…; the list says it waits for: Why\?$/)
+  assert.match(long!.because, /^w-0{15}1 runs; d+…; the list says it waits for: the day 2999-01-01$/)
   assert.deepEqual(a!.pulls, [{ repository, number: 99, unknown: '[email] has no pull request #99' }])
 })
 

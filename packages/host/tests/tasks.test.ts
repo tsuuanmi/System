@@ -7,6 +7,7 @@ import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { DatabaseSync } from 'node:sqlite'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Result } from '@system/api'
 import { call, request, socketPath } from '@system/api/socket'
@@ -93,12 +94,12 @@ test('every change of an item is kept with its time and its sender, also after i
 
   const began = new Date().toISOString()
   await ask('todo.add', { id: 'kept', title: 'Stays', when: 'soon' }, MACHINE)
-  const added = await ask('todo.add', { id: 'till', title: 'Mend the till', when: 'now', note: 'Ask ann@example.com', waiting: '', more: false })
+  const added = await ask('todo.add', { id: 'till', title: 'Mend the till', when: 'now', note: 'Ask ann@example.com', waits_until: '', more: false })
   assert.deepEqual(added, { item: { id: 'till', title: 'Mend the till', when: 'now', note: 'Ask [email]', state: 'to do', because: 'nothing is linked' } })
   for (const project of ['garden', 'bare']) assert.deepEqual(await idsOf(home, project), [], `${project} has an empty list`)
   await ask('todo.add', { project: 'bare', id: 'one', title: 'T', when: 'now' })
-  await ask('todo.change', { id: 'till', waiting: 'Which till?', works: ['w-0123456789abcdef'], before: 'kept' }, MACHINE)
-  await ask('todo.change', { id: 'till', waiting: '', works: [], more: true, done: '2026-12-24', note: '' })
+  await ask('todo.change', { id: 'till', waits_for: 'kept', waits_until: '2999-01-01', works: ['w-0123456789abcdef'], before: 'kept' }, MACHINE)
+  await ask('todo.change', { id: 'till', waits_for: '', waits_until: '', works: [], more: true, done: '2026-12-24', note: '' })
   const removed = (await ask('todo.change', { id: 'till', remove: true })) as Result<'todo.change'>
   assert.deepEqual([removed.removed, removed.item.title, removed.item.done], [true, 'Mend the till', '2026-12-24'], 'a removed item is given as it was')
 
@@ -107,8 +108,8 @@ test('every change of an item is kept with its time and its sender, also after i
     changes.map(({ at: _at, ...change }) => change),
     [
       { set: { title: 'Mend the till', when: 'now', note: 'Ask [email]' }, after: 'kept' },
-      { machine: MACHINE, set: { waiting: 'Which till?', works: ['w-0123456789abcdef'] }, first: true },
-      { set: { waiting: '', works: [], more: true, done: '2026-12-24', note: '' } },
+      { machine: MACHINE, set: { waits_for: 'kept', waits_until: '2999-01-01', works: ['w-0123456789abcdef'] }, first: true },
+      { set: { waits_for: '', waits_until: '', works: [], more: true, done: '2026-12-24', note: '' } },
       { removed: true },
     ],
   )
@@ -126,7 +127,19 @@ test('every change of an item is kept with its time and its sender, also after i
   await assert.rejects(ask('todo.change', { id: 'till', remove: true }), refusal('not_found', /^id: .*till.*removed at/))
 
   await stop(host)
+  // A stored change may have set a text that no operation takes.
+  const store = new DatabaseSync(join(home, 'state.sqlite'))
+  const row = store.prepare('SELECT * FROM u_system_tasks_items WHERE value LIKE \'%"bare"%\'').get()!
+  const change = { at: began, set: { title: 'Old', when: 'now', waiting: 'Which till?' }, place: { rank: 'n' } }
+  const stored = { ...row, key: String(row.key).replace('one', 'old'), value: JSON.stringify({ project: 'bare', id: 'old', changes: [change] }) }
+  const columns = Object.keys(stored)
+  store.prepare(`INSERT INTO u_system_tasks_items (${columns}) VALUES (${columns.map(() => '?')})`).run(...Object.values(stored))
+  store.close()
   host = await serve(t, home)
+  const old = { project: 'bare', id: 'old' }
+  const noted = (await ask('todo.change', { ...old, note: 'n' })) as Result<'todo.change'>
+  assert.deepEqual(noted.item, { id: 'old', title: 'Old', when: 'now', note: 'n', state: 'to do', because: 'nothing is linked' })
+  assert.deepEqual((await history(old)).changes[0]!.set, change.set)
   assert.deepEqual(await said(), before, 'a restart changes no answer')
 
   const { path } = JSON.parse(ran(home, process.execPath, [launcher, 'backup']))
@@ -312,10 +325,17 @@ test('an item stands where before, after or its when put it, also when many come
     for (const id of ids) histories.push(await request(socketPath(home), 'todo.history', { project: 'shop', id }))
     return [ids, histories]
   }
+  // A wait for an item that was taken out closes a ring when the item is added again.
+  await send('shop', { id: 'a', waits_for: 'd' })
+  await send('shop', item('gone'))
+  await send('shop', { id: 'c', waits_for: 'gone' })
+  await send('shop', { id: 'gone', remove: true })
+  await send('shop', { id: 'b', waits_for: 'a' })
   const before = await all()
+  const noWaiting = /waits_for .*waits_until .*todo\.ask/
   // What was carried out and is sent again.
   await send('shop', { id: 'd', before: 'a' })
-  await send('shop', { id: 'b', doing: 'By hand', waiting: '', works: [], more: false })
+  await send('shop', { id: 'b', doing: 'By hand', waits_until: '', works: [], more: false })
   for (const [fields, code, why] of [
     [item('n-39', 'now', { after: 'a' }), 'refused', /^id: n-39 is already an item/],
     [item('x', 'now', { before: 'nowhere' }), 'not_found', /^before: .*no other item nowhere/],
@@ -333,6 +353,14 @@ test('an item stands where before, after or its when put it, also when many come
     [{ id: 'a', doing: 'X', before: 'nowhere' }, 'not_found', /^before: .*no other item nowhere/],
     [{ id: 'a', after: 'a' }, 'not_found', /^after: .*no other item a/],
     [{ id: 'a', remove: true, doing: 'X' }, 'invalid_params', /takes no other field/],
+    [{ id: 'a', waits_for: 'a' }, 'refused', /^waits_for: .*a → a$/],
+    [{ id: 'd', waits_for: 'b', note: 'n' }, 'refused', /^waits_for: .*d → b → a → d$/],
+    [item('gone', 'now', { waits_for: 'c' }), 'refused', /^waits_for: .*gone → c → gone$/],
+    [{ id: 'a', waits_for: 'gone' }, 'not_found', /^waits_for: .*no other item gone/],
+    [{ id: 'a', waits_until: 'soon' }, 'invalid_params', /at waits_until/],
+    [{ id: 'a', release: 'abc1234' }, 'invalid_params', /whole hash/],
+    [{ id: 'a', waiting: '' }, 'invalid_params', noWaiting],
+    [item('x', 'now', { waiting: 'Why?' }), 'invalid_params', noWaiting],
     [{ id: 'nowhere', doing: 'X' }, 'not_found', /^id: .*no item nowhere/],
   ] as const)
     await assert.rejects(send('shop', fields), refusal(code, why), JSON.stringify(fields))
@@ -342,7 +370,7 @@ test('an item stands where before, after or its when put it, also when many come
 
   // More than one answer can carry.
   await send('full', item('x', 'now', { note: 'n'.repeat(900_000) }))
-  for (const n of [1, 2, 3, 4, 5]) await send('full', { id: 'x', note: String(n).repeat(60_000), waiting: String(n).repeat(60_000) })
+  for (const n of [1, 2, 3, 4, 5]) await send('full', { id: 'x', note: String(n).repeat(60_000), doing: String(n).repeat(60_000) })
   const pages: Result<'todo.history'>[] = []
   do pages.push(await call(socketPath(home), 'todo.history', { project: 'full', id: 'x', after: pages.at(-1)?.next ?? 0 }))
   while (pages.at(-1)!.next !== undefined)
@@ -464,7 +492,7 @@ test('the refusal of a submission that names neither names only the items that a
   const works = [{ view: fold(record).view, events: record.events, publishing: false, title: async () => 'T' }]
   const projects = [{ name: 'shop', path: repository, pullRequest: { remote: 'origin', base: 'dev' } }]
   let read = 0
-  const work: Parameters<typeof submitFor>[0] = {
+  const work: Parameters<typeof submitFor>[1] = {
     facts: () => (read++, { works, accounts: [], projects }),
     submit: async (_params, client) => {
       await client!.place('shop', undefined)()
@@ -472,7 +500,8 @@ test('the refusal of a submission that names neither names only the items that a
     },
   }
   const tasks = memoryTasks()
-  const submit = (item?: string) => submitFor(work, () => tasks, { workflow: 'development', task: { title: 'T' }, item } as Parameters<typeof submitFor>[2])
+  const submit = (item?: string) =>
+    submitFor(process.cwd(), work, () => tasks, { workflow: 'development', task: { title: 'T' }, item } as Parameters<typeof submitFor>[3])
   const refused = async (there: string) => assert.rejects(submit(), refusal('refused', new RegExp(`of the Project shop \\(${there}; a new id adds`)))
 
   await listed(

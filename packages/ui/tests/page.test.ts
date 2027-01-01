@@ -3836,7 +3836,7 @@ test('an opened task says each of its facts once, in one line under its title, a
     [{ because: 'nothing is linked' }, 'To do', 'Nothing is linked.'],
     [{ when: 'after-stable', because: 'a word' }, 'Later | Due after stable', 'A word.'],
     [{ state: 'waiting', because: `${a} runs; #7 is open` }, 'Waiting', '1 Work runs. #7 is open.'],
-    [{ state: 'waiting', because: 'a word', byHand: 'waiting' }, 'Waiting', 'A word.'],
+    [{ state: 'waiting', because: 'a word' }, 'Waiting', 'A word.'],
     [{ state: 'unknown', because: 'gh is not signed in' }, 'Not known', 'Could not be checked: gh is not signed in.'],
     // Only what a fact says is left out: not what is of another task, nor anything of a wait.
     [{ ...all, because: '#41 is open; #8 is open; the last look', pulls: [pullAt(41)] }, 'In progress | PR 41 open', '#8 is open. The last look.'],

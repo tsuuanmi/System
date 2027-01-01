@@ -12,18 +12,26 @@ The work list of a Project holds what is to be done, in order of priority. It is
 - `title`: the result of the work, on one line of about 50 characters, such as "Exports open in a spreadsheet". The rest goes into `note`.
 - `when`: a slug of your choice, such as `now`. One that begins with `after-` puts an item that waits or is to do under Later on the dashboard.
 - `works`, `pulls`: IDs of Works that belong to the item though their record names none, and numbers of pull requests that no Work of it made, in the repository the Project publishes to.
-- `waiting`: the cause it waits for, but a question to the operator is [asked](#ask-the-operator). Remove it when that ends.
+- `waits_for`: the `id` of another item of the list. The wait ends when that item is done or removed, and holds again when it is no longer done or its `id` is added again.
+- `waits_until`: a day, `YYYY-MM-DD`. The wait ends when that day begins on the Host's machine. With both fields, both must have ended.
+- `release`: for the item of a release of System, the whole hash of its commit ([when to set it](../../.agents/skills/release/SKILL.md#4-move-main-update-the-host)).
 - `doing`: work by hand that the Host cannot see, and since when. Remove it when that ends.
 - `more`: `true` when something follows, so that neither a merge nor finished research closes the item.
 - `done`: the date `YYYY-MM-DD`, only where nothing else closes the item.
 - `found`: the day System found the fault in itself, written by a program.
 - `note`: free text, which `status` does not show.
 
-Only the first three are required. A request with another field or a value that does not fit is refused and changes nothing, as is an addition with an `id` that the list has.
+Only the first three are required. A request with another field or a value that does not fit is refused and changes nothing, as is an addition with an `id` that the list has, a wait for an item that the list does not have, and one that would make items wait for each other in a ring. What waits for the operator is a [question](#ask-the-operator). For any other cause, add an item that is done when the cause ends, and wait for that.
 
 ## The state
 
-The Host derives **waiting**, **done**, **in progress**, **to do** or `unknown`, and `because` says why. **An item with an [open question](#ask-the-operator) is waiting**, also while a Work of it runs. To an item belong the Project's Works [submitted for it](submit-and-follow.md#what-it-is-for), their pull requests and those in `pulls`. Of the Works whose record names no item, it also has those in `works`, and the repairs and reviews of its Works. A Work whose record names an item is of no other, and is of that item again when it was removed and added again. `unknown` means that the git host did not answer. A pull request closed without a merge keeps its item from being done: set `done`, or take it out of `pulls`. It no longer counts once a pull request of the item with a higher number in the same repository is merged, unless the item has `waiting` or `doing`.
+The Host derives **waiting**, **done**, **in progress**, **to do** or `unknown`, and `because` says why. **An item with an [open question](#ask-the-operator) is waiting**, also while a Work of it runs.
+
+**A wait ends by itself**: the Host looks at the other item and at the day each time the list is read. Until then an item with nothing else going on is waiting, but for one without `release` that the list says is `done`. One with a Work that runs or an open pull request is in progress, and `because` says what it waits for too. One whose pull requests are all merged is done all the same, unless it has `more`.
+
+**An item with `release` is done when the Host runs that commit or one that contains it, and not before**, whatever its Works and pull requests are and also when `done` is set. Only an open question keeps it waiting then. When git cannot tell, it is `unknown`.
+
+To an item belong the Project's Works [submitted for it](submit-and-follow.md#what-it-is-for), their pull requests and those in `pulls`. Of the Works whose record names no item, it also has those in `works`, and the repairs and reviews of its Works. A Work whose record names an item is of no other, and is of that item again when it was removed and added again. `unknown` means that the git host did not answer, or that git could not tell whether the release serves; one that waits for such an item waits on. A pull request closed without a merge keeps its item from being done: set `done`, or take it out of `pulls`. It no longer counts once a pull request of the item with a higher number in the same repository is merged, unless the item still waits or has `doing`.
 
 ## Change the list
 
@@ -31,7 +39,7 @@ Use `todo_add` and `todo_change`; a Work submitted with a new id adds its item t
 
 ```sh
 system todo add --project <name> --id csv-export --title "Exports open in a spreadsheet" --when now
-system todo change --project <name> --id csv-export --waiting "" --before <another id>
+system todo change --project <name> --id csv-export --waits_for <another id> --before <a third id>
 system todo history --project <name> --id csv-export
 ```
 
