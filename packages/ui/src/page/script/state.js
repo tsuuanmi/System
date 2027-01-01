@@ -19,11 +19,11 @@ const S = {
   // The results of the page that is open, in the order in which they stand.
   kept: undefined,
   // What was typed and not sent, by its field, the Project chosen for a new direction, the answered result whose buttons are back, and
-  // what became of the last press of Research.
+  // what became of the last press on each thing of Research that did not go through or has no answer yet.
   draft: {},
   into: '',
   change: undefined,
-  told: undefined,
+  told: {},
 }
 
 // The address is the view and, after "?task=", the Project and ID of the task whose dialog is open. The one of a Topic of Research is in research.js.

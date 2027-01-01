@@ -152,6 +152,24 @@ test(
   },
 )
 
+test('presses that come together are each kept, and of two answers the one with the higher number holds what the other does', linux, async (t) => {
+  const { press, files } = await site(t)
+  const all = await Promise.all([press(answer('O1', 'used', 'Use')), press(answer('O2', 'later', 'Later')), press(answer('O3', 'dropped', 'Drop'))])
+  assert.deepEqual([all.map(({ status }) => status), files().length], [[200, 200, 200], 3])
+  const given = all
+    .map(({ body }) => ({
+      order: body.order,
+      holds: new Set(body.learning.research.results.filter((one: any) => ['used', 'later', 'dropped'].includes(one.state)).map((one: any) => one.id)),
+    }))
+    .sort((a, b) => a.order - b.order)
+  assert.deepEqual(
+    given.map(({ order }) => order),
+    [1, 2, 3],
+  )
+  // One can also hold a press that came right after it.
+  for (const [n, { holds }] of given.entries()) assert.ok(holds.size > n && holds.isSupersetOf(given[n - 1]?.holds ?? new Set()), `answer ${n + 1}`)
+})
+
 test(
   'a press is refused, and nothing is written, for what does not come from the page, what the page does not show, an answer of another kind, a text that is empty or too long, and a thing that changed',
   linux,
