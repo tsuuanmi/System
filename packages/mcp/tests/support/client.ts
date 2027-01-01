@@ -9,6 +9,8 @@ export const ENTRY = join(import.meta.dirname, '..', '..', 'bin', 'mcp.ts')
 export interface Client {
   /** Every line the server wrote to stdout. */
   lines: string[]
+  /** What the server wrote to stderr so far. */
+  errors(): string
   /** The result of the `initialize` handshake. */
   initialized: any
   /** Send one request and wait for its reply, 60 seconds unless told otherwise. */
@@ -19,9 +21,9 @@ export interface Client {
   close(): void
 }
 
-/** Start the server with `args` against the Host of `home` and complete the 2025 handshake. `node` has options of Node for its process. */
-export async function connect(t: TestContext, home: string, args: string[] = [], node: string[] = []): Promise<Client> {
-  const child = spawn(process.execPath, [...node, ENTRY, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
+/** Start the server with `args` against the Host of `home` and complete the 2025 handshake. `node` has options of Node for its process, `entry` the file that it runs. */
+export async function connect(t: TestContext, home: string, args: string[] = [], node: string[] = [], entry = ENTRY): Promise<Client> {
+  const child = spawn(process.execPath, [...node, entry, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
   const lines: string[] = []
   const waiting = new Map<number, (message: any) => void>()
   createInterface({ input: child.stdout }).on('line', (line) => {
@@ -31,7 +33,8 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
       waiting.get(message.id)?.(message)
     } catch {}
   })
-  child.stderr.resume()
+  let errors = ''
+  child.stderr.setEncoding('utf8').on('data', (text) => (errors += text))
   const close = () => void child.kill()
   t.after(close)
   let next = 0
@@ -44,7 +47,14 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
     })
   const initialized = (await rpc('initialize', INITIALIZE)).result
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
-  return { lines, initialized, rpc, call: async (name, args, timeoutMs) => (await rpc('tools/call', { name, arguments: args }, timeoutMs)).result, close }
+  return {
+    lines,
+    errors: () => errors,
+    initialized,
+    rpc,
+    call: async (name, args, timeoutMs) => (await rpc('tools/call', { name, arguments: args }, timeoutMs)).result,
+    close,
+  }
 }
 
 /** What a client of the stateless protocol 2026-07-28 adds to each request: the headers, and the envelope in `params`. */

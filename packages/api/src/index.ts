@@ -613,6 +613,10 @@ const todoResult = z
 
 const sandboxState = z.enum(['on', 'off', 'unknown'])
 
+/**
+ * Contract between releases: an open MCP session of another release imports this file and reads `operations`,
+ * `readOnlyOperations` and `machineOperations` (packages/mcp/bin/mcp.ts).
+ */
 export const operations = {
   status: operation({
     summary:

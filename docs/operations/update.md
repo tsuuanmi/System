@@ -63,7 +63,7 @@ Only when the older release does not come up because it cannot read the store. *
    ```
 
 5. [Start](restore-a-backup.md#4-before-the-first-start). `root` in the status must end in `<commit>`.
-6. [Move the other machines](#move-the-other-machines), connect the `system` MCP server again in each open session, put the Schedules back, then start what submits. A Schedule can [stand still](../../packages/host/docs/backup.md#a-schedule-that-stands-still).
+6. [Move the other machines](#move-the-other-machines), connect the `system` MCP server again in an open session [that needs it](../../packages/mcp/docs/connect-a-client.md#after-an-update), put the Schedules back, then start what submits. A Schedule can [stand still](../../packages/host/docs/backup.md#a-schedule-that-stands-still).
 
 ## Move the other machines
 
