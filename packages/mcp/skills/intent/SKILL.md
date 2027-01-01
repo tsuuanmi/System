@@ -37,7 +37,7 @@ A Work's Task never changes: a later correction is a new Task. Write it in `hand
 
 Follow `packages/mcp/skills/system/SKILL.md`, "What may a Task say?" and the section after it.
 
-- **A feature.** Name in `context` who asked for it and what was left out or deleted.
+- **A feature.** Name in `context` who asked for it and what was left out or deleted. Name there too what will be counted to know that the feature is used, and below which level after which time it is proposed for removal.
 - **Development.** `goal` is their wish and its reason; `constraints` hold their limits, standing decisions and what is out of scope; the first criteria are what they will do or see.
 - **Research.** `decides` names what the answer is put to use in; ask when neither their words nor the notes say it. `evidence` says what would change their mind, `context` what they know or ruled out. For a direction to follow over time, ask first for a Schedule (`.agents/skills/research/schedules.md`). To build a result, begin again at step 1 with their first words, and name the research Works in `context`.
 - **Their words.** Quote only where every word may be published; else speak in general terms and keep the original in the notes. A secret, or company data that may not reach a provider, is only named, there too.

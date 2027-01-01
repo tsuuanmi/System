@@ -1,6 +1,6 @@
 ---
 summary: What each file in the Host home is, whether it may be deleted, and what System keeps outside it
-covers: [packages/host/src/home.ts]
+covers: [packages/host/src/home.ts, packages/host/src/last-use.ts]
 ---
 # The Host home
 
@@ -19,7 +19,7 @@ The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: th
 | `ui/approvals.*` | Yes: nothing reads them |
 | `.credentials.yaml`, yours and the dashboard's | No: sign in again |
 | `accounts/`, filled by [signing in](../../../docs/operations/add-an-account.md#steps) | No: sign in again, and earlier sessions are lost |
-| `state.sqlite`, `-wal`, `-shm` | No: every record, and the work lists with their changes |
+| `state.sqlite`, `-wal`, `-shm` | No: every record, the work lists with their changes, and [the last use of each operation](#the-last-use-of-each-operation) |
 | `attachments/` | No: texts, logs and evidence. [Cleaning](../../research/docs/cleaning.md) removes what may go |
 | `schedules/<name>.json` | Only that of a removed Schedule |
 | `folders/<project>-<id>.git` | Once the Work that reads [this copy of a folder](../../work/docs/submit-a-work.md#a-folder) has ended. The Host removes it then, at the next such admission or start |
@@ -54,6 +54,12 @@ The Host writes when a client asks: what the operator said on research, a new Pr
 It does not read `operations/<product>.yml`, which the dashboard shows ([its form](../../ui/src/operations.ts)), nor a `TODO.yml`: the work list is in the store.
 
 The dashboard shows `research/` too ([its form](../../research/src/learning.ts)). There the dashboard, with its setting `feedback`, and the Host, for `research.say`, leave [a file for each thing the operator said](../../ui/docs/answer-research.md#the-file-of-a-press) in `inbox/`, which waits for a program outside the Host: delete none that waits.
+
+## The last use of each operation
+
+The store tells which operations nobody uses. Its table `u_system_operations_last_use` has one record for each operation that was answered over `host.sock`: the operation's name and the UTC day of its last answer. It holds no content of a call: no parameter, result, Project, machine or caller. A call that is refused or fails leaves no record.
+
+The Host writes the record after the first answer of the day, so at most once a day for each operation, and a stop writes what is still queued. When a write fails, the answer goes out all the same, and the Host says it on stderr and tries that operation again on another day or after its next start. When the records cannot be opened, it says so once and keeps none until its next start.
 
 ## Outside the Host home
 
