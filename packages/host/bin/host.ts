@@ -21,6 +21,7 @@ import { backupHome, BackupFailed } from '../src/backup.ts'
 import { handlers, mountedOf } from '../src/handlers.ts'
 import { openHome } from '../src/home.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
+import { openLastUse } from '../src/last-use.ts'
 import { acquireLock, acquireToServe, LockHeld } from '../src/lock.ts'
 import { handlersFor } from '../src/machines.ts'
 import { unitLauncher, update, UpdateFailed } from '../src/release.ts'
@@ -236,9 +237,12 @@ const machines = {
   home,
   config: () => (scratch ? { machines: undefined, mcp: undefined } : configNow(ctx, PROFILE, join(home, 'cordis.patch.yml'), 'machines', 'mcp')),
 }
-const served = await serve(path, async (name, params, signal, machine) =>
-  perform(machine === undefined ? operations : handlersFor(machine, name, machines), name, params, signal),
-)
+const lastUse = await openLastUse(ctx.storageDomain)
+const served = await serve(path, async (name, params, signal, machine) => {
+  const answer = await perform(machine === undefined ? operations : handlersFor(machine, name, machines), name, params, signal)
+  lastUse.keep(name)
+  return answer
+})
 if (command === 'serve') keepAwake()
 let stopping = false
 async function stop(): Promise<void> {
@@ -250,6 +254,7 @@ async function stop(): Promise<void> {
   await settings?.stop()
   const askingStopped = [ctx.get('schedule')?.stop(), ctx.get('researchFlow')?.stop()]
   await served.close()
+  await lastUse.close()
   await Promise.all(askingStopped)
   // The running Attempt is cancelled and its outcome recorded before the rows it uses go away.
   await ctx.work.stop()
