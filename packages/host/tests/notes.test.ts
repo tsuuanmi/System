@@ -342,7 +342,7 @@ test('many adds at the same time and an edit of another program are all kept, an
   track()
   const edits = join(home, 'edits')
   const edit = (when: string) =>
-    `case "$*" in *cat-file*) if ${when}; then echo x >> '${edits}'; echo "By hand $(wc -l < '${edits}')." >> '${join(home, COORDINATOR)}'; fi;; esac`
+    `case "$*" in *cat-file*) if ${when}; then echo x >> '${edits}'; echo "By hand $(($(wc -l < '${edits}')))." >> '${join(home, COORDINATOR)}'; fi;; esac`
   turn(edit(`[ ! -f '${edits}' ]`))
   const next = await add({ text: 'Thing 0, mended.', replaces: added[0]!.id })
   turn('')
