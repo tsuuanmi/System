@@ -5,7 +5,7 @@
  */
 import { mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { answerCalls, writeGh, type Answer, type Call } from '../../../reports/tests/support/calls.ts'
+import { answerCalls, writeGh, type Answer, type Call } from '../../../gate/tests/support/calls.ts'
 // @ts-expect-error: a program of plain JavaScript.
 import { gh } from '../fixtures/gh.mjs'
 import { readState } from '../fixtures/ghstate.ts'

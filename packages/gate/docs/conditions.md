@@ -1,6 +1,6 @@
 ---
 summary: What an answer of the gate rests on that its lines do not say - which review counts, what the run of check covers, what is asked
-covers: [packages/gate/src/index.ts, packages/gate/src/changes.ts, packages/gate/src/rule.ts]
+covers: [packages/gate/src/index.ts, packages/gate/src/changes.ts, packages/gate/src/github.ts, packages/gate/src/rule.ts]
 ---
 # What an answer needs
 

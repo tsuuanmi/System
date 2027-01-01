@@ -62,7 +62,7 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
    [cannot open a store](../../../docs/operations/update.md#what-closes-the-way-back) that ever held one of them.
 2. Note in `handoff.md` the release that serves now: the one to go back to.
 3. Until step 9, submit nothing and stop what submits:
-   - the timer, where there is one: `systemctl --user stop system-reports.timer system-reports.service`;
+   - each timer of the operator that submits, where there is one: `systemctl --user stop <name>.timer <name>.service`;
    - the Schedules, when one is due before step 8 is done or shows no `nextAt` in `system host status`: set them aside as
      [steps 2 and 10 of a move](../../../docs/operations/move-the-host.md) do. One whose time passes fires once when back.
 4. At `works.running` 0, `system backup --to <Host home>/backups/before-update`, where no daily backup removes it: it can be the
@@ -76,7 +76,7 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
 7. [Move the checkout](../../../docs/operations/update.md) on each other machine, of the `checks` and `claude-code` rows and of
    [website Accounts](../../../packages/website/docs/other-machine.md), to the release that serves now.
 8. Connect the `system` MCP server again in each open session: until then it keeps the process of the release before.
-9. Start the timer and put back the Schedules.
+9. Start those timers and put back the Schedules.
 10. Only after an update that stayed, add a setting that only the new release understands.
 
 ## 5. Look, then record
@@ -106,7 +106,7 @@ to 9 of the update and report the reason it printed.
 1. Do step 3 of the update with every Schedule set aside, and wait for `works.running` 0. Make no backup: it could remove the one
    made before the update.
 2. [Go back](../../../docs/operations/update.md#go-back). On `"restarted": false`, have whoever started the Host restart it on that release.
-3. Once the Host is `ready` with that `root`, do steps 6 to 9 of the update, in step 9 the Schedules before the timer.
+3. Once the Host is `ready` with that `root`, do steps 6 to 9 of the update, in step 9 the Schedules before the timers.
 
 **In either case**, only when no Host answers because the older release cannot read the store, do steps 1 to 5 of
 [Go back with a backup](../../../docs/operations/update.md#go-back-with-a-backup), with the backup noted in step 4 of the update, and only

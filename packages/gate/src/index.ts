@@ -7,8 +7,8 @@ import { everyWork, type Input, type OperationName, type Result } from '@system/
 import { call, hostHome, socketPath } from '@system/api/socket'
 import { attemptsIn, evidenceOf, leftOver, newestAttempt, workNamed, wroteWith, type Evidence } from '@system/api/evidence'
 import { git, GitError, toplevel } from '@system/git'
-import { Repository } from '@system/reports/github'
 import { changesOf, type Run } from './changes.ts'
+import { Repository } from './github.ts'
 import { asks, meeting, ordinary, outdating } from './rule.ts'
 
 /** The exit status of each answer. A failure, which gives none, is 1. */

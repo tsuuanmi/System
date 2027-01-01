@@ -53,7 +53,7 @@ Only when the older release does not come up because it cannot read the store. *
 1. Stop [what submits](move-the-host.md#empty-and-stop-the-old-host), then [the Host and the backup timer](restore-a-backup.md#1-stop-the-host).
 2. `system update --to <commit>`.
 3. [Restore](restore-a-backup.md#2-move-aside-and-copy) `before-update/<time>`. The logins stay in the home.
-4. Put back from `<Host home>-replaced/<set aside>` the notes, with this block, `reports.yml` and, by hand, the later settings that do not close the way back. Never `schedules/`. **Then [set the Schedules aside](move-the-host.md#empty-and-stop-the-old-host)**: one whose time has passed fires at the start.
+4. Put back from `<Host home>-replaced/<set aside>` the notes, with this block, and by hand the later settings that do not close the way back. Never `schedules/`. **Then [set the Schedules aside](move-the-host.md#empty-and-stop-the-old-host)**: one whose time has passed fires at the start.
 
    ```sh
    home=$(CDPATH= cd -- "${SYSTEM_HOME:-$HOME/.system}" && pwd) &&

@@ -99,5 +99,3 @@ A direction is a goal with its Topics. Research follows it once the operator app
 5. Within 20 minutes as a rule a program outside the Host carries it out. `refused` in `direction_list` has what it did not: tell the operator.
 
 This is not `research_change`, which marks the result of one Work. [What each call takes](../../packages/research/docs/directions.md#hand-in-what-the-operator-said).
-
-To get the results as pull requests of a private repository: [`reports`](../../packages/reports/README.md).
