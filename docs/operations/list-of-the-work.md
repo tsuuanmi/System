@@ -23,7 +23,7 @@ Only the first three are required. A request with another field or a value that 
 
 ## The state
 
-The Host derives **waiting**, **done**, **in progress**, **to do** or `unknown`, and `because` says why. To an item belong the Project's Works [submitted for it](submit-and-follow.md#what-it-is-for), their pull requests and those in `pulls`. Of the Works whose record names no item, it also has those in `works`, and the repairs and reviews of its Works. A Work whose record names an item is of no other, and is of that item again when it was removed and added again. `unknown` means that the git host did not answer. A pull request closed without a merge keeps its item from being done: set `done`, or take it out of `pulls`.
+The Host derives **waiting**, **done**, **in progress**, **to do** or `unknown`, and `because` says why. To an item belong the Project's Works [submitted for it](submit-and-follow.md#what-it-is-for), their pull requests and those in `pulls`. Of the Works whose record names no item, it also has those in `works`, and the repairs and reviews of its Works. A Work whose record names an item is of no other, and is of that item again when it was removed and added again. `unknown` means that the git host did not answer. A pull request closed without a merge keeps its item from being done: set `done`, or take it out of `pulls`. It no longer counts once a pull request of the item with a higher number in the same repository is merged, unless the item has `waiting` or `doing`.
 
 ## Change the list
 

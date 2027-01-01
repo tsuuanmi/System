@@ -47,13 +47,24 @@ export function meeting(ours: string[], theirs: string[]): string[] {
 const CI = 'CI or what `pnpm check` runs'
 const RULE = 'the merge rule'
 
+/**
+ * What a CLI of a Runtime row takes from the repository it starts in, without being asked to open it: instruction files by
+ * their name, its project settings with the rules, agents and hooks beside them, and a plugin, in any directory. A place that
+ * holds them counts itself, since it can be a link. Of the skills only those count that a reviewer is told to follow: one whose
+ * description speaks of reviewing, or of judging the report of another. Any other skill, and a command, is left out, though the
+ * CLI shows its description to every reviewer. The case of a name is ignored, as some file systems do.
+ */
+const INSTRUCTS =
+  /(?:^|\/)(?:(?:CLAUDE(?:\.local)?|AGENTS(?:\.override)?|GEMINI)\.md$|\.(?:claude|codex|gemini)(?:$|\/(?!(?:skills|commands)\/))|\.agents(?:$|\/(?:rules(?:$|\/)|skills$|[^/]+\.json$))|\.(?:agents|claude|codex|gemini)\/skills\/(?:frontend-design|verify)(?:$|\/)|\.claude-plugin(?:$|\/))/i
+
 /** The files that the operator is asked about whenever they change, by what they hold. */
 const FILES: [string, RegExp][] = [
   [CI, /^(?:\.github\/|scripts\/|package\.json$|tsconfig\.json$|biome\.json$|\.nvmrc$)/],
   [
     RULE,
-    /^(?:CLAUDE\.md$|packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/peer|bin\/guard)\.ts$|packages\/work\/workflows\/review\.yml$)/,
+    /^(?:packages\/(?:gate|merge)\/(?:src\/|bin\/|docs\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/api\/src\/evidence\.ts$|packages\/ui\/(?:src\/peer|bin\/guard)\.ts$|packages\/work\/workflows\/review\.yml$)/,
   ],
+  ['what its reviewer is told', INSTRUCTS],
   ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
 ]
 
@@ -63,7 +74,6 @@ const PARTS: [string, string, string[]][] = [
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
-  [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
   [RULE, 'docs/architecture/authority.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],

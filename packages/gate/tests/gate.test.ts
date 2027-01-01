@@ -6,13 +6,13 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFileSync, spawn } from 'node:child_process'
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { after, describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '@system/api'
-import { evidenceOf } from '@system/api/evidence'
+import { evidenceOf, partsOf } from '@system/api/evidence'
 import { serve, socketPath } from '@system/api/socket'
 import { Repository } from '@system/reports/github'
 import { commitTree, git, tipOf, treeOn } from '../../reports/tests/support/remote.ts'
@@ -33,13 +33,15 @@ const ADDRESS = 'https://github.com/example/system.git'
 const URL = 'https://github.com/example/system/pull/7'
 /** When the pull request was opened, as GitHub writes it. */
 const OPENED = '2026-12-01T00:00:00Z'
-const CLEAN = 'The change holds.\n\nMerge evidence: important=0; tests-weakened=0; always-asked=none\n'
+/** The verdicts on the criteria, which every review here gives unless a test takes them out. */
+const VERDICTS = 'Criteria:\n- 5be90e6d/csv-output: not-met: packages/api/tests/a.test.ts:1\n- 5be90e6d/other: unknown: not read\n\n'
+const CLEAN = `The change holds.\n\n${VERDICTS}Merge evidence: important=0; tests-weakened=0; always-asked=none\n`
 /** A review whose short part names a finding that its last line does not count. */
 const CONTRADICTED = CLEAN.replace('Merge', 'Short findings:\n- important: a.ts:1: x\n- minor: a.ts:2: y\nMerge')
 const line = (important: number, tests: number, asked: string) =>
-  `Read.\n\nMerge evidence: important=${important}; tests-weakened=${tests}; always-asked=${asked}\n`
+  `Read.\n\n${VERDICTS}Merge evidence: important=${important}; tests-weakened=${tests}; always-asked=${asked}\n`
 
-test('the last line `review.yml` asks for is read, with each kind it names', () => {
+test('the last line and the criterion verdicts `review.yml` asks for are read, with each kind and each word it names', () => {
   const instructions = workflows.review!.steps.flatMap((step) => (step.kind === 'worker' ? [step.instructions!] : [])).join('\n')
   const form = /`(Merge evidence: [^`]*<kinds>)`/.exec(instructions)![1]!
   // Every word in backticks on the line that names the kinds, but the name of the field itself.
@@ -51,6 +53,25 @@ test('the last line `review.yml` asks for is read, with each kind it names', () 
     const written = form.replace('<number>', '2').replace('<number>', '3').replace('<kinds>', asked)
     assert.deepEqual(evidenceOf(`Read.\n\n${written}\n`), { important: 2, weakened: 3, kinds: asked }, written)
   }
+  // The form of a criterion verdict stands there too, with each word it takes, and what it gives is read by the same parser.
+  const [, asked] = /`(- <label>: <word>: [^`]*)`/.exec(instructions)!
+  const heading = /the line `(Criteria:)` alone/.exec(instructions)![1]!
+  const wordsTaken = /The word is ([^.;:]*)/.exec(instructions)![1]!
+  const taken = [...wordsTaken.matchAll(/`([^`]+)`/g)].map((match) => match[1]!)
+  assert.deepEqual(taken, ['met', 'not-met', 'unknown'])
+  const given = taken.map((word, at) =>
+    asked!
+      .replace('<label>', `5be90e6d/c-${at}`)
+      .replace('<word>', word)
+      .replace(/<[^>]+>$/, `a.ts:${at}`),
+  )
+  const example = /such as `(- [^`]+)`/.exec(instructions)![1]!
+  assert.deepEqual(partsOf([heading, ...given, example, 'Short findings:', '- none', form].join('\n')).verdicts, [
+    { label: '5be90e6d/c-0', word: 'met', evidence: 'a.ts:0' },
+    { label: '5be90e6d/c-1', word: 'not-met', evidence: 'a.ts:1' },
+    { label: '5be90e6d/c-2', word: 'unknown', evidence: 'a.ts:2' },
+    { label: '5be90e6d/csv-output', word: 'met', evidence: 'packages/cli/tests/export.test.ts:41' },
+  ])
   // A number that no record can hold is not a count.
   assert.equal(evidenceOf(`Merge evidence: important=${'9'.repeat(400)}; tests-weakened=0; always-asked=none`), undefined)
 })
@@ -428,11 +449,11 @@ const asksOf = (base: Record<string, string>, change: Record<string, string | un
 const CI = 'CI or what `pnpm check` runs'
 const RULE = 'the merge rule'
 const INSTALL = 'how packages are installed'
+const TOLD = 'what its reviewer is told'
 /** Every listed file, by what it holds. */
 const FILES: Record<string, string[]> = {
   [CI]: ['.github/workflows/check.yml', '.nvmrc', 'biome.json', 'package.json', 'scripts/docs.py', 'scripts/new.sh', 'scripts/tests.ts', 'tsconfig.json'],
   [RULE]: [
-    'CLAUDE.md',
     'packages/api/src/evidence.ts',
     'packages/gate/README.md',
     'packages/gate/bin/gate.ts',
@@ -461,7 +482,6 @@ const PARTS: [string, string, string[]][] = [
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '3. Rehearse that commit', '4. Move `main`, update the Host']],
-  [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
   [RULE, 'docs/architecture/authority.md', ['Review and merge', 'Who acts']],
   [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'Prove the result', 'From a Work to `dev`', 'Ask for a review']],
   [RULE, 'packages/mcp/skills/system/SKILL.md', ['Prove the result', 'When to ask the operator']],
@@ -548,18 +568,81 @@ describe('what the change itself asks', () => {
       assert.deepEqual(asksOf({ [page]: source(page) }, { [page]: edited(source(page), name) }), [], name)
   })
 
+  test('a file by which a change can instruct its reviewer is asked about by its name in any directory, and no other document or skill', () => {
+    const told = [
+      'AGENTS.md',
+      '.agents/shared/AGENTS.md',
+      '.agents/skills/test/CLAUDE.md',
+      'docs/AGENTS.override.md',
+      'packages/api/CLAUDE.md',
+      'packages/a b\n/CLAUDE.local.md',
+      'packages/api/GEMINI.md',
+      // A machine whose file system does not tell the cases apart opens it under the other name.
+      'packages/api/Claude.md',
+      '.claude/settings.json',
+      '.claude/agents/reader.md',
+      'packages/api/.claude/rules/deep/a.md',
+      '.codex/config.toml',
+      '.gemini/settings.json',
+      '.agents/hooks.json',
+      '.agents/rules/a.md',
+      '.agents/skills/test/.claude-plugin/plugin.json',
+      // Each can be a link to a directory with any of these.
+      '.claude',
+      'packages/api/.codex',
+      '.gemini',
+      '.agents',
+      '.agents/rules',
+      '.claude/skills',
+      '.agents/skills/test/.claude-plugin',
+      '.agents/skills',
+      // A skill that a reviewer is told to follow, and the link by which a CLI finds it.
+      '.agents/skills/verify/SKILL.md',
+      '.agents/skills/frontend-design/more.md',
+      '.claude/skills/verify',
+      'packages/api/.codex/skills/verify/SKILL.md',
+      '.gemini/skills/verify/SKILL.md',
+    ]
+    const untold = [
+      'README.md',
+      'docs/agents.md.md',
+      'docs/my-AGENTS.md',
+      'docs/claude/settings.md',
+      'my.claude/settings.json',
+      '.agents/project.md',
+      '.agents/replay/new.yml',
+      '.agents/skills/test/SKILL.md',
+      '.agents/skills/test/more.json',
+      '.agents/skills/verify-more/SKILL.md',
+      'docs/skills/verify/SKILL.md',
+      '.claude/skills/test',
+      '.claude/skills/test/SKILL.md',
+      '.claude/commands/new.md',
+      '.codex/skills/test/SKILL.md',
+      '.mcp.json',
+      'packages/mcp/skills/system/new.md',
+    ]
+    for (const path of told) assert.deepEqual(asksOf({}, { [path]: 'new\n' }), [`the change touches ${TOLD}: ${path}`])
+    for (const path of untold) assert.deepEqual(asksOf({}, { [path]: 'new\n' }), [], path)
+    // A skill of this repository whose description speaks to one who reviews is in the rule.
+    const skills = readdirSync(join(ROOT, '.agents/skills')).map((name) => `.agents/skills/${name}/SKILL.md`)
+    const forReviewers = skills.filter((path) => /^description:.*\breview(?:ing|ers?)\b/im.test(source(path)))
+    assert.ok(forReviewers.length)
+    for (const path of forReviewers) assert.equal(asksOf({}, { [path]: 'new\n' }).length, 1, path)
+  })
+
   test('a named part that was removed or renamed', () => {
-    const [skill, code, guide] = ['.agents/skills/orchestration/SKILL.md', 'packages/work/src/index.ts', 'AGENTS.md']
+    const [skill, code, page] = ['.agents/skills/orchestration/SKILL.md', 'packages/work/src/index.ts', 'docs/architecture/authority.md']
     const gone = 'on one side only'
-    const base = { [skill]: source(skill), [code]: source(code), [guide]: source(guide) }
+    const base = { [skill]: source(skill), [code]: source(code), [page]: source(page) }
     const change = {
       [skill]: source(skill).replace('\n## 6. Merge\n', '\n## 6. Merging\n'),
       [code]: source(code).replace('const admitReview =', 'const admitTheReview ='),
       // Its heading is text of a code block, and no longer a heading.
-      [guide]: source(guide).replace('\n## Boundaries\n', '\n```\n## Boundaries\n```\n'),
+      [page]: source(page).replace('\n## Review and merge\n', '\n```\n## Review and merge\n```\n'),
     }
     assert.deepEqual(touched(asksOf(base, change)), {
-      [RULE]: [`${skill} (6. Merge, ${gone})`, `${code} (admitReview, ${gone})`, `${guide} (Boundaries, ${gone})`].sort(),
+      [RULE]: [`${skill} (6. Merge, ${gone})`, `${code} (admitReview, ${gone})`, `${page} (Review and merge, ${gone})`].sort(),
     })
   })
 
@@ -1618,7 +1701,7 @@ describe('the command', () => {
     const more: [Files, RegExp][] = [
       [{ [to]: `${two}test.skip('three', () => {})\n` }, /ask: a test may be skipped/],
       [{ [from]: undefined }, /ask: a test file is removed/],
-      [{ 'CLAUDE.md': 'new\n' }, /ask: .*the merge rule: CLAUDE\.md$/],
+      [{ 'CLAUDE.md': 'new\n' }, /ask: .*what its reviewer is told: CLAUDE\.md$/],
     ]
     for (const [files, reason] of more) await answers(await site(t, { base, change: { ...move, ...files } }), 'ask', reason)
   })
@@ -1752,6 +1835,16 @@ describe('the command', () => {
         },
       })
     }
+    // The verdicts on the criteria, here one of them `not-met`, change no word of an answer, whatever the review found.
+    for (const text of [CLEAN, line(1, 0, 'none'), CONTRADICTED]) {
+      assert.ok(text.includes(VERDICTS))
+      const told = []
+      for (const one of [text, text.replace(VERDICTS, '')]) {
+        own(head, 'succeeded', one)
+        told.push(await here.run())
+      }
+      assert.deepEqual(told[0], told[1])
+    }
     own(head)
     await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read with its fixed line by the review Attempt w-00000000000000aa\.review\.1/)
     own(head, 'succeeded', line(1, 0, 'none'))
@@ -1854,9 +1947,9 @@ describe('the command', () => {
   it("a review still counts over merges of dev that are git's own and over edits of ordinary documents, and over no other commit", {
     timeout: LIMIT,
   }, async (t) => {
-    const [guide, skill, rule] = ['AGENTS.md', '.agents/skills/test/more.md', 'packages/gate/docs/conditions.md']
+    const [page, skill, rule] = ['docs/architecture/authority.md', '.agents/skills/test/more.md', 'packages/gate/docs/conditions.md']
     const here = await site(t, {
-      base: { [guide]: source(guide), [skill]: 'old\n', 'docs/old.md': 'old\n' },
+      base: { [page]: source(page), 'AGENTS.md': source('AGENTS.md'), [skill]: 'old\n', 'docs/old.md': 'old\n' },
     })
     const one = here.advance({ 'one.md': 'one\n' })
     const first = here.commit([here.head, one], {}, here.merged(here.head, one))
@@ -1876,13 +1969,13 @@ describe('the command', () => {
       return here.apart({ pull: { ...here.github.pull, head: { ...here.github.pull.head, sha } }, ...more })
     }
     const then = (files: Files, message?: string, on = second) => here.commit([on], files, undefined, message)
-    const [page, early] = [second, first].map((on) => then({ 'docs/new.md': 'new\n' }, undefined, on)) as [string, string]
+    const [later, early] = [second, first].map((on) => then({ 'docs/new.md': 'new\n' }, undefined, on)) as [string, string]
     await rows<[string, string]>(
       [
         ['clean merges', second],
         [
           'documents added, changed and removed, and another part of a listed one',
-          then({ 'more.md': 'more\n', 'docs/old.md': undefined, [guide]: edited(source(guide), 'Documents') }),
+          then({ 'more.md': 'more\n', 'docs/old.md': undefined, [page]: edited(source(page), 'The findings loop') }),
         ],
         ['a clean merge after a document', here.commit([early, two], {}, here.merged(early, two))],
       ],
@@ -1895,7 +1988,8 @@ describe('the command', () => {
         ['a clean merge of another branch', at(aside)],
         ['a merge with a conflict solved', at(solved, { dev })],
         ['a listed document', at(then({ [rule]: 'new\n' })), /ask: .*the merge rule/],
-        ['a listed part', at(then({ [guide]: edited(source(guide), 'Boundaries') })), /ask: .*the merge rule/],
+        ['a listed part', at(then({ [page]: edited(source(page), 'Who acts') })), /ask: .*the merge rule/],
+        ['an instruction file', at(then({ 'AGENTS.md': edited(source('AGENTS.md'), 'Documents') })), /ask: .*what its reviewer is told/],
         ['a skill', at(then({ [skill]: 'new\n' }))],
         ['a skill moved to an ordinary page', at(then({ [skill]: undefined, 'docs/lean.md': 'old\n' }))],
         ['a source, whatever the message says', at(then({ 'packages/api/src/c.ts': 'c\n' }, 'docs: a page'))],
@@ -1916,16 +2010,16 @@ describe('the command', () => {
     ] as const) {
       here.works.clear()
       here.review({ text, endedAt: ended })
-      await answers(at(page), 'not-yet', reason)
-      const unread = here.review({ head: page, admittedAt: after, text: 'No line.\n' })
-      await answers(at(page), 'not-yet', reason, new RegExp(`: .*${unread} .*fixed line`))
+      await answers(at(later), 'not-yet', reason)
+      const unread = here.review({ head: later, admittedAt: after, text: 'No line.\n' })
+      await answers(at(later), 'not-yet', reason, new RegExp(`: .*${unread} .*fixed line`))
       here.works.delete(unread)
       // One asked for before the finding was known cannot have read it, whenever it ended.
-      const early = here.review({ head: page, admittedAt: ended, endedAt: after })
-      await answers(at(page), text === 'No line.\n' ? 'ask' : 'not-yet', reason)
+      const early = here.review({ head: later, admittedAt: ended, endedAt: after })
+      await answers(at(later), text === 'No line.\n' ? 'ask' : 'not-yet', reason)
       here.works.delete(early)
-      here.review({ head: page, admittedAt: after })
-      await answers(at(page), 'merge', ...four)
+      here.review({ head: later, admittedAt: after })
+      await answers(at(later), 'merge', ...four)
     }
     here.works.clear()
     here.review({ text: line(1, 0, 'none') })
@@ -1933,26 +2027,57 @@ describe('the command', () => {
     await answers(at(second), 'not-yet', /missing: .*w-0000000000000001 names 1 important/)
   })
 
-  test('a change read from git is `ask`: a listed file moved elsewhere, a part, a skipped test and a binary file, whatever colour git writes', {
+  test('a change read from git is `ask`: a file that instructs the reviewer, edited, added, moved or removed, a part, a skipped test and a binary file, whatever colour git writes', {
     timeout: LIMIT,
   }, async (t) => {
-    const [listed, moved, guide, tests] = ['CLAUDE.md', 'packages/api/CLAUDE.md', 'AGENTS.md', 'packages/api/tests/a.test.ts'] as const
+    const [page, tests, skill] = ['docs/architecture/authority.md', 'packages/api/tests/a.test.ts', '.agents/skills/test/SKILL.md'] as const
     const here = await site(t, {
-      base: { [listed]: source(listed), [guide]: source(guide) },
+      base: {
+        'AGENTS.md': source('AGENTS.md'),
+        'CLAUDE.md': source('CLAUDE.md'),
+        'docs/CLAUDE.md': 'old\n',
+        '.claude/settings.json': '{}\n',
+        '.codex/config.toml': 'a = 1\n',
+        'docs/old.md': 'old\n',
+        [page]: source(page),
+        [skill]: 'old\n',
+      },
       change: {
-        [listed]: undefined,
-        [moved]: source(listed),
-        [guide]: edited(source(guide), 'Boundaries'),
+        'AGENTS.md': edited(source('AGENTS.md'), 'Documents'),
+        // Moved to another directory, which counts by both paths.
+        'CLAUDE.md': undefined,
+        'packages/api/CLAUDE.md': source('CLAUDE.md'),
+        'docs/CLAUDE.md': undefined,
+        'docs/AGENTS.md': 'new\n',
+        '.claude/settings.json': undefined,
+        'packages/api/.claude/settings.json': '{}\n',
+        '.codex/config.toml': 'a = 2\n',
+        '.codex/hooks.json': '{}\n',
+        'docs/old.md': 'new\n',
+        [page]: edited(source(page), 'Who acts'),
+        [skill]: 'new\n',
         [tests]: `${BASE[tests]}test.skip('b', () => {})\n`,
         'packages/api/logo.png': Buffer.from([0, 1, 2]),
       },
       reviews: [{ worker: 'codex/1' }, { worker: 'claude-code/1' }],
     })
     here.local('config', 'color.ui', 'always')
+    const told = [
+      '.claude/settings.json',
+      '.codex/config.toml',
+      '.codex/hooks.json',
+      'AGENTS.md',
+      'CLAUDE.md',
+      'docs/AGENTS.md',
+      'docs/CLAUDE.md',
+      'packages/api/.claude/settings.json',
+      'packages/api/CLAUDE.md',
+    ]
     await answers(
       here,
       'ask',
-      /ask: .*the merge rule: AGENTS\.md \(Boundaries\); CLAUDE\.md$/,
+      new RegExp(`ask: the change touches what its reviewer is told: ${told.join('; ').replaceAll('.', '\\.')}$`),
+      /ask: .*the merge rule: docs\/architecture\/authority\.md \(Who acts\)$/,
       /ask: .*logo\.png is binary/,
       /ask: .*skipped or isolated: packages\/api\/tests\/a\.test\.ts/,
     )

@@ -20,7 +20,7 @@ It shows how System is doing. When set up for it, it also signs in the Accounts 
 - With `feedback` the page writes in `projects/<project>/research/inbox/` of the Host home alone: [one new file for each press](docs/answer-research.md#the-file-of-a-press), which it never changes afterwards.
 - What was not read is "not known", never "none". A press without an answer is never "Not done".
 - A file you can edit is replaced in one step, and not when a change by someone else is seen.
-- A login is stored only when its website takes it. A refusal quotes nothing a file or a pasted login holds. What `tailscale serve` prints is logged without the login, the emails and the path of the page.
+- A login is stored only when its website takes it. A refusal quotes nothing a file or a pasted login holds. What `tailscale serve` prints, and what the page says of a fault while it runs, is logged without the login, the emails and the path of the page.
 
 ## Find what you need
 

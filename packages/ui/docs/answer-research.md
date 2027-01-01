@@ -15,6 +15,7 @@ It needs the setting `feedback`, or `--feedback` by hand, beside `schedules`. Fi
 | An answered result | **Change**, which brings its buttons back. One that is done has none |
 
 - **A press shows at once,** on Research and Home, though it is done only when the program took its file. A new direction is a row "Starting" until then.
+- **You need not wait for an answer.** Each press goes at once, and until its answer stands as "Sending…" and holds back another press on the same thing alone. One that did not go through says so at its thing, whatever became of the others.
 - **A second press right after the first does nothing.** After an answer, or a press on Change, the same thing takes no other press for 0.6 seconds, so the second half of a double press does not reach the button that came in its place.
 - **"was not carried out"** at a thing means that the program refused the press. It stands there for a week or until a later press about the same thing. Feedback on a direction and its approval or pause are two things. A new direction keeps its text there: copy it to start it again. The reason is in the file. Where the thing is not on the page any more, the list of Research tells it under the Project, with the text of a feedback. While `inbox/taken/` cannot be read, no refusal is told, for a later press may have ended it: the list says that the folder was left out.
 - **What you typed stays** until it was sent, as long as the page is not loaded anew. A text has at most 1,000 characters.

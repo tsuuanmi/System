@@ -26,6 +26,8 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 - **Running** has the tasks of which a Work runs, and each running Work that no item of a list holds. Of these the questions that Research shows as asked now are one line that leads there, and the number of the group counts them. A task whose open pull request a question to you names stays in **Waits for you**.
 - **Done** counts the tasks that a list says were done in the last 7 days, not the Works that ended.
 - **An opened task** has Why, What changed, How it went with a line for each step, and Evidence with the criteria that are not met first. Where the Task cannot be read, or is longer than the 64 KiB of one read, Why is missing and a criterion has its ID.
+- **A tick in Evidence** means that a reader of the change said `met` ([criterion verdict](../../work/docs/review.md#the-criterion-verdicts)). It is no Verdict of a Check. The newest `met` or `not-met` counts, also against the writer, and a later `unknown` does not replace it. Opened, the criterion names the commit that was read, which can be older than the change.
+- **Writer:** stands before what only the writer's report says, such as "Writer: met". Where no reader said `met` or `not-met` of any criterion, the heading says "the writer's word" and counts none as met. A line of How it went that counts criteria begins with "says": that is the word of the step's own Worker.
 
 ## Operations
 

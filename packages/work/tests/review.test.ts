@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { operations } from '@system/api'
 import { git, resolve, snapshot, type GitTree } from '@system/git'
-import { evidenceOf } from '@system/api/evidence'
+import { evidenceOf, partsOf } from '@system/api/evidence'
 import { findingsOf, newestHead, summaryBody, SUMMARY, type Entry } from '../src/publish.ts'
 import { answerHere, throughProgram } from './support/gh-here.ts'
 import type { WorkRecord } from '../src/record.ts'
@@ -127,6 +127,17 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.equal(seen.check.length, checks, 'no Check ran')
   assert.equal(await git(repo, ['for-each-ref']), refs, 'no ref is left, and no remote-tracking branch moved')
   assert.equal(await git(repo, ['worktree', 'list']), worktrees)
+
+  // Its Attempt says what it read; that of a stored Work of `diff-review`, whose record has the same fields, was no review.
+  const readingsOf = async (id: string) => (await work.inspect(id))!.steps[0]!.attempts.map(({ reading }) => reading)
+  assert.deepEqual(await readingsOf(done.id), [{ commit: human.commit, verdicts: [] }])
+  const table = ctx.storageDomain.get('system_work')!.table('work')
+  const stored = table.get(done.id) as WorkRecord
+  const [admitted, ...later] = stored.events
+  const old = 'w-00000000000d1ff0'
+  await table.put(old, { ...stored, id: old, events: [{ ...admitted, workflow: { ...admitted.workflow, id: 'diff-review' } }, ...later] })
+  assert.deepEqual(await readingsOf(old), [undefined])
+  await table.delete(old)
 
   // What the Worker was given.
   const request = seen.worker.findLast((r) => r.step === 'review')!
@@ -1345,4 +1356,42 @@ test('a review goes first to a free Worker of another Provider than that of the 
   await git(repo, ['push', 'origin', `${human.commit}:system/${original.id}`])
   accounts(['b/16'], ['a/16'], ['c/16'])
   assert.deepEqual(await readBy(repaired.id, 'A person wrote last.'), ['c/16'])
+})
+
+test('the verdicts of a review on the criteria are read line by line, one that is wrong or stands twice is left out, and its findings stay the same whatever they say', () => {
+  const met = '- 5be90e6d/one: met: a.ts:1'
+  const one = { label: '5be90e6d/one', word: 'met', evidence: 'a.ts:1' }
+  const unknown = '- 0123abcd/two-b: unknown: its Task was replaced: see the later one'
+  const two = { label: '0123abcd/two-b', word: 'unknown', evidence: 'its Task was replaced: see the later one' }
+  const cases: [string, string, object[]][] = [
+    [
+      'each line',
+      `Criteria:\n${met}\n- 5be90e6d/three: not-met: b.ts:2\n${unknown}\n`,
+      [one, { label: '5be90e6d/three', word: 'not-met', evidence: 'b.ts:2' }, two],
+    ],
+    ['empty lines, spaces at the end and line ends of Windows', `Criteria:\r\n\r\n${met}  \r\n${unknown}\r\n\r\n`, [one, two]],
+    ['no part', '', []],
+    ['a part without a line', 'Criteria:\n', []],
+    ['no heading', `${met}\n`, []],
+    ['another heading', `Criteria\n${met}\n`, []],
+    ['a label twice', `Criteria:\n${met}\n${unknown}\n${met.replace(': met', ': not-met')}\n`, [two]],
+    ['a label twice, once with another word', `Criteria:\n${met}\n${unknown}\n${met.replace(': met', ': partly')}\n`, [two]],
+    ['another word', `Criteria:\n${met.replace(': met', ': Met')}\n${unknown}\n`, [two]],
+    ['an ID alone', `Criteria:\n- one: met: a.ts:1\n${unknown}\n`, [two]],
+    ['a whole Work ID', `Criteria:\n- w-5be90e6d01234567/one: met: a.ts:1\n${unknown}\n`, [two]],
+    ['an ID that is no slug', `Criteria:\n- 5be90e6d/One_: met: a.ts:1\n${unknown}\n`, [two]],
+    ['nothing behind the word', `Criteria:\n- 5be90e6d/one: met:  \n- 5be90e6d/three: met\n${unknown}\n`, [two]],
+    ['another line between', `Criteria:\n${met}\nIt holds.\n${unknown}\n`, [one, two]],
+    ['the part quoted before', `Criteria:\n- 5be90e6d/old: met: x\nCriteria:\n${met}\n`, [one]],
+    ['200 characters', `Criteria:\n- 5be90e6d/one: met: ${'x'.repeat(200)}\n`, [{ ...one, evidence: 'x'.repeat(200) }]],
+    ['201 characters', `Criteria:\n- 5be90e6d/one: met: ${'x'.repeat(201)}\n`, [{ ...one, evidence: `${'x'.repeat(199)}…` }]],
+  ]
+  for (const end of [short('minor: b.ts:2: a taste'), short('important: a.ts:1: x')])
+    for (const [name, part, verdicts] of cases) {
+      const text = `It holds.\n\n${part}${end}`
+      assert.deepEqual(partsOf(text).verdicts, verdicts, name)
+      assert.deepEqual([findingsOf(text), evidenceOf(text)], [findingsOf(end), evidenceOf(end)], name)
+    }
+  assert.deepEqual(partsOf(`Criteria:\n${met}\nShort findings:\n- none\n${unknown}\n${last(0)}`).verdicts, [one], 'what stands in the short part is no verdict')
+  assert.deepEqual(partsOf(`Criteria:\n${met}\n${last(0)}`).verdicts, [one], 'without a short part')
 })

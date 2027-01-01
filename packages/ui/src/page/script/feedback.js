@@ -20,22 +20,23 @@ const sendButton = (press, words, look) =>
   // A field of what is typed: that stays until it was sent, over a read and from page to page. A browser leaves out the first line end.
   draftField = (id, k, more) => `<textarea id="${e(id)}" data-draft="${e(k)}"${more}>\n${e(S.draft[k])}</textarea>`
 
-// What became of the last press, at the thing it was about.
-const toldAt = (thing) => (S.told?.thing === thing ? `<p class="${S.told.bad ? 'bad' : 'd'}" role="status">${e(S.told.text)}</p>` : '')
+// What became of the last press on a thing, at that thing.
+const toldAt = (thing) => {
+  const x = own(S.told, thing)
+  return x ? `<p class="${x.bad ? 'bad' : 'd'}" role="status">${e(x.text)}</p>` : ''
+}
 
 // Another button may come in the place of the one that was pressed, and the second half of a double press would fall on it. So for this long
 // after it came the thing of that press, by its key, takes no other. The next thing does.
 const SETTLES = 600,
   settle = (key) => {
-    const one = { key }
-    settling = one
+    const one = {}
+    settling.set(key, one)
     setTimeout(() => {
-      if (settling === one) settling = undefined
+      if (settling.get(key) === one) settling.delete(key)
     }, SETTLES)
   },
-  // The key of the thing of a press.
-  keyOf = (press) => press.slice(press.indexOf(' ') + 1)
-let settling
+  settling = new Map()
 
 // That the program refused a press, by the words that stood on its button, with the text that was sent.
 const REFUSED = 'or ask the Coordinator in your chat.',
@@ -100,9 +101,11 @@ const topicFeedback = (t) =>
     ...(D.feedback?.said || []).filter((x) => x.project === t.project && x.topic === t.id),
   ])
 
-// Below a result: its answers while it is proposed or after a press on Change, else that one. What became of a press, also of one that the
+// Below a result: its answers while it is proposed or after a press on Change, else that one. Why a press did not go through, also one that the
 // program refused, stands under them, so that no button moves.
-const resultKey = (r) => `${r.project}/${r.topic}/${r.id}`
+const resultKey = (r) => `${r.project}/${r.topic}/${r.id}`,
+  // That a press on a result is on its way stands where its state then comes, so that the results below do not move when the answer comes.
+  isSent = (k) => own(S.told, k)?.text === SENDING
 const resultButtons = (r) => {
   const k = resultKey(r),
     answers = own(ANSWERS, r.kind)
@@ -115,7 +118,7 @@ const resultButtons = (r) => {
           .map(([said, word]) => sendButton(`${said} ${k}`, word, said === 'approved' ? 'fill' : ''))
           .join('')
       : `<button class="quiet" id="change-${e(k)}" data-change="${e(k)}">Change</button>`,
-  )}${no}${toldAt(k)}`
+  )}${no}${isSent(k) ? '' : toldAt(k)}`
 }
 
 // A new direction: its button at the top of the list, and in the list of its Project the row until the program made it, or the text of
@@ -200,20 +203,30 @@ const pressOf = (press) => {
   }
 }
 
+// The answers to presses that were on their way together can come in another order than the server gave them. Each holds what those before it
+// did, so an older one than the last that was taken says nothing new. A server that was started again counts anew, with another token.
+let taken = {}
+const take = ({ learning, feedback, order }) => {
+  if (taken.token === feedback.token && order < taken.order) return
+  taken = { token: feedback.token, order }
+  D = { ...D, tag: undefined, learning, feedback }
+}
+
 const send = async (press) => {
-  if (sending) return $('dlg').open && tell(STILL)
-  if (settling?.key === keyOf(press)) return
+  if (held(press)) return $('dlg').open && tell(STILL)
+  if (settling.has(keyOf(press))) return
   const { thing, draft, body } = pressOf(press),
     own0 = $('dlg').open,
     mine = turn,
     // In the dialog of the press while that is open, else at its thing.
     say = (text, bad) => {
       if (own0 && here(mine)) return tell(text, bad)
-      S.told = { thing, text, bad }
+      S.told[thing] = { text, bad }
       draw()
     }
   if (!body.project) return say('Choose a Project, then press Start again.', true)
-  const sent = once(() => written('feedback', { token: D.feedback.token, ...body }))
+  const post = () => written('feedback', { token: D.feedback.token, ...body }),
+    sent = ofDialog(press) ? once(post) : alone(keyOf(press), post)
   if (!own0) say(SENDING)
   const a = await sent
   if (a.why) {
@@ -228,20 +241,25 @@ const send = async (press) => {
   }
   // What was typed since is not of this press.
   if (draft && S.draft[draft] === body[press === 'start' ? 'goal' : 'text']) delete S.draft[draft]
-  S.told = S.change = undefined
-  D = { ...D, tag: undefined, learning: a.learning, feedback: a.feedback }
+  delete S.told[thing]
+  if (S.change === thing) S.change = undefined
+  take(a)
+  // A view that was asked for before the press does not have it. While others are on their way none is read: the last of them does that.
+  if (going.size) {
+    asking++
+    inflight = reading = false
+  }
   if (own0 && here(mine)) $('dlg').close()
   const from = document.activeElement?.id
   draw()
   settle(keyOf(press))
   // The button that was pressed is gone: the focus goes to the one in its place, or to the heading.
-  if (!own0 && from && !$(from)) ($('change-' + thing) || $('mid') || $('view').querySelector('h1'))?.focus?.({ preventScroll: true })
-  // A view that was asked for before the press does not have it.
-  load()
+  if (!own0 && from && !$(from)) ($('change-' + keyOf(from)) || $('mid') || $('view').querySelector('h1'))?.focus?.({ preventScroll: true })
+  if (!going.size) load()
 }
 
 const change = (k) => {
-  if (settling?.key === k) return
+  if (settling.has(k)) return
   S.change = k
   draw()
   settle(k)

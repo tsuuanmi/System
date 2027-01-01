@@ -123,8 +123,8 @@ const unmet = (c) => c.status !== 'met' && c.status !== 'check',
       many0 = (is) => C.filter((c) => c.status === is).length,
       no = C.some(unmet),
       parts = C.length && [
-        // Where some were left out, those that are shown are not told as all.
-        `${many0('met')}${a.criteriaLeft ? '' : ' of ' + C.length} met`,
+        // It is the word of its Worker. Where some were left out, those that are shown are not told as all.
+        `says ${many0('met')}${a.criteriaLeft ? '' : ' of ' + C.length} met`,
         a.criteriaLeft && no && `${C.filter(unmet).length} not met`,
         many0('check') && `${many0('check')} left to the Check`,
         a.criteriaLeft && `${a.criteriaLeft} not shown`,
@@ -242,35 +242,88 @@ const REVIEWED =
       : fold(key, `<div class="lead">${marked(two)}</div>`, textHtml(text.slice(two.length).trim()))
   }
 
-// The criteria of a change, each with what its newest report says of it; those that are not met come first, open. One is known by its
-// requirement, or by its ID where the Task was not read: a repair can give an ID of the change to another requirement.
-const evidence = (chain) => {
-  const last = new Map()
+// The criteria of a change, each with what its newest report says of it (`said`) and a reader of the change (`heard`): the newest `met` or
+// `not-met`, which a later `unknown` does not replace, and which counts before the word of the writer. Those that are not met come first,
+// open. One is known by its requirement, or by its ID where the Task was not read: a repair can give an ID of the change to another
+// requirement. `unread` says that not every Work of the change was read.
+const counted = (r) => r.heard && r.heard.word !== 'unknown',
+  notMet = (r) => (counted(r) ? r.heard.word === 'not-met' : unmet(r.said)),
+  // The word of the writer. What is left to the Check has no other answer yet.
+  wrote = (c) => `Writer: ${unmet(c) ? 'not met' : c.status === 'met' ? 'met' : 'left to the Check'}`,
+  signOf = (r) =>
+    !counted(r)
+      ? `<span class="st${unmet(r.said) ? ' bad' : ''}">${wrote(r.said)}</span>`
+      : notMet(r)
+        ? '<span class="st bad">Not met</span>'
+        : '<span class="st" role="img" aria-label="Met" title="Met">✓</span>',
+  // Each word with its evidence, the reader's first. Alone, the writer's has its name in the line above it.
+  shownBy = ({ heard, said }) => {
+    const part = (by, text) => `<p class="d by">${e(by)}</p>` + textHtml(anon(text))
+    return !heard
+      ? textHtml(anon(said.evidence))
+      : part(`Reader: ${heard.word.replace('-', ' ')}, at ${heard.commit.slice(0, 7)}`, heard.evidence) +
+          (said ? part(wrote(said), said.evidence) : '')
+  },
+  // How many there are of each, where "met" alone is the word of a reader.
+  tally = (L, left) => {
+    const many0 = (is) => L.filter(is).length,
+      own0 = (status) => many0((r) => !counted(r) && r.said.status === status),
+      read = L.some(counted),
+      met = many0((r) => counted(r) && !notMet(r)),
+      no = many0(notMet)
+    return [
+      read ? `${met}${left ? '' : ' of ' + L.length} met` : "the writer's word",
+      no > 0 && (!read || left || met + no < L.length) && `${no} not met`,
+      own0('check') && `${own0('check')} left to the Check`,
+      read && own0('met') && `${own0('met')} only the writer's word`,
+      left && `${left} not shown`,
+    ]
+      .filter(Boolean)
+      .join(', ')
+  }
+const evidence = (chain, unread) => {
+  const rows0 = new Map(),
+    readings = []
   let left = 0
   for (const { w } of chain)
     for (const s of w.steps) {
       const a = judged(s)
-      for (const c of a?.criteria || []) last.set(own(w.asked?.needs ?? {}, c.id) ?? c.id, c)
+      for (const c of a?.criteria || []) {
+        const need = own(w.asked?.needs ?? {}, c.id) ?? c.id
+        rows0.set(need, { ...rows0.get(need), said: c })
+      }
       left = a?.criteriaLeft || left
+      for (const { reading, endedAt } of s.attempts) if (reading) readings.push({ ...reading, at: endedAt || w.admittedAt })
     }
-  if (!last.size) return ''
-  const rows = [...last].sort(([, x], [, y]) => unmet(y) - unmet(x)),
-    L = rows.map(([, c]) => c),
-    key = 'crit ' + chain[0].id
+  readings.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+  for (const { commit, verdicts } of readings)
+    for (const v of verdicts || []) {
+      // A label is the first eight digits of a Work and the ID of a criterion of its Task.
+      const [work, id] = v.label.split('/'),
+        w = chain.find((c) => c.w.id.startsWith('w-' + work))?.w,
+        need = w && (w.asked ? own(w.asked.needs, id) : id),
+        r = rows0.get(need)
+      if (!need || (v.word === 'unknown' && (!r || counted(r)))) continue
+      // One that only its reader names is one of those that the report had no room for.
+      if (!r && left) left--
+      rows0.set(need, { ...r, heard: { ...v, commit } })
+    }
+  if (!rows0.size) return ''
+  const rows = [...rows0].sort(([, x], [, y]) => notMet(y) - notMet(x)),
+    L = rows.map(([, r]) => r),
+    key = 'crit ' + chain[0].id,
+    lost = readings.reduce((sum, r) => sum + (r.left || 0), 0)
   return fold(
     key,
-    `<h3>Evidence <span class="d">${left ? cameOf('succeeded', '', { criteria: L, criteriaLeft: left })[1] : `${L.filter((c) => c.status === 'met').length} of ${L.length} met`}</span></h3>`,
+    `<h3>Evidence <span class="d">${tally(L, left)}</span></h3>`,
     `<div class="proof">${rows
-      .map(([need, c]) =>
-        fold(
-          `${key} ${need}`,
-          `${unmet(c) ? '<span class="st bad">Not met</span>' : c.status === 'met' ? '<span class="st" role="img" aria-label="Met" title="Met">✓</span>' : '<span class="st">Check</span>'}<span class="need">${inline(anon(need))}</span>`,
-          textHtml(anon(c.evidence)),
-          unmet(c),
-        ),
-      )
-      .join('')}</div>` + dim(left && `${left} more ${left === 1 ? 'criterion' : 'criteria'}`),
-    L.some(unmet),
+      .map(([need, r]) => fold(`${key} ${need}`, `${signOf(r)}<span class="need">${inline(anon(need))}</span>`, shownBy(r), notMet(r)))
+      .join('')}</div>` +
+      dim(left && `${left} more ${left === 1 ? 'criterion' : 'criteria'}`) +
+      dim(lost && (lost === 1 ? '1 verdict of a reader is not shown.' : `${lost} verdicts of readers are not shown.`)) +
+      readings.map((r) => dim(!r.verdicts && `The verdicts on ${r.commit.slice(0, 7)} could not be read.`)).join('') +
+      dim(unread && 'Not every Work was read: a verdict can be missing.'),
+    L.some(notMet),
   )
 }
 
@@ -413,5 +466,5 @@ const chainHtml = (X, chain, prs) => {
   return `<div class="behind">${about('Why', goal && lead('why ' + first.id, goal))}${about('What changed', changed && lead('what ' + first.id, changed))}${about(
     `How it went${day && `<span class="on">${day}</span>`}`,
     works.join('') + unsaid(read, prs),
-  )}${evidence(read)}</div>`
+  )}${evidence(read, read.length < chain.length)}</div>`
 }
