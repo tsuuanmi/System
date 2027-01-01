@@ -1,10 +1,10 @@
 ---
-summary: How the Host asks the Questions of a Topic round after round, how a Project is given to it and taken back, and why a Topic stands still
+summary: How the Host asks the Questions of a Topic round after round, how a Project is given to it and taken back, when a Topic holds for the operator, and why one stands still
 covers: [packages/research/src/flow.ts, packages/research/src/rounds.ts, packages/research/src/turn.ts, packages/research/src/question.ts]
 ---
 # The rounds of a Topic
 
-A round is the Questions of a Topic that are asked together, each as a `research` Work. The Host sends them, follows them, writes down when the answers are there and has the round [judged](judgement.md); the judgement gives the Questions of the next one. Until `ended` is in the state nothing more is asked under the Topic. **It writes no report and thinks of no Question itself:** a Topic of which nothing waits stands still, and says so.
+A round is the Questions of a Topic that are asked together, each as a `research` Work. The Host sends them, follows them, writes down when the answers are there and has the round [judged](judgement.md); the judgement gives the Questions of the next one. Until `ended` is in the state nothing more is asked under the Topic. It writes no report. A Topic of which no Question waits stands still, and says so: what waits stands in its state, and each judgement puts [up to two Questions](judgement.md#what-follows-from-an-answer) in the place of those.
 
 ## Give a Project to the Host
 
@@ -26,12 +26,21 @@ aDay: 6
 About once a minute the Host takes each Topic whose outline is `active` and whose direction is `approved` one step on. An approval or a pause that waits in [`inbox/`](directions.md#hand-in-what-the-operator-said) counts as done, of several the last one said, and its file stays there:
 
 1. **It follows the round that is open.** A Question without a Work is submitted, and the status and result of each Work are written down.
-2. **It takes in what others asked under the Topic.** A Work asked by hand joins the open round or opens one. One of a Schedule joins an open round, and opens one when it waited for more than 6 hours. The first round of a Topic takes in at most 12 results from before `since` of the outline, the newest of each title.
-3. **It opens a round** where none is open: with the Questions of `waiting`, as many as the day leaves. What was asked by hand or by a Schedule does not count.
-4. **It writes `answered`** once every Work has ended, or 6 hours after the newest one that still runs was sent. A later answer is still written down, and counts where the round is not yet being judged or is [asked for anew](judgement.md#when-a-round-is-not-judged) after two refusals.
+2. **It takes in what others asked under the Topic.** A Work asked by hand joins the open round or opens one. One of a Schedule joins an open round, and opens one when it waited for more than 6 hours and the Topic does not [hold](#when-a-topic-holds). The first round of a Topic takes in at most 12 results from before `since` of the outline, the newest of each title.
+3. **It opens a round** where none is open and the Topic does not [hold](#when-a-topic-holds): with the Questions of `waiting`, as many as the day leaves. What was asked by hand or by a Schedule does not count.
+4. **It writes `answered`** once every Work has ended, or 6 hours after a Worker began on the newest one that still runs: the start of the first Attempt of its Work counts. While a Work has no Attempt yet the round stays open, however long ago it was sent. A later answer is still written down, and counts where the round is not yet being judged or is [asked for anew](judgement.md#when-a-round-is-not-judged) after two refusals.
 5. **It has the round judged**, over several looks, and goes on with the next one at the look after: [how](judgement.md).
 
 `research/state/<topic>.json` holds the rounds. `research/events.jsonl` gets one line for each Question that is sent or taken in, and [those of a judgement](judgement.md#what-follows-from-an-answer). When somebody else writes the state during a look, the look ends there and the next one goes on from what they wrote.
+
+## When a Topic holds
+
+Research rests while nobody uses what it found. A direction holds while at least three results of the kind `development` or `operations` are `proposed` under the Topics whose outline names it; the setting [`holdAt`](../README.md#settings) has another number. Each of these Topics then opens no round of its own Questions, unless the operator said something since its newest such round began. They stay in `waiting`.
+
+- **Each word of the operator lets every Topic of the direction ask one more round,** at the next look where the day leaves a Question, also while three results still wait: the approval of the direction, feedback on it or on one of its Topics, and an answer to a result of one, an insight too. It counts from its `at`, also while its file waits in `inbox/`. A word that has only a day counts from the begin of that day in UTC.
+- **No word** is the mark `done` on a result, which a session sets by itself, and a pause.
+- A Topic that has asked no round of its own yet opens its first.
+- **Never held** are a Work asked by hand, which opens or joins a round as ever, the judgement of a round that is open, and what a Schedule asks. An answer of a Schedule opens no round while the Topic holds, and joins the next one. A round by hand or of a Schedule's answers uses up no word.
 
 ## What is not sent
 
@@ -47,10 +56,12 @@ A Task that would hold one of these is not sent, and the Topic stands still unti
 | The round is judged | Nothing: the next look goes on |
 | The round is judged, but its results could not be marked | Do what the reason says. The next look tries again |
 | No Question waits, or the number for the day is reached | Nothing |
+| Results of its direction wait for the operator's answer | [Answer one](directions.md#hand-in-what-the-operator-said), or say something on the direction or a Topic of it: [each word opens one round](#when-a-topic-holds) |
+| `research/outcomes.yml` cannot be used | Mend that file. How many results wait is not known, so a Topic that asked a round of its own before opens no other |
 | `research/inbox` cannot be used | Mend or remove the file in it that `topic.show` names in `unread`: it may be a pause, so no Topic of the Project goes on |
 | The state file was changed by another writer, or the last turn did not come to its end | Nothing, unless it stays: the next look tries again |
 | The outline, the direction or the state file cannot be used | Mend that file. The Host leaves a state that it cannot read as it is |
 | A Question is not sent, or has no text in a field | Of a waiting Question, change it in the state, or what its Task takes from the outline or the direction. A Question of a round has its Task stored with it: change that one in the state. The number counts from 1 |
 | The Host did not take a Question | Do what the reason says. The same Question is sent again at the next look |
 
-A fault of `research/inbox` stops the Project, and a turn that did not come to its end every Topic. Any other stops its own Topic only.
+A fault of `research/inbox` stops the Project, one of `research/outcomes.yml` the next own round of each of its Topics that asked one before, and a turn that did not come to its end every Topic. Any other stops its own Topic only.
