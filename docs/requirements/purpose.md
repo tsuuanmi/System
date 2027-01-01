@@ -36,7 +36,7 @@ The targets are for 31 January 2027. No program counts these numbers.
 | The purpose | A Work goes on after a restart of the Host, and its steps can run on [other machines](../../packages/host/docs/other-machines.md) and with several Providers | Whether the result can be used, and whether a question is the Operator's to decide |
 | Where it is going | A [direction of research](../../packages/research/docs/directions.md) can be given | The way from a direction to a product that is kept running, and System getting smaller |
 | 1 | | Who uses a result, and that nothing starts while nobody waits |
-| 2 | A `development` Work fails when its report leaves a criterion out, unmet or blocked | Whether the evidence shows it, and whether the result was used |
+| 2 | A `development` Work fails when its report leaves a criterion out, unmet or blocked. A [result of research](../../packages/research/docs/directions.md#hand-in-what-the-operator-said) that was built asks the Operator whether it was used, and counts as not used after seven days without a word | Whether the evidence shows it, and whether any other result was used |
 | 3 | The Host [merges nothing](../architecture/authority.md#review-and-merge) | [Operator Approval of an operation is off](../architecture/development-phase.md#what-is-on-and-off) |
 | 4 | A change gets [no branch](../../packages/work/README.md#contract) without a passing Check on its exact commit | The report on each criterion is the Worker's own |
 | 5, left out | | All of it |

@@ -49,8 +49,8 @@ The state keeps `heard`, the `at` of the word that was acted on, and `own_from`,
 
 Research rests while nobody uses what it found. A direction holds while at least three results of the kind `development` or `operations` are `proposed` under the Topics whose outline names it; the setting [`holdAt`](../README.md#settings) has another number. Each of these Topics then opens no round of its own Questions, unless the operator said something since its newest such round began. They stay in `waiting`.
 
-- **Each word of the operator lets every Topic of the direction ask one more round,** at the next look where the day leaves a Question, also while three results still wait: the approval of the direction, feedback on it or on one of its Topics, and an answer to a result of one, an insight too. It counts from its `at`, also while its file waits in `inbox/`. A word that has only a day counts from the begin of that day in UTC.
-- **No word** is the mark `done` on a result, which a session sets by itself, and a pause.
+- **Each word of the operator lets every Topic of the direction ask one more round,** at the next look where the day leaves a Question, also while three results still wait: the approval of the direction, feedback on it or on one of its Topics, and an answer to a result of one, an insight too, also that a result which is `done` was used or not used. It counts from its `at`, also while its file waits in `inbox/`. A word that has only a day counts from the begin of that day in UTC.
+- **No word** is the mark `done` on a result, which a session sets by itself, and a pause. A `done` result without a word on its use does not count among the results that hold the direction, and that it [counts as not used](directions.md#hand-in-what-the-operator-said) after seven days is no word either.
 - A Topic that has asked no round of its own yet opens its first.
 - **Never held** are a Work asked by hand, which opens or joins a round as ever, the judgement of a round that is open, and what a Schedule asks. An answer of a Schedule opens no round while the Topic holds, and joins the next one. A round by hand or of a Schedule's answers uses up no word.
 

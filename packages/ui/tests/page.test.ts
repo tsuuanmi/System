@@ -1600,7 +1600,15 @@ const answering = (t: TestContext) => {
     mkdirSync(dirname(join(home, 'projects', path)), { recursive: true })
     writeFileSync(join(home, 'projects', path), JSON.stringify(value))
   }
-  const result = (id: string, kind: string, state = 'proposed') => ({ id, topic: 'retries', kind, what: `Take <b>${id}`, state, at: '2026-01-10' })
+  const result = (id: string, kind: string, state = 'proposed', done_at?: string) => ({
+    id,
+    topic: 'retries',
+    kind,
+    what: `Take <b>${id}`,
+    state,
+    at: '2026-01-10',
+    done_at,
+  })
   put('shop/research/directions/cheap.yml', { title: 'Cheaper <i>runs', goal: 'Pay less.', state: 'proposed' })
   put('shop/research/directions/orders.yml', {
     title: 'Fewer lost orders',
@@ -1620,6 +1628,9 @@ const answering = (t: TestContext) => {
     result('O3', 'operations'),
     result('O4', 'development', 'done'),
     result('O5', 'later'),
+    result('O6', 'operations', 'done', '2026-01-02T08:00:00Z'),
+    result('O7', 'operations', 'done', '2026-01-12T08:00:00Z'),
+    result('O8', 'insight', 'done', '2026-01-02T08:00:00Z'),
   ])
   put('library/learning/tax.yml', { topic: 'tax', title: 'Tax' })
   mkdirSync(join(home, 'projects/library/research'))
@@ -1807,7 +1818,7 @@ test('"New direction" at the top of the list asks for the Project and the questi
   assert.match(told.press({ begin: '1' }), /data-into="library" aria-pressed="true"[\s\S]*data-into="shop" aria-pressed="false"/)
 })
 
-test('a result that is proposed has its answers below it, of which only Approve is filled; one that was answered says so and brings them back with Change, and one that is done has none', async (t) => {
+test('a result that is proposed has its answers below it, of which only Approve is filled; one that was answered says so and brings them back with Change, and one that is done asks whether it was used, and counts as not used after seven days', async (t) => {
   const { shown, sent, feedback, refuse } = answering(t)
   const hash = topicAt('shop', 'retries')
   const at = await page(shown, { hash, feedback })
@@ -1821,7 +1832,11 @@ test('a result that is proposed has its answers below it, of which only Approve 
   assert.deepEqual(came('O1'), ['Insight Take <b>O1', 'Use', 'Drop'])
   assert.deepEqual(came('O2'), ['Development Take <b>O2', ...all])
   assert.deepEqual(came('O3'), ['Operations Take <b>O3', ...all])
-  assert.deepEqual(came('O4'), ['Development Take <b>O4 Done'])
+  const built = ['Used', 'Not used']
+  assert.deepEqual(came('O4'), ['Development Take <b>O4 Done', ...built])
+  assert.deepEqual(came('O6'), ['Operations Take <b>O6 Not used', ...built])
+  assert.deepEqual(came('O7'), ['Operations Take <b>O7 Done', ...built])
+  assert.deepEqual(came('O8'), ['Insight Take <b>O8 Done'])
   // Of a kind that the page does not know, the answers are not known either.
   assert.deepEqual(came('O5'), ['Kind not known Take <b>O5'])
   for (const [id, kind, said, words, state, before] of [
@@ -1830,11 +1845,14 @@ test('a result that is proposed has its answers below it, of which only Approve 
     ['O2', 'Development', 'approved', 'Approve', 'Approved', 'proposed'],
     ['O2', 'Development', 'later', 'Later', 'Later', 'approved'],
     ['O2', 'Development', 'dropped', 'Drop', 'Dropped', 'later'],
+    ['O4', 'Development', 'unused', 'Not used', 'Not used', 'done'],
+    ['O4', 'Development', 'used', 'Used', 'Used', 'unused'],
+    ['O6', 'Operations', 'used', 'Used', 'Used', 'done'],
   ] as const) {
-    if (before !== 'proposed') {
+    if (before !== 'proposed' && before !== 'done') {
       pressRow(at, `change-shop/retries/${id}`)
       await at.later()
-      assert.deepEqual(came(id).slice(1), id === 'O1' ? ['Use', 'Drop'] : all, 'Change brings them back')
+      assert.deepEqual(came(id).slice(1), { O1: ['Use', 'Drop'], O2: all, O4: built, O6: built }[id], 'Change brings them back')
     }
     await sends(at, `${said} shop/retries/${id}`)
     const now = [`${kind} Take <b>${id} ${state}`, 'Change quiet']

@@ -410,7 +410,7 @@ function heldBy({ topic, direction, state }: Topic, holdAt: number, shown: Inbox
   const words = [
     aims.approved,
     ...[...aims.feedback, ...under.flatMap((one) => one.feedback ?? []), ...feedback.said.filter((one) => topics.has(one.topic))].map(({ at }) => at),
-    // The mark `done` a session makes by itself.
+    // The mark `done` a session makes by itself, also where it counts as not used by now.
     ...came.filter((one) => one.state !== 'done').map((one) => answeredAt.get(one)),
   ]
   if (words.some((at) => at !== undefined && moment(at) > moment(own.began))) return undefined

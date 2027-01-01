@@ -7,8 +7,11 @@ const takes = (project) => !!D.feedback?.projects.includes(project),
 
 const DEVELOPMENT = { approved: 'Approve', later: 'Later', dropped: 'Drop' },
   ANSWERS = { insight: { used: 'Use', dropped: 'Drop' }, development: DEVELOPMENT, operations: DEVELOPMENT },
-  // The kinds that wait for the operator; an insight does not.
+  // The kinds that wait for the operator; an insight does not. Once such a result is done it asks whether it was used.
   WAITS = ['development', 'operations'],
+  USE = { used: 'Used', unused: 'Not used' },
+  asksUse = (r) => WAITS.includes(r.kind) && (r.state === 'done' || !!own(USE, r.state)),
+  answersOf = (r) => (asksUse(r) ? USE : own(ANSWERS, r.kind)),
   waitsNow = (r) => r.state === 'proposed' && WAITS.includes(r.kind),
   // The number of the results of these Topics that wait, as a row says it.
   waitingOf = (L) => L.flatMap((t) => t.results).filter(waitsNow).length,
@@ -101,19 +104,20 @@ const topicFeedback = (t) =>
     ...(D.feedback?.said || []).filter((x) => x.project === t.project && x.topic === t.id),
   ])
 
-// Below a result: its answers while it is proposed or after a press on Change, else that one. Why a press did not go through, also one that the
-// program refused, stands under them, so that no button moves.
+// Below a result: its answers while it is proposed, while it is done without a word on its use, or after a press on Change, else that one.
+// Why a press did not go through, also one that the program refused, stands under them, so that no button moves.
 const resultKey = (r) => `${r.project}/${r.topic}/${r.id}`,
   // That a press on a result is on its way stands where its state then comes, so that the results below do not move when the answer comes.
   isSent = (k) => own(S.told, k)?.text === SENDING
 const resultButtons = (r) => {
   const k = resultKey(r),
-    answers = own(ANSWERS, r.kind)
+    answers = answersOf(r),
+    asks = r.state === 'proposed' || r.state === 'done'
   if (!r.id) return ''
   const no = refusedAt((x) => x.project === r.project && x.topic === r.topic && x.outcome === r.id)
-  if (!takes(r.project) || !answers || ['done', 'unknown'].includes(r.state)) return no
+  if (!takes(r.project) || !answers || r.state === 'unknown' || (r.state === 'done' && !asksUse(r))) return no
   return `${buttonRow(
-    r.state === 'proposed' || S.change === k
+    asks || S.change === k
       ? Object.entries(answers)
           .map(([said, word]) => sendButton(`${said} ${k}`, word, said === 'approved' ? 'fill' : ''))
           .join('')
@@ -199,7 +203,7 @@ const pressOf = (press) => {
   const r = studied().results.find((x) => x.id && resultKey(x) === key)
   return {
     thing: key,
-    body: { project, kind: 'answer', outcome: r.id, topic: r.topic, said: verb, shown: shown(r.what, ANSWERS[r.kind][verb], r.state) },
+    body: { project, kind: 'answer', outcome: r.id, topic: r.topic, said: verb, shown: shown(r.what, answersOf(r)[verb], r.state) },
   }
 }
 
@@ -264,5 +268,5 @@ const change = (k) => {
   draw()
   settle(k)
   const r = studied().results.find((x) => x.id && resultKey(x) === k)
-  $(`send-${Object.keys(ANSWERS[r.kind])[0]} ${k}`)?.focus?.({ preventScroll: true })
+  $(`send-${Object.keys(answersOf(r))[0]} ${k}`)?.focus?.({ preventScroll: true })
 }

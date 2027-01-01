@@ -288,6 +288,7 @@ test('a Topic opens no round of its own Questions while as many results of its d
     two: results({}, {}),
     'an insight': results({}, {}, { kind: 'insight' }),
     'one answered': results({}, {}, { state: 'later' }),
+    'one done without a word': results({}, {}, { state: 'done', done_at: '2026-12-01T08:00:00Z' }),
     'one under another direction': results({}, {}, { topic: 'other' }),
     'one of no outline': results({}, {}, { topic: 'nowhere' }),
   }
@@ -465,6 +466,11 @@ test('each word of the operator lets every Topic of the direction ask one more r
     'feedback on a Topic': (s, at) => s.put('research/topics/pools.yml', { ...OUTLINE, ...feedback(at) }),
     answer: (s, at) => s.put('research/outcomes.yml', four({ topic: 'pools', state: 'later', answer: { at } })),
     'answer on an insight': (s, at) => s.put('research/outcomes.yml', four({ kind: 'insight', state: 'used', answer: { at } })),
+    'that a result was used': (s, at) => s.put('research/outcomes.yml', four({ topic: 'pools', state: 'used', answer: { at } })),
+    'that a result was not used, which waits': (s, at) => {
+      s.put('research/outcomes.yml', four({ topic: 'pools', state: 'done', done_at: '2026-12-01T08:00:00Z' }))
+      s.press(at, { kind: 'answer', topic: 'pools', outcome: 'O4', said: 'unused' })
+    },
     'an approval that waits': (s, at) => s.press(at, { kind: 'approve', direction: 'tides' }),
     'feedback on the direction that waits': (s, at) => s.press(at, { kind: 'feedback', direction: 'tides', text: 'Shorter.' }),
     'feedback on a Topic that waits': (s, at) => s.press(at, { kind: 'feedback', topic: 'pools', text: 'Shorter.' }),
@@ -491,6 +497,8 @@ test('each word of the operator lets every Topic of the direction ask one more r
   }
   const none: Record<string, (s: ReturnType<typeof held>) => void> = {
     'a mark done': (s) => s.put('research/outcomes.yml', four({ state: 'done', answer: { at: LATER } })),
+    'a mark done that counts as not used': (s) =>
+      s.put('research/outcomes.yml', four({ state: 'done', done_at: '2026-12-01T08:00:00Z', answer: { at: LATER } })),
     'feedback on a Topic of another direction': (s) => {
       s.put('research/topics/other.yml', { ...OUTLINE, direction: 'winds', ...feedback(LATER) })
       s.press(LATER, { kind: 'feedback', topic: 'other', text: 'Shorter.' })
