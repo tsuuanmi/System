@@ -12,6 +12,8 @@ import { dumped, english, first, line, said, severalOf, site, type Asked } from 
 /** The most Questions that a judgement asks next, and how often a point is asked before it rests without an answer. */
 const NEXT = 2
 const TRIES = 2
+/** The most Questions of its own that a Topic asks for one point, counted from the operator's last word on it. */
+const MOST = 3
 const QUOTED = 500
 const LEVELS = ['very low', 'low', 'moderate', 'high']
 const WAY =
@@ -37,6 +39,29 @@ export interface Judged {
   sources?: Record<string, string>
   /** By point, what the last judgement said of the evidence. */
   judged?: Record<string, Fields>
+  /** The `at` of the operator's last word on the Topic that was acted on; null before the first. */
+  heard?: string | null
+  /** The number of rounds there were then: those from this index on count for the limits of a point. */
+  own_from?: number | null
+}
+
+/** By point, how many of these Questions are the Topic's own: not asked by others, and not for a page read whole. */
+function usedOf(questions: readonly Asked[]): Map<string, number> {
+  const used = new Map<string, number>()
+  for (const { by, page, point } of questions) if (!by && !page && point) used.set(point, (used.get(point) ?? 0) + 1)
+  return used
+}
+/** The waiting Questions without those over the limit of their point. `since` has the Questions since the operator's last word. */
+export function withinLimit(waiting: readonly Asked[], since: readonly Asked[]): Asked[] {
+  const used = usedOf(since)
+  return waiting.filter((one) => {
+    for (const [point, more] of usedOf([one])) {
+      const count = (used.get(point) ?? 0) + more
+      if (count > MOST) return false
+      used.set(point, count)
+    }
+    return true
+  })
 }
 
 const siteOf = (claim: Fields) => site(said(claim.source))
@@ -50,19 +75,22 @@ const listed = (all: Fields, take: (key: string, one: never) => string) =>
     .map(([key, one]) => take(key, one as never))
     .join('\n') || 'none'
 
-/** The Task of a judgement. `refusal` is why the answer before this one was not taken. */
+/** The Task of a judgement. `since` has those of the Questions that count for the limit of a point, and `refusal` is why the answer before this one was not taken. */
 export function judgementTask(
   outline: Outline,
   direction: Fields,
   state: Judged,
   { claims, proposals }: Pick<Gathered, 'claims' | 'proposals'>,
   questions: readonly Asked[],
+  since: readonly Asked[],
   today: string,
   refusal?: string,
 ): Record<string, unknown> {
   const texts = (value: unknown, what: string) => listOf(value, what, needed).join('; ')
   const feedback = [direction, outline].flatMap((of) => mapsOf(of.feedback, 'feedback', ({ text }, where) => needed(text, `text${where}`)))
   const title = needed(outline.title, 'title of the outline')
+  const used = usedOf(since)
+  const enough = outline.points.flatMap(({ id }) => ((used.get(id) ?? 0) >= MOST ? id : []))
   const told = `DIRECTION (the operator's, fixed): ${needed(direction.title, 'title of the direction')}. ${english(direction, 'goal', ' of the direction')}
 TOPIC: ${title}. It serves: ${english(outline, 'serves', ' of the outline')}
 IN PLACE OR DECIDED ALREADY, never proposed as something new: ${texts(direction.known, 'known of the direction') || 'nothing named'}
@@ -107,6 +135,7 @@ ${listed(proposals, (key, one: Proposal) => `${key} (${one.kind}, ${one.point}):
     constraints: [
       'Use only the text given here, nothing from memory.',
       'A claim without support is worth less than an open point: say open.',
+      ...(enough.length ? [`No Question in "next" for these points, which were asked for often enough: ${enough.join(', ')}.`] : []),
       ...(refusal === undefined ? [] : [`An earlier answer was refused by a program: ${refusal}. Keep every rule above.`]),
     ],
   }
@@ -212,6 +241,8 @@ interface Given<S extends Judged> {
   /** The Questions of the round, and every Question of the Topic. */
   round: readonly Asked[]
   asked: readonly Asked[]
+  /** Those since the operator's last word on the Topic, which count for the limits of a point. */
+  since: readonly Asked[]
   topic: string
   n: number
   work: string
@@ -219,14 +250,31 @@ interface Given<S extends Judged> {
   isPrivate(text: string): boolean
 }
 
-const isSettled = (outline: Outline, tries: (id: string) => number) =>
-  outline.points.every(({ id, state }) => state === 'answered' || state === 'not-found' || (state === 'partly' && tries(id) >= TRIES))
 const own = <T>(of: Record<string, T>, key: string): T | undefined => (Object.hasOwn(of, key) ? of[key] : undefined)
+const triesOf = ({ tries }: Judged, id: string) => Number(own(tries, id)) || 0
+const isOpen = ({ state }: Point) => (state ?? 'open') === 'open'
+/** Whether a point was asked for often enough, by anybody, to rest without a full answer. */
+const isTried = (state: Judged, since: readonly Asked[], id: string) =>
+  (state.own_from ? since.filter(({ point }) => point === id).length : triesOf(state, id)) >= TRIES
+
+/** Settles in the outline what was asked for as often as it may be, once those Questions are judged, and ends a Topic with nothing to ask and no other point. */
+export function settle(outline: Outline, state: Judged, since: readonly Asked[]): void {
+  const used = usedOf(since)
+  const isUsed = (id: string) => (used.get(id) ?? 0) >= MOST
+  for (const one of outline.points) if (isOpen(one) && isUsed(one.id)) one.state = 'not-found'
+  const isSettled = ({ id, state: is }: Point) => is === 'answered' || is === 'not-found' || (is === 'partly' && (isUsed(id) || isTried(state, since, id)))
+  if (!state.waiting.length && outline.points.every(isSettled)) outline.state = 'done'
+}
+/** Opens in the outline what was not found, and the Topic with it, or with a point that is partly answered. */
+export function reopen(outline: Outline): void {
+  if (outline.state === 'done' && outline.points.some(({ state }) => state === 'not-found' || state === 'partly')) outline.state = 'active'
+  for (const one of outline.points) if (one.state === 'not-found') one.state = 'open'
+}
 
 /** Carries out the answer of a judgement, or throws which rule it breaks. What it is given stays as it is. */
 export function outcomeOf<S extends Judged>(answer: string, given: Given<S>): Outcome<S> {
   if (answer.length > MOST_FILE) throw refused('câu trả lời quá dài')
-  const { gathered, topic, n, work, today, isPrivate } = given
+  const { gathered, since, topic, n, work, today, isPrivate } = given
   const { claims: news, proposals } = gathered
   const got = blockOf(answer)
   const state = structuredClone(given.state)
@@ -296,8 +344,7 @@ export function outcomeOf<S extends Judged>(answer: string, given: Given<S>): Ou
     const { id, state: is, level, claims } = mine
     events.push({ kind: 'point', what: { point: id, state: is, level: level ?? null, claims: claims ?? [], review: work } })
   }
-  const triesOf = (id: string) => Number(own(state.tries, id)) || 0
-  for (const { point } of given.round) if (point) state.tries[point] = triesOf(point) + 1
+  for (const { point } of given.round) if (point) state.tries[point] = triesOf(state, point) + 1
 
   let secret = 0
   const [amend] = got.amend ?? []
@@ -307,7 +354,9 @@ export function outcomeOf<S extends Judged>(answer: string, given: Given<S>): Ou
     if ((amend.do === 'add' || amend.do === 'change') && [...ask].length > 10 && [...ask].length < 300 && why) {
       if (isPrivate(`${ask}\n${why}`)) secret++
       else {
-        const id = mine?.id ?? `P${Math.max(0, ...outline.points.map((one) => Number(/^P(\d{1,9})$/.exec(one.id)?.[1] ?? 0))) + 1}`
+        // Also past a point that is gone: its Questions would count for the new one.
+        const ids = new Set([...outline.points.map((one) => one.id), ...given.asked.map(({ point }) => point ?? '')])
+        const id = mine?.id ?? `P${Math.max(0, ...[...ids].map((one) => Number(/^P(\d{1,9})$/.exec(one)?.[1] ?? 0))) + 1}`
         if (mine) {
           mine.ask = ask
           delete mine.ask_en
@@ -331,17 +380,19 @@ export function outcomeOf<S extends Judged>(answer: string, given: Given<S>): Ou
       ? 'không thuộc điều nào của đề cương'
       : point.state === 'answered'
         ? 'điều đó đã trả lời xong'
-        : !(titled > 10 && titled <= 160 && long > 80 && long < 1800 && decides && evidence)
-          ? 'thiếu phần hoặc quá dài'
-          : isPrivate(`${title} ${goal} ${decides} ${evidence}`)
-            ? 'có thông tin riêng'
-            : given.asked.some((other) => isAlike(title, other.title))
-              ? 'trùng câu đã hỏi'
-              : from !== null && !(typeof from === 'string' && Object.hasOwn(proposals, from))
-                ? 'nêu số đề xuất không có'
-                : chosen.some((other) => isAlike(title, other.title))
-                  ? 'trùng câu cùng vòng'
-                  : undefined
+        : !withinLimit([...chosen, { title, goal, point: point.id }], since)[chosen.length]
+          ? `điều đó đã được hỏi đủ ${MOST} câu`
+          : !(titled > 10 && titled <= 160 && long > 80 && long < 1800 && decides && evidence)
+            ? 'thiếu phần hoặc quá dài'
+            : isPrivate(`${title} ${goal} ${decides} ${evidence}`)
+              ? 'có thông tin riêng'
+              : given.asked.some((other) => isAlike(title, other.title))
+                ? 'trùng câu đã hỏi'
+                : from !== null && !(typeof from === 'string' && Object.hasOwn(proposals, from))
+                  ? 'nêu số đề xuất không có'
+                  : chosen.some((other) => isAlike(title, other.title))
+                    ? 'trùng câu cùng vòng'
+                    : undefined
     if (why === undefined) chosen.push({ from: from as string | null, point: point!.id, title, goal, decides, evidence })
     else reasons.set(from, why)
   }
@@ -363,9 +414,8 @@ export function outcomeOf<S extends Judged>(answer: string, given: Given<S>): Ou
     })
   }
   // It was asked for on two ways and nothing stood.
-  for (const one of outline.points)
-    if ((one.state ?? 'open') === 'open' && triesOf(one.id) >= TRIES && !chosen.some(({ point }) => point === one.id)) one.state = 'not-found'
-  if (!chosen.length && isSettled(outline, triesOf)) outline.state = 'done'
+  for (const one of outline.points) if (isOpen(one) && isTried(state, since, one.id) && !chosen.some(({ point }) => point === one.id)) one.state = 'not-found'
+  settle(outline, state, since)
   return {
     state,
     outline,
