@@ -20,6 +20,7 @@
 | Check | A command a repository defines that a change must pass before it is merged. |
 | Verifier | A component that evaluates an Artifact against stated criteria. |
 | Verdict | The recorded result of a Check or a Verifier for the exact subject, criteria and version. A result without one is unverified, not passed. |
+| Criterion verdict | What the reader of a change says of one acceptance criterion at the commit it read: `met`, `not-met` or `unknown`, with what it opened. It is not the Verdict of a Check and decides no merge ([its form](packages/work/docs/review.md#the-criterion-verdicts)). |
 | Approval | An Operator's recorded decision on a pending action, bound to the exact subject it covers. |
 | Operator | The person who delegates work and makes decisions reserved for human approval. |
 | Operator act | A decision asked of the Operator, or a command the Operator has to type, so that a Work can go on. |
