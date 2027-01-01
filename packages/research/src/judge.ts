@@ -75,7 +75,10 @@ const listed = (all: Fields, take: (key: string, one: never) => string) =>
     .map(([key, one]) => take(key, one as never))
     .join('\n') || 'none'
 
-/** The Task of a judgement. `since` has those of the Questions that count for the limit of a point, and `refusal` is why the answer before this one was not taken. */
+/**
+ * The Task of a judgement. `since` has those of the Questions that count for the limit of a point, and `refusal` is why the answer before
+ * this one was not taken. Each text that is no fixed one of the Task goes through `mask`, before it is cut or written as JSON.
+ */
 export function judgementTask(
   outline: Outline,
   direction: Fields,
@@ -84,21 +87,24 @@ export function judgementTask(
   questions: readonly Asked[],
   since: readonly Asked[],
   today: string,
+  mask: (text: string) => string,
   refusal?: string,
 ): Record<string, unknown> {
-  const texts = (value: unknown, what: string) => listOf(value, what, needed).join('; ')
-  const feedback = [direction, outline].flatMap((of) => mapsOf(of.feedback, 'feedback', ({ text }, where) => needed(text, `text${where}`)))
-  const title = needed(outline.title, 'title of the outline')
+  /** A line of the Task, with the mark for what is private in the values alone. */
+  const masked = (fixed: TemplateStringsArray, ...values: string[]) => String.raw({ raw: fixed }, ...values.map(mask))
+  const texts = (value: unknown, what: string) => listOf(value, what, needed).map(mask).join('; ')
+  const feedback = [direction, outline].flatMap((of) => mapsOf(of.feedback, 'feedback', ({ text }, where) => mask(needed(text, `text${where}`))))
+  const title = mask(needed(outline.title, 'title of the outline'))
   const used = usedOf(since)
-  const enough = outline.points.flatMap(({ id }) => ((used.get(id) ?? 0) >= MOST ? id : []))
-  const told = `DIRECTION (the operator's, fixed): ${needed(direction.title, 'title of the direction')}. ${english(direction, 'goal', ' of the direction')}
-TOPIC: ${title}. It serves: ${english(outline, 'serves', ' of the outline')}
+  const enough = outline.points.flatMap(({ id }) => ((used.get(id) ?? 0) >= MOST ? mask(id) : []))
+  const told = `DIRECTION (the operator's, fixed): ${mask(needed(direction.title, 'title of the direction'))}. ${mask(english(direction, 'goal', ' of the direction'))}
+TOPIC: ${title}. It serves: ${mask(english(outline, 'serves', ' of the outline'))}
 IN PLACE OR DECIDED ALREADY, never proposed as something new: ${texts(direction.known, 'known of the direction') || 'nothing named'}
 NOT OF INTEREST: ${texts(direction.skip, 'skip of the direction') || 'none'}
 WHAT THE OPERATOR SAID OF IT, newest last: ${dumped(feedback)}
 
 OUTLINE, each point with its state and answer now:
-${outline.points.map((one) => `${one.id} [${one.state}] ${english(one, 'ask', ` of ${one.id}`)}\n   now: ${line(said(one.answer)) || 'nothing'}`).join('\n')}`
+${outline.points.map((one) => masked`${one.id} [${String(one.state)}] ${english(one, 'ask', ` of ${one.id}`)}\n   now: ${line(said(one.answer)) || 'nothing'}`).join('\n')}`
   return {
     title: first(`Kiểm vòng nghiên cứu: ${line(title)}`, 180),
     decides: 'Which claims stand, which points of the outline are answered, and what is asked next.',
@@ -107,7 +113,7 @@ ${outline.points.map((one) => `${one.id} [${one.state}] ${english(one, 'ask', ` 
 {"support":{"C1":{"is":"full|partly|no|against","says":null}},"points":[{"id":"P1","state":"open|partly|answered","answer":"","claims":["C1"],"kind":"standard|measured|told","conflict":false,"small":false,"indirect":false,"missing":""}],"next":[{"from":"N1","point":"P1","title":"","goal":"","decides":"","evidence":""}],"measure":["N2"],"outside":["N3"],"weak":["S1"],"read":null,"amend":[]}
 - support: one entry for every new claim (those under NEW CLAIMS). "full" only when a reader who sees nothing but the quotation would agree with the whole claim. "partly" when it carries a narrower claim: then "says" is that narrower claim in Vietnamese. It never loses what a number was measured on (the sample, and who or what made the thing measured): where the claim names that and the quotation does not, keep it and add "(bối cảnh theo người đọc trang)". "no" when it does not carry it, a fragment of a few words included. "against" when it says the opposite.
 - points: one entry for every point that a new claim or an old one bears on. answer: at most three Vietnamese sentences, resting only on the claims listed in "claims" (new ones that are full or partly, or old ones), with their numbers and limits; it replaces the answer of now, so keep what still holds. state "answered" when the decision of the Topic can be taken on it, "partly" when a named part is missing; "missing" names that part. kind: "standard" when the claims come from whoever sets the rule or the standard, "measured" for studies or figures with a sample, "told" for the rest. conflict: sources of weight disagree. small: the sample is small, or none is given. indirect: it was measured on something other than what the point asks.
-- weak: of the SOURCES those that are no evidence by themselves: a blog of one person, news, marketing, a retelling, a forum, figures that somebody publishes of the own product or work without saying how they were measured, and what does not count here (${severalOf(outline, direction, 'reject', 'blog; tin tức')}). An official page about its own rules or product, a paper and a report that shows its method are not weak. An answer that stands without a claim from a weak source leaves that claim out.
+- weak: of the SOURCES those that are no evidence by themselves: a blog of one person, news, marketing, a retelling, a forum, figures that somebody publishes of the own product or work without saying how they were measured, and what does not count here (${mask(severalOf(outline, direction, 'reject', 'blog; tin tức'))}). An official page about its own rules or product, a paper and a report that shows its method are not weak. An answer that stands without a claim from a weak source leaves that claim out.
 - next: at most ${NEXT} Questions, the point that matters most to the decision and stands weakest first. Prefer a proposal: "from" is its number, else null. Join two proposals that ask the same. None for a point that is answered, none that repeats ASKED. Each stands alone: title in Vietnamese, at most 110 characters; goal in English, 40 to 150 words: which pages to open first and what to report, as numbered points; decides and evidence, one sentence each in English. No name of a person, company, account, path or machine. An empty list is right when every point is answered or nothing public is likely to help.
 - measure: proposals that only an own trial can answer and that matter. outside: proposals worth telling the operator that lie outside the outline. The rest is dropped without a word.
 - read: null, unless WHAT THE OPERATOR SAID asks that every page of a site, a blog or a list be read and that has not been done: then the address under which those pages stand, such as "https://site.example/blog/". A program lists them and has each read whole.
@@ -119,24 +125,24 @@ Today is ${today}.
 ${told}
 
 CLAIMS KEPT FROM EARLIER ROUNDS:
-${listed(state.claims, (key, one: Fields) => `${key} (${said(one.point)}, ${siteOf(one)}): ${said(one.says)}`)}
+${listed(state.claims, (key, one: Fields) => masked`${key} (${said(one.point)}, ${siteOf(one)}): ${said(one.says)}`)}
 
 NEW CLAIMS, each with its quotation:
-${listed(claims, (key, one: Claim) => `${key} (asked for ${one.point}, ${site(one.source)}): ${one.says}\n   > ${first(one.quote, QUOTED)}`)}
+${listed(claims, (key, one: Claim) => masked`${key} (asked for ${one.point}, ${site(one.source)}): ${one.says}\n   > ` + first(mask(one.quote), QUOTED))}
 
 SOURCES to weigh:
-${listed(unrated(state, claims), (key, address: string) => `${key}: ${address}`)}
+${listed(unrated(state, claims), (key, address: string) => masked`${key}: ${address}`)}
 
 ASKED, with what each round gave:
-${questions.map((one) => `- ${one.point || 'P?'} ${one.title} | ${said(one.gave)}`).join('\n')}
+${questions.map((one) => masked`- ${one.point || 'P?'} ${one.title} | ${said(one.gave)}`).join('\n')}
 
 PROPOSALS of the Workers that read the pages:
-${listed(proposals, (key, one: Proposal) => `${key} (${one.kind}, ${one.point}): ${one.ask} | raised by ${one.raised} | open first ${one.first} | changes: ${one.changes}`)}`,
+${listed(proposals, (key, one: Proposal) => masked`${key} (${one.kind}, ${one.point}): ${one.ask} | raised by ${one.raised} | open first ${one.first} | changes: ${one.changes}`)}`,
     constraints: [
       'Use only the text given here, nothing from memory.',
       'A claim without support is worth less than an open point: say open.',
       ...(enough.length ? [`No Question in "next" for these points, which were asked for often enough: ${enough.join(', ')}.`] : []),
-      ...(refusal === undefined ? [] : [`An earlier answer was refused by a program: ${refusal}. Keep every rule above.`]),
+      ...(refusal === undefined ? [] : [`An earlier answer was refused by a program: ${mask(refusal)}. Keep every rule above.`]),
     ],
   }
 }
@@ -253,9 +259,9 @@ interface Given<S extends Judged> {
 const own = <T>(of: Record<string, T>, key: string): T | undefined => (Object.hasOwn(of, key) ? of[key] : undefined)
 const triesOf = ({ tries }: Judged, id: string) => Number(own(tries, id)) || 0
 const isOpen = ({ state }: Point) => (state ?? 'open') === 'open'
-/** Whether a point was asked for often enough, by anybody, to rest without a full answer. */
+/** Whether a point was asked for often enough, by anybody, to rest without a full answer: since the last word on the Topic, and since it asks what it asks. */
 const isTried = (state: Judged, since: readonly Asked[], id: string) =>
-  (state.own_from ? since.filter(({ point }) => point === id).length : triesOf(state, id)) >= TRIES
+  Math.min(triesOf(state, id), state.own_from ? since.filter(({ point }) => point === id).length : Infinity) >= TRIES
 
 /** Settles in the outline what was asked for as often as it may be, once those Questions are judged, and ends a Topic with nothing to ask and no other point. */
 export function settle(outline: Outline, state: Judged, since: readonly Asked[]): void {
@@ -349,17 +355,22 @@ export function outcomeOf<S extends Judged>(answer: string, given: Given<S>): Ou
   let secret = 0
   const [amend] = got.amend ?? []
   if (amend) {
-    const mine = pointOf(amend.id)
+    const mine = amend.do === 'change' ? pointOf(amend.id) : undefined
     const [ask, why] = [line(said(amend.ask)), line(said(amend.why))]
-    if ((amend.do === 'add' || amend.do === 'change') && [...ask].length > 10 && [...ask].length < 300 && why) {
+    // The judge reads the English one where there is one. To say it again changes nothing.
+    const isSaid = mine !== undefined && [mine.ask, mine.ask_en].some((one) => line(said(one)) === ask)
+    if (!isSaid && (amend.do === 'add' || amend.do === 'change') && [...ask].length > 10 && [...ask].length < 300 && why) {
       if (isPrivate(`${ask}\n${why}`)) secret++
       else {
         // Also past a point that is gone: its Questions would count for the new one.
         const ids = new Set([...outline.points.map((one) => one.id), ...given.asked.map(({ point }) => point ?? '')])
         const id = mine?.id ?? `P${Math.max(0, ...[...ids].map((one) => Number(/^P(\d{1,9})$/.exec(one)?.[1] ?? 0))) + 1}`
         if (mine) {
-          mine.ask = ask
-          delete mine.ask_en
+          // What was found answers what it asked before, and so does how often it was asked for.
+          for (const key of ['ask_en', 'answer', 'claims', 'sources', 'level', 'why_level', 'missing']) delete mine[key]
+          Object.assign(mine, { ask, state: 'open' })
+          delete state.judged[id]
+          delete state.tries[id]
         } else outline.points.push({ id, ask, state: 'open' })
         const all = Array.isArray(outline.amendments) ? outline.amendments : []
         outline.amendments = [...all, { at: today, what: `${amend.do} ${id}: ${ask}`, why }]

@@ -252,6 +252,134 @@ test('the whole Task of a judgement is the one that the rules give, its key name
   assert.match(s.judged[1]!.key, /^flow\/garden\/tables\/review-2\/2\/[0-9a-f]{16}$/)
 })
 
+test('the Task of a judgement has a mark in the place of each private thing and the rest of its sentence, is made anew until the Host takes it, and changes no file', async () => {
+  const outline = {
+    ...TOPIC,
+    title: 'Tide tables of Heron',
+    serves_en: 'Which table Heron prints.',
+    reject: ['a page of Heron'],
+    points: [
+      { ...POINTS[0], ask: 'Which tables has\u200b HE\u200bRON now?', answer: 'One in "~/my tides/a b.txt", they say.' },
+      { ...POINTS[1], ask_en: 'Does 10.0.0.5heron answer?', state: 'open' },
+    ],
+    feedback: [{ at: '2026-12-31', text: 'Ask "tidebox"\nfirst.' }],
+  }
+  const claims = { C4: { ...old, says: 'Write to ann@example.com for it.', source: 'https://heron.example/x' } }
+  const s = answered({ claims, sources: {} }, outline)
+  const aims = {
+    ...AIMS,
+    title: 'Tides of Heron',
+    goal: 'Know what Heron knows.',
+    known: ['A clock of Heron  Bay hangs in the hall.', 'The list is in /srv/keeper/tides.md, and is long.'],
+    skip: ['Storms on tidebox'],
+    feedback: [{ at: '2026-12-30', text: "Shorter than (/home/ann/it's/x), please, heron." }],
+    private: ['heron', 'Heron Bay', 'the north', 'private', 'open', 'by hand', 'rain'],
+  }
+  s.put('research/directions/tides.yml', aims)
+  s.texts.set(
+    'sha256:result',
+    RESULT.replace('one table a year.', 'one table a year for keeper.').replaceAll(`is ${'o'.repeat(560)}`, `is ${'o'.repeat(470)} heron `),
+  )
+  const files = ['directions/tides.yml', 'topics/tables.yml'].map((name) => s.file(`research/${name}`))
+  const before = files.map((file) => readFileSync(file, 'utf8'))
+  // The Host takes none at first, and a word is made private before it does.
+  s.put('research/directions/tides.yml', { ...aims, private: aims.private.slice(1) })
+  await turn(s.home, { ...s.host, judge: async () => ({ refused: 'no Worker is ready' }) })
+  s.put('research/directions/tides.yml', aims)
+  assert.equal(await s.look(), undefined)
+  const { title, goal, context } = s.judged[0]!.task as Record<string, string>
+  assert.equal(title, 'Kiểm vòng nghiên cứu: Tide tables of [private]')
+  assert.match(goal!, /and what does not count here \(a page of \[private\]\)\. An official/)
+  assert.match(goal!, /"state":"open\|partly\|answered"/, 'the words of the form stay')
+  const [, told] = context!.split('Today is 2026-12-31.\n\n')
+  assert.equal(
+    told,
+    `DIRECTION (the operator's, fixed): Tides of [private]. Know what [private] knows.
+TOPIC: Tide tables of [private]. It serves: Which table [private] prints.
+IN PLACE OR DECIDED ALREADY, never proposed as something new: A clock of [private] hangs in the hall.; The list is in [private], and is long.
+NOT OF INTEREST: Storms on [private]
+WHAT THE OPERATOR SAID OF IT, newest last: ["Shorter than ([private]), please, [private].", "Ask \\"[private]\\"\\nfirst."]
+
+OUTLINE, each point with its state and answer now:
+P1 [partly] Which tables has [private] now?
+   now: One in "[private]", they say.
+P2 [[private]] Does [private] answer?
+   now: Within ten minutes.
+
+CLAIMS KEPT FROM EARLIER ROUNDS:
+C4 (P2, [private].example): Write to [private] for it.
+
+NEW CLAIMS, each with its quotation:
+C5 (asked for P1, harbour.example): The office prints one table a year for [private].
+   > A new table appears each January.
+C6 (asked for P1, diary.example): A diary counts two.
+   > I have two tables. One is ${'o'.repeat(470)} [pr
+
+SOURCES to weigh:
+S1: https://[private].example/x
+S2: https://www.harbour.example/tides
+S3: https://diary.example/two
+
+ASKED, with what each round gave:
+- P2 Is it right? | 1 claims with a found quotation
+- P1 Which tables did the office print? | 2 claims with a found quotation
+- P? [private] | no answer
+
+PROPOSALS of the Workers that read the pages:
+N1 (next, P3): Who prints the table of [private]? | raised by https://www.harbour.example/tides | open first https://north.example/a | changes: Order there or here
+N2 (measure, P1): How long does a print last in [private]? | raised by https://diary.example/two | open first none | changes: Buy thick paper`,
+  )
+  assert.deepEqual(
+    files.map((file) => readFileSync(file, 'utf8')),
+    before,
+    'what is private stays in the files',
+  )
+})
+
+test('a point of which a judgement changes what it asks is open with nothing of the old answer and is asked next, and an add makes another point', async () => {
+  const amend = { do: 'change', id: 'P1', ask: 'Which tables are there in winter?', why: 'Mùa đông khác.' }
+  const settled = { ...ANSWER.points[0], state: 'answered' }
+  const points = [{ ...POINTS[0], missing: 'the south', level: 'low', why_level: ['x'], claims: ['C4'], sources: [ERR], mine: 'kept' }, POINTS[1]]
+  const judge = async (one: object, next: object[] = [], state: object = {}) => {
+    const s = answered(state, { ...TOPIC, points })
+    await s.look()
+    s.answer({ ...ANSWER, points: [settled], next, amend: [one] })
+    await s.look()
+    return s
+  }
+  const anew = { id: 'P1', ask: amend.ask, state: 'open', mine: 'kept' }
+  const s = await judge(amend, [{ ...NEXT, point: 'P1' }], { judged: { P1: { kind: 'told' } } })
+  assert.deepEqual([s.outline().state, s.outline().points], ['active', [anew, POINTS[1]]])
+  assert.deepEqual([Object.keys(s.state().claims), s.state().judged], [['C4', 'C5', 'C6'], {}])
+  assert.equal(await s.look(), undefined)
+  assert.match(String(s.orders[0]!.task.context), /P1: Which tables are there in winter\?\n[^]*THIS QUESTION SERVES P1\./)
+  // How often the old one was asked for settles nothing: not now, and not at the judgement of a round that asked something else.
+  for (const own_from of [0, 1]) {
+    const rounds = own_from ? [{ ...ROUND, questions: [] }, ...RUNS(...before(1)).map((one, n) => ({ ...one, n: n + 2 }))] : RUNS(...before(1))
+    const t = await judge(amend, [], { rounds, tries: { P1: 1 }, own_from })
+    assert.deepEqual([t.outline().state, t.outline().points[0], await t.look()], ['active', anew, 'no Question waits'])
+    const state = t.state()
+    const other = { title: 'Another one?', goal: 'x', point: 'P2', work: 'w-0000000000000003', at: START, status: 'failed' }
+    t.begin({ ...state, rounds: [...state.rounds, { n: 9, began: START, answered: START, questions: [other] }] })
+    await t.look()
+    t.answer({ ...ANSWER, support: {}, points: [], weak: [], next: [], measure: [] })
+    await t.look()
+    assert.deepEqual([t.outline().state, t.outline().points[0]], ['active', anew], `own_from ${own_from}`)
+  }
+  // The three Questions of a point count on over its new wording.
+  const third = await judge(amend, [], { rounds: RUNS(...before(2)) })
+  assert.deepEqual([third.outline().state, third.outline().points[0]], ['done', { ...anew, state: 'not-found' }])
+  // The same words are no change.
+  const same = await judge({ ...amend, ask: 'Which tables  are there?' })
+  assert.deepEqual([same.outline().points[0].state, same.outline().amendments], ['answered', undefined])
+  const english = await judge({ ...amend, id: 'P2', ask: 'Is a table right?' })
+  assert.deepEqual(english.outline().points[1], POINTS[1])
+
+  const added = await judge({ ...amend, do: 'add' })
+  const [first, second, ...more] = added.outline().points
+  assert.deepEqual([first.ask, first.state, second, more], ['Which tables are there?', 'answered', POINTS[1], [{ id: 'P3', ask: amend.ask, state: 'open' }]])
+})
+
 test('the claims of an answer are those whose quotation the check found, the later of two with the same words; the lines NEXT and MEASURE and the sites that did not open come from the answers before they were joined', () => {
   const text = `The opening.
 
@@ -668,9 +796,9 @@ test('an answer that breaks a rule is asked for once more with the reason; after
   await s.look()
   const [text, { rounds: _, ...rest }] = [readFileSync(s.file('research/topics/tables.yml'), 'utf8'), s.state()]
   // One that failed counts as one that was refused.
-  const { work } = s.answer(undefined)
+  s.answer(undefined)
   await s.look()
-  assert.match((s.judged[1]!.task.constraints as string[])[2]!, new RegExp(`: ${work} không xong\\.`))
+  assert.match((s.judged[1]!.task.constraints as string[])[2]!, /: \[private\] không xong\./)
   s.answer({ ...ANSWER, weak: ['S9'] })
   const why = 'round 2 has its answers, and is not judged ("weak" nêu một nguồn không có trong danh sách'
   const again = `${why}; it is asked for again from 2027-01-01T04:49Z on): until it is, nothing more is asked`
@@ -738,6 +866,8 @@ test('of the next Questions at most two are kept, each other one is dropped for 
     [{ ...good, decides: 7 }, 'thiếu phần hoặc quá dài'],
     [{ ...good, evidence: undefined }, 'thiếu phần hoặc quá dài'],
     [{ ...good, evidence: 'The page of Heron.' }, 'có thông tin riêng'],
+    // The mark stands for a word that the judge did not read.
+    [{ ...good, evidence: 'The page of [private].' }, 'có thông tin riêng'],
     [{ ...good, title: 'Which tables did the office print, then?' }, 'trùng câu đã hỏi'],
     [{ ...good, from: 'N9' }, 'nêu số đề xuất không có'],
   ]
@@ -822,6 +952,12 @@ test('a fourth Question of the Topic for one point is refused, those of one answ
   assert.deepEqual(await judge([], [more, other]), [[], [more.title, other.title], 0, ''])
   for (const by of [{ by: 'hand' }, { by: 'schedule' }, { page: 'https://site.example/blog/one' }])
     assert.deepEqual(await judge(before(5, by), [more, other]), [[], [more.title, other.title], 0, ''], JSON.stringify(by))
+  const hidden = answered(
+    { rounds: RUNS(...before(3, { point: 'heron' })) },
+    { ...TOPIC, points: [...POINTS, { id: 'heron', ask: 'What else?', state: 'open' }] },
+  )
+  await hidden.look()
+  assert.equal((hidden.judged[0]!.task.constraints as string[])[2], told.replace('P1', '[private]'))
   // Of a state that an earlier program wrote, the rounds before its last word do not count.
   assert.deepEqual(await judge(before(5), [more, other], { own_from: 1 }), [[], [more.title, other.title], 0, ''])
 })
@@ -987,6 +1123,7 @@ later: theirs
     [{ ...add, ask: 'x'.repeat(300) }, 0],
     [{ ...add, why: '' }, 0],
     [{ ...add, ask: 'Does Heron check the tables?' }, 1],
+    [{ ...add, ask: 'Does [private] check the tables?' }, 1],
   ] as const)
     assert.deepEqual(await amended(one), [3, undefined, refused])
   // A node that stands in two places.
@@ -1093,8 +1230,9 @@ test('a stop at any call and at any write of a judgement asks for one Work a try
     marks: new Set(s.marks.map((one) => JSON.stringify(one))),
   })
   for (const [amend, state] of [
-    [{ do: 'change', id: 'P2', ask: 'Is a table right in winter?', why: 'Mùa đông.' }, 'done'],
+    [{ do: 'change', id: 'P2', ask: 'Is a table right in winter?', why: 'Mùa đông.' }, 'active'],
     [{ do: 'add', id: 'P9', ask: 'Who checks the tables?', why: 'Chưa ai hỏi.' }, 'active'],
+    [{}, 'done'],
   ] as const) {
     last = 0
     const whole = ends(await run(amend))

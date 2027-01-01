@@ -16,7 +16,7 @@ import { below, codeOf, isMap, MOST_FILE, parsed, read, Refused, refused, ymls }
 import { createInbox, type Inbox } from './inbox.ts'
 import { changesOf, judgeable, judgementTask, outcomeOf, placesOf, reopen, settle, withinLimit, type Changes, type Outline } from './judge.ts'
 import { answeredAt, eachProject, isDay, isPlain, isText, isTime, listOf, mapOf, mapsOf, needed, outlineOf, textOf } from './learning.ts'
-import { privateIn, wordsOf, type Names } from './private.ts'
+import { MARK, maskOf, privateIn, wordsOf, type Names } from './private.ts'
 import { eventLine, judgedKeyOf, keyOf, lackOf, planOf, taskOf, textsOf, type Asked, type Plan } from './question.ts'
 import type { Row } from './results.ts'
 
@@ -529,14 +529,16 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
     if (one?.repository === undefined || one.commit === undefined || one.failed !== undefined) {
       const place = await host.place()
       if ('missing' in place) return rests(round.n, place.missing)
-      if (one?.task !== undefined && one.failed === undefined) Object.assign(one, place)
+      // One that the Host did not take is asked for as it is, unless it holds what became private since.
+      if (one?.task !== undefined && one.failed === undefined && !isPrivate(textsOf(one.task))) Object.assign(one, place)
       else {
         const goesOn = one?.failed === undefined ? one : undefined
         const outlined = judgeable(outline)
         // One that the page could not show would refuse each judgement.
         outlineOf(project, outline, `${topic}.yml`)
         const { claims, proposals, closed, read, why } = goesOn ?? { ...(await gather(round)), why: undefined }
-        const task = judgementTask(outlined, found.aims, state, { claims, proposals }, questions(), since(), now().slice(0, 10), why)
+        const mask = maskOf(words, host.names)
+        const task = judgementTask(outlined, found.aims, state, { claims, proposals }, questions(), since(), now().slice(0, 10), mask, why)
         const nth = goesOn?.try ?? (one?.try ?? 0) + 1
         const key = judgedKeyOf(project, topic, round.n, nth, task)
         one = { try: nth, claims, proposals, closed, read, ...(why === undefined ? {} : { why }), key, task, ...place }
@@ -587,7 +589,8 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
         n: round.n,
         work,
         today: now().slice(0, 10),
-        isPrivate,
+        // A mark in the answer stands for a word that the judge did not read: nothing is asked with it.
+        isPrivate: (whole) => whole.includes(MARK) || isPrivate(whole),
       })
       changes = changesOf(before, outcome.outline as Outline)
       outlineWith(found.written, changes)
