@@ -29,6 +29,8 @@ export interface Linked {
   works: Work[]
   others: string[]
   pulls: Pull[]
+  /** Those that the question of the item is about, which are not its own for that. */
+  asked: Pull[]
 }
 
 /**
@@ -72,7 +74,8 @@ export function linkerOf(works: readonly Work[]): (item: Item, project: string, 
     const linked = [...own].sort((a, b) => a - b).map((place) => works[place]!)
     const pulls = [...(item.pulls ?? []).map((number) => ({ repository, number })), ...linked.flatMap(pullOf)]
     const others = (item.works ?? []).filter((id) => placed.has(id) && !linked.some(({ view }) => view.id === id))
-    return { works: linked, others, pulls: [...new Map(pulls.map((pull) => [nameOf(pull), pull])).values()] }
+    const asked = (item.asked?.pulls ?? []).map((number) => ({ repository, number }))
+    return { works: linked, others, asked, pulls: [...new Map(pulls.map((pull) => [nameOf(pull), pull])).values()] }
   }
 }
 
@@ -89,6 +92,8 @@ export interface Stated {
   byHand?: 'waiting' | 'doing' | 'done'
   waits?: string
   held?: true
+  /** Whether the question of the item is open. */
+  asks?: true
   doneAt?: string
   merged?: { repository: string; commit?: string }[]
 }
@@ -108,7 +113,7 @@ export function stopOf({ view: { id, status, publication }, events, publishing }
 }
 
 /** The state of an item: the first that fits, in the order `docs/operations/list-of-the-work.md` gives them. */
-export function stateOf(item: Item, { works, others, pulls }: Linked, repository: string, lookup: Lookup): Stated {
+export function stateOf(item: Item, { works, others, pulls, asked }: Linked, repository: string, lookup: Lookup): Stated {
   const seen = pulls.map((pull) => ({ ...pull, name: pull.repository === repository ? `#${pull.number}` : nameOf(pull), ...lookup(pull) }))
   const known = seen.flatMap((one) => ('unknown' in one ? [] : [one]))
   const unknown = seen.flatMap((one) => ('unknown' in one ? [one.unknown] : []))
@@ -128,6 +133,13 @@ export function stateOf(item: Item, { works, others, pulls }: Linked, repository
     ...say(others, 'is of another item', 'are of other items'),
   ]
   const because = (...parts: string[]) => [...told, ...parts].join('; ')
+
+  // What is not known may be open, so the operator is still asked.
+  const over = asked.length > 0 && asked.map(lookup).every((one) => 'state' in one && one.state !== 'open')
+  if (item.asked && !over) {
+    const waits = `the operator is asked: ${item.asked.question}`
+    return { state: 'waiting', because: because(...say(running, 'runs', 'run'), waits), waits, asks: true }
+  }
 
   const held = item.done === undefined && (stopped || item.doing !== undefined) ? { held: true as const } : {}
   const goesOn = [...say(running, 'runs', 'run'), ...say(of('open'), 'is open', 'are open')]

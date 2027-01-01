@@ -1,9 +1,8 @@
 /**
- * The answer of `status`: how this System is doing, computed when asked from what the rows hold, the notes in the Host
- * home and a few questions to the git host for each repository. It stores nothing and asks no Account.
+ * The answer of `status`: how this System is doing, computed when asked from what the rows hold and a few questions to the git host for each repository. It stores nothing and asks no Account.
  * `todo.list` is answered here too, so that it and `status` derive the state of an item with the same code.
  */
-import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { ApiError, type Params, type Result } from '@system/api'
@@ -53,13 +52,13 @@ const MOST = {
   schedules: 10,
   repositories: 5,
   pullRequests: 15,
-  notes: 8,
+  asked: 15,
   lists: 8,
   unlistedPullRequests: 15,
 }
 /** The most pull requests of all repositories together, which share them equally. */
 const PULL_REQUESTS = 15
-/** The most repositories asked at once, and the most pull requests one question asks for. */
+/** The most repositories asked at once, of those that are listed and of the others, and the most pull requests one question asks for. */
 const AT_ONCE = 5
 const NUMBERS = 100
 /** The most items of all lists that are not done, the most done ones of each list, and how long a done item, or a Work of no item that failed or was not published, is shown. */
@@ -68,13 +67,15 @@ const DONE_ITEMS = 5
 const DONE_MS = 7 * 24 * 3_600_000
 /** The most bytes of the answer as the command line prints it: the items of the lists have the room the other parts leave. */
 const BYTES = 68 * 1024
-/** The most bytes of each text (a reason in `latest` has those of a title: its group in `failures` has the longer one), and of what all notes say together, which the Projects shown share equally. */
+/** The most bytes of each text (a reason in `latest` has those of a title: its group in `failures` has the longer one), of a question and its recommendation, and of what the details of all questions have together, which those shown share equally. */
 const TITLE = 120
 const SLUG = 40
 const BECAUSE = 220
 const REASON = 200
-const NOTE = 1500
-const NOTES = 4500
+const ASKED = 300
+const DETAILS = 4500
+/** The most bytes of why the state of a pull request of a question is not known: 15 questions have up to 10 of them each. */
+const PULL_REASON = 60
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'unknown error'
@@ -247,25 +248,37 @@ async function pullStatesOf(repository: string, numbers: readonly number[]): Pro
 
 /**
  * The state of each pull request an item needs: `wanted` has their numbers. With `listed`, also the open pull requests of
- * each destination, for the first `MOST.repositories` destinations alone. Without it, every repository of `wanted` is asked.
+ * each destination, for the first `MOST.repositories` destinations alone, and of the others those of `always` for the states. Without it, every repository of `wanted` is asked.
  */
-async function gitHostOf(destinations: Awaited<ReturnType<typeof destinationsOf>>, wanted: Map<string, Set<number>>, listed = true) {
+async function gitHostOf(
+  destinations: Awaited<ReturnType<typeof destinationsOf>>,
+  wanted: Map<string, Set<number>>,
+  listed = true,
+  always = new Set<string>(),
+) {
   const repositories = new Map([...destinations.values()].map(({ repository, unknown }) => [repository, unknown]))
   // A repository has no space in its name: a text in place of one has, and only a destination gives the reason for it.
   const needed = () => [...wanted.keys()].filter((one) => repositories.has(one) || !one.includes(' ')).map((one) => [one, repositories.get(one)] as const)
   const { items, omitted } = listed ? cut([...repositories], MOST.repositories) : { items: needed(), omitted: 0 }
+  const others = listed ? needed().filter(([one]) => always.has(one) && !items.some(([shown]) => shown === one)) : []
   const most = Math.min(MOST.pullRequests, Math.floor(PULL_REQUESTS / items.length))
-  const ask = async ([repository, unknown]: readonly [string, string | undefined]) => {
+  const ask = async ([repository, unknown]: readonly [string, string | undefined], listing: boolean) => {
     const numbers = [...(wanted.get(repository) ?? [])]
     const [open, states] =
       unknown !== undefined
         ? [{ unknown }, { unknown }]
-        : await Promise.all([listed ? orUnknown(openPullRequests(repository)) : { read: [], more: false }, pullStatesOf(repository, numbers)])
+        : await Promise.all([listing ? orUnknown(openPullRequests(repository)) : { read: [], more: false }, pullStatesOf(repository, numbers)])
     return [repository, { open, states }] as const
   }
-  const answers: Awaited<ReturnType<typeof ask>>[] = []
-  for (let n = 0; n < items.length; n += AT_ONCE) answers.push(...(await Promise.all(items.slice(n, n + AT_ONCE).map(ask))))
+  const askAll = async (all: typeof items, listing: boolean) => {
+    const answers: Awaited<ReturnType<typeof ask>>[] = []
+    for (let n = 0; n < all.length; n += AT_ONCE) answers.push(...(await Promise.all(all.slice(n, n + AT_ONCE).map((one) => ask(one, listing)))))
+    return answers
+  }
+  // At the same time, so that a git host that is slow for both holds the answer no longer.
+  const [answers, beyond] = await Promise.all([askAll(items, listed), askAll(others, false)])
   const read = new Map(answers)
+  const states = new Map([...answers, ...beyond].map(([repository, { states }]) => [repository, states]))
   const pullRequests: Status['pullRequests'] = {
     omitted,
     items: [...read].map(([repository, { open }]) =>
@@ -284,10 +297,9 @@ async function gitHostOf(destinations: Awaited<ReturnType<typeof destinationsOf>
     ),
   }
   const lookup: Lookup = ({ repository, number }) => {
-    const host = read.get(repository)
+    const host = states.get(repository)
     if (host === undefined) return { unknown: `the pull requests of ${repository} were not read` }
-    const { states } = host
-    return 'unknown' in states ? states : (states.get(number) ?? { unknown: `${repository} has no pull request #${number}` })
+    return 'unknown' in host ? host : (host.get(number) ?? { unknown: `${repository} has no pull request #${number}` })
   }
   return {
     pullRequests,
@@ -344,6 +356,46 @@ const oldestFirst = ({ works }: Facts) => works.toSorted((a, b) => Date.parse(a.
 /** Where the pull request numbers of a list count; without a destination, a text that names the Project. */
 const repositoryOf = (destinations: Awaited<ReturnType<typeof destinationsOf>>, project: string) =>
   destinations.get(project)?.repository ?? `the Project ${project}, which has no destination,`
+/** The pull requests that the state of an item rests on. */
+const neededOf = ({ pulls, asked }: Linked) => [...pulls, ...asked]
+/** A pull request of a Project with its state, as an answer gives it. */
+const toldFor = (destinations: Awaited<ReturnType<typeof destinationsOf>>, project: string, lookup: Lookup, most = REASON) => {
+  const destination = destinations.get(project)
+  /** False where the repository is a text in place of one. */
+  const named = destination !== undefined && destination.unknown === undefined
+  const numbered = ({ repository, number }: Pull) => ({ ...(named || repository !== repositoryOf(destinations, project) ? { repository } : {}), number })
+  const told = (pull: Pull) => {
+    const answer = lookup(pull)
+    return { ...numbered(pull), ...('unknown' in answer ? { unknown: line(answer.unknown, most) } : { state: answer.state }) }
+  }
+  return { numbered, told }
+}
+/** An open question: its detail keeps its lines. */
+function questionOf(
+  { question, recommend, detail, askedAt }: NonNullable<Item['asked']>,
+  { asked }: Linked,
+  { told }: ReturnType<typeof toldFor>,
+  most: { most: number; detail: number },
+) {
+  const whole = withoutEmails(detail ?? '')
+  const shown = within(whole, most.detail)
+  return {
+    question: line(question, most.most),
+    recommend: line(recommend, most.most),
+    ...(whole === '' ? {} : { detail: shown === whole ? whole : `${shown}…` }),
+    ...(asked.length === 0 ? {} : { pulls: asked.map(told) }),
+    askedAt,
+  }
+}
+/** The last answer, its texts cut: `todo.history` has them whole. */
+const answeredOf = ({ question, recommend, answer, withdrawn, askedAt, answeredAt }: NonNullable<Item['answered']>) => ({
+  question: line(question, ASKED),
+  recommend: line(recommend, ASKED),
+  ...(answer === undefined ? {} : { answer: line(answer, 2 * ASKED) }),
+  ...(withdrawn === undefined ? {} : { withdrawn: line(withdrawn, 2 * ASKED) }),
+  askedAt,
+  answeredAt,
+})
 const wantedOf = (pulls: Linked['pulls']) => {
   const wanted = new Map<string, Set<number>>()
   for (const { repository, number } of pulls) wanted.set(repository, (wanted.get(repository) ?? new Set()).add(number))
@@ -354,17 +406,22 @@ const wantedOf = (pulls: Linked['pulls']) => {
  * The state of each of these items of a Project, as `todo.list` gives it. The git host is asked only for their pull
  * requests; with `waitMs`, an answer that takes longer is not waited for, and what needs it is unknown.
  */
-export async function itemStates(facts: Facts, project: string, items: readonly Item[], waitMs?: number): Promise<Pick<Stated, 'state' | 'because'>[]> {
+export async function itemStates(
+  facts: Facts,
+  project: string,
+  items: readonly Item[],
+  waitMs?: number,
+): Promise<Pick<Stated, 'state' | 'because' | 'asks'>[]> {
   const destinations = await destinationsOf(facts.projects.filter(({ name }) => name === project))
   const repository = repositoryOf(destinations, project)
   const linkedTo = linkerOf(oldestFirst(facts))
   const rows = items.map((item) => ({ item, linked: linkedTo(item, project, repository) }))
-  const asked = gitHostOf(destinations, wantedOf(rows.flatMap((row) => row.linked.pulls)), false)
+  const asked = gitHostOf(destinations, wantedOf(rows.flatMap((row) => neededOf(row.linked))), false)
   const host = await (waitMs === undefined ? asked : Promise.race([asked, setTimeout(waitMs, undefined, { ref: false })]))
   const lookup: Lookup = host?.lookup ?? (() => ({ unknown: 'the git host did not answer in time' }))
   return rows.map(({ item, linked }) => {
-    const { state, because } = stateOf(item, linked, repository, lookup)
-    return { state, because }
+    const { state, because, asks } = stateOf(item, linked, repository, lookup)
+    return { state, because, ...(asks ? { asks } : {}) }
   })
 }
 
@@ -406,7 +463,7 @@ async function todoOf(
   { home, root, tasks }: Sources,
   facts: Facts,
   now: number,
-): Promise<Pick<Status, 'pullRequests' | 'todo'> & { fill: (room: number) => void }> {
+): Promise<Pick<Status, 'pullRequests' | 'todo'> & { asked: Status['operator']['asked']; fill: (room: number) => void }> {
   const destinations = await destinationsOf(facts.projects)
   const works = oldestFirst(facts)
   const linkedTo = linkerOf(works)
@@ -424,7 +481,20 @@ async function todoOf(
     return { project, repository, items: (kept.get(project) ?? []).map((item) => ({ item, linked: linkedTo(item, project, repository) })) }
   })
   const linked = lists.flatMap(({ items }) => items.map((item) => item.linked))
-  const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(linked.flatMap(({ pulls }) => pulls))), containedBy(root, linked)])
+  const [host, contains] = await Promise.all([
+    gitHostOf(destinations, wantedOf(linked.flatMap(neededOf)), true, new Set(linked.flatMap(({ asked }) => asked.map(({ repository }) => repository)))),
+    containedBy(root, linked),
+  ])
+  /** The open questions of all items, also of those that are not shown. */
+  const questions = lists
+    .flatMap(({ project, repository, items }) =>
+      items.flatMap(({ item, linked }) => {
+        const { asks } = stateOf(item, linked, repository, host.lookup)
+        return asks && item.asked ? [{ project, item, linked, asked: item.asked }] : []
+      }),
+    )
+    .sort((a, b) => a.asked.askedAt.localeCompare(b.asked.askedAt))
+  const asked = cut(questions, MOST.asked)
   // The Projects that have an item first.
   const shown = cut(
     lists.toSorted((a, b) => Number(a.items.length === 0) - Number(b.items.length === 0)),
@@ -466,6 +536,15 @@ async function todoOf(
     .sort((a, b) => b.at - a.at)
   return {
     fill: (room) => fill(queues, room),
+    asked: {
+      ...asked,
+      items: asked.items.map(({ project, item, linked, asked: one }) => ({
+        project,
+        item: item.id,
+        title: line(item.title, TITLE),
+        ...questionOf(one, linked, toldFor(destinations, project, host.lookup, PULL_REASON), { most: ASKED, detail: Math.floor(DETAILS / asked.items.length) }),
+      })),
+    },
     pullRequests: host.pullRequests,
     todo: {
       items,
@@ -511,12 +590,9 @@ export async function todoList(
 
   const destinations = await destinationsOf(facts.projects.filter(({ name }) => name === project))
   const repository = repositoryOf(destinations, project)
-  const destination = destinations.get(project)
-  /** False where `repository` is a text in place of one. */
-  const named = destination !== undefined && destination.unknown === undefined
   const linkedTo = linkerOf(oldestFirst(facts))
   const rows = page.map((item) => ({ item, linked: linkedTo(item, project, repository) }))
-  const wanted = wantedOf(rows.flatMap((row) => row.linked.pulls))
+  const wanted = wantedOf(rows.flatMap((row) => neededOf(row.linked)))
   const [host, contains] = await Promise.all([
     gitHostOf(destinations, wanted, false),
     containedBy(
@@ -528,17 +604,17 @@ export async function todoList(
   const stated = rows.map((one) => ({ ...one, stated: stateOf(one.item, one.linked, repository, host.lookup) }))
   const shown = stated.filter((one) => earlier || !isEarlier(one.stated, now))
   const foundEarlier = stated.filter((one) => one.item.found !== undefined && !shown.includes(one)).length
-  const numbered = ({ repository: its, number }: Pull) => ({ ...(named || its !== repository ? { repository: its } : {}), number })
+  const tell = toldFor(destinations, project, host.lookup)
   return {
     project,
-    items: shown.map(({ item, linked: { works, pulls }, stated }) => ({
+    items: shown.map(({ item, linked, stated }) => ({
       ...rowOf(item, stated, contains),
       // Whole, unlike in `status`: a client gives it back.
       id: item.id,
       ...(stated.byHand === undefined ? {} : { byHand: stated.byHand }),
       ...(item.found === undefined ? {} : { found: item.found }),
       ...(stated.doneAt === undefined ? {} : { doneAt: stated.doneAt }),
-      works: works.toReversed().map((one) => {
+      works: linked.works.toReversed().map((one) => {
         const { id, workflow, status, repairs, reviews } = one.view
         const [pull] = pullOf(one)
         return {
@@ -547,16 +623,12 @@ export async function todoList(
           status: runs(one) ? ('running' as const) : status,
           ...(repairs === undefined ? {} : { repairs }),
           ...(reviews === undefined ? {} : { reviews: reviews.work }),
-          ...(pull === undefined ? {} : { pull: numbered(pull) }),
+          ...(pull === undefined ? {} : { pull: tell.numbered(pull) }),
         }
       }),
-      pulls: pulls.map((pull) => {
-        const answer = host.lookup(pull)
-        return {
-          ...numbered(pull),
-          ...('unknown' in answer ? { unknown: line(answer.unknown) } : { state: answer.state }),
-        }
-      }),
+      pulls: linked.pulls.map(tell.told),
+      ...(stated.asks && item.asked ? { asked: questionOf(item.asked, linked, tell, { most: Infinity, detail: Infinity }) } : {}),
+      ...(item.answered === undefined ? {} : { answered: answeredOf(item.answered) }),
     })),
     ...(from + limit < items.length ? { next: page.at(-1)!.id } : {}),
     doneEarlier: stated.length - shown.length,
@@ -581,85 +653,6 @@ export function unfenced(lines: readonly string[], hidden: (line: string) => boo
 }
 /** The lines that are headings of the first two levels: a line in a fenced block, such as a comment in a script, is none. */
 export const headingsOf = (lines: readonly string[], shown = unfenced(lines)) => shown.filter((n) => /^##? /.test(lines[n]!))
-
-/** A text that says only that nothing is asked, or says nothing: one line, with or without the mark of a list or of emphasis. */
-const NOTHING =
-  /^(?:(?:[-*+]|\d{1,3}[.)])(?:[ \t]+|$))?(?:[*_(]*(?:nothing|none|n\/a|no(?: open)? questions?)(?: (?:is|asked|open|waits|now|right now|yet|currently|for now|at present|at the moment))*[.!]?[*_)]*)?$/i
-/** When the question of a text that has waited longest was asked, in milliseconds: the times its items say, else when the file changed. */
-function waitsSince(text: string, changedAt: string): number {
-  const times = [...text.matchAll(/^(?:[-*]|\d{1,3}[.)])[ \t]+(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC: /gm)]
-    .map(([, day, time]) => Date.parse(`${day}T${time}Z`))
-    .filter((time) => !Number.isNaN(time))
-  return times.length === 0 ? Date.parse(changedAt) : Math.min(...times)
-}
-
-/** What the notes of a Project say was asked of the operator, and since when it waits: `docs/operations/coordinator-notes.md` gives the heading its place. */
-function askedOf(home: string, project: string, most: number): { note: Status['operator']['asked']['items'][number]; since?: number } {
-  const directory = join(home, 'projects', project)
-  const file = join(directory, 'handoff.md')
-  try {
-    // The listing says which name is there: on a file system that ignores case, a path does not.
-    const names = readdirSync(directory)
-    if (!names.includes('handoff.md')) {
-      const why = names.includes('HANDOFF.md') ? 'HANDOFF.md is not read; rename it to handoff.md' : 'there is no handoff.md'
-      return { note: { project, unknown: `the notes do not tell: ${why}` } }
-    }
-    const changedAt = statSync(file).mtime.toISOString()
-    const lines = readFileSync(file, 'utf8').split(/\r?\n/)
-    const headings = headingsOf(lines)
-    const heading = headings.findIndex((n) => /^## Asked of the operator\s*$/.test(lines[n]!))
-    if (heading === -1) return { note: { project, changedAt, unknown: 'the notes do not tell: handoff.md has no heading "## Asked of the operator"' } }
-    const whole = withoutEmails(lines.slice(headings[heading]! + 1, headings[heading + 1]).join('\n')).trim()
-    const text = within(whole, most)
-    return {
-      note: { project, changedAt, text, omitted: [...whole].length - [...text].length },
-      ...(NOTHING.test(whole) ? {} : { since: waitsSince(whole, changedAt) }),
-    }
-  } catch (error) {
-    const code = codeOf(error)
-    return { note: { project, unknown: `the notes do not tell: ${code === 'ENOENT' ? 'there is no handoff.md' : `handoff.md could not be read (${code})`}` } }
-  }
-}
-
-/** The approved Projects, and every other directory that holds a `handoff.md`, or one under its old name: a repository that is not approved has notes too. */
-function notedIn(home: string, projects: Facts['projects']): { names: string[]; unknown?: string } {
-  const directory = join(home, 'projects')
-  let unknown: string | undefined
-  let names: string[] = []
-  try {
-    names = readdirSync(directory)
-  } catch (error) {
-    if (codeOf(error) !== 'ENOENT') unknown = `the notes do not tell: projects in the Host home could not be listed (${codeOf(error)})`
-  }
-  /** False for a file, and for a directory without the notes; a directory that cannot be read may have them. */
-  const kept = names.filter((name) => {
-    try {
-      return readdirSync(join(directory, name)).some((file) => file === 'handoff.md' || file === 'HANDOFF.md')
-    } catch (error) {
-      return !['ENOENT', 'ENOTDIR'].includes(codeOf(error))
-    }
-  })
-  return { names: [...new Set([...kept, ...projects.map(({ name }) => name)])], ...(unknown === undefined ? {} : { unknown }) }
-}
-
-/** What the notes ask, of the Projects in `given` alone where there is one: chosen first, so that the cuts and what is said of them are those of these Projects. */
-function notesOf(home: string, projects: Facts['projects'], given?: readonly string[]): Status['operator']['asked'] {
-  if (given?.length === 0) return { items: [], omitted: 0 }
-  const { names, unknown } = notedIn(home, projects)
-  const all = given === undefined ? names : names.filter((name) => given.includes(name))
-  const most = Math.min(NOTE, Math.floor(NOTES / Math.min(all.length, MOST.notes)))
-  // Those that ask something, the longest waiting first; then the others, the last changed first.
-  const asked = all
-    .map((name) => askedOf(home, name, most))
-    .sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || (b.note.changedAt ?? '').localeCompare(a.note.changedAt ?? ''))
-  return {
-    ...cut(
-      asked.map(({ note }) => note),
-      MOST.notes,
-    ),
-    ...(unknown === undefined ? {} : { unknown }),
-  }
-}
 
 const HEALTH_CHECK = 'health-check.json'
 /** The most KiB of that file: it holds one time. */
@@ -691,8 +684,7 @@ function healthCheckOf(home: string): Pick<Status['host'], 'healthCheck'> {
   }
 }
 
-/** `given` has the Projects whose notes the asker may read; without it, all. */
-export async function status(sources: Sources, hours: number, given?: readonly string[]): Promise<Status> {
+export async function status(sources: Sources, hours: number): Promise<Status> {
   const now = Date.now()
   const { work, settings, schedules, home, root } = sources
   const facts = work.facts()
@@ -707,7 +699,7 @@ export async function status(sources: Sources, hours: number, given?: readonly s
     return text === undefined ? {} : { waiting: line(facts.accounts.reduce((said, { ref, login }) => said.replaceAll(`${login} runs `, `${ref} runs `), text)) }
   }
   const accounts = accountsOf(sources, facts, now)
-  const [shown, ended, { pullRequests, todo, fill }] = await Promise.all([
+  const [shown, ended, { pullRequests, todo, asked, fill }] = await Promise.all([
     Promise.all(
       running.items.map(async (one) => ({
         ...(await describe(one)),
@@ -763,7 +755,7 @@ export async function status(sources: Sources, hours: number, given?: readonly s
         MOST.accounts,
       ),
       ...(reason === undefined ? {} : { settings: reason }),
-      asked: notesOf(home, facts.projects, given),
+      asked,
     },
     todo,
   }

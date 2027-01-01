@@ -18,7 +18,7 @@ import type { Beside } from '@system/ui/beside'
 import { namespaceRemedy, probeNamespace } from '@system/work/processes'
 import { keepAwake } from '../src/awake.ts'
 import { backupHome, BackupFailed } from '../src/backup.ts'
-import { handlers, mountedOf, statusOf } from '../src/handlers.ts'
+import { handlers, listReads, mountedOf } from '../src/handlers.ts'
 import { openHome } from '../src/home.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
 import { openLastUse } from '../src/last-use.ts'
@@ -233,7 +233,7 @@ const path = socketPath(home)
 // A scratch Host has no settings file, so it lists no machine.
 const machines = {
   handlers: operations,
-  status: statusOf(ctx, ROOT, settingsStatus),
+  lists: listReads(ctx, ROOT, settingsStatus),
   work: ctx.work,
   tasks: () => mountedOf(ctx)('tasks'),
   home,

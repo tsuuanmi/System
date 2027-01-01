@@ -1,6 +1,6 @@
 /** The client contract carried out by a booted Host: each operation of `@system/api` answered from the rows' services. */
 import type { Context } from '@deepseek-ai/cordis'
-import { ApiError, type Handlers, type Params, type Result } from '@system/api'
+import { ApiError, type Handlers, type Result } from '@system/api'
 import { pairOf } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import type {} from '@system/artifacts'
@@ -9,12 +9,12 @@ import type {} from '@system/research'
 import type {} from '@system/research/flow'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
-import { listWrites, submitFor } from './items.ts'
+import { asking, listWrites, submitFor } from './items.ts'
 import { acquireLock, LockHeld } from './lock.ts'
 import { addNote, showNotes } from './notes.ts'
 import { addProject, addTopic, listProjects } from './projects.ts'
 import { status, todoList } from './status.ts'
-import type {} from './tasks.ts'
+import type { Tasks } from './tasks.ts'
 
 /** The service of a row that the settings may disable, or the refusal that says so. */
 export const mountedOf =
@@ -27,33 +27,35 @@ export const mountedOf =
 
 type SettingsStatus = () => NonNullable<Result<'host.status'>['settings']>
 
-/** The answer of `status`, with what the notes of the Projects `given` ask, or of all without it. */
-export const statusOf =
+/** The answers that rest on the work lists, from the lists that the asker may see. */
+export const listReads =
   (ctx: Context, root: string, settings: SettingsStatus) =>
-  ({ hours }: Params<'status'>, given?: readonly string[]) => {
-    const loader = ctx.get('loader') as LoaderView | undefined
-    return status(
-      {
-        home: hostHome(),
-        root,
-        readiness: readiness(loader),
-        sandbox: sandboxes(loader),
-        settings: settings(),
-        schedules: ctx.get('schedule')?.status() ?? [],
-        work: ctx.work,
-        tasks: mountedOf(ctx)('tasks'),
-      },
-      hours,
-      given,
-    )
-  }
+  (tasks: () => Tasks): Pick<Handlers, 'status' | 'todo.list' | 'todo.history'> => ({
+    status: ({ hours }) => {
+      const loader = ctx.get('loader') as LoaderView | undefined
+      return status(
+        {
+          home: hostHome(),
+          root,
+          readiness: readiness(loader),
+          sandbox: sandboxes(loader),
+          settings: settings(),
+          schedules: ctx.get('schedule')?.status() ?? [],
+          work: ctx.work,
+          tasks: tasks(),
+        },
+        hours,
+      )
+    },
+    'todo.list': (params) => todoList({ home: hostHome(), root, work: ctx.work, tasks: tasks() }, params),
+    'todo.history': (params) => tasks().history(params),
+  })
 
 /** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */
 export function handlers(ctx: Context, root: string, settings: SettingsStatus): Handlers {
   const { work, artifacts } = ctx
   const loader = () => ctx.get('loader') as LoaderView | undefined
   const mounted = mountedOf(ctx)
-  const told = statusOf(ctx, root, settings)
   const research = () => mounted('research')
   const tasks = () => mounted('tasks')
   /** The topics that the Schedules of a Project name; none where these cannot be read, as for the dashboard. */
@@ -72,8 +74,8 @@ export function handlers(ctx: Context, root: string, settings: SettingsStatus): 
     })
   }
   return {
-    // Not the function itself: the second argument of a handler is a signal.
-    status: (params) => told(params),
+    ...listReads(ctx, root, settings)(tasks),
+    ...asking(hostHome(), work, tasks),
     'host.status': () => ({
       ...readiness(loader()),
       root,
@@ -86,8 +88,6 @@ export function handlers(ctx: Context, root: string, settings: SettingsStatus): 
     'project.list': (params) => listProjects(hostHome(), work.facts().projects, research().topics(), params),
     'project.add': (params) => addProject(hostHome(), work.facts().projects, params),
     'topic.add': (params) => addTopic(hostHome(), work.facts().projects, params),
-    'todo.list': (params) => todoList({ home: hostHome(), root, work, tasks: tasks() }, params),
-    'todo.history': (params) => tasks().history(params),
     'todo.add': (params) => listWrites(hostHome(), work, tasks)['todo.add'](params),
     'todo.change': (params) => listWrites(hostHome(), work, tasks)['todo.change'](params),
     'schedule.list': (params) => mounted('schedule').operations['schedule.list'](params),

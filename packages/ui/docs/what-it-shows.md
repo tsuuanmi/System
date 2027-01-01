@@ -1,15 +1,15 @@
 ---
-summary: How Home reads a question of the notes, what Tasks counts, and what Operations and Research show from which files
-covers: [packages/ui/src/view.ts, packages/ui/src/asked.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/names.js, packages/ui/src/page/script/projects.js]
+summary: What waits on Home, what Tasks counts, and what Operations and Research show from which files
+covers: [packages/ui/src/view.ts, packages/ui/src/work.ts, packages/ui/src/icons.ts, packages/ui/src/page/script/base.js, packages/ui/src/page/script/reasons.js, packages/ui/src/page/script/state.js, packages/ui/src/page/script/parts.js, packages/ui/src/page/script/icons.js, packages/ui/src/page/script/draw.js, packages/ui/src/page/script/dialogs.js, packages/ui/src/page/script/home.js, packages/ui/src/page/script/questions.js, packages/ui/src/page/script/quota.js, packages/ui/src/page/script/accounts.js, packages/ui/src/page/script/names.js, packages/ui/src/page/script/projects.js]
 ---
 # What it shows
 
 ## Home
 
-It has what waits for you, and below it your Accounts by Provider with the quota of each, and the release. On a computer they stand at the top while the list is empty, and beside it while only rows of Research wait. What runs is on [Tasks](#tasks). The list shows the Accounts to sign in, what stands under "Asked of the operator" in the [notes](../../../docs/operations/coordinator-notes.md#the-notes) of each Project, and with `schedules` what waits on Research: each proposed direction, and one row for each other direction with the number of its proposed results of the kinds development and operations, such as "10 to review". Those of Topics without a direction are one row for each Project, named as on Research. A press on one of these leads to its page there, where you [answer](answer-research.md).
+It has what waits for you, and below it your Accounts by Provider with the quota of each, and the release. On a computer they stand at the top while the list is empty, and beside it while only rows of Research wait. What runs is on [Tasks](#tasks). The list shows the Accounts to sign in, the [open questions](../../../docs/operations/list-of-the-work.md#ask-the-operator) of the work lists, the longest waiting first, and with `schedules` what waits on Research: each proposed direction, and one row for each other direction with the number of its proposed results of the kinds development and operations, such as "10 to review". Those of Topics without a direction are one row for each Project, named as on Research. A press on one of these leads to its page there, where you [answer](answer-research.md).
 
-- `<date> <time> UTC: <question?> Recommend: <answer>.` is a question. Of another item the first sentence is shown, and the rest behind a press; where that sentence is too long for a heading, the whole text.
-- `#41` in a question can be of another repository than the page takes it for: read in the dialog which one its link opens.
+- A question stands with its Project, its age and a line of its recommendation. A press opens all of it, with its detail and the links of the pull requests whose merge is asked. You answer in your chat with the Coordinator: the page has no button for it.
+- "PR 41" or `owner/name#41` in a question is a link only when the question is about that pull request.
 - **Something more may wait** stands above the list where a question, a sign-in, a direction or a result may be hidden: it says what was not read or was left out. What hides none of these is not said there. That some of your answers on Research were not read stands by itself above the list ([what that means](answer-research.md)).
 - An address that begins with `https://` is a link, but not one that was cut.
 
@@ -23,7 +23,7 @@ It has what waits for you, and below it your Accounts by Provider with the quota
 
 ## Tasks
 
-- **Running** has the tasks of which a Work runs, and each running Work that no item of a list holds. Of these the questions that Research shows as asked now are one line that leads there, and the number of the group counts them. A task whose open pull request a question to you names stays in **Waits for you**.
+- **Running** has the tasks of which a Work runs, and each running Work that no item of a list holds. Of these the questions that Research shows as asked now are one line that leads there, and the number of the group counts them. A task stays in **Waits for you** while a question is asked on it, or for the merge of an open pull request of it.
 - **Done** counts the tasks that a list says were done in the last 7 days, not the Works that ended.
 - **An opened task** has Why, What changed, How it went with a line for each step, and Evidence with the criteria that are not met first. Where the Task cannot be read, or is longer than the 64 KiB of one read, Why is missing and a criterion has its ID.
 - **A tick in Evidence** means that a reader of the change said `met` ([criterion verdict](../../work/docs/review.md#the-criterion-verdicts)). It is no Verdict of a Check. The newest `met` or `not-met` counts, also against the writer, and a later `unknown` does not replace it. Opened, the criterion names the commit that was read, which can be older than the change.

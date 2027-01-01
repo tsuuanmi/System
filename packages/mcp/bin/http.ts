@@ -5,6 +5,7 @@
  * ends when the channel to the row closes, so also when the Host is killed.
  */
 import type { AddressInfo } from 'node:net'
+import { readOnlySession } from '@system/api'
 import { hostHome, request, socketPath } from '@system/api/socket'
 import { createHttp } from '../src/http.ts'
 import { createServer } from '../src/index.ts'
@@ -17,6 +18,6 @@ if (!path || !devices || !process.send) {
 }
 process.on('disconnect', () => process.exit(0))
 const server = createHttp(path, JSON.parse(devices) as Device[], ({ name, mode, notes }) =>
-  createServer((operation, params) => request(socketPath(hostHome()), operation, params, undefined, mode === 'submit' ? name : undefined), mode, notes),
+  createServer((operation, params) => request(socketPath(hostHome()), operation, params, undefined, mode === 'submit' ? name : readOnlySession), mode, notes),
 )
 server.listen(0, '127.0.0.1', () => process.stdout.write(`mcp: http://127.0.0.1:${(server.address() as AddressInfo).port}/\n`))

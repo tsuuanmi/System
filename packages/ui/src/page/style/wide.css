@@ -130,6 +130,9 @@
       column-gap: var(--s5);
       align-items: baseline;
     }
+    #view .home .it > .two:first-of-type {
+      flex-direction: column;
+    }
 
     #view .it .t {
       -webkit-line-clamp: 2;
