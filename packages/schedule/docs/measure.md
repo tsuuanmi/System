@@ -11,15 +11,7 @@ SYSTEM_HOME=<Host home> SYSTEM_SINCE=<ISO time> SYSTEM_UNTIL=<ISO time> node pac
 node packages/schedule/bin/faults.ts    # without SYSTEM_HOME: it boots scratch Hosts
 ```
 
-| Limit | At most | What it is |
-| --- | --- | --- |
-| `unanswered` | 2 % | Ended Questions whose first Work failed and whose retry failed or never existed |
-| `first-failure` | 5 % | Ended Questions whose first Work failed |
-| `unreported` | 0 | Due times with neither a Work nor a record |
-| `duration-p95` | 30 minutes | p95 from admission to end over all Schedule Works that ended |
-| `growth` | 5 GB a day | Files made or changed in the window |
-| `recovery` | 60 seconds | The longest time from a kill of the Host until it is ready |
-| `lost-or-twice` | 0 | Firings lost or carried out twice after the faults |
+[The case](../cases/schedules.yml) gives each limit with its ID, statement, unit and bound.
 
 [`work.report`](../../work/src/report.ts) defines what is ended.
 

@@ -29,7 +29,7 @@ steps:
 - `kind: worker`: one Attempt. `capability` is what the Worker must offer, `instructions` (up to 8,192 characters) say how the step is done, and `skills` names the [skills](../src/shared.ts) it gets.
 - `produces`: `change`, the default, or `text`. A text step can have `repository: read`, a worktree at the pinned commit whose changes are thrown away, and `reads`, the earlier text steps whose texts it gets.
 - `kind: check`: the Check.
-- `kind: review`: last, after a Check. `repairs` is how often the writer may be sent back, `say` the line it is then told. Its reader gives a [criterion verdict](review.md#the-criterion-verdicts) on each criterion, which is not the Verdict of the Check before it, starts no repair and decides no merge.
+- `kind: review`: last, after a Check. `repairs` is how often the writer may be sent back, `say` the line it is then told. Its reader gives a [criterion verdict](review.md#the-criterion-verdicts) on each criterion.
 - `kind: pool`: its steps once for each lane. `min`, 1 by default, is the fewest reports it needs; `lanes` is the fewest of a Work that asks for no number.
 
 Either every step gives a text and there is no Check, or the steps make a change and the only text is a review after a Check.

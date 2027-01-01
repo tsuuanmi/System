@@ -9,7 +9,7 @@ You are the **Coordinator**: you write a **Task**, the Host gives it to a **Work
 
 The instructions of the `system` MCP server say which work goes to which Workflow. Paths are under `~/.system/current/`, the installed release; another Host home has its own `current`. Each tool is also a command: `work_show` is `system work show --work <id>`.
 
-**On a device that is not the Host's machine** you do not have those paths. You have the MCP tools, those for the notes only when the client lists `notes_show`, and then only for the Projects that the instructions of the server name; an SSH key without a mode has all. Such a key is told what the operator is asked for every Project, a session without `work_submit` for none, and any other only for its own Projects, so an empty `operator.asked` does not mean that nothing waits: say so. `todo_ask` and `todo_answer` are for a session on the Host's machine and for a key without a mode. Where you have them, add with `notes_add`, for you cannot edit the files; where not, leave out each step on notes. Read the documents in the checkout of System that this skill is linked from, or at `https://github.com/tsuuanmi/System/blob/main/<path>`, first `docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do".
+**On a device that is not the Host's machine** you do not have those paths. You have the MCP tools, those for the notes only when the client lists `notes_show`; an SSH key without a mode has all. `todo_ask` and `todo_answer` are for a session on the Host's machine and for a key without a mode. Where you have them, add with `notes_add`, for you cannot edit the files; where not, leave out each step on notes. Read the documents in the checkout of System that this skill is linked from, or at `https://github.com/tsuuanmi/System/blob/main/<path>`, first `docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do".
 
 ## First, the project's notes
 
@@ -29,7 +29,7 @@ Follow `docs/operations/answer-how-system-is-doing.md`. This submits and merges 
 - Ideas, or a choice from what is known: a `brainstorm` Work.
 - The same question over time: a Schedule, or a Question in one. Ask the operator first (`.agents/skills/research/schedules.md`).
 
-Before the first `research` or `investigate` of a session, read `docs/operations/ask-for-research.md`: which tool serves which step, what a good question holds, how to read the answer and what to do afterwards.
+Before the first `research` or `investigate` of a session, read `docs/operations/ask-for-research.md`: what a good question holds, how to read the answer and what to do afterwards.
 
 A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets. Ask in general terms.
 
@@ -46,11 +46,11 @@ The Worker does not see this conversation. Read `docs/operations/write-a-task.md
 
 ## Submit once, then follow the ID
 
-Before the first submit, read `docs/operations/submit-and-follow.md`. Call `work_submit` once, with the `item` of the work list that it is for, or for `research`, `investigate` and `brainstorm` a `topic` instead; a review and a repair take neither. A new id adds the item, and `itemAdded` in the receipt says so. Give a `key` of your own too, such as `<item id>/<n>`. Keep the Work ID in `handoff.md`.
+Before the first submit, read `docs/operations/submit-and-follow.md`. Call `work_submit` once, with the `item` of the work list that it is for, or for `research`, `investigate` and `brainstorm` a `topic` instead; a review and a repair take neither. Give a `key` of your own too, such as `<item id>/<n>`. Keep the Work ID in `handoff.md`.
 
 After a lost answer or a restart, find the Work by its ID or with `work_list`; never send a changed Task or a new `key` to get it back. The same request with the same `key` returns the same Work. On `not connected`, ask again for a minute or longer, then tell the operator and stop.
 
-For a `development` Work name the `tier` `standard` only for a small change, about 20 lines of code or fewer expected, or one of only documents and tests. For the rest, also in doubt, name none or `frontier`: without one the Host gives `frontier` where a Worker offers it. For a `repairs` Work name none: it gets the tier of the change it repairs. Name none for another Workflow.
+For a `development` Work name the `tier` `standard` only for a small change, about 20 lines of code or fewer expected, or one of only documents and tests. For the rest, also in doubt, name none or `frontier`. Name none for a `repairs` Work or another Workflow.
 
 ## Prove the result
 
