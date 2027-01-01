@@ -16,7 +16,7 @@ Only a [Schedule](../schedule/docs/a-firing.md) tries a failed Task again.
 - Only the lane appends events. Nothing else about a Work is stored.
 - A Verdict counts for the commit it ran on, and without a pass there is no branch.
 - The Host moves no local branch, overwrites no commit of others and merges nothing.
-- Whoever wrote the newest change never reviews it. An Account that wrote an older part reviews only when none that wrote nothing can, now or once it is idle. The bar is on the login, [which routing explains](docs/routing.md#who-may-review).
+- A writer of a change is barred from its review [as routing tells](docs/routing.md#who-may-review), and the bar is on the login.
 - No text or commit in which the Host finds a login value is published, and no message shows the value.
 - `work.show` reads the pull request of its Work from the git host. The `state` it shows can be a minute old. A merged one is not read again, a failed read shows as `unknown` and is not held, and a publication by this Host is followed by a fresh read.
 - The record of an Attempt has its `model` and the `cliVersion` of its CLI where the Worker told them. [A Worker of a CLI](../runtime/README.md#contract) tells the version it could learn; one that runs no CLI has none.
