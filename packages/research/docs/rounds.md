@@ -4,7 +4,7 @@ covers: [packages/research/src/flow.ts, packages/research/src/rounds.ts, package
 ---
 # The rounds of a Topic
 
-A round is the Questions of a Topic that are asked together, each as a `research` Work. The Host sends them, follows them, writes down when the answers are there and has the round [judged](judgement.md); the judgement gives the Questions of the next one. Until `ended` is in the state nothing more is asked under the Topic. It writes no report. A Topic of which no Question waits stands still, and says so: what waits stands in its state, and each judgement puts [up to two Questions](judgement.md#what-follows-from-an-answer) in the place of those.
+A round is the Questions of a Topic that are asked together, each as a `research` Work. The Host sends them, follows them, writes down when the answers are there and has the round [judged](judgement.md); the judgement gives the Questions of the next one, [three of the Topic's own for a point at most](#when-a-point-is-settled). Until `ended` is in the state nothing more is asked under the Topic. It writes no report. A Topic of which no Question waits stands still, and says so, or is [done](#when-a-point-is-settled): what waits stands in its state, and each judgement puts [up to two Questions](judgement.md#what-follows-from-an-answer) in the place of those.
 
 ## Give a Project to the Host
 
@@ -27,11 +27,23 @@ About once a minute the Host takes each Topic whose outline is `active` and whos
 
 1. **It follows the round that is open.** A Question without a Work is submitted, and the status and result of each Work are written down.
 2. **It takes in what others asked under the Topic.** A Work asked by hand joins the open round or opens one. One of a Schedule joins an open round, and opens one when it waited for more than 6 hours and the Topic does not [hold](#when-a-topic-holds). The first round of a Topic takes in at most 12 results from before `since` of the outline, the newest of each title.
-3. **It opens a round** where none is open and the Topic does not [hold](#when-a-topic-holds): with the Questions of `waiting`, as many as the day leaves. What was asked by hand or by a Schedule does not count.
+3. **It opens a round** where none is open and the Topic does not [hold](#when-a-topic-holds): with the Questions of `waiting`, as many as the day leaves. What was asked by hand or by a Schedule does not count. Before that it drops those over [the limit of their point](#when-a-point-is-settled), and may end the Topic.
 4. **It writes `answered`** once every Work has ended, or 6 hours after a Worker began on the newest one that still runs: the start of the first Attempt of its Work counts. While a Work has no Attempt yet the round stays open, however long ago it was sent. A later answer is still written down, and counts where the round is not yet being judged or is [asked for anew](judgement.md#when-a-round-is-not-judged) after two refusals.
 5. **It has the round judged**, over several looks, and goes on with the next one at the look after: [how](judgement.md).
 
 `research/state/<topic>.json` holds the rounds. `research/events.jsonl` gets one line for each Question that is sent or taken in, and [those of a judgement](judgement.md#what-follows-from-an-answer). When somebody else writes the state during a look, the look ends there and the next one goes on from what they wrote.
+
+## When a point is settled
+
+A Topic asks at most three Questions of its own for one point, counted from the operator's last word on the Topic. Those of the running round and those that wait count. A Question by hand, of a Schedule or for a page read whole (`page`) does not, and has no such limit.
+
+- **Once the three are judged** an open point becomes `not-found`. One that is partly answered keeps its answer and what is `missing`, and is settled too. So is one that is partly answered after it was asked for twice, by anybody, [in the wording it has](judgement.md#what-follows-from-an-answer).
+- **A Topic is `done`** when nothing waits and each of its points is answered, not found or settled in this way. A judgement says so, or a look that finds no open round. While the Topic [holds](#when-a-topic-holds) with a Question waiting, that look changes nothing.
+- **A word of the operator on the Topic**, in `feedback` of its outline, lets three more be asked for each point. What was not found is `open` again, and a `done` Topic with such a point or a partly answered one is `active`. A word on the direction does neither. The Host acts on a word once, at a look where the direction is approved, and not while it waits in `inbox/`.
+- **The word asks nothing by itself:** a Topic that it opened stands still until a Question waits or is asked by hand.
+- A new wording of a point gives it no new Questions.
+
+The state keeps `heard`, the `at` of the word that was acted on, and `own_from`, the number of rounds there were then. A second word with the same `at`, such as the same day without a time, is not noticed. In a state without `heard`, a word that a round followed is an old one: it opens nothing, and the rounds since it count.
 
 ## When a Topic holds
 
@@ -44,7 +56,9 @@ Research rests while nobody uses what it found. A direction holds while at least
 
 ## What is not sent
 
-A Task that would hold one of these is not sent, and the Topic stands still until the text is changed: an email, a path of a home, a numeric address, the name of this machine or of the user the Host runs as, an Account, a Work ID, or a word that the direction lists under `private`. These are found by their form and as whole words: a name that is written in another way is not. A claim, an answer to another point or a site that did not open is left out of the Task instead when it holds one, and the Question is sent. The [warning for each research](../../../docs/operations/ask-for-research.md) holds here too.
+The Task of a Question that would hold one of these is not sent, and the Topic stands still until the text is changed: an email, a path of a home, a numeric address, the name of this machine or of the user the Host runs as, an Account, a Work ID, or a word that the direction lists under `private`. These are found by their form and as whole words: a name that is written in another way is not. A claim, an answer to another point, a site that did not open or the title of an earlier Question is left out of the Task instead when it holds one, and the Question is sent. The [warning for each research](../../../docs/operations/ask-for-research.md) holds here too.
+
+**The Task of a judgement is sent all the same.** In what it takes from the direction, the outline, the state and the answers, `[private]` stands in the place of each of these, and the sentence around it stays. The files keep their words, but an answer that the judge writes anew can hold the mark. A path is taken out up to its closing quote, or without quotes up to the first white space that no `\` stands before: put one with a space in quotes. Give a point an ID that holds nothing private, for the judge names a point by its ID.
 
 ## See where a Topic stands
 
@@ -53,7 +67,8 @@ A Task that would hold one of these is not sent, and the Topic stands still unti
 | It says | Do |
 | --- | --- |
 | The round has its answers, and is not judged | [What the reason in brackets asks for](judgement.md#when-a-round-is-not-judged) |
-| The round is judged | Nothing: the next look goes on |
+| The round is judged, a point is settled, or a word of the operator opened the Topic | Nothing: the next look goes on |
+| Nothing waits and every point is settled | Nothing, or [say something on the Topic](#when-a-point-is-settled) |
 | The round is judged, but its results could not be marked | Do what the reason says. The next look tries again |
 | No Question waits, or the number for the day is reached | Nothing |
 | Results of its direction wait for the operator's answer | [Answer one](directions.md#hand-in-what-the-operator-said), or say something on the direction or a Topic of it: [each word opens one round](#when-a-topic-holds) |

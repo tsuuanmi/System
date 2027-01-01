@@ -1,4 +1,4 @@
-/** What a program reads of a review: its fixed last line, and the short part above it. The one reader of both. And which Work a branch names, and which Attempts wrote the newest change of a pull request. */
+/** What a program reads of a review: its fixed last line, the short part above it, and above that the verdicts on the criteria. The one reader of all three. And which Work a branch names, and which Attempts wrote the newest change of a pull request. */
 
 /** How the ID of the Work begins whose branch this is, as the Host names one; undefined for any other branch. */
 export function workNamed(branch: string): string | undefined {
@@ -90,12 +90,54 @@ function shortPart(lines: readonly string[]): { important: string[]; minor: numb
   }
 }
 
-/** The last line a `review` Worker writes, as it stands, and the short part above it; its form is in the instructions of the Workflow. No `line` for a text that does not end with it. */
-export function partsOf(text: string): { line?: Evidence; short: ReturnType<typeof shortPart> } {
+/** What a reader says of one criterion. `label` is the first eight digits of the Work whose Task has it, a slash and its ID: two Tasks of one pull request can give one ID to two requirements. */
+export interface CriterionVerdict {
+  label: string
+  word: 'met' | 'not-met' | 'unknown'
+  /** What was opened, or why it is unknown. */
+  evidence: string
+}
+
+/** The label by which a review names a criterion of the Task of a Work. */
+export const criterionLabel = (work: string, id: string): string => `${work.slice('w-'.length, 'w-'.length + 8)}/${id}`
+
+/** The line above the verdicts on the criteria, which stand above the short part. */
+const CRITERIA = 'Criteria:'
+const LABEL = /^- ([0-9a-f]{8}\/[a-z0-9]+(?:-[a-z0-9]+)*): /
+const SAID = /^(met|not-met|unknown): (.*\S)/
+/** The most characters of what stands behind the word. */
+const BEHIND = 200
+
+/** The verdicts that stand above the short part, in their order. A line of another form is left out, and so is each line whose label stands there twice: which one holds is not known. */
+function verdictsIn(lines: readonly string[]): CriterionVerdict[] {
+  const end = lines.lastIndexOf(SHORT)
+  const above = end === -1 ? lines : lines.slice(0, end)
+  const at = above.lastIndexOf(CRITERIA)
+  const labelled = (at === -1 ? [] : above.slice(at + 1)).flatMap((line) => {
+    const [start, label] = LABEL.exec(line) ?? []
+    return label === undefined ? [] : [{ label, rest: line.slice(start!.length) }]
+  })
+  const times = new Map<string, number>()
+  for (const { label } of labelled) times.set(label, (times.get(label) ?? 0) + 1)
+  return labelled.flatMap(({ label, rest }) => {
+    const [, word, evidence] = SAID.exec(rest) ?? []
+    if (word === undefined || times.get(label) !== 1) return []
+    // The cut may fall between the two halves of a character: the first half goes too.
+    const shown = evidence!.length <= BEHIND ? evidence! : `${evidence!.slice(0, BEHIND - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+    return [{ label, word: word as CriterionVerdict['word'], evidence: shown }]
+  })
+}
+
+/** The last line a `review` Worker writes, as it stands, the short part above it, and the verdicts above that; their form is in the instructions of the Workflow. No `line` for a text that does not end with it. */
+export function partsOf(text: string): { line?: Evidence; short: ReturnType<typeof shortPart>; verdicts: CriterionVerdict[] } {
   const lines = text.trimEnd().split(/\r?\n/)
   const found = LINE.exec(lines.at(-1)!)
-  if (!found) return { short: shortPart(lines) }
-  return { line: { important: Number(found[2]), weakened: Number(found[3]), kinds: found[4]! }, short: shortPart(lines.slice(0, -1)) }
+  const above = found ? lines.slice(0, -1) : lines
+  return {
+    ...(found ? { line: { important: Number(found[2]), weakened: Number(found[3]), kinds: found[4]! } } : {}),
+    short: shortPart(above),
+    verdicts: verdictsIn(above),
+  }
 }
 
 /** What a review found: its last line, with every important finding that its short part names. Undefined for a text that does not end with the line. */

@@ -19,7 +19,7 @@ The second row, `research-flow`, looks about once a minute at the Topics of the 
 - The Work and its final text stay the evidence. The marks are kept nowhere else.
 - No raw text is removed without `delete: true` both in the settings and in the call.
 - Of the files of the directions the operations write only a new one in `inbox/`, and change none. Of these they remove [what a broken-off write left](docs/directions.md#hand-in-what-the-operator-said).
-- The row `research-flow` writes `research/state/`, lines at the end of `research/events.jsonl`, the outline of a Topic whose round was judged, and the marks of the results that the judgement read. A round, and each judgement of it, is in the state before its Work is submitted, and a kill asks for none twice.
+- The row `research-flow` writes `research/state/`, lines at the end of `research/events.jsonl`, the outline of a Topic whose round was judged or of which [a point is settled or opened again](docs/rounds.md#when-a-point-is-settled), and the marks of the results that the judgement read. A round, and each judgement of it, is in the state before its Work is submitted, and a kill asks for none twice.
 - The answer of a judgement is data: it changes what [the rules name](docs/judgement.md#what-follows-from-an-answer), and is refused whole where it breaks one.
 - No Task of a round goes out with [what is private](docs/rounds.md#what-is-not-sent), and no reason repeats a word of a file.
 - Tasks, final results, reviews, reports of code Attempts, output of Checks and records are never removed.

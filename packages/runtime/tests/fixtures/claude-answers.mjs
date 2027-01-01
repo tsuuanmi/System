@@ -16,6 +16,8 @@
  * `turn` is a text the model says before the mode. `stdout` and `stderr` are what the mode `exit3` prints there. `stays` is a file
  * written once everything is printed, after which the CLI does not end; with `half` only half of its `result` line was printed.
  * `after` is a list of events printed after the results, as those of a turn that has begun.
+ * `steps` gives a step, by its ID, a plan of its own in place of all that.
+ * `$CWD` in the text of a step is its working directory, and `$LABEL` the first label of a criterion that its prompt lists.
  * A review step reads the plan of the change in its evidence: any mode but `text` is then a clean review.
  * It prints stream-json events like the real CLI, ending with a `result` event.
  * It takes its command line, environment, working directory, `input` (gives the prompt), and `out` and `err` (take what it prints) from
@@ -53,7 +55,8 @@ export async function claude({ argv, env, cwd, input, out, err, stopped, command
   try {
     planFile = JSON.parse(readFileSync(`${env.CLAUDE_CONFIG_DIR}/fake-plan.json`, 'utf8'))
   } catch {}
-  const told = line ? JSON.parse(line.slice(5)) : (planFile ?? { mode: 'noop' })
+  const all = line ? JSON.parse(line.slice(5)) : (planFile ?? { mode: 'noop' })
+  const told = all.steps?.[/^Step: (.+)$/m.exec(prompt)?.[1]] ?? all
   const plan =
     /^Step: review/m.test(prompt) && told.mode !== 'text'
       ? { mode: 'text', text: 'It holds.\n\nMerge evidence: important=0; tests-weakened=0; always-asked=none' }
@@ -151,7 +154,9 @@ export async function claude({ argv, env, cwd, input, out, err, stopped, command
         structured_output: {
           status: plan.status ?? 'done',
           reason: plan.reason ?? 'a proposal',
-          text: plan.read ? readFileSync(plan.read, 'utf8') : (plan.text ?? plan.texts?.[step])?.replaceAll('$CWD', cwd),
+          text: plan.read
+            ? readFileSync(plan.read, 'utf8')
+            : (plan.text ?? plan.texts?.[step])?.replaceAll('$CWD', cwd).replaceAll('$LABEL', () => /^- ([0-9a-f]{8}\/\S+)$/m.exec(prompt)?.[1]),
         },
       })
       break

@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { privateIn } from '../src/private.ts'
+import { parse } from 'yaml'
+import { maskOf, privateIn } from '../src/private.ts'
 import type { Asked } from '../src/question.ts'
 import { shownFlow, turn, type Host } from '../src/rounds.ts'
 import { DIRECTION, EMPTY, NAMES, OUTLINE, site, START, waits } from './support/site.ts'
@@ -146,7 +147,7 @@ ${FOOT}`,
 
 test('as many wait as the day leaves, counted by what the flow itself asked in that UTC day, and nothing is asked before the round is judged', async () => {
   const s = site()
-  s.begin({ waiting: Array.from({ length: 14 }, (_, n) => waits(n)), later: { kept: [1, null] } })
+  s.begin({ waiting: Array.from({ length: 14 }, (_, n) => waits(n, { point: `P${n + 4}` })), later: { kept: [1, null] } })
   assert.equal(await s.look(), undefined)
   assert.deepEqual([s.orders.length, s.state().waiting.length], [12, 2], 'twelve where no number is given')
   assert.deepEqual((s.state() as unknown as { later: unknown }).later, { kept: [1, null] })
@@ -248,7 +249,7 @@ const HELD = (n: number) => `${n} results of its direction wait for the operator
 const results = (...all: object[]) =>
   all.map((one, n) => ({ id: `O${n + 1}`, topic: 'tables', kind: 'development', what: 'Print it.', state: 'proposed', at: '2026-12-30', ...one }))
 /** Asked the day before, so that it takes nothing of the number for the day. */
-const MINE = { title: 'Asked before', goal: 'x', point: 'P1', work: 'w-00000000000000aa', at: '2026-12-30T12:00:00Z', status: 'succeeded' }
+const MINE = { title: 'Asked before', goal: 'x', point: 'P2', work: 'w-00000000000000aa', at: '2026-12-30T12:00:00Z', status: 'succeeded' }
 /** A round that was judged, of these Questions. */
 const judged = (n: number, began: string, ...questions: object[]) => ({ n, began, answered: began, ended: began, questions })
 /** The Topics `tables` and `pools` of one direction, each with a round of its own from `START` and with Questions that wait, an hour later. */
@@ -314,6 +315,143 @@ test('a Topic opens no round of its own Questions while as many results of its d
   const silent = held()
   silent.put('research/directions/tides.yml', { ...DIRECTION, feedback: 'secret' })
   assert.equal(await silent.look(), 'its direction cannot be used: feedback is no list of at most 500')
+})
+
+/** So many Questions of the Topic's own for a point, each asked the day before. */
+const mine = (n: number, point: string) =>
+  Array.from({ length: n }, (_, nth) => ({ ...MINE, title: `Asked ${point} ${nth}`, point, work: `w-${point}-${nth}` }))
+const [P1, P2, P3] = OUTLINE.points as [object, object, object]
+
+test('a waiting Question over the three of its point is dropped and not sent, and a Topic with nothing to ask and every point settled is done', async () => {
+  const s = site()
+  const topic = (...points: object[]) => s.put('research/topics/tables.yml', { ...OUTLINE, points })
+  const states = () => {
+    const { state, points } = parse(readFileSync(s.file('research/topics/tables.yml'), 'utf8'))
+    return [state, ...points.map((one: { state: string }) => one.state)]
+  }
+  const page = waits(3, { page: 'https://site.example/blog/one' })
+  s.begin({ rounds: [judged(1, START, ...mine(2, 'P1'))], waiting: [waits(1), waits(2), page, waits(4, { point: 'P3' })] })
+  assert.equal(await s.look(), undefined)
+  assert.deepEqual(titles(s.state().rounds[1]!.questions), ['Table 1?', 'Table 3?', 'Table 4?'], 'those that wait count, a page does not')
+  assert.deepEqual([s.orders.length, s.state().waiting, states()], [3, [], ['active', 'partly', 'answered', 'open']])
+
+  // A point that is open is not found by then, and what is within the limit is sent at the next look.
+  s.orders.length = s.rows.length = 0
+  s.begin({ rounds: [judged(1, START, ...mine(3, 'P3'))], waiting: [waits(5, { point: 'P3' }), waits(6)] })
+  const settled = 'a point that was asked for three times is settled: the next look goes on from there'
+  assert.deepEqual([await s.look(), states(), titles(s.state().waiting)], [settled, ['active', 'partly', 'answered', 'not-found'], ['Table 6?']])
+  assert.deepEqual([await s.look(), titles(s.state().rounds[1]!.questions)], [undefined, ['Table 6?']])
+
+  // Nothing is left to ask. A stop between the state and the outline is made good.
+  const done = 'nothing waits and every point is settled: the Topic is done'
+  const over = { rounds: [judged(1, START, ...mine(3, 'P1'), ...mine(3, 'P3'))] }
+  for (const waiting of [[waits(5), waits(6, { point: 'P3' })], []]) {
+    s.orders.length = s.rows.length = 0
+    topic(P1, P2, P3)
+    s.begin({ ...over, waiting })
+    mkdirSync(`${s.path}.tmp`)
+    assert.match((await s.look())!, /EISDIR/)
+    assert.equal(states()[0], 'active', 'the outline comes last')
+    rmSync(`${s.path}.tmp`, { recursive: true })
+    assert.deepEqual([await s.look(), states(), s.state().waiting], [done, ['done', 'partly', 'answered', 'not-found'], []])
+    assert.deepEqual([await s.look(), s.orders.length], ['the state of its outline is not active', 0])
+  }
+  // One that is partly answered after fewer is not settled, and an outline without a point has nothing to be done with.
+  s.begin({ rounds: [judged(1, START, ...mine(2, 'P1'))] })
+  topic(P1, P2)
+  assert.deepEqual([await s.look(), states()], ['no Question waits', ['active', 'partly', 'answered']])
+  topic()
+  assert.deepEqual([await s.look(), states()], ['no Question waits', ['active']])
+})
+
+test('a word of the operator on a Topic opens once what was not found, with three more Questions for each point, and one on the direction does not', async () => {
+  const s = site()
+  const WORD = '2026-12-31T05:00:00Z'
+  const opened = 'a word of the operator opened the Topic again: the next look goes on from there'
+  const over = 'the state of its outline is not active'
+  const gone = { ...P3, state: 'not-found' }
+  const rounds = [judged(1, START, ...mine(3, 'P3')), judged(2, START, ...mine(3, 'P1'))]
+  const topic = (at: string | undefined, points: object[] = [P2, gone], state = 'done') =>
+    s.put('research/topics/tables.yml', {
+      ...OUTLINE,
+      state,
+      points,
+      ...(at === undefined ? {} : { feedback: at.split(' ').map((one) => ({ at: one, text: 'Look north.' })) }),
+    })
+  const now = () => {
+    const { state, points } = parse(readFileSync(s.file('research/topics/tables.yml'), 'utf8'))
+    const { heard, own_from } = s.state()
+    return [state, points.at(-1).state, heard, own_from]
+  }
+  const ask = (n: number) => waits(n, { point: 'P3' })
+
+  topic(WORD)
+  s.begin({ rounds })
+  // Where the outline cannot be written the word is still to be acted on.
+  const blocked = s.file('research/topics/tables.yml.tmp')
+  mkdirSync(blocked)
+  assert.match((await s.look())!, /EISDIR/)
+  rmSync(blocked, { recursive: true })
+  assert.deepEqual([await s.look(), now()], [opened, ['active', 'open', WORD, 2]])
+  // A stop before the state was written: the same word again, on an outline that is open already.
+  s.begin({ rounds })
+  assert.deepEqual([await s.look(), now()], ['no Question waits', ['active', 'open', WORD, 2]])
+  // Up to three more, and the word is used up with them.
+  s.begin({ ...s.state(), waiting: [ask(1), ask(2), ask(3), ask(4)] })
+  await s.look()
+  assert.deepEqual([s.orders.length, s.state().rounds[2]!.questions.length], [3, 3])
+  s.rows.length = 0
+  s.begin({ rounds: [...rounds, judged(3, WORD, ...mine(3, 'P3'))], heard: WORD, own_from: 2 })
+  topic(WORD)
+  assert.deepEqual([await s.look(), now()], [over, ['done', 'not-found', WORD, 2]])
+  // A later one counts also when its round began after it was said, for it can come into the outline later.
+  const LATER = '2026-12-31T05:10:00Z'
+  s.begin({ rounds: [...rounds, judged(3, '2026-12-31T05:20:00Z', ...mine(3, 'P3'))], heard: WORD, own_from: 2 })
+  topic(`${WORD} ${LATER} ${WORD}`)
+  assert.deepEqual([await s.look(), now()], [opened, ['active', 'open', LATER, 3]])
+  // So does the first one of a Topic that the Host knew without a word.
+  topic(undefined, [P2, P3], 'active')
+  s.begin({ waiting: [ask(1)] })
+  await s.look()
+  s.rows.length = 0
+  s.begin({ ...s.state(), rounds: [judged(1, LATER, ...mine(3, 'P3'))] })
+  topic(WORD)
+  assert.deepEqual([await s.look(), now()], [opened, ['active', 'open', WORD, 1]])
+  // Of a state that says nothing of words, one that a round followed is an old one: the rounds since count.
+  topic(WORD)
+  s.begin({ rounds: [rounds[0]!, judged(2, LATER, ...mine(3, 'P3'))] })
+  assert.equal(await s.look(), over)
+  topic(WORD, [P1, gone], 'active')
+  assert.deepEqual([await s.look(), now()], ['no Question waits', ['active', 'not-found', WORD, 1]])
+  topic(WORD, [P2, P3], 'active')
+  assert.match((await s.look())!, /^nothing waits/)
+  assert.deepEqual([now(), s.state().own_from], [['done', 'not-found', WORD, 1], 1])
+  // One that has only a day counts for the whole of it.
+  topic('2026-12-31')
+  s.begin({ rounds })
+  assert.deepEqual([await s.look(), now()], [opened, ['active', 'open', '2026-12-31', 2]])
+
+  // A point that is partly answered opens the Topic too and keeps what it has, one that is answered does not.
+  topic(WORD, [P2, P1])
+  s.begin({ rounds })
+  assert.deepEqual([await s.look(), now()], [opened, ['active', 'partly', WORD, 2]])
+  topic(WORD, [P2])
+  s.begin({ rounds })
+  assert.deepEqual([await s.look(), now()], [over, ['done', 'answered', undefined, undefined]])
+  // What a judgement still leaves to do comes first: it can end the Topic.
+  topic(WORD, [P2, P3], 'active')
+  const fields = [
+    { key: 'state', from: 'active', to: 'done' },
+    { point: 'P3', key: 'state', from: 'open', to: 'not-found' },
+  ]
+  s.begin({ rounds: [{ ...judged(1, START, ...mine(3, 'P3')), after: { events: [], read: [], outline: { fields, points: [], amendments: [] } } }] })
+  assert.match((await s.look())!, /^round 1 is judged/)
+  assert.deepEqual([await s.look(), now()], [opened, ['active', 'open', WORD, 1]])
+  // A word on the direction is none on the Topic.
+  topic(undefined)
+  s.put('research/directions/tides.yml', { ...DIRECTION, feedback: [{ at: WORD, text: 'Look north.' }] })
+  s.begin({ rounds })
+  assert.deepEqual([await s.look(), now()], [over, ['done', 'not-found', undefined, undefined]])
 })
 
 test('each word of the operator lets every Topic of the direction ask one more round, also while it waits in the inbox, and a word from before or a mark done lets none', async () => {
@@ -751,7 +889,7 @@ test('a state that somebody else writes during a look stays as they wrote it, an
 test('a Question that waits twice is one Work and counts once for the day of its first asking', async () => {
   const s = site()
   s.put('research/flow.yml', { by: 'host', aDay: 3 })
-  s.begin({ waiting: [waits(1), waits(1), waits(2)] })
+  s.begin({ waiting: [waits(1), waits(1), waits(2, { point: 'P3' })] })
   const judge = async () => {
     s.end()
     await s.look()
@@ -761,7 +899,7 @@ test('a Question that waits twice is one Work and counts once for the day of its
   }
   await s.look()
   assert.equal(s.orders.length, 2)
-  s.begin({ ...(await judge()), waiting: [waits(3), waits(4)] })
+  s.begin({ ...(await judge()), waiting: [waits(3, { point: 'P3' }), waits(4, { point: 'P3' })] })
   await s.look()
   assert.deepEqual([s.orders.length, s.state().waiting.length], [3, 1])
   s.begin({ ...(await judge()), waiting: [waits(1)] })
@@ -769,9 +907,22 @@ test('a Question that waits twice is one Work and counts once for the day of its
   s.at(20)
   s.put('research/flow.yml', { by: 'host', aDay: 1 })
   await s.look()
-  s.begin({ ...(await judge()), waiting: [waits(5)] })
+  s.begin({ ...(await judge()), waiting: [waits(5, { point: 'P2' })] })
   assert.equal(await s.look(), undefined)
   assert.equal(s.orders.length, 4, 'one that is found again was asked the day before')
+})
+
+test('an earlier Question whose title holds what is private is not named in the next Task for its point, and stops none', async () => {
+  const s = site()
+  s.put('research/directions/tides.yml', { ...DIRECTION, private: ['heron'] })
+  const asked = ['What does Heron print?', 'What is printed?'].map((title, n) => ({ ...MINE, point: 'P1', title, work: `w-00000000000000a${n}` }))
+  s.begin({ rounds: [judged(1, '2026-12-30T12:00:00Z', ...asked)], waiting: [waits(1)] })
+  assert.equal(await s.look(), undefined)
+  assert.match(String(s.orders[0]!.task.context), /do not propose these again:\n- Table 1\?\n- What is printed\?\nOUR PROGRAM/)
+  // Its own title stops it.
+  s.rows.length = 0
+  s.begin({ waiting: [waits(2, { title: 'What does Heron sell?' })] })
+  assert.match((await s.look())!, /^waiting Question 1 is not sent: its Task would hold a word/)
 })
 
 test('each kind of private thing is found, and what only looks like one is not', () => {
@@ -822,6 +973,26 @@ test('each kind of private thing is found, and what only looks like one is not',
     '',
   ]
   assert.deepEqual(kinds(like), Array(7).fill(undefined))
+})
+
+test('the mark takes the place of a private thing alone, whatever stands beside it, and a text without one stays as it is written', () => {
+  const mask = maskOf(['Blue Heron', 'heron bay', 'heron', 'private', ' '], NAMES)
+  const cases = [
+    ['Write to ann@example.com.', 'Write to [private].'],
+    ['At fe80::1, or fd12:3456::7: refused; Địa chỉ:fd12::7', 'At [private], or [private]: refused; Địa chỉ:[private]'],
+    ['At 10.0.0.5:80, see w-0123456789abcdef, by codex/3 or reader/7.', 'At [private]:80, see [private], by [private] or [private].'],
+    ['In C:\\Users\\ann\\x, ~/my\\ notes/a.md; and [it](/root/.x).', 'In [private], [private]; and [it]([private]).'],
+    ["In '/home/ann/my notes/x' and /home/o'neil/x's.", "In '[private]' and [private]."],
+    ['At "~/a\nb" and "~/c', 'At "[private]\nb" and "[private]'],
+    ['In /srv/keeper/a b', 'In [private] b'],
+    ['The blue heron bay is private.', 'The [private] is [private].'],
+    ["Heron's, 10.0.0.5heron~/x herons", "[private]'s, [private] herons"],
+    ['Ho\u200bst A\u0301', 'Ho\u200bst A\u0301'],
+  ] as const
+  assert.deepEqual(
+    cases.map(([text]) => mask(text)),
+    cases.map(([, masked]) => masked),
+  )
 })
 
 test('a Project that is not given to the Host, or no longer, is not looked at, and its files are not touched', async () => {

@@ -1,7 +1,8 @@
 /**
  * What a row that runs a process beside the Host shares, the `ui` row and the `mcp` row: keeping the process running
  * and, with `serve`, running `tailscale serve` in the foreground for it, which gives the process its address, only while
- * it listens. The process says `<row>: http://127.0.0.1:<port>/` as its first line.
+ * it listens. The process says `<row>: http://127.0.0.1:<port>/` as its first line. What it writes to its error output while
+ * it runs, in lines that begin with `<row>:`, is passed on to the log.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -31,6 +32,8 @@ const STEADY_MS = 2_000
 /** How much of what a process says of its end is kept, and how much of it is said. */
 const MOST_KEPT = 2_000
 const MOST_SAID = 500
+/** How many different lines of a running process are passed on in `QUIET_MS`. */
+const MOST_LINES = 20
 /** The shortest part of the process's path that is kept from the log: a shorter one says nothing, and is in many words. */
 const LEAST_PART = 4
 
@@ -68,6 +71,44 @@ function withoutPath(path: string, ports: number[]): (text: string) => string {
   for (let length = path.length; length >= LEAST_PART; length--) for (let at = 0; at + length <= path.length; at++) parts.push(path.slice(at, at + length))
   const pattern = new RegExp(`(:(?:${ports.join('|')})\\b)|${parts.join('|')}`, 'g')
   return (text) => text.replace(pattern, (_part, kept?: string) => kept ?? '<path>')
+}
+
+/** Replaces the login, each email and each part of the path: every client that reads the Host's log reads what is said. */
+function withoutSecrets(login: string | undefined, path: string, ports: number[]): (text: string) => string {
+  const hidePath = path === '' ? (text: string) => text : withoutPath(path, ports)
+  // The path last, so that no part of it that a login holds too keeps the login from being found.
+  return (text) => hidePath((login === undefined ? text : text.replaceAll(login, '<login>')).replace(/[^\s"'`/:,;<>()|]*@[^\s"'`/:,;<>()|]+/g, '<email>'))
+}
+
+/** Calls `hear` with each whole line of the error output. Of one longer than `MOST_KEPT` it gives the beginning, still longer than that. */
+function eachLine(child: ChildProcess, hear: (line: string) => void): void {
+  let rest = ''
+  child.stderr!.setEncoding('utf8').on('data', (more: string) => {
+    const lines = (rest + more).split('\n')
+    rest = lines.pop()!.slice(0, MOST_KEPT + 1)
+    for (const line of lines) hear(line.slice(0, MOST_KEPT + 1))
+  })
+}
+
+/** What is said after `<row>:` of a line of `eachLine`, cut only where no part of a secret is left. */
+function shortened(line: string, row: string, clean: (text: string) => string): string {
+  const whole = line.length <= MOST_KEPT
+  // The word that the cut falls in can be the beginning of a login, which has no space in it.
+  const text = clean((whole ? line : line.slice(0, MOST_KEPT).replace(/\S*$/, '')).slice(row.length + 1)).trim()
+  return whole && text.length <= MOST_SAID ? text : `${text.slice(0, MOST_SAID)} …`
+}
+
+/** Says a line at most once in `QUIET_MS`, and in that time at most `MOST_LINES` different ones, then that there are more. */
+function sparingly(say: (line: string) => void, what: string): (line: string) => void {
+  const said = new Map<string, number>()
+  return (line) => {
+    const now = performance.now()
+    for (const [one, at] of said) if (now - at >= QUIET_MS) said.delete(one)
+    const next = said.has(line) || said.size < MOST_LINES ? line : `the ${what} says more, which is not logged for up to ${QUIET_MS / 60_000} minutes`
+    if (said.has(next)) return
+    said.set(next, now)
+    say(next)
+  }
 }
 
 /** The last reason said of a process, and when; no reason after it ran. */
@@ -166,13 +207,8 @@ function serveRun(say: (line: string) => void, { https, command }: Serve, login:
     end,
     watch() {
       const output = tail(child, ['stdout', 'stderr'])
-      const hidePath = withoutPath(path, [port, https])
-      // The log is read by every client that reads the Host's log: no login and no email of it goes there, nor the path.
-      // The path last, so that no part of it that a login holds too keeps the login from being found.
-      const clean = () =>
-        hidePath((login === undefined ? output() : output().replaceAll(login, '<login>')).replace(/[^\s"'`/:,;<>()|]*@[^\s"'`/:,;<>()|]+/g, '<email>')).slice(
-          -MOST_SAID,
-        )
+      const hide = withoutSecrets(login, path, [port, https])
+      const clean = () => hide(output()).slice(-MOST_SAID)
       const steady = setTimeout(() => {
         told.reason = undefined
         say(`the address is served on port ${https} by \`tailscale serve\`: ${clean()}`)
@@ -207,6 +243,8 @@ export interface Kept {
 export function keepBeside({ row, what, serve, login, start }: Kept): () => Promise<void> {
   const say = (line: string) => void process.stderr.write(`${row}: ${line}\n`)
   const address = new RegExp(`^${row}: http://127\\.0\\.0\\.1:(\\d+)/$`)
+  // Of all starts of the process, so that one that ends again and again does not say the same each time.
+  const pass = sparingly(say, what)
   const told: Told = {}
   const toldServe: Told = {}
   let stopServing: (() => Promise<void>) | undefined
@@ -220,6 +258,14 @@ export function keepBeside({ row, what, serve, login, start }: Kept): () => Prom
       child,
       watch() {
         const errors = tail(child, ['stderr'])
+        // Until the address is said its lines wait: those of a process that ends without one are in the reason of its end.
+        const early = new Set<string>()
+        let hear = (line: string) => {
+          if (early.size <= MOST_LINES) early.add(line)
+        }
+        eachLine(child, (line) => {
+          if (line.startsWith(`${row}:`)) hear(line)
+        })
         let text = ''
         let wrong: string | undefined
         const read = (more: string) => {
@@ -239,6 +285,10 @@ export function keepBeside({ row, what, serve, login, start }: Kept): () => Prom
           const at = Number(port)
           told.reason = undefined
           say(`the ${what} runs at http://127.0.0.1:${at}/, process ${child.pid}`)
+          const clean = withoutSecrets(login, path, serve ? [at, serve.https] : [at])
+          hear = (line) => pass(shortened(line, row, clean))
+          early.forEach(hear)
+          early.clear()
           if (serve) stopServing = keep(say, 'the address is not served', toldServe, () => serveRun(say, serve, login, at, path, toldServe))
         }
         child.stdout!.setEncoding('utf8').on('data', read)
