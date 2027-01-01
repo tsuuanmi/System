@@ -1,5 +1,5 @@
 ---
-summary: What System reuses, builds and leaves out, what a pass shows, and when a release is stable
+summary: What System reuses and builds, what a pass shows, and when a release is stable
 ---
 # Requirements
 
