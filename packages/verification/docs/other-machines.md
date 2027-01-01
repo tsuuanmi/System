@@ -4,7 +4,7 @@ covers: [packages/verification/src/remote.ts, packages/verification/src/protocol
 ---
 # Checks on other machines
 
-A Check goes to the first machine in `machines` with a free place, else to the Host's own. The Host calls out over SSH; the machine never calls it. Both run Linux on the same processor architecture.
+A Check goes to the first machine in `machines` with a free place, else to the Host's own. The Host calls out over SSH; the machine never calls it, and `returned` of the `check` in `system work show --work <id>` says why a machine that was asked gave no result that counts. Both run Linux on the same processor architecture.
 
 ```yaml
 - id: checks
@@ -48,18 +48,6 @@ A Check there gets the directory of `node` and the `PATH` of a command over SSH,
 ## When a machine is silent
 
 One that gives no answer for 120 seconds counts as silent: the Check then runs on the Host's machine. Its place there is free again once the machine has confirmed the stop, or, counted from then, after the limit of the Check plus 300 seconds.
-
-## When a Check runs twice
-
-An Attempt of a Check has at most two runs that end with a result, on all machines together:
-
-| On the other machine | On the Host's |
-| --- | --- |
-| It passed | It does not run |
-| It ended there without a pass | It runs once |
-| It could not run there, was lost, or the machine fell silent | It runs, and [once more](../README.md#contract) when it does not pass |
-
-`returned` of the `check` in `system work show --work <id>` gives each reason, such as `builder: it could not be reached; this machine: the command did not pass: exit status 1`. `returnedStdout` and `returnedStderr` are the Artifacts with the output of the run that ended without a pass and did not count, on whichever machine it was.
 
 ## With the sandbox on
 
