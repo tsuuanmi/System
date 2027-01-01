@@ -9,7 +9,7 @@ One Check gates integration. Every control that protects nothing yet is off, wit
 
 | Control | Now | Turned on |
 | --- | --- | --- |
-| `checks`: one Check for each workspace | On; a failure blocks integration | It is the [full set](#the-full-set-of-checks) once [its condition](#the-condition) holds |
+| `checks`: one Check for each workspace | On; without a pass nothing is integrated | It is the [full set](#the-full-set-of-checks) once [its condition](#the-condition) holds |
 | `verifiers`: quotations, and the limits of a case | On | It does not judge whether a quotation supports the claim |
 | `sandbox` of `checks` and of the rows whose Workers run commands | Off by default; [a Host may turn it on](../operations/turn-on-the-sandbox.md) | After `verifiers`, before the full set |
 | The framework's own `sandbox` row | Off | No event asks for it |

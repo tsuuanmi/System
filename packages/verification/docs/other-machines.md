@@ -49,6 +49,18 @@ A Check there gets the directory of `node` and the `PATH` of a command over SSH,
 
 One that gives no answer for 120 seconds counts as silent: the Check then runs on the Host's machine. Its place there is free again once the machine has confirmed the stop, or, counted from then, after the limit of the Check plus 300 seconds.
 
+## When a Check runs twice
+
+An Attempt of a Check has at most two runs that end with a result, on all machines together:
+
+| On the other machine | On the Host's |
+| --- | --- |
+| It passed | It does not run |
+| It ended there without a pass | It runs once |
+| It could not run there, was lost, or the machine fell silent | It runs, and [once more](../README.md#contract) when it does not pass |
+
+`returned` of the `check` in `system work show --work <id>` gives each reason, such as `builder: it could not be reached; this machine: the command did not pass: exit status 1`. `returnedStdout` and `returnedStderr` are the Artifacts with the output of the run that ended without a pass and did not count, on whichever machine it was.
+
 ## With the sandbox on
 
 The Check runs there in [the same containment](containment.md), built from that machine. `sandbox`, `network` and `env` of the row hold there. `readable`, `writable`, `hide` and `bwrap` do not: only `readable` of the entry opens a path, nothing opens one to write, and **what `hide` names in `/usr` or `/etc` is not hidden there**. The Check sees every commit that machine keeps of the repository.

@@ -143,9 +143,9 @@ export const checkVerdict = z
     stderr: id.optional(),
     /** The other machine it ran on, by its name on the `checks` row; absent for the Host's own. */
     machine: z.string().optional(),
-    /** Which other machines were asked before, and why the Check did not end there. */
+    /** `<machine>: <why>` for each other machine whose run did not count, then `this machine: <why>` when a first run on the Host's own did not, or a second could not be made. */
     returned: z.string().optional(),
-    /** Artifacts holding the end of what the command printed on the other machine, when it ended there without a pass. */
+    /** Artifacts holding the end of what the command printed in the earlier run that ended without a pass. */
     returnedStdout: id.optional(),
     returnedStderr: id.optional(),
   })

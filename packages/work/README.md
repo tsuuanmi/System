@@ -55,7 +55,7 @@ Row `work`, in `cordis.patch.yml` of the Host home. An edit waits for the next r
 | `files` | none | A list of git pathspecs, such as `['*.md']`: `path` is then [a folder that is only read](../../docs/operations/add-a-project.md#add-a-folder-that-is-only-read), without `pullRequest`. None may lead out of it |
 | `results` | none | An absolute path outside the Host home: [the folder that gets each answer](../../docs/operations/add-a-project.md#get-the-answers-as-files) of `investigate` as a new file |
 | `check` | required, but not with `files` | `name` and `run`, the one Check |
-| `timeoutSeconds` | 600 | Of `check`: at most 2147463 |
+| `timeoutSeconds` | 600 | Of each run of `check`: at most 2147463 |
 
 ### Going back
 

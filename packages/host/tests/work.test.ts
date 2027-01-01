@@ -662,6 +662,24 @@ StatementSync.prototype.run = function (...values) {
     writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
   }
 
+  test('a Work whose Check fails once and then passes succeeds and is integrated, and its record leads to what the first run printed', {
+    timeout: 300_000,
+  }, async (t) => {
+    const { dir, home, repo } = site(t)
+    checkWith(home, `[ -e '${dir}/ran' ] || { : > '${dir}/ran'; echo broken; echo why >&2; exit 3; }; echo fine`)
+    await serve(t, home)
+    const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
+    const view = await finished(home, work)
+    assert.deepEqual([view.status, view.check?.verdict, view.integration.state], ['succeeded', 'pass', 'done'], view.reason)
+    assert.equal(git(repo, 'rev-parse', view.integration.branch!).trim(), view.candidate!.commit)
+    const text = async (artifact?: string) => artifact && (await call(socketPath(home), 'artifact.read', { artifact })).text
+    const { returned, stdout, returnedStdout, returnedStderr } = view.check!
+    assert.deepEqual(
+      [returned, await text(stdout), await text(returnedStdout), await text(returnedStderr)],
+      ['this machine: the command did not pass: exit status 3', 'fine\n', 'broken\n', 'why\n'],
+    )
+  })
+
   test('a pass on another machine is the Verdict of a Work; a Check that fails there gets its Verdict from a run on the machine of the Host, and the record says why and leads to what the command printed there', {
     timeout: 300_000,
     skip: process.platform !== 'linux' && 'Checks on other machines need Linux',
