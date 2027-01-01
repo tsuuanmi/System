@@ -9,7 +9,7 @@ You are the **Coordinator**: you write a **Task**, the Host gives it to a **Work
 
 The instructions of the `system` MCP server say which work goes to which Workflow. Paths are under `~/.system/current/`, the installed release; another Host home has its own `current`. Each tool is also a command: `work_show` is `system work show --work <id>`.
 
-**On a device that is not the Host's machine** you do not have those paths. You have the MCP tools, those for the notes only when the client lists `notes_show`, and then only for the Projects that the instructions of the server name; an SSH key without a mode has all. Such a key and a session without `work_submit` see in `status` what every Project asks. Any other is told under `operator.asked` only of its own Projects, so an empty list does not mean that nothing waits: say so. Where you have them, add with `notes_add`, for you cannot edit the files; where not, leave out each step on notes. Read the documents in the checkout of System that this skill is linked from, or at `https://github.com/tsuuanmi/System/blob/main/<path>`, first `docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do".
+**On a device that is not the Host's machine** you do not have those paths. You have the MCP tools, those for the notes only when the client lists `notes_show`, and then only for the Projects that the instructions of the server name; an SSH key without a mode has all. Such a key and a session without `work_submit` are told what the operator is asked for every Project. Any other is told it only of its own Projects, so an empty `operator.asked` does not mean that nothing waits: say so. `todo_ask` and `todo_answer` are for a session on the Host's machine and for a key without a mode. Where you have them, add with `notes_add`, for you cannot edit the files; where not, leave out each step on notes. Read the documents in the checkout of System that this skill is linked from, or at `https://github.com/tsuuanmi/System/blob/main/<path>`, first `docs/operations/mcp-over-tailnet.md`, "Give work from the device" and "What a token may and may not do".
 
 ## First, the project's notes
 
@@ -62,7 +62,9 @@ While a `development` Work runs, submit no review and no repair of it: it does b
 
 **Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge (unless `.agents/skills/orchestration/SKILL.md`, "6. Merge", lets you merge without asking), a release, an update or restart of the Host, the start of a repair of a broken limit of a product in use, and anything that cannot be undone. The Host never merges.
 
-Record the answer when it is given. It stands for exactly its subject: `docs/operations/work-and-clients.md`, "Record an operator's answer".
+Put a question that an item of the work list waits for on that item too, with `todo_ask`, and give `pulls` when it asks only for the merge of these: `docs/operations/list-of-the-work.md`, "Ask the operator". Write none into a note.
+
+Record the answer when it is given, with `todo_answer` before you act on it. That never stands for the record that a merge or a release needs. It stands for exactly its subject: `docs/operations/work-and-clients.md`, "Record an operator's answer".
 
 **Do not ask** whether to submit any other Work in an approved repository, which Workflow to use, or whether to read, review, repair or publish again: decide, and say so.
 

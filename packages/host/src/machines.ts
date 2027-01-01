@@ -1,18 +1,18 @@
 /**
  * The `machines` row: the other machines whose sessions may submit Works, by the names the operator gave them. The row
- * only refuses settings that do not fit. What a machine may do, and of which Projects it gets the notes, is decided here at
+ * only refuses settings that do not fit. What a machine may do, and of which Projects it gets the notes and the questions to the operator, is decided here at
  * each of its calls, from this row and the `submit` entries of the `mcp` row in the settings file as it is then, so what is
  * taken out is refused at the next call, also over a connection that is open.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { ApiError, machineName, machineOperations, noteOperations, type Handlers, type Params, type Result } from '@system/api'
+import { ApiError, askOperations, machineName, machineOperations, noteOperations, type Handlers } from '@system/api'
 import { rowConfig, today } from '@system/mcp/row'
 import type { WorkService } from '@system/work'
 import { runsUncontained, shapeOf, workflows } from '@system/work/workflows'
 import { z } from 'zod'
 import { listWrites, submitFor } from './items.ts'
 import { addNote } from './notes.ts'
-import type { Tasks } from './tasks.ts'
+import { seenBy, type Tasks } from './tasks.ts'
 
 export const name = 'machines'
 
@@ -39,8 +39,8 @@ const refused = (why: string) => new ApiError('refused', why)
 
 export interface Answers {
   handlers: Handlers
-  /** `status` with what the notes of these Projects ask of the operator, and of no other. */
-  status(params: Params<'status'>, given: readonly string[]): Promise<Result<'status'>>
+  /** The handlers that read these work lists. */
+  lists(tasks: () => Tasks): Pick<Handlers, 'status' | 'todo.list' | 'todo.history'>
   work: Pick<WorkService, 'submit' | 'facts'>
   /** It throws when the row is disabled. */
   tasks(): Tasks
@@ -53,7 +53,7 @@ export interface Answers {
 interface Allowed {
   /** The most Works that may be unfinished. */
   works: number
-  /** The Projects whose notes it may read and add to, and of which `status` tells it what they ask. */
+  /** The Projects whose notes it may read and add to, and of whose work lists it is told the questions and answers. */
   notes: readonly string[]
 }
 
@@ -71,7 +71,7 @@ function allowedTo(machine: string, { machines, mcp }: ReturnType<Answers['confi
 }
 
 /** The handlers that answer this one request of a machine, or the refusal of it. */
-export function handlersFor(machine: string, operation: string, { handlers, status, work, tasks, home, config }: Answers): Handlers {
+export function handlersFor(machine: string, operation: string, { handlers, lists, work, tasks: all, home, config }: Answers): Handlers {
   let allowed: Allowed | undefined
   try {
     allowed = allowedTo(machine, config())
@@ -81,6 +81,10 @@ export function handlersFor(machine: string, operation: string, { handlers, stat
   }
   if (allowed === undefined) throw refused(`the settings of this Host do not list the machine ${machine}; only the operator can allow it`)
   const { works, notes } = allowed
+  if (askOperations.some((name) => name === operation))
+    throw refused(
+      `a session on another machine may not ask for ${operation}: the operator is asked, and the answer recorded, only in a session on the Host's own machine; do it there, or tell the operator in your chat`,
+    )
   if (![...machineOperations, ...noteOperations].some((name) => name === operation))
     throw refused(`a session on another machine may not ask for ${operation}; it may ask for ${machineOperations.join(', ')}`)
   /** It says the same of a Project that is there and of one that is not. */
@@ -88,9 +92,11 @@ export function handlersFor(machine: string, operation: string, { handlers, stat
     if (!notes.includes(project))
       throw refused(`a session on another machine may not ask for ${asked} of this Project: the operator's settings do not give it to the device ${machine}`)
   }
+  /** Every answer to the machine rests on these, so that none tells of a question of another Project. */
+  const tasks = () => seenBy(all(), notes)
   return {
     ...handlers,
-    status: (params) => status(params, notes),
+    ...lists(tasks),
     'notes.show': (params) => {
       requireGiven('notes.show', params.project)
       return handlers['notes.show'](params)

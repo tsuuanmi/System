@@ -10,6 +10,7 @@ import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Result } from '@system/api'
 import { call, request, socketPath } from '@system/api/socket'
+import { connect as client } from '../../mcp/tests/support/client.ts'
 import { fold, recordSchema } from '../../work/src/record.ts'
 import { writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { placeOf, submitFor } from '../src/items.ts'
@@ -143,6 +144,106 @@ test('every change of an item is kept with its time and its sender, also after i
     assert.deepEqual(readdirSync(join(home, 'projects', project)), ['TODO.yml'])
   }
   assert.deepEqual(readdirSync(join(home, 'projects', 'bare')), [], 'a list makes no file')
+})
+
+test('a question is asked and answered with the command line and over MCP, waits in status until it is answered, and is kept with its answer and both times over a restart; what cannot be asked or answered is refused with what to do and changes nothing', {
+  timeout: 300_000,
+}, async (t) => {
+  const home = homeOf(t, ['shop', 'garden'])
+  const host = await serve(t, home)
+  const mcp = await client(t, home)
+  const own = (name: string, params: object, machine?: string) => request(socketPath(home), name, { project: 'shop', ...params }, undefined, machine)
+  const system = (operation: string, ...args: string[]) =>
+    JSON.parse(ran(home, process.execPath, [cli, 'todo', operation, '--project', 'shop', '--id', 'till', ...args]))
+  const tool = async (name: string, params: object) => (await mcp.call(name, { project: 'garden', id: 'hose', ...params })).structuredContent
+  await own('todo.add', { id: 'till', title: 'Mend the till', when: 'now' })
+  await own('todo.add', { project: 'garden', id: 'hose', title: 'Buy a hose', when: 'now' })
+  const DETAIL = 'The old one leaks.\n\n- It is from ann@example.com.'
+  const till = { question: 'Keep the old till?', recommend: 'No, it is slow.', detail: DETAIL.replace('ann@example.com', '[email]') }
+  const hose = { question: 'Buy the long hose?', recommend: 'Yes.' }
+
+  const { item } = system('ask', '--question', till.question, '--recommend', till.recommend, '--detail', DETAIL)
+  const tillAt = item.asked.askedAt
+  assert.deepEqual([item.state, item.because, item.asked], ['waiting', `the operator is asked: ${till.question}`, { ...till, askedAt: tillAt }])
+  const hoseAt = (await tool('todo_ask', hose)).item.asked.askedAt
+  const asked = async () => (await call(socketPath(home), 'status', {})).operator.asked
+  const both = [
+    { project: 'shop', item: 'till', title: 'Mend the till', ...till, askedAt: tillAt },
+    { project: 'garden', item: 'hose', title: 'Buy a hose', ...hose, askedAt: hoseAt },
+  ]
+  assert.deepEqual(await asked(), { items: both, omitted: 0 }, 'the longest waiting first')
+  const listed = async (project: string) => (await call(socketPath(home), 'todo.list', { project })).items[0]!
+  const waiting = await listed('shop')
+  assert.deepEqual([waiting.state, waiting.byHand, waiting.asked], ['waiting', undefined, { ...till, askedAt: tillAt }])
+
+  // The same again changes nothing; what does not fit says what to do.
+  await own('todo.add', { id: 'quiet', title: 'Nothing asked', when: 'now' })
+  const history = async () => [await own('todo.history', { id: 'till' }), await own('todo.history', { project: 'garden', id: 'hose' })]
+  const before = await history()
+  await own('todo.ask', { id: 'till', ...till, detail: DETAIL })
+  const fits = { id: 'quiet', question: 'Why?', recommend: 'Yes.' }
+  for (const [name, params, code, why] of [
+    ['todo.ask', { ...fits, id: 'till' }, 'refused', /^question: .*Keep the old till\?.*todo\.answer/],
+    ['todo.ask', { id: 'till', question: till.question, recommend: 'Yes.' }, 'refused', /open question/],
+    ['todo.ask', { ...fits, id: 'nowhere' }, 'not_found', /^id: .*no item nowhere/],
+    ['todo.answer', { id: 'nowhere', answer: 'Yes' }, 'not_found', /^id: .*no item nowhere/],
+    ['todo.ask', { ...fits, project: 'unknown' }, 'not_found', /^project: /],
+    ['todo.answer', { id: 'quiet', answer: 'Yes' }, 'refused', /^id: nothing is asked.*notes\.add.*todo\.ask/],
+    ['todo.answer', { id: 'till', answer: 'Yes', withdrawn: 'Old' }, 'invalid_params', /one of the two/],
+    ['todo.answer', { id: 'till' }, 'invalid_params', /one of the two/],
+    ['todo.ask', { ...fits, question: 'Say why.' }, 'invalid_params', /does not end with "\?"/],
+    ['todo.ask', { ...fits, question: 'Why?\nWhen?' }, 'invalid_params', /not on one line/],
+    ['todo.ask', { ...fits, question: `${'y'.repeat(200)}?` }, 'invalid_params', /200/],
+    ['todo.ask', { ...fits, recommend: 'Yes.\nNo.' }, 'invalid_params', /not on one line/],
+  ] as const)
+    await assert.rejects(own(name, params), refusal(code, why), JSON.stringify(params))
+  for (const name of ['todo.ask', 'todo.answer'])
+    await assert.rejects(
+      own(name, { ...fits, answer: 'Yes' }, MACHINE),
+      refusal('refused', new RegExp(`may not ask for ${name}: .*only in a session on the Host's own machine`)),
+    )
+  assert.deepEqual(await history(), before)
+  assert.deepEqual(await asked(), { items: both, omitted: 0 })
+
+  // An answer, and a question that is taken back; then the item is as its Works leave it.
+  const answer = 'Yes, until May.\nAsk ann@example.com.'
+  const done = system('answer', '--answer', answer).item
+  await tool('todo_answer', { withdrawn: 'The shed has one.' })
+  assert.deepEqual(await own('todo.answer', { id: 'till', answer }), { item: done }, 'the same answer again changes nothing')
+  assert.deepEqual(await asked(), { items: [], omitted: 0 })
+  const { answeredAt, ...kept } = done.answered
+  assert.deepEqual([done.state, done.asked], ['to do', undefined])
+  assert.deepEqual(kept, { question: till.question, recommend: till.recommend, answer: 'Yes, until May.\nAsk [email].', askedAt: tillAt })
+  assert.ok(answeredAt > tillAt)
+  const said = async () => [await history(), await listed('shop'), await listed('garden')] as const
+  const all = await said()
+  assert.deepEqual(
+    all[0].map((one) => (one as Result<'todo.history'>).changes.slice(1)),
+    [
+      [
+        { at: tillAt, asked: till },
+        { at: answeredAt, answered: { answer: 'Yes, until May.\nAsk [email].' } },
+      ],
+      [
+        { at: hoseAt, asked: hose },
+        { at: all[2].answered!.answeredAt, answered: { withdrawn: 'The shed has one.' } },
+      ],
+    ],
+  )
+  assert.deepEqual([all[1].state, all[1].answered], ['to do', { ...kept, answer: 'Yes, until May. Ask [email].', answeredAt }])
+  await stop(host)
+  await serve(t, home)
+  assert.deepEqual(await said(), all, 'a restart changes no answer')
+
+  // A new question leaves the last answer; an item that is taken out takes both with it, and its history keeps them.
+  await own('todo.ask', { id: 'till', question: 'Sell it?', recommend: 'Yes.' })
+  const second = await listed('shop')
+  assert.deepEqual([second.asked!.question, second.answered!.answeredAt], ['Sell it?', answeredAt])
+  await own('todo.change', { id: 'till', remove: true })
+  await own('todo.add', { id: 'till', title: 'Mend the till', when: 'now', before: 'quiet' })
+  const anew = await listed('shop')
+  assert.deepEqual([anew.id, anew.state, anew.asked, anew.answered, (await asked()).items], ['till', 'to do', undefined, undefined, []])
+  assert.equal(((await own('todo.history', { id: 'till' })) as Result<'todo.history'>).changes.length, 6)
 })
 
 test('an item stands where before, after or its when put it, also when many come at once; what does not fit or is sent again changes nothing, and a kill leaves each item whole', {

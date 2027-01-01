@@ -36,7 +36,9 @@ A research result, with `research.change`, by the rules of the Host's own client
 
 With `notes.show` and `notes.add`, those of the Projects that `notes` of its `mcp` entry names, and [what a line of it says](../../../docs/operations/coordinator-notes.md#read-and-add-through-system). The row `machines` gives none. The refusal for another Project does not say whether it exists.
 
-`status` gives a machine under `operator.asked` what the notes of the same Projects ask, and an empty list without one. The Projects are chosen before the list is cut, and nothing there says that others were left out. A `read-only` session and an SSH key without a mode name no machine, so they get what every Project asks.
+Of the same Projects alone a machine is told the [questions to the operator](../../../docs/operations/list-of-the-work.md#ask-the-operator) and the answers, in each operation of the work list and in `status`. Of another Project it gets the item as if nothing had been asked, with the state that it has then, and nothing says that something was left out. A `read-only` session and an SSH key without a mode name no machine, so they get those of every Project.
+
+No machine asks or answers: `todo.ask` and `todo.answer` are refused, and the refusal says that a session on the Host's own machine does it.
 
 ## What a machine may not submit
 

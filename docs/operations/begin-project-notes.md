@@ -51,8 +51,6 @@ A cloud thread reads no notes: have it, by the project's instructions, start a [
 
 ## Templates
 
-Under `## Asked of the operator` stands `- Nothing.` when nothing is asked.
-
 ```markdown
 # Handoff: <name>
 
@@ -62,13 +60,7 @@ Repository: <its `origin` URL without any login, else its path>
 ## In progress
 - <branch, pull request or Work ID>: <what it waits for>
 
-## Asked of the operator
-- <YYYY-MM-DD HH:MM> UTC: <question?> Recommend: <answer>.
-
-## Answered
-- <date, time, zone>: <the question> - <their words>
-
 ## Next step
 ```
 
-`coordinator.md` has the sections `## The operator's decisions`, each dated, in their words, `## Preferences` and `## Machine and method`; `memory.md` one fact a line. What is to be done goes into the [list of the work](list-of-the-work.md#change-the-list) with `todo_add`; it needs no file.
+`coordinator.md` has the sections `## The operator's decisions`, each dated, in their words, `## Preferences` and `## Machine and method`; `memory.md` one fact a line. What is to be done goes into the [list of the work](list-of-the-work.md#change-the-list) with `todo_add`, and what the operator is asked and answers is [there too](list-of-the-work.md#ask-the-operator); neither needs a file.

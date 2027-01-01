@@ -294,67 +294,76 @@ test('a device reads and adds to the notes of the Projects that its entry names,
     )
 })
 
-test('status tells a device what the Projects of its entry ask of the operator, whole, and names and counts no other; the own clients of the Host and a read-only device are told of all', {
+test('a device is told the questions and answers of the Projects of its entry in every operation of the work list, and of another Project nothing says that there is one; the own clients of the Host and a read-only device are told of all', {
   timeout: 300_000,
 }, async (t) => {
-  const { home, write, serve, address } = site(t, [
-    entry('phone', 'read-only'),
-    entry('laptop', 'submit', { notes: ['garden'] }),
-    entry('desktop', 'submit', { notes: ['meadow', 'nowhere'] }),
-    entry('watch', 'submit'),
-  ])
-  const note = (project: string, text: string) => {
-    mkdirSync(join(home, 'projects', project), { recursive: true })
-    writeFileSync(join(home, 'projects', project, 'handoff.md'), `# Handoff\n\n## Asked of the operator\n\n${text}\n`)
-  }
-  // The one that has waited least stands last, and its text is longer than its share of a full list.
-  const question = `- 2026-03-01 08:00 UTC: Sow the beans? Recommend: yes.\n\n  ${'b'.repeat(1400)}`
-  note('garden', question)
-  note('orchard', '- 2026-01-01 08:00 UTC: Prune the quince? Recommend: yes.')
-  note('meadow', '- 2026-02-01 08:00 UTC: Mow the clover? Recommend: no.')
+  const { home, write, serve, address } = site(t, [entry('phone', 'read-only'), entry('laptop', 'submit', { notes: ['garden'] }), entry('watch', 'submit')])
+  for (const project of ['garden', 'orchard']) mkdirSync(join(home, 'projects', project), { recursive: true })
   // The row `machines` alone lets this one in.
   write({ id: 'machines', config: { names: ['shed'] } })
   await serve()
   const { ask } = await address(0)
-  const own = () => call(socketPath(home), 'status', {})
-  const through = async (name: keyof typeof TOKENS) =>
-    JSON.parse(/^(?:data: )?(\{.*)$/m.exec((await ask(name, 'status')).text)![1]!).result.structuredContent as Awaited<ReturnType<typeof own>>
-  const named = ({ operator }: Awaited<ReturnType<typeof own>>) => operator.asked.items.map(({ project }) => project)
-  const NONE = { items: [], omitted: 0 }
-  /** The answer without the work lists, which name every Project to every device. */
-  const besideLists = ({ todo: _todo, ...rest }: Awaited<ReturnType<typeof own>>) => JSON.stringify(rest)
-
-  assert.deepEqual(named(await own()), ['orchard', 'meadow', 'garden'])
-  assert.deepEqual(named(await through('phone')), ['orchard', 'meadow', 'garden'], 'a read-only device names no machine')
-  const laptop = await through('laptop')
-  const { changedAt, ...garden } = laptop.operator.asked.items[0]!
-  assert.ok(changedAt)
-  assert.deepEqual([garden, laptop.operator.asked.omitted], [{ project: 'garden', text: question, omitted: 0 }, 0])
-  assert.doesNotMatch(besideLists(laptop), /orchard|meadow/)
-  assert.doesNotMatch(JSON.stringify(laptop), /quince|clover/)
-  // A Project that is given and not there is not told of, as for the Host's own clients.
-  assert.deepEqual(named(await through('desktop')), ['meadow'])
-  const shed = (await request(socketPath(home), 'status', {}, undefined, 'shed')) as typeof laptop
-  for (const one of [await through('watch'), shed]) {
-    assert.deepEqual(one.operator.asked, NONE)
-    assert.doesNotMatch(besideLists(one), /garden|orchard|meadow/)
-    assert.doesNotMatch(JSON.stringify(one), /beans|quince|clover/)
+  type Asker = (name: string, params: object) => Promise<any>
+  const own: Asker = (name, params) => request(socketPath(home), name, params)
+  const shed: Asker = (name, params) => request(socketPath(home), name, params, undefined, 'shed')
+  const through =
+    (device: keyof typeof TOKENS): Asker =>
+    async (name, params) =>
+      JSON.parse(/^(?:data: )?(\{.*)$/m.exec((await ask(device, name.replace('.', '_'), params)).text)![1]!).result.structuredContent
+  const SECRET = /beans|quince|operator is asked|"asked|"answered/
+  for (const [project, question, answer] of [
+    ['orchard', 'Prune the quince?', 'quince: yes'],
+    ['garden', 'Sow the beans?', 'beans: yes'],
+  ]) {
+    // One is asked, one was answered, and one is done by the list though it is asked.
+    for (const id of ['open', 'closed', 'done']) {
+      await own('todo.add', { project, id, title: 'T', when: 'now' })
+      await own('todo.ask', { project, id, question, recommend: 'Yes.', detail: `of ${question}` })
+    }
+    await own('todo.answer', { project, id: 'closed', answer })
+    await own('todo.change', { project, id: 'done', done: new Date().toISOString().slice(0, 10) })
   }
-
-  // More Projects that have waited longer than the list holds: the own one is cut from the list of the Host's clients alone.
-  for (let n = 0; n < 8; n++) note(`field-${n}`, `- 2025-01-0${n + 1} 08:00 UTC: Plough field ${n}?`)
-  const all = (await own()).operator.asked
-  assert.deepEqual([all.items.length, all.omitted, all.items.some(({ project }) => project === 'garden')], [8, 3, false])
-  const { asked } = (await through('laptop')).operator
-  assert.deepEqual(asked, { items: [{ ...garden, changedAt }], omitted: 0 })
-
-  // The directory of the Projects cannot be listed: a device hears it only where that can hide one of its own.
-  rmSync(join(home, 'projects'), { recursive: true })
-  writeFileSync(join(home, 'projects'), '')
-  const unlisted = { ...NONE, unknown: 'the notes do not tell: projects in the Host home could not be listed (ENOTDIR)' }
-  assert.deepEqual((await own()).operator.asked, unlisted)
-  assert.deepEqual((await through('laptop')).operator.asked, unlisted)
-  assert.deepEqual((await through('watch')).operator.asked, NONE)
+  const all = ['orchard', 'orchard', 'garden', 'garden']
+  for (const [who, to, project, told, asked] of [
+    ['own', own, 'orchard', true, all],
+    ['phone', through('phone'), 'orchard', true, all],
+    ['laptop', through('laptop'), 'garden', true, ['garden', 'garden']],
+    ['laptop', through('laptop'), 'orchard', false, ['garden', 'garden']],
+    ['watch', through('watch'), 'garden', false, []],
+    ['shed', shed, 'orchard', false, []],
+  ] as const) {
+    const what = `${who}, ${project}`
+    const status = await to('status', {})
+    assert.deepEqual([status.operator.asked.items.map((one: { project: string }) => one.project), status.operator.asked.omitted], [asked, 0], what)
+    const board = status.todo.items.find((one: { project: string }) => one.project === project).list
+    const list = await to('todo.list', { project })
+    const statesOf = ({ items }: { items: { id: string; state: string }[] }) => Object.fromEntries(items.map(({ id, state }) => [id, state]))
+    const states = told ? { open: 'waiting', closed: 'to do', done: 'waiting' } : { open: 'to do', closed: 'to do', done: 'done' }
+    assert.deepEqual([statesOf(board), statesOf(list)], [states, states], what)
+    const answers = [list]
+    for (const id of ['open', 'closed']) {
+      answers.push(await to('todo.history', { project, id }))
+      // A read-only device changes nothing.
+      if (who !== 'phone') answers.push(await to('todo.change', { project, id, note: 'n' }))
+    }
+    for (const answer of answers) {
+      if (told) assert.match(JSON.stringify(answer), SECRET, what)
+      else assert.doesNotMatch(JSON.stringify(answer), SECRET, what)
+    }
+    if (!told) assert.doesNotMatch(JSON.stringify(board), SECRET, what)
+  }
+  // Added again, the item of a Project that is not given tells no more.
+  await own('todo.change', { project: 'orchard', id: 'open', remove: true })
+  assert.doesNotMatch(JSON.stringify(await shed('todo.add', { project: 'orchard', id: 'open', title: 'T', when: 'now' })), SECRET)
+  // The pages of a history have no gap where a change is not told.
+  const pages = [0, 1].map((after) => shed('todo.history', { project: 'orchard', id: 'closed', after, limit: 1 }))
+  assert.deepEqual(
+    (await Promise.all(pages)).map(({ changes, next }) => [changes.length, next]),
+    [
+      [1, 1],
+      [1, undefined],
+    ],
+  )
 })
 
 test('the notes of a Project end with the settings: at the next request of a connection that is open', { timeout: 300_000 }, async (t) => {

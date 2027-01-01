@@ -4,8 +4,8 @@ covers: [packages/work/src/report.ts]
 ---
 # Answer how System is doing
 
-1. Call `status` (`system status`).
-2. Read the first page of the project's [`handoff.md`](coordinator-notes.md#the-notes), and its `## Asked of the operator`.
+1. Call `status` (`system status`). `operator.asked` has the [open questions](list-of-the-work.md#ask-the-operator), the longest waiting first.
+2. Read the first page of the project's [`handoff.md`](coordinator-notes.md#the-notes).
 
 Answer in the operator's language and time zone, in at most about 120 words: what waits for them, whether the Host is well, what runs, what failed and why, what comes next. Name what you could not read.
 

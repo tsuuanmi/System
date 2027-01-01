@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { view, type Answers } from '../src/view.ts'
 import { detail } from '../src/work.ts'
-import { AT, FAILED, hostStatus, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
+import { AT, FAILED, hostStatus, questionOf, researchList, RUNNING, SECOND, status, workerList, workList, workShow } from './support/answers.ts'
 
 const answers = (change: Partial<Answers> = {}, statusChange?: (answer: any) => void): Answers => ({
   status: { result: status(statusChange) },
@@ -296,126 +296,37 @@ test('any other operation that fails leaves its part empty and adds one line to 
   assert.deepEqual([unshown.running[0].workers, unshown.running[0].step, unshown.unknown], [[], undefined, [`work.show ${RUNNING}: no Work`]])
 })
 
-test('the Projects whose notes could not be read are listed, not those without the file or the heading', () => {
-  const { askedUnread, unknown } = made({}, (answer) => {
-    answer.operator.asked.items = [
-      { project: 'a', unknown: 'the notes do not tell: there is no handoff.md' },
-      { project: 'b', unknown: 'the notes do not tell: handoff.md has no heading "## Asked of the operator"' },
-      { project: 'c', unknown: 'the notes do not tell: handoff.md could not be read (EACCES)' },
-    ]
-  })
-  assert.deepEqual(askedUnread, ['c'])
-  assert.deepEqual(unknown, ['notes of c: the notes do not tell: handoff.md could not be read (EACCES)'])
-})
-
-const askedOf = (text: string, omitted = 0) =>
-  made({}, (answer) => {
-    answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text, omitted }]
-  })
-
-test('an item in the one-line form is a question with its time and recommendation, and any other is shown as it is written; what was cut says so', () => {
-  const at = '2026-01-14T07:30:00.000Z'
-  const day = '2026-01-14 07:30 UTC'
-  /** A note, of notes that changed at `AT`. */
-  const note = (first: string, rest?: string) => ({ note: first, ...(rest === undefined ? {} : { rest }), changedAt: AT })
-  const cases: [text: string, rows: object[], omitted?: number][] = [
-    // The form of `docs/operations/coordinator-notes.md`, which may wrap.
-    [`- ${day}: Raise the limit?`, [{ at, question: 'Raise the limit?' }]],
-    [
-      `- ${day}: Keep the old\n  \`import\` command? Recommend: **no**,\n  drop it.`,
-      [{ at, question: 'Keep the old import command?', recommend: 'no, drop it.' }],
-    ],
-    [`- ${day}: Why? And when? Recommend: now.\n\n  It is old.`, [{ at, question: 'Why? And when?', recommend: 'now.', rest: 'It is old.' }]],
-    [`- ${day} (asked again): May it go?`, [{ at, question: 'May it go?' }]],
-    [`${day}: Which?\n\n1. Delete it.\n2) Keep it.\n- Say when.`, [{ at, question: 'Which?', options: '1. Delete it.\n2) Keep it.' }, note('Say when.')]],
-    [`- ${day}: Which? Recommend: 1.\n  1. Delete it.\n  2. Keep it.`, [{ at, question: 'Which?', recommend: '1.', rest: '1. Delete it.\n  2. Keep it.' }]],
-    // A numbered entry with its own time is a question, and no option of the one before.
-    [
-      `${day}: Which?\n1. Delete it.\n2. ${day}: Raise it?`,
-      [
-        { at, question: 'Which?', options: '1. Delete it.' },
-        { at, question: 'Raise it?' },
-      ],
-    ],
-    // Only an empty line or an indented list begins the detail: any other line below belongs to the one above.
-    [`- ${day}: May it go? Recommend: yes.\n  It is old.`, [{ at, question: 'May it go?', recommend: 'yes. It is old.' }]],
-    [`- ${day}: May it go?\n  It is old.`, [{ at, note: 'May it go?', rest: 'It is old.' }]],
-    ['- 2026-01-12: Raise it?', [{ said: '2026-01-12', question: 'Raise it?', changedAt: AT }]],
-    ['- 2026-02-30 07:30 UTC: Is this a day?', [{ said: '2026-02-30 07:30 UTC', question: 'Is this a day?', changedAt: AT }]],
-    // The newest first, and then those without a date.
-    [
-      `- Say when.\n- 2026-01-13 07:30 UTC: Old?\n- ${day}: New?`,
-      [{ at, question: 'New?' }, { at: '2026-01-13T07:30:00.000Z', question: 'Old?' }, note('Say when.')],
-    ],
-    // Any other form.
-    ['- May it go? It is old.', [note('May it go?', 'It is old.')]],
-    [`- ${day}: Ready? I will wait.`, [{ at, note: 'Ready?', rest: 'I will wait.' }]],
-    ['Which of\nthese?\n1. Delete it.\n2. Keep it.', [note('Which of these?'), note('Delete it.'), note('Keep it.')]],
-    ['It is old. May it go?\n- Say when.', [note('It is old.', 'May it go?'), note('Say when.')]],
-    ['- Merge no. 5, e.g. src/**/*.ts.\n  - Then tell.', [note('Merge no. 5, e.g. src/**/*.ts.', '- Then tell.')]],
-    [`- ${'word '.repeat(50)}end.`, [{ note: `${'word '.repeat(31)}word…`, whole: `${'word '.repeat(50)}end.`, changedAt: AT }]],
-    // The whole text also where the detail below it, or `status`, cut it.
-    [
-      `- ${'word '.repeat(50)}end.\n\n  - It is ol`,
-      [{ note: `${'word '.repeat(31)}word…`, whole: `${'word '.repeat(50)}end.\n\n  - It is ol…`, changedAt: AT, cut: true }],
-      9,
-    ],
-    [`- ${'x'.repeat(200)}`, [{ note: `${'x'.repeat(159)}…`, whole: 'x'.repeat(200), changedAt: AT }]],
-    // Nothing is asked.
-    ['- Nothing.', []],
-    ['None.', []],
-    [' \n', []],
-    // What `status` cut.
-    [
-      `- Say when.\n- ${day}: Raise it? Recommend: ye`,
-      [{ at, question: 'Raise it?', recommendCut: true, rest: 'Recommend: ye…', cut: true }, note('Say when.')],
-      9,
-    ],
-    [`- ${day}: Raise it? Recommend: yes.\n\n  It is ol`, [{ at, question: 'Raise it?', recommend: 'yes.', rest: 'It is ol…', cut: true }], 9],
-    [`${day}: Which?\n1. Delete it.\n2. Keep`, [{ at, question: 'Which?', options: '1. Delete it.\n2. Keep…', cut: true }], 9],
-    [`${day}: Which?\n1. Delete it.\n2. `, [{ at, question: 'Which?', options: '1. Delete it.', cut: true }], 9],
-    ['- Say when.\n- ', [{ ...note('Say when.'), cut: true }], 9],
-    ['- ', [{ ...note('…'), cut: true }], 9],
-    ['Nothing.', [{ ...note('Nothing. …'), cut: true }], 9],
+test('a question is whole where the list of its Project has the same one, and as status cut it else; its pull requests have their address; an item that is asked about while its Work runs has that Work', () => {
+  const pulls = [
+    { repository: 'example/shop', number: 41, state: 'open' },
+    { repository: 'example/shop', number: 9, state: 'merged' },
+    { number: 7, unknown: 'no' },
   ]
-  for (const [text, rows, omitted] of cases)
-    assert.deepEqual(
-      askedOf(text, omitted).asked,
-      rows.map((row) => ({ project: 'shop', ...row })),
-      text,
-    )
-  // What stands before the list and asks nothing is said to be there.
-  assert.deepEqual([askedOf('Two things.\n- Say when.').askedMore, askedOf('- Say when.').askedMore], [['shop'], []])
-})
-
-test('a question tells the pull requests it names that may be open', () => {
-  const pull = (number: number) => ({ number, title: 'x', url: `https://github.com/example/shop/pull/${number}`, draft: false, checks: 'passed' })
-  const told = (question: string, { others = [] as object[], open = {} as object } = {}) => {
-    const { asked } = made({}, (answer) => {
-      answer.pullRequests.items = [{ repository: 'example/shop', open: { items: [pull(41)], omitted: 0, ...open } }, ...others]
-      answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-15 07:00 UTC: ${question}`, omitted: 0 }]
-    })
-    return (asked[0].linked ?? []).map(({ repository, number }: any) => `${repository}#${number}`)
+  const { question, recommend, askedAt } = questionOf('Merge?')
+  const row = { id: 'csv', title: 'T', when: 'now', state: 'waiting', because: `${RUNNING} runs; the operator is asked: Merge ${SECOND}?` }
+  const change = (answer: any) => {
+    answer.operator.asked.items = [questionOf('Merge?', { detail: 'It is…', pulls })]
+    answer.todo.items[0].list.items = [row]
   }
-  const other = { others: [{ repository: 'example/other', open: { items: [], omitted: 0 } }] }
-  const [o, g] = ['example/shop#41', 'example/shop#39']
-  for (const [question, linked, more] of [
-    ['Merge PRs 41 and 39?', [o]],
-    ['Merge PR 39?', []],
-    ['Merge example/shop#39, that is https://github.com/example/shop/pull/39?', []],
-    ['Raise it?', []],
-    // A list that is not whole, or was not read, does not tell that one is over.
-    ['Merge PR 39?', [g], { open: { omitted: 2 } }],
-    ['Merge #39?', [], { open: { omitted: 2 } }],
-    ['Merge PR 39?', [g], { open: { atLeast: true } }],
-    ['Merge PR 41 and #370?', [o], { open: { omitted: 2 } }],
-    // With several repositories a number alone is of none, and one said to be of another is not of this one.
-    ['Merge PR 39?', [], other],
-    ['Merge example/other#39?', [], other],
-    ['Merge PR 39 of example/far?', []],
-    ['Merge https://github.com/example/far/pull/39?', ['example/far#39']],
-  ] as [string, string[], object?][])
-    assert.deepEqual(told(question, more), linked, question)
+  const list = (asked: object): any => ({
+    lists: [['shop', { result: { project: 'shop', doneEarlier: 0, items: [{ ...row, works: [], pulls: [], asked }] } }]],
+  })
+  const whole = { question, recommend, askedAt, detail: 'It is long.', pulls }
+  const seen = (more: object) => made(more, change).asked.map(({ detail, at }: any) => [detail, at])
+  assert.deepEqual(seen({}), [['It is…', askedAt]])
+  assert.deepEqual(seen(list(whole)), [['It is long.', askedAt]])
+  // Another question was asked between the two reads.
+  assert.deepEqual(seen(list({ ...whole, askedAt: AT })), [['It is…', askedAt]])
+  const { asked, tasks } = made({}, change)
+  assert.deepEqual(
+    asked[0].pulls.map(({ number, url }: any) => [number, url]),
+    [
+      [41, 'https://example.com/shop/pull/41'],
+      [9, 'https://github.com/example/shop/pull/9'],
+      [7, undefined],
+    ],
+  )
+  assert.deepEqual(tasks[0].runs, [RUNNING], 'not the one that the question names')
 })
 
 test('a Work of a dialog has its steps and Attempts with long texts cut, and no time the answer does not give', () => {

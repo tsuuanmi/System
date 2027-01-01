@@ -25,7 +25,7 @@ For a feature, go through `docs/requirements/requirements.md`, "The order of the
 - **A choice that is easy to change later, or that a rule or an earlier answer settles:** choose, and say so in the reading.
 - **A choice that only they can make:** ask. Such are the purpose, what they accept as done, their money or accounts, what cannot be undone.
 
-Ask in **one message, at most three questions**, numbered, in their language, those that change the result most first. Give each your recommendation and its reason, so that one "ok" takes them all; one that depends on another's answer waits. Write them under `## Asked of the operator` in `handoff.md` in the same turn. Meanwhile submit no Work whose Task an answer could change. When **they** ask to be questioned, go on in rounds until nothing such is open.
+Ask in **one message, at most three questions**, numbered, in their language, those that change the result most first. Give each your recommendation and its reason, so that one "ok" takes them all; one that depends on another's answer waits. In the same turn ask each that an item of the work list waits for with `todo_ask` on that item too, and record each answer with `todo_answer` (`docs/operations/list-of-the-work.md`, "Ask the operator"). Meanwhile submit no Work whose Task an answer could change. When **they** ask to be questioned, go on in rounds until nothing such is open.
 
 ## 4. Say your reading back
 

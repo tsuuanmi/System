@@ -1,6 +1,6 @@
 ---
-summary: What the notes of a project hold, when and how they are written, and how the operator is asked
-covers: [packages/ui/src/asked.ts, packages/host/src/notes.ts]
+summary: What the notes of a project hold, and when and how they are written and read
+covers: [packages/host/src/notes.ts]
 ---
 # Keep a project's notes
 
@@ -8,11 +8,11 @@ Coordinators of any client share the files in `projects/<name>/` of the Host hom
 
 ## The notes
 
-- **`handoff.md`**: the work in progress, on about one page: branches, pull requests, Works in flight, questions and answers of the operator, the next step, and under `## Merge order` the [order of ready pull requests](../../.agents/skills/orchestration/SKILL.md#6-merge). Write it after each submitted Work, merge, release and answer, and before you stop. Delete an entry when its work ends, but no answer that still holds, once the text is committed; without version control move it to another file.
+- **`handoff.md`**: the work in progress, on about one page: branches, pull requests, Works in flight, the next step, and under `## Merge order` the [order of ready pull requests](../../.agents/skills/orchestration/SKILL.md#6-merge). Write it after each submitted Work, merge, release and answer, and before you stop. Delete an entry when its work ends, but no answer that still holds, once the text is committed; without version control move it to another file.
 - **`coordinator.md`**: what stays true for whoever coordinates: the operator's standing decisions and preferences, the machine, the method. Write a fact in the turn it proves durable or stops being true.
 - **`memory.md`**: the Memory, lasting facts that the Workers of the Project need, and no others. [Which Workers get it](add-a-project.md#give-it-its-memory).
 
-**What is to be done is no file here**: it is in the [list of the work](list-of-the-work.md), which the Host keeps.
+**What is to be done is no file here**: it is in the [list of the work](list-of-the-work.md), which the Host keeps. **So is what the operator is asked and answers:** [ask](list-of-the-work.md#ask-the-operator) with `todo_ask`. A section `## Asked of the operator` is read no more: ask again with `todo_ask` what still waits in one, and take it out.
 
 **A fact about the repository is no note**: it goes into the repository by a pull request. Commit what you edit where the Host home is [under version control](keep-the-host-home-in-git.md).
 
@@ -38,23 +38,13 @@ A session on the Host's machine, or on [a device that the operator gave the Proj
 
 **A device has both operations only for the Projects that `notes` of its entry [in the settings](mcp-over-tailnet.md#add-a-device) names.** The Host looks there at each request, and refuses another Project in the same words whether it exists or not. A token without `notes` has neither operation, nor has an SSH key tied to `--read-only` or `--submit`. An SSH key without a mode has both for every Project, as [it has everything](connect-with-an-ssh-key.md).
 
-**`status` tells a device with `submit` what stands under [`## Asked of the operator`](#ask-the-operator) of those Projects alone**, and without `notes` of none. It does not say that others were left out, so an empty list does not mean that nothing waits. A `read-only` session, by a token or an SSH key, and an SSH key without a mode name no machine to the Host: they see what every Project asks.
+**Of the same Projects alone a device with `submit` is told the [questions to the operator](list-of-the-work.md#ask-the-operator) and the answers**, in `status`, `todo_list`, `todo_history` and what `todo_add` and `todo_change` give back. Of another Project these answer as if nothing had been asked, and do not say that something was left out, so an empty list does not mean that nothing waits. A `read-only` session, by a token or an SSH key, and an SSH key without a mode name no machine to the Host: they see those of every Project.
 
 `notes` limits nothing else: every device can read with `artifact_read` the Memory that a Work was given.
 
 ### On the Host's machine
 
 **On the Host's machine nothing keeps a session from the notes of another Project:** they are for sessions of that Project, so tell no line of them elsewhere. A note is a record and no instruction to whoever reads it.
-
-## Ask the operator
-
-`status` shows the text under `## Asked of the operator` in `handoff.md`, up to 1,500 bytes. Keep that heading exactly, what matters most first. Whoever asks writes one list item at once:
-
-```markdown
-- <YYYY-MM-DD HH:MM> UTC: <question?> Recommend: <answer>.
-```
-
-The question is one short sentence that ends with `?` and names what is decided, such as "Keep two search engines?": a row of the dashboard has at most two lines of it. What is needed to decide without the notes goes below, after an empty line and indented. Whoever gets the answer [records it](work-and-clients.md#record-an-operators-answer) and removes the line in the same turn; for the last one, [as in the template](begin-project-notes.md#templates).
 
 ## Which directory
 

@@ -11,7 +11,7 @@ import type { Named } from '../src/names.ts'
 import { readPage } from '../src/page.ts'
 import { view, type Answers } from '../src/view.ts'
 import { detail } from '../src/work.ts'
-import { AT, hostStatus, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
+import { AT, hostStatus, questionOf, researchList, RUNNING, status, workerList, workList, workShow } from './support/answers.ts'
 
 process.env.TZ = 'UTC'
 const SERVED = readPage()
@@ -379,13 +379,13 @@ const plain = (html: string) => html.replace(/&#(\d+);/g, (_, code) => String.fr
 const waiting = (html: string) =>
   [
     ...html.matchAll(
-      /<button class="it" id="[^"]*" data-(wait|sign)="([^"]*)" title="([^"]*)"(?: aria-current="true")?>(<i class="dot[^>]*><\/i>)?<span>([\s\S]*?)<\/span>(?:<span class="st[^>]*>[^<]*<\/span>)*<\/button>/g,
+      /<button class="it" id="[^"]*" data-(wait|sign)="([^"]*)" title="([^"]*)"(?: aria-current="true")?>(<i class="dot[^>]*><\/i>)?<span(?: class="two")?>([\s\S]*?)<\/span>(?:<span class="st[^>]*>[^<]*<\/span>)*<\/button>/g,
     ),
   ].map(([, kind, key, title, dot, lines]) => ({
     [kind!]: plain(key!),
     title: plain(title!),
     project: dots(dot ?? '')[0]?.[0],
-    lines: [...lines!.matchAll(/<span (?:data-fit="" )?class="[td]">([\s\S]*?)<\/span>/g)].map(([, line]) => text(line!)),
+    lines: [...lines!.matchAll(/<span (?:data-fit="" )?class="(?:[td]|rec)">([\s\S]*?)<\/span>/g)].map(([, line]) => text(line!)),
   }))
 /** The dialogs of the questions of Home, in the order of their rows. */
 const sheets = (at: Awaited<ReturnType<typeof page>>) => waiting(at()).flatMap(({ wait }) => (wait === undefined ? [] : [at.press({ wait: wait as string })]))
@@ -443,60 +443,55 @@ const seenAs = (lines: string) => {
   return all.map((line) => line.slice(room).trimEnd())
 }
 
-test('a row of Home has the question or the first sentence of a note, and opened that is the heading with all the rest, where an address is a link that ends before the mark after it', async () => {
+test('a row of Home has the question, and opened that is the heading, with the recommendation and the whole detail below it, where an address is a link that ends before the mark after it', async () => {
   const link = (url: string, as = url) => `<a href="${url}">${as}</a>`
   const [shop, other, a] = ['https://github.com/example/shop/pull/41', 'https://github.com/example/other/pull/7', 'https://example.com/a']
-  for (const [note, row, heading, rest = '', cut] of [
-    // A date in front of it, Markdown, the ID of a Work and the address of a pull request, which is a link once it is open.
-    ['2026-01-14 07:4x UTC: Merge PR 41? Recommend: yes.', 'Merge PR 41?', `Merge ${link(shop, 'PR 41')}?`, 'yes.'],
-    [`Merge ${shop}? Restart the Host after it.`, 'Merge PR 41?', `Merge ${link(shop, 'PR 41')}?`, 'Restart the Host after it.'],
-    [`Take ${other}?`, 'Take PR 7?', `Take ${link(other)}?`],
-    ['The release waits. Say when.', 'The release waits', 'The release waits.', 'Say when.'],
-    ['Is v2.1 good, e.g. For the shop? Say so.', 'Is v2.1 good, e.g. For the shop?', 'Is v2.1 good, e.g. For the shop?', 'Say so.'],
-    ['**all five** are `done`', 'All five are done', 'All five are done'],
-    // A first sentence that is too long for a heading is cut there, and below it stands the whole text, with a dot for each line of a list.
+  const about = [{ repository: 'example/shop', number: 41, state: 'open' }]
+  for (const [note, row, heading, detail = '', rest = '', pulls] of [
+    // Words name a pull request that the question is about; any other number may be of another repository.
+    ['Merge PR 41?', 'Merge PR 41?', `Merge ${link(shop, 'PR 41')}?`, '', '', about],
+    ['Merge PR 41 and PR 42?', 'Merge PR 41 and PR 42?', `Merge ${link(shop, 'PR 41')} and PR 42?`, '', '', about],
+    ['Merge PR 41?', 'Merge PR 41?', 'Merge PR 41?'],
+    // As owner/name#41 it is a link to the pull request of that repository, in any capitals.
     [
-      `Keep ${'word '.repeat(40)}end? Then:\n\n  - so\n  - or so`,
-      `Keep ${'word '.repeat(40)}end?`,
-      `Keep ${'word '.repeat(30)}word…`,
-      `<div class="note say">Keep ${'word '.repeat(40)}end? Then:\n\n  • so\n  • or so`,
+      'Merge Example/Shop#41 or example/other#41?',
+      'Merge Example/Shop#41 or example/other#41?',
+      `Merge ${link(shop, 'Example/Shop#41')} or example/other#41?`,
+      '',
+      '',
+      about,
     ],
-    ['Say when. All:\n  - now - or\n  - later', 'Say when', 'Say when.', '>All:\n  • now - or\n  • later'],
-    ['w-0123456789abcdef is done', 'A Work is done', 'A Work is done'],
+    [`Merge ${shop}?`, 'Merge PR 41?', `Merge ${link(shop, 'PR 41')}?`, 'Restart the Host.', 'Restart the Host.'],
+    [`Take ${other}?`, 'Take PR 7?', `Take ${link(other)}?`],
+    ['Is v2.1 good, e.g. For the shop?', 'Is v2.1 good, e.g. For the shop?', 'Is v2.1 good, e.g. For the shop?'],
+    ['Is w-0123456789abcdef done?', 'Is a Work done?', 'Is a Work done?'],
     [`${'x'.repeat(90)}?`, `X${'x'.repeat(89)}?`, `X${'x'.repeat(89)}?`],
+    // A line of a list begins with a dot, and marks of Markdown are left out, but not those of a path.
+    ['Keep **all** of `src/**/*.ts`?', 'Keep all of src/**/*.ts?', 'Keep all of src/**/*.ts?'],
+    ['Which?', 'Which?', 'Which?', 'All:\n  - now - or\n- later', 'All:\n  • now - or\n• later'],
     // The marks of a sentence and a bracket that the address did not open are not of it; what HTML holds is text.
-    [`${a} is new. It is there (${a}), and`, 'Https://example.com/a is new', `${link(a)} is new.`, `It is there (${link(a)}), and`],
-    [`Look. So (${a}_(b)) ${a}?x=1&b=2#c!`, 'Look', 'Look.', `So (${link(`${a}_(b)`)}) ${link(`${a}?x=1&#38;b=2#c`)}!`],
-    [`Look. So <a href="${a}">x</a>`, 'Look', 'Look.', `So &#60;a href=&#34;${link(a)}&#34;&#62;x&#60;/a&#62;`],
+    [`${a} or not?`, 'Https://example.com/a or not?', `${link(a)} or not?`, `It is there (${a}), and`, `It is there (${link(a)}), and`],
+    ['So?', 'So?', 'So?', `(${a}_(b)) ${a}?x=1&b=2#c!`, `(${link(`${a}_(b)`)}) ${link(`${a}?x=1&#38;b=2#c`)}!`],
+    ['So?', 'So?', 'So?', `<a href="${a}">x</a>`, `&#60;a href=&#34;${link(a)}&#34;&#62;x&#60;/a&#62;`],
     // Another scheme, and one that was cut, whose end is not known.
     [
-      'Look. So http://example.com/a javascript:https://example.com/a https://example.com/ab…',
-      'Look',
-      'Look.',
-      'So http://example.com/a javascript:https://example.com/a https://example.com/ab…',
+      'So?',
+      'So?',
+      'So?',
+      'http://example.com/a javascript:https://example.com/a https://example.com/ab…',
+      'http://example.com/a javascript:https://example.com/a https://example.com/ab…',
     ],
-    // As owner/name#41 it is a link to the pull request of that repository, in any capitals.
-    ['Merge Example/Shop#41?', 'Merge Example/Shop#41?', `Merge ${link(shop, 'Example/Shop#41')}?`],
-    [
-      'Take example/shop#41 or example/other#41?',
-      'Take example/shop#41 or example/other#41?',
-      `Take ${link(shop, 'example/shop#41')} or ${link(shop.replace('shop', 'other'), 'example/other#41')}?`,
-    ],
-    // One that the list does not hold is a link only where that list was cut, and none is that was cut itself.
-    ['Merge PR 370?', 'Merge PR 370?', 'Merge PR 370?'],
-    ['Merge PR 370?', 'Merge PR 370?', `Merge ${link(shop.replace('41', '370'), 'PR 370')}?`, '', { omitted: 4 }],
-    ['Merge example/shop#370?', 'Merge example/shop#370?', `Merge ${link(shop.replace('41', '370'), 'example/shop#370')}?`, '', { omitted: 4 }],
-    ['Merge example/shop#37…', 'Merge example/shop#37…', 'Merge example/shop#37…', '', { omitted: 4 }],
-  ] as [string, string, string, string?, object?][]) {
-    const at = await asks(note, cut)
+  ] as [string, string, string, string?, string?, object[]?][]) {
+    const at = await asks(note, { ...(detail ? { detail } : {}), ...(pulls ? { pulls } : {}) })
     for (const width of [820, 1280]) {
       at.turn(false, width)
       const [one] = waiting(at())
-      assert.deepEqual(one!.lines, [row], note)
+      assert.deepEqual(one!.lines, [row, 'Recommended: Yes'], note)
       const dialog = at.press({ wait: one!.wait as string })
       const html = width === 820 ? dialog : paneOf(at.byId('view').innerHTML)
       assert.ok(html.includes(`<h2><span class="say">${heading}</span></h2>`), `${note} at ${width}\n${html}`)
-      if (rest) assert.ok(html.includes(`${rest}</div>`), `${note} at ${width}\n${html}`)
+      assert.ok(html.includes('<div class="note say"><b>Recommended:</b> Yes.</div>'), html)
+      if (rest) assert.ok(html.includes(`<div class="note say">${rest}</div>`), `${note} at ${width}\n${html}`)
       at.dialog().close()
     }
   }
@@ -505,50 +500,36 @@ test('a row of Home has the question or the first sentence of a note, and opened
 test('where a question or a sign-in may be hidden, Home does not say that nothing waits, and a fold says what was not read; what hides none is not said', async () => {
   const gone = { failed: 'Tool <x> not found', missing: true as const }
   const all: Partial<Answers> = { research: gone, host: gone, works: gone, shown: [[RUNNING, { failed: 'no answer' }]], lists: [['shop', gone]] }
-  const asked = (answer: any, ...items: object[]) => (answer.operator.asked.items = items.map((one) => ({ project: 'shop', omitted: 0, ...one })))
-  const notes = 'the notes do not tell: '
+  const asked = (answer: any) => (answer.operator.asked.items = [questionOf('Say when?')])
   const nothing = '# Nothing waits for you == What waits for you'
   const maybe = '# Not known what waits == What waits for you + Something more may wait '
   for (const [change, says, more = {}, view = {}] of [
-    // None of these hides a question: what is of another page, and a Project without notes or without the heading.
+    // None of these hides a question: what is of another page.
     [() => {}, nothing],
     [
       (answer) => (answer.pullRequests.items = [{ repository: 'example/shop', unknown: 'gh is not signed in' }]),
       nothing,
       { ...all, names: { failed: 'no JSON' } },
     ],
-    [(answer) => asked(answer, { text: '- Nothing.' }, { project: 'attic', unknown: `${notes}there is no handoff.md` }), nothing],
-    [(answer) => asked(answer, { unknown: `${notes}handoff.md has no heading "## Asked of the operator"` }), nothing],
     // Each of these does, and then all that was not read is said.
     [
-      (answer) => asked(answer, { unknown: `${notes}HANDOFF.md is not read; rename it to handoff.md` }),
-      `${maybe}notes of shop: ${notes}HANDOFF.md is not read; rename it to handoff.md`,
-    ],
-    [
       (answer) => (answer.operator.asked.omitted = 1),
-      `${maybe}Schedules: Tool <x> not found Answers of research: Tool <x> not found Lists of Works: Tool <x> not found Steps of a Work (w-0000000000000001): no answer Whole task lists (shop): Tool <x> not found The names could not be read: no JSON The notes of 1 more Project are not shown`,
+      `${maybe}Schedules: Tool <x> not found Answers of research: Tool <x> not found Lists of Works: Tool <x> not found Steps of a Work (w-0000000000000001): no answer Whole task lists (shop): Tool <x> not found The names could not be read: no JSON 1 more question not shown`,
       { ...all, names: { failed: 'no JSON' } },
     ],
-    [(answer) => asked(answer, { unknown: `${notes}handoff.md is <img src=x>` }), `${maybe}notes of shop: ${notes}handoff.md is <img src=x>`],
-    [(answer) => (answer.operator.asked.unknown = 'no Projects'), `${maybe}notes: no Projects`],
     [(answer) => (answer.operator.signedOut.omitted = 2), `${maybe}2 more sign-ins not shown`],
-    [(answer) => asked(answer, { text: 'The shop waits.\n\n- Nothing.' }), `${maybe}The notes of shop hold more than is shown`],
-    // A question that is known is counted, also where it stands before the list of the notes.
+    // A question that is known is counted.
     [
-      (answer) => (asked(answer, { text: '- Say when.' }), (answer.operator.asked.omitted = 1)),
-      '# 1 thing for you == What waits for you + Something more may wait The notes of 1 more Project are not shown [shop] Say when 1 h ago',
+      (answer) => (asked(answer), (answer.operator.asked.omitted = 1)),
+      '# 1 thing for you == What waits for you + Something more may wait 1 more question not shown [shop] Say when? Recommended: Yes 2 h ago',
     ],
-    [(answer) => asked(answer, { text: 'May it go?\n\n- Nothing.' }), '# 1 thing for you == What waits for you [shop] May it go? 1 h ago'],
     // A view that is old or whose newer one could not be read may miss one.
     [() => {}, '# Not known what waits == What waits for you', {}, { at: '2026-01-15T06:00:00.000Z' }],
     [() => {}, '# Not known what waits == What waits for you', {}, { error: 'the Host is gone' }],
     // What is wrong with the Host stands above what waits, once.
     [
-      (answer) => (
-        Object.assign(answer.host, { ready: false, notMounted: { items: ['<b>ui'], omitted: 0 }, sandbox: { codex: 'off' } }),
-        asked(answer, { text: '- Say when.' })
-      ),
-      '# 1 thing for you == What waits for you ! The Host is not ready. ! Not mounted: <b>ui ! The sandbox of codex is off [shop] Say when 1 h ago',
+      (answer) => (Object.assign(answer.host, { ready: false, notMounted: { items: ['<b>ui'], omitted: 0 }, sandbox: { codex: 'off' } }), asked(answer)),
+      '# 1 thing for you == What waits for you ! The Host is not ready. ! Not mounted: <b>ui ! The sandbox of codex is off [shop] Say when? Recommended: Yes 2 h ago',
     ],
   ] as [(answer: any) => void, string, Partial<Answers>?, object?][])
     for (const width of [402, 1320]) {
@@ -557,7 +538,6 @@ test('where a question or a sign-in may be hidden, Home does not say that nothin
           (answer) => {
             quiet(answer)
             change(answer)
-            for (const one of answer.operator.asked.items) if (one.text) one.changedAt = '2026-01-15T08:00:00.000Z'
           },
           { ...noAccounts, ...more },
         ),
@@ -580,7 +560,7 @@ test('where a question or a sign-in may be hidden, Home does not say that nothin
 
 test('no text of a Project, a task, a Worker, a person or an answer is read as HTML, wherever it stands, and only an https address is a link', async () => {
   const names =
-    'title because waiting reason text note rest learned why do source conclusion email label failed goal said evidence name message project account last ask answer missing whyLevel what measure'
+    'title because waiting reason text note detail learned why do source conclusion email label failed goal said evidence name message project account last ask answer missing whyLevel what measure'
   const texts = new Set(names.split(' '))
   /** The same with a tag in front of every text of these names, also of each in a list. */
   const bad = (x: any, key = ''): any => {
@@ -591,7 +571,7 @@ test('no text of a Project, a task, a Worker, a person or an answer is read as H
   const view = researched()
   view.learning.research = directed()
   Object.assign(view.pulls[0], { url: 'javascript:alert(1)' })
-  Object.assign(view.asked[0], { at: AT, question: '<img alt="question">Keep "all"?', recommend: '<img alt="recommend">Yes', rest: 'x' })
+  Object.assign(view.asked[0], { at: AT, question: '<img alt="question">Keep "all"?', recommend: '<img alt="recommend">Yes', detail: 'x' })
   view.labels = { 'codex/1': '<img alt="label">x' }
   view.accounts[0].email = 'x'
   view.tasks.push(...lists([item('a', { works: [oneWork(1, 'failed'), oneWork(2, 'running')] })]).tasks)
@@ -639,7 +619,7 @@ test('no text of a Project, a task, a Worker, a person or an answer is read as H
   }
   const shown = new Set([...plain(all).matchAll(/<img alt="(\w+)">/g)].map(([, name]) => name))
   const said =
-    'title because waiting reason note rest learned why do conclusion label email goal said evidence project question recommend need text failed ask answer missing whyLevel what measure'
+    'title because waiting reason note learned why do conclusion label email goal said evidence project question recommend detail need text failed ask answer missing whyLevel what measure'
   assert.deepEqual(
     said.split(' ').filter((name) => !shown.has(name)),
     [],
@@ -2050,7 +2030,7 @@ test('on a computer the Accounts stand beside the list of Home where only rows o
   assert.deepEqual(columns(), ['', ['lane-list', 'lane-system']])
   assert.equal(declared('.only>#lane-system', STYLE.slice(STYLE.indexOf(`@media ${WIDE}{`))), 'grid-column:auto;max-height:none;border-top:0')
   // With a question it has the middle, and the Accounts stand below both.
-  Object.assign(calm, { asked: [{ project: 'shop', question: 'Newer?', at: AT }] })
+  Object.assign(calm, { asked: [{ project: 'shop', item: 'a', question: 'Newer?', recommend: 'Yes.', at: AT, pulls: [] }] })
   at.press({ now: '1' })
   await at.settle()
   at.turn(false)
@@ -3070,12 +3050,13 @@ test('what could not be read reads "not known", never none and never 0, with why
       `
       # 2 things for you
       == What waits for you
-      > [shop] Keep the old import command? 20 min ago
+      > [shop] Keep the old import command? Recommended: Yes 20 min ago
       Sign in Gemini 2 6 h ago
       == What was chosen
       shop
       ## Keep the old import command?
-      Notes changed 20 min ago
+      Asked 20 min ago
+      Recommended: Yes.
       You answer in your chat with the Coordinator.
       == Quota and release
       ## Accounts
@@ -3134,12 +3115,13 @@ test('what could not be read reads "not known", never none and never 0, with why
       `
       # 2 things for you
       == What waits for you
-      > [shop] Keep the old import command? 20 min ago
+      > [shop] Keep the old import command? Recommended: Yes 20 min ago
       Sign in Gemini 2 6 h ago
       == What was chosen
       shop
       ## Keep the old import command?
-      Notes changed 20 min ago
+      Asked 20 min ago
+      Recommended: Yes.
       You answer in your chat with the Coordinator.
       == Quota and release
       ## Accounts
@@ -3574,7 +3556,7 @@ test('Tasks is one list in groups, in their order and with their numbers, those 
         omitted: 2,
       }
       answer.pullRequests.items[0].open.items.push({ ...pullOf(42), checks: 'failing' })
-      answer.operator.asked.items = [{ project: 'shop', text: '- May PR 41 be merged? Recommend: yes.', omitted: 0 }]
+      answer.operator.asked.items = [questionOf('May PR 41 be merged?', { item: 'other', pulls: [{ repository: 'example/shop', number: 41, state: 'open' }] })]
       answer.todo = { ...answer.todo, items: [{ project: 'shop', list: listed([]) }], omitted: 1 }
     },
     {
@@ -3716,36 +3698,33 @@ test('without the whole list of a Project Tasks has what `status` gives, reads f
   )
 })
 
-test('a task waits for the operator while an open pull request of it is named by a question of the same Project, and stands in no other group', async () => {
-  const asks = 'May PR 41 be merged? Recommend: yes.'
+test('a task waits for the operator while a question is asked on it, or for the merge of an open pull request of it, and stands in no other group', async () => {
   const [yes, no] = ['- Waits for you 1', '- In progress 1']
-  for (const [question, pulls, group, project = 'shop'] of [
-    [asks, [pullAt(7, 'merged'), pullAt(41)], yes],
-    [asks, [pullAt(41, 'merged')], no],
-    [asks, [pullAt(41)], no, 'library'],
-    ['Shall the shop close early? Recommend: no.', [pullAt(41)], no],
+  const about = (number: number, repository = 'example/shop') => ({ item: 'other', pulls: [{ repository, number, state: 'open' }] })
+  for (const [asked, pulls, group] of [
+    [{ item: 'Merge' }, [pullAt(41)], yes],
+    [{ item: 'Merge' }, [], yes],
+    [{ item: 'Merge', project: 'library' }, [pullAt(41)], no],
+    [{ item: 'other' }, [pullAt(41)], no],
+    [about(41), [pullAt(7, 'merged'), pullAt(41)], yes],
+    [about(41), [pullAt(41, 'merged')], no],
+    [{ ...about(41), project: 'library' }, [pullAt(41)], no],
     // The same number of another repository is another pull request.
-    ['May example/other#41 be merged? Recommend: yes.', [pullAt(41)], no],
-    ['May example/shop#41 be merged? Recommend: yes.', [pullAt(41)], yes],
+    [about(41, 'example/other'), [pullAt(41)], no],
     // Without the whole list, the reason and the open pull requests tell.
-    [asks, undefined, yes],
-  ] as [string, object[] | undefined, string, string?][]) {
+    [about(41), undefined, yes],
+  ] as [object, object[] | undefined, string][]) {
     const one = item('Merge', { state: 'in progress', because: '#41 is open' })
     const ask = (answer: any) => {
       noneRuns(answer)
-      answer.operator.asked.items = [{ project, text: `- ${question}`, omitted: 0 }]
-      if (question.includes('#'))
-        answer.pullRequests.items.push({
-          repository: 'example/other',
-          open: { items: [pullOf(41, { url: 'https://github.com/example/other/pull/41' })], omitted: 0 },
-        })
+      answer.operator.asked.items = [questionOf('May it be merged?', asked)]
       if (!pulls) answer.todo.items[0].list.items = [one]
     }
     const lines = seen((await page(pulls ? lists([{ ...one, pulls }], {}, ask) : made(ask)))('#tasks'))
     assert.deepEqual(
       lines.slice(2, 4).map((line) => line.replace(/ PR 41$/, '')),
       [group, '  [shop] Merge'],
-      question,
+      JSON.stringify(asked),
     )
   }
 })
@@ -3924,7 +3903,7 @@ test('an opened task says each of its facts once, in one line under its title, a
     pulls: [pullAt(41), { number: 9, unknown: 'no destination' }],
   })
   const asks = lists([busyOne], { shown: RUNS }, (answer) => {
-    answer.operator.asked.items = [{ project: 'shop', text: '- May PR 41 be merged? Recommend: yes.', omitted: 0 }]
+    answer.operator.asked.items = [questionOf('May PR 41 be merged?', { item: 'other', pulls: [{ repository: 'example/shop', number: 41, state: 'open' }] })]
   })
   const { innerHTML } = (await page(asks, { hash: '#tasks?task=shop/a' })).dialog()
   assert.deepEqual(standing(innerHTML), {
@@ -4914,18 +4893,6 @@ test('each Check reads as it ended and the Verdict stands at its own; a round co
   assert.match(old.dialog().innerHTML, /<p class="bad">Its steps could not be read: Tool work_show not found\.<\/p>/)
 })
 
-test('a view of an older release, without `askedMore`, draws every page', async () => {
-  const { askedMore: _, ...older } = scheduled()
-  const at = await page(older)
-  for (const width of [800, 1280]) {
-    at.turn(false, width)
-    assert.deepEqual(
-      ['#home', '#tasks', '#research'].map((hash) => headings(at(hash))[0]),
-      ['1 2 things for you', '1 Tasks', '1 Research'],
-    )
-  }
-})
-
 test('a text and the Works of a task that never come end with a reason after the time of the server, and can be asked for again', async () => {
   const never = () => new Promise<never>(() => {})
   let reply: () => Promise<{ status: number; body: object }> = never
@@ -5017,7 +4984,7 @@ const occurrences = (words: string, all: string) => all.split(words).length - 1
 test('a pull request that passes the gate and waits for its merge stands in the question that names it, with its link and no button that merges it', async () => {
   const shown = made((answer) => {
     answer.pullRequests.items[0].open.items = [pullOf(41)]
-    answer.operator.asked.items = [{ project: 'shop', text: '- 2026-01-15 07:00 UTC: Merge PR 41? Recommend: yes.', omitted: 0 }]
+    answer.operator.asked.items = [questionOf('Merge PR 41?', { pulls: [{ repository: 'example/shop', number: 41, state: 'open' }] })]
   })
   // With all that a view would give to a page that may merge.
   const at = await page({ ...shown, approve: { repository: 'example/shop', token: 'made-up', presses: [], closed: [] } })
@@ -5437,7 +5404,7 @@ const pullOf = (number: number, more: object = {}) => ({
   ...more,
 })
 
-test('Home with three questions, a sign-in and six Accounts has at most 170 words', async () => {
+test('Home with three questions, a sign-in and six Accounts has at most 190 words', async () => {
   const windows = usual(45, 62)
   const until = '2026-01-17T12:39:00.000Z'
   const workers = [
@@ -5457,18 +5424,10 @@ test('Home with three questions, a sign-in and six Accounts has at most 170 word
           pullOf(41, { title: 'Home says only what waits and what quota is left, and four pages hold each fact once' }),
         ]
         answer.operator.asked.items = [
-          {
-            project: 'shop',
-            omitted: 0,
-            text: [
-              'Merge pull request 41?',
-              'May the nightly export run on the second machine as well, so that both shops have their files before eight in the morning?',
-              'Which of the two search engines should the library keep once the comparison of this month has ended?',
-            ]
-              .map((one) => `- 2026-01-15 07:00 UTC: ${one} Recommend: yes, both reviews found nothing.\n\n  ${'A long note. '.repeat(30)}`)
-              .join('\n'),
-          },
-        ]
+          'Merge pull request 41?',
+          'May the nightly export run on the second machine as well, so that both shops have their files before eight in the morning?',
+          'Which of the two search engines should the library keep once the comparison of this month has ended?',
+        ].map((one, n) => questionOf(one, { item: `i-${n}`, recommend: 'Yes, both reviews found nothing.', detail: 'A long note. '.repeat(30) }))
       },
       {
         workers: { result: { workers } as any },
@@ -5481,18 +5440,17 @@ test('Home with three questions, a sign-in and six Accounts has at most 170 word
     // The pane is there to be read.
     const list = html.includes(' pane"') ? html.replace(/<div class="lane pane"[\s\S]*?(?=<div class="lane")/, '') : html
     const seen = text(list).split(' ')
-    assert.ok(seen.length <= 170, `${seen.length} words: ${seen.join(' ')}`)
+    assert.ok(seen.length <= 190, `${seen.length} words: ${seen.join(' ')}`)
     assert.match(seen.join(' '), /^4 things for you .* Accounts Release aaaaaaa Claude .* Kimi 12$/)
   }
 })
 
-/** The page with this item of the notes, over three open pull requests of the one repository, of which `cut` says more are open. */
-const asks = (note: string, cut: object = {}) =>
+/** The page with this question. */
+const asks = (question: string, more: object = {}) =>
   page(
     made((answer) => {
       quiet(answer)
-      answer.pullRequests.items = [{ repository: 'example/shop', open: { omitted: 0, items: [41, 365, 366].map((number) => pullOf(number)), ...cut } }]
-      answer.operator.asked.items = [{ project: 'shop', changedAt: AT, text: `- ${note}`, omitted: 0 }]
+      answer.operator.asked.items = [questionOf(question, more)]
     }, noAccounts),
   )
 
@@ -5779,11 +5737,7 @@ const projects = () =>
     (answer) => {
       answer.running.items = []
       answer.operator.signedOut.items = []
-      answer.operator.asked.items = ['shop', 'Bakery', 'library'].map((project) => ({
-        project,
-        text: `- 2026-01-15 08:00 UTC: Is the plan of ${project} good? Recommend: yes.`,
-        omitted: 0,
-      }))
+      answer.operator.asked.items = ['shop', 'Bakery', 'library'].map((project) => questionOf(`Is the plan of ${project} good?`, { project }))
       answer.todo.items = ['shop', 'Bakery', 'library'].map((project) => ({ project, list: listed([item(`t-${project}`, { title: `Task of ${project}` })]) }))
     },
     {
@@ -6206,12 +6160,12 @@ test('the ID of a Work in the text of a question, a task or an answer reads "a W
     made((answer) => {
       quiet(answer)
       answer.todo.items = [{ project: 'shop', list: listed([item('t', { title: `Look at ${id} once`, because: `${id} runs; mend what ${id} left` })]) }]
-      answer.operator.asked.items = [{ project: 'shop', text: `- 2026-01-15 08:00 UTC: Shall ${id} be repaired? Recommend: yes, ${said}.`, omitted: 0 }]
+      answer.operator.asked.items = [questionOf(`Shall ${id} be repaired?`, { recommend: `yes, ${said}.` })]
     }),
     { whole: async () => ({ body: { text: `Of the answer ${said}.` } }) },
   )
   const [sheet] = sheets(at)
-  assert.ok(text(sheet!).startsWith(`shop Shall a Work be repaired? Asked 1 h ago Recommended: yes, ${words}. You answer`), text(sheet!))
+  assert.ok(text(sheet!).startsWith(`shop Shall a Work be repaired? Asked 2 h ago Recommended: yes, ${words}. You answer`), text(sheet!))
   at.dialog().close()
   assert.ok(!at('#tasks').includes(id))
   at.go('#tasks?task=shop/t')
@@ -6264,11 +6218,8 @@ const busy = (change: (answer: any) => void = () => {}, more: Partial<Answers> =
   made(
     (answer) => {
       answer.operator.asked.items = [
-        {
-          project: 'shop',
-          text: '- 2026-01-15 07:00 UTC: Raise the limit of the export <b>now</b>? Recommend: yes, by half.\n\n  It was measured twice.\n- 2026-01-15 06:00 UTC: Merge PR 41? Recommend: yes.',
-          omitted: 0,
-        },
+        questionOf('Merge PR 41?', { item: 'merge', askedAt: '2026-01-15T06:00:00.000Z', pulls: [{ repository: 'example/shop', number: 41, state: 'open' }] }),
+        questionOf('Raise the limit of the export <b>now</b>?', { item: 'a', recommend: 'yes, by half.', detail: 'It was measured twice.' }),
       ]
       answer.operator.signedOut.items = [{ account: 'codex/2', since: '2026-01-15T03:00:00.000Z' }]
       answer.todo.items = [{ project: 'shop', list: listed([item('a', { state: 'in progress', because: 'nothing further is linked' })]) }]
@@ -6286,12 +6237,20 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
           { id: ref(8), title: 'Paint it red', project: 'shop', workflow: 'development', status: 'failed', endedAt: AT, reason: 'made up' },
           { id: ref(9), title: 'Paint it blue', project: 'shop', workflow: 'development', status: 'succeeded', endedAt: AT, pullRequest: `${PULL}9` },
         ]
-        answer.operator.asked.items[0].text +=
-          '\n- 2026-01-12: Which?\n- The release waits. Say when.\n- The release waits. Say who.\n- 2026-01-19: Sign in to Muse 1 again?'
-        answer.operator.asked.items[0].changedAt = '2026-01-15T08:00:00.000Z'
-        answer.operator.asked.items.push(
-          { project: 'attic', text: '2026-01-15 05:00 UTC: Which of these?\n1. Delete it.\n2. Keep it.', omitted: 0 },
-          { project: 'garden', text: '- 2026-01-15 04:00 UTC: Raise it? Recommend: ye', omitted: 9 },
+        answer.operator.asked.items.unshift(
+          questionOf('Which?', {
+            project: 'attic',
+            askedAt: '2026-01-12T05:00:00.000Z',
+            detail: '1. Delete it.\n2. Keep it.',
+            pulls: [{ number: 7, unknown: 'no' }],
+          }),
+          questionOf('Merge the two?', {
+            askedAt: '2026-01-15T05:00:00.000Z',
+            pulls: [
+              { repository: 'example/shop', number: 42, state: 'open' },
+              { repository: 'example/shop', number: 43, state: 'merged' },
+            ],
+          }),
         )
         answer.operator.signedOut.items.push(...['muse-website/1', 'gemini-website/2', 'example-website/3'].map((one) => ({ account: one })))
       },
@@ -6306,16 +6265,12 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
     ),
   )
   const list = `
-    # 12 things for you
+    # 8 things for you
     == What waits for you
-    > [shop] Sign in to Muse 1 again?
-    [shop] Raise the limit of the export <b>now</b>? 2 h ago
-    [shop] Merge PR 41? 3 h ago
-    [attic] Which of these? 4 h ago
-    [garden] Raise it? 5 h ago
-    [shop] Which? 3 days ago
-    [shop] The release waits 1 h ago
-    [shop] The release waits 1 h ago
+    > [attic] Which? Recommended: Yes 3 days ago
+    [shop] Merge the two? Recommended: Yes 4 h ago
+    [shop] Merge PR 41? Recommended: Yes 3 h ago
+    [shop] Raise the limit of the export <b>now</b>? Recommended: Yes, by half 2 h ago
     Sign in Codex 2 6 h ago
     Sign in Muse 1
     Sign in Night work
@@ -6338,9 +6293,36 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
   const opened: [phone: string, wide?: string][] = [
     [
       `
+      attic
+      ## Which?
+      Asked 3 days ago
+      Recommended: Yes.
+      1. Delete it.
+      2. Keep it.
+      PR 7 state not known
+      You answer in your chat with the Coordinator.
+    `,
+    ],
+    [
+      `
       shop
-      ## Sign in to Muse 1 again?
-      Asked on 2026-01-19
+      ## Merge the two?
+      Asked 4 h ago
+      Recommended: Yes.
+      Pull 42
+      example/shop PR 42
+      example/shop PR 43 merged
+      You answer in your chat with the Coordinator.
+    `,
+    ],
+    [
+      `
+      shop
+      ## Merge PR 41 ?
+      Asked 3 h ago
+      Recommended: Yes.
+      Pull 41
+      example/shop PR 41
       You answer in your chat with the Coordinator.
     `,
     ],
@@ -6351,64 +6333,6 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
       Asked 2 h ago
       Recommended: yes, by half.
       It was measured twice.
-      You answer in your chat with the Coordinator.
-    `,
-    ],
-    [
-      `
-      shop
-      ## Merge PR 41 ?
-      Asked 3 h ago
-      Recommended: yes.
-      Pull 41
-      example/shop PR 41
-      You answer in your chat with the Coordinator.
-    `,
-    ],
-    [
-      `
-      attic
-      ## Which of these?
-      Asked 4 h ago
-      1. Delete it.
-      2. Keep it.
-      You answer in your chat with the Coordinator.
-    `,
-    ],
-    [
-      `
-      garden
-      ## Raise it?
-      Asked 5 h ago
-      The recommendation was cut.
-      Recommend: ye…
-      There is more in this Project’s notes than is shown here.
-      You answer in your chat with the Coordinator.
-    `,
-    ],
-    [
-      `
-      shop
-      ## Which?
-      Asked 3 days ago, on 2026-01-12
-      You answer in your chat with the Coordinator.
-    `,
-    ],
-    [
-      `
-      shop
-      ## The release waits.
-      Notes changed 1 h ago
-      Say when.
-      You answer in your chat with the Coordinator.
-    `,
-    ],
-    [
-      `
-      shop
-      ## The release waits.
-      Notes changed 1 h ago
-      Say who.
       You answer in your chat with the Coordinator.
     `,
     ],
@@ -6506,7 +6430,7 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
       'an opened question',
       made((answer) => {
         quiet(answer)
-        answer.operator.asked.items = [{ project: 'shop', text: '- 2026-01-15 07:00 UTC: Raise the limit? Recommend: yes.', omitted: 0 }]
+        answer.operator.asked.items = [questionOf('Raise the limit?')]
       }, noAccounts),
       false,
     ],
@@ -6528,16 +6452,16 @@ test('Home has what waits, in the wide layout what was chosen, then the quota wi
 })
 
 test('what stands beside the list of Home stays there over a read, also where a newer question comes, and leaves its place to the first that waits once it is gone', async () => {
-  const [newer, older] = ['2026-01-15 08:30 UTC: Paint it?', '2026-01-15 07:00 UTC: Raise the limit?']
-  const view = (asked: string[], signs = true) =>
+  const [newer, older] = [questionOf('Paint it?', { item: 'b', askedAt: '2026-01-15T08:30:00.000Z' }), questionOf('Raise the limit?')]
+  const view = (asked: object[], signs = true) =>
     busy(
       (answer) => {
-        answer.operator.asked.items = [{ project: 'shop', text: asked.map((one) => `- ${one} Recommend: yes.`).join('\n'), omitted: 0 }]
+        answer.operator.asked.items = asked
         if (!signs) answer.operator.signedOut.items = []
       },
       signs ? {} : noAccounts,
     )
-  const shown = view([older!])
+  const shown = view([older])
   const at = await page(shown)
   at.turn(false, 1320)
   const read = async (next: object, says: string) => {
@@ -6548,12 +6472,12 @@ test('what stands beside the list of Home stays there over a read, also where a 
     assert.equal(marked(at).length, 1)
   }
   await read({}, 'Raise the limit?')
-  await read(view([newer!, older!]), 'Raise the limit?')
-  await read(view([newer!]), 'Paint it?')
+  await read(view([older, newer]), 'Raise the limit?')
+  await read(view([newer]), 'Paint it?')
   // One that was pressed too.
   pressRow(at, 'signin-codex/2')
-  await read(view([newer!, older!]), 'Sign in Codex 2')
-  await read(view([newer!, older!], false), 'Paint it?')
+  await read(view([older, newer]), 'Sign in Codex 2')
+  await read(view([older, newer], false), 'Paint it?')
 })
 
 test('a press on an Account of Home opens it beside the list, with its row marked, and it stays there over a read until it is gone; on a phone and with an empty list it opens as a dialog', async () => {
@@ -6586,14 +6510,14 @@ test('a press on an Account of Home opens it beside the list, with its row marke
   assert.deepEqual(marked(at), [first])
   pressRow(at, `quota-${claude}`)
   // A newer question does not take its place, nor does a read.
-  for (const next of [{}, { asked: [{ project: 'shop', question: 'Newer?', at: AT }, ...shown.asked] }]) {
+  for (const next of [{}, { asked: [...shown.asked, { ...shown.asked[0], item: 'new', question: 'Newer?', at: AT }] }]) {
     await read(next)
     reads(pane(), night)
     assert.deepEqual([marked(at), at.dialog().open], [[`quota-${claude}`], false])
   }
   // A press on the list puts that back.
   pressRow(at, first!)
-  assert.deepEqual([marked(at), headings(pane())], [[first], ['2 Raise the limit of the export <b>now</b>?']])
+  assert.deepEqual([marked(at), headings(pane())], [[first], ['2 Merge PR 41 ?']])
   // What is typed would go with a read, so the field stands in the dialog alone.
   pressRow(at, `quota-${muse}`)
   assert.equal(text(pane()), 'Muse 1 muse-website/1 Paste a new login Gives no number')

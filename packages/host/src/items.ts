@@ -1,5 +1,5 @@
 /**
- * What a client writes of the work list: `todo.add` and `todo.change`, and what its Work is for, an item of the list of
+ * What a client writes of the work list: `todo.add` and `todo.change`, what it asks the operator and the answer, and what its Work is for, an item of the list of
  * its Project or a topic. Each request of a client to submit a Work is held to it here, of this machine and of another
  * one; a Schedule asks the work service itself and is not.
  */
@@ -9,16 +9,29 @@ import { withoutEmails } from '@system/work/report'
 import { itemStates, line, requireProject } from './status.ts'
 import type { Item, Tasks } from './tasks.ts'
 
+/** The most that a refusal, or a question before it is kept, waits for the git host. */
+const WAIT_MS = 3_000
+
 const refused = (why: string) => new ApiError('refused', why)
+
+/** A value without the email in any text of it. */
+function cleaned<T>(value: T): T {
+  if (typeof value === 'string') return withoutEmails(value) as T
+  if (Array.isArray(value)) return value.map(cleaned) as T
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, cleaned(one)])) as T
+}
+
+/** An item as a write answers it. Another device reads the answer, so no text of the item shows an email. The store keeps them. */
+async function statedOf(work: Pick<WorkService, 'facts'>, project: string, item: Item) {
+  const [{ asks, ...state }] = (await itemStates(work.facts(), project, [item])) as [Awaited<ReturnType<typeof itemStates>>[number]]
+  const { asked, ...rest } = item
+  return cleaned({ ...rest, ...(asks && asked ? { asked } : {}), ...state })
+}
 
 /** The writes of the list as this Host's own clients ask for them, or as `machine` does. `tasks` throws where there is no list. */
 export function listWrites(home: string, work: Pick<WorkService, 'facts'>, tasks: () => Tasks, machine?: string): Pick<Handlers, 'todo.add' | 'todo.change'> {
-  /** Another device reads the answer, so no text of the item shows an email. The store keeps them. */
-  const stated = async (project: string, item: Item) => {
-    const [state] = await itemStates(work.facts(), project, [item])
-    const whole = { ...item, ...state! }
-    return Object.fromEntries(Object.entries(whole).map(([key, value]) => [key, typeof value === 'string' ? withoutEmails(value) : value])) as typeof whole
-  }
+  const stated = (project: string, item: Item) => statedOf(work, project, item)
   return {
     'todo.add': async (params) => {
       requireProject(home, work.facts(), tasks(), params.project)
@@ -32,14 +45,43 @@ export function listWrites(home: string, work: Pick<WorkService, 'facts'>, tasks
   }
 }
 
+/** The questions to the operator, for the clients of this Host's own machine alone. */
+export function asking(home: string, work: Pick<WorkService, 'facts'>, tasks: () => Tasks): Pick<Handlers, 'todo.ask' | 'todo.answer'> {
+  /** Whether a question with these pull requests is over. A git host that is slow or not reached does not tell, so then it is not. */
+  const isOver = async (project: string, item: Item) => {
+    if (!item.asked?.pulls?.length) return false
+    const [state] = await itemStates(work.facts(), project, [item], WAIT_MS)
+    return !state!.asks
+  }
+  const found = (project: string, id: string) => {
+    requireProject(home, work.facts(), tasks(), project)
+    return tasks()
+      .lists()
+      .get(project)
+      ?.find((one) => one.id === id)
+  }
+  const overAt = async (project: string, item: Item | undefined) => (item && (await isOver(project, item)) ? item.asked!.askedAt : undefined)
+  return {
+    'todo.ask': async ({ project, id, ...asked }) => {
+      const item = found(project, id)
+      const [over, ended] = await Promise.all([
+        overAt(project, item),
+        item !== undefined && isOver(project, { ...item, asked: { ...asked, askedAt: '' } as NonNullable<Item['asked']> }),
+      ])
+      return { item: await statedOf(work, project, await tasks().ask({ project, id, ...asked }, { over, ended })) }
+    },
+    'todo.answer': async (params) => {
+      const over = await overAt(params.project, found(params.project, params.id))
+      return { item: await statedOf(work, params.project, await tasks().answer(params, over)) }
+    },
+  }
+}
+
 /** The Workflows whose Works answer, read or sort what a topic asks. */
 const TOPICAL: readonly string[] = ['research', 'investigate', 'brainstorm']
 const topical = `${TOPICAL.slice(0, -1).join(', ')} and ${TOPICAL.at(-1)}`
 /** The most items that a refusal names. */
 const NAMED = 20
-
-/** The most that a refusal waits for the git host. */
-const WAIT_MS = 3_000
 
 /** The refusal of a request for a Work of a Project that says neither, before it names the items that are not done. */
 class Unnamed extends Error {
