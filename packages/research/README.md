@@ -30,7 +30,7 @@ The second row, `research-flow`, looks about once a minute at the Topics of the 
 | --- | --- |
 | Mark a result | [Results and their marks](docs/results.md) |
 | Read a direction or a Topic, or hand in what the operator said | [Directions of research](docs/directions.md) |
-| Let the Host ask the Questions of a Topic, take that back, or see why a Topic stands still | [The rounds of a Topic](docs/rounds.md) |
+| Let the Host ask the Questions of a Topic, take that back, or see why a Topic holds or stands still | [The rounds of a Topic](docs/rounds.md) |
 | Know how a round is judged, say where, or see why it was not | [How a round is judged](docs/judgement.md) |
 | Know what cleaning removes, and when | [Cleaning](docs/cleaning.md) |
 
@@ -49,4 +49,5 @@ Row `research-flow`:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `everySeconds` | `60` | Seconds from one look at the Topics to the next, 1 to 86,400 |
+| `holdAt` | `3` | The number of results waiting for the operator from which a direction [holds](docs/rounds.md#when-a-topic-holds): its Topics open no round of their own. `0` holds nothing |
 | `judge` | none | `{ repository, ref }`: [where the rounds are judged](docs/judgement.md#say-where-it-runs). `ref` is `HEAD` without one |

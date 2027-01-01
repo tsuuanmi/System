@@ -201,7 +201,7 @@ test('as many wait as the day leaves, counted by what the flow itself asked in t
   }
 })
 
-test('a round ends when each Work has ended or six hours after the newest that still runs was sent, and a late answer is still taken in', async () => {
+test('a round ends when each Work has ended or six hours after the newest that still runs was started, never while one has no Attempt, and a late answer is still taken in', async () => {
   const s = site()
   s.begin({ waiting: [waits(1), waits(2)] })
   await s.look()
@@ -225,6 +225,207 @@ test('a round ends when each Work has ended or six hours after the newest that s
   assert.equal(await two.look(), undefined)
   two.at(8)
   assert.match((await two.look())!, /has its answers/)
+
+  // Sent at once, and started hours apart: one stands in the queue for longer than a round waits for an answer.
+  const queue = site()
+  queue.begin({ waiting: [waits(1), waits(2)] })
+  await queue.look()
+  queue.rows[1]!.started = null
+  const started = () => queue.state().rounds[0]!.questions.map((one) => one.started)
+  queue.at(30)
+  assert.equal(await queue.look(), undefined)
+  assert.deepEqual([started(), queue.state().rounds[0]!.answered], [[new Date(START).toISOString(), null], undefined])
+  queue.rows[1]!.started = '2027-01-01T10:49:00.000Z'
+  queue.at(35.99)
+  assert.equal(await queue.look(), undefined)
+  queue.at(36)
+  assert.match((await queue.look())!, /has its answers/)
+  assert.deepEqual(started(), [new Date(START).toISOString(), '2027-01-01T10:49:00.000Z'])
+})
+
+const HELD = (n: number) => `${n} results of its direction wait for the operator's answer: no round of its own is opened before the next word of the operator`
+/** Results under these Topics, `O1` on, each proposed for development where nothing else is said. */
+const results = (...all: object[]) =>
+  all.map((one, n) => ({ id: `O${n + 1}`, topic: 'tables', kind: 'development', what: 'Print it.', state: 'proposed', at: '2026-12-30', ...one }))
+/** Asked the day before, so that it takes nothing of the number for the day. */
+const MINE = { title: 'Asked before', goal: 'x', point: 'P1', work: 'w-00000000000000aa', at: '2026-12-30T12:00:00Z', status: 'succeeded' }
+/** A round that was judged, of these Questions. */
+const judged = (n: number, began: string, ...questions: object[]) => ({ n, began, answered: began, ended: began, questions })
+/** The Topics `tables` and `pools` of one direction, each with a round of its own from `START` and with Questions that wait, an hour later. */
+function held(outcomes: object[] = results({}, { topic: 'pools' }, { kind: 'operations' })) {
+  const s = site()
+  s.put('research/topics/pools.yml', OUTLINE)
+  s.put('research/outcomes.yml', outcomes)
+  s.put('research/flow.yml', { by: 'host', aDay: 2 })
+  for (const topic of ['tables', 'pools'])
+    s.put(`research/state/${topic}.json`, { ...EMPTY, rounds: [judged(1, START, MINE)], waiting: [waits(1), waits(2), waits(3)] })
+  s.at(1)
+  return {
+    ...s,
+    stands: async () => Object.values(Object.fromEntries(await turn(s.home, s.host))),
+    asked: () => s.orders.map(({ topic }) => topic),
+    press: (at: string, what: object) => s.put('research/inbox/p-0000000000000001.json', { id: 'p-0000000000000001', at, by: 'dashboard', ...what }),
+  }
+}
+
+test('a Topic opens no round of its own Questions while as many results of its direction as the setting says wait for the operator', async () => {
+  const s = held()
+  const before = readFileSync(s.path, 'utf8')
+  assert.deepEqual(await s.stands(), [HELD(3), HELD(3)])
+  assert.deepEqual([s.orders, readFileSync(s.path, 'utf8'), s.state().waiting.length], [[], before, 3])
+  assert.equal(shownFlow(s.home, 'garden', 'tables', await s.look())!.stands, HELD(3))
+  // No number of waiting results holds, or a higher one.
+  for (const [holdAt, sent] of [
+    [4, 2],
+    [0, 2],
+  ] as const) {
+    const other = held()
+    await turn(other.home, { ...other.host, holdAt })
+    assert.deepEqual(other.asked(), Array(sent).fill('pools').concat(Array(sent).fill('tables')), `holdAt ${holdAt}`)
+  }
+  const opens: Record<string, object[]> = {
+    two: results({}, {}),
+    'an insight': results({}, {}, { kind: 'insight' }),
+    'one answered': results({}, {}, { state: 'later' }),
+    'one under another direction': results({}, {}, { topic: 'other' }),
+    'one of no outline': results({}, {}, { topic: 'nowhere' }),
+  }
+  for (const [why, outcomes] of Object.entries(opens)) {
+    const other = held(outcomes)
+    other.put('research/directions/winds.yml', DIRECTION)
+    other.put('research/topics/other.yml', { ...OUTLINE, direction: 'winds' })
+    assert.equal(await other.look(), undefined, why)
+    assert.equal(other.asked().filter((topic) => topic === 'tables').length, 2, why)
+  }
+  // Those of a Project do not hold a direction of the same name in another one.
+  const beside = held(results({}, {}))
+  beside.put('../shed/research/directions/tides.yml', DIRECTION)
+  beside.put('../shed/research/topics/tables.yml', OUTLINE)
+  beside.put('../shed/research/outcomes.yml', results({}))
+  assert.equal(await beside.look(), undefined)
+  // How many wait is not known. What a hand asks goes on.
+  const broken = held()
+  broken.put('research/outcomes.yml', 'secret: [')
+  assert.match((await broken.look())!, /^research\/outcomes\.yml cannot be used: is not YAML that can be read: /)
+  broken.other('mine', START, 'running', 'By hand')
+  assert.equal(await broken.look(), undefined)
+  assert.equal(broken.orders.length, 0)
+  // A direction that the page cannot read: whether the operator said something is not known.
+  const silent = held()
+  silent.put('research/directions/tides.yml', { ...DIRECTION, feedback: 'secret' })
+  assert.equal(await silent.look(), 'its direction cannot be used: feedback is no list of at most 500')
+})
+
+test('each word of the operator lets every Topic of the direction ask one more round, also while it waits in the inbox, and a word from before or a mark done lets none', async () => {
+  const [EARLIER, LATER] = ['2026-12-31T04:48:59Z', '2026-12-31T05:00:00Z']
+  const four = (more: object) => results({}, {}, {}, more)
+  const feedback = (at: string) => ({ feedback: [{ at, text: 'Shorter.' }] })
+  /** Each kind of word, as the files hold it and as it waits. */
+  const words: Record<string, (s: ReturnType<typeof held>, at: string) => void> = {
+    approval: (s, at) => s.put('research/directions/tides.yml', { ...DIRECTION, approved: { at } }),
+    'feedback on the direction': (s, at) => s.put('research/directions/tides.yml', { ...DIRECTION, ...feedback(at) }),
+    'feedback on a Topic': (s, at) => s.put('research/topics/pools.yml', { ...OUTLINE, ...feedback(at) }),
+    answer: (s, at) => s.put('research/outcomes.yml', four({ topic: 'pools', state: 'later', answer: { at } })),
+    'answer on an insight': (s, at) => s.put('research/outcomes.yml', four({ kind: 'insight', state: 'used', answer: { at } })),
+    'an approval that waits': (s, at) => s.press(at, { kind: 'approve', direction: 'tides' }),
+    'feedback on the direction that waits': (s, at) => s.press(at, { kind: 'feedback', direction: 'tides', text: 'Shorter.' }),
+    'feedback on a Topic that waits': (s, at) => s.press(at, { kind: 'feedback', topic: 'pools', text: 'Shorter.' }),
+    'an answer that waits': (s, at) => {
+      s.put('research/outcomes.yml', four({ topic: 'pools' }))
+      s.press(at, { kind: 'answer', topic: 'pools', outcome: 'O4', said: 'later' })
+    },
+  }
+  for (const [why, say] of Object.entries(words)) {
+    const s = held()
+    say(s, EARLIER)
+    assert.deepEqual(await s.stands(), [HELD(3), HELD(3)], `${why}, from before`)
+    say(s, LATER)
+    assert.deepEqual(await s.stands(), [undefined, undefined], why)
+    assert.deepEqual(s.asked(), ['pools', 'pools', 'tables', 'tables'], why)
+    // Once that round is judged the word is used up.
+    for (const topic of ['pools', 'tables']) {
+      const state = JSON.parse(readFileSync(s.file(`research/state/${topic}.json`), 'utf8'))
+      Object.assign(state.rounds.at(-1), { answered: LATER, ended: LATER })
+      s.put(`research/state/${topic}.json`, state)
+    }
+    s.at(20)
+    assert.deepEqual([await s.stands(), s.orders.length], [[HELD(3), HELD(3)], 4], `${why}, used up`)
+  }
+  const none: Record<string, (s: ReturnType<typeof held>) => void> = {
+    'a mark done': (s) => s.put('research/outcomes.yml', four({ state: 'done', answer: { at: LATER } })),
+    'feedback on a Topic of another direction': (s) => {
+      s.put('research/topics/other.yml', { ...OUTLINE, direction: 'winds', ...feedback(LATER) })
+      s.press(LATER, { kind: 'feedback', topic: 'other', text: 'Shorter.' })
+    },
+    'an answer without a day or time': (s) => s.put('research/outcomes.yml', four({ state: 'later', answer: { at: '2027' } })),
+  }
+  for (const [why, say] of Object.entries(none)) {
+    const s = held()
+    say(s)
+    assert.deepEqual([await s.look(), s.orders.length], [HELD(3), 0], why)
+  }
+  // A Topic that asked nothing of its own yet begins, whatever was asked by others.
+  const first = held()
+  first.begin({ rounds: [judged(1, START, { ...MINE, by: 'hand' })], waiting: [waits(1)] })
+  assert.equal(await first.look(), undefined)
+  assert.deepEqual(first.asked(), ['tables'])
+})
+
+test('while a Topic holds, a Work asked by hand opens a round or joins one, the answer of a Schedule opens none and comes along, and neither uses up the word', async () => {
+  const s = held()
+  const weekly = s.other('schedule/tables/0', START, 'succeeded', 'Weekly')
+  s.at(7)
+  assert.equal(await s.look(), HELD(3))
+  assert.equal(s.state().rounds.length, 1)
+  // Also where no Question of its own waits.
+  s.begin({ ...s.state(), waiting: [] })
+  assert.equal(await s.look(), HELD(3))
+  assert.equal(s.state().rounds.length, 1)
+  s.begin({ ...s.state(), waiting: [waits(1)] })
+  const mine = s.other('mine', '2026-12-31T11:00:00.000Z', 'running', 'By hand')
+  assert.equal(await s.look(), undefined)
+  const asked = () =>
+    s
+      .state()
+      .rounds.at(-1)!
+      .questions.map(({ work, by }) => [work, by])
+  assert.deepEqual(asked(), [
+    [mine, 'hand'],
+    [weekly, 'schedule'],
+  ])
+  const second = s.other('mine-2', '2026-12-31T11:10:00.000Z', 'running', 'By hand again')
+  await s.look()
+  assert.deepEqual(asked()[2], [second, 'hand'])
+  s.end()
+  assert.match((await s.look())!, /^round 2 has its answers, and is not judged/)
+  for (const { result } of s.rows) if (result) s.texts.set(result, 'No claim.')
+  s.approve()
+  assert.equal(await s.look(), undefined)
+  assert.equal(s.judged.length, 1, 'it is judged as before')
+  const end = () => {
+    const state = s.state()
+    Object.assign(state.rounds.at(-1)!, { answered: START, ended: START })
+    s.begin(state)
+  }
+  end()
+  assert.equal(await s.look(), HELD(3))
+  assert.equal(s.orders.length, 0)
+  // A word from before the round by hand, and after the newest of its own.
+  s.press('2026-12-31T06:00:00Z', { kind: 'feedback', direction: 'tides', text: 'Shorter.' })
+  assert.equal(await s.look(), undefined)
+  assert.deepEqual([s.asked().filter((topic) => topic === 'tables').length, s.state().rounds.length], [1, 3])
+
+  // With a word a Schedule opens its round as ever, which leaves the word.
+  const word = held()
+  word.press('2026-12-31T05:00:00Z', { kind: 'feedback', direction: 'tides', text: 'Shorter.' })
+  word.other('schedule/tables/0', START, 'succeeded', 'Weekly')
+  word.at(7)
+  assert.match((await word.look())!, /^round 2 has its answers/)
+  const state = word.state()
+  state.rounds.at(-1)!.ended = START
+  word.begin(state)
+  assert.equal(await word.look(), undefined)
+  assert.equal(word.state().rounds[2]!.questions[0]!.title, 'Table 1?')
 })
 
 test('a Work asked by hand joins the open round or opens one, one of a Schedule waits for a round or for six hours, and what ended before the outline opens the first round once', async (t) => {
@@ -244,9 +445,9 @@ test('a Work asked by hand joins the open round or opens one, one of a Schedule 
   assert.deepEqual(
     s.state().rounds[0]!.questions,
     [
-      joined('Springs', { work: springs, at: '2026-12-31T03:00:00.000Z' }),
-      joined('Asked again', { work: scheduled, at: '2026-12-31T02:01:00.000Z' }),
-      joined('By hand', { point: 'P3', work: failed, at: '2026-12-31T01:00:00.000Z', by: 'hand', status: 'failed' }),
+      joined('Springs', { work: springs, at: '2026-12-31T03:00:00.000Z', started: '2026-12-31T03:00:00.000Z' }),
+      joined('Asked again', { work: scheduled, at: '2026-12-31T02:01:00.000Z', started: '2026-12-31T02:01:00.000Z' }),
+      joined('By hand', { point: 'P3', work: failed, at: '2026-12-31T01:00:00.000Z', started: '2026-12-31T01:00:00.000Z', by: 'hand', status: 'failed' }),
     ],
     'one by hand opens the round, and those of Schedules come along',
   )

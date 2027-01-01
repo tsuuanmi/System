@@ -48,30 +48,40 @@ export function site() {
   put('research/directions/tides.yml', DIRECTION)
   put('research/topics/tables.yml', OUTLINE)
   let now = Date.parse(START)
-  const rows: (Row & { result?: string; task: { title: string; goal: string; context?: string } })[] = []
+  const rows: (Row & { result?: string; started?: string | null; task: { title: string; goal: string; context?: string } })[] = []
   const orders: Order[] = []
   /** What the Artifacts say, and by Work the answers of its website Workers. */
   const texts = new Map<string, string>()
   const reports = new Map<string, Answer['reports']>()
   /** The judgements that were asked for, each with its Work. */
-  const judged: (JudgeOrder & { work: string; status: string; result?: string })[] = []
+  const judged: (JudgeOrder & { work: string; status: string; result?: string; started?: null })[] = []
   const marks: Parameters<Host['mark']>[0][] = []
   const place: Awaited<ReturnType<Host['place']>>[] = [{ missing: 'no place' }]
   const id = () => `w-${String(rows.length + 1).padStart(16, '0')}`
   /** A Work that somebody else asked. */
   const other = (key: string, admittedAt: string, status: string, title: string, context = '') => {
     const scheduled = key.startsWith('schedule/')
-    const row = { work: id(), key, topic: scheduled ? key.split('/')[1]! : 'tables', scheduled, status, admittedAt, ...(scheduled ? { title } : {}) }
+    const row = {
+      work: id(),
+      key,
+      topic: scheduled ? key.split('/')[1]! : 'tables',
+      scheduled,
+      status,
+      admittedAt,
+      started: admittedAt,
+      ...(scheduled ? { title } : {}),
+    }
     rows.push({ ...row, task: { title, goal: `Goal of ${title}`, context } })
     return row.work
   }
   const host: Host = {
     now: () => now,
     names: NAMES,
+    holdAt: 3,
     results: async (project) => (project === 'garden' ? structuredClone(rows).sort((a, b) => (a.admittedAt < b.admittedAt ? 1 : -1)) : []),
     async work(work) {
       const row = [...rows, ...judged].find((one) => one.work === work)
-      return row && { status: row.status, ...(row.result === undefined ? {} : { result: row.result }) }
+      return row && { status: row.status, started: row.started ?? null, ...(row.result === undefined ? {} : { result: row.result }) }
     },
     task: async (work) => rows.find((one) => one.work === work)?.task,
     async submit(order) {
@@ -80,7 +90,7 @@ export function site() {
       orders.push(structuredClone(order))
       const admittedAt = new Date(now).toISOString()
       const { title, goal } = order.task as { title: string; goal: string }
-      rows.push({ work: id(), key: order.key, topic: order.topic, scheduled: false, status: 'running', admittedAt, task: { title, goal } })
+      rows.push({ work: id(), key: order.key, topic: order.topic, scheduled: false, status: 'running', admittedAt, started: admittedAt, task: { title, goal } })
       return { work: rows.at(-1)!.work }
     },
     place: async () => place[0]!,

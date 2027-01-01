@@ -157,6 +157,11 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   assert.deepEqual([answered.waiting, answered.round!.questions.map(({ status }) => status)], [1, ['succeeded', 'succeeded', 'succeeded']])
   assert.match(after.rounds[0].answered, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/)
   for (const { work, result } of after.rounds[0].questions) assert.equal(result, (await ask('work.show', { work })).result)
+  for (const { work, started } of after.rounds[0].questions) {
+    const attempts = (await ask('work.show', { work })).steps.flatMap((step) => step.attempts.map(({ startedAt }) => startedAt!))
+    assert.ok(attempts.length > 1)
+    assert.equal(started, attempts.sort()[0], 'the start of its first Attempt')
+  }
   assert.deepEqual([after.waiting.map((one: { from: string }) => one.from), after.later], [['N3'], 'kept'])
   assert.equal(readFileSync(join(research, 'events.jsonl'), 'utf8').trim().split('\n').length, 3)
 
@@ -167,7 +172,19 @@ test('a Host that is given a Project sends what the day allows of the waiting Qu
   const judged = JSON.stringify(after)
   put('state/tables.json', judged)
   await untouched(3, judged, 'taken back')
+  // While three results wait, which is the number without a setting, it holds.
+  const result = { topic: 'tables', kind: 'development', what: 'Print it.', state: 'proposed', at: '2026-01-02' }
+  put(
+    'outcomes.yml',
+    [1, 2, 3].map((n) => ({ ...result, id: `O${n}` })),
+  )
   put('flow.yml', { by: 'host', aDay: 3 })
+  await until('it holds', async () => (await show()).flow?.stands?.startsWith("3 results of its direction wait for the operator's answer"))
+  assert.equal((await works()).length, 3)
+  put(
+    'outcomes.yml',
+    [1, 2].map((n) => ({ ...result, id: `O${n}` })),
+  )
   await until('the third', async () => (await works()).length === 4 && state().rounds[1]?.questions[0].work !== undefined)
 
   // What a kill leaves that came after the admission and before its receipt was written. The outline is another one since.
@@ -396,6 +413,13 @@ test('the names of this machine, its user, their home and the Accounts keep a Qu
   }
   const names = { machine: hostname(), user: userInfo().username, home: `${homedir()}/x`, account: 'reader/7' }
   for (const [name, said] of Object.entries(names)) topic(name, [`Is it ${said}?`])
+  // One result is enough here to hold a Topic that asked before.
+  topic('held', ['Table 0?'])
+  const state = join(research, 'state/held.json')
+  const began = '2026-01-01T00:00:00Z'
+  const round = { n: 1, began, answered: began, ended: began, questions: [{ title: 'x', goal: 'x' }] }
+  writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), rounds: [round] }))
+  put('outcomes.yml', [{ id: 'O1', topic: 'held', kind: 'operations', what: 'Print it.', state: 'proposed', at: '2026-01-02' }])
 
   let service: FlowService | undefined
   let asked = 0
@@ -417,7 +441,7 @@ test('the names of this machine, its user, their home and the Accounts keep a Qu
       return { work: 'w-0000000000000001' }
     },
   }
-  apply({ work, artifacts: {}, effect: () => {}, provide: (_: string, given: FlowService) => (service = given) } as never, { everySeconds: 1 })
+  apply({ work, artifacts: {}, effect: () => {}, provide: (_: string, given: FlowService) => (service = given) } as never, { everySeconds: 1, holdAt: 1 })
   service!.start()
   t.after(() => {
     const ended = service!.stop()
@@ -430,6 +454,7 @@ test('the names of this machine, its user, their home and the Accounts keep a Qu
   const reasons = () => Object.keys(names).map((name) => service!.stands('garden', name)?.replace(/^waiting Question 1 is not sent: its Task would hold /, ''))
   await when(() => reasons()[0]?.startsWith('the name'), 'the first look', 20_000)
   assert.deepEqual(reasons(), ['the name of this machine', 'the name of the user the Host runs as', 'a path of a home', 'an Account'])
+  assert.match(service!.stands('garden', 'held')!, /^1 result of its direction waits for the operator's answer/)
   // A turn that ends in a fault is told of each Topic, in no word of the fault, until one comes to its end.
   const fault = () => service!.stands('garden', 'machine')!
   fails = true

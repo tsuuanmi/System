@@ -93,6 +93,8 @@ interface Result {
   state: string
   at: string
 }
+/** When the operator answered a result, where its entry or a press that waits says so. No reader of the results is given it. */
+export const answeredAt = new WeakMap<Result, string>()
 /** `left`: how many results of a Project are left out. A `file` is a path from the Project, and so is `part`, the directory of the files past the limit. */
 export interface Research {
   directions: Direction[]
@@ -321,7 +323,7 @@ export function outlineOf(project: string, value: Record<string, unknown>, file:
 function resultOf(project: string, value: unknown): Result | undefined {
   if (!isMap(value) || !isPlain(value.topic)) return undefined
   try {
-    return {
+    const result: Result = {
       ...(typeof value.id === 'string' && /^[\w-]{1,100}$/.test(value.id) ? { id: value.id } : {}),
       project,
       topic: value.topic,
@@ -333,6 +335,9 @@ function resultOf(project: string, value: unknown): Result | undefined {
       state: wordOf(value.state, ['proposed', 'used', 'dropped', 'approved', 'later', 'done'], 'state'),
       at: whenOf(value.at, 'at'),
     }
+    const { answer } = value
+    if (isMap(answer) && (isDay(answer.at) || isTime(answer.at))) answeredAt.set(result, answer.at as string)
+    return result
   } catch (error) {
     if (error instanceof Refused) return undefined
     throw error

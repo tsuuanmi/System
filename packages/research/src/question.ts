@@ -30,6 +30,8 @@ export interface Asked {
   /** When it was sent, or its Work admitted. */
   at?: string
   status?: string
+  /** When the first Attempt of its Work began; null while there is none. */
+  started?: string | null
   result?: string
   /** What came of it, once its round was read: in one line, the Workers that answered, and the pages that they name. */
   gave?: string
