@@ -123,13 +123,6 @@ export function shapeOf(file: WorkflowFile): Workflow {
   return expandPools(file, () => Array.from({ length: most }, (_, index) => ({ account: `account-${index + 1}`, provider: `provider-${index + 1}` })))
 }
 
-/**
- * Whether a step of the Workflow is a program that gets a checkout: a step without instructions is no agent's, and what
- * a program does with a checkout is run commands of the repository, in no sandbox. The Check is a step of its own kind.
- */
-export const runsUncontained = ({ steps }: Workflow): boolean =>
-  steps.some((step) => step.kind === 'worker' && step.instructions === undefined && (step.produces !== 'text' || step.repository === 'read'))
-
 /** Refusals name the file; a file declares its Task and worker, check or pool steps, and must hold once its pools are expanded. */
 export function parseWorkflow(text: string, file: string): WorkflowFile {
   let data: unknown

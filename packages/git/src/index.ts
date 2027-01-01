@@ -1,25 +1,12 @@
 /**
  * The git operations System runs: one safe `git` call (no hooks, no signing, no prompt), an exact commit pinned from a
- * ref, a detached worktree added and removed, a worktree captured as one exact commit, the files of a plain folder as a
- * commit, a branch created once, and one file committed.
+ * ref, a detached worktree added and removed, a worktree captured as one exact commit, a branch created once,
+ * and one file committed.
  * Callers also use git() for explicit remote fetches and pushes.
  */
 import { execFile } from 'node:child_process'
-import {
-  closeSync,
-  constants,
-  existsSync,
-  fstatSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
-import { lstat, readdir, realpath } from 'node:fs/promises'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { lstat, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve as resolvePath } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -667,112 +654,5 @@ export async function commitFile(top: string, path: string, message: string, unt
       if (!(error instanceof GitError && error.locked) || Date.now() + AGAIN_MS > until) throw error
       await sleep(AGAIN_MS)
     }
-  }
-}
-
-/** The bytes of files as they are, whatever attributes the machine or the folder gives them: these come before every other. */
-const AS_IT_IS = '* -text -ident -filter !working-tree-encoding\n'
-/** The same commit for the same files, so that a request sent again finds its Work. */
-const TIMELESS = { GIT_AUTHOR_DATE: '@0 +0000', GIT_COMMITTER_DATE: '@0 +0000' }
-/** An object ID for an index that is only asked for names; the object need not be there. */
-const NO_CONTENT = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'
-/** How often a folder is read that changes meanwhile. */
-const READS = 3
-
-/** A path as git reads it on a line, whatever its bytes. */
-const quoted = (path: Buffer) => `"${Array.from(path, (byte) => `\\${byte.toString(8).padStart(3, '0')}`).join('')}"`
-
-/** The files in `folder` at any depth, but for links and what a name with a dot in front holds. It throws for a directory that cannot be read. */
-async function filesIn(folder: string): Promise<Buffer[]> {
-  const files: Buffer[] = []
-  const directories = [Buffer.alloc(0)]
-  for (const directory of directories)
-    for (const entry of await readdir(Buffer.concat([Buffer.from(`${folder}/`), directory]), { withFileTypes: true, encoding: 'buffer' })) {
-      if (entry.name.toString('latin1').startsWith('.')) continue
-      const path = Buffer.concat([directory, entry.name])
-      if (entry.isDirectory()) directories.push(Buffer.concat([path, Buffer.from('/')]))
-      else if (entry.isFile()) files.push(path)
-    }
-  return files
-}
-
-/** Makes a bare repository of the empty directory `path`, whose mode stays as it is, whatever the user's configuration shares. */
-async function emptyRepository(path: string): Promise<void> {
-  await git(path, ['init', '--bare', '--quiet', '--object-format=sha1', '--template=', '--shared=umask'])
-  await git(path, ['config', 'core.sharedRepository', 'umask'])
-  // On macOS git would give the names of files another form than they have.
-  await git(path, ['config', 'core.precomposeUnicode', 'false'])
-  mkdirSync(join(path, 'info'), { recursive: true })
-  writeFileSync(join(path, 'info', 'attributes'), AS_IT_IS)
-}
-
-/**
- * The files of `folder` that match one of the git pathspecs `patterns`, as they are now, as one commit without a parent and
- * without a ref in a new bare repository at `repository`, which only its owner can open and which has the objects of this
- * snapshot alone. Links and names with a dot in front are left out at any depth; a repository inside the folder is read as any
- * directory. The commit has the bytes of each file, whatever attributes and ignore rules say, and the names as they are
- * stored; a pattern matches a name with its accents composed or decomposed.
- *
- * Nothing is written or locked in the folder, and no git looks for a repository there.
- *
- * It throws, with the folder and the cause, when the folder is not whole to be read, when nothing matches, and when the files
- * change each time they are read. Then it leaves nothing at `repository`; a call that is killed leaves what it made there.
- */
-export async function snapshotFolder(folder: string, patterns: readonly string[], repository: string): Promise<GitTree> {
-  const forms = [...new Set(patterns.flatMap((pattern) => [pattern, pattern.normalize('NFC'), pattern.normalize('NFD')]))]
-  const read = async (top: string): Promise<GitTree> => {
-    await emptyRepository(repository)
-    // In the repository, so that it goes with it: an index has the names of files.
-    const scratch = join(repository, 'reading')
-    mkdirSync(scratch)
-    const inside = (index: string, args: string[], input?: string) =>
-      git(
-        top,
-        ['-c', 'core.quotePath=true', '-c', 'core.splitIndex=false', ...args],
-        { ...TIMELESS, GIT_DIR: repository, GIT_WORK_TREE: top, GIT_INDEX_FILE: join(scratch, index) },
-        { input },
-      )
-    /** The paths that match, sorted by git, which asks an index of nothing but names. */
-    const matching = async (names: string): Promise<string[]> => {
-      await inside(names, ['update-index', '--index-info'], lines((await filesIn(top)).map((path) => `100644 ${NO_CONTENT}\t${quoted(path)}`)))
-      return (await inside(names, ['ls-files', '--', ...forms])).split('\n').filter(Boolean)
-    }
-    const paths = await matching('before')
-    if (paths.length === 0) throw new Error(`no file in it matches ${patterns.join(', ')}`)
-    const state = () =>
-      Promise.all(
-        paths.map(async (path) => {
-          const found = await lstat(at(top, path), { bigint: true })
-          return found.isFile() ? `${found.dev} ${found.ino} ${found.size} ${found.mtimeNs} ${found.ctimeNs}` : undefined
-        }),
-      )
-    const before = await state()
-    await inside('files', ['update-index', '--add', '--stdin'], lines(paths))
-    const after = await state()
-    const changed = paths.find((_, n) => before[n] === undefined || before[n] !== after[n])
-    if (changed !== undefined) throw new Error(`${readable(changed)} changed while it was read`)
-    // A file that was moved during the walk can be missing from it.
-    const there = new Set(paths)
-    const come = (await matching('after')).find((path) => !there.has(path))
-    if (come !== undefined) throw new Error(`${readable(come)} came while the others were read`)
-    const tree = (await inside('files', ['write-tree'])).trim()
-    const commit = (await inside('files', ['commit-tree', tree, '-m', 'The files of a folder'])).trim()
-    rmSync(scratch, { recursive: true })
-    return { repository: realpathSync(repository), commit, tree }
-  }
-  try {
-    const top = realpathSync(folder)
-    for (let turn = 1; ; turn++) {
-      mkdirSync(repository, { mode: 0o700 })
-      try {
-        return await read(top)
-      } catch (error) {
-        // Each reading begins anew: the texts that the last one found are not of the snapshot.
-        rmSync(repository, { recursive: true, force: true })
-        if (turn === READS) throw error
-      }
-    }
-  } catch (error) {
-    throw new Error(`the folder ${folder} could not be read: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
   }
 }

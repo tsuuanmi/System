@@ -12,7 +12,7 @@ Beside the turn the Runtime asks the CLI for its `--version`, which the record o
 
 ## Contract
 
-- A change comes back as one commit on the pinned base. The Runtime pushes nothing.
+- A change comes back as one commit on the pinned base, with the Runtime's own message. Commits that the Worker made are flattened into it, and their messages are lost. The Runtime pushes nothing.
 - `runAttempt` never throws: a failure is a result with a reason.
 - What a cut-off turn wrote is captured, or the reason says why not and where the files stay. A capture that is not whole never succeeds.
 - No Attempt waits for the version of its CLI, or fails for want of it. It is absent when the CLI gave none by the end of the turn: it failed, took over 30 seconds, printed anything but one line with its version, or was replaced meanwhile. The same program file is not asked again until the row starts anew. **Where `command` is a launcher that stays the same while the program behind it is updated, the record goes on naming the earlier version.**
