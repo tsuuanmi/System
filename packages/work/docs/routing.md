@@ -1,5 +1,5 @@
 ---
-summary: Which Worker may take a step, and when a whole provider is paused
+summary: Which Worker may take a step, which Work goes first, and when a whole provider is paused
 covers: [packages/work/src/headroom.ts, packages/work/src/index.ts]
 ---
 # Routing
@@ -17,6 +17,10 @@ An idle Worker that offers all of it and is [`headroom` or `blind`](../../../doc
 **A provider that blocked one Account is paused whole**, until that Account holds another login, works, or leaves the settings.
 
 **Stand-by.** A capability that a Worker offers as `standby` ([Account](../../runtime/docs/settings.md#an-account-of-either-row)) is used only when no regular Worker can take the step: each is away, spent, barred, or busy after an Attempt of it.
+
+## Which Work goes first
+
+A free place goes to a repair that waits for its writer's login, then to the Works that somebody asked for, a word of the operator to the research flow included, and last to those that a [Schedule](../../schedule/README.md) or the [flow](../../research/docs/rounds.md) asked for by itself, the oldest first in each group.
 
 ## Who may review
 

@@ -26,7 +26,7 @@ Only a [Schedule](../schedule/docs/a-firing.md) tries a failed Task again.
 ## Find what you need
 
 - [Submit a Work](docs/submit-a-work.md)
-- [Routing](docs/routing.md): who takes a step, when a provider is paused
+- [Routing](docs/routing.md): who takes a step, which Work goes first, when a provider is paused
 - [Workflows](docs/workflows.md): their files
 - [Submit a repair](docs/repairs.md)
 - [Ask for a review](docs/review.md)
