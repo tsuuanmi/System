@@ -114,7 +114,7 @@ export function stopOf({ view: { id, status, publication }, events, publishing }
 
 /** The state of an item: the first that fits, in the order `docs/operations/list-of-the-work.md` gives them. */
 export function stateOf(item: Item, { works, others, pulls, asked }: Linked, repository: string, lookup: Lookup): Stated {
-  const seen = pulls.map((pull) => ({ repository: pull.repository, name: pull.repository === repository ? `#${pull.number}` : nameOf(pull), ...lookup(pull) }))
+  const seen = pulls.map((pull) => ({ ...pull, name: pull.repository === repository ? `#${pull.number}` : nameOf(pull), ...lookup(pull) }))
   const known = seen.flatMap((one) => ('unknown' in one ? [] : [one]))
   const unknown = seen.flatMap((one) => ('unknown' in one ? [one.unknown] : []))
   const of = (state: PullRequestState['state']) => known.filter((one) => one.state === state).map(({ name }) => name)
@@ -152,8 +152,17 @@ export function stateOf(item: Item, { works, others, pulls, asked }: Linked, rep
   const onlyAnswers = notHeld.length === 0 && works.every(({ view }) => view.repository === undefined && view.reviews === undefined)
   /** Its last Work alone would make it done, were it not for `doing` or a wait. */
   const answered = answeredAt !== undefined && !item.more && pulls.length === 0 && onlyAnswers
+  /** A closed pull request holds the item, unless a later one of its repository was merged, all are known and the list has no words on what goes on. */
+  const holds = ({ repository, number, state }: (typeof known)[number]) =>
+    state !== 'merged' &&
+    (state !== 'closed' ||
+      unknown.length > 0 ||
+      text !== undefined ||
+      item.doing !== undefined ||
+      !known.some((one) => one.state === 'merged' && one.repository === repository && one.number > number))
+  const onlyMerged = !item.more && pulls.length > 0 && !known.some(holds)
   const closes = answered && item.doing === undefined && text === undefined
-  if (goesOn.length === 0 && (item.done !== undefined || closes || (!item.more && pulls.length > 0 && known.every(({ state }) => state === 'merged')))) {
+  if (goesOn.length === 0 && (item.done !== undefined || closes || onlyMerged)) {
     if (unknown.length > 0) {
       const waits = text === undefined ? undefined : `else waiting: ${text}`
       return { state: 'unknown', because: because(unknown[0]!, ...(waits === undefined ? [] : [waits])), ...(waits === undefined ? {} : { waits }), ...held }
@@ -166,8 +175,7 @@ export function stateOf(item: Item, { works, others, pulls, asked }: Linked, rep
     // A date sorts before every time of its day.
     const doneAt = [item.done ?? '', lastMerge].sort().at(-1)!
     /** The pull requests alone make it done: what stopped after the last merge is in none of them. */
-    const allMerged =
-      !item.more && pulls.length > 0 && known.every(({ state }) => state === 'merged') && (!stopped || Date.parse(stopped.at) <= Date.parse(lastMerge))
+    const allMerged = onlyMerged && (!stopped || Date.parse(stopped.at) <= Date.parse(lastMerge))
     // What stopped later than that is shown, and does not only count.
     if (item.done !== undefined)
       return {

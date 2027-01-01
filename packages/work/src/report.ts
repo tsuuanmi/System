@@ -37,19 +37,28 @@ const repairsInside = (view: WorkView): number =>
 
 const workerAttempts = (view: WorkView) => view.steps.filter((step) => step.kind === 'worker').flatMap((step) => step.attempts)
 
-/** What Attempts used, as their Runtimes reported it: a figure that was not reported is counted as such and not guessed. */
+/** What Attempts used, as their Runtimes reported it. Each sum is of what is known, and the Attempts of which it is not are counted beside it. */
 function spentOn(attempts: ReturnType<typeof workerAttempts>) {
-  const spent = { inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }
+  const spent = {
+    inputTokens: 0,
+    outputTokens: 0,
+    costUsd: 0,
+    durationMs: 0,
+    attempts: 0,
+    attemptsWithoutUsage: 0,
+    attemptsWithoutCost: 0,
+    attemptsWithoutDuration: 0,
+  }
   for (const attempt of attempts) {
     spent.attempts++
-    // A CLI that was stopped before it told its tokens still leaves a duration.
-    if (attempt.usage?.inputTokens === undefined && attempt.usage?.outputTokens === undefined) spent.attemptsWithoutUsage++
-    if (!attempt.usage) continue
-    spent.inputTokens += attempt.usage.inputTokens ?? 0
-    spent.outputTokens += attempt.usage.outputTokens ?? 0
-    if (attempt.usage.costUsd === undefined) spent.attemptsWithoutCost++
-    spent.costUsd += attempt.usage.costUsd ?? 0
-    spent.durationMs += attempt.usage.durationMs ?? 0
+    const { inputTokens, outputTokens, costUsd, durationMs } = attempt.usage ?? {}
+    if (inputTokens === undefined || outputTokens === undefined) spent.attemptsWithoutUsage++
+    if (costUsd === undefined) spent.attemptsWithoutCost++
+    if (durationMs === undefined) spent.attemptsWithoutDuration++
+    spent.inputTokens += inputTokens ?? 0
+    spent.outputTokens += outputTokens ?? 0
+    spent.costUsd += costUsd ?? 0
+    spent.durationMs += durationMs ?? 0
   }
   return spent
 }
@@ -63,7 +72,11 @@ export function failureClass(view: WorkView): Report['failures'][number]['class'
   const last = failed?.attempts.at(-1)
   if (last?.status === 'lost') return 'attempt-lost'
   if (failed?.kind === 'check') return view.check?.verdict === 'fail' ? 'check-failed' : 'check-no-verdict'
-  if (failed && last?.report && unmetCriteria(last.report.criteria).length) return 'criterion-not-met'
+  if (failed && last?.report) {
+    // Another Worker may meet a criterion that this one did not. One that is blocked is the nearest sign of a broken Task.
+    if (last.report.criteria.some(({ status }) => status === 'blocked')) return 'criterion-blocked'
+    if (unmetCriteria(last.report.criteria).length) return 'criterion-not-met'
+  }
   if (failed) return 'other'
   const next = view.steps.findIndex((step) => step.state === 'pending' && step.kind === 'worker')
   const before = view.steps.slice(0, Math.max(next, 0))

@@ -200,6 +200,20 @@ test('a usage that does not fit is left out with one line on stderr, the Work ke
   lines.forEach((line, index) => assert.ok(line.includes(`Attempt ${views[[0, 1, 2, 4][index]!]!.id}.implement.1`) && line.includes('usage'), line))
 })
 
+test('the version of a CLI is in the record and the view of its Attempt, and an empty one is none', async (t) => {
+  const on = await host(t)
+  const views = [await on.run({ worker: { cliVersion: '2.1.354' } }), await on.run({ worker: { cliVersion: '' } }), await on.run()]
+  await on.reopens(views)
+  assert.deepEqual(
+    views.map(({ status, steps }) => [status, 'cliVersion' in steps[0]!.attempts[0]!, steps[0]!.attempts[0]!.cliVersion]),
+    [
+      ['succeeded', true, '2.1.354'],
+      ['succeeded', false, undefined],
+      ['succeeded', false, undefined],
+    ],
+  )
+})
+
 test('any other part of a result that does not fit fails the Attempt with a bounded reason and is not used, and the Host goes on', async (t) => {
   const on = await host(t)
   const report = { status: 'done', reason: 'done', criteria: [{ id: 'add-file', status: 'met', evidence: 'added.txt:1' }] }

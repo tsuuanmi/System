@@ -11,10 +11,13 @@ export const UNSTOPPED = /Attempt (\S+) of (?:an earlier Host|a cancelled Work) 
  */
 export const PROGRAMS = ['citations', 'operations', 'engineering']
 
-/** The most Attempts of a step and criteria of a report that a dialog holds; the newest Attempts stay. */
+/** The most Attempts of a step, and criteria of a report or verdicts of a reader, that a dialog holds; the newest Attempts stay. */
 const ATTEMPTS = 20
 const CRITERIA = 50
 const stands = ({ status }: { status: string }) => status === 'met' || status === 'check'
+
+/** The words of a reader in the order in which they are kept: `unknown` decides nothing. */
+const WORDS = ['not-met', 'met', 'unknown']
 
 type Attempt = Result<'work.show'>['steps'][number]['attempts'][number]
 const isProgram = ({ worker }: Attempt) => worker !== undefined && PROGRAMS.includes(worker.split('/')[0]!)
@@ -25,6 +28,16 @@ const isProgram = ({ worker }: Attempt) => worker !== undefined && PROGRAMS.incl
  */
 const ranFor = ({ status, usage, startedAt, endedAt }: Attempt) =>
   usage?.durationMs ?? (startedAt === undefined || endedAt === undefined || status === 'lost' ? undefined : Date.parse(endedAt) - Date.parse(startedAt))
+
+/** What a reader said of the criteria, cut as a report is; without `verdicts` where the text of the review could not be read. */
+const readOf = ({ commit, verdicts, omitted = 0 }: NonNullable<Attempt['reading']>) => ({
+  commit,
+  verdicts: verdicts
+    ?.toSorted((a, b) => WORDS.indexOf(a.word) - WORDS.indexOf(b.word))
+    .slice(0, CRITERIA)
+    .map(({ label, word, evidence }) => ({ label, word, evidence: cut(evidence, 4000) })),
+  left: Math.max(0, (verdicts?.length ?? 0) - CRITERIA) + omitted || undefined,
+})
 
 /** The sum of the figures that are there, none when there is none. */
 const sum = (figures: (number | undefined)[]) => figures.reduce((all, one) => (one === undefined ? all : (all ?? 0) + one), undefined)
@@ -93,7 +106,7 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
       ...sumsOf(step, timeOf),
       earlier: Math.max(0, step.attempts.length - ATTEMPTS) || undefined,
       attempts: step.attempts.slice(-ATTEMPTS).map((attempt) => {
-        const { id, status, worker, model, reason, unavailable, usage, report, summary, startedAt, endedAt } = attempt
+        const { id, status, worker, model, reason, unavailable, usage, report, reading, summary, startedAt, endedAt } = attempt
         return {
           status: status === 'running' && stopping.has(id) ? 'not confirmed stopped' : status,
           worker,
@@ -115,6 +128,7 @@ export function detail(work: Result<'work.show'>, title?: string, unconfirmed: s
             .slice(0, CRITERIA)
             .map((one) => ({ id: cut(one.id, 100), status: one.status, evidence: cut(one.evidence, 4000) })),
           criteriaLeft: Math.max(0, (report?.criteria.length ?? 0) - CRITERIA) || undefined,
+          reading: reading && readOf(reading),
         }
       }),
     })),

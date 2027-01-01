@@ -153,7 +153,8 @@ test('a step run through the program gives the result of the row itself, in its 
     attempt,
     criteria: ['one'],
     task: { goal: 'a goal', acceptance: [{ id: 'one', requirement: 'it is done' }] },
-    ...told({ mode: 'edit', out: seen, criteria: [{ id: 'one', status: 'met', evidence: 'new.txt' }] }),
+    // It runs long enough that a version would be known by its end.
+    ...told({ mode: 'edit', out: seen, run: ['sleep', '1'], ran: join(other.out, 'ran'), criteria: [{ id: 'one', status: 'met', evidence: 'new.txt' }] }),
   })
 
   const greeting = await other.hello()
@@ -173,7 +174,9 @@ test('a step run through the program gives the result of the row itself, in its 
     { ...other.config, accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir: join(other.out, 'account') }] },
     { subprocess, credentials: { resolve: async () => ({ value: other.token }) } },
   )
-  const { change, ...here } = await worker!.run(request)
+  // The Host names the version from the `hello`; the program there asks for none.
+  const { change, cliVersion, ...here } = await worker!.run(request)
+  assert.equal(cliVersion, '2.1.354')
   /** Without what differs from run to run: the clock, and so the ID of the commit. */
   const same = ({ change: { tree, parent }, ...result }: any) => ({
     ...result,

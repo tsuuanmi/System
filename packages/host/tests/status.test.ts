@@ -267,7 +267,7 @@ test('the Host part says when the health check last ran, nothing without its fil
 function board(
   t: TestContext,
   works: Work[],
-  prs: { number: number; state: 'OPEN' | 'CLOSED' | 'MERGED'; mergedAt?: string; mergeCommit?: { oid: string } }[],
+  prs: { number: number; state: 'OPEN' | 'CLOSED' | 'MERGED'; mergedAt?: string; mergeCommit?: { oid: string }; repository?: string }[],
   others: string[] = [],
 ) {
   const sources = sourcesOf(t, works)
@@ -328,6 +328,7 @@ test('the state of each item follows from its Works, its pull requests and the l
     record(8, { status: 'failed', reason: 'x' }, { ago: 1.5 * HOUR }),
     record(9, { status: 'succeeded' }, { ago: 3 * HOUR, admitted: change, later: [{ type: 'published', at: at(0), outcome: 'failed', reason: 'x' }] }),
     record(10, { status: 'cancelled', reason: 'x' }),
+    record(11, { status: 'succeeded' }, { admitted: change, later: [{ ...published(2), repository: 'test/other' }] }),
   ]
   const id = (n: number) => works[n - 1]!.view.id
   const merged = { state: 'MERGED' as const, mergedAt: '2026-12-01T00:00:00Z' }
@@ -335,8 +336,16 @@ test('the state of each item follows from its Works, its pull requests and the l
     { number: 1, ...merged, mergedAt: at(HOUR) },
     { number: 2, ...merged, mergedAt: at(2 * HOUR) },
     { number: 3, state: 'OPEN' },
-    ...[4, 5, 6, 7].map((number) => ({ number, state: 'CLOSED' as const })),
+    ...[4, 5, 6, 7, 9].map((number) => ({ number, state: 'CLOSED' as const })),
+    { number: 8, ...merged, mergedAt: at(HOUR) },
+    { number: 2, state: 'CLOSED', repository: 'test/other' },
   ])
+  updateState(github, (state) => {
+    state.repositories = ['test/other']
+  })
+  const facts = sources.work.facts()
+  const other = { name: 'other', path: repositoryAt(join(sources.home, 'other'), 'test/other'), pullRequest: { remote: 'origin', base: 'dev' } }
+  sources.work.facts = () => ({ ...facts, projects: [...facts.projects, other] })
   const today = at(0).slice(0, 10)
   const long = 'By hand '.repeat(40).trim()
   const nothing = 'succeeded without a pull request; nothing further is linked'
@@ -400,6 +409,21 @@ test('the state of each item follows from its Works, its pull requests and the l
     ['failed', `works: [${id(3)}]`, 'to do', `its last Work ${id(3)} failed`],
     ['cancelled', `works: [${id(10)}]`, 'to do', `its last Work ${id(10)} was cancelled`],
     ['closed', 'pulls: [1, 4]', 'to do', '#1 is merged; #4 is closed', 'ERROR'],
+    // A merged one with a higher number, of the same repository, replaces a closed one, and no other.
+    ['replaced', 'pulls: [4, 8]', 'done', `#8 is merged, the last on ${at(HOUR).slice(0, 10)}`, 'ERROR'],
+    ['replaced-and-closed', 'pulls: [4, 8, 9]', 'to do', '#8 is merged; #4, #9 are closed', 'ERROR'],
+    ['closed-elsewhere', `works: [${id(11)}], pulls: [8]`, 'to do', '#8 is merged; test/other#2 is closed', 'ERROR'],
+    ['replaced-and-more', 'pulls: [4, 8], more: true', 'in progress', '#8 is merged; nothing further is linked', 'ERROR'],
+    ['replaced-and-waits', 'pulls: [4, 8], waiting: Why?', 'waiting', 'Why?', 'ERROR; else waiting: Why?'],
+    ['replaced-and-doing', 'pulls: [4, 8], doing: By hand', 'in progress', 'By hand', 'ERROR'],
+    [
+      'replaced-and-unread',
+      `works: [${id(2)}], pulls: [4, 8, 99]`,
+      'in progress',
+      `${id(2)} succeeded without a pull request; test/project has no pull request #99`,
+      'ERROR',
+    ],
+    ['replaced-and-done', `done: ${today}, pulls: [4, 8]`, 'done', `done on ${today}, says the list`, 'ERROR'],
     ['many', 'pulls: [4, 5, 6, 7]', 'to do', '#4, #5, #6 and 1 more are closed', 'ERROR'],
     ['nothing', 'note: No Work yet', 'to do', 'nothing is linked'],
     ['mistyped', `works: [w-ffffffffffffffff]`, 'to do', 'the Host holds no Work w-ffffffffffffffff'],
@@ -432,13 +456,13 @@ test('the state of each item follows from its Works, its pull requests and the l
   ]
   // Works are given newest last: the last Work of an item is the one admitted last.
   works.reverse()
-  /** In the order of the rows; three answers, since one has no room for all of them. */
+  /** In the order of the rows; four answers, since one has no room for all of them. */
   const hand = new Map<string, string>()
   const ended = new Map<string, string | undefined>()
   const seen = async () => {
     hand.clear()
     const all = new Map<string, string[]>()
-    for (const part of [rows.slice(0, 14), rows.slice(14, 28), rows.slice(28)]) {
+    for (const part of [rows.slice(0, 14), rows.slice(14, 28), rows.slice(28, 38), rows.slice(38)]) {
       await todo(
         sources,
         'repo',
@@ -480,13 +504,15 @@ test('the state of each item follows from its Works, its pull requests and the l
       'waits-after': 'waiting',
       'more-waits': 'waiting',
       'by-hand': 'doing',
+      'replaced-and-waits': 'waiting',
+      'replaced-and-doing': 'doing',
       'doing-and-no-pull-request': 'doing',
     },
     'what a Work or a pull request says is not said by hand',
   )
   assert.deepEqual(
-    ['round', 'all-merged', 'answer-and-merged', 'done-first', 'failed'].map((id) => ended.get(id)),
-    [at(6 * 60_000), at(HOUR), at(2 * 60_000), at(3 * 60_000), undefined],
+    ['round', 'all-merged', 'replaced', 'answer-and-merged', 'done-first', 'failed'].map((id) => ended.get(id)),
+    [at(6 * 60_000), at(HOUR), at(HOUR), at(2 * 60_000), at(3 * 60_000), undefined],
     'an item is done when the last of its answers, merges and stops ended',
   )
 

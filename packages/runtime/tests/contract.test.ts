@@ -1,10 +1,11 @@
 /** The Claude Code, Codex and Antigravity Workers under the cases every Worker passes, on the stand-in CLIs. */
 import { randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, readdirSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { coversProfile, workerContract, type Answer, type Step, type Subject } from '../../work/tests/support/worker-contract.ts'
 import { antigravityWorkers, type Deps } from '../src/antigravity.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
@@ -88,7 +89,8 @@ const antigravity = {
   },
 }
 
-for (const [row, { workers, plan, config }] of Object.entries({ ...rows, ...(process.platform === 'linux' ? { antigravity } : {}) })) {
+const everyRow = Object.entries({ ...rows, ...(process.platform === 'linux' ? { antigravity } : {}) })
+for (const [row, { workers, plan, config }] of everyRow) {
   workerContract(row, {
     produces: row === 'antigravity' ? ['text'] : ['change', 'text'],
     async make(t, answer, step): Promise<Subject> {
@@ -115,6 +117,138 @@ for (const [row, { workers, plan, config }] of Object.entries({ ...rows, ...(pro
     },
   })
 }
+
+/** `subprocess`, with the end of each question for a version that was started through it, its output drained. */
+function watched(subprocess: SubprocessRuntime) {
+  type Question = { ended: boolean; end: Promise<unknown>; keeps: unknown }
+  const asked: Question[] = []
+  const spawn: SubprocessRuntime['spawn'] = (spec) => {
+    const handle = subprocess.spawn(spec)
+    if (spec.argv.at(-1) === '--version') {
+      const { stdout } = spec.stdio as { stdout: { maxBytes: number } }
+      const one: Question = {
+        ended: false,
+        keeps: stdout.maxBytes,
+        end: handle.done.then(() => handle.waitForExit(AbortSignal.timeout(20_000))).then(() => (one.ended = true)),
+      }
+      asked.push(one)
+    }
+    return handle
+  }
+  return { asked, subprocess: { spawn } as SubprocessRuntime }
+}
+
+test('an Attempt names the version its CLI prints, asked once for each program file and never waited for, and none when that cannot be told', async (t) => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  for (const [row, { workers, plan, config }] of everyRow)
+    await t.test(row, async (t) => {
+      const watch = watched(subprocess)
+      const dir = scratch(t, undefined, '/var/tmp')
+      const [cli, next, release] = ['cli', 'next', 'release'].map((name) => join(dir, name)) as [string, string, string]
+      const given = await config(t, 'succeeds', scratch(t))
+      /** Puts another program in the place of the CLI, as an update does. Its turn ends once `release` is there. */
+      const replace = (version: string, place = cli) => {
+        writeFileSync(
+          `${place}.new`,
+          `#!/bin/sh\n[ "$1" = --version ] && { ${version}; exit; }\nuntil [ -e '${release}' ]; do sleep 0.02; done\nexec '${given.command}' "$@"\n`,
+          { mode: 0o755 },
+        )
+        renameSync(`${place}.new`, place)
+      }
+      const [worker] = workers({ ...given, command: cli }, { subprocess: watch.subprocess })
+      const repo = makeRepo(t)
+      /** The version that an Attempt names, and how often one was asked for until then. `asks`: this one is to ask, and its turn goes on until the answer. */
+      const attempt = async (asks = true) => {
+        rmSync(release, { force: true })
+        const before = watch.asked.length
+        const { base, check, ...request } = await makeRequest(repo, {
+          attempt: `contract-${randomUUID()}/a-1`,
+          instructions: `Propose.\nFAKE ${JSON.stringify(plan('succeeds', 'text', ''))}`,
+          produces: 'text',
+        })
+        const run = worker!.run(request)
+        for (let waited = 0; asks && watch.asked.length === before && waited < 10_000; waited += 10) await delay(10)
+        const question = watch.asked[before]
+        if (asks && !hangs) {
+          await question?.end
+          // From the end of its output to the answer there is one look at the program.
+          await delay(100)
+        }
+        writeFileSync(release, '')
+        const result = await run
+        assert.equal(result.status, 'succeeded', result.reason)
+        if (hangs) assert.equal(question?.ended, false, 'the Attempt ended before the question did')
+        return ['cliVersion' in result ? result.cliVersion : 'none', watch.asked.length]
+      }
+      let hangs = false
+      const printed = { 'claude-code': '2.1.354 (Claude Code)', codex: 'codex-cli 0.171.0-alpha.3', antigravity: '1.6.6' }[row]!
+      const version = { 'claude-code': '2.1.354', codex: '0.171.0-alpha.3', antigravity: '1.6.6' }[row]!
+      // Only the row that stops its CLI from updating itself is to do so here too.
+      replace(row === 'antigravity' ? `echo "$AGY_CLI_DISABLE_AUTO_UPDATE" | sed 's/^true$/${printed}/'` : `echo '${printed}'`)
+      assert.deepEqual(
+        [await attempt(), await attempt(false)],
+        [
+          [version, 1],
+          [version, 1],
+        ],
+        'an unchanged program is asked once',
+      )
+      replace("echo '9.8.7'")
+      assert.deepEqual(await attempt(), ['9.8.7', 2], 'the Attempt after an update')
+      let asked = 2
+      for (const [what, answer] of Object.entries({
+        'no version': 'echo stand-in',
+        nothing: ':',
+        'a version of something else': "echo 'it needs Node 22.0.0 or later'",
+        'more than the version': "echo 'A release is out'; echo '9.9.9'",
+        'a line without an end': "echo 1.2.3; head -c 300000 /dev/zero | tr '\\0' 1",
+        'a failure': 'echo 9.9.9; exit 3',
+      })) {
+        replace(answer)
+        assert.deepEqual(
+          [await attempt(), await attempt(false)],
+          [
+            ['none', ++asked],
+            ['none', asked],
+          ],
+          what,
+        )
+      }
+      // An update while the old program answers: what it says is of no Attempt.
+      replace('echo 7.0.1', next)
+      replace(`mv '${next}' '${cli}'; echo 7.0.0`)
+      assert.deepEqual(
+        [await attempt(), await attempt()],
+        [
+          ['none', ++asked],
+          ['7.0.1', ++asked],
+        ],
+        'a program that was replaced as it answered',
+      )
+      hangs = true
+      replace('echo 9.9.9; exec sleep 300')
+      assert.deepEqual(await attempt(), ['none', ++asked], 'a program that does not end')
+      hangs = false
+    })
+})
+
+test('a question for a version that does not end is ended after its limit', async (t) => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  const real = AbortSignal.timeout.bind(AbortSignal)
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => real(ms === 30_000 ? 300 : ms))
+  const watch = watched(subprocess)
+  const cli = join(scratch(t), 'cli')
+  writeFileSync(cli, `#!/bin/sh\n[ "$1" = --version ] && exec sleep 300\nexec '${fakeClaude}' "$@"\n`, { mode: 0o755 })
+  const [worker] = claudeCodeWorkers({ command: cli, root: scratch(t) }, { subprocess: watch.subprocess })
+  const result = await worker!.run(await makeRequest(makeRepo(t), { attempt: `contract-${randomUUID()}/a-1`, instructions: 'FAKE {"mode":"edit"}' }))
+  assert.equal(result.status, 'succeeded', result.reason)
+  assert.deepEqual(
+    watch.asked.map(({ keeps }) => keeps),
+    [1024],
+    'one question, of whose answer little is kept',
+  )
+  await Promise.race([watch.asked[0]!.end, delay(20_000, undefined, { ref: false }).then(() => assert.fail('the question still runs'))])
+})
 
 test('a Worker whose root cannot be made gives a failed result with a reason, not a rejection', async (t) => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')

@@ -137,13 +137,13 @@ export function onPath(t: TestContext, program: string, script: (real: string) =
   process.env.PATH = `${bin}:${path}`
 }
 
-/** A Mac for a row: its launchd jobs, with stand-ins for the programs of macOS elsewhere. `confined` counts the commands started under `sandbox-exec`. */
+/** A Mac for a row: its launchd jobs, with stand-ins for the programs of macOS elsewhere. `confined` counts the commands started under `sandbox-exec`, but for the question of a version. */
 export function mac(t: TestContext): { machine: Machine; confined(): number } {
   const { root, records, tools } = macosHere(t)
   const calls = join(root, 'confined')
   writeFileSync(calls, '')
   const sandboxExec = join(root, 'sandbox-exec')
-  writeFileSync(sandboxExec, `#!/bin/sh\necho >> '${calls}'\nexec '${tools.sandboxExec}' "$@"\n`, { mode: 0o755 })
+  writeFileSync(sandboxExec, `#!/bin/sh\ncase " $* " in *' --version '*) ;; *) echo >> '${calls}' ;; esac\nexec '${tools.sandboxExec}' "$@"\n`, { mode: 0o755 })
   const platform = macos({ tools: { ...tools, sandboxExec }, records })
   return {
     machine: { platform: 'darwin', namespace: (argv, ...options) => platform.argv(argv, options) },

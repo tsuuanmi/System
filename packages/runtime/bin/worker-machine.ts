@@ -109,7 +109,8 @@ function workerOf(config: Start['config'], token?: string, subprocess?: Subproce
   const credentials = { resolve: async () => (token === undefined ? undefined : { value: token }) }
   // Quiet, so that an output which was cut ends where the CLI did: `withoutToken` looks there.
   const namespace: typeof inNamespace = (argv, ...options) => inNamespace(argv, ...options, { profile: 'signals', quiet: true })
-  return claudeCodeWorkers({ ...config, denyRead }, { subprocess: subprocess!, credentials, namespace, stoppedLimitMs: STOPPED_LIMIT_MS })[0]!
+  const deps = { subprocess: subprocess!, credentials, namespace, stoppedLimitMs: STOPPED_LIMIT_MS, asksVersion: false as const }
+  return claudeCodeWorkers({ ...config, denyRead }, deps)[0]!
 }
 
 /** `text` without the start of the token at its end, where a cut can have left one. */

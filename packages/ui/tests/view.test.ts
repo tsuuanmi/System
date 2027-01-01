@@ -382,6 +382,34 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
   assert.deepEqual([step.attempts.length, step.earlier, step.attempts.at(-1).criteria.length, step.attempts.at(-1).criteriaLeft], [20, 3, 50, 2])
   // Of the criteria those that are not met are kept first.
   assert.deepEqual([step.attempts.at(-1).criteria[0].id, step.attempts.at(-1).criteria.at(-1).id], ['c51', 'c48'])
+  // The verdicts of a reader are bounded as the criteria are: first those that are not met, last those that say nothing.
+  const read = workShow(RUNNING, [['review', 'succeeded', [['succeeded', 'codex/1']]]])
+  const reading = (count: number, more: object = {}) => {
+    const verdicts = Array.from({ length: count }, (_, n) => ({
+      label: `0123abcd/c${n}`,
+      word: n === 51 ? 'not-met' : n === 50 ? 'met' : 'unknown',
+      evidence: 'e'.repeat(9000),
+    }))
+    Object.assign(read.steps[0]!.attempts[0]!, { reading: { commit: 'a'.repeat(40), verdicts, ...more } })
+    return sent(detail(read)).steps[0].attempts[0].reading
+  }
+  const kept = reading(52, { omitted: 3 })
+  assert.deepEqual(
+    [kept.commit, kept.verdicts.length, kept.left, kept.verdicts.slice(0, 3).map(({ label, word, evidence }: any) => [label, word, evidence.length])],
+    [
+      'a'.repeat(40),
+      50,
+      5,
+      [
+        ['0123abcd/c51', 'not-met', 4001],
+        ['0123abcd/c50', 'met', 4001],
+        ['0123abcd/c0', 'unknown', 4001],
+      ],
+    ],
+  )
+  assert.equal(reading(50).left, undefined)
+  // A review whose text could not be read is not one without verdicts.
+  assert.deepEqual([reading(0), reading(0, { verdicts: undefined })], [{ commit: 'a'.repeat(40), verdicts: [] }, { commit: 'a'.repeat(40) }])
   // A publication that was tried again moved the time of the last event: the end is not known.
   Object.assign(work, {
     publication: {
