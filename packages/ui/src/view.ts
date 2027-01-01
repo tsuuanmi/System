@@ -31,7 +31,7 @@ type ListItem = Result<'todo.list'>['items'][number]
 const STOPPED = /^(?:its last Work w-[0-9a-f]{16} (?:failed|was cancelled)|the result of its last Work w-[0-9a-f]{16} was not published)$/
 /** A further part of such a reason that tells of nothing that goes on. */
 const IDLE =
-  /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged|the release [0-9a-f]{12} does not serve)$/
+  /^(?:the Host holds no Work w-[0-9a-f]{16}(?:, w-[0-9a-f]{16})*(?: and \d+ more)?|[\w./#-]+(?:, [\w./#-]+)*(?: and \d+ more)? (?:is|are) merged|the release [0-9a-f]{12} does not serve|the list says done on [\d-]+)$/
 
 /** Before what an item waits for, where a reason says it so: somebody's words, which name nothing of the item's own. */
 const WAITS = /(?:^|; )(?:the list says it waits for|else waiting|the operator is asked): /

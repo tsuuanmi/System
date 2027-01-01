@@ -27,7 +27,7 @@ Only the first three are required. A request with another field or a value that 
 
 The Host derives **waiting**, **done**, **in progress**, **to do** or `unknown`, and `because` says why. **An item with an [open question](#ask-the-operator) is waiting**, also while a Work of it runs.
 
-**A wait ends by itself**: the Host looks at the other item and at the day each time the list is read. Until then an item with nothing else going on is waiting. One with a Work that runs or an open pull request is in progress, and `because` says what it waits for too. One whose pull requests are all merged is done all the same, unless it has `more`.
+**A wait ends by itself**: the Host looks at the other item and at the day each time the list is read. Until then an item with nothing else going on is waiting, but for one that the list says is `done`. One with a Work that runs or an open pull request is in progress, and `because` says what it waits for too. One whose pull requests are all merged is done all the same, unless it has `more`.
 
 **An item with `release` is done when the Host runs that commit or one that contains it, and not before**, whatever its Works and pull requests are and also when `done` is set. Only an open question keeps it waiting then. When git cannot tell, it is `unknown`.
 

@@ -56,8 +56,10 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
 
 1. `git push origin <release commit>:refs/heads/main`, never the head of `dev`. Do not force a refused push: it is a finding.
    Then, when this release has an item in the [list of the work](../../../docs/operations/list-of-the-work.md#the-fields), set
-   its `release` to the full hash of the release commit, with `todo_change`: the item is done once the Host runs it. A Host
-   that refuses the field does not know it: then set it after step 6. When the release commit moves, set it again.
+   its `release` to the full hash of the release commit, with `todo_change`: the item is done once the Host runs it. When
+   the release commit moves, set it again. **When the Host refuses `release`, leave it out until
+   [Look, then record](#5-look-then-record) says so**, and give no item `waits_for` or `waits_until` before that either: the release that serves now
+   [cannot open a store](../../../docs/operations/update.md#what-closes-the-way-back) that ever held one of them.
 2. Note in `handoff.md` the release that serves now: the one to go back to.
 3. Until step 9, submit nothing and stop what submits:
    - the timer, where there is one: `systemctl --user stop system-reports.timer system-reports.service`;
@@ -87,6 +89,8 @@ Done when:
 - `handoff.md` names the release and what stays unproven;
 - the store the Check opens is [remade](../../../docs/operations/rehearse-a-release.md#remake-the-store-of-the-previous-release) from this release by a pull
   request;
+- only when the Host before refused `release`, and only after all of the above: the item of this release has it. From then on
+  no more than the backup leads back to the release before;
 - the operator was told what runs, what it changes for them and how far back they can go.
 
 ## 6. Go back

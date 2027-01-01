@@ -602,6 +602,8 @@ test('a wait ends without a write when the other item is done or removed and whe
   })
   assert.deepEqual(await seen('merged'), ['after-merge to do', 'over waiting', 'after-gone to do', 'dated waiting'])
   assert.deepEqual(written(), before, 'nothing was written')
+  await tasks.add({ project: 'repo', id: 'gone', title: 'T', when: 'soon' })
+  assert.equal((await seen('merged'))[2], 'after-gone waiting', 'an id that is added again is waited for again')
   // What a write answers looks at the other item as well.
   const writes = listWrites(sources.home, sources.root, sources.work, () => tasks)
   assert.equal((await writes['todo.change']({ project: 'repo', id: 'over', note: 'n' })).item.because, 'it waits for the item after-merge')
@@ -649,6 +651,10 @@ test('the item of a release is done once the Host runs that commit or a later on
     (await todoOf(sources)).items.slice(0, 2).map(({ doneAt }) => doneAt),
     [RELEASED, at(HOUR)],
   )
+  const tasks = sources.tasks as Tasks
+  await tasks.ask({ project: 'repo', id: 'next', question: 'Keep it?', recommend: 'Yes.' }, { ended: false })
+  assert.deepEqual((await seen()).slice(0, 3), ['next waiting', 'worked done', 'waits waiting'], 'an open question comes before the release')
+  await tasks.answer({ project: 'repo', id: 'next', answer: 'Yes' })
   git('checkout', '--quiet', serving)
   writeFileSync(join(sources.root, '.git', 'shallow'), `${serving}\n`)
   assert.deepEqual(await seen(), ['next unknown', 'worked unknown', 'waits waiting', 'now done'])
