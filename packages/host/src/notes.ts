@@ -1,6 +1,6 @@
 /**
- * `notes.show` and `notes.add`: the notes of a Project, which are the files `handoff.md`, `coordinator.md` and `memory.md` in
- * its directory under `projects/` in the Host home. People and sessions edit the same files, so each is read at each call and no
+ * `notes.show`, `notes.add` and `notes.change`: the notes of a Project, which are the files `handoff.md`, `coordinator.md` and
+ * `memory.md` in its directory under `projects/` in the Host home. People and sessions edit the same files, so each is read at each call and no
  * copy is kept, and an add at the end of a file only appends to it. `machines.ts` decides of which Projects another machine
  * may ask for them. `docs/operations/coordinator-notes.md` says what each note holds and what a line of the Host looks like.
  */
@@ -20,13 +20,13 @@ type Note = (typeof NOTES)[number]
 
 /** The most bytes of a note in one answer. Three of them fit the socket's 1 MiB, though a byte can take six in JSON. */
 const MOST_PART = 48 * 1024
-/** The most bytes that a note may have after an add. */
+/** The most bytes that a note may have after an add, or after a change that makes it longer. */
 const MOST_NOTE = 48 * 1024
 /** The most bytes of a note that an add looks through: more than one entry could make fit. */
 const MOST_LOOKED = 2 * MOST_NOTE
 /** The most bytes of a note that is read at all. */
 const MOST_FILE = 1024 * 1024
-/** How often an add begins again because the file changed. */
+/** How often an add or a change begins again because the file changed. */
 const TRIES = 5
 /** How long an answer waits for the commit. */
 const COMMIT_MS = 5_000
@@ -124,6 +124,11 @@ const SECRETS: [what: string, form: RegExp][] = [
   ['a password in an address', /:\/\/[^\s/:@]*:[^\s/@]+@/],
 ]
 
+/** What a text holds that is a secret by its form. */
+const secretIn = (text: string) => SECRETS.find(([, form]) => form.test(text))?.[0]
+const secretRefused = (field: string, what: string) =>
+  refused(`${field}: it holds what looks like ${what}; name the credential and where it is kept, and leave its value out`)
+
 /**
  * A text as one line of an entry, or why it is none. White space and characters that do not show, also those that join, part or
  * turn others, become one space. A `<` that could begin a comment or an element is written as `&lt;`, the colon of the word
@@ -131,8 +136,8 @@ const SECRETS: [what: string, form: RegExp][] = [
  * place of which.
  */
 function lineOf(field: string, given: string): string {
-  const secret = SECRETS.find(([, form]) => form.test(given))
-  if (secret) throw refused(`${field}: it holds what looks like ${secret[0]}; name the credential and where it is kept, and leave its value out`)
+  const secret = secretIn(given)
+  if (secret) throw secretRefused(field, secret)
   const text = given
     .toWellFormed()
     .replace(/[\s\p{Cc}\p{Zl}\p{Zp}[\p{Cf}&&\p{Default_Ignorable_Code_Point}]]+/gv, ' ')
@@ -323,7 +328,7 @@ async function append(root: string, path: string, more: string, line: string): P
   }
 }
 
-/** The end of the last call for each key: an add of the same file, or a commit in the same home. */
+/** The end of the last call for each key: an add to the same file or a change of it, or a commit in the same home. */
 const turns = new Map<string, Promise<unknown>>()
 /** Does `run` after the calls for `key` that came before it. */
 function inTurn<T>(key: string, run: () => Promise<T>): Promise<T> {
@@ -336,6 +341,26 @@ function inTurn<T>(key: string, run: () => Promise<T>): Promise<T> {
   turns.set(key, end)
   return turn
 }
+
+/** What `once` gives, which is tried again while another program changes the file under it. It waits for the calls for the same note before it. */
+const untilWritten = <T>(root: string, path: string, once: () => Promise<T | undefined>): Promise<T> =>
+  inTurn(join(root, path), async () => {
+    for (let n = 0; n < TRIES; n++) {
+      const done = await once()
+      if (done) return done
+    }
+    throw refused(`${path} was changed by another program each time; nothing was written. Send this request again`)
+  })
+
+/** The names in the directory of the Project and the note as it is. Refused where the file is there under a name in other letters. */
+async function noteToWrite(root: string, project: string, note: Note) {
+  const path = pathOf(project, note)
+  const names = await namesIn(root, project)
+  const other = names?.includes(`${note}.md`) ? undefined : names?.find((name) => name.toLowerCase() === `${note}.md`)
+  if (other !== undefined) throw refused(`${path}: ${other} is there in its place; rename it to ${note}.md`)
+  return { names, before: await readNote(root, path) }
+}
+const notThere = (path: string) => refused(`${path} is not there: begin the notes of the Project first, as docs/operations/begin-project-notes.md says`)
 
 const hasGit = (root: string) =>
   lstat(join(root, '.git')).then(
@@ -352,33 +377,35 @@ const heldText = async (root: string, path: string) =>
     : ''
 const holds = (held: string, line: string) => held.includes(`\n${line}\n`)
 
+/** What commits a note that git was not given. */
+const NEXT = 'an add to this note or a change of it commits it after that'
 /** Why git was not given the note, or does not hold it. */
 const LEFT: Record<NotCommitted, (path: string) => string> = {
   ignored: (path) => `git ignores ${path}`,
-  hidden: (path) => `git was told to pass over changes of ${path} (git update-index), so its last commit may not have the line`,
+  hidden: (path) => `git was told to pass over changes of ${path} (git update-index), so its last commit may not have it as it is`,
   elsewhere: (path) => `the git repository of the Host home does not hold ${path}: a directory above it is a repository of its own`,
-  conflict: (path) =>
-    `${path} is in conflict in git, so nothing was committed; resolve it and run git add on it, and an add to this note after that commits the line`,
-  detached: () =>
-    'the Host home is on no branch (its HEAD is detached), so nothing was committed; check out a branch, and an add to this note after that commits the line',
-  unfinished: () =>
-    'a merge, revert, cherry-pick or rebase is under way in the Host home, so nothing was committed; end it, and an add to this note after that commits the line',
+  conflict: (path) => `${path} is in conflict in git, so nothing was committed; resolve it and run git add on it, and ${NEXT}`,
+  detached: () => 'the Host home is on no branch (its HEAD is detached), so nothing was committed; check out a branch, and ' + NEXT,
+  unfinished: () => 'a merge, revert, cherry-pick or rebase is under way in the Host home, so nothing was committed; end it, and ' + NEXT,
 }
 
-/** Commits the note with the entry `id`, unless the commit of another add took `line` along, and gives the reason when it could not. */
-async function commit(root: string, project: string, note: Note, { id, line }: { id: string; line: string }): Promise<string | undefined> {
+/**
+ * Commits the note, and gives the reason when it could not. `what` is for the message: the id of an entry, or words for a
+ * change. Nothing is done where the commit of another call took `line` along.
+ */
+async function commit(root: string, project: string, note: Note, what: string, line?: string): Promise<string | undefined> {
   if (!(await hasGit(root))) return 'the Host home is not a git repository'
   const path = pathOf(project, note)
   const until = Date.now() + COMMIT_MS
-  const busy = 'git is busy in the Host home, or its file .git/index.lock was left behind; an add to this note after that commits the line'
+  const busy = `git is busy in the Host home, or its file .git/index.lock was left behind; ${NEXT}`
   const work = inTurn(root, async () => {
     if (Date.now() > until) return busy
     try {
       const held = await heldText(root, path)
-      if (holds(held, line)) return undefined
+      if (line !== undefined && holds(held, line)) return undefined
       const now = entriesOf((await readNote(root, path))?.bytes.toString().split('\n') ?? [])
-      const others = now.map((one) => one.id).filter((one) => one !== id && !held.includes(`[${one}]`))
-      const message = `Notes of ${project}, ${note}: ${[id, ...others].slice(0, MOST_NAMED).join(', ')}`
+      const others = now.map((one) => one.id).filter((one) => one !== what && !held.includes(`[${one}]`))
+      const message = `Notes of ${project}, ${note}: ${[what, ...others].slice(0, MOST_NAMED).join(', ')}`
       const left = await commitFile(root, path, message, until)
       return left && LEFT[left](path)
     } catch (error) {
@@ -391,7 +418,7 @@ async function commit(root: string, project: string, note: Note, { id, line }: {
   let timer: NodeJS.Timeout | undefined
   // Git is not ended halfway, which would leave its lock behind: the answer goes without it.
   const late = new Promise<string>((done) => {
-    timer = setTimeout(() => done(`git did not end within ${COMMIT_MS / 1000} seconds, and may still commit the line`), COMMIT_MS + 1_000)
+    timer = setTimeout(() => done(`git did not end within ${COMMIT_MS / 1000} seconds, and may still commit it`), COMMIT_MS + 1_000)
   })
   try {
     return await Promise.race([work, late])
@@ -417,12 +444,8 @@ export async function addNote(home: string, projects: Projects, params: Params<'
   type Kept = Pick<Result<'notes.add'>, 'id' | 'line' | 'duplicate' | 'replaced'>
   /** One try, or nothing when the file changed under it. */
   const once = async (): Promise<Kept | undefined> => {
-    const names = await namesIn(root, project)
-    const other = names?.includes(`${note}.md`) ? undefined : names?.find((name) => name.toLowerCase() === `${note}.md`)
-    if (other !== undefined) throw refused(`${path}: ${other} is there in its place; rename it to ${note}.md`)
-    const before = await readNote(root, path)
-    if (note === 'handoff' && !before)
-      throw refused(`${path} is not there: begin the notes of the Project first, as docs/operations/begin-project-notes.md says`)
+    const { names, before } = await noteToWrite(root, project, note)
+    if (note === 'handoff' && !before) throw notThere(path)
     // To look through a far longer one would hold the Host, and no line of an add makes it fit.
     if (before && before.bytes.length > MOST_LOOKED) throw full
     const whole = before?.bytes.toString() ?? ''
@@ -468,13 +491,60 @@ export async function addNote(home: string, projects: Projects, params: Params<'
     return { id, line, duplicate: false, ...(old ? { replaced: { id: old.id, line: old.line, removed } } : {}) }
   }
 
-  const kept = await inTurn(join(root, path), async () => {
-    for (let n = 0; n < TRIES; n++) {
-      const done = await once()
-      if (done) return done
-    }
-    throw refused(`${path} was changed by another program each time; nothing was written. Send this request again`)
-  })
-  const reason = await commit(root, project, note, kept)
+  const kept = await untilWritten(root, path, once)
+  const reason = await commit(root, project, note, kept.id, kept.line)
   return { project, note, ...kept, committed: reason === undefined, ...(reason === undefined ? {} : { reason }) }
+}
+
+/** Puts `new` in the place of the one passage that reads `old`. What git does not hold of the lines that change is committed first, so that nothing is lost. */
+export async function changeNote(home: string, projects: Projects, params: Params<'notes.change'>): Promise<Result<'notes.change'>> {
+  const { project, note, old } = params
+  const secret = secretIn(params.new)
+  if (secret) throw secretRefused('new', secret)
+  requireNamed(home, projects, project)
+  const root = await realpath(home)
+  const path = pathOf(project, note)
+
+  /** One try, or nothing when the file changed under it. */
+  const once = async (): Promise<true | undefined> => {
+    const { before } = await noteToWrite(root, project, note)
+    if (!before) throw notThere(path)
+    const text = before.bytes.toString()
+    const at = text.indexOf(old)
+    if (at === -1)
+      throw refused(
+        `old: this text is not in ${path}; read the note with notes.show and give the passage exactly as it stands there. After a lost answer the change may be made already`,
+      )
+    if (text.includes(old, at + 1)) throw refused(`old: this text is in ${path} more than once; give more of the text around the one you mean`)
+    const end = at + old.length
+    const bytes = Buffer.from(text.slice(0, at) + params.new + text.slice(end))
+    if (bytes.length > MOST_NOTE && bytes.length > before.bytes.length)
+      throw refused(`${path} would be over ${MOST_NOTE / 1024} KiB with this change, and nothing was changed; shorten the note first`)
+
+    // The whole lines in which the passage stands: its words alone can be in the last commit at another place.
+    const from = at === 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1
+    /** The end of the line that the character at `n` stands in. */
+    const endOfLine = (n: number) => (text.indexOf('\n', n) + 1 || text.length + 1) - 1
+    const lines = text.slice(from, endOfLine(end - 1))
+    const inOld = secretIn(lines)
+    const made = secretIn(text.slice(from, at) + params.new + text.slice(end, endOfLine(end)))
+    if (made && made !== inOld) throw secretRefused('new', `${made} with the text beside it`)
+    const isHeld = async () => holds(await heldText(root, path), lines.replaceAll('\r\n', '\n').replace(/\r$/, ''))
+    if (!(await isHeld())) {
+      if (inOld)
+        throw refused(
+          `old: its lines hold what looks like ${inOld}, which the last commit does not hold and is not to get; nothing was changed: edit the file yourself`,
+        )
+      const reason = await commit(root, project, note, 'as it was before a change')
+      if (reason !== undefined || !(await isHeld()))
+        throw refused(
+          `${path} has the passage in lines that the last commit does not hold, and they could not be committed first: ${reason ?? 'git does not give them back'}. So nothing was changed; mend that and send this again, or edit the file yourself and keep what you take out`,
+        )
+    }
+    return (await putWhole(root, path, before, bytes)) || undefined
+  }
+
+  await untilWritten(root, path, once)
+  const reason = await commit(root, project, note, 'a passage changed')
+  return { project, note, committed: reason === undefined, ...(reason === undefined ? {} : { reason }) }
 }

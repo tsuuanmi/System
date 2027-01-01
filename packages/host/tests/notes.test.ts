@@ -1,4 +1,4 @@
-/** `notes.show` and `notes.add` of a real Host in a temporary home, over MCP, the command line and the socket, with the git of the machine behind a stand-in that a test can turn. */
+/** `notes.show`, `notes.add` and `notes.change` of a real Host in a temporary home, over MCP, the command line and the socket, with the git of the machine behind a stand-in that a test can turn. */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import {
@@ -83,6 +83,8 @@ async function site(t: TestContext, files: Record<string, string | Buffer> = {})
     write,
     read: (path: string) => readFileSync(join(home, path), 'utf8'),
     add,
+    change: (params: Partial<Input<'notes.change'>>) =>
+      call(socketPath(home), 'notes.change', { project: 'garden', note: 'coordinator', old: 'T', new: '', ...params }),
     show: (params: Input<'notes.show'>) => call(socketPath(home), 'notes.show', params),
     turn: (script: string) => writeFileSync(turned, script),
     /** Has another program do this, with `fs` and the path `note`, at the last moment before the next write of a note. */
@@ -860,6 +862,165 @@ test('a text, a reason and a note over their limits, a secret and an odd file ar
   assert.match(await refusal(show({ project: 'linked' })), /^refused: .*projects\/linked.*link/)
   assert.equal(read('outside/coordinator.md'), '# Outside\n')
   for (const text of [...said, output.stdout, output.stderr]) assert.doesNotMatch(text, /zebrafish|(?:a1){4}/)
+})
+
+test('notes.change replaces the one passage that reads so and removes another, over the socket, MCP and the command line: every other byte stays, and each change is a commit of that file alone', {
+  timeout: 300_000,
+}, async (t) => {
+  // Ends of line of both kinds, a byte order mark, no end of the last line, and signs that a pattern or its replacement would read.
+  const was = '\uFEFF# Garden é\r\nText  \r\n\n- Water (at dawn).* $& 🌱\n- Rake.\n\nno end of line'
+  const { home, read, write, change, git, track, system } = await site(t, {
+    [COORDINATOR]: was,
+    [HANDOFF]: '# Handoff\n- Dig.\n',
+    'projects/garden/staged.yml': 'a: 1\n',
+  })
+  track()
+  chmodSync(join(home, COORDINATOR), 0o640)
+  write('projects/garden/staged.yml', 'a: 2\n')
+  git('add', 'projects/garden/staged.yml')
+  const commits = () => git('log', '--format=%an|%s', '--name-only').trim().split('\n').filter(Boolean)
+  const begun = commits()
+
+  const replaced = await change({ old: '(at dawn).* $& 🌱\n- Rake', new: "at dusk $& $' $1\n- Hoe" })
+  assert.deepEqual(replaced, { project: 'garden', note: 'coordinator', committed: true })
+  const then = "\uFEFF# Garden é\r\nText  \r\n\n- Water at dusk $& $' $1\n- Hoe.\n\nno end of line"
+  assert.equal(read(COORDINATOR), then)
+  assert.equal(git('show', `HEAD:${COORDINATOR}`), then)
+  assert.equal(statSync(join(home, COORDINATOR)).mode & 0o777, 0o640)
+  assert.deepEqual(commits(), ['System|Notes of garden, coordinator: a passage changed', COORDINATOR, ...begun])
+
+  const mcp = await connect(t, home)
+  const removed = await mcp.call('notes_change', { project: 'garden', note: 'coordinator', old: 'Text  \r\n', new: '' })
+  assert.deepEqual(removed.structuredContent, replaced)
+  assert.equal(read(COORDINATOR), then.replace('Text  \r\n', ''))
+  const cli = system('notes', 'change', '--project', 'garden', '--note', 'handoff', '--old', '- Dig.\n', '--new', '')
+  assert.equal(cli.status, 0, cli.stderr)
+  assert.equal(read(HANDOFF), '# Handoff\n')
+  assert.deepEqual(commits().slice(0, 4), [
+    'System|Notes of garden, handoff: a passage changed',
+    HANDOFF,
+    'System|Notes of garden, coordinator: a passage changed',
+    COORDINATOR,
+  ])
+  assert.deepEqual([git('show', `HEAD:${COORDINATOR}`), git('show', `HEAD:${HANDOFF}`)], [read(COORDINATOR), read(HANDOFF)])
+  assert.equal(git('status', '--porcelain', '--', 'projects'), 'M  projects/garden/staged.yml\n')
+})
+
+test('a change is refused, says what to do and no word of the note, and changes nothing: a passage that is not there or stands twice, a secret, a note that is not there or is the Memory, and one that grows over its limit', {
+  timeout: 300_000,
+}, async (t) => {
+  const word = 'zebrafish'
+  const token = `ghp_${'a1'.repeat(18)}`
+  const was = `# Garden\n- ${word} one\n- ${word} two\naXaXa\nhttps://ann@example.com\nOld: hf_${'b2'.repeat(17)}\n`
+  const { read, write, change, git, track, output } = await site(t, { [COORDINATOR]: was, 'projects/garden/memory.md': `${word}\n` })
+  track()
+  const head = git('rev-parse', 'HEAD')
+  const said: string[] = []
+  const refused = async (params: Partial<Input<'notes.change'>>, why: RegExp) => {
+    const text = await refusal(change(params))
+    said.push(text)
+    assert.match(text, why)
+  }
+  await refused({ old: `${word} three` }, /^refused: old: .*not in projects\/garden\/coordinator\.md.*notes\.show/)
+  await refused({ old: `- ${word}` }, /^refused: old: .*more than once.*more of the text/)
+  // The second begins within the first.
+  await refused({ old: 'aXa' }, /^refused: old: .*more than once/)
+  await refused({ old: `${word} one`, new: `${word} ${token}` }, /^refused: new: .*a token.*name the credential/)
+  await refused({ old: `hf_${'b2'.repeat(17)}`, new: token }, /^refused: new: .*a token/)
+  // Only with what stands beside it is it one.
+  await refused({ old: 'ann@', new: `ann:${word}@` }, /^refused: new: .*a password in an address/)
+  await refused({ note: 'handoff', old: word }, /^refused: .*handoff\.md is not there.*begin-project-notes\.md/)
+  await refused({ note: 'memory' as 'handoff', old: word }, /^invalid_params: .*every Worker.*a person edits/s)
+  await refused({ old: '' }, /^invalid_params: .*empty/s)
+  await refused({ old: word, new: word }, /^invalid_params: .*the same/s)
+  await refused({ project: 'nowhere' }, /^not_found: /)
+  const room = 48 * 1024 - Buffer.byteLength(was)
+  await refused({ old: '# Garden', new: `# Garden${'y'.repeat(room + 1)}` }, /^refused: .*48 KiB/)
+  assert.deepEqual([read(COORDINATOR), read('projects/garden/memory.md'), git('rev-parse', 'HEAD')], [was, `${word}\n`, head])
+  assert.equal(git('status', '--porcelain', '--', 'projects'), '')
+  // The very limit, and a note over it that gets shorter.
+  assert.equal((await change({ old: '# Garden', new: `# Garden${'y'.repeat(room)}` })).committed, true)
+  write(COORDINATOR, `${'y'.repeat(50 * 1024)}\n- gone\n`)
+  assert.equal((await change({ old: '- gone\n' })).committed, true)
+  assert.equal(read(COORDINATOR), `${'y'.repeat(50 * 1024)}\n`)
+  for (const text of [...said, output.stdout, output.stderr]) assert.doesNotMatch(text, /zebrafish|(?:a1){4}/)
+})
+
+test('a line that another program writes during a change stays, and a passage that no commit holds is committed before it goes, or the change is refused and the file stays', {
+  timeout: 300_000,
+}, async (t) => {
+  const { home, read, write, change, add, git, track, turn } = await site(t, { [COORDINATOR]: '# Garden\n- Rake.\n' })
+  // Without git nothing keeps what goes.
+  assert.match(await refusal(change({ old: '- Rake.\n' })), /^refused: .*not a git repository.*nothing was changed.*edit the file/)
+  assert.equal(read(COORDINATOR), '# Garden\n- Rake.\n')
+  track()
+
+  // The change asks git between the reading and the writing, and there another program writes: once, then each time.
+  const edits = join(home, 'edits')
+  const edit = (most: number) =>
+    turn(
+      `case "$*" in *cat-file*) n=$(cat '${edits}' 2>/dev/null || echo 0); if [ "$n" -lt ${most} ]; then echo $((n + 1)) > '${edits}'; echo "Theirs $((n + 1))." >> '${join(home, COORDINATOR)}'; fi;; esac`,
+    )
+  edit(1)
+  assert.equal((await change({ old: 'Rake', new: 'Hoe' })).committed, true)
+  assert.equal(read(COORDINATOR), '# Garden\n- Hoe.\nTheirs 1.\n')
+  assert.equal(git('show', `HEAD:${COORDINATOR}`), read(COORDINATOR))
+  edit(1000)
+  assert.match(await refusal(change({ old: 'Hoe', new: 'Dig' })), /^refused: .*coordinator\.md.*changed.*again/)
+  turn('')
+  assert.match(read(COORDINATOR), /^# Garden\n- Hoe\.\nTheirs 1\.\nTheirs 2\.\n/)
+
+  // Git has the words of the passage, but in another line: the line that changes is committed first.
+  write(COORDINATOR, '# Garden\n- Hoe.\n')
+  git('commit', '--quiet', '-m', 'by hand', '--', COORDINATOR)
+  write(COORDINATOR, '# Garden\n- Never Hoe. at noon\n')
+  assert.equal((await change({ old: ' Hoe.' })).committed, true)
+  assert.deepEqual(
+    [git('show', `HEAD:${COORDINATOR}`), git('show', `HEAD~1:${COORDINATOR}`)],
+    ['# Garden\n- Never at noon\n', '# Garden\n- Never Hoe. at noon\n'],
+  )
+  assert.equal(git('log', '-1', '--skip=1', '--format=%s').trim(), 'Notes of garden, coordinator: as it was before a change')
+
+  // Only the lines of the passage count, at the start of the file and at its end too.
+  const sign = join(home, '.git', 'MERGE_MSG')
+  write(COORDINATOR, '\n- First.\n- Last.')
+  assert.equal((await add({})).committed, true)
+  writeFileSync(sign, '')
+  for (const [was, old, made] of [
+    ['\n- First.\n- Mine.', '\n- First.\n', '- Mine.'],
+    ['- First.\n- Mine.\n', '- First.\n', '- Mine.\n'],
+    ['- Mine.\r\n- Last.', '- Last.', '- Mine.\r\n'],
+    ['- First.\r\n- Last.\r\n- Mine.', '- First.\r\n- Last.\r\n', '- Mine.'],
+  ] as const) {
+    write(COORDINATOR, was)
+    await change({ old })
+    assert.equal(read(COORDINATOR), made)
+  }
+  rmSync(sign)
+  write(COORDINATOR, '# Garden\n- Never at noon\n')
+  git('commit', '--quiet', '-m', 'by hand', '--', COORDINATOR)
+
+  // While git takes no commit, what it holds can change, and what it does not hold stays.
+  write(COORDINATOR, '# Garden\n- Never at noon\n- Mine.\n')
+  writeFileSync(sign, '')
+  const head = git('rev-parse', 'HEAD')
+  assert.match(await refusal(change({ old: '- Mine.\n' })), /^refused: .*under way.*nothing was changed/)
+  assert.equal(read(COORDINATOR), '# Garden\n- Never at noon\n- Mine.\n')
+  const held = await change({ old: 'noon', new: 'dusk' })
+  assert.deepEqual([held.committed, /under way/.test(held.reason!)], [false, true])
+  assert.deepEqual([read(COORDINATOR), git('rev-parse', 'HEAD')], ['# Garden\n- Never at dusk\n- Mine.\n', head])
+  rmSync(sign)
+  // The next add commits it.
+  assert.equal((await add({})).committed, true)
+  assert.equal(git('show', `HEAD:${COORDINATOR}`), read(COORDINATOR))
+
+  // A secret that git does not hold is not given to it on the way out.
+  const secret = `- ghp_${'a1'.repeat(18)}\n`
+  const now = git('rev-parse', 'HEAD')
+  const kept = `${read(COORDINATOR)}${secret}`
+  write(COORDINATOR, kept)
+  assert.match(await refusal(change({ old: secret })), /^refused: old: .*a token.*does not hold.*edit the file/)
+  assert.deepEqual([read(COORDINATOR), git('rev-parse', 'HEAD')], [kept, now])
 })
 
 test('a request that names a machine is refused both operations, though the settings let it submit', { timeout: 300_000 }, async (t) => {

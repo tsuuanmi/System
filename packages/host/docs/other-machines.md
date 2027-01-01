@@ -38,7 +38,7 @@ A research result, with `research.change`, by the rules of the Host's own client
 
 ## Whose notes a machine gets
 
-With `notes.show` and `notes.add`, those of the Projects that `notes` of its `mcp` entry names, and [what a line of it says](../../../docs/operations/coordinator-notes.md#read-and-add-through-system). The row `machines` gives none. The refusal for another Project does not say whether it exists.
+With `notes.show` and `notes.add`, those of the Projects that `notes` of its `mcp` entry names, and [what a line of it says](../../../docs/operations/coordinator-notes.md#read-and-add-through-system). No machine has `notes.change`. The row `machines` gives none. The refusal for another Project does not say whether it exists.
 
 Of the same Projects alone a machine is told the [questions to the operator](../../../docs/operations/list-of-the-work.md#ask-the-operator) and the answers, in each operation of the work list and in `status`. Of another Project it gets the item as if nothing had been asked, with the state that it has then, and nothing says that something was left out. An SSH key without a mode is not limited, so it gets those of every Project.
 
