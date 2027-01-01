@@ -167,7 +167,7 @@ test('presses that come together are each kept, and of two answers the one with 
     [1, 2, 3],
   )
   // One can also hold a press that came right after it.
-  for (const [n, { holds }] of given.entries()) assert.ok(holds.size > n && holds.isSupersetOf(given[n - 1]?.holds ?? new Set()), `answer ${n + 1}`)
+  for (const [n, { holds }] of given.entries()) assert.ok(holds.size > n && [...(given[n - 1]?.holds ?? [])].every((id) => holds.has(id)), `answer ${n + 1}`)
 })
 
 test(
