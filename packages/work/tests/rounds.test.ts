@@ -266,7 +266,8 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     reviews: [verdictOf(1)],
     repairs: [async (request) => ({ status: 'succeeded', change: request.base!, report: { ...report, reason: 'The finding is wrong.' } })],
   })
-  const unreadable = await send({ reviews: [{ reason: 'out of time' }, 'No line.'] })
+  const many = Array.from({ length: 3_000 }, (_, at) => `- 5be90e6d/c-${at}: met: a.ts:${at}`)
+  const unreadable = await send({ reviews: [{ reason: 'out of time' }, `Criteria:\n${many.join('\n')}\nNo line.`] })
   register('strong/1', { capabilities: ['develop.implement', 'tier.frontier'], concurrency: 3 })
   const untiered = await send({ reviews: [verdictOf(1)] }, { tier: undefined })
 
@@ -432,6 +433,16 @@ test('a development Work ends with a clean review, is repaired by its writer, en
     assert.match(view.reason!, /step review failed: .*fixed line/)
     assert.equal(view.steps[2]!.attempts.length, 2)
     assert.match((await read(view.steps[2]!.attempts[1]!.output))!, /No line\.$/, 'what it says can be read')
+    // What it says of the criteria is given too, as far as an answer can hold it, and by no Attempt without a text.
+    const readings = async () => (await work.inspect(unreadable))!.steps[2]!.attempts.map(({ reading }) => reading)
+    const [none, some] = await readings()
+    assert.deepEqual([none, some!.commit, some!.verdicts![0]], [undefined, view.candidate!.commit, { label: '5be90e6d/c-0', word: 'met', evidence: 'a.ts:0' }])
+    const bytes = some!.verdicts!.reduce((sum, one) => sum + Buffer.byteLength(JSON.stringify(one)), 0)
+    assert.ok(bytes <= 65_536 && bytes > 65_000, `${bytes} bytes`)
+    assert.equal(some!.verdicts!.length + some!.omitted!, 3_000)
+    assert.equal('reading' in work.show(unreadable)!.steps[2]!.attempts[1]!, false, 'the record has none of it')
+    await ctx.artifacts.remove([{ artifact: ctx.artifacts.get(view.steps[2]!.attempts[1]!.output!)!, rule: 'test' }])
+    assert.deepEqual(await readings(), [undefined, { commit: view.candidate!.commit }], 'a text that is gone fails no answer')
     assert.deepEqual([pr(view).state, pr(view).comments], ['OPEN', []])
   })
 })

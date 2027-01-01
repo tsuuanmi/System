@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { after, describe, test, type TestContext } from 'node:test'
 import { perform, type Handlers, type WorkView } from '@system/api'
-import { evidenceOf } from '@system/api/evidence'
+import { evidenceOf, partsOf } from '@system/api/evidence'
 import { serve, socketPath } from '@system/api/socket'
 import { Repository } from '@system/reports/github'
 import { commitTree, git, tipOf, treeOn } from '../../reports/tests/support/remote.ts'
@@ -33,13 +33,15 @@ const ADDRESS = 'https://github.com/example/system.git'
 const URL = 'https://github.com/example/system/pull/7'
 /** When the pull request was opened, as GitHub writes it. */
 const OPENED = '2026-12-01T00:00:00Z'
-const CLEAN = 'The change holds.\n\nMerge evidence: important=0; tests-weakened=0; always-asked=none\n'
+/** The verdicts on the criteria, which every review here gives unless a test takes them out. */
+const VERDICTS = 'Criteria:\n- 5be90e6d/csv-output: not-met: packages/api/tests/a.test.ts:1\n- 5be90e6d/other: unknown: not read\n\n'
+const CLEAN = `The change holds.\n\n${VERDICTS}Merge evidence: important=0; tests-weakened=0; always-asked=none\n`
 /** A review whose short part names a finding that its last line does not count. */
 const CONTRADICTED = CLEAN.replace('Merge', 'Short findings:\n- important: a.ts:1: x\n- minor: a.ts:2: y\nMerge')
 const line = (important: number, tests: number, asked: string) =>
-  `Read.\n\nMerge evidence: important=${important}; tests-weakened=${tests}; always-asked=${asked}\n`
+  `Read.\n\n${VERDICTS}Merge evidence: important=${important}; tests-weakened=${tests}; always-asked=${asked}\n`
 
-test('the last line `review.yml` asks for is read, with each kind it names', () => {
+test('the last line and the criterion verdicts `review.yml` asks for are read, with each kind and each word it names', () => {
   const instructions = workflows.review!.steps.flatMap((step) => (step.kind === 'worker' ? [step.instructions!] : [])).join('\n')
   const form = /`(Merge evidence: [^`]*<kinds>)`/.exec(instructions)![1]!
   // Every word in backticks on the line that names the kinds, but the name of the field itself.
@@ -51,6 +53,25 @@ test('the last line `review.yml` asks for is read, with each kind it names', () 
     const written = form.replace('<number>', '2').replace('<number>', '3').replace('<kinds>', asked)
     assert.deepEqual(evidenceOf(`Read.\n\n${written}\n`), { important: 2, weakened: 3, kinds: asked }, written)
   }
+  // The form of a criterion verdict stands there too, with each word it takes, and what it gives is read by the same parser.
+  const [, asked] = /`(- <label>: <word>: [^`]*)`/.exec(instructions)!
+  const heading = /the line `(Criteria:)` alone/.exec(instructions)![1]!
+  const wordsTaken = /The word is ([^.;:]*)/.exec(instructions)![1]!
+  const taken = [...wordsTaken.matchAll(/`([^`]+)`/g)].map((match) => match[1]!)
+  assert.deepEqual(taken, ['met', 'not-met', 'unknown'])
+  const given = taken.map((word, at) =>
+    asked!
+      .replace('<label>', `5be90e6d/c-${at}`)
+      .replace('<word>', word)
+      .replace(/<[^>]+>$/, `a.ts:${at}`),
+  )
+  const example = /such as `(- [^`]+)`/.exec(instructions)![1]!
+  assert.deepEqual(partsOf([heading, ...given, example, 'Short findings:', '- none', form].join('\n')).verdicts, [
+    { label: '5be90e6d/c-0', word: 'met', evidence: 'a.ts:0' },
+    { label: '5be90e6d/c-1', word: 'not-met', evidence: 'a.ts:1' },
+    { label: '5be90e6d/c-2', word: 'unknown', evidence: 'a.ts:2' },
+    { label: '5be90e6d/csv-output', word: 'met', evidence: 'packages/cli/tests/export.test.ts:41' },
+  ])
   // A number that no record can hold is not a count.
   assert.equal(evidenceOf(`Merge evidence: important=${'9'.repeat(400)}; tests-weakened=0; always-asked=none`), undefined)
 })
@@ -1751,6 +1772,16 @@ describe('the command', () => {
           ],
         },
       })
+    }
+    // The verdicts on the criteria, here one of them `not-met`, change no word of an answer, whatever the review found.
+    for (const text of [CLEAN, line(1, 0, 'none'), CONTRADICTED]) {
+      assert.ok(text.includes(VERDICTS))
+      const told = []
+      for (const one of [text, text.replace(VERDICTS, '')]) {
+        own(head, 'succeeded', one)
+        told.push(await here.run())
+      }
+      assert.deepEqual(told[0], told[1])
     }
     own(head)
     await answers(here, 'merge', /met: /, /met: /, /met: /, /met: read with its fixed line by the review Attempt w-00000000000000aa\.review\.1/)
