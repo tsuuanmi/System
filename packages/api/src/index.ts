@@ -131,6 +131,17 @@ export const attemptView = z
   })
   .strict()
 
+/**
+ * How long an Attempt ran, in milliseconds: what its Runtime reported, else from its recorded start to its recorded end.
+ * Not known of one without either, of a lost one without a report, and where the clock was set back to before the start.
+ */
+export function ranFor({ status, usage, startedAt, endedAt }: z.infer<typeof attemptView>): number | undefined {
+  if (usage?.durationMs !== undefined) return usage.durationMs
+  if (status === 'lost' || startedAt === undefined || endedAt === undefined) return undefined
+  const ms = Date.parse(endedAt) - Date.parse(startedAt)
+  return ms >= 0 ? ms : undefined
+}
+
 export const stepView = z
   .object({
     id,

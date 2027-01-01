@@ -1,5 +1,5 @@
 /** One Work as the dialog of its task shows it: its steps, their Attempts, and what they took and cost. */
-import type { Result } from '@system/api'
+import { ranFor, type Result } from '@system/api'
 import { cut, short } from './text.ts'
 
 /** An Attempt that the Host cannot tell has ended, as it names it in what a Work waits for. */
@@ -21,13 +21,6 @@ const WORDS = ['not-met', 'met', 'unknown']
 
 type Attempt = Result<'work.show'>['steps'][number]['attempts'][number]
 const isProgram = ({ worker }: Attempt) => worker !== undefined && PROGRAMS.includes(worker.split('/')[0]!)
-
-/**
- * How long an Attempt ran: what its Worker reported, else from its beginning to its end. When a lost one stopped is not
- * known: its end is when that was found.
- */
-const ranFor = ({ status, usage, startedAt, endedAt }: Attempt) =>
-  usage?.durationMs ?? (startedAt === undefined || endedAt === undefined || status === 'lost' ? undefined : Date.parse(endedAt) - Date.parse(startedAt))
 
 /** What a reader said of the criteria, cut as a report is; without `verdicts` where the text of the review could not be read. */
 const readOf = ({ commit, verdicts, omitted = 0 }: NonNullable<Attempt['reading']>) => ({
