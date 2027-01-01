@@ -45,8 +45,6 @@ system todo history --project <name> --id csv-export
 
 An empty value removes a field, `--remove true` the item; `works` and `pulls` are given whole. `history` shows every change of an item, also of a removed one, with each question and answer.
 
-A `TODO.yml` in the notes is no list: the Host neither reads, writes nor deletes it.
-
 ## Ask the operator
 
 A question belongs to an item. `status` and the dashboard show it, the longest waiting first, until it is over. They tell nobody by themselves: put it to the operator in your chat too.
@@ -56,14 +54,8 @@ system todo ask --project <name> --id csv-export --question "Keep the old export
 system todo answer --project <name> --id csv-export --answer "<their words>"
 ```
 
-- **`question`** is one line of at most 200 characters that ends with `?` and names what is decided, and **`recommend`** your answer with its reason, at most 300. **`detail`** has what is needed to decide without other sources, at most 2,000 characters.
-- **`pulls`** only when you ask for the merge of pull requests, at most 10: their numbers in the repository that the Project publishes to. Once none of them is open, the question is over by itself. While the git host does not answer, it is still asked. Leave `pulls` out when the question is also about something else, such as a release.
-- **An item has one open question.** Another one is refused: end the first, or ask on another item. The same request again changes nothing.
-- **Record the answer at once, before you act on it**, in the operator's words. Once the pull requests of a question are merged or closed, nothing is asked and `todo_answer` is refused: keep the words with `notes_add` then. Look at `answered` in the receipt: it names the question that the answer ended.
-- **A question that is no longer asked** ends with `--withdrawn "<why>"` in place of `--answer`. Taking the item out of the list ends it too, without an answer.
-
-`todo_list` gives the last answer of an item with both times, and `todo_history` all.
-
-**An answer is what the client says that the operator said.** Nothing checks it, and it never stands for the recorded approval of a merge or a release [where a rule asks for one](work-and-clients.md#record-an-operators-answer).
+- **`pulls`:** while the git host does not answer, the question is still asked; leave `pulls` out when the question is also about something else, such as a release.
+- **Record the answer at once, before you act on it**; once nothing is asked, as when its pull requests are merged or closed, `todo_answer` is refused: keep the words with `notes_add` then.
+- Taking the item out of the list ends its question too, without an answer.
 
 Only a session on the Host's machine, or with an SSH key without a mode, asks and answers. Another device is [told of both](coordinator-notes.md#from-another-device) for the Projects that its entry names, and a `read-only` one of neither.
