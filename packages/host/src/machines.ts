@@ -92,7 +92,9 @@ export function handlersFor(machine: string, operation: string, { handlers, list
       `a session on another machine may not ask for ${operation}: the operator is asked, and the answer recorded, only in a session on the Host's own machine; do it there, or tell the operator in your chat`,
     )
   if (![...machineOperations, ...noteOperations].some((name) => name === operation))
-    throw refused(`a session on another machine may not ask for ${operation}; it may ask for ${machineOperations.join(', ')}`)
+    throw refused(
+      `a session on another machine may not ask for ${operation}; it may ask for ${[...machineOperations, ...(notes.length === 0 ? [] : noteOperations)].join(', ')}`,
+    )
   /** It says the same of a Project that is there and of one that is not. */
   const requireGiven = (asked: (typeof noteOperations)[number], project: string) => {
     if (!notes.includes(project))

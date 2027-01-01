@@ -48,7 +48,7 @@ The **Coordinator** acts on the Host's machine, the **operator** on the device. 
          - { name: laptop, mode: submit, notes: [garden], token: '<the line sha256:…>', until: <YYYY-MM-DD> }
    ```
 
-   Without it, or with `[]`, the device gets none. It then reads all of [the three notes](coordinator-notes.md#the-notes) of `garden` and adds lines to `coordinator.md` and `handoff.md`, and **all of a note that it reads goes to the provider of its client**. **A Host of a release that does not know `notes` does not boot with it:** put it in after the [update](update.md#what-closes-the-way-back), and take it out before you go back.
+   Without it, or with `[]`, the device gets none. With the line above, `laptop` reads all of [the three notes](coordinator-notes.md#the-notes) of `garden` and adds lines to `coordinator.md` and `handoff.md`; with `replaces` such a line [can take out an older one](coordinator-notes.md#read-and-add-through-system), the operator's too. **All of a note that it reads goes to the provider of its client**. **A Host of a release that does not know `notes` does not boot with it:** put it in after the [update](update.md#what-closes-the-way-back), and take it out before you go back.
 
 3. A running Host applies it and logs `mcp: the address is served …`. Give the address to the operator.
 4. **Operator.** Allow the device that port in [the policy](tailscale.md#the-policy-of-the-network).
