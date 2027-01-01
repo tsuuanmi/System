@@ -23,6 +23,8 @@ acceptance:
 - `goal` says what must be true and why; `constraints` say what must stay and what is out of scope.
 - **Check in the code what the Task says about the code**, and name the file and line.
 - **Nothing that may not be published:** the pull request shows the whole Task. The Memory of a Project is never put in one.
+- **What the Worker needs from the Host home stands in the Task**, such as an earlier result. With the sandbox on, its commands [cannot read there](turn-on-the-sandbox.md#what-each-can-reach), with few exceptions; with it off, it is still told to read nothing outside its checkout.
+- **Ask for changed files, not for commits.** They become [one commit on the base, with System's message](../../packages/runtime/README.md#contract): no merge, and no commit trailer of the Worker. A commit it must read is already in the repository, [on another machine](../../packages/runtime/docs/other-machines.md#what-is-sent-and-stays-there) in the history of the base.
 - **`branch`** names the purpose, such as `feat/csv-export`. A repair gives none.
 - **Quote a YAML text that holds ` #`, or write it as a block with `|`**: the rest is a comment otherwise.
 
