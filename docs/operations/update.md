@@ -23,8 +23,6 @@ covers: [packages/host/src/release.ts]
 
 The update boots the new release once on a copy of your settings, waits until no Work is unfinished, **without limit or a way to force it**, then switches `current` and restarts the Host. When the Host does not come up within five minutes, it goes back by itself; **interrupted after the switch, neither it nor the next run does**. It keeps this release and the one before.
 
-The Host reads the hand-over note of a Project only as `handoff.md`: directly after the update, rename each `projects/<name>/HANDOFF.md` in the Host home to it. Before going back to a release that reads `HANDOFF.md`, rename it back.
-
 ## What closes the way back
 
 An older release must read what the store holds. **Go back no further than release `b1704367`.**
