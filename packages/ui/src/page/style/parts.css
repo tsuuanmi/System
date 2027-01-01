@@ -341,8 +341,8 @@ details:not([open]) > summary > .lead > :last-child::after {
   overflow-wrap: anywhere;
 }
 
-/* The criteria of a change, under a heading that opens to them: before each a tick or that it is not met, then its first line; pressed, all of
-   it and what shows it. */
+/* The criteria of a change, under a heading that opens to them: before each a tick, that it is not met or the word of its writer, then its first
+   line; pressed, all of it and what shows it, under whose word that is. */
 :is(#view, #dlg) .behind > details {
   margin-top: var(--s8);
 }
@@ -374,4 +374,8 @@ summary > h3 > .d {
 .proof details > :not(summary) {
   margin: 0 0 var(--s5) var(--s8);
   color: var(--dim);
+}
+.proof details > .by {
+  margin-bottom: 0;
+  color: var(--ink);
 }
