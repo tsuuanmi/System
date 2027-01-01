@@ -384,6 +384,7 @@ const rowOf = (item: Item, stated: Stated, contains: Contains) => ({
   when: line(item.when, SLUG),
   state: stated.state,
   because: becauseOf(stated),
+  ...(stated.stalled ? { stalled: true as const } : {}),
   ...releasedOf(stated, contains),
 })
 
