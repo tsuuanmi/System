@@ -754,7 +754,9 @@ it('a stop while the ledger or the text of a Worker cannot be written leaves the
   assert.deepEqual(stopWhileBroken('text'), { during: { stopped: false, few: true }, attempt: 'succeeded', text: 'finished' })
 })
 
-it('direct Works take the next Slot before Schedules, keeping age order and running Attempts', { timeout: 300_000 }, async () => {
+it('direct Works take the next Slot before those of Schedules and of the research flow, keeping age order and running Attempts', {
+  timeout: 300_000,
+}, async () => {
   let release!: () => void
   const held = new Promise<void>((done) => {
     release = done
@@ -775,12 +777,21 @@ it('direct Works take the next Slot before Schedules, keeping age order and runn
   try {
     const active = await ask({ key: 'schedule/slot-order/0', task: taskObject('Schedule holding the Slot') })
     await until(() => seen.worker.length === 1)
-    const scheduled = [await ask({ key: 'schedule/slot-order/1' }), await ask({ key: 'schedule/slot-order/2/retry' })]
+    const programs = [
+      await ask({ key: 'flow/slot-order/tables/e322ee8ad3c37a4c' }),
+      await ask({ key: 'schedule/slot-order/1' }),
+      await ask({ key: 'flow/slot-order/tables/review-2/1/96ca02880da924b9' }),
+      await ask({ key: 'schedule/slot-order/2/retry' }),
+    ]
     const direct = [
       await ask({ key: 'slot-order-direct' }),
       await ask({ key: 'schedule/slot-order/3/extra' }),
       await ask({ key: 'schedule/slot-order/03' }),
       await ask({ key: 'schedule/slot-order/4', replay: 'slot-order' }),
+      await ask({ key: 'flow/hand/slot-order/1' }),
+      await ask({ key: 'flow/slot-order' }),
+      await ask({ key: 'flow/slot-order/tables' }),
+      await ask({ key: 'flow/slot-order/tables/5d41402abc4b2a76', replay: 'slot-order' }),
     ]
     assert.deepEqual(
       seen.worker.map((request) => request.work),
@@ -790,11 +801,11 @@ it('direct Works take the next Slot before Schedules, keeping age order and runn
     assert.equal(seen.worker[0]!.signal.aborted, false, 'the running Schedule Attempt is not interrupted')
     release()
     await until(() => seen.worker.length >= 2)
-    assert.equal(seen.worker[1]!.work, direct[0], 'the direct Work takes the next free Slot before the older Schedule')
+    assert.equal(seen.worker[1]!.work, direct[0], 'the direct Work takes the next free Slot before the older Works of programs')
     await Promise.all(admitted.map(finished))
     assert.deepEqual(
       seen.worker.map((request) => request.work),
-      [active, ...direct, ...scheduled],
+      [active, ...direct, ...programs],
       'each group stays oldest first; near-matching keys and replays are direct',
     )
   } finally {

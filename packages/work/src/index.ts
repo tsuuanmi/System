@@ -483,9 +483,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     open.add(record.id)
     active = undefined
   }
-  // Match the Schedule key dialect used by reports; a prefix alone does not identify a Firing.
-  const scheduled = (work: WorkState): boolean => scheduleKey(work.admitted) !== null
-  /** Unfinished Works: direct first, then Schedules, oldest first within each group. */
+  /**
+   * Whether a program of the Host asked for a Work by itself: a Schedule, or the research flow with a key
+   * `flow/<project>/<topic>/...`. A key `flow/hand/...` follows a word of the operator. A prefix alone or a replay is direct.
+   */
+  const unasked = ({ admitted }: WorkState): boolean =>
+    scheduleKey(admitted) !== null || (admitted.replay === undefined && /^flow\/(?!hand\/)[^/]+\/[^/]+\/./.test(admitted.key ?? ''))
+  /** Unfinished Works: direct first, then those that a program asked for by itself, oldest first within each group. */
   const running = (): WorkState[] =>
     [...open]
       .flatMap((id) => {
@@ -496,7 +500,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       })
       .sort(
         (a, b) =>
-          Number(scheduled(a)) - Number(scheduled(b)) ||
+          Number(unasked(a)) - Number(unasked(b)) ||
           (a.view.admittedAt < b.view.admittedAt ? -1 : a.view.admittedAt > b.view.admittedAt ? 1 : a.view.id < b.view.id ? -1 : 1),
       )
 
