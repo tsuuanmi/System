@@ -63,7 +63,9 @@ export interface FlowService {
   directions(): Undone
   /** Why nothing was asked under the Topic at the last turn, or nothing while its round runs. */
   stands(project: string, topic: string): string | undefined
-  /** Those of these Topics whose direction holds now, each with why, in any Project. Where that cannot be read, each that has an outline. */
+  /** The setting, for who counts beside this row. */
+  holdAt: number
+  /** Those of these Topics whose direction holds now, each with why, in any Project. Where that cannot be read, each whose outline names a direction, as far as that can. */
   held(project: string, topics: string[], signal: AbortSignal): Promise<{ topic: string; why: string }[]>
 }
 
@@ -291,14 +293,23 @@ export function apply(ctx: Context, raw: unknown): void {
       if (stands.has(key)) return stands.get(key)
       return stands.get(project) ?? (turned ? 'the Host has not looked at it yet' : 'the Host has not looked at any Topic yet')
     },
+    holdAt,
     async held(project, topics, signal) {
       const home = hostHome()
       const outlined = holdAt ? topics.filter((topic) => isOutlined(home, project, topic)) : []
       if (!outlined.length) return []
       // One thread at a time: each may take much memory.
-      const done = reading.then(() => inThread(home, { read: 'held', project, topics: outlined, holdAt }, signal)) as ReturnType<FlowService['held']>
-      reading = done.catch(() => {})
-      return done.catch((error: unknown) => outlined.map((topic) => ({ topic, why: error instanceof Error ? error.message : String(error) })))
+      const done = reading.then(async () => {
+        try {
+          return (await inThread(home, { read: 'held', project, topics: outlined, holdAt }, signal)) as Awaited<ReturnType<FlowService['held']>>
+        } catch (error) {
+          const why = error instanceof Error ? error.message : String(error)
+          const directed = (await inThread(home, { read: 'directed', project, topics: outlined }, signal).catch(() => outlined)) as string[]
+          return directed.map((topic) => ({ topic, why }))
+        }
+      })
+      reading = done
+      return done
     },
   }
   ctx.provide('researchFlow', service)

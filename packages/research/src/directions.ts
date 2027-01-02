@@ -6,12 +6,24 @@
 import { join } from 'node:path'
 import { parentPort, workerData } from 'node:worker_threads'
 import type { Params, Result } from '@system/api'
-import { createInbox, directionTakes, MOST_TEXT, MOST_WAITING, resultTakes, seenOf, thingOf, type Refusal, type Stood } from './inbox.ts'
+import {
+  createInbox,
+  directedTopics,
+  directionTakes,
+  heldTopics,
+  MOST_TEXT,
+  MOST_WAITING,
+  resultTakes,
+  seenOf,
+  thingOf,
+  type Refusal,
+  type Stood,
+} from './inbox.ts'
 import { Refused } from './files.ts'
 import type { Undone } from './flow.ts'
 import { readLearning, type Learning } from './learning.ts'
 import { withoutEmails } from './private.ts'
-import { flowOf, heldTopics, shownFlow } from './rounds.ts'
+import { flowOf, shownFlow } from './rounds.ts'
 
 /** What is asked of the thread; `undone` is what the looks left undone of the directions; `stands` is why the Topic stands still, and `named` are the Topics, as `<project>/<topic>`, that only the Host knows; `held` are the Topics of Questions that a Schedule could ask. */
 export type Asked =
@@ -19,6 +31,7 @@ export type Asked =
   | { read: 'direction'; project: string; direction: string }
   | { read: 'topic'; params: Params<'topic.show'>; stands?: string | undefined }
   | { read: 'held'; project: string; topics: string[]; holdAt: number }
+  | { read: 'directed'; project: string; topics: string[] }
   | { say: Params<'research.say'>; named: string[] }
 /** What it answers: a result, or the code and the words of a refusal. */
 export type Answered = { result: unknown } | { code: 'not_found' | 'refused'; why: string }
@@ -289,6 +302,7 @@ async function answer(home: string, asked: Asked): Promise<Answered> {
   if (asked.read === 'directions') return { result: directions(home, asked.params, asked.undone) }
   if (asked.read === 'direction') return missing(home, asked.project, asked.direction) ?? { result: null }
   if (asked.read === 'held') return { result: heldTopics(home, asked.project, asked.topics, asked.holdAt) }
+  if (asked.read === 'directed') return { result: directedTopics(home, asked.project, asked.topics) }
   const result = topic(home, asked.params, asked.stands)
   if (result) return { result }
   return {

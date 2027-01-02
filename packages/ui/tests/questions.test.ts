@@ -8,7 +8,9 @@ import type { Calendar } from '@system/schedule/calendar'
 import { questionEntries } from '@system/api/questions'
 import { parse } from 'yaml'
 import { createSchedules } from '../src/schedules.ts'
-import { answered, ask, linux, PAGE, READER, served } from './support/press.ts'
+import { createFeedback } from '../src/feedback.ts'
+import { hostStatus } from './support/answers.ts'
+import { answered, ask, linux, PAGE, READER, served, WRITER } from './support/press.ts'
 
 const SETTINGS = `# Mine
 - id: work
@@ -183,6 +185,81 @@ test(
       [...b!, undefined],
     ])
     assert.match((await turns())[0].questions[1].why, /^the Host refuses it, and asks none after it: goal: missing/)
+  },
+)
+
+test(
+  'a turn passes over the Questions of a direction that holds as the files are now, by the number that the Host tells, and an answer given on the page counts at the next reading',
+  linux,
+  async (t) => {
+    const hours: Calendar = async (_, list) =>
+      Array.from({ length: Math.min(list!.count, 10) }, (_, n) => `Next elapse: Thu 2026-01-15 ${n + 10}:00:00 UTC\n`).join('')
+    const home = mkdtempSync(join(tmpdir(), 'system-ui-q-'))
+    t.after(() => rmSync(home, { recursive: true, force: true }))
+    const put = (path: string, text: string) => {
+      mkdirSync(join(home, path, '..'), { recursive: true })
+      writeFileSync(join(home, path), text)
+    }
+    put('cordis.patch.yml', SETTINGS)
+    const schedules = createSchedules(home, { calendar: hours, now: () => Date.parse('2026-01-15T08:00:00Z') })
+    let holdAt: number | undefined = 3
+    const host = async (op: string) => (op === 'host.status' ? { ...hostStatus(), holdAt } : answered(op)) as never
+    const options = { schedules, feedback: createFeedback(home), open: () => ({ ask: host, close: async () => {} }) }
+    const { port } = await served(t, options)
+    const view = async (at = port) => (await ask(at, '/view.json', READER)).body
+    // The first of them is one that the Host would refuse, but does not ask now.
+    put('projects/shop/schedules/weekly/tides--a.yml', 'title: a\n')
+    put('projects/shop/schedules/weekly/u.yml', admitted('u'))
+    put('projects/shop/schedules/weekly/v.yml', admitted('v'))
+    put('schedules/weekly.json', JSON.stringify({ next: 3, at: 'weekly', nextAt: '2026-01-15T10:00:00.000Z' }))
+    put('projects/shop/research/topics/tides.yml', 'title: Tides\ndirection: sea\n')
+    put('projects/shop/research/directions/sea.yml', 'title: Sea\nstate: approved\n')
+    const results = [1, 2, 3].map((n) => ({ id: `O${n}`, topic: 'tides', kind: 'development', what: `w${n}`, state: 'proposed', at: '2026-01-10' }))
+    put('projects/shop/research/outcomes.yml', JSON.stringify(results))
+    const told = ({ settings }: any) => [settings.turns[0].held, settings.turns[0].questions.map((one: any) => [one.title, one.at?.slice(11, 13)])]
+    const why = "3 results of its direction wait for the operator's answer"
+    const first = await view()
+    assert.deepEqual(told(first), [
+      [{ topic: 'tides', why }],
+      [
+        ['a', undefined],
+        ['u', '10'],
+        ['v', '11'],
+      ],
+    ])
+    const going = [
+      undefined,
+      [
+        ['a', undefined],
+        ['u', undefined],
+        ['v', undefined],
+      ],
+    ]
+    assert.equal(first.settings.turns[0].questions[0].why, undefined, 'one that is passed over is not refused')
+    // No Firing was between: the state file is as it was.
+    const pressed = await ask(
+      port,
+      '/feedback',
+      WRITER,
+      JSON.stringify({
+        token: first.feedback.token,
+        kind: 'answer',
+        project: 'shop',
+        topic: 'tides',
+        outcome: 'O2',
+        said: 'later',
+        shown: { title: 'w2', words: 'Later', state: 'proposed' },
+      }),
+    )
+    assert.equal(pressed.status, 200, JSON.stringify(pressed.body))
+    assert.deepEqual(told(await view()), going)
+    // Nor does it hold for a Host that holds nothing, or a Schedule that is paused.
+    rmSync(join(home, 'projects/shop/research/inbox'), { recursive: true })
+    assert.equal(told(await view())[0].length, 1)
+    put('cordis.patch.yml', SETTINGS.replace('at: weekly ', 'paused: true\n        at: weekly '))
+    assert.equal(told(await view())[0], undefined)
+    put('cordis.patch.yml', SETTINGS)
+    for (holdAt of [0, undefined]) assert.equal(told(await view((await served(t, options)).port))[0], undefined)
   },
 )
 

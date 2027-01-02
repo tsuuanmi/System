@@ -19,7 +19,7 @@ Research rests while nobody uses what it found. A Question is not asked while [i
 - **Its direction** is the one that `research/topics/<topic>.yml` of the Project names for [the Topic of the file](../../api/docs/schedules.md#change-a-question). Without that outline, or without `direction` in it, the Question never rests.
 - **One that was passed over** is asked at its next turn after the direction goes on. Nothing else in the order changes.
 - **With none left to ask** the due time makes no Work, and the next one looks again. The [work report](../../../docs/operations/answer-how-system-is-doing.md#read-the-work-report) has it as the gap `resting`.
-- **What cannot be read holds:** the outline, `research/outcomes.yml`, or all of these files when reading them fails or takes over 20 seconds.
+- **What cannot be read holds:** the Questions of an outline that cannot be used, and with `research/outcomes.yml` each whose outline names a direction. So do these when reading all the files fails or takes over 20 seconds.
 - **Never held** are the retry of a failed Work, a request that is in the state file, and a Work asked by hand. Without the row `research-flow` nothing is.
 
 `host.status` and `schedule.list` tell it as `held`, as the last Firing found it: each Topic with `why`, the first 100 of them, and `restsSince`, the due time since which nothing was left to ask. It is no `reason` and no `trouble`. To go on, [answer a result](../../research/docs/directions.md#hand-in-what-the-operator-said) or mend the file that `why` names.

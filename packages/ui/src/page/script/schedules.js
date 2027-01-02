@@ -1,22 +1,11 @@
 const trouble = (s) =>
   [s.reason, s.troubles[0] || (s.last === 'failed' && 'The last question failed')].filter(Boolean).map(told).join(' · ')
 
-// Why the Questions of a Topic rest: those of its Schedule `s` were passed over at the last due time. It is no fault.
+// Why the Questions of a Topic rest: the Schedule `s` passes over them, as the files were at the last reading. It is no fault.
 const restOf = (s, id) =>
-    s.held
-      ?.find((x) => x.topic === id)
-      ?.why.replace(/^(\d+ results?) of its direction (waits?) for the operator's answer$/, '$1 $2 for your answer'),
-  // The Questions in their turn without those, which leave their times to the others.
-  passing = (s, turn) => {
-    if (!s.held || !turn?.questions) return turn
-    const times = turn.questions.map((q) => q.at)
-    return {
-      ...turn,
-      questions: turn.questions.map((q) =>
-        restOf(s, q.topic ?? s.name) ? { ...q, at: undefined, rests: true } : { ...q, at: times.shift() },
-      ),
-    }
-  }
+  s.turn?.held
+    ?.find((x) => x.topic === id)
+    ?.why.replace(/^(\d+ results?) of its direction (waits?) for the operator's answer$/, '$1 $2 for your answer')
 
 // The Schedules of the Host and of its settings, of which the settings name the Project.
 // What the state file tells of the next time goes with the order of the Questions, and may be newer than what the Host said.
@@ -34,10 +23,10 @@ const plans = () => {
     }),
     ...f.entries.filter((x) => !seen.has(x.name)).map((x) => ({ name: x.name, project: x.project, entry: x, unread: true, troubles: [] })),
   ].map((s) => {
-    const paused = s.entry ? s.entry.paused : s.paused,
-      turn = passing(paused ? {} : s, turns.get(s.name))
+    const turn = turns.get(s.name),
+      paused = s.entry ? s.entry.paused : s.paused
     // What went wrong before a pause is no trouble of one that is paused.
-    const quiet = paused && { held: undefined, reason: undefined, troubles: [], last: s.last === 'failed' ? undefined : s.last }
+    const quiet = paused && { reason: undefined, troubles: [], last: s.last === 'failed' ? undefined : s.last }
     return { ...s, ...quiet, turn, paused, nextAt: paused || D.schedulesUnknown ? undefined : (turn?.nextAt ?? s.nextAt) }
   })
 }
@@ -86,7 +75,7 @@ const unplanned = () =>
         const L = s.turn?.questions,
           say = (x) => `${s.name}: ${x}`,
           stop = L?.findIndex((q) => q.why && !q.file),
-          turns = L && (stop < 0 ? L : L.slice(0, stop)).filter((q) => !q.rests),
+          turns = L && (stop < 0 ? L : L.slice(0, stop)).filter((q) => !restOf(s, q.topic ?? s.name)),
           timeless = turns?.filter((q) => !comes(s, q)).length
         return (
           unreadOfTurn(s, say) +

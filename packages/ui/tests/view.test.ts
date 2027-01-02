@@ -276,7 +276,6 @@ test('any other operation that fails leaves its part empty and adds one line to 
       ['library-search', undefined],
     ],
   )
-  assert.deepEqual(unlisted.schedules[0].held, [{ topic: 'tides', why: 'x' }])
   assert.deepEqual(unlisted.unknown, ['work.list: no'])
   const unshown = made({ shown: [[RUNNING, { failed: 'no Work' }]] })
   assert.deepEqual([unshown.running[0].workers, unshown.running[0].step, unshown.unknown], [[], undefined, [`work.show ${RUNNING}: no Work`]])

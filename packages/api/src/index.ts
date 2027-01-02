@@ -830,6 +830,8 @@ export const operations = {
         slots: z.number().int().min(1),
         unconfirmed: z.array(z.string()),
         schedules: z.array(scheduleView),
+        /** From how many results that wait a direction holds; 0 holds none. Absent where nothing counts them. */
+        holdAt: count.optional(),
         settings: z
           .object({ pendingRestart: z.array(z.string()), reason: z.string().optional() })
           .strict()
@@ -1094,7 +1096,7 @@ export const operations = {
   }),
   'schedule.list': operation({
     summary:
-      'List the declared Schedules, as the settings of the Host have them now: the fields of each, whether it is paused, its next time as far as the Host knows it, and its Questions by file name with their title and whether each is resting. refusal says why a file is not told as a Question, and unknown why the Questions could not be read. held names the Topics whose Questions were passed over at the last due time, because results of their direction wait for the operator; with restsSince it asks nothing since then. That is no fault, and ends as the operator answers. Of very many only the first are told, and omitted counts the others of a Schedule: ask for one Project then. ' +
+      'List the declared Schedules, as the settings of the Host have them now: the fields of each, whether it is paused, its next time as far as the Host knows it, and its Questions by file name with their title and whether each is resting. refusal says why a file is not told as a Question, and unknown why the Questions could not be read. held names the Topics whose Questions were passed over at the last due time, because results of their direction wait for the operator, or a file of research cannot be read: why says which. With restsSince it asks nothing since then. It is no fault of the Schedule, which goes on by itself once they are answered or that file is mended. Of very many only the first are told, and omitted counts the others of a Schedule: ask for one Project then. ' +
       'Whether a Schedule runs without trouble is in host.status.',
     read: true,
     params: z.object({ project: project.optional().describe('Only the Schedules of this Project.') }).strict(),

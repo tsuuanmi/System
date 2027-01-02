@@ -212,8 +212,13 @@ const scheduleSays = (s, name, open, id) => {
   return bad(say(trouble(s))) + dim(say(due)) + unreadOfTurn(s, say)
 }
 
-// The Questions of a Topic in the files of a Schedule: `k` says which, those that are asked or those that are refused.
-const heldBy = (t, s, k) => (s.turn?.[k] || []).map((q, i) => ({ ...q, i, s })).filter((q) => (q.topic ?? s.name) === t.id)
+// The Questions of a Topic in the files of a Schedule: `k` says which, those that are asked or those that are refused. `i` is how many are asked before.
+const heldBy = (t, s, k) => {
+  let i = 0
+  return (s.turn?.[k] || [])
+    .map((q) => ({ ...q, i: restOf(s, q.topic ?? s.name) ? i : i++, s }))
+    .filter((q) => (q.topic ?? s.name) === t.id)
+}
 
 // Whether the answers could not be read, and whether one may be one that was not.
 const noAnswers = () => D.unknown.some((x) => x.startsWith('research.list: ')),

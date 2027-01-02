@@ -32,6 +32,6 @@ A `file` named `<topic>--<question>.yml`, both in lowercase letters and digits w
 Give `project`, `schedule`, `file` and one of:
 
 - `task`: the fields of the [Task](../../../docs/operations/write-a-task.md#the-whole-task) of the Schedule's Workflow. A file of this name is written over, and `replaced` has its text; one too long for an answer is refused.
-- `resting`: `true` moves the file into `retired/`, `false` back. There is no delete. A Schedule of which every Question rests has none to ask: pause it instead.
+- `resting`: `true` moves the file into `retired/`, `false` back. There is no delete. A Schedule of which every Question rests has none to ask: pause it instead. This is not the rest of a Schedule [whose directions hold](../../schedule/docs/a-firing.md#when-a-direction-holds): that one needs no pause and goes on by itself.
 
 No directory on the way may be a link, nor the file. A linked file put there by hand is followed by the Schedule and by `schedule.list`. **Two Questions of a Project with one title are not refused**, but the dashboard goes by the title of a Question that is still asked before it goes by the Topic of the Work, and can show a result under the wrong one: give each its own. The [rounds of a Topic](../../research/docs/rounds.md#what-a-look-does) go by the Topic of the Work alone.

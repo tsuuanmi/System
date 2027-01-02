@@ -367,6 +367,7 @@ test('a Schedule whose Questions are all of a direction with three results that 
   const topics = [{ topic: 'tables', why: "3 results of its direction wait for the operator's answer" }]
   assert.deepEqual(held.topics, topics)
   assert.ok(Date.parse(held.restsSince!) <= Date.now())
+  assert.equal((await ask('host.status', {})).holdAt, 3)
   const now = (await running('beat'))!
   assert.deepEqual([now.last, now.reason, now.trouble], [undefined, undefined, undefined], 'it is no fault')
   assert.deepEqual((await listed('beat'))!.held, held)

@@ -290,14 +290,13 @@ export function view(answers: Answers) {
         readAt: quota!.observedAt,
       })),
     })),
-    schedules: (host?.schedules ?? []).map(({ name, paused, nextAt, last, held, reason, trouble }) => {
+    schedules: (host?.schedules ?? []).map(({ name, paused, nextAt, last, reason, trouble }) => {
       const work = last && works.get(last.work)
       return {
         name,
         project: work?.project,
         paused,
         nextAt,
-        held: held?.topics,
         reason: short(reason),
         last: last?.status,
         troubles: (trouble ?? []).map(({ message }) => message),
@@ -323,6 +322,8 @@ export function view(answers: Answers) {
     listsLeft: status.todo.omitted,
     /** Where these are set, an empty list does not say that there is none. */
     listsUnknown: status.todo.unknown !== undefined || undefined,
+    /** From how many results that wait the page takes a direction to hold, as the Host does. */
+    holdAt: host?.holdAt,
     schedulesUnknown: 'failed' in answers.host || undefined,
     /** The label of each ref that has one, which the page shows in its place. */
     labels: Object.fromEntries([...named].flatMap(([ref, { label }]) => (label === undefined || !refs.has(ref) ? [] : [[ref, label]]))),

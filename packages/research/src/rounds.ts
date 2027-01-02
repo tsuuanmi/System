@@ -13,7 +13,7 @@ import type { Result } from '@system/api'
 import { z } from 'zod'
 import { gathered, type Answer, type Gathered } from './answers.ts'
 import { below, isMap, MOST_FILE, parsed, read, refused, whyOf, ymls } from './files.ts'
-import { createInbox, type Inbox } from './inbox.ts'
+import { createInbox, holdOf, type Inbox } from './inbox.ts'
 import {
   changesOf,
   judgeable,
@@ -31,7 +31,6 @@ import {
 import {
   answeredAt,
   eachProject,
-  isBuilt,
   isDay,
   isPlain,
   isText,
@@ -46,7 +45,6 @@ import {
   outlineOf,
   pageOf,
   textOf,
-  type Learning,
 } from './learning.ts'
 import { hold, listsOf, newOf, offer, yamlOf } from './outcomes.ts'
 import { MARK, maskOf, privateIn, wordsOf, type Names } from './private.ts'
@@ -411,40 +409,6 @@ const SOONER = 'after the next round, or '
 const unwritten = (why: string) => `no new report is written, and the present page stays as it is (${why})`
 const rests = (n: number, why?: string) =>
   `round ${n} has its answers, and is not judged${why === undefined ? '' : ` (${why})`}: until it is, nothing more is asked`
-
-/**
- * Why a direction holds, or nothing while fewer than `holdAt` of its results wait for the operator: the one count, for the rounds and for
- * the Schedules. `topic` counts as one of the direction also where its outline is not among those that were read. Where the results cannot
- * be read it holds, and has no `came`.
- */
-function holdOf({ outlines, results, refused: left }: Learning['research'], direction: string, topic: string, holdAt: number) {
-  const unread = left.find((one) => one.file === 'research/outcomes.yml')?.why
-  if (unread !== undefined) return { why: `research/outcomes.yml cannot be used: ${unread}` }
-  const under = outlines.filter((one) => one.direction === direction)
-  const topics = new Set([topic, ...under.map((one) => one.topic)])
-  const came = results.filter((one) => topics.has(one.topic))
-  const wait = came.filter(({ kind, state }) => state === 'proposed' && isBuilt(kind)).length
-  if (wait < holdAt) return undefined
-  return { why: `${wait} ${wait === 1 ? 'result of its direction waits' : 'results of its direction wait'} for the operator's answer`, under, topics, came }
-}
-
-/** Those of these Topics whose direction holds, each with why. One without an outline, or whose outline names no direction, never does. `holdAt` is over 0. */
-export function heldTopics(home: string, project: string, topics: string[], holdAt: number): { topic: string; why: string }[] {
-  let said: Learning['research'] | undefined
-  return topics.flatMap((topic) => {
-    let direction: string | undefined
-    try {
-      const research = below(join(home, 'projects', project), 'research')
-      const outlines = research === undefined ? undefined : below(research, 'topics')
-      direction = textOf(outlines === undefined ? undefined : mapOf(join(outlines, `${topic}.yml`))?.direction, 'direction')
-    } catch (error) {
-      return [{ topic, why: `its outline cannot be used: ${whyOf(error)}` }]
-    }
-    if (direction === undefined) return []
-    const hold = holdOf((said ??= createInbox(home, 'session').shown(project).learning.research), direction, topic, holdAt)
-    return hold ? [{ topic, why: hold.why }] : []
-  })
-}
 
 /**
  * Why the Topic opens no round but one by hand, or nothing where it may: its direction holds, and the operator said nothing on it since the

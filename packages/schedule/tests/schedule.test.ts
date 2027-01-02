@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Input, type OperationName, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { workIdOf } from '@system/work'
-import { heldTopics } from '../../research/src/rounds.ts'
+import { heldTopics } from '../../research/src/inbox.ts'
 import { localCalendar } from '../src/calendar.ts'
 import { apply, createSchedules, parseCalendar, parseTimes, validateSchedules, type ScheduleService } from '../src/index.ts'
 
