@@ -19,12 +19,10 @@ const stillOpen = (t) =>
       .filter((p) => p.state === 'open' || (!p.state && p.seen)),
   // `status` cuts a long id, which ends with a mark then.
   askedOn = (id, t) => id === t.id || (t.id.endsWith('…') && id.startsWith(t.id.slice(0, -1))),
+  // Whether a question is asked for this open pull request.
+  asksFor = (a, p) => a.pulls.some((x) => x.number === p.number && x.repository?.toLowerCase() === p.repository.toLowerCase()),
   // Whether a question is asked on it, or for the merge of an open pull request of it. A running Work of no item is one that runs, whatever it reads.
-  asksOn = (a, t) =>
-    !t.unlisted &&
-    a.project === t.project &&
-    (askedOn(a.item, t) ||
-      stillOpen(t).some((p) => a.pulls.some((x) => x.number === p.number && x.repository?.toLowerCase() === p.repository.toLowerCase()))),
+  asksOn = (a, t) => !t.unlisted && a.project === t.project && (askedOn(a.item, t) || stillOpen(t).some((p) => asksFor(a, p))),
   waitsFor = (t) => D.asked.some((a) => asksOn(a, t))
 
 // The step of a running Work and for how long it runs, or where that is not known for how long the Work does; that of a task of which one runs; and

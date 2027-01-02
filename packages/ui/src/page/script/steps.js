@@ -63,6 +63,8 @@ const usd = (v) =>
 // another is said with an hour.
 let onDay = '',
   rounds = {}
+// A try that has not ended, whose figures are not known yet.
+const unended = (x) => ['running', 'not confirmed stopped'].includes(x.status)
 // The hour of a try, with the day where that is another.
 const hourOf = (t) => (dm(t) === onDay ? hm(t) : moment(t)),
   // When a try began where no line above says it, who did it, what it read and wrote, and how long it took and what it cost, each a text.
@@ -79,15 +81,18 @@ const hourOf = (t) => (dm(t) === onDay ? hm(t) : moment(t)),
     const known = L.filter((v) => v !== undefined)
     return known.length ? put(known.reduce((a, b) => a + b)) + (known.length < L.length ? '+' : '') : ''
   },
-  // The time or cost of a whole step, which the dashboard counted over all its tries, also those that are not shown.
-  totalOf = (s, k, lack) => [...(s[k] === undefined ? [] : [s[k]]), ...(s[lack] ? [undefined] : [])],
+  // The time or cost of a whole step, which the dashboard counted over all its tries that ended, also those that are not shown. One that
+  // is open lacks in it, but for a cost where that is a program of the Host.
+  lacksOpen = (s, k) => s.attempts.some((x) => unended(x) && (k !== 'costUsd' || (s.kind !== 'check' && !x.program))),
+  totalOf = (s, k, lack) => [...(s[k] === undefined ? [] : [s[k]]), ...(s[lack] || lacksOpen(s, k) ? [undefined] : [])],
   // Those of a step, or of the one try `a` of it.
   figuresOf = (s, a) => {
     const L = a ? [a] : s.attempts,
       last = L.at(-1),
       host = s.kind === 'check' || last?.program,
-      ended = L.filter((x) => !['running', 'not confirmed stopped'].includes(x.status)),
-      tokens = (k) => (host ? '' : summed([...ended.map((x) => x[k]), ...(!a && s.earlier && ended.length ? [undefined] : [])], count)),
+      ended = L.filter((x) => !unended(x)),
+      lacks = !a && ended.length && (s.earlier || L.some(unended)),
+      tokens = (k) => (host ? '' : summed([...ended.map((x) => x[k]), ...(lacks ? [undefined] : [])], count)),
       sum = (k, lack, put) => summed(a ? ended.map((x) => x[k]) : totalOf(s, k, lack), put)
     return !last
       ? {}
@@ -104,22 +109,22 @@ const hourOf = (t) => (dm(t) === onDay ? hm(t) : moment(t)),
   // The time and cost of these Works together, once a step of one has ended.
   sumOf = (works) => {
     const steps = works.flatMap((w) => w.steps ?? [undefined]),
-      begun = steps.filter((s) => !s || s.ms !== undefined || s.untimed || s.uncosted),
+      begun = steps.filter((s) => !s || s.ms !== undefined || s.untimed || s.uncosted || s.attempts.some(unended)),
       of = (k, lack) => begun.flatMap((s) => (s ? totalOf(s, k, lack) : [undefined]))
     return begun.some(Boolean) || works.some((w) => w.failed)
       ? [summed(of('ms', 'untimed'), dur), summed(of('costUsd', 'uncosted'), usd)]
       : []
   },
   // What the Workers of these Works used together: the models, or of one Worker alone its model and its Account, and the tokens. A try that is
-  // not there, or a Work whose steps were not read, lacks in each sum.
+  // not there or has not ended, or a Work whose steps were not read, lacks in each sum.
   spentBy = (works) => {
     const steps = works.flatMap((w) => w.steps ?? []).filter((s) => s.attempts.length && s.kind !== 'check' && !s.attempts.at(-1).program),
       tried = steps.flatMap((s) => s.attempts),
-      ended = tried.filter((x) => !['running', 'not confirmed stopped'].includes(x.status)),
+      ended = tried.filter((x) => !unended(x)),
       some = works.some((w) => !w.steps) || steps.some((s) => s.earlier),
       accounts = [...new Set(tried.map((x) => x.worker && title(x.worker)))].filter(Boolean),
       models = (or) => [...new Set(tried.map((x) => model(x.model) || (or && x.worker && title(x.worker))))].filter(Boolean).join(', '),
-      tokens = (k) => summed([...ended.map((x) => x[k]), ...(some ? [undefined] : [])], count)
+      tokens = (k) => summed([...ended.map((x) => x[k]), ...(some || tried.some(unended) ? [undefined] : [])], count)
     return usedOf('', {
       ...(accounts.length === 1 && !some ? { who: models(), where: accounts[0] } : { who: models(true) }),
       given: tokens('inputTokens'),
@@ -526,13 +531,18 @@ const partsOfChange = (X, chain) => {
       first.x.workflow === 'development'
         ? first.w?.steps?.find((s) => s.id === 'implement' && s.state === 'succeeded' && s.attempts.at(-1)?.said?.trim())
         : undefined,
+    // The later Works of the change, which the words of the first do not speak of: its repairs, else its reviews.
+    since = [
+      ['repair', chain.slice(1).filter(({ x }) => x.kind === 'Repair').length],
+      ['review', chain.length - 1],
+    ].find(([, many]) => many),
     unpublished = read.findLast(({ w }) => w.published || w.notPublished)?.w.notPublished,
     works = chain.map(({ w, x }) => {
       const rows = w?.steps ? stepRows(w, x, writing) : [],
         state = stateOf(X, w, x, !rows.length),
         ended = w?.steps && !rows.length && endOf(x)[1]
       return {
-        lines: [...rows, ...(state ? [{ html: state }] : [])],
+        lines: [...rows, ...(state ? [{ html: `<div>${state}</div>` }] : [])],
         whys: [...rows.flatMap((r) => r.why), ...(ended ? [[x.kind, ended]] : [])],
         inside: rows.map((r) => r.inside).join(''),
       }
@@ -547,13 +557,15 @@ const partsOfChange = (X, chain) => {
         .join('') + bad(unpublished && 'Not published: ' + times(unpublished)),
     goal: first.w?.asked?.goal.trim() ?? '',
     said: writing?.attempts.at(-1).said.trim() ?? '',
+    changed: `What changed${since ? `<span class="on">as first written, ${n(since[1], since[0])} since</span>` : ''}`,
     inside: works.map((w) => w.inside).join(''),
     asked,
     proof,
   }
 }
 
-// The timeline of a task: its newest steps, and above them a row for the earlier ones, which leads to the report.
+// The timeline of a task: its newest steps, and above them a row for the earlier ones, which leads to the report. What is said of a Work and of
+// no step stays, also of an earlier one.
 const LATEST = 12,
   stepsHtml = (lines, to) => {
     const steps = lines.filter((x) => x.name),
@@ -561,16 +573,16 @@ const LATEST = 12,
     if (!steps.length) return lines.map((x) => x.html).join('')
     return (
       (over ? linkRow('to-earlier', to, '', n(over, 'earlier step'), ['', '']) : '') +
-      timelineHtml(over ? lines.slice(lines.indexOf(steps[over])) : lines)
+      timelineHtml(lines.filter((x) => !x.name || steps.indexOf(x) >= over))
     )
   }
 
 // The report of a change: a line for each step with what was used for it, then each text as a whole.
 const changeReport = (X, chain) => {
-  const { lines, goal, said, inside, proof } = partsOfChange(X, chain),
+  const { lines, goal, said, changed, inside, proof } = partsOfChange(X, chain),
     steps = lines.some((x) => x.name) ? timelineHtml(lines, true) : lines.map((x) => x.html).join('')
   return `<div class="behind">${about('Steps', steps + dim(lines.some((x) => x.used?.includes('$')) && 'Costs are at API prices.'))}${about(
     'Why',
     goal && textHtml(goal),
-  )}${about('What changed', said && textHtml(said))}${about('What each Worker said', inside && `<div class="rest">${inside}</div>`)}${proof}</div>`
+  )}${about(changed, said && textHtml(said))}${about('What each Worker said', inside && `<div class="rest">${inside}</div>`)}${proof}</div>`
 }

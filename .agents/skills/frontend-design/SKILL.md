@@ -55,7 +55,7 @@ picks. A fault repaired within a layout needs no choice.
 - **An opened thing** says its facts once, a small dim word above each value, then what happened. What failed is open, and
   an ID stands nowhere.
 - **An opened task** fits one screen and nothing on it folds: two small lines of facts, its steps at once below them, then what
-  failed and what waits for the operator as a whole, and of each long text three lines. The whole texts, the evidence and the
+  failed and what waits for the operator as a whole, and of each long text two or three lines. The whole texts, the evidence and the
   figures of each step have a page of their own, one row away.
 - **The steps of a task** are a timeline without any sign: at the left when each began, a thin line that joins them, then on one
   line its name and in a few words how it came out. One that only ended well has these words for a screen reader alone. A word

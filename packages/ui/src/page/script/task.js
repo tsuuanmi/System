@@ -75,7 +75,7 @@ const whyFailed = ({ w, x }) =>
   !w?.steps ? 'Why it failed was not read.' : endedBy(x) || cap1(because(brokeAt(w)?.reason || '')) || 'It does not say why it failed.'
 
 // A change in a line: its name, which is that of its Work where that differs from `said`, the title of the task, and else its kind; its pull request, which
-// can be one of `prs`, and how it stands.
+// can be one of `prs`, how it stands where that does not say so, and its state (`status`).
 const changeOf = (chain, said, prs) => {
   const { x } = chain[0],
     pull = pullOf(chain, prs),
@@ -88,6 +88,7 @@ const changeOf = (chain, said, prs) => {
     kind,
     pull,
     is: named && x.kind,
+    status,
     stands: !over && (kind || (status !== 'succeeded' && (own(ENDED, status) || status || '').toLowerCase())),
     last: lastOf(chain),
   }
@@ -185,7 +186,8 @@ const taskHtml = (X) => {
     all = t.works ? chains(X, t.works, prs) : [],
     nth = all.findIndex((chain) => chain.some((c) => c.id === X.at)),
     chain = all[Math.max(0, nth)],
-    other = nth > 0 && changeOf(chain, t.title, prs),
+    shown = chain && changeOf(chain, t.title, prs),
+    other = nth > 0 && shown,
     here = taskTo(t) + (other ? '&change=' + chain[0].id : ''),
     over = overOf(t),
     // Those that no change names stand below the changes.
@@ -201,20 +203,22 @@ const taskHtml = (X) => {
       way(taskTo(t), t.title),
     ]
   if (X.part === 'report' && chain) {
-    const { name, is } = changeOf(chain, t.title, prs)
+    const { name, is } = shown
     return ['Full report', dim(is && `${is}: ${name}`) + changeReport(X, chain) + rest(X), way(here, other ? name : t.title)]
   }
   return [
     `<span class="d who">${whose(t.project)}</span>${e(other ? other.name : wholeName(t.title))}`,
-    glanceHtml(X, t, all, chain, other, here),
+    glanceHtml(X, t, all, chain, shown, other),
     ...(other ? [{ to: taskTo(t) + '&changes', title: 'Earlier changes' }] : []),
   ]
 }
 
-// A task at a glance, or an `other` change of it: two lines of facts, its steps, then as a whole what failed and what waits for the operator, the
-// beginning of each text, what is not shown of what was asked for, and the rows that lead to the rest.
-const glanceHtml = (X, t, all, chain, other, here) => {
+// A task at a glance with the change that is `shown`, or an `other` change of it: two lines of facts, its steps, then as a whole what failed and
+// what waits for the operator, the beginning of each text, what is not shown of what was asked for, and the rows that lead to the rest.
+const glanceHtml = (X, t, all, chain, shown, other) => {
   const prs = t.prs || t.pulls,
+    // The report is that of this change, also when another one begins meanwhile.
+    report = chain && `${taskTo(t)}&change=${chain[0].id}&report`,
     its = chain && pullOf(chain, prs),
     isIts = (p) => isPullOf(its, p),
     over = other ? [] : overOf(t).filter((p) => !isIts(p)),
@@ -225,7 +229,8 @@ const glanceHtml = (X, t, all, chain, other, here) => {
       ...(other ? [] : prs.filter((p) => !isIts(p) && !over.includes(p)).map((p) => pullSays(t, p))),
       over.length && `<a href="${e(taskTo(t) + '&changes')}">${over.length} merged or closed</a>`,
     ].filter(Boolean),
-    asks = other ? [] : D.asked.filter((a) => asksOn(a, t)),
+    // Another change has what is asked on its own pull request.
+    asks = D.asked.filter((a) => asksOn(a, t) && (!other || stillOpen(t).some((p) => isIts(p) && asksFor(a, p)))),
     // A question that stands there as a whole is not said in the reason too.
     because = asks.some((a) => askedOn(a.item, t)) ? t.because.replace(/(?:^|; )the operator is asked: [^]*$/, '') : t.because,
     { says, last } = standing({ ...t, because }),
@@ -242,7 +247,7 @@ const glanceHtml = (X, t, all, chain, other, here) => {
     div = (L) => L.map((x) => (x ? `<div>${x}</div>` : '')).join(''),
     facts = div([
       other
-        ? `<span class="st ${other.kind}">${e(cap1(other.stands || 'succeeded'))}</span>`
+        ? `<span class="st ${own({ running: 'runs', failed: 'failed' }, other.status) || ''}">${e(own(ENDED, other.status) || cap1(other.status))}</span>`
         : SIGNS.includes(t.column) && !landed(t)
           ? `<span class="bad">${stood}</span>`
           : stood,
@@ -254,7 +259,9 @@ const glanceHtml = (X, t, all, chain, other, here) => {
     works = (chain || []).map((c) => c.w || {}),
     [took, cost] = sumOf(works),
     // Of one that runs how long it has run stands in the place of the time of its steps.
-    used = div([...spentBy(works), runs ? (since ? 'Running for ' + ago(since) : 'Running') : took, cost].map((x) => x && e(x))),
+    used =
+      div([...spentBy(works), runs ? (since ? 'Running for ' + ago(since) : 'Running') : took, cost].map((x) => x && e(x))) +
+      (all.length > 1 && !other && shown.is ? `<div class="goal"${tip(shown.name)}>Change: ${e(shown.name)}</div>` : ''),
     parts = chain && partsOfChange(X, chain),
     failed = other ? [] : all.slice(1, X.want).filter((one) => failedSince(one, prs, runsSince(X, t.works))),
     told =
@@ -269,13 +276,13 @@ const glanceHtml = (X, t, all, chain, other, here) => {
         ? 'The Host no longer holds the Works this task names.'
         : 'No steps recorded.'
   return `<div class="d facts">${facts}${goal && `<div class="goal">${goal}</div>`}</div>${used && `<div class="d facts used">${used}</div>`}<div class="behind glance">${
-    parts ? about('How it went', stepsHtml(parts.lines, here + '&report')) : dim(empty)
+    parts ? about('How it went', stepsHtml(parts.lines, report)) : dim(empty)
   }${told && `<div class="told">${told}</div>`}${
     parts
-      ? about('What changed', glance(heard0(parts.said))) +
+      ? about(parts.changed, glance(heard0(parts.said))) +
         about('Why', glance(parts.goal)) +
         parts.asked +
-        `<div class="ways">${linkRow('to-report', here + '&report', '', 'Full report', ['', ''])}${
+        `<div class="ways">${linkRow('to-report', report, '', 'Full report', ['', ''])}${
           all.length > 1 && !other ? linkRow('to-changes', taskTo(t) + '&changes', '', 'Earlier changes', ['', all.length - 1]) : ''
         }</div>`
       : ''

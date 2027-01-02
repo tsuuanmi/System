@@ -32,7 +32,7 @@
 .facts + .facts {
   margin-top: var(--s1);
 }
-/* The name of the goal takes what is left of the line. */
+/* The name of the goal, and that of the change that is shown, takes what is left of its line. */
 .facts > .goal {
   flex: 1 1 12em;
   overflow: hidden;
@@ -68,6 +68,19 @@
   -webkit-line-clamp: 3;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+/* A table that a Worker wrote scrolls in its own frame. */
+.frame {
+  overflow: auto;
+  margin: var(--s4) 0;
+}
+.frame :is(th, td) {
+  min-width: 110px;
+  padding: var(--s2) var(--s6) var(--s2) 0;
+  font-size: var(--small);
+  white-space: normal;
+  vertical-align: top;
 }
 
 /* The changes of a task, each on one line. */

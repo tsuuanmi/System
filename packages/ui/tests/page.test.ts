@@ -4265,7 +4265,7 @@ test('an opened task with one change says without a press how it went, what chan
       Check 2 Not begun
       ! Review 2: The <b>reader</b> gave up. One finding is open.
       Nothing is linked.
-      ### What changed
+      ### What changed as first written, 2 repairs since
       The receipt shows the tax. It stands below the sum. It has two digits. A test holds it. Ran the tests of the shop.
       ### Why
       Buyers ask for the tax. The rest is for the Worker.
@@ -4298,7 +4298,7 @@ test('an opened task with one change says without a press how it went, what chan
       ### Why
       Buyers ask for the tax .
       The rest is for the Worker.
-      ### What changed
+      ### What changed as first written, 2 repairs since
       The receipt shows the tax.
       It stands below the sum. It has two digits.
       A test holds it.
@@ -4334,6 +4334,18 @@ test('an opened task with one change says without a press how it went, what chan
     const report = await reportOf(one)
     assert.deepEqual(names(report), ['Steps', ...parts, ...(workflow === 'research' ? ['What each Worker said'] : [])])
     if (workflow === 'research') assert.match(report, /What each Worker said.*It is so\./)
+  }
+  // After a review alone it says that, and after nothing it says nothing.
+  const first = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) => (one.steps[0].attempts[0].summary = 'It is so.'))
+  const read = shownWork(2, [['review', 'succeeded', [['succeeded', 'codex/1']]]], (one) => (one.workflow = { id: 'review', version: 1 }))
+  for (const [works, says] of [
+    [[first], 'What changed It is so.'],
+    // A repair of a change that the list does not have stands alone.
+    [[{ ...first, repairs: ref(9) }], 'What changed It is so.'],
+    [[first, read], 'What changed as first written, 1 review since It is so.'],
+  ] as const) {
+    const one = await opensChange([...works])
+    for (const html of [taskOf(one), await reportOf(one)]) assert.ok(text(html).includes(says), text(html))
   }
 })
 
@@ -4377,6 +4389,11 @@ test('Why and What changed show the words of the whole text, without a name of w
   }
   // The style shows three lines and a sign that there is more.
   for (const one of ['-webkit-line-clamp:3', 'overflow:hidden']) assert.ok(declared('.three').includes(one), one)
+  // A criterion that is not shown has two lines on the task, as has its reason; the report, which has neither class above it, cuts none.
+  for (const one of ['display:-webkit-box', '-webkit-line-clamp:2', 'overflow:hidden', 'white-space:normal'])
+    assert.ok(`${declared('.proof .need')};${declared('.proof .no .need')}`.includes(one), one)
+  assert.match(declared('.proof .no>.three'), /-webkit-line-clamp:2/)
+  assert.deepEqual([declared('.need'), declared('.line .need'), declared('.rest .need')], ['', '', ''])
 })
 
 test('the text of a Worker and its evidence are drawn from Markdown: a list, a table of bars with its head from the words in brackets, one without, one with marks below its head, and none of two lines or items with one bar each; HTML stays text, and only an https address is a link', async () => {
@@ -4481,6 +4498,11 @@ test('the text of a Worker and its evidence are drawn from Markdown: a list, a t
   )
   const frames = [...html.matchAll(/<div class="frame" id="([^"]*)" role="region" aria-label="[^"]*" tabindex="0"><table>/g)].map(([, id]) => id)
   assert.equal(new Set(frames).size, 6)
+  // Each frame that the scripts write for a table scrolls sideways by itself.
+  const framed = [...SCRIPT.matchAll(/<div class="([\w-]+)" id="[^"]*" role="region" aria-label="Table /g)].map(([, name]) => name!)
+  assert.deepEqual(framed.sort(), ['frame', 'tb'])
+  for (const name of framed) assert.match(STYLE, RegExp(`\\.${name}\\{[^}]*overflow:auto`), name)
+  assert.match(declared('.frame :is(th,td)'), /min-width:110px;.*white-space:normal/)
   // At a glance its words alone stand there, in one paragraph.
   assert.match(partsOf(glance).find(([name]) => name === 'What changed')![1]!, /^Done\. One thing\. A page and a trap\. Rows /)
   assert.doesNotMatch(glance, /<table|<img|href="https:/)
@@ -4678,6 +4700,7 @@ test('a task of several changes has in the list of the earlier ones a line for e
       PR 290 merged, PR 300 open
       Night
       Running for 9 days
+      Change: Title 6
       ### How it went
       06/01
       > 10:00 Writing Running
@@ -4692,7 +4715,7 @@ test('a task of several changes has in the list of the earlier ones a line for e
     list,
     `
       ## Earlier changes
-      All 6 changes: 30 min, $7.00 at API prices
+      All 6 changes: 30 min+, $7.00+ at API prices
       Title 4 PR 300 open 15/01
       Title 8 Repair 08/01
       Title 7 Review 07/01
@@ -4724,7 +4747,7 @@ test('a task of several changes has in the list of the earlier ones a line for e
     glance,
     `
       ## shop Title 1
-      Succeeded
+      ! Failed
       PR 290 merged
       Opus 5.6, Claude 1, Night
       Tokens 3.6K in, 90 out
@@ -7801,6 +7824,25 @@ test('an opened task has two lines of facts below its name, then its steps befor
   })
   await half.settle()
   assert.deepEqual(standing(taskOf(half)).used, ['Sonnet 5.6', 'Tokens 1.4M+ in, 1.32M+ cached, 13.7K+ out', '1 min+', '$1.00+'])
+  // What is said of a Work and of no step is one part of its line, in which each paragraph stands below the other.
+  assert.match(
+    taskOf(half),
+    /<li><span class="at"><\/span><div><div><p class="d">Succeeded.*?<\/p><p class="bad">Its steps could not be read: gone\.<\/p><\/div><\/div><\/li>/,
+  )
+  // So does a try that runs, or that is not confirmed stopped: what it used is not known yet.
+  for (const state of ['running', 'not confirmed stopped']) {
+    const begun = change(2, ['codex/1'], [1])
+    Object.assign(begun.steps[1]!.attempts[0]!, { status: state })
+    Object.assign(begun.steps[1]!, { state: 'running', ms: undefined, costUsd: undefined })
+    const at = await opens(begun)
+    assert.deepEqual(standing(taskOf(at)).used, ['Sonnet 5.6 on Development', 'Tokens 1.4M+ in, 1.32M+ cached, 13.7K+ out', '1 min+', '$1.00+'], state)
+    // A step of which one try ended and one is open has the same in the report.
+    const again = change(1, ['codex/1'], [1])
+    const [only] = again.steps
+    only!.attempts.push({ ...only!.attempts[0]!, status: state as never, usage: undefined } as never)
+    Object.assign(only!, { state: 'running', tries: 2 })
+    assert.match(text(await reportOf(await opens(again))), /Tokens 1\.4M\+ in, 1\.32M\+ cached, 13\.7K\+ out · 1 min\+ · \$1\.00\+/, state)
+  }
   // Of twelve steps all stand there; of fifteen the newest twelve, and a row for the rest leads to the report, which has each.
   for (const [count, first, row] of [
     [12, 'Writing', ''],
@@ -7810,8 +7852,52 @@ test('an opened task has two lines of facts below its name, then its steps befor
     const lines = timeline(taskOf(at))
     assert.deepEqual([lines.length, lines[1]!.split(' | ')[1]], [13, first])
     assert.ok(text(taskOf(at)).includes(`How it went ${row}15/01 `), text(taskOf(at)))
-    assert.equal(/<a class="it" id="to-earlier" href="#goals\?task=shop\/a&#38;report"/.test(taskOf(at)), count > 12)
+    assert.equal(/<a class="it" id="to-earlier" href="#goals\?task=shop\/a&#38;change=w-0*1&#38;report"/.test(taskOf(at)), count > 12)
     assert.equal(timeline(await reportOf(at)).length, count + 1)
+  }
+  // What is said of a Work before these, and of no step, stays on the task: that it was cancelled before any step, or not read.
+  const long13 = await page(
+    lists(
+      [
+        item('a', {
+          works: [
+            oneWork(4, 'succeeded', { repairs: ref(1) }),
+            oneWork(3, 'cancelled', { repairs: ref(1) }),
+            oneWork(2, 'succeeded', { repairs: ref(1) }),
+            oneWork(1),
+          ],
+        }),
+      ],
+      {},
+      noneRuns,
+    ),
+    {
+      item: async () => ({
+        status: 200,
+        body: {
+          works: [
+            change(1, ['codex/1'], [1]),
+            { id: ref(2), failed: 'gone' },
+            shownWork(3, [], (one) => Object.assign(one, { status: 'cancelled', reason: 'a client cancelled the Work' })),
+            { ...change(13, ['codex/1'], [1]), id: ref(4) },
+          ],
+        },
+      }),
+      hash: '#goals?task=shop/a',
+    },
+  )
+  await long13.settle()
+  const kept = timeline(taskOf(long13))
+  assert.match(kept.slice(0, 2).join(), /Its steps could not be read: gone\., \| A client cancelled the Work/)
+  assert.equal(kept.filter((line) => /^\d\d:/.test(line)).length, 12)
+  assert.match(text(taskOf(long13)), /How it went 2 earlier steps /)
+  // The way back from the report is to the row that led there.
+  for (const id of ['to-earlier', 'to-report']) {
+    const focused: string[] = []
+    for (const one of ['to-earlier', 'to-report']) Object.assign(long13.byId(one), { focus: () => focused.push(one) })
+    pressRow(long13, id)
+    long13.go('#goals?task=shop/a')
+    assert.deepEqual(focused, [id])
   }
   // A step is one line: what it has no room for ends with a sign of that, and is whole in the report.
   for (const one of ['white-space:nowrap', 'text-overflow:ellipsis', 'overflow:hidden']) assert.ok(declared('.timeline .how').includes(one), one)
@@ -7833,6 +7919,40 @@ test('an opened task has two lines of facts below its name, then its steps befor
   assert.doesNotMatch(told, /class="three/)
 })
 
+test('an earlier change says at its head how it ended, or that it runs, also where its pull request is merged or closed, and has the question on that pull request', async () => {
+  for (const pulled of ['merged', 'closed', 'open'])
+    for (const [status, says, kind] of [
+      ['failed', 'Failed', 'failed'],
+      ['cancelled', 'Cancelled', ''],
+      ['running', 'Running', 'runs'],
+      ['succeeded', 'Succeeded', ''],
+    ] as const) {
+      const works = [
+        shownWork(1, [['implement', status === 'cancelled' ? 'pending' : status, [[status, 'codex/1']]]], (one) => (one.status = status)),
+        shownWork(2, [['implement', 'running', [['running', 'codex/1']]]], (one) => (one.status = 'running')),
+      ]
+      const pull = { repository: 'example/shop', number: 3 }
+      const at = await page(
+        lists([item('a', { works: [oneWork(2, 'running'), oneWork(1, status, { pull })], pulls: [pullAt(3, pulled), pullAt(4)] })], {}, (answer) => {
+          noneRuns(answer)
+          answer.operator.asked.items = [3, 4].map((number) =>
+            questionOf(`May PR ${number} be merged?`, { item: 'other', pulls: [{ repository: 'example/shop', number, state: 'open' }] }),
+          )
+        }),
+        { item: async () => ({ status: 200, body: { works } }), hash: `#goals?task=shop/a&change=${ref(1)}` },
+      )
+      await at.settle()
+      const html = taskOf(at)
+      assert.match(text(html), /^shop Title 1 /)
+      const where = `${status}, ${pulled}`
+      assert.deepEqual(standing(html).facts, [says, `PR 3 ${pulled}`], where)
+      assert.ok(html.includes(`<span class="st ${kind}">${says}</span>`), where)
+      // Only what is asked on its own pull request, while that is open.
+      assert.equal(/You are asked: May PR 3 be merged\?/.test(text(html)), pulled === 'open', where)
+      assert.doesNotMatch(text(html), /PR 4/, where)
+    }
+})
+
 test('a task with eleven changes shows the newest, or the one that runs, and each other one in a line with its pull request, its state and its day; a press shows that one as the task is shown, also after a read, and each page has the way back to what it came from', async () => {
   const works = Array.from({ length: 11 }, (_, n) =>
     shownWork(n + 1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) =>
@@ -7852,6 +7972,7 @@ test('a task with eleven changes shows the newest, or the one that runs, and eac
     await at.settle()
     assert.equal(changed(), 'Change 11.')
     assert.match(text(taskOf(at)), / Full report Earlier changes 10$/)
+    assert.equal(standing(taskOf(at)).used.at(-1), 'Change: Title 11')
     at.go('#goals?task=shop/a&changes')
     const others = changesOf(taskOf(at))
     // The one with an open pull request is the first of the others.
@@ -7882,11 +8003,26 @@ test('a task with eleven changes shows the newest, or the one that runs, and eac
     at.go(back()[0]!)
     at.go(back()[0]!)
     assert.deepEqual(focused, ['to-report', `work-${ref(3)}`, 'to-changes'])
+    assert.equal(standing(taskOf(at)).used.at(-1), 'Change: Title 11')
     // An address of a change that is not of the task shows the task.
     at.go('#goals?task=shop/a&change=w-0')
     assert.equal(changed(), 'Change 11.')
     at.go('#goals?task=shop/a')
   }
+  // The row leads to the report of the change that is shown, which one that starts meanwhile does not replace.
+  const report = plain(/id="to-report" href="([^"]*)"/.exec(taskOf(at))![1]!)
+  assert.equal(report, `#goals?task=shop/a&change=${ref(11)}&report`)
+  at.go(report)
+  works.push(shownWork(13, [['implement', 'running', [['running', 'codex/1']]]], (one) => (one.status = 'running')))
+  Object.assign(shown, lists([item('a', { works: [oneWork(13, 'running'), ...rows], pulls })], {}, noneRuns))
+  at.press({ now: '1' })
+  await at.settle()
+  assert.equal(changed(), 'Change 11.')
+  assert.match(text(taskOf(at)), /^Full report Development: Title 11 /)
+  at.go('#goals?task=shop/a')
+  at.press({ older: 'again' })
+  await at.settle()
+  assert.equal(standing(taskOf(at)).used.at(-1), 'Change: Title 13')
   // The failure of the newest Work stands there without a press, also where it mends the oldest change.
   const mend = shownWork(12, [['implement', 'failed', [['failed', 'codex/1']]]], (one) =>
     Object.assign(one, { status: 'failed', repairs: ref(1), reason: 'step implement failed: no room' }),
@@ -7897,7 +8033,7 @@ test('a task with eleven changes shows the newest, or the one that runs, and eac
     hash: '#goals?task=shop/a',
   })
   await late.settle()
-  assert.match(text(taskOf(late)), / Repair Failed Repair: No room\. .*What changed Change 1\. /)
+  assert.match(text(taskOf(late)), / Repair Failed Repair: No room\. .*What changed as first written, 1 repair since Change 1\. /)
 })
 
 test('the page Work is two parts, Tasks and Research, each flat under its heading: what runs, failed or waits for the operator has a row, the rest a row with its number that opens as a list beside it, and a goal and its Topics say "Asking", "Paused", their points or "Done"', async () => {

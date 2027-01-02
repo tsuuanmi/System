@@ -136,7 +136,14 @@ addEventListener('hashchange', () => {
       is = inTask()
     // The way back within a task is to the row that led to what was left.
     if (now.task && String(now.task) === String(left0.task) && is.part !== 'report')
-      want = was.part && !is.part && was.at === is.at ? 'to-' + was.part : was.at && is.part ? 'work-' + was.at : want
+      want =
+        was.part && !is.part && (!is.at || was.at === is.at)
+          ? was.part === 'report' && came === 'to-earlier'
+            ? came
+            : 'to-' + was.part
+          : was.at && is.part
+            ? 'work-' + was.at
+            : want
     // The way back to the page, or to the goal or the list that holds it, is to the row of what was left.
     if (!now.t && !now.task && (!wide() || !onList())) {
       if (!now.x && !now.list && !now.rest) want = row ?? want
