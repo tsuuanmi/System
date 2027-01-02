@@ -455,6 +455,8 @@ test('of a Project that is not given to the Host no file changes, whatever waits
     rmSync(s.file('research/flow.yml'))
     if (flow) s.put('research/flow.yml', flow)
     s.put('research/outcomes.yml', [outcome(1), outcome(2, { state: 'approved' })])
+    s.approve()
+    s.put('research/directions/shoals.yml', { title: 'Shoals', goal: 'Know them.', state: 'approved', topics: ['depths'] })
     s.word(1, { kind: 'pause', direction: 'tides' })
     s.word(2, { kind: 'heron' })
     s.put('research/state/.word.json', '{}')
@@ -467,7 +469,7 @@ test('of a Project that is not given to the Host no file changes, whatever waits
         })
     const before = tree()
     assert.equal((await turn(s.home, s.host)).size, 0)
-    assert.deepEqual([tree(), s.list], [before, []])
+    assert.deepEqual([tree(), s.list, s.judged], [before, [], []])
   }
 })
 
@@ -532,6 +534,50 @@ test('an approved outcome is one item of the work list with its words, and it is
     },
   })
   assert.equal(shown()[0][1], 'dropped')
+})
+
+test('a word that would make a list too large waits alone, and one whose name is too long for a file is refused: the later ones are done', async () => {
+  const s = garden()
+  const big = (n: number, size: number) => outcome(n, { state: 'dropped', why: 'x'.repeat(size) })
+  s.put('research/outcomes.yml', [big(1, 1024 * 1024 - 600)])
+  // Of very low evidence, so that no look offers it.
+  const held = outcome(2, { level: 'very low' })
+  s.put('research/held.yml', [held])
+  s.word(1, { kind: 'answer', topic: 'tables', outcome: 'O2', said: 'later', why: 'y'.repeat(900) })
+  s.word(2, { kind: 'feedback', topic: 'q'.repeat(300), text: 'Shorter.' })
+  s.word(3, { kind: 'pause', direction: 'q'.repeat(252) })
+  // Of this one the file can be there, and no name with an ending more.
+  const longest = 'q'.repeat(251)
+  s.put(`research/directions/${longest}.yml`, DIRECTION)
+  s.word(4, { kind: 'pause', direction: longest })
+  for (const _ of [1, 2]) {
+    assert.match((await s.look())!, /a word of the operator is not carried out yet: a list of the outcomes would be over 1 MiB/)
+    assert.deepEqual([s.names(), existsSync(s.file('research/state/.word.json'))], [[files(1), files(4), files(2, 3)], false])
+  }
+  assert.deepEqual(
+    [2, 3].map((n) => s.moved(n).taken.why),
+    ['the Topic has a name that is too long', 'the direction has a name that is too long'],
+  )
+  assert.deepEqual([s.yml(`directions/${longest}.yml`).state, s.yml('held.yml')], ['paused', [held]])
+  s.put('research/outcomes.yml', [big(1, 10)])
+  await s.look()
+  assert.deepEqual([s.names()[0], s.yml('outcomes.yml')[1].state], [[], 'later'])
+})
+
+test('a word that waits and an approval that is not on the work list are told of the Project too, which may have no outline', async () => {
+  const s = garden()
+  rmSync(s.file('research/topics'), { recursive: true })
+  s.put('research/directions/winds.yml', 'title: [')
+  s.put('research/outcomes.yml', [outcome(1, { state: 'approved' })])
+  s.word(1, { kind: 'pause', direction: 'winds' })
+  const stands = await turn(s.home, { ...s.host, list: async () => ({ refused: 'no list' }) })
+  assert.deepEqual([...stands.keys()], ['garden/directions/'])
+  assert.match(
+    stands.get('garden/directions/')!,
+    /^a word of the operator is not carried out yet: the direction cannot be used: [^;]*; what was approved is not all on the work list: no list$/,
+  )
+  rmSync(s.file('research/inbox'), { recursive: true })
+  assert.equal((await turn(s.home, s.host)).size, 0)
 })
 
 test('more words than a look reads of any other directory are all done in one, also one whose file has the longest name', async () => {

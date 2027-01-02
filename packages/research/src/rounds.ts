@@ -4,7 +4,7 @@
  * rounds a Work writes the report of what stands (`report.ts`), and the best of what came of it is offered (`outcomes.ts`). `flow.yml`
  * of the Project says that the Host does it, and `state/<topic>.json` is what is remembered of a Topic. This is the one reader and
  * writer of both, and the one of the Host that writes a report into `learning/<topic>.yml`. A look begins with what the operator said
- * and approved (`words.ts`).
+ * and approved (`words.ts`), and ends with the first outlines of a direction (`outlines.ts`).
  * Its caller gives it the Works. It reads and writes files in turn, so it runs in a thread of its own (`turn.ts`).
  */
 import { lstatSync, mkdirSync, readdirSync } from 'node:fs'
@@ -13,7 +13,7 @@ import type { Result } from '@system/api'
 import { topicIn } from '@system/api/questions'
 import { z } from 'zod'
 import { gathered, type Answer, type Gathered } from './answers.ts'
-import { below, codeOf, isMap, MOST_FILE, parsed, read, Refused, refused, ymls } from './files.ts'
+import { below, isMap, MOST_FILE, parsed, read, refused, whyOf, ymls } from './files.ts'
 import { createInbox, type Inbox } from './inbox.ts'
 import { changesOf, judgeable, judgementTask, outcomeOf, placesOf, refusedBefore, reopen, settle, withinLimit, type Changes, type Outline } from './judge.ts'
 import {
@@ -36,11 +36,13 @@ import {
 } from './learning.ts'
 import { hold, listsOf, newOf, offer, yamlOf } from './outcomes.ts'
 import { MARK, maskOf, privateIn, wordsOf, type Names } from './private.ts'
-import { eventLine, keyOf, lackOf, planOf, said, stepKeyOf, taskOf, textsOf, type Asked, type Plan } from './question.ts'
-import { append, edited, writeWhole } from './records.ts'
+import { eventLine, keyOf, lackOf, planOf, said, taskOf, textsOf, type Asked, type Plan } from './question.ts'
+import { append, bytesOf, edited, writeState, writeWhole } from './records.ts'
+import { elsewhere, outlineDirections } from './outlines.ts'
 import { basisOf, refusalOf, reportOf, reportTask, type Basis, type Given, type Proposed } from './report.ts'
 import type { Row } from './results.ts'
-import { carryApproved, carryWords } from './words.ts'
+import { laterOf, think, timeOf, trying, type Trying } from './think.ts'
+import { carryApproved, carryWords, waitsFor } from './words.ts'
 
 const HOUR_MS = 3_600_000
 /** How long a round waits for an answer after a Worker began on it, and a Schedule's Question for a round. */
@@ -48,29 +50,9 @@ const HOURS = 6
 const A_DAY = 12
 /** The most results from before the outline that its first round takes in. */
 const BEFORE = 12
-/** The state holds every Task that was sent, so it grows past what another file may have. */
-const MOST_STATE = 64 * 1024 * 1024
-/** How often a judgement or a report is asked for in a row, and how long it then waits until it is asked for again. */
-const IN_A_ROW = 2
-const AGAIN_MS = 24 * HOUR_MS
 /** Of a Topic that nothing is left to do for. */
 const NOT_ACTIVE = 'the state of its outline is not active'
 
-/** A Work that is asked to think, for a judgement or a report: again until an answer is taken. */
-interface Trying {
-  /** Which one it is. */
-  try: number
-  key?: string
-  task?: Record<string, unknown>
-  /** Where it runs: what a second submission has to repeat. */
-  repository?: string
-  commit?: string
-  work?: string
-  /** Why the last answer was not taken. */
-  why?: string
-  /** When the last try of a row was refused. */
-  failed?: string
-}
 /** The judgement of a round that has its answers: what was taken out of them, and the Works that these came from. */
 interface Judging extends Trying, Gathered {
   read: string[]
@@ -146,16 +128,6 @@ const question = z.looseObject({
 })
 const map = z.record(text, z.looseObject({}))
 const texts = z.array(text)
-const trying = z.looseObject({
-  try: z.int().positive(),
-  key: text.optional(),
-  task: z.record(text, z.unknown()).optional(),
-  repository: text.optional(),
-  commit: text.optional(),
-  work: text.optional(),
-  why: text.optional(),
-  failed: time.optional(),
-})
 const judging = trying.extend({ claims: map, proposals: map, closed: texts, read: texts })
 const points = z.record(text, z.looseObject({ state: text, level: text }))
 const reporting = trying.extend({
@@ -226,9 +198,9 @@ export interface Host {
   task(id: string): Promise<{ title: string; goal: string; context?: string } | undefined>
   /** Admits the Work of this key, or finds it. `refused` is why the Host takes none now. */
   submit(order: Order): Promise<{ work: string } | { refused: string }>
-  /** Where a judgement or a report runs, or what is missing for one. */
+  /** Where a judgement, a report or the first outlines are made, or what is missing for one. */
   place(): Promise<{ repository: string; commit: string } | { missing: string }>
-  /** Admits the judgement or the report of this key, or finds it, as `submit` does. */
+  /** Admits the Work for one of these, of this key, or finds it, as `submit` does. */
   judge(order: JudgeOrder): Promise<{ work: string } | { refused: string }>
   /** What an Artifact says, or nothing where it cannot be read. */
   text(artifact: string): Promise<string | undefined>
@@ -265,14 +237,6 @@ export function flowOf(project: string): { aDay: number } | { fault: string } | 
   return Number.isSafeInteger(aDay) && (aDay as number) >= 0 ? { aDay: aDay as number } : { fault: 'aDay of flow.yml is no whole number from 0 on' }
 }
 
-function bytesOf(research: string, topic: string): Buffer | undefined {
-  const directory = below(research, 'state')
-  const path = join(directory ?? research, `${topic}.json`)
-  const stat = directory === undefined ? undefined : lstatSync(path, { throwIfNoEntry: false })
-  if (stat && !stat.isFile()) throw refused('is a link or no file')
-  return stat && read(path, 'it', MOST_STATE)?.bytes
-}
-
 /** What is remembered of a Topic: a Topic without a file has no rounds. What is not known here stays in it. */
 export function readState(research: string, topic: string): { state: State; bytes: Buffer | undefined } {
   const bytes = bytesOf(research, topic)
@@ -290,12 +254,6 @@ export function readState(research: string, topic: string): { state: State; byte
 }
 
 const written = (state: State) => `${JSON.stringify(state, null, 2)}\n`
-function writeState(research: string, topic: string, contents: string): void {
-  const directory = join(research, 'state')
-  mkdirSync(directory, { recursive: true })
-  writeWhole(join(directory, `${topic}.json`), contents)
-}
-
 /** Adds the line for a Question of a round, which is known by its Work. */
 function record(research: string, topic: string, at: string, { direction, ...what }: Record<string, unknown> & { work: string }): void {
   const marks = ['"kind": "question"', `"topic": ${JSON.stringify(topic)}`, `"work": ${JSON.stringify(what.work)}`]
@@ -445,24 +403,24 @@ function scheduledTitles(projects: string, project: string, topic: string): Set<
   return titles
 }
 
-/** The results under the Topic, and under those that its outline was made from: those that name it, and those of a Schedule whose Question is one of it. Newest first. */
+/** The results of a Project under one of its Topics: those that name it, and those of a Schedule whose Question is one of it. */
+async function rowsUnder(projects: string, project: string, topic: string, host: Host): Promise<Row[]> {
+  const titles = scheduledTitles(projects, project, topic)
+  return (await host.results(project)).filter((row) => row.topic === topic || (row.title !== undefined && titles.has(row.title)))
+}
+/** The results under the Topic, and under those that its outline was made from. Newest first. */
 async function resultsUnder({ project, topic, projects, outline }: Topic, host: Host): Promise<Row[]> {
   const from = listOf(outline.from, 'from', (one, nth) => {
-    const [, where, name] = /^([A-Za-z0-9_-][A-Za-z0-9._-]*)\/([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(needed(one, nth)) ?? []
-    if (where === undefined || name === undefined) throw refused(`${nth} names no Topic`)
-    return { where, name }
+    const named = elsewhere(needed(one, nth))
+    if (!named) throw refused(`${nth} names no Topic`)
+    return named
   })
   const found = new Map<string, Row>()
-  for (const { where, name } of [{ where: project, name: topic }, ...from]) {
-    const titles = scheduledTitles(projects, where, name)
-    for (const row of await host.results(where)) if (row.topic === name || (row.title !== undefined && titles.has(row.title))) found.set(row.work, row)
-  }
+  for (const { where, name } of [{ where: project, name: topic }, ...from])
+    for (const row of await rowsUnder(projects, where, name, host)) found.set(row.work, row)
   return [...found.values()].sort((a, b) => Date.parse(b.admittedAt) - Date.parse(a.admittedAt))
 }
 
-/** Why the last answer was refused, and when it is asked for again. */
-const laterOf = ({ why, failed }: Trying, sooner = '') =>
-  `${why}; it is asked for again ${sooner}from ${new Date(Date.parse(failed!) + AGAIN_MS).toISOString().slice(0, 16)}Z on`
 const SOONER = 'after the next round, or '
 const unwritten = (why: string) => `no new report is written, and the present page stays as it is (${why})`
 const rests = (n: number, why?: string) =>
@@ -497,9 +455,6 @@ function heldBy({ topic, direction, state }: Topic, holdAt: number, shown: Inbox
   if (words.some((at) => at !== undefined && moment(at) > moment(own.began))) return undefined
   return `${wait} ${wait === 1 ? 'result of its direction waits' : 'results of its direction wait'} for the operator's answer: no round of its own is opened before the next word of the operator`
 }
-
-/** The time as the files have it, in UTC. */
-const timeOf = (host: Host) => `${new Date(host.now()).toISOString().slice(0, 19)}Z`
 
 /** Takes the Topic one step on. The answer is why it stands still, or nothing while a round runs. `shown` is what the files of its Project say. */
 async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown']): Promise<string | undefined> {
@@ -582,100 +537,26 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
     keep()
     return `round ${round.n} is judged: the next look goes on from there`
   }
-  /**
-   * Has a Work think, one step a look, and carries its answer out: `true` once that was done, else why it stands still, or nothing while
-   * the Work runs. An answer that is refused is asked for once more with the reason, and later in a new row.
-   */
-  const think = async <T extends Trying>(
-    one: T | undefined,
-    of: {
-      /** What it is called, in a reason. */
-      name: string
-      /** The name of the step in the key of its Works. */
-      step: string
-      /** Remembers it in the state. */
-      put(one: T): void
-      /** What a new row starts from. */
-      begin(): Promise<Omit<T, 'try'>>
-      /** Its Task; `why` of it is why the last answer was not taken, and `task` the Task of that one. */
-      task(one: T): Record<string, unknown>
-      /** Carries the answer out, or says why it is not taken. */
-      take(one: T, work: string, answer: string): string | undefined
-      rests(why: string): string
-      /** Whether a row that failed is over, whatever the time, and how that is told. */
-      isOver?(one: T): boolean
-      sooner?: string
-    },
-  ): Promise<true | string | undefined> => {
-    if (one?.failed !== undefined && !of.isOver?.(one)) {
-      const again = Date.parse(one.failed) + AGAIN_MS
-      if (host.now() < again) return of.rests(laterOf(one, of.sooner))
-    }
-    if (one?.work !== undefined && one.failed === undefined) {
-      const { work: id } = one
-      const work = await host.work(id)
-      if (work?.status === 'running') return undefined
-      if (work) {
-        const isDone = work.status === 'succeeded'
-        const answer = isDone && work.result !== undefined ? await host.text(work.result) : ''
-        if (answer === undefined) return of.rests(`the answer of the ${of.name} cannot be read`)
-        const why = isDone ? of.take(one, id, answer) : `${id} không xong`
-        if (why === undefined) return true
-        const { key: _, repository: __, commit: ___, work: ____, ...rest } = one
-        one = { ...rest, why } as T
-        of.put(one)
-        if (one.try % IN_A_ROW === 0) {
-          delete one.task
-          one.failed = now()
-          keep()
-          return of.rests(laterOf(one, of.sooner))
-        }
-        one.try++
-      }
-      // A Host that holds no such Work never had the answer: it is asked for by the same key.
-      else delete one.work
-    }
-    if (one?.repository === undefined || one.commit === undefined || one.failed !== undefined) {
-      const place = await host.place()
-      if ('missing' in place) return of.rests(place.missing)
-      // One that the Host did not take is asked for as it is, unless it holds what became private since.
-      if (one?.key !== undefined && one.failed === undefined && !isPrivate(textsOf(one.task!))) Object.assign(one, place)
-      else {
-        const next: T = one !== undefined && one.failed === undefined ? one : ({ try: (one?.try ?? 0) + 1, ...(await of.begin()) } as T)
-        const task = of.task(next)
-        one = { ...next, key: stepKeyOf(project, topic, of.step, next.try, task), task, ...place }
-        of.put(one)
-      }
-    }
-    // The request is on disk before the Work is asked for.
-    keep()
-    const { key, task, repository, commit } = one as Required<Trying>
-    const receipt = await host.judge({ key, topic, repository, commit, task })
-    if ('refused' in receipt) {
-      // None was admitted, so it may be asked for at the place that the settings name by then.
-      delete one.repository
-      keep()
-      return of.rests(`the Host did not take the ${of.name}: ${receipt.refused}`)
-    }
-    one.work = receipt.work
-    keep()
-    return undefined
-  }
+  const asker = { host, project, topic, isPrivate, keep }
   const judge = async (round: Round): Promise<string | undefined> => {
-    const came = await think<Judging>(round.judging, {
-      name: 'judgement',
-      step: `review-${round.n}`,
-      put: (one) => (round.judging = one),
-      begin: () => gather(round),
-      task({ claims, proposals, why }) {
-        const outlined = judgeable(outline)
-        // One that the page could not show would refuse each judgement.
-        outlineOf(project, outline, `${topic}.yml`)
-        return judgementTask(outlined, found.aims, state, { claims, proposals }, questions(), since(), today(), mask, why)
+    const came = await think<Judging>(
+      round.judging,
+      {
+        name: 'judgement',
+        step: `review-${round.n}`,
+        put: (one) => (round.judging = one),
+        begin: () => gather(round),
+        task({ claims, proposals, why }) {
+          const outlined = judgeable(outline)
+          // One that the page could not show would refuse each judgement.
+          outlineOf(project, outline, `${topic}.yml`)
+          return judgementTask(outlined, found.aims, state, { claims, proposals }, questions(), since(), today(), mask, why)
+        },
+        take: (one, work, answer) => carryOut(round, one, work, answer),
+        rests: (why) => rests(round.n, why),
       },
-      take: (one, work, answer) => carryOut(round, one, work, answer),
-      rests: (why) => rests(round.n, why),
-    })
+      asker,
+    )
     return came === true ? finish(round) : came
   }
 
@@ -729,26 +610,30 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
     const isDue = isReportDue(state, outline, today())
     const rounds = state.rounds.length
     if (!isDue && (!one || one.failed !== undefined)) return one && unwritten(laterOf(one, SOONER))
-    const came = await think<Reporting>(one, {
-      name: 'report',
-      step: `report-${one !== undefined && one.failed === undefined ? one.rounds : rounds}`,
-      put: (one) => (state.reporting = one),
-      begin: async () => ({ rounds, basis: basisNow(), page: writerNow() }),
-      task(next) {
-        const { task, why } = next
-        const refusal = why === undefined ? [] : [refusedBefore(mask(why))]
-        const again = (task: Record<string, unknown>) => ({ ...task, constraints: [...(task.constraints as string[]), ...refusal] })
-        // It is told what it was told before, unless that holds what became private since.
-        if (task && !isPrivate(textsOf(task))) return again(task)
-        next.basis = basisNow()
-        const { every, held } = listsOf(research)
-        return again(reportTask(given(), [...every, ...held], said(presentPage(projects, project, topic).note), mask))
+    const came = await think<Reporting>(
+      one,
+      {
+        name: 'report',
+        step: `report-${one !== undefined && one.failed === undefined ? one.rounds : rounds}`,
+        put: (one) => (state.reporting = one),
+        begin: async () => ({ rounds, basis: basisNow(), page: writerNow() }),
+        task(next) {
+          const { task, why } = next
+          const refusal = why === undefined ? [] : [refusedBefore(mask(why))]
+          const again = (task: Record<string, unknown>) => ({ ...task, constraints: [...(task.constraints as string[]), ...refusal] })
+          // It is told what it was told before, unless that holds what became private since.
+          if (task && !isPrivate(textsOf(task))) return again(task)
+          next.basis = basisNow()
+          const { every, held } = listsOf(research)
+          return again(reportTask(given(), [...every, ...held], said(presentPage(projects, project, topic).note), mask))
+        },
+        take: takeReport,
+        rests: unwritten,
+        isOver: (failed) => failed.rounds < rounds,
+        sooner: SOONER,
       },
-      take: takeReport,
-      rests: unwritten,
-      isOver: (failed) => failed.rounds < rounds,
-      sooner: SOONER,
-    })
+      asker,
+    )
     if (came !== true) return came
     const { after, work } = state.reporting!
     return publish(after!, work!)
@@ -966,12 +851,7 @@ function topicOf(home: string, projects: string, project: string, research: stri
   if (outline.state !== 'active' && !(outline.state === 'done' && isUnfinished(research, topic, outline, today))) return NOT_ACTIVE
   const direction = of('the outline', () => needed(outline.direction, 'direction'))
   // Before the direction is read: a press that is carried out in between is in the direction by then.
-  let waits: string | undefined
-  try {
-    waits = createInbox(home, 'session').waitingState(project, research, direction)
-  } catch (error) {
-    throw refused(`research/inbox cannot be used, and a pause may wait there: ${whyOf(error)}`)
-  }
+  const waits = waitsFor(home, project, research, direction)
   const found = of('its direction', () => {
     if (/[/\\\0]/.test(direction)) throw refused('the outline names none')
     const directions = below(research, 'directions')
@@ -987,8 +867,6 @@ function topicOf(home: string, projects: string, project: string, research: stri
   return { project, topic, projects, research, outline, written, direction, aims: found, plan, words, state, bytes, word }
 }
 
-const whyOf = (error: unknown) => (error instanceof Refused ? error.message.trim() : `a file could not be read or written (${codeOf(error)})`)
-
 /** The most of its own Questions that the Topic asks in a day: the outline may name another number than the Project. */
 function dayOf({ outline: { a_day: own } }: Topic, aDay: number): number {
   if (own === undefined || own === null) return aDay
@@ -996,9 +874,13 @@ function dayOf({ outline: { a_day: own } }: Topic, aDay: number): number {
   return own as number
 }
 
+/** The key of why something is left undone of a direction, or of the directions of the Project as a whole. No Topic has one of this form. */
+export const standsKey = (project: string, direction = '') => `${project}/directions/${direction}`
+
 /**
  * One look at every Topic of each Project that is given to the Host. The answer says why a Topic stands still, by
- * `<project>/<topic>`, or by `<project>` alone for all of it, in no word of a file; of a Topic whose round runs it says nothing.
+ * `<project>/<topic>`, or by `<project>` alone for all of it, and what is left undone of its directions, by `standsKey`. It is told in
+ * no word of a file; of a Topic whose round runs it says nothing.
  */
 export async function turn(home: string, host: Host): Promise<Map<string, string | undefined>> {
   const stands = new Map<string, string | undefined>()
@@ -1043,6 +925,18 @@ export async function turn(home: string, host: Host): Promise<Map<string, string
       }
       // An answer may have made room, and a judgement changed a level, whether or not a report was written.
       await quietly('what came of the reports is not sorted', () => offer(research, timeOf(host)))
+      // After the Topics: the next look asks the first Questions of an outline that is written now.
+      await quietly('the outlines of its directions are not looked at', async () => {
+        const projects = join(directory, '..')
+        const reader = {
+          page: (where: string, topic: string) => presentPage(projects, where, topic),
+          rows: (where: string, topic: string) => rowsUnder(projects, where, topic, host),
+        }
+        for (const [direction, why] of await outlineDirections({ home, project, projects, research, host, reader }))
+          stands.set(standsKey(project, direction), why)
+      })
+      // Of the whole Project: it may have no outline yet.
+      if (left.length) stands.set(standsKey(project), left.join('; '))
       if (left.length) for (const key of own) stands.set(key, [stands.get(key), ...left].filter(isText).join('; '))
     } catch (error) {
       stands.set(project, whyOf(error))

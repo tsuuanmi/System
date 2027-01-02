@@ -4,11 +4,11 @@ covers: [packages/research/src/words.ts, packages/research/src/directions.ts, pa
 ---
 # Directions of research
 
-The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). Where the Host asks the Questions, it writes the [state of a round](rounds.md), what a [judgement](judgement.md), the [limit of a point or a word of the operator](rounds.md#when-a-point-is-settled) makes of an outline, the [reports and what came of them](report.md#where-it-goes), and [what the operator said](#when-the-host-carries-a-word-out). The first outline of a Topic, and every file of another Project, a program outside the Host writes. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
+The files are `projects/<project>/research/` and `projects/<project>/learning/` of the Host home ([their form](../src/learning.ts)). Where the Host asks the Questions, it writes the [state of a round](rounds.md), what a [judgement](judgement.md), the [limit of a point or a word of the operator](rounds.md#when-a-point-is-settled) makes of an outline, the [reports and what came of them](report.md#where-it-goes), and [what the operator said](#when-the-host-carries-a-word-out). It also writes the [first outlines](outlines.md) of a direction. Every file of another Project a program outside the Host writes. The [dashboard](../../ui/docs/what-it-shows.md#research) and these operations read them with one reader, and leave the operator's words with [one writer](../src/inbox.ts).
 
 | Operation | It gives |
 | --- | --- |
-| `direction.list` | The directions and the results, of one Project or of all. `waiting` gives only what waits for the operator |
+| `direction.list` | The directions and the results, of one Project or of all. `waiting` gives only what waits for the operator. `stands` says [what a look left undone](rounds.md#see-where-a-topic-stands), on every page of the list |
 | `topic.show` | The outline and the joined report of a Topic, what was said about it, in `refused` the feedback on it that was not carried out, and in `flow` its [newest round](rounds.md#see-where-a-topic-stands) where the Host asks its Questions |
 | `research.say` | One file in `inbox/`, for one thing the operator said |
 
@@ -57,11 +57,11 @@ In a Project that is [given to the Host](rounds.md#give-a-project-to-the-host), 
 
 Every other field stays. The file then goes to `inbox/taken/` or `inbox/refused/` [with `taken` added](../../ui/docs/answer-research.md#the-file-of-a-press), and `research/events.jsonl` gets one line `said`. In that line an email, a path of a home and what else [is private by its form](rounds.md#what-is-not-sent) is `[private]`.
 
-**A word is refused** where its form is wrong, a file of its name is in `taken/` already, what it is about is not there, has no plain name or is a link, the outcome does not take the answer in its state, or a direction of the same name is there. The next words are carried out.
+**A word is refused** where its form is wrong, a file of its name is in `taken/` already, what it is about is not there, has no plain name or one too long for a file, or is a link, the outcome does not take the answer in its state, or a direction of the same name is there. The next words are carried out.
 
 **A file that may hold a pause is not refused.** The Host knows that a file holds none only when it is a JSON map whose `kind` is a text other than `pause`. Such a file with a fault in it is refused. Any other one that cannot be read stays where it is: text that is no JSON, a map without a `kind`, a pause without its `direction`, a file over 1 MiB, a link. The other words are carried out, and no Topic of the Project goes on until somebody mends or removes that file. `topic.show` names it in `unread`.
 
-**A word waits** while the direction, outline or list that it is about is there and cannot be used. `stands` of the Topics says so, and a look after that file was mended carries the word out.
+**A word waits** while the direction, outline or list that it is about is there and cannot be used, and an answer also while it would make the list of the outcomes larger than 1 MiB. `stands` of `direction.list` and of the Topics says so, and a look after that file was mended carries the word out. The words after it do not wait.
 
 **Each word is done once.** Before its change is written the word stands in `research/state/.word.json`, and a look that finds that file ends the word first. Let a look finish it before you take the Project back or go back to an earlier release: nobody else reads that file.
 

@@ -12,6 +12,9 @@ export class Refused extends Error {}
 export const refused = (why: string) => new Refused(why)
 export const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? 'unknown error'
 
+/** What is told of a fault, in no word of a file. */
+export const whyOf = (error: unknown) => (error instanceof Refused ? error.message.trim() : `a file could not be read or written (${codeOf(error)})`)
+
 /** The most a file may hold: parsing a larger one would hold the reader. */
 export const MOST_FILE = 1024 * 1024
 

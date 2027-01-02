@@ -10,8 +10,8 @@
  * is a Topic of a direction whose ID is no plain one. Only what the page shows is given, to an operation too: a direction can hold what is
  * private.
  *
- * In a Project that is given to the Host its looks write the pages, the outcomes, what a judgement makes of an outline and what the
- * operator said (`words.ts`). All else here a program outside the Host writes.
+ * In a Project that is given to the Host its looks write the pages, the outcomes, the first outlines (`outlines.ts`), what a judgement
+ * makes of an outline and what the operator said (`words.ts`). All else here a program outside the Host writes.
  */
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'

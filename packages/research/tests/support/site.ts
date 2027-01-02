@@ -24,7 +24,8 @@ export const OUTLINE = {
     { id: 'P3', ask: 'Who prints it?', state: 'open' },
   ],
 }
-export const DIRECTION = { title: 'Tides', goal: 'Know the tides.', state: 'approved', reject: ['a forum'] }
+/** Its first outlines were written, so that no look asks for them. */
+export const DIRECTION = { title: 'Tides', goal: 'Know the tides.', state: 'approved', reject: ['a forum'], outlined: '2026-12-30T00:00:00Z' }
 export const waits = (n: number, more: object = {}) => ({
   point: 'P1',
   title: `Table ${n}?`,
