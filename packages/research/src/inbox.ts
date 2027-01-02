@@ -6,12 +6,13 @@
  * `inbox/taken/` or `inbox/refused/` with `taken` added. Until then what is read is given as if it was done, so that a press shows at
  * once and after a reload, and the rounds (`rounds.ts`) follow it. A press that was refused is told for a week or until a later one about
  * the same thing, without the reason of the file. While `inbox/taken/` cannot be read none is told, but that is.
+ * Which directions hold for what the operator did not answer yet is counted here too, with the answers that wait (`holdOf`).
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { below, codeOf, isMap, MOST_LISTED, read, Refused, refused } from './files.ts'
-import { answeredAt, eachProject, isBuilt, isPlain, isText, isTime, readLearning, tried, type Learning } from './learning.ts'
+import { below, codeOf, isMap, MOST_LISTED, read, Refused, refused, whyOf } from './files.ts'
+import { answeredAt, eachProject, isBuilt, isPlain, isText, isTime, mapOf, readLearning, textOf, tried, type Learning } from './learning.ts'
 
 /** The most files that wait in one `inbox/`. */
 export const MOST_WAITING = 50
@@ -379,3 +380,46 @@ export function createInbox(home: string, by: 'dashboard' | 'session', { now = D
   }
 }
 export type Inbox = ReturnType<typeof createInbox>
+
+/**
+ * Why a direction holds, or nothing while fewer than `holdAt` of its results wait for the operator: the one count, for the rounds, the
+ * Schedules and the page. `topic` counts as one of the direction also where its outline is not among those that were read. Where the results cannot
+ * be read it holds, and has no `came`.
+ */
+export function holdOf({ outlines, results, refused: left }: Learning['research'], direction: string, topic: string, holdAt: number) {
+  const unread = left.find((one) => one.file === 'research/outcomes.yml')?.why
+  if (unread !== undefined) return { why: `research/outcomes.yml cannot be used: ${unread}` }
+  const under = outlines.filter((one) => one.direction === direction)
+  const topics = new Set([topic, ...under.map((one) => one.topic)])
+  const came = results.filter((one) => topics.has(one.topic))
+  const wait = came.filter(({ kind, state }) => state === 'proposed' && isBuilt(kind)).length
+  if (wait < holdAt) return undefined
+  return { why: `${wait} ${wait === 1 ? 'result of its direction waits' : 'results of its direction wait'} for the operator's answer`, under, topics, came }
+}
+
+/** The direction that the outline of each of these Topics names, or why that is not known; nothing of one without an outline or a direction. */
+function directionsOf(home: string, project: string, topics: string[]): { topic: string; direction?: string; why?: string }[] {
+  return topics.flatMap((topic): ReturnType<typeof directionsOf> => {
+    try {
+      const research = below(join(home, 'projects', project), 'research')
+      const outlines = research === undefined ? undefined : below(research, 'topics')
+      const direction = textOf(outlines === undefined ? undefined : mapOf(join(outlines, `${topic}.yml`))?.direction, 'direction')
+      return direction === undefined ? [] : [{ topic, direction }]
+    } catch (error) {
+      return [{ topic, why: `its outline cannot be used: ${whyOf(error)}` }]
+    }
+  })
+}
+/** Those of these Topics that can be held: their outline names a direction, or cannot be read. */
+export const directedTopics = (home: string, project: string, topics: string[]) => directionsOf(home, project, topics).map(({ topic }) => topic)
+
+/** Those of these Topics whose direction holds, each with why. One without an outline, or whose outline names no direction, never does, and none with a `holdAt` of 0. */
+export function heldTopics(home: string, project: string, topics: string[], holdAt: number): { topic: string; why: string }[] {
+  if (!holdAt) return []
+  let said: Learning['research'] | undefined
+  return directionsOf(home, project, topics).flatMap(({ topic, direction, why }) => {
+    if (direction === undefined) return [{ topic, why: why! }]
+    const hold = holdOf((said ??= createInbox(home, 'session').shown(project).learning.research), direction, topic, holdAt)
+    return hold ? [{ topic, why: hold.why }] : []
+  })
+}

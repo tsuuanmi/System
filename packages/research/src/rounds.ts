@@ -13,7 +13,7 @@ import type { Result } from '@system/api'
 import { z } from 'zod'
 import { gathered, type Answer, type Gathered } from './answers.ts'
 import { below, isMap, MOST_FILE, parsed, read, refused, whyOf, ymls } from './files.ts'
-import { createInbox, type Inbox } from './inbox.ts'
+import { createInbox, holdOf, type Inbox } from './inbox.ts'
 import {
   changesOf,
   judgeable,
@@ -411,25 +411,21 @@ const rests = (n: number, why?: string) =>
   `round ${n} has its answers, and is not judged${why === undefined ? '' : ` (${why})`}: until it is, nothing more is asked`
 
 /**
- * Why the Topic opens no round but one by hand, or nothing where it may: enough results of its direction wait for the operator, who said
- * nothing on the direction since the Topic last opened a round of its own. A Question of its own has no `by`.
+ * Why the Topic opens no round but one by hand, or nothing where it may: its direction holds, and the operator said nothing on it since the
+ * Topic last opened a round of its own. A Question of its own has no `by`.
  */
 function heldBy({ topic, direction, state }: Topic, holdAt: number, shown: Inbox['shown']): string | undefined {
   const own = state.rounds.findLast(({ questions }) => questions.some(({ by }) => !by))
   if (!holdAt || !own) return undefined
   const { learning, feedback } = shown()
-  const { directions, outlines, results, refused: left } = learning.research
-  const whyLeft = (file: string) => left.find((one) => one.file === `research/${file}`)?.why
-  const unread = whyLeft('outcomes.yml')
-  if (unread !== undefined) return `research/outcomes.yml cannot be used: ${unread}`
-  const under = outlines.filter((one) => one.direction === direction)
-  const topics = new Set([topic, ...under.map((one) => one.topic)])
-  const came = results.filter((one) => topics.has(one.topic))
-  const wait = came.filter(({ kind, state }) => state === 'proposed' && (kind === 'development' || kind === 'operations')).length
-  if (wait < holdAt) return undefined
+  const { directions, refused: left } = learning.research
+  const hold = holdOf(learning.research, direction, topic, holdAt)
+  if (!hold?.came) return hold?.why
+  const { why, under, topics, came } = hold
   const aims = directions.find((one) => one.direction === direction)
   // Whether the operator said something on it is not known.
-  if (!aims) return `its direction cannot be used: ${whyLeft(`directions/${direction}.yml`) ?? 'its file is past those that are read'}`
+  if (!aims)
+    return `its direction cannot be used: ${left.find((one) => one.file === `research/directions/${direction}.yml`)?.why ?? 'its file is past those that are read'}`
   const words = [
     aims.approved,
     ...[...aims.feedback, ...under.flatMap((one) => one.feedback ?? []), ...feedback.said.filter((one) => topics.has(one.topic))].map(({ at }) => at),
@@ -437,7 +433,7 @@ function heldBy({ topic, direction, state }: Topic, holdAt: number, shown: Inbox
     ...came.filter((one) => one.state !== 'done').map((one) => answeredAt.get(one)),
   ]
   if (words.some((at) => at !== undefined && moment(at) > moment(own.began))) return undefined
-  return `${wait} ${wait === 1 ? 'result of its direction waits' : 'results of its direction wait'} for the operator's answer: no round of its own is opened before the next word of the operator`
+  return `${why}: no round of its own is opened before the next word of the operator`
 }
 
 /** Takes the Topic one step on. The answer is why it stands still, or nothing while a round runs. `shown` is what the files of its Project say. */

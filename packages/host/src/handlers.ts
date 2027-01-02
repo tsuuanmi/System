@@ -88,6 +88,7 @@ export function handlers(ctx: Context, root: string, settings: SettingsStatus): 
     ...asking(hostHome(), root, work, tasks),
     'host.status': () => ({
       ...readiness(loader()),
+      holdAt: ctx.get('researchFlow')?.holdAt,
       root,
       pid: process.pid,
       works: work.counts(),

@@ -6,6 +6,7 @@ import { accessSync, constants, lstatSync, realpathSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { below, codeOf, isMap, keyTwice, MOST_FILE, MOST_LISTED, parsed, read, refused, Refused, ymls } from '@system/research/files'
+import { heldTopics } from '@system/research/inbox'
 import { validateSchedules } from '@system/schedule/declaration'
 import { taskErrors } from '@system/work/task'
 import { workflows } from '@system/work/workflows'
@@ -16,7 +17,7 @@ type Read = { title: string; task: Record<string, unknown> } | { why: string; un
 type Asked = { topic: string } & ({ title: string; why?: string } | { file: string; why: string })
 /**
  * The turn of a Schedule in use: its Questions from the one after the last asked, round to that one, each with its next
- * time where that can be told, or why the Host stops at it; how many more there are; and the files that are none. Each has its
+ * time where that can be told, or why the Host stops at it; the Topics whose direction holds now, each with why, which it passes over; how many more there are; and the files that are none. Each has its
  * topic.
  */
 export type Turn = { name: string } & (
@@ -24,6 +25,7 @@ export type Turn = { name: string } & (
   | {
       nextAt?: string
       questions: (Asked & { at?: string })[]
+      held?: { topic: string; why: string }[]
       more?: number
       refused: { file: string; why: string; topic: string }[]
       resting: number
@@ -121,7 +123,7 @@ export function createQuestions(schedules: Schedules) {
     return asked.times
   }
 
-  async function turn(entry: Record<string, unknown>): Promise<Turn> {
+  async function turn(entry: Record<string, unknown>, holdAt: number): Promise<Turn> {
     const name = entry.name as string
     try {
       const { within, directory } = folder(entry)
@@ -129,18 +131,29 @@ export function createQuestions(schedules: Schedules) {
       const last = typeof state.lastQuestion === 'string' ? state.lastQuestion : ''
       const files = ymls(directory)
       const order = [...files.filter((file) => file > last), ...files.filter((file) => file <= last)]
-      const asked: Asked[] = []
-      const none: { file: string; why: string; topic: string }[] = []
-      // The place of the first that the Host refuses at admission: it asks that one again each time, and none after it.
+      const found: { topic: string; file: string; read: Read }[] = []
+      for (const file of order.slice(0, MOST_LISTED)) found.push({ topic: topicOf(file, name), file, read: await question(within, join(directory!, file)) })
+      const asks = found.filter(({ read }) => 'title' in read || read.unread)
+      const none = found.flatMap(({ topic, file, read }) => ('title' in read || read.unread ? [] : { file, why: read.why, topic }))
+      const held = entry.paused === true ? [] : heldTopics(home, entry.project as string, [...new Set(asks.map(({ topic }) => topic))], holdAt)
+      const asked: (Asked & { turn?: number })[] = []
+      // Of those that are not passed over, how many come before, and the place of the first that the Host refuses at admission: it asks that
+      // one again each time, and none after it.
+      let before = 0
       let stop = Infinity
-      for (const file of order.slice(0, MOST_LISTED)) {
-        const one = await question(within, join(directory!, file))
-        const topic = topicOf(file, name)
-        if ('title' in one) {
-          const why = stop === Infinity ? refusal(entry, one.task) : undefined
-          if (why !== undefined) stop = asked.length
-          asked.push({ title: shown(one.title)!, topic, ...(why === undefined ? {} : { why: shown(`the Host refuses it, and asks none after it: ${why}`)! }) })
-        } else (one.unread ? asked : none).push({ file, why: one.why, topic })
+      for (const { topic, file, read } of asks) {
+        const turn = held.some((one) => one.topic === topic) ? undefined : before++
+        const place = turn === undefined ? {} : { turn }
+        if ('title' in read) {
+          const why = turn !== undefined && stop === Infinity ? refusal(entry, read.task) : undefined
+          if (why !== undefined) stop = turn!
+          asked.push({
+            title: shown(read.title)!,
+            topic,
+            ...place,
+            ...(why === undefined ? {} : { why: shown(`the Host refuses it, and asks none after it: ${why}`)! }),
+          })
+        } else asked.push({ file, why: read.why, topic, ...place })
       }
       const more = Math.max(0, order.length - MOST_LISTED)
       // With more files than are read, how many of them have a turn is not known.
@@ -150,14 +163,15 @@ export function createQuestions(schedules: Schedules) {
       const ahead = nextAt !== undefined && Date.parse(nextAt) > schedules.now()
       // The times after the stored one follow it only where the calendar gives that one too.
       const follow = ahead && times[0] !== undefined && Date.parse(times[0]) === Date.parse(nextAt)
-      const questions = asked.map((one, n) => {
-        const at = n >= stop ? undefined : n === 0 ? (ahead ? nextAt : undefined) : follow ? times[n] : undefined
+      const questions = asked.map(({ turn: n, ...one }) => {
+        const at = n === undefined || n >= stop ? undefined : n === 0 ? (ahead ? nextAt : undefined) : follow ? times[n] : undefined
         return at === undefined ? one : { ...one, at }
       })
       return {
         name,
         ...(nextAt === undefined ? {} : { nextAt }),
         questions,
+        ...(held.length ? { held } : {}),
         ...(more ? { more } : {}),
         refused: none,
         resting: ymls(directory && readable(directory, 'retired')).length,
@@ -168,15 +182,15 @@ export function createQuestions(schedules: Schedules) {
   }
 
   return {
-    /** The turn of each Schedule of the settings; none where these cannot be read, which the view of the Schedules says. */
-    async turns(): Promise<Turn[]> {
+    /** The turn of each Schedule of the settings, where `holdAt` results that wait hold a direction; none where these cannot be read, which the view of the Schedules says. */
+    async turns(holdAt: number): Promise<Turn[]> {
       let entries: Record<string, unknown>[] = []
       try {
         entries = schedules.entries()
       } catch {
         // Said with the entries.
       }
-      return Promise.all(entries.map(turn))
+      return Promise.all(entries.map((entry) => turn(entry, holdAt)))
     },
   }
 }

@@ -322,6 +322,8 @@ export function view(answers: Answers) {
     listsLeft: status.todo.omitted,
     /** Where these are set, an empty list does not say that there is none. */
     listsUnknown: status.todo.unknown !== undefined || undefined,
+    /** From how many results that wait the page takes a direction to hold, as the Host does. */
+    holdAt: host?.holdAt,
     schedulesUnknown: 'failed' in answers.host || undefined,
     /** The label of each ref that has one, which the page shows in its place. */
     labels: Object.fromEntries([...named].flatMap(([ref, { label }]) => (label === undefined || !refs.has(ref) ? [] : [[ref, label]]))),

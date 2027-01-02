@@ -611,6 +611,25 @@ test('the names of this machine, its user, their home and the Accounts keep a Qu
   })
   await sleep(1500)
   assert.equal(asked, 0)
+  // What a Schedule asks: also of a Project that is not given to the Host. Where the files are not read, a Topic without an outline is asked.
+  assert.deepEqual(await service!.held('garden', ['held', 'nowhere'], t.signal), [
+    { topic: 'held', why: "1 result of its direction waits for the operator's answer" },
+  ])
+  // Where the results cannot be read, one whose outline names no direction is asked too, unless that cannot be read either.
+  put('topics/free.yml', { title: 'Free' })
+  const all = () => service!.held('garden', ['held', 'free', 'nowhere'], t.signal)
+  const limit = AbortSignal.timeout
+  let failing = 1
+  const quick = t.mock.method(AbortSignal, 'timeout', (ms: number) => limit.call(AbortSignal, ms === 20_000 && failing-- > 0 ? 1 : ms))
+  const why = 'the files of research took too long'
+  assert.deepEqual(await all(), [{ topic: 'held', why }])
+  failing = 2
+  assert.deepEqual(
+    await all(),
+    ['held', 'free'].map((topic) => ({ topic, why })),
+  )
+  quick.mock.restore()
+  rmSync(join(research, 'topics/free.yml'))
   put('flow.yml', { by: 'host' })
   const reasons = () => Object.keys(names).map((name) => service!.stands('garden', name)?.replace(/^waiting Question 1 is not sent: its Task would hold /, ''))
   await when(() => reasons()[0]?.startsWith('the name'), 'the first look', 20_000)

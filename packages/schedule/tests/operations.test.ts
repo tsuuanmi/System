@@ -58,7 +58,8 @@ async function until<T>(what: string, tried: () => T | Promise<T>): Promise<NonN
   throw new Error(`not in 20 s: ${what}`)
 }
 
-async function site(t: TestContext) {
+/** `more`: further rows of the settings. */
+async function site(t: TestContext, more = '') {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'system-schedule-operations-')))
   dirs.push(home)
   const settings = join(home, 'cordis.patch.yml')
@@ -66,7 +67,7 @@ async function site(t: TestContext) {
   const fixture = (name: string) => resolve(import.meta.dirname, '../../runtime/tests/fixtures', name)
   const account = (id: string, command: string, more: string) =>
     `- id: ${id}\n  config: { command: ${fixture(command)}, root: ${join(home, 'attempts')}, accounts: [ { ref: ${id}/1, capabilities: [ research.investigate, research.synthesis ]${more} } ] }\n`
-  const whole = SETTINGS + account('claude-code', 'fake-claude.mjs', ', tokenRef: TEST') + account('codex', 'fake-codex.mjs', '')
+  const whole = SETTINGS + account('claude-code', 'fake-claude.mjs', ', tokenRef: TEST') + account('codex', 'fake-codex.mjs', '') + more
   writeFileSync(settings, whole, { mode: 0o640 })
   const questions = join(home, 'projects', 'shop', 'schedules')
   mkdirSync(join(home, 'projects', 'shop'), { recursive: true })
@@ -341,4 +342,54 @@ test('what does not fit is refused, no reason quotes the settings, and nothing i
     readdirSync(home).filter((file) => file.endsWith('.tmp')),
     [],
   )
+})
+
+test('a Schedule whose Questions are all of a direction with three results that wait asks nothing, says that it rests and why, and asks again once one is answered; with holdAt 0 it never rests', {
+  timeout: 300_000,
+}, async (t) => {
+  const give = ({ home }: { home: string }) => {
+    const put = (path: string, text: string) => {
+      mkdirSync(join(home, 'projects/shop', path, '..'), { recursive: true })
+      writeFileSync(join(home, 'projects/shop', path), text)
+    }
+    // The Project has no `flow.yml`: it is not given to the rounds.
+    put('research/directions/tides.yml', 'title: Tides\nstate: approved\n')
+    put('research/topics/tables.yml', 'title: Tables\ndirection: tides\n')
+    const outcome = (n: number) => `- { id: O${n}, topic: tables, kind: development, what: Print ${n}, state: proposed, at: 2026-12-30 }\n`
+    put('research/outcomes.yml', outcome(1) + outcome(2) + outcome(3))
+    put('schedules/beat/tables--one.yml', JSON.stringify(TASK))
+    return put
+  }
+  const resting = await site(t)
+  const { ask, running, listed, state } = resting
+  const put = give(resting)
+  const held = await until('the Schedule rests', async () => (await running('beat'))?.held)
+  const topics = [{ topic: 'tables', why: "3 results of its direction wait for the operator's answer" }]
+  assert.deepEqual(held.topics, topics)
+  assert.ok(Date.parse(held.restsSince!) <= Date.now())
+  assert.equal((await ask('host.status', {})).holdAt, 3)
+  const now = (await running('beat'))!
+  assert.deepEqual([now.last, now.reason, now.trouble], [undefined, undefined, undefined], 'it is no fault')
+  assert.deepEqual((await listed('beat'))!.held, held)
+  assert.deepEqual((await ask('status', {})).schedules, { total: 1, troubled: { items: [], omitted: 0 } })
+  await until('a second due time rests', () => JSON.parse(state('beat')).rests[0].count > 1)
+  const report = (await ask('work.report', { since: held.restsSince! })).dueTimes!.find(({ name }) => name === 'beat')!
+  assert.deepEqual([report.unreported, report.gaps.map(({ kind }) => kind)], [0, ['resting']], JSON.stringify(report))
+  // As the operator answers it: a word that waits in the inbox.
+  put(
+    'research/inbox/p-0000000000000001.json',
+    JSON.stringify({ id: 'p-0000000000000001', at: new Date().toISOString(), kind: 'answer', outcome: 'O2', topic: 'tables', said: 'later' }),
+  )
+  const again = await until('it asks again', async () => {
+    const one = await running('beat')
+    return one?.last && one
+  })
+  assert.equal(again.held, undefined)
+  const never = await site(t, '- id: research-flow\n  config: { holdAt: 0 }\n')
+  give(never)
+  const first = await until('the first due time', async () => {
+    const one = await never.running('beat')
+    return (one?.last ?? one?.held) && one
+  })
+  assert.deepEqual([first.held, first.last !== undefined], [undefined, true])
 })

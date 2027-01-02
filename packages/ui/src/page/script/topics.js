@@ -195,22 +195,30 @@ const unreadOfTurn = (s, say) => {
 
 // What there is to say of a Schedule beside its Questions, with its name where more than one is meant. `open` is whether another
 // may have a question of the Topic.
-const scheduleSays = (s, name, open) => {
+const scheduleSays = (s, name, open, id) => {
   const t = s.turn,
     say = (x) => x && (name ? `${s.name}: ${x}` : x),
+    rest = restOf(s, id),
     due =
       s.last === 'running'
         ? 'Asking now'
-        : t?.questions && ahead(s) && !s.unread && t.questions.some((q) => comes(s, q))
-          ? ''
-          : t?.questions && !t.questions.length && !t.refused.length
-            ? `${open ? 'Questions not known' : 'No question yet'}. ${nextSays(s)}`
-            : nextSays(s)
+        : rest
+          ? `Rests: ${rest}`
+          : t?.questions && ahead(s) && !s.unread && t.questions.some((q) => comes(s, q))
+            ? ''
+            : t?.questions && !t.questions.length && !t.refused.length
+              ? `${open ? 'Questions not known' : 'No question yet'}. ${nextSays(s)}`
+              : nextSays(s)
   return bad(say(trouble(s))) + dim(say(due)) + unreadOfTurn(s, say)
 }
 
-// The Questions of a Topic in the files of a Schedule: `k` says which, those that are asked or those that are refused.
-const heldBy = (t, s, k) => (s.turn?.[k] || []).map((q, i) => ({ ...q, i, s })).filter((q) => (q.topic ?? s.name) === t.id)
+// The Questions of a Topic in the files of a Schedule: `k` says which, those that are asked or those that are refused. `i` is how many are asked before.
+const heldBy = (t, s, k) => {
+  let i = 0
+  return (s.turn?.[k] || [])
+    .map((q) => ({ ...q, i: restOf(s, q.topic ?? s.name) ? i : i++, s }))
+    .filter((q) => (q.topic ?? s.name) === t.id)
+}
 
 // Whether the answers could not be read, and whether one may be one that was not.
 const noAnswers = () => D.unknown.some((x) => x.startsWith('research.list: ')),
@@ -234,7 +242,7 @@ const asked = (t, h) => {
   return headedBy(
     h,
     'Questions',
-    `${L.map((s) => scheduleSays(s, many || topicsOf(s).length > 1, unasked(t))).join('')}${asked
+    `${L.map((s) => scheduleSays(s, many || topicsOf(s).length > 1, unasked(t), t.id)).join('')}${asked
       .sort((a, b) => new Date(comes(a.s, a) ? a.at : 8e15) - new Date(comes(b.s, b) ? b.at : 8e15))
       .map(
         (q) =>
@@ -338,7 +346,8 @@ const isOf = (t, x) => !!t.id && x.project === t.project && x.file === t.id + '.
 const idle = (t) => {
   if (!t.id || unasked(t) || (t.note.trim() && !t.looked)) return ''
   const all = t.schedules.filter((s) => heldBy(t, s, 'questions').length)
-  return all.some((s) => !s.paused) ? '' : all.length ? 'Paused' : 'No schedule'
+  const on = all.filter((s) => !s.paused)
+  return on.length ? (on.every((s) => restOf(s, t.id)) ? 'Rests' : '') : all.length ? 'Paused' : 'No schedule'
 }
 
 // Whether something was learned of a Topic today; and when its first answers come, where it has none and that is known.

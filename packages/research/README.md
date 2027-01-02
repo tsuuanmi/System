@@ -51,5 +51,5 @@ Row `research-flow`:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `everySeconds` | `60` | Seconds from one look at the Topics to the next, 1 to 86,400 |
-| `holdAt` | `3` | The number of results waiting for the operator from which a direction [holds](docs/rounds.md#when-a-topic-holds): its Topics open no round of their own. `0` holds nothing |
+| `holdAt` | `3` | The number of results waiting for the operator from which a direction [holds](docs/rounds.md#when-a-topic-holds): its Topics open no round of their own, and a [Schedule](../schedule/docs/a-firing.md#when-a-direction-holds) asks none of its Questions of them. `0` holds nothing |
 | `judge` | none | `{ repository, ref }`: [where the rounds are judged](docs/judgement.md#say-where-it-runs) and the reports and first outlines written. `ref` is `HEAD` without one |

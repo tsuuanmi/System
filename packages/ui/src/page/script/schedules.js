@@ -1,6 +1,12 @@
 const trouble = (s) =>
   [s.reason, s.troubles[0] || (s.last === 'failed' && 'The last question failed')].filter(Boolean).map(told).join(' · ')
 
+// Why the Questions of a Topic rest: the Schedule `s` passes over them, as the files were at the last reading. It is no fault.
+const restOf = (s, id) =>
+  s.turn?.held
+    ?.find((x) => x.topic === id)
+    ?.why.replace(/^(\d+ results?) of its direction (waits?) for the operator's answer$/, '$1 $2 for your answer')
+
 // The Schedules of the Host and of its settings, of which the settings name the Project.
 // What the state file tells of the next time goes with the order of the Questions, and may be newer than what the Host said.
 // While the Host does not tell its Schedules no next time is known.
@@ -69,7 +75,7 @@ const unplanned = () =>
         const L = s.turn?.questions,
           say = (x) => `${s.name}: ${x}`,
           stop = L?.findIndex((q) => q.why && !q.file),
-          turns = L && (stop < 0 ? L : L.slice(0, stop)),
+          turns = L && (stop < 0 ? L : L.slice(0, stop)).filter((q) => !restOf(s, q.topic ?? s.name)),
           timeless = turns?.filter((q) => !comes(s, q)).length
         return (
           unreadOfTurn(s, say) +
@@ -86,6 +92,13 @@ const unplanned = () =>
 
 // A question with its hour.
 const askLine = (hour, q) => `<p class="hq"><span class="d">${hour}</span><span>${e(bare(q.name))}</span></p>`
+
+// The Topics whose questions rest, each once, with why.
+const resting = (L) =>
+  L.flatMap((t) => {
+    const why = t.schedules.map((s) => restOf(s, t.id)).find(Boolean)
+    return why ? dim(`${t.title} rests: ${why}.`) : []
+  }).join('')
 
 // Every question that is asked now, and those to come under their days, of level `h`, each with its hour under its Topic; then what is not
 // known of them.
@@ -115,7 +128,7 @@ const questions = (L, h) => {
       : next.length
         ? ''
         : none('No question is to come.')
-  }`
+  }${resting(L)}`
 }
 
 // These questions under their Topics `t`, in the order in which the Topics first come: each once, as a heading below one of

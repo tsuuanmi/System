@@ -48,7 +48,7 @@ A goal is a [direction of research](../../research/docs/directions.md). The list
 
 Beside the text, or below it in one column, stand **Asked now**, **Still missing** with each point of the outline that is not answered, **What came of it** and **Sources**. "More may be asked now." stands below the questions where one may be missing. In one column a row above the text, such as "2 asked now, 3 missing", leads there.
 
-Under **Asked now**, **Paused** means that each Schedule with a Question of the Topic is paused, and **No schedule** that none has one. Neither is said where it is not known, such as where a Schedule could not be read, nor for a report whose file does not say when new results were last looked at (`looked`): that one is written elsewhere.
+Under **Asked now**, **Paused** means that each Schedule with a Question of the Topic is paused, **Rests** that those which are not paused pass over it because [its direction holds](../../schedule/docs/a-firing.md#when-a-direction-holds), and **No schedule** that none has one. None of these is said where it is not known, such as where a Schedule could not be read, nor for a report whose file does not say when new results were last looked at (`looked`): that one is written elsewhere.
 
 ### A task
 
@@ -68,4 +68,4 @@ A program outside the Host writes the file, `projects/<project>/operations/<prod
 
 ### Schedule
 
-A row below the products leads to the questions of research: those asked now and those to come, by day. Its number is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come.
+A row below the products leads to the questions of research: those asked now and those to come, by day. Its number is of those asked now ("2 now"), or with none of those to come ("5 to come"). It ends in "+" where more of the ones it counts may be there, and is missing where none is known and some may come. Questions that rest have no day there: a line below names each of their Topics with why, and the others stand at the times that they leave. Whether a direction holds is counted anew at each reading, as after an answer you give on the page, so it can differ from [`held`](../../schedule/docs/a-firing.md#when-a-direction-holds), which is of the last Firing.

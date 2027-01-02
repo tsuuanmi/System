@@ -53,12 +53,12 @@ The state keeps `heard`, the `at` of the word that was acted on, and `own_from`,
 
 ## When a Topic holds
 
-Research rests while nobody uses what it found. A direction holds while at least three results of the kind `development` or `operations` are `proposed` under the Topics whose outline names it; the setting [`holdAt`](../README.md#settings) has another number. Each of these Topics then opens no round of its own Questions, unless the operator said something since its newest such round began. They stay in `waiting`.
+Research rests while nobody uses what it found. A direction holds while at least three results of the kind `development` or `operations` are `proposed` under the Topics whose outline names it; the setting [`holdAt`](../README.md#settings) has another number. Each of these Topics then opens no round of its own Questions, unless the operator said something since its newest such round began. They stay in `waiting`. A [Schedule](../../schedule/docs/a-firing.md#when-a-direction-holds) passes over its Questions of these Topics by the same count, in any Project, and goes on as soon as fewer results wait: a word that answers no result changes nothing for it.
 
 - **Each word of the operator lets every Topic of the direction ask one more round,** at the next look where the day leaves a Question, also while three results still wait: the approval of the direction, feedback on it or on one of its Topics, and an answer to a result of one, an insight too, also that a result which is `done` was used or not used. It counts from its `at`, also while its file waits in `inbox/`. A word that has only a day counts from the begin of that day in UTC.
 - **No word** is the mark `done` on a result, which a session sets by itself, and a pause. A `done` result without a word on its use does not count among the results that hold the direction, and that it [counts as not used](directions.md#hand-in-what-the-operator-said) after seven days is no word either.
 - A Topic that has asked no round of its own yet opens its first.
-- **Never held** are a Work asked by hand, which opens or joins a round as ever, the judgement of a round that is open, and what a Schedule asks. An answer of a Schedule opens no round while the Topic holds, and joins the next one. A round by hand or of a Schedule's answers uses up no word.
+- **Never held** are a Work asked by hand, which opens or joins a round as ever, and the judgement of a round that is open. An answer of a Schedule that was asked before opens no round while the Topic holds, and joins the next one. A round by hand or of a Schedule's answers uses up no word.
 
 ## What is not sent
 
@@ -79,7 +79,7 @@ The Task of a Question that would hold one of these is not sent, and the Topic s
 | The round is judged, but its results could not be marked | Do what the reason says. The next look tries again |
 | No Question waits, or the number for the day is reached | Nothing |
 | Results of its direction wait for the operator's answer | [Answer one](directions.md#hand-in-what-the-operator-said), or say something on the direction or a Topic of it: [each word opens one round](#when-a-topic-holds) |
-| `research/outcomes.yml` cannot be used | Mend that file. How many results wait is not known, so a Topic that asked a round of its own before opens no other |
+| `research/outcomes.yml` cannot be used | Mend that file. How many results wait is not known, so a Topic that asked a round of its own before opens no other, and no Schedule asks a Question of a Topic with a direction |
 | No new report is written, one is not yet in its place, or what came of the reports is not sorted | [What the reason in brackets asks for](report.md#when-none-is-written) |
 | A word of the operator is not carried out yet | Mend the file that the reason names: [the word waits for it](directions.md#when-the-host-carries-a-word-out). The rounds go on |
 | What was approved is not all on the work list | [What the reason asks for](report.md#what-the-operator-approved). The rounds go on |
