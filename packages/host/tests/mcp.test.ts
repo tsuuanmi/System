@@ -1,6 +1,6 @@
 /** The `mcp` row of a real Host, booted by the launcher in a home of its own: who its address answers as the settings change, and how it ends. */
 import assert from 'node:assert/strict'
-import type { ChildProcess } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
@@ -8,9 +8,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test, type TestContext } from 'node:test'
+import { promisify } from 'node:util'
 import { ApiError, noteOperations, operationNames, operations, readOnlySession, type Operation } from '@system/api'
 import { call, request, socketPath } from '@system/api/socket'
-import { connect as client } from '../../mcp/tests/support/client.ts'
+import { connect as client, post } from '../../mcp/tests/support/client.ts'
 import { serveHost } from './support/process.ts'
 import { lives, until } from './support/wait.ts'
 
@@ -82,7 +83,7 @@ function site(t: TestContext, devices: object[]) {
       })
       return { status: response.status, text: await response.text() }
     }
-    return { ask, send, pids: [command.pid, server] }
+    return { ask, send, url: `${command.args.at(-1)}/mcp`, pids: [command.pid, server] }
   }
   return { home, row, write, serve, address, status, said: () => said }
 }
@@ -556,4 +557,56 @@ test('the notes of a Project end with the settings: at the next request of a con
     change([laptop])
     assert.deepEqual(await both(), given, `${what}, put back`)
   }
+})
+
+test('a device of either mode gets each common skill over HTTP from the Skills extension, with its bytes and its digest, and the same text and the pages that a skill names from skill_read, as the command line does; no file of the Host home is given', {
+  timeout: 300_000,
+}, async (t) => {
+  const { home, write, serve, address } = site(t, [entry('phone', 'read-only'), entry('laptop', 'submit')])
+  write()
+  await serve()
+  writeFileSync(join(home, '.credentials.yaml'), 'an invented login', { mode: 0o600 })
+  const { url } = await address(0)
+  const repository = resolve(import.meta.dirname, '..', '..', '..')
+  const common = {
+    intent: 'packages/mcp/skills/intent/SKILL.md',
+    system: 'packages/mcp/skills/system/SKILL.md',
+    test: '.agents/skills/test/SKILL.md',
+    verify: '.agents/skills/verify/SKILL.md',
+  }
+  for (const device of ['phone', 'laptop'] as const) {
+    const ask = async (method: string, params?: object) => (await post(url, TOKENS[device], method, params, undefined, '2026-07-28')).message!
+    const { skills } = (await ask('skills/list')).result
+    assert.deepEqual(
+      skills.map(({ uri }: { uri: string }) => uri).sort(),
+      Object.keys(common).map((name) => `skill://${name}/SKILL.md`),
+      device,
+    )
+    const read = async (args: object) => (await ask('tools/call', { name: 'skill_read', arguments: args })).result
+    const { pages } = (await read({})).structuredContent
+    for (const [name, path] of Object.entries(common)) {
+      const uri = `skill://${name}/SKILL.md`
+      const file = readFileSync(join(repository, path))
+      const entry = skills.find((skill: { uri: string }) => skill.uri === uri)
+      assert.deepEqual(entry.resources, [{ uri, digest: `sha256:${createHash('sha256').update(file).digest('hex')}`, size: file.length }])
+      assert.equal((await ask('resources/read', { uri })).result.contents[0].text, file.toString())
+      assert.deepEqual((await read({ page: name })).structuredContent, { pages: [{ path, text: file.toString() }] })
+      const { description } = entry.frontmatter
+      assert.deepEqual(
+        pages.filter((page: { name: string }) => page.name === name),
+        [{ name, path, description }],
+      )
+    }
+    assert.equal(pages.length, 4)
+    const page = 'docs/operations/write-a-task.md'
+    assert.equal((await read({ page })).structuredContent.pages[0].text, readFileSync(join(repository, page), 'utf8'))
+    for (const outside of [join(home, '.credentials.yaml'), '.credentials.yaml', `docs/../../${home}/.credentials.yaml`]) {
+      const refused = await read({ page: outside })
+      assert.equal(refused.isError, true)
+      assert.match(refused.content[0].text, /^refused: page: give the name of a common skill/)
+    }
+  }
+  const cli = resolve(repository, 'packages/cli/bin/system.ts')
+  const { stdout } = await promisify(execFile)(process.execPath, [cli, 'skill', 'read', '--page', 'verify'], { env: { ...process.env, SYSTEM_HOME: home } })
+  assert.equal(JSON.parse(stdout).pages[0].text, readFileSync(join(repository, common.verify), 'utf8'))
 })

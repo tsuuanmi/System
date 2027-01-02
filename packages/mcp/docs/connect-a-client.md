@@ -1,6 +1,6 @@
 ---
-summary: How a client starts the MCP server on stdio, what each mode offers, what an open session takes of an update, and which skills go with it
-covers: [packages/mcp/bin/mcp.ts]
+summary: How a client starts the MCP server on stdio, what each mode offers, what an open session takes of an update, and how a client gets the skills
+covers: [packages/mcp/bin/mcp.ts, packages/mcp/src/skills.ts, packages/mcp/src/extension.ts, packages/host/src/skills.ts]
 ---
 # Connect a client
 
@@ -28,7 +28,7 @@ A tool that a mode leaves out does not exist for the client. A mistyped option e
 
 ## After an update
 
-A server that runs from an installed release looks after each call where `current` leads. When that is another release, also after going back, it replaces its tools with those of that release and sends `notifications/tools/list_changed`; the session stays open. When that release gives no tools, the session keeps those it has, and stderr says why once.
+A server that runs from an installed release looks after each call where `current` leads. When that is another release, also after going back, it replaces its tools and [skills](#the-skills) with those of that release and sends `notifications/tools/list_changed`, and `notifications/resources/list_changed` when a skill differs; the session stays open. When that release gives no tools, the session keeps the tools and skills it has; when it gives only no skills, it keeps the skills. stderr says why once.
 
 **Connect the server again** in an open session only when:
 
@@ -36,8 +36,20 @@ A server that runs from an installed release looks after each call where `curren
 - it has a mode and needs an operation that it did not have at its start;
 - the instructions, which a client gets once, or the code of the server itself changed.
 
-A server from a checkout keeps its tools until it is connected again.
+A server from a checkout keeps its tools and skills until it is connected again.
 
 ## The skills
 
-`system` and `intent` ship with each release for [a Coordinator](../../../docs/operations/connect-a-coordinator.md#the-skills). The method of `intent` is learned from [`grilling`](https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md) (MIT); the text is System's own.
+Four skills are common: `system` and `intent`, for [a Coordinator](../../../docs/operations/connect-a-coordinator.md#the-skills), and `test` and `verify`, which the steps of [`development`](../../work/workflows/development.yml) name. `commonSkills` in [`src/skills.ts`](../src/skills.ts) finds them in a release, for each way that a client gets them:
+
+| Way | For | What it gives |
+| --- | --- | --- |
+| Skills extension of MCP: `skills/list`, `skills/get`, `resources/read` | A client that asks for it, in every mode | The four, each file with its digest |
+| `skill_read`, or `system skill read` | Every other client, in every mode | Without `page` the list with the descriptions; with a name that skill; with a path, such as `docs/operations/write-a-task.md`, that page |
+| Links in the home directory | The clients on the Host's machine | The four, [at each update](../../../docs/operations/connect-a-coordinator.md#the-skills) |
+
+- **A client that has a skill by a link and over MCP shows it twice**, as `verify` and `system:verify`. Both have one text while the session has the skills of the release that `current` names.
+- **`skill_read` reads only the release that the Host runs**: a Markdown file under `docs/`, `packages/` or `.agents/`. It refuses `..`, a path from the root, a link and `node_modules`, so it gives no file of the Host home.
+- **The extension gives what the session has**: on stdio the skills of the release it follows, over HTTP those of the Host's release.
+
+The method of `intent` is learned from [`grilling`](https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md) (MIT); the text is System's own.

@@ -143,6 +143,7 @@ function handlers(seen: unknown[] = []): Handlers {
     'artifact.read': () => {
       throw new Error('the store is on fire')
     },
+    'skill.read': () => ({ pages: [] }),
   }
 }
 
@@ -635,6 +636,7 @@ test('every operation has a summary and object parameters, so a tool and a comma
     'worker.list',
     'account.list',
     'artifact.read',
+    'skill.read',
   ])
   // A file, such as project.yml, and `todo.unlisted`, a field of `status`, look like an operation and are none.
   const groups = [...new Set(operationNames.filter((name) => name.includes('.')).map((name) => name.split('.')[0])), 'evolution']

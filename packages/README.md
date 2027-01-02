@@ -35,7 +35,7 @@ A package imports only itself and the names in code in the last column. A name a
 | 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement; `api`, `git`, `artifacts` |
 | 2. Results of research | `research` | `work` for the records, and for admission, since the row `research-flow` submits the Questions of a round, its judgement, the report of a Topic and the first outlines of a direction; `api`, `git`, `artifacts`; of the citation check only its reader of quotations, `verification/quotations` |
 | 2. Declared submission | `schedule` | `work` for admission and status; `api`, `git`, `artifacts` |
-| 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the other rows in the Profile, and loads a row's module to check a changed config, that of `mcp` also to read which devices may submit |
+| 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the other rows in the Profile, and loads a row's module to check a changed config, that of `mcp` also to read which devices may submit, and which skills are common |
 | A client, outside the Host | `cli` | `api` |
 | A client with a row that runs it beside the Host | `mcp` | `api`, `beside` |
 | A client that also shows the Schedules and research, and stores a login | `ui` | `api`, `beside`; of research the one reader and writer of its files, `research/learning`, `research/inbox` and `research/files`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of the authority only what checks a Task, `work/task` and `work/workflows`, and `work/accounts`, which compares two emails; of the website Workers only the check of a pasted login, `website/login` |

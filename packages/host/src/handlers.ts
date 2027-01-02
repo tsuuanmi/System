@@ -13,6 +13,7 @@ import { asking, listWrites, submitFor } from './items.ts'
 import { acquireLock, LockHeld } from './lock.ts'
 import { addNote, changeNote, showNotes } from './notes.ts'
 import { addProject, addTopic, listProjects } from './projects.ts'
+import { readSkill } from './skills.ts'
 import { status, todoList } from './status.ts'
 import type { Tasks } from './tasks.ts'
 
@@ -150,5 +151,6 @@ export function handlers(ctx: Context, root: string, settings: SettingsStatus): 
       if (!part) throw new ApiError('not_found', `this Host holds no Artifact ${artifact}`)
       return part
     },
+    'skill.read': (params) => readSkill(root, params),
   }
 }

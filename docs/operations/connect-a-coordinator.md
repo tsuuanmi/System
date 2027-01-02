@@ -7,26 +7,20 @@ Each client needs the MCP server of an [installed Host](install.md), [the skills
 
 ## The skills
 
-Each update of `~/.system` links them where the clients look, and leaves what is yours there.
+On the Host's machine each update of `~/.system` links them where the clients look, and leaves what is yours there.
 
 - **You installed a client later:** `system update --to "$(basename "$(readlink ~/.system/current)")"` makes its links, without a move to another release.
 - **The Host home is another:** make each link: `mkdir -p ~/.agents/skills && ln -s <Host home>/current/packages/mcp/skills/system ~/.agents/skills/system`.
 
 ### On a device without a Host
 
-**The commands do not keep a skill of yours named `system` or `intent`.** Skip a client that has a skill of one of these names, and rename a `~/system-skills` that is there already. `<commit>` is the end of `root` in the client's `host_status`; without one, skip the skills. `skills` is `~/.claude/skills` for Claude Code, `~/.agents/skills` for Codex CLI, `~/.gemini/config/skills` for Antigravity CLI.
+**There is nothing to copy or to link.** The MCP server gives the skills `system`, `intent`, `test` and `verify`, and the pages that they name, as the release of the Host has them: [how a client gets them](../../packages/mcp/docs/connect-a-client.md#the-skills). To try it, ask the client to read the skill `system` with `skill_read`.
 
-```sh
-git clone https://github.com/tsuuanmi/System.git ~/system-skills
-git -C ~/system-skills checkout --detach <commit>
-skills=~/.claude/skills
-mkdir -p "$skills"
-ln -sfn ~/system-skills/packages/mcp/skills/{system,intent} "$skills/"
-```
+**A device with a clone in `~/system-skills`** keeps its old texts until you remove it:
 
-Start the client again. There, read a `~/.system/current/` path of the skills in `~/system-skills/`, and leave out each step on notes but the work list, unless the client lists `notes_show`: then use the notes [of the Projects the device was given](coordinator-notes.md#from-another-device), through the tools alone. After an update of the Host, run `git -C ~/system-skills fetch origin` and the `checkout` with its new commit.
-
-To remove them, look with `ls -l "$skills"`, `rm` the links that lead into `~/system-skills`, then that directory.
+1. `find ~/.claude ~/.codex ~/.agents ~/.gemini -type l -lname '*system-skills*' 2>/dev/null` prints the links that lead into it. `rm` each.
+2. `git -C ~/system-skills status --short` prints what you changed there. Keep that elsewhere, then delete the directory.
+3. Start the client again, and [tell it of the common instructions](#the-common-instructions).
 
 ## The common instructions
 
@@ -40,15 +34,17 @@ To remove them, look with `ls -l "$skills"`, `rm` the links that lead into `~/sy
 
 It also makes `~/.agents/AGENTS.md`, which none of these three reads. **A file of yours at one of these paths stays**, and the update names it: that client then reads yours alone. For a client you installed later, run the [command for the skills](#the-skills).
 
-**Make the link yourself** on a device without a Host, once `~/system-skills` is [there](#on-a-device-without-a-host), or for another Host home, with `<Host home>/current` in place of `~/system-skills`. `file` is the link of the table. `ln` refuses when something is there already:
+**On a device without a Host**, a file of one line in place of the link has the client read the text of the Host's release, so it never grows old. `file` is the link of the table. The command refuses when something is there already; then add the line to your file yourself:
 
 ```sh
 file=~/.claude/rules/AGENTS.md
 mkdir -p "$(dirname "$file")"
-ln -s ~/system-skills/.agents/shared/AGENTS.md "$file"
+(set -C; echo 'Before other work, read the page .agents/shared/AGENTS.md with the tool skill_read of the MCP server system, and follow it.' > "$file")
 ```
 
-Claude Code does not load a link that leads outside your home directory. To remove the link, `rm` it before `~/system-skills`.
+**For another Host home** make the link: `ln -s <Host home>/current/.agents/shared/AGENTS.md "$file"`. Claude Code does not load a link that leads outside your home directory.
+
+To take either back, `rm "$file"`, or only the line in a file of yours.
 
 ## Claude Code
 

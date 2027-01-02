@@ -107,11 +107,11 @@ Decide again each month. **Coordinator:** change `until`. For a new token the **
 ## Take one back
 
 1. **Coordinator:** remove the entry and save; to end every device, set `disabled: true` on the row. Within seconds the token is refused, also for a connected client.
-2. **Operator:** in a new terminal, `read -rs T` and paste the token; `echo ${#T}` must print `64`. [Try it](#try-it) must now print `401`, or `000` after the last device. Only then remove each registration, the token file and [the skills](connect-a-coordinator.md#on-a-device-without-a-host).
+2. **Operator:** in a new terminal, `read -rs T` and paste the token; `echo ${#T}` must print `64`. [Try it](#try-it) must now print `401`, or `000` after the last device. Only then remove each registration, the token file and the line for [the common instructions](connect-a-coordinator.md#the-common-instructions).
 3. **Coordinator:** `system host status` must have no `settings.reason`. **An SSH key of the device still submits** while `names` of the `machines` row lists its name: [take it back too](connect-with-an-ssh-key.md#take-back-a-key-that-submits).
 
 ## What a token may and may not do
 
-- **Both modes** read `status`, Works with their Tasks, logs and results, research, Projects with their topics, and work lists. What is read goes to the provider of the client.
+- **Both modes** read [the skills and pages](../../packages/mcp/docs/connect-a-client.md#the-skills) of System, `status`, Works with their Tasks, logs and results, research, Projects with their topics, and work lists. What is read goes to the provider of the client.
 - **`submit`** also submits Works, but none of the Workflow `operations` ([why](../../packages/host/docs/other-machines.md)), adds and changes items of a work list, adds Projects for research and topics, and [marks research results](ask-for-research.md#afterwards). With [`notes`](#add-a-device) in its entry it reads and [adds to the notes](coordinator-notes.md#read-and-add-through-system) of the Projects named there, and is refused those of any other. The [questions to the operator and the answers](coordinator-notes.md#from-another-device) and the goals of items it is told of these Projects alone, and a `read-only` device of none. **Its Work can [publish without a question](connect-with-an-ssh-key.md#before-a-key-that-submits).**
 - **Neither** asks the operator with `todo_ask` or records an answer, which a session on the Host's machine does, publishes a Work again, cancels one, deletes raw text with `research_clean`, which stays on the Host's machine, lists the Accounts, reads the [directions of research](ask-for-research.md#directions-that-the-operator-approves) or hands in words on them, changes settings, merges or releases.

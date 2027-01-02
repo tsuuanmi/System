@@ -1,5 +1,6 @@
 /**
- * The MCP route of the client contract: one tool per operation of the table in `@system/api`, and nothing else. In the
+ * The MCP route of the client contract: one tool per operation of the table in `@system/api`, and beside the tools only the
+ * common skills, in every mode, for a client with the Skills extension. In the
  * read-only mode and in the mode of another machine, only the operations that `@system/api` lists for it are served, and to a
  * device that has the notes of a Project those of the notes.
  *
@@ -20,6 +21,7 @@ import {
   type OperationName,
 } from '@system/api'
 import type { z } from 'zod'
+import { skillsExtension, type Skills } from './extension.ts'
 
 /** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
 export type CallHost = (name: OperationName, params: unknown) => Promise<unknown>
@@ -60,21 +62,22 @@ const keeping =
  * characters, so the choice of a Workflow comes first; the longer guidance is the skill in `skills/system`.
  */
 export const instructions = `Use System to have a Worker carry a whole task on this machine's Host and keep the record: a change to a repository, a question to answer from sources, a choice to prepare. ${choosing}
-A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker of the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
+A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker of the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system, with skill_read where you lack it: how to write a Task, prove a result and when to ask the operator.
 ${keeping}.
 Ask the operator with todo_ask; keep the answer with todo_answer: it approves no merge.
-A repository change runs in a worktree, the Check on the exact result.
+A change runs in a worktree, the Check on the exact result.
 ${taskShape}
 ${researchSteps}
 Submit a Work once and keep its ID. Without a key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch or a new key starts a new Work.
 When the operator asks how System is doing, call status first: it has all, also what waits for them. unknown there means not known, not that nothing waits.
-See a Work again with work_show; never submit again to recover one, unless the error of a late work_submit says so. If a call says "not connected", ask again first, with status: a Host that just started can take over a minute. If it still does, tell the operator and stop.
+See a Work again with work_show; never submit again to recover one, unless the error of a late work_submit says so. If a call says "not connected", ask again first, with status: a Host can take over a minute to start. If it still does, tell the operator and stop.
 work_wait waits briefly: call it again, or use system work wait --work <id> for a longer wait.
 ${reading}
 Every tool is also a command: system <operation>.`
 
 /** The instructions of the read-only mode, whose session has no tool that starts, publishes or changes anything. */
 const readOnlyInstructions = `This session can read System but cannot submit: no tool here starts, publishes or changes a Work. If the operator wants work done, tell them that this session cannot submit it.
+Before you read the first Work, read the skill named system, with skill_read where you lack it; skill_read also gives each page that a skill names.
 
 System holds durable Works, each carried by Workers on the operator's Host. Find a Work with work_list and see it with work_show. work_wait waits briefly for one that is running; call it again if it still runs.
 When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the open pull requests and what waits for the operator. unknown there means not known, never that nothing waits.
@@ -97,12 +100,13 @@ function submitInstructions(notes: readonly string[]): string {
 }
 const submitText = (
   projects: string,
-) => `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the item ids, and what waits for the operator. operator.asked has the questions only of the Projects that the settings give this device: an empty list does not mean that nothing waits, nor does unknown. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it so, not as a present fault, and not as repaired, which status cannot know.${projects === '' ? '' : `\n${keeping}; this device has the notes of these Projects and of no other: ${projects}.`}
-You can read, submit a Work (work_submit), keep the work list (todo_add, todo_change), add a Project for research or a topic (project_add, topic_add) and mark a research result (research_change). You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, ask the operator through the work list or record their answer. Merging and releasing are done on the Host's machine, as are questions and answers: tell the operator which pull request is ready.
+) => `This session is on another device than the Host. Call status first: it has the running Works, each Project's work list (todo) with the item ids, and what waits for the operator. operator.asked has the questions only of the Projects that the settings give this device: an empty list does not mean that nothing waits, nor does unknown. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it so, not as a present fault, and not as repaired, which status cannot know.${projects === '' ? '' : `\n${keeping}; this device has the notes of these Projects and of no other: ${projects}.`}
+You can read, submit a Work (work_submit), keep the work list (todo_add, todo_change), add a Project for research or a topic (project_add, topic_add) and mark a research result (research_change). You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, ask the operator through the work list or record their answer. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
 
-Give each work_submit as item the id of the item it is for in its Project's list, or for ${topical} a topic; a review and a repair take neither. A brainstorm names its project too. A new id adds the item: itemAdded in the receipt says so, and shows a mistyped id. Give a key of your own, such as <item>/<n>; if another request has it, take another. After a lost or late answer send exactly the same request again, key included: it returns the same Work.
+Before the first Work, read the skill named system, with skill_read where you lack it.
+Give each work_submit as item the id of the item it is for in its Project's list, or for ${topical} a topic; a review and a repair take neither. A brainstorm names its project too. A new id, also a mistyped one, adds the item: see itemAdded in the receipt. Give a key of your own, such as <item>/<n>, and another if it is taken. After a lost or late answer send exactly the same request again, key included.
 Only a few Works of this device may be unfinished; the refusal names them: follow with work_wait. If the Host says its settings do not list this machine, say so and stop.
-A repository is an absolute path on the Host's machine, as work_list shows. The Worker starts from ref as it is there and sees no file of this device.
+A repository is an absolute path on the Host's machine, as work_list shows; the Worker starts from ref there and sees no file of this device.
 
 ${choosing}
 A Task of research or brainstorm can go to outside websites: put nothing private in it.
@@ -175,16 +179,29 @@ function offered(mode: Mode, notes: readonly string[]): { served: readonly Opera
 
 /** What a session takes of `packages/api/src/index.ts` of a release, its own or another. */
 export type Contract = Pick<typeof import('@system/api'), 'operations' | 'readOnlyOperations' | 'machineOperations'>
-/** Gives a server the tools of `release`, and throws before it changes one when they cannot be made. */
-export type Replace = (release: Contract) => void
+/** Gives a server the tools of `release`, and throws before it changes one when they cannot be made. Without `skills` it keeps those it has. */
+export type Replace = (release: Contract, skills?: Skills) => void
 
 /**
- * `notes` has the Projects whose notes the settings give the device, for the mode `submit`. `called` runs after each call
- * and can replace the tools, of which the client is told once.
+ * `skills` are served in every mode. `notes` has the Projects whose notes the settings give the device, for the mode
+ * `submit`. `called` runs after each call and can replace the tools and the skills, of which the client is told once.
  */
-export function createServer(callHost: CallHost, mode: Mode = 'all', notes: readonly string[] = [], called?: (replace: Replace) => void): McpServer {
+export function createServer(
+  callHost: CallHost,
+  skills: Skills,
+  mode: Mode = 'all',
+  notes: readonly string[] = [],
+  called?: (replace: Replace) => void,
+): McpServer {
   const { served, instructions: told } = offered(mode, notes)
-  const server = new McpServer({ name: 'system', version: '0.0.0' }, { instructions: told, debouncedNotificationMethods: ['notifications/tools/list_changed'] })
+  const server = new McpServer(
+    { name: 'system', version: '0.0.0' },
+    {
+      instructions: told,
+      debouncedNotificationMethods: ['notifications/tools/list_changed'],
+      extensions: [skillsExtension(() => skills)],
+    },
+  )
   const tool = (name: OperationName, operation: Operation) =>
     [
       toolName(name),
@@ -206,7 +223,7 @@ export function createServer(callHost: CallHost, mode: Mode = 'all', notes: read
         }
       },
     ] as const
-  const replace: Replace = (release) => {
+  const replace: Replace = (release, given = skills) => {
     // A mode that withholds something gives a session no operation that it did not have at its start.
     const names =
       mode === 'all'
@@ -215,6 +232,9 @@ export function createServer(callHost: CallHost, mode: Mode = 'all', notes: read
     const made = names.map((name) => tool(name, release.operations[name]))
     for (const one of tools) one.remove()
     tools = made.map((one) => server.registerTool(...one))
+    const changed = JSON.stringify(given.entries) !== JSON.stringify(skills.entries)
+    skills = given
+    if (changed) server.sendResourceListChanged()
   }
   let tools = served.map((name) => server.registerTool(...tool(name, operations[name])))
   return server

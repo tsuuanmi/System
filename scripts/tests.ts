@@ -38,6 +38,19 @@ export const ALSO: Record<string, string[]> = {
   'packages/schedule/bin/faults.ts': [HOST, 'packages/host/tests/fixtures/schedule-settings.ts', 'packages/runtime/tests/fixtures/fake-claude.mjs'],
   'packages/work/src/workflows.ts': ['packages/work/workflows/'],
   'packages/work/src/shared.ts': ['.agents/shared/AGENTS.md', '.agents/skills/test/SKILL.md', '.agents/skills/verify/SKILL.md'],
+  'packages/mcp/src/skills.ts': [
+    'packages/mcp/skills/',
+    '.agents/skills/test/SKILL.md',
+    '.agents/skills/verify/SKILL.md',
+    'packages/work/workflows/development.yml',
+  ],
+  // It reads each page that the skills of a Coordinator name.
+  'packages/host/tests/skills.test.ts': [
+    'docs/operations/',
+    '.agents/skills/orchestration/SKILL.md',
+    '.agents/skills/research/schedules.md',
+    'docs/requirements/requirements.md',
+  ],
   'packages/host/tests/work.test.ts': ['packages/verification/bin/check-machine.ts'],
   // It lists the directory.
   'packages/gate/tests/workflow.test.ts': ['.github/'],

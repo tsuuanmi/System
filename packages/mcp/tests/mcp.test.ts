@@ -1,6 +1,7 @@
 /** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home. */
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,7 +60,7 @@ test('initialize tells the client when to use System, which Workflow takes which
     'result names the Artifact',
     'a criterion verdict (met, not-met, unknown) for each acceptance criterion it names: the reader’s statement, not the Check Verdict; it decides no merge',
     'use system work wait --work <id> for a longer wait',
-    'read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator',
+    'Before the first Work of a session, read the skill named system, with skill_read where you lack it: how to write a Task, prove a result and when to ask the operator',
   ])
     assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.match(c.initialized.instructions, /^Use System /, 'a client may show only the start, so the choice comes first')
@@ -230,6 +231,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
     'follows from its Works, its pull requests and whether the list says that a merge does not finish it (more), except where because rests on those written words',
     'a note that the live state can contradict',
     'operator.asked is always empty here',
+    'Before you read the first Work, read the skill named system, with skill_read where you lack it',
   ])
     assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
@@ -278,6 +280,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     'research_list',
     'research_show',
     'schedule_list',
+    'skill_read',
     'status',
     'todo_add',
     'todo_change',
@@ -315,6 +318,7 @@ test('with --submit, tools/list holds the read-only operations, work.submit, the
     "Merging and releasing are done on the Host's machine",
     "a criterion verdict (met, not-met, unknown) for each acceptance criterion it names: the reader's statement, not the Check Verdict; it decides no merge",
     'exactly the same request again',
+    'Before the first Work, read the skill named system, with skill_read where you lack it',
     'lastAt is before host.servingSince',
     'and not as repaired, which status cannot know',
   ])
@@ -367,9 +371,20 @@ const LATER = (api: string) =>
     )
     .replace(/'work\.list': operation\(\{[^]*?\.object\(\{/, "$& later: z.string().optional().describe('A later field.'),")
 
+const ROOT = join(PACKAGES, '..')
+/** The common skills by their names, each with its directory in a release. */
+const COMMON = {
+  intent: 'packages/mcp/skills/intent',
+  system: 'packages/mcp/skills/system',
+  test: '.agents/skills/test',
+  verify: '.agents/skills/verify',
+}
+
 /** A release `name` in `home`, laid out as an update does, with the text of its table changed by `edit`. */
 function lay(home: string, name: string, edit = (api: string) => api): void {
   const packages = join(home, 'releases', name, 'packages')
+  for (const part of [...Object.values(COMMON), 'packages/work/workflows/development.yml'])
+    cpSync(join(ROOT, part), join(packages, '..', part), { recursive: true })
   for (const part of ['api/src', 'mcp/src', 'mcp/bin']) cpSync(join(PACKAGES, part), join(packages, part), { recursive: true })
   for (const part of ['api', 'mcp']) cpSync(join(PACKAGES, part, 'package.json'), join(packages, part, 'package.json'))
   for (const dependency of ['api/node_modules/zod', 'mcp/node_modules/zod', 'mcp/node_modules/@modelcontextprotocol/server']) {
@@ -489,4 +504,81 @@ test('a session with --read-only or --submit has no operation more after current
     }
     assert.deepEqual(reached, [['work.list', {}]], args[0])
   }
+})
+
+/** What `skills/list` and `resources/read` give of each common skill: its text by its name. The digest and the size that are listed are held to that text. */
+async function skillsOf(c: Client): Promise<Record<string, string>> {
+  const listed = await c.rpc('skills/list')
+  assert.ok(listed.result, JSON.stringify(listed))
+  const texts: Record<string, string> = {}
+  for (const { uri, frontmatter, resources } of listed.result.skills) {
+    assert.equal(uri, `skill://${frontmatter.name}/SKILL.md`)
+    const { contents } = (await c.rpc('resources/read', { uri })).result
+    assert.deepEqual([contents.length, contents[0].uri, contents[0].mimeType], [1, uri, 'text/markdown'])
+    const bytes = Buffer.from(contents[0].text)
+    assert.deepEqual(resources, [{ uri, digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`, size: bytes.length }])
+    texts[frontmatter.name] = contents[0].text
+  }
+  return texts
+}
+/** The same texts as the files under `root` have them. */
+const inFiles = (root: string) => Object.fromEntries(Object.entries(COMMON).map(([name, dir]) => [name, readFileSync(join(root, dir, 'SKILL.md'), 'utf8')]))
+
+test('a client of 2026-07-28 on stdio gets the four common skills from skills/list, skills/get and resources/read in each mode, with the bytes of the files and their digests, and no other file', async (t) => {
+  const home = await withHost(t)
+  for (const args of [[], ['--read-only'], ['--submit', 'laptop-1']]) {
+    const c = await connect(t, home, args, [], ENTRY, '2026-07-28')
+    assert.ok(c.initialized.capabilities.extensions['io.modelcontextprotocol/skills'], JSON.stringify(c.initialized))
+    assert.deepEqual(await skillsOf(c), inFiles(ROOT), args[0])
+    const one = (await c.rpc('skills/get', { uri: 'skill://verify/SKILL.md' })).result.skill
+    assert.match(one.frontmatter.description, /^Use before claiming work is done/)
+    for (const uri of ['skill://docs/SKILL.md', 'skill://system/../../README.md', 'skill://system/%2E%2E/%2E%2E/README.md'])
+      for (const method of ['skills/get', 'resources/read']) assert.ok((await c.rpc(method, { uri })).error, `${method} ${uri}`)
+  }
+})
+
+test('after current moved, an open session gives the skills of that release, also of an earlier one and once its directory is gone, and tells the client once; a release without the skills or without the extension changes its tools alone, and is named once', async (t) => {
+  const { home, c } = await session(t)
+  const own = inFiles(ROOT)
+  const told = () => c.lines.filter((line) => JSON.parse(line).method === 'notifications/resources/list_changed').length
+  const file = (release: string, path: string) => join(home, 'releases', release, path)
+  const change = (release: string, text: string) => writeFileSync(file(release, `${COMMON.system}/SKILL.md`), `${own.system}${text}`)
+  const modern = await connect(t, home, [], [], join(home, 'current/packages/mcp/bin/mcp.ts'), '2026-07-28')
+  for (const client of [c, modern]) assert.deepEqual(await skillsOf(client), own)
+
+  lay(home, 'two', LATER)
+  change('two', 'Two.\n')
+  move(home, 'two')
+  await Promise.all([c.call('work_list', {}), c.call('work_list', {})])
+  await until(() => told() > 0, 'the notice of the skills', 20_000)
+  const two = { ...own, system: `${own.system}Two.\n` }
+  assert.deepEqual(await skillsOf(c), two)
+  await modern.call('work_list', {})
+  await until(async () => (await skillsOf(modern)).system === two.system, 'a session of 2026-07-28 has the skills', 20_000)
+
+  // Each lacks one thing that the skills need, and has the tools.
+  lay(home, 'skillless')
+  rmSync(file('skillless', COMMON.verify), { recursive: true })
+  lay(home, 'unserved')
+  change('unserved', 'Not served.\n')
+  rmSync(file('unserved', 'packages/mcp/src/extension.ts'))
+  let count = 1
+  for (const [at, release] of ['skillless', 'unserved'].entries()) {
+    move(home, release)
+    if (at === 0) rmSync(join(home, 'releases', 'two'), { recursive: true })
+    await Promise.all([c.call('work_list', {}), c.call('work_list', {})])
+    await noticed(c, ++count)
+    await c.call('work_list', {})
+    assert.ok(!names(await toolsOf(c)).includes('later_list'), `${release}: its tools`)
+    assert.deepEqual(await skillsOf(c), two, release)
+    assert.equal(c.errors().match(/^mcp: this session keeps its skills, /gm)?.length, at + 1, c.errors())
+  }
+  assert.equal(c.errors().trimEnd().split('\n').length, 2, c.errors())
+  assert.equal(told(), 1)
+
+  move(home, 'one')
+  await c.call('work_list', {})
+  await until(() => told() > 1, 'the notice of the skills after the way back', 20_000)
+  assert.deepEqual(await skillsOf(c), own)
+  assert.equal(told(), 2)
 })

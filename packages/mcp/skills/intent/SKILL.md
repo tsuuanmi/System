@@ -7,7 +7,7 @@ description: Use when the operator asks for something in their own words and it 
 
 The test of a Task: **the operator recognises it as theirs**.
 
-Paths are under `~/.system/current/`, the installed release; in System's repository, use the checkout. The notes are in `projects/<name>/` of the Host home (`docs/operations/coordinator-notes.md`, "Which directory").
+Paths are under `~/.system/current/`, the installed release; in System's repository, use the checkout. A session with neither, as on another device, reads each with `skill_read`, its path as `page`. The notes are in `projects/<name>/` of the Host home (`docs/operations/coordinator-notes.md`, "Which directory").
 
 ## 1. Keep their words
 
