@@ -12,8 +12,9 @@ It needs the setting `feedback`, or `--feedback` by hand, beside `schedules`. Fi
 | A goal, which is a direction | Proposed: **Approve** or **Not now**. Approved: **Pause**. Paused: **Approve** |
 | A goal and a Topic | **Feedback**, and Send |
 | Home, where each thing that waits [opens](what-it-shows.md#home) | A proposed direction, a proposed result and one that is done, both of development or operations: what stands below for it |
-| A proposed result, in **For you** of its goal or of what has none, and at its Topic | An insight: **Use** or **Drop**. Of development and operations: **Approve**, **Later** or **Drop** |
-| A result of development or operations that is done, at its Topic | **Used** or **Not used**. After seven days without a press it says "Not used" and keeps both ([how that is counted](../../research/docs/directions.md#hand-in-what-the-operator-said)) |
+| A proposed result of development or operations, in **For you** of its goal or of what has none, and at its Topic | **Approve**, **Later** or **Drop** |
+| A proposed insight, at its Topic | **Use** or **Drop** |
+| A result of development or operations that is done, in **For you** and at its Topic | **Used** or **Not used**. After seven days without a press it says "Not used" and keeps both ([how that is counted](../../research/docs/directions.md#hand-in-what-the-operator-said)) |
 | An answered result | **Change**, which brings its buttons back. An insight that is done has none |
 
 - **A press shows at once,** on Goals and Home, though it is done only when its file was taken. A new direction is a row "Starting" until then.

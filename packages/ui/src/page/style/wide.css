@@ -119,7 +119,7 @@
     }
 
     /* A row: its words, at most two lines of them, and at the right what belongs to them. */
-    #view .it > span:first-of-type:not(.t) {
+    #view .it > span:first-of-type:not(.t, .two) {
       display: flex;
       column-gap: var(--s5);
       align-items: baseline;

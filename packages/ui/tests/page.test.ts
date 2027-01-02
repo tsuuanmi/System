@@ -1817,7 +1817,7 @@ test('"New direction" at the top of the list asks for the Project and the questi
   for (const one of [at, await page(shown, { hash: '#goals', feedback })])
     assert.deepEqual(
       listOf(one('#goals')).filter((line) => /orders/.test(line)),
-      ['[shop] Why do <i>orders get lost? Starting', '[shop] Fewer lost orders 2 for you'],
+      ['[shop] Why do <i>orders get lost? Starting', '[shop] Fewer lost orders 4 for you'],
     )
   assert.equal(fieldOf(at.press({ begin: '1' })), '', 'the field is empty for the next')
   refuse()
@@ -2317,7 +2317,7 @@ test('on a phone each row of Home opens a page of its own, the way back is to th
   assert.match(text(last.byId('view').innerHTML), /^Nothing waits for you Built B2 Used Cheaper <i>runs Approved Accounts/)
 })
 
-test('a direction has "For you" above its Topics and its tasks, with the results of all of them that wait, the best evidence first and an insight last; the number in the list and on Home follows an answer', async (t) => {
+test('a direction has "For you" above its Topics and its tasks, with the results of all of them that wait, the best evidence first and without an insight; the number in the list and on Home follows an answer', async (t) => {
   const { shown, feedback, put } = answering(t)
   manyResults(put)
   const at = await page(shown, { hash: ORDERS_AT, feedback })
@@ -2326,7 +2326,7 @@ test('a direction has "For you" above its Topics and its tasks, with the results
   const part = () => seen(paneOf(html()))
   const waited = homeCount(at)
   at(ORDERS_AT)
-  assert.deepEqual(cameIds(at), ['H1', 'M1', 'L1', 'V1', 'N1', 'I1'])
+  assert.deepEqual(cameIds(at), ['H1', 'M1', 'L1', 'V1', 'N1'])
   const first = part().indexOf('### For you')
   assert.ok(first > 0 && first < part().indexOf('### Research'))
   assert.deepEqual(part().slice(first + 1, first + 4), ['Limits <i>of all', 'Operations, evidence high', 'Take <b>H1'])
@@ -2336,15 +2336,13 @@ test('a direction has "For you" above its Topics and its tasks, with the results
   assert.match(row(), /Fewer lost orders 5 for you/)
   await sends(at, 'approved shop/limits/H1')
   await sends(at, 'later shop/retries/L1')
-  await sends(at, 'used shop/retries/I1')
   assert.match(row(), /Fewer lost orders 3 for you/)
   const home = homeRows(at).join()
   assert.ok(home.includes('M1 Result') && !/H1|L1|I1/.test(home), home)
-  // An insight was none of them.
   assert.equal(homeCount(at), waited - 2)
   // What has no goal has it too.
   at(otherAt('shop'))
-  assert.deepEqual(cameIds(at), ['A2', 'A1', 'A3'])
+  assert.deepEqual(cameIds(at), ['A2', 'A1'])
   assert.deepEqual(
     part().filter((line) => line.startsWith('###')),
     ['### For you', '### Research', '### Tasks'],
@@ -2366,9 +2364,55 @@ test('a direction has "For you" above its Topics and its tasks, with the results
   assert.doesNotMatch(text((await page(shown, { hash: ORDERS_AT, feedback })).byId('view').innerHTML), /For you/)
 })
 
+test('the number of a goal, its "For you" and the rows of Home name the same results, the proposed and the built without a word, never an insight, and a built one that waits stands first at its Topic and is the way back from it', async (t) => {
+  const { shown, feedback, put } = answering(t)
+  const proposed = (id: string, kind = 'development') => ({ id, topic: 'retries', kind, what: `Built ${id}`, state: 'proposed', at: '2026-01-10' })
+  put('shop/research/outcomes.yml', [
+    // The first two wait no more: one has its word, and the seven days of the other are over.
+    built('X1', 'retries', '2026-01-10T08:00:00Z', { state: 'used', at: '2026-01-05' }),
+    built('X2', 'retries', '2026-01-08T08:59:59Z', { at: '2026-01-05' }),
+    built('B1', 'retries', '2026-01-09T08:00:00Z'),
+    built('B2', 'retries', undefined, { kind: 'operations' }),
+    proposed('P1'),
+    proposed('P2', 'operations'),
+    proposed('I1', 'insight'),
+  ])
+  const at = await page(shown, { hash: ORDERS_AT, feedback })
+  at.turn(false)
+  const number = () => /Fewer lost orders (\d+) for you/.exec(text(at(ORDERS_AT).split('id="direction-shop/orders"')[1]!.split('</a>')[0]!))?.[1]
+  const forYou = () => (at(ORDERS_AT), cameIds(at).sort())
+  const ofHome = () => {
+    at('#home')
+    if (at.byId('view').innerHTML.includes('id="rest-direction-shop/orders"')) pressRow(at, 'rest-direction-shop/orders')
+    return homeRows(at)
+      .flatMap((row) => /^\[shop\] Built (\w+) (?:Used\?|Result)$/.exec(row)?.[1] ?? [])
+      .sort()
+  }
+  const all = ['B1', 'B2', 'P1', 'P2']
+  assert.deepEqual([number(), forYou(), ofHome()], ['4', all, all])
+  // The one function orders the Topic too: what waits or is proposed stands before the rest.
+  at.go(topicAt('shop', 'retries'))
+  assert.deepEqual(cameIds(at), ['P1', 'P2', 'I1', 'B1', 'B2', 'X1', 'X2'])
+  // On a phone the way back from the Topic is to the built result that led to it.
+  at.turn(true)
+  at(ORDERS_AT)
+  pressRow(at, 'from-shop/retries/B1')
+  assert.equal(at.location.hash, topicAt('shop', 'retries'))
+  const did: string[] = []
+  for (const id of ['from-shop/retries/B1', 'topic-shop/retries']) Object.assign(at.byId(id), { focus: () => did.push(id) })
+  at.go(ORDERS_AT)
+  assert.deepEqual(did, ['from-shop/retries/B1'])
+  at.turn(false)
+  at(ORDERS_AT)
+  await sends(at, 'used shop/retries/B1')
+  at('#home')
+  at(ORDERS_AT)
+  assert.deepEqual([number(), ofHome()], ['3', ['B2', 'P1', 'P2']])
+})
+
 test('an answered result stays where it is, in "For you" and in "Results", with its state and Change, also after a new view, and is sorted anew once the page was left', async (t) => {
   for (const [hash, ids, topic, later] of [
-    [ORDERS_AT, ['H1', 'M1', 'L1', 'V1', 'N1', 'I1'], 'limits', ['M1', 'L1', 'V1', 'N1', 'I1']],
+    [ORDERS_AT, ['H1', 'M1', 'L1', 'V1', 'N1'], 'limits', ['M1', 'L1', 'V1', 'N1']],
     [topicAt('shop', 'alone'), ['A1', 'A2', 'A3'], 'alone', ['A2', 'A3', 'A1']],
   ] as const) {
     const { shown, feedback, put } = answering(t)
@@ -2417,7 +2461,14 @@ test('several results are answered one right after the other: each press goes at
       return answer
     },
   })
-  const of = (id: string, topic = 'limits') => text(at.byId('view').innerHTML.split(`id="result-shop/${topic}/${id}"`)[1]!.split('<div class="came"')[0]!)
+  // One result: what stands up to the next one, or to the Topics below them all.
+  const of = (id: string, topic = 'limits') =>
+    text(
+      at
+        .byId('view')
+        .innerHTML.split(`id="result-shop/${topic}/${id}"`)[1]!
+        .split(/<div class="(?:came|pair)"/)[0]!,
+    )
   // A read that begins before the presses, and ends after the first answer.
   let old!: () => void
   gate.held = new Promise<void>((done) => (old = done))
@@ -5475,6 +5526,8 @@ test('the frame: from 821 px on the page is as high as the window and each colum
   assert.equal(declared('.cols.two', wideLayout), 'grid-template-columns:min(400px,37%) minmax(0,1fr)')
   assert.match(declared('.pair'), /^display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,260px\),1fr\)\)/)
   assert.equal(declared('.cols.beside', wideLayout), 'grid-template-columns:minmax(0,1fr) 280px')
+  // A row lays its words side by side, but not those of a question, whose recommendation stands below its name in each layout.
+  assert.match(declared('#view .it>span:first-of-type:not(.t,.two)', wideLayout), /^display:flex;/)
   assert.equal(declared('.cols.broad', wideLayout), 'grid-template-columns:220px minmax(0,1fr) 320px')
   // With nothing that waits they stand alone, as high as the page below its heading, and the column scrolls in that.
   assert.match(declared('.cols.home', wideLayout), /grid-template-rows:minmax\(0,1fr\) auto$/)
