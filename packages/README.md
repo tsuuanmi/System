@@ -7,6 +7,7 @@ summary: Which package owns what and is built on what, what each may import, and
 | --- | --- | --- |
 | [`api`](api/README.md) | The client contract: one table of typed operations, their errors and receipts | zod; `node:net` |
 | [`artifacts`](artifacts/README.md) | Immutable Artifacts: their identity, content and origin | DSH attachments and storage, SQLite |
+| [`beside`](beside/README.md) | Keeping the process of a row running beside the Host, with its address and its lines in the log | `tailscale` |
 | [`cli`](cli/README.md) | The command `system`, made from the table of `api` | zod, `yaml` |
 | [`gate`](gate/README.md) | Saying whether a pull request into `dev` meets the merge rule. It merges nothing | `git`, `gh`, `yaml`, zod |
 | [`git`](git/README.md) | Exact Git identity, snapshots and worktrees | `git` |
@@ -16,7 +17,7 @@ summary: Which package owns what and is built on what, what each may import, and
 | [`research`](research/README.md) | The stored results of research, the marks of what became of them, and the removal of raw text; the one reader of the directions, the outlines and the text of joined reports, and the one writer of what the operator says of them; the rounds of Questions of a Topic, their judgement and its report | DSH storage, `yaml`, zod |
 | [`runtime`](runtime/README.md) | Attempts of the Workers with a command line | Claude Code, Codex, Antigravity CLIs; DSH; `git` |
 | [`schedule`](schedule/README.md) | Declared Schedules and their Questions | Cordis, `yaml`, zod, `systemd-analyze` on Linux |
-| [`ui`](ui/README.md) | The dashboard | `node:http`, `yaml`, `tailscale` |
+| [`ui`](ui/README.md) | The dashboard | `node:http`, `yaml` |
 | [`verification`](verification/README.md) | The Check, the check of quotations, and the limits of a case | [bubblewrap](https://github.com/containers/bubblewrap) or `sandbox-exec`; `git`, OpenSSH, Poppler, `undici` |
 | [`website`](website/README.md) | Attempts through a website session | [AGX](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) (MIT) for [Gemini](website/docs/providers.md#gemini), [chat2api](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) (MIT) for [ChatGPT](website/docs/providers.md#chatgpt), [muse-cli](https://github.com/nikships/muse-cli) (MIT) for Muse |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger | DSH storage, zod, `yaml`, `git`, OpenSSH |
@@ -29,15 +30,15 @@ A package imports only itself and the names in code in the last column. A name a
 
 | Layer | Packages | May import |
 | --- | --- | --- |
-| 0. Contracts and libraries | `api`, `git`, `artifacts` | Nothing of System |
+| 0. Contracts and libraries | `api`, `git`, `artifacts`, `beside` | Nothing of System |
 | 1. The authority | `work` | `api`, `git`, `artifacts` |
 | 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement; `api`, `git`, `artifacts` |
 | 2. Results of research | `research` | `work` for the records, and for admission, since the row `research-flow` submits the Questions of a round, its judgement and the report of a Topic; `api`, `git`, `artifacts`; of the citation check only its reader of quotations, `verification/quotations` |
 | 2. Declared submission | `schedule` | `work` for admission and status; `api`, `git`, `artifacts` |
 | 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the other rows in the Profile, and loads a row's module to check a changed config, that of `mcp` also to read which devices may submit |
 | A client, outside the Host | `cli` | `api` |
-| A client with a row that runs it beside the Host | `mcp` | `api`; of the dashboard only what keeps such a process, `ui/beside` |
-| A client that also shows the Schedules and research, and stores a login | `ui` | `api`; of research the one reader and writer of its files, `research/learning`, `research/inbox` and `research/files`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of the authority only what checks a Task, `work/task` and `work/workflows`, and `work/accounts`, which compares two emails; of the website Workers only the check of a pasted login, `website/login` |
+| A client with a row that runs it beside the Host | `mcp` | `api`, `beside` |
+| A client that also shows the Schedules and research, and stores a login | `ui` | `api`, `beside`; of research the one reader and writer of its files, `research/learning`, `research/inbox` and `research/files`; of the Schedules their calendar, `schedule/calendar`, and the check of an entry, `schedule/declaration`; of the authority only what checks a Task, `work/task` and `work/workflows`, and `work/accounts`, which compares two emails; of the website Workers only the check of a pasted login, `website/login` |
 | A client that reads a change | `gate` | `api`, `git` |
 | A client that merges what the gate allows | `merge` | `api` |
 

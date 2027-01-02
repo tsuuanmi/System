@@ -10,7 +10,7 @@
   "dependencies": {
     "@modelcontextprotocol/server": "catalog:",
     "@system/api": "workspace:*",
-    "@system/ui": "workspace:*",
+    "@system/beside": "workspace:*",
     "zod": "catalog:"
   }
 }

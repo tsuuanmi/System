@@ -25,6 +25,7 @@ A client starts `system mcp` on stdio, or sends its requests [over HTTP](docs/se
 | --- | --- |
 | Register the server, choose a mode, or find the skills | [Connect a client](docs/connect-a-client.md) |
 | Know what a wrong config of the row `mcp` does | [Serve devices over HTTP](docs/serve-devices.md) |
+| Read the row's log, or know when its address is served | [The address, the log and the path](../beside/docs/address-and-log.md) |
 | Add a device, or take one back | [Use System's MCP tools from a device of your tailnet](../../docs/operations/mcp-over-tailnet.md) |
 | Ask the model of a machine without a Host | [Ask a model](docs/ask-a-model.md) |
 

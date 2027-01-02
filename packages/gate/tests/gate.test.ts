@@ -455,6 +455,7 @@ const FILES: Record<string, string[]> = {
   [CI]: ['.github/workflows/check.yml', '.nvmrc', 'biome.json', 'package.json', 'scripts/docs.py', 'scripts/new.sh', 'scripts/tests.ts', 'tsconfig.json'],
   [RULE]: [
     'packages/api/src/evidence.ts',
+    'packages/beside/bin/guard.ts',
     'packages/gate/README.md',
     'packages/gate/bin/gate.ts',
     'packages/gate/docs/new.md',
@@ -468,7 +469,6 @@ const FILES: Record<string, string[]> = {
     'packages/merge/package.json',
     'packages/merge/src/index.ts',
     'packages/merge/src/programs.ts',
-    'packages/ui/bin/guard.ts',
     'packages/ui/src/peer.ts',
     'packages/work/workflows/review.yml',
   ],
@@ -516,8 +516,8 @@ const PARTS: [string, string, string[]][] = [
     ],
   ],
   [RULE, 'packages/work/src/record.ts', ['admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold']],
-  [RULE, 'packages/ui/src/beside.ts', ['GUARD']],
-  [RULE, 'packages/ui/package.json', ['exports']],
+  [RULE, 'packages/beside/src/index.ts', ['GUARD']],
+  [RULE, 'packages/beside/package.json', ['exports']],
 ]
 const source = (path: string): string => readFileSync(join(ROOT, path), 'utf8')
 /** `text` with the part `name`, the outermost of that name, changed where it ends: a section under it at its end, or the end of the line that closes the declaration. */
@@ -566,6 +566,8 @@ describe('what the change itself asks', () => {
     const page = 'docs/architecture/authority.md'
     for (const name of ['Other machines', 'The findings loop'])
       assert.deepEqual(asksOf({ [page]: source(page) }, { [page]: edited(source(page), name) }), [], name)
+    const dashboard = 'packages/ui/package.json'
+    assert.deepEqual(asksOf({ [dashboard]: source(dashboard) }, { [dashboard]: edited(source(dashboard), 'exports') }), [], dashboard)
   })
 
   test('a file by which a change can instruct its reviewer is asked about by its name in any directory, and no other document or skill', () => {
@@ -647,7 +649,7 @@ describe('what the change itself asks', () => {
   })
 
   test('code behind or between comments counts with the declaration before it, and a whole comment does not', () => {
-    const [path, name] = ['packages/ui/src/beside.ts', 'GUARD']
+    const [path, name] = ['packages/beside/src/index.ts', 'GUARD']
     const text = source(path)
     /** The source with these lines after the declaration. */
     const followed = (more: string) => text.replace(new RegExp(`^const ${name} = .*\n`, 'm'), (found) => `${found}${more}`)
@@ -827,6 +829,23 @@ describe('the command', () => {
     } finally {
       process.env.PATH = path
     }
+  })
+
+  test('the tip of a branch that GitHub does not have is `undefined`, and any other failure to read it is thrown', { timeout: LIMIT }, async (t) => {
+    const here = await site(t)
+    const tip = (branch: string) => {
+      const path = process.env.PATH
+      // Read as `gh` is started, which is before `tip` returns.
+      process.env.PATH = join(here.dir, 'bin')
+      try {
+        return new Repository('example/system').tip(branch)
+      } finally {
+        process.env.PATH = path
+      }
+    }
+    assert.equal(await tip('gone'), undefined)
+    here.github.refuses = 'git/ref/heads/gone'
+    await assert.rejects(tip('gone'), /HTTP 502/)
   })
 
   it('a `check` that ran on a merge with an older dev covers the join until dev changes a package of the change or what all packages share', {

@@ -1119,7 +1119,7 @@ StatementSync.prototype.run = function (...values) {
     })
     const judged = { title: 'Judge', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' }
     const program = { repository: repo, task: task('Add sum here.', adds), item: 'total', key: `reports/repo/soil--lime.yml/${RUN}` }
-    const kept = /\bkey: .*begins with schedule\/, reports\/ or flow\/.*give another key/
+    const kept = /\bkey: .*begins with schedule\/, reports\/ or flow\/.*stored Works have those with reports\/.*give another key/
     for (const [operation, params, why] of [
       ...['work.publish', 'account.list', 'work.destroy'].map((operation) => [operation, { work: 'w-0' }, /may not ask for/] as const),
       [
@@ -1426,7 +1426,7 @@ StatementSync.prototype.run = function (...values) {
     const boot = JSON.parse(readFileSync(path, 'utf8'))
     const record = join(dir, 'starts')
     const entry = { name: machine, mode: 'submit', token: `sha256:${createHash('sha256').update(token).digest('hex')}`, until: '2999-12-31', works: 1 }
-    const command = [process.execPath, resolve(import.meta.dirname, '../../ui/tests/support/tailscale.ts'), record, 'stay']
+    const command = [process.execPath, resolve(import.meta.dirname, '../../beside/tests/support/tailscale.ts'), record, 'stay']
     const row = (...devices: object[]) => ({ id: 'mcp', config: { serve: { https: 8444, command }, devices } })
     const names = (config: object, more: object = {}) => ({ id: 'machines', config, ...more })
     const write = (...rows: object[]) => writeFileSync(path, JSON.stringify([...boot, ...rows]))

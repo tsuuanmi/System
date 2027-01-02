@@ -14,7 +14,7 @@ import { connect as client } from '../../mcp/tests/support/client.ts'
 import { serveHost } from './support/process.ts'
 import { lives, until } from './support/wait.ts'
 
-const STAND_IN = resolve(import.meta.dirname, '..', '..', 'ui', 'tests', 'support', 'tailscale.ts')
+const STAND_IN = resolve(import.meta.dirname, '..', '..', 'beside', 'tests', 'support', 'tailscale.ts')
 const TOKENS = {
   phone: 'invented-token-of-the-phone',
   laptop: 'invented-token-of-the-laptop',
