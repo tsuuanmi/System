@@ -567,6 +567,47 @@ test('what was not read or not measured is told as not known, and the sentence d
     assert.deepEqual(await row(n, good, change), [says, fact])
 })
 
+test('the row "Schedules" names the soonest time at which a question is asked and "Rests" where all that would come rest, and an opened Schedule in trouble that rests names no time', async () => {
+  const ask = (topic: string) => ({ title: `${topic}?`, topic })
+  const turn = (name: string, questions: object[], more: object = {}) => ({
+    name,
+    questions,
+    held: [{ topic: 'tides', why: "3 results of its direction wait for the operator's answer" }],
+    refused: [],
+    resting: 0,
+    ...more,
+  })
+  const [soon, later] = ['2026-01-15T10:00:00.000Z', '2026-01-15T14:00:00.000Z']
+  const at = (turns: object[], change = (_view: any) => {}) =>
+    open(files(product()), {
+      change: (view) => {
+        view.schedules = [
+          { name: 'soon', project: 'shop', nextAt: soon, last: 'failed', troubles: [] },
+          { name: 'later', project: 'shop', nextAt: later, troubles: [] },
+        ]
+        view.settings = { entries: [], turns }
+        change(view)
+      },
+    })
+  const row = async (...of: Parameters<typeof at>) => listed((await at(...of)).html(), 'Runs well')[3]![1]
+  const rests = turn('soon', [ask('tides'), ask('tides')])
+  const both = [rests, turn('later', [ask('tides')])]
+  assert.equal(await row([rests, turn('later', [ask('winds')])]), 'Schedules Next 14:00')
+  assert.equal(await row(both), 'Schedules Rests')
+  // One question that does not rest is asked at the time of its Schedule, and one that was not read may be.
+  assert.equal(await row([turn('soon', [ask('tides'), ask('winds')])]), 'Schedules Next 10:00')
+  assert.equal(await row([turn('soon', [ask('tides')], { more: 1 })]), 'Schedules Next 10:00')
+  // One without a question has none that rests.
+  assert.equal(await row([turn('soon', [])]), 'Schedules Next 10:00')
+  // A paused one does not come, and of one without a known time it is not known whether it does.
+  assert.equal(await row([rests], (view) => (view.schedules[1].paused = true)), 'Schedules Rests')
+  assert.equal(await row([rests], (view) => (view.schedules[1].nextAt = undefined)), 'Schedules Not known')
+  assert.equal(await row(both, (view) => (view.schedulesUnknown = true)), 'Schedules Not known')
+  const opened = async (turns: object[]) => text(pane((await at(turns)).go('#operations?failed=soon')))
+  assert.match(await opened(both), /The last question failed Rests Open /)
+  assert.match(await opened([]), /The last question failed Next at 10:00/)
+})
+
 test('the words of a file are shown as text', async () => {
   const bad = (what: string) => `<img alt="${what}"> ${what}@example.com`
   const shown = {

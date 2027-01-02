@@ -48,7 +48,7 @@ A goal is a [direction of research](../../research/docs/directions.md). The list
 - **Goal not known** has those of which that was not read: the items that only `status` gave, and what names a goal or has an outline in a file that was not read.
 - Without `schedules` the page does not read the goals. It says so, and the tasks stand under **Projects**.
 - **For you** of a goal, or of what has none, has the questions and the results that wait for you, the results as on Home: proposed, or built and without a word on its use. The proposed insights stand below them, and you [answer](answer-research.md) them there or at their Topic. An insight waits for nobody, so it is not counted.
-- **The fact at the right of a goal** is the first that holds: how many questions and results wait for you, without the insights, how many tasks run, or "New today" where something was learned of a Topic today. The row of a Topic says what is wrong with it, else "New today", else when its first answers come or that they are asked now, else "Questions not read", else how many parts of its outline are missing or "Complete". Without an outline it has the day of its report or of its newest answer, else "Paused" or "No schedule".
+- **The fact at the right of a goal** is the first that holds: how many questions and results wait for you, without the insights, how many tasks run, or "New today" where something was learned of a Topic today. The row of a Topic says what is wrong with it, else "New today", else when its first answers come or that they are asked now, else "Questions not read", else how many parts of its outline are missing or "Complete". Without an outline it has the day of its report or of its newest answer, else "Rests", "Paused" or "No schedule".
 - Of the tasks those that run stand first, then those that wait, those for you before the others, then those that are done. A task waits for you while a question is asked on it, or for the merge of an open pull request of it. A question that is asked now stands at its Topic, not among the tasks.
 
 ### A report
@@ -78,7 +78,7 @@ The page says in one sentence how many things are off. Below it stand two lists,
 | A limit, "$4.10 of $3" | Its value is past the limit | Value, limit, last days, what is counted and the task that mends it |
 | "Measurement of" a product | The latest one failed, or is over an hour late. Without a time for the next: the numbers are over 26 hours old | The product |
 | A problem of the Host | The Host is not ready, or `status` names a problem, such as a row that is not mounted | Its whole text |
-| A Schedule | Its last run failed, or the Host tells of a trouble. Not while it is paused | What is wrong, when it asks next, and its Topics |
+| A Schedule | Its last run failed, or the Host tells of a trouble. Not while it is paused | What is wrong, when it asks next or that it rests, and its Topics |
 
 **Runs well** has four rows:
 
@@ -87,7 +87,7 @@ The page says in one sentence how many things are off. Below it stand two lists,
 | **Running now** | The tasks and questions that run | The same, each with a way to its page |
 | **Limits** | How many are kept | Each product |
 | **Accounts** | How many can take work now | The quota, on [Home](#accounts) |
-| **Schedules** | When the next one asks | The questions of research: those asked now and those to come, by day |
+| **Schedules** | When the next one asks, or "Rests" where the questions of all that are not paused rest | The questions of research: those asked now and those to come, by day |
 
 - **"Not all is known."** stands in the sentence, and "All is well." does not, where something may be off that was not read: no product, a limit without a value, a file that was left out, the Schedules, the settings or the Accounts, or where the view is over ten minutes old or a newer one could not be read.
 - **Questions that rest** have no day in **Schedules**: a line below names each of their Topics with why, and the others stand at the times that they leave. Whether a direction holds is counted anew at each reading, as after an answer you give on the page, so it can differ from [`held`](../../schedule/docs/a-firing.md#when-a-direction-holds), which is of the last Firing.

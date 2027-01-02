@@ -7,6 +7,9 @@ const restOf = (s, id) =>
     ?.find((x) => x.topic === id)
     ?.why.replace(/^(\d+ results?) of its direction (waits?) for the operator's answer$/, '$1 $2 for your answer')
 
+// Whether every Question of a Schedule rests, so that none is asked at its next time. One that was not read may be asked.
+const restsWhole = (s) => !!s.turn?.questions?.length && !s.turn.more && s.turn.questions.every((q) => restOf(s, q.topic ?? s.name))
+
 // The Schedules of the Host and of its settings, of which the settings name the Project.
 // What the state file tells of the next time goes with the order of the Questions, and may be newer than what the Host said.
 // While the Host does not tell its Schedules no next time is known.

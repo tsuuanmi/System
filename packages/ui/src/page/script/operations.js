@@ -165,7 +165,7 @@ const limitOff = (p, m) => ({
     fact: s.last === 'failed' ? 'Failed' : 'In trouble',
     html: () =>
       bad(trouble(s)) +
-      dim(nextSays(s)) +
+      dim(restsWhole(s) ? 'Rests' : nextSays(s)) +
       shownTopics()
         .filter((t) => t.schedules.some((x) => x.name === s.name))
         .map((t) => leadsTo(topicTo(t), `Open ${e(t.title)}`))
@@ -258,9 +258,11 @@ const accountsSay = () => {
   },
   schedulesSay = () => {
     const L = ourPlans(),
-      [next] = L.filter((s) => !s.paused && ahead(s)).sort((a, b) => new Date(a.nextAt) - new Date(b.nextAt))
+      on = L.filter((s) => !s.paused),
+      asking = on.filter((s) => !restsWhole(s)),
+      [next] = asking.filter(ahead).sort((a, b) => new Date(a.nextAt) - new Date(b.nextAt))
     if (next) return 'Next ' + soon(next.nextAt)
-    return D.schedulesUnknown || D.settings?.failed || L.some((s) => !s.paused) ? 'Not known' : L.length ? 'Paused' : 'None'
+    return D.schedulesUnknown || D.settings?.failed || asking.length ? 'Not known' : on.length ? 'Rests' : L.length ? 'Paused' : 'None'
   }
 
 const wellNow = () => [
