@@ -76,6 +76,6 @@ function follow(): ((replace: Replace) => Promise<void>) | undefined {
 
 const { mode, machine } = options()
 const skills = await startingSkills()
-serveStdio(() => createServer((name, params) => request(socketPath(hostHome()), name, params, undefined, machine), skills, mode, [], follow()), {
+serveStdio(() => createServer((name, params, timeoutMs) => request(socketPath(hostHome()), name, params, timeoutMs, machine), skills, mode, [], follow()), {
   onerror: (error) => void process.stderr.write(`mcp: ${error.message}\n`),
 })

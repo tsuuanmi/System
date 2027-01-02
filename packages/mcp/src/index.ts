@@ -4,11 +4,11 @@
  * read-only mode and in the mode of another machine, only the operations that `@system/api` lists for it are served, and to a
  * device that has the notes of a Project those of the notes.
  *
- * No tool is named here. The table gives each tool its name (the operation's, with `.` shown as `_`), its description,
+ * No tool is named here but `work_wait`, which can answer later than its call (`wait.ts`). The table gives each tool its name (the operation's, with `.` shown as `_`), its description,
  * its input and output schema and its read-only hint, so this route cannot offer an operation the command line lacks.
  * No tool asks for a confirmation: the Development phase lets a client run each operation directly.
  */
-import { McpServer } from '@modelcontextprotocol/server'
+import { McpServer, type ServerContext } from '@modelcontextprotocol/server'
 import {
   errorLine,
   machineOperations,
@@ -22,9 +22,10 @@ import {
 } from '@system/api'
 import type { z } from 'zod'
 import { skillsExtension, type Skills } from './extension.ts'
+import { resultOf, waits } from './wait.ts'
 
-/** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
-export type CallHost = (name: OperationName, params: unknown) => Promise<unknown>
+/** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. `timeoutMs` is how long to wait for the answer, where the operation bounds it. */
+export type CallHost = (name: OperationName, params: unknown, timeoutMs?: number) => Promise<unknown>
 
 /** How to read what System holds: the part of the instructions that every mode shares. */
 const reading = `In a Work, candidate is the Worker’s commit, on integration.branch; check.verdict is the Check Verdict for that commit; acceptance "unverified" means no Verifier judged the outcome, so a pass is no verified result; integration "blocked" means the Check failed.
@@ -65,13 +66,12 @@ export const instructions = `Use System to have a Worker carry a whole task on t
 A Task of research or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker of the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system, with skill_read where you lack it: how to write a Task, prove a result and when to ask the operator.
 ${keeping}.
 Ask the operator with todo_ask; keep the answer with todo_answer: it approves no merge.
-A change runs in a worktree, the Check on the exact result.
 ${taskShape}
 ${researchSteps}
 Submit a Work once and keep its ID. Without a key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch or a new key starts a new Work.
 When the operator asks how System is doing, call status first: it has all, also what waits for them. unknown there means not known, not that nothing waits.
 See a Work again with work_show; never submit again to recover one, unless the error of a late work_submit says so. If a call says "not connected", ask again first, with status: a Host can take over a minute to start. If it still does, tell the operator and stop.
-work_wait waits briefly: call it again, or use system work wait --work <id> for a longer wait.
+work_wait may become a task: go on, its end comes. Else give it a limit, or run system work wait --work <id> in the background. Ending a wait stops no Work.
 ${reading}
 Every tool is also a command: system <operation>.`
 
@@ -79,7 +79,7 @@ Every tool is also a command: system <operation>.`
 const readOnlyInstructions = `This session can read System but cannot submit: no tool here starts, publishes or changes a Work. If the operator wants work done, tell them that this session cannot submit it.
 Before you read the first Work, read the skill named system, with skill_read where you lack it; skill_read also gives each page that a skill names.
 
-System holds durable Works, each carried by Workers on the operator's Host. Find a Work with work_list and see it with work_show. work_wait waits briefly for one that is running; call it again if it still runs.
+System holds durable Works, each carried by Workers on the operator's Host. Find a Work with work_list and see it with work_show. Wait for one that runs with work_wait: if your client makes the call a task, go on, and the end comes by itself; else give it a limit in seconds, or call it again while it says running. Ending the wait does not stop the Work.
 When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the open pull requests and what waits for the operator. unknown there means not known, never that nothing waits.
 Answer in the operator's language, what waits for them first, then whether the Host is well, what runs and what failed, in at most about 120 words unless they ask for more. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it as that, not as a present fault, and not as repaired, which status cannot know. operator.asked is always empty here: questions to the operator are not told to this session, so it does not mean that nothing waits. The title, when, waiting, doing or done someone wrote for an item of todo is a note that the live state can contradict: tell it as a note, and where the two differ go by the live state. The state of an item follows from its Works, its pull requests and whether the list says that a merge does not finish it (more), except where because rests on those written words.
 If a call says "not connected", ask again first, with status: a Host that just started can take a minute or longer to listen. If it still says so, tell the operator and stop.
@@ -101,12 +101,12 @@ function submitInstructions(notes: readonly string[]): string {
 const submitText = (
   projects: string,
 ) => `This session is on another device than the Host. Call status first: it has the running Works, each Project's work list (todo) with the item ids, and what waits for the operator. operator.asked has the questions only of the Projects that the settings give this device: an empty list does not mean that nothing waits, nor does unknown. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it so, not as a present fault, and not as repaired, which status cannot know.${projects === '' ? '' : `\n${keeping}; this device has the notes of these Projects and of no other: ${projects}.`}
-You can read, submit a Work (work_submit), keep the work list (todo_add, todo_change), add a Project for research or a topic (project_add, topic_add) and mark a research result (research_change). You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, ask the operator through the work list or record their answer. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
+You can read, submit a Work (work_submit), keep the work list (todo_add, todo_change), add a Project or a topic (project_add, topic_add) and mark a research result (research_change). You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, ask the operator through the work list or record their answer. Merging and releasing are done on the Host's machine: tell the operator which pull request is ready.
 
 Before the first Work, read the skill named system, with skill_read where you lack it.
-Give each work_submit as item the id of the item it is for in its Project's list, or for ${topical} a topic; a review and a repair take neither. A brainstorm names its project too. A new id, also a mistyped one, adds the item: see itemAdded in the receipt. Give a key of your own, such as <item>/<n>, and another if it is taken. After a lost or late answer send exactly the same request again, key included: it returns the same Work.
-Only a few Works of this device may be unfinished; the refusal names them: follow with work_wait. If the Host says its settings do not list this machine, say so and stop.
-A repository is an absolute path on the Host's machine, as work_list shows; the Worker starts from ref there and sees no file of this device.
+Give each work_submit as item the id of the item it is for in its Project's list, or for ${topical} a topic. A brainstorm names its project too. A new id, also a mistyped one, adds the item: see itemAdded in the receipt. Give a key of your own, such as <item>/<n>, another if it is taken. After a lost answer send exactly the same request again, key included: it returns the same Work.
+Only a few Works of this device may be unfinished; the refusal names them. work_wait may become a task: go on, its end comes. Else give it a limit. Ending a wait stops no Work. If the Host does not list this machine, say so and stop.
+A repository is an absolute path on the Host's machine, as work_list shows; the Worker starts from ref and sees no file of this device.
 
 ${choosing}
 A Task of research or brainstorm can go to outside websites: put nothing private in it.
@@ -194,12 +194,13 @@ export function createServer(
   called?: (replace: Replace) => void,
 ): McpServer {
   const { served, instructions: told } = offered(mode, notes)
+  const { extension: tasks, wait } = waits(callHost)
   const server = new McpServer(
     { name: 'system', version: '0.0.0' },
     {
       instructions: told,
       debouncedNotificationMethods: ['notifications/tools/list_changed'],
-      extensions: [skillsExtension(() => skills)],
+      extensions: [skillsExtension(() => skills), tasks],
     },
   )
   const tool = (name: OperationName, operation: Operation) =>
@@ -212,10 +213,9 @@ export function createServer(
         outputSchema: answered(operation.result as z.ZodObject),
         annotations: { readOnlyHint: operation.read, openWorldHint: false },
       },
-      async (args: unknown) => {
+      async (args: unknown, ctx: ServerContext) => {
         try {
-          const result = await callHost(name, args)
-          return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }], structuredContent: result as Record<string, unknown> }
+          return name === 'work.wait' ? await wait(operation.params, args, ctx) : resultOf(await callHost(name, args))
         } catch (error) {
           return failure(error)
         } finally {

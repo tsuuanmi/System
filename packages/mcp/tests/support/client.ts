@@ -19,6 +19,9 @@ export interface Client {
   call(name: string, args: unknown, timeoutMs?: number): Promise<any>
   /** Close the server, as a client that goes away does. */
   close(): void
+  /** Ends the input of the server, which then has to end by itself: `ended` is fulfilled when it did. */
+  end(): void
+  ended: Promise<void>
 }
 
 /** Start the server with `args` against the Host of `home` and open the session as a client of `form` does. `node` has options of Node for its process, `entry` the file that it runs. */
@@ -37,7 +40,7 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
   child.stderr.setEncoding('utf8').on('data', (text) => (errors += text))
   /** Ends the wait for each reply that a server which ended no longer gives. */
   const ended = new Map<number, () => void>()
-  child.once('close', () => ended.forEach((end) => end()))
+  const over = new Promise<void>((done) => child.once('close', () => (ended.forEach((end) => end()), done())))
   const close = () => void child.kill()
   t.after(close)
   let next = 0
@@ -47,7 +50,7 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
       const timer = setTimeout(() => reject(new Error(`no reply to ${method}`)), timeoutMs)
       waiting.set(id, (message) => (clearTimeout(timer), ended.delete(id), resolve(message)))
       ended.set(id, () => (clearTimeout(timer), reject(new Error(`the server ended before its reply to ${method}: ${errors}`))))
-      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params: form === '2025' ? params : stateless(method, params).params })}\n`)
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params: form === '2025' ? params : stateless(method, params, form).params })}\n`)
     })
   const initialized = (await (form === '2025' ? rpc('initialize', INITIALIZE) : rpc('server/discover'))).result
   if (form === '2025') child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
@@ -58,33 +61,36 @@ export async function connect(t: TestContext, home: string, args: string[] = [],
     rpc,
     call: async (name, args, timeoutMs) => (await rpc('tools/call', { name, arguments: args }, timeoutMs)).result,
     close,
+    end: () => void child.stdin.end(),
+    ended: over,
   }
 }
 
 /** What a client of the stateless protocol 2026-07-28 adds to each request: the headers, and the envelope in `params`. */
-function stateless(method: string, params: unknown) {
+function stateless(method: string, params: unknown, form: Form) {
   const version = '2026-07-28'
-  const given = (params ?? {}) as { name?: string; uri?: string }
-  const named = given.name ?? given.uri
+  const given = (params ?? {}) as { name?: string; uri?: string; taskId?: string; _meta?: object }
+  const named = given.name ?? given.uri ?? given.taskId
   return {
     headers: { 'mcp-protocol-version': version, 'mcp-method': method, ...(named === undefined ? {} : { 'mcp-name': named }) },
     params: {
       ...given,
       _meta: {
+        ...given._meta,
         'io.modelcontextprotocol/protocolVersion': version,
         'io.modelcontextprotocol/clientInfo': INITIALIZE.clientInfo,
-        'io.modelcontextprotocol/clientCapabilities': {},
+        'io.modelcontextprotocol/clientCapabilities': form === 'tasks' ? { extensions: { 'io.modelcontextprotocol/tasks': {} } } : {},
       },
     },
   }
 }
 
-/** The form of a request: that of a client of the 2025 handshake, or of the stateless protocol 2026-07-28. */
-export type Form = '2025' | '2026-07-28'
+/** The form of a request: that of a client of the 2025 handshake, of the stateless protocol 2026-07-28, or of the same with the Tasks extension declared. */
+export type Form = '2025' | '2026-07-28' | 'tasks'
 
 /** One message to the address of a server over HTTP, as a client of `form` sends it, and the answer to it. */
 export async function post(url: string, token: string | undefined, method: string, params?: unknown, signal?: AbortSignal, form: Form = '2025') {
-  const sent = form === '2025' ? { headers: {}, params } : stateless(method, params)
+  const sent = form === '2025' ? { headers: {}, params } : stateless(method, params, form)
   const response = await fetch(url, {
     method: 'POST',
     headers: {

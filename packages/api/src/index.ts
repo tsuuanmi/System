@@ -1247,7 +1247,7 @@ export const operations = {
   }),
   'work.wait': operation({
     summary:
-      'Wait up to 20 seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. A development Work that opens a pull request publishes, reviews and repairs its change before it ends; any other Work is published after its end, which this does not wait for. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running, 6 for cancelled.',
+      'Wait for a Work to end; returns only its ID, status and optional reason. Over MCP, a client that declares the Tasks extension gets a task for a Work that runs, which completes when the Work ends. For any other, one call waits up to 20 seconds, or with limit as long as that says; if running, call again. Stopping the wait or cancelling the task does not stop the Work. A development Work that opens a pull request publishes, reviews and repairs its change before it ends; any other Work is published after its end, which this does not wait for. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running, 6 for cancelled.',
     read: true,
     params: z
       .object({
@@ -1257,7 +1257,9 @@ export const operations = {
           .positive()
           .max(MAX_WAIT_SECONDS, { error: (issue) => `the limit ${issue.input} s is over the bound of ${MAX_WAIT_SECONDS} s` })
           .default(3600)
-          .describe(`Limit in seconds, at most ${MAX_WAIT_SECONDS}: the CLI waits this long overall; one Host or MCP call waits at most 20 seconds.`),
+          .describe(
+            `Limit in seconds, at most ${MAX_WAIT_SECONDS}. The CLI waits this long, also by default. An MCP call waits this long only when limit is given, else at most 20 seconds; your client, or over HTTP a restart of the Host, may end a long call earlier. A task has no limit.`,
+          ),
       })
       .strict(),
     result: z.object({ id, status: workStatus, reason: z.string().optional() }).strict(),

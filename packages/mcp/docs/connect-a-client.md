@@ -1,6 +1,6 @@
 ---
-summary: How a client starts the MCP server on stdio, what each mode offers, what an open session takes of an update, and how a client gets the skills
-covers: [packages/mcp/bin/mcp.ts, packages/mcp/src/skills.ts, packages/mcp/src/extension.ts, packages/host/src/skills.ts]
+summary: How a client starts the MCP server on stdio, what each mode offers, how a call waits for a Work, what an open session takes of an update, and how a client gets the skills
+covers: [packages/mcp/bin/mcp.ts, packages/mcp/src/wait.ts, packages/mcp/src/skills.ts, packages/mcp/src/extension.ts, packages/host/src/skills.ts]
 ---
 # Connect a client
 
@@ -25,6 +25,27 @@ claude mcp add system --env SYSTEM_HOME=/path/to/home -- node /absolute/path/to/
 A tool that a mode leaves out does not exist for the client. A mistyped option ends the server with exit 2: it never serves every tool.
 
 **A mode limits a client only where the client cannot choose the command**, as with the [forced command of a key](../../../docs/operations/connect-with-an-ssh-key.md). `--submit` sends the machine's name with every request, and the Host holds that machine to [its operations](../../host/docs/other-machines.md).
+
+## Wait for a Work
+
+`work_wait` is in every mode, and answers by what the request brings:
+
+| The request | The answer for a Work that runs |
+| --- | --- |
+| Declares the extension `io.modelcontextprotocol/tasks`, on revision 2026-07-28 | A task at once, also with a `limit`, which a task does not use |
+| Has a `limit` | The outcome when the Work ends, or `running` when the limit is over. It sends progress every 5 seconds to a client that gave a progress token |
+| Neither | The outcome, or `running` after at most 20 seconds |
+
+For a Work that has ended, the answer is its outcome in all three.
+
+- **A task is the wait, not the Work.** `tasks/cancel`, a closed session and a lost connection never stop the Work. The server keeps nothing of a cancel: `tasks/get` goes on telling how the Work is.
+- **`tasks/get`** says `working` and what the Work waits for, then `completed` with what `work_wait` gives for the ended Work, also for one that failed or was cancelled.
+- **No task is stored.** Its ID holds the ID of the Work, and each question is answered from the Host, under the rights of the session that asks. So it holds over a new session, server or Host, and never expires.
+- **On stdio the server outlives its Host.** While no Host answers, a task stays `working` and says so, and a call with a `limit` asks again until the limit.
+- **Over HTTP the server ends with its Host**, and a restart breaks a call off without an answer: call again once the Host is back. Until then nothing answers for a task either; the server of the next Host does, under the same ID.
+- **A call with a `limit` that begins without a Host** says `not connected`. One whose Host is there and does not answer ends with `not_answering`, a few seconds after the limit at the latest.
+- **An ID of no Work** of this Host gets `Task not found`.
+- **A client can end a long call** before its `limit`: give a shorter one.
 
 ## After an update
 

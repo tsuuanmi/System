@@ -35,7 +35,7 @@ import { call as ask, request, socketPath } from '@system/api/socket'
 import { workflows } from '@system/work/workflows'
 import { acquireLock, defaultPlatform } from '../src/lock.ts'
 import { limitWorks, prepareScratch } from '../src/scratch.ts'
-import { connect } from '../../mcp/tests/support/client.ts'
+import { connect, post } from '../../mcp/tests/support/client.ts'
 import { serveHost, type Serving } from './support/process.ts'
 import { until } from './support/wait.ts'
 
@@ -730,7 +730,9 @@ StatementSync.prototype.run = function (...values) {
     writeFileSync(settings, good)
   }
 
-  test('a stop cuts a running Check, which runs again at the next start; a stop that cannot finish ends at its limit', { timeout: 300_000 }, async (t) => {
+  test('a stop cuts a running Check, which runs again at the next start, and a wait through MCP, as a task that was cancelled or in one call, gets the end of the Work; over HTTP the stop breaks a call off, and the server of the next Host answers for the task; a stop that cannot finish ends at its limit', {
+    timeout: 300_000,
+  }, async (t) => {
     const { dir, home, repo } = site(t)
     // A server whose close never ends, and the limit of 10 s cut short, both from the signal on.
     const hangs = `process.once('SIGTERM', () => {
@@ -749,14 +751,65 @@ StatementSync.prototype.run = function (...values) {
     const [hold, began] = [join(dir, 'hold'), join(dir, 'began')]
     checkWith(home, `if [ -e '${hold}' ]; then : > '${began}'; while [ -e '${hold}' ]; do sleep 0.1; done; fi; node --test`)
     writeFileSync(hold, '')
+    const [token, starts] = ['invented-token-of-the-phone', join(dir, 'starts')]
+    const device = { name: 'phone', mode: 'read-only', token: `sha256:${createHash('sha256').update(token).digest('hex')}`, until: '2999-12-31' }
+    const command = [process.execPath, resolve(import.meta.dirname, '../../beside/tests/support/tailscale.ts'), starts, 'stay']
+    const patch = join(home, 'cordis.patch.yml')
+    const row = { id: 'mcp', config: { serve: { https: 8444, command }, devices: [device] } }
+    writeFileSync(patch, JSON.stringify([...JSON.parse(readFileSync(patch, 'utf8')), row]))
+    /** The address of the server that the Host `n` started. */
+    const address = async (n: number) => {
+      const line = await until(
+        () => (existsSync(starts) ? readFileSync(starts, 'utf8').split('\n').slice(0, -1)[n] : undefined),
+        `the address of start ${n} is served`,
+      )
+      return `${JSON.parse(line).args.at(-1)}/mcp`
+    }
     const first = await serve(t, home)
     const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
     await appears(began)
+    const [tasks, plain] = [await connect(t, home, [], [], undefined, 'tasks'), await connect(t, home)]
+    const { taskId } = await tasks.call('work_wait', { work })
+    const state = async () => (await tasks.rpc('tasks/get', { taskId })).result
+    assert.match((await state()).statusMessage, /^Work w-\w+ runs, waiting for the Check "tests" on /)
+    assert.equal((await tasks.rpc('tasks/cancel', { taskId })).error, undefined)
+    assert.equal((await call(socketPath(home), 'work.show', { work })).status, 'running', 'the end of a wait does not end the Work')
+    const waiting = plain.rpc('tools/call', { name: 'work_wait', arguments: { work, limit: 3600 }, _meta: { progressToken: 1 } }, 240_000)
+    await until(() => plain.lines.some((line) => line.includes('notifications/progress')), 'the wait has begun')
+    const url = await address(0)
+    const remote = (await post(url, token, 'tools/call', { name: 'work_wait', arguments: { work } }, undefined, 'tasks')).message!.result.taskId
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'work_wait', arguments: { work, limit: 3600 }, _meta: { progressToken: 1 } },
+      }),
+    })
+    let heard = ''
+    const broken = (async () => {
+      for await (const part of response.body!.pipeThrough(new TextDecoderStream())) heard += part
+    })().then(
+      () => 'it ended whole',
+      () => 'it broke off',
+    )
+    await until(() => heard.includes('notifications/progress'), 'the wait over HTTP has begun')
     first.kill('SIGTERM')
     assert.equal(await exited(first), 0, 'a running Check does not hold the stop')
+    assert.equal((await state()).status, 'working', 'no Host answers')
+    await until(() => plain.lines.some((line) => line.includes('No Host answers now')), 'the wait on stdio has asked without a Host', 20_000)
     rmSync(hold)
     await serve(t, home)
     const cut = await finished(home, work)
+    const ended = { id: work, status: 'succeeded' }
+    assert.deepEqual((await waiting).result.structuredContent, ended, JSON.stringify(await waiting))
+    assert.deepEqual([(await state()).status, (await state()).result.structuredContent], ['completed', ended])
+    assert.equal(await broken, 'it broke off', `the server over HTTP ends with its Host: ${heard}`)
+    assert.doesNotMatch(heard, /"result"|"error"/, 'the call got no answer')
+    const later = (await post(await address(1), token, 'tasks/get', { taskId: remote }, undefined, 'tasks')).message!.result
+    assert.deepEqual([later.status, later.result.structuredContent], ['completed', ended], 'another server answers for the task')
     assert.deepEqual(
       [cut.status, cut.steps.map((step) => step.attempts.map((attempt) => attempt.status))],
       ['succeeded', [['succeeded'], ['cancelled', 'succeeded']]],
