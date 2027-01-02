@@ -20,7 +20,8 @@ const key = (x) => {
   if (x.tagName === 'H1') return 'h1'
   if (x.id) return '#' + CSS.escape(x.id)
   if (x.tagName === 'H2' && x.closest('.pane')) return '.pane h2'
-  if (x.tagName === 'A') return `a[href="${CSS.escape(x.getAttribute('href'))}"]`
+  // A row of the list can have the same address, and is known by its ID.
+  if (x.tagName === 'A') return `a:not([id])[href="${CSS.escape(x.getAttribute('href'))}"]`
   if (x.tagName === 'SUMMARY') {
     const k = x.parentElement.dataset.note
     if (k) return `[data-note="${CSS.escape(k)}"]>summary`
@@ -36,13 +37,24 @@ const state0 = () => {
 // What scrolls inside the page: its columns. Each stays where it was when the page is drawn again.
 const rolls = () => lanes.map($).filter(Boolean)
 
+// How far down the row of what is open stands in the list of goals, where it is seen there.
+const seenAt = (row) => {
+  const a = $(row)?.getBoundingClientRect?.(),
+    b = $('lane-goals')?.getBoundingClientRect?.()
+  return a?.height && b && a.bottom > b.top && a.top < b.bottom ? a.top : undefined
+}
+
 const draw = () => {
+  const was = drawn !== D && wide() && S.row,
+    stood = was ? seenAt(was) : undefined
+  drawn = D
   const f = key(document.activeElement),
     side = document.activeElement?.closest?.('aside'),
     bar = document.activeElement?.closest?.('#tabs'),
     head = document.activeElement?.closest?.('#pj'),
     { tagName, selectionStart, selectionEnd } = document.activeElement || {}
   let r = view0()
+  shownRow = undefined
   if (!D?.at) {
     $('nav').innerHTML = $('pj').innerHTML = ''
     $('view').innerHTML = state0()
@@ -53,10 +65,12 @@ const draw = () => {
     return
   }
   if (!own(V, r)) r = 'home'
+  if (r !== 'goals') S.row = ''
   projectsNow = projectNames()
   $('nav').innerHTML = $('tabs').innerHTML = tabs(r)
   // What is a page of its own on a phone names its Project itself.
-  const one = !wide() && (r === 'home' ? { x: openHome() } : r === 'goals' ? openIn(places()) : r === 'operations' && { x: productAt() })
+  const one =
+    !wide() && (r === 'home' ? { x: openHome() } : r === 'goals' ? openIn(places()) : r === 'operations' && { x: operationAt()?.project })
   $('pj').innerHTML = one?.x || one?.task ? '' : projectBar()
   agedAs = late()
   const at = rolls().map((x) => [x.id, x.scrollLeft, x.scrollTop])
@@ -84,6 +98,9 @@ const draw = () => {
   const task = r === 'goals' && openIn(places()).task
   if (!task && (r === 'goals' || !wide())) P = undefined
   if (task && P && !P.begun) readWorks(P)
+  // A read that moves the row that is seen does not take it out of view.
+  if (stood !== undefined && seenAt(was) !== stood) shownRow ??= was
+  if (shownRow) $(shownRow)?.scrollIntoView?.({ block: 'nearest' })
   if (want) bring()
   spot()
 }

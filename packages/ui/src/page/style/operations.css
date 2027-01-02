@@ -1,6 +1,26 @@
 /* What was measured when stands apart from the limits. */
-[id^='lane-product-'] > h2 ~ p {
+.product > p {
   margin-bottom: var(--s6);
+}
+.product > :is(h2, h3) {
+  margin: 0;
+  font-size: var(--body);
+  font-weight: var(--strong);
+  color: var(--ink);
+}
+.product + .product {
+  margin-top: var(--s9);
+}
+
+/* A fact in the list takes a second line before it is cut. */
+#lane-operations .st {
+  flex: 0 1 auto;
+  white-space: normal;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+#lane-operations .it > span:first-of-type {
+  min-width: 50%;
 }
 
 /* A limit: its title, its value and what it may be, which stand below the title where one line has no room for them. */
@@ -40,22 +60,4 @@
 }
 .stops .qq > div:first-child {
   min-width: 40%;
-}
-
-/* Beside the list, where the product has the room, its limits take two thirds, and its short lists the rest.
-   An older browser leaves the one below the other. */
-.pane[id^='lane-product-'] {
-  container-type: inline-size;
-}
-@container (min-width: 900px) {
-  .halves {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    column-gap: var(--s10);
-    align-items: start;
-  }
-  /* The first heading is in line with the title of the first limit. */
-  .stops .hh:first-child {
-    margin-top: var(--s4);
-  }
 }

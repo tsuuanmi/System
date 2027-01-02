@@ -3,10 +3,6 @@ const LIST = matchMedia('(max-width:820px),(max-height:500px) and (pointer:coars
 LIST.addEventListener('change', () => draw())
 const wide = () => !LIST.matches
 
-// Where the report of a Topic has its contents in a column beside it.
-const BROAD = matchMedia('(min-width:1100px)')
-BROAD.addEventListener('change', () => draw())
-
 // What was chosen and unfolded on the pages.
 const S = {
   project: '',
@@ -20,8 +16,12 @@ const S = {
   answered: new Map(),
   rows: new Map(),
   top: 0,
-  // The goal that stands beside the list by itself, by its row.
+  // The goal, and the thing that is off, that stand beside the list by themselves, by their rows.
   goal: '',
+  off: '',
+  // The row of what was last opened beside the list of goals, by which a new one is brought into view, and where a task of these stood.
+  row: '',
+  part: '',
   left: {},
   // The results of the page that is open, in the order in which they stand.
   kept: undefined,

@@ -152,46 +152,65 @@ const unlisted = () =>
       .filter((p) => x.direction || p === x.project)
       .map((p) => dim(`The task list of ${p} was not read whole, so a task may be missing here.`))
       .join('') + unlisted(),
+  // Of these lines on what was not read those that `said` does not have, so that each stands once.
+  notIn = (lines, said) => lines.replace(/<p\b[^>]*>.*?<\/p>/gs, (one) => (said.includes(one) ? '' : one)),
   shownOf = (of) => Object.entries(of || {}).reduce((s, [project, c]) => s + (mine({ project }) ? c : 0), 0)
 
-// The list.
-const goalList = (L, now) => {
-  const early = shownOf(D.doneEarlier)
-  return `${said()}${newButton()}${groups()
+// The tasks of a place and then its Topics, `h` the level of their headings. A goal that was not read is told by the list, where that is seen. `open` is the task or the Topic that is open, and `told` what
+// stands beside them.
+const partsHtml = (L, x, h, open, told = '') => {
+  const unread =
+      (x.left
+        ? bad(`${n(x.left, 'topic')} ${x.left === 1 ? 'is left out: its ID is not plain.' : 'are left out: their IDs are not plain.'}`)
+        : '') + unreadIn(L, (f) => f.project === x.project && !(wide() && (f.part ?? f.file ?? '').startsWith(GOALS)), true),
+    unseen = unread1(x)
+  return `${headedBy(
+    h,
+    'Tasks',
+    (taskRows(x, open) || none(unseen || own(D.tasksLeft, x.project) ? 'Not known.' : 'No task yet.')) + notIn(unseen, told),
+  )}${headedBy(
+    h,
+    'Research',
+    (x.topics.map((t) => topicRow(t, t === open)).join('') ||
+      none(lacks(x) || !D.learning || D.schedulesUnknown || noAnswers() ? 'Not known.' : 'No topic yet.')) + notIn(unread, told),
+  )}`
+}
+
+// The list. In the wide layout the goal `at` is open in it, with its tasks and Topics below its row, of which `open` is the one that is
+// open; `told` is what stands beside the list.
+const goalList = (L, at, open, told = '') => {
+  const early = shownOf(D.doneEarlier),
+    inner = at ? `<div class="inner" role="group" aria-label="${e(at.title)}">${partsHtml(L, at, 'h3', open, told)}</div>` : ''
+  return `${notIn(said(), told)}${newButton()}${groups()
     .map((name) => {
-      const open = name === OPEN.approved,
+      const isOpen = name === OPEN.approved,
         rows =
-          (open ? startingRows() : '') +
+          (isOpen ? startingRows() : '') +
           L.filter((x) => x.group === name)
-            .map((x) => placeRow(x, x === now))
+            .map((x) => placeRow(x, x === at && !open) + (x === at ? inner : ''))
             .join('')
-      return rows || (open && D.learning)
+      return rows || (isOpen && D.learning)
         ? `<section><h2>${name}</h2>${rows || none(studied().refused.some(mayGoal) || studied().more.some(mayGoal) ? 'Not known.' : 'No open goal.')}</section>`
         : ''
     })
-    .join(
-      '',
-    )}<div class="gap">${D.learning ? '' : dim('The goals are not known: this page does not read them.')}${unreadIn(L, (x) => !x.project || mine(x))}${more(
-    shownOf(D.tasksLeft),
-    'tasks',
-  )}${early ? dim(`${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.`) : ''}${unlisted()}${untold()}</div>`
+    .join('')}<div class="gap">${notIn(
+    `${D.learning ? '' : dim('The goals are not known: this page does not read them.')}${unreadIn(L, (x) => !x.project || mine(x))}${more(
+      shownOf(D.tasksLeft),
+      'tasks',
+    )}${early ? dim(`${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.`) : ''}${unlisted()}${untold()}`,
+    inner + told,
+  )}</div>`
 }
 // Whether a goal that is shown may be in a file that was not read.
 const mayGoal = (x) => !x.project || (mine(x) && ('research' === x.file || (x.part ?? x.file).startsWith(GOALS)))
 
-// What stands under the title of a goal, `h` the level of a heading there, or of what has none.
-const placeHtml = (L, x, h) => {
+// What stands under the title of a goal, `h` the level of a heading there, or of what has none: what is its own, with `parts`, its tasks and
+// Topics, where these do not stand in the list. Where they do and nothing else is there, it says what will stand there.
+const placeHtml = (x, h, parts = '') => {
   const answers =
       asksOf(x)
         .map((a) => askRow(a))
         .join('') + forYou(x.topics),
-    topics = x.topics.map(topicRow).join(''),
-    tasks = taskRows(x),
-    unread =
-      (x.left
-        ? bad(`${n(x.left, 'topic')} ${x.left === 1 ? 'is left out: its ID is not plain.' : 'are left out: their IDs are not plain.'}`)
-        : '') + unreadIn(L, (f) => f.project === x.project, true),
-    unseen = unread1(x),
     feedback = x.direction ? feedbackHtml('direction', x, x.feedback) : '',
     says = {
       approved: x.approved ? 'approved ' + dayOf(x.approved) : 'approved',
@@ -201,44 +220,63 @@ const placeHtml = (L, x, h) => {
     }[x.state]
   return `${!x.direction && x.title === x.project ? '' : `<p class="d">${dots([whose(x.project, 'No project'), says])}</p>`}${x.goal ? `<p class="d">${asText(x.goal)}</p>` : ''}${x.direction ? directionButtons(x) : ''}${
     answers && headedBy(h, 'For you', answers)
-  }<div class="pair">${headedBy(h, 'Research', (topics || none(lacks(x) || !D.learning || D.schedulesUnknown || noAnswers() ? 'Not known.' : 'No topic yet.')) + unread)}${headedBy(
-    h,
-    'Tasks',
-    (tasks || none(unseen || own(D.tasksLeft, x.project) ? 'Not known.' : 'No task yet.')) + unseen,
-  )}</div>${feedback && headedBy(h, 'Feedback', feedback)}`
+  }${parts || x.direction || answers ? parts : dim('Press a task or a report to open it here.')}${feedback && headedBy(h, 'Feedback', feedback)}`
 }
 
 // The way back to what something was opened from, above a page or in a pane.
 const backTo = ({ to, title } = { to: '#goals', title: 'Goals' }, look = 'back') =>
   `<p class="${look}"><a class="rep" href="${e(to)}">${svg('back')}${e(brief(title))}</a></p>`
 
-// On a phone the list, a goal, a report and a task are each a page; in the wide layout a goal or a task stands beside the list, without one that
-// is chosen the first, which stays while it is there.
+// The same with each heading `by` levels lower.
+const lowered = (html, by) => html.replace(/(<\/?h)([1-6])\b/g, (_, h, level) => h + (+level + by))
+
+// On a phone the list, a goal, a report and a task are each a page. In the wide layout a goal is open in the list, without one that is chosen
+// the first, which stays while it is there, and beside the list stands what is its own, or the task or report that was opened from it.
 const goals = () => {
   const L = places(),
     { t, task, x } = openIn(L),
     at = x || (task || !wide() ? undefined : L.find((x) => x.row === S.goal) || L[0])
   S.goal = at?.row
-  if (t) return topicPage(t, x)
-  const X = task && stand(...task)
+  const X = task && stand(...task),
+    page = (to, title, id, name, html) => `${backTo(to)}<h1>${title}</h1><div class="cols">${lane(id, name, html)}</div>`
   if (!wide()) {
+    if (t) {
+      const [id, html] = topicParts(t)
+      return page(x, e(t.title), id, t.title, html)
+    }
     if (X) {
       const [name, html] = taskHtml(X)
       // Its headings stand one level higher than beside the list.
-      return `${backTo(x)}<h1>${name}</h1><div class="cols">${lane(
-        'lane-' + taskId(X),
-        'The chosen task',
-        html.replace(/(<\/?h)([3-6])\b/g, (_, h, level) => h + (level - 1)),
-      )}</div>`
+      return page(x, name, 'lane-' + taskId(X), 'The chosen task', lowered(html, -1))
     }
     if (x)
-      return `${backTo()}<h1>${e(x.title)}</h1><div class="cols">${lane('lane-' + x.row, x.title, `<div class="behind">${placeHtml(L, x, 'h2')}</div>${untold()}`)}</div>`
+      return page(
+        undefined,
+        e(x.title),
+        'lane-' + x.row,
+        x.title,
+        `<div class="behind">${placeHtml(x, 'h2', partsHtml(L, x, 'h2'))}</div>${untold()}`,
+      )
+    return `<h1>Goals</h1><div class="cols">${lane('lane-goals', 'Goals', goalList(L))}</div>`
   }
   const head = (name) => `<h2 id="mid" tabindex="-1">${name}</h2>`,
-    pane = () => {
-      if (!X) return lane('lane-' + at.row, at.title, `<div class="behind">${head(e(at.title))}${placeHtml(L, at, 'h3')}</div>`, ' pane')
-      const [name, html] = taskHtml(X)
-      return lane('lane-' + taskId(X), 'The chosen task', backTo(x, 'way') + head(name) + html, ' pane')
-    }
-  return `<h1>Goals</h1><div class="cols${X || at ? ' two' : ''}">${lane('lane-goals', 'Goals', goalList(L, at))}${X || at ? pane() : ''}</div>`
+    // The ID of the pane, its name and what it holds.
+    beside = () => {
+      if (t) {
+        const [id, html] = topicParts(t)
+        return [id, t.title, head(e(t.title)) + lowered(html, 1)]
+      }
+      if (X) {
+        const [name, html] = taskHtml(X)
+        return ['lane-' + taskId(X), 'The chosen task', (x ? '' : backTo(undefined, 'way')) + head(name) + html]
+      }
+      return at ? ['lane-' + at.row, at.title, `<div class="behind">${head(e(at.title))}${placeHtml(at, 'h3')}</div>`] : []
+    },
+    [id, name, html] = beside(),
+    list = lane('lane-goals', 'Goals', goalList(L, at, t || (X && taskAt(X.project, X.id)), html)),
+    row = t ? 'topic-' + t.key : X ? taskId(X) : at?.row
+  // The row of what was just opened comes into view in the list.
+  if (row !== S.row) shownRow = row
+  S.row = row
+  return `<h1>Goals</h1><div class="cols${id ? ' two' : ''}">${list}${id ? lane(id, name, html, ' pane') : ''}</div>`
 }

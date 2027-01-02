@@ -15,7 +15,10 @@ let D,
   pressed,
   want,
   fresh,
-  away
+  away,
+  // The row of a list to bring into view, and the view that was drawn last.
+  shownRow,
+  drawn
 
 const clock = () => new Date()
 const z = (o) => new Intl.DateTimeFormat('en-GB', o),

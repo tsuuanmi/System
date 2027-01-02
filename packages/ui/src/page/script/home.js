@@ -23,7 +23,7 @@ const waits = (L) => {
 let agedAs = false
 const late = () => clock() - new Date(D.at) > 6e5
 
-// What is wrong with the Host, and what was not read, where that may hide something that waits.
+// What was not read, where that may hide something that waits. What is wrong with the Host stands on Operations.
 const wrong = () => {
   const L = [
     ...D.unknown.map(line0),
@@ -33,8 +33,6 @@ const wrong = () => {
     answersUnread() && 'Some directions or results of research were not read',
   ].filter(Boolean)
   return (
-    (D.host.ready ? '' : bad('The Host is not ready.')) +
-    D.host.problems.map((x) => bad(cap1(times(x)))).join('') +
     (pressUnread() ? bad('Some of your answers on research were not read, and stand here as not given.') : '') +
     (hidden() && L.length ? fold('unread', 'Something more may wait', L.map(dim).join('')) : '')
   )
@@ -302,7 +300,7 @@ const homeList = (L, at) =>
     .map((x) => homeRow(x, at))
     .join('')
 
-// On a phone the list, and each thing of it, is a page; in the wide layout what was chosen stands beside the list.
+// The list with the Accounts below it. On a phone that, and each thing of it, is a page; in the wide layout what was chosen stands beside it.
 const home = () => {
   const L = homeRows(),
     one = !wide() && openHome(L)
@@ -315,11 +313,8 @@ const home = () => {
       ' pane',
     )}</div>`
   }
-  const now = wide() ? atNow(L) : undefined,
-    list = homeList(L, now),
-    // With nothing in the list nothing is opened beside it either: in the wide layout the Accounts stand at the top then.
-    at = list ? now : undefined,
-    top = `<h1>${waits(L)}</h1><div class="cols home${wide() && !list ? ' idle' : ''}">${lane('lane-list', 'What waits for you', list)}`,
-    last = lane('lane-system', 'Quota and release', quota(at))
-  return `${top}${wide() ? lane('lane-' + (at ? at.key : 'none'), 'What was chosen', paneHtml(at), ' pane') : ''}${last}</div>`
+  const at = wide() ? atNow(L) : undefined
+  return `<h1>${waits(L)}</h1><div class="cols home">${lane('lane-list', 'What waits for you, and the Accounts', `${homeList(L, at)}<div id="quota">${quota(at)}</div>`)}${
+    at ? lane('lane-' + at.key, 'What was chosen', paneHtml(at), ' pane') : ''
+  }</div>`
 }

@@ -7,6 +7,9 @@ const restOf = (s, id) =>
     ?.find((x) => x.topic === id)
     ?.why.replace(/^(\d+ results?) of its direction (waits?) for the operator's answer$/, '$1 $2 for your answer')
 
+// Whether every Question of a Schedule rests, so that none is asked at its next time. One that was not read may be asked.
+const restsWhole = (s) => !!s.turn?.questions?.length && !s.turn.more && s.turn.questions.every((q) => restOf(s, q.topic ?? s.name))
+
 // The Schedules of the Host and of its settings, of which the settings name the Project.
 // What the state file tells of the next time goes with the order of the Questions, and may be newer than what the Host said.
 // While the Host does not tell its Schedules no next time is known.
@@ -142,13 +145,6 @@ const byTopic = (L, h, part, row) =>
     })
     .join('')
 
-// How many are asked now, else how many are to come, "+" where there may be more.
-const asksSay = (L) => {
-  const now = asksNow(L).length,
-    next = asksNext(L).length
-  return now ? `${now}${unheard() ? '+' : ''} now` : next || !unsure() ? `${next}${unsure() ? '+' : ''} to come` : ''
-}
-
-// The calendar: the questions of the Topics that are shown.
+// The calendar: the questions of the Topics that are shown. What the Host says of an edit of the settings is a row of Operations.
 const shownTopics = () => forest().flatMap(([project, L]) => (mine({ project }) ? L : [])),
-  calendar = (h) => said() + questions(shownTopics(), h) + untold()
+  calendar = (h) => bad(D.settings?.failed) + questions(shownTopics(), h) + untold()

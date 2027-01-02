@@ -61,8 +61,11 @@ const load = async (refresh, again, opened) => {
     if (D.reading) fresh.began = true
     else if (lost || fresh.began || D.at !== fresh.at || ++fresh.asks > 6) fresh = undefined
   }
-  if (same) says()
-  else {
+  if (same) {
+    // What is drawn says this view too, so the next press draws no reading.
+    drawn = D
+    says()
+  } else {
     prune()
     draw()
   }

@@ -74,6 +74,7 @@
 }
 /* In a narrow column, as beside the list in half a window or on a phone, the name has the whole line, and its facts stand below. */
 .two > .pane,
+[id^='lane-task-'],
 dialog {
   container-type: inline-size;
 }

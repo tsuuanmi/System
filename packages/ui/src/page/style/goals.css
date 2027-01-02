@@ -1,6 +1,7 @@
-/* A goal: its research beside its tasks where the column has the room for both, else above them. */
-.pair {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-  column-gap: var(--s9);
+/* The open goal in the list: its tasks and its research begin where its name does. */
+.inner {
+  margin: 0 0 var(--s6) calc(var(--dot) + var(--s5));
+}
+.inner .hh {
+  margin: var(--s4) 0 var(--s1);
 }
