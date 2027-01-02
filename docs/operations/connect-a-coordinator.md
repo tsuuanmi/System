@@ -64,7 +64,7 @@ To be asked before a command, put this in `~/.claude/settings.json` ([permission
 
 ### Your own login
 
-`claude remote-control` uses it. **It has two end dates, and using it extends neither**: sign in again before the earlier one, with `claude auth login`. `claude auth status` prints `loginExpiresAt`, and your email: keep the output out of anything public. A token of `claude setup-token` cannot serve Remote Control. A Worker on this login that is marked `signed-out` stays so until its rest ends or the Host restarts.
+`claude remote-control` uses it. **It has two end dates, and using it extends neither**: sign in again before the earlier one, with `claude auth login`. `claude auth status` prints `loginExpiresAt`, and your email: keep the output out of anything public. A token of `claude setup-token` cannot serve Remote Control.
 
 ## An unattended session
 
