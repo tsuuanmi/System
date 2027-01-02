@@ -1,7 +1,21 @@
-/* The open goal in the list: its tasks and its research begin where its name does. */
-.inner {
-  margin: 0 0 var(--s6) calc(var(--dot) + var(--s5));
+/* The page Work: a goal over its Topics, which begin where its name does, as what the fold of the others holds. */
+.goal {
+  margin-top: var(--s4);
+  color: var(--ink);
+  font-size: var(--body);
 }
-.inner .hh {
-  margin: var(--s4) 0 var(--s1);
+.goal .t {
+  font-weight: var(--strong);
+}
+
+#lane-goals > section:first-child > h2 {
+  margin-top: var(--s2);
+}
+.under > .empty {
+  padding: var(--s2) 0;
+}
+
+/* An opened goal: how far it is, a line for each thing. */
+.sums {
+  margin-top: var(--s7);
 }

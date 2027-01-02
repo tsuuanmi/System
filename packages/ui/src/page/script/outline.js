@@ -99,25 +99,13 @@ const resultSays = (r, what = true) =>
     isSent(resultKey(r)) ? `<span role="status">${SENDING}</span>` : r.state === 'proposed' ? '' : stateSays(r),
   )
 
-// A result with its answers, and `t` its Topic where the page is not that of the Topic.
-const resultHtml = (r, t) =>
-  `<div class="came"${r.id ? ` tabindex="-1" id="result-${e(resultKey(r))}"` : ''}>${
-    t
-      ? `<p class="tp"><a class="near it"${r.id ? ` id="from-${e(resultKey(r))}"` : ''} href="${e(topicTo(t))}"><span class="t">${e(bare(t.title))}</span></a></p>`
-      : ''
-  }${resultSays(r)}${resultButtons(r)}</div>`
+// A result with its answers, at its Topic.
+const resultHtml = (r) =>
+  `<div class="came"${r.id ? ` tabindex="-1" id="result-${e(resultKey(r))}"` : ''}>${resultSays(r)}${resultButtons(r)}</div>`
 
-// The results of these Topics that wait, then their proposed insights, which wait for nobody, and those answered since the page was opened.
+// The best evidence first.
 const LEVELS = ['high', 'moderate', 'low', 'very low'],
-  // The best evidence first, an insight last.
-  rankOf = (r) => (r.kind === 'insight' ? 10 : 0) + (LEVELS.indexOf(r.level) + 1 || 9),
-  standsForYou = (r) => waitsNow(r) || (r.kind === 'insight' && r.state === 'proposed'),
-  forYou = (L) => {
-    const all = L.flatMap((t) => t.results.map((r) => ({ ...r, t }))).filter((r) => standsForYou(r) || isKept(r))
-    return inPlace(all.sort((a, b) => rankOf(a) - rankOf(b)))
-      .map((r) => resultHtml(r, r.t))
-      .join('')
-  }
+  rankOf = (r) => LEVELS.indexOf(r.level) + 1 || 9
 
 // What came of the report of a Topic, first what waits or is still proposed, also an insight; then why some of it, or of what was
 // answered, is not known. Nothing where there is none.
@@ -125,7 +113,7 @@ const resultsHtml = (t) => {
   if (!t.id) return ''
   const first = (r) => waitsNow(r) || r.state === 'proposed',
     L = inPlace([...t.results.filter(first), ...t.results.filter((r) => !first(r))])
-      .map((r) => resultHtml(r))
+      .map(resultHtml)
       .join(''),
     left = unstudied(t.project, 'research/outcomes.yml'),
     presses = leftOut((x) => x.project === t.project && /^research\/inbox(\/|$)/.test(x.file), { refused: studied().refused })

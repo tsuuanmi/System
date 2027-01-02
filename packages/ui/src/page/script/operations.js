@@ -214,29 +214,8 @@ const COUNT = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight
     return `${unsure || L.some((x) => !x.runs) ? '' : 'Everything runs. '}${COUNT[c] ?? c} ${c === 1 ? 'thing is' : 'things are'} off.${unsure ? ' Not all is known.' : ''}`
   }
 
-// What runs: the tasks and the questions, with "+" where more may run.
-const LIMITS = '#operations?limits',
-  RUNS = '#operations?running',
-  tasksNow = () => {
-    // A question that is asked now is no task, as on Goals.
-    const asks = new Set(asksNow(shownTopics()).map((q) => q.work))
-    return D.tasks.filter((t) => mine(t) && stepOf(t) && !asks.has(t.id))
-  },
-  runsSay = () => {
-    const count = (c, more, w) => (c ? (more ? `${c}+ ${w}s` : n(c, w)) : more ? w + 's not known' : ''),
-      [tasks, asks] = [tasksNow().length, asksNow(shownTopics()).length]
-    return !tasks && !asks && D.runningLeft
-      ? 'Not known'
-      : cap1([count(tasks, D.runningLeft, 'task'), count(asks, unheard(), 'question')].filter(Boolean).join(', ')) || 'Nothing'
-  },
-  runsHtml = (h) => {
-    const tasks = tasksNow()
-        .map((t) => taskRow(t))
-        .join(''),
-      asks = byTopic(asksNow(shownTopics()), h, 'now', (q) => askLine(again(q.at), q)),
-      more = left() + (unheard() ? none('Which questions are asked now is not known whole.') : '')
-    return `<div class="behind">${(tasks && headedBy(h, 'Tasks', tasks)) + (asks && headedBy(h, 'Questions', asks)) + more || none('Nothing runs now.')}</div>`
-  }
+// The rows of what runs well, each with its fact and what it opens.
+const LIMITS = '#operations?limits'
 
 const limitsSay = () => {
     const { all, kept, unknown, products: c } = limitsNow(),
@@ -266,7 +245,6 @@ const accountsSay = () => {
   }
 
 const wellNow = () => [
-  { id: 'well-running', to: RUNS, title: 'Running now', fact: runsSay(), html: runsHtml },
   { id: 'well-limits', to: LIMITS, title: 'Limits', fact: limitsSay(), html: limitsHtml },
   // The quota of each stands on Home alone.
   { id: 'well-accounts', to: '#home', want: 'accounts', title: 'Accounts', fact: accountsSay() },

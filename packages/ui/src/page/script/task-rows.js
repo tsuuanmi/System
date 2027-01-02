@@ -1,4 +1,4 @@
-// The tasks of a goal: what a row says, and in which order they stand.
+// The tasks: where each stands by what it does now, what its row says, and the groups of the page Work.
 const order = new Intl.Collator(undefined, { numeric: true }).compare
 
 const taskTo = (t) => `#goals?task=${encodeURIComponent(t.project)}/${encodeURIComponent(t.id)}`,
@@ -27,19 +27,24 @@ const stillOpen = (t) =>
       stillOpen(t).some((p) => a.pulls.some((x) => x.number === p.number && x.repository?.toLowerCase() === p.repository.toLowerCase()))),
   waitsFor = (t) => D.asked.some((a) => asksOn(a, t))
 
-// The step of a running Work, and that of a task of which one runs; and whether the last Work of a task failed, which without its Works
-// the reason begins with.
-const stepAt = (w) => (w?.atCheck ? 'At the Check' : w?.step ? stepName(w.step) : w?.waiting ? 'Waiting' : 'Running'),
+// The step of a running Work and for how long it runs, or without a step for how long the Work does; that of a task of which one runs; and
+// whether the last Work of a task failed, which without its Works the reason begins with.
+const stepAt = (w) => {
+    const word = w?.atCheck ? 'At the Check' : w?.step ? stepName(w.step) : w?.waiting ? 'Waiting' : 'Running',
+      since = w?.step ? w.stepSince : w?.since
+    return [word, since && ago(since)]
+  },
   stepOf = (t) => {
-    const L = D.running.filter((r) => t.runs.includes(r.id))
-    return t.runs.length ? stepAt(L.find((r) => r.step) ?? L[0]) : ''
+    const L = D.running.filter((r) => t.runs.includes(r.id)),
+      [word, time] = stepAt(L.find((r) => r.step) ?? L[0])
+    return t.runs.length ? [word, t.reads && 'PR ' + t.reads, time].filter(Boolean).join(', ') : ''
   },
   lastFailed = (t) =>
     t.column !== 'done' &&
     (t.works?.length ? t.works[0].status === 'failed' : /^its last Work w-[0-9a-f]{16} failed(?=$|;|…)/.test(t.because))
 
-// The sign of a task that is in progress though nothing is known to move it.
-const SIGNS = { stalled: ['failed', 'Stalled'], unknown: ['unknown', 'Not known'] },
+// The columns of a task that is in progress though nothing is known to move it: an opened one has the word in the colour of a fault.
+const SIGNS = ['stalled', 'unknown'],
   // Nothing is stuck where all pull requests are merged and nothing further is linked. After a last Work that failed, was cancelled or was
   // not published the reason says that in its place, but not after a review that failed.
   landed = (t) =>
@@ -49,51 +54,113 @@ const SIGNS = { stalled: ['failed', 'Stalled'], unknown: ['unknown', 'Not known'
     t.prs?.length > 0 &&
     t.prs.every((p) => p.state === 'merged')
 
-// The state of a task in a word or two, the first that holds, with its kind. A `when` in other words than a day is none. A running Work of no item
-// says beside its step which pull request it reads.
-const factOf = (t) => {
+// The day and the other task that a task waits for, as the last part of its reason names them.
+const waitsOn = (t) => {
+  const what = /^(?:it waits for|the list says it waits for:) (.*)$/.exec(t.because.split('; ').at(-1))?.[1] ?? '',
+    id = /^the item ([^\s…]+)/.exec(what)?.[1],
+    day = /(?:^| and )the day (\d{4}-\d\d-\d\d)$/.exec(what)?.[1],
+    other = id && taskAt(t.project, id)
+  return cap1([day && 'until ' + dayOf(day), id && 'after ' + (other ? brief(other.title) : 'another task')].filter(Boolean).join(', '))
+}
+
+// Where a task stands, the first that holds: its group, and what its row says. A `when` in other words than a day is none.
+const standsAt = (t) => {
   const open = stillOpen(t),
-    step = stepOf(t)
-  if (step) return ['runs', step + (t.reads ? ', PR ' + t.reads : '')]
-  if (t.column === 'done') return ['', 'Done' + (t.doneAt ? ' ' + dayOf(t.doneAt) : '')]
-  if (waitsFor(t)) return ['', 'Waits for you']
-  if (open.some((p) => p.seen?.checks === 'failing')) return ['failed', 'CI failed']
-  if (lastFailed(t)) return ['failed', 'Failed']
-  if (landed(t)) return ['', 'Merged']
-  if (own(SIGNS, t.column)) return SIGNS[t.column]
-  if (open.length) return ['pull', 'PR ' + open[0].number]
-  return /^(before|after)-\d\d-\d\d$/.test(t.when) ? ['due', cap(t.when)] : ['', Object.fromEntries(COL)[t.column]]
+    step = stepOf(t),
+    wait = waitsOn(t)
+  if (step) return ['run', step]
+  if (t.column === 'done') return ['done', t.doneAt ? dayOf(t.doneAt) : '']
+  if (waitsFor(t)) return ['wait', 'You, on Home']
+  // A question that `status` left out is not on Home.
+  if (/(?:^|; )the operator is asked: /.test(t.because) && ['waiting', 'later'].includes(t.column)) return ['wait', 'You']
+  if (open.some((p) => p.seen?.checks === 'failing')) return ['fail', 'CI failed']
+  if (lastFailed(t)) return ['fail', 'Failed']
+  if (t.column === 'stalled' && !landed(t)) return ['fail', 'Stalled']
+  if (t.column === 'unknown') return ['unknown', '']
+  if (open.length) return ['wait', 'PR ' + open[0].number]
+  if (wait) return ['wait', wait]
+  if (t.column === 'waiting') return ['wait', 'Waiting']
+  if (t.prs?.some((p) => p.state === 'merged')) return ['next', 'Part merged']
+  if (/^(before|after)-\d\d-\d\d$/.test(t.when)) return ['next', cap(t.when)]
+  return ['next', t.column === 'todo' ? '' : Object.fromEntries(COL)[t.column]]
 }
 
 // How a thing stands, a word at the right of its row: only one that runs or failed has a colour.
 const mark = (s) => (s?.[1] ? `<span class="st ${s[0]}">${e(s[1])}</span>` : '')
-const taskRow = (t, now) =>
-  `<a class="card"${tip(t.title)} href="${e(taskTo(t))}" id="${e(taskId(t))}"${now ? ' aria-current="true"' : ''}>${rowDot(t.project)}<span data-fit="" class="t">${e(wholeName(t.title))}</span>${mark(factOf(t))}</a>`
+// A row, with a small line below its name where there is one: for a task its goal, for a question its Topic.
+const card = ({ id, to, project, title, below, fact }, now) => {
+  const name = `<span data-fit="" class="t">${e(wholeName(title))}</span>`
+  return `<a class="card"${tip(title)} href="${e(to)}" id="${e(id)}"${now ? ' aria-current="true"' : ''}>${rowDot(project)}${
+    below ? `<span class="names">${name}<span class="sub">${e(brief(below))}</span></span>` : name
+  }${mark(fact)}</a>`
+}
 
-// The tasks of a place: those that run, then those that wait, first for the operator and then in the order of their states, then those done, the newest first. Of
-// each it shows 8, and the rest on a press. Below the open goal of the wide layout those done are behind one row. `open` is the task that is open,
-// whose row is seen when it opens and when it comes to another place.
-const MOST = 8
-const taskRows = (x, open) => {
-  const rank = (t) => (waitsFor(t) ? -1 : COL.findIndex(([k]) => k === t.column)),
-    part = (t) => (stepOf(t) ? 'run' : t.column === 'done' ? 'done' : 'wait')
-  return ['run', 'wait', 'done']
-    .map((k) => {
-      const L = x.tasks.filter((t) => part(t) === k),
-        id = `${k} ${x.row}`
-      L.sort(k === 'done' ? (a, b) => (b.doneAt || '').localeCompare(a.doneAt || '') : k === 'wait' ? (a, b) => rank(a) - rank(b) : () => 0)
-      if (!L.length) return ''
-      const at = L.indexOf(open),
-        folds = wide() && k === 'done'
-      if (at >= MOST) S.more[id] = true
-      if (at >= 0) {
-        if (folds && (S.row !== taskId(open) || S.part !== id)) S.open[id] = true
-        S.part = id
-      }
-      const rows = `<section id="col-${e(id)}">${L.slice(0, S.more[id] ? L.length : MOST)
-        .map((t) => taskRow(t, t === open))
-        .join('')}${moreOf(id, S.more[id] ? 0 : L.length - MOST)}</section>`
-      return folds ? fold(id, `${L.length} done`, rows) : rows
-    })
-    .join('')
+// The tasks. A question of research that is asked now is none, unless an item holds its Work.
+const realTasks = () => {
+    const asks = new Set(asksNow(forest().flatMap(([, L]) => L)).map((q) => q.work))
+    return D.tasks.filter((t) => !t.unlisted || !asks.has(t.id))
+  },
+  // The questions that are asked now and that no item holds, each with the ID of its row, its step and for how long.
+  asksAlone = () => asksNow(shownTopics()).filter((q) => !D.tasks.some((t) => !t.unlisted && t.runs.includes(q.work))),
+  askRowId = (q) => 'now-' + q.work,
+  askSays = (q) => {
+    const w = D.running.find((r) => r.id === q.work)
+    return (w?.step ? stepAt(w) : ['Asking', ago(q.at)]).filter(Boolean).join(', ')
+  }
+
+// The groups, in the order of the page; those done are behind one row. Of each it shows 8, and the rest on a press.
+const MOST = 8,
+  GROUPS = { run: 'Running', fail: 'Failed', wait: 'Waiting', next: 'Next', unknown: 'State not known', done: 'Done' },
+  COLOURS = { run: 'runs', fail: 'failed' }
+// The row of what is open stands in this part now: where that is behind one row, it opens when the row opens or comes there.
+const opensAt = (part, row) => {
+  if (S.row !== row || S.part !== part) S.open[part] = true
+  S.part = part
+}
+// `goals` are all that were read, and `row` is the ID of the row that is open, which is seen when it opens and when it comes to another group.
+const taskGroups = (goals, row) => {
+  const all = realTasks()
+      .filter(mine)
+      .map((t) => [t, ...standsAt(t)]),
+    titles = new Map(goals.map((d) => [d.key, d.title])),
+    early = shownOf(D.doneEarlier),
+    notes = more(shownOf(D.tasksLeft), 'tasks') + unlisted()
+  const groups = Object.entries(GROUPS).map(([k, name]) => {
+    const L = all.filter(([, group]) => group === k)
+    // What waits for the operator stands first, and of those done the newest.
+    if (k === 'wait') L.sort(([, , a], [, , b]) => !a.startsWith('You') - !b.startsWith('You'))
+    if (k === 'done') L.sort(([a], [b]) => (b.doneAt || '').localeCompare(a.doneAt || ''))
+    const rows = L.map(([t, , says]) => ({
+      id: taskId(t),
+      to: taskTo(t),
+      project: t.project,
+      title: t.title,
+      below: titles.get(t.goal),
+      fact: [COLOURS[k] ?? '', says],
+    }))
+    if (k === 'run')
+      for (const q of asksAlone())
+        rows.push({
+          id: askRowId(q),
+          to: topicTo(q.t),
+          project: q.t.project,
+          title: q.name,
+          below: q.t.id && q.t.title,
+          fact: [COLOURS.run, askSays(q)],
+        })
+    const done = k === 'done',
+      count = rows.length + (done ? early : 0),
+      at = rows.findIndex((x) => x.id === row)
+    if (!count) return ''
+    if (at >= MOST) S.more[k] = true
+    if (at >= 0) opensAt(k, row)
+    const html = `<section id="col-${k}">${done ? '' : `<h2>${name}<span class="on">${count}</span></h2>`}${rows
+      .slice(0, S.more[k] ? rows.length : MOST)
+      .map((x) => card(x, x.id === row))
+      .join('')}${moreOf(k, S.more[k] ? 0 : rows.length - MOST)}${
+      done && early ? dim(`${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.`) : ''
+    }</section>`
+    return done ? fold(k, `${count} done`, html) : html
+  })
+  return (groups.join('') || none(notes ? 'Not known.' : 'No task yet.')) + notes
 }

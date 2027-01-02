@@ -353,9 +353,9 @@ const idle = (t) => {
 // Whether something was learned of a Topic today; and when its first answers come, where it has none and that is known.
 const isNew = (t) => t.insights.some((x) => dayOf(x.since) === dm(clock())),
   coming = (t) => {
-    if (t.at || t.outline?.points.some((p) => ['answered', 'partly'].includes(p.state))) return ''
+    if (t.at) return ''
     const [next] = asksNext([t])
-    return asksNow([t]).length ? 'Asked now' : next ? 'Answers from ' + soon(next.at) : ''
+    return next ? 'Answers from ' + soon(next.at) : ''
   },
   // How many parts of its outline are missing.
   partsSay = ({ points }) => {
@@ -370,9 +370,11 @@ const isNew = (t) => t.insights.some((x) => dayOf(x.since) === dm(clock())),
           : 'No parts yet'
   }
 
-// The row of a Topic with one fact: what is wrong with it, else what is new, to come, not read or missing, else the time of its report or its newest answer.
+// The row of a Topic with how far it is: what is wrong with it, else how many questions are asked now, that they were not read or how many parts
+// are missing. Without an outline that something came today, when its first answers come, or the time of its report or its newest answer.
 const topicRow = (t, now) => {
-  const wrong = cap1(faultsOf(t).join(', '))
+  const wrong = cap1(faultsOf(t).join(', ')),
+    asks = asksNow([t]).length
   return linkRow(
     'topic-' + t.key,
     topicTo(t),
@@ -380,14 +382,16 @@ const topicRow = (t, now) => {
     t.title,
     wrong
       ? ['failed', wrong]
-      : [
-          '',
-          (isNew(t) && 'New today') ||
-            coming(t) ||
+      : asks
+        ? ['runs', 'Asking ' + asks]
+        : [
+            '',
             (t.schedules.some((s) => s.turn?.failed) && 'Questions not read') ||
-            (t.outline && partsSay(t.outline)) ||
-            (t.at ? dayOr(t.at) : idle(t)),
-        ],
+              (t.outline && partsSay(t.outline)) ||
+              (isNew(t) && 'New today') ||
+              coming(t) ||
+              (t.at ? dayOr(t.at) : idle(t)),
+          ],
     now,
   )
 }

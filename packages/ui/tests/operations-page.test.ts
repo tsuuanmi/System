@@ -305,7 +305,7 @@ test('a file that is left out is named with why in Limits; in one column the lis
   assert.match(text(pane(out.html())), /Limits shop\/a\.yml is left out: title is no text 2 files of library\/operations are not read\.$/)
   assert.match(text(pane((await open(files(), { hash: LIMITS })).html())), /Limits No product is measured yet\.$/)
   const phone = await open(shown, { width: 402 })
-  assert.deepEqual([listed(phone.html(), 'Runs well').length, phone.html().includes('id="mid"')], [4, false])
+  assert.deepEqual([listed(phone.html(), 'Runs well').length, phone.html().includes('id="mid"')], [3, false])
   assert.match(text(phone.go('#operations?product=shop/other')), /^Operations Other shop /)
   // Back in the list the row that leads there has the focus, and in Limits that of the product.
   for (const [to, row] of [
@@ -429,7 +429,7 @@ test('each thing that is off is one row under "Look at", which opens it, and the
   const two = await one.again((view) => view.operations.products[0].measures.unshift(measure('above', { value: 2 })))
   assert.deepEqual([listed(two, 'Look at').length, marked(two)], [2, errors])
   const well = await open(files(product()))
-  assert.deepEqual([sentence(well.html()), well.html().includes('Look at'), marked(well.html())], ['All is well.', false, 'well-running'])
+  assert.deepEqual([sentence(well.html()), well.html().includes('Look at'), marked(well.html())], ['All is well.', false, 'well-limits'])
 })
 
 test('a problem of the Host that is open stays open when a number or a name in its text changes with a read', async () => {
@@ -451,7 +451,7 @@ test('a problem of the Host that is open stays open when a number or a name in i
     }
 })
 
-test('Limits has each product with all that it has at its own address, Running now each running Work, Accounts leads to their quota on Home, and Schedules to the calendar', async () => {
+test('Limits has each product with all that it has at its own address, Accounts leads to their quota on Home, and Schedules to the calendar', async () => {
   const two = files(
     product({
       measures: [measure('errors', { value: 2, how: 'Counted.' }), measure('calls')],
@@ -479,23 +479,18 @@ test('Limits has each product with all that it has at its own address, Running n
   for (const width of [402, 1280]) {
     const at = await open(two, { width, change: runs, tasks: ['shop/x'] })
     assert.deepEqual(listed(at.html(), 'Runs well'), [
-      ['#operations?running', 'Running now 2 tasks, 1 question', ''],
       [LIMITS, 'Limits 2 of 3 kept', ''],
       ['#home', 'Accounts 1 of 3 ready', ''],
       ['#operations?schedule', 'Schedules Next 12:00', ''],
     ])
     assert.match(at.html(), /href="#home" data-want="accounts"/)
+    // What runs stands on the page Work alone, where its address from before leads.
     const running = at.go('#operations?running')
-    assert.match(text(running), /Tasks Task 0 Writing Task 1 Writing Questions Waits 09:00 How long\?$/)
+    assert.match(text(running), /Work Running 3 Task 0 Writing Task 1 Writing How long\? Waits Asking, 1 min /)
     assert.deepEqual(
-      [...running.matchAll(/href="(#goals[^"]*)"/g)].map(([, to]) => plain(to!)),
+      [...running.matchAll(/class="card"[^>]* href="(#goals[^"]*)"/g)].map(([, to]) => plain(to!)),
       ['#goals?task=shop/t0', '#goals?task=shop/t1', '#goals?topic=shop/waits'],
     )
-    // The way back from a task is to its row.
-    at.follow('task-shop/t1', '#goals?task=shop/t1')
-    at.focused.length = 0
-    at.go('#operations?running')
-    assert.deepEqual(at.focused, ['task-shop/t1'])
     // What the page of a product says stands in Limits too, each product under its name.
     const held = (html: string) => [...html.matchAll(/<section class="product">([\s\S]*?<\/section>(?:<\/div>)?)<\/section>/g)].map(([, one]) => text(one!))
     const all = held(at.go(LIMITS))
@@ -513,9 +508,6 @@ test('Limits has each product with all that it has at its own address, Running n
     if (width > 820) assert.equal(marked(calendar), 'schedule')
     assert.match(at.go('#home'), /<h2 id="accounts" tabindex="-1">Accounts<\/h2>/)
   }
-  const still = await open(two)
-  assert.match(text(still.go('#operations?running')), /Nothing runs now\.$/)
-  assert.deepEqual(listed(still.html(), 'Runs well')[0]![1], 'Running now Nothing')
 })
 
 test('what was not read or not measured is told as not known, and the sentence does not say that all is well', async () => {
@@ -529,7 +521,7 @@ test('what was not read or not measured is told as not known, and the sentence d
     const all = await at(operations, change)
     return [all[0], all[n]]
   }
-  const well = ['All is well.', 'Running now Nothing', 'Limits 1 of 1 kept', 'Accounts 1 of 3 ready', 'Schedules Next 12:00']
+  const well = ['All is well.', 'Limits 1 of 1 kept', 'Accounts 1 of 3 ready', 'Schedules Next 12:00']
   assert.deepEqual(await at(good), well)
   const open1 = measure('open', { value: null })
   for (const [operations, fact] of [
@@ -540,14 +532,14 @@ test('what was not read or not measured is told as not known, and the sentence d
     [{ ...good, refused: [{ project: 'shop', file: 'a.yml', why: 'x' }] }, '1 of 1+ kept'],
     [{ ...good, more: [{ project: 'shop', count: 1 }] }, '1 of 1+ kept'],
   ] as const)
-    assert.deepEqual(await row(2, operations), [unsure, `Limits ${fact}`])
+    assert.deepEqual(await row(1, operations), [unsure, `Limits ${fact}`])
   // The numbers of a measurement that failed say nothing of now: none of its limits counts as kept.
   const stale = product({ product: 'z', title: 'Z', failed: AT, measures: [measure('a'), measure('b', { value: 2 })] })
-  assert.deepEqual(await row(2, files(product(), stale)), ['Two things are off. Not all is known.', 'Limits 1 of 3 kept, 1 not known'])
-  assert.deepEqual(await row(2, files(product({ measures: [] }))), ['All is well.', 'Limits No limits'])
-  const [running, schedules] = [1, 4]
+  assert.deepEqual(await row(1, files(product(), stale)), ['Two things are off. Not all is known.', 'Limits 1 of 3 kept, 1 not known'])
+  assert.deepEqual(await row(1, files(product({ measures: [] }))), ['All is well.', 'Limits No limits'])
+  const [accounts, schedules] = [2, 3]
   for (const [n, change, fact, says] of [
-    [3, (view) => Object.assign(view, { accounts: [], accountsUnknown: true }), 'Accounts Not known', unsure],
+    [accounts, (view) => Object.assign(view, { accounts: [], accountsUnknown: true }), 'Accounts Not known', unsure],
     [schedules, (view) => Object.assign(view, { schedules: [], schedulesUnknown: true }), 'Schedules Not known', unsure],
     [schedules, (view) => (view.schedules[0].nextAt = undefined), 'Schedules Not known', 'All is well.'],
     [schedules, (view) => (view.schedules[0].paused = true), 'Schedules Paused', 'All is well.'],
@@ -557,12 +549,10 @@ test('what was not read or not measured is told as not known, and the sentence d
     [schedules, (view) => (view.settings = { entries: [{ name: 'new' }], turns: [] }), 'Schedules Next 12:00', 'Not all is known.'],
     [schedules, (view) => (view.settings = { entries: [], turns: [{ name: 'shop-formats', failed: 'EACCES' }] }), 'Schedules Next 12:00', 'Not all is known.'],
     // At the ceiling of System an Account takes no Work, whatever the Host says of it.
-    [3, (view) => (view.accounts[0].ceiling = 30), 'Accounts 0 of 3 ready', 'All is well.'],
-    [running, (view) => (view.runningLeft = 2), 'Running now Not known', 'All is well.'],
-    [running, (view) => (view.results = []) && view.unknown.push('research.list: gone'), 'Running now Questions not known', 'All is well.'],
+    [accounts, (view) => (view.accounts[0].ceiling = 30), 'Accounts 0 of 3 ready', 'All is well.'],
     // What an old view says was so then.
-    [running, (view) => (view.error = 'the Host is gone'), 'Running now Nothing', unsure],
-    [running, (view) => (view.at = '2026-01-15T06:00:00.000Z'), 'Running now Nothing', unsure],
+    [accounts, (view) => (view.error = 'the Host is gone'), 'Accounts 1 of 3 ready', unsure],
+    [accounts, (view) => (view.at = '2026-01-15T06:00:00.000Z'), 'Accounts 1 of 3 ready', unsure],
   ] as [number, (view: any) => void, string, string][])
     assert.deepEqual(await row(n, good, change), [says, fact])
 })
@@ -589,7 +579,7 @@ test('the row "Schedules" names the soonest time at which a question is asked an
         change(view)
       },
     })
-  const row = async (...of: Parameters<typeof at>) => listed((await at(...of)).html(), 'Runs well')[3]![1]
+  const row = async (...of: Parameters<typeof at>) => listed((await at(...of)).html(), 'Runs well')[2]![1]
   const rests = turn('soon', [ask('tides'), ask('tides')])
   const both = [rests, turn('later', [ask('tides')])]
   assert.equal(await row([rests, turn('later', [ask('winds')])]), 'Schedules Next 14:00')

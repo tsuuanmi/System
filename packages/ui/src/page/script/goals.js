@@ -1,282 +1,236 @@
-// The goals, each a direction of research with its Topics and its tasks: the list, and what is opened from it.
+// The page Work: the tasks by what they do now, below them the goals with their Topics, and what is opened from there.
 
 const newest = (a, b) => !a.id - !b.id || b.at - a.at || a.title.localeCompare(b.title)
 
-// The groups of the list. A Topic or a task of no goal, or of one that is not there or not shown, stands under its Project, and apart from
-// these where its goal may be one that was not read. Without the goals all stand by Project alone.
-const OPEN = { approved: 'Open', proposed: 'Proposed', paused: 'Paused', unknown: 'State not known' },
-  NONE = 'Without a goal',
-  UNSURE = 'Goal not known',
-  groups = () => [...Object.values(OPEN), D.learning ? NONE : 'Projects', UNSURE]
-
-// The places of the list, in its order, each with its Topics (`topics`) and its tasks. A Topic is of the goal that its outline names, else of one that takes
-// it over, of two the one that comes first in `RANK`.
+// The goals that are shown, the paused ones last, each with the Topics that are of it: a Topic is of the goal that its outline names, else of one
+// that lists it, of two the one that comes first in `RANK`. The other Topics are `loose`, apart from these where their goal may be one that was not read.
 const RANK = ['approved', 'unknown', 'proposed', 'paused'],
   GOALS = 'research/directions'
 const places = () => {
-  const every = studied().directions.map((d) => {
-      const key = `${d.project}/${d.direction}`
-      return {
-        ...d,
-        key,
-        names: d.topics,
-        topics: [],
-        tasks: [],
-        group: OPEN[d.state],
-        row: 'direction-' + key,
-        to: `#goals?direction=${encodeURIComponent(d.project)}/${encodeURIComponent(d.direction)}`,
-      }
-    }),
+  const every = studied()
+      .directions.map((d) => {
+        const key = `${d.project}/${d.direction}`
+        return {
+          ...d,
+          key,
+          names: d.topics,
+          topics: [],
+          row: 'direction-' + key,
+          to: `#goals?direction=${encodeURIComponent(d.project)}/${encodeURIComponent(d.direction)}`,
+        }
+      })
+      .sort((a, b) => RANK.indexOf(a.state) - RANK.indexOf(b.state) || order(a.project, b.project) || order(a.title, b.title)),
     by = new Map(every.map((d) => [d.key, d])),
     lists = new Map(),
-    trees = forest(),
-    // A question that is asked now stands at its Topic.
-    asks = new Set(asksNow(trees.flatMap(([, L]) => L)).map((q) => q.work)),
-    others = new Map(),
-    // The goal of a Topic, also one that is not shown: its name goes with the Topic.
-    goalOf = (t) => {
-      const d = by.get(`${t.project}/${t.outline?.direction}`) || lists.get(t.key)
-      t.goal = d?.title
-      return d
-    },
-    put = (d, sure, kind, x) => {
-      if (d && mine(d)) return d[kind].push(x)
-      if (!mine(x)) return
-      const k = `${sure || !D.learning ? 'other' : 'unknown'}-${x.project}`,
-        group = !D.learning ? 'Projects' : sure ? NONE : UNSURE
-      if (!others.has(k))
-        others.set(k, {
-          project: x.project,
-          key: x.project,
-          group,
-          title: D.learning ? group : x.project || 'No project',
-          topics: [],
-          tasks: [],
-          row: k,
-          to: `#goals?${k.split('-')[0]}=${encodeURIComponent(x.project)}`,
-        })
-      others.get(k)[kind].push(x)
-    }
-  for (const d of [...every].sort((a, b) => RANK.indexOf(a.state) - RANK.indexOf(b.state)))
-    for (const k of d.names) if (!lists.has(k)) lists.set(k, d)
-  for (const t of trees.flatMap(([, L]) => L)) put(goalOf(t), !unlined(t) && !unstudied(t.project, GOALS), 'topics', t)
-  for (const t of D.tasks.filter((t) => !asks.has(t.id))) {
-    const [project, id] = (t.goal || '').split('/')
-    put(by.get(t.goal), t.works && !(t.goal && unstudied(project, GOALS, id)), 'tasks', t)
+    loose = { other: [], unknown: [] }
+  for (const d of every) for (const k of d.names) if (!lists.has(k)) lists.set(k, d)
+  for (const t of forest().flatMap(([, L]) => L)) {
+    const d = by.get(`${t.project}/${t.outline?.direction}`) || lists.get(t.key)
+    // Its name goes with the Topic, also where the goal is not shown.
+    t.goal = d?.title
+    if (d && mine(d)) d.topics.push(t)
+    else if (mine(t)) loose[d || (D.learning && !unlined(t) && !unstudied(t.project, GOALS)) ? 'other' : 'unknown'].push(t)
   }
-  const L = [...every.filter(mine), ...others.values()],
-    at = (x) => groups().indexOf(x.group)
-  for (const x of L) x.topics.sort(newest)
-  return L.sort((a, b) => at(a) - at(b) || !a.project - !b.project || order(a.project, b.project) || order(a.title, b.title))
+  for (const d of every) d.topics.sort(newest)
+  return { every, goals: every.filter(mine), loose }
 }
 
-// What the address names of these places: a Topic or a task with the place that has it, or a place alone. A task that is not there is named
-// too while it may be in a list that was not read.
+// What the address names on this page: a Topic `t`, a task, a goal `x`, or the row of the other Topics, as `rest`. A task that is not there is
+// named too while it may be in a list that was not read.
 const PLACE = /^#goals\?(direction|other|unknown)=([^/&]*)(?:\/([^&]*))?$/
-const openIn = (L, hash = location.hash) => {
+const openIn = ({ goals, loose }, hash = location.hash) => {
   const t = topicOf(
-      L.flatMap((x) => x.topics),
+      [...goals, { topics: [...loose.other, ...loose.unknown] }].flatMap((x) => x.topics),
       hash,
     ),
     named = named0(hash),
-    [, kind, project, id] = PLACE.exec(hash) || []
-  if (t) return { t, x: L.find((x) => x.topics.includes(t)) }
+    [, kind, ...of] = PLACE.exec(hash) || []
+  if (t) return { t }
   if (named) {
-    const task = taskAt(...named),
-      x = L.find((x) => x.tasks.includes(task))
-    return x || (task ? mine(task) : mayBeTask(...named)) ? { task: named, x } : {}
+    const task = taskAt(...named)
+    return (task ? mine(task) : mayBeTask(...named)) ? { task: named } : {}
   }
   try {
-    const row = kind && `${kind}-${decodeURIComponent(project)}${kind === 'direction' ? '/' + decodeURIComponent(id ?? '') : ''}`
-    return { x: L.find((x) => x.row === row) }
+    const [project, id] = of.map((x) => decodeURIComponent(x ?? ''))
+    if (kind === 'direction') return { x: goals.find((x) => x.project === project && x.direction === id) }
+    return { rest: kind && [kind, 'other', 'unknown'].find((k) => loose[k].some((one) => one.project === project)) }
   } catch {
     return {}
   }
 }
 
-// Whether a Topic may be missing among these: one whose outline was not read may be of a goal, and one of which nothing was read
-// is in no place.
-const lacks = (x) => {
-  let all
-  const known = (project, id) =>
-      (all ??= x.direction ? x.topics : forest().flatMap(([, L]) => L)).some((t) => t.key === `${project}/${id}`),
-    { refused, more } = studied(),
-    may = (f) =>
-      !f.project ||
-      (f.project === x.project &&
-        (['learning', 'research', OUTLINES].includes(f.file) ||
-          (f.file.startsWith(OUTLINES + '/') && !known(f.project, f.file.slice(OUTLINES.length + 1, -4))) ||
-          (!x.direction && !f.file.includes('/') && !known(f.project, f.file.slice(0, -4)))))
-  return (
-    !!x.left ||
-    refused.some(may) ||
-    more.some((f) => f.project === x.project && f.part === OUTLINES) ||
-    (!x.direction && ((D.learning?.refused || []).some(may) || (D.learning?.more || []).some((f) => f.project === x.project)))
-  )
-}
+// Whether the file of an outline or of a report that was not read is that of none of these Topics, so that one may be missing.
+const lacksOne = (f, topics) =>
+    !/^research\/(directions|inbox|outcomes)/.test(f.part ?? f.file ?? '') &&
+    !topics.some((t) => isOf(t, f) || (f.project === t.project && f.file === `${OUTLINES}/${t.id}.yml`)),
+  lacks = (x) =>
+    !!x.left || [...studied().refused, ...studied().more].some((f) => (!f.project || f.project === x.project) && lacksOne(f, x.topics))
 
-// The questions that wait on a task of a place, and the one fact of its row: what waits, runs or came today, and without a goal how many there are.
-const asksOf = (x) => D.asked.filter((a) => x.tasks.some((t) => asksOn(a, t))),
-  placeFact = (x) => {
-    const count = (c, more, word) => (c ? (more ? `${c}+ ${word}s` : n(c, word)) : more && word + 's not known')
-    if (!x.direction)
-      return [
-        count(x.tasks.length, x.group !== NONE && own(D.tasksLeft, x.project), 'task'),
-        count(x.topics.length, !!x.topics.length && lacks(x), 'topic'),
-      ]
-        .filter(Boolean)
-        .join(', ')
-    const runs = x.tasks.filter(stepOf).length
-    return waitSays(waitingOf(x.topics) + asksOf(x).length) || (runs ? runs + ' running' : x.topics.some(isNew) ? 'New today' : '')
-  },
-  placeRow = (x, now) => linkRow(x.row, x.to, x.project, x.direction ? x.title : x.project || 'No project', ['', placeFact(x)], now)
+// The files that are not used and that no row of these Topics stands for, as far as `is` holds for them, of the outlines also the others where `all`.
+const unreadIn = (topics, is, all) =>
+  leftOut((x) => is(x) && !topics.some((t) => isOf(t, x))) +
+  leftOut((x) => is(x) && (all || !topics.some((t) => x.file === `${OUTLINES}/${t.id}.yml` && t.project === x.project)), studied())
 
-// The files that are not used and that no row of a Topic stands for, as far as `is` holds for them, of the outlines also the others where `all`.
-const unreadIn = (L, is, all) => {
-  const topics = L.flatMap((x) => x.topics)
-  return (
-    leftOut((x) => is(x) && !topics.some((t) => isOf(t, x))) +
-    leftOut((x) => is(x) && (all || !topics.some((t) => x.file === `${OUTLINES}/${t.id}.yml` && t.project === x.project)), studied())
-  )
-}
-
-// Why a task may be missing, of every place.
+// Why a task may be missing.
 const unlisted = () =>
     (D.listsLeft ? dim(`The task lists of ${n(D.listsLeft, 'more Project')} are not shown.`) : '') +
     (D.listsUnknown ? bad('The task lists are not known.') : '') +
     left(),
-  // The Projects of which only `status` gave tasks, so that it is not known which goal these are for.
-  halfRead = () => [...new Set([...D.tasks.filter((t) => !t.works).map((t) => t.project), ...Object.keys(D.tasksLeft)])].sort(order),
-  unread1 = (x) =>
-    halfRead()
-      .filter((p) => x.direction || p === x.project)
+  // And from a goal too: of a Project of which only `status` gave tasks it is not known which goal these are for.
+  goalless = () =>
+    [...new Set([...D.tasks.filter((t) => !t.works).map((t) => t.project), ...Object.keys(D.tasksLeft)])]
+      .sort(order)
       .map((p) => dim(`The task list of ${p} was not read whole, so a task may be missing here.`))
       .join('') + unlisted(),
   // Of these lines on what was not read those that `said` does not have, so that each stands once.
   notIn = (lines, said) => lines.replace(/<p\b[^>]*>.*?<\/p>/gs, (one) => (said.includes(one) ? '' : one)),
-  shownOf = (of) => Object.entries(of || {}).reduce((s, [project, c]) => s + (mine({ project }) ? c : 0), 0)
+  shownOf = (of) => Object.entries(of || {}).reduce((s, [project, c]) => s + (mine({ project }) ? c : 0), 0),
+  // Whether a goal that is shown may be in a file that was not read.
+  mayGoal = (x) => !x.project || (mine(x) && ('research' === x.file || (x.part ?? x.file).startsWith(GOALS)))
 
-// The tasks of a place and then its Topics, `h` the level of their headings. A goal that was not read is told by the list, where that is seen. `open` is the task or the Topic that is open, and `told` what
-// stands beside them.
-const partsHtml = (L, x, h, open, told = '') => {
-  const unread =
-      (x.left
-        ? bad(`${n(x.left, 'topic')} ${x.left === 1 ? 'is left out: its ID is not plain.' : 'are left out: their IDs are not plain.'}`)
-        : '') + unreadIn(L, (f) => f.project === x.project && !(wide() && (f.part ?? f.file ?? '').startsWith(GOALS)), true),
-    unseen = unread1(x)
-  return `${headedBy(
-    h,
-    'Tasks',
-    (taskRows(x, open) || none(unseen || own(D.tasksLeft, x.project) ? 'Not known.' : 'No task yet.')) + notIn(unseen, told),
-  )}${headedBy(
-    h,
-    'Research',
-    (x.topics.map((t) => topicRow(t, t === open)).join('') ||
-      none(lacks(x) || !D.learning || D.schedulesUnknown || noAnswers() ? 'Not known.' : 'No topic yet.')) + notIn(unread, told),
-  )}`
+// The goals, each with its Topics below it, then in one row those of no goal. `row` is the ID of the row that is open, or of the row that the
+// address names; the one that holds it is opened then.
+const LOOSE = {
+  other: (c) => `${c} other ${c === '1' ? 'topic' : 'topics'}`,
+  unknown: (c) => `${c} ${c === '1' ? 'topic' : 'topics'}, goal not known`,
+}
+const researchList = ({ goals, loose }, row) => {
+  const all = [...goals.flatMap((x) => x.topics), ...loose.other, ...loose.unknown],
+    { refused, more } = studied(),
+    unread = [...(D.learning?.refused || []), ...(D.learning?.more || []), ...refused, ...more].some(
+      (f) => (!f.project || mine(f)) && lacksOne(f, all),
+    ),
+    rows = (L) => L.map((t) => topicRow(t, 'topic-' + t.key === row)).join(''),
+    word = { approved: '', proposed: 'Proposed', paused: 'Paused', unknown: 'State not known' }
+  if (goals.some((x) => x.topics.some((t) => 'topic-' + t.key === row))) S.part = ''
+  return `<section><h2>Research, by goal</h2>${newButton()}${startingRows()}${
+    goals
+      .map(
+        (x) =>
+          `<h3 class="goal">${linkRow(x.row, x.to, x.project, x.title, ['', word[x.state]], x.row === row)}</h3><div class="under">${
+            rows(x.topics) || none(lacks(x) ? 'Topics not known.' : 'No topic yet.')
+          }</div>`,
+      )
+      .join('') || (D.learning ? none([...refused, ...more].some(mayGoal) ? 'Goals not known.' : 'No goal yet.') : '')
+  }${Object.entries(loose)
+    .map(([k, L]) => {
+      if (!L.length) return ''
+      const id = 'topics-' + k
+      if (row === id || L.some((t) => 'topic-' + t.key === row)) opensAt(id, row)
+      return `<div id="${id}" tabindex="-1">${fold(id, LOOSE[k](L.length + (unread ? '+' : '')), `<div class="under">${rows(L)}</div>`)}</div>`
+    })
+    .join('')}</section>`
 }
 
-// The list. In the wide layout the goal `at` is open in it, with its tasks and Topics below its row, of which `open` is the one that is
-// open; `told` is what stands beside the list.
-const goalList = (L, at, open, told = '') => {
-  const early = shownOf(D.doneEarlier),
-    inner = at ? `<div class="inner" role="group" aria-label="${e(at.title)}">${partsHtml(L, at, 'h3', open, told)}</div>` : ''
-  return `${notIn(said(), told)}${newButton()}${groups()
-    .map((name) => {
-      const isOpen = name === OPEN.approved,
-        rows =
-          (isOpen ? startingRows() : '') +
-          L.filter((x) => x.group === name)
-            .map((x) => placeRow(x, x === at && !open) + (x === at ? inner : ''))
-            .join('')
-      return rows || (isOpen && D.learning)
-        ? `<section><h2>${name}</h2>${rows || none(studied().refused.some(mayGoal) || studied().more.some(mayGoal) ? 'Not known.' : 'No open goal.')}</section>`
-        : ''
-    })
-    .join('')}<div class="gap">${notIn(
-    `${D.learning ? '' : dim('The goals are not known: this page does not read them.')}${unreadIn(L, (x) => !x.project || mine(x))}${more(
-      shownOf(D.tasksLeft),
-      'tasks',
-    )}${early ? dim(`${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.`) : ''}${unlisted()}${untold()}`,
-    inner + told,
+const workList = (all, row, told = '') => {
+  const topics = [...all.goals, { topics: all.loose.other }, { topics: all.loose.unknown }].flatMap((x) => x.topics)
+  return `${notIn(said(), told)}${notIn(taskGroups(all.every, row), told)}${researchList(all, row)}<div class="gap">${notIn(
+    `${D.learning ? '' : dim('The goals are not known: this page does not read them.')}${unreadIn(topics, (x) => !x.project || mine(x))}${untold()}`,
+    told,
   )}</div>`
 }
-// Whether a goal that is shown may be in a file that was not read.
-const mayGoal = (x) => !x.project || (mine(x) && ('research' === x.file || (x.part ?? x.file).startsWith(GOALS)))
 
-// What stands under the title of a goal, `h` the level of a heading there, or of what has none: what is its own, with `parts`, its tasks and
-// Topics, where these do not stand in the list. Where they do and nothing else is there, it says what will stand there.
-const placeHtml = (x, h, parts = '') => {
-  const answers =
-      asksOf(x)
-        .map((a) => askRow(a))
-        .join('') + forYou(x.topics),
-    feedback = x.direction ? feedbackHtml('direction', x, x.feedback) : '',
+// An opened goal: its Project and state, its purpose and the one press on it, then how far its research is, what came of it and its tasks. What
+// was not read is no 0, and a number that may be too low has "+". Nothing else is answered there: what waits stands on Home.
+const sumLine = (name, L) => `<p class="gap"><b>${name}:</b> ${L.filter(Boolean).join(', ')}</p>`
+const goalHtml = (x) => {
+  const less = lacks(x),
+    count = (c, more, words, zero) => (c ? `${c}${more ? '+' : ''} ${words}` : more ? `${words} not known` : zero),
+    points = x.topics.flatMap((t) => t.outline?.points || []),
+    unsure = less || x.topics.some(unlined),
+    research = [
+      points.length
+        ? `${points.filter((p) => p.state === 'answered').length} of ${points.length}${unsure ? '+' : ''} points answered`
+        : unsure
+          ? 'points not known'
+          : 'no points yet',
+      count(x.topics.length, less, x.topics.length === 1 && !less ? 'topic' : 'topics', 'no topic yet'),
+      count(asksNow(x.topics).length, unheard(), 'asked now', 'none asked now'),
+    ],
+    came = x.topics.flatMap((t) => t.results),
+    lost = less || [x, ...x.topics].some((t) => unstudied(t.project, 'research/outcomes.yml')),
+    waits = came.filter(waitsNow).length,
+    // The first of them on Home.
+    first = waits && homeRows().find((y) => y.goal === x.row && y.waits),
+    results = came.length
+      ? [
+          count(came.length, lost, 'came of it'),
+          waits
+            ? `<a href="${e(homeTo(first))}">${count(waits, lost, waits === 1 && !lost ? 'waits for you' : 'wait for you')}</a>`
+            : count(0, lost, 'waiting for you', 'none waits for you'),
+          count(came.filter((r) => r.state === 'used').length, lost, 'used', 'none used'),
+        ]
+      : [lost ? 'not known' : 'none yet'],
+    stands = realTasks()
+      .filter((t) => t.goal === x.key)
+      .map((t) => standsAt(t)[0]),
+    tasks = Object.entries(GROUPS).map(([k, name]) => {
+      const c = stands.filter((one) => one === k).length
+      return c && `${c} ${name.toLowerCase()}`
+    }),
+    missing = goalless(),
     says = {
       approved: x.approved ? 'approved ' + dayOf(x.approved) : 'approved',
       proposed: 'proposed',
       paused: 'paused',
       unknown: 'state not known',
     }[x.state]
-  return `${!x.direction && x.title === x.project ? '' : `<p class="d">${dots([whose(x.project, 'No project'), says])}</p>`}${x.goal ? `<p class="d">${asText(x.goal)}</p>` : ''}${x.direction ? directionButtons(x) : ''}${
-    answers && headedBy(h, 'For you', answers)
-  }${parts || x.direction || answers ? parts : dim('Press a task or a report to open it here.')}${feedback && headedBy(h, 'Feedback', feedback)}`
+  return `<p class="d">${dots([whose(x.project), says])}</p>${x.goal ? `<p class="gap">${asText(x.goal)}</p>` : ''}${
+    x.state === 'proposed' ? leadsTo(homeTo({ id: 'wait-' + x.row }), 'Answer it on Home') : directionButtons(x)
+  }<div class="sums">${sumLine('Research', research)}${sumLine('Results', results)}${
+    stands.length || missing ? sumLine('Tasks', stands.length ? tasks : ['not known']) : ''
+  }</div><div class="gap">${
+    x.left
+      ? bad(`${n(x.left, 'topic')} ${x.left === 1 ? 'is left out: its ID is not plain.' : 'are left out: their IDs are not plain.'}`)
+      : ''
+  }${unreadIn(x.topics, (f) => f.project === x.project && !(f.part ?? f.file ?? '').startsWith(GOALS), true)}${missing}</div>`
 }
 
 // The way back to what something was opened from, above a page or in a pane.
-const backTo = ({ to, title } = { to: '#goals', title: 'Goals' }, look = 'back') =>
+const backTo = ({ to, title } = { to: '#goals', title: 'Work' }, look = 'back') =>
   `<p class="${look}"><a class="rep" href="${e(to)}">${svg('back')}${e(brief(title))}</a></p>`
 
 // The same with each heading `by` levels lower.
 const lowered = (html, by) => html.replace(/(<\/?h)([1-6])\b/g, (_, h, level) => h + (+level + by))
 
-// On a phone the list, a goal, a report and a task are each a page. In the wide layout a goal is open in the list, without one that is chosen
-// the first, which stays while it is there, and beside the list stands what is its own, or the task or report that was opened from it.
+// The ID of the row of what is open. A Topic that was opened from a question that is asked now is open at that row.
+const rowIn = ({ t, task, x, rest }) => {
+  if (!t) return task ? taskId({ project: task[0], id: task[1] }) : x ? x.row : rest && 'topics-' + rest
+  return asksAlone().some((q) => q.t.key === t.key && askRowId(q) === came) ? came : 'topic-' + t.key
+}
+
+// On a phone the list, a goal, a report and a task are each a page. In the wide layout what was opened stands beside the list.
 const goals = () => {
-  const L = places(),
-    { t, task, x } = openIn(L),
-    at = x || (task || !wide() ? undefined : L.find((x) => x.row === S.goal) || L[0])
-  S.goal = at?.row
-  const X = task && stand(...task),
-    page = (to, title, id, name, html) => `${backTo(to)}<h1>${title}</h1><div class="cols">${lane(id, name, html)}</div>`
-  if (!wide()) {
-    if (t) {
-      const [id, html] = topicParts(t)
-      return page(x, e(t.title), id, t.title, html)
-    }
-    if (X) {
-      const [name, html] = taskHtml(X)
-      // Its headings stand one level higher than beside the list.
-      return page(x, name, 'lane-' + taskId(X), 'The chosen task', lowered(html, -1))
-    }
-    if (x)
-      return page(
-        undefined,
-        e(x.title),
-        'lane-' + x.row,
-        x.title,
-        `<div class="behind">${placeHtml(x, 'h2', partsHtml(L, x, 'h2'))}</div>${untold()}`,
-      )
-    return `<h1>Goals</h1><div class="cols">${lane('lane-goals', 'Goals', goalList(L))}</div>`
-  }
-  const head = (name) => `<h2 id="mid" tabindex="-1">${name}</h2>`,
-    // The ID of the pane, its name and what it holds.
-    beside = () => {
+  const all = places(),
+    at = openIn(all),
+    { t, task, x } = at,
+    X = task && stand(...task),
+    row = rowIn(at),
+    // The ID of the lane, its name, its title as HTML and what it holds, with headings below one of level 1, or 2 beside the list.
+    opened = () => {
       if (t) {
         const [id, html] = topicParts(t)
-        return [id, t.title, head(e(t.title)) + lowered(html, 1)]
+        return [id, t.title, e(t.title), wide() ? lowered(html, 1) : html]
       }
       if (X) {
         const [name, html] = taskHtml(X)
-        return ['lane-' + taskId(X), 'The chosen task', (x ? '' : backTo(undefined, 'way')) + head(name) + html]
+        return ['lane-' + taskId(X), 'The chosen task', name, wide() ? html : lowered(html, -1)]
       }
-      return at ? ['lane-' + at.row, at.title, `<div class="behind">${head(e(at.title))}${placeHtml(at, 'h3')}</div>`] : []
+      return x && ['lane-' + x.row, x.title, e(x.title), goalHtml(x)]
     },
-    [id, name, html] = beside(),
-    list = lane('lane-goals', 'Goals', goalList(L, at, t || (X && taskAt(X.project, X.id)), html)),
-    row = t ? 'topic-' + t.key : X ? taskId(X) : at?.row
+    [id, name, title, html] = opened() || []
+  if (!wide() && id) {
+    S.row = row
+    return `${backTo()}<h1>${title}</h1><div class="cols">${lane(id, name, html)}</div>`
+  }
+  const list = lane('lane-goals', 'Work', workList(all, row, html))
   // The row of what was just opened comes into view in the list.
   if (row !== S.row) shownRow = row
   S.row = row
-  return `<h1>Goals</h1><div class="cols${id ? ' two' : ''}">${list}${id ? lane(id, name, html, ' pane') : ''}</div>`
+  if (!wide()) return `<h1>Work</h1><div class="cols">${list}</div>`
+  const lost = X && !taskAt(X.project, X.id) ? backTo(undefined, 'way') : '',
+    pane = id
+      ? lane(id, name, `${lost}<h2 id="mid" tabindex="-1">${title}</h2>${html}`, ' pane')
+      : lane('lane-none', 'What is opened', none('Press a row to open it here.'), ' pane')
+  return `<h1>Work</h1><div class="cols two">${list}${pane}</div>`
 }

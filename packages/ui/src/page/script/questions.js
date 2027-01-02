@@ -46,13 +46,6 @@ const short = (t, most) =>
 
 const askId = (a) => `ask ${a.project} ${a.item} ${a.at}`
 
-// The row of a question at its goal, which opens it: the dot of its Project, its name, how long ago it was asked, and below it what is
-// recommended, as much as one line holds.
-const askRow = (a) => {
-  const k = e(askId(a))
-  return `<button class="it" id="${k}" data-wait="${k}"${tip(flat(a.question))}>${rowDot(a.project)}<span class="two"><span data-fit="" class="t">${e(brief(a.question))}</span><span class="rec">${e('Recommended: ' + brief(a.recommend))}</span></span><span class="st">${ago(a.at)} ago</span></button>`
-}
-
 // A pull request whose merge is asked: its title while it is open, and its state where that is another.
 const askedPull = (p) => {
   const open = D.pulls.find((x) => x.repository === p.repository && x.number === p.number),
@@ -75,9 +68,4 @@ const askParts = (a) => {
     `Asked ${ago(a.at)} ago`,
     `<div class="note say"><b>Recommended:</b> ${say(a.recommend)}</div>${a.detail ? `<div class="note say">${say(a.detail.replace(/^(\s*)- /gm, '$1• '))}</div>` : ''}${a.pulls.map(askedPull).join('')}<p class="d">You answer in your chat with the Coordinator.</p>`,
   ]
-}
-// The same in a dialog.
-const askPane = (a) => {
-  const [who, name, when, html] = askParts(a)
-  return paneHead(who, name, when) + html
 }

@@ -1,6 +1,6 @@
 const NAV = [
   ['home', 'Home'],
-  ['goals', 'Goals'],
+  ['goals', 'Work'],
   ['operations', 'Operations'],
 ]
 

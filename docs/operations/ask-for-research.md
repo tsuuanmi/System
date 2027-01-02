@@ -15,7 +15,7 @@ For `investigate`, find an earlier result with `work_list`, and read the answer 
 
 **A device with mode [`submit`](mcp-over-tailnet.md#what-a-token-may-and-may-not-do)** lacks `direction_list`, `topic_show` and `research_say`: a direction can hold what is private.
 
-The page Goals of the dashboard shows directions, Topics and joined reports too.
+The page Work of the dashboard shows directions, Topics and joined reports too.
 
 ## Ask
 
