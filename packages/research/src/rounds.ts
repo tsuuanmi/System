@@ -14,7 +14,20 @@ import { z } from 'zod'
 import { gathered, type Answer, type Gathered } from './answers.ts'
 import { below, isMap, MOST_FILE, parsed, read, refused, whyOf, ymls } from './files.ts'
 import { createInbox, type Inbox } from './inbox.ts'
-import { changesOf, judgeable, judgementTask, outcomeOf, placesOf, refusedBefore, reopen, settle, withinLimit, type Changes, type Outline } from './judge.ts'
+import {
+  changesOf,
+  judgeable,
+  judgementTask,
+  outcomeOf,
+  placesOf,
+  refusedBefore,
+  reopen,
+  settle,
+  withinLimit,
+  type Changes,
+  type Mask,
+  type Outline,
+} from './judge.ts'
 import {
   answeredAt,
   eachProject,
@@ -37,7 +50,7 @@ import { hold, listsOf, newOf, offer, yamlOf } from './outcomes.ts'
 import { MARK, maskOf, privateIn, wordsOf, type Names } from './private.ts'
 import { eventLine, keyOf, lackOf, planOf, said, taskOf, textsOf, type Asked, type Plan } from './question.ts'
 import { append, bytesOf, edited, writeState, writeWhole } from './records.ts'
-import { elsewhere, outlineDirections } from './outlines.ts'
+import { elsewhere, outlineDirections, privateOf } from './outlines.ts'
 import { basisOf, refusalOf, reportOf, reportTask, type Basis, type Given, type Proposed } from './report.ts'
 import type { Row } from './results.ts'
 import { laterOf, think, timeOf, trying, type Trying } from './think.ts'
@@ -207,10 +220,12 @@ export interface Host {
   reports(work: string): Promise<Answer['reports']>
   /** Marks the results as handled, but for one that has a mark. */
   mark(order: { works: string[]; note: string }): Promise<{ refused?: string }>
-  /** Puts an item on the work list of the Project, or finds it there. */
+  /** Puts an item on the work list of the Project, or finds it there: then its note has this one too. */
   list(item: { project: string; id: string; title: string; note: string }): Promise<{ refused?: string }>
-  /** When each of these items was done, by the day or the time, of those that are; one that was only read about is not. */
-  finished(order: { project: string; items: string[] }): Promise<{ done: Record<string, string> } | { refused: string }>
+  /** Takes an item that nobody began off the work list. One that somebody did stays and has the note, once. */
+  takeBack(item: { project: string; id: string; note: string }): Promise<{ stays: boolean } | { refused: string }>
+  /** When each of these items was done, by the day or the time, of those that are; one that was only read about is not. `gone` are those that the list does not have. */
+  finished(order: { project: string; items: string[] }): Promise<{ done: Record<string, string>; gone: string[] } | { refused: string }>
 }
 export interface JudgeOrder {
   key: string
@@ -447,7 +462,11 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
   /** Those since the operator's last word on the Topic. */
   const since = () => state.rounds.slice(state.own_from ?? 0).flatMap((round) => round.questions)
   const isPrivate = (whole: string) => privateIn(whole, words, host.names) !== undefined
-  const mask = maskOf(words, host.names)
+  /** What is private for a judgement and a report, as the directions stand now: it throws where one cannot be read. */
+  const rulesNow = () => {
+    const listed = [found.aims.topics, outline.from].flatMap((all) => (Array.isArray(all) ? all.map(said) : []))
+    return privateOf(projects, project, research, listed, host.names)
+  }
   /** Gives the Question its Task, or throws where that would hold what is private. */
   const prepare = (one: Asked, name: string) => {
     const made = one.task ? undefined : taskOf(plan, { claims: state.claims, closed: state.closed, questions: questions() }, one, isPrivate)
@@ -506,8 +525,15 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
     keep()
     return `round ${round.n} is judged: the next look goes on from there`
   }
-  const asker = { host, project, topic, isPrivate, keep }
+  const asker = { host, project, topic, isPrivate: (whole: string) => rulesNow().isPrivate(whole), keep }
   const judge = async (round: Round): Promise<string | undefined> => {
+    const rulesNowOr = () => {
+      try {
+        return rulesNow()
+      } catch (error) {
+        throw refused(rests(round.n, whyOf(error)))
+      }
+    }
     const came = await think<Judging>(
       round.judging,
       {
@@ -519,12 +545,12 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
           const outlined = judgeable(outline)
           // One that the page could not show would refuse each judgement.
           outlineOf(project, outline, `${topic}.yml`)
-          return judgementTask(outlined, found.aims, state, { claims, proposals }, questions(), since(), today(), mask, why)
+          return judgementTask(outlined, found.aims, state, { claims, proposals }, questions(), since(), today(), rulesNowOr().mask, why)
         },
-        take: (one, work, answer) => carryOut(round, one, work, answer),
+        take: (one, work, answer) => carryOut(round, one, work, answer, rulesNowOr().isPrivate),
         rests: (why) => rests(round.n, why),
       },
-      asker,
+      { ...asker, isPrivate: (whole) => rulesNowOr().isPrivate(whole) },
     )
     return came === true ? finish(round) : came
   }
@@ -565,7 +591,7 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
     sources: state.sources ?? {},
     today: today(),
   })
-  const basisNow = () => {
+  const basisNow = (mask: Mask) => {
     const basis = basisOf(given(), mask)
     // Each report has a source at least, so without one no answer could be taken.
     if (!basis.sources.length) throw refused('no claim stands that names a source')
@@ -585,14 +611,15 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
         name: 'report',
         step: `report-${one !== undefined && one.failed === undefined ? one.rounds : rounds}`,
         put: (one) => (state.reporting = one),
-        begin: async () => ({ rounds, basis: basisNow(), page: writerNow() }),
+        begin: async () => ({ rounds, basis: basisNow(rulesNow().mask), page: writerNow() }),
         task(next) {
           const { task, why } = next
+          const { mask, isPrivate } = rulesNow()
           const refusal = why === undefined ? [] : [refusedBefore(mask(why))]
           const again = (task: Record<string, unknown>) => ({ ...task, constraints: [...(task.constraints as string[]), ...refusal] })
           // It is told what it was told before, unless that holds what became private since.
           if (task && !isPrivate(textsOf(task))) return again(task)
-          next.basis = basisNow()
+          next.basis = basisNow(mask)
           const { every, held } = listsOf(research)
           return again(reportTask(given(), [...every, ...held], said(presentPage(projects, project, topic).note), mask))
         },
@@ -652,7 +679,7 @@ async function step(found: Topic, aDay: number, host: Host, shown: Inbox['shown'
     return { ...gathered(round.questions, answers, last, today()), read: [...new Set([...answers.keys()].map(({ work }) => work!))] }
   }
   /** Writes what the answer makes of the round into the state, or says why it is not taken. */
-  const carryOut = (round: Round, { read, ...one }: Judging, work: string, answer: string): string | undefined => {
+  const carryOut = (round: Round, { read, ...one }: Judging, work: string, answer: string, isPrivate: (whole: string) => boolean): string | undefined => {
     const before = judgeable(outline)
     let outcome: ReturnType<typeof outcomeOf<State>>
     let changes: Changes
@@ -879,7 +906,13 @@ export async function turn(home: string, host: Host): Promise<Map<string, string
       }
       const mask = maskOf([], host.names)
       await quietly('a word of the operator is not carried out yet', () => carryWords(research, host.now(), mask))
-      await quietly('what was approved is not all on the work list', () => carryApproved(research, project, host, mask))
+      /** The approved outcomes whose item the work list does not have any more. */
+      let gone: ReadonlySet<string> = new Set()
+      await quietly('what was approved is not all on the work list', async () => {
+        const carried = await carryApproved(research, project, host, mask)
+        gone = carried.gone
+        return carried.why
+      })
       for (const file of ymls(below(research, 'topics'))) {
         const topic = file.slice(0, -'.yml'.length)
         if (!isPlain(topic)) continue
@@ -893,7 +926,7 @@ export async function turn(home: string, host: Host): Promise<Map<string, string
         }
       }
       // An answer may have made room, and a judgement changed a level, whether or not a report was written.
-      await quietly('what came of the reports is not sorted', () => offer(research, timeOf(host)))
+      await quietly('what came of the reports is not sorted', () => offer(research, timeOf(host), gone))
       // After the Topics: the next look asks the first Questions of an outline that is written now.
       await quietly('the outlines of its directions are not looked at', async () => {
         const projects = join(directory, '..')

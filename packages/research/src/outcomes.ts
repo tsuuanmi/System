@@ -189,21 +189,25 @@ export function answering(research: string, { topic, outcome }: { topic: string;
   return () => writeWhole(join(research, FILES.every), text)
 }
 
-type Approved = Entry & { id: string; topic: string; what: string }
-/** The outcomes that were approved and are not done, and how many of them cannot go on the work list. */
-export function approvedIn(research: string): { approved: Approved[]; left: number } {
+type Listed = Entry & { id: string; state?: unknown; topic: string; what: string }
+/**
+ * The outcomes that were approved and are not done, how many of them cannot go on the work list, and those with an item there that the
+ * operator turned down since.
+ */
+export function approvedIn(research: string): { approved: Listed[]; left: number; turned: Listed[] } {
   const { every, held } = listsOf(research)
   const ids = [...every, ...held].map(idOf)
   const all = every.filter((one) => isMap(one) && one.state === 'approved') as Entry[]
-  const approved = all.filter(
-    (one): one is Approved => /^O\d{1,9}$/.test(said(one.id)) && ids.filter((id) => id === one.id).length === 1 && isPlain(one.topic) && isText(one.what),
-  )
-  return { approved, left: all.length - approved.length }
+  const isListable = (one: unknown): one is Listed =>
+    isMap(one) && /^O\d{1,9}$/.test(said(one.id)) && ids.filter((id) => id === one.id).length === 1 && isPlain(one.topic) && isText(one.what)
+  const approved = all.filter(isListable)
+  const turned = every.filter(isListable).filter(({ state, item }) => (state === 'dropped' || state === 'later') && isText(item))
+  return { approved, left: all.length - approved.length, turned }
 }
-/** Sets these fields of an outcome that is approved still. */
-export function setApproved(research: string, id: string, fields: Entry): void {
+/** Sets these fields of an outcome that is in this state still; one that is `undefined` goes. */
+export function setListed(research: string, { id, state }: Pick<Listed, 'id' | 'state'>, fields: Entry): void {
   const { every } = listsOf(research)
-  const text = textOf(every.map((one) => (isMap(one) && one.id === id && one.state === 'approved' ? { ...one, ...fields } : one)))
+  const text = textOf(every.map((one) => (isMap(one) && one.id === id && one.state === state ? { ...one, ...fields } : one)))
   writeWhole(join(research, FILES.every), text)
 }
 
@@ -237,9 +241,9 @@ const isEnded = ({ kind, state }: Entry) => state === 'done' || Object.hasOwn(re
 /**
  * Chooses which outcomes wait for the operator: the best few of each direction. The others are held. An answer alone brings none of them
  * up: one comes when its evidence gets better, or when nothing that was approved in its direction is left to do, and then until the next
- * answer there.
+ * answer there. `gone` are the approved ones whose item the work list does not have any more: nobody will build them, so they count for none.
  */
-export function offer(research: string, at: string): void {
+export function offer(research: string, at: string, gone: ReadonlySet<string> = new Set()): void {
   const lists = listsOf(research)
   const { every, held } = lists
   const counts = new Map<string, number>()
@@ -259,7 +263,7 @@ export function offer(research: string, at: string): void {
   /** An answer stands under a Topic whose direction is not known now: it may be one of any. */
   let isUnsure = false
   for (const one of every) {
-    if (!isMap(one) || one.state === 'proposed') continue
+    if (!isMap(one) || one.state === 'proposed' || (one.state === 'approved' && gone.has(idOf(one) ?? ''))) continue
     const outline = outlineOf(one.topic)
     if (outline === 'unread') {
       isUnsure = true

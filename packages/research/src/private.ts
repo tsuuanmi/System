@@ -94,6 +94,22 @@ const paths = (begin: string, flags: string): Find => {
     })
 }
 const HOME = '(?<![\\w.])(?:\\/(?:home|Users)\\/|\\/root(?![\\w-])|~\\/)|\\b[a-z]:\\\\Users\\\\'
+/** Stands for the mark while the rest is looked at, for a word of the mark can be private too. It is a character of no script. */
+const GONE = '\uE000'
+/**
+ * What tells of a login of the user: its name before a machine, of which the address may be gone already, or as the owner of a home. The
+ * name alone is a word like any other. `18.2.0` after the `@` is a version, and `/~name` the page of somebody.
+ */
+function loginsOf(user: string): [kind: string, find: Find][] {
+  const name = escaped(plain(user).trim())
+  if (!name) return []
+  const [alone, ends] = ['(?<![\\p{L}\\p{N}_])', '(?![\\p{L}\\p{N}_])']
+  const machine = `\\[?${GONE}\\]?|(?!v?\\d+(?:\\.\\d|(?!\\.?[\\p{L}\\p{N}_-])))[\\p{L}\\p{N}_](?:[\\p{L}\\p{N}_.-]*[\\p{L}\\p{N}_])?`
+  return [
+    ['a login of the user the Host runs as', by(new RegExp(`${alone}${name}@(?:${machine})`, 'giu'))],
+    ['a path of a home', paths(`[\\/](?:home|Users)[\\/]${name}${ends}|(?<![\\p{L}\\p{N}_/~.])~${name}${ends}`, 'giu')],
+  ]
+}
 const ACCOUNT = /(?<![\w/.-])(?:claude-code|codex|antigravity|[a-z]+-website)\/[1-9]\d*(?![\w/-])/g
 
 /** The words that a direction lists as private. A list that cannot be read is no empty one. */
@@ -113,11 +129,11 @@ const rulesOf = (words: readonly string[], { machine, user, home, accounts }: Na
   ['a numeric address', ipv6],
   ['a Work ID', by(/(?<!\w)w-[0-9a-f]{16}(?!\w)/g)],
   ['an Account', by(ACCOUNT)],
+  ...user.flatMap(loginsOf),
   ...(
     [
       ['an Account', accounts],
       ['the name of this machine', machine],
-      ['the name of the user the Host runs as', user],
       ['a word that its direction lists under private', words],
     ] as const
   ).flatMap(([kind, all]) => all.map((one): [string, Find] => [kind, named(one)])),
@@ -131,8 +147,6 @@ export function privateIn(whole: string, words: readonly string[], names: Names)
 
 /** What stands in a text for a private thing. */
 export const MARK = '[private]'
-/** Stands for the mark while the rest is looked at, for a word of the mark can be private too. It is a character of no script. */
-const GONE = '\uE000'
 /** Gives a text with the mark in the place of each private thing. A text that holds none stays as it is written. */
 export function maskOf(words: readonly string[], names: Names): (text: string) => string {
   const rules = rulesOf(words, names)

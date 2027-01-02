@@ -44,7 +44,7 @@ system todo change --project <name> --id csv-export --waits_for <another id> --b
 system todo history --project <name> --id csv-export
 ```
 
-The Host adds items itself, `research-o<number>`, for the [results of research that were approved](../../packages/research/docs/report.md#what-the-operator-approved).
+The Host adds items itself, `research-o<number>`, for the [results of research that were approved](../../packages/research/docs/report.md#what-the-operator-approved), and removes one that nobody began when the operator turns the result down.
 
 An empty value removes a field, `--remove true` the item; `works` and `pulls` are given whole. `history` shows every change of an item, also of a removed one, with each question and answer.
 

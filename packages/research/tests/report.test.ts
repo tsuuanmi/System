@@ -343,9 +343,9 @@ test('a page that another Work wrote since the report was asked for stays, and t
 })
 
 test('what is private stands nowhere in the Task, which is sent all the same, and an address that lost a part of it is whole again on the page', async () => {
-  const secrets = ['blue heron', 'pier9', 'ann@example.com', '10.0.0.5', '10.0.0.6', 'keeper', '4711']
+  const secrets = ['blue heron', 'pier9', 'ann@example.com', '10.0.0.5', '10.0.0.6', 'keeper@quay', '4711']
   const aims = { ...DIRECTION, title: 'Tides of Blue Heron', known: ['A clock for ann@example.com.'], private: ['blue heron', 'pier9', '4711'] }
-  const direction = { ...aims, feedback: [{ at: '2026-12-30', text: 'Ask the keeper.' }] }
+  const direction = { ...aims, feedback: [{ at: '2026-12-30', text: 'Ask the keeper, keeper@quay.' }] }
   const outline = {
     ...TOPIC,
     title: 'Tables of pier9',
@@ -385,11 +385,11 @@ test('what is private stands nowhere in the Task, which is sent all the same, an
   for (const part of [
     'P1: vừa (only [private]); missing: what [private] says\n',
     // The mark is set before the text is cut.
-    `C1 (P1, opened 2026-12-30): A [private] has 1 table.\n   > ${'q'.repeat(395)} [pri\n   Source: https://[private]/tides\n   The reader of the page had said: The [private] has 1 table.\n`,
+    `C1 (P1, opened 2026-12-30): A [private] has 1 table.\n   > ${'q'.repeat(395)} [pri\n   Source: https://[private]/tides\n   The reader of the page had said: The keeper has 1 table.\n`,
     '   Source: https://[private]/tides#2\n',
     '   Source: https://[private]/tides/[private]\n',
     '"what": "Write to [private]."',
-    '"what": ["Ask the [private].", {"of": "[private]", "[private]": 7, "boats": "[private]"}]',
+    '"what": ["Ask the keeper.", {"of": "[private]", "[private]": 7, "boats": "[private]"}]',
     '["How tall is the [private]?", {"by [private]": ["a", "[private]"]}]',
     'PRESENT REPORT:\n> [!summary] Of [private]',
   ])
@@ -411,6 +411,20 @@ test('what is private stands nowhere in the Task, which is sent all the same, an
   const page = s.page()
   assert.deepEqual([page.work, page.insights[0].source], [s.judged[1]!.work, two])
   for (const address of [`](${one})`, `](${two})`, `](${three})`]) assert.ok(page.note.includes(address), address)
+})
+
+test('a word that only another direction lists is in no Task of a report, and while that direction cannot be read none is asked for', async () => {
+  const s = judged({}, { ...TOPIC, title: 'Tables of Blue Fin' })
+  s.put('research/directions/winds.yml', 'title: [secret')
+  const why = (await s.look())!
+  assert.ok(why.includes('no new report is written, and the present page stays as it is (garden/research/directions/winds.yml cannot be used, and'), why)
+  assert.doesNotMatch(why, /secret/)
+  assert.equal(s.judged.length, 0)
+  s.put('research/directions/winds.yml', { title: 'Winds', state: 'proposed', private: ['Blue Fin'] })
+  await s.look()
+  const { title, context } = s.judged[0]!.task as Record<string, string>
+  assert.equal(title, 'Báo cáo của Topic: Tables of [private]')
+  assert.doesNotMatch(context!, /blue fin/i)
 })
 
 const BASIS: Basis = {

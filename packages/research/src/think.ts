@@ -123,7 +123,8 @@ export async function think<T extends Trying>(
     // A Host that holds no such Work never had the answer: it is asked for by the same key.
     else delete one.work
   }
-  if (one?.repository === undefined || one.commit === undefined || one.failed !== undefined) {
+  // One whose receipt never came is asked for as it is, unless it holds what became private since. That cannot be told where a file cannot be read.
+  if (one?.repository === undefined || one.commit === undefined || one.failed !== undefined || isPrivate(textsOf(one.task!))) {
     const place = await host.place()
     if ('missing' in place) return of.rests(place.missing)
     // One that the Host did not take is asked for as it is, unless it holds what became private since.
