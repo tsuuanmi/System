@@ -72,7 +72,7 @@ const taskRow = (t, now) =>
 
 // The tasks of a place: those that run, then those that wait, first for the operator and then in the order of their states, then those done, the newest first. Of
 // each it shows 8, and the rest on a press. Below the open goal of the wide layout those done are behind one row. `open` is the task that is open,
-// whose row is seen when it opens.
+// whose row is seen when it opens and when it comes to another place.
 const MOST = 8
 const taskRows = (x, open) => {
   const rank = (t) => (waitsFor(t) ? -1 : COL.findIndex(([k]) => k === t.column)),
@@ -83,10 +83,13 @@ const taskRows = (x, open) => {
         id = `${k} ${x.row}`
       L.sort(k === 'done' ? (a, b) => (b.doneAt || '').localeCompare(a.doneAt || '') : k === 'wait' ? (a, b) => rank(a) - rank(b) : () => 0)
       if (!L.length) return ''
-      const at = open && S.row !== taskId(open) ? L.indexOf(open) : -1,
+      const at = L.indexOf(open),
         folds = wide() && k === 'done'
       if (at >= MOST) S.more[id] = true
-      if (at >= 0 && folds) S.open[id] = true
+      if (at >= 0) {
+        if (folds && (S.row !== taskId(open) || S.part !== id)) S.open[id] = true
+        S.part = id
+      }
       const rows = `<section id="col-${e(id)}">${L.slice(0, S.more[id] ? L.length : MOST)
         .map((t) => taskRow(t, t === open))
         .join('')}${moreOf(id, S.more[id] ? 0 : L.length - MOST)}</section>`

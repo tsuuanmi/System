@@ -19,8 +19,9 @@ const S = {
   // The goal, and the thing that is off, that stand beside the list by themselves, by their rows.
   goal: '',
   off: '',
-  // The row of what was last opened beside the list of goals, by which a new one is brought into view.
+  // The row of what was last opened beside the list of goals, by which a new one is brought into view, and where a task of these stood.
   row: '',
+  part: '',
   left: {},
   // The results of the page that is open, in the order in which they stand.
   kept: undefined,

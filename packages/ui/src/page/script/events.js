@@ -10,6 +10,8 @@ addEventListener('click', (v) => {
   const a = v.target.closest('a')
   outside(a)
   if (a?.id) came = a.id
+  // Safari does not focus a link that is pressed: a row of a list has the focus after its press in every browser.
+  if (a && wide() && onList(a)) a.focus?.({ preventScroll: true })
   // What the link leads to on the other page; with a key held that opens elsewhere.
   if (a?.dataset?.want && !(v.ctrlKey || v.metaKey || v.shiftKey)) want = a.dataset.want
   const t = v.target.closest('button')
@@ -102,8 +104,8 @@ const rowOf = ({ t, task, x }, now) => {
   if (task) return taskId({ project: task[0], id: task[1] })
 }
 
-// Whether the focus is on a row of the list that stands beside what was chosen.
-const onList = () => /^(direction-|other-|unknown-|task-|topic-|off-|well-|schedule$)/.test(document.activeElement?.id)
+// Whether this, or else what has the focus, is a row of the list that stands beside what was chosen.
+const onList = (x = document.activeElement) => /^(direction-|other-|unknown-|task-|topic-|off-|well-|schedule$)/.test(x?.id)
 
 addEventListener('hashchange', () => {
   renewed()

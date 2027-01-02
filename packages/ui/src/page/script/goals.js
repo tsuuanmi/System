@@ -205,7 +205,7 @@ const goalList = (L, at, open, told = '') => {
 const mayGoal = (x) => !x.project || (mine(x) && ('research' === x.file || (x.part ?? x.file).startsWith(GOALS)))
 
 // What stands under the title of a goal, `h` the level of a heading there, or of what has none: what is its own, with `parts`, its tasks and
-// Topics, where these do not stand in the list.
+// Topics, where these do not stand in the list. Where they do and nothing else is there, it says what will stand there.
 const placeHtml = (x, h, parts = '') => {
   const answers =
       asksOf(x)
@@ -220,7 +220,7 @@ const placeHtml = (x, h, parts = '') => {
     }[x.state]
   return `${!x.direction && x.title === x.project ? '' : `<p class="d">${dots([whose(x.project, 'No project'), says])}</p>`}${x.goal ? `<p class="d">${asText(x.goal)}</p>` : ''}${x.direction ? directionButtons(x) : ''}${
     answers && headedBy(h, 'For you', answers)
-  }${parts}${feedback && headedBy(h, 'Feedback', feedback)}`
+  }${parts || x.direction || answers ? parts : dim('Press a task or a report to open it here.')}${feedback && headedBy(h, 'Feedback', feedback)}`
 }
 
 // The way back to what something was opened from, above a page or in a pane.

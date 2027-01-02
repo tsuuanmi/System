@@ -799,6 +799,7 @@ test('Goals says every topic, question, answer and insight in its place, and why
       == Without a goal
       ## Without a goal
       library
+      Press a task or a report to open it here.
     `,
     ],
     [
@@ -1022,7 +1023,7 @@ test('Goals says every topic, question, answer and insight in its place, and why
   for (const hash of [otherAt('library'), '#operations?schedule']) {
     at.turn(false)
     const html = at(hash)
-    const beside = [...seen(paneOf(html)), ...seen(innerOf(html)).map((line) => line.replace(/^#/, ''))]
+    const beside = [...seen(paneOf(html)).filter((line) => line !== OPENS_HERE), ...seen(innerOf(html)).map((line) => line.replace(/^#/, ''))]
     at.turn(true)
     const own = seen(at(hash)).filter((line) => !line.startsWith('== '))
     assert.deepEqual(
@@ -1268,6 +1269,8 @@ const withDirections = (change?: (research: any) => void, note = '', more: (view
     more(view)
   })
 const directionAt = (project: string, direction: string) => `#goals?direction=${encodeURIComponent(project)}/${encodeURIComponent(direction)}`
+/** What the right column says of a place that has nothing of its own. */
+const OPENS_HERE = 'Press a task or a report to open it here.'
 /** What stands below the row of the open goal in the list of a computer: its tasks and its Topics. */
 const innerOf = (html: string) => {
   const [, rest = ''] = html.split(/<div class="inner"[^>]*>/)
@@ -1396,6 +1399,7 @@ test('a goal says its state, its sentence, what waits for you, its tasks and its
     // On a computer its tasks and its Topics stand in the list, and the rest at the right.
     const whole = seenAs(lines('###'))
     const parts = whole.splice(whole.indexOf('### Tasks'), (whole.indexOf('### Feedback') + 1 || whole.length + 1) - 1 - whole.indexOf('### Tasks'))
+    if (title === 'Without a goal') whole.push(OPENS_HERE)
     assert.deepEqual([seen(innerOf(html)), seen(paneOf(html))], [parts, [`## ${title}`, ...whole]], hash)
     assert.match(html, new RegExp(`<div class="lane pane" id="lane-(direction|other)-[^"]*" role="region" aria-label="${title.split(' ')[0]}`))
     noSkip(html, hash)
@@ -1573,17 +1577,21 @@ test('what of a direction, an outline or the results was not read is told as not
       retries,
       `Outline Not known. ${left('topics/retries.yml')} Questions`,
     ],
-    [(research) => (research.outlines.shift(), research.refused.push(file('topics/retries.yml'))), orders, `Older 5 Jan ${left('topics/retries.yml')}`],
+    [
+      (research) => (research.outlines.shift(), research.refused.push(file('topics/retries.yml'))),
+      orders,
+      `Older 5 Jan ${left('topics/retries.yml')} Feedback`,
+    ],
     // A goal and what has none say it as the list does.
     ...['topics/lost.yml', 'directions/lost.yml', 'outcomes.yml'].flatMap((name) =>
       ['#goals', orders, otherAt('shop')].map((hash) => [(research: any) => void research.refused.push(file(name)), hash, left(name)] as const),
     ),
     // A Topic whose ID is no plain one is left out of its goal, and counted.
-    [(research) => Object.assign(research.directions[1], { left: 1 }), orders, 'Older 5 Jan 1 topic is left out: its ID is not plain.'],
+    [(research) => Object.assign(research.directions[1], { left: 1 }), orders, 'Older 5 Jan 1 topic is left out: its ID is not plain. Feedback'],
     [
       (research) => (Object.assign(research, { outlines: [] }), Object.assign(research.directions[1], { topics: [] }), research.refused.push(file('topics'))),
       orders,
-      `Research Not known. ${left('topics')}`,
+      `Research Not known. ${left('topics')} Feedback`,
       'No topic yet',
     ],
     [(research) => research.refused.push(file('topics')), formats, `Outline Not known. ${left('topics')}`],
@@ -3362,6 +3370,7 @@ test('what could not be read reads "not known", never none and never 0, with why
       The answers are not known.
       == shop
       ## shop
+      Press a task or a report to open it here.
     `,
     ],
     [
@@ -3919,10 +3928,8 @@ test('without the whole list of a Project a goal has the tasks that `status` giv
   )
   const tasks = at(otherAt('shop'))
   assert.deepEqual(
-    seen(tasks)
-      .filter((line) => line.startsWith('[shop]'))
-      .slice(0, 4),
-    ['[shop] Mine Running', '[shop] Cut Running', '[shop] Ask ! Failed', '[shop] Old Done'],
+    seen(tasks).filter((line) => line.startsWith('[shop]')),
+    ['[shop] Mine Running', '[shop] Cut Running', '[shop] Ask ! Failed', '[shop] Old Done', '[shop] Formats', '[shop] Other answers 05:00'],
   )
   assert.match(
     text(tasks),
@@ -5593,20 +5600,28 @@ test('the frame: from 821 px on the page is as high as the window and each colum
     }
 })
 
-test('in a narrow column the facts of a change stand below their words, by the width of the column and not of the window', () => {
+test('in a narrow column the facts of a change stand below their words, by the width of the column and not of the window, also on the page of a task on a phone', async () => {
   const held = (condition: string) => {
     const from = STYLE.indexOf(`@container (${condition}){`)
     assert.ok(from > 0, condition)
     return STYLE.slice(from).split('}}')[0]! + '}'
   }
   const inside = (condition: string) => held(condition).slice(held(condition).indexOf('{') + 1)
-  for (const one of ['.two>.pane', 'dialog']) assert.match(declared(one), /(^|;)container-type:inline-size/)
+  for (const one of ['.two>.pane', "[id^='lane-task-']", 'dialog']) assert.match(declared(one), /(^|;)container-type:inline-size/)
   const change = inside('max-width:560px')
   assert.match(declared('.step>summary', change), /flex-wrap:wrap/)
   assert.equal(declared('.step .n', change), 'flex-basis:100%')
   // What is not recorded leaves no hole among the facts.
   assert.equal(declared('.step .f:empty', change), 'display:none')
   assert.doesNotMatch(STYLE, /@media\(max-width:500px\)/)
+  // No other rule asks for a container, and that of a phone is the column that holds the changes.
+  assert.equal(occurrences('@container', STYLE), 1)
+  const view = lists([item('a', { works: [oneWork(1), oneWork(2)] })])
+  const works = [1, 2].map((n) => shownWork(n, [['implement', 'succeeded', [['succeeded', 'codex/1']]]]))
+  const at = await page(view, { item: async () => ({ status: 200, body: { works } }), hash: '#goals?task=shop/a' })
+  at.turn(true, 402)
+  await at.settle()
+  assert.match(at.byId('view').innerHTML, /<div class="lane" id="lane-task-shop\/a"(?:(?!<div class="lane)[\s\S])*<details class="work step"/)
 })
 
 test('the line of Projects fades at its right end only while more is to be scrolled to there', async () => {
@@ -6963,7 +6978,15 @@ test('on a computer the open goal has its tasks and then its Topics directly bel
   const others = at(otherAt('shop'))
   assert.equal(others.split('class="inner"').length, 2)
   assert.ok(under(others).includes('[shop] Formats ! In trouble') && !under(others).includes('[shop] Runs Running'))
-  assert.match(text(paneOf(others)), /^Without a goal shop$/)
+  assert.equal(text(paneOf(others)), `Without a goal shop ${OPENS_HERE}`)
+  // Not where there is something of its own, nor on a phone, where its tasks and Topics stand on the same page.
+  assert.ok(!text(paneOf(html)).includes(OPENS_HERE) && !text(paneOf(at(directionAt('library', 'books')))).includes(OPENS_HERE))
+  const asked = await page(withGoals((view) => Object.assign(view.asked[0], { item: 'none' })))
+  asked.turn(false)
+  assert.match(text(paneOf(asked(otherAt('shop')))), /^Without a goal shop For you Which way\? /)
+  assert.ok(!text(asked(otherAt('shop'))).includes(OPENS_HERE))
+  asked.turn(true)
+  assert.ok(!text(asked(otherAt('library'))).includes(OPENS_HERE))
   // By its address alone each opens its goal, marks its row and no other, and has no way back to what stands beside it.
   for (const [hash, row, says] of [
     ['#goals?task=library/near', 'task-library/near', /^library Near /],
@@ -7027,6 +7050,117 @@ test('on a computer the open goal has its tasks and then its Topics directly bel
   at.turn(true)
   const phone = seen(at(ORDERS_AT)).filter((line) => line.startsWith('## '))
   assert.deepEqual(phone, ['## For you', '## Tasks', '## Research', '## Feedback'])
+})
+
+test('the list of Goals keeps its place: a press on a row brings no other row into view where the browser does not focus it, and the row of the open task or Topic stays seen and marked over a read that moves it, but not after the reader scrolled away', async () => {
+  const at = await page(withGoals())
+  at.turn(false)
+  const did: string[] = []
+  for (const id of ['mid', 'direction-shop/orders', 'task-shop/runs', 'topic-shop/old'])
+    Object.assign(at.byId(id), { id, focus: () => did.push(id), scrollIntoView: (how?: object) => did.push(`${id} ${how ? 'nearest' : 'top'}`) })
+  /** A press in Safari: a link takes the focus only from the page itself. */
+  const press = (id: string, href: string) => {
+    at.focus({ tagName: 'BODY', dataset: {}, closest: () => null })
+    const link = { id, tagName: 'A', dataset: {}, getAttribute: () => href, closest: () => null, focus: () => at.focus(link) }
+    at.emit('click', { closest: (selector: string) => (selector === 'a' ? link : null) })
+    at.go(href)
+  }
+  for (const [open, to] of [
+    ['task-shop/runs', '#goals?task=shop/runs'],
+    ['topic-shop/old', topicAt('shop', 'old')],
+  ] as const) {
+    press(open, to)
+    assert.ok(did.splice(0).every((one) => one.startsWith(open)))
+    press('direction-shop/orders', ORDERS_AT)
+    assert.deepEqual(
+      did.splice(0).filter((one) => !one.startsWith('direction-shop/orders')),
+      [],
+      open,
+    )
+  }
+
+  /** Forty tasks, of which T3 is open; each read gives others, and the row of T3 then stands at `top` of a list of 500 px. */
+  const all = (change: object = {}) => Array.from({ length: 40 }, (_, n) => item(`T${n}`, { state: 'in progress', ...(n === 3 ? change : {}) }))
+  const open = async () => {
+    const shown = lists(all(), {}, noneRuns)
+    const one = await page(shown, { hash: '#goals' })
+    one.turn(false)
+    one.go('#goals?task=shop/T3')
+    const row = { top: 100, height: 38 }
+    const brought: unknown[] = []
+    const box = (top: number, height: number) => ({ top, height, bottom: top + height })
+    Object.assign(one.byId('lane-goals'), { getBoundingClientRect: () => box(0, 500) })
+    Object.assign(one.byId('task-shop/T3'), { getBoundingClientRect: () => box(row.top, row.height), scrollIntoView: (how: unknown) => brought.push(how) })
+    /** What a read gives: the row, seen from now on at `top`, and how it was brought into view. */
+    const read = async (items: object[], top: number) => {
+      Object.assign(shown, { tasks: lists(items, {}, noneRuns).tasks })
+      // The page asks where the row is before it draws and after.
+      const draws = one.byId('view')
+      let html = draws.innerHTML
+      Object.defineProperty(draws, 'innerHTML', { configurable: true, get: () => html, set: (to: string) => ((html = to), (row.top = top)) })
+      one.press({ now: '1' })
+      await one.settle()
+      return brought.splice(0).length
+    }
+    return { one, read, row, brought }
+  }
+  const shut = (html: string) => /<details data-note="done [^"]*">/.test(html)
+  // It ends: the row of those done opens for it, and it is brought into view.
+  const ends = await open()
+  ends.brought.length = 0
+  const ended = all({ state: 'done', doneAt: '2026-01-14' })
+  assert.equal(await ends.read(ended, 900), 1)
+  assert.match(ends.one.byId('view').innerHTML, /<details data-note="done [^"]*" open>/)
+  assert.deepEqual(marked(ends.one), ['task-shop/T3'])
+  // Shut by the reader, it stays so over the next read.
+  ends.one.emit('toggle', { dataset: { note: 'done other-shop' }, open: false })
+  ends.row.height = 0
+  assert.equal(await ends.read(ended, 0), 0)
+  assert.ok(shut(ends.one.byId('view').innerHTML))
+  // It goes behind "more": its row is there and brought into view. Where it is, a press that moves it does not scroll the list.
+  const moves = await open()
+  moves.brought.length = 0
+  assert.equal(
+    await moves.read(
+      all({ state: 'to do' }).sort((a: any, b: any) => +(a.state === 'to do') - +(b.state === 'to do')),
+      1600,
+    ),
+    1,
+  )
+  assert.deepEqual([marked(moves.one), titles(moves.one.byId('view').innerHTML).length], [['task-shop/T3'], 40])
+  const pressed = await open()
+  pressed.brought.length = 0
+  const view = pressed.one.byId('view')
+  let html = view.innerHTML
+  Object.defineProperty(view, 'innerHTML', { configurable: true, get: () => html, set: (to: string) => ((html = to), (pressed.row.top = 1600)) })
+  pressed.one.press({ more: 'wait other-shop' })
+  assert.deepEqual(pressed.brought, [])
+  // A reader who scrolled away from it is left there, and so is one whose row stands where it stood.
+  const away = await open()
+  away.brought.length = 0
+  away.row.top = -700
+  assert.equal(await away.read(ended, 900), 0)
+  away.row.top = 100
+  assert.equal(await away.read(ended, 100), 0)
+})
+
+test('the focus on a link beside the list stays there over a read, also where a row of the list has the same address', async () => {
+  const { at, hash } = await reported(NOTE)
+  at.go(`${hash}&part=answers`)
+  const html = () => at.byId('view').innerHTML
+  const links = () => [...html().matchAll(/<a [^>]*>/g)].map(([tag]) => tag).filter((tag) => plain(tag).includes(`href="${hash}"`))
+  assert.deepEqual(
+    links().map((tag) => / id="topic-/.test(tag)),
+    [true, false],
+  )
+  const [selector] = await at.refresh({ tagName: 'A', dataset: {}, getAttribute: () => hash })
+  const [, bare, to] = /^a(:not\(\[id\]\))?\[href="(.*)"\]$/.exec(selector!)!
+  assert.equal(to, hash)
+  // As the browser finds it: the first that fits.
+  assert.equal(
+    links().find((tag) => !bare || !/ id="/.test(tag)),
+    links()[1],
+  )
 })
 
 test('a goal with the name of its Project says its state too', async () => {
