@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { ApiError, NOTES, type Params, type Result } from '@system/api'
 import { commitFile, committedFile, GitError, type NotCommitted } from '@system/git'
 import type { Facts } from '@system/work'
+import { readSmall } from './home.ts'
 import { requireNamed } from './projects.ts'
 import { headingsOf, unfenced } from './status.ts'
 
@@ -43,24 +44,12 @@ const pathOf = (project: string, note: Note) => `projects/${project}/${note}.md`
 
 /** What a note holds and when it was changed, or nothing without the file. A refusal says no word of it. */
 async function readNote(root: string, path: string): Promise<{ bytes: Buffer; mode: number; changedAt: string } | undefined> {
-  try {
-    // Not blocking: opening a named pipe would wait for a writer.
-    const file = await open(join(root, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    try {
-      const stat = await file.stat()
-      if (!stat.isFile()) throw refused(`${path} is not a file`)
-      if (stat.size > MOST_FILE) throw refused(`${path} is over ${MOST_FILE / 1024 / 1024} MiB`)
-      const bytes = await file.readFile()
-      if (!isUtf8(bytes)) throw refused(`${path} is not UTF-8`)
-      return { bytes, mode: stat.mode & 0o777, changedAt: stat.mtime.toISOString() }
-    } finally {
-      await file.close()
-    }
-  } catch (error) {
-    if (error instanceof ApiError) throw error
-    if (codeOf(error) === 'ENOENT') return undefined
-    throw refused(`${path} ${codeOf(error) === 'ELOOP' ? 'is a link, which is not followed' : `could not be read (${codeOf(error)})`}`)
-  }
+  const found = readSmall(join(root, path), MOST_FILE, 'is a link, which is not followed')
+  if (!found) return undefined
+  if ('why' in found) throw refused(`${path} ${found.why}`)
+  const { bytes, stat } = found
+  if (!isUtf8(bytes)) throw refused(`${path} is not UTF-8`)
+  return { bytes, mode: stat.mode & 0o777, changedAt: stat.mtime.toISOString() }
 }
 
 /** The names in the directory of a Project, or nothing without it. Neither it nor `projects` may be a link: that can lead anywhere. */
