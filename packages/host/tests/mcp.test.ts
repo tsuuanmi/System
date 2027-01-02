@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test, type TestContext } from 'node:test'
-import { ApiError, operationNames, operations, readOnlySession, type Operation } from '@system/api'
+import { ApiError, noteOperations, operationNames, operations, readOnlySession, type Operation } from '@system/api'
 import { call, request, socketPath } from '@system/api/socket'
 import { connect as client } from '../../mcp/tests/support/client.ts'
 import { serveHost } from './support/process.ts'
@@ -300,8 +300,13 @@ test('a device reads and adds to the notes of the Projects that its entry names,
   assert.deepEqual([readFileSync(path('garden'), 'utf8'), readFileSync(path('orchard'), 'utf8')], [kept, ORCHARD])
   assert.match(JSON.stringify(await tool('desktop', 'notes_show', { project: 'orchard' })), /Prune the quince/)
 
-  // No other operation that is private to the Host's machine came with them.
-  const local = operationNames.filter((name) => (operations[name] as Operation).local && !name.startsWith('notes.'))
+  // No other operation that is private to the Host's machine came with them, also not the one that changes a passage of these notes.
+  const passage = { project: 'garden', note: 'coordinator', old: GARDEN, new: '' }
+  assert.match(JSON.stringify(await tool('laptop', 'notes_change', passage)), /not found/)
+  assert.match(await refusal(request(socketPath(home), 'notes.change', passage, undefined, 'laptop')), /^refused: .*may not ask for notes\.change;/)
+  assert.equal(readFileSync(path('garden'), 'utf8'), kept)
+  const given: readonly string[] = noteOperations
+  const local = operationNames.filter((name) => (operations[name] as Operation).local && !given.includes(name))
   assert.ok(local.length > 0)
   for (const name of local)
     assert.match(

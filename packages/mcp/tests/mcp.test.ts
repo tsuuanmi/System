@@ -1,13 +1,14 @@
 /** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home. */
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { operationNames, operations, perform, readOnlySession, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
-import { connect, ENTRY } from './support/client.ts'
+import { until } from '../../host/tests/support/wait.ts'
+import { connect, ENTRY, type Client } from './support/client.ts'
 
 const SHA = 'a'.repeat(40)
 const base = { repository: '/repo', commit: SHA, tree: SHA }
@@ -252,6 +253,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
     'research_say',
     'notes_show',
     'notes_add',
+    'notes_change',
   ]) {
     const reply = await c.rpc('tools/call', { name, arguments: { work: 'work:1', task: {} } })
     assert.ok(reply.error !== undefined || reply.result.isError === true, name)
@@ -353,4 +355,138 @@ test('an argument the entry does not know ends it with a usage error instead of 
       assert.equal(run.stdout, '')
     }),
   )
+})
+
+const PACKAGES = join(import.meta.dirname, '..', '..')
+/** The table with one operation more, which every mode would serve, and one field more. */
+const LATER = (api: string) =>
+  api
+    .replace(
+      'export const operations = {',
+      "$&\n  'later.list': operation({ summary: 'Later.', read: true, params: z.object({}).strict(), result: z.object({ later: z.string() }).strict() }),",
+    )
+    .replace(/'work\.list': operation\(\{[^]*?\.object\(\{/, "$& later: z.string().optional().describe('A later field.'),")
+
+/** A release `name` in `home`, laid out as an update does, with the text of its table changed by `edit`. */
+function lay(home: string, name: string, edit = (api: string) => api): void {
+  const packages = join(home, 'releases', name, 'packages')
+  for (const part of ['api/src', 'mcp/src', 'mcp/bin']) cpSync(join(PACKAGES, part), join(packages, part), { recursive: true })
+  for (const part of ['api', 'mcp']) cpSync(join(PACKAGES, part, 'package.json'), join(packages, part, 'package.json'))
+  for (const dependency of ['api/node_modules/zod', 'mcp/node_modules/zod', 'mcp/node_modules/@modelcontextprotocol/server']) {
+    mkdirSync(join(packages, dependency, '..'), { recursive: true })
+    symlinkSync(realpathSync(join(PACKAGES, dependency)), join(packages, dependency))
+  }
+  mkdirSync(join(packages, 'mcp/node_modules/@system'))
+  symlinkSync(join(packages, 'api'), join(packages, 'mcp/node_modules/@system/api'))
+  const table = join(packages, 'api/src/index.ts')
+  writeFileSync(table, edit(readFileSync(table, 'utf8')))
+}
+
+/** Move `current` of `home` to the release `name`, as an update does. */
+function move(home: string, name: string): void {
+  symlinkSync(join('releases', name), join(home, '.current'))
+  renameSync(join(home, '.current'), join(home, 'current'))
+}
+
+/** A session that the release `one` of a new home started, and what reached its Host, which answers each operation. */
+async function session(t: TestContext, args: string[] = []) {
+  const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
+  const reached: unknown[] = []
+  const served = await serve(socketPath(home), async (name, params) => {
+    reached.push([name, params])
+    return name === 'work.list' ? { works: [] } : name === 'worker.list' ? { workers: [] } : { later: 'yes' }
+  })
+  t.after(async () => {
+    await served.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+  lay(home, 'one')
+  move(home, 'one')
+  const c = await connect(t, home, args, [], join(home, 'current/packages/mcp/bin/mcp.ts'))
+  return { home, c, reached }
+}
+
+const toolsOf = async (c: Client): Promise<any[]> => (await c.rpc('tools/list')).result.tools
+const names = (tools: any[]) => tools.map((tool) => tool.name).sort()
+const notices = (c: Client) => c.lines.filter((line) => JSON.parse(line).method === 'notifications/tools/list_changed').length
+const noticed = (c: Client, count: number) => until(() => notices(c) >= count, `${count} notices of changed tools`, 20_000)
+
+test('when current moves to another release, the next call of an open session is followed by one notice, and the session lists and can use the operation and the field of that release, and after the way back those of its own', async (t) => {
+  const { home, c, reached } = await session(t)
+  const checkout = await connect(t, home)
+  const before = await toolsOf(c)
+  lay(home, 'two', LATER)
+  move(home, 'two')
+  await checkout.call('work_list', {})
+  // Calls at the same time look at `current` together: the client is still told once.
+  for (const answer of await Promise.all([c.call('work_list', {}), c.call('work_list', {}), c.call('work_list', {})]))
+    assert.deepEqual(answer.structuredContent, { works: [] })
+  await noticed(c, 1)
+  const after = await toolsOf(c)
+  assert.deepEqual(names(after), [...names(before), 'later_list'].sort())
+  assert.equal(after.find((tool) => tool.name === 'work_list').inputSchema.properties.later.description, 'A later field.')
+  assert.deepEqual((await c.call('later_list', {})).structuredContent, { later: 'yes' })
+  assert.deepEqual((await c.call('work_list', { later: 'x' })).structuredContent, { works: [] })
+  assert.deepEqual(reached.slice(-2), [
+    ['later.list', {}],
+    ['work.list', { later: 'x' }],
+  ])
+  assert.equal(notices(c), 1, 'one notice for all the tools, and none while current stays')
+
+  move(home, 'one')
+  await c.call('work_list', {})
+  await noticed(c, 2)
+  assert.deepEqual(await toolsOf(c), before)
+  assert.equal(notices(c), 2)
+  assert.equal(c.errors(), '')
+  assert.deepEqual([await toolsOf(checkout), notices(checkout), checkout.errors()], [before, 0, ''], 'a server of a checkout keeps its own tools')
+})
+
+test('a release that lacks the table, cannot be imported, has an operation no tool can be made of or is not there leaves an open session its tools and its answers, and the reason is told once', async (t) => {
+  const { home, c } = await session(t)
+  const before = await toolsOf(c)
+  lay(home, 'lacking', (api) => api.replace('export const operations =', 'const operations ='))
+  lay(home, 'broken', () => 'export const operations = {')
+  lay(home, 'shapeless', (api) => api.replace('export const operations = {', "$&\n  'later.list': { summary: 'Later.', read: true },"))
+  let told = 0
+  for (const name of ['lacking', 'broken', 'shapeless', 'absent']) {
+    move(home, name)
+    for (let call = 0; call < 3; call++) assert.deepEqual((await c.call('work_list', {})).structuredContent, { works: [] }, name)
+    told++
+    await until(() => c.errors().split('\n').length > told, `the reason for ${name}`, 20_000)
+    assert.deepEqual((await c.call('work_list', {})).structuredContent, { works: [] }, name)
+    assert.deepEqual(await toolsOf(c), before, name)
+  }
+  assert.equal(c.errors().match(/^mcp: .*keeps its tools/gm)?.length, 4, c.errors())
+  assert.equal(c.errors().trimEnd().split('\n').length, 4, c.errors())
+  assert.equal(notices(c), 0)
+
+  lay(home, 'two', LATER)
+  move(home, 'two')
+  await c.call('work_list', {})
+  await noticed(c, 1)
+  assert.ok(names(await toolsOf(c)).includes('later_list'), 'a release after them is followed')
+})
+
+test('a session with --read-only or --submit has no operation more after current moved, loses one that the release withholds from its mode, and gets the new field', async (t) => {
+  for (const args of [['--read-only'], ['--submit', 'laptop-1']]) {
+    const { home, c, reached } = await session(t, args)
+    const before = names(await toolsOf(c))
+    lay(home, 'two', (api) => LATER(api).replace("'worker.list': operation({", '$& local: true,'))
+    move(home, 'two')
+    await c.call('work_list', {})
+    await noticed(c, 1)
+    const after = await toolsOf(c)
+    assert.deepEqual(
+      names(after),
+      before.filter((name) => name !== 'worker_list'),
+      args[0],
+    )
+    assert.ok(after.find((tool) => tool.name === 'work_list').inputSchema.properties.later, args[0])
+    for (const name of ['later_list', 'worker_list', 'work_publish']) {
+      const reply = await c.rpc('tools/call', { name, arguments: {} })
+      assert.match(reply.error?.message ?? reply.result.content[0].text, /not found/, name)
+    }
+    assert.deepEqual(reached, [['work.list', {}]], args[0])
+  }
 })

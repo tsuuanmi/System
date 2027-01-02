@@ -13,7 +13,7 @@ Answer in the operator's language and time zone, in at most about 120 words: wha
 
 ## Read `status`
 
-`host.healthCheck` comes from [`health-check.json`](../../packages/host/docs/host-home.md); where something is cut, read `work_list`, `worker_list`, `host_status` or `todo_list`; and `unknown` means that System cannot tell, not that nothing is open or waits.
+`host.healthCheck` comes from [`health-check.json`](../../packages/host/docs/host-home.md); where something is cut, read `work_list`, `worker_list`, `host_status` or `todo_list`; and `unknown` means that System cannot tell, not that nothing is open or waits. `merge` of an open pull request is what the last run of the merge program [said of it](../../packages/merge/docs/what-a-run-does.md#what-it-prints): what changed since then without a new head is not in it.
 
 ## Read the work report
 

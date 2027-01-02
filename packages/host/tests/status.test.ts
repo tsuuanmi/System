@@ -267,7 +267,7 @@ test('the Host part says when the health check last ran, nothing without its fil
 function board(
   t: TestContext,
   works: Work[],
-  prs: { number: number; state: 'OPEN' | 'CLOSED' | 'MERGED'; mergedAt?: string; mergeCommit?: { oid: string }; repository?: string }[],
+  prs: { number: number; state: 'OPEN' | 'CLOSED' | 'MERGED'; mergedAt?: string; mergeCommit?: { oid: string }; repository?: string; headRefOid?: string }[],
   others: string[] = [],
 ) {
   const sources = sourcesOf(t, works)
@@ -951,6 +951,54 @@ test('an open pull request says how its checks stand by the last run of each, an
   const without = await answerOf(sources)
   assert.match(without.pullRequests.items[0]!.unknown!, /could not reach github.com/)
   assert.equal(without.ended.submitted.succeeded, 1)
+})
+
+test('an open pull request has the answer of the last run of the merge program only for the head that is open now; of no run, an old one, another repository and a file that cannot be used it says that instead', async (t) => {
+  const head = 'a'.repeat(40)
+  const { sources } = board(t, [], [{ number: 1, state: 'OPEN', headRefOid: head }])
+  const file = join(sources.home, 'merge-answers.json')
+  const seen = async () => (await answerOf(sources)).pullRequests.items[0]!.open!.items[0]!.merge
+  const why = 'the gate answers not-yet: missing: no review'
+  const ran = { at: at(60_000), repository: 'test/project', answers: [{ number: 1, head, answer: 'wait', why }] }
+  const write = (more: object = {}) => writeFileSync(file, JSON.stringify({ ...ran, ...more }))
+  const last = (rest: string, when = ran.at) => ({ unknown: `the last run of the merge program, which ended at ${when}, ${rest}` })
+  const unusable = (rest: string) => ({ unknown: `what the merge program answered is not known: merge-answers.json ${rest}` })
+
+  assert.deepEqual(await seen(), { unknown: 'no run of the merge program is recorded' })
+  const answered = { answer: 'wait', why, head, at: ran.at }
+  // With a field that a later program may add, and the name of the repository in other cases, as GitHub takes it.
+  write({ repository: 'Test/Project', more: 1 })
+  assert.deepEqual(await seen(), answered)
+  write({ answers: [{ ...ran.answers[0], why: `${'y'.repeat(600)} ops@example.com` }] })
+  assert.equal((await seen())!.why, `${'y'.repeat(397)}…`)
+  write({ answers: [{ ...ran.answers[0], why: 'ops@example.com waits' }] })
+  assert.equal((await seen())!.why, '[email] waits')
+
+  write({ answers: [{ ...ran.answers[0], head: 'b'.repeat(40) }] })
+  assert.deepEqual(await seen(), last(`answered for another head, ${'b'.repeat(40)}`))
+  write({ answers: [{ ...ran.answers[0], number: 2 }] })
+  assert.deepEqual(await seen(), last('left no answer for it'))
+  write({ repository: 'test/other' })
+  assert.deepEqual(await seen(), last('was of another repository'))
+  write({ at: at(59 * 60_000) })
+  assert.equal((await seen())!.answer, 'wait')
+  // Also one that the clock, set back since, puts far ahead.
+  for (const ago of [61 * 60_000, -2 * HOUR]) {
+    write({ at: at(ago) })
+    assert.deepEqual(await seen(), last('is not of the last hour', at(ago)))
+  }
+
+  for (const text of ['', '{ "at": "2026-', 'null', '{}', JSON.stringify({ ...ran, at: 'now' }), JSON.stringify({ ...ran, answers: [{ number: 1 }] })]) {
+    writeFileSync(file, text)
+    assert.deepEqual(await seen(), unusable('does not hold the answers of a run'), text)
+  }
+  writeFileSync(file, JSON.stringify(ran) + ' '.repeat(256 * 1024))
+  assert.deepEqual(await seen(), unusable('is over 256 KiB'))
+  rmSync(file)
+  const elsewhere = join(sources.home, 'elsewhere.json')
+  writeFileSync(elsewhere, JSON.stringify(ran))
+  symlinkSync(elsewhere, file)
+  assert.deepEqual(await seen(), unusable('could not be read (ELOOP)'))
 })
 
 test('a done item says whether the Host runs what was merged, and leaves the answer 7 days after the last merge, the done date or the end of its answer', async (t) => {

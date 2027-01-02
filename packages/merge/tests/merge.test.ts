@@ -5,14 +5,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, test, type TestContext } from 'node:test'
+import { serveHost, temporaryHome } from '../../host/tests/support/process.ts'
 import { lives, until } from '../../host/tests/support/wait.ts'
-import { perform, type Handlers, type WorkView } from '../../api/src/index.ts'
-import { serve, socketPath } from '../../api/src/socket.ts'
+import { perform, readOnlySession, type Handlers, type Result, type WorkView } from '../../api/src/index.ts'
+import { call, request, serve, socketPath } from '../../api/src/socket.ts'
 import { commitTree, git, treeOn } from '../../gate/tests/support/remote.ts'
 import { GIT, github } from './support/github.ts'
 
@@ -120,6 +121,7 @@ function site(t: TestContext, pulls: Record<number, object>, more: object = {}) 
       headRefOid: head(Number(number)),
       parents: [{}],
       checks: GREEN,
+      statusCheckRollup: [],
       comments: [],
       // How often it was marked ready.
       marks: 0,
@@ -267,6 +269,48 @@ describe('without --merge', { concurrency: 4 }, () => {
     assert.deepEqual([...here.writes, ...joins.writes], [])
   })
 
+  test('the last run leaves its answers in the Host home, and `status` of a real Host gives each open pull request its own, also to a read-only session', async (t) => {
+    const long = { baseRefName: 'x'.repeat(600) }
+    const here = site(t, { 4: asks, 5: lacks })
+    const home = temporaryHome('system-merge-host-')
+    const workspace = { path: here.checkout, pullRequest: { remote: 'origin', base: 'dev' }, check: { name: 'c', run: 'true', timeoutSeconds: 1 } }
+    writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([{ id: 'work', config: { workspaces: [workspace] } }]))
+    const { DSH_HOME: _dsh, ...env } = process.env
+    await serveHost({ ...env, SYSTEM_HOME: home, PATH: `${join(here.dir, 'bin')}:${env.PATH}` }, ({ child }) => t.after(() => void child.kill('SIGKILL')))
+    const told = async (answer?: Result<'status'>) => {
+      const { items } = (answer ?? (await call(socketPath(home), 'status', {}))).pullRequests
+      assert.deepEqual([items.length, items[0]!.unknown], [1, undefined])
+      return Object.fromEntries(items[0]!.open!.items.map(({ number, merge }) => [number, merge]))
+    }
+    const none = { unknown: 'no run of the merge program is recorded' }
+    assert.deepEqual(await told(), { 4: none, 5: none })
+
+    const began = new Date().toISOString()
+    const more = { SYSTEM_HOME: home }
+    const got = await here.dry({ more })
+    assert.deepEqual([got.status, got.err], [0, ''])
+    const all = await told()
+    const at = all[4]!.at!
+    assert.ok(began <= at && at <= new Date().toISOString(), at)
+    assert.deepEqual(all, {
+      4: { answer: 'ask', why: 'the gate answers ask: ask: the operator decides', head: head(4), at },
+      5: { answer: 'wait', why: 'the gate answers not-yet: missing: no review Work has read this pull request', head: head(5), at },
+    })
+    assert.deepEqual(await told((await request(socketPath(home), 'status', {}, undefined, readOnlySession)) as Result<'status'>), all)
+    assert.deepEqual(here.writes, [])
+
+    // The file stays small: of more than it holds the newest, and of each the start of its words.
+    const many = site(t, Object.fromEntries(Array.from({ length: 101 }, (_, n) => [n + 1, long])))
+    assert.equal((await many.dry({ more })).status, 0)
+    const { answers } = JSON.parse(readFileSync(join(home, 'merge-answers.json'), 'utf8')) as { answers: { number: number; why: string }[] }
+    assert.deepEqual([answers.length, Math.min(...answers.map(({ number }) => number))], [100, 2])
+    assert.deepEqual(new Set(answers.map(({ why }) => why)), new Set([`it goes into ${'x'.repeat(487)}`]))
+    assert.deepEqual(
+      readdirSync(home).filter((name) => name.startsWith('merge-')),
+      ['merge-answers.json'],
+    )
+  })
+
   test('the command starts the gate of its own release, not one of the checkout, and its line for a run that no longer covers the join with dev makes a join', async (t) => {
     const here = site(t, { 7: {} })
     mkdirSync(join(here.checkout, 'packages', 'gate', 'bin'), { recursive: true })
@@ -333,6 +377,26 @@ describe('with --merge', LINUX, () => {
     for (const part of ['`packages/merge`', `\`${head(7)}\``, `\n\`\`\`text\n${MET.join('\n')}\n\`\`\`\n`]) assert.ok(body.includes(part), body)
   })
 
+  test('a run that cannot write its answers merges, joins and starts as any other, and says so on one line of stderr', async (t) => {
+    const cases: [Record<number, object>, string[], RegExp][] = [
+      [{ 7: merges, 8: asks }, ['comment 7', 'merge 7'], /^merged: /],
+      [{ 7: stale }, ['join 7'], /^joined: /],
+      [{ 7: unrun(7) }, ['undo 7', 'ready 7'], /^started: /],
+    ]
+    await Promise.all(
+      cases.map(async ([pulls, writes, what]) => {
+        const here = site(t, pulls)
+        // A directory that stands in the place of the file is not replaced.
+        mkdirSync(join(here.dir, 'home', 'merge-answers.json', 'kept'), { recursive: true })
+        const got = await here.act()
+        assert.match(of(got.lines, 7), what)
+        assert.deepEqual([got.status, here.writes], [0, writes])
+        assert.match(got.err, /^merge: the answers for `status` could not be written: [^\n]+\n$/)
+        assert.deepEqual(readdirSync(join(here.dir, 'home')).sort(), ['host.sock', 'merge-answers.json'], 'nothing is left of the try')
+      }),
+    )
+  })
+
   test('what changed after the answer of the gate is not merged, nor joined, and the next one is taken', async (t) => {
     const cases: [object, RegExp][] = [
       [{ headRefOid: 'b'.repeat(40) }, /^wait: the head is now b{40}/],
@@ -394,6 +458,7 @@ describe('with --merge', LINUX, () => {
     const [got, none] = await Promise.all([here.act(), here.start(['--merge', 'nowhere'])])
     assert.deepEqual([got.status, here.writes], [1, []])
     assert.match(got.err, /gh pr list failed: could not reach github\.com/)
+    assert.deepEqual(readdirSync(join(here.dir, 'home')), ['host.sock'], 'the answers of an earlier run would stay')
     assert.equal(none.status, 1)
     assert.match(none.err, /not a repository on github\.com/)
   })
@@ -476,6 +541,7 @@ describe('with --merge', LINUX, () => {
     ])
     assert.match(merge!, /^stopped by SIGTERM, during gh pr merge for #7;/)
     assert.match(join!, /^stopped by SIGTERM, during the join for #7;/)
+    assert.deepEqual(readdirSync(`${merging.dir}/home`), ['host.sock'], 'it leaves no answers')
     merging.state.hang = undefined
     await merging.act()
     assert.deepEqual(merging.writes, ['comment 7', 'merge 7', 'comment 8', 'merge 8'])

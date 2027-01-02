@@ -20,7 +20,7 @@ Coordinators of any client share the files in `projects/<name>/` of the Host hom
 
 ## Read and add through System
 
-A session on the Host's machine, or on [a device that the operator gave the Project](#from-another-device), reads the notes of a Project with `notes_show` and keeps one thing in `coordinator.md` or `handoff.md` with `notes_add`, or with `system notes show` and `system notes add`. The notes stay files: edit them for all else, and `memory.md` only so, because its text reaches Workers.
+A session on the Host's machine, or on [a device that the operator gave the Project](#from-another-device), reads the notes of a Project with `notes_show` and keeps one thing in `coordinator.md` or `handoff.md` with `notes_add`, or with `system notes show` and `system notes add`. On the Host's machine it [changes or removes a passage](#change-or-remove-a-passage) of these two with `notes_change`. The notes stay files: edit them for all else, and `memory.md` only so, because its text reaches Workers.
 
 `notes_add` puts one line at the end of the section `## Remembered`, which it makes at the end of the file when missing, and leaves the rest as it is:
 
@@ -33,9 +33,17 @@ A session on the Host's machine, or on [a device that the operator gave the Proj
 - **Git.** Where the Host home itself is [a git repository](keep-the-host-home-in-git.md), the Host commits the note, with every change in that file and no other file. **`git rebase --abort` and `git reset --hard` throw away a line that git does not have yet**: copy it first. **No add commits it** while the Host home is no repository, git ignores the note or was told to pass over its changes, or the directory of the project is a repository of its own: mend that, or commit it there yourself.
 - **Also refused:** a line with which the file would be over 48 KiB, and what looks like a private key, a well-known form of a token or a password in an address. Another secret is not recognised, so look yourself.
 
+### Change or remove a passage
+
+`notes_change` replaces or removes a passage of `handoff.md` or `coordinator.md`. Like an edit by hand it can write anything, also into a line of the Host.
+
+- **Without [a git repository](keep-the-host-home-in-git.md) in the Host home every change is refused**: nothing would keep what goes.
+- **What another program writes to the file in the instant before the Host replaces it is lost.** The Host begins again when it sees an earlier write.
+- **Also refused:** a change that makes the file longer and over 48 KiB, and what looks like a secret in the new text, by the same forms as in an add. So is a passage whose lines hold such a secret that git does not hold, since the commit before the change would keep it: take it out in the file.
+
 ### From another device
 
-**A device has both operations only for the Projects that `notes` of its entry [in the settings](mcp-over-tailnet.md#add-a-device) names.** The Host looks there at each request, and refuses another Project in the same words whether it exists or not. A token without `notes` has neither operation, nor has an SSH key tied to `--read-only` or `--submit`. An SSH key without a mode has both for every Project, as [it has everything](connect-with-an-ssh-key.md).
+**A device has `notes_show` and `notes_add` only for the Projects that `notes` of its entry [in the settings](mcp-over-tailnet.md#add-a-device) names.** The Host looks there at each request, and refuses another Project in the same words whether it exists or not. A token without `notes` has neither, nor has an SSH key tied to `--read-only` or `--submit`. **No entry gives `notes_change`.** An SSH key without a mode has all three for every Project, as [it has everything](connect-with-an-ssh-key.md).
 
 **Of the same Projects alone a device with `submit` is told the [questions to the operator](list-of-the-work.md#ask-the-operator) and the answers**, in `status`, `todo_list`, `todo_history` and what `todo_add` and `todo_change` give back. Of another Project these answer as if nothing had been asked, and do not say that something was left out, so an empty list does not mean that nothing waits. A `read-only` session, by a token or an SSH key, is told those of no Project in the same way, since its entry takes no `notes`. An SSH key without a mode sees those of every Project.
 

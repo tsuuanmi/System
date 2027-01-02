@@ -24,6 +24,7 @@ The home is `SYSTEM_HOME`, by default `~/.system`. Only its user may open it: th
 | `backups/` | Each backup you would not restore |
 | `elsewhere/`, `namespaces/` | No: what still runs could not be found, and a step could run twice |
 | `health-check.json`, written by a health check outside the Host at the end of each run | Yes: until the next run, [`status`](../../../docs/operations/answer-how-system-is-doing.md#read-status) does not say when it last ran |
+| `merge-answers.json`, written by the [merge program](../../merge/docs/what-a-run-does.md#what-it-leaves-for-status) at the end of a run | Yes: until the next run, `status` does not say why an open pull request is not merged |
 | `host.sock` | While no Host runs |
 | `system-trial-*/`, **with a copy of `.credentials.yaml`** | While no update runs |
 | `source/`, `current`, `bin/system` | No: updates, the Host or `system` stop working |
@@ -41,7 +42,7 @@ Of one product or system:
 
 ## The files of a Project
 
-The Host writes when a client asks: what the operator said on research, a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`, and [a line in `coordinator.md` or `handoff.md`](../../../docs/operations/coordinator-notes.md#read-and-add-through-system), appended, or where that is not enough in a whole file first made as `.<note>.md.new`. Unasked it writes only for a Project whose `research/flow.yml` says `by: host`: `research/state/`, `research/events.jsonl` and the outlines in `research/topics/`, for the [rounds of its Topics](../../research/docs/rounds.md), and `learning/<topic>.yml`, `research/outcomes.yml` and `research/held.yml`, for [their reports](../../research/docs/report.md). It reads:
+The Host writes when a client asks: what the operator said on research, a new Project or topic when it adds one, first made as `.new-project` in the home or `learning/.<topic>.new`, and [a line in `coordinator.md` or `handoff.md`](../../../docs/operations/coordinator-notes.md#read-and-add-through-system), appended, or where that is not enough, as for [a changed passage](../../../docs/operations/coordinator-notes.md#change-or-remove-a-passage), in a whole file first made as `.<note>.md.new`. Unasked it writes only for a Project whose `research/flow.yml` says `by: host`: `research/state/`, `research/events.jsonl` and the outlines in `research/topics/`, for the [rounds of its Topics](../../research/docs/rounds.md), and `learning/<topic>.yml`, `research/outcomes.yml` and `research/held.yml`, for [their reports](../../research/docs/report.md). It reads:
 
 - `memory.md` at admission, for [the Workers that get it](../../../docs/operations/add-a-project.md#give-it-its-memory);
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;

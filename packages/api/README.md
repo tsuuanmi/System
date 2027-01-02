@@ -1,6 +1,6 @@
 ---
 summary: The client contract - the one table of operations a client can ask of a Host, their schemas, errors and transport
-covers: [packages/api/src/evidence.ts, packages/api/src/questions.ts, packages/api/src/index.ts]
+covers: [packages/api/src/evidence.ts, packages/api/src/merge-answers.ts, packages/api/src/questions.ts, packages/api/src/index.ts]
 ---
 # api
 

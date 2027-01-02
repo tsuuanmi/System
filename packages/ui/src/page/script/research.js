@@ -361,29 +361,19 @@ const isOf = (t, x) => !!t.id && x.project === t.project && x.file === t.id + '.
   FAULTS = ['report not read', 'outline not read', 'in trouble'],
   faultsOf = (t) => FAULTS.filter((_, i) => [unusable(t), badOutline(t), t.schedules.some(trouble)][i])
 
-// How often a Topic is asked, by its share of the Questions of its Schedules, whose turns come on so many days of a week. Nothing
-// where that is not known, for what has no Topic, and for a report that is written elsewhere, whose file says of no look at new results.
-const rhythm = (t) => {
+// That nothing asks a Topic, where that is so. Nothing where that is not known, for what has no Topic, and for a report that is
+// written elsewhere, whose file says of no look at new results.
+const idle = (t) => {
   if (!t.id || unasked(t) || (t.note.trim() && !t.looked)) return ''
-  const all = t.schedules.map((s) => ({ s, c: heldBy(t, s, 'questions').length })).filter((x) => x.c),
-    L = all.filter((x) => !x.s.paused)
-  if (!L.length) return all.length ? 'Paused' : 'No schedule'
-  if (L.some((x) => !x.s.turn.weekly)) return ''
-  const sum = (of) => L.reduce((c, x) => c + of(x.c * x.s.turn.weekly.each, x.s.turn.weekly.days), 0),
-    times = sum((c) => c),
-    // Several questions of one day are one time of asking.
-    days = sum(Math.min),
-    hours = 168 / times
-  if (days > 6) return hours < 2 ? 'Hourly' : hours < 21 ? `Every ${Math.round(hours)} h` : 'Daily'
-  if (days * 1.5 <= 1) return `Every ${Math.round(1 / days)} weeks`
-  return ['', 'Weekly', 'Twice a week'][Math.round(days)] || `${Math.round(days)} times a week`
+  const all = t.schedules.filter((s) => heldBy(t, s, 'questions').length)
+  return all.some((s) => !s.paused) ? '' : all.length ? 'Paused' : 'No schedule'
 }
 
 // A row of the list that leads to a page: its short name, at the right a day or a number, below it a small line, and the sign of a fault.
 const linkRow = (id, to, title, now, right, under, wrong) =>
   `<a class="it an one" id="${e(id)}" href="${e(to)}"${tip(title)}${now ? ' aria-current="true"' : ''}><span><span data-fit="" class="t">${e(brief(title))}</span><span class="d">${right}</span>${under && `<span class="d">${under}</span>`}</span>${mark(wrong && ['failed', wrong])}</a>`
 
-// The row of a Topic, with how many of its results wait, else its time, and below its name how far its outline is, or without one how often it is asked. It says so where
+// The row of a Topic, with how many of its results wait, else its time, and below its name how far its outline is, or without one that nothing asks it. It says so where
 // the Questions of a Schedule of it could not be read.
 const topicRow = (t, now, front = '') =>
   linkRow(
@@ -393,7 +383,7 @@ const topicRow = (t, now, front = '') =>
     now,
     [waitSays(waitingOf([t])), t.schedules.some((s) => s.turn?.failed) && 'questions not read'].filter(Boolean).join(', ') ||
       (t.at ? dayOr(t.at) : ''),
-    t.outline ? farOf(t.outline) : rhythm(t),
+    t.outline ? farOf(t.outline) : idle(t),
     cap1(faultsOf(t).join(', ')),
   )
 

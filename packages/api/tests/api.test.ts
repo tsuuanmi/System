@@ -108,6 +108,9 @@ function handlers(seen: unknown[] = []): Handlers {
     'notes.add': () => {
       throw new ApiError('refused', 'not asked here')
     },
+    'notes.change': () => {
+      throw new ApiError('refused', 'not asked here')
+    },
     'research.cleanable': () => {
       throw new ApiError('refused', 'not asked here')
     },
@@ -625,6 +628,7 @@ test('every operation has a summary and object parameters, so a tool and a comma
     'research.say',
     'notes.show',
     'notes.add',
+    'notes.change',
     'research.cleanable',
     'research.clean',
     'work.report',
@@ -663,7 +667,7 @@ test('every operation has a summary and object parameters, so a tool and a comma
 
 test('no mode of another device has an operation that is local, those of the notes are the only ones that its entry can give, and the local ones are the Accounts, the notes of a Project and what is read and said of the directions of research', () => {
   const local = operationNames.filter((name) => (operations[name] as Operation).local)
-  assert.deepEqual(local, ['direction.list', 'topic.show', 'research.say', 'notes.show', 'notes.add', 'account.list'])
+  assert.deepEqual(local, ['direction.list', 'topic.show', 'research.say', 'notes.show', 'notes.add', 'notes.change', 'account.list'])
   for (const names of [readOnlyOperations, machineOperations])
     assert.deepEqual(
       local.filter((name) => names.includes(name)),

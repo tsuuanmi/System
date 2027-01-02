@@ -17,14 +17,12 @@ type Asked = { topic: string } & ({ title: string; why?: string } | { file: stri
 /**
  * The turn of a Schedule in use: its Questions from the one after the last asked, round to that one, each with its next
  * time where that can be told, or why the Host stops at it; how many more there are; and the files that are none. Each has its
- * topic. `weekly` is where the calendar tells it: on average how often in a week the same Question comes, and on how many
- * days of a week the Schedule asks.
+ * topic.
  */
 export type Turn = { name: string } & (
   | { failed: string }
   | {
       nextAt?: string
-      weekly?: { each: number; days: number }
       questions: (Asked & { at?: string })[]
       more?: number
       refused: { file: string; why: string; topic: string }[]
@@ -68,30 +66,6 @@ async function question(within: string, path: string): Promise<Read> {
 
 /** The topic that a file name gives, by the rule of the Host (`topicIn` of `@system/api/questions`): one that is no `<topic>--<question>` is of the topic named as the Schedule. */
 const topicOf = (file: string, schedule: string) => /^([a-z0-9]+(?:-[a-z0-9]+)*)--[a-z0-9]+(?:-[a-z0-9]+)*\.yml$/.exec(file)?.[1] ?? schedule
-
-/** The day of a time in the time zone of the machine, counted from one that is the same for all. */
-const dayOf = (time: string) => {
-  const at = new Date(time)
-  return Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) / 86_400_000
-}
-
-/**
- * How many of these times, in their order, a week has on average, and how many days with one; nothing for fewer than two. The
- * first and the last day may be cut, so the whole weeks between them are counted. Where there is none, as with a time each
- * quarter of an hour, a week is taken to go on as the times do.
- */
-function weekOf(times: string[]): { times: number; days: number } | undefined {
-  if (times.length < 2) return undefined
-  const days = times.map(dayOf)
-  const [first, last] = [days[0]!, days.at(-1)!]
-  const weeks = Math.floor((last - first - 1) / 7)
-  if (weeks > 0) {
-    const whole = days.filter((day) => day > first && day <= first + weeks * 7)
-    return { times: whole.length / weeks, days: new Set(whole).size / weeks }
-  }
-  const span = (Date.parse(times.at(-1)!) - Date.parse(times[0]!)) / 604_800_000
-  return { times: (times.length - 1) / span, days: (new Set(days).size / (last - first + 1)) * 7 }
-}
 
 /** Why the Host would not admit a Question for the Workflow of the entry of its Schedule; nothing where it would. */
 function refusal(entry: Record<string, unknown>, task: Record<string, unknown>): string | undefined {
@@ -171,7 +145,6 @@ export function createQuestions(schedules: Schedules) {
       const more = Math.max(0, order.length - MOST_LISTED)
       // With more files than are read, how many of them have a turn is not known.
       const times = asked.length && !more ? await timesOf(entry.at) : []
-      const week = stop === Infinity ? weekOf(times) : undefined
       const nextAt =
         entry.paused !== true && state.at === entry.at && typeof state.nextAt === 'string' && !Number.isNaN(Date.parse(state.nextAt)) ? state.nextAt : undefined
       const ahead = nextAt !== undefined && Date.parse(nextAt) > schedules.now()
@@ -184,7 +157,6 @@ export function createQuestions(schedules: Schedules) {
       return {
         name,
         ...(nextAt === undefined ? {} : { nextAt }),
-        ...(week && { weekly: { each: week.times / asked.length, days: week.days } }),
         questions,
         ...(more ? { more } : {}),
         refused: none,

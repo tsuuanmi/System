@@ -67,9 +67,10 @@ export function github(dir: string, state: any) {
   const view = (pull: any, fields: string) => Object.fromEntries(fields.split(',').map((name) => [name, pull[name]]))
   /** The calls the command makes. Any other is refused, and counts as a write. */
   const steps: [string, RegExp, (subject: string, head: string, more: string) => unknown][] = [
+    // Of the command, and of a Host that lists them in `status`.
     [
       'list',
-      RegExp(`^pr list --repo ${repository} --state open --limit 1000 --json ([\\w,]+)$`),
+      RegExp(`^pr list --repo ${repository} --state open --limit (?:1000|101) --json ([\\w,]+)$`),
       (fields) =>
         Object.values<any>(state.pulls)
           .filter((one) => one.state === 'OPEN')

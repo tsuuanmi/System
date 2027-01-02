@@ -6,6 +6,7 @@ import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync }
 import { basename, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { ApiError, type Params, type Result } from '@system/api'
+import { MERGE_ANSWERS, MERGE_ANSWERS_KIB, mergeAnswers } from '@system/api/merge-answers'
 import { git } from '@system/git'
 import {
   countingWindows,
@@ -88,6 +89,9 @@ const BECAUSE = 220
 const REASON = 200
 const ASKED = 300
 const DETAILS = 4500
+/** The most bytes of why a pull request is not merged, and how long the last run of the merge program, which a timer starts every few minutes, tells of the present. */
+const WHY = 400
+const MERGE_MS = 3_600_000
 /** The most bytes of why the state of a pull request of a question is not known: 15 questions have up to 10 of them each. */
 const PULL_REASON = 60
 
@@ -293,7 +297,7 @@ async function gitHostOf(
   const [answers, beyond] = await Promise.all([askAll(items, listed), askAll(others, false)])
   const read = new Map(answers)
   const states = new Map([...answers, ...beyond].map(([repository, { states }]) => [repository, states]))
-  const pullRequests: Status['pullRequests'] = {
+  const pullRequests = {
     omitted,
     items: [...read].map(([repository, { open }]) =>
       'unknown' in open
@@ -586,7 +590,7 @@ async function todoOf(
         ...questionOf(one, linked, toldFor(destinations, project, host.lookup, PULL_REASON), { most: ASKED, detail: Math.floor(DETAILS / asked.items.length) }),
       })),
     },
-    pullRequests: host.pullRequests,
+    pullRequests: withAnswers(host.pullRequests, home, now),
     todo: {
       items,
       omitted: shown.omitted,
@@ -696,28 +700,75 @@ const HEALTH_CHECK = 'health-check.json'
 const HEALTH_CHECK_KIB = 4
 const healthCheckFile = z.object({ at: z.iso.datetime({ offset: true }) })
 
-/** When the health check, a program outside the Host, last ended a run, from the file it leaves; nothing without the file. */
-function healthCheckOf(home: string): Pick<Status['host'], 'healthCheck'> {
-  const unknown = (why: string) => ({ healthCheck: { unknown: `when the health check last ran is not known: ${HEALTH_CHECK} ${why}` } })
-  let text: string
+/** The text of a file that a program outside the Host leaves in its home, or why it cannot be used; nothing without the file. */
+function leftIn(home: string, name: string, kib: number): { text: string } | { why: string } | undefined {
   try {
     // Not blocking: opening a named pipe would wait for a writer. A link is refused: one that leads nowhere would read as no file.
-    const file = openSync(join(home, HEALTH_CHECK), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    const file = openSync(join(home, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
     try {
       const stat = fstatSync(file)
-      if (!stat.isFile()) return unknown('is not a file')
-      if (stat.size > HEALTH_CHECK_KIB * 1024) return unknown(`is over ${HEALTH_CHECK_KIB} KiB`)
-      text = readFileSync(file, 'utf8')
+      if (!stat.isFile()) return { why: 'is not a file' }
+      if (stat.size > kib * 1024) return { why: `is over ${kib} KiB` }
+      return { text: readFileSync(file, 'utf8') }
     } finally {
       closeSync(file)
     }
   } catch (error) {
-    return codeOf(error) === 'ENOENT' ? {} : unknown(`could not be read (${codeOf(error)})`)
+    return codeOf(error) === 'ENOENT' ? undefined : { why: `could not be read (${codeOf(error)})` }
   }
+}
+
+/** When the health check, a program outside the Host, last ended a run, from the file it leaves; nothing without the file. */
+function healthCheckOf(home: string): Pick<Status['host'], 'healthCheck'> {
+  const unknown = (why: string) => ({ healthCheck: { unknown: `when the health check last ran is not known: ${HEALTH_CHECK} ${why}` } })
+  const left = leftIn(home, HEALTH_CHECK, HEALTH_CHECK_KIB)
+  if (left === undefined) return {}
+  if ('why' in left) return unknown(left.why)
   try {
-    return { healthCheck: { at: new Date(healthCheckFile.parse(JSON.parse(text)).at).toISOString() } }
+    return { healthCheck: { at: new Date(healthCheckFile.parse(JSON.parse(left.text)).at).toISOString() } }
   } catch {
     return unknown('holds no time with its zone as "at"')
+  }
+}
+
+type Merge = NonNullable<NonNullable<Status['pullRequests']['items'][number]['open']>['items'][number]['merge']>
+/** What the merge program, which runs outside the Host, said in its last run of a pull request at this head, from the file it leaves. */
+function answersOf(home: string, now: number): (repository: string, number: number, head: string) => Merge {
+  const unusable = (why: string) => () => ({ unknown: `what the merge program answered is not known: ${MERGE_ANSWERS} ${why}` })
+  const left = leftIn(home, MERGE_ANSWERS, MERGE_ANSWERS_KIB)
+  if (left === undefined) return () => ({ unknown: 'no run of the merge program is recorded' })
+  if ('why' in left) return unusable(left.why)
+  let run: ReturnType<typeof mergeAnswers.parse>
+  try {
+    run = mergeAnswers.parse(JSON.parse(left.text))
+  } catch {
+    return unusable('does not hold the answers of a run')
+  }
+  const last = (rest: string) => ({ unknown: `the last run of the merge program, which ended at ${run.at}, ${rest}` })
+  // A time ahead is that of a clock that was set back since.
+  if (Math.abs(now - Date.parse(run.at)) > MERGE_MS) return () => last('is not of the last hour')
+  return (repository, number, head) => {
+    // Not named: a client may not know of that repository.
+    if (repository.toLowerCase() !== run.repository.toLowerCase()) return last('was of another repository')
+    const one = run.answers.find((answer) => answer.number === number)
+    if (one === undefined) return last('left no answer for it')
+    if (one.head !== head) return last(`answered for another head, ${one.head}`)
+    return { answer: one.answer, why: line(one.why, WHY), head, at: run.at }
+  }
+}
+/** The open pull requests, each with that answer in the place of its head. */
+function withAnswers({ items, omitted }: Awaited<ReturnType<typeof gitHostOf>>['pullRequests'], home: string, now: number): Status['pullRequests'] {
+  const answerTo = answersOf(home, now)
+  return {
+    omitted,
+    items: items.map((one) =>
+      'unknown' in one
+        ? one
+        : {
+            ...one,
+            open: { ...one.open, items: one.open.items.map(({ head, ...pull }) => ({ ...pull, merge: answerTo(one.repository, pull.number, head) })) },
+          },
+    ),
   }
 }
 
