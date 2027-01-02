@@ -75,7 +75,6 @@ export function site() {
       status,
       admittedAt,
       started: admittedAt,
-      ...(scheduled ? { title } : {}),
     }
     rows.push({ ...row, task: { title, goal: `Goal of ${title}`, context } })
     return row.work

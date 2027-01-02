@@ -14,7 +14,7 @@ import { workIdOf, type Facts } from '@system/work'
 import { z } from 'zod'
 import type { ResearchService } from './index.ts'
 import type { Names } from './private.ts'
-import { rowsOf } from './results.ts'
+import { rowsOf, type Row } from './results.ts'
 import type { Host } from './rounds.ts'
 import type { Call, Data, Said } from './turn.ts'
 
@@ -89,8 +89,6 @@ function isAsked(home: string): boolean {
 export function apply(ctx: Context, raw: unknown): void {
   const { everySeconds, holdAt, judge } = configSchema.parse(raw ?? {})
   const { work, artifacts } = ctx
-  /** By Work, the title of its Task, which never changes. */
-  const titles = new Map<string, string | undefined>()
   let stands = new Map<string, string | undefined>()
   /** Why the last turn did not come to its end. */
   let fault: string | undefined
@@ -115,17 +113,12 @@ export function apply(ctx: Context, raw: unknown): void {
   /** What a turn asks of the Works. The records are looked through once for a turn, and only when it asks. */
   function hostOf(): Pick<Host, Call['name']> {
     let facts: Facts | undefined
-    const rows = new Map<string, ReturnType<Host['results']>>()
-    const titleOf = async (one: Facts['works'][number]) => {
-      const { id } = one.view
-      if (!titles.has(id)) titles.set(id, await one.title())
-      return titles.get(id)
-    }
+    const rows = new Map<string, Row[]>()
     return {
       // As the others a promise: what it throws ends the turn alone, and not the Host.
       async results(project) {
         facts ??= work.facts()
-        const found = rows.get(project) ?? rowsOf(facts.works, project, titleOf)
+        const found = rows.get(project) ?? rowsOf(facts.works, project)
         rows.set(project, found)
         return found
       },

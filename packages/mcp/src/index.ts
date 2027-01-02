@@ -8,7 +8,17 @@
  * No tool asks for a confirmation: the Development phase lets a client run each operation directly.
  */
 import { McpServer } from '@modelcontextprotocol/server'
-import { errorLine, machineOperations, noteOperations, operationNames, operations, readOnlyOperations, type Operation, type OperationName } from '@system/api'
+import {
+  errorLine,
+  machineOperations,
+  noteOperations,
+  operationNames,
+  operations,
+  readOnlyOperations,
+  topical,
+  type Operation,
+  type OperationName,
+} from '@system/api'
 import type { z } from 'zod'
 
 /** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
@@ -90,7 +100,7 @@ const submitText = (
 ) => `This session is on another device than the Host. Call status first: it has the running Works, the work list of each Project (todo) with the item ids, and what waits for the operator. operator.asked has the questions only of the Projects that the settings give this device: an empty list does not mean that nothing waits, nor does unknown. A failure group whose lastAt is before host.servingSince last happened before the Host started: tell it so, not as a present fault, and not as repaired, which status cannot know.${projects === '' ? '' : `\n${keeping}; this device has the notes of these Projects and of no other: ${projects}.`}
 You can read, submit a Work (work_submit), keep the work list (todo_add, todo_change), add a Project for research or a topic (project_add, topic_add) and mark a research result (research_change). You cannot publish or cancel a Work, clean raw text, see Accounts, change settings, ask the operator through the work list or record their answer. Merging and releasing are done on the Host's machine, as are questions and answers: tell the operator which pull request is ready.
 
-Give each work_submit as item the id of the item it is for in its Project's list, or for research, investigate and brainstorm a topic; a review and a repair take neither. A brainstorm names its project too. A new id adds the item: itemAdded in the receipt says so, and shows a mistyped id. Give a key of your own, such as <item>/<n>; if another request has it, take another. After a lost or late answer send exactly the same request again, key included: it returns the same Work.
+Give each work_submit as item the id of the item it is for in its Project's list, or for ${topical} a topic; a review and a repair take neither. A brainstorm names its project too. A new id adds the item: itemAdded in the receipt says so, and shows a mistyped id. Give a key of your own, such as <item>/<n>; if another request has it, take another. After a lost or late answer send exactly the same request again, key included: it returns the same Work.
 Only a few Works of this device may be unfinished; the refusal names them: follow with work_wait. If the Host says its settings do not list this machine, say so and stop.
 A repository is an absolute path on the Host's machine, as work_list shows. The Worker starts from ref as it is there and sees no file of this device.
 

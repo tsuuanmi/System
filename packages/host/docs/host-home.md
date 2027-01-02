@@ -48,7 +48,7 @@ The Host writes when a client asks: what the operator said on research, a new Pr
 - the Questions in `schedules/<name>/*.yml` at each Firing; [`question.change`](../../api/docs/schedules.md#change-a-question) writes them too;
 - `handoff.md`, `coordinator.md` and `memory.md` for `notes.show`;
 - `project.yml`, `learning/` and the names in `schedules/` for `project.list`;
-- `research/` and `learning/` for a session that asks for the [directions of research](../../research/docs/directions.md), and `research/` and the names and Questions in `schedules/` for these rounds.
+- `research/` and `learning/` for a session that asks for the [directions of research](../../research/docs/directions.md), and for these rounds.
 
 It does not read `operations/<product>.yml`, which the dashboard shows ([its form](../../ui/src/operations.ts)), nor a `TODO.yml`: the work list is in the store.
 

@@ -301,7 +301,7 @@ async function outlineOne(
       const asked = new Set<string>()
       // A Question that was asked again and again is one title: not every record is opened for it.
       for (const row of (await reader.rows(where, topic)).slice(0, 2 * ASKED)) {
-        const title = row.title ?? (await host.task(row.work))?.title
+        const title = (await host.task(row.work))?.title
         if (title !== undefined && asked.size < ASKED) asked.add(line(mask(title)))
       }
       const title = isText(page.title) ? line(mask(page.title)) : label

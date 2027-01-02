@@ -5,8 +5,8 @@ import { basename, dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { LineCounter, parseDocument, visit, type Document, type YAMLError } from 'yaml'
 import { z } from 'zod'
-import { ApiError, type Params, type Result } from '@system/api'
-import { questionEntries } from '@system/api/questions'
+import { ApiError, TOPICAL, type Params, type Result } from '@system/api'
+import { questionEntries, topicIn } from '@system/api/questions'
 import { hostHome } from '@system/api/socket'
 import { workIdOf, type WorkService } from '@system/work'
 import { machineCalendar, machineZone, parseTimes, type Calendar } from './calendar.ts'
@@ -510,6 +510,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const found = next ?? first
     if (!found) throw new Error(refusals.join('; ') || `${directory}: Question directory is empty`)
     const { file, task } = found
+    const topic = TOPICAL.includes(plan.workflow) ? topicIn(file) : undefined
     return {
       ...(refusals.length ? { refusedFiles: refusals.join('; ') } : {}),
       file,
@@ -518,6 +519,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         project: plan.project,
         ...(plan.tier === undefined ? {} : { tier: plan.tier }),
         ...(plan.reports === undefined ? {} : { reports: plan.reports }),
+        ...(topic === undefined ? {} : { topic }),
         task,
       },
     }

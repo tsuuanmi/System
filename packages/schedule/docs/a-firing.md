@@ -10,6 +10,8 @@ They are in `<Host home>/projects/<project>/schedules/<name>/`. **An entry is a 
 
 Each Firing reads all files afresh and asks the first by filename after the last admitted one, starting again after the last. It passes over a refused entry; the `reason` names its path and fault.
 
+The request of a Firing is made once, with the Task and the [Topic that the name of the file gives](../../api/docs/schedules.md#change-a-question). It is sent again as it was stored, also when it is asked once more after a failure and the file is another one by then.
+
 ## An edit of the settings
 
 | Edit | What it does |

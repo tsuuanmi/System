@@ -26,7 +26,7 @@ aDay: 6
 About once a minute the Host [carries out what the operator said](directions.md#when-the-host-carries-a-word-out), puts [what they approved on the work list](report.md#what-the-operator-approved), and then takes each Topic whose outline is `active` and whose direction is `approved` one step on. An approval or a pause that still waits in `inbox/` counts as done, of several the last one said:
 
 1. **It follows the round that is open.** A Question without a Work is submitted, and the status and result of each Work are written down.
-2. **It takes in what others asked under the Topic.** A Work asked by hand joins the open round or opens one. One of a Schedule joins an open round, and opens one when it waited for more than 6 hours and the Topic does not [hold](#when-a-topic-holds). The first round of a Topic takes in at most 12 results from before `since` of the outline, the newest of each title.
+2. **It takes in what others asked under the Topic.** A Work asked by hand joins the open round or opens one. One of a Schedule joins an open round, and opens one when it waited for more than 6 hours and the Topic does not [hold](#when-a-topic-holds). The first round of a Topic takes in at most 12 results from before `since` of the outline, the newest of each title. It finds all of these [by the topic of their Work](#which-topic-a-result-is-of).
 3. **It opens a round** where none is open and the Topic does not [hold](#when-a-topic-holds): with the Questions of `waiting`, as many as the day leaves. What was asked by hand or by a Schedule does not count. Before that it drops those over [the limit of their point](#when-a-point-is-settled), and may end the Topic.
 4. **It writes `answered`** once every Work has ended, or 6 hours after a Worker began on the newest one that still runs: the start of the first Attempt of its Work counts. While a Work has no Attempt yet the round stays open, however long ago it was sent. A later answer is still written down, and counts where the round is not yet being judged or is [asked for anew](judgement.md#when-a-round-is-not-judged) after two refusals.
 5. **It has the round judged**, over several looks, and goes on with the next one at the look after: [how](judgement.md).
@@ -34,6 +34,10 @@ About once a minute the Host [carries out what the operator said](directions.md#
 In the same looks it has the [report](report.md) written, also of a Topic that is `done` until its last one is. After the Topics it sorts which outcomes of the Project are offered, and has the [first outlines](outlines.md) of an approved direction written.
 
 `research/state/<topic>.json` holds the rounds. `research/events.jsonl` gets one line for each word of the operator, for each Question that is sent or taken in, [those of a judgement](judgement.md#what-follows-from-an-answer), [those of a report](report.md#where-it-goes) and [that of the first outlines](outlines.md#what-is-written). When somebody else writes the state during a look, the look ends there and the next one goes on from what they wrote.
+
+## Which Topic a result is of
+
+The one its Work was submitted with. A Schedule gives the Topic that [the file of the Question names](../../api/docs/schedules.md#change-a-question). **A scheduled Work that was admitted without a topic stands under the name of its Schedule**, also where the file of its Question names a Topic now: only a Topic of that name takes it in, or one whose outline lists that one in `from`.
 
 ## When a point is settled
 

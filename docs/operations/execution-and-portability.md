@@ -44,7 +44,7 @@ Without an editor: [`schedule.change` and `question.change`](../../packages/api/
 
 ### Read its status
 
-`system host status` gives under `schedules` each name, `nextAt`, the `last` Work, and any `reason` and `trouble`. Unread answers: `system research list --topic <Schedule name> --handled no`, then `system research show --work <id>`; [mark each](ask-for-research.md#afterwards) once used. Due times lost in a past period: [the work report](answer-how-system-is-doing.md#read-the-work-report).
+`system host status` gives under `schedules` each name, `nextAt`, the `last` Work, and any `reason` and `trouble`. Unread answers: `system research list --topic <topic> --handled no`, with the Topic that [the file of the Question names](../../packages/api/docs/schedules.md#change-a-question), else the name of the Schedule, then `system research show --work <id>`; [mark each](ask-for-research.md#afterwards) once used. Due times lost in a past period: [the work report](answer-how-system-is-doing.md#read-the-work-report).
 
 | It shows | Do |
 | --- | --- |
