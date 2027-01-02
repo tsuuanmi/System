@@ -754,8 +754,8 @@ test('a publication records what became of its push and its pull request', { tim
     const base = await change(first, 'private.txt', 'private too')
     const opened = github().prs.length
     const tried = async (view: Promise<WorkView>) => (await view).publication!.attempts.at(-1)!
-    // By its path, so that no tracking ref of the checkout tells of the push.
-    const push = (commit: string) => git(repo, ['push', '--quiet', remote, `${commit}:refs/heads/private`])
+    // The remote fetches it: a push from the checkout, also one by path, can leave a tracking ref there that tells of it.
+    const push = (commit: string) => git(remote, ['fetch', '--quiet', '--no-tags', repo, `${commit}:refs/heads/private`])
     t.after(() => git(remote, ['update-ref', '-d', 'refs/heads/private']))
     behave.worker = adds({ report })
     const { work: id } = await submit({ ref: base.commit })
