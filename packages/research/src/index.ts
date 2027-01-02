@@ -64,8 +64,10 @@ export interface ResearchService {
   /** `unmarked`: a result that has a mark keeps it. */
   change(params: Params<'research.change'>, unmarked?: boolean): Promise<Result<'research.change'>>
   clean(params: Params<'research.clean'>): Promise<Result<'research.clean'>>
-  /** A call of these three whose `signal` ends before its turn comes is not carried out. */
+  /** A call of `directions`, `topic` and `say` whose `signal` ends before its turn comes is not carried out. */
   directions(params: Params<'direction.list'>, signal?: AbortSignal): Promise<Result<'direction.list'>>
+  /** Refuses a direction that `direction.list` does not give, or of which that could not be read. */
+  requireDirection(project: string, direction: string): Promise<void>
   topic(params: Params<'topic.show'>, signal?: AbortSignal): Promise<Result<'topic.show'>>
   /** `scheduled`: the topics that the Schedules of the Project name. */
   say(params: Params<'research.say'>, scheduled: string[], signal?: AbortSignal): Promise<Result<'research.say'>>
@@ -164,6 +166,7 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
       if (params.project !== undefined) requireProject(params.project)
       return inOneThread({ read: 'directions', params }, signal)
     },
+    requireDirection: (project, direction) => inOneThread({ read: 'direction', project, direction }),
     async topic(params, signal) {
       requireProject(params.project)
       return inOneThread({ read: 'topic', params, stands: stands(params.project, params.topic) }, signal)

@@ -47,6 +47,8 @@ A session on the Host's machine, or on [a device that the operator gave the Proj
 
 **Of the same Projects alone a device with `submit` is told the [questions to the operator](list-of-the-work.md#ask-the-operator) and the answers**, in `status`, `todo_list`, `todo_history` and what `todo_add` and `todo_change` give back. Of another Project these answer as if nothing had been asked, and do not say that something was left out, so an empty list does not mean that nothing waits. A `read-only` session, by a token or an SSH key, is told those of no Project in the same way, since its entry takes no `notes`. An SSH key without a mode sees those of every Project.
 
+**The `goal` of an item goes by the Project of the goal**, whichever list the item is in. Of a Project that its entry does not name, a device is told none, and that is not said; it can set none, and is refused in the same words whether the direction exists or not. An empty `goal` from it leaves one that it is not told of in place.
+
 `notes` limits nothing else: every device can read with `artifact_read` the Memory that a Work was given.
 
 ### On the Host's machine

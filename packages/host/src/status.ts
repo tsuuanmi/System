@@ -654,6 +654,7 @@ export async function todoList(
       id: item.id,
       ...(stated.byHand === undefined ? {} : { byHand: stated.byHand }),
       ...(item.found === undefined ? {} : { found: item.found }),
+      ...(item.goal === undefined ? {} : { goal: withoutEmails(item.goal) }),
       ...(stated.doneAt === undefined ? {} : { doneAt: stated.doneAt }),
       works: linked.works.toReversed().map((one) => {
         const { id, workflow, status, repairs, reviews } = one.view

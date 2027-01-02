@@ -12,7 +12,7 @@ The files are `projects/<project>/research/` and `projects/<project>/learning/` 
 | `topic.show` | The outline and the joined report of a Topic, what was said about it, in `refused` the feedback on it that was not carried out, and in `flow` its [newest round](rounds.md#see-where-a-topic-stands) where the Host asks its Questions |
 | `research.say` | One file in `inbox/`, for one thing the operator said |
 
-**Only a session on the Host's machine has them:** a direction can hold what is private. `local` in the [table of operations](../../api/src/index.ts) keeps them from [other machines](../../host/docs/other-machines.md).
+**Only a session on the Host's machine has them:** a direction can hold what is private. `local` in the [table of operations](../../api/src/index.ts) keeps them from [other machines](../../host/docs/other-machines.md). The ID of a direction alone can reach one, as the [`goal` of an item](../../../docs/operations/coordinator-notes.md#from-another-device).
 
 `topics` of a direction has the Topics that stand under it [on the page](../../ui/docs/what-it-shows.md#research): a direction that its outline names comes before those that list it, and of these one has it, by their states. With `project` the files of other Projects are not read, so what they say of its place is not known.
 

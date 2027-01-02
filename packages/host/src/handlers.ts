@@ -25,6 +25,16 @@ export const mountedOf =
     return service
   }
 
+/** Refuses a goal, `<project>/<direction>`, that is no direction of the Project, or of which that is not known. */
+export const goals = (ctx: Context) => async (goal: string) => {
+  const [project, direction] = goal.split('/') as [string, string]
+  try {
+    await mountedOf(ctx)('research').requireDirection(project, direction)
+  } catch (error) {
+    throw error instanceof ApiError ? new ApiError(error.code, `goal: ${error.message}`) : error
+  }
+}
+
 type SettingsStatus = () => NonNullable<Result<'host.status'>['settings']>
 
 /** The answers that rest on the work lists, from the lists that the asker may see. */
@@ -88,8 +98,8 @@ export function handlers(ctx: Context, root: string, settings: SettingsStatus): 
     'project.list': (params) => listProjects(hostHome(), work.facts().projects, research().topics(), params),
     'project.add': (params) => addProject(hostHome(), work.facts().projects, params),
     'topic.add': (params) => addTopic(hostHome(), work.facts().projects, params),
-    'todo.add': (params) => listWrites(hostHome(), root, work, tasks)['todo.add'](params),
-    'todo.change': (params) => listWrites(hostHome(), root, work, tasks)['todo.change'](params),
+    'todo.add': (params) => listWrites(hostHome(), root, work, tasks, goals(ctx))['todo.add'](params),
+    'todo.change': (params) => listWrites(hostHome(), root, work, tasks, goals(ctx))['todo.change'](params),
     'schedule.list': (params) => mounted('schedule').operations['schedule.list'](params),
     'schedule.change': (params) => mounted('schedule').operations['schedule.change'](params),
     'question.change': (params) => mounted('schedule').operations['question.change'](params),

@@ -7,13 +7,14 @@ import { parentPort, workerData } from 'node:worker_threads'
 import type { Params, Result } from '@system/api'
 import { createInbox, directionTakes, MOST_TEXT, MOST_WAITING, resultTakes, seenOf, thingOf, type Refusal, type Stood } from './inbox.ts'
 import { Refused } from './files.ts'
-import type { Learning } from './learning.ts'
+import { readLearning, type Learning } from './learning.ts'
 import { withoutEmails } from './private.ts'
 import { shownFlow } from './rounds.ts'
 
 /** What is asked of the thread; `stands` is why the Topic stands still, and `named` are the Topics, as `<project>/<topic>`, that only the Host knows. */
 export type Asked =
   | { read: 'directions'; params: Params<'direction.list'> }
+  | { read: 'direction'; project: string; direction: string }
   | { read: 'topic'; params: Params<'topic.show'>; stands?: string | undefined }
   | { say: Params<'research.say'>; named: string[] }
 /** What it answers: a result, or the code and the words of a refusal. */
@@ -221,6 +222,19 @@ function topic(home: string, { project, topic, point, offset }: Params<'topic.sh
   }
 }
 
+/** Nothing where `direction.list` gives this direction, else the refusal: that it is not there, or what could not be read. */
+function missing(home: string, project: string, direction: string): Extract<Answered, { code: string }> | undefined {
+  const learning = readLearning(home, project)
+  if (learning.research.directions.some((one) => one.direction === direction)) return undefined
+  const above = ['projects', 'research', 'research/directions', `research/directions/${direction}.yml`]
+  const unread = unreadOf(learning).find(({ file }) => above.includes(file))
+  if (unread) return { code: 'refused', why: `whether the Project ${project} has the direction ${direction} is not known: ${unread.file} ${unread.why}` }
+  return {
+    code: 'not_found',
+    why: `the Project ${project} has no direction ${direction}; direction.list, on the machine of the Host, gives those there are`,
+  }
+}
+
 /** Each refusal in the words of a session, first the field that is wrong. */
 function refusalOf(refusal: Refusal): Extract<Answered, { code: string }> {
   const list = 'direction_list gives those there are'
@@ -257,6 +271,7 @@ async function say(home: string, { seen, result, ...params }: Params<'research.s
 async function answer(home: string, asked: Asked): Promise<Answered> {
   if ('say' in asked) return say(home, asked.say, asked.named)
   if (asked.read === 'directions') return { result: directions(home, asked.params) }
+  if (asked.read === 'direction') return missing(home, asked.project, asked.direction) ?? { result: null }
   const result = topic(home, asked.params, asked.stands)
   if (result) return { result }
   return {

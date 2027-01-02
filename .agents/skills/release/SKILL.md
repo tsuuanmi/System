@@ -58,7 +58,7 @@ Done when `check`, and `macos` unless it could not run, says `success` for the f
    Then, when this release has an item in the [list of the work](../../../docs/operations/list-of-the-work.md#the-fields), set
    its `release` to the full hash of the release commit, with `todo_change`: the item is done once the Host runs it. When
    the release commit moves, set it again. **When the Host refuses `release`, leave it out until
-   [Look, then record](#5-look-then-record) says so**, and give no item `waits_for` or `waits_until` before that either: the release that serves now
+   [Look, then record](#5-look-then-record) says so**, and give no item `goal`, `waits_for` or `waits_until` before that either: the release that serves now
    [cannot open a store](../../../docs/operations/update.md#what-closes-the-way-back) that ever held one of them.
 2. Note in `handoff.md` the release that serves now: the one to go back to.
 3. Until step 9, submit nothing and stop what submits:

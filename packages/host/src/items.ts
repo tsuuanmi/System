@@ -32,22 +32,34 @@ async function statedOf(root: string, work: Pick<WorkService, 'facts'>, tasks: T
   return cleaned({ ...rest, ...(asks && asked ? { asked } : {}), ...state })
 }
 
-/** The writes of the list as this Host's own clients ask for them, or as `machine` does. `root` is the directory its code runs from. `tasks` throws where there is no list. */
+/** The writes of the list as this Host's own clients ask for them, or as `machine` does. `root` is the directory its code runs from. `tasks` throws where there is no list, and `requireGoal` refuses a goal that the asker may not set. */
 export function listWrites(
   home: string,
   root: string,
   work: Pick<WorkService, 'facts'>,
   tasks: () => Tasks,
+  requireGoal: (goal: string) => Promise<void>,
   machine?: string,
 ): Pick<Handlers, 'todo.add' | 'todo.change'> {
   const stated = (project: string, item: Item) => statedOf(root, work, tasks(), project, item)
+  /** One that the item has already is not looked for: its direction may be gone. */
+  const requireNew = async ({ project, id, goal }: { project: string; id: string; goal?: string | undefined }) => {
+    if (!goal) return
+    const item = tasks()
+      .lists()
+      .get(project)
+      ?.find((one) => one.id === id)
+    if (item?.goal !== goal) await requireGoal(goal)
+  }
   return {
     'todo.add': async (params) => {
       requireProject(home, work.facts(), tasks(), params.project)
+      await requireNew(params)
       return { item: await stated(params.project, await tasks().add(params, machine)) }
     },
     'todo.change': async (params) => {
       requireProject(home, work.facts(), tasks(), params.project)
+      await requireNew(params)
       const { item, ...changed } = await tasks().change(params, machine)
       return { ...changed, item: await stated(params.project, item) }
     },
