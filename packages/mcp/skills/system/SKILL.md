@@ -62,7 +62,7 @@ While a `development` Work runs, submit no review and no repair of it: it does b
 
 **Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge (unless `.agents/skills/orchestration/SKILL.md`, "6. Merge", lets you merge without asking), a release, an update or restart of the Host, the start of a repair of a broken limit of a product in use, and anything that cannot be undone. The Host never merges.
 
-Put a question that an item of the work list waits for on that item too, with `todo_ask`, and give `pulls` when it asks only for the merge of these: `docs/operations/list-of-the-work.md`, "Ask the operator". For one that no item waits for, such as a release, add an item first with `todo_add`. Write none into a note. What waits for another item or for a day has `waits_for` or `waits_until`, which end by themselves (the same page, "The fields").
+Put a question that an item of the work list waits for on that item too, with `todo_ask`, and give `pulls` when it asks only for the merge of these: `docs/operations/list-of-the-work.md`, "Ask the operator". For one that no item waits for, such as a release, add an item first with `todo_add`. Write none into a note. What waits for another item or for a day has `waits_for` or `waits_until`, which end by themselves (the same page, "The fields"). Give an item its `goal` when it is for one of the operator's goals, which `direction_list` gives.
 
 Record the answer when it is given, with `todo_answer` before you act on it. That never stands for the record that a merge or a release needs. It stands for exactly its subject: `docs/operations/work-and-clients.md`, "Record an operator's answer".
 

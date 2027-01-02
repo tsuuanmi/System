@@ -31,6 +31,7 @@ test('a machine may not submit a Workflow, whatever its name, with a program ste
       home: '/nowhere',
       root: '/nowhere',
       tasks: memoryTasks,
+      requireGoal: async () => {},
       config: () => ({ machines: { names: ['laptop'] }, mcp: undefined }),
       work: { facts: () => ({ works: [], accounts: [], projects: [] }), submit: async () => ({ work: 'w-1', status: 'running', key: 'k', duplicate: false }) },
     })
@@ -66,6 +67,7 @@ test('the limit of a device is `works` of its entry, else that of the `machines`
         home: '/nowhere',
         root: '/nowhere',
         tasks: memoryTasks,
+        requireGoal: async () => {},
         config: () => ({ machines, mcp }),
         work: {
           facts: () => ({ works: [], accounts: [], projects: [] }),

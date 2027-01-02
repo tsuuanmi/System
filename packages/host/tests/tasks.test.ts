@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -258,6 +258,80 @@ test('a question is asked and answered with the command line and over MCP, waits
   const anew = await listed('shop')
   assert.deepEqual([anew.id, anew.state, anew.asked, anew.answered, (await asked()).items], ['till', 'to do', undefined, undefined, []])
   assert.equal(((await own('todo.history', { id: 'till' })) as Result<'todo.history'>).changes.length, 6)
+})
+
+test('an item names the goal it is for, a direction of its own Project or of another, which both lists give over a restart and after the direction went away; one that is not there or could not be read is refused with that and changes nothing', {
+  timeout: 300_000,
+}, async (t) => {
+  const home = homeOf(t, ['shop', 'garden'])
+  const directions = join(home, 'projects', 'shop', 'research', 'directions')
+  mkdirSync(directions, { recursive: true })
+  const put = (name: string, text: string) => writeFileSync(join(directions, `${name}.yml`), text)
+  put('orders', 'title: Fewer lost orders\nstate: approved\n')
+  put('Old runs', 'title: Cheaper runs\nstate: paused\n')
+  put('broken', 'title: "secret')
+  let host = await serve(t, home)
+  const ask = (name: string, params: object) => request(socketPath(home), name, { project: 'garden', ...params }) as Promise<any>
+  const goals = async () => (await ask('todo.list', {})).items.map(({ id, goal }: { id: string; goal?: string }) => [id, goal])
+  const history = async (id = 'till') => (await ask('todo.history', { id })).changes.map(({ set }: { set?: object }) => set)
+  const rest = { title: 'T', when: 'now' }
+
+  const { item } = await ask('todo.add', { id: 'till', ...rest, goal: 'shop/orders' })
+  assert.deepEqual(item, { id: 'till', ...rest, goal: 'shop/orders', state: 'to do', because: 'nothing is linked' })
+  await ask('todo.add', { id: 'none', ...rest, goal: '' })
+  await ask('todo.add', { id: 'hose', ...rest })
+  assert.equal((await ask('todo.change', { id: 'hose', goal: 'shop/Old runs' })).item.goal, 'shop/Old runs')
+  const set = [
+    ['till', 'shop/orders'],
+    ['none', undefined],
+    ['hose', 'shop/Old runs'],
+  ]
+  const before = [await history(), await history('hose')]
+  assert.deepEqual([await goals(), before], [set, [[{ ...rest, goal: 'shop/orders' }], [rest, { goal: 'shop/Old runs' }]]])
+
+  const none = /^goal: .*no direction .*direction\.list/
+  const unread = (file: string) => new RegExp(`^goal: .*not known: ${file} (?!.*secret)`)
+  const refused = async (goal: string, code: string, why: RegExp) => {
+    for (const [name, params] of [
+      ['todo.change', { id: 'till', note: 'n' }],
+      ['todo.add', { id: 'new', ...rest }],
+    ] as const)
+      await assert.rejects(ask(name, { ...params, goal }), refusal(code, why), `${name} ${goal}`)
+  }
+  for (const goal of ['shop/nowhere', 'garden/orders', 'unknown/orders', 'shop/..']) await refused(goal, 'not_found', none)
+  for (const goal of ['orders', '/orders', 'shop/', 'shop/a/b', '../shop/orders', 'shop/orders\n']) await refused(goal, 'invalid_params', /at goal/)
+  await refused('shop/broken', 'refused', unread('research/directions/broken\\.yml'))
+  // The whole directory, and no directory of a Project at all.
+  const aside = join(home, 'aside')
+  renameSync(directions, aside)
+  writeFileSync(directions, '')
+  await refused('shop/Old runs', 'refused', unread('research/directions'))
+  rmSync(directions)
+  assert.deepEqual([await goals(), [await history(), await history('hose')]], [set, before])
+
+  // The direction is away: its items keep it, also when it is sent again, and it is given to no other.
+  await ask('todo.change', { id: 'till', goal: 'shop/orders', note: 'n' })
+  await refused('shop/Old runs', 'not_found', none)
+  await stop(host)
+  host = await serve(t, home)
+  assert.deepEqual([await goals(), (await history()).slice(1)], [set, [{ note: 'n' }]])
+
+  await ask('todo.change', { id: 'till', goal: '' })
+  assert.deepEqual([(await goals())[0], (await history()).at(-1)], [['till', undefined], { goal: '' }])
+
+  // Past the files that are read, one is not said to be missing.
+  renameSync(aside, directions)
+  for (let n = 0; n < 200; n++) put(`a-${n}`, 'title: T\nstate: approved\n')
+  await refused('shop/orders', 'refused', unread('research/directions'))
+
+  await stop(host)
+  const patch = join(home, 'cordis.patch.yml')
+  writeFileSync(
+    patch,
+    JSON.stringify([...JSON.parse(readFileSync(patch, 'utf8')), { id: 'research-flow', disabled: true }, { id: 'research', disabled: true }]),
+  )
+  await serve(t, home)
+  await refused('shop/orders', 'refused', /^goal: the row research is not mounted/)
 })
 
 test('an item stands where before, after or its when put it, also when many come at once; what does not fit or is sent again changes nothing, and a kill leaves each item whole', {

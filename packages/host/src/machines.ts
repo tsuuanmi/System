@@ -12,7 +12,7 @@ import { shapeOf, workflows } from '@system/work/workflows'
 import { z } from 'zod'
 import { listWrites, submitFor } from './items.ts'
 import { addNote } from './notes.ts'
-import { seenBy, type Tasks } from './tasks.ts'
+import { isGiven, seenBy, type Tasks } from './tasks.ts'
 
 export const name = 'machines'
 
@@ -53,6 +53,8 @@ export interface Answers {
   work: Pick<WorkService, 'submit' | 'facts'>
   /** It throws when the row is disabled. */
   tasks(): Tasks
+  /** Refuses a goal that is no direction. */
+  requireGoal(goal: string): Promise<void>
   /** The Host home, and the directory the Host's code runs from. */
   home: string
   root: string
@@ -63,7 +65,7 @@ export interface Answers {
 interface Allowed {
   /** The most Works that may be unfinished. */
   works: number
-  /** The Projects whose notes it may read and add to, and of whose work lists it is told the questions and answers. */
+  /** The Projects whose notes it may read and add to, of whose work lists it is told the questions and answers, and whose goals it is told and sets. */
   notes: readonly string[]
 }
 
@@ -81,7 +83,7 @@ function allowedTo(machine: string, { machines, mcp }: ReturnType<Answers['confi
 }
 
 /** The handlers that answer this one request of a machine or of a read-only session, or the refusal of it. */
-export function handlersFor(machine: string, operation: string, { handlers, lists, work, tasks: all, home, root, config }: Answers): Handlers {
+export function handlersFor(machine: string, operation: string, { handlers, lists, work, tasks: all, requireGoal, home, root, config }: Answers): Handlers {
   // It has no entry to look up: whoever let it in, by a token or a key, let it read.
   if (machine === readOnlySession) {
     if (!readOnlyOperations.some((name) => name === operation))
@@ -110,8 +112,16 @@ export function handlersFor(machine: string, operation: string, { handlers, list
     if (!notes.includes(project))
       throw refused(`a session on another machine may not ask for ${asked} of this Project: the operator's settings do not give it to the device ${machine}`)
   }
-  /** Every answer to the machine rests on these, so that none tells of a question of another Project. */
+  /** Every answer to the machine rests on these, so that none tells of a question or a goal of another Project. */
   const tasks = () => seenBy(all(), notes)
+  /** Nothing is looked for in another Project, so that the refusal says the same whether the goal is there or not. */
+  const requireGivenGoal = async (goal: string) => {
+    if (!isGiven(goal, notes))
+      throw refused(
+        `goal: the operator's settings do not give the device ${machine} the goals of the Project that this one names, so it can set none of them; leave goal out`,
+      )
+    await requireGoal(goal)
+  }
   return {
     ...handlers,
     ...lists(tasks),
@@ -123,7 +133,7 @@ export function handlersFor(machine: string, operation: string, { handlers, list
       requireGiven('notes.add', params.project)
       return addNote(home, work.facts().projects, params, machine)
     },
-    ...listWrites(home, root, work, tasks, machine),
+    ...listWrites(home, root, work, tasks, requireGivenGoal, machine),
     'work.submit': (params) => {
       if (runsUncontained(params.workflow))
         throw refused(

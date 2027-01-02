@@ -686,7 +686,13 @@ test('a wait ends without a write when the other item is done or removed and whe
   await tasks.add({ project: 'repo', id: 'gone', title: 'T', when: 'soon' })
   assert.equal((await seen('merged'))[2], 'after-gone waiting', 'an id that is added again is waited for again')
   // What a write answers looks at the other item as well.
-  const writes = listWrites(sources.home, sources.root, sources.work, () => tasks)
+  const writes = listWrites(
+    sources.home,
+    sources.root,
+    sources.work,
+    () => tasks,
+    async () => {},
+  )
   assert.equal((await writes['todo.change']({ project: 'repo', id: 'over', note: 'n' })).item.because, 'it waits for the item after-merge')
   updateState(github, (all) => {
     all.mode = 'unreachable'

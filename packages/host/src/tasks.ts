@@ -55,8 +55,8 @@ export interface Tasks {
   lists(): Map<string, Item[]>
   /** Whether a list of the Project was ever written. */
   knows(project: string): boolean
-  /** `bare` leaves out each change that asked or answered, as if there were none. */
-  history(params: Params<'todo.history'>, bare?: boolean): Result<'todo.history'>
+  /** With `given`, as a device is told it that is given these Projects. */
+  history(params: Params<'todo.history'>, given?: readonly string[]): Result<'todo.history'>
   /** `machine` is the other machine that asks, for this and for `change`. */
   add(params: Params<'todo.add'>, machine?: string): Promise<Item>
   /** The item as it is then, or as it was when it was removed. What changes nothing is not kept. */
@@ -104,19 +104,49 @@ function foldOf({ id, changes }: TaskRecord): { item: Item; rank: string } | und
   return item && { item: Object.fromEntries(Object.entries(item).filter(([, value]) => !isEmpty(value))) as Item, rank }
 }
 
-/** The lists as a device is given them: of a Project that is not in `given`, nothing says that something was asked or answered. An item that is added has neither. */
+/** Whether the goal is one of these Projects. */
+export const isGiven = (goal: string, given: readonly string[]) => given.includes(goal.split('/')[0]!)
+
+/** The changes of an item as a device is told them: none that asked or answered where its Project is not given, and as if the item had no goal while it has one of a Project that is not. */
+function toldTo(given: readonly string[], project: string, changes: readonly Change[]): Change[] {
+  let told = ''
+  return changes.flatMap((change) => {
+    if ((change.asked || change.answered) && !given.includes(project)) return []
+    if (change.removed) told = ''
+    const { set, ...others } = change
+    const { goal, ...fields } = set ?? {}
+    if (goal === undefined) return [change]
+    const next = isGiven(goal, given) ? goal : ''
+    const left = { ...fields, ...(next === told ? {} : { goal: next }) }
+    told = next
+    if (Object.keys(left).length > 0) return [{ ...others, set: left }]
+    return others.place ? [others] : []
+  })
+}
+
+/** The lists as a device is given them: of a Project that is not in `given`, nothing says that something was asked or answered, nor that an item of any Project has a goal of it. */
 export function seenBy(tasks: Tasks, given: readonly string[]): Tasks {
   const bare = (project: string, item: Item): Item => {
-    if (given.includes(project)) return item
-    const { asked: _asked, answered: _answered, ...rest } = item
-    return rest
+    const { asked, answered, goal, ...rest } = item
+    return {
+      ...rest,
+      ...(given.includes(project) ? present({ asked, answered }) : {}),
+      ...(goal !== undefined && isGiven(goal, given) ? { goal } : {}),
+    }
   }
   return {
     ...tasks,
     lists: () => new Map([...tasks.lists()].map(([project, items]) => [project, items.map((item) => bare(project, item))])),
-    history: (params) => tasks.history(params, !given.includes(params.project)),
+    history: (params) => tasks.history(params, given),
     change: async (params, machine) => {
-      const changed = await tasks.change(params, machine)
+      const { goal, ...others } = params
+      const item = tasks
+        .lists()
+        .get(params.project)
+        ?.find(({ id }) => id === params.id)
+      // An empty value takes away no goal that the device was not told of.
+      const keeps = goal === '' && item?.goal !== undefined && !isGiven(item.goal, given)
+      const changed = await tasks.change(keeps ? others : params, machine)
       return { ...changed, item: bare(params.project, changed.item) }
     },
   }
@@ -191,10 +221,10 @@ export function tasksIn(table: Pick<KvTable<string, TaskRecord>, 'get' | 'entrie
   return {
     lists: () => new Map([...ranked()].map(([project, list]) => [project, list.map(({ item }) => item)])),
     knows: (project) => [...table.entries()].some(([, record]) => record.project === project),
-    history({ project, id, after, limit }, bare) {
+    history({ project, id, after, limit }, given) {
       const record = table.get(keyOf(project, id))
       if (!record) throw new ApiError('not_found', `id: the work list of the Project ${project} never had an item ${id}`)
-      const all = bare ? record.changes.filter(({ asked, answered }) => !asked && !answered) : record.changes
+      const all = given ? toldTo(given, project, record.changes) : record.changes
       const changes: Result<'todo.history'>['changes'] = []
       let bytes = 0
       for (const { at, machine, set, place, removed, asked, answered } of all.slice(after, after + limit)) {

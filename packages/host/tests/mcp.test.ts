@@ -403,6 +403,98 @@ test('a device is told the questions and answers of the Projects of its entry in
   )
 })
 
+test('a device is given a goal only of the Projects of its entry, in each operation that gives items and whichever Project the item is of; of another one it can set none, and no refusal or history tells it that there is one', {
+  timeout: 300_000,
+}, async (t) => {
+  const { home, write, serve, address } = site(t, [entry('phone', 'read-only'), entry('laptop', 'submit', { notes: ['garden'] }), entry('watch', 'submit')])
+  for (const project of ['garden', 'orchard']) {
+    const directions = join(home, 'projects', project, 'research', 'directions')
+    mkdirSync(directions, { recursive: true })
+    for (const name of ['aim', 'next']) writeFileSync(join(directions, `${project}-${name}.yml`), 'title: T\nstate: approved\n')
+    writeFileSync(join(directions, 'broken.yml'), 'title: "')
+  }
+  write()
+  await serve()
+  const { ask } = await address(0)
+  const own = (name: string, params: object) => request(socketPath(home), name, params) as Promise<any>
+  const through = (device: keyof typeof TOKENS) => async (name: string, params: object) =>
+    JSON.parse(/^(?:data: )?(\{.*)$/m.exec((await ask(device, name.replace('.', '_'), params)).text)![1]!).result
+  const [GARDEN_AIM, ORCHARD_AIM] = ['garden/garden-aim', 'orchard/orchard-aim']
+  const rest = { title: 'T', when: 'now' }
+  // Each item is of one Project, for a goal of the same or of the other.
+  for (const project of ['garden', 'orchard']) {
+    await own('todo.add', { project, id: 'g', ...rest, goal: GARDEN_AIM })
+    await own('todo.add', { project, id: 'o', ...rest, goal: ORCHARD_AIM })
+  }
+  const answersOf = async (device: keyof typeof TOKENS, writes: boolean) => {
+    const to = through(device)
+    const answers = [await to('status', {})]
+    for (const project of ['garden', 'orchard']) {
+      answers.push(await to('todo.list', { project }))
+      for (const id of ['g', 'o']) {
+        answers.push(await to('todo.history', { project, id }))
+        if (writes) answers.push(await to('todo.change', { project, id, note: device }))
+      }
+    }
+    for (const answer of answers) assert.ok(answer.structuredContent, JSON.stringify(answer))
+    return JSON.stringify(answers.map(({ structuredContent }) => structuredContent))
+  }
+  const laptop = await answersOf('laptop', true)
+  // The list, the history and the change, for the item of each Project.
+  assert.deepEqual([laptop.split(GARDEN_AIM).length - 1, /orchard-/.test(laptop)], [6, false])
+  for (const [device, writes] of [
+    ['watch', true],
+    ['phone', false],
+  ] as const)
+    assert.doesNotMatch(await answersOf(device, writes), /goal|-aim/, device)
+
+  // One that is there, one that is not, one whose file is broken and one of a Project that is not there are refused in the same words.
+  const to = through('laptop')
+  const refused = async (goal: string, name = 'todo.change', params: object = { id: 'o' }) => {
+    const answer = await to(name, { project: 'orchard', ...params, goal })
+    assert.ok(answer.isError, JSON.stringify(answer))
+    return answer.content[0].text as string
+  }
+  const said = await refused(ORCHARD_AIM)
+  assert.match(said, /^refused: goal: /)
+  assert.doesNotMatch(said, /orchard/)
+  for (const goal of ['orchard/orchard-next', 'orchard/nowhere', 'orchard/broken', 'unknown/aim'])
+    for (const [name, params] of [
+      ['todo.change', { id: 'o' }],
+      ['todo.add', { id: 'new', ...rest }],
+    ] as const)
+      assert.equal(await refused(goal, name, params), said, `${name} ${goal}`)
+
+  // Its empty value takes away none that it was not told of. What it does not see leaves no mark in a history.
+  const goalOf = async (id: string) => (await own('todo.list', { project: 'orchard' })).items.find((one: { id: string }) => one.id === id).goal
+  await to('todo.change', { project: 'orchard', id: 'o', goal: '' })
+  assert.equal(await goalOf('o'), ORCHARD_AIM)
+  await own('todo.change', { project: 'orchard', id: 'o', goal: 'orchard/orchard-next' })
+  await own('todo.change', { project: 'orchard', id: 'o', goal: '' })
+  const changes = async () =>
+    (await to('todo.history', { project: 'orchard', id: 'o' })).structuredContent.changes.map(({ at: _at, machine: _machine, ...one }: any) => one)
+  const added = [{ set: rest, after: 'g' }, { set: { note: 'laptop' } }, { set: { note: 'watch' } }]
+  assert.deepEqual(await changes(), added)
+  // Of its own Project it sets one, which is then replaced by one that it does not see and, with a move, by another; set again, it is told anew once the item was removed.
+  assert.equal((await to('todo.change', { project: 'orchard', id: 'o', goal: GARDEN_AIM })).structuredContent.item.goal, GARDEN_AIM)
+  await own('todo.change', { project: 'orchard', id: 'o', goal: ORCHARD_AIM })
+  await own('todo.change', { project: 'orchard', id: 'o', goal: 'orchard/orchard-next', before: 'g' })
+  await own('todo.change', { project: 'orchard', id: 'o', goal: GARDEN_AIM })
+  await own('todo.change', { project: 'orchard', id: 'o', remove: true })
+  await own('todo.add', { project: 'orchard', id: 'o', ...rest, goal: GARDEN_AIM })
+  assert.deepEqual(await changes(), [
+    ...added,
+    { set: { goal: GARDEN_AIM } },
+    { set: { goal: '' } },
+    { first: true },
+    { set: { goal: GARDEN_AIM } },
+    { removed: true },
+    { set: { ...rest, goal: GARDEN_AIM }, after: 'g' },
+  ])
+  await to('todo.change', { project: 'orchard', id: 'o', goal: '' })
+  assert.equal(await goalOf('o'), undefined)
+})
+
 test('the notes of a Project end with the settings: at the next request of a connection that is open', { timeout: 300_000 }, async (t) => {
   const laptop = entry('laptop', 'submit', { notes: ['garden'] })
   const { home, row, write, serve } = site(t, [laptop])
