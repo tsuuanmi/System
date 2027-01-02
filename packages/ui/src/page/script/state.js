@@ -42,10 +42,11 @@ const ASKS = '#operations?schedule',
     if (to !== location.hash) history.replaceState(history.state, '', to)
   }
 
-// The address is the view and, after "?task=", the Project and ID of the task that is open. The one of a Topic is in topics.js, that of a goal in goals.js.
+// The address is the view and, after "?task=", the Project and ID of the task that is open; what follows these after an "&" is
+// read in task.js. The one of a Topic is in topics.js, that of a goal in goals.js.
 const view0 = () => location.hash.slice(1).split('?')[0] || 'home'
 const named0 = (hash = location.hash) => {
-  const m = /\?task=([^/]*)\/(.*)$/.exec(hash)
+  const m = /\?task=([^/]*)\/([^&]*)/.exec(hash)
   if (m)
     try {
       return [decodeURIComponent(m[1]), decodeURIComponent(m[2])]

@@ -43,12 +43,6 @@ const act = {
     if (v !== 'again' && !P.failed) P.want += 10
     readWorks(P, v === 'again' || (P.failed && P.again))
   },
-  // Another change of the open task, in the place of the one that is shown.
-  shows: (id) => {
-    P.at = id
-    want = 'shown-change'
-    draw()
-  },
   close: () => $('dlg').close(),
   // A row of Home, which opens beside the list; on a phone it is a link. And the rest of the results of a goal there.
   open: (id) => pick({ kind: 'row', key: id }),

@@ -54,10 +54,12 @@ picks. A fault repaired within a layout needs no choice.
   stands behind it. A heading stands above its text, which is as wide as its column.
 - **An opened thing** says its facts once, a small dim word above each value, then what happened. What failed is open, and
   an ID stands nowhere.
-- **The steps of a task** are a timeline without any sign: at the left when each began, a thin line that joins them, then its name
-  and one line on how it came out. One that only ended well has that line for a screen reader alone. A word says how a step
-  stands, and only one that runs or failed has a colour. How long the task took and what it cost stand once, above; those of a
-  step, its model and its tokens stand in the details.
+- **An opened task** fits one screen and nothing on it folds: two small lines of facts, its steps at once below them, then what
+  failed and what waits for the operator as a whole, and of each long text three lines. The whole texts, the evidence and the
+  figures of each step have a page of their own, one row away.
+- **The steps of a task** are a timeline without any sign: at the left when each began, a thin line that joins them, then on one
+  line its name and in a few words how it came out. One that only ended well has these words for a screen reader alone. A word
+  says how a step stands, and only one that runs or failed has a colour. What the task used stands once, above.
 - **A date is in numbers,** the day before the month: 08/01, with the year when it is another one. A time is 20:37, and both
   together are 20:37 08/01. No month and no day of the week has its name.
 - **Room:** on a computer a page fills the window and does not outgrow it: a rail of the pages, a head, and at most two

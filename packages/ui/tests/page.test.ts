@@ -418,7 +418,7 @@ const text = (html: string) =>
 /**
  * What a page or a dialog says, a line for each heading, row and paragraph: `#` is a heading by its level, `==` a column, `>` what is
  * chosen, `!` what has the colour of a fault, `+` a shut fold and `-` an open one, and `[shop]` the dot of a Project. What a fold holds
- * is set in under it. A step is one line: its time, its name and how it came out, where that is seen.
+ * is set in under it. A step is one line: its time, its name and how it came out, where that is seen; what was used for it is the next.
  */
 const seen = (html: string) => {
   const lines: string[] = []
@@ -430,9 +430,9 @@ const seen = (html: string) => {
     .replace(/<details[^>]*?( open)?><summary>/g, (_, open) => `\n\x01${open ? '-' : '+'} `)
     .replaceAll('</details>', '\n\x02\n')
     .replace(
-      /<li([^>]*)><span class="at">([^<]*)<\/span><div>(?:<p class="sn">([^<]*)<\/p><p class="how( bad| heard)?">([\s\S]*?)<\/p>)<\/div><\/li>/g,
-      (_, of, hour, name = '', kind, how = '') =>
-        `\n${of.includes('aria-current') ? '> ' : ''}${hour} ${name}${kind === ' bad' ? ' !' : ''} ${kind === ' heard' ? '' : how}\n`,
+      /<li([^>]*)><span class="at">([^<]*)<\/span><div>(?:<p class="sn">([^<]*)<\/p><p class="how( bad| heard)?"[^>]*>([\s\S]*?)<\/p>)(<p class="used d">[^<]*<\/p>)?<\/div><\/li>/g,
+      (_, of, hour, name = '', kind, how = '', used = '') =>
+        `\n${of.includes('aria-current') ? '> ' : ''}${hour} ${name}${kind === ' bad' ? ' !' : ''} ${kind === ' heard' ? '' : how}\n${used}\n`,
     )
     .replace(/<h(\d)[^>]*>/g, (_, level) => `\n${'#'.repeat(level)} `)
     .replace(/<\w+ [^>]*aria-current="true"[^>]*>/g, '\n> ')
@@ -624,7 +624,9 @@ test('no text of a Project, a task, a Worker, a person or an answer is read as H
     const places = [...linked('#goals', 'direction'), '#goals?other']
     const topics = places.flatMap((to) => linked(to, 'topic')).flatMap((to) => [to, `${to}&part=learned`, `${to}&part=outline`])
     const lists = ['waiting', 'next', 'done'].map((list) => `#goals?tasks=${list}`)
-    const tasks = ['#goals', ...lists].flatMap((to) => linked(to, 'task'))
+    const tasks = ['#goals', ...lists]
+      .flatMap((to) => linked(to, 'task'))
+      .flatMap((to) => [to, `${to}&report`, `${to}&changes`, `${to}&change=${ref(1)}`, `${to}&change=${ref(1)}&report`])
     assert.ok(places.length > 1 && topics.length > 5 && tasks.length > 1)
     for (const hash of ['', '#system', '#goals', '#operations?schedule', ...lists, ...places, ...topics, ...tasks]) {
       at(hash)
@@ -3725,12 +3727,19 @@ const opensTask = async (work: ReturnType<typeof detail>, status: string) => {
   return at
 }
 
-/** The lines of the other changes of a task: the state that gives each its colour, and its words. */
+/** What stands at an address within the task that is open, such as its report: the page goes there and back. */
+const within = async (at: Opened, part: string) => {
+  const from = at.location.hash
+  at.go(from + part)
+  await at.settle()
+  const html = taskOf(at)
+  at.go(from)
+  return html
+}
+const reportOf = (at: Opened) => within(at, '&report')
+/** The lines of the other changes of a task in their list: the state that gives each its colour, and its words. */
 const changesOf = (html: string) =>
-  [...html.matchAll(/<button class="it" id="work-[^>]*>([\s\S]*?)<\/button>/g)].map(([, line]) => [
-    /<span class="st (\w*)">/.exec(line!)?.[1] ?? '',
-    text(line!),
-  ])
+  [...html.matchAll(/<a class="it" id="work-[^>]*>([\s\S]*?)<\/a>/g)].map(([, line]) => [/<span class="st (\w*)">/.exec(line!)?.[1] ?? '', text(line!)])
 const oneWork = (n: number, status = 'succeeded', more: object = {}) => ({ id: ref(n), workflow: 'development', status, ...more })
 const pullAt = (number: number, state = 'open') => ({ repository: 'example/shop', number, state })
 
@@ -3903,8 +3912,8 @@ test('without the whole list of a Project the page Work has the tasks that `stat
     `
     ## shop Old
     Done
-    Done on 02/01, says the list. Its last Work failed.
     The Works are not known: the Host gave no whole list of this Project.
+    Done on 02/01, says the list. Its last Work failed.
   `,
   )
 })
@@ -3955,7 +3964,7 @@ test('a running Work that no item of a list holds is a task of its own, whose ro
     // Its ID stands in its address alone.
     assert.match(
       text(taskOf(at)),
-      /^(shop )?The export command writes CSV In progress Running for 19 min (?!.*w-0).*How it went Writing Running Details Writing Codex 1$/,
+      /^(shop )?The export command writes CSV In progress Codex 1 Running for 19 min How it went Writing Running (?!.*w-0).*Full report$/,
     )
   }
   for (const next of [lists([], {}, noneRuns), lists([item('export', { state: 'in progress', works: [oneWork(1, 'running')] })])]) {
@@ -3968,6 +3977,8 @@ test('a running Work that no item of a list holds is a task of its own, whose ro
   }
 })
 
+const factsOf = (html: string, kind: string) =>
+  (RegExp(`<div class="${kind}">((?:<div[^>]*>[\\s\\S]*?</div>)*)</div>`).exec(html)?.[1] ?? '').split('</div>').slice(0, -1).map(text)
 /** The rows of what runs, which come first in Tasks. */
 const runs = (at: Opened) =>
   [
@@ -4025,11 +4036,13 @@ test('a question of research that is asked now stands once under what runs, with
 
 /** What an opened task says between its name and its Works: its facts, in their one line, and its sentence, if it has one. */
 const standing = (html: string) => ({
-  facts: (/<div class="d facts">((?:<div>[\s\S]*?<\/div>)*)<\/div>/.exec(html)?.[1] ?? '').split('</div>').slice(0, -1).map(text),
+  /** The two lines of facts, each in its parts: how it stands, and what was used for the change that is shown. */
+  facts: factsOf(html, 'd facts'),
+  used: factsOf(html, 'd facts used'),
   says: /<p class="d stands">([\s\S]*?)<\/p>/.exec(html)?.slice(1).map(text)[0],
 })
 
-test('an opened task says each of its facts once, in one line under its title, and below them why it stands there in words, but not what a fact says', async () => {
+test('an opened task says each of its facts once, in one line under its title, and below its steps why it stands there in words, but not what a fact says', async () => {
   const [a, b, c, d] = [1, 2, 3, 4].map(ref)
   const all = { state: 'in progress' }
   const merged = { because: '#7, #8 are merged, the last on 2026-01-02', pulls: [pullAt(7, 'merged'), pullAt(8, 'merged')] }
@@ -4077,13 +4090,9 @@ test('an opened task says each of its facts once, in one line under its title, a
     [{ because: `${a}, ${b}, ${c} and 2 more run; the Host holds no Work ${c}, ${d}` }, 'To do', '5 Works run. The Host no longer holds 2 Works it names.'],
     [{ because: `the Host holds no Work ${a}, ${b}, w-00…` }, 'To do', 'The Host no longer holds Works it names.'],
     [{ because: `its last Work ${a} failed late; ${c}, ${d} run… by hand` }, 'To do', 'Its last Work a Work failed late. A Work, a Work run… by hand.'],
-    // Over five pull requests those merged or closed are one fold.
+    // Over five pull requests those merged or closed are one link to their list.
     [{ because: 'x', pulls: many.slice(0, 5) }, 'To do | PR 1 merged, PR 2 open, PR 3 closed, PR 4 merged, PR 5 state not known: no answer', 'X.'],
-    [
-      { because: 'x', pulls: many },
-      'To do | PR 2 open, PR 5 state not known: no answer | 4 merged or closed PR 1 merged PR 3 closed PR 4 merged PR 6 merged',
-      'X.',
-    ],
+    [{ because: 'x', pulls: many }, 'To do | PR 2 open, PR 5 state not known: no answer, 4 merged or closed', 'X.'],
   ]
   const at = await page(lists(cases.map(([more], n) => item(`i${n}`, more))))
   for (const zone of ['UTC', 'America/Los_Angeles'])
@@ -4097,6 +4106,11 @@ test('an opened task says each of its facts once, in one line under its title, a
     } finally {
       process.env.TZ = 'UTC'
     }
+  assert.match(taskOf(at), /<a href="#goals\?task=[^"]*&#38;changes">4 merged or closed<\/a>/)
+  assert.match(
+    text(await within(at, '&changes')),
+    /^Earlier changes Other pull requests PR 1 merged .*PR 2 open .*PR 5 state not known: no answer PR 6 merged$/,
+  )
   // Without a Work it says that no step is recorded, or that the Host no longer holds those that were.
   const gone = await page(lists([item('new'), item('gone', { because: `the Host holds no Work ${a}` })]))
   for (const [id, says] of [
@@ -4104,7 +4118,7 @@ test('an opened task says each of its facts once, in one line under its title, a
     ['gone', 'The Host no longer holds the Works this task names.'],
   ] as const) {
     gone.go(`#goals?task=shop/${id}`)
-    assert.equal(seen(taskOf(gone)).at(-1), says)
+    assert.ok(seen(taskOf(gone)).includes(says))
   }
   // One that waits for the operator says its own state too, but not the Account at work, and links its pull request.
   const busyOne = item('a', {
@@ -4119,7 +4133,8 @@ test('an opened task says each of its facts once, in one line under its title, a
   const innerHTML = taskOf(await page(asks, { hash: '#goals?task=shop/a' }))
   assert.deepEqual(standing(innerHTML), {
     says: undefined,
-    facts: ['Waits for you, in progress', 'PR 41 open, PR 9 state not known: no destination', 'Running for 19 min'],
+    facts: ['Waits for you, in progress', 'PR 41 open, PR 9 state not known: no destination'],
+    used: ['Running for 19 min'],
   })
   assert.match(innerHTML, /<a href="https:\/\/example\.com\/shop\/pull\/41">PR 41<\/a>/)
   // In a reason only the pull request that the view names is a link: not item#41, nor a number that was cut.
@@ -4131,7 +4146,7 @@ test('an opened task says each of its facts once, in one line under its title, a
   assert.equal(occurrences('<a href="https://example.com/shop/pull/41">', reason!), 1)
 })
 
-test('the only change of a task has no name of its own, and of two the one that runs is shown; the one that was pressed stays so over a read', async () => {
+test('the only change of a task has no name of its own, and of two the one that runs is shown; the one that its address names stays so over a read', async () => {
   const work = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]])
   const shown = lists([item('a', { works: [oneWork(1)] })])
   const at = await page(shown, { item: async () => ({ status: 200, body: { works: [work] } }), hash: '#goals?task=shop/a' })
@@ -4140,17 +4155,21 @@ test('the only change of a task has no name of its own, and of two the one that 
     Object.assign(shown, next)
     at.press({ now: '1' })
     await at.settle()
-    return [/id="shown-change"[^>]*>([^<]*)</.exec(taskOf(at))?.[1], ...changesOf(taskOf(at)).map(([, line]) => line)]
+    return [text(/<h2>([\s\S]*?)<\/h2>/.exec(taskOf(at))![1]!), ...changesOf(await within(at, '&changes')).map(([, line]) => line)]
   }
-  // The title that the list of Works gives it.
-  const RUNS_AS = 'Which CSV dialects do spreadsheets read?'
-  assert.deepEqual([await name(), stepLines(taskOf(at)).length], [[undefined], 1])
-  assert.deepEqual(await name(lists([item('a', { works: [oneWork(2, 'running'), oneWork(1)] })])), [RUNS_AS, 'Title 1 Development 15/01'])
-  at.press({ shows: ref(1) })
-  assert.deepEqual(await name(), ['Title 1', `${RUNS_AS} Development, runs 15/01`])
+  assert.deepEqual([await name(), stepLines(taskOf(at)).length], [['shop A'], 1])
+  assert.doesNotMatch(taskOf(at), /Earlier changes/)
+  const both = lists([item('a', { works: [oneWork(2, 'running'), oneWork(1)] })])
+  assert.deepEqual(await name(both), ['shop A', 'Title 1 Development 15/01'])
+  assert.match(text(taskOf(at)), /Running .* Earlier changes 1$/)
+  at.go(`#goals?task=shop/a&change=${ref(1)}`)
+  at.press({ now: '1' })
+  await at.settle()
+  assert.match(text(taskOf(at)), /^shop Title 1 Succeeded Codex 1 How it went Writing Done /)
+  assert.doesNotMatch(text(taskOf(at)), /Running|Earlier changes/)
 })
 
-test('an opened task with one change says without a press why it was made, what changed and how it went: each step from the first to the last over its reviews and repairs, with its words, its day and why it failed', async () => {
+test('an opened task with one change says without a press how it went, what changed and why it was made, and its report each text as a whole: each step from the first to the last over its reviews and repairs, with its words, its day and why it failed', async () => {
   const day = (n: number, time: string) => `2026-01-${n}T${time}:00.000Z`
   const began = (work: any, step: number, at: string, summary?: string) => Object.assign(work.steps[step].attempts[0], { startedAt: at, summary })
   const works = [
@@ -4231,13 +4250,8 @@ test('an opened task with one change says without a press why it was made, what 
       ## shop A
       In progress
       PR 41 open
+      Codex 1, Claude 1
       Running for 2 days
-      Nothing is linked.
-      ### Why
-      Buyers ask for the tax .
-      The rest is for the Worker.
-      ### What changed
-      The receipt shows the tax.
       ### How it went
       13/01
       05:00 Writing
@@ -4246,34 +4260,59 @@ test('an opened task with one change says without a press why it was made, what 
       07:00 Review
       15/01
       08:20 Repair
-      08:30 Review 2 ! Failed: the <b>reader</b> gave up
+      08:30 Review 2 ! Failed
       > 08:50 Repair 2 Running
       Check 2 Not begun
-      + Details
-        #### Writing
-        Codex 1
-        It said more:
-        It stands below the sum. It has two digits.
-        A test holds it.
-        Ran the tests of the shop.
-        #### Check
-        Host
-        #### Review
-        Claude 1
-        Reviewed PR 41 at abcdef0 : one fault.
-        The tax is rounded twice. A long receipt shows it.
-        #### Repair
-        Codex 1
-        The tax is rounded once.
-        #### Review 2
-        Claude 1
-        One finding is open
-        #### Repair 2
-        Codex 1
+      ! Review 2: The <b>reader</b> gave up. One finding is open.
+      Nothing is linked.
+      ### What changed
+      The receipt shows the tax. It stands below the sum. It has two digits. A test holds it. Ran the tests of the shop.
+      ### Why
+      Buyers ask for the tax. The rest is for the Worker.
+      Full report
     `,
     )
-    // What was said stands apart from the line of figures above it.
-    assert.match(taskOf(at), /<p class="d">Codex 1<\/p><div class="whole">/)
+    const report = await reportOf(at)
+    reads(
+      report,
+      `
+      ## Full report
+      Development: Title 1
+      ### Steps
+      13/01
+      05:00 Writing
+      Codex 1
+      05:40 Check Passed
+      Host
+      14/01
+      07:00 Review
+      Claude 1
+      15/01
+      08:20 Repair
+      Codex 1
+      08:30 Review 2 ! Failed
+      Claude 1
+      > 08:50 Repair 2 Running
+      Codex 1
+      Check 2 Not begun
+      ### Why
+      Buyers ask for the tax .
+      The rest is for the Worker.
+      ### What changed
+      The receipt shows the tax.
+      It stands below the sum. It has two digits.
+      A test holds it.
+      Ran the tests of the shop.
+      ### What each Worker said
+      #### Review
+      Reviewed PR 41 at abcdef0 : one fault.
+      The tax is rounded twice. A long receipt shows it.
+      #### Repair
+      The tax is rounded once.
+      #### Review 2
+      ! The <b>reader</b> gave up. One finding is open.
+    `,
+    )
     at.dialog().close()
   }
   assert.equal(declared('.rest>.d+.whole'), 'margin-top:8px')
@@ -4281,52 +4320,63 @@ test('an opened task with one change says without a press why it was made, what 
   const bare = (summary?: string) =>
     shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) => Object.assign(one.steps[0].attempts[0], { summary }))
   for (const [work, workflow, parts] of [
-    [withTask(bare(' \n'), ' \n'), 'development', ['How it went']],
-    [withTask(bare(), 'Buyers ask.'), 'development', ['Why', 'How it went']],
-    [{ ...bare('It is so.'), workflow: 'research' }, 'research', ['How it went']],
+    [withTask(bare(' \n'), ' \n'), 'development', []],
+    [withTask(bare(), 'Buyers ask.'), 'development', ['Why']],
+    [{ ...bare('It is so.'), workflow: 'research' }, 'research', []],
   ] as const) {
     const one = await page(lists([item('a', { works: [oneWork(1, 'succeeded', { workflow })] })]), {
       item: async () => ({ status: 200, body: { works: [work] } }),
       hash: '#goals?task=shop/a',
     })
     await one.settle()
-    assert.deepEqual(
-      partsOf(taskOf(one)).map(([name]) => name),
-      parts,
-    )
+    const names = (html: string) => partsOf(html).map(([name]) => name)
+    assert.deepEqual(names(taskOf(one)), ['How it went', ...parts])
+    const report = await reportOf(one)
+    assert.deepEqual(names(report), ['Steps', ...parts, ...(workflow === 'research' ? ['What each Worker said'] : [])])
+    if (workflow === 'research') assert.match(report, /What each Worker said.*It is so\./)
   }
 })
 
-test('Why and What changed show two sentences, without a name of what was read, and the details have the rest; a text that says little more, a list and a block of code are not cut in two', async () => {
+test('Why and What changed show the words of the whole text, without a name of what was read and a heading above, in at most three lines, and the report has all of it', async () => {
   const more = 'This goes on for long enough that it is worth a press of the reader, who may want to know it.'
-  for (const [said, shown, rest, whole] of [
-    [`It has e.g. The tax. Two is so. ${more}`, 'It has e.g. The tax. Two is so.', more],
-    ['One is so. Two is so. Three is so.', 'One is so. Two is so. Three is so.'],
-    [more, more],
-    [`It adds:\n\n- One. It has a reason. It has two.\n- Two.\n\n${more}`, 'It adds: One. It has a reason. It has two. Two.', more],
-    [`One is so.\n\n\`\`\`\nRun it. Then go.\n\`\`\`\n\n${more}`, 'One is so.', `Run it. Then go. ${more}`],
-    ['## Summary\n\nThe tax stands.\n\nThe end.', 'The tax stands.', 'Summary The end.'],
+  for (const [said, shown, whole = said] of [
+    [`It has e.g. The tax. Two is so. ${more}`, `It has e.g. The tax. Two is so. ${more}`],
+    [`It adds:\n\n- One. It has a reason.\n- Two.\n\n${more}`, `It adds: One. It has a reason. Two. ${more}`, `It adds: One. It has a reason. Two. ${more}`],
+    ['One is so.\n\n```\nRun it. Then go.\n```', 'One is so. Run it. Then go.', 'One is so. Run it. Then go.'],
+    ['## Summary\n\nThe tax stands.\n\nThe end.', 'The tax stands. The end.', 'Summary The tax stands. The end.'],
     // The name of what was read, but not words that say more than it, also over a line that its writer broke.
-    ['Reviewed PR 41: one fault.\n\n- The tax is rounded twice.', 'One fault.', 'Reviewed PR 41: The tax is rounded twice.'],
-    ['Independent re-review of pull request #7 at `1a2b3c4d`. One fault.', 'One fault.', 'Independent re-review of pull request #7 at 1a2b3c4d .'],
-    ['Review of pull request #7 at 1a2b3c4d.', undefined, undefined, 'Review of pull request #7 at 1a2b3c4d.'],
-    ['Muse conversation ab12-cd34', undefined, undefined, 'Muse conversation ab12-cd34'],
+    [
+      'Reviewed PR 41: one fault.\n\n- The tax is rounded twice.',
+      'One fault. The tax is rounded twice.',
+      'Reviewed PR 41: one fault. The tax is rounded twice.',
+    ],
+    ['Independent re-review of pull request #7 at 1a2b3c4d. One fault.', 'One fault.'],
+    ['Review of pull request #7 at 1a2b3c4d.', undefined],
+    ['Muse conversation ab12-cd34', undefined],
     ...[
       'I could not review pull request #7: the files were missing.',
       'Two faults remain from review 2, both in the login.',
       'Review of PR #12 was not finished: the files were missing.',
       'My review of pull request #7 at 1a2b3c4d could not be completed.',
       'Reviewed PR 41 and cannot say that it is safe.',
-      'Review of pull request #7\nwas not finished.',
-    ].map((one) => [one, one.replace('\n', ' ')] as const),
-  ] as const) {
-    const work = shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) => (one.steps[0].attempts[0].summary = said))
-    const html = taskOf(await opensTask(work, 'succeeded'))
-    assert.equal(new Map(partsOf(html) as [string, string][]).get('What changed'), shown, said)
-    // The details of the step have what is not shown above, also the name that was left out, and only that.
-    const held = text(/<h4 class="hh">Writing<\/h4><p class="d">Codex 1<\/p>([\s\S]*?)<\/div><\/details>/.exec(html)![1]!)
-    assert.equal(held, whole ?? (rest === undefined ? '' : `It said more: ${rest}`), said)
+    ].map((one) => [one, one] as const),
+    ['Review of pull request #7\nwas not finished.', 'Review of pull request #7 was not finished.', 'Review of pull request #7 was not finished.'],
+  ] as [string, string | undefined, string?][]) {
+    const work = withTask(
+      shownWork(1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) => (one.steps[0].attempts[0].summary = said)),
+      `Asked.\n\n${more}`,
+    )
+    const at = await opensTask(work, 'succeeded')
+    const html = taskOf(at)
+    const parts = (one: string) => new Map(partsOf(one) as [string, string][])
+    assert.deepEqual([parts(html).get('What changed'), parts(html).get('Why')], [shown, `Asked. ${more}`], said)
+    // Each is the one paragraph that the style cuts.
+    assert.equal(occurrences('<p class="three">', html), shown ? 2 : 1)
+    const report = parts(await reportOf(at))
+    assert.deepEqual([report.get('What changed'), report.get('Why')], [whole, `Asked. ${more}`], said)
   }
+  // The style shows three lines and a sign that there is more.
+  for (const one of ['-webkit-line-clamp:3', 'overflow:hidden']) assert.ok(declared('.three').includes(one), one)
 })
 
 test('the text of a Worker and its evidence are drawn from Markdown: a list, a table of bars with its head from the words in brackets, one without, one with marks below its head, and none of two lines or items with one bar each; HTML stays text, and only an https address is a link', async () => {
@@ -4384,25 +4434,20 @@ test('the text of a Worker and its evidence are drawn from Markdown: a list, a t
   const shown = lists([item('a', { works: [oneWork(1)] })])
   const at = await page(shown, { item: async () => ({ status: 200, body: { works: [work] } }), hash: '#goals?task=shop/a' })
   await at.settle()
-  const html = taskOf(at)
+  const glance = taskOf(at)
+  const html = await reportOf(at)
   reads(
     html,
     `
-    ## shop A
-    To do
-    Nothing is linked.
-    ### Why
-    Asked by night@example.com, <img src=x>.
-    ### What changed
-    Done.
-    ### How it went
-    Writing
-    ### Asked for the writer's word
-    The receipt of night@example.com has <img src=x>. Writer: shown
-    + Details
-      #### Writing
+      ## Full report
+      Development: Title 1
+      ### Steps
+      Writing
       Codex 1
-      It said more:
+      ### Why
+      Asked by night@example.com, <img src=x>.
+      ### What changed
+      Done.
       One thing .
       A page ( https://example.com/a ) and a [trap](javascript:alert).
       Rows:
@@ -4428,13 +4473,17 @@ test('the text of a Worker and its evidence are drawn from Markdown: a list, a t
       | once | 1 s
       a | b | c
       d | e | f
-      #### The receipt of night@example.com has <img src=x>.
+      ### Asked for its writer says 1 of 1 shown
+      #### The receipt of night@example.com has <img src=x>. Writer: shown
       | File | Tests | Red
       | shop.ts | 4 | night@example.com
-  `,
+    `,
   )
   const frames = [...html.matchAll(/<div class="frame" id="([^"]*)" role="region" aria-label="[^"]*" tabindex="0"><table>/g)].map(([, id]) => id)
   assert.equal(new Set(frames).size, 6)
+  // At a glance its words alone stand there, in one paragraph.
+  assert.match(partsOf(glance).find(([name]) => name === 'What changed')![1]!, /^Done\. One thing\. A page and a trap\. Rows /)
+  assert.doesNotMatch(glance, /<table|<img|href="https:/)
   assert.ok(!html.includes('<img'), html)
   assert.deepEqual([...new Set([...html.matchAll(/<a href="([^"]*)"/g)].map(([, to]) => to))], ['https://example.com/a', 'https://example.com/t'])
 })
@@ -4546,7 +4595,7 @@ test('a task opens beside the list, and on a phone on a page of its own with the
   }
 })
 
-test('a task of several changes has a line for each but the one that is shown, with its pull request or its kind and its day; what runs or has an open pull request is first, and a press shows one with its reviews and repairs, the time and cost of all its steps, their Workers, what stopped them, what was published and the evidence', async () => {
+test('a task of several changes has in the list of the earlier ones a line for each but the one that is shown, with its pull request or its kind and its day; what runs or has an open pull request is first, and a press shows one as the task is shown, with its reviews and repairs, the time and cost of all its steps, their Workers, what stopped them, what was published and the evidence', async () => {
   const day = (n: number, more: object = {}) => ({
     startedAt: `2026-01-0${n}T10:00:00.000Z`,
     endedAt: `2026-01-0${n}T10:04:00.000Z`,
@@ -4624,84 +4673,119 @@ test('a task of several changes has a line for each but the one that is shown, w
   reads(
     html,
     `
-    ## shop A
-    To do
-    PR 290 merged, PR 300 open
-    Running for 9 days
-    $7.00 at API prices
-    Nothing is linked.
-    ### Title 6
-    Development, runs
-    ### How it went
-    06/01
-    > 10:00 Writing Running
-    Check Not begun
-    + Details
-      #### Writing
+      ## shop A
+      To do
+      PR 290 merged, PR 300 open
       Night
-    ### Other changes
-    Title 4 PR 300 open 15/01
-    Title 8 Repair 08/01
-    Title 7 Review 07/01
-    Title 5 Research 05/01
-    Title 1 PR 290 merged 15/01
-  `,
+      Running for 9 days
+      ### How it went
+      06/01
+      > 10:00 Writing Running
+      Check Not begun
+      Nothing is linked.
+      Full report
+      Earlier changes 5
+    `,
+  )
+  const list = await within(at, '&changes')
+  reads(
+    list,
+    `
+      ## Earlier changes
+      All 6 changes: 30 min, $7.00 at API prices
+      Title 4 PR 300 open 15/01
+      Title 8 Repair 08/01
+      Title 7 Review 07/01
+      Title 5 Research 05/01
+      Title 1 PR 290 merged 15/01
+    `,
   )
   const wrote4 = 'Night · Tokens 1.2K in, 30 out · 4 min · $1.00'
-  const shownAfter = (n: number) => {
-    at.press({ shows: ref(n) })
-    const lines = seen(taskOf(at))
-    return lines.slice(lines.indexOf('Nothing is linked.') + 1, lines.indexOf('### Other changes'))
+  const used4 = ['Night', 'Tokens 1.2K in, 30 out', '4 min', '$1.00']
+  const change = async (n: number) => {
+    at.go('#goals?task=shop/a')
+    at.go(plain(RegExp(`id="work-${ref(n)}" href="([^"]*)"`).exec(list)![1]!))
+    await at.settle()
+    return [taskOf(at), await reportOf(at)] as const
   }
   for (const [n, name, facts, day, step] of [
-    [4, 'Title 4', ['PR 300 open'], '04/01', 'Writing'],
-    [8, 'Title 8', ['Repair'], '08/01', 'Repair'],
-    [7, 'Title 7', ['Review'], '07/01', 'Review'],
-  ] as const)
-    assert.deepEqual(shownAfter(n), [`### ${name}`, ...facts, '### How it went', day, `10:00 ${step}`, '+ Details', `  #### ${step}`, `  ${wrote4}`])
-  assert.deepEqual(shownAfter(5).slice(-5), ['10:00 Report 1', 'Synthesis', '+ Details', '  #### Report 1', `  ${wrote4}`])
-  assert.deepEqual(
-    shownAfter(1),
-    seenAs(`
-    ### Title 1
-    PR 290 merged
-    ### How it went
-    01/01
-    10:00 Writing ! Says 1 of 4 shown, 1 left to the Check
-    Check Passed
-    02/01
-    10:00 Review
-    03/01
-    10:00 Repair ! Failed: refused <img src=x> at 07:30 14/01
-    ! Not published: no network
-    ### Asked for the writer's word, 2 not shown, 1 left to the Check
-    second ! Writer: not shown
-    none
-    third ! Writer: not shown
-    no network
-    first Writer: shown
-    fourth Not known
-    + Details
-      The whole change: 14 min · $3.00
-      #### Writing
+    [4, 'Title 4', ['Succeeded', 'PR 300 open'], '04/01', 'Writing'],
+    [8, 'Title 8', ['Succeeded'], '08/01', 'Repair'],
+    [7, 'Title 7', ['Succeeded'], '07/01', 'Review'],
+  ] as const) {
+    const [glance, whole] = (await change(n)).map(seen)
+    assert.deepEqual(glance, [`## shop ${name}`, ...facts, ...used4, '### How it went', day, `10:00 ${step}`, 'Full report'])
+    const kind = step === 'Writing' ? 'Development' : step
+    assert.deepEqual(whole, ['## Full report', `${kind}: ${name}`, '### Steps', day, `10:00 ${step}`, wrote4, 'Costs are at API prices.'])
+  }
+  assert.deepEqual(seen((await change(5))[1]).slice(-5), ['05/01', '10:00 Report 1', wrote4, 'Synthesis', 'Costs are at API prices.'])
+  const [glance, whole] = await change(1)
+  reads(
+    glance,
+    `
+      ## shop Title 1
+      Succeeded
+      PR 290 merged
+      Opus 5.6, Claude 1, Night
+      Tokens 3.6K in, 90 out
+      14 min
+      $3.00
+      ### How it went
+      01/01
+      10:00 Writing ! Says 1 of 4 shown, 1 left to the Check
+      Check Passed
+      02/01
+      10:00 Review
+      03/01
+      10:00 Repair ! Failed
+      ! Repair: Refused <img src=x> at 07:30 14/01.
+      ! Not published: no network
+      ### Asked for its writer says 1 of 4 shown, 2 not shown, 1 left to the Check
+      second ! Writer: not shown
+      none
+      third ! Writer: not shown
+      no network
+      fourth Not known
+      Full report
+    `,
+  )
+  reads(
+    whole,
+    `
+      ## Full report
+      Development: Title 1
+      ### Steps
+      01/01
+      10:00 Writing ! Says 1 of 4 shown, 1 left to the Check
       Opus 5.6 on Night · Tokens 1.2K in, 30 out · 4 min · $1.00
-      #### Check
+      Check Passed
       Host · 2 min
-      #### Review
+      02/01
+      10:00 Review
       Claude 1 · Tokens 1.2K in, 30 out · 4 min · $1.00
-      #### Repair
+      03/01
+      10:00 Repair ! Failed
       Night · Tokens 1.2K in, 30 out · 4 min · $1.00
+      Costs are at API prices.
+      ### What each Worker said
+      #### Repair
+      ! Refused <img src=x> at 07:30 14/01.
       Gave up
-      #### first
+      ### Asked for its writer says 1 of 4 shown, 2 not shown, 1 left to the Check
+      #### second ! Writer: not shown
+      none
+      #### third ! Writer: not shown
+      no network
+      #### first Writer: shown
       <b>proof</b>
-      #### fourth
+      #### fourth Not known
       Writer: left to the Check
       ran it alone
-  `),
+    `,
   )
-  // The pull request of a change stands above it with its link, and the comment there nowhere.
-  assert.match(taskOf(at), /id="shown-change"[\s\S]*<a href="https:\/\/github\.com\/example\/shop\/pull\/290">PR 290<\/a> merged/)
-  assert.doesNotMatch(html + taskOf(at), /example\.com\/c\/1|<img|<b>proof/)
+  // The pull request of a change stands below its name with its link, and the comment there nowhere.
+  assert.match(taskOf(at), /<div class="d facts">[\s\S]*<a href="https:\/\/github\.com\/example\/shop\/pull\/290">PR 290<\/a> merged/)
+  assert.doesNotMatch(html + list + taskOf(at) + (await reportOf(at)), /example\.com\/c\/1|<img|<b>proof/)
   // The programs of the Workflow that judges a product are the Host's: no Account, and no cost of theirs is missing.
   const judged = shownWork(
     7,
@@ -4714,37 +4798,38 @@ test('a task of several changes has a line for each but the one that is shown, w
       one.steps[1].attempts[0].usage = { costUsd: 2 }
     },
   )
-  assert.deepEqual(stepLines(taskOf(await opensTask(judged, 'succeeded'))), [
+  assert.deepEqual(stepLines(await reportOf(await opensTask(judged, 'succeeded'))), [
     ['Measuring', 'Done', 'Host, operations/measure'],
     ['Report', 'Done', 'Codex 1 · $2.00'],
   ])
 })
 
 /**
- * The steps of an opened change and their tries: the name and how it came out, then what the details say first of it, which is who did it,
- * its tokens, its time and its cost.
+ * The steps in the report of a change and their tries: the name, how it came out and what was used for it, which is who did it, its tokens,
+ * its time and its cost; then the same of each try, as what its Workers said has it.
  */
 const stepLines = (html: string) => {
-  const rest = (/<div class="rest">([\s\S]*?)<\/details>/.exec(html)?.[1] ?? '').split('<h4 class="hh">').slice(1)
+  const rest = (/What each Worker said<\/h3><div><div class="rest">([\s\S]*?)<\/div><\/section>/.exec(html)?.[1] ?? '').split('<h4 class="hh">').slice(1)
   const parts = new Map(rest.map((part) => part.split('</h4>') as [string, string]))
-  return [...html.matchAll(/<p class="sn">([^<]*)<\/p><p class="how[^>]*>([\s\S]*?)<\/p>/g)].flatMap(([, name, how]) => {
-    const held = parts.get(name!) ?? ''
-    const used = /^<p class="d">([^<]*)<\/p>/.exec(held)?.[1]
-    return [
+  return [...html.matchAll(/<p class="sn">([^<]*)<\/p><p class="how[^>]*>([\s\S]*?)<\/p>(?:<p class="used d">([^<]*)<\/p>)?/g)].flatMap(
+    ([, name, how, used]) => [
       [name!, text(how!), ...(used ? [text(used)] : [])],
-      ...[...held.matchAll(/<p class="try">([\s\S]*?)<\/p>(?:<p class="d">([^<]*)<\/p>)?/g)].map(([, one, by]) => [text(one!), ...(by ? [text(by)] : [])]),
-    ]
-  })
+      ...[...(parts.get(name!) ?? '').matchAll(/<p class="try">([\s\S]*?)<\/p>(?:<p class="d">([^<]*)<\/p>)?/g)].map(([, one, by]) => [
+        text(one!),
+        ...(by ? [text(by)] : []),
+      ]),
+    ],
+  )
 }
 /** The parts of an opened task by their headings, each with its text. */
 const partsOf = (html: string) =>
   [...html.matchAll(/<h3 class="hh">([^<]*)(?:<span[^>]*>[^<]*<\/span>)?<\/h3><div>([\s\S]*?)<\/div><\/section>/g)].map(([, name, held]) => [name, text(held!)])
 /** What a Task asks, as the dashboard adds it to a Work. */
 const withTask = <W extends object>(work: W, goal: string, needs: Record<string, string> = {}): W => Object.assign(work, { asked: { goal, needs } })
-/** What was asked for: how many of each there are, then the line of each criterion in their order. */
+/** What was asked for: how many of each there are, then the line of each criterion that stands there, in their order. */
 const criteriaOf = (html: string) => {
-  const part = /<h3 class="hh">(Asked for[\s\S]*?)<\/ul>/.exec(html)![1]!
-  return [text(part.split('</h3>')[0]!), ...[...part.matchAll(/<div class="line">([\s\S]*?)<\/div>/g)].map(([, line]) => text(line!))]
+  const part = /<h3 class="hh">(Asked for[\s\S]*?)<\/section>/.exec(html)![1]!
+  return [text(part.split('</h3>')[0]!), ...[...part.matchAll(/<(?:div|h4) class="line">([\s\S]*?)<\/(?:div|h4)>/g)].map(([, line]) => text(line!))]
 }
 const criteria = (...statuses: string[]) => ({
   status: 'done',
@@ -4752,7 +4837,7 @@ const criteria = (...statuses: string[]) => ({
   criteria: statuses.map((status, n) => ({ id: `c${n + 1}`, status, evidence: `proof ${n + 1} of night@example.com` })),
 })
 
-test('each criterion stands in a line by its requirement as the word of its writer, those that are not shown first with why, by the newest report of a change and its repairs; what is left to the Check or left out is counted', async () => {
+test('each criterion stands in a line by its requirement as the word of its writer, those that are not shown first with why, by the newest report of a change and its repairs; one that is shown stands in the report alone; what is left to the Check or left out is counted', async () => {
   const reported = (n: number, statuses: string[], state = 'succeeded') =>
     shownWork(n, [['implement', state, [[state, 'codex/1']]]], (one) =>
       Object.assign(one.steps[0].attempts[0], { report: criteria(...statuses), ...(state === 'failed' ? { reason: 'the second is not met' } : {}) }),
@@ -4765,39 +4850,52 @@ test('each criterion stands in a line by its requirement as the word of its writ
   reads(
     taskOf(at),
     `
-    ## shop A
-    To do
-    Nothing is linked.
-    ### Why
-    Sell.
-    ### How it went
-    Writing ! Says 2 of 3 shown: the second is not met
-    ### Asked for the writer's word, 1 not shown
-    The tax stands there. ! Writer: not shown
-    proof 2 of night@example.com
-    The sum of night@example.com is right. Writer: shown
-    c3 Writer: shown
-    + Details
-      #### Writing
+      ## shop A
+      To do
       Codex 1
-      #### The sum of night@example.com is right.
-      proof 1 of night@example.com
-      #### c3
-      proof 3 of night@example.com
-  `,
+      ### How it went
+      Writing ! Says 2 of 3 shown
+      ! Writing: The second is not met.
+      Nothing is linked.
+      ### Why
+      Sell.
+      ### Asked for its writer says 2 of 3 shown
+      The tax stands there. ! Writer: not shown
+      proof 2 of night@example.com
+      Full report
+    `,
   )
-  // The details stay open over a read.
-  at.emit('toggle', { dataset: { note: `details ${ref(1)}` }, open: true })
-  at.press({ now: '1' })
-  await at.settle()
-  assert.ok(seen(taskOf(at)).includes('- Details'))
+  reads(
+    await reportOf(at),
+    `
+      ## Full report
+      Development: Title 1
+      ### Steps
+      Writing ! Says 2 of 3 shown
+      Codex 1
+      ### Why
+      Sell.
+      ### What each Worker said
+      #### Writing
+      ! The second is not met.
+      ### Asked for its writer says 2 of 3 shown
+      #### The tax stands there. ! Writer: not shown
+      proof 2 of night@example.com
+      #### The sum of night@example.com is right. Writer: shown
+      proof 1 of night@example.com
+      #### c3 Writer: shown
+      proof 3 of night@example.com
+    `,
+  )
   const works = [reported(1, ['met', 'unmet']), reported(2, ['unmet', 'met'])]
   const repaired = await page(lists([item('a', { works: [oneWork(2, 'succeeded', { repairs: ref(1) }), oneWork(1)] })]), {
     item: async () => ({ status: 200, body: { works } }),
     hash: '#goals?task=shop/a',
   })
   await repaired.settle()
-  assert.deepEqual(criteriaOf(taskOf(repaired)), ["Asked for the writer's word, 1 not shown", 'c1 Writer: not shown', 'c2 Writer: shown'])
+  const counts = 'Asked for its writer says 1 of 2 shown'
+  assert.deepEqual(criteriaOf(taskOf(repaired)), [counts, 'c1 Writer: not shown'])
+  assert.deepEqual(criteriaOf(await reportOf(repaired)), [counts, 'c1 Writer: not shown', 'c2 Writer: shown'])
   // A repair may give an ID of the change to another requirement: both stand there. What it asks again in the same words has its newest report.
   const asked = [
     withTask(reported(1, ['met', 'unmet', 'unmet']), 'Sell.', { c1: 'The sum is right.', c2: 'The tax stands there.', c3: 'It is quick.' }),
@@ -4808,8 +4906,9 @@ test('each criterion stands in a line by its requirement as the word of its writ
     hash: '#goals?task=shop/a',
   })
   await other.settle()
-  assert.deepEqual(criteriaOf(taskOf(other)), [
-    "Asked for the writer's word, 1 not shown",
+  assert.deepEqual(criteriaOf(taskOf(other)), ['Asked for its writer says 3 of 4 shown', 'The tax stands there. Writer: not shown'])
+  assert.deepEqual(criteriaOf(await reportOf(other)), [
+    'Asked for its writer says 3 of 4 shown',
     'The tax stands there. Writer: not shown',
     'It is quick. Writer: shown',
     'The sum is right. Writer: shown',
@@ -4824,17 +4923,19 @@ test('each criterion stands in a line by its requirement as the word of its writ
     one.steps[0].attempts[0].report = criteria('unmet')
     one.steps[0].attempts[1].startedAt = '2026-01-15T08:14:00.000Z'
   })
-  assert.match(taskOf(await opensTask(again, 'running')), /<p class="sn">Writing<\/p><p class="how">Running, 2 tries<\/p>/)
+  assert.match(taskOf(await opensTask(again, 'running')), /<p class="sn">Writing<\/p><p class="how"[^>]*>Running, 2 tries<\/p>/)
   const met = (count: number) => Array<string>(count).fill('met')
   for (const [statuses, line, end] of [
-    [['check', ...met(50)], "Asked for the writer's word, 1 left to the Check, 1 left out", '1 more criterion'],
-    [['unmet', ...met(52)], "Asked for the writer's word, 1 not shown, 3 left out", '3 more criteria'],
+    [['check', ...met(50)], 'Asked for its writer says 49 shown, 1 left to the Check, 1 left out', '1 more criterion'],
+    [['unmet', ...met(52)], 'Asked for its writer says 49 shown, 1 not shown, 3 left out', '3 more criteria'],
     // One that is not shown is not among those left out.
-    [[...met(52), 'unmet'], "Asked for the writer's word, 1 not shown, 3 left out", '3 more criteria'],
+    [[...met(52), 'unmet'], 'Asked for its writer says 49 shown, 1 not shown, 3 left out', '3 more criteria'],
   ] as const) {
-    const innerHTML = taskOf(await opensTask(reported(1, [...statuses]), 'succeeded'))
-    const told = seen(innerHTML)
-    assert.deepEqual([criteriaOf(innerHTML)[0], told[told.indexOf('+ Details') - 1]], [line, end])
+    const one = await opensTask(reported(1, [...statuses]), 'succeeded')
+    for (const html of [taskOf(one), await reportOf(one)]) {
+      const told = seen(html).filter((said) => said !== 'Full report')
+      assert.deepEqual([criteriaOf(html)[0], told.at(-1)], [line, end])
+    }
   }
 })
 
@@ -4846,7 +4947,7 @@ const reading = (commit: string, words: Record<string, string>, important?: numb
   commit: commit.repeat(40),
   verdicts: Object.entries(words).map(([label, word]) => ({ label, word, evidence: `read ${commit} of night@example.com` })),
 })
-/** The dialog of a change of these Works, each after the first a review or a repair of it. */
+/** The page with the task open that has a change of these Works, each after the first a review or a repair of it. */
 const opensChange = async (works: any[]) => {
   const at = await page(
     lists([
@@ -4859,9 +4960,9 @@ const opensChange = async (works: any[]) => {
     { item: async () => ({ status: 200, body: { works } }), hash: '#goals?task=shop/a' },
   )
   await at.settle()
-  return taskOf(at)
+  return at
 }
-/** The lines of the part "Asked for" and of the details below it. */
+/** The lines of the part "Asked for" and of what stands below it. */
 const evidenceOf = (html: string) => {
   const lines = seen(html)
   return lines.slice(lines.findIndex((line) => line.startsWith('### Asked for'))).join('\n')
@@ -4885,9 +4986,9 @@ const readAlone = (n: number, reading: object, endedAt?: string) =>
     Object.assign(one.steps[0].attempts[0], { reading, endedAt })
   })
 
-test('a criterion is shown by the word of a reader: the newest met or not-met counts, by a review step or a review Work, and the details have it with its commit above the word of the writer', async () => {
+test('a criterion is shown by the word of a reader: the newest met or not-met counts, by a review step or a review Work, and the report has it with its commit above the word of the writer', async () => {
   const [c1, c2] = ['00000001/c1', '00000001/c2']
-  const own = "Asked for the writer's word"
+  const own = 'Asked for its writer says 1 of 1 shown'
   for (const [name, statuses, words, lines] of [
     ['no verdict', ['met'], [{}], [own, 'c1 Writer: shown']],
     ['met', ['met'], [{ [c1]: 'met' }], ['Asked for 1 of 1 shown', 'c1 Shown']],
@@ -4915,7 +5016,10 @@ test('a criterion is shown by the word of a reader: the newest met or not-met co
       ['a Work', [wroteAndRead(1, statuses), ...readings.map((one, n) => readAlone(n + 2, one))]],
     ] as const) {
       withTask(works[0]!, 'Sell.', asked)
-      assert.deepEqual(criteriaOf(await opensChange([...works])), lines, `${name}, by ${where}`)
+      const at = await opensChange([...works])
+      assert.deepEqual(criteriaOf(await reportOf(at)), lines, `${name}, by ${where}`)
+      // At a glance only what is not shown, or not known, has a line.
+      assert.deepEqual(criteriaOf(taskOf(at)), [lines[0], ...lines.slice(1).filter((line) => / (?:[Nn]ot shown|Not known)$/.test(line))], name)
     }
   }
   // Of a review step and a review Work the one that ended last is the newest, whichever Work began first.
@@ -4925,40 +5029,30 @@ test('a criterion is shown by the word of a reader: the newest met or not-met co
     [late, early, 'c1 Not shown'],
   ] as const) {
     const works = [wroteAndRead(1, ['met'], [reading('a', { [c1]: 'not-met' })], [step]), readAlone(2, reading('b', { [c1]: 'met' }), work)]
-    assert.equal(criteriaOf(await opensChange(works))[1], line)
+    assert.equal(criteriaOf(await reportOf(await opensChange(works)))[1], line)
   }
   const opened = await opensChange([
     wroteAndRead(1, ['met', 'met', 'met'], [reading('a', { [c1]: 'met', [c2]: 'not-met', '00000001/c3': 'unknown' }), reading('b', { [c1]: 'unknown' })]),
   ])
   assert.equal(
-    evidenceOf(opened),
+    evidenceOf(await reportOf(opened)),
     seenAs(`
     ### Asked for 1 of 3 shown, 1 not shown, 1 only the writer's word
-    c2 ! Not shown
+    #### c2 ! Not shown
+    Reader: not shown, at aaaaaaa
     read a of night@example.com
-    c1 Shown
-    c3 Writer: shown
-    + Details
-      #### Writing
-      Codex 1
-      #### Review
-      Codex 2
-      #### Review 2
-      Codex 2
-      #### c2
-      Reader: not shown, at aaaaaaa
-      Writer: shown
-      proof 2 of night@example.com
-      #### c1
-      Reader: shown, at aaaaaaa
-      read a of night@example.com
-      Writer: shown
-      proof 1 of night@example.com
-      #### c3
-      Reader: not known, at aaaaaaa
-      read a of night@example.com
-      Writer: shown
-      proof 3 of night@example.com
+    Writer: shown
+    proof 2 of night@example.com
+    #### c1 Shown
+    Reader: shown, at aaaaaaa
+    read a of night@example.com
+    Writer: shown
+    proof 1 of night@example.com
+    #### c3 Writer: shown
+    Reader: not known, at aaaaaaa
+    read a of night@example.com
+    Writer: shown
+    proof 3 of night@example.com
   `).join('\n'),
   )
 })
@@ -4971,7 +5065,7 @@ test('a verdict goes to the requirement of its own Work where a repair gives the
     withTask(wroteAndRead(3, ['met', 'met']), 'Mend.', { c1: 'The sum is right.', c2: 'The finding is closed.' }),
     readAlone(4, reading('b', { '00000001/c1': 'unknown', '00000003/c1': 'met', '00000003/c2': 'met' })),
   ]
-  const html = await opensChange(works)
+  const html = await reportOf(await opensChange(works))
   assert.deepEqual(criteriaOf(html), [
     'Asked for 3 of 4 shown',
     'The tax stands there. Not shown',
@@ -4979,7 +5073,7 @@ test('a verdict goes to the requirement of its own Work where a repair gives the
     'It is quick. Shown',
     'The finding is closed. Shown',
   ])
-  assert.match(text(html), / The sum is right\. Reader: shown, at bbbbbbb /)
+  assert.match(text(html), / The sum is right\. Shown Reader: shown, at bbbbbbb /)
 })
 
 test('below the criteria stands what the page does not have of their readers: verdicts left out, a review whose text or steps were not read; a criterion that only its reader names is shown', async () => {
@@ -4987,8 +5081,8 @@ test('below the criteria stands what the page does not have of their readers: ve
   const met = Array<string>(52).fill('met')
   const asked = Object.fromEntries(met.map((_, n) => [`c${n + 1}`, `c${n + 1}`]))
   const lines = async (works: any[]) =>
-    evidenceOf(await opensChange(works))
-      .split('\n+ Details')[0]!
+    evidenceOf(taskOf(await opensChange(works)))
+      .replace(/\nFull report$/, '')
       .split('\n')
   // The last is in no row of its writer and is not met: it has one by its reader, and is not counted as left out.
   const long = await lines([
@@ -5010,19 +5104,19 @@ test('below the criteria stands what the page does not have of their readers: ve
     [long.slice(0, 3), long.slice(-3)],
     [
       ["### Asked for 49 of 52 shown, 1 not shown, 1 not known, 1 only the writer's word", 'c52 ! Not shown', 'read a of night@example.com'],
-      ['c50 Writer: shown', 'c51 Not known', '5 verdicts of readers are not shown.'],
+      ['read a of night@example.com', 'c51 Not known', '5 verdicts of readers are not shown.'],
     ],
   )
   // Where its reader could not tell either, it is not known, as is one that nobody spoke of.
   const untold = await lines([withTask(wroteAndRead(1, met.slice(1), [reading('a', { '00000001/c51': 'unknown' })]), 'Sell.', asked)])
-  assert.deepEqual([untold[0], untold.at(-1)], ["### Asked for the writer's word, 2 not known", 'c52 Not known'])
+  assert.deepEqual([untold[0], untold.at(-1)], ['### Asked for its writer says 50 of 52 shown, 2 not known', 'c52 Not known'])
   const gone = await lines([wroteAndRead(1, ['met'], [{ commit: 'a'.repeat(40) }])])
-  assert.deepEqual([gone[0], gone.at(-1)], ["### Asked for the writer's word", 'The verdicts on aaaaaaa could not be read.'])
+  assert.deepEqual([gone[0], gone.at(-1)], ['### Asked for its writer says 1 of 1 shown', 'The verdicts on aaaaaaa could not be read.'])
   const failed = await lines([wroteAndRead(1, ['met']), { id: labelled(2), workflow: 'review', failed: 'no answer' }])
-  assert.deepEqual([failed[0], failed.at(-1)], ["### Asked for the writer's word", 'Not every Work was read: a verdict can be missing.'])
+  assert.deepEqual([failed[0], failed.at(-1)], ['### Asked for its writer says 1 of 1 shown', 'Not every Work was read: a verdict can be missing.'])
 })
 
-test('a step of several tries says how many, and the details have each with its hour, its reason and its own figures; what was not recorded is left out, and a sum that lacks one ends in "+", on a phone and in a wide window', async () => {
+test('a step of several tries says how many, and the report has each with its hour, its reason and its own figures; what was not recorded is left out, and a sum that lacks one ends in "+", on a phone and in a wide window', async () => {
   const worker = (ref: string, from: number, to: number, usage: object, more: object = {}) => ({
     id: `a-${from}`,
     status: 'succeeded',
@@ -5085,42 +5179,61 @@ test('a step of several tries says how many, and the details have each with its 
       `
       ## shop A
       To do
-      32 min+, $3.20+ at API prices
-      Nothing is linked.
+      Opus 5.6, claude-haiku-5-5-20260101, Claude 3, auto
+      Tokens 1.2M+ in, 1.1M+ cached, 30+ out
+      32 min+
+      $3.20+
       ### How it went
       15/01
       08:10 Writing Done, 2 tries
       08:18 Check Passed
       08:30 Review
       08:33 Repair Done, 2 tries
-      08:35 Check 2 ! Failed: exited with 1
+      08:35 Check 2 ! Failed
       08:40 Report
       08:44 Quotations
-      + Details
-        #### Writing
-        Opus 5.6 on Claude 3 · Tokens 1.2M+ in, 1.1M+ cached, 30+ out · 6 min · $2.10
-        Try 1 ! Failed
-        Opus 5.6 on Claude 3 · 1 min · $0.10
-        The Worker could not take it: overloaded
-        Gave up on the shelf after Kimi 2 and src/2
-        Try 2 Done
-        Began 08:12 · Opus 5.6 on Claude 3 · Tokens 1.2M in, 1.1M cached, 30 out · 5 min · $2.00
-        #### Check
-        Host · 12 min
-        #### Review
-        claude-haiku-5-5-20260101 on Claude 1 · 3 min · $0.60
-        #### Repair
-        Claude 3 · 2 min+ · $0.50+
-        Try 1 Done
-        Opus 5.6 on Claude 3 · 2 min · $0.50
-        Try 2 Lost, found at 08:59
-        Began 08:35 · Claude 3
-        #### Check 2
-        Host · 4 min
-        #### Report
-        auto on Web · 4 min
-        #### Quotations
-        Host, citations/quote · 1 min
+      ! Check 2: Exited with 1.
+      Nothing is linked.
+      Full report
+    `,
+    )
+    reads(
+      await reportOf(at),
+      `
+      ## Full report
+      Development: Title 1
+      ### Steps
+      15/01
+      08:10 Writing Done, 2 tries
+      Opus 5.6 on Claude 3 · Tokens 1.2M+ in, 1.1M+ cached, 30+ out · 6 min · $2.10
+      08:18 Check Passed
+      Host · 12 min
+      08:30 Review
+      claude-haiku-5-5-20260101 on Claude 1 · 3 min · $0.60
+      08:33 Repair Done, 2 tries
+      Claude 3 · 2 min+ · $0.50+
+      08:35 Check 2 ! Failed
+      Host · 4 min
+      08:40 Report
+      auto on Web · 4 min
+      08:44 Quotations
+      Host, citations/quote · 1 min
+      Costs are at API prices.
+      ### What each Worker said
+      #### Writing
+      Try 1 ! Failed
+      Opus 5.6 on Claude 3 · 1 min · $0.10
+      The Worker could not take it: overloaded
+      Gave up on the shelf after Kimi 2 and src/2
+      Try 2 Done
+      Began 08:12 · Opus 5.6 on Claude 3 · Tokens 1.2M in, 1.1M cached, 30 out · 5 min · $2.00
+      #### Repair
+      Try 1 Done
+      Opus 5.6 on Claude 3 · 2 min · $0.50
+      Try 2 Lost, found at 08:59
+      Began 08:35 · Claude 3
+      #### Check 2
+      ! Exited with 1.
     `,
     )
     at.dialog().close()
@@ -5129,7 +5242,9 @@ test('a step of several tries says how many, and the details have each with its 
   const bare = shownWork(2, [['implement', 'succeeded', []]], (one) => {
     one.steps[0].attempts = [worker('codex/1', 10, 14, { durationMs: 240_000 })]
   })
-  assert.equal(standing(taskOf(await opensTask(bare, 'succeeded'))).facts.at(-1), '4 min')
+  const free = await opensTask(bare, 'succeeded')
+  assert.deepEqual(standing(taskOf(free)).used, ['Codex 1', '4 min'])
+  assert.doesNotMatch(await reportOf(free), /API prices/)
   // Why a step failed or is open again: its own reason, or that its Worker was not there; and a cost below a cent is not $0.00. Without
   // a try the line says the whole reason once, also where the server cut it; a step that runs says since when.
   const reason = `no Worker is left ${'for this shelf '.repeat(60)}`
@@ -5143,18 +5258,24 @@ test('a step of several tries says how many, and the details have each with its 
   Object.assign(open.steps[3]!.attempts[0]!, { startedAt: '2026-01-15T08:14:00.000Z' })
   Object.assign(open, { status: 'failed', reason: `step reports-1.report failed: ${reason}` })
   open.steps[1]!.reason = reason
-  const odd = taskOf(await opensTask(detail(open, 'Odd', ['reports-2.report-0']), 'running'))
+  const oddly = await opensTask(detail(open, 'Odd', ['reports-2.report-0']), 'running')
+  const odd = await reportOf(oddly)
   assert.deepEqual(
     stepLines(odd).map((line) => line.join(' ').replace(/for this shelf .*…/, '…')),
     [
-      'Writing Not finished: the Worker could not take it: quota',
+      'Writing Not finished Codex 1 · under $0.01',
       'Try 1 Failed Codex 1 · under $0.01',
-      'Report 1 Failed: no Worker is left …',
+      'Report 1 Failed',
       'Report 2 Not confirmed stopped Codex 1',
       'Check Running Host',
     ],
   )
-  assert.equal(occurrences('o Worker is left', odd), 1)
+  for (const html of [taskOf(oddly), odd]) {
+    assert.equal(occurrences('o Worker is left', html), 1)
+    assert.match(text(html), /The Worker could not take it: quota\./)
+  }
+  // Below the steps the reason stands as it came.
+  assert.match(taskOf(oddly), /<b>Report 1:<\/b> No Worker is left (?:for this shelf )+/)
 })
 
 test('a task shows 10 changes and 10 more on a press, asks once for the Works that were not read, at most 50 at a time, and says when a read failed or did not come and that one can be asked for again', async () => {
@@ -5182,6 +5303,7 @@ test('a task shows 10 changes and 10 more on a press, asks once for the Works th
     at.turn(phone)
     const here = () => text(taskOf(at))
     const rows = () => changesOf(taskOf(at)).length
+    const change = (n: number) => `#goals?task=shop/a&change=${ref(n)}`
     const asked: string[] = []
     /** Press this, and see what is asked for, and what the task says then. */
     const see = async (act: () => unknown, works: string | undefined, says: RegExp, not = /Reading/) => {
@@ -5200,11 +5322,11 @@ test('a task shows 10 changes and 10 more on a press, asks once for the Works th
       assert.match(here(), says)
       assert.doesNotMatch(here(), not)
     }
-    await see(() => at.go('#goals?task=shop/a'), ids(50, 41), /Last 10 changes: 2 min\+ .* Show older \(2 more\)/)
+    await see(() => at.go('#goals?task=shop/a&changes'), ids(50, 41), /The last 10 changes: 2 min\+ .* Show older \(2 more\)/)
     assert.equal(rows(), 9)
-    at.press({ shows: ref(49) })
+    at.go(change(49))
     assert.match(here(), /Its steps could not be read: gone\./)
-    at.press({ shows: ref(50) })
+    at.go('#goals?task=shop/a&changes')
     reply = async () => ({ status: 500, body: {} })
     await see(() => at.press({ older: '1' }), ids(40, 39), /The Works could not be read: the dashboard answered 500\. Read again/)
     reply = async () => ({ status: 200, body: { failed: 'the read took over 60 s' } })
@@ -5212,13 +5334,13 @@ test('a task shows 10 changes and 10 more on a press, asks once for the Works th
     reply = async () => ({ status: 404, body: {} })
     await see(() => at.press({ older: '1' }), ids(40, 39), /The Works could not be read: the dashboard no longer lists this task\. Read again/)
     reply = async (query) => answers(query)
-    await see(() => at.press({ older: '1' }), ids(40, 39), /How|Title/, /could not be read: the|Show older|Last \d+ changes/)
+    await see(() => at.press({ older: '1' }), ids(40, 39), /All 12 changes/, /could not be read: the|Show older|last \d+ changes/)
     assert.equal(rows(), 11)
     // One that began since can be read without choosing the task again: with all that are shown.
     Object.assign(list, lists([item('a', { works: [oneWork(60), ...works] })], {}, noneRuns))
-    await see(() => at.press({ now: '1' }), undefined, /Other changes/)
-    await see(() => at.press({ shows: ref(60) }), undefined, /Its steps were not read/)
-    await see(() => at.press({ older: 'again' }), `${ref(60)},${ids(50, 39)}`, /Title 60/, /were not read/)
+    await see(() => at.press({ now: '1' }), undefined, /All 13 changes/)
+    await see(() => at.go('#goals?task=shop/a'), undefined, /Its steps were not read/)
+    await see(() => at.press({ older: 'again' }), `${ref(60)},${ids(50, 39)}`, /^shop A To do .*Earlier changes 12$/, /were not read/)
   }
   // One change of more Works than the server answers at once.
   const round = [...Array.from({ length: 60 }, (_, n) => oneWork(160 - n, 'succeeded', { reviews: ref(1) })), oneWork(1)]
@@ -5241,10 +5363,18 @@ test('a task shows 10 changes and 10 more on a press, asks once for the Works th
   const first = await page(both, { item: async (query) => answers(query), hash: '#goals?task=shop/a' })
   await first.settle()
   assert.equal(new URLSearchParams(first.asked[0]).get('works'), `${ref(80)},${ref(69)},${ids(79, 72)}`)
-  assert.deepEqual(
-    [/id="shown-change"[^>]*>([^<]*)</.exec(taskOf(first))![1], ...changesOf(taskOf(first)).slice(0, 2)],
-    ['Title 80', ['', 'Title 69 PR 7 open 15/01'], ['', 'Title 79 Development 15/01']],
-  )
+  assert.deepEqual(changesOf(await within(first, '&changes')).slice(0, 2), [
+    ['', 'Title 69 PR 7 open 15/01'],
+    ['', 'Title 79 Development 15/01'],
+  ])
+  // One that is older than those that are read is read where its address is opened.
+  const deep = await page(lists([item('a', { works: old })], {}, noneRuns), {
+    item: async (query) => answers(query),
+    hash: `#goals?task=shop/a&change=${ref(69)}`,
+  })
+  await deep.settle()
+  assert.match(new URLSearchParams(deep.asked[0]).get('works')!, RegExp(ref(69)))
+  assert.match(text(taskOf(deep)), /^shop Title 69 Succeeded /)
 })
 
 test('each Check reads as it ended and the Verdict stands at its own; a round counts from 2, a Work that ended has no step to come, and earlier tries are counted', async () => {
@@ -5257,7 +5387,7 @@ test('each Check reads as it ended and the Verdict stands at its own; a round co
       },
     )
     const at = await opensTask({ ...many, status }, status)
-    return stepLines(taskOf(at)).map(([name, how, used]) => [name, how, / · (.*)/.exec(used ?? '')?.[1]].filter(Boolean).join(' '))
+    return stepLines(await reportOf(at)).map(([name, how, used]) => [name, how, / · (.*)/.exec(used ?? '')?.[1]].filter(Boolean).join(' '))
   }
   const [first, second] = ['check', 'check-1']
   // The Host gives the Verdict of the newest Check alone, and one that ended without a Verdict leaves that of the Check before it.
@@ -5298,15 +5428,12 @@ test('each Check reads as it ended and the Verdict stands at its own; a round co
   // It began when its first try did, also where that is not shown, and where that is not known it says so.
   const first22 = tried.steps[0]!
   assert.equal(first22.attempts.length, 20)
-  assert.match(
-    text(taskOf(await opensTask({ ...tried, steps: [{ ...first22, began: undefined }] }, 'succeeded'))),
-    /Check Failed, 22 tries\. It is not known when it began/,
-  )
+  assert.match(text(taskOf(await opensTask({ ...tried, steps: [{ ...first22, began: undefined }] }, 'succeeded'))), /Check Failed, 22 tries\. Start not known/)
   const since = { ...tried, steps: [{ ...first22, began: '2026-01-15T07:10:00.000Z' }] }
   assert.deepEqual(timeline(taskOf(await opensTask(since, 'succeeded'))), ['15/01', '07:10 | Check | ! Failed, 22 tries'])
   assert.match(
-    text(taskOf(await opensTask(since, 'succeeded'))),
-    /Check Failed, 22 tries Details Check Host 2 earlier Attempts not shown\. Try 3 Lost Host Try 4 .* Try 22 Failed Host/,
+    text(await reportOf(await opensTask(since, 'succeeded'))),
+    /Check Failed, 22 tries Host What each Worker said Check 2 earlier Attempts not shown\. Try 3 Lost Host Try 4 .* Try 22 Failed Host/,
   )
   const old = await opensTask({ id: ref(1), failed: 'Tool work_show not found', missing: true } as never, 'succeeded')
   assert.match(taskOf(old), /<p class="bad">Its steps could not be read: Tool work_show not found\.<\/p>/)
@@ -5327,7 +5454,7 @@ test('a text and the Works of a task that never come end with a reason after the
       'view',
       { older: '1' },
       { works: [work] },
-      / Writing Done$/,
+      / Writing Done .*Full report$/,
     ],
   ] as const) {
     reply = never
@@ -5362,7 +5489,7 @@ test('an opened task follows the newer state of its Works, says when the list is
   const at = await page(shown, { item: async () => ({ status: 200, body: { works: [work] } }) })
   at.go(linkOf(wholeList(at), 'a'))
   await at.settle()
-  assert.match(text(taskOf(at)), / Waiting for a free Slot Asked for /)
+  assert.match(text(taskOf(at)), / Waiting for a free Slot .*Asked for its writer says 50 shown, 1 left out 1 more criterion /)
   Object.assign(shown, lists([item('a', { works: [oneWork(1, 'failed')] })]))
   at.press({ now: '1' })
   await at.settle()
@@ -6158,7 +6285,7 @@ test('a read keeps the place of each column and of a table that a Worker wrote, 
     ['#home', [0, 0], [70, 71]],
     ['#goals', [0, 0], [70, 71]],
     // The list keeps its place beside what is opened from it.
-    ['#goals?task=shop/a', [70, 0, 0], [70, 71, 72]],
+    ['#goals?task=shop/a&report', [70, 0, 0], [70, 71, 72]],
   ] as const) {
     at.go(hash)
     await at.settle()
@@ -6456,7 +6583,7 @@ test('the ID of a Work in the text of a question, a task or an answer reads "a W
   assert.ok(text(sheet!).startsWith(`Home Shall a Work be repaired? shop Asked 2 h ago Recommended: yes, ${words}. You answer`), text(sheet!))
   assert.ok(!at('#goals').includes(id))
   at.go('#goals?task=shop/t')
-  assert.match(text(taskOf(at)), /^shop Look at a Work once To do 1 Work runs\. Mend what a Work left\. /)
+  assert.match(text(taskOf(at)), /^shop Look at a Work once To do The Works are not known: .* 1 Work runs\. Mend what a Work left\.$/)
   at.press({ answer: 'w-0000000000000005' })
   await at.settle()
   assert.equal(text(at.byId('whole').innerHTML), `Of the answer ${words} .`)
@@ -6755,7 +6882,7 @@ test('the task beside the list of Work stays while Home is looked at and is read
     at.go(hash)
     at.press({ now: '1' })
     await at.settle()
-    assert.match(pane(), /^shop Busy In progress .*How it went .*Writing .*Codex 1/)
+    assert.match(pane(), /^shop Busy In progress .*Codex 1 .*How it went .*Writing /)
     at.go('#home')
   }
   assert.deepEqual(at.asked, [`project=shop&item=Busy&works=${ref(2)}`])
@@ -7328,8 +7455,8 @@ test('a row of a goal says one word alone, and a Topic in a word or two how far 
 const timeline = (html: string) =>
   [
     ...html
-      .split('How it went')[1]!
-      .split('</section>')[0]!
+      .split('<ol class="timeline')[1]!
+      .split('</ol>')[0]!
       .matchAll(/<li class="day"><span class="at">([^<]*)<|<li([^>]*)><span class="at">([^<]*)<\/span><div>([\s\S]*?)<\/div><\/li>/g),
   ].map(([, day, of, hour, held]) => {
     if (day) return day
@@ -7348,7 +7475,7 @@ const openedOnce = (html: string, where: string) =>
       const [line, held] = rest.split('</summary>')
       assert.ok(held?.includes('</details>'), `at ${where} "${text(line!)}" holds another part that opens`)
       const inside = held!.split('</details>')[0]!
-      assert.doesNotMatch(inside, /data-(?:more|older|rest|shows)=/, `at ${where} "${text(line!)}" holds a press for more`)
+      assert.doesNotMatch(inside, /data-(?:more|older|rest)=/, `at ${where} "${text(line!)}" holds a press for more`)
       return text(line!.replace(/<span class="(?:d|st)">[\s\S]*?<\/span>/g, ''))
     })
 
@@ -7427,7 +7554,7 @@ test('on no page does a part that opens lie in another one that opens, and every
         const next = plain(to!)
         if (!seenOnes.has(next)) seenOnes.add(next), todo.push([next])
       }
-      return [...html.matchAll(/<button [^>]*data-(open|rest|quota|acc|insight|point|answer|begin|shows|more|older)="([^"]*)"/g)].map(
+      return [...html.matchAll(/<button [^>]*data-(open|rest|quota|acc|insight|point|answer|begin|more|older)="([^"]*)"/g)].map(
         ([, kind, value]) => [kind!, plain(value!)] as const,
       )
     }
@@ -7435,6 +7562,7 @@ test('on no page does a part that opens lie in another one that opens, and every
     for (let way = todo.shift(); way; way = todo.shift()) {
       const [hash, ...presses] = way as [string, ...(readonly [string, string])[]]
       kinds.add(hash.replace(/=.*/, ''))
+      for (const [, part] of hash.matchAll(/&(report|changes|change)\b/g)) kinds.add(`task ${part}`)
       if (at.dialog().open) at.dialog().close()
       at.go(hash)
       await at.settle()
@@ -7443,6 +7571,8 @@ test('on no page does a part that opens lie in another one that opens, and every
         await at.settle()
       }
       const html = at.byId('view').innerHTML + (at.dialog().open ? at.dialog().innerHTML : '')
+      // Nothing of an opened task folds.
+      if (hash.startsWith('#goals?task=')) assert.doesNotMatch(taskOf(at), /<details|data-(?:more|rest|shows)=/, way.join(', '))
       for (const [kind, value] of await look(html, way.join(', '))) {
         const name = `${kind} ${value}`
         if (seenOnes.has(name)) continue
@@ -7460,20 +7590,20 @@ test('on no page does a part that opens lie in another one that opens, and every
     '#goals?task',
     '#goals?topic',
     '#goals?direction',
+    'task report',
+    'task changes',
+    'task change',
     '#operations?limit',
     '#operations?limits',
     '#operations?product',
     '#operations?schedule',
   ])
     assert.ok(kinds.has(one), `${one} of ${[...kinds].join()}`)
-  for (const one of ['quota', 'acc', 'insight', 'answer', 'shows']) assert.ok(kinds.has(one), `${one} of ${[...kinds].join()}`)
-  assert.deepEqual(
-    [...folds].sort(),
-    ['Contents', 'Details', 'N merged or closed', 'N still running', 'Sign in again', 'Something more may wait', 'Websites'].sort(),
-  )
+  for (const one of ['quota', 'acc', 'insight', 'answer']) assert.ok(kinds.has(one), `${one} of ${[...kinds].join()}`)
+  assert.deepEqual([...folds].sort(), ['Contents', 'N still running', 'Sign in again', 'Something more may wait', 'Websites'].sort())
 })
 
-test('an opened task says at a glance its state and its goal, how each step came out with why one failed, and of each criterion whether it was shown; one row "Details" has the rest, and nothing is said twice', async () => {
+test('an opened task says at a glance its state and its goal, how each step came out with why one failed, and each criterion that is not shown; the report has each text as a whole with the evidence', async () => {
   const more = 'This goes on for long enough that it is worth a press of the reader, who may want to know it.'
   const goal = { goal: 'shop/orders' }
   const work = withTask(
@@ -7530,49 +7660,69 @@ test('an opened task says at a glance its state and its goal, how each step came
       ## shop Own
       Waits for you, waiting
       Goal: Fewer <i>lost orders
-      4 min+, $1.00+ at API prices
-      Nothing is linked.
-      ### Why
-      Buyers ask. They wait.
-      ### What changed
-      The tax stands. A test holds it.
+      Opus 5.6, Claude 1
+      Tokens 1.2K+ in, 30+ out
+      4 min+
+      $1.00+
       ### How it went
       Writing ! Says 1 of 4 shown, 1 left to the Check
       Check Passed
-      Review ! Failed, 2 tries: gave up 2
-      ### Asked for the writer's word, 2 not shown, 1 left to the Check, 1 not known
+      Review ! Failed, 2 tries
+      ! Review: Gave up 2.
+      You are asked: Which way?
+      Nothing is linked.
+      ### What changed
+      The tax stands. A test holds it. This goes on for long enough that it is worth a press of the reader, who may want to know it. The last words.
+      ### Why
+      Buyers ask. They wait. This goes on for long enough that it is worth a press of the reader, who may want to know it.
+      ### Asked for its writer says 1 of 5 shown, 2 not shown, 1 left to the Check, 1 not known
       The tax stands. ! Writer: not shown
-      No test. It was late.
+      No test. It was late. This goes on for long enough that it is worth a press of the reader, who may want to know it.
       It is quick. ! Writer: not shown
       No network.
-      The sum is right. Writer: shown
       The Check passes. Not known
       Nobody spoke of it. Not known
-      + Details
-        #### Why, the rest
-        ${more}
-        #### Writing
-        Opus 5.6 on Codex 1 · Tokens 1.2K in, 30 out · 4 min · $1.00
-        It said more:
-        ### Summary
-        ${more}
-        The last words.
-        #### Check
-        Host
-        #### Review
-        Claude 1
-        Try 1 ! Failed
-        Claude 1
-        Gave up 1
-        Try 2 ! Failed
-        Claude 1
-        #### The tax stands.
-        ${more}
-        #### The sum is right.
-        shop.ts has it.
-        #### The Check passes.
-        Writer: left to the Check
-        Ran it alone.
+      Full report
+    `,
+    )
+    reads(
+      await reportOf(at),
+      `
+      ## Full report
+      Development: Title 1
+      ### Steps
+      Writing ! Says 1 of 4 shown, 1 left to the Check
+      Opus 5.6 on Codex 1 · Tokens 1.2K in, 30 out · 4 min · $1.00
+      Check Passed
+      Host
+      Review ! Failed, 2 tries
+      Claude 1
+      Costs are at API prices.
+      ### Why
+      Buyers ask. They wait. This goes on for long enough that it is worth a press of the reader, who may want to know it.
+      ### What changed
+      ### Summary
+      The tax stands. A test holds it. This goes on for long enough that it is worth a press of the reader, who may want to know it.
+      The last words.
+      ### What each Worker said
+      #### Review
+      ! Gave up 2.
+      Try 1 ! Failed
+      Claude 1
+      Gave up 1
+      Try 2 ! Failed
+      Claude 1
+      ### Asked for its writer says 1 of 5 shown, 2 not shown, 1 left to the Check, 1 not known
+      #### The tax stands. ! Writer: not shown
+      No test. It was late. This goes on for long enough that it is worth a press of the reader, who may want to know it.
+      #### It is quick. ! Writer: not shown
+      No network.
+      #### The sum is right. Writer: shown
+      shop.ts has it.
+      #### The Check passes. Not known
+      Writer: left to the Check
+      Ran it alone.
+      #### Nobody spoke of it. Not known
     `,
     )
   }
@@ -7588,7 +7738,102 @@ test('an opened task says at a glance its state and its goal, how each step came
   }
 })
 
-test('a task with eleven changes shows the newest, or the one that runs, and each other one in a line with its pull request, its state and its day; a press shows that one in its place, also after a read', async () => {
+test('an opened task has two lines of facts below its name, then its steps before any other text, the newest twelve alone; what waits for the operator and why a step failed stand whole above the other texts', async () => {
+  const usage = (costUsd?: number) => ({ durationMs: 60_000, inputTokens: 1_400_000, cacheReadTokens: 1_320_000, outputTokens: 13_700, costUsd })
+  /** A change of so many steps, each by one of these Accounts and with a cost where it is given. */
+  const change = (count: number, by: string[], costs: (number | undefined)[], model = 'claude-sonnet-5-6') =>
+    withTask(
+      shownWork(
+        1,
+        Array.from({ length: count }, (_, n): any => [n ? `review-${n}` : 'implement', 'succeeded', [['succeeded', by[n % by.length]!]]]),
+        (one) =>
+          one.steps.forEach((step: any, n: number) =>
+            Object.assign(step.attempts[0], {
+              model,
+              usage: usage(costs[n % costs.length]),
+              startedAt: `2026-01-15T05:${10 + n}:00.000Z`,
+              summary: 'It is so.',
+            }),
+          ),
+      ),
+      'Asked.',
+    )
+  const opens = async (work: any, more: object = {}, asked: object[] = []) => {
+    const at = await page(
+      lists(
+        [item('a', { works: [oneWork(1)], pulls: [pullAt(41)], because: '#41 is open', ...more })],
+        names({ 'codex/1': { label: 'Development' } }),
+        (answer) => {
+          noneRuns(answer)
+          answer.operator.asked.items = asked
+        },
+      ),
+      { item: async () => ({ status: 200, body: { works: [work] } }), hash: '#goals?task=shop/a' },
+    )
+    await at.settle()
+    return at
+  }
+  const tokens = 'Tokens 4.2M in, 3.96M cached, 41.1K out'
+  for (const [by, costs, used] of [
+    [['codex/1'], [3], ['Sonnet 5.6 on Development', tokens, '3 min', '$9.00']],
+    // Of two Accounts the models stand alone, and a sum that lacks a part says so.
+    [
+      ['codex/1', 'claude-code/2'],
+      [4.9, undefined],
+      ['Sonnet 5.6', tokens, '3 min', '$9.80+'],
+    ],
+  ] as [string[], (number | undefined)[], string[]][]) {
+    const at = await opens(change(3, by, costs))
+    const told = standing(taskOf(at))
+    assert.deepEqual([told.facts, told.used], [['To do', 'PR 41 open'], used])
+    assert.match(
+      taskOf(at),
+      /^<h2[^>]*>[\s\S]*?<\/h2><div class="d facts">[\s\S]*?<div class="d facts used">(?:<div>[^<]*<\/div>)+<\/div><div class="behind glance"><section><h3 class="hh">How it went/,
+    )
+    // No figure of them stands again on that page.
+    for (const one of used) assert.equal(occurrences(one, text(taskOf(at))), 1, one)
+    assert.doesNotMatch(text(taskOf(at)).split('How it went')[1]!, /\$|Tokens|Sonnet| min\b/)
+  }
+  // A Work that was not read lacks in each sum, and is not told as none.
+  const half = await page(lists([item('a', { works: [oneWork(2, 'succeeded', { repairs: ref(1) }), oneWork(1)] })], {}, noneRuns), {
+    item: async () => ({ status: 200, body: { works: [change(1, ['codex/1'], [1]), { id: ref(2), failed: 'gone' }] } }),
+    hash: '#goals?task=shop/a',
+  })
+  await half.settle()
+  assert.deepEqual(standing(taskOf(half)).used, ['Sonnet 5.6', 'Tokens 1.4M+ in, 1.32M+ cached, 13.7K+ out', '1 min+', '$1.00+'])
+  // Of twelve steps all stand there; of fifteen the newest twelve, and a row for the rest leads to the report, which has each.
+  for (const [count, first, row] of [
+    [12, 'Writing', ''],
+    [15, 'Review 3', '3 earlier steps '],
+  ] as const) {
+    const at = await opens(change(count, ['codex/1'], [1]))
+    const lines = timeline(taskOf(at))
+    assert.deepEqual([lines.length, lines[1]!.split(' | ')[1]], [13, first])
+    assert.ok(text(taskOf(at)).includes(`How it went ${row}15/01 `), text(taskOf(at)))
+    assert.equal(/<a class="it" id="to-earlier" href="#goals\?task=shop\/a&#38;report"/.test(taskOf(at)), count > 12)
+    assert.equal(timeline(await reportOf(at)).length, count + 1)
+  }
+  // A step is one line: what it has no room for ends with a sign of that, and is whole in the report.
+  for (const one of ['white-space:nowrap', 'text-overflow:ellipsis', 'overflow:hidden']) assert.ok(declared('.timeline .how').includes(one), one)
+  assert.match(declared('.timeline.all .how'), /white-space:normal/)
+  // Why it failed and what is asked stand whole, however long, before what changed and why.
+  const long = `the shelf is ${'very '.repeat(60)}full`
+  const failed = change(2, ['codex/1'], [1])
+  Object.assign(failed, { status: 'failed', reason: `step review-1 failed: ${long}` })
+  Object.assign(failed.steps[1]!, { state: 'failed' })
+  Object.assign(failed.steps[1]!.attempts[0]!, { status: 'failed', reason: long })
+  const at = await opens(failed, { works: [oneWork(1, 'failed')] }, [questionOf(`Shall ${long} stay?`, { item: 'a' })])
+  const html = taskOf(at)
+  assert.deepEqual(
+    [...html.matchAll(/<section><h3 class="hh">([^<]*)|<div class="(told)">/g)].map(([, name, told]) => name ?? told),
+    ['How it went', 'told', 'What changed', 'Why'],
+  )
+  const told = /<div class="told">([\s\S]*?)<\/div>/.exec(html)![1]!
+  assert.match(text(told), RegExp(`^Review: The${long.slice(3)}\\. You are asked: Shall ${long} stay\\?`))
+  assert.doesNotMatch(told, /class="three/)
+})
+
+test('a task with eleven changes shows the newest, or the one that runs, and each other one in a line with its pull request, its state and its day; a press shows that one as the task is shown, also after a read, and each page has the way back to what it came from', async () => {
   const works = Array.from({ length: 11 }, (_, n) =>
     shownWork(n + 1, [['implement', 'succeeded', [['succeeded', 'codex/1']]]], (one) =>
       Object.assign(one.steps[0].attempts[0], { summary: `Change ${n + 1}.`, endedAt: `2026-01-0${1 + (n % 9)}T10:00:00.000Z` }),
@@ -7606,6 +7851,8 @@ test('a task with eleven changes shows the newest, or the one that runs, and eac
     at.turn(phone)
     await at.settle()
     assert.equal(changed(), 'Change 11.')
+    assert.match(text(taskOf(at)), / Full report Earlier changes 10$/)
+    at.go('#goals?task=shop/a&changes')
     const others = changesOf(taskOf(at))
     // The one with an open pull request is the first of the others.
     assert.deepEqual(others.slice(0, 2), [
@@ -7614,16 +7861,32 @@ test('a task with eleven changes shows the newest, or the one that runs, and eac
     ])
     assert.equal(others.length, 9)
     assert.ok(text(taskOf(at)).endsWith('Show older (1 more)'))
+    // Each page within the task has the way back to what it came from, whose row has the focus again.
+    const back = () => {
+      const [, to, name] = /<p class="(?:way|back)"><a class="rep" href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/.exec(at.byId('view').innerHTML)!
+      return [plain(to!), text(name!)]
+    }
+    assert.deepEqual(back(), ['#goals?task=shop/a', 'A'])
+    at.go(`#goals?task=shop/a&change=${ref(3)}`)
+    await at.settle()
+    assert.deepEqual([changed(), back()], ['Change 3.', ['#goals?task=shop/a&changes', 'Earlier changes']])
+    assert.match(text(taskOf(at)), /^shop Title 3 Succeeded PR 3 open Codex 1 /)
+    at.press({ now: '1' })
+    await at.settle()
+    assert.equal(changed(), 'Change 3.')
+    at.go(`#goals?task=shop/a&change=${ref(3)}&report`)
+    assert.deepEqual([changed(), back()], ['Change 3.', [`#goals?task=shop/a&change=${ref(3)}`, 'Title 3']])
+    const focused: string[] = []
+    for (const id of ['to-report', 'to-changes', `work-${ref(3)}`]) Object.assign(at.byId(id), { focus: () => focused.push(id) })
+    at.go(back()[0]!)
+    at.go(back()[0]!)
+    at.go(back()[0]!)
+    assert.deepEqual(focused, ['to-report', `work-${ref(3)}`, 'to-changes'])
+    // An address of a change that is not of the task shows the task.
+    at.go('#goals?task=shop/a&change=w-0')
+    assert.equal(changed(), 'Change 11.')
+    at.go('#goals?task=shop/a')
   }
-  const focused: string[] = []
-  Object.assign(at.byId('shown-change'), { focus: () => focused.push('shown-change') })
-  at.press({ shows: ref(3) })
-  assert.deepEqual([changed(), focused], ['Change 3.', ['shown-change']])
-  assert.match(text(taskOf(at)), /Title 3 PR 3 open /)
-  assert.ok(changesOf(taskOf(at)).some(([, line]) => line!.startsWith('Title 11 ')))
-  at.press({ now: '1' })
-  await at.settle()
-  assert.equal(changed(), 'Change 3.')
   // The failure of the newest Work stands there without a press, also where it mends the oldest change.
   const mend = shownWork(12, [['implement', 'failed', [['failed', 'codex/1']]]], (one) =>
     Object.assign(one, { status: 'failed', repairs: ref(1), reason: 'step implement failed: no room' }),
@@ -7634,7 +7897,7 @@ test('a task with eleven changes shows the newest, or the one that runs, and eac
     hash: '#goals?task=shop/a',
   })
   await late.settle()
-  assert.match(text(taskOf(late)), /What changed Change 1\. .* Repair Failed: no room /)
+  assert.match(text(taskOf(late)), / Repair Failed Repair: No room\. .*What changed Change 1\. /)
 })
 
 test('the page Work is two parts, Tasks and Research, each flat under its heading: what runs, failed or waits for the operator has a row, the rest a row with its number that opens as a list beside it, and a goal and its Topics say "Asking", "Paused", their points or "Done"', async () => {
@@ -7719,7 +7982,7 @@ test('the page Work is two parts, Tasks and Research, each flat under its headin
   }
 })
 
-test('the steps of a task are a timeline without a sign: at the left when each began, then its name and one line on how it came out; no time stands twice, how long and what it cost stand at the top and of each step in the details, and the day again only where it changes', async () => {
+test('the steps of a task are a timeline without a sign: at the left when each began, then its name and one line on how it came out; no time stands twice, how long and what it cost stand at the top and of each step in the report, and the day again only where it changes', async () => {
   const tried = (one: any, startedAt: string, more: object = {}) => Object.assign(one, { startedAt, endedAt: undefined, ...more })
   const used = (min: number, costUsd: number) => ({ usage: { durationMs: min * 60_000, costUsd, inputTokens: 10, outputTokens: 5 } })
   const work = (runs: boolean) =>
@@ -7770,7 +8033,7 @@ test('the steps of a task are a timeline without a sign: at the left when each b
         '20:32 | Check | Passed',
         '23:40 | Review | ! 1 important finding',
         '15/01',
-        '00:03 | Repair | ! Failed, 2 tries: no room left',
+        '00:03 | Repair | ! Failed, 2 tries',
         ...(runs ? ['08:21 | > Check 2 | Running', ' | (Review 2) | Not begun'] : ['08:21 | Check 2 | Passed', '08:25 | Review 2 | No important finding']),
       ])
       const list = html.split('How it went')[1]!.split('</section>')[0]!
@@ -7781,10 +8044,21 @@ test('the steps of a task are a timeline without a sign: at the left when each b
         const all = said.match(again)!
         assert.deepEqual(all, [...new Set(all)], said)
       }
-      const [top, details] = [said.split('How it went')[0]!, said.split(' Details ')[1]!]
-      assert.match(top, runs ? /Running for 13 h\b/ : /1 h 19 min, \$15\.00 at API prices/)
-      assert.match(details, /Writing .*31 min · \$1\.00 .*Repair .*Try 1 .*11 min · \$3\.00 .*Try 2 .*00:15 .*12 min · \$4\.00/)
-      assert.doesNotMatch(said.split(' Details ')[0]!.split('How it went')[1]!, /\$| min\b/)
+      const top = said.split('How it went')[0]!
+      assert.match(top, runs ? /Tokens 40 in, 20 out Running for 13 h \$10\.00 $/ : /Tokens 50 in, 25 out 1 h 19 min \$15\.00 $/)
+      // No figure of it stands again below.
+      assert.doesNotMatch(said.split('How it went')[1]!, /\$| min\b|Tokens|Codex|Claude/)
+      // The steps come before any other text.
+      assert.match(
+        html,
+        /<div class="d facts used">(?:<div>[^<]*<\/div>)+<\/div><div class="behind glance"><section><h3 class="hh">How it went<\/h3><div><ol class="timeline">/,
+      )
+      const report = text(await reportOf(at))
+      assert.match(
+        report,
+        /^Full report Development: Title 1 Steps 14\/01 20:01 Writing Done Codex 1 · .*31 min · \$1\.00 .* Failed, 2 tries Codex 1 .*23 min · \$7\.00 /,
+      )
+      assert.match(report, / What each Worker said Repair No room left\. Try 1 .*11 min · \$3\.00 No room Try 2 .*00:15 .*12 min · \$4\.00/)
     }
   }
 })
@@ -7813,7 +8087,7 @@ test('the days and times of the steps stand in one column as wide as the widest,
   assert.doesNotMatch(declared('.timeline .heard'), /display:none|visibility/)
 })
 
-test('the steps of a change are one timeline over all its Works: how one ended that was cancelled or failed stands once, at its last step in one sentence, and the head says for how long the change has run since its first step', async () => {
+test('the steps of a change are one timeline over all its Works: how one ended that was cancelled or failed stands once, at its last step in a few words with the reason below the steps, and the head says for how long the change has run since its first step', async () => {
   const at = (day: number, hour: string) => `2026-01-${day}T${hour}:00.000Z`
   const part = (
     n: number,
@@ -7837,7 +8111,7 @@ test('the steps of a change are one timeline over all its Works: how one ended t
     part(3, 'failed', 'step implement failed: no room; the disk has 2 MB', at(14, '22:00'), ['implement', 'failed', 'failed', at(14, '22:01'), 'no room']),
     part(4, 'failed', 'no repair is left and the last review is not clean', at(14, '23:00'), ['implement', 'succeeded', 'succeeded', at(14, '23:01')]),
     part(5, 'cancelled', 'a client cancelled the Work', at(14, '23:30')),
-    // A try of it had failed before: the details have why.
+    // A try of it had failed before: the report has why.
     part(7, 'cancelled', undefined, at(14, '23:40'), ['implement', 'pending', 'failed', at(14, '23:41'), 'no Worker is left']),
     part(6, 'running', undefined, at(15, '08:59'), ['implement', 'running', 'running', at(15, '08:59')]),
   ]
@@ -7849,15 +8123,15 @@ test('the steps of a change are one timeline over all its Works: how one ended t
   const opened = async (given: object[]) => {
     const one = await page(shown, { item: async () => ({ status: 200, body: { works: given } }), hash: '#goals?task=shop/a' })
     await one.settle()
-    return taskOf(one)
+    return [taskOf(one), await reportOf(one)] as const
   }
-  const html = await opened(works)
+  const [html, report] = await opened(works)
   assert.deepEqual(timeline(html), [
     '14/01',
     '20:25 | Writing | ~ Done',
     '21:01 | Repair | A client cancelled the Work',
-    '22:01 | Repair 2 | ! Failed: no room',
-    '23:01 | Repair 3 | ! The Work failed: no repair is left and the last review is not clean',
+    '22:01 | Repair 2 | ! Failed',
+    '23:01 | Repair 3 | ! The Work failed',
     ' | A client cancelled the Work',
     '23:41 | Repair 4 | The Work was cancelled',
     '15/01',
@@ -7865,16 +8139,18 @@ test('the steps of a change are one timeline over all its Works: how one ended t
   ])
   assert.equal(occurrences('<ol class="timeline">', html), 1)
   const said = text(html)
-  // Once each, with the Details; what the line has no room for stands there. The Work without a step has its end at the line too.
+  // Once each, and as a whole what the line has no room for. The Work without a step has its end at the line too.
   assert.equal(occurrences('cancelled the Work', said), 2)
-  for (const once of ['No Worker is left', 'no room', 'The disk has 2 MB', 'no repair is left']) assert.equal(occurrences(once, said), 1, once)
+  for (const once of ['No room. The disk has 2 MB.', 'No repair is left and the last review is not clean.'])
+    for (const all of [said, text(report)]) assert.equal(occurrences(once, all), 1, once)
+  assert.equal(occurrences('No Worker is left', text(report)), 1)
   assert.doesNotMatch(said, /Not finished|being cancelled|was stopped|Cancelled/)
   assert.match(said, /Running for 13 h /)
   // Where the Works were not read the change runs since its first was admitted, and without that no time is told: not that of the newest.
-  assert.match(text(await opened([])), /Running Nothing is linked/)
+  assert.match(text((await opened([]))[0]), / Running (?!for)/)
   const listed = shown.tasks.find((t) => t.id === 'a')!.works!
   for (const one of listed) Object.assign(one, { at: works.find((w) => w.id === one.id)!.admittedAt })
-  assert.match(text(await opened([])), /Running for 13 h /)
+  assert.match(text((await opened([]))[0]), /Running for 13 h /)
 })
 
 test('a date in a reason is said as on every page, but not in a command, an address or a query string', async () => {
@@ -7918,14 +8194,15 @@ test('of several changes one that failed after the running one began is named wi
   for (const [n, at] of ['2026-01-15T08:30:00.000Z', '2026-01-15T08:20:00.000Z', '2026-01-10T08:20:00.000Z'].entries()) task.works[n].at = at
   const at = await page(shown, { item: async () => ({ status: 200, body: { works } }), hash: '#goals?task=shop/a' })
   await at.settle()
-  const others = taskOf(at).split('Other changes')[1]!
-  assert.match(text(others), /^Title 2 .*failed.* The disk is full\. Title 3 PR 7/)
+  assert.match(text(taskOf(at)), / Title 2: The disk is full\. .*Earlier changes 2$/)
+  const others = await within(at, '&changes')
+  assert.match(text(others), / Title 2 .*failed.* The disk is full\. Title 3 PR 7/)
   // One that failed before the running one began is in its line alone.
   task.works[0].at = '2026-01-14T08:00:00.000Z'
   Object.assign(works[1]!.steps[0]!.attempts[0]!, { startedAt: '2026-01-14T08:00:00.000Z', endedAt: '2026-01-14T08:10:00.000Z' })
   const before = await page(shown, { item: async () => ({ status: 200, body: { works } }), hash: '#goals?task=shop/a' })
   await before.settle()
   assert.doesNotMatch(text(taskOf(before)), /disk/)
-  before.press({ shows: ref(3) })
+  before.go(`#goals?task=shop/a&change=${ref(3)}`)
   assert.match(taskOf(before), /<a href="https:\/\/github\.com\/example\/shop\/pull\/7">PR 7<\/a>/)
 })

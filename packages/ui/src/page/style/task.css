@@ -17,46 +17,60 @@
   display: none;
 }
 
-/* A task that is opened: its Project above its name, why it stands there, its facts, and its Works, one below the other. */
+/* A task that is opened: its Project above its name, two lines of facts, its steps, what failed or waits, and the beginning of each text. */
 .who {
   display: block;
   font-weight: var(--plain);
   margin-bottom: var(--s2);
 }
-.stands {
-  margin-bottom: var(--s6);
-}
 .facts {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s1) var(--s6);
-  margin: 0 0 var(--s6);
   overflow-wrap: anywhere;
 }
-.facts details {
-  margin: 0;
+.facts + .facts {
+  margin-top: var(--s1);
 }
-.facts details:not([open]) > summary {
-  min-height: 0;
-  padding-block: 0;
+/* The name of the goal takes what is left of the line. */
+.facts > .goal {
+  flex: 1 1 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.glance > .d {
+  margin-top: var(--s6);
+}
+.told > * {
+  margin-top: var(--s4);
+}
+.told > .bad {
+  font-weight: var(--plain);
+}
+.told > .bad > b {
+  font-weight: var(--strong);
+}
+.ways {
+  margin-top: var(--s5);
+}
+/* The rows that lead to the rest of a task have no dot of a Project, and a sign that they lead on. */
+.it:is(#to-report, #to-changes, #to-earlier) > .dot {
+  display: none;
+}
+.it:is(#to-report, #to-changes, #to-earlier) .t::after {
+  content: ' ›';
+}
+/* The beginning of a text: three lines of it, the last with "…" where it goes on. */
+.three {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
-/* Of several changes the one that is shown, and the others below it, each on one line. */
-.change {
-  margin-bottom: var(--s2);
-  font-size: var(--body);
-  font-weight: var(--strong);
-  color: var(--ink);
-}
-.change + .facts {
-  margin-bottom: 0;
-}
-.changes > .hh {
-  margin: var(--s8) 0 var(--s4);
-  font-size: var(--body);
-  font-weight: var(--strong);
-  color: var(--ink);
-}
+/* The changes of a task, each on one line. */
 #view .changes .it .t {
   -webkit-line-clamp: 1;
 }
@@ -67,16 +81,4 @@
   font-size: var(--small);
   text-align: end;
   white-space: nowrap;
-}
-/* A table that a Worker wrote scrolls in its own frame. */
-.frame {
-  overflow: auto;
-  margin: var(--s4) 0;
-}
-.frame :is(th, td) {
-  min-width: 110px;
-  padding: var(--s2) var(--s6) var(--s2) 0;
-  font-size: var(--small);
-  white-space: normal;
-  vertical-align: top;
 }

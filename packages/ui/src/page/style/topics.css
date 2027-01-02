@@ -70,6 +70,9 @@ h4.hh {
   font-weight: var(--strong);
   color: var(--ink);
 }
+.behind.glance > section > .hh {
+  margin: var(--s5) 0 var(--s2);
+}
 .behind > h2:first-child {
   margin: 0 0 var(--s5);
 }

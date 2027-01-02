@@ -235,31 +235,33 @@ const goals = () => {
     X = task && stand(...task),
     row = rowIn(at, all),
     holder = holderOf(at, row, all),
-    // The ID of the lane, its name, its title as HTML and what it holds, with headings below one of level 1, or 2 beside the list.
+    // The ID of the lane, its name, its title as HTML and what it holds, with headings below one of level 1, or 2 beside the list; and for a
+    // part of a task the way back from it.
     opened = () => {
       if (t) {
         const [id, html] = topicParts(t)
         return [id, t.title, e(t.title), wide() ? lowered(html, 1) : html]
       }
       if (X) {
-        const [name, html] = taskHtml(X)
-        return ['lane-' + taskId(X), 'The chosen task', name, wide() ? html : lowered(html, -1)]
+        const [name, html, back] = taskHtml(X)
+        return ['lane-' + taskId(X) + (back ? ` ${X.at} ${X.part}` : ''), 'The chosen task', name, wide() ? html : lowered(html, -1), back]
       }
       if (k) return ['lane-tasks-' + k, GROUPS[k], GROUPS[k], listHtml(all.every, k)]
       if (rest) return ['lane-topics-other', 'Other topics', 'Other topics', othersHtml(all)]
       return x && ['lane-' + x.row, x.title, e(x.title), goalHtml(x)]
     },
-    [id, name, title, html] = opened() || []
+    [id, name, title, html, back] = opened() || [],
+    up = back || holder
   if (!wide() && id) {
     S.row = row
-    return `${backTo(holder)}<h1>${title}</h1><div class="cols">${lane(id, name, html)}</div>`
+    return `${backTo(up)}<h1>${title}</h1><div class="cols">${lane(id, name, html)}</div>`
   }
   const list = lane('lane-goals', 'Work', workList(all, row, html))
   // The row of what was just opened comes into view in the list.
   if (row !== S.row) shownRow = row
   S.row = row
   if (!wide()) return `<h1>Work</h1><div class="cols">${list}</div>`
-  const way = holder || (X && !taskAt(X.project, X.id)) ? backTo(holder, 'way') : '',
+  const way = up || (X && !taskAt(X.project, X.id)) ? backTo(up, 'way') : '',
     pane = id
       ? lane(id, name, `${way}<h2 id="mid" tabindex="-1">${title}</h2>${html}`, ' pane')
       : lane('lane-none', 'What is opened', none('Press a row to open it here.'), ' pane')

@@ -208,8 +208,8 @@ textarea:disabled {
 .task {
   overflow-wrap: anywhere;
 }
-/* The steps of a task, from the first to the last: the time at which each began, a thin line that joins them, and beside it the name with how it
-   came out below. No sign stands there: a word and its colour say how a step stands. */
+/* The steps of a task, from the first to the last: the time at which each began, a thin line that joins them, and beside it on one line the name and how
+   it came out. No sign stands there: a word and its colour say how a step stands. */
 .timeline,
 .steps {
   list-style: none;
@@ -229,19 +229,39 @@ textarea:disabled {
   margin: 0;
 }
 .timeline > li > div {
+  display: flex;
+  column-gap: var(--s5);
+  align-items: baseline;
   border-inline-start: 1px solid var(--mid);
-  padding: var(--s2) 0 var(--s5) var(--s6);
+  padding: var(--s1) 0 var(--s1) var(--s6);
   overflow-wrap: anywhere;
 }
 .timeline .at {
-  padding: var(--s2) var(--s4) 0 0;
+  padding: var(--s1) var(--s4) 0 0;
   color: var(--dim);
   font-size: var(--small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.timeline .sn {
+  flex: none;
+}
 .timeline .how {
+  overflow: hidden;
   font-size: var(--small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* In the report a step has below its line what was used for it, and nothing of its words is cut. */
+.timeline.all > li > div {
+  flex-wrap: wrap;
+  padding-bottom: var(--s4);
+}
+.timeline.all .how {
+  white-space: normal;
+}
+.timeline .used {
+  flex: 1 1 100%;
 }
 .timeline .how:not(.bad),
 .timeline .later {
@@ -261,19 +281,14 @@ textarea:disabled {
 .timeline [aria-current] .sn {
   color: var(--blue);
 }
-/* How a Work ended, or why its steps are not there, stands below them. */
-.timeline + :is(p, .bad, .d) {
-  margin: var(--s4) 0 var(--s6);
-}
-
-/* The details: text below the name of each step and each criterion. What was said stands apart from the line of the figures. */
-.rest > .hh {
+/* The report: text below the name of each step and each criterion. What was said stands apart from the line of the figures. */
+.rest > :is(.hh, .line) {
   margin: var(--s7) 0 var(--s2);
   font-size: var(--body);
   font-weight: var(--strong);
   color: var(--ink);
 }
-.rest > .hh:first-child {
+.rest > :is(.hh, .line):first-child {
   margin-top: 0;
 }
 .rest > .d + .whole {
@@ -309,8 +324,9 @@ textarea:disabled {
   display: inline;
 }
 
-/* The criteria of a change, which are no steps: the beginning of each on one line with its state, and of one that is not shown all of it, and why. */
-.proof .line {
+/* The criteria of a change, which are no steps: the beginning of each on one line with its state, and of one that is not shown all of it, with the
+   beginning of why. */
+.line {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--s5);
@@ -326,7 +342,6 @@ textarea:disabled {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.proof .no > .whole {
+.proof .no > .three {
   margin-bottom: var(--s4);
-  color: var(--dim);
 }

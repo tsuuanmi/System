@@ -74,55 +74,47 @@ const lastOf = (chain) =>
 const whyFailed = ({ w, x }) =>
   !w?.steps ? 'Why it failed was not read.' : endedBy(x) || cap1(because(brokeAt(w)?.reason || '')) || 'It does not say why it failed.'
 
-// One change stands open: the first, or the one that was pressed. Where there are more it has its name and its state above it, and each
-// other one is a line below it, which shows that one in its place; one that failed since what runs began says why. `said` is the title above them and `prs`
-// are the pull requests there.
-const workRows = (X, all, said, prs = []) => {
-  const at = all.find((chain) => chain.some((c) => c.id === X.at)) ?? all[0]
-  if (all.length === 1) return chainHtml(X, at, prs)
-  const of = (chain) => {
-      const { x } = chain[0],
-        pull = pullOf(chain, prs),
-        { status } = (chain.find((c) => c.x.status === 'running') ?? chain.at(-1)).x,
-        over = ['merged', 'closed'].includes(pull?.state),
-        kind = (!over && own({ running: 'runs', failed: 'failed' }, status)) || '',
-        named = x.title && wholeName(x.title) !== wholeName(said)
-      return {
-        name: named ? wholeName(bare(x.title)) : x.kind,
-        kind,
-        pull,
-        says: [
-          pull ? [`PR ${pull.number}`, pull.state].filter(Boolean).join(' ') : named && x.kind,
-          !over && (kind || (status !== 'succeeded' && (own(ENDED, status) || status || '').toLowerCase())),
-        ]
-          .filter(Boolean)
-          .join(', '),
-        last: lastOf(chain),
-      }
-    },
-    { name, kind, pull, says } = of(at),
-    since = runsSince(
-      X,
-      all.flatMap((chain) => chain.map((c) => c.info)),
-    ),
-    number = pull && `PR ${pull.number}`,
-    facts = [says && mark([kind, says]).replace(number, () => out0(pull.url, number))].filter(Boolean),
-    others = all
-      .filter((chain) => chain !== at)
-      .map((chain) => {
-        const { id } = chain[0],
-          one = of(chain)
-        return `<button class="it" id="work-${e(id)}" data-shows="${e(id)}"${tip(one.name)}><span><span data-fit="" class="t">${e(one.name)}</span></span>${mark([one.kind, one.says])}<span class="f">${one.last ? dm(one.last) : ''}</span></button>${failedSince(chain, prs, since) ? bad(whyFailed(chain.at(-1))) : ''}`
-      })
-      .join('')
-  return `<h3 class="change" id="shown-change" tabindex="-1">${e(name)}</h3><div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${chainHtml(X, at)}${others && `<div class="changes"><h3 class="hh">Other changes</h3>${others}</div>`}`
+// A change in a line: its name, which is that of its Work where that differs from `said`, the title of the task, and else its kind; its pull request, which
+// can be one of `prs`, and how it stands.
+const changeOf = (chain, said, prs) => {
+  const { x } = chain[0],
+    pull = pullOf(chain, prs),
+    { status } = (chain.find((c) => c.x.status === 'running') ?? chain.at(-1)).x,
+    over = ['merged', 'closed'].includes(pull?.state),
+    kind = (!over && own({ running: 'runs', failed: 'failed' }, status)) || '',
+    named = x.title && wholeName(x.title) !== wholeName(said)
+  return {
+    name: named ? wholeName(bare(x.title)) : x.kind,
+    kind,
+    pull,
+    is: named && x.kind,
+    stands: !over && (kind || (status !== 'succeeded' && (own(ENDED, status) || status || '').toLowerCase())),
+    last: lastOf(chain),
+  }
 }
 
-// What stands beside a list of changes: that they are read, why they were not, and the button for more.
-const rest = (X, total) =>
+// The changes that the task does not show, each in a line that leads to it; one that failed since what runs began says why. Above them what all took.
+const changesHtml = (X, t, all, prs) => {
+  const since = runsSince(X, t.works),
+    [took, cost] = sumOf(all.slice(0, X.want).flatMap((chain) => chain.map((c) => c.w || {}))),
+    sums = [took, cost && cost + ' at API prices'].filter(Boolean).join(', '),
+    line = (chain) => {
+      const { id } = chain[0],
+        { name, kind, pull, is, stands, last } = changeOf(chain, t.title, prs),
+        says = [pull ? [`PR ${pull.number}`, pull.state].filter(Boolean).join(' ') : is, stands].filter(Boolean).join(', ')
+      return `<a class="it" id="work-${e(id)}" href="${e(`${taskTo(t)}&change=${id}`)}"${tip(name)}><span><span data-fit="" class="t">${e(name)}</span></span>${mark([kind, says])}<span class="f">${last ? dm(last) : ''}</span></a>${failedSince(chain, prs, since) ? bad(whyFailed(chain.at(-1))) : ''}`
+    }
+  return `<div class="changes">${dim(sums && `${all.length > X.want ? `The last ${X.want}` : `All ${all.length}`} changes: ${sums}`)}${all
+    .slice(1, X.want)
+    .map(line)
+    .join('')}</div>`
+}
+
+// What is said of the reading of the Works: that they are read or why they were not, and below the `list` of the changes the button for more.
+const rest = (X, total, list) =>
   (X.busy ? '<p class="d gap" role="status">Reading the Works…</p>' : '') +
   bad(X.failed && `The Works could not be read: ${X.failed}.`) +
-  (!X.busy && (X.failed || total > X.want)
+  (!X.busy && (X.failed || (list && total > X.want))
     ? `<p class="gap"><button data-older="1">${X.failed ? 'Read again' : `Show older (${total - X.want} more)`}</button></p>`
     : '')
 
@@ -171,28 +163,74 @@ const goalIn = (t) => {
   return D.learning && !t.unlisted && (t.goal || !t.works) ? 'Goal not known' : ''
 }
 
-// A task that is opened: its Project and whole name, and apart from these why it stands there, its facts, and its Works in order.
+// What the address names within a task: one of its changes, by the ID of a Work of it, and the report or the list of the changes.
+const inTask = (hash = location.hash) => {
+  const q = new URLSearchParams(/\?task=[^&]*&(.*)$/.exec(hash)?.[1] ?? '')
+  return { at: q.get('change') ?? '', part: q.has('report') ? 'report' : q.has('changes') ? 'changes' : '' }
+}
+
+// A pull request of a task with its state; and those that are over, where it has more than five: these stand on the page of the changes.
+const pullSays = (t, p) =>
+    out0(p.url, `PR ${e(p.number)}`) + (!t.prs ? '' : ' ' + (p.state ? e(p.state) : 'state not known: ' + e(p.unknown))),
+  // Whether this is the pull request that a change names.
+  isPullOf = (its, p) => !!its?.told && p.number === its.number && (!its.url || !p.url || p.url.toLowerCase() === its.url.toLowerCase()),
+  overOf = (t) => (t.prs?.length > 5 ? t.prs.filter((p) => ['merged', 'closed'].includes(p.state)) : [])
+
+// A task that is opened, or of it one `other` change, the report of a change or the list of the other ones: the title, the HTML, and for what is within
+// a task the way back.
 const taskHtml = (X) => {
   const t = taskAt(X.project, X.id)
   if (!t) return ['Task', '<p class="d">The task list is not known, so this task cannot be shown.</p>']
-  const prs = (t.prs || t.pulls).map(
-    (p) => out0(p.url, `PR ${e(p.number)}`) + (!t.prs ? '' : ' ' + (p.state ? e(p.state) : 'state not known: ' + e(p.unknown))),
-  )
-  // Of more than five, those that are over are one fold.
-  const over = prs.length > 5 ? prs.filter((_, i) => ['merged', 'closed'].includes(t.prs?.[i].state)) : [],
-    still = prs.filter((x) => !over.includes(x)),
-    shut = over.map((x) => `<li>${x}</li>`).join('')
-  const all = t.works && chains(X, t.works, t.prs || t.pulls),
-    total = all?.length,
-    works = !all
-      ? '<p class="d">The Works are not known: the Host gave no whole list of this Project.</p>'
-      : !total
-        ? `<p class="d">${/the Host holds no Work w-/.test(t.because) ? 'The Host no longer holds the Works this task names.' : 'No steps recorded.'}</p>`
-        : `<div>${workRows(X, all.slice(0, X.want), t.title, t.prs || t.pulls)}</div>${rest(X, total)}`,
+  const prs = t.prs || t.pulls,
+    all = t.works ? chains(X, t.works, prs) : [],
+    nth = all.findIndex((chain) => chain.some((c) => c.id === X.at)),
+    chain = all[Math.max(0, nth)],
+    other = nth > 0 && changeOf(chain, t.title, prs),
+    here = taskTo(t) + (other ? '&change=' + chain[0].id : ''),
+    over = overOf(t),
+    // Those that no change names stand below the changes.
+    alone = over.length ? prs.filter((p) => !all.some((chain) => isPullOf(pullOf(chain, prs), p))) : [],
+    way = (to, name) => ({ to, title: short(wholeName(name), 60) })
+  // One that is older than those that are read is read too.
+  while (nth >= X.want) X.want += 10
+  if (X.part === 'changes' && (all.length > 1 || over.length))
+    return [
+      'Earlier changes',
+      (all.length > 1 ? changesHtml(X, t, all, prs) + rest(X, all.length, true) : '') +
+        about('Other pull requests', alone.length && `<ul class="sum">${alone.map((p) => `<li>${pullSays(t, p)}</li>`).join('')}</ul>`),
+      way(taskTo(t), t.title),
+    ]
+  if (X.part === 'report' && chain) {
+    const { name, is } = changeOf(chain, t.title, prs)
+    return ['Full report', dim(is && `${is}: ${name}`) + changeReport(X, chain) + rest(X), way(here, other ? name : t.title)]
+  }
+  return [
+    `<span class="d who">${whose(t.project)}</span>${e(other ? other.name : wholeName(t.title))}`,
+    glanceHtml(X, t, all, chain, other, here),
+    ...(other ? [{ to: taskTo(t) + '&changes', title: 'Earlier changes' }] : []),
+  ]
+}
+
+// A task at a glance, or an `other` change of it: two lines of facts, its steps, then as a whole what failed and what waits for the operator, the
+// beginning of each text, what is not shown of what was asked for, and the rows that lead to the rest.
+const glanceHtml = (X, t, all, chain, other, here) => {
+  const prs = t.prs || t.pulls,
+    its = chain && pullOf(chain, prs),
+    isIts = (p) => isPullOf(its, p),
+    over = other ? [] : overOf(t).filter((p) => !isIts(p)),
+    // The pull request of this change stands first.
+    pulls = [
+      its && !its.told && out0(its.url, `PR ${e(its.number)}`),
+      ...prs.filter(isIts).map((p) => pullSays(t, p)),
+      ...(other ? [] : prs.filter((p) => !isIts(p) && !over.includes(p)).map((p) => pullSays(t, p))),
+      over.length && `<a href="${e(taskTo(t) + '&changes')}">${over.length} merged or closed</a>`,
+    ].filter(Boolean),
+    asks = other ? [] : D.asked.filter((a) => asksOn(a, t)),
+    // A question that stands there as a whole is not said in the reason too.
+    because = asks.some((a) => askedOn(a.item, t)) ? t.because.replace(/(?:^|; )the operator is asked: [^]*$/, '') : t.because,
+    { says, last } = standing({ ...t, because }),
     state = landed(t) ? 'Merged' : own(Object.fromEntries(COL), t.column),
-    { says, last } = standing(t),
     done = t.column === 'done',
-    chain = all?.find((chain) => chain.some((c) => c.id === X.at)) ?? all?.[0],
     // The day that stands above the last of the steps that are shown.
     on = (chain || [])
       .flatMap(({ w }) => (w?.steps || []).map(beganAt))
@@ -200,31 +238,54 @@ const taskHtml = (X) => {
       .map(dm)
       .at(-1),
     stood = (waitsFor(t) ? `Waits for you, ${state.toLowerCase()}` : state) + (done ? doneOn(t, on) : ''),
-    // The change that runs, also while another one was pressed.
-    runs = [chain, ...(all || [])].find((chain) => chain?.some((c) => c.info.status === 'running')),
-    since = runs && ranSince(runs),
-    [took, cost] = sumOf((all || []).slice(0, X.want).flatMap((chain) => chain.map((c) => c.w || {}))),
-    // Of one that runs how long it has run stands in the place of the time of its steps.
-    sums = [!runs && took, cost && cost + ' at API prices'].filter(Boolean).join(', '),
-    facts = [
-      SIGNS.includes(t.column) && !landed(t) ? `<span class="bad">${stood}</span>` : stood,
-      goalIn(t),
-      still.join(', ') + (last && !done && dayOf(last) !== on ? (prs.length === 1 ? ' ' : ', the last ') + dayOf(last) : ''),
-      shut && fold(`prs ${t.project} ${t.id}`, over.length + ' merged or closed', `<ul class="prs">${shut}</ul>`),
+    goal = goalIn(t),
+    div = (L) => L.map((x) => (x ? `<div>${x}</div>` : '')).join(''),
+    facts = div([
+      other
+        ? `<span class="st ${other.kind}">${e(cap1(other.stands || 'succeeded'))}</span>`
+        : SIGNS.includes(t.column) && !landed(t)
+          ? `<span class="bad">${stood}</span>`
+          : stood,
+      pulls.join(', ') + (last && !other && !done && dayOf(last) !== on ? (prs.length === 1 ? ' ' : ', the last ') + dayOf(last) : ''),
       /^(before|after)-/.test(t.when) && !done && 'Due ' + e(cap(t.when).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())),
-      runs && (since ? 'Running for ' + ago(since) : 'Running'),
-      sums && (total > X.want ? `Last ${X.want} changes: ` : '') + sums,
-    ].filter(Boolean)
-  return [
-    `<span class="d who">${whose(t.project)}</span>${e(wholeName(t.title))}`,
-    `<div class="d facts">${facts.map((x) => `<div>${x}</div>`).join('')}</div>${says && `<p class="d stands">${says}</p>`}${works}`,
-  ]
+    ]),
+    runs = chain?.some((c) => c.info.status === 'running'),
+    since = runs && ranSince(chain),
+    works = (chain || []).map((c) => c.w || {}),
+    [took, cost] = sumOf(works),
+    // Of one that runs how long it has run stands in the place of the time of its steps.
+    used = div([...spentBy(works), runs ? (since ? 'Running for ' + ago(since) : 'Running') : took, cost].map((x) => x && e(x))),
+    parts = chain && partsOfChange(X, chain),
+    failed = other ? [] : all.slice(1, X.want).filter((one) => failedSince(one, prs, runsSince(X, t.works))),
+    told =
+      (parts?.whys ?? '') +
+      failed.map((one) => `<p class="bad"><b>${e(changeOf(one, t.title, prs).name)}:</b> ${e(whyFailed(one.at(-1)))}</p>`).join('') +
+      asks.map((a) => `<p>You are asked: <a href="${e(homeTo({ id: askId(a) }))}">${e(headOf(flat(a.question)))}</a></p>`).join('') +
+      (says && !other ? `<p class="d stands">${says}</p>` : '') +
+      (chain ? rest(X) : ''),
+    empty = !t.works
+      ? 'The Works are not known: the Host gave no whole list of this Project.'
+      : /the Host holds no Work w-/.test(t.because)
+        ? 'The Host no longer holds the Works this task names.'
+        : 'No steps recorded.'
+  return `<div class="d facts">${facts}${goal && `<div class="goal">${goal}</div>`}</div>${used && `<div class="d facts used">${used}</div>`}<div class="behind glance">${
+    parts ? about('How it went', stepsHtml(parts.lines, here + '&report')) : dim(empty)
+  }${told && `<div class="told">${told}</div>`}${
+    parts
+      ? about('What changed', glance(heard0(parts.said))) +
+        about('Why', glance(parts.goal)) +
+        parts.asked +
+        `<div class="ways">${linkRow('to-report', here + '&report', '', 'Full report', ['', ''])}${
+          all.length > 1 && !other ? linkRow('to-changes', taskTo(t) + '&changes', '', 'Earlier changes', ['', all.length - 1]) : ''
+        }</div>`
+      : ''
+  }</div>`
 }
 
 // What is read of the Works of the task that is open, the changes 10 at a time.
 const stand = (project, id) => {
   if (P?.project !== project || P.id !== id) P = { project, id, want: 10, full: new Map(), busy: false, failed: '' }
-  return P
+  return Object.assign(P, inTask())
 }
 const repaint = (X) => {
   if (X === P && view0() === 'goals') draw()
