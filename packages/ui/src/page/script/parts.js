@@ -56,6 +56,6 @@ const dim = (t) => (t ? `<p class="d">${e(t)}</p>` : ''),
 const fold = (k, name, h, open) =>
   `<details data-note="${e(k)}"${(S.open[k] ??= open || undefined) ? ' open' : ''}><summary>${name}</summary>${h}</details>`
 
-// A row that leads to a page: the dot of its Project, its short name, that of a Project as it is, and one fact with its kind. One that leads nowhere yet is no link, and `want` is the part of the other page that it leads to.
-const linkRow = (id, to, project, title, fact, now, want) =>
-  `<${to ? 'a' : 'div'} class="it${to ? '' : ' still'}" id="${e(id)}"${to && ` href="${e(to)}"`}${want ? ` data-want="${e(want)}"` : ''}${tip(title)}${now ? ' aria-current="true"' : ''}>${rowDot(project)}<span><span data-fit="" class="t">${e(title === project ? title : brief(title))}</span></span>${mark(fact)}</${to ? 'a' : 'div'}>`
+// A row that leads to a page: the dot of its Project, its short name, that of a Project as it is, and one fact with its kind. One that leads nowhere yet is no link, `want` is the part of the other page that it leads to, and `wrong` stands below the name in the colour of a fault.
+const linkRow = (id, to, project, title, fact, now, want, wrong) =>
+  `<${to ? 'a' : 'div'} class="it${to ? '' : ' still'}" id="${e(id)}"${to && ` href="${e(to)}"`}${want ? ` data-want="${e(want)}"` : ''}${tip(title)}${now ? ' aria-current="true"' : ''}>${rowDot(project)}<span${wrong ? ' class="names"' : ''}><span data-fit="" class="t">${e(title === project ? title : brief(title))}</span>${wrong ? `<span class="sub bad">${e(wrong)}</span>` : ''}</span>${mark(fact)}</${to ? 'a' : 'div'}>`

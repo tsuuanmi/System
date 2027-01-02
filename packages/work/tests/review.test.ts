@@ -130,7 +130,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
 
   // Its Attempt says what it read; that of a stored Work of `diff-review`, whose record has the same fields, was no review.
   const readingsOf = async (id: string) => (await work.inspect(id))!.steps[0]!.attempts.map(({ reading }) => reading)
-  assert.deepEqual(await readingsOf(done.id), [{ commit: human.commit, verdicts: [] }])
+  assert.deepEqual(await readingsOf(done.id), [{ commit: human.commit, important: 1, verdicts: [] }])
   const table = ctx.storageDomain.get('system_work')!.table('work')
   const stored = table.get(done.id) as WorkRecord
   const [admitted, ...later] = stored.events

@@ -42,7 +42,7 @@
   white-space: nowrap;
 }
 
-/* Below the name of a task its goal, and below that of a question its Topic: one line. */
+/* Below the name of a task its goal, below that of a question its Topic, and below that of a Topic what is wrong with it: one line. */
 .sub {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -50,5 +50,8 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   font-size: var(--small);
+  font-weight: var(--plain);
+}
+.sub:not(.bad) {
   color: var(--dim);
 }

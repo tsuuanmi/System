@@ -384,7 +384,10 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
       criteria: Array.from({ length: 52 }, (_, n) => ({ id: `c${n}`, status: n === 51 ? 'unmet' : 'met', evidence: 'x' })),
     },
   })
+  Object.assign(many.steps[0]!.attempts[0]!, { startedAt: '2026-01-15T07:00:00.000Z' })
   const [step] = sent(detail(many)).steps
+  // The first try is not among those that are sent, but when it began is.
+  assert.equal(step.began, '2026-01-15T07:00:00.000Z')
   assert.deepEqual([step.attempts.length, step.earlier, step.attempts.at(-1).criteria.length, step.attempts.at(-1).criteriaLeft], [20, 3, 50, 2])
   // Of the criteria those that are not met are kept first.
   assert.deepEqual([step.attempts.at(-1).criteria[0].id, step.attempts.at(-1).criteria.at(-1).id], ['c51', 'c48'])
@@ -414,6 +417,7 @@ test('a Work of a dialog has its steps and Attempts with long texts cut, and no 
     ],
   )
   assert.equal(reading(50).left, undefined)
+  assert.equal(reading(1, { important: 2 }).important, 2)
   // A review whose text could not be read is not one without verdicts.
   assert.deepEqual([reading(0), reading(0, { verdicts: undefined })], [{ commit: 'a'.repeat(40), verdicts: [] }, { commit: 'a'.repeat(40) }])
   // A publication that was tried again moved the time of the last event: the end is not known.

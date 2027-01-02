@@ -18,9 +18,8 @@ const S = {
   top: 0,
   // The thing that is off and stands beside the list by itself, by its row.
   off: '',
-  // The row of what was last opened beside the list of the page Work, by which a new one is brought into view, and the group where a task stood.
+  // The row of what was last opened beside the list of the page Work, by which a new one is brought into view.
   row: '',
-  part: '',
   left: {},
   // The results of the page that is open, in the order in which they stand.
   kept: undefined,
@@ -43,10 +42,11 @@ const ASKS = '#operations?schedule',
     if (to !== location.hash) history.replaceState(history.state, '', to)
   }
 
-// The address is the view and, after "?task=", the Project and ID of the task that is open. The one of a Topic is in topics.js, that of a goal in goals.js.
+// The address is the view and, after "?task=", the Project and ID of the task that is open; what follows these after an "&" is
+// read in task.js. The one of a Topic is in topics.js, that of a goal in goals.js.
 const view0 = () => location.hash.slice(1).split('?')[0] || 'home'
 const named0 = (hash = location.hash) => {
-  const m = /\?task=([^/]*)\/(.*)$/.exec(hash)
+  const m = /\?task=([^/]*)\/([^&]*)/.exec(hash)
   if (m)
     try {
       return [decodeURIComponent(m[1]), decodeURIComponent(m[2])]

@@ -10,7 +10,7 @@ The Evidence of the review names the commit that an Attempt handed in and says w
 
 ## The criterion verdicts
 
-The reader of a change says of each acceptance criterion whether it is met. `work.show` gives that as the `reading` of the Attempt: the `commit` that was read, and `verdicts`. The writer of the newest change never reads the change; [who wrote an older part may](routing.md#who-may-review), when nobody else can.
+The reader of a change says of each acceptance criterion whether it is met. `work.show` gives that as the `reading` of the Attempt: the `commit` that was read, `verdicts`, and `important`, how many important findings its last line counts. The writer of the newest change never reads the change; [who wrote an older part may](routing.md#who-may-review), when nobody else can.
 
 ```text
 Criteria:

@@ -17,83 +17,59 @@
   display: none;
 }
 
-/* A task that is opened: its Project above its name, why it stands there, its facts, and its Works, one below the other. */
+/* A task that is opened: its Project above its name, two lines of facts, its steps, what failed or waits, and the beginning of each text. */
 .who {
   display: block;
   font-weight: var(--plain);
   margin-bottom: var(--s2);
 }
-.stands {
-  margin-bottom: var(--s6);
-}
 .facts {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s1) var(--s6);
-  margin: 0 0 var(--s6);
   overflow-wrap: anywhere;
 }
-.facts details {
-  margin: 0;
+.facts + .facts {
+  margin-top: var(--s1);
 }
-.facts details:not([open]) > summary {
-  min-height: 0;
-  padding-block: 0;
-}
-
-/* A change among others: its name and its facts on one line. */
-.step > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--s5);
-  min-height: 42px;
-  padding-block: var(--s3);
-}
-.step > summary::after {
-  content: none;
-}
-.step > summary:hover {
-  background: var(--on);
-}
-.step .n {
-  flex: 1;
-}
-:is(.step, .steps) .f {
-  flex: none;
-  min-width: 56px;
-  color: var(--dim);
-  font-size: var(--small);
-  text-align: end;
+/* The name of the goal, and that of the change that is shown, takes what is left of its line. */
+.facts > .goal {
+  flex: 1 1 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.step .at {
-  min-width: 92px;
+.glance > .d {
+  margin-top: var(--s6);
 }
-.held {
-  margin: var(--s1) 0 var(--s8) var(--s6);
+.told > * {
+  margin-top: var(--s4);
 }
-/* In a narrow column, as beside the list in half a window or on a phone, the name has the whole line, and its facts stand below. */
-.two > .pane,
-[id^='lane-task-'],
-dialog {
-  container-type: inline-size;
+.told > .bad {
+  font-weight: var(--plain);
 }
-@container (max-width: 560px) {
-  .step > summary {
-    flex-wrap: wrap;
-    align-items: baseline;
-    row-gap: 0;
-  }
-  .step .n {
-    flex-basis: 100%;
-  }
-  .step .n ~ span {
-    min-width: 0;
-  }
-  .step .f:empty {
-    display: none;
-  }
+.told > .bad > b {
+  font-weight: var(--strong);
 }
+.ways {
+  margin-top: var(--s5);
+}
+/* The rows that lead to the rest of a task have no dot of a Project, and a sign that they lead on. */
+.it:is(#to-report, #to-changes, #to-earlier) > .dot {
+  display: none;
+}
+.it:is(#to-report, #to-changes, #to-earlier) .t::after {
+  content: ' ›';
+}
+/* The beginning of a text: three lines of it, the last with "…" where it goes on. */
+.three {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 /* A table that a Worker wrote scrolls in its own frame. */
 .frame {
   overflow: auto;
@@ -105,4 +81,17 @@ dialog {
   font-size: var(--small);
   white-space: normal;
   vertical-align: top;
+}
+
+/* The changes of a task, each on one line. */
+#view .changes .it .t {
+  -webkit-line-clamp: 1;
+}
+.changes .f {
+  flex: none;
+  min-width: 56px;
+  color: var(--dim);
+  font-size: var(--small);
+  text-align: end;
+  white-space: nowrap;
 }

@@ -23,9 +23,12 @@ let D,
 const clock = () => new Date()
 const z = (o) => new Intl.DateTimeFormat('en-GB', o),
   hm = (t) => z({ hour: '2-digit', minute: '2-digit' }).format(new Date(t)),
-  dm = (t, month = 'short') =>
-    z({ day: 'numeric', month, year: new Date(t).getFullYear() === clock().getFullYear() ? undefined : 'numeric' }).format(new Date(t)),
-  moment = (t) => hm(t) + ', ' + dm(t),
+  // A day is in numbers, the day before the month, with the year where that is another.
+  dm = (t) =>
+    z({ day: '2-digit', month: '2-digit', year: new Date(t).getFullYear() === clock().getFullYear() ? undefined : 'numeric' }).format(
+      new Date(t),
+    ),
+  moment = (t) => hm(t) + ' ' + dm(t),
   // The day of a time, or a day alone, which is the same day wherever the page is read.
   noon = (d) => d + 'T12:00',
   dayOf = (t) => dm(t.length > 10 ? t : noon(t)),
@@ -39,15 +42,30 @@ const z = (o) => new Intl.DateTimeFormat('en-GB', o),
   },
   ago = (t) => lasts(clock() - new Date(t))
 
-// An ISO time in a text of the Host is said as every time of the page is.
+// An ISO time or day in a text of the Host is said as every time and day of the page is, where it stands as a word of its own. It stays in a name, a
+// path, an address and a command, which are copied as they are: a command stands in backticks, or has an option such as `--since` before the date or right
+// after it.
+const ISO =
+    /(?<=^|[\s("'“[*–—])(?:(\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d))|(\d{4}-\d\d-\d\d))(?=$|[\s)"'”\]*,;:!?…–—]|\.(?!\w))/g,
+  OPTION = /(?:^|\s)--?[a-z]/i
 const times = (t) =>
-  String(t).replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)/g, (m) => (isNaN(new Date(m)) ? m : till(m)))
+  String(t)
+    .split(/(`[^`]*`)/)
+    .map((s, i) =>
+      i % 2
+        ? s
+        : s.replace(ISO, (m, at, day, from) => {
+            const before = s
+              .slice(0, from)
+              .split(/[,;:.]\s/)
+              .at(-1)
+            if (isNaN(new Date(at ?? noon(day))) || OPTION.test(before) || /^["']?\s+--?[a-z]/i.test(s.slice(from + m.length))) return m
+            return at ? till(at) : dayOf(day)
+          }),
+    )
+    .join('')
 
 const cap = (s) => {
   const m = /^(before|after)-(\d\d)-(\d\d)$/.exec(s || '')
-  return m
-    ? `${m[1] === 'before' ? 'Before' : 'After'} ${+m[3]} ${z({ month: 'short' }).format(new Date(2000, m[2] - 1))}`
-    : s
-      ? s[0].toUpperCase() + s.slice(1).replace(/[-_]/g, ' ')
-      : ''
+  return m ? `${m[1] === 'before' ? 'Before' : 'After'} ${m[3]}/${m[2]}` : s ? s[0].toUpperCase() + s.slice(1).replace(/[-_]/g, ' ') : ''
 }

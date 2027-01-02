@@ -150,8 +150,7 @@ textarea:disabled {
 }
 /* One that stands as close to the next as the Accounts do. */
 .q,
-.near,
-:where(.under) > .it {
+.near {
   min-height: 26px;
   padding-block: var(--s2);
 }
@@ -209,117 +208,97 @@ textarea:disabled {
 .task {
   overflow-wrap: anywhere;
 }
-.work {
-  margin-top: 0;
-}
-.work > summary {
-  color: var(--ink);
-}
-.work ol,
-.work ul {
-  margin: var(--s2) 0;
-  padding-left: var(--s6);
-}
-.work li {
-  margin: var(--s3) 0;
-  overflow-wrap: anywhere;
-}
-.work details {
-  margin-top: var(--s1);
-}
-.work details summary {
-  padding: var(--s2) 0;
-}
-/* The steps of a Work, from the first to the last: each a line with its name, what came of it, its time and its cost, which opens to the rest. */
-ol.steps {
+/* The steps of a task, from the first to the last: the time at which each began, a thin line that joins them, and beside it on one line the name and how
+   it came out. No sign stands there: a word and its colour say how a step stands. */
+.timeline,
+.steps {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.steps > li {
+/* One column of times for all the steps, as wide as the widest of them: a day of another year has its year. */
+.timeline {
+  display: grid;
+  grid-template-columns: minmax(3.2em, max-content) minmax(0, 1fr);
+}
+.timeline > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  position: relative;
   margin: 0;
 }
-.steps .line {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(4.5rem, auto) minmax(3.6rem, auto);
-  gap: var(--s5);
-  align-items: baseline;
-}
-.steps .line > :first-child {
+.timeline > li > div {
   display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--s4);
+  column-gap: var(--s5);
   align-items: baseline;
+  border-inline-start: 1px solid var(--mid);
+  padding: var(--s1) 0 var(--s1) var(--s6);
+  overflow-wrap: anywhere;
 }
-.steps > li > .line {
-  padding: var(--s3) 0;
-}
-.steps .st {
+.timeline .at {
+  padding: var(--s1) var(--s4) 0 0;
+  color: var(--dim);
   font-size: var(--small);
-  white-space: normal;
-}
-.sn {
-  font-size: var(--body);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.steps details {
-  margin: 0;
+.timeline .sn {
+  flex: none;
 }
-.steps details[open] {
-  padding-bottom: var(--s5);
-}
-.steps details > summary {
-  padding-block: var(--s3);
+.timeline .how {
+  overflow: hidden;
   font-size: var(--small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.steps summary:hover {
-  background: var(--on);
+/* In the report a step has below its line what was used for it, and nothing of its words is cut. */
+.timeline.all > li > div {
+  flex-wrap: wrap;
+  padding-bottom: var(--s4);
 }
-.steps details > :not(summary) {
-  margin-left: var(--s6);
+.timeline.all .how {
+  white-space: normal;
 }
-/* What was said stands apart from the line of the figures. */
-.steps details > .d + .whole {
-  margin-top: var(--s4);
+.timeline .used {
+  flex: 1 1 100%;
 }
-.steps p.bad {
-  margin: 0 0 var(--s4);
+.timeline .how:not(.bad),
+.timeline .later {
+  color: var(--dim);
+}
+.timeline .how.bad {
   font-weight: var(--plain);
 }
-.steps .whole li + li {
+/* How a step stands that only ended well: for who hears the page, as who sees it reads that from its time. */
+.timeline .heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.timeline [aria-current] .sn {
+  color: var(--blue);
+}
+/* The report: text below the name of each step and each criterion. What was said stands apart from the line of the figures. */
+.rest > :is(.hh, .line) {
+  margin: var(--s7) 0 var(--s2);
+  font-size: var(--body);
+  font-weight: var(--strong);
+  color: var(--ink);
+}
+.rest > :is(.hh, .line):first-child {
+  margin-top: 0;
+}
+.rest > .d + .whole {
+  margin-top: var(--s4);
+}
+.rest > .try {
+  margin-top: var(--s4);
+}
+.rest .whole li + li {
   margin-top: var(--s2);
-}
-/* How a Work ended, or why its steps are not there, stands below them. */
-.steps + :is(p, .bad, .d) {
-  margin: 0 0 var(--s6);
-}
-
-/* The line of a step and the first sentences of a text open to the rest. */
-.behind summary:has(> .lead, > .line) {
-  color: inherit;
-}
-.behind summary:has(> .lead) {
-  padding-block: 0;
-}
-.behind summary:has(> .lead, > .line)::after {
-  content: none;
-}
-summary > .line .sn::after {
-  content: ' ›';
-  color: var(--dim);
-}
-[open] > summary > .line .sn::after {
-  content: ' ⌄';
-}
-.lead {
-  line-height: 1.6;
-}
-.behind > section > div > details {
-  margin: 0;
-}
-details:not([open]) > summary > .lead > :last-child::after {
-  content: ' ›';
-  color: var(--dim);
 }
 .on {
   margin-left: var(--s5);
@@ -338,41 +317,35 @@ details:not([open]) > summary > .lead > :last-child::after {
   overflow-wrap: anywhere;
 }
 
-/* The criteria of a change, under a heading that opens to them: before each a tick, that it is not met or the word of its writer, then its first
-   line; pressed, all of it and what shows it, under whose word that is. */
 :is(#view, #dlg) .behind > details {
   margin-top: var(--s8);
 }
 .behind > details > summary > :is(h2, h3) {
   display: inline;
 }
-summary > :is(h2, h3) > .d {
-  margin-left: var(--s4);
-  font-weight: var(--plain);
-}
-.proof summary {
+
+/* The criteria of a change, which are no steps: the beginning of each on one line with its state, and of one that is not shown two lines, and two
+   of why. */
+.line {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--s4);
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s5);
   align-items: baseline;
-  color: var(--ink);
+  padding: var(--s3) 0;
 }
-.proof summary::after {
-  content: none;
-}
-.proof details {
-  margin: 0;
-}
-.proof details:not([open]) .need {
+.proof .need {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.proof details > :not(summary) {
-  margin: 0 0 var(--s5) var(--s8);
-  color: var(--dim);
+.proof .no .need {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.proof details > .by {
-  margin-bottom: 0;
-  color: var(--ink);
+.proof .no > .three {
+  -webkit-line-clamp: 2;
+  margin-bottom: var(--s4);
 }

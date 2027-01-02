@@ -11,6 +11,8 @@ How a page looks and what it says follows the skill [`frontend-design`](../../..
 - A new rule or function goes into the file of its subject. A new file is also named in `src/page.ts`.
 - Of two rules that weigh the same the later one holds, so `phone.css`, `wide.css` and `finger.css` stay last.
 - What runs outside a function can use only what stands before it.
+- **The steps of a task** are a timeline without a sign. `stepRow` in `script/steps.js` makes each step, and `.timeline` in `style/parts.css` has the times at the left, in one column that is as wide as the widest, and the line that joins them.
+- **Dates are numbers,** such as 08/01 and 20:37. `dm`, `hm`, `moment` and `dayOf` in `script/base.js` make them, and `times` makes them of a date within a text, but not inside a command or an address. `page.test.ts` goes through the pages and fails on the name of a month or of a day of the week.
 
 `pnpm format` formats the styles and scripts too. Keep the empty lines, which `page.test.ts` reads. The lint leaves them out: each file is a part of one program, so a name used in another file looks unused.
 

@@ -101,7 +101,8 @@ const draw = () => {
   const task = r === 'goals' && openIn(places()).task
   if (!task && (r === 'goals' || !wide())) P = undefined
   if (task && P && !P.begun) readWorks(P)
-  // A read that moves the row that is seen does not take it out of view.
+  // A read that moves the row that is seen does not take it out of view, nor does one bring back a row that the reader scrolled away from.
+  if (was && stood === undefined) shownRow = undefined
   if (stood !== undefined && seenAt(was) !== stood) shownRow ??= was
   if (shownRow) $(shownRow)?.scrollIntoView?.({ block: 'nearest' })
   if (want) bring()

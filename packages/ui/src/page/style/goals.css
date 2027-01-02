@@ -1,18 +1,14 @@
-/* The page Work: a goal over its Topics, which begin where its name does, as what the fold of the others holds. */
-.goal {
-  margin-top: var(--s4);
+/* The page Work: two parts, the tasks and below a line the research. Every row begins at the same edge. */
+#lane-goals > section > h2 {
+  margin: 0 0 var(--s4);
   color: var(--ink);
   font-size: var(--body);
-}
-.goal .t {
   font-weight: var(--strong);
 }
-
-#lane-goals > section:first-child > h2 {
-  margin-top: var(--s2);
-}
-.under > .empty {
-  padding: var(--s2) 0;
+#research {
+  margin-top: var(--s7);
+  border-top: 1px solid var(--line);
+  padding-top: var(--s7);
 }
 
 /* An opened goal: how far it is, a line for each thing. */

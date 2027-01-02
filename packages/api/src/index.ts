@@ -95,6 +95,8 @@ export const reading = z
     commit: sha,
     /** Empty for a review that gives none in the form; absent when its text could not be read. */
     verdicts: z.array(z.object({ label: z.string(), word: z.enum(['met', 'not-met', 'unknown']), evidence: z.string() }).strict()).optional(),
+    /** How many important findings its last line counts; absent without that line, and when its text could not be read. */
+    important: count.optional(),
     /** How many more verdicts the text holds than one answer can carry. */
     omitted: count.optional(),
   })

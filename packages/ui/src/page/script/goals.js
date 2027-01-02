@@ -1,4 +1,4 @@
-// The page Work: the tasks by what they do now, below them the goals with their Topics, and what is opened from there.
+// The page Work: its two parts, the tasks and the research, and what is opened from there.
 
 const newest = (a, b) => !a.id - !b.id || b.at - a.at || a.title.localeCompare(b.title)
 
@@ -35,17 +35,17 @@ const places = () => {
   return { every, goals: every.filter(mine), loose }
 }
 
-// What the address names on this page: a Topic `t`, a task, a goal `x`, or the row of the other Topics, as `rest`. A task that is not there is
-// named too while it may be in a list that was not read.
-const PLACE = /^#goals\?(direction|other|unknown)=([^/&]*)(?:\/([^&]*))?$/
+// What the address names on this page: a Topic `t`, a task, a goal `x`, a list of tasks, or the other Topics, as `rest`; an address can name a
+// Project of these. A task that is not there is named too while it may be in a list that was not read.
+const OTHER = '#goals?other',
+  PLACE = /^#goals\?(direction|other|unknown)(?:=([^/&]*)(?:\/([^&]*))?)?$/
 const openIn = ({ goals, loose }, hash = location.hash) => {
-  const t = topicOf(
-      [...goals, { topics: [...loose.other, ...loose.unknown] }].flatMap((x) => x.topics),
-      hash,
-    ),
+  const t = topicOf([...goals.flatMap((x) => x.topics), ...othersOf(loose)], hash),
     named = named0(hash),
+    list = listAt(hash),
     [, kind, ...of] = PLACE.exec(hash) || []
   if (t) return { t }
+  if (list) return { list }
   if (named) {
     const task = taskAt(...named)
     return (task ? mine(task) : mayBeTask(...named)) ? { task: named } : {}
@@ -53,11 +53,12 @@ const openIn = ({ goals, loose }, hash = location.hash) => {
   try {
     const [project, id] = of.map((x) => decodeURIComponent(x ?? ''))
     if (kind === 'direction') return { x: goals.find((x) => x.project === project && x.direction === id) }
-    return { rest: kind && [kind, 'other', 'unknown'].find((k) => loose[k].some((one) => one.project === project)) }
+    return { rest: !!kind && othersOf(loose).some((one) => of[0] === undefined || one.project === project) }
   } catch {
     return {}
   }
 }
+const othersOf = (loose) => [...loose.other, ...loose.unknown]
 
 // Whether the file of an outline or of a report that was not read is that of none of these Topics, so that one may be missing.
 const lacksOne = (f, topics) =>
@@ -88,49 +89,60 @@ const unlisted = () =>
   // Whether a goal that is shown may be in a file that was not read.
   mayGoal = (x) => !x.project || (mine(x) && ('research' === x.file || (x.part ?? x.file).startsWith(GOALS)))
 
-// The goals, each with its Topics below it, then in one row those of no goal. `row` is the ID of the row that is open, or of the row that the
-// address names; the one that holds it is opened then.
-const LOOSE = {
-  other: (c) => `${c} other ${c === '1' ? 'topic' : 'topics'}`,
-  unknown: (c) => `${c} ${c === '1' ? 'topic' : 'topics'}, goal not known`,
+const leftSays = (x) =>
+  x.left
+    ? bad(`${n(x.left, 'topic')} ${x.left === 1 ? 'is left out: its ID is not plain.' : 'are left out: their IDs are not plain.'}`)
+    : ''
+// Whether a Topic that is shown nowhere may be in a file that was not read.
+const lacksAny = (all) => {
+  const { refused, more } = studied()
+  return [...(D.learning?.refused || []), ...(D.learning?.more || []), ...refused, ...more].some(
+    (f) => (!f.project || mine(f)) && lacksOne(f, all),
+  )
 }
-const researchList = ({ goals, loose }, row) => {
-  const all = [...goals.flatMap((x) => x.topics), ...loose.other, ...loose.unknown],
-    { refused, more } = studied(),
-    unread = [...(D.learning?.refused || []), ...(D.learning?.more || []), ...refused, ...more].some(
-      (f) => (!f.project || mine(f)) && lacksOne(f, all),
-    ),
-    rows = (L) => L.map((t) => topicRow(t, 'topic-' + t.key === row)).join(''),
-    word = { approved: '', proposed: 'Proposed', paused: 'Paused', unknown: 'State not known' }
-  if (goals.some((x) => x.topics.some((t) => 'topic-' + t.key === row))) S.part = ''
-  return `<section><h2>Research, by goal</h2>${newButton()}${startingRows()}${
-    goals
-      .map(
-        (x) =>
-          `<h3 class="goal">${linkRow(x.row, x.to, x.project, x.title, ['', word[x.state]], x.row === row)}</h3><div class="under">${
-            rows(x.topics) || none(lacks(x) ? 'Topics not known.' : 'No topic yet.')
-          }</div>`,
-      )
-      .join('') || (D.learning ? none([...refused, ...more].some(mayGoal) ? 'Goals not known.' : 'No goal yet.') : '')
-  }${Object.entries(loose)
-    .map(([k, L]) => {
-      if (!L.length) return ''
-      const id = 'topics-' + k
-      if (row === id || L.some((t) => 'topic-' + t.key === row)) opensAt(id, row)
-      return `<div id="${id}" tabindex="-1">${fold(id, LOOSE[k](L.length + (unread ? '+' : '')), `<div class="under">${rows(L)}</div>`)}</div>`
-    })
-    .join('')}</section>`
+const WORD = { proposed: 'Proposed', unknown: 'State not known' }
+// The part Research: a row for each goal with how far it is, and one for the Topics of no goal. `row` is the ID of the row of what is open.
+const researchPart = ({ goals, loose }, row) => {
+  const others = othersOf(loose),
+    less = lacksAny([...goals.flatMap((x) => x.topics), ...others]),
+    word = (x) => {
+      const unsure = lacks(x) || x.topics.some(unlined)
+      return stageOf(x.topics, x.state === 'paused', unsure) ?? ['', WORD[x.state] ?? (unsure ? 'Not known' : 'No points yet')]
+    },
+    unsure = !D.learning || less || others.some(unlined)
+  return `<section id="research"><h2>Research</h2>${newButton()}${startingRows()}${
+    // What the opened goal says beside the list is not said here too.
+    goals.map((x) => linkRow(x.row, x.to, x.project, x.title, word(x), x.row === row) + (x.row === row ? '' : leftSays(x))).join('') ||
+    (D.learning ? none([...studied().refused, ...studied().more].some(mayGoal) ? 'Goals not known.' : 'No goal yet.') : '')
+  }${
+    others.length
+      ? linkRow(
+          'topics-other',
+          OTHER,
+          '',
+          'Other topics',
+          stageOf(others, false, unsure) ?? ['', unsure ? 'Not known' : 'No points yet'],
+          'topics-other' === row,
+        )
+      : ''
+  }</section>`
 }
 
 const workList = (all, row, told = '') => {
-  const topics = [...all.goals, { topics: all.loose.other }, { topics: all.loose.unknown }].flatMap((x) => x.topics)
-  return `${notIn(said(), told)}${notIn(taskGroups(all.every, row), told)}${researchList(all, row)}<div class="gap">${notIn(
+  const topics = [...all.goals.flatMap((x) => x.topics), ...othersOf(all.loose)]
+  return `${notIn(said(), told)}${tasksPart(all.every, row, told)}${researchPart(all, row)}<div class="gap">${notIn(
     `${D.learning ? '' : dim('The goals are not known: this page does not read them.')}${unreadIn(topics, (x) => !x.project || mine(x))}${untold()}`,
     told,
   )}</div>`
 }
 
-// An opened goal: its Project and state, its purpose and the one press on it, then how far its research is, what came of it and its tasks. What
+// The Topics of no goal, and below them those of which that is not known.
+const othersHtml = ({ goals, loose: { other, unknown } }) =>
+  other.map((t) => topicRow(t)).join('') +
+  (unknown.length ? headedBy(wide() ? 'h3' : 'h2', 'Goal not known', unknown.map((t) => topicRow(t)).join('')) : '') +
+  (lacksAny([...goals.flatMap((x) => x.topics), ...other, ...unknown]) ? dim('More topics may be in files that were not read.') : '')
+
+// An opened goal: its Project and state, its purpose and the one press on it, then how far its research is, what came of it, its tasks, its Topics and what it was told. What
 // was not read is no 0, and a number that may be too low has "+". Nothing else is answered there: what waits stands on Home.
 const sumLine = (name, L) => `<p class="gap"><b>${name}:</b> ${L.filter(Boolean).join(', ')}</p>`
 const goalHtml = (x) => {
@@ -169,6 +181,11 @@ const goalHtml = (x) => {
       return c && `${c} ${name.toLowerCase()}`
     }),
     missing = goalless(),
+    // What a session told it, the newest first: there is no field for more.
+    told0 = [...(x.feedback || [])]
+      .sort((a, b) => new Date(b.at) - new Date(a.at))
+      .map((f) => factRow(asText(f.text), dayOf(f.at)))
+      .join(''),
     says = {
       approved: x.approved ? 'approved ' + dayOf(x.approved) : 'approved',
       proposed: 'proposed',
@@ -179,11 +196,7 @@ const goalHtml = (x) => {
     x.state === 'proposed' ? leadsTo(homeTo({ id: 'wait-' + x.row }), 'Answer it on Home') : directionButtons(x)
   }<div class="sums">${sumLine('Research', research)}${sumLine('Results', results)}${
     stands.length || missing ? sumLine('Tasks', stands.length ? tasks : ['not known']) : ''
-  }</div><div class="gap">${
-    x.left
-      ? bad(`${n(x.left, 'topic')} ${x.left === 1 ? 'is left out: its ID is not plain.' : 'are left out: their IDs are not plain.'}`)
-      : ''
-  }${unreadIn(x.topics, (f) => f.project === x.project && !(f.part ?? f.file ?? '').startsWith(GOALS), true)}${missing}</div>`
+  }</div>${headedBy(wide() ? 'h3' : 'h2', 'Topics', x.topics.map((t) => topicRow(t, x.state === 'paused')).join('') || none(less ? 'Topics not known.' : 'No topic yet.'))}<div class="gap">${leftSays(x)}${unreadIn(x.topics, (f) => f.project === x.project && !(f.part ?? f.file ?? '').startsWith(GOALS), true)}${missing}</div>${told0 && headedBy(wide() ? 'h3' : 'h2', 'Feedback', told0)}`
 }
 
 // The way back to what something was opened from, above a page or in a pane.
@@ -193,44 +206,64 @@ const backTo = ({ to, title } = { to: '#goals', title: 'Work' }, look = 'back') 
 // The same with each heading `by` levels lower.
 const lowered = (html, by) => html.replace(/(<\/?h)([1-6])\b/g, (_, h, level) => h + (+level + by))
 
-// The ID of the row of what is open. A Topic that was opened from a question that is asked now is open at that row.
-const rowIn = ({ t, task, x, rest }) => {
-  if (!t) return task ? taskId({ project: task[0], id: task[1] }) : x ? x.row : rest && 'topics-' + rest
-  return asksAlone().some((q) => q.t.key === t.key && askRowId(q) === came) ? came : 'topic-' + t.key
-}
+// The ID of the row of the list that what is open belongs to: its own, that of its goal, or that of the list it is in. A Topic that was opened
+// from a question that is asked now is open at that row.
+const isAskedAt = (t) => asksAlone().some((q) => q.t.key === t.key && askRowId(q) === came),
+  rowIn = ({ t, task, x, list, rest }, { goals } = places()) => {
+    if (t) return isAskedAt(t) ? came : (goals.find((x) => x.topics.some((one) => one.key === t.key))?.row ?? 'topics-other')
+    if (task) {
+      const one = taskAt(...task),
+        k = one && listWith(one)
+      return k ? 'tasks-' + k : taskId({ project: task[0], id: task[1] })
+    }
+    return x ? x.row : list ? 'tasks-' + list : rest ? 'topics-other' : undefined
+  },
+  // The goal or the list that holds what is open, which the way back leads to; nothing for what has its own row on the page.
+  holderOf = ({ t, task }, row, { goals }) => {
+    if (row === 'topics-other') return t && { to: OTHER, title: 'Other topics' }
+    const k = task && Object.keys(LISTS).find((k) => row === 'tasks-' + k)
+    return k ? { to: listTo(k), title: GROUPS[k] } : t && goals.find((x) => x.row === row)
+  },
+  // The ID of the row of a Topic or a task in there.
+  rowWithin = ({ t, task }) => (t ? 'topic-' + t.key : task && taskId({ project: task[0], id: task[1] }))
 
-// On a phone the list, a goal, a report and a task are each a page. In the wide layout what was opened stands beside the list.
+// On a phone the list and each thing that opens are a page. In the wide layout what was opened stands beside the list.
 const goals = () => {
   const all = places(),
     at = openIn(all),
-    { t, task, x } = at,
+    { t, task, x, list: k, rest } = at,
     X = task && stand(...task),
-    row = rowIn(at),
-    // The ID of the lane, its name, its title as HTML and what it holds, with headings below one of level 1, or 2 beside the list.
+    row = rowIn(at, all),
+    holder = holderOf(at, row, all),
+    // The ID of the lane, its name, its title as HTML and what it holds, with headings below one of level 1, or 2 beside the list; and for a
+    // part of a task the way back from it.
     opened = () => {
       if (t) {
         const [id, html] = topicParts(t)
         return [id, t.title, e(t.title), wide() ? lowered(html, 1) : html]
       }
       if (X) {
-        const [name, html] = taskHtml(X)
-        return ['lane-' + taskId(X), 'The chosen task', name, wide() ? html : lowered(html, -1)]
+        const [name, html, back] = taskHtml(X)
+        return ['lane-' + taskId(X) + (back ? ` ${X.at} ${X.part}` : ''), 'The chosen task', name, wide() ? html : lowered(html, -1), back]
       }
+      if (k) return ['lane-tasks-' + k, GROUPS[k], GROUPS[k], listHtml(all.every, k)]
+      if (rest) return ['lane-topics-other', 'Other topics', 'Other topics', othersHtml(all)]
       return x && ['lane-' + x.row, x.title, e(x.title), goalHtml(x)]
     },
-    [id, name, title, html] = opened() || []
+    [id, name, title, html, back] = opened() || [],
+    up = back || holder
   if (!wide() && id) {
     S.row = row
-    return `${backTo()}<h1>${title}</h1><div class="cols">${lane(id, name, html)}</div>`
+    return `${backTo(up)}<h1>${title}</h1><div class="cols">${lane(id, name, html)}</div>`
   }
   const list = lane('lane-goals', 'Work', workList(all, row, html))
   // The row of what was just opened comes into view in the list.
   if (row !== S.row) shownRow = row
   S.row = row
   if (!wide()) return `<h1>Work</h1><div class="cols">${list}</div>`
-  const lost = X && !taskAt(X.project, X.id) ? backTo(undefined, 'way') : '',
+  const way = up || (X && !taskAt(X.project, X.id)) ? backTo(up, 'way') : '',
     pane = id
-      ? lane(id, name, `${lost}<h2 id="mid" tabindex="-1">${title}</h2>${html}`, ' pane')
+      ? lane(id, name, `${way}<h2 id="mid" tabindex="-1">${title}</h2>${html}`, ' pane')
       : lane('lane-none', 'What is opened', none('Press a row to open it here.'), ' pane')
   return `<h1>Work</h1><div class="cols two">${list}${pane}</div>`
 }

@@ -166,13 +166,16 @@ const rows = (html: string) =>
     text(row!),
     /class="st ?(\w*)"/.exec(row!)![1],
   ])
-/** The limits of the product that is shown: the line of each, whether it has the colour of a fault, and what it opens to. */
-const limits = (html: string) =>
-  [...html.matchAll(/<details data-note="limit [^"]*"[^>]*><summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)].map(([, line, held]) => [
+/** The limits of the product that is shown: the line of each, whether it has the colour of a fault, and where a press on it leads. None opens in its place. */
+const limits = (html: string) => {
+  const [, held] = /<section class="limits">([\s\S]*?)<\/section>/.exec(html)!
+  assert.doesNotMatch(held!, /<details|<button/)
+  return [...held!.matchAll(/<(a|div) class="(?:it )?limit"([^>]*)>([\s\S]*?)<\/\1>/g)].map(([, , tag, line]) => [
     text(line!),
     /\bbad\b/.test(line!),
-    text(held!),
+    plain(/ href="([^"]*)"/.exec(tag!)?.[1] ?? ''),
   ])
+}
 /** The head of the product that is shown: its name, and when it was measured. */
 const HEAD = /Example<\/h2><section class="product">(<p class="(\w+)">([^<]*)<\/p>)/
 const pane = (html: string) => html.split('<h2 id="mid"')[1] ?? assert.fail('nothing stands beside the list')
@@ -180,7 +183,7 @@ const pane = (html: string) => html.split('<h2 id="mid"')[1] ?? assert.fail('not
 test('a product shows its broken limits first, then those not known, then those kept, with its stops and what is spent, highest first; its row counts them', async () => {
   const one = product({
     measures: [
-      measure('exact', { unit: '%', min: 85, max: undefined, value: 85 }),
+      measure('exact', { unit: '%', min: 85, max: undefined, value: 85, how: 'Of a kept one this is not said.' }),
       measure('unknown', { value: null, why: 'The record is too young.', how: 'Due times without a record.' }),
       measure('above', { unit: 'USD', max: 6, value: 6.5, how: 'The cost of a day.' }),
       measure('below', {
@@ -207,7 +210,7 @@ test('a product shows its broken limits first, then those not known, then those 
       product({ product: 'c', title: 'C', measures: [] }),
       one,
     ),
-    { tasks: ['shop/broken-limit-above', 'library/broken-limit-below'], hash: LIMITS },
+    { tasks: ['shop/broken-limit-above', 'library/broken-limit-below', 'shop/broken-limit-exact'], hash: LIMITS },
   )
   let html = first()
   assert.deepEqual(rows(html), [
@@ -217,13 +220,30 @@ test('a product shows its broken limits first, then those not known, then those 
     ['#operations?product=shop/c', 'C No limits', ''],
   ])
   html = go(PRODUCT)
+  const above = '#operations?limit=shop/example/above'
+  const below = '#operations?limit=shop/example/below'
   assert.deepEqual(limits(pane(html)), [
-    // The task of its own Project that mends it.
-    ['The above $6.50 at most $6', true, 'The cost of a day. Mend shop/broken-limit-above: it keeps its limit again'],
-    ['The below 4 at least 5', true, '30 Dec 2025: 6 · 31 Dec 2025: not known · 1 Jan: 4'],
-    ['The unknown not known at most 1', false, 'Due times without a record. Not known: The record is too young.'],
-    ['The exact 85% at least 85%', false, 'Nothing more is known.'],
+    ['The above $6.50 at most $6', true, above],
+    ['The below 4 at least 5', true, below],
+    ['The unknown not known at most 1', false, ''],
+    ['The exact 85% at least 85%', false, ''],
   ])
+  // Why one is not known stands below it without a press, and below a kept one the task that mends it, while that is open.
+  assert.match(
+    text(pane(html)),
+    /The unknown not known at most 1 Due times without a record\. Not known: The record is too young\. The exact 85% at least 85% Mend shop\/broken-limit-exact: it keeps its limit again Where tasks/,
+  )
+  assert.match(pane(html), /<a href="#goals\?task=shop\/broken-limit-exact">/)
+  const mended = await open(files(one), {
+    tasks: ['shop/broken-limit-exact'],
+    hash: PRODUCT,
+    change: (view) => view.tasks.forEach((t: any) => (t.column = 'done')),
+  })
+  assert.doesNotMatch(mended.html(), /broken-limit-exact/)
+  // What is counted, the last days and the task of its own Project that mends it stand where a missed one opens.
+  assert.match(text(pane(go(above))), /The cost of a day\. Mend shop\/broken-limit-above: it keeps its limit again Open Example$/)
+  assert.match(text(pane(go(below))), / 30\/12\/2025: 6 · 31\/12\/2025: not known · 01\/01: 4 Open Example$/)
+  html = go(PRODUCT)
   assert.match(text(pane(html)), /Where tasks stopped First review 10 Spent for each \$1 of writing Features \$10\.25 Documents \$0$/)
 })
 
@@ -262,14 +282,14 @@ test('the value of a row of a short list shrinks and wraps, and its title keeps 
 })
 
 test('a product says when it is measured next, and in the list too that a measurement failed or was missed by more than an hour', async () => {
-  // It is 09:00 on 15 Jan.
+  // It is 09:00 on 15/01.
   const [updated, before] = ['2026-01-15T06:00:00.000Z', '2026-01-14T06:00:00.000Z']
   for (const [times, says, fact] of [
-    [{ updated, next: '2026-01-16T06:00:00.000Z' }, 'Measured at 06:00, next at 06:00, 16 Jan', 'All 1 met'],
-    [{ updated: before, next: '2026-01-15T08:00:00.000Z' }, 'Measured at 06:00, 14 Jan, next at 08:00', 'All 1 met'],
-    [{ updated: before, next: '2026-01-15T07:59:00.000Z' }, 'The measurement due at 07:59 was missed. These numbers are from 06:00, 14 Jan', 'Not measured'],
-    [{ updated: before, failed: updated }, 'The measurement at 06:00 failed. These numbers are from 06:00, 14 Jan', 'Not measured'],
-    [{ updated: '2026-01-14T06:59:00.000Z' }, 'Not measured since 06:59, 14 Jan', 'Not measured'],
+    [{ updated, next: '2026-01-16T06:00:00.000Z' }, 'Measured at 06:00, next at 06:00 16/01', 'All 1 met'],
+    [{ updated: before, next: '2026-01-15T08:00:00.000Z' }, 'Measured at 06:00 14/01, next at 08:00', 'All 1 met'],
+    [{ updated: before, next: '2026-01-15T07:59:00.000Z' }, 'The measurement due at 07:59 was missed. These numbers are from 06:00 14/01', 'Not measured'],
+    [{ updated: before, failed: updated }, 'The measurement at 06:00 failed. These numbers are from 06:00 14/01', 'Not measured'],
+    [{ updated: '2026-01-14T06:59:00.000Z' }, 'Not measured since 06:59 14/01', 'Not measured'],
   ] as const) {
     const { html, go } = await open(files(product(times), product({ product: 'z', title: 'Z' })), { hash: PRODUCT })
     assert.deepEqual([HEAD.exec(html())![3], rows(go(LIMITS))[0]![1]], [says, `Example ${fact}`])
@@ -285,11 +305,12 @@ test('a title with marks inside an address has one name in the link of a limit a
     ['night\\_desk@**example.com**', 'night\\_desk@example.com'],
   ].map(([written, open]) => ({ written, name: `Ask ${open} for a reading` }))
   for (const { written, name } of cases) {
-    const as = { tasks: ['shop/broken-limit-errors'], title: `Ask ${written} for a reading`, hash: PRODUCT }
-    const at = await open(files(product()), as)
-    const link = limits(at.html())[0]![2]
+    const missed = files(product({ measures: [measure('errors', { value: 2 })] }))
+    const as = { tasks: ['shop/broken-limit-errors'], title: `Ask ${written} for a reading`, hash: '#operations?limit=shop/example/errors' }
+    const at = await open(missed, as)
+    const link = text(/<a href="#goals[^>]*>([\s\S]*?)<\/a>/.exec(pane(at.html()))![1]!)
     const row = (html: string) => text(/<a class="card"[^>]*>[\s\S]*?<span data-fit="" class="t">([\s\S]*?)<\/span>/.exec(html)![1]!)
-    const list = row(at.go('#goals?other=shop'))
+    const list = row(at.go('#goals?tasks=next'))
     const opened = await open(files(product()), { ...as, hash: '#goals?task=shop/broken-limit-errors' })
     const heading = text(/<h2 id="mid" tabindex="-1"><span class="d who">[\s\S]*?<\/span>([^<]*)<\/h2>/.exec(opened.html())![1]!)
     assert.deepEqual({ link, list, heading }, { link: name, list: name, heading: name })
@@ -385,8 +406,8 @@ test('each thing that is off is one row under "Look at", which opens it, and the
   )
   // The first one stands beside the list, until another is chosen.
   const says = [
-    /^The cost of a day Value \$4\.10 At most \$3 Measured at 06:00 All that was spent\. 14 Jan: 2 · 15 Jan: 4\.1 Mend shop\/broken-limit-cost: it keeps its limit again Open Example$/,
-    /^Books The measurement at 07:00 failed\. These numbers are from 06:00 The loans 0 at most 1 /,
+    /^The cost of a day Value \$4\.10 At most \$3 Measured at 06:00 All that was spent\. 14\/01: 2 · 15\/01: 4\.1 Mend shop\/broken-limit-cost: it keeps its limit again Open Example$/,
+    /^Books The measurement at 07:00 failed\. These numbers are from 06:00 The loans 0 at most 1$/,
     /^Late one The measurement due at 07:00 was missed\. /,
     /^Host The Host is not ready\.$/,
     /^Host Not mounted: merge\. It is needed$/,
@@ -486,7 +507,7 @@ test('Limits has each product with all that it has at its own address, Accounts 
     assert.match(at.html(), /href="#home" data-want="accounts"/)
     // What runs stands on the page Work alone, where its address from before leads.
     const running = at.go('#operations?running')
-    assert.match(text(running), /Work Running 3 Task 0 Writing Task 1 Writing How long\? Waits Asking, 1 min /)
+    assert.match(text(running), /Work Tasks Task 0 Writing, 1 min Task 1 Writing, 1 min How long\? Waits Asking, 1 min /)
     assert.deepEqual(
       [...running.matchAll(/class="card"[^>]* href="(#goals[^"]*)"/g)].map(([, to]) => plain(to!)),
       ['#goals?task=shop/t0', '#goals?task=shop/t1', '#goals?topic=shop/waits'],
@@ -498,7 +519,7 @@ test('Limits has each product with all that it has at its own address, Accounts 
     assert.deepEqual(all, [`Example 1 of 2 missed ${own[0]}`, `Other All 1 met ${own[1]}`])
     assert.equal(
       own[0],
-      'Measured at 06:00 The errors 2 at most 1 Counted. The calls 0 at most 1 Nothing more is known. Where tasks stopped Review 3 Spent for each $1 of writing Documents $2 Calls Site 7',
+      'Measured at 06:00 The errors 2 at most 1 The calls 0 at most 1 Where tasks stopped Review 3 Spent for each $1 of writing Documents $2 Calls Site 7',
     )
     const calendar = at.go('#operations?schedule')
     assert.match(

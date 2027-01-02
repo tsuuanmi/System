@@ -2763,14 +2763,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }),
     )
   }
-  /** What one review said of the criteria, as an answer gives it. A text that cannot be read fails no answer. */
+  /** How many important findings one review counts and what it said of the criteria, as an answer gives it. A text that cannot be read fails no answer. */
   const readingOf = async (commit: string, output: string): Promise<NonNullable<Attempt['reading']>> => {
     const text = await artifacts.readText(output).catch(() => undefined)
     if (!text) return { commit }
-    const all = partsOf(text.text).verdicts
+    const { line, verdicts: all } = partsOf(text.text)
+    const said = { commit, ...(line ? { important: line.important } : {}) }
     let left = VERDICT_BYTES
     const end = all.findIndex((one) => (left -= Buffer.byteLength(JSON.stringify(one))) < 0)
-    return end === -1 ? { commit, verdicts: all } : { commit, verdicts: all.slice(0, end), omitted: all.length - end }
+    return end === -1 ? { ...said, verdicts: all } : { ...said, verdicts: all.slice(0, end), omitted: all.length - end }
   }
   const inspect = async (id: string): Promise<WorkView | undefined> => {
     const shown = service.show(id)
