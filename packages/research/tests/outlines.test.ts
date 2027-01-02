@@ -261,6 +261,16 @@ test('after two Works that gave no answer the outlines are asked for again a day
   s.at(1000)
   assert.equal((await s.look())?.replace(prefix, ''), `${refusal}; ${changes}`)
   assert.equal(s.judged.length, 5)
+  // The reason goes along over an outage too.
+  const late = garden()
+  await late.look()
+  late.answer('no block')
+  await late.look()
+  late.answer(undefined)
+  await late.look()
+  late.at(24)
+  await late.look()
+  assert.match(late.reasons()[2]!, /refused by a program: khối json không đúng dạng\./)
   // Another wording has two tries of its own.
   s.put('research/directions/shoals.yml', yaml({ goal_en: 'Know them all.' }))
   await s.look()
@@ -299,6 +309,27 @@ test('a new Topic whose name another direction of the Project lists is refused, 
     s.answer({ topics: [entry('den-bien-phao', 'Đèn')] })
     await s.look()
     assert.equal(s.yml('topics/den-bien-phao.yml').direction, 'wharf')
+
+    // Also where it is listed while an answer that was taken waits for its direction.
+    const t = garden()
+    await t.look()
+    t.answer({ topics: [DEPTHS, NEWS] })
+    await t.look({ text: async (id) => (t.put('research/directions/shoals.yml', yaml({ state: 'paused' })), t.host.text(id)) })
+    assert.ok(t.yml('state/.outlines-shoals.json').after)
+    t.put('research/directions/wharf.yml', { ...wharf, topics: [listed] })
+    t.put('research/directions/shoals.yml', AIMS)
+    await t.look()
+    assert.deepEqual([t.files('topics'), t.judged.length], [[], 2])
+    // Not for a Topic that both list, nor for a new one that is written already: a stop can leave the rest.
+    const u = garden()
+    await u.look()
+    u.answer({ topics: [DEPTHS, NEWS] })
+    await u.look({ text: async (id) => (u.put('research/directions/shoals.yml', yaml({ state: 'paused' })), u.host.text(id)) })
+    u.put('research/topics/den-bien-phao.yml', { ...written(NEWS, { made: 'x' }), state: 'closed' })
+    u.put('research/directions/wharf.yml', { ...wharf, topics: [listed, 'depths'] })
+    u.put('research/directions/shoals.yml', AIMS)
+    await u.look()
+    assert.deepEqual([u.files('topics'), u.judged.length], [['den-bien-phao.yml', 'depths.yml'], 1])
   }
 })
 
@@ -580,7 +611,10 @@ test('a word that another direction lists as private, or one of the Project that
   ] as const) {
     const u = made()
     u.put(path, value)
-    assert.equal(await u.look(), 'its Topics get no outline yet: a direction cannot be used, and it may list what is private')
+    const file = path.replace('../', '').replace(/^research/, 'garden/research')
+    const why = (await u.look())!
+    assert.ok(why.startsWith(`its Topics get no outline yet: ${file} cannot be used, and it may list what is private: `), why)
+    assert.doesNotMatch(why, /heron/)
     assert.equal(u.judged.length, 0)
   }
   // Nor is an answer that comes meanwhile: it waits, and counts as none that was refused.
@@ -588,7 +622,7 @@ test('a word that another direction lists as private, or one of the Project that
   await v.look()
   v.answer({ topics: [DEPTHS] })
   v.put('research/directions/tides.yml', 'title: [heron')
-  assert.match((await v.look())!, /: a direction cannot be used, and it may list what is private$/)
+  assert.match((await v.look())!, /: garden\/research\/directions\/tides\.yml cannot be used, and it may list what is private: /)
   v.put('research/directions/tides.yml', { title: 'Tides' })
   assert.equal(await v.look(), undefined)
   assert.deepEqual([v.files('topics'), v.judged.length], [['depths.yml'], 1])

@@ -26,6 +26,8 @@ export interface Trying {
   failed?: string
   /** How many answers were refused, where that and no time ends the asking. */
   refused?: number
+  /** Why the last of these was: `why` can be of a Work after it that gave none. */
+  refusal?: string
 }
 const text = z.string()
 const time = text.refine((value) => !Number.isNaN(Date.parse(value)))
@@ -40,6 +42,7 @@ export const trying = z.looseObject({
   why: text.optional(),
   failed: time.optional(),
   refused: z.int().nonnegative().optional(),
+  refusal: text.optional(),
 })
 
 /** Why the last answer was refused, and when it is asked for again. */
@@ -105,8 +108,9 @@ export async function think<T extends Trying>(
       if (why === undefined) return true
       const { key: _, repository: __, commit: ___, work: ____, ...rest } = one
       // Where a try has no count, it counts as refused.
-      const refused = (one.refused ?? (one.why === undefined ? 0 : 1)) + (isDone && work.result !== undefined ? 1 : 0)
-      one = { ...rest, why, ...(of.until === undefined ? {} : { refused }) } as T
+      const isAnswered = isDone && work.result !== undefined
+      const refused = (one.refused ?? (one.why === undefined ? 0 : 1)) + (isAnswered ? 1 : 0)
+      one = { ...rest, why, ...(of.until === undefined ? {} : { refused, ...(isAnswered ? { refusal: why } : {}) }) } as T
       of.put(one)
       if (one.try % IN_A_ROW === 0 || (of.until !== undefined && isLast(one))) {
         delete one.task

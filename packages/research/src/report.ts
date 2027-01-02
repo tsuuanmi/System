@@ -13,7 +13,7 @@ type Fields = Record<string, unknown>
 
 /** A note holds fewer characters than this. */
 const MOST_NOTE = 30_000
-/** What the note may have come to once the questions stand in it, and what they have below a longer text. */
+/** What the note may have come to once the questions stand in it, and what these have however long the text and the changes of the outline are. */
 const FILLED = 19_900
 const LEAST_ASKED = 3000
 /** Of a report without its footnotes and the parts that this program adds. Far over the 2,000 asked for: a refusal costs a whole new turn. */
@@ -213,11 +213,12 @@ function fitting(lines: string[], room: number, goneOf: (count: number) => strin
   while (from > 0 && lines[from - 1]!.length + 1 <= left) left -= lines[--from]!.length + 1
   return [goneOf(from), ...lines.slice(from)]
 }
-/** The Questions that were asked and the changes of the outline, in at most `room` characters where one line of each has room: the oldest Questions go first. */
+/** The Questions that were asked and the changes of the outline, in at most `room` characters where one line of each has room: the oldest Questions go first, down to `LEAST_ASKED`. */
 function appendixOf({ asked, changes }: Basis, room: number): string {
   const [head, changed] = ['## Phụ lục: câu đã hỏi\n\n', '\n\n## Phụ lục: thay đổi của đề cương\n\n']
   const rest = changes.length ? changed.length + sizeOf(changes) : 0
-  const questions = head + fitting(asked, room - head.length - rest, (count) => `- ${count} câu cũ hơn nằm trong hồ sơ của Topic.`).join('\n')
+  const questions =
+    head + fitting(asked, Math.max(LEAST_ASKED, room - rest) - head.length, (count) => `- ${count} câu cũ hơn nằm trong hồ sơ của Topic.`).join('\n')
   if (!changes.length) return questions
   const left = room - questions.length - changed.length
   return questions + changed + fitting(changes, left, (count) => `- ${count} thay đổi cũ hơn nằm trong đề cương.`).join('\n')

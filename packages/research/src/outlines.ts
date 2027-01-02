@@ -65,14 +65,14 @@ export function elsewhere(named: string): { where: string; name: string } | unde
 }
 
 /** The directions of a Project, whatever their state. One that cannot be read may list what is private, and a name: it is not passed over. */
-function directionsIn(research: string | undefined): { words: string[]; topics: unknown[] }[] {
+function directionsIn(project: string, research: string | undefined): { direction: string; words: string[]; topics: unknown[] }[] {
   const directory = research === undefined ? undefined : below(research, 'directions')
   return ymls(directory).map((file) => {
     try {
       const value = mapOf(join(directory!, file)) ?? {}
-      return { words: wordsOf(value.private), topics: Array.isArray(value.topics) ? value.topics : [] }
+      return { direction: file.slice(0, -'.yml'.length), words: wordsOf(value.private), topics: Array.isArray(value.topics) ? value.topics : [] }
     } catch (error) {
-      if (error instanceof Refused) throw refused('a direction cannot be used, and it may list what is private')
+      if (error instanceof Refused) throw refused(`${project}/research/directions/${file} cannot be used, and it may list what is private: ${whyOf(error)}`)
       throw error
     }
   })
@@ -83,7 +83,7 @@ function wordsFor(projects: string, project: string, listed: readonly string[], 
   others.delete(project)
   const theirs = [...others].flatMap((where) => {
     const directory = below(projects, where)
-    return directory === undefined ? [] : directionsIn(below(directory, 'research'))
+    return directory === undefined ? [] : directionsIn(where, below(directory, 'research'))
   })
   return [...new Set([...own, ...theirs].flatMap(({ words }) => words))]
 }
@@ -304,7 +304,7 @@ async function outlineOne(
   const rulesNow = () => {
     // Its own first: what is wrong with that is told as it is.
     wordsOf(aims.private)
-    const own = directionsIn(research)
+    const own = directionsIn(project, research)
     const listedWords = wordsFor(projects, project, listed, own)
     // As the name of a Topic has them: a name of one word is looked for in names alone, for without its marks it can be another word.
     const names = listedWords.map(nameOf).filter(Boolean)
@@ -313,14 +313,21 @@ async function outlineOne(
       mask: maskOf(words, host.names),
       maskName: maskOf([...words, ...names], host.names),
       isPrivate: (whole: string) => privateIn(whole, words, host.names) !== undefined,
-      named: new Set(own.flatMap(({ topics }) => topics.map(said)).map((key) => (key.startsWith(`${project}/`) ? key.slice(project.length + 1) : key))),
+      /** The Topics that the other directions of the Project list. */
+      named: new Set(
+        own
+          .flatMap((each) => (each.direction === direction ? [] : each.topics.map(said)))
+          .map((key) => (key.startsWith(`${project}/`) ? key.slice(project.length + 1) : key)),
+      ),
     }
   }
   if (one?.after) {
     if (!isApproved()) return undefined
-    const { isPrivate } = rulesNow()
-    if (!one.after.outlines.some((each) => isPrivate(textsIn(each)))) return finish(one.after)
-    // It waited, and a word of it became private since: it is asked for anew, as of another wording.
+    const { isPrivate, named } = rulesNow()
+    const isTaken = ({ topic, outline }: { topic: string; outline: Fields }) =>
+      outline.made !== undefined && named.has(topic) && !lstatSync(join(research, 'topics', `${topic}.yml`), { throwIfNoEntry: false })
+    if (!one.after.outlines.some((each) => isPrivate(textsIn(each)) || isTaken(each))) return finish(one.after)
+    // It waited, and since then a word of it became private or another direction listed a new Topic of it: it is asked for anew, as of another wording.
     one = { ...one, of: '' }
     delete one.after
   }
@@ -382,7 +389,7 @@ ${first(mask(said(page.note)), most) || 'none'}`)
       step: 'outline',
       put: (next) => (one = next),
       // A day later the answers that were refused still count, and the reason goes along.
-      begin: async () => ({ of, ...(one?.of === of && one.refused ? { refused: one.refused, why: one.why } : {}) }),
+      begin: async () => ({ of, ...(one?.of === of && one.refused ? { refused: one.refused, why: one.refusal ?? one.why } : {}) }),
       async task(next) {
         const rules = rulesNow()
         next.topics = calledBy(rules.maskName)
@@ -395,7 +402,7 @@ ${first(mask(said(page.note)), most) || 'none'}`)
         // Before the answer is judged: that these cannot be read is no fault of it.
         const { mask, isPrivate, named } = rulesNow()
         const isThere = (topic: string) =>
-          // One that a direction lists is to get an outline of its own.
+          // One that another direction lists is to get an outline from that.
           named.has(topic) ||
           [
             ['research/topics', `${topic}.yml`],

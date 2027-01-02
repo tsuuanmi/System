@@ -634,7 +634,7 @@ test('a report of 3,200 words is taken, and one more word is too many', () => {
   assert.throws(() => reportOf(ofWords(3201), BASIS), { message: 'báo cáo dài 3201 từ, nhiều nhất 3200' })
 })
 
-test('the page stays under the length of a note: the oldest questions leave it first, then the oldest changes, and it says how many', () => {
+test('the page stays under the length of a note: the oldest questions leave it first down to 3,000 characters, then the oldest changes, and it says how many', () => {
   const asked = Array.from({ length: 5000 }, (_, n) => `- Vòng ${n + 1}, P1: Which table is it?`)
   const { note } = reportOf(answer(), { ...BASIS, asked })
   assert.ok(note.length < 20_000 && note.length > 19_800, String(note.length))
@@ -645,9 +645,18 @@ test('the page stays under the length of a note: the oldest questions leave it f
   assert.doesNotMatch(reportOf(answer(), BASIS).note, /cũ hơn/)
   const changes = Array.from({ length: 500 }, (_, n) => `- 2026-12-30: change ${n} ${'x'.repeat(100)}. Lý do: y`)
   const both = reportOf(answer(), { ...BASIS, asked, changes }).note
-  const heads = /^- 5000 câu cũ hơn nằm trong hồ sơ của Topic\.\n\n## Phụ lục: thay đổi của đề cương\n\n- \d+ thay đổi cũ hơn nằm trong đề cương\.$/m
+  const heads = /^- Vòng 5000, .*\n\n## Phụ lục: thay đổi của đề cương\n\n- \d+ thay đổi cũ hơn nằm trong đề cương\.$/m
   assert.match(both, heads)
-  assert.ok(both.length < 20_000 && both.includes('change 499 '))
+  assert.ok(both.length < 20_000 && both.length > 19_700 && both.includes('change 499 '), String(both.length))
+  const list = (page: string) => page.slice(page.indexOf('## Phụ lục: câu đã hỏi'), page.indexOf('\n\n## Phụ lục: thay đổi')).length
+  assert.ok(list(both) <= 3000 && list(both) > 2900, String(list(both)))
+  // Below a long text the changes go, and the questions stay. Few questions leave their room to the changes.
+  const long = answer(NOTE.replace('Cần', () => `${'ă'.repeat(16_000)}Cần`))
+  const below = reportOf(long, { ...BASIS, asked, changes }).note
+  assert.ok(list(below) <= 3000 && list(below) > 2900, String(list(below)))
+  assert.match(below, /^- 500 thay đổi cũ hơn nằm trong đề cương\.$/m)
+  const few = reportOf(long, { ...BASIS, changes }).note
+  assert.ok(few.includes(BASIS.asked[0]!) && few.includes('change 499 '))
 })
 
 test('a long text keeps its page to 29,999 characters, and the Questions below it have what is left up to 19,900 and never less than 3,000', () => {
