@@ -361,7 +361,7 @@ const isNew = (t) => t.insights.some((x) => dayOf(x.since) === dm(clock())),
           : 'No parts yet'
   }
 
-// The row of a Topic with one fact: what is wrong with it, else what is new, to come or missing, else the time of its report or its newest answer.
+// The row of a Topic with one fact: what is wrong with it, else what is new, to come, not read or missing, else the time of its report or its newest answer.
 const topicRow = (t) => {
   const wrong = cap1(faultsOf(t).join(', '))
   return linkRow(
@@ -375,8 +375,8 @@ const topicRow = (t) => {
           '',
           (isNew(t) && 'New today') ||
             coming(t) ||
-            (t.outline && partsSay(t.outline)) ||
             (t.schedules.some((s) => s.turn?.failed) && 'Questions not read') ||
+            (t.outline && partsSay(t.outline)) ||
             (t.at ? dayOr(t.at) : idle(t)),
         ],
   )
@@ -422,7 +422,8 @@ const besideHtml = (t) => {
         ? headedBy(
             'h2',
             'Asked now',
-            now.map((q) => askLine(again(q.at), q)).join('') || none(unheard() ? 'Not known.' : (idle(t) || 'None at this moment') + '.'),
+            (now.length && now.map((q) => askLine(again(q.at), q)).join('') + dim(unheard() && 'More may be asked now.')) ||
+              none(unheard() ? 'Not known.' : (idle(t) || 'None at this moment') + '.'),
           )
         : ''
     }${t.outline || unlined(t) ? headedBy('h2', 'Still missing', t.outline ? left || none(none0) : none('Not known.') + unlined(t)) : ''}${

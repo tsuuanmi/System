@@ -3184,7 +3184,9 @@ test('a ref or a Project named constructor or __proto__ changes nothing', async 
   for (const chosen of [false, true]) {
     if (chosen) project.press({ project: 'constructor' })
     // No list of this Project failed, whatever every object holds under its name.
-    assert.match(seen(project('#goals')).join('\n'), /\[constructor\] constructor 1 task\n/)
+    const rest = chosen ? [] : ['[shop] shop 2 topics', 'No project 1 topic']
+    const all = ['# Goals', '== Goals', '## Projects', '[constructor] constructor 1 task', ...rest]
+    assert.deepEqual(seen(project('#goals')), [...all, 'The goals are not known: this page does not read them.'])
     reads(taskRowsOf(project(otherAt('constructor'))), '[constructor] Lay the floor To do')
   }
 })
@@ -3535,6 +3537,7 @@ test('the tasks of a goal are those that run, then those that wait in the order 
     [shop] End Done 13 Jan
     [shop] Undated Done
     The task lists of 1 more Project are not shown.
+    2 running Works not shown.
   `
   for (const width of [402, 820, 821, 1320]) {
     at.turn(width === 402, width)
@@ -3589,7 +3592,10 @@ test('without the whole list of a Project a goal has the tasks that `status` giv
       .slice(2),
     ['[shop] Mine Running', '[shop] Cut Running', '[shop] Ask ! Failed', '[shop] Old Done'],
   )
-  assert.match(text(tasks), /The task list of shop was not read whole, so a task may be missing here\. The task lists of 2 more Projects are not shown\.$/)
+  assert.match(
+    text(tasks),
+    /The task list of shop was not read whole, so a task may be missing here\. The task lists of 2 more Projects are not shown\. 2 running Works not shown\.$/,
+  )
   reads(
     at('#goals'),
     `
@@ -4118,7 +4124,8 @@ test('the text of a Worker and its evidence are drawn from Markdown: a list, a t
 test('a task opens beside the list, and on a phone on a page of its own, each with the way back to its goal; the address names it, and going back and a reload keep to that; its Works are read once each time it is chosen', async () => {
   const items = [item('First'), item('Busy', { state: 'in progress', works: [oneWork(1)] }), item('Other', { state: 'in progress', works: [oneWork(2)] })]
   const shown = lists(items, {}, noneRuns)
-  const answer = { item: async (query: URLSearchParams) => ({ status: 200, body: { works: [shownWork(query.get('item') === 'Busy' ? 1 : 2, [])] } }) }
+  let steps: Parameters<typeof shownWork>[1] = []
+  const answer = { item: async (query: URLSearchParams) => ({ status: 200, body: { works: [shownWork(query.get('item') === 'Busy' ? 1 : 2, steps)] } }) }
   const at = await page(shown, answer)
   at.turn(false, 821)
   const see = async (name: string, asked: string[]) => {
@@ -4154,7 +4161,23 @@ test('a task opens beside the list, and on a phone on a page of its own, each wi
   at.go('#goals?task=shop/First')
   await see('First', ['Busy', 'Other'])
   at.history.back()
-  await see('Other', ['Busy', 'Other', 'Other'])
+  const reads2 = ['Busy', 'Other', 'Other']
+  await see('Other', reads2)
+  // Opened again from its goal or from the list it is read again, so that it shows the steps of now.
+  for (const width of [821, 820])
+    for (const from of ['#goals?other=shop', '#goals']) {
+      at.turn(false, width)
+      at.go(from)
+      steps = [['implement', 'succeeded', [['succeeded', `codex/${reads2.push('Other')}`]]]]
+      at.go(other)
+      await see('Other', reads2)
+      assert.match(text(taskOf(at)), new RegExp(`Codex ${reads2.length}`), `${from} at ${width}`)
+    }
+  // On a phone also after another page, which leaves it there.
+  at.go('#home')
+  at.go(other)
+  await see('Other', [...reads2, 'Other'])
+  at.turn(false, 821)
   // Another Project does not take it away: it opens by its address alone.
   at.press({ project: 'library' })
   assert.match(at.byId('view').innerHTML, /^<h1>Goals<\/h1>/)
@@ -5209,6 +5232,11 @@ test('the frame: from 821 px on the page is as high as the window and each colum
   assert.match(declared('.lane', wideLayout), /^overflow:auto;/)
   // The Accounts below the list of Home have a line above them and at most 45% of the window.
   assert.match(declared('#lane-system', wideLayout), /(^|;)max-height:45vh;.*;border-top:1px solid var\(--line\)$/)
+  // A goal beside the list, its research beside its tasks where both have 260 px, and a report with what stands beside it.
+  assert.equal(declared('.cols.two', wideLayout), 'grid-template-columns:min(400px,37%) minmax(0,1fr)')
+  assert.match(declared('.pair'), /^display:grid;grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,260px\),1fr\)\)/)
+  assert.equal(declared('.cols.beside', wideLayout), 'grid-template-columns:minmax(0,1fr) 280px')
+  assert.equal(declared('.cols.broad', wideLayout), 'grid-template-columns:220px minmax(0,1fr) 320px')
   // With nothing that waits they stand alone, as high as the page below its heading, and the column scrolls in that.
   assert.match(declared('.cols.home', wideLayout), /grid-template-rows:minmax\(0,1fr\) auto$/)
   assert.equal(declared('.cols.home.idle', wideLayout), 'grid-template-rows:minmax(0,1fr)')
@@ -6748,6 +6776,11 @@ test('a goal has the Topics that stand under it and the items that name it, each
   assert.equal(rows.filter((row) => / task /.test(row)).length, all(withGoals()).length)
 })
 
+test('a goal with the name of its Project says its state too', async () => {
+  const at = await page(withGoals((view) => Object.assign(view.learning.research.directions[1], { title: 'shop' })))
+  assert.match(text(at(ORDERS_AT)), /shop shop · approved 31 Dec 2025 Lose no order/)
+})
+
 test('an address of the pages Tasks and Research leads to the same thing on the page Goals, and the calendar to Operations; one that names what is not there leads to the list of goals', async () => {
   const shown = withGoals((view) => (view.learning.topics[0].note = NOTE))
   for (const phone of [true, false])
@@ -6838,6 +6871,7 @@ test('what was not read of the work lists, the goals, the outlines and the answe
     [(view) => (view.resultsMore = true), '#goals', /Older answers of research are not read\./],
     // A running Work that was left out may be of any Project.
     [(view) => (view.runningLeft = 2), '#goals', /2 running Works not shown\./],
+    [(view) => (view.runningLeft = 2), '#goals?other=My%20Shop', /Tasks Not known\. 2 running Works not shown\./, /No task/],
     // Without the setting no goal is read, and the tasks stand by Project alone.
     [
       (view) => delete view.learning,
@@ -6900,6 +6934,13 @@ test('a report opens from its goal on a page of its own, with what is asked now,
   Object.assign(at.byId('beside'), { scrollIntoView: () => did.push('seen'), focus: () => did.push('focus') })
   at.press({ seek: 'beside' })
   assert.deepEqual(did, ['seen', 'focus'])
+  // Beside a question that is asked now it is said where another may be.
+  const unplaced = (view: any) => (change(view), view.running.push({ ...view.running[0], id: ref(41), workflow: 'research' }))
+  for (const [made, says] of [
+    [change, /How long do shops wait\? Still missing/],
+    [unplaced, /How long do shops wait\? More may be asked now\. Still missing/],
+  ] as const)
+    assert.match(text((await page(withGoals(made), { hash: '#goals?topic=shop/retries' })).byId('view').innerHTML), says)
   // What may be asked or missing and was not read is not told as none.
   const unread = await page(
     withGoals((view) => {
@@ -6951,6 +6992,11 @@ test('a row of a goal says one fact: what waits for you, else what runs, else th
     [points('answered', 'unknown'), '1 part not known'],
     [points(), 'No parts yet'],
     [today, 'New today'],
+    // What is missing does not hide that its questions were not read.
+    [
+      (view) => (view.schedules.push({ name: 'retries', project: 'shop', troubles: [] }), view.settings.turns.push({ name: 'retries', failed: 'EACCES' })),
+      'Questions not read',
+    ],
   ] as [(view: any) => void, string][])
     assert.equal(row('topic-shop/retries', (await page(withGoals((view) => (calm(view), change(view)))))(ORDERS_AT)), `Retries <i> ${fact}`)
   const asked = await page(withGoals((view) => (calm(view), (view.results = []))))

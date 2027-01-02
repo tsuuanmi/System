@@ -17,13 +17,6 @@
   display: none;
 }
 
-/* A goal: its research beside its tasks where the column has the room for both, else above them. */
-.pair {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-  column-gap: var(--s9);
-}
-
 /* A task that is opened: its Project above its name, why it stands there, its facts, and its Works, one below the other. */
 .who {
   display: block;

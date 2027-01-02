@@ -141,7 +141,7 @@ const taskHtml = (X) => {
   ]
 }
 
-// What is read of the Works of the task that is open, the changes 10 at a time. It stays while another page is looked at.
+// What is read of the Works of the task that is open, the changes 10 at a time.
 const stand = (project, id) => {
   if (P?.project !== project || P.id !== id) P = { project, id, want: 10, full: new Map(), busy: false, failed: '' }
   return P

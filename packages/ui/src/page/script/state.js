@@ -28,7 +28,8 @@ const S = {
   told: {},
 }
 
-// The calendar of the questions; and the address of a page that is no more, which leads to the same thing in its new place.
+// The calendar of the questions; and an address that begins with `#tasks` or `#research`, or names a task alone: it leads to the same thing on
+// Goals, and the questions to the calendar.
 const ASKS = '#operations?schedule',
   renewed = () => {
     const to = location.hash.replace(/^#research\?questions$/, ASKS).replace(/^#(?:(?:research|tasks)(?=\?|$)|(?=\?task=))/, '#goals')

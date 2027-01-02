@@ -135,10 +135,11 @@ const unreadIn = (L, is, all) => {
   )
 }
 
-// Why a task may be missing: of every place, and of the list how many were left out.
+// Why a task may be missing, of every place.
 const unlisted = () =>
     (D.listsLeft ? dim(`The task lists of ${n(D.listsLeft, 'more Project')} are not shown.`) : '') +
-    (D.listsUnknown ? bad('The task lists are not known.') : ''),
+    (D.listsUnknown ? bad('The task lists are not known.') : '') +
+    left(),
   // The Projects of which only `status` gave tasks, so that it is not known which goal these are for.
   halfRead = () => [...new Set([...D.tasks.filter((t) => !t.works).map((t) => t.project), ...Object.keys(D.tasksLeft)])].sort(order),
   unread1 = (x) =>
@@ -168,7 +169,7 @@ const goalList = (L, now) => {
     )}<div class="gap">${D.learning ? '' : dim('The goals are not known: this page does not read them.')}${unreadIn(L, (x) => !x.project || mine(x))}${more(
     shownOf(D.tasksLeft),
     'tasks',
-  )}${early ? dim(`${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.`) : ''}${unlisted()}${left()}${untold()}</div>`
+  )}${early ? dim(`${n(early, 'older task')} ${early === 1 ? 'is' : 'are'} not shown.`) : ''}${unlisted()}${untold()}</div>`
 }
 // Whether a goal that is shown may be in a file that was not read.
 const mayGoal = (x) => !x.project || (mine(x) && ('research' === x.file || (x.part ?? x.file).startsWith(GOALS)))
@@ -193,7 +194,7 @@ const placeHtml = (L, x, h) => {
       paused: 'paused',
       unknown: 'state not known',
     }[x.state]
-  return `${x.title === x.project ? '' : `<p class="d">${dots([whose(x.project, 'No project'), says])}</p>`}${x.goal ? `<p class="d">${asText(x.goal)}</p>` : ''}${x.direction ? directionButtons(x) : ''}${
+  return `${!x.direction && x.title === x.project ? '' : `<p class="d">${dots([whose(x.project, 'No project'), says])}</p>`}${x.goal ? `<p class="d">${asText(x.goal)}</p>` : ''}${x.direction ? directionButtons(x) : ''}${
     answers && headedBy(h, 'For you', answers)
   }<div class="pair">${headedBy(h, 'Research', (topics || none(lacks(x) || !D.learning || D.schedulesUnknown || noAnswers() ? 'Not known.' : 'No topic yet.')) + unread)}${headedBy(
     h,

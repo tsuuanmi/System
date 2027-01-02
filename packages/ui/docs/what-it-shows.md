@@ -20,19 +20,19 @@ What runs is on [Goals](#goals). The list of what waits for you shows the Accoun
 
 ## Goals
 
-A goal is a [direction of research](../../research/docs/directions.md). The list has them by their state, **Open** for the approved ones, and a goal shows its Topics under **Research** beside its items under **Tasks**. A Topic opens as its report and an item as its task, each with a way back to the goal.
+A goal is a [direction of research](../../research/docs/directions.md). The list has them by their state, **Open** for the approved ones, and a goal shows its Topics under **Research** beside its items under **Tasks**. A Topic opens as its report and an item as its task, each with a way back to the goal. A task that is opened again from its goal is read again.
 
 - **Where a Topic stands:** at the goal that its outline names, else at one that lists it, also one of another Project; of several that list it, an approved one comes before a proposed one, and that before a paused one.
 - **Where a task stands:** at the goal that its item names, also one of another Project. `todo.list` gives that name, `status` does not.
 - **Without a goal** has one row for each Project, and one for what has none, with the tasks and Topics that name no goal, or one that is not there. With a Project chosen, what is for a goal of a Project that is not shown stands there too, under its own Project. So does a running Work that no item holds.
 - **Goal not known** has those of which that was not read: the items that only `status` gave, and what names a goal or has an outline in a file that was not read.
 - Without `schedules` the page does not read the goals. It says so, and the tasks stand under **Projects**.
-- **The fact at the right of a goal** is the first that holds: how many questions and results wait for you, without the insights, how many tasks run, or "New today" where something was learned of a Topic today. The row of a Topic says what is wrong with it, else "New today", when its first answers come, or how many parts of its outline are missing.
+- **The fact at the right of a goal** is the first that holds: how many questions and results wait for you, without the insights, how many tasks run, or "New today" where something was learned of a Topic today. The row of a Topic says what is wrong with it, else "New today", else when its first answers come or that they are asked now, else "Questions not read", else how many parts of its outline are missing or "Complete". Without an outline it has the day of its report or of its newest answer, else "Paused" or "No schedule".
 - Of the tasks those that run stand first, then those that wait, those for you before the others, then those that are done. A task waits for you while a question is asked on it, or for the merge of an open pull request of it. A question that is asked now stands at its Topic, not among the tasks.
 
 ### A report
 
-Beside the text, or below it in one column, stand **Asked now**, **Still missing** with each point of the outline that is not answered, **What came of it** and **Sources**. In one column a row above the text, such as "2 asked now, 3 missing", leads there.
+Beside the text, or below it in one column, stand **Asked now**, **Still missing** with each point of the outline that is not answered, **What came of it** and **Sources**. "More may be asked now." stands below the questions where one may be missing. In one column a row above the text, such as "2 asked now, 3 missing", leads there.
 
 Under **Asked now**, **Paused** means that each Schedule with a Question of the Topic is paused, and **No schedule** that none has one. Neither is said where it is not known, such as where a Schedule could not be read, nor for a report whose file does not say when new results were last looked at (`looked`): that one is written elsewhere.
 

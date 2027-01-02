@@ -81,7 +81,10 @@ const draw = () => {
     // The place in a field where the operator writes.
     if (tagName === 'TEXTAREA') back.setSelectionRange?.(selectionStart, selectionEnd)
   }
-  if (r === 'goals' && P && !P.begun && openIn(places()).task) readWorks(P)
+  // A task is read each time it is opened. What was read stays while another page is looked at from beside the list.
+  const task = r === 'goals' && openIn(places()).task
+  if (!task && (r === 'goals' || !wide())) P = undefined
+  if (task && P && !P.begun) readWorks(P)
   if (want) bring()
   spot()
 }

@@ -13,6 +13,7 @@ const STYLE = [
   'page/style/parts.css',
   'page/style/dialogs.css',
   'page/style/task.css',
+  'page/style/goals.css',
   'page/style/home.css',
   'page/style/rows.css',
   'page/style/topics.css',
