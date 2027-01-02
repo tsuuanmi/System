@@ -50,7 +50,7 @@ Four skills are common: `system` and `intent`, for [a Coordinator](../../../docs
 
 - **A client that has a skill by a link and over MCP shows it twice**, as `verify` and `system:verify`. Both have one text while the session has the skills of the release that `current` names.
 - **`skill_read` reads only the release that the Host runs**: a Markdown file under `docs/`, `packages/` or `.agents/`. It refuses `..`, a path from the root, a link and `node_modules`, so it gives no file of the Host home.
-- **A skill that is missing or malformed takes no tool away.** A server that starts leaves it out of the extension and says once on stderr which one and why. `skill_read` without `page` names it in `unreadable`, with the reason.
+- **A skill that is missing or malformed takes no tool away.** A server that starts leaves it out of the extension and says once on stderr which one and why. `skill_read` without `page` names in `unreadable`, with the reason, a skill that lacks its file, its header or its description, or whose header does not have the name of its directory.
 - **The extension gives what the session has**: on stdio the skills of the release it follows, over HTTP those of the Host's release.
 
 The method of `intent` is learned from [`grilling`](https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/productivity/grilling/SKILL.md) (MIT); the text is System's own.

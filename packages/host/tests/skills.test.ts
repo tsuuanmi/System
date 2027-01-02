@@ -58,6 +58,8 @@ test('without a page a common skill that is missing or malformed is named with t
     ['system', (file) => writeFileSync(file, '---\nname: system\n'), /^it does not begin with a header$/],
     ['test', (file) => writeFileSync(file, '---\nname: test\n---\n'), /^its header has no description$/],
     ['test', (file) => writeFileSync(file, '---\n---\n'), /^its header has no description$/],
+    ['test', (file) => writeFileSync(file, readFileSync(file, 'utf8').replace(named, '')), /^its header has no name$/],
+    ['verify', (file) => writeFileSync(file, readFileSync(file, 'utf8').replace(named, 'name: test\n')), /^its header has the name test$/],
     ['test', (file) => writeFileSync(file, readFileSync(file, 'utf8').replace(named, '$&a: [\n')), /^its header is no YAML: [^\n]+$/],
   ] as [string, (file: string) => void, RegExp][]) {
     const { root } = release(t)
@@ -134,7 +136,8 @@ test('a path that leaves the release, by `..`, from the root or by a link, or th
     assert.equal((await answer(page)).code, 'not_found', page)
 })
 
-test('each page that the skills system and intent name by a path can be read', async () => {
+test('each common skill of this repository can be read, and each page that the skills system and intent name by a path', async () => {
+  assert.deepEqual((await readSkill(REPOSITORY, {})).unreadable, undefined)
   let named = 0
   for (const skill of ['system', 'intent']) {
     const { text = '' } = (await readSkill(REPOSITORY, { page: skill })).pages[0]!

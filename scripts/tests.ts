@@ -140,6 +140,9 @@ function next(file: string): string[] {
   return found
 }
 
+/** Whether `ALSO` names `to` for `file`, by its path or by a directory it is in. */
+const also = (file: string, to: string) => (ALSO[file] ?? []).some((named) => (named.endsWith('/') ? to.startsWith(named) : to === named))
+
 const steps = new Map<string, string[]>()
 /** Every file that `test` reaches. A document counts only where a file of the tests or `ALSO` names it. */
 export function reached(test: string): Set<string> {
@@ -149,7 +152,7 @@ export function reached(test: string): Set<string> {
     if (!steps.has(file))
       steps.set(
         file,
-        next(file).filter((to) => files.has(to) && !to.endsWith('.test.ts') && (!to.endsWith('.md') || file.includes('/tests/') || ALSO[file]?.includes(to))),
+        next(file).filter((to) => files.has(to) && !to.endsWith('.test.ts') && (!to.endsWith('.md') || file.includes('/tests/') || also(file, to))),
       )
     for (const to of steps.get(file)!) seen.add(to)
   }
@@ -169,6 +172,8 @@ export const differing = () => [
 export function testsOf(changed: string[]): string[] {
   // A deleted file is no longer listed by git, and a test can still name it.
   for (const file of changed) files.add(file)
+  // What was followed before can lead to one of these.
+  steps.clear()
   if (changed.some((file) => EVERY_TEST.test(file))) return testFiles()
   return testFiles().filter((test) => {
     const reach = reached(test)

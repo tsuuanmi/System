@@ -10,17 +10,19 @@ const PAGE = /^(?:docs|packages|\.agents)\/(?:[^/\\\0]+\/)*[^/\\\0]+\.md$/
 /** What is a step of a path and no name, and what the repository does not hold. */
 const NO_NAME = ['.', '..', 'node_modules']
 
-/** The description in the header of a skill. It throws with the reason when there is none. */
-function descriptionOf(text: string): string {
+/** The description in the header of the skill `name`. It throws with the reason when there is none, or the header is not that of `name`. */
+function descriptionOf(name: string, text: string): string {
   const [before, head, ...rest] = text.split(/^---$/m)
   if (before !== '' || rest.length === 0) throw new Error('it does not begin with a header')
-  let header: { description?: unknown } | null
+  let header: { name?: unknown; description?: unknown } | null
   try {
     header = parse(head!)
   } catch (error) {
     throw new Error(`its header is no YAML: ${(error as Error).message.split('\n')[0]}`)
   }
   if (typeof header?.description !== 'string' || header.description === '') throw new Error('its header has no description')
+  if (typeof header.name !== 'string') throw new Error('its header has no name')
+  if (header.name !== name) throw new Error(`its header has the name ${header.name}`)
   return header.description
 }
 
@@ -51,7 +53,7 @@ export async function readSkill(root: string, { page }: Params<'skill.read'>): P
   const unreadable: NonNullable<Result<'skill.read'>['unreadable']> = []
   for (const { name, path } of skills)
     try {
-      pages.push({ path, name, description: descriptionOf(await read(path)) })
+      pages.push({ path, name, description: descriptionOf(name, await read(path)) })
     } catch (error) {
       unreadable.push({ path, name, reason: (error as Error).message })
     }

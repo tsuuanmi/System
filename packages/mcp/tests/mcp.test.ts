@@ -531,6 +531,7 @@ test('a client of 2026-07-28 on stdio gets the four common skills from skills/li
     const c = await connect(t, home, args, [], ENTRY, '2026-07-28')
     assert.ok(c.initialized.capabilities.extensions['io.modelcontextprotocol/skills'], JSON.stringify(c.initialized))
     assert.deepEqual(await skillsOf(c), inFiles(ROOT), args[0])
+    assert.equal(c.errors(), '', 'no common skill of this repository is left out')
     const one = (await c.rpc('skills/get', { uri: 'skill://verify/SKILL.md' })).result.skill
     assert.match(one.frontmatter.description, /^Use before claiming work is done/)
     for (const uri of ['skill://docs/SKILL.md', 'skill://system/../../README.md', 'skill://system/%2E%2E/%2E%2E/README.md'])
